@@ -310,10 +310,11 @@ impl ClusterCutTables
 // argument record and of the instance slot of each, and how many it holds at most.
 struct ClusterCutBucket
 {
-    count:    u32
-    commands: u32
-    slots:    u32
-    capacity: u32
+    count:      u32
+    commands:   u32
+    slots:      u32
+    capacity:   u32
+    meshRecord: u32     // Word of the arguments of its mesh task draw: a task workgroup per 32 draws.
 }
 
 // The cut of cluster hierarchies on the GPU for the frames of one view (std.prism.012): the rule
@@ -322,7 +323,8 @@ struct ClusterCutBucket
 //
 // Each frame slot has the views of its frame and the table of its buckets, written by the CPU in
 // upload memory, and a cut buffer in device memory: the length of the drawn list and spare words,
-// the indices of the wanted cut of each view, the count of draws of each bucket, the value of each
+// the indices of the wanted cut of each view, the count of draws of each bucket, the arguments of
+// the mesh task draw of each bucket (a task workgroup per 32 draws), the value of each
 // group for each view then whether its resident cut refines it, the drawn list, a pair (view, cluster) per cluster a view without `Draw`
 // draws, then the indexed indirect arguments and the instance slots of each bucket. The header and
 // the wanted indices are copied to a readback buffer of the slot, which the CPU reads once the
@@ -371,6 +373,7 @@ struct ClusterCutConstants
     listCapacity: u32
     bucketTable:  u32     // Word of the views where the bucket table starts.
     resetWords:   u32     // Words the reset zeroes.
+    meshRecords:  u32     // Word of the cut buffer where the mesh task arguments of the buckets start.
 }
 
 impl GpuClusterCut
@@ -380,6 +383,9 @@ impl GpuClusterCut
 
     // Words of the indexed indirect arguments of one draw.
     const ArgumentWords = 5_u32
+
+    // Words of the arguments of a mesh task draw.
+    const MeshTaskWords = 3_u32
 
     const GroupSize = 64_u32
 
@@ -422,9 +428,11 @@ impl GpuClusterCut
             frame.viewData = Swag.makeSlice(cast([*] u32, bytes.buffer), capacity)
         }
 
-        // The counts of the buckets follow the wanted indices; the reset zeroes both.
+        // The counts of the buckets follow the wanted indices, then the arguments of their mesh
+        // task draws; the reset zeroes them all.
         let counts  = cast(u64, HeaderWords) + views.count
-        var refine  = counts + buckets.count
+        let meshes  = counts + buckets.count
+        var refine  = meshes + buckets.count * MeshTaskWords
         var pairs   = 0_u64
         let records = Swag.makeSlice(cast([*] ClusterCutView, frame.viewData.buffer), views.count)
         for view, index in views
@@ -442,7 +450,8 @@ impl GpuClusterCut
         var words = refine + pairs * 2
         for ref bucket, index in buckets
         {
-            bucket.count    = cast(u32, counts + index)
+            bucket.count      = cast(u32, counts + index)
+            bucket.meshRecord = cast(u32, meshes + index * MeshTaskWords)
             bucket.commands = cast(u32, words)
             bucket.slots    = cast(u32, words + cast(u64, bucket.capacity) * ArgumentWords)
             words           += cast(u64, bucket.capacity) * (ArgumentWords + 1)
@@ -489,7 +498,8 @@ impl GpuClusterCut
                       listBase: cast(u32, refine),
                       listCapacity: cast(u32, pairs),
                       bucketTable: cast(u32, viewWords),
-                      resetWords: cast(u32, refine)}
+                      resetWords: cast(u32, refine),
+                      meshRecords: cast(u32, meshes)}
     }
 
     // Records the cut of the current frame, its cut buffer in the `ShaderWrite` state: the reset of
@@ -826,6 +836,15 @@ impl Renderer
                 continue
             }
 
+            // With mesh shaders, the depth prepass and the forward pass draw the bucket through
+            // the task and mesh stages, which read the cut's draws.
+            var meshDepth, meshShading = PipelineCache.Missing
+            if .meshFrame
+            {
+                meshDepth   = try .meshPipelineFor(depth)
+                meshShading = try .meshPipelineFor(shading)
+            }
+
             firsts[run] = cast(u32, buckets.count)
             for chunk in chunks
             {
@@ -833,7 +852,17 @@ impl Renderer
                 buckets.add({capacity: valid ? capacities[run] : 0})
                 if valid
                 {
-                    culling.buckets.add(CullBucket{primitive: head.item.primitive, depth: depth, shading: shading, gbuffer: gbuffer, chunk: chunk})
+                    var meshBuffers: [3] u32
+                    if meshDepth != PipelineCache.Missing
+                    {
+                        let pages = ref .clusterPages.chunks[chunk]
+                        meshBuffers = [try .meshClusters.pageEntry(.device, slot, pages.vertices),
+                                       try .meshClusters.pageEntry(.device, slot, pages.indices),
+                                       try .meshClusters.pageEntry(.device, slot, pages.extras)]
+                    }
+
+                    culling.buckets.add(CullBucket{primitive: head.item.primitive, depth: depth, shading: shading, gbuffer: gbuffer, chunk: chunk,
+                                                   meshDepth: meshDepth, meshShading: meshShading, meshBuffers: meshBuffers})
                 }
             }
         }
@@ -863,8 +892,9 @@ impl Renderer
             let drawn = ref culling.buckets[next]
             drawn.position  = bucket.slots
             drawn.arguments = bucket.commands
-            drawn.count     = bucket.count
-            drawn.capacity  = bucket.capacity
+            drawn.count      = bucket.count
+            drawn.capacity   = bucket.capacity
+            drawn.meshRecord = bucket.meshRecord
             next            += 1
         }
 

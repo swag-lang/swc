@@ -6,6 +6,11 @@
 // the first record of the run and its length. Each task invocation tests one cluster against the
 // frustum and hands its meshlets of at most `MESH_MESHLET_TRIANGLES` triangles to the mesh stage,
 // which fetches their vertices and indices from the storage entries of the cluster's page.
+//
+// A bucket of the GPU cut (Prism.recordCutClusters) draws instead the clusters the cut appended to
+// it: `prismPush.meshCut` is then set, and a cluster's record is made from its indexed arguments
+// and instance slot in the cut buffer and from the chunk of the bucket. The cut has tested its
+// box already.
 
 #define MESH_CLUSTER_TASK 32u
 #define MESH_MESHLET_TRIANGLES 64u
@@ -32,7 +37,37 @@ struct MeshletTasks
 
 taskPayloadSharedEXT MeshletTasks prismMeshlets;
 
+PRISM_BUFFER(MeshCutWords) { uint words[]; } PRISM_BUFFER_INSTANCE(prismMeshCutWords);
+
+// Reports whether the run is a bucket of the GPU cut.
+bool meshCutRun()
+{
+    return prismPush.meshCut.x != 0u;
+}
+
+// Returns how many clusters the run draws.
+uint meshRunLength()
+{
+    if (!meshCutRun())
+        return prismPush.meshClusters.z;
+    return min(prismBuffer(prismMeshCutWords, prismPush.meshClusters.x).words[prismPush.meshClusters.w], prismPush.meshClusters.z);
+}
+
+// Returns the record of cluster `record`: of the frame's table, or the position of a draw in a
+// bucket of the GPU cut.
 MeshClusterRecord meshCluster(uint record)
 {
-    return prismBuffer(prismMeshClusters, prismPush.meshClusters.x).records[record];
+    if (!meshCutRun())
+        return prismBuffer(prismMeshClusters, prismPush.meshClusters.x).records[record];
+
+    uint arguments = prismPush.meshClusters.y + record * 5u;
+    MeshClusterRecord cluster;
+    cluster.buffers = uvec4(prismBuffer(prismMeshCutWords, prismPush.meshClusters.x).words[prismPush.drawIndex + record], prismPush.meshCut.xyz);
+    cluster.range   = uvec4(prismBuffer(prismMeshCutWords, prismPush.meshClusters.x).words[arguments + 2u],
+                            prismBuffer(prismMeshCutWords, prismPush.meshClusters.x).words[arguments] / 3u,
+                            prismPush.meshCut.w,
+                            0u);
+    cluster.center  = vec4(0.0);
+    cluster.extent  = vec4(-1.0);
+    return cluster;
 }

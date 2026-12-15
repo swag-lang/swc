@@ -69,7 +69,8 @@ PRISM_PUSH_CONSTANTS
     uvec4 visibilityRaster;  // Buffer table entries of the 64-bit visibility buffer, zero without software rasterization, and of its chunks, then its width and an unused word.
 #endif
 #ifdef PRISM_MESH_PUSH
-    uvec4 meshClusters;      // Buffer table entry of the frame's clusters, first record of the run, its length, then an unused word (Prism.MeshForwardConstants).
+    uvec4 meshClusters;      // Buffer table entry of the frame's clusters, first record of the run, its length, then an unused word (Prism.MeshForwardConstants); for a bucket of the GPU cut, the entry of the cut buffer, the word of its indexed arguments, its capacity and the word of its count.
+    uvec4 meshCut;           // For a bucket of the GPU cut, the storage entries of its chunk's vertices, indices and extras, then the floats per vertex of the extras; zero otherwise.
 #endif
 } prismPush;
 #define PRISM_PUSH_DECLARED 1

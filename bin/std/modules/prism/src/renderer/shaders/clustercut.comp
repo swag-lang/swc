@@ -28,7 +28,8 @@
 // drawn list as (view, cluster) pairs, or, for a view that draws, to the indexed indirect draws of
 // the bucket of the cluster's chunk of the page pool, with the instance slot of each: the draw of
 // entry `e` reads its instance at `e`, its first instance. Lists fill in the order of the GPU's
-// atomics.
+// atomics. Each bucket also has the arguments of one mesh task draw, which the task stage of the
+// forward cluster path reads (Prism.MeshClusterTable): one task workgroup per 32 of its draws.
 //
 // The arithmetic is `precise` and in the order of the CPU code, so that no multiply fuses with an
 // add and the cut is the CPU's wherever the device rounds division and square roots correctly.
@@ -45,7 +46,8 @@ PRISM_PUSH_CONSTANTS
     uint listBase;     // Word of the output where the drawn list starts.
     uint listCapacity; // Pairs the drawn list holds.
     uint bucketTable;  // Word of the views where the bucket table starts: count, arguments, slots and capacity of each bucket.
-    uint resetWords;   // Words the reset zeroes: the header, the wanted indices and the bucket counts.
+    uint resetWords;   // Words the reset zeroes: the header, the wanted indices, the bucket counts and their mesh task arguments.
+    uint meshRecords;  // Word of the output where the mesh task arguments of each bucket start, three words each.
 } push;
 
 PRISM_BUFFER(ClusterCutWords) { uint words[]; } PRISM_BUFFER_INSTANCE(prismClusterCutWords);
@@ -405,6 +407,15 @@ void main()
                 WORD(push.outputs, arguments + 3u) = 0u;
                 WORD(push.outputs, arguments + 4u) = draw;
                 WORD(push.outputs, WORD(push.views, bucket + 2u) + draw) = viewSlot;
+
+                // The first draw of each run of 32 adds a task workgroup.
+                if (draw % 32u == 0u)
+                {
+                    uint record = push.meshRecords + (viewBucket + chunk) * 3u;
+                    atomicMax(WORD(push.outputs, record), draw / 32u + 1u);
+                    WORD(push.outputs, record + 1u) = 1u;
+                    WORD(push.outputs, record + 2u) = 1u;
+                }
             }
         }
         else if (drawn && (viewFlags & MeasureFlag) == 0u)

@@ -9,6 +9,9 @@ tools/setup.sh text eol=lf
 tools/package-linux.py text eol=lf
 tools/benchmarks/serialization-benchmark/native/*.sh text eol=lf
 
+# Keep published notice hashes identical on Windows and Linux checkouts.
+bin/published/windows/swagvault-*.md text eol=lf
+
 
 # Test and application fixtures are byte-exact: a test compares their sizes and hashes
 bin/**/datas/** -text !eol

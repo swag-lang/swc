@@ -40,7 +40,7 @@ fi
 
 if [[ $action == install ]]; then
     if [[ -z $compiler ]]; then
-        for candidate in "$checkout/bin/swc" "$checkout/bin/swc.dm" \
+        for candidate in "$library/swc" "$library/published/linux/swc" "$library/swc.dm" \
                          "${SWC_BUILD_DIR:-$checkout/../build}/release/swc" \
                          "${SWC_BUILD_DIR:-$checkout/../build}/devmode/swc.dm"; do
             if [[ -x $candidate ]]; then compiler=$candidate; break; fi

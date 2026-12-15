@@ -8,13 +8,35 @@ const FullScreenVertex = """
     void main() { gl_Position = vec4(vec2((gl_VertexIndex << 1) & 2, gl_VertexIndex & 2) * 2.0 - 1.0, 0.0, 1.0); }
     """
 
-// Copies texel for texel the first level of the texture into the target.
+// Copies texel for texel the first level of the texture its push constants name into the target.
 const FetchFragment = """
     #version 450
-    uniform sampler2D image;
+    PRISM_PUSH_CONSTANTS { uint textureIndex; } source;
     out vec4 fragment;
-    void main() { fragment = texelFetch(image, ivec2(gl_FragCoord.xy), 0); }
+    void main() { fragment = texelFetch(prismTextures2D[source.textureIndex], ivec2(gl_FragCoord.xy), 0); }
     """
+
+// Creates the pipeline that copies a texture into a texture pass.
+func fetchPipeline(gpu: IDevice)->PipelineHandle
+{
+    return expect gpu.createPipeline({shaders: {FullScreenVertex, FetchFragment}, pushConstantBytes: cast(u32, #sizeof(u32)), cullMode: .None, depthTest: false})
+}
+
+// Copies the first level of `texture` into `output` with `pipeline` and reads it back.
+func fetchTexels(gpu: IDevice, pipeline: PipelineHandle, texture, output: TextureHandle)->Pixel.Image
+{
+    let entry = expect gpu.createTextureDescriptor(texture)
+    defer gpu.destroyDescriptor(entry)
+
+    var commands: CommandList
+    commands.beginTexturePass({output}, {})
+    commands.setPipeline(pipeline)
+    commands.setPushConstants(entry.index)
+    commands.draw(3)
+    commands.endPass()
+    discard expect submitList(gpu, ref commands)
+    return expect gpu.readTexture({output})
+}
 
 // Each block format the device samples reads, texel for texel, what Pixel decodes from the same
 // blocks: the FlightHelmet lenses texture transcoded to it, every level uploaded.
@@ -27,8 +49,7 @@ const FetchFragment = """
     let features     = gpu.features()
 
     let bytes    = expect File.readAllBytes(testFixturePath("flighthelmet-lenses-basecolor.ktx2"))
-    let samplerNames: [1] string = ["image"]
-    let pipeline = expect gpu.createPipeline({shaders: {FullScreenVertex, FetchFragment}, samplers: samplerNames, cullMode: .None, depthTest: false})
+    let pipeline = fetchPipeline(gpu)
     defer gpu.destroyPipeline(pipeline)
     let output = expect gpu.createTexture({width: 64, height: 64, format: .Rgba32Float, mipmaps: false, renderable: true}, [])
     defer gpu.destroyTexture(output)
@@ -71,14 +92,7 @@ const FetchFragment = """
         let texture  = expect gpu.createTexture({width: 64, height: 64, format: format, levels: 7}, blocks.toSlice())
         defer gpu.destroyTexture(texture)
 
-        var commands: CommandList
-        commands.beginTexturePass({output}, {})
-        commands.setPipeline(pipeline)
-        commands.setTexture(0, texture)
-        commands.draw(3)
-        commands.endPass()
-        discard expect submitList(gpu, ref commands)
-        let actual = (expect gpu.readTexture({output})).convertedTo(.RGBA8)
+        let actual = fetchTexels(gpu, pipeline, texture, output).convertedTo(.RGBA8)
 
         // ASTC decoders may round its 16-bit interpolation either way to 8 bits.
         for y in 64
@@ -139,8 +153,7 @@ func blocksDds(fourCc: u32, blockSize: u64, dxgi: u32)->Array!{u8}
     let gpu: IDevice = device
     let features     = gpu.features()
 
-    let samplerNames: [1] string = ["image"]
-    let pipeline = expect gpu.createPipeline({shaders: {FullScreenVertex, FetchFragment}, samplers: samplerNames, cullMode: .None, depthTest: false})
+    let pipeline = fetchPipeline(gpu)
     defer gpu.destroyPipeline(pipeline)
     let output = expect gpu.createTexture({width: 16, height: 16, format: .Rgba32Float, mipmaps: false, renderable: true}, [])
     defer gpu.destroyTexture(output)
@@ -163,14 +176,7 @@ func blocksDds(fourCc: u32, blockSize: u64, dxgi: u32)->Array!{u8}
         let texture = expect gpu.createTexture({width: 16, height: 16, format: format, mipmaps: false}, source.data())
         defer gpu.destroyTexture(texture)
 
-        var commands: CommandList
-        commands.beginTexturePass({output}, {})
-        commands.setPipeline(pipeline)
-        commands.setTexture(0, texture)
-        commands.draw(3)
-        commands.endPass()
-        discard expect submitList(gpu, ref commands)
-        let actual   = expect gpu.readTexture({output})
+        let actual   = fetchTexels(gpu, pipeline, texture, output)
         let expected = expect source.decode()
 
         if format == .Bc6hUfloat or format == .Bc6hSfloat
@@ -245,18 +251,10 @@ func blocksDds(fourCc: u32, blockSize: u64, dxgi: u32)->Array!{u8}
     defer gpu.destroyTexture(texture)
     let output = expect gpu.createTexture({width: Width, height: Height, format: .Rgba32Float, mipmaps: false, renderable: true}, [])
     defer gpu.destroyTexture(output)
-    let samplers: [1] string = ["image"]
-    let pipeline = expect gpu.createPipeline({shaders: {FullScreenVertex, FetchFragment}, samplers: samplers, cullMode: .None, depthTest: false})
+    let pipeline = fetchPipeline(gpu)
     defer gpu.destroyPipeline(pipeline)
 
-    var commands: CommandList
-    commands.beginTexturePass({output}, {})
-    commands.setPipeline(pipeline)
-    commands.setTexture(0, texture)
-    commands.draw(3)
-    commands.endPass()
-    discard expect submitList(gpu, ref commands)
-    let actual = (expect gpu.readTexture({output})).convertedTo(.RGBA8)
+    let actual = fetchTexels(gpu, pipeline, texture, output).convertedTo(.RGBA8)
     for y in Height
     {
         for x in Width

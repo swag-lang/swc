@@ -67,7 +67,7 @@ try renderer.renderViews(ref world, views)
 
 Submit producers before views that sample them. For a feed that shows its own monitor, alternate
 two targets so the producer can sample the previous frame. A sampled output is also available
-to custom passes through [[Prism.CommandList.setTexture]].
+to custom passes through a texture table entry, [[Prism.IDevice.createTargetDescriptor]].
 
 ## Streaming across cameras
 

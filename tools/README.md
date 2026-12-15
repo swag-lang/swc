@@ -3,8 +3,8 @@
 Use `tools/tool.py` for repository builds, tests, documentation and host setup. It requires
 Python 3.9 or newer. Run the examples with `python` on Windows and `python3` on Linux.
 
-Run the checkout's own compiler whenever more than one worktree exists. `dm` selects
-`bin\swc.dm.exe`; without it, tools use `bin\swc.exe`. Tool compiler calls detect the available
+Run the checkout's own compiler whenever more than one worktree exists. `dm` selects the local
+DevMode compiler. Tool compiler calls detect the available
 processor count. Pass `--num-cores` to change compiler parallelism. Workspace tests inherit this
 count for their runtime pool and application child compilers. `SWAG_RUNTIME_THREADS` overrides the
 test runtime pool. Other compiled programs manage their own runtime threads.
@@ -32,7 +32,7 @@ The root contains the command runner and its host helpers. Other tools are group
 Generated outputs stay with the module or application that consumes them. Run source generators
 from the repository root unless their usage says otherwise.
 
-For application iteration, use the default `bin\swc.exe` by omitting `dm`. Reserve
+For application iteration, use the default Release compiler by omitting `dm`. Reserve
 `swc.dm.exe` for debugging compiler problems. `-bc` and `--configuration` select the compiled
 program configuration independently.
 
@@ -48,7 +48,8 @@ python3 tools/tool.py examples test gui1
 python3 tools/tool.py tests functional -bc release
 ```
 
-The default compiler is the checkout's `bin/swc[.exe]` or `bin/swc.dm[.exe]` with `dm`.
+Without `dm`, the launcher first uses the locally built `bin/swc[.exe]` when available, then the
+published compiler for the host. `dm` uses the locally built `bin/swc.dm[.exe]`.
 `SWC_COMPILER` and `SWC_DEVMODE_COMPILER` can select an external installation with its runtime.
 These direct commands use normal workspace outputs and caches. Tests detect the available processor
 count; explicit compiler options retain precedence. An existing `SWAG_RUNTIME_THREADS` is preserved.
@@ -696,26 +697,30 @@ consumer. Runner option routing, failure propagation, and fixture ordering are c
 The golden campaign discovers `golden` tags in module case sources under `src/tests/cases/` and skips workspaces
 that declare no golden tests; quoted tags in reference prose do not select a workspace. Its argument forwarding and failure propagation are checked by the Python runner tests.
 
-On Windows, `setup` adds this checkout to the user `PATH` and sets `SWAG_PATH`. Open a new terminal after running it.
+On Windows, `setup` adds the checkout's `bin/` and `bin/published/windows/` to the user `PATH` and
+sets `SWAG_PATH` to `bin/`. Run it again to refresh an existing setup, then open a new terminal.
 
 ## Current Release executables
 
 Compiled Release executables are committed only when the user requests publication. Prompt 1
-publishes them on every run: the Windows and Linux compilers are `bin/swc.exe` and `bin/swc`, and
-each shipped application's runnable Release executable is copied directly into `bin/`, using
-`<technical-stem>.exe` for Windows and `<technical-stem>` for Linux. Prefix required app-specific
-sidecars with the technical stem. Preserve required runtime sidecars. Do not copy build metadata,
+publishes them under `bin/published/windows/` and `bin/published/linux/`. Each platform directory
+contains its compiler, the runnable application executables and their required sidecars. Use `.exe`
+on Windows and extensionless names on Linux. Prefix required app-specific sidecars with the
+technical stem. The published compilers find `bin/runtime` and `bin/std` in their own checkout.
+Do not copy build metadata,
 caches, test executables, PDB files or installer archives. Build both hosts
 from the same committed source revision, then commit the complete compiler-and-app artifact set in
 one commit after both platforms are ready. Never publish only one platform. If a later source fix
 changes compiler or app outputs, rebuild the affected outputs on both hosts before publishing the
 replacement set together. These are repository working artifacts, not official application release
-archives. Include `bin/release-manifest.json` with the validated source revision,
-`SWC_BUILD_NUM`, and the size and SHA-256 of every published executable and required sidecar.
+archives. Include `bin/published/release-manifest.json` with the validated source revision,
+`SWC_BUILD_NUM`, and the checkout-relative path, size and SHA-256 of every published executable
+and required sidecar.
 
 On Linux, `python3 tools/tool.py setup --status` reports whether the current Bash or Zsh profile has a setup
-block. Build the compiler first, then run `python3 tools/tool.py setup --install --compiler /absolute/path/to/swc`
-or pass a `swc.dm` binary. The script updates only its marked block in `~/.bashrc` or `~/.zshrc`,
+block. Run `python3 tools/tool.py setup --install` to select this checkout's compiler, including
+the published compiler when available. Use `--compiler /absolute/path/to/swc` or pass a `swc.dm`
+binary to select a specific build. The script updates only its marked block in `~/.bashrc` or `~/.zshrc`,
 and `python3 tools/tool.py setup --remove` removes it. Open a new shell after either change. The compiler path
 and this checkout's `bin/` directory are refreshed when setup is rerun after moving the checkout.
 These shells do not execute `.swgs` files directly; run `swc file.swgs` or `swc.dm file.swgs`.

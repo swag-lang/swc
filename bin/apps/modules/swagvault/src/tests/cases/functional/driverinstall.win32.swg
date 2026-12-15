@@ -3,6 +3,32 @@
 
 using Core, Gui
 
+// Repository builds prefix both WinFsp sidecars, while the installer uses their native names.
+#test
+{
+    let directory = Testing.tempFilePath("vault-portable-sidecars-", "")
+    expect Directory.create(directory)
+    defer discard catch Directory.delete(directory, recurse: true)
+
+    let dll             = Path.combine(directory, "winfsp-x64.dll")
+    let driver          = Path.combine(directory, "winfsp-x64.sys")
+    let publishedDll    = Path.combine(directory, "swagvault-winfsp-x64.dll")
+    let publishedDriver = Path.combine(directory, "swagvault-winfsp-x64.sys")
+    expect File.writeAllText(dll, "local")
+    expect File.writeAllText(publishedDriver, "published")
+    var incomplete: Swag.Error
+    discard catch WinFsp.portableRuntimePaths(directory) into incomplete
+    Swag.require(incomplete.value() != null)
+
+    expect File.writeAllText(publishedDll, "published")
+    let published = expect WinFsp.portableRuntimePaths(directory)
+    Swag.require(published.dll == publishedDll and published.driver == publishedDriver)
+
+    expect File.writeAllText(driver, "local")
+    let local = expect WinFsp.portableRuntimePaths(directory)
+    Swag.require(local.dll == dll and local.driver == driver)
+}
+
 // The installer receives a native Windows path even when the executable path uses slashes.
 #test
 {

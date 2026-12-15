@@ -50,6 +50,8 @@ impl Scene
     // level. Blocks with identical ordered mesh indices and bitwise identical local
     // transforms can share a proxy mesh. Each node keeps its own origin and children.
     // Only occupied nodes are visited, even across gaps spanning billions of cells.
+    // Each source primitive is decoded and simplified at most once per call, even
+    // when its placements differ across blocks.
     //
     // Fails with BadParameterError for empty input, repeated or misaligned origins,
     // mixed levels, levels above 30 or an exhausted mesh index range. Geometry settings
@@ -92,7 +94,7 @@ impl Scene
         // Keep only a representative parent index per layout. Reconstruct its
         // local transforms on a hash hit to verify equality without retaining a
         // second copy of the entire level. Collisions can only miss a reuse.
-        var generated: Array!{Mesh}
+        var build: HlodBuild
         var layouts: HashTable!{u64, u64}
         var placements, candidate: Array!{StreamCellPlacement}
         for index in parents.count
@@ -116,19 +118,20 @@ impl Scene
                 layouts.add(key, index)
             }
 
-            if .meshes.count + generated.count >= NoMesh
+            if .meshes.count + build.groups >= NoMesh
             {
                 fail Errors.BadParameterError{"too many HLOD meshes"}
             }
 
-            let mesh = cast(u32, .meshes.count + generated.count)
-            generated.add(try .buildHlod(placements.toSlice(), ratio, maxError))
+            let mesh = cast(u32, .meshes.count + build.groups)
+            try build.addGroup(.meshes.count, placements.toSlice())
             parents[index].placements.add(StreamCellPlacement{mesh, Matrix4x4.createIdentity()})
         }
 
-        for ref mesh in generated
+        var generated = try build.finish(me, ratio, maxError)
+        for ref output in generated
         {
-            .meshes.add(#move deref mesh)
+            .meshes.add(#move output.mesh)
         }
 
         return parents

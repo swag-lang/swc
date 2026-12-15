@@ -73,3 +73,39 @@ using Core, Core.Math
     let size = mesh.primitives[0].bounds().size()
     Swag.require(size.x == 63 * 128 + 2 and size.z == 63 * 128)
 }
+
+// Distinct layouts prevent whole-block sharing. Every block places the same
+// deferred source at a different local height and needs its own transformed copy.
+#[Swag.TestTag("stress")]
+#test
+{
+    var files = documentFiles()
+    let path = writeSpheresDocument(ref files, 2, 2)
+    var scene = expect Scene.load(path.toString(), {deferMeshBuffers: true})
+    var leaves: Array!{HlodCell}
+    for index in 256
+    {
+        var leaf = HlodCell{WorldCell{cast(s32, index * 2), 0}}
+        let transform = Matrix4x4.createTranslation({0, cast(f32, index) * 0.25, 0})
+        leaf.placements.add(StreamCellPlacement{1, transform})
+        leaves.add(#move leaf)
+    }
+
+    let blocks = expect scene.buildHlodLevel(leaves.toSlice(), 128)
+    Swag.require(blocks.count == 256 and scene.meshes.count == 258)
+    Swag.require(scene.meshes[1].primitives[0].positions.isEmpty())
+    let first = ref scene.meshes[2].primitives[0]
+    Swag.require(first.indices.count > 0 and first.indices.count * 4 <= scene.meshes[1].primitives[0].deferred.indexCount)
+    for ref block, index in blocks
+    {
+        let mesh = block.placements[0].mesh
+        Swag.require(mesh == index + 2)
+        let part = ref scene.meshes[mesh].primitives[0]
+        Swag.require(part.indices.toSlice() == first.indices.toSlice())
+        Swag.require(part.positions.count == first.positions.count)
+        for position, vertex in part.positions
+        {
+            Swag.require(position.y == first.positions[vertex].y + cast(f32, index) * 0.25)
+        }
+    }
+}

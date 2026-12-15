@@ -251,3 +251,15 @@ pack reads and graphics pipeline creation are outside the measurement.
   The same approach did not improve cluster publication, which retains its
   existing buffers. A functional test compares the full record against
   manually gathered streams with UVs and colors. All mesh hashes matched.
+
+## Reusing position groups
+
+- Group positions before welding attributes. When every position is unique,
+  the original indices already describe the welded mesh. Groups with seams
+  compare the source streams via local vertex IDs instead of copying streams.
+  On the waves (11 runs), classic levels measured 336.66 versus 376.76 ms
+  and hierarchy building 265.38 versus 270.01 ms. Classic timings varied
+  substantially, and the smaller hierarchy difference is inconclusive.
+- The regression case checks matching and differing UVs on duplicate
+  positions, with local and global vertex orders reversed. All three mesh
+  fingerprints remained unchanged.

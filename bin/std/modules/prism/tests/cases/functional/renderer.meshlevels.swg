@@ -263,3 +263,38 @@ func streamedMesh(renderer: *Renderer, index: u32)->*StreamedMesh => ref (unwrap
     encodeGeometry(ref actual, head, streams.view(Local), Used)
     Swag.require(actual.toSlice() == expected.toSlice())
 }
+
+// Two source vertices share a position and all base attributes. Weld them
+// only if the extra stream also matches, keeping the first local index.
+#test
+{
+    let shape = spherePrimitive(0)
+    var streams = GeometryStreams.build(ref shape)
+    streams.vertices[9] = streams.vertices[3]
+    streams.extraSets = 1
+    streams.extras.resize(streams.vertices.count * 2)
+    var positions: Array!{Vector3}
+    for vertex in streams.vertices
+    {
+        positions.add(vertex.position)
+    }
+
+    const Full: [6] u32 = [9, 5, 7, 3, 7, 1]
+    const Map: [5] u32 = [9, 5, 7, 3, 1]
+    const Local: [6] u32 = [0, 1, 2, 3, 2, 4]
+    var subset: Array!{Vector3}
+    for vertex in Map
+    {
+        subset.add(positions[vertex])
+    }
+
+    for variant in 2
+    {
+        streams.extras[9 * 2 + 1] = cast(f32, variant)
+        let full = weldedSimplifier(positions.toSlice(), streams.view(Full), [])
+        let page = weldedSimplifier(subset.toSlice(), streams.view(Local), [], Map)
+        Swag.require(full.triangles().count == 6 and page.triangles().count == 6)
+        Swag.require(full.triangles()[0] == (variant ? 9 : 3))
+        Swag.require(page.triangles()[3] == (variant ? 3 : 0))
+    }
+}

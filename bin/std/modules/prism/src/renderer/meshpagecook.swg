@@ -328,8 +328,6 @@ namespace MeshPageCook
     private func simplifyGroup(source: GeometryView, clusters: [..] const ClusterBuild, set: [..] const u32, owners: [..] const u32, canonical: [..] const u32, maxError: f32)->GroupBuild
     {
         var result:    #returntype
-        var streams = GeometryStreams{extraSets: source.extraSets, hasColors: source.hasColors, flatNormals: source.flatNormals}
-        let stride  = source.extras.count / source.vertices.count
         var local:     HashTable!{u32, u32}
         var vertexOf:  Array!{u32}
         var indices:   Array!{u32}
@@ -342,8 +340,6 @@ namespace MeshPageCook
                 let found = local.findOrAdd(vertex)
                 if not found.value
                 {
-                    streams.vertices.add(source.vertices[vertex])
-                    streams.extras.add(source.extras[vertex * stride until (vertex + 1) * stride])
                     positions.add(source.vertices[vertex].position)
                     locked.add(owners[canonical[vertex]] == SharedPosition)
                     vertexOf.add(vertex)
@@ -354,8 +350,9 @@ namespace MeshPageCook
             }
         }
 
-        let welded     = weldedIndices(streams, indices.toSlice(), stride)
-        var simplifier = MeshSimplifier.createLocked(positions.toSlice(), welded.toSlice(), locked.toSlice())
+        var view = source
+        view.indices = indices.toSlice()
+        var simplifier = weldedSimplifier(positions.toSlice(), view, locked.toSlice(), vertexOf.toSlice())
         discard simplifier.reduce(indices.count / 6 * 3, maxError)
         let reduced = simplifier.triangles()
         if not reduced.count or cast(f32, reduced.count) > cast(f32, indices.count) * MeshCook.LevelShare

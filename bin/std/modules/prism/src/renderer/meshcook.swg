@@ -144,7 +144,6 @@ impl MeshCook
     func cookLevels(head: StreamedGeometry, streams: GeometryStreams, sourceIndices: [..] const u32, radius: f32, locked: [..] const bool)->CookedMesh
     {
         var result: #returntype
-        let extraStride = streams.vertices.count ? streams.extras.count / streams.vertices.count : 0
         var level0: Array!{u8}
         encodeGeometry(ref level0, head, streams.view(sourceIndices))
         result.levels.add(#move level0)
@@ -155,9 +154,6 @@ impl MeshCook
             return result
         }
 
-        // Vertices that differ in nothing are one vertex for the simplifier, so that only true
-        // seams lock it.
-        let welded = weldedIndices(streams, sourceIndices, extraStride)
         var positions: Array!{Vector3}
         positions.resize(streams.vertices.count)
         for vertex, index in streams.vertices
@@ -166,7 +162,7 @@ impl MeshCook
         }
 
         let maxError   = radius * MaxRelativeError
-        var simplifier = MeshSimplifier.createLocked(positions.toSlice(), welded.toSlice(), locked)
+        var simplifier = weldedSimplifier(positions.toSlice(), streams.view(sourceIndices), locked)
         var previous   = originalCount
         while result.levels.count < MaxLevels
         {
@@ -241,22 +237,40 @@ func geometryHead(primitive: *const Primitive, streams: GeometryStreams)->Stream
     return result
 }
 
-// Returns `indices` where each vertex is replaced by the first vertex of `streams` equal to it in
-// every attribute.
-func weldedIndices(streams: GeometryStreams, indices: [..] const u32, extraStride: u64)->Array!{u32}
+// Only vertices sharing a position can match in every attribute. Reuse
+// the simplifier's position groups and skip welding on unique geometry.
+// For page groups, vertexOf maps the local positions back to the source.
+func weldedSimplifier(positions: [..] const Vector3, streams: GeometryView, locked: [..] const bool, vertexOf: [..] const u32 = [])->MeshSimplifier
 {
-    let count = streams.vertices.count
+    var mesh = MeshSimplifier.withPositions(positions)
+    for first, vertex in mesh.canonical where first != vertex
+    {
+        let welded = weldedIndices(streams, vertexOf)
+        mesh.initTriangles(welded.toSlice(), locked)
+        return mesh
+    }
+
+    mesh.initTriangles(streams.indices, locked)
+    return mesh
+}
+
+func weldedIndices(streams: GeometryView, vertexOf: [..] const u32)->Array!{u32}
+{
+    let count = vertexOf.count ? vertexOf.count : streams.vertices.count
+    let extraStride = streams.extras.count / streams.vertices.count
+    let indices = streams.indices
     var first: HashTable!{u64, u32}
     var remap: Array!{u32}
     first.reserve(count * 2)
     remap.resize(count)
     for vertex in count
     {
-        let attributes = Swag.makeSlice(cast([*] const u8, ref streams.vertices[vertex]), #sizeof(Vertex))
+        let source = vertexOf.count ? vertexOf[vertex] : cast(u32, vertex)
+        let attributes = Swag.makeSlice(cast([*] const u8, ref streams.vertices[source]), #sizeof(Vertex))
         var hash       = Hash.xxHash64(attributes)
         if extraStride
         {
-            let extras = Swag.makeSlice(cast([*] const u8, ref streams.extras[vertex * extraStride]), extraStride * #sizeof(f32))
+            let extras = Swag.makeSlice(cast([*] const u8, ref streams.extras[source * extraStride]), extraStride * #sizeof(f32))
             hash = Hash.xxHash64(extras, hash)
         }
 
@@ -266,9 +280,14 @@ func weldedIndices(streams: GeometryStreams, indices: [..] const u32, extraStrid
         {
             found.value = cast(u32, vertex + 1)
         }
-        else if sameVertex(streams, found.value - 1, cast(u32, vertex), extraStride)
+        else
         {
-            remap[vertex] = found.value - 1
+            let firstIndex = found.value - 1
+            let previous = vertexOf.count ? vertexOf[firstIndex] : firstIndex
+            if sameVertex(streams, previous, source, extraStride)
+            {
+                remap[vertex] = firstIndex
+            }
         }
     }
 
@@ -283,7 +302,7 @@ func weldedIndices(streams: GeometryStreams, indices: [..] const u32, extraStrid
 }
 
 // Reports whether vertices `a` and `b` of `streams` hold the same bytes in both streams.
-func sameVertex(streams: GeometryStreams, a, b: u32, extraStride: u64)->bool
+func sameVertex(streams: GeometryView, a, b: u32, extraStride: u64)->bool
 {
     if Memory.compare(ref streams.vertices[a], ref streams.vertices[b], #sizeof(Vertex)) != 0
     {

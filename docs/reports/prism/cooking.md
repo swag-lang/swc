@@ -195,3 +195,17 @@ pack reads and graphics pipeline creation are outside the measurement.
   323.90 to 279.02 ms for the hierarchy. Packing, whose code did not
   change, varied widely (43 to 151 ms overall) with medians of 63.52 and
   82.66 ms. The combined median is computed from each run's total.
+
+## Multipart pack assembly
+
+- Reserving storage for all parts before copying reduced the median for
+  ten calls to `writeDag` with fresh writers from 137.03 to 109.43 ms
+  (six samples per version, excluding compression). A regression test
+  checks boundaries and readback after 17 overlapping input slices are
+  copied and their backing storage is reused.
+- In a final series with all six changes, the same mesh benchmark measured
+  739.59 ms total versus the 832.52 ms baseline (11.2% lower). The separate
+  warm medians were 391.46 ms for levels, 281.35 ms for hierarchy and
+  59.94 ms for packing. Individual stages varied between runs. The difference
+  from the previous series cannot be attributed solely to preallocation.
+  All nine runs retained the original three hashes, including the 15,388,692-byte pack.

@@ -19,7 +19,7 @@ struct ClusterCutView
     refine: u32     // Word of the cut buffer where the value of each group goes, then whether the resident cut refines it; set by [[GpuClusterCut.prepare]].
     bucket: u32     // With `Draw`, the bucket of the instance's primitive and mirroring for the first chunk of the page pool.
     slot:   u32     // With `Draw`, the instance slot the draws place.
-    unused: u32
+    demand: u32     // Word of the cut buffer where the demand of each cluster of its mesh goes, `NoDemand` for none; set by [[GpuClusterCut.prepare]].
 }
 
 #assert(#sizeof(ClusterCutView) == 56 * #sizeof(u32))
@@ -30,6 +30,9 @@ impl ClusterCutView
     const Resident = 2_u32     // The view draws the cut of the resident pages.
     const Draw     = 4_u32     // The clusters drawn go to the indirect draws of the buckets, not to the drawn list.
     const Measure  = 8_u32     // The view only counts its wanted indices: it lists no cluster.
+
+    // Marks a view that asks for no cluster.
+    const NoDemand = Swag.U32.Max
 
     // Returns the record of `view` for the hierarchy of mesh `mesh`.
     func of(view: MeshClusterView, mesh: u32)->ClusterCutView
@@ -318,17 +321,19 @@ struct ClusterCutBucket
 }
 
 // The cut of cluster hierarchies on the GPU for the frames of one view (std.prism.012): the rule
-// of [[MeshClusterDag.cut]] and [[MeshClusterDag.drawn]] for every instance and view of a frame in
-// one compute dispatch, `shaders/clustercut.comp`, over the tables of [[ClusterCutTables]].
+// of [[MeshClusterDag.cut]], [[MeshClusterDag.drawn]] and [[MeshClusterDag.demand]] for every
+// instance and view of a frame in one compute dispatch, `shaders/clustercut.comp`, over the tables
+// of [[ClusterCutTables]].
 //
 // Each frame slot has the views of its frame and the table of its buckets, written by the CPU in
 // upload memory, and a cut buffer in device memory: the length of the drawn list and spare words,
-// the indices of the wanted cut of each view, the count of draws of each bucket, the arguments of
-// the mesh task draw of each bucket (a task workgroup per 32 draws), the value of each
-// group for each view then whether its resident cut refines it, the drawn list, a pair (view, cluster) per cluster a view without `Draw`
-// draws, then the indexed indirect arguments and the instance slots of each bucket. The header and
-// the wanted indices are copied to a readback buffer of the slot, which the CPU reads once the
-// slot's work completes ([[GpuClusterCut.feedback]]).
+// the indices of the wanted cut of each view, the demand of each cluster of every mesh when a
+// resident view asks for clusters, the count of draws of each bucket, the arguments of the mesh
+// task draw of each bucket (a task workgroup per 32 draws), the value of each group for
+// each view then whether its resident cut refines it, the drawn list, a pair (view, cluster) per
+// cluster a view without `Draw` draws, then the indexed indirect arguments and the instance slots
+// of each bucket. The header, the wanted indices and the demand are copied to a readback buffer of
+// the slot, which the CPU reads once the slot's work completes ([[GpuClusterCut.feedback]]).
 struct GpuClusterCut
 {
     frames:    Array!{ClusterCutFrame}     // One per frame slot.
@@ -350,6 +355,8 @@ struct ClusterCutFrame
     readbackData:     [..] const u32 = []
     readbackCapacity: u64     // Words.
     feedbackViews:    u32     // Views of the last frame recorded in the slot.
+    feedbackDemand:   u32     // Words of the demand of that frame, after the wanted indices.
+    demandRevision:   u64     // Revision of the tables whose clusters that demand counts.
     pending:          Array!{ClusterGateEntry}     // What that frame decides from its wanted indices.
 }
 
@@ -390,7 +397,9 @@ impl GpuClusterCut
     const GroupSize = 64_u32
 
     // Returns the readback of the last frame recorded in slot `slot`, whose work is complete: the
-    // header, then the wanted indices of each of its views.
+    // header, the wanted indices of each of its views, then the demand of each cluster of every
+    // mesh of the tables, when a view asked for clusters: zero for a cluster no view needs, the
+    // largest value of its group across the views that need it otherwise, as the bits of an `f32`.
     mtd feedback(device: IDevice, slot: u32)->[..] const u32 fail
     {
         if slot >= .frames.count or not .frames[slot].feedbackViews
@@ -399,7 +408,7 @@ impl GpuClusterCut
         }
 
         let frame = ref .frames[slot]
-        let words = cast(u64, HeaderWords) + frame.feedbackViews
+        let words = cast(u64, HeaderWords) + frame.feedbackViews + frame.feedbackDemand
         try device.invalidateBuffer(frame.readback, 0, words * #sizeof(u32))
         return frame.readbackData[0 until words]
     }
@@ -428,9 +437,24 @@ impl GpuClusterCut
             frame.viewData = Swag.makeSlice(cast([*] u32, bytes.buffer), capacity)
         }
 
-        // The counts of the buckets follow the wanted indices, then the arguments of their mesh
-        // task draws; the reset zeroes them all.
-        let counts  = cast(u64, HeaderWords) + views.count
+        // The demand of the clusters of every mesh follows the wanted indices, when a view asks
+        // for clusters, then the counts of the buckets and the arguments of their mesh task
+        // draws; the reset zeroes them all.
+        var demands = 0_u64
+        var bases: Array!{u32}
+        for view in views where (view.flags & ClusterCutView.Resident) and not (view.flags & ClusterCutView.Measure)
+        {
+            for mesh in tables.meshes
+            {
+                bases.add(cast(u32, demands))
+                demands += mesh.clusterCount
+            }
+
+            break
+        }
+
+        let wanted  = cast(u64, HeaderWords) + views.count
+        let counts  = wanted + demands
         let meshes  = counts + buckets.count
         var refine  = meshes + buckets.count * MeshTaskWords
         var pairs   = 0_u64
@@ -440,7 +464,15 @@ impl GpuClusterCut
             let mesh = tables.meshes[view.mesh]
             records[index]        = view
             records[index].refine = cast(u32, refine)
-            refine                += cast(u64, mesh.groupCount) * 2
+            records[index].demand = ClusterCutView.NoDemand
+            if demands and
+               (view.flags & ClusterCutView.Resident) and
+               not (view.flags & ClusterCutView.Measure)
+            {
+                records[index].demand = cast(u32, wanted + bases[view.mesh])
+            }
+
+            refine += cast(u64, mesh.groupCount) * 2
             if not (view.flags & (ClusterCutView.Draw | ClusterCutView.Measure))
             {
                 pairs += mesh.clusterCount
@@ -452,9 +484,9 @@ impl GpuClusterCut
         {
             bucket.count      = cast(u32, counts + index)
             bucket.meshRecord = cast(u32, meshes + index * MeshTaskWords)
-            bucket.commands = cast(u32, words)
-            bucket.slots    = cast(u32, words + cast(u64, bucket.capacity) * ArgumentWords)
-            words           += cast(u64, bucket.capacity) * (ArgumentWords + 1)
+            bucket.commands   = cast(u32, words)
+            bucket.slots      = cast(u32, words + cast(u64, bucket.capacity) * ArgumentWords)
+            words             += cast(u64, bucket.capacity) * (ArgumentWords + 1)
             let at = viewWords + index * 4
             frame.viewData[at]     = bucket.count
             frame.viewData[at + 1] = bucket.commands
@@ -487,24 +519,26 @@ impl GpuClusterCut
         }
 
         try tables.preparePipelines(device)
-        .pipelines = tables.pipelines
-        .current   = slot
-        frame.feedbackViews = cast(u32, views.count)
-        .constants = {tables: tables.tables.descriptor.index,
-                      residency: tables.residency.descriptor.index,
-                      views: frame.viewsDescriptor.index,
-                      output: frame.outputDescriptor.index,
-                      viewCount: cast(u32, views.count),
-                      listBase: cast(u32, refine),
-                      listCapacity: cast(u32, pairs),
-                      bucketTable: cast(u32, viewWords),
-                      resetWords: cast(u32, refine),
-                      meshRecords: cast(u32, meshes)}
+        .pipelines           = tables.pipelines
+        .current             = slot
+        frame.feedbackViews  = cast(u32, views.count)
+        frame.feedbackDemand = cast(u32, demands)
+        frame.demandRevision = tables.revision
+        .constants           = {tables: tables.tables.descriptor.index,
+                                residency: tables.residency.descriptor.index,
+                                views: frame.viewsDescriptor.index,
+                                output: frame.outputDescriptor.index,
+                                viewCount: cast(u32, views.count),
+                                listBase: cast(u32, refine),
+                                listCapacity: cast(u32, pairs),
+                                bucketTable: cast(u32, viewWords),
+                                resetWords: cast(u32, refine),
+                                 meshRecords: cast(u32, meshes)}
     }
 
     // Records the cut of the current frame, its cut buffer in the `ShaderWrite` state: the reset of
-    // its counters, the cut, one workgroup per view, then the copy of the wanted indices to the
-    // readback buffer of the slot. The cut buffer is left in the `ShaderWrite` state.
+    // its counters, the cut, one workgroup per view, then the copy of the wanted indices and the
+    // demand to the readback buffer of the slot. The cut buffer is left in the `ShaderWrite` state.
     mtd const record(commands: *CommandList)
     {
         if not .constants.viewCount
@@ -526,7 +560,7 @@ impl GpuClusterCut
         commands.dispatch(.constants.viewCount)
 
         commands.barrier(Barrier.ofBuffer(frame.output, .ShaderWrite, .CopySource))
-        commands.copyBuffer(frame.output, 0, frame.readback, 0, (cast(u64, HeaderWords) + .constants.viewCount) * #sizeof(u32))
+        commands.copyBuffer(frame.output, 0, frame.readback, 0, (cast(u64, HeaderWords) + .constants.viewCount + frame.feedbackDemand) * #sizeof(u32))
         commands.barrier(Barrier.ofBuffer(frame.output, .CopySource, .ShaderWrite))
     }
 
@@ -637,8 +671,13 @@ impl IRenderPass for ClusterCutPass
 // the indices of the classic level within the same error. The GPU counts those indices, and the
 // CPU reads them back once the frame slot completes: the decision of a frame comes from an earlier
 // frame of the same view, and an instance not yet measured draws clusters. An instance that keeps
-// its classic level is still measured each frame. The pages the camera asks for are still
-// measured on the CPU, and shadow casters still cut on the CPU.
+// its classic level is still measured each frame.
+//
+// The clusters a view that draws needs to stream come from the GPU too: the cut raises each
+// cluster [[MeshClusterDag.demand]] lists to the value of its group, across the views, and the CPU
+// adds what it reads back to the plan that follows ([[MeshStreaming.cutClusters]]) instead of
+// measuring those draws, a few frames late. Draws the cut only measures, deformed instances and
+// shadow casters are still measured, and cut, on the CPU.
 impl Renderer
 {
     // Reports whether the pages of cluster hierarchies go to the page pool, which the GPU's cut
@@ -770,12 +809,19 @@ impl Renderer
         let words   = try cut.feedback(.device, slot)
         if slot < cut.frames.count
         {
-            let pending = ref cut.frames[slot].pending
-            if words.count == GpuClusterCut.HeaderWords + pending.count
+            let frame   = ref cut.frames[slot]
+            let pending = ref frame.pending
+            let demand  = GpuClusterCut.HeaderWords + pending.count
+            if words.count == demand + frame.feedbackDemand
             {
                 for entry, index in pending
                 {
                     culling.gate.add(entry.draw, words[GpuClusterCut.HeaderWords + index] <= entry.limit)
+                }
+
+                if frame.feedbackDemand and frame.demandRevision == .clusterTables.revision
+                {
+                    .readClusterDemand(words[demand until words.count])
                 }
             }
 
@@ -783,6 +829,7 @@ impl Renderer
         }
 
         culling.clusters = false
+        culling.demanding.clear()
         defer
         {
             culling.clusterViews.clear()
@@ -898,13 +945,46 @@ impl Renderer
             next            += 1
         }
 
+        // The clusters the views that draw need stream from what the GPU reads back; the CPU no
+        // longer measures them ([[measureMeshDemand]]).
         let pending = ref cut.frames[slot].pending
-        for entry in culling.clusterItems
+        for entry, index in culling.clusterItems
         {
             pending.add({entry.item.id(), entry.limit})
+            if culling.clusterViews[index].flags & ClusterCutView.Draw
+            {
+                culling.demanding.add(entry.item.id(), true)
+            }
         }
 
         culling.clusters = true
+    }
+
+    // Adds to the demand of the next plan the clusters a frame's cuts needed, `words` holding the
+    // value each needs for every cluster of every mesh of the tables, in order
+    // ([[GpuClusterCut.feedback]]), as [[measureMeshClusters]] would for the same views.
+    mtd readClusterDemand(words: [..] const u32)
+    {
+        let streaming = .meshStreaming
+        if not streaming or
+           .clusterTables.revision != streaming.clusterRevision or
+           .clusterTables.meshes.count != streaming.meshes.count
+        {
+            return
+        }
+
+        var base = 0_u64
+        for mesh, number in .clusterTables.meshes
+        {
+            let streamed = ref streaming.meshes[number]
+            for cluster in mesh.clusterCount where words[base + cluster]
+            {
+                let value = cast #bit (f32, words[base + cluster])
+                streaming.cutClusters.add({cast(u32, number), cast(u32, cluster), Math.min(value, MeshClusterDag.RootPriority) * streamed.priority})
+            }
+
+            base += mesh.clusterCount
+        }
     }
 
     // Declares the cut of the frame in `graph` before the passes that draw its buckets, and returns

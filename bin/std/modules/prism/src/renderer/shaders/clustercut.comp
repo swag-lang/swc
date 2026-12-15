@@ -79,6 +79,7 @@ const uint ResidentFlag = 2u;
 const uint DrawFlag     = 4u;
 const uint MeasureFlag  = 8u;
 const uint NoChunk      = 0xFFFFFFFFu;
+const uint NoDemand     = 0xFFFFFFFFu;
 
 const float RootPriority = 1e30;
 
@@ -93,6 +94,7 @@ shared uint  viewFlags;
 shared uint  viewRefine;
 shared uint  viewBucket;
 shared uint  viewSlot;
+shared uint  viewDemand;
 shared uint  removedGroups;
 
 // The fields of a mesh header.
@@ -276,6 +278,7 @@ void main()
         viewRefine = WORD(push.views, record + 52u);
         viewBucket = WORD(push.views, record + 53u);
         viewSlot   = WORD(push.views, record + 54u);
+        viewDemand = WORD(push.views, record + 55u);
     }
 
     barrier();
@@ -366,6 +369,49 @@ void main()
             barrier();
             if (done)
                 break;
+        }
+    }
+
+    // The clusters the view needs, as MeshClusterDag.demand lists them, each raised to the value of
+    // its group: every child of the root, and in view, those the wanted cut draws, those the
+    // resident cut draws, and the children of each group the wanted cut refines and the resident
+    // one does not yet, below groups it does refine.
+    if (resident && viewDemand != NoDemand)
+    {
+        for (uint cluster = thread; cluster < meshClusterCount; cluster += 64u)
+        {
+            uint entry  = meshClusters + cluster * ClusterWords;
+            uint source = WORD(push.tables, entry + 6u);
+            uint group  = WORD(push.tables, entry + 7u);
+            float value = refineOf(group);
+            if (value == 0.0)
+                continue;
+
+            bool needed = group == root;
+            if (!needed)
+            {
+                bool next = !residentRefines(group);
+                uint groupEntry = meshGroups + group * GroupWords;
+                uint first      = WORD(push.tables, groupEntry + 7u);
+                uint count      = WORD(push.tables, groupEntry + 8u);
+                for (uint parent = first; parent < first + count; ++parent)
+                {
+                    if (!residentRefines(WORD(push.tables, meshParents + parent)))
+                        next = false;
+                }
+
+                bool drawsWanted   = source == NoGroup || refineOf(source) == 0.0;
+                bool drawsResident = residentRefines(group) && (source == NoGroup || !residentRefines(source));
+                if (next || drawsWanted || drawsResident)
+                {
+                    vec3 low  = vec3(FLOAT(push.tables, entry), FLOAT(push.tables, entry + 1u), FLOAT(push.tables, entry + 2u));
+                    vec3 high = vec3(FLOAT(push.tables, entry + 3u), FLOAT(push.tables, entry + 4u), FLOAT(push.tables, entry + 5u));
+                    needed = meetsFrustum(low, high);
+                }
+            }
+
+            if (needed)
+                atomicMax(WORD(push.outputs, viewDemand + cluster), floatBitsToUint(min(value, RootPriority)));
         }
     }
 

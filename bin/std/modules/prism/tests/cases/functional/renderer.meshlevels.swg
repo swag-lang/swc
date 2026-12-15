@@ -382,3 +382,66 @@ func streamedMesh(renderer: *Renderer, index: u32)->*StreamedMesh => ref (unwrap
 
     Swag.require(reused.toSlice()[16 to] == reference.toSlice()[16 to])
 }
+
+// The decoder delivers levels in reverse order. Check odd lengths, zero
+// alignment gaps, the final flag and reuse of an existing allocation.
+#test
+{
+    var mesh: CookedMesh
+    for level in 5
+    {
+        var bytes: Array!{u8}
+        bytes.resize(257 - level * 53)
+        Memory.set(bytes.storage(), cast(u8, 31 + level), bytes.count)
+        mesh.infos.add(CookedMeshLevel{bytes.count, cast(u32, (5 - level) * 3), 0})
+        mesh.levels.add(#move bytes)
+    }
+
+    var output: Array!{u8}
+    for published in [false, true]
+    {
+        output.clear()
+        appendCookedMesh(ref output, mesh, published)
+        let decoded = expect cookedLevelsOf(output.toSlice())
+        Swag.require(decoded.published == published and decoded.parts.count == 5)
+        var offset = MeshCook.descriptorOf(mesh).count
+        for part, index in decoded.parts
+        {
+            for byte in offset until aligned(offset)
+            {
+                Swag.require(output[byte] == 0)
+            }
+
+            Swag.require(part == mesh.levels[4 - index].toSlice())
+            offset = aligned(offset) + part.count
+        }
+
+        Swag.require(output.count == offset + 1 and output[offset] == cast(u8, published))
+        Memory.set(output.storage(), 255, output.count)
+    }
+}
+
+// Compare the complete appended bytes on both sides of the parallel
+// threshold, with a non-aligned prefix and a partial final copy.
+#test
+{
+    const Limit = 1024_u64 * 1024
+    var source: Array!{u8}
+    source.resize(Limit + 37)
+    for ref byte, i in source
+    {
+        deref byte = cast(u8, (i * 59 + (i >> 16)) & 255)
+    }
+
+    for size in [Limit - 1, Limit, Limit + 37]
+    {
+        var output: Array!{u8}
+        output.reserve(size + 3)
+        output.add([9_u8, 8, 7])
+        let bytes = source.toSlice()[0 until size]
+        appendCookedBytes(ref output, bytes)
+        Swag.require(output.count == size + 3)
+        Swag.require(output[0] == 9 and output[1] == 8 and output[2] == 7)
+        Swag.require(output.toSlice()[3 to] == bytes)
+    }
+}

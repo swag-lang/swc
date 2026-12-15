@@ -122,10 +122,10 @@ order for children and placements so identical local transforms and mesh indices
 match. Keep separate streaming IDs for the instances of a shared mesh.
 
 Even with different layouts, one call reads and simplifies each source primitive
-at most once. The builder groups transforms by source mesh and holds the decoded
-geometry of one primitive at a time. Budget for the queued transforms and the
-generated meshes of the entire input region. Use smaller aligned regions to limit
-peak memory during generation.
+at most once. The builder groups transforms by source mesh. In-memory builds
+decode one primitive at a time and retain the generated meshes of the entire
+input region. Use smaller aligned regions or export to disk to limit peak
+memory during generation.
 
 ```swag
 // leaves is an Array!{Prism.HlodCell} from a regional spatial index.
@@ -196,12 +196,16 @@ As soon as a new block receives its last primitive, the builder publishes it
 to the cook cache and releases its geometry if a local pack is available.
 This trades a read per new block for lower peak memory on a cold export.
 
-Allow memory for the regional index and unfinished blocks. Several blocks can
-remain open together when they share multiple sources. New geometry stays in
-memory when local publication is disabled or fails. Older packs without a
-primitive count also stay in memory for the job. If a cached
-block disappears or fails verification during export, the builder retries once
-with all meshes in memory and repairs the cache when publishing is enabled.
+During a cached disk build, Prism groups up to 16 source primitives and
+processes their placements one block at a time. It targets 8 MiB of decoded
+geometry and remap data per group. A larger primitive runs alone. Allow extra
+memory for the primitive being prepared, simplification, queued transforms,
+the regional index and unfinished blocks that span several groups.
+
+New geometry stays in memory when local publication is disabled or fails.
+Older packs without a primitive count also stay in memory for the job. If a
+cached block disappears or fails verification during export, the builder retries
+once with all meshes in memory and repairs the cache when publishing is enabled.
 
 Each distinct mesh is stored once, with one contiguous range per primitive.
 The file contains the grid nodes, child indices, bounds and static geometry.

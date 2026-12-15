@@ -262,6 +262,20 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   hierarchy the wanted cut takes 7-10 us and the resident cut with its demand 4.5-8.4 us per
   instance view (shared 4-core machine). The close shadow cascades cast 17,184 triangles,
   4,224 of them from clusters; the two far cascades keep classic levels.
+- Outcome: the clusters a GPU-cut draw needs to stream come from the GPU. For each resident view
+  that draws, the cut pass lists the clusters `MeshClusterDag.demand` lists (the children of the
+  root, then in view the clusters the wanted and resident cuts draw and the children of each
+  frontier group) and raises each to the value of its group with `atomicMax`, one word per
+  cluster of every mesh after the wanted indices. That area is copied with them to the readback
+  buffer of the frame slot; when the slot comes back, the CPU adds the clusters it finds to the
+  next plan (`MeshStreaming.cutClusters`, as shadow views add theirs), times the primitive's
+  priority, and `measureMeshDemand` skips the draws the last cut asked for. Draws the cut only
+  measures (classic level kept), deformed instances and shadow casters are still measured on the
+  CPU. On lavapipe, `clustercut.swg` compares the merged demand of the 84 resident views with the
+  CPU's over 6 residency patterns: 2,560 needed clusters, equal in set, and in value up to the
+  release preset's fused multiply-adds. `clusterdraws.swg` streams both views from the GPU's
+  demand alone and still draws images byte-identical to the CPU cluster path; 29 clusters were
+  resident at the end against 37 with the CPU's demand. Cost was not measured.
 - Next: under motion, prefetch the siblings in view of a needed cluster, or a margin around
   the frustum, and weigh retention against the budget instead of a fixed plan count. Measure
   chunk compression on resources of one cluster, compact pool chunks when merged draws split,
@@ -274,9 +288,11 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   Merge cluster draws of a page across instances and pages (one arena per primitive and
   multi-draw indirect) once the forward cluster path meets the GPU-culled draw list.
   Measure cut error and page residency under camera motion on the close chessboard view of
-  Vitrine, and the GPU cut's cost against the CPU's on a large scene and on Intel Arc. Move page
-  demand to the GPU (read back the refine values of each view instead of measuring on the CPU),
-  cut shadow casters and deformed instances there, test clusters against the depth pyramid, and
+  Vitrine, and the GPU cut's cost against the CPU's on a large scene and on Intel Arc. The GPU's
+  demand reaches the plan a few frames late, counts draws the streaming occlusion would have
+  dropped, and reads back one word per cluster of every mesh each frame; read back only the
+  meshes a view cut, and move the classic-level measure of the draws the cut only measures. Cut
+  shadow casters and deformed instances on the GPU, test clusters against the depth pyramid, and
   bound bucket capacity, which today reserves every cluster of every view for each chunk. Count
   GPU cluster draws in the frame statistics, which see only the CPU's. Measure the visibility-buffer resolve, mesh shaders where available, and compute
   rasterization for subpixel triangles against the current forward passes (std.prism.028).
@@ -403,6 +419,25 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   time and was stopped.
 - Done when: a scene of at least 50 million triangles stays interactive in Scope on a mid-range
   GPU, and the CPU frame cost does not grow with object count.
+- Evidence (lavapipe, 4 shared cores, load 10 to 14, 640x360, [report](../docs/reports/prism/lavapipe-clusters.md),
+  test `vitrinemeasure.swg`, tag `integration.renderer.vulkan.vitrine`): 11 of the 53 streamed
+  primitives of Vitrine cook a hierarchy (the castles, 30,528 triangles, miss the threshold);
+  the hierarchies take 89.9 MB against 68.6 MB for the classic chains, and the chessboard's root
+  page alone is 5.0 MB. Settled at the close chessboard view the cut draws 292,949 camera
+  triangles against 532,097 classic, with the worst cluster error at 0.99 px. Over a 48-frame
+  approach, orbit and pull-back it reads 122 to 124 MB against 42.8 MB classic: groups are
+  dropped as soon as no view wants them, so the orbit loads 191 and evicts 222 groups with
+  60 to 73 MB resident against a 512 MB budget. The drawn error exceeds 1.05 px in 25 frames
+  (worst 82 to 103 px while children load) against 4 classic frames (worst 504 px). Recorded
+  draws rise from 265 to about 656. A far-to-close jump settles in 4 frames against 3, within
+  1 px from the second frame. After per-cluster residency with retention (8ea6f5cc) the same
+  path reads 74.3 MB with no eviction, settled views are unchanged, but the drawn error exceeds
+  1.05 px in 32 frames (worst 197 px) while clusters arrive at fewer than 90 a frame.
+- Evidence (same report, 86 instances, plain upload): `gpuCulling` with and without
+  `gpuOcclusion` draws images identical to the CPU path on all 48 frames, but records more draws
+  (375.5 and 335.5 against 260 at the median). The second occlusion phase adds 28 instances over
+  48 frames, and CPU jobs change by microseconds. GPU culling does not run with streamed meshes,
+  so it was measured apart from the cluster path.
 - Related: std.prism.010
 
 ### std.prism.013 — Draw alpha modes and vertex colors (done)
@@ -3859,6 +3894,12 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   ties resolve in the order its triangles were appended, not in draw order.
 - Done when: the transparency and transmission scenes of the benchmark match the reference
   within the benchmark thresholds, and the opaque pass shades each covered sample once.
+- Evidence (visibility buffer on Vitrine, lavapipe, 4 shared cores, load 10 to 14, 640x360,
+  48 frames, [report](../docs/reports/prism/lavapipe-clusters.md)): the visibility pass took
+  237 to 340 ms plus 3 ms of depth copy against 180 to 189 ms for the depth prepass, and the
+  forward pass fell from 363 to 365 ms to 75 to 108 ms. Against forward, a median frame differs
+  in 87,804 of 230,400 pixels (mean 0.36 codes per channel), and the worst in 107,428 pixels,
+  994 beyond 8 codes, at most 197 codes.
 - Related: std.prism.020, std.prism.022
 
 ### std.prism.030 — Ground the Vulkan backend on generated bindings and a shader toolchain
@@ -4768,5 +4809,11 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   vertical strips and 6.01 to 5.60 for panels. The middle of the room remains too dark.
   Applying the same spacing to scenes without emitters raised the paper screen error
   from 5.15 to 6.83, so these scenes keep their previous spacing.
+  In `render-benchmark/reports/salon-bounce/report.html`, linear irradiance interpolation
+  during probe tracing for mesh lights lowered the cove error to 14.84 and the strip
+  error to 14.63. Panel error rose to 5.66. Keep square-root filtering for display and
+  sky-only scenes. Using linear interpolation everywhere raised the sealed light well
+  error from 1.72 to 2.17. A second cosine ray reduced cove error to 11.97 but left
+  visible noise on the floor and walls and added a traversal per diffuse hit.
 - Done when: both colors reach the table without brightening the ceiling panels or
   changing the lighting of the three paper controls.

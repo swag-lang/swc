@@ -213,3 +213,45 @@ using Core, Core.Math, Assets
     Swag.require(warm.primitives.count == 3 and warm.primitives[2].indices.count == 12)
     Swag.require(warm.primitives[2].positions[4].x == 7)
 }
+
+// Uneven instance lists cross a source window boundary. A cached block in
+// the middle and repeated placements must preserve the original byte order.
+#test
+{
+    var files = documentFiles()
+    let cache = cookDirectory()
+    defer catch Directory.delete(cache, true)
+    let options = CookOptions{directory: cache}
+    var stats: Cook.CacheStats
+    let source = writeSpheresDocument(ref files, 19, 1)
+    var scene = expect Scene.load(source.toString(), {deferMeshBuffers: true})
+    var leaves: [5] HlodCell
+    for ref leaf, index in leaves
+    {
+        leaf.origin = {cast(s32, index * 2), 0}
+        for mesh in 19
+        {
+            if index and (mesh + index) % 3 == 0
+            {
+                continue
+            }
+
+            let transform = Matrix4x4.createTranslation({cast(f32, mesh), cast(f32, index), 0})
+            leaf.placements.add(StreamCellPlacement{cast(u32, mesh), transform})
+        }
+
+        leaf.placements.add(StreamCellPlacement{1, Matrix4x4.createIdentity()})
+    }
+
+    let reference = Path.combine(files.directory, "reference.hlod")
+    let staged = Path.combine(files.directory, "staged.hlod")
+    files.names.add("reference.hlod")
+    files.names.add("staged.hlod")
+    discard expect scene.buildHlodLevel(leaves, 128, ratio: 0.5, storagePath: reference.toString(), cook: {enabled: false})
+    discard expect scene.buildHlod(leaves[3].placements.toSlice(), ratio: 0.5, cook: options)
+    discard expect scene.buildHlodLevel(leaves, 128, ratio: 0.5, storagePath: staged.toString(), cook: options, cookStats: ref stats)
+    Swag.require(stats.localHits == 1 and stats.misses == 4 and stats.published == 4)
+    let directBytes = expect File.readAllBytes(reference.toString())
+    let stagedBytes = expect File.readAllBytes(staged.toString())
+    Swag.require(directBytes.toSlice() == stagedBytes.toSlice())
+}

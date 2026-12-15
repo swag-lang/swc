@@ -4613,3 +4613,16 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   or just the mip chain did not fix the comparison. Keep the existing equality assertion.
 - Done when: repeated runs on Intel Arc match the full copy byte for byte with the
   regional dispatch enabled on odd-sized targets.
+
+### std.prism.071 — Check grazing light at the junction of the roof and the side walls
+
+- Next: compare the visibility moments of probes beside the upper ends of the columns
+  with the ray distances to the roof. Check both wall normals at the same corner.
+- Evidence: `render-benchmark/reports/light-well/report.html` compares the same room under
+  three roofs. Fading probes behind the receiver reduced full-image RGB mean absolute
+  error against Cycles from 9.42 to 5.08 with an opening, 9.00 to 4.69 with slats and
+  8.08 to 2.63 out of 255 with a solid roof. A faint band remains at the top corners.
+  The opaque paper lattice control moved from 0.47 to 0.48. The two translucent controls,
+  silk room, chair and leather sofa all moved closer to Cycles.
+- Done when: the sealed room remains dark under the exterior HDRI at the ceiling and
+  along both side walls without losing indirect lighting through the open roof.

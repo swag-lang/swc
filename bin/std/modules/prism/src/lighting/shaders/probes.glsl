@@ -285,6 +285,10 @@ vec3 probeCascadeIrradiance(uint cascade, vec3 position, vec3 normal, vec2 diffu
         float variance = max(moments.y - moments.x * moments.x, 0.0);
         float bound = excess > 0.0 ? variance / (variance + excess * excess) : 1.0;
         weight *= bound * bound * bound;
+        // The visibility lobe can straddle the roof at a corner. Fade probes behind
+        // the receiver plane over half the default bias, keeping their coverage so
+        // the environment cannot replace the blocked light.
+        weight *= smoothstep(-0.15 * spacing, 0.0, dot(toCenter, normal));
         float crush = min(weight * 5.0, 1.0);
         weight *= crush * crush;
 

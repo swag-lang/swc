@@ -23,10 +23,13 @@
 // Transparent surfaces have no motion of their own and no depth in the G-buffer: their pixels
 // follow the opaque surface behind them, so that a moving transparent surface would leave a trail
 // where the clipping box is wide. A frame with transparent draws compares the scene color with a
-// copy taken before the transparent pass (`opaquecopy.comp`): the largest change of the three by
-// three neighborhood, in tone-mapped color, times `response`, is the reactive mask of the pixel
-// (the automatic reactive mask of FidelityFX Super Resolution 2), which the pass keeps for the
-// next frame. The larger of the mask now and the mask the previous frame left at the reprojected
+// copy taken before the transparent pass (`opaquecopy.comp`): the change of the mean color of the
+// three by three neighborhood, in tone-mapped color, times `response`, is the reactive mask of the
+// pixel. The change of the mean, not the largest change of a texel, leaves out the refracted edges
+// seen through a still glass, which differ from the opaque texel behind them by what the jitter
+// shows of them and would otherwise make the mask flicker as if the glass moved. This is the
+// automatic reactive mask of FidelityFX Super Resolution 2, which the pass keeps for the next
+// frame. The larger of the mask now and the mask the previous frame left at the reprojected
 // place raises the weight of the current frame toward one, where the transparent surface is and
 // where it was, as far as it moves: with the pixel, or across it as the two masks differ. A still
 // pane over a still scene keeps its history, so that what shows through it converges. The G-buffer pass also marks the surfaces whose look changes without motion, as a
@@ -111,7 +114,8 @@ void main()
     ivec2 closest = p;
     float centerDepth = fetchTexel(pc.depth, p, 0).x;
     float nearest = centerDepth;
-    float change  = 0.0;
+    vec4  colorSum = vec4(0.0);
+    vec4  opaqueSum = vec4(0.0);
     float lumas[9];
     for (int y = -1; y <= 1; ++y)
     {
@@ -121,7 +125,10 @@ void main()
             vec4  color = fetchTexel(pc.color, q, 0);
             vec4  value = toYCoCg(color);
             if (masked)
-                change = max(change, transparencyChange(color, fetchTexel(pc.opaque, q, 0)));
+            {
+                colorSum += color;
+                opaqueSum += fetchTexel(pc.opaque, q, 0);
+            }
 
             lumas[(y + 1) * 3 + x + 1] = dot(color.rgb, vec3(0.2126, 0.7152, 0.0722));
             m1  += value;
@@ -201,6 +208,7 @@ void main()
 
     // The reactive mask: how much the transparent draws change the neighborhood, so that the
     // pixels of a transparent surface that leaves their color unchanged follow it as well.
+    float change   = masked ? transparencyChange(colorSum / 9.0, opaqueSum / 9.0) : 0.0;
     float reactive = clamp(change * pc.response, 0.0, 1.0);
     if (masked)
         imageStore(IMAGE_R32F(pc.reactiveOut), p, vec4(reactive));

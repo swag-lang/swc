@@ -1,0 +1,51 @@
+# Prism CPU cooking measurements
+
+These are elapsed times on a Linux cloud host with a four-core CPU quota, using native
+Release tests. The published Linux compiler used here did not discover the sibling test
+directory. The runs used a temporary copy with the selected test sources and helpers
+under the module source root. The test runner reused unchanged dependencies. No graphics
+device was involved. Timings exclude compilation of the test programs.
+
+## Meshes
+
+The stress test `renderer.meshcook.swg` builds a 400 by 400 grid of waves with
+320,000 triangles. It times the classic level chain and the page hierarchy separately,
+including stream preparation in each. Loading and hashing are outside both timers.
+
+| Change | Classic levels | Page hierarchy |
+| --- | ---: | ---: |
+| Original single run | 618 ms | 29,030 ms |
+| 0308d53599, hash both endpoints and reserve the edge table | 810 ms | 1,772 ms |
+| 5e50c7ce14, mark common neighbours in wide fans | 619 ms | 370 ms |
+| a1a52d779d, stable byte passes on collapse error | 492 ms | 315 ms |
+| e0aaa21f17, count border edges using triangle adjacency | 387 ms | 308 ms |
+
+Each optimized row is the median of three runs. The first change only affects the
+hierarchy. The classic timings vary with host load. All rows produced eight levels and
+3,375 clusters. The descriptor and ordered parts hash to `11569696828371942464` for the
+levels and `4591214228383587171` for the hierarchy. The generated mesh uses platform
+trigonometry, so compare hashes on the same host and build configuration.
+
+Reserving all candidate, index and error arrays up front was also tested. The
+classic median rose to 442 ms and the hierarchy barely changed at 303 ms. This
+variant was discarded. The stable sort uses the seam edge buffer as scratch and
+can retain one extra 64-bit word per candidate in meshes without seams.
+
+## Textures
+
+- `938b536007` precomputes the sRGB transfer tables and filters large levels in strips.
+  In `renderer.texturecook.swg` the median of three runs fell from 40.35 to 3.29 ms
+  for 1,000 images of 32 by 32 pixels and from 216 to 138 ms for three images of
+  4,096 by 4,096 pixels. These are uncompressed RGBA8 chains.
+- `d04cd0378d` ranks BC7 partitions by distance and skips candidates whose first
+  subset already rules them out. In `renderer.bc7cook.swg` the median CPU cook of
+  the 24 gallery textures fell from 374 to 358 ms over eleven alternating runs per
+  version. All 22 runs produced the same hash, `17845985279778170491`.
+
+## Shader keys
+
+`3b1420b21f` compacts non-growing fixed-width string replacements in place.
+The Vulkan stress test `shader.keys.swg` registers a 4,096-line CRLF shader
+16 times. The median of five runs fell from 93.58 to 5.62 ms. The test compares
+each key with the LF source. This times registration alone. Shader compilation,
+pack reads and graphics pipeline creation are outside the measurement.

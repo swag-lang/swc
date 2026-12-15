@@ -198,7 +198,9 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   parts kept the same combined hash across all 3,375 clusters. The final simplification pass
   alone then took 1.4 s on ten clusters. Marking common neighbours by vertex instead of
   searching each ring brought the whole hierarchy to 0.37 s with the same hash. The stress test
-  `renderer.meshcook.swg` times the hierarchy and the classic levels separately.
+  `renderer.meshcook.swg` times the hierarchy and the classic levels separately. Stable
+  byte passes and reuse of triangle adjacency reduced them further to 308 ms and 387 ms
+  respectively. See [CPU cooking measurements](../docs/reports/prism/cooking.md).
 - Next: shrink close-view reads. Try a tighter grouping, such as a graph partition that keeps
   the products of one group together, and smaller coarse pages. Share the vertices of a page
   between its clusters: level-zero clusters take 1.84 MB against 1.51 MB for the classic finest

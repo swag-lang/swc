@@ -434,3 +434,16 @@ focused suites passed 53 Prism, 18 Pixel and 51 Assets tests.
   32.39 ms (90-run medians per version, three ABBA series). The updated
   assembly won 44 of 45 four-run comparisons, and full packing won 40.
   Every pack retained hash `7563025500078820168`.
+
+## Large individual resource parts
+
+- Copy single-resource parts of 1 MiB through the u32 allocation limit in
+  256 KiB runs. Batch copies retain resource-level parallelism. The test
+  compares complete packs at the threshold, including a nonzero starting
+  offset, an empty part and a partial final run.
+- For the eight classic wave levels, adding the resource took 1.31 versus
+  1.77 ms (80-run medians per version over four ABBA series, 39 of 40
+  four-run groups faster). With finish included, medians were 21.48 versus
+  21.92 ms and just 26 of 40 groups improved. The copy gain is clearer
+  than the total. All 160 isolated level packs hashed to
+  `17650928870676258203` (producer 42, key 7, resource "mesh", kind 1).

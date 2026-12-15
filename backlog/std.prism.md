@@ -168,8 +168,13 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   a frame, submission from 48–57 to 0.5 ms and recording from 8–9 to 0.8 ms; images are
   bit-identical. The depth prepass, shading and shadow passes merge; transparent, picking and
   transmission-depth draws stay single.
-- Next: the G-buffer pass binds each instance's previous transform as a uniform block. Read
-  previous transforms from a table indexed like the draw table so those draws can merge.
+- Outcome: the G-buffer pass reads each instance's previous transform from a per-view storage
+  table indexed by slot like the draw table (`PreviousTransformTable`), so its draws merge as the
+  depth prepass and shading draws do. The table rewrites only the slots the world log reports
+  changed this frame or the frame before, and every slot when the log or the temporal history
+  breaks. A functional test draws four instances of one primitive as one G-buffer draw and checks
+  the table before and after a move; the lavapipe test below covers the screen-space path. No
+  timing was taken for this change alone.
 - Outcome: a dense static primitive cooks a cluster hierarchy (`MeshPageCook`, section
   `MeshClusters`). Level zero is runs of 192 triangles in Morton order; each pass groups up to
   8 adjacent frontier clusters by shared edges, simplifies each group to about half with only
@@ -196,9 +201,32 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   parents as index runs, and one draw per cluster. Extend cut selection to shadow views.
   Measure the visibility-buffer resolve, mesh shaders where available, and compute
   rasterization for subpixel triangles against the current forward passes (std.prism.028).
-- Next: keep a GPU-resident copy of the instance arrays of `Prism.RenderWorld`, fed from its
-  change log as the draw table already is, and cull it in a compute pass there.
-  `RayScene.preparePlacements` still walks every slot when ray tracing is on. Store normal
+- Outcome: with `RenderSettings.gpuCulling` (off by default) the draw table keeps a GPU copy of
+  each slot's world box, mesh and mirroring, written from the world change log, with the local
+  box of each primitive. An "instance culling" compute pass tests every slot against the view
+  frustum as `RenderWorld.cull` does, box by box for a crossing instance of several primitives,
+  and appends visible slots to one list per bucket (mesh primitive, mirrored or not) with its
+  indexed indirect arguments. The depth prepass, the opaque forward pass and the G-buffer pass
+  draw each bucket with one indirect draw, so recording does not grow with the instance count. The
+  CPU culls only the slots the GPU does not draw (`CpuCullSlots`, kept from the change log):
+  deformed instances, transparent meshes, meshes with LOD levels. Shadows, picking, transparency,
+  and renderers with image or mesh streaming keep the CPU path. On lavapipe (4 cores shared with
+  other work), a 320x240 forward frame of 65,536 cubes with 7,349 visible spent 0.57–0.68 ms in
+  the cull job and 0.24–0.25 ms preparing draws on the CPU path, against 0.001 and 0.002 ms with
+  GPU culling; the frame jobs summed 1.2–1.7 ms against 0.28–0.49 ms. The compute pass took
+  0.58–0.62 ms of lavapipe time; GPU frame times (70–105 ms against 102–107 ms) were too noisy
+  under load to separate. At 4,096 cubes the jobs summed 0.27–0.40 ms against 0.22–0.38 ms.
+  On lavapipe, the forward and screen-space paths draw byte-identical images and the same
+  visible draws with and without GPU culling, before and after moves, removals and additions.
+- Next: test the depth pyramid in a second culling phase: draw the instances visible last frame,
+  build the pyramid, then cull the rest against it and draw those found visible. The compute
+  pass tests the frustum only, so hidden instances are still rasterized in the depth prepass.
+- Next: bring the remaining draws to the GPU: LOD selection and crossfades, deformed instances,
+  streamed meshes and their residency demand, shadow views, and transparent meshes, whose order
+  would need a GPU sort. Visible lists fill in atomic order, not slot order, so coplanar
+  overlapping surfaces of one bucket can resolve differently from frame to frame. Triangle counts
+  in frame statistics cover only the CPU draws when GPU culling is on.
+- Next: `RayScene.preparePlacements` still walks every slot when ray tracing is on. Store normal
   matrices as 3 by 4 and boxes in their own cache lines once the GPU copy exists; the forward
   shaders read two 4 by 4 matrices per draw record today, so changing the CPU layout alone gains
   nothing. Lights and fog volumes travel whole with each `Prism.WorldHandoff`; log them as

@@ -1,0 +1,283 @@
+#global private
+
+using Core, Core.Math
+
+// Returns the indexed draws and indexed indirect draws `pass` records, and the instances of its
+// indexed draws.
+func countDraws(pass: RecordedSubmission)->{direct: u32, indirect: u32, instances: u32}
+{
+    var result: #returntype
+    for command in pass.commands
+    {
+        switch command.kind
+        {
+        case .DrawIndexed:
+            result.direct    += 1
+            result.instances += command.instances
+
+        case .DrawIndexedIndirect:
+            result.indirect += 1
+
+        default:
+            break
+        }
+    }
+
+    return result
+}
+
+// Adds `count` instances of mesh `mesh` to `world` on a grid of sixteen columns, two units apart,
+// from the `first` cell on, and returns their handles.
+func addGrid(world: *RenderWorld, mesh: u32, first, count: u32)->Array!{InstanceHandle}
+{
+    var result: #returntype
+    for index in first until first + count
+    {
+        let translation = Vector3{cast(f32, index % 16) * 2, 0, cast(f32, index / 16) * -2}
+        result.add(world.add(mesh, Matrix4x4.createTranslation(translation)))
+    }
+
+    return result
+}
+
+// Requires that the culling records and mesh counts of `table`, and their GPU copy on `device`,
+// match `world` slot for slot.
+func requireCullMirror(device: *RecordingDevice, table: *const DrawTable, world: *const RenderWorld)
+{
+    let count = world.slotCount()
+    Swag.require(table.cullRecords.count == count)
+    var counts: Array!{u32}
+    counts.resize(table.meshCounts.count)
+    for slot in count
+    {
+        let expected = CullRecord.of(world, slot)
+        Swag.require(Memory.bytesEqual(ref table.cullRecords[slot], ref expected))
+        if expected.mesh != NoMesh and not (expected.flags & CullRecord.Deformed)
+        {
+            counts[cast(u64, expected.mesh) * 2 + (expected.flags & CullRecord.Mirrored)] += 1
+        }
+    }
+
+    for expected, index in counts
+    {
+        Swag.require(table.meshCounts[index] == expected)
+    }
+
+    let bytes = device.contents[table.cullBuffer.buffer.id - 1]
+    Swag.require(bytes.count >= count * #sizeof(CullRecord))
+    Swag.require(Memory.compare(cast([*] const void, unwrap bytes.buffer), cast([*] const void, cast(*const void, table.cullRecords.storage())), count * #sizeof(CullRecord)) == 0)
+}
+
+// The opaque passes draw every instance of a primitive that the GPU culls with one indirect draw,
+// whatever the number of instances: the CPU records the same commands for 16 instances as for
+// 256, and the culling pass dispatches one invocation per slot.
+#test
+{
+    var device: RecordingDevice
+    let gpu:    IDevice = ref device
+    var renderer        = expect Renderer.create(gpu, {cook: {enabled: false}})
+    renderer.settings.neutralLighting = true
+    renderer.settings.gpuCulling      = true
+    let target = expect gpu.createTarget({width: 16, height: 16})
+    defer gpu.destroyTarget(target)
+
+    var scene = screenCube()
+    scene.nodes.clear()
+    scene.roots.clear()
+    expect renderer.upload(ref scene)
+    var world: RenderWorld
+    world.extract(ref scene)
+
+    var recorded: u64
+    for total in [16_u32, 256_u32]
+    {
+        discard addGrid(ref world, 0, cast(u32, world.slotCount()), total - cast(u32, world.slotCount()))
+        var camera: OrbitCamera
+        camera.fit(world.bounds())
+        expect renderer.render(ref world, camera, target, {})
+
+        let shading = device.lastPassInto(.Rgba16Float)
+        let draws   = countDraws(shading)
+        Swag.require(draws.direct == 0 and draws.indirect == 1)
+        Swag.require(recorded == 0 or shading.commands.count == recorded)
+        recorded = shading.commands.count
+        Swag.require(renderer.recordedDraws.keys.count == 0)
+        Swag.require(livePasses(ref renderer, "instance culling") == 1)
+
+        let culling = ref renderer.gpuCulling
+        Swag.require(culling.buckets.count == 1)
+        Swag.require(culling.pass.constants.slotCount == total)
+        Swag.require(culling.pass.groups == (total + 63) / 64)
+
+        // The input holds the bucket's arguments with no instance, the start of its list after
+        // them in the culled buffer, and the bucket of the cube's primitive, unmirrored only.
+        let bucket = culling.buckets[0]
+        let input  = culling.buffers[culling.current].data
+        Swag.require(bucket.arguments == 0 and bucket.position == 5)
+        Swag.require(input[0] == 36 and input[1] == 0 and input[4] == 0)
+        Swag.require(input[5] == 5 and input[6] == 0 and input[7] == GpuCulling.NoBucket)
+        Swag.require(culling.buffers[culling.current].outputCapacity >= 5 + total)
+    }
+}
+
+// The GPU draws only the undeformed instances of opaque primitives drawn at full detail: a
+// mirrored instance takes a bucket of its own, while a deformed instance and a transparent mesh
+// stay with the CPU, which walks only their slots. The culling records follow every change of the
+// world: additions, moves, mirroring, removals, and slots dropped from the end.
+#test
+{
+    var device: RecordingDevice
+    let gpu:    IDevice = ref device
+    var renderer        = expect Renderer.create(gpu, {cook: {enabled: false}})
+    renderer.settings.neutralLighting = true
+    renderer.settings.gpuCulling      = true
+    let target = expect gpu.createTarget({width: 16, height: 16})
+    defer gpu.destroyTarget(target)
+
+    var scene = screenCube()
+    scene.nodes.clear()
+    scene.roots.clear()
+    var glass = screenCube()
+    scene.meshes.add(#move glass.meshes[0])
+    scene.meshes[1].primitives[0].material = 1
+    scene.materials.add(Material{baseColor: {0.2, 0.4, 0.8, 0.5}, alphaMode: .Blend})
+    expect renderer.upload(ref scene)
+    Swag.require(renderer.cullPrimitives.count == 2 and
+                 renderer.cullPrimitives[0] and
+                 not renderer.cullPrimitives[1])
+    Swag.require(renderer.cullMeshes.count == 2 and renderer.cullMeshes[0] and not renderer.cullMeshes[1])
+
+    var world: RenderWorld
+    world.extract(ref scene)
+    let grid     = addGrid(ref world, 0, 0, 8)
+    let pane     = world.add(1, Matrix4x4.createTranslation({4, 0, 2}))
+    let deformed = world.addDeformed(0, Matrix4x4.createTranslation({6, 0, 2}), jointCount: 1, weightCount: 0)
+    let mirror   = world.add(0, Matrix4x4.createScale({-1, 1, 1}).multiplied(Matrix4x4.createTranslation({8, 0, 2})))
+    var camera: OrbitCamera
+    camera.fit(world.bounds())
+    expect renderer.render(ref world, camera, target, {})
+
+    let cpu = ref renderer.viewState.culling.cpuSlots
+    Swag.require(cpu.slots.count == 2 and cpu.slots.contains(pane.slot) and cpu.slots.contains(deformed.slot))
+    Swag.require(renderer.gpuCulling.buckets.count == 2)
+    Swag.require(renderer.recordedDraws.keys.count == 1 and renderer.recordedDraws.transparentKeys.count == 1)
+    var indirect: u32
+    for pass in device.framePasses()
+    {
+        indirect += countDraws(pass).indirect
+    }
+
+    Swag.require(indirect == 4)
+    requireCullMirror(ref device, renderer.drawTable(), ref world)
+
+    // A moved instance, a mirrored one made plain, and a reused slot.
+    world.setTransform(grid[0], Matrix4x4.createTranslation({0, 3, 0}))
+    world.setTransform(mirror, Matrix4x4.createTranslation({8, 0, 2}))
+    let second = grid[1]
+    world.remove(second)
+    let reused = world.add(1, Matrix4x4.createTranslation({2, 0, 4}))
+    Swag.require(reused.slot == second.slot)
+    expect renderer.render(ref world, camera, target, {})
+    Swag.require(renderer.gpuCulling.buckets.count == 1)
+    Swag.require(renderer.viewState.culling.cpuSlots.slots.count == 3 and renderer.viewState.culling.cpuSlots.slots.contains(reused.slot))
+    requireCullMirror(ref device, renderer.drawTable(), ref world)
+
+    // Removing the last slots drops them from the end of the world.
+    world.remove(mirror)
+    world.remove(deformed)
+    world.remove(pane)
+    expect renderer.render(ref world, camera, target, {})
+    Swag.require(world.slotCount() == 8)
+    Swag.require(renderer.viewState.culling.cpuSlots.slots.count == 1 and renderer.viewState.culling.cpuSlots.slots[0] == reused.slot)
+    requireCullMirror(ref device, renderer.drawTable(), ref world)
+    Swag.require(renderer.drawTable().meshCounts[0] == 7)
+
+    // A frame culled on the CPU releases the GPU copy, which the next frame culled on the GPU
+    // writes whole, even though the world did not change.
+    renderer.settings.gpuCulling = false
+    expect renderer.render(ref world, camera, target, {})
+    Swag.require(not renderer.drawTable().cullBuffer.buffer.isValid())
+    renderer.settings.gpuCulling = true
+    expect renderer.render(ref world, camera, target, {})
+    requireCullMirror(ref device, renderer.drawTable(), ref world)
+}
+
+// The G-buffer pass reads the previous transform of each instance by slot, so that its draws of
+// one primitive merge. The table keeps the transform of the frame before: the moved instance's
+// old one on the frame after the move, its new one on the frame after that.
+#test
+{
+    var device: RecordingDevice
+    let gpu:    IDevice = ref device
+    var renderer        = expect Renderer.create(gpu, {cook: {enabled: false}})
+    renderer.settings.screenSpace.enabled = true
+    let target = expect gpu.createTarget({width: 32, height: 24})
+    defer gpu.destroyTarget(target)
+
+    var scene = screenCube()
+    scene.nodes.clear()
+    scene.roots.clear()
+    expect renderer.upload(ref scene)
+    var world: RenderWorld
+    world.extract(ref scene)
+    let grid = addGrid(ref world, 0, 0, 4)
+    var camera: OrbitCamera
+    camera.fit(world.bounds())
+
+    func gbufferDraws(device: *RecordingDevice)->{direct: u32, indirect: u32, instances: u32}
+    {
+        for submission in device.submissions.reversed()
+        {
+            let first = submission.commands[0]
+            if first.kind == .BeginPass and device.targetDescs[first.target.id - 1].format == .Rgb10A2
+            {
+                return countDraws(submission)
+            }
+        }
+
+        Swag.require(false, "no frame draws a G-buffer")
+        return {0, 0, 0}
+    }
+
+    func requirePrevious(device: *RecordingDevice, renderer: *Renderer, expected: [..] const Matrix4x4)
+    {
+        let table = ref renderer.previousTransforms
+        Swag.require(table.models.count == expected.count)
+        let bytes = device.contents[table.buffer.buffer.id - 1]
+        for model, slot in expected
+        {
+            Swag.require(Memory.bytesEqual(ref table.models[slot], model))
+            Swag.require(Memory.compare(cast([*] const void, (unwrap bytes.buffer) + slot * #sizeof(Matrix4x4)), cast([*] const void, cast(*const void, model)), #sizeof(Matrix4x4)) == 0)
+        }
+    }
+
+    expect renderer.render(ref world, camera, target, {})
+    let draws = gbufferDraws(ref device)
+    Swag.require(draws.direct == 1 and draws.instances == 4 and draws.indirect == 0)
+
+    var placed: [4] Matrix4x4
+    for slot in 4
+    {
+        placed[slot] = world.transforms[slot]
+    }
+
+    expect renderer.render(ref world, camera, target, {})
+    Swag.require(renderer.temporal.valid)
+    requirePrevious(ref device, ref renderer, placed)
+
+    let moved = Matrix4x4.createTranslation({0, 1, 0})
+    world.setTransform(grid[0], moved)
+    expect renderer.render(ref world, camera, target, {})
+    requirePrevious(ref device, ref renderer, placed)
+
+    expect renderer.render(ref world, camera, target, {})
+    var after = placed
+    after[0] = moved
+    requirePrevious(ref device, ref renderer, after)
+
+    // With the instances culled on the GPU, the G-buffer pass draws them indirectly too.
+    renderer.settings.gpuCulling = true
+    expect renderer.render(ref world, camera, target, {})
+    let culled = gbufferDraws(ref device)
+    Swag.require(culled.direct == 0 and culled.indirect == 1)
+}

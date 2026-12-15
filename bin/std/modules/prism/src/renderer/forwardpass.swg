@@ -32,7 +32,7 @@ struct FrameRecord
     sun:                      Vector4               // Direction toward the sun and its disk, for the background.
     sunDisk:                  Vector4
     transmissionSource:       [4] u32     // Opaque scene color that transmission refracts, and its sampler; zero for none.
-    previousDraws:            [4] u32     // Buffer table entry of the previous model transform of each G-buffer draw, by position.
+    previousTransforms:       [4] u32     // Buffer table entry of the previous model transform of each instance slot ([[PreviousTransformTable]]).
 }
 
 #assert(#sizeof(FrameRecord) <= GraphRecords.RecordBytes)
@@ -182,8 +182,10 @@ struct ForwardConstants
     casterOffset:  f32     // World distance a shadow caster moves away from the light: the error of the level it draws.
     drawSlots:     u32     // Buffer table entry of the instances of an instanced draw ([[DrawSlotTable]]), zero for one instance.
     frameRecord:   u32     // Buffer table entry of the pass's [[FrameRecord]].
-    drawPosition:  u32     // Position of the draw in its pass, where a G-buffer draw finds its previous transform.
+    reserved:      u32     // Unused: the constants of a deformation start on 16 bytes, as the shaders place them.
 }
+
+#assert(#sizeof(ForwardConstants) % 16 == 0)
 
 // The push constants of a deformed forward draw: its forward constants, then those of its
 // deformation, as `shaders/forward.deformed.vert` reads them.
@@ -216,6 +218,7 @@ internal struct FrameDraws
     constants:       ForwardConstants             // The tables the draws read.
     drawSlots:       u32                          // Entry of the frame's draw slot table, or zero.
     deformation:     DeformationFrame             // The joint matrices and morph weights the deformed draws read.
+    culled:          CulledDraws                  // The opaque draws culled on the GPU, drawn after `keys` ([[GpuCulling]]).
 }
 
 // Records the draws listed in `keys` with the pipeline each draw has for one pass.
@@ -226,14 +229,14 @@ internal struct FrameDraws
 //
 // `slots` is the position of `keys[0]` in the frame's [[DrawSlotTable]], or `DrawSlotTable.None`.
 // With a position, consecutive draws that differ only by their instance become one instanced
-// draw that reads its instances and deformation ranges from the table. A G-buffer draw, which
-// reads the previous transform of its instance at its position, stays single. Every draw pushes
+// draw that reads its instances and deformation ranges from the table; the G-buffer pass reads
+// the previous transform of each instance by slot, so its draws merge too. Every draw pushes
 // `frameRecord`, the buffer table entry of the pass's [[FrameRecord]]. The keys index the draws
 // the renderer handed to the passes that record ([[Renderer.recordedDraws]]).
 func recordDraws(renderer: *const Renderer, world: *const RenderWorld, keys: [..] const u64, pass: ShadingPass, commands: *CommandList, frameRecord: u32, slots: u32 = DrawSlotTable.None)
 {
     let draws      = ref renderer.recordedDraws
-    let merges     = slots != DrawSlotTable.None and draws.drawSlots and pass != .GBuffer
+    let merges     = slots != DrawSlotTable.None and draws.drawSlots
     var skipped    = 0_u64
     let pipelines  = pass == .Shadow and renderer.activeView.isValid() ? ref renderer.viewState.shadowPipelines : ref renderer.pipelines
     var pipeline   = Swag.U32.Max
@@ -302,7 +305,6 @@ func recordDraws(renderer: *const Renderer, world: *const RenderWorld, keys: [..
         constants.materialIndex = gpu.material
         constants.levelFade     = state.fade
         constants.casterOffset  = state.casterOffset
-        constants.drawPosition  = slots != DrawSlotTable.None ? slots + cast(u32, position) : 0
         if deformed
         {
             let deform = renderer.deformation.bind(commands, world, item.instance, item.primitive, gpu.vertices, run > 1, draws.deformation)
@@ -364,8 +366,8 @@ struct DepthPrepass
 
 impl DepthPrepass
 {
-    // Returns the items of the pass: its draws.
-    mtd const itemCount()->u32 => cast(u32, .renderer.drawKeys.count)
+    // Returns the items of the pass: its draws, then the buckets of the instances culled on the GPU.
+    mtd const itemCount()->u32 => cast(u32, .renderer.drawKeys.count + .renderer.gpuCulling.buckets.count)
 }
 
 impl IRenderPass for DepthPrepass
@@ -374,7 +376,11 @@ impl IRenderPass for DepthPrepass
     {
         commands.beginPass(graph.target(.color), {0, 0, 0, 0})
         let record = graph.writeRecord(commands, .frame)
-        recordDraws(.renderer, .world, .renderer.recordedDraws.keys[items.first until items.first + items.count], .Depth, commands, record, items.first)
+        let draws  = ref .renderer.recordedDraws
+        let keys   = cast(u32, draws.keys.count)
+        let first  = Math.min(items.first, keys)
+        recordDraws(.renderer, .world, draws.keys[first until Math.min(items.first + items.count, keys)], .Depth, commands, record, first)
+        recordCulledDraws(.renderer, culledItems(draws, items), .Depth, commands, record)
         commands.endPass()
     }
 }
@@ -421,11 +427,12 @@ impl ForwardPass
 
 impl ForwardPass
 {
-    // Returns the items of the pass: its draws, then the environment when it is drawn.
+    // Returns the items of the pass: its draws, the buckets of the instances culled on the GPU,
+    // then the environment when it is drawn.
     mtd const itemCount()->u32
     {
         let background = .renderer.settings.background == .Environment ? 1_u32 : 0_u32
-        return cast(u32, .renderer.drawKeys.count) + background
+        return cast(u32, .renderer.drawKeys.count + .renderer.gpuCulling.buckets.count) + background
     }
 }
 
@@ -444,10 +451,11 @@ impl IRenderPass for ForwardPass
         let end   = items.first + items.count
         let draws = cast(u32, keys.count)
         recordDraws(renderer, .world, keys[Math.min(items.first, draws) until Math.min(end, draws)], .Opaque, commands, record, Math.min(items.first, draws))
+        recordCulledDraws(renderer, culledItems(ref renderer.recordedDraws, items), .Opaque, commands, record)
 
         // The environment fills the samples no surface covers, at the far plane: the item after
-        // the draws.
-        if end > draws
+        // the draws and the buckets.
+        if end > draws + cast(u32, renderer.recordedDraws.culled.buckets.count)
         {
             var constants = renderer.recordedDraws.constants
             constants.frameRecord = record

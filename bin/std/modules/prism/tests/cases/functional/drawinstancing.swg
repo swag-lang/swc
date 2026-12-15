@@ -132,9 +132,9 @@ using Core, Core.Math
     }
 
     Swag.require(merged == 1 and singles == 1)
-    let leftRecord   = renderer.drawRecords[left.slot].deformation
-    let rightRecord  = renderer.drawRecords[right.slot].deformation
-    let mirrorRecord = renderer.drawRecords[mirrored.slot].deformation
+    let leftRecord   = renderer.drawTable().records[left.slot].deformation
+    let rightRecord  = renderer.drawTable().records[right.slot].deformation
+    let mirrorRecord = renderer.drawTable().records[mirrored.slot].deformation
     Swag.require(leftRecord == [0, 1, 3, 2])
     Swag.require(rightRecord == [4, 2, 10, 1])
     Swag.require(mirrorRecord == [11, 1, 14, 1])
@@ -143,5 +143,5 @@ using Core, Core.Math
     let replacement = world.addDeformed(0, middle, jointCount: 4, weightCount: 5)
     Swag.require(replacement.slot == right.slot)
     expect renderer.render(ref world, camera, target, {})
-    Swag.require(renderer.drawRecords[replacement.slot].deformation == [15, 4, 27, 5])
+    Swag.require(renderer.drawTable().records[replacement.slot].deformation == [15, 4, 27, 5])
 }

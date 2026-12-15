@@ -125,8 +125,8 @@ internal impl PickingPass
     mtd const recordTarget(target: TargetHandle, commands: *CommandList, frameRecord: u32)
     {
         commands.beginPass(target, {})
-        recordDraws(.renderer, .world, .renderer.drawKeys.toSlice(), .Picking, commands, frameRecord)
-        recordDraws(.renderer, .world, .renderer.transparentKeys.toSlice(), .Picking, commands, frameRecord)
+        recordDraws(.renderer, .world, .renderer.recordedDraws.keys, .Picking, commands, frameRecord)
+        recordDraws(.renderer, .world, .renderer.recordedDraws.transparentKeys, .Picking, commands, frameRecord)
         commands.endPass()
     }
 }

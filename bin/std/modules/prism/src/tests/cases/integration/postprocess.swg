@@ -298,7 +298,6 @@ func showPainted(gpu: IDevice, renderer: *Renderer, graph: *RenderGraph, display
         constants.size   = [cast(s32, Width), cast(s32, Height), 0, 0]
         constants.range  = {PostProcess.MinLog2, PostProcess.RangeLog2, PostProcess.HistogramWeightBase, PostProcess.HistogramWeightAccent}
         var commands: CommandList
-        commands.declareExplicit()
         commands.barrier(Barrier.ofBuffer(post.histogram, .AnyRead, .ShaderWrite))
         commands.setPipeline(post.histogramPipeline)
         commands.setPushConstants(constants)

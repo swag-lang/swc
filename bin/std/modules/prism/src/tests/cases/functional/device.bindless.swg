@@ -68,7 +68,6 @@ const BindlessSlots: [2] RecordedSlot = [{kind: .Texture, offset: 0, samplerOffs
     device.declareSlots(fill, slots)
 
     var commands: CommandList
-    commands.declareExplicit()
     commands.barrier(Barrier.ofBuffer(values, .AnyRead, .ShaderWrite))
     commands.setPipeline(fill)
     commands.setPushConstants(BindlessConstants{buffer: storage.index, value: 7})

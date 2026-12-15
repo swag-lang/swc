@@ -25,7 +25,6 @@ func listOnGpu(gpu: IDevice, grid: *LightGrid, frame: u64)->GpuLists fail
     defer gpu.destroyBuffer(readback)
 
     var commands: CommandList
-    commands.declareExplicit()
     commands.barrier(Barrier.ofBuffer(grid.buffer, .AnyRead, .ShaderWrite))
     grid.recordClusters(ref commands)
     commands.barrier(Barrier.ofBuffer(grid.buffer, .ShaderWrite, .CopySource))

@@ -41,7 +41,6 @@ struct SampleConstants
     device.declareSlots(occlusion, slots)
 
     var commands: CommandList
-    commands.declareExplicit()
     commands.beginPass(gbuffer, {0, 0, 0, 0})
     commands.setPipeline(prepass)
     commands.draw(3)
@@ -57,7 +56,6 @@ struct SampleConstants
     // Sampling the depth image while the pass may still write it is caught.
     device.lenient = true
     commands.clear()
-    commands.declareExplicit()
     commands.setPipeline(occlusion)
     commands.setPushConstants(SampleConstants{depth.index, filter.index})
     commands.dispatch(1)
@@ -75,7 +73,6 @@ struct SampleConstants
     let views:  [2] TextureView = [{texture: radiance}, {texture: moments}]
 
     var commands: CommandList
-    commands.declareExplicit()
     commands.barrier(Barrier.ofTexture(radiance, .ShaderRead, .ColorTarget))
     commands.barrier(Barrier.ofTexture(moments, .ShaderRead, .ColorTarget))
     commands.beginTexturePass(views, {0, 0, 0, 0})
@@ -91,7 +88,6 @@ struct SampleConstants
     // The second image must be in `ColorTarget` too.
     device.lenient = true
     commands.clear()
-    commands.declareExplicit()
     commands.barrier(Barrier.ofTexture(radiance, .ShaderRead, .ColorTarget))
     commands.beginTexturePass(views, {0, 0, 0, 0})
     commands.endPass()

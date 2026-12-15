@@ -76,12 +76,11 @@ struct Command
 // outside passes. Push constants are copied when recorded, so the source may change afterwards.
 // A list can be submitted several times and recorded again after [[Prism.CommandList.clear]].
 //
-// A list is tracked unless [[Prism.CommandList.declareExplicit]] was called: the device then moves
-// the resources the commands name into the states they need; what shaders read through the tables
-// must already be in a state they read, as a texture at rest is. An explicit list moves them itself
-// with [[Prism.CommandList.barrier]], and the device inserts nothing; see [[Prism.ResourceState]].
+// A list moves the resources it uses between states with [[Prism.CommandList.barrier]], both those
+// its commands name and those its shaders reach through the tables, and the device inserts no
+// barrier for them; see [[Prism.ResourceState]].
 //
-// One pass can span several consecutive explicit lists of one submission, so that parallel jobs
+// One pass can span several consecutive lists of one submission, so that parallel jobs
 // record and translate the parts of a pass of many draws. The list holding a part that another
 // list continues declares [[Prism.CommandList.declareSuspended]], the list continuing it
 // [[Prism.CommandList.declareResumed]]; a middle part declares both. Each part begins with the
@@ -96,7 +95,6 @@ struct CommandList
     data:        Array!{u8}              // Push constants of the `SetPushConstants` commands, which give their range.
     barrierData: Array!{Barrier}         // Barriers of the `Barrier` commands, which give their range.
     viewData:    Array!{TextureView}     // Color images of the texture passes that draw into several, which give their range.
-    explicit:    bool                    // Whether the recorder states every barrier.
     resumed:     bool                    // Whether the first pass of the list continues the last pass of the previous list.
     suspended:   bool                    // Whether the next list continues the last pass of the list.
     builds:      u32                     // Acceleration structure builds and updates, which a backend checks in list order with the barriers.
@@ -117,7 +115,6 @@ impl CommandList
         .data.clear()
         .barrierData.clear()
         .viewData.clear()
-        .explicit  = false
         .resumed   = false
         .suspended = false
         .builds    = 0
@@ -126,26 +123,16 @@ impl CommandList
         .statisticsIndex = 0
     }
 
-    // Declares that the list states every barrier its commands need, so the device adds none.
-    mtd declareExplicit()
-    {
-        .explicit = true
-    }
-
-    // Reports whether the list states its own barriers.
-    mtd const isExplicit()->bool => .explicit
-
     // Declares that the first pass of the list continues the last pass of the previous list of the
-    // submission, which declared [[Prism.CommandList.declareSuspended]]. The list is explicit, and
-    // its first pass begins with the same command as the pass it continues.
+    // submission, which declared [[Prism.CommandList.declareSuspended]]. Its first pass begins with
+    // the same command as the pass it continues.
     mtd declareResumed()
     {
         .resumed = true
     }
 
     // Declares that the next list of the submission, which declared
-    // [[Prism.CommandList.declareResumed]], continues the last pass of the list. The list is
-    // explicit.
+    // [[Prism.CommandList.declareResumed]], continues the last pass of the list.
     mtd declareSuspended()
     {
         .suspended = true

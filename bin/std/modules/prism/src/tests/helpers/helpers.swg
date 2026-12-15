@@ -277,7 +277,6 @@ func readFloats(gpu: Prism.IDevice, buffer: Prism.BufferHandle, offset, count: u
     defer gpu.destroyBuffer(readback)
 
     var commands: Prism.CommandList
-    commands.declareExplicit()
     commands.barrier(Prism.Barrier.ofBuffer(buffer, .AnyRead, .CopySource))
     commands.copyBuffer(buffer, offset, readback, 0, size)
     commands.barrier(Prism.Barrier.ofBuffer(buffer, .CopySource, .AnyRead))

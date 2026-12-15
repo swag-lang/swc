@@ -209,7 +209,6 @@ internal impl ShadowView
         // The graph returns cached maps to shader-read after a redraw and leaves them there
         // throughout frames that reuse the same light projection.
         var commands: CommandList
-        commands.declareExplicit()
         commands.barrier(Barrier.ofTarget(.filterTarget, .Color, .ColorTarget, .ShaderRead))
         let lists: [1] *const CommandList = [ref commands]
         discard try device.submit(SubmitDesc{lists: lists})

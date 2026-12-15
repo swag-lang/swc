@@ -208,7 +208,6 @@ func corridorLinear(image: Pixel.Image, at: {x: s32, y: s32})->f32
     var constants = renderer.rayScene.constants()
     constants.passTables[0] = destination.index
     var commands: CommandList
-    commands.declareExplicit()
     commands.barrier(Barrier.ofTexture(output, .ShaderRead, .ShaderWrite))
     commands.setPipeline(pipeline)
     commands.setPushConstants(constants)
@@ -309,7 +308,6 @@ func unpackFilteredAmbient(packed: f32)->Vector4
     defer gpu.destroyPipeline(pipeline)
 
     var commands: CommandList
-    commands.declareExplicit()
     commands.barrier(Barrier.ofTexture(filtered, .ShaderRead, .ShaderWrite))
     commands.barrier(Barrier.ofTexture(placements, .ShaderRead, .ShaderWrite))
     commands.setPipeline(pipeline)

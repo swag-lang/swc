@@ -445,7 +445,6 @@ internal impl EnvironmentBaker
 
         let maxValue = options.format == .Rgba16Float ? HalfMax : Swag.F32.Max
         .commands.clear()
-        .commands.declareExplicit()
         .recordEquirect(ref .commands, equirectEntry, result.radiance, maxValue)
         .recordSpecular(ref .commands, result.radiance, result.specular, options.specularSamples)
         .recordSheen(ref .commands, result.radiance, result.sheen, options.sheenSamples)
@@ -712,7 +711,6 @@ internal impl EnvironmentBaker
         let pipeline = try .createPass(cast(string, BrdfShader), withIbl: false)
         defer .device.destroyPipeline(pipeline)
         .commands.clear()
-        .commands.declareExplicit()
         drawInto(ref .commands, .brdfTable)
         with .commands
         {

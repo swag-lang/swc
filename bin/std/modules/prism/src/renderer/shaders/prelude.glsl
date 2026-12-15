@@ -4,7 +4,7 @@
 // the bindless buffer table that the pass writes as it records (Prism.FrameRecord), and its maps
 // are table entries; what changes from draw to draw is named by the push constants of the draw:
 // its transforms, in the frame's draw table, and its material record and maps, in the renderer's
-// material table (std.prism.029). A draw binds no descriptor set.
+// material table. A draw binds no descriptor set.
 #define VARYING(location_) layout(location = location_)
 
 // The constants of a forward pass, as Prism.FrameRecord packs them.

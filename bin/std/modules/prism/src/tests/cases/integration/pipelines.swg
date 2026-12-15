@@ -25,7 +25,6 @@ const CoverFragment = """
 func drawCover(gpu: IDevice, target: TargetHandle, pipeline: PipelineHandle, color: Vector4)->Pixel.Color
 {
     var commands: CommandList
-    commands.declareExplicit()
     commands.beginPass(target, {0, 0, 1, 1})
     commands.endPass()
     orderPasses(ref commands, target)

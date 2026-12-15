@@ -272,8 +272,7 @@ using Core, Core.Math
         {source: views[0].target, region: {16, 0, 16, 16}},
         {source: views[4].target, region: {64, 0, 16, 16}}]
     expect renderer.composeViews(display, layout)
-    let submission = device.submissions.back()
-    Swag.require(submission.explicit and renderer.graph.passes.count == 1)
+    Swag.require(renderer.graph.passes.count == 1)
     Swag.require(renderer.graph.passes[0].name == "compose views" and renderer.graph.resources.count == 3)
     Swag.require(renderer.graph.poolFrame == 5)
 }

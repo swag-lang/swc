@@ -29,7 +29,6 @@ func fetchTexels(gpu: IDevice, pipeline: PipelineHandle, texture, output: Textur
     defer gpu.destroyDescriptor(entry)
 
     var commands: CommandList
-    commands.declareExplicit()
     commands.barrier(Barrier.ofTexture(output, .ShaderRead, .ColorTarget))
     commands.beginTexturePass({output}, {})
     commands.setPipeline(pipeline)

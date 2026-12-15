@@ -63,7 +63,6 @@ func recordedDraws(device: *const RecordingDevice)->Array!{u32}
     let target = expect gpu.createTarget({width: 4, height: 4})
 
     var single: CommandList
-    single.declareExplicit()
     recordDraws(ref single, target, 0, Draws)
     discard expect submitList(gpu, ref single)
     let expected = recordedDraws(ref device)
@@ -74,7 +73,6 @@ func recordedDraws(device: *const RecordingDevice)->Array!{u32}
     for job in Jobs
     {
         let list = ref lists[job]
-        list.declareExplicit()
         discard jobs.add(func|list, target, job|(_) { recordDraws(list, target, job * (Draws / Jobs), Draws / Jobs) })
     }
 
@@ -185,7 +183,6 @@ func drawCount(submission: RecordedSubmission)->u32
 
     // The display rests sampled, so that the pass has barriers before and after it.
     var toRead: CommandList
-    toRead.declareExplicit()
     toRead.barrier(Barrier.ofTarget(display, .Color, .ColorTarget, .ShaderRead))
     discard expect submitList(gpu, ref toRead)
     device.submissions.clear()
@@ -210,7 +207,7 @@ func drawCount(submission: RecordedSubmission)->u32
     let parts: [3] u32 = [333, 333, 334]
     for submission, index in device.submissions
     {
-        Swag.require(submission.explicit and drawCount(submission) == parts[index])
+        Swag.require(drawCount(submission) == parts[index])
         Swag.require(submission.resumed == (index > 0) and submission.suspended == (index < 2))
         Swag.require(submission.barriers.isEmpty() == (index == 1))
     }

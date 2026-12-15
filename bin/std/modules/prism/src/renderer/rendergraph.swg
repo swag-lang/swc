@@ -64,7 +64,7 @@ impl GraphUsage
 // command list. Passes are recorded by parallel jobs: `record` may run on any worker thread at the
 // same time as the other passes of the frame, so it reads the frame's shared data and writes only
 // its own state and `commands`. The graph has already recorded the barriers the pass needs before
-// it, and declared the list explicit: a pass records no barrier for the resources it declared.
+// it: a pass records no barrier for the resources it declared.
 //
 // A pass whose work is a sequence of items, such as draws, declares their number with
 // [[RenderGraph.splitPass]], and the graph may then record it as several parts, each into its own
@@ -391,7 +391,7 @@ internal impl RenderGraphHistories
 // pool kept between frames (two resources whose lifetimes do not overlap share one), and computes
 // the state every resource must be in for each pass and the [[Prism.Barrier]] values that move it
 // there. It then
-// records every live pass into its own explicit command list, its barriers first, from parallel
+// records every live pass into its own command list, its barriers first, from parallel
 // jobs of a task graph, and submits the lists in order on the device thread, one submission per run
 // of passes on the same queue.
 //
@@ -1495,7 +1495,6 @@ private impl RenderGraph
         let job   = .beginJob(entry.name, parent)
         let start = Time.monotonicTicks()
         list.clear()
-        list.declareExplicit()
         if not first
         {
             list.declareResumed()

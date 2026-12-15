@@ -1459,7 +1459,6 @@ impl Renderer
         let recordEntry = try .device.createBufferDescriptor(record, 0, #sizeof(FrameRecord))
         defer .device.destroyDescriptor(recordEntry)
         var commands: CommandList
-        commands.declareExplicit()
         if .deformation.pendingPalettes
         {
             let palettes = .deformation.frame.buffer

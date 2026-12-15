@@ -54,7 +54,6 @@ struct TraceConstants
     device.declareSlots(trace, slots)
 
     var commands: CommandList
-    commands.declareExplicit()
     commands.barrier(Barrier.ofBuffer(positions, .AnyRead, .AccelerationInput))
     commands.barrier(Barrier.ofBuffer(indices, .AnyRead, .AccelerationInput))
     commands.barrier(Barrier.ofAccelerationStructure(mesh, .AccelerationRead, .AccelerationWrite))
@@ -86,7 +85,6 @@ struct TraceConstants
     // A build of a structure left readable is caught, and so is a trace of one being built.
     device.lenient = true
     commands.clear()
-    commands.declareExplicit()
     commands.buildAccelerationStructure(scene)
     commands.barrier(Barrier.ofAccelerationStructure(scene, .AccelerationRead, .AccelerationWrite))
     commands.setPipeline(trace)

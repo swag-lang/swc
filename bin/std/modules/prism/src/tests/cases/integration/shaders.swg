@@ -51,7 +51,6 @@ func drawCover(gpu: IDevice, pipeline: PipelineHandle)->Pixel.Color fail
     defer gpu.destroyTarget(target)
 
     var commands: CommandList
-    commands.declareExplicit()
     commands.beginPass(target, {0, 0, 0, 1})
     commands.setPipeline(pipeline)
     commands.setPushConstants(Vector4{0, 1, 0, 1})

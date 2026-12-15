@@ -447,3 +447,21 @@ focused suites passed 53 Prism, 18 Pixel and 51 Assets tests.
   21.92 ms and just 26 of 40 groups improved. The copy gain is clearer
   than the total. All 160 isolated level packs hashed to
   `17650928870676258203` (producer 42, key 7, resource "mesh", kind 1).
+
+## First pack per process through 63b2c07244
+
+- Compared the pack writer and mesh page code from `994d578b0e` with
+  the updated sources, holding all other production sources fixed.
+  Each native Linux Release process ran one wave mesh stress test.
+  The order was 12 updated, 24 baseline, 12 updated, 24 baseline and
+  24 updated. The stress test packs the pages separately from classic
+  levels, so it measures the first two packing changes above.
+- For 48 processes per version the page pack median fell from 49.21 to
+  34.96 ms (29%). The interquartile range narrowed from 43.12–92.60 ms
+  to 31.35–39.05 ms. Both 24-run comparisons showed the same direction.
+  The unchanged level and hierarchy stages also varied. The combined
+  median of the three stages was 589.88 versus 595.03 ms, too close
+  relative to the variation to establish an overall speedup.
+- All 96 runs retained level hash `11569696828371942464`, hierarchy hash
+  `4591214228383587171` and pack hash `7563025500078820168`. The final
+  focused run passed 54 Assets and 53 Prism tests.

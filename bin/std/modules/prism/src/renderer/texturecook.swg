@@ -434,6 +434,16 @@ func halve(image: *const Pixel.Image, curve: maybe *const SrgbCurve, topDown = f
     return result
 }
 
+#[Swag.Inline]
+private func filteredChannel(curve: *const SrgbCurve, a, b, c, d, shift: u32)->u32
+{
+    let sum = curve.toLinear[(a >> shift) & 255] + curve.toLinear[(b >> shift) & 255] +
+              curve.toLinear[(c >> shift) & 255] + curve.toLinear[(d >> shift) & 255]
+    // The table index is nonnegative and at most 4096. Adding half
+    // before truncation rounds halfway cases away from zero.
+    return cast(u32, curve.toCode[cast(u32, sum * 1024 + 0.5)]) << shift
+}
+
 private func filterRows(image: *const Pixel.Image, curve: maybe *const SrgbCurve, topDown: bool, target: [*] u32, targetW, targetH, begin, end: u64)
 {
     const EvenBytes = 0x00FF_00FF_u32
@@ -460,14 +470,9 @@ private func filterRows(image: *const Pixel.Image, curve: maybe *const SrgbCurve
                 // RGB averages in linear light. Alpha is already linear.
                 var pixel = ((a >> 24) + (b >> 24) + (c >> 24) + (d >> 24) + 2) >> 2
                 pixel <<= 24
-                for channel in 3
-                {
-                    let shift = channel * 8
-                    let sum   = curve.toLinear[(a >> shift) & 255] + curve.toLinear[(b >> shift) & 255] +
-                                curve.toLinear[(c >> shift) & 255] + curve.toLinear[(d >> shift) & 255]
-                    pixel |= cast(u32, curve.toCode[cast(u64, Math.round(sum * 1024))]) << shift
-                }
-
+                pixel |= filteredChannel(curve, a, b, c, d, 0)
+                pixel |= filteredChannel(curve, a, b, c, d, 8)
+                pixel |= filteredChannel(curve, a, b, c, d, 16)
                 out[x] = pixel
             }
             else

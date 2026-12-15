@@ -668,3 +668,15 @@ matched. The 97 focused tests passed with unchanged cooked hashes,
 including all-rejected input and incident face IDs after compaction.
 Direct pair emission on the serial candidate path had inconsistent
 timings and was dropped.
+
+## sRGB filter channels
+
+Evaluate the three fixed channel shifts directly. For the nonnegative
+transfer table index, add half and truncate to u32. On native Release,
+1,000 32-square chains took 3.369 vs 3.808 ms, ten 511-square chains
+4.363 vs 5.149 ms and one 4,096-square chain 20.647 vs 22.395 ms
+(20 samples each, 29 of 30 ABBA blocks faster). Complete chain hashes
+were 5356450669469175072, 14554143054930614241 and 15543533818190774529
+on both paths. Unrolling alone had mixed timings. All 98 focused Prism
+tests passed, including a scalar rounding comparison for all three
+channels across 65,536 input pairs.

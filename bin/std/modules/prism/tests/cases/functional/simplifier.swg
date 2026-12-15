@@ -226,3 +226,34 @@ func sphereDeviation(positions: [..] const Vector3, indices: [..] const u32)->f3
     Swag.require(reduced.count == indices.count - 6)
     Swag.require(reduced[0] == 2 and reduced[1] == 3 and reduced[2] == 4)
 }
+
+// Stop after one collapse so the candidate keys still describe the original
+// sphere. Every directed edge appears once, with ties in candidate order.
+#test
+{
+    let sphere = icosphere(3)
+    var mesh   = MeshSimplifier.create(sphere.positions.toSlice(), sphere.indices.toSlice())
+    Swag.require(mesh.reduce(sphere.indices.count - 6, 1))
+    Swag.require(mesh.keys.count == sphere.indices.count and mesh.keys.count > 1024)
+
+    var seen: Array!{bool}
+    seen.resize(mesh.keys.count)
+    var ties = 0_u64
+    for key, index in mesh.keys
+    {
+        let candidate = key & 0xFFFF_FFFF
+        Swag.require(candidate < seen.count and not seen[candidate])
+        seen[candidate] = true
+        if index
+        {
+            let previous = mesh.keys[index - 1]
+            Swag.require(previous < key)
+            if previous >> 32 == key >> 32
+            {
+                ties += 1
+            }
+        }
+    }
+
+    Swag.require(ties > 0)
+}

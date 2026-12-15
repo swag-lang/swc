@@ -606,6 +606,48 @@ private impl MeshSimplifier
         }
     }
 
+    // Keys already arrive in candidate order. Four stable byte passes on the
+    // error preserve that tie break. Seam construction has finished with the
+    // edge buffer, and the even pass count leaves the result in keys.
+    mtd sortKeys()
+    {
+        if .keys.count < 1024
+        {
+            Slice.sort(.keys.toSlice())
+            return
+        }
+
+        .edges.resize(.keys.count)
+        var source = .keys.toSlice()
+        var output = .edges.toSlice()
+        for digit in 4
+        {
+            let shift = 32 + digit * 8
+            var offsets: [256] u64
+            for key in source
+            {
+                offsets[(key >> shift) & 255] += 1
+            }
+
+            var start = 0_u64
+            for ref offset in offsets
+            {
+                let count = deref offset
+                deref offset = start
+                start += count
+            }
+
+            for key in source
+            {
+                let bucket = (key >> shift) & 255
+                output[offsets[bucket]] = key
+                offsets[bucket] += 1
+            }
+
+            swap(ref source, ref output)
+        }
+    }
+
     // Makes one pass of collapses that touch no common triangle, cheapest first, until the mesh
     // would reach `target` indices or the next collapse costs more than `limit`, a squared error.
     // Returns whether it collapsed anything.
@@ -631,7 +673,7 @@ private impl MeshSimplifier
             return false
         }
 
-        Slice.sort(.keys.toSlice())
+        .sortKeys()
         let count = .positions.count
         .touched.clear()
         .touched.resize(count)

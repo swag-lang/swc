@@ -172,9 +172,10 @@ internal impl PrimitiveFile
     }
 }
 
-// A deferred cache hit may be evicted or damaged after lookup. Return false
-// in that case so the caller can restore or rebuild before publishing.
-internal func writeHlodLevel(path: string, cellSize: u32, scene: *const Scene, parents: [..] const HlodCell, generated: [..] const HlodOutput, maxIndexBytes: u64)->bool fail
+// Cache entries can disappear or fail verification after lookup. On the
+// first attempt, collect all affected block indices for one repair pass.
+internal func writeHlodLevel(path: string, cellSize: u32, scene: *const Scene, parents: [..] const HlodCell,
+                             generated: [..] const HlodOutput, maxIndexBytes: u64, repair: maybe *Array!{bool} = null)->bool fail
 {
     var header = HlodHeader{nodes: parents.count, cellSize: cellSize, meshes: cast(u32, generated.count)}
     var nodes: Array!{HlodNode}
@@ -219,17 +220,26 @@ internal func writeHlodLevel(path: string, cellSize: u32, scene: *const Scene, p
         var mesh: *const Mesh = ref output.mesh
         if output.partCount
         {
-            restored = catch HlodCook.read(output.cachePath.toString(), output.key)
-            {
-                return false
-            }
-
+            restored = catch HlodCook.read(output.cachePath.toString(), output.key) orelse Mesh{}
             if restored.primitives.count != output.partCount
             {
-                return false
+                if not repair
+                {
+                    return false
+                }
+
+                repair.resize(generated.count)
+                repair[index] = true
+                continue
             }
 
             mesh = ref restored
+        }
+
+        // Continue checking later packs, but stop writing the doomed file.
+        if repair and repair.count
+        {
+            continue
         }
 
         for ref part in mesh.primitives
@@ -243,6 +253,11 @@ internal func writeHlodLevel(path: string, cellSize: u32, scene: *const Scene, p
             try stream.writeAllAt(offset, bytes.toSlice())
             offset += bytes.count
         }
+    }
+
+    if repair and repair.count
+    {
+        return false
     }
 
     header.digest = hlodDigest(header, nodes.toSlice(), parts.toSlice())

@@ -85,6 +85,32 @@ lose precision, call [[Prism.WorldStreaming.setGridOrigin]] between frames and m
 camera, lights and non-grid objects into the same coordinate system. A change waits for
 in-flight frames and restarts temporal effects, so avoid shifting the origin every frame.
 
+## Generate hierarchical levels of detail
+
+Use [[Prism.Scene.buildHlod]] during asset preparation for one region at a time.
+Group nearby static placements in a common local coordinate system. The builder reads
+only the selected geometry ranges, simplifies each distinct source primitive once per
+group, compacts its vertex attributes and batches placements by material and layout.
+A ratio of 0.25 targets a quarter of the triangles. Borders and the error limit can
+prevent the simplifier from reaching that target.
+
+```swag
+// Before renderer.upload, with the original meshes in catalog.
+let group: [2] Prism.StreamCellPlacement = [
+    {0, Core.Math.Matrix4x4.createIdentity()},
+    {0, Core.Math.Matrix4x4.createTranslation({128, 0, 0})}]
+var proxyMesh = try catalog.buildHlod(group, ratio: 0.25, maxError: 0.5)
+let proxyIndex = cast(u32, catalog.meshes.count)
+catalog.meshes.add(#move proxyMesh)
+```
+
+Place `proxyIndex` at the group's origin. To build the next level, supply the proxy
+indices of adjacent regions with transforms relative to their common parent. Error
+limits apply per simplification in the source mesh's units. Account for scale and
+accumulated error when choosing each level. The output uses the original materials
+and textures. Generated meshes are in memory, so partition huge worlds into regional
+catalogs and budget for their resident geometry. Keep animated objects separate.
+
 ## Switch a distant proxy and its children together
 
 Give a distant region one proxy cell with a simplified mesh covering the same area as

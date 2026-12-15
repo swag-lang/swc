@@ -474,3 +474,25 @@ func parses(bytes: [..] const u8)->bool
         Swag.require(end == file.count)
     }
 }
+
+// Split a large copy across workers at a nonzero destination offset.
+// Compare the complete pack against the unsplit per-resource batch path.
+#test
+{
+    const Limit = 1024_u64 * 1024
+    var data = testBytes(Limit + 19, 47, false)
+    let parts: [5] [..] const u8 = [data.toSlice()[0 until 3], data.toSlice()[0 until Limit - 1],
+                                    data.toSlice()[0 until Limit], [], data.toSlice()[1 to]]
+    var direct = Streaming.Pack.Writer.create(7, 8)
+    var batch  = Streaming.Pack.Writer.create(7, 8)
+    direct.add(BufferKind, "levels", parts)
+    let inputs: [1] Streaming.Pack.ResourceInput = [{kind: BufferKind, name: String.from("levels"), parts: parts}]
+    batch.addBatch(inputs)
+    Memory.set(data.storage(), 0, data.count)
+    let expected = batch.finish()
+    let actual = direct.finish()
+    Swag.require(actual.toSlice() == expected.toSlice())
+    let index = expect Streaming.Pack.Index.parse(actual.toSlice())
+    Swag.require(index.partCount(0) == 5)
+    Swag.require(index.part(0, 4).size == Limit + 18)
+}

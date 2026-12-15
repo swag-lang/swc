@@ -176,3 +176,22 @@ pack reads and graphics pipeline creation are outside the measurement.
   medians). A sphere with five neighbours at its original vertices exercises
   overflow. Adding unused vertices forces the sparse path and the test checks
   the descriptor and every page byte against the dense path.
+
+## Incremental group growth
+
+- Adding only the newest member's edge weights cut group growth from
+  1.919 to 0.488 ms across the hierarchy (six-run medians). The reference
+  waves still produce 420 groups and 3,375 clusters.
+
+## Combined mesh comparison
+
+- Using the two mesh source files at `c8f2db8c7d` as the baseline with
+  the same compiler, dependencies and benchmark, the median sum of classic
+  levels, cluster hierarchy and page packing fell from 832.52 to 781.05 ms
+  (6.2%). These are eight warm runs per build after one warm-up, without
+  profiling instrumentation, scene loading or hashing. All three hashes
+  were identical in every run.
+- Individual medians were 423.54 to 423.13 ms for classic levels and
+  323.90 to 279.02 ms for the hierarchy. Packing, whose code did not
+  change, varied widely (43 to 151 ms overall) with medians of 63.52 and
+  82.66 ms. The combined median is computed from each run's total.

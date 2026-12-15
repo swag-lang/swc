@@ -544,6 +544,9 @@ namespace MeshPageCook
 
         var sets:       Array!{Array!{u32}}
         var candidates: Array!{u64}
+        var scores:     Array!{u32}
+        var nearby:     Array!{u32}
+        scores.resize(frontier.count)
         for key in seeds
         {
             let seed = cast(u32, key & 0xFFFF_FFFF)
@@ -559,32 +562,38 @@ namespace MeshPageCook
             groupOf[seed] = number
             while set.count < GroupClusters
             {
+                // Only the newest member contributes new edges. Visit each
+                // free neighbour once, in order of its first appearance.
+                let member = set.back()
+                for entry in firsts[member] until firsts[member + 1]
+                {
+                    let candidate = neighbours[entry]
+                    if groupOf[candidate] != NoGroup
+                    {
+                        continue
+                    }
+
+                    if not scores[candidate]
+                    {
+                        nearby.add(candidate)
+                    }
+
+                    scores[candidate] += weights[entry]
+                }
+
                 let middle   = sum / cast(f32, set.count)
                 var best     = NoGroup
                 var weight   = 0_u32
                 var distance = Swag.F32.Max
-                for member in set
+                for candidate in nearby where groupOf[candidate] == NoGroup
                 {
-                    for entry in firsts[member] until firsts[member + 1] where groupOf[neighbours[entry]] == NoGroup
+                    let away = (centers[candidate] - middle).lengthSquared()
+                    if scores[candidate] > weight or
+                       (scores[candidate] == weight and (away < distance or (away == distance and candidate < best)))
                     {
-                        let candidate = neighbours[entry]
-                        var shared    = 0_u32
-                        for other in set
-                        {
-                            for next in firsts[other] until firsts[other + 1] where neighbours[next] == candidate
-                            {
-                                shared += weights[next]
-                            }
-                        }
-
-                        let away = (centers[candidate] - middle).lengthSquared()
-                        if shared > weight or
-                           (shared == weight and (away < distance or (away == distance and candidate < best)))
-                        {
-                            best     = candidate
-                            weight   = shared
-                            distance = away
-                        }
+                        best     = candidate
+                        weight   = scores[candidate]
+                        distance = away
                     }
                 }
 
@@ -598,6 +607,12 @@ namespace MeshPageCook
                 groupOf[best] = number
             }
 
+            for candidate in nearby
+            {
+                scores[candidate] = 0
+            }
+
+            nearby.clear()
             sets.add(#move set)
         }
 

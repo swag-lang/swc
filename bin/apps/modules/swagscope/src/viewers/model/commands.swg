@@ -19,6 +19,7 @@ impl ModelCommands
     const Diagnostic   = "scope.model.setDiagnostic"
     const LoadSky      = "scope.model.environment.load"
     const ResetSky     = "scope.model.environment.reset"
+    const ForgetSkies  = "scope.model.environment.forgetRecent"
 
     const Parameterized = [MoveCamera, SetCamera, Animation, Diagnostic]
     const Switches: [?] ViewSwitch = [.EnvironmentBackground, .Grid, .Wireframe, .Bounds, .Normals]
@@ -40,7 +41,7 @@ impl IActionUI for ModelCommands
     {
         switch cxt.id
         {
-        case .Options, .Reset, .Recenter, .FrameTimings, .LoadSky, .ResetSky: return true
+        case .Options, .Reset, .Recenter, .FrameTimings, .LoadSky, .ResetSky, .ForgetSkies: return true
         default: return Slice.contains(ModelCommands.Parameterized, cxt.id) or ModelCommands.switchFor(cxt.id) != null
         }
     }
@@ -49,12 +50,14 @@ impl IActionUI for ModelCommands
     {
         let view    = assume cast(*ModelView, unwrap cxt.wnd)
         let strings = texts()
-        if cxt.id == ModelCommands.LoadSky or cxt.id == ModelCommands.ResetSky
+        if cxt.id == ModelCommands.LoadSky or
+           cxt.id == ModelCommands.ResetSky or
+           cxt.id == ModelCommands.ForgetSkies
         {
             let binding = skyCommand(view, cxt.id)
             Gui.describeCommand(evt, binding.spec)
-            evt.disabled = binding.disabled
-            evt.icon = view.theme().icon(cxt.id == ModelCommands.LoadSky ? .OpenFile : .Undo, themeRowIconSize(view.themeMetrics()))
+            evt.disabled      = binding.disabled
+            evt.icon          = view.theme().icon(cxt.id == ModelCommands.LoadSky ? .OpenFile : .Undo, themeRowIconSize(view.themeMetrics()))
             evt.updatedFields |= .Disabled | .Icon
             return true
         }
@@ -160,7 +163,7 @@ impl IActionUI for ModelCommands
         case .FrameTimings: catch view.showFrameTimings() { return false }
         case .Animation:    catch view.setAnimationCommand(cxt.arguments) { return false }
         case .Diagnostic:   catch view.setDiagnosticCommand(cxt.arguments) { return false }
-        case .LoadSky, .ResetSky: catch view.runViewCommand(cxt.id, cxt.arguments) { return false }
+        case .LoadSky, .ResetSky, .ForgetSkies: catch view.runViewCommand(cxt.id, cxt.arguments) { return false }
         case .Options:      view.showOptions()
         case .Reset:        view.resetOptions()
         case .Recenter:     view.resetCamera()
@@ -180,6 +183,14 @@ func skyCommand(view: *ModelView, id: WndId)->Commands.Binding
                    argumentHelp: "Use --file with the panorama path, or omit it to choose a file.", argumentType: SkyRequest},
             disabled: not view.view or view.skyLoad.started,
             invoke: func|view|(_, arguments, _) fail { try view.loadSkyCommand(arguments) }}
+    }
+
+    if id == ModelCommands.ForgetSkies
+    {
+        return {
+            spec: {name: id, title: strings.cmd_ForgetSkies, description: "Empty the list of recent HDR skies. The sky in use stays."},
+            disabled: g_ModelMemory.recentSkies.isEmpty(),
+            invoke: func|view|(_, _, _) fail { view.forgetSkies() }}
     }
 
     return {

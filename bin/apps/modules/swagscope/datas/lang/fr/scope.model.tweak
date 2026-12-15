@@ -17,6 +17,11 @@ ui_SkyFiles       Panoramas HDR
 ui_SkyLoadFailed  Impossible de charger le ciel HDR
 cmd_LoadSky       Charger un ciel HDR...
 cmd_ResetSky      Rétablir le ciel HDR intégré
+cmd_ForgetSkies   Oublier les ciels récents
+ui_Sky            Ciel
+ui_BuiltInSky     Couvert (intégré)
+ui_RecentSkies    Récents
+ui_SkyNotFound    Introuvable
 ui_CameraControls % · Bouton gauche pour orbiter · Bouton droit pour regarder · Bouton central pour déplacer · Molette pour zoomer au pointeur
 ui_KeyboardNavigation ZQSD ou flèches · Maj + flèches pour orbiter
 cmd_ResetCamera    Recentrer la caméra

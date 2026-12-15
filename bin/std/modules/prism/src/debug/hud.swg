@@ -21,7 +21,8 @@ const HudAnchorCount = 6
 How a [[Prism.DebugDraw.Hud]] draws over the scene, in pixels of the view.
 
 Panels share the same type size, inset, padding, and background. The bottom-right log keeps
-its width as messages come and go, within the space available at its anchor.
+its width as messages come and go, within the space available at its anchor. Badges at the top
+left each take a panel of their own.
 
 Use [[Prism.DebugDraw.HudStyle.scaled]] to go from logical pixels to pixels of a dense display.
 */
@@ -32,12 +33,15 @@ struct HudStyle
         size:     f32     = 11                           // Em size of panel text.
         ink:      Vector4 = {0.96, 0.96, 0.97, 1}        // Ink of the most recently changed line.
         softInk:  Vector4 = {0.78, 0.8, 0.83, 1}         // Ink of secondary text.
+        faintInk: Vector4 = {0.45, 0.47, 0.51, 1}        // Ink of captions, such as the time a group has run.
+        accent:   Vector4 = {0.22, 0.74, 0.97, 1}        // Ink of work in progress and of the link that resets the badges.
+        track:    Vector4 = {0.17, 0.17, 0.2, 1}         // Ground of a progress bar, and of a close mark under the pointer.
         veil:     Vector4 = {0.08, 0.09, 0.11, 0.75}     // Translucent panel background.
         padding:  Vector2 = {8, 5.5}                     // Horizontal and vertical padding inside a panel.
         margin:   f32     = 12                           // Inset from the edge of the view.
         gap:      f32     = 4                            // Space between panel rows and between adjacent panels.
         radius:   f32     = 5                            // Radius of a panel corner.
-        logWidth: f32     = 320                          // Preferred width of the bottom-right panel.
+        logWidth: f32     = 340                          // Preferred width of the bottom-right panel.
     }
 }
 
@@ -72,9 +76,63 @@ struct HudMessage
 {
     public
     {
-        category: string  = ""           // Text in the category column. The log shows `Log` when it is empty.
-        runs:     [..] const HudRun      // Message text, in display order.
-        icon:     HudIcon = .Message     // Symbol beside the line in the log.
+        category:    string  = ""           // Text in the category column. The log shows `Log` when it is empty.
+        runs:        [..] const HudRun      // Message text, in display order, aligned to the right of the log.
+        icon:        HudIcon = .Message     // Symbol beside the line in the log.
+        dismissible: bool                   // Whether the log draws a close mark, which [[Prism.DebugDraw.Hud.hit]] reports.
+    }
+}
+
+// How far one kind of work of a log group has gone, in units such as files.
+struct HudProgress
+{
+    public
+    {
+        done:   u32     // Units finished.
+        active: u32     // Units in progress.
+        failed: u32     // Units that ended in an error.
+        total:  u32     // Units known so far, finished or not. The log reads at least the sum of the others.
+    }
+}
+
+// What a badge of a [[Prism.DebugDraw.Hud]] tells, by the color of its dot.
+enum HudBadgeTone: u8
+{
+    Inspection     // Something drawn to inspect the scene in place of, or over, its true picture.
+    Setting        // A setting of the picture changed from its default.
+}
+
+// A badge at the top left: one way the picture differs from its default, closed with its mark.
+struct HudBadge
+{
+    public
+    {
+        key:         String     // Identity that [[Prism.DebugDraw.Hud.hit]] reports for its close mark.
+        label:       String     // What differs.
+        value:       String     // Optional reading after the label, such as `+1 EV`.
+        tone:        HudBadgeTone = .Inspection
+        dismissible: bool         = true     // Whether the badge draws a close mark.
+    }
+}
+
+// The part of a [[Prism.DebugDraw.Hud]] under a point, as [[Prism.DebugDraw.Hud.hit]] finds it.
+enum HudTargetKind: u8
+{
+    None            // Nothing that reacts to the pointer.
+    Badge           // The close mark of the badge `key`.
+    ResetBadges     // The link after the title of the badges.
+    Message         // The close mark of the log message `id`.
+}
+
+// A part of a [[Prism.DebugDraw.Hud]] that reacts to the pointer.
+#[Swag.Operators(opEquals)]
+struct HudTarget
+{
+    public
+    {
+        kind: HudTargetKind
+        key:  String     // Key of the badge.
+        id:   u64        // Identity of the log message, for [[Prism.DebugDraw.Hud.dismiss]].
     }
 }
 
@@ -98,7 +156,21 @@ entries outside the panel. Rows move as the visible set changes, and outgoing ro
   [[Prism.DebugDraw.Hud.remove]].
 - [[Prism.DebugDraw.Hud.refresh]] keeps ongoing work on one line without making it news.
 
-The line that changed last in a group takes the full ink, the others the soft one.
+The line that changed last in a group takes the full ink, the others the soft one. A log line
+shows its category on the left and its text aligned to the right.
+
+The log also holds groups: work that lasts, under a title, one row of [[Prism.DebugDraw.HudProgress]]
+per kind of work. Groups stay at the bottom of the log until they close, and a closing group
+leaves a summary message in its place.
+
+- [[Prism.DebugDraw.Hud.openGroup]] opens a group, [[Prism.DebugDraw.Hud.setProgress]] updates
+  one of its rows, [[Prism.DebugDraw.Hud.closeGroup]] replaces it with its summary.
+
+Badges, set with [[Prism.DebugDraw.Hud.setBadges]], list at the top left how the picture
+differs from its default, each with a close mark. The HUD reacts to a pointer: give its position
+with [[Prism.DebugDraw.Hud.setPointer]], and [[Prism.DebugDraw.Hud.hit]] tells which close mark
+or link of the last drawn frame lies under a point. The owner acts on a badge; a log message
+closes with [[Prism.DebugDraw.Hud.dismiss]].
 
 ```swag
 var hud: Prism.DebugDraw.Hud
@@ -108,6 +180,8 @@ hud.post(.BottomRight, "Model ready")
 hud.set(.BottomLeft, "fps", "60.0 FPS", Prism.DebugDraw.Hud.Forever)
 let runs: [1] Prism.DebugDraw.HudRun = [{Core.String.from("Using the neutral pipeline")}]
 hud.post(.BottomRight, Prism.DebugDraw.HudMessage{category: "Material", runs: runs, icon: .Warning})
+hud.openGroup("prepare", "Preparation")
+hud.setProgress("prepare", "textures", "Textures", {done: 12, active: 4, total: 40})
 ```
 */
 #[Swag.NoCopy]
@@ -116,8 +190,13 @@ struct Hud
     mutex:      Swag.Mutex
     style:      HudStyle
     logs:       [HudAnchorCount] HudLog
+    groups:     Array!{HudGroup}
+    badges:     HudBadges
+    pointer:    Vector2
+    pointing:   bool
     panelMutex: Swag.Mutex
     panel:      HudLogPanel
+    areas:      Array!{HudArea}     // What reacts to the pointer in the last frame drawn.
 }
 
 impl Hud
@@ -206,11 +285,131 @@ impl Hud
         return log.lines.count
     }
 
+    // Opens the group `key` at the bottom of the log under `title`, or retitles it when it is open.
+    //
+    // Opening a group removes the summary its last closing left.
+    mtd openGroup(key, title: string)
+    {
+        Sync.scopedLock(ref .mutex)
+        .log(.BottomRight).remove(key)
+        if let group = .group(key)
+        {
+            group.title = title
+            return
+        }
+
+        .groups.add({key: String.from(key), title: String.from(title), openedAt: Time.monotonicMilliseconds()})
+    }
+
+    // Shows `progress` under `label` on the row `row` of the open group `group`.
+    //
+    // Rows keep the order of their first progress. A closed group ignores the call.
+    mtd setProgress(group, row, label: string, progress: HudProgress)
+    {
+        Sync.scopedLock(ref .mutex)
+        if let open = .group(group)
+        {
+            open.setRow(row, label, progress)
+        }
+    }
+
+    // Closes the group `key` and leaves `summary` on the log line of the same key for `lifetime`
+    // milliseconds. A zero lifetime leaves no summary.
+    mtd closeGroup(key: string, summary: HudMessage, lifetime = Lifetime)
+    {
+        Sync.scopedLock(ref .mutex)
+        .dropGroup(key)
+        .log(.BottomRight).set(key, summary, Time.monotonicMilliseconds(), lifetime)
+    }
+
+    // Closes the group `key` without a summary.
+    mtd removeGroup(key: string)
+    {
+        Sync.scopedLock(ref .mutex)
+        .dropGroup(key)
+    }
+
+    // Returns whether the group `key` is open.
+    mtd hasGroup(key: string)->bool
+    {
+        Sync.scopedLock(ref .mutex)
+        return .group(key) != null
+    }
+
+    // Lists `badges` at the top left, under `title`, in place of the lines of that anchor.
+    //
+    // From two badges on, `resetLabel` follows the title as a link that [[Prism.DebugDraw.Hud.hit]]
+    // reports; an empty label draws no link. No badge clears the list.
+    mtd setBadges(title, resetLabel: string, badges: [..] const HudBadge)
+    {
+        Sync.scopedLock(ref .mutex)
+        .badges.title = title
+        .badges.reset = resetLabel
+        .badges.items.clear()
+        .badges.items.add(badges)
+    }
+
+    // Places the pointer at `x`, `y`, in pixels of the frame: the part under it is highlighted.
+    mtd setPointer(x, y: f32)
+    {
+        Sync.scopedLock(ref .mutex)
+        .pointer  = {x, y}
+        .pointing = true
+    }
+
+    // Takes the pointer away from the frame.
+    mtd clearPointer()
+    {
+        Sync.scopedLock(ref .mutex)
+        .pointing = false
+    }
+
+    // Returns the close mark or link under `x`, `y`, in pixels of the last frame drawn.
+    mtd hit(x, y: f32)->HudTarget
+    {
+        Sync.scopedLock(ref .panelMutex)
+        for area in .areas where area.bounds.contains(x, y)
+        {
+            return area.target
+        }
+
+        return {}
+    }
+
+    // Removes the log message `id`, as [[Prism.DebugDraw.Hud.hit]] reports it.
+    mtd dismiss(id: u64)
+    {
+        Sync.scopedLock(ref .mutex)
+        let log = ref .logs[cast(u32, HudAnchor.BottomRight)]
+        for index in reversed(log.lines.count) where log.lines[index].id == id
+        {
+            log.lines.removeAtOrdered(index)
+        }
+    }
+
     private mtd log(anchor: HudAnchor)->*HudLog
     {
         let result = ref .logs[cast(u32, anchor)]
         result.capacity = anchor == .BottomRight ? LogCapacity : MaxLines
         return result
+    }
+
+    private mtd dropGroup(key: string)
+    {
+        for index in reversed(.groups.count) where .groups[index].key == key
+        {
+            .groups.removeAtOrdered(index)
+        }
+    }
+
+    private mtd group(key: string)->maybe *HudGroup
+    {
+        for ref group in .groups where group.key == key
+        {
+            return group
+        }
+
+        return null
     }
 }
 
@@ -218,24 +417,93 @@ impl IEmitter for Hud
 {
     mtd impl emit(context: *const OverlayContext, writer: *Writer)
     {
-        var lines: [HudAnchorCount] Array!{HudLine}
-        var style: HudStyle
-        let now = Time.monotonicMilliseconds()
+        var content: HudContent
+        var style:   HudStyle
+        var pointer: Vector2
+        var pointing = false
+        let now      = Time.monotonicMilliseconds()
         scope
         {
             Sync.scopedLock(ref .mutex)
-            style = .style
+            style    = .style
+            pointer  = .pointer
+            pointing = .pointing
             for ref log, index in .logs
             {
-                log.collect(ref lines[index], now)
+                log.collect(ref content.lines[index], now)
             }
+
+            content.groups = .groups
+            content.badges = .badges
         }
 
         let width  = cast(f32, context.outputWidth)
         let height = cast(f32, context.outputHeight)
         Sync.scopedLock(ref .panelMutex)
-        drawHudPanels(writer, lines, width, height, style, ref .panel, now)
+        .areas.clear()
+        var draw = HudDraw{writer: writer, style: style, now: now, pointer: pointer, pointing: pointing, areas: ref .areas}
+        drawHudPanels(ref draw, content, width, height, ref .panel)
     }
+}
+
+// What the HUD draws in one frame, copied out of its lock.
+#[Swag.NoDoc]
+struct HudContent
+{
+    lines:  [HudAnchorCount] Array!{HudLine}
+    groups: Array!{HudGroup}
+    badges: HudBadges
+}
+
+// A row of a log group.
+#[Swag.NoDoc]
+struct HudGroupRow
+{
+    key:      String
+    label:    String
+    progress: HudProgress
+}
+
+// Lasting work in the log, under a title.
+#[Swag.NoDoc]
+struct HudGroup
+{
+    key:      String
+    title:    String
+    openedAt: u64     // Monotonic milliseconds when the group opened.
+    rows:     Array!{HudGroupRow}
+}
+
+impl HudGroup
+{
+    mtd setRow(key, label: string, progress: HudProgress)
+    {
+        for ref row in .rows where row.key == key
+        {
+            row.label    = label
+            row.progress = progress
+            return
+        }
+
+        .rows.add({key: String.from(key), label: String.from(label), progress: progress})
+    }
+}
+
+// The badges at the top left, under their title.
+#[Swag.NoDoc]
+struct HudBadges
+{
+    title: String
+    reset: String     // Link after the title from two badges on; none when empty.
+    items: Array!{HudBadge}
+}
+
+// A part of the last frame that reacts to the pointer.
+#[Swag.NoDoc]
+struct HudArea
+{
+    bounds: Rectangle
+    target: HudTarget
 }
 
 // A line of a HUD log.
@@ -246,6 +514,7 @@ struct HudLogLine
     category: String
     runs:     Array!{HudRun}
     icon:     HudIcon
+    closable: bool
     id:       u64         // Identity across updates of the same line.
     repeats:  u32 = 1     // Posts of the same text the line stands for.
     serial:   u64         // Order of the last post that changed the line.
@@ -259,6 +528,7 @@ struct HudLine
     category: String
     runs:     Array!{HudRun}
     icon:     HudIcon
+    closable: bool
     id:       u64
     serial:   u64
     fresh:    bool
@@ -378,7 +648,7 @@ impl HudLog
                 runs.add({Format.toString(" x%", line.repeats)})
             }
 
-            lines.add({category: #move category, runs: #move runs, icon: line.icon,
+            lines.add({category: #move category, runs: #move runs, icon: line.icon, closable: line.closable,
                        id: line.id, serial: line.serial, fresh: line.serial == .serial})
         }
     }
@@ -429,13 +699,17 @@ private impl HudLogLine
     {
         .category = message.category
         .icon     = message.icon
+        .closable = message.dismissible
         .runs.clear()
         .runs.add(message.runs)
     }
 
     mtd const matches(message: HudMessage)->bool
     {
-        if .icon != message.icon or .category != message.category or .runs.count != message.runs.count
+        if .icon != message.icon or
+           .closable != message.dismissible or
+           .category != message.category or
+           .runs.count != message.runs.count
         {
             return false
         }

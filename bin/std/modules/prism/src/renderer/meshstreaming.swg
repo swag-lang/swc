@@ -489,6 +489,7 @@ internal impl MeshStreaming
             let cook     = streamed.cook
             let cache    = unwrap .cache
             let activity = .activity
+            reportViewCook(activity, .Meshes, .Queued)
             build = func|file, cook, cache, activity|(context: *Streaming.DecodeContext) fail
             {
                 reportViewActivity(activity, .Meshes)

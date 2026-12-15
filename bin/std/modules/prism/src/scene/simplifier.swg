@@ -193,6 +193,24 @@ internal impl MeshSimplifier
         return result
     }
 
+    // The caller has already established that every position is distinct.
+    func createUnique(positions: [..] const Vector3, indices: [..] const u32, locked: [..] const bool)->MeshSimplifier
+    {
+        var result = MeshSimplifier{positions: positions}
+        result.canonical.resize(positions.count)
+        result.wedges.resize(positions.count)
+        result.locked.resize(positions.count)
+        for vertex in positions.count
+        {
+            result.canonical[vertex] = cast(u32, vertex)
+            result.wedges[vertex]    = NoWedge
+        }
+
+        result.indices.reserve(indices.count)
+        result.initTriangles(indices, locked)
+        return result
+    }
+
     // Also locks every position marked by the caller, including its attribute wedges.
     mtd initTriangles(indices: [..] const u32, locked: [..] const bool)
     {

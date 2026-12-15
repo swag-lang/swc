@@ -300,3 +300,17 @@ pack reads and graphics pipeline creation are outside the measurement.
   for ramps, 3.10 versus 4.03 ms for steps of 71 modulo 256 and 5.48
   versus 8.91 ms for ramps with one forced 255. All four fingerprints
   matched. Without the inner table the last case was slightly slower.
+
+## Page groups with distinct positions
+
+- If all local vertices are the first source vertex at their position, they
+  have distinct positions. Skip the second position hash table in those
+  groups. Keep the general weld for any other group. Reserve the local
+  arrays from the triangle count and the output indices from each cut.
+- The full wave hierarchy took 240.76 versus 244.74 ms (60 runs each in
+  one executable, alternating in ABBA order across three invocations).
+  The new version won 23 of 30 four-run comparisons by total time. This
+  is a small gain. The hierarchy hash remained `4591214228383587171`
+  and separate runs also matched the classic and page pack hashes.
+- A locked icosphere test compares two successive reductions with the
+  general path, checking the exact triangle sequence and reported error.

@@ -305,3 +305,30 @@ func sphereDeviation(positions: [..] const Vector3, indices: [..] const u32)->f3
         }
     }
 }
+
+// A page group of unique positions must keep the same locks, collapses
+// and errors as the general position grouping path.
+#test
+{
+    let sphere = icosphere(3)
+    let points = sphere.positions.toSlice()
+    let indices = sphere.indices.toSlice()
+    var locks: Array!{bool}
+    locks.resize(points.count)
+    for vertex in points.count
+    {
+        locks[vertex] = vertex % 23 == 0
+    }
+
+    var reference = MeshSimplifier.withPositions(points)
+    reference.initTriangles(indices, locks.toSlice())
+    var group = MeshSimplifier.createUnique(points, indices, locks.toSlice())
+    for 2
+    {
+        let target = reference.triangles().count / 6 * 3
+        Swag.require(reference.reduce(target, 0.5))
+        Swag.require(group.reduce(target, 0.5))
+        Swag.require(group.triangles() == reference.triangles())
+        Swag.require(group.error() == reference.error())
+    }
+}

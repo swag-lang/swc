@@ -411,6 +411,41 @@ func fold(flat: bool)->Prism.Scene
     }
 }
 
+// BC5 stores only the XY components of a normal. Its RGB equivalent must give the same
+// lighting, whether the GPU reads the blocks or the renderer uploads their decoded pixels.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    let gpu: Prism.IDevice = device
+    var renderer = expect Prism.Renderer.create(gpu)
+    renderer.settings.screenSpace.enabled  = false
+    renderer.settings.headlight            = 1
+    renderer.settings.environmentIntensity = 0
+    renderer.settings.solarSky.enabled     = false
+    renderer.settings.toneMapper           = .Clamp
+
+    var scene = square(Prism.Material{baseColor: {0.15, 0.3, 0.7, 1}, metallic: 0, roughness: 0.7})
+    scene.textures.add(Prism.Texture{image: 0})
+    scene.materials[0].setTexture(.Normal, {texture: 0})
+    scene.images.add(Pixel.Image.create(4, 4, .RGBA8))
+    scene.images[0].fill(Pixel.Color.fromRgb(179, 128, 244))
+    let reference = (expect drawn(gpu, ref renderer, ref scene)).pixelColor(32, 32)
+    Swag.require(reference.b > 80 and reference.b > reference.r + 40)
+
+    scene.images[0].fill(Pixel.Color.fromRgb(179, 128, 0))
+    let decoded = (expect drawn(gpu, ref renderer, ref scene)).pixelColor(32, 32)
+    Swag.require(channelDistance(decoded, reference) <= 2)
+
+    let xy: [16] u8 = [179, 179, 0, 0, 0, 0, 0, 0, 128, 128, 0, 0, 0, 0, 0, 0]
+    var normal = Prism.CompressedImage{format: .Bc5, width: 4, height: 4, levels: 1}
+    normal.blocks.add(xy)
+    scene.compressedImages.add(#move normal)
+    let compressed = (expect drawn(gpu, ref renderer, ref scene)).pixelColor(32, 32)
+    Swag.require(channelDistance(compressed, reference) <= 2)
+}
+
 // With no incident light the coat reflects nothing and transmits 96% of the
 // emission at normal incidence. The iridescent base cannot create extra light.
 #[Swag.TestTag("integration.renderer.vulkan")]

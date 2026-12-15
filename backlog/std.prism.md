@@ -2164,6 +2164,15 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   campaign. Run the existing probe-lit recipe at all three angles and check the same patches
   with probes disabled and after a camera cut. Compare the occluded floor and exposed floor
   under the same sky when adjusting probe visibility or screen-space contact shading.
+- The repaired 986 MB FBX2glTF exterior on the workstation is a separate Bistro control.
+  Its almost grey materials reproduced on Intel Arc and on lavapipe with the same camera,
+  lights and exposure. All 274 textures arrived, including 132 BC5 normals. Decoding the
+  missing blue channel as a negative Z turned the normals inward, including in cached
+  texture packs. Reconstructing Z from XY in the material shader restores the painted
+  scooter, red awnings, foliage and paving on the Intel Arc with the same packs and on
+  lavapipe with freshly cooked textures.
+  Compare the remaining differences with Cycles using the corrected normals before tuning
+  probe visibility and bounced irradiance on this scene.
 - Done when: in Sponza, moving the sun changes the bounced light in the galleries within a few
   frames, at interactive frame times on a mid-range GPU, and the image stays close to the path-
   traced reference.
@@ -4266,7 +4275,24 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   screen-space denoiser and the probe bootstrap, still frames of the Khronos sphere grid keep a
   speckle of the half-resolution ambient occlusion on the far sides of the spheres, and objects
   seen through the glass of the vitrine scene still flicker on 0.3% of the pixels.
-- Next: measure whether a spatial pass on the occlusion before its temporal blend removes the
-  speckle, and which pass makes the objects behind the vitrine glass flicker.
+- Evidence: the speckle comes from the box clamp of `temporal.comp` at rest. When the two slices
+  of every half-resolution texel of a three by three neighborhood miss a nearby occluder in the
+  same frame, the neighborhood shows no deviation and clamps a converged visibility back to one,
+  which then decays over many frames. Without the clamp at rest, the debug view of the occlusion
+  flickers on 2.2% of the pixels instead of 8.7%; relaxing the clamp would make the occlusion and
+  the traced shadow, which share the denoiser, trail behind moving objects.
+- Evidence: `gtao.comp` drew its step offsets from a white hash of the texel, so whole
+  neighborhoods could miss an occluder in the same frame. Slice angles and step offsets now come
+  from one R2 sequence indexed along a 64 by 64 Hilbert curve and advanced each frame, as in
+  XeGTAO: the debug view of the occlusion flickers on 6.5% of the pixels instead of 8.7%, and the
+  final image of the sphere grid on 0.08% instead of 0.11%, with the same converged mean; Sponza
+  is unchanged. Measured and rejected: ten steps instead of six (7.1%, more steps find the
+  occluder more irregularly), a step offset decorrelated per slice (6.6%), and a thickness
+  heuristic on the falloff (no change, the occluders lie within the radius). Four slices reach
+  4.7% and three 5.7%, at twice and one and a half times the cost of the search.
+- Next: what remains of the speckle is the clamp of the denoiser at rest; bound it by the
+  measured deviation of the signal over frames rather than by one frame's neighborhood, so that
+  a still occlusion keeps its history while a moving occluder still clears it; and find which
+  pass makes the objects behind the vitrine glass flicker.
 - Done when: the per-pixel deviation of sixteen still frames of the sphere grid, the vitrine
   and Sponza after convergence stays below two levels of eight bits on every pixel but edges.

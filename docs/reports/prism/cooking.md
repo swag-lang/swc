@@ -57,11 +57,12 @@ These timings are outside the mesh cooking totals.
 
 ### Final validation
 
-The uninstrumented Linux native Release runs passed **192 tests**,
-including 109 focused Prism tests, 56 Assets tests, 18 Pixel block encoder tests,
+The uninstrumented Linux native Release runs passed **193 tests**,
+including 110 focused Prism tests, 56 Assets tests, 18 Pixel block encoder tests,
 four Vulkan reflection tests, one shader key stress test and four
 shader compiler integration tests. Counts come from individual pass
-events. The repeated benchmark processes are not added to this total.
+events. The Prism suite was rerun at d59c805002 to include the additional
+HLOD test. Repeated benchmark processes are excluded from this total.
 The targeted CPU suites leave full renderer and GPU validation outside this check.
 
 ## Meshes

@@ -3,6 +3,140 @@
 
 using Core, Gui, Pixel
 
+// A completed failure belongs to the superseded request, even when its task event arrives
+// after the user has asked for another folder.
+#test
+{
+    let file = isolatedScopeFixture("txt/comprehensive.txt")
+    defer discardIsolatedScopeFixture(file)
+    let folder  = unwrap Path.directoryName(file)
+    let missing = Path.combine(folder, "Missing")
+    var host: Testing.HeadlessHost
+    host.setup(960, 640)
+    defer host.shutdown()
+    let window = ViewerWindow.create(ref host.surfaceWnd, createViewerPluginRegistry())
+    window.openExplorer(missing)
+    let explorer = unwrap window.explorer
+    explorer.setMode(.Names)
+    explorer.load.task.wait()
+    Swag.require(explorer.load.started and not explorer.load.error.isEmpty())
+
+    explorer.navigate(folder)
+    completeExplorer(ref host, explorer)
+    Swag.require(explorer.listingRevision == 1 and Path.equals(explorer.listing.path, folder))
+    Swag.require(explorer.entries.count == 1 and Path.equals(explorer.entries[0].path, file))
+    Swag.require(not explorer.failure.isLocallyVisible() and explorer.list.isLocallyVisible())
+}
+
+// A refresh triggered while the first scan is awaiting publication rescans the folder. Both
+// refreshes retire their cache identity, and only the final order and contents reach the list.
+#test
+{
+    let file = isolatedScopeFixture("txt/comprehensive.txt", asName: "alpha.txt")
+    defer discardIsolatedScopeFixture(file)
+    let folder = unwrap Path.directoryName(file)
+    var host: Testing.HeadlessHost
+    host.setup(960, 640)
+    defer host.shutdown()
+    let window = ViewerWindow.create(ref host.surfaceWnd, createViewerPluginRegistry())
+    window.openExplorer(folder)
+    let explorer = unwrap window.explorer
+    explorer.setMode(.Names)
+    explorer.load.task.wait()
+    Swag.require(explorer.load.started and explorer.load.result.entries.count == 1)
+
+    expect File.writeAllText(Path.combine(folder, "zulu.txt"), "added after the scan")
+    let originalEpoch = explorer.previewEpoch
+    explorer.forceRefresh()
+    let firstEpoch = explorer.previewEpoch
+    explorer.forceRefresh()
+    explorer.sortBy(0, true)
+    Swag.require(originalEpoch < firstEpoch and firstEpoch < explorer.previewEpoch)
+    completeExplorer(ref host, explorer)
+
+    Swag.require(explorer.listingRevision == 1 and explorer.history.entries.count == 1)
+    Swag.require(explorer.shown.count == 2 and explorer.descending)
+    Swag.require(explorer.entries[explorer.shown[0]].name == "zulu.txt")
+    Swag.require(explorer.entries[explorer.shown[1]].name == "alpha.txt")
+}
+
+// A navigation from the middle of history replaces its old forward branch.
+#test
+{
+    let root = Testing.tempFilePath("scope-history-branch-", "")
+    expect Directory.create(root)
+    defer discard catch Directory.delete(root, recurse: true)
+    let first  = Path.combine(root, "first")
+    let second = Path.combine(root, "second")
+    let third  = Path.combine(root, "third")
+    for folder in [first, second, third]
+    {
+        expect Directory.create(deref folder)
+    }
+
+    var host: Testing.HeadlessHost
+    host.setup(960, 640)
+    defer host.shutdown()
+    let window = ViewerWindow.create(ref host.surfaceWnd, createViewerPluginRegistry())
+    window.openExplorer(first)
+    let explorer = unwrap window.explorer
+    explorer.setMode(.Names)
+    completeExplorer(ref host, explorer)
+    explorer.navigate(second)
+    completeExplorer(ref host, explorer)
+    explorer.goBack()
+    completeExplorer(ref host, explorer)
+    Swag.require(explorer.history.canGoForward())
+
+    explorer.navigate(third)
+    completeExplorer(ref host, explorer)
+    Swag.require(not explorer.history.canGoForward() and explorer.history.entries.count == 2)
+    explorer.goForward()
+    Swag.require(not explorer.load.started and Path.equals(explorer.listing.path, third))
+    explorer.goBack()
+    completeExplorer(ref host, explorer)
+    Swag.require(Path.equals(explorer.listing.path, first))
+    explorer.goForward()
+    completeExplorer(ref host, explorer)
+    Swag.require(Path.equals(explorer.listing.path, third))
+}
+
+// Requests for different folders inside the same archive have distinct contents and history.
+#test
+{
+    let archive = scopeTestFixturePath("zip/archive.zip")
+    var host: Testing.HeadlessHost
+    host.setup(960, 640)
+    defer host.shutdown()
+    let window = ViewerWindow.create(ref host.surfaceWnd, createViewerPluginRegistry())
+    window.openExplorer(archive)
+    let explorer = unwrap window.explorer
+    explorer.setMode(.Names)
+    completeExplorer(ref host, explorer)
+    let revision = explorer.listingRevision
+
+    explorer.navigate(archive, "docs/")
+    explorer.load.task.wait()
+    Swag.require(explorer.load.started and explorer.load.folder == "docs/")
+    explorer.navigate(archive, "data/")
+    completeExplorer(ref host, explorer)
+
+    Swag.require(explorer.listingRevision == revision + 1 and explorer.folder == "data/")
+    Swag.require(not explorer.entries.isEmpty())
+    for ref entry in explorer.entries
+    {
+        Swag.require(Utf8.startsWith(entry.path.toString(), "data/"))
+    }
+
+    explorer.goBack()
+    completeExplorer(ref host, explorer)
+    Swag.require(explorer.folder == "docs/" and explorer.entries.count == 1)
+    Swag.require(explorer.entries[0].name == "readme.txt")
+    explorer.goUp()
+    completeExplorer(ref host, explorer)
+    Swag.require(explorer.folder.isEmpty() and not explorer.history.canGoForward())
+}
+
 // A failed listing gives its reason the document area and keeps unavailable navigation inert.
 #test
 {

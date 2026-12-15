@@ -28,7 +28,8 @@ using Core, Core.Math, Gui, Pixel
     }
 }
 
-// A cold gallery publishes several model thumbnails and keeps going past a damaged scene.
+// The cold Khronos gallery renders models through the workspace worker and keeps going past
+// a damaged scene encountered before the other files.
 #[Swag.TestTag("integration.renderer.vulkan")]
 #test
 {
@@ -36,29 +37,42 @@ using Core, Core.Math, Gui, Pixel
     expect Directory.create(folder, recurse: true)
     defer discard catch Directory.delete(unwrap Path.directoryName(folder), recurse: true)
 
-    for name in ["avocado.glb", "scene.glb"]
+    let fixtures = Path.combine(testSourceRoot(#curlocation), "../../../../../std/modules/prism/src/tests/fixtures/glb/khronos")
+    let models   = expect Directory.enumerate(fixtures, {})
+    Swag.require(models.count == 18)
+    for ref model in models
     {
-        let bytes = expect File.readAllBytes(scopeTestFixturePath(Path.combine("glb", name)))
+        let name  = unwrap Path.fileName(model.fullName)
+        let bytes = expect File.readAllBytes(model.fullName)
         expect File.writeAllBytes(Path.combine(folder, name), bytes.toSlice())
     }
 
-    discard expect File.writeAllText(Path.combine(folder, "broken.gltf"), "{\"asset\": {\"version\": \"2.0\"}, \"scenes\": [")
-    discard expect File.writeAllText(Path.combine(folder, "triangle.obj"), "v -1 -1 0\nv 1 -1 0\nv 0 1 0\nf 1 2 3\n")
+    expect File.writeAllText(Path.combine(folder, "00-broken.gltf"), "{")
+    expect File.writeAllText(Path.combine(folder, "zz-triangle.obj"), "v -1 -1 0\nv 1 -1 0\nv 0 1 0\nf 1 2 3\n")
 
     var host: Testing.HeadlessHost
-    host.setup(960, 640)
+    host.setup(1440, 900)
     defer host.shutdown()
-    let window = ViewerWindow.create(ref host.surfaceWnd, createViewerPluginRegistry())
+    let workspace = ViewerWorkspace.create(ref host.surfaceWnd, createViewerPluginRegistry())
+    let window    = workspace.primary
     window.onlineMovies = false
     window.onlineMusic  = false
     window.openExplorer(folder)
     let explorer = unwrap window.explorer
-    explorer.setMode(.Medium)
+    explorer.setMode(.Names)
     completeExplorer(ref host, explorer)
+    Swag.require(explorer.entries.count == models.count + 2)
+    for ref entry in explorer.entries
+    {
+        let key = expect ThumbnailCache.key(entry.path, settings: ThumbnailSettings.cacheIdentity("", entry.path))
+        Swag.require(not File.exists(key), entry.name.toString())
+    }
+
+    explorer.setMode(.Medium)
     window.applyLayout()
     explorer.requestPreview()
 
-    let deadline = Time.monotonicMilliseconds() + 30_000
+    let deadline = Time.monotonicMilliseconds() + 60_000
     while Time.monotonicMilliseconds() < deadline
     {
         host.pump()
@@ -77,19 +91,29 @@ using Core, Core.Math, Gui, Pixel
         Threading.Thread.sleep(1_ms)
     }
 
-    Swag.require(explorer.entries.count == 4)
+    var rendered: u64
     for ref entry in explorer.entries
     {
         Swag.require(entry.attempted, entry.name.toString())
-        if entry.name == "broken.gltf"
+        let key    = expect ThumbnailCache.key(entry.path, settings: ThumbnailSettings.cacheIdentity("", entry.path))
+        let cached = ThumbnailCache.read(key)
+        if entry.name == "00-broken.gltf"
         {
-            Swag.require(not entry.texture.isValid())
+            Swag.require(not entry.texture.isValid() and entry.previewFailure == .Error)
+            Swag.require(cachedThumbnailFailure(ref cached) == .Error)
+        }
+        else if entry.texture.isValid()
+        {
+            Swag.require(entry.framing.contain and cached.isValid(), entry.name.toString())
+            rendered += 1
         }
         else
         {
-            Swag.require(entry.texture.isValid() and entry.framing.contain, entry.name.toString())
+            Swag.require(entry.name != "zz-triangle.obj", "the gallery did not recover after the damaged model")
         }
     }
+
+    Swag.require(rendered >= models.count, Format.toString("only % model thumbnails rendered", rendered))
 }
 
 // Explorer's dispatcher renders the placed geometry of both built-in scene formats.

@@ -692,3 +692,31 @@ images), 359 to 210 us (16 511-square images) and 360.5 to 236 us
 sizes. These timings cover opacity alone. All 99 focused Prism tests
 passed including alpha changes around batch boundaries, a partial batch
 and the scalar tail. The BC1 chain hash remained 5269942665984986832.
+
+## Combined layout 2 comparison through 1a196585ac
+
+Compared the simplifier, mesh hierarchy build, pack writer and texture
+cook from e37ab4a530 with their versions at 18170bd97a. Both builds used
+the current layout 2 serializer, dependencies and stress fixtures.
+Four batches of 12 fresh native Release processes ran in updated, baseline,
+baseline, updated order. Each process ran five tests.
+
+| Median, 24 processes per version | Baseline | Updated |
+| --- | ---: | ---: |
+| Wave classic levels | 271.85 ms | 266.87 ms |
+| Wave hierarchy | 228.44 ms | 212.59 ms |
+| Wave pack | 37.45 ms | 37.21 ms |
+| Wave total | 538.44 ms | 522.75 ms |
+| Teacup levels | 10.07 ms | 9.60 ms |
+| BC1 chain | 22.43 ms | 21.92 ms |
+
+The median of the per-process wave sums fell 2.9%, excluding loading and
+hashing. The two baseline batch medians were 533.33 and 543.88 ms,
+compared with 530.72 and 513.36 ms after the changes. The hierarchy
+accounts for most of the gain. The difference for packing alone is
+small relative to run variation. All 48 runs matched on wave levels
+(11569696828371942464), hierarchy (9027648965532861998), pack
+(9267279334525373291), teacup (6499695460919615240) and BC1
+(5269942665984986832). Both sRGB reference hashes passed in every run.
+After restoring the uninstrumented sources, the focused suites passed
+101 Prism and 56 Assets tests.

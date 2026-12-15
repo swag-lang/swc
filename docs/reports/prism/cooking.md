@@ -348,3 +348,61 @@ pack reads and graphics pipeline creation are outside the measurement.
   versus 2.27 ms, 1.65 versus 1.81 ms and 1.23 versus 1.58 ms. Medians
   cover 20 runs each in ABBA order. 29 of 30 four-run comparisons improved,
   with matching candidate and mesh hashes.
+
+## Triangle orientation checks
+
+- Reject triangles containing the destination from the orientation check
+  before loading positions. Use the three corners directly, preserving
+  both cross products' order. A concave fan covers flipped and flattened
+  triangles at all three rotations of the indices.
+- Checking every thirteenth directed candidate on the first three wave
+  levels took 13.17 versus 15.31 ms, 6.54 versus 7.61 ms and 3.60 versus
+  4.01 ms (12-run medians in ABBA order). These timings isolate the check,
+  including candidates the full pass may skip. The decision arrays and
+  all three mesh outputs retained their hashes.
+
+## Stable parallel sorting of large mesh key arrays
+
+- From 131,072 keys, count each byte in independent runs of 32,768 keys
+  and compute output ranges by byte then run. Each pass preserves the
+  input order of equal digits. Extra memory is 2 KiB per run. Smaller
+  arrays retain the serial sort. Stress coverage compares to a full sort
+  on both sides of the threshold with repeated codes and reused scratch.
+- Sorting 955,206, 475,425 and 235,835 wave collapse keys took 3.57, 1.80
+  and 1.13 ms versus 6.95, 3.22 and 1.67 ms (12-run medians in ABBA
+  order). All 18 four-run comparisons improved. The three sorted-key
+  hashes and all three wave cook hashes matched.
+
+## Compact first-position lookup
+
+- Use a half-full or sparser table of one-based vertex IDs. Check the
+  original coordinates on collisions. A regression test forces a collision
+  with vertex zero and checks two- and three-vertex groups. Signed zeros
+  remain distinct for simplification and merge for page ownership.
+- On 160,801 wave vertices, grouping for simplification took 5.97 versus
+  7.77 ms. The first half and quarter of the vertices took 2.69 versus
+  3.14 ms and 1.13 versus 1.47 ms (12-run medians per version). Page
+  ownership took 6.25 versus 10.92 ms (20-run medians). All comparisons
+  used ABBA order and retained the same representative and mesh hashes.
+
+## Combined wave check through 19d6f8f867
+
+The previous six changes were measured together against the mesh sources
+from `d3afb59c42` on native Linux Release. The other sources were held
+fixed. The run order was ten updated, 21 baseline, then eleven updated.
+Each of the 42 runs executed the 320,000-triangle mesh cook test once.
+
+| Median elapsed time | Baseline | Updated |
+| --- | ---: | ---: |
+| Eight classic levels | 330.40 ms | 306.69 ms |
+| Hierarchy of 3,375 clusters | 244.88 ms | 239.18 ms |
+| Both stages together | 575.23 ms | 558.45 ms |
+| Page packing | 56.56 ms | 64.91 ms |
+| All three stages together | 645.39 ms | 647.57 ms |
+
+Totals are medians of per-run sums. Packing code was unchanged and its
+interquartile range was 42.91–93.77 ms before and 49.97–108.87 ms after.
+The full timings do not establish a gain including packing. All runs
+produced classic hash `11569696828371942464`, hierarchy hash
+`4591214228383587171` and pack hash `7563025500078820168`. The final
+focused suites passed 53 Prism, 18 Pixel and 51 Assets tests.

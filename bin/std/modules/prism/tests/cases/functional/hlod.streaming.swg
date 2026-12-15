@@ -195,3 +195,31 @@ using Core, Core.Math
     Swag.require(scene.meshes[3].primitives[0].material == 1)
     Swag.require(scene.meshes[4].primitives[0].positions[0].x == scene.meshes[2].primitives[0].positions[0].x + 0.125)
 }
+
+// The same source can feed different material slots in neighboring blocks.
+// Reusing the source topology must not reuse a destination's vertex offsets.
+#test
+{
+    var scene = texturedSquares(3, {})
+    scene.meshes[2].primitives[0].material = 1
+    var leaves: [2] HlodCell
+    leaves[1].origin = {2, 0}
+    let identity = Matrix4x4.createIdentity()
+    leaves[0].placements.add(StreamCellPlacement{0, identity})
+    for ref leaf in leaves
+    {
+        leaf.placements.add(StreamCellPlacement{1, identity})
+        leaf.placements.add(StreamCellPlacement{2, Matrix4x4.createTranslation({4, 0, 0})})
+    }
+
+    leaves[1].placements.add(StreamCellPlacement{1, Matrix4x4.createTranslation({8, 0, 0})})
+    let blocks = expect scene.buildHlodLevel(leaves, 128, ratio: 1)
+    Swag.require(blocks.count == 2 and scene.meshes.count == 5)
+    let left  = ref scene.meshes[3].primitives
+    let right = ref scene.meshes[4].primitives
+    Swag.require(left.count == 2 and right.count == 1)
+    Swag.require(left[0].material == 0 and left[1].material == 1 and right[0].material == 1)
+    Swag.require(left[1].positions.count == 8 and right[0].positions.count == 12)
+    Swag.require(left[1].indices[6] == 4 and right[0].indices[12] == 8)
+    Swag.require(left[1].positions[4].x == right[0].positions[8].x)
+}

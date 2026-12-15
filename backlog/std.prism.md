@@ -215,6 +215,28 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   `renderer.meshcook.swg` times the hierarchy and the classic levels separately. Stable
   byte passes and reuse of triangle adjacency reduced them further to 308 ms and 387 ms
   respectively. See [CPU cooking measurements](../docs/reports/prism/cooking.md).
+- Outcome: with `RenderSettings.gpuCulling` while meshes stream, the camera's cluster cut runs on
+  the GPU (`gpuclustercut.swg`, `shaders/clustercut.comp`). `ClusterCutTables` holds every
+  hierarchy as flat group, parent and cluster records, and per mesh one residency word per group
+  (resident and every ancestor resident) and a placement (first index, pool chunk) per cluster;
+  a page arriving or leaving rewrites only its mesh's words. One workgroup per (instance, view)
+  computes each group's own value, raises parents level by level with `atomicMax`, forces the
+  root, and appends the drawn clusters. Pages go to `ClusterPagePool`, shared chunk buffers of
+  128 Ki vertices and 512 Ki indices per vertex layout with first-fit runs, so each drawn cluster
+  becomes one record of an indexed indirect draw with a count (`DrawIndexedIndirectCount`,
+  `DeviceFeatures.indirectCount`, which also needs `drawIndirectFirstInstance`) per primitive,
+  mirroring and chunk, drawn by the depth prepass, the G-buffer pass and the forward pass. The
+  "fewer than two thirds of the classic level's indices" rule uses wanted indices the GPU counts
+  and the CPU reads back when the frame slot completes, so it lags by the frames in flight; an
+  instance not yet measured draws clusters, and one keeping its classic level is still measured.
+  Deformed instances, page demand (`measureMeshDemand`), shadow casters, picking and the
+  visibility buffer keep the CPU cut. On lavapipe, `clustercut.swg` compares 168 views of the
+  waves under 5 residency patterns with the CPU: in devmode all 47,040 group values are
+  bit-equal; in release 360 differ by at most about 1e-6 relative, because the release preset
+  contracts the CPU's multiply-adds, and all 30,402 drawn clusters and the 136 mixed cuts are
+  equal. `clusterdraws.swg` draws the waves close at full detail and at 1.5 units with a
+  one-pixel error after streaming settles: images are byte-identical to the CPU cluster path
+  (21 cluster draws on the CPU side) and no cluster is drawn by the CPU. Cost was not measured.
 - Outcome: clusters stream one by one. Each cluster is its own pack resource
   (`clusters.<n>`, its own chunks; hierarchy layout 2, recipe "regions" 4), checked on read
   against its record. The resident cut keeps a group refined while its parents are refined and
@@ -227,7 +249,7 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   `MeshStreaming.retention` plans (120) as the least needed. Resident clusters are placed in the
   shared `ClusterPagePool` (first fit with merged free runs, a chunk freed when empty), uploaded
   in hierarchy order so siblings stay adjacent; fragmentation only splits merged draws. The GPU
-  cut reads a placement per cluster. Shadow views add their clusters to the next plan.
+  cut reads a placement and a residency bit per cluster. Shadow views add their clusters to the next plan.
 - Outcome: the close 64x64 view of the waves reads 104,408 bytes in 11 clusters (the 7 it draws
   and the 4 children of the root) in 1 draw and 1 index bind, against 829,304 bytes, 89
   clusters, 4 draws and 3 binds with whole pages. Cold at 256x256: close 109,464 bytes against
@@ -252,9 +274,11 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   Merge cluster draws of a page across instances and pages (one arena per primitive and
   multi-draw indirect) once the forward cluster path meets the GPU-culled draw list.
   Measure cut error and page residency under camera motion on the close chessboard view of
-  Vitrine before moving cut selection, depth-pyramid occlusion (std.prism.023) and indirect
-  draw generation to compute. The data is ready for that: flat group and cluster tables,
-  parents as index runs, and one range per page. Measure the visibility-buffer resolve, mesh shaders where available, and compute
+  Vitrine, and the GPU cut's cost against the CPU's on a large scene and on Intel Arc. Move page
+  demand to the GPU (read back the refine values of each view instead of measuring on the CPU),
+  cut shadow casters and deformed instances there, test clusters against the depth pyramid, and
+  bound bucket capacity, which today reserves every cluster of every view for each chunk. Count
+  GPU cluster draws in the frame statistics, which see only the CPU's. Measure the visibility-buffer resolve, mesh shaders where available, and compute
   rasterization for subpixel triangles against the current forward passes (std.prism.028).
 - Outcome: with `RenderSettings.gpuCulling` (off by default) the draw table keeps a GPU copy of
   each slot's world box, mesh and mirroring, written from the world change log, with the local
@@ -4512,3 +4536,15 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   to 6.08 (0–255) outdoors, while the side-window scene improves from 3.27 to 2.42.
 - Done when: repeated views agree within render noise outdoors and the cloth still darkens
   with the window sealed.
+
+### std.prism.068 — Match the decorated porcelain under diffuse transmission
+
+- Next: reconstruct the diffuse transmission lobe of the Khronos teacup in Cycles using the
+  alpha channel of each packed material texture. Check the printed flowers and the saucer
+  against this reference before tuning either the backlight or the occlusion.
+- Evidence: the default Blender import omits the extension. The mean RGB difference on the
+  object changes from 35.01 to 35.29 out of 255 when separating the two hemispheres. The
+  controlled paper panels in `render-benchmark/reports/paper/report.html` use explicit Cycles
+  translucent nodes. Unreal 5.9 reports that its importer ignores the extension.
+- Done when: both renderers use the same transmission maps and the remaining difference in
+  contrast is explained or corrected without darkening backlit paper beside a front occluder.

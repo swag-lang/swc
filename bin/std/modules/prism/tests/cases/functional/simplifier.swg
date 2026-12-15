@@ -346,3 +346,67 @@ func sphereDeviation(positions: [..] const Vector3, indices: [..] const u32)->f3
     Swag.require(mesh.firsts.toSlice() == Firsts[0 to])
     Swag.require(mesh.adjacency.toSlice() == Neighbours[0 to])
 }
+
+// Moving the center onto rim vertex one would turn over or flatten the
+// triangle on edge 2-3. Vertex two is safe, regardless of corner order.
+#test
+{
+    for variant in 2
+    {
+        let inset = variant ? 1_f32 : 0.25_f32
+        let points: [6] Vector3 = [{0, 0, 0}, {2, 0, 0}, {inset, inset, 0},
+                                   {0, 2, 0}, {-2, 0, 0}, {0, -2, 0}]
+        for rotation in 3
+        {
+            var indices: Array!{u32}
+            for edge in 5
+            {
+                let triangle: [3] u32 = [0, cast(u32, edge + 1), cast(u32, (edge + 1) % 5 + 1)]
+                for corner in 3
+                {
+                    indices.add(triangle[(corner + rotation) % 3])
+                }
+            }
+
+            var mesh = MeshSimplifier.create(points, indices.toSlice())
+            Swag.require(mesh.reduce(9, 0))
+            Swag.require(mesh.triangles().count == 9)
+            for triangle in 3
+            {
+                Swag.require(mesh.triangles()[triangle * 3 + (3 - rotation) % 3] == 2)
+            }
+        }
+    }
+}
+
+// Two different positions share the first slot of a 16-slot table.
+// Each must find its own first vertex across collisions and repeats.
+#test
+{
+    let zero: [3] u32 = [0, 0, 0]
+    let slot = Hash.hash32(zero) & 15
+    var other = 0_f32
+    for number in 1 until 1024
+    {
+        let value = cast(f32, number)
+        let bits: [3] u32 = [0, cast #bit (u32, value), 0]
+        if (Hash.hash32(bits) & 15) == slot
+        {
+            other = value
+            break
+        }
+    }
+
+    Swag.require(other > 0)
+    let negative = cast #bit (f32, 0x8000_0000_u32)
+    let points: [6] Vector3 = [{}, {0, other, 0}, {negative, 0, 0},
+                               {0, other, 0}, {}, {0, other, 0}]
+    const Exact: [6] u32 = [0, 1, 2, 1, 0, 1]
+    const Merged: [6] u32 = [0, 1, 0, 1, 0, 1]
+    let mesh = MeshSimplifier.withPositions(points)
+    Swag.require(mesh.canonical.toSlice() == Exact[0 to])
+    Swag.require(mesh.wedges[0] == 4 and mesh.wedges[4] == 0)
+    Swag.require(mesh.locked[1] and not mesh.locked[0])
+    let pages = canonicalMeshPositions!{true}(points)
+    Swag.require(pages.toSlice() == Merged[0 to])
+}

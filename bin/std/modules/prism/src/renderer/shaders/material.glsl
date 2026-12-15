@@ -1102,6 +1102,12 @@ vec3 shadeEnvironment(MaterialInfo m, vec3 position, vec3 v)
     if (visibility < 1.0)
         diffuse *= multiBounceVisibility(visibility, baseColor);
 #endif
+    // Screen-space occlusion and bounce sample the front hemisphere. Apply them
+    // before mixing in light transmitted from the other side of a thin sheet.
+    if (screen.diffuse)
+        diffuse = screen.indirect.rgb * baseColor + diffuse * min(m.ambientVisibility, 1.0 - screen.indirect.a);
+    else if (m.ambientVisibility < 1.0)
+        diffuse *= multiBounceVisibility(m.ambientVisibility, baseColor * (1.0 - m.metallic));
 #ifdef MATERIAL_DIFFUSE_TRANSMISSION
     vec4 back = vec4(0.0);
 #ifdef PRISM_PROBES
@@ -1114,10 +1120,6 @@ vec3 shadeEnvironment(MaterialInfo m, vec3 position, vec3 v)
 #endif
     diffuse = mix(diffuse, scattered, m.diffuseTransmissionFactor);
 #endif
-    if (screen.diffuse)
-        diffuse = screen.indirect.rgb * baseColor + diffuse * min(m.ambientVisibility, 1.0 - screen.indirect.a);
-    else if (m.ambientVisibility < 1.0)
-        diffuse *= multiBounceVisibility(m.ambientVisibility, baseColor * (1.0 - m.metallic));
 #ifdef MATERIAL_TRANSMISSION
     // The scene copy already contains shaded radiance. Surface occlusion belongs to the
     // reflected diffuse lobe and must not darken the objects viewed through the glass.

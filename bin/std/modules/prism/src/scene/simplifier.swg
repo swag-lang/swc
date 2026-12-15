@@ -256,6 +256,55 @@ internal impl MeshSimplifier
     }
 }
 
+// Page ownership merges signed zeros. The simplifier compares the exact
+// coordinate bits, including the sign of zero.
+private func positionBits!{MERGE_ZERO: bool}(point: Vector3)->[3] u32
+{
+    return [MERGE_ZERO and point.x == 0 ? 0 : cast #bit (u32, point.x),
+            MERGE_ZERO and point.y == 0 ? 0 : cast #bit (u32, point.y),
+            MERGE_ZERO and point.z == 0 ? 0 : cast #bit (u32, point.z)]
+}
+
+// Store only the first vertex plus one. Its original coordinates supply
+// the full key on collisions. Keep at least half the slots free.
+internal func canonicalMeshPositions!{MERGE_ZERO: bool}(positions: [..] const Vector3)->Array!{u32}
+{
+    var capacity = 1_u64
+    while capacity < positions.count * 2
+    {
+        capacity *= 2
+    }
+
+    var groups: Array!{u32}
+    groups.resize(capacity)
+    var result: #returntype
+    result.resize(positions.count)
+    for point, vertex in positions
+    {
+        let bits = positionBits!{MERGE_ZERO}(point)
+        var slot = cast(u64, Hash.hash32(bits)) & (capacity - 1)
+        while groups[slot]
+        {
+            let previous = positions[groups[slot] - 1]
+            if bits == positionBits!{MERGE_ZERO}(previous)
+            {
+                break
+            }
+
+            slot = (slot + 1) & (capacity - 1)
+        }
+
+        if not groups[slot]
+        {
+            groups[slot] = cast(u32, vertex + 1)
+        }
+
+        result[vertex] = groups[slot] - 1
+    }
+
+    return result
+}
+
 private impl MeshSimplifier
 {
     // Marks a vertex whose position no other vertex holds.
@@ -266,25 +315,17 @@ private impl MeshSimplifier
     mtd groupPositions()
     {
         let count = .positions.count
-        .canonical.resize(count)
+        .canonical = canonicalMeshPositions!{false}(.positions)
         .wedges.resize(count)
         .locked.resize(count)
-        var groups: HashTable!{[3] u32, u64}
-        groups.reserve(count * 2)
-        for position, vertex in .positions
+        for first, vertex in .canonical
         {
-            let bits: [3] u32 = [cast #bit (u32, position.x), cast #bit (u32, position.y), cast #bit (u32, position.z)]
-            let group         = groups.findOrAdd(bits)
             .wedges[vertex] = NoWedge
-            if not group.value
+            if first == vertex
             {
-                group.value        = vertex + 1
-                .canonical[vertex] = cast(u32, vertex)
                 continue
             }
 
-            let first = cast(u32, group.value - 1)
-            .canonical[vertex] = first
             if .locked[first]
             {
                 continue
@@ -559,25 +600,26 @@ private impl MeshSimplifier
         let target = .positions[onto]
         for triangle in .around(from)
         {
-            var corners: [3] Vector3
-            var moved:   [3] Vector3
-            var holds = false
-            for corner in 3
-            {
-                let vertex = .indices[triangle * 3 + corner]
-                let common = .canonical[vertex]
-                holds           = holds or common == onto
-                corners[corner] = .positions[vertex]
-                moved[corner]   = common == from ? target : corners[corner]
-            }
-
-            if holds
+            let a = .indices[triangle * 3]
+            let b = .indices[triangle * 3 + 1]
+            let c = .indices[triangle * 3 + 2]
+            let ca = .canonical[a]
+            let cb = .canonical[b]
+            let cc = .canonical[c]
+            if ca == onto or cb == onto or cc == onto
             {
                 continue
             }
 
-            let before = (corners[1] - corners[0]).cross(corners[2] - corners[0])
-            let after  = (moved[1] - moved[0]).cross(moved[2] - moved[0])
+            // Preserve the original corner order for both cross products.
+            let p = .positions[a]
+            let q = .positions[b]
+            let r = .positions[c]
+            let x = ca == from ? target : p
+            let y = cb == from ? target : q
+            let z = cc == from ? target : r
+            let before = (q - p).cross(r - p)
+            let after  = (y - x).cross(z - x)
             if before.dot(after) <= 0.01 * before.length() * after.length()
             {
                 return true
@@ -914,6 +956,12 @@ internal func sortMeshKeys(keys: [..] u64, scratch: *Array!{u64})
     var source = keys
     var output = scratch.toSlice()
 
+    if keys.count >= 131072
+    {
+        parallelMeshSort(source, output)
+        return
+    }
+
     // A scatter only permutes keys, so one scan can count all four bytes.
     var counts: [4, 256] u64
     for key in source
@@ -941,6 +989,61 @@ internal func sortMeshKeys(keys: [..] u64, scratch: *Array!{u64})
             let bucket = (key >> shift) & 255
             output[offsets[bucket]] = key
             offsets[bucket] += 1
+        }
+
+        swap(ref source, ref output)
+    }
+}
+
+// Each run gets a separate range within each bucket, in input order.
+// Recount after every scatter because keys move between runs.
+private func parallelMeshSort(keys, scratch: [..] u64)
+{
+    const Run = 32768_u64
+    let count = keys.count
+    let runs  = (count + Run - 1) / Run
+    var table: Array!{u64}
+    var source = keys.buffer
+    var output = scratch.buffer
+    for digit in 4
+    {
+        let shift = 32 + digit * 8
+        table.clear()
+        table.resize(runs * 256)
+        let rows = table.storage()
+        parallel for |source, count, shift, rows| run in runs
+        {
+            let row   = rows + run * 256
+            let first = run * Run
+            for index in first until Math.min(first + Run, count)
+            {
+                row[(source[index] >> shift) & 255] += 1
+            }
+        }
+
+        var start = 0_u64
+        for bucket in 256
+        {
+            for run in runs
+            {
+                let slot = run * 256 + bucket
+                let size = rows[slot]
+                rows[slot] = start
+                start += size
+            }
+        }
+
+        parallel for |source, output, count, shift, rows| run in runs
+        {
+            let row   = rows + run * 256
+            let first = run * Run
+            for index in first until Math.min(first + Run, count)
+            {
+                let key    = source[index]
+                let bucket = (key >> shift) & 255
+                output[row[bucket]] = key
+                row[bucket] += 1
+            }
         }
 
         swap(ref source, ref output)

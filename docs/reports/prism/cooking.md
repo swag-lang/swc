@@ -49,6 +49,10 @@ can retain one extra 64-bit word per candidate in meshes without seams.
 - On a fresh seven-run comparison with the same gallery, accumulating BC7
   endpoint fits in four lanes and skipping unchanged quantized endpoints took
   the median from 384.86 to 329.15 ms. The combined BC7 hash stayed unchanged.
+- Looking up BC7 endpoint codes at half-integer boundaries then lowered the
+  seven-run median to 270.00 ms. A fused multiply-add changed the gallery hash
+  in an early experiment. Rounding each squared error before summing restored
+  the original bytes. Tests cover every boundary, quarter steps and a rounding tie.
 
 ## Shader keys
 

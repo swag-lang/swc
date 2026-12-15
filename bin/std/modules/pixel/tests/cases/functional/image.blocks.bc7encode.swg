@@ -203,3 +203,51 @@ func makeImage(width, height: s32, texel: func(s32, s32, *[4] u8))->Image
         }
     }
 }
+
+// Quarter steps sample every endpoint decision boundary and the intervals
+// on either side. Exhaustive search keeps the first code on an exact tie.
+#test
+{
+    for bits in 5_s32 to 8
+    {
+        for bit in -1_s32 to 1
+        {
+            if bits == 8 and bit >= 0
+            {
+                continue
+            }
+
+            for step in 0 to 1020
+            {
+                let value = cast(f32, step) / 4
+                var best  = Swag.F32.Max
+                var code  = 0
+                for candidate in 0_s32 until (1 << bits)
+                {
+                    let decoded = TextureBlocks.expandBc7Code(candidate, bits, bit)
+                    let delta   = cast(f32, decoded) - value
+                    if delta * delta < best
+                    {
+                        code = candidate
+                        best = delta * delta
+                    }
+                }
+
+                var codes: [4] s32
+                let error = TextureBlocks.quantizeBc7Channels!{0, 1}([value, 0, 0, 0], bits, bit, ref codes)
+                Swag.require(codes[0] == code and error == best)
+            }
+        }
+    }
+}
+
+// The second square rounds before addition. Fusing it with the addition
+// changes the low bit of the endpoint error in Release builds.
+#test
+{
+    var codes: [4] s32
+    let values: [4] f32 = [199.281494140625, 101.11, 0, 0]
+    let error = TextureBlocks.quantizeBc7Channels!{0, 2}(values, 7, 1, ref codes)
+    Swag.require(codes[0] == 99 and codes[1] == 50)
+    Swag.require(cast #bit (u32, error) == 1035669500)
+}

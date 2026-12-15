@@ -316,6 +316,37 @@ impl TaskGraph
         }
     }
 
+    // Waits until the job `node` names has completed, running the caller jobs that become ready
+    // meanwhile, and returns while the other jobs may still run.
+    //
+    // A thread that starts a graph whose last caller job is `node` can take other work once the
+    // jobs it must run are done, and wait for the rest with [[Core.Threading.TaskGraph.wait]] or
+    // [[Core.Threading.TaskGraph.join]] later: a frame whose recording goes on while the thread
+    // prepares the next one. With caller jobs the waiting thread must be the one that started the
+    // graph.
+    mtd waitFor(node: TaskNode)
+    {
+        let target = unwrap node.node
+        Swag.assert(.started, "a graph is started before a thread waits for one of its jobs")
+        let graph = me
+        if .hasCaller
+        {
+            Swag.assert(.callerId == Env.Process.currentThreadId(), "caller jobs run on the thread that starts the graph")
+            while not isCompleted(target)
+            {
+                Swag.helpUntil(func|graph, target|()->bool => graph.callerReady.isRaised() or isCompleted(target))
+                if let ready = .takeCaller()
+                {
+                    .runNode(ready)
+                }
+            }
+        }
+        else
+        {
+            Swag.helpUntil(func|target|()->bool => isCompleted(target))
+        }
+    }
+
     // Waits for the graph, then raises the first error a job raised, if any.
     mtd join() fail
     {
@@ -450,6 +481,14 @@ impl TaskGraph
 
         let graph = me
         node.work.submit(func|graph, node|() { graph.runNode(node) }, node.priority, node.executor)
+    }
+
+    // Reports whether `node` and the jobs it spawned have completed.
+    private func isCompleted(node: *TaskGraphNode)->bool
+    {
+        node.lock.lock()
+        defer node.lock.unlock()
+        return node.completed
     }
 
     private mtd takeCaller()->maybe *TaskGraphNode

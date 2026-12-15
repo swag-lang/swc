@@ -2,7 +2,35 @@
 
 using Core, Core.Math, Core.Threading
 
+// The time of the last frame a profiler published, which the render scale follows.
+struct FrameMeasure
+{
+    valid:      bool
+    frameIndex: u64
+    frameMs:    f32
+}
+
+impl FrameMeasure
+{
+    // Returns the last frame `profiler` published: its GPU time when timed, its critical path
+    // otherwise.
+    func of(profiler: *const FrameProfiler)->FrameMeasure
+    {
+        if not profiler.hasFrameStats()
+        {
+            return {}
+        }
+
+        let stats = profiler.frameStats()
+        return {true, stats.frameIndex, cast(f32, stats.gpuTimed ? stats.gpuMs : stats.criticalPathMs)}
+    }
+}
+
 // The projection shared by culling, the scene passes, and the temporal history of one view.
+//
+// A frame starts from what the frames before it left: [[CameraFrame.follow]] takes it from the
+// view's state once they have begun, [[CameraFrame.followFrame]] from the frame before while
+// its passes are still prepared, so that preparing this frame reads nothing the other changes.
 struct CameraFrame
 {
     outputWidth:       u32
@@ -14,8 +42,11 @@ struct CameraFrame
     outputProjection:  Matrix4x4
     viewProjection:    Matrix4x4
     planes:            CullPlanes
-    resolution:        DynamicResolution
+    resolution:        DynamicResolution     // The render scale, from the frames before, then the frame's own.
     measuredFrame:     u64
+    measured:          FrameMeasure     // The last frame published as this one starts.
+    requestedScale:    f32
+    temporalFrame:     u64     // Temporal frames begun before this one.
     jitter:            Vector2
     jitterPhases:      u32
     screenSpace:       bool
@@ -26,12 +57,34 @@ struct CameraFrame
 
 impl CameraFrame
 {
-    mtd prepare(camera: OrbitCamera, settings: *const RenderSettings, state: *const RenderViewState, features: DeviceFeatures, lighting: bool)
+    // Starts the frame from the view's state, once the frames before it have begun.
+    mtd follow(state: *const RenderViewState)
+    {
+        .resolution     = state.dynamicResolution
+        .measuredFrame  = state.measuredFrame
+        .measured       = FrameMeasure.of(ref state.frameProfiler)
+        .requestedScale = state.requestedScale
+        .temporalFrame  = state.temporal.frameIndex
+    }
+
+    // Starts the frame from `previous`, the frame of the same view before it, whose camera is
+    // prepared but whose passes may not have begun: with what the view's state holds once they
+    // have, except the measure, which is the last frame published when `previous` completed.
+    mtd followFrame(previous: *const CameraFrame, requestedScale: f32, measured: FrameMeasure)
+    {
+        .resolution     = previous.resolution
+        .measuredFrame  = previous.measuredFrame
+        .measured       = measured
+        .requestedScale = requestedScale
+        .temporalFrame  = previous.screenSpace ? previous.temporalFrame + 1 : previous.temporalFrame
+    }
+
+    // Prepares the projections and the culling planes of the frame, which [[CameraFrame.follow]]
+    // or [[CameraFrame.followFrame]] started.
+    mtd prepare(camera: OrbitCamera, settings: *const RenderSettings, features: DeviceFeatures, lighting: bool)
     {
         let resolution = settings.resolution.forTarget(.outputWidth, .outputHeight)
-        .resolution    = state.dynamicResolution
-        .measuredFrame = state.measuredFrame
-        .updateScale(state, resolution)
+        .updateScale(resolution)
         let size = renderSize(.outputWidth, .outputHeight, resolution.clampScale(.resolution.scale), Upscaler.supports(features))
         .width            = size.width
         .height           = size.height
@@ -63,7 +116,7 @@ impl CameraFrame
         {
             .jitterPhases = TemporalState.jitterPhasesOf(.width, .height, .outputWidth, .outputHeight)
             let jitter = .probeDebug == .None and (settings.screenSpace.temporal.jitter or .antiAliasing or .temporalUpscaling)
-            .jitter         = jitter ? TemporalState.jitterOf(state.temporal.frameIndex + 1, .width, .height, .jitterPhases) : Vector2{}
+            .jitter         = jitter ? TemporalState.jitterOf(.temporalFrame + 1, .width, .height, .jitterPhases) : Vector2{}
             .viewProjection = TemporalState.jittered(.outputProjection, .jitter)
         }
 
@@ -83,11 +136,11 @@ impl CameraFrame
     }
 
     // Prepare the next scale without changing the state of a view whose draw might be skipped.
-    private mtd updateScale(state: *const RenderViewState, resolution: ResolutionSettings)
+    private mtd updateScale(resolution: ResolutionSettings)
     {
         if not resolution.dynamic
         {
-            let scale = state.requestedScale > 0 ? state.requestedScale : 1
+            let scale = .requestedScale > 0 ? .requestedScale : 1
             if DynamicResolution.snapped(scale, resolution) != .resolution.scale
             {
                 .resolution.reset(scale, resolution)
@@ -97,14 +150,10 @@ impl CameraFrame
         }
 
         var frameMs = 0_f32
-        if state.frameProfiler.hasFrameStats()
+        if .measured.valid and .measured.frameIndex != .measuredFrame
         {
-            let stats = state.frameProfiler.frameStats()
-            if stats.frameIndex != .measuredFrame
-            {
-                .measuredFrame = stats.frameIndex
-                frameMs        = cast(f32, stats.gpuTimed ? stats.gpuMs : stats.criticalPathMs)
-            }
+            .measuredFrame = .measured.frameIndex
+            frameMs        = .measured.frameMs
         }
 
         discard .resolution.update(frameMs, resolution)

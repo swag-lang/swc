@@ -27,6 +27,12 @@ private struct WorldPackArguments
     path: String
 }
 
+private struct DetailFade
+{
+    children: Array!{u64}
+    share:    f32
+}
+
 private struct StreamCell
 {
     placements: Array!{StreamCellPlacement}
@@ -36,6 +42,8 @@ private struct StreamCell
     visible:    bool
     onGrid:     bool
     coordinate: WorldCell
+    fading:     bool
+    fadeProxy:  u64
 }
 
 private impl StreamCell
@@ -80,6 +88,7 @@ struct WorldStreaming
     renderer:  maybe *Renderer
     world:     maybe *RenderWorld
     cells:     HashTable!{u64, StreamCell}
+    fades:     HashTable!{u64, DetailFade}
     meshRefs:  Array!{u64}
     imageRefs: Array!{u64}
     origin:    WorldCell
@@ -402,6 +411,12 @@ impl WorldStreaming
         }
 
         let cell = ref found.value
+        if not visible and cell.fading
+        {
+            .finishFade(cell.fadeProxy, id == cell.fadeProxy)
+            return true
+        }
+
         if visible and not cell.visible
         {
             let world  = unwrap .world
@@ -435,6 +450,25 @@ impl WorldStreaming
         if not children.count
         {
             return false
+        }
+
+        if .fades.count
+        {
+            if let active = .fades.tryFind(proxy)
+            {
+                if active.value.children.toSlice() != children
+                {
+                    return false
+                }
+
+                .finishFade(proxy, detailed)
+                return true
+            }
+
+            if .belongsToFade(proxy, children)
+            {
+                return false
+            }
         }
 
         if not detailed
@@ -488,6 +522,158 @@ impl WorldStreaming
         return true
     }
 
+    // Advances a reversible screen-space crossfade between a proxy and its children.
+    //
+    // Call once per frame before rendering all views. Supply the same ordered child IDs
+    // until the fade ends. The default duration is 0.25 seconds. Zero duration switches
+    // immediately. Returns true when the requested representation is fully visible.
+    // Pending replacements, overlapping groups and invalid times return false.
+    //
+    // The camera draws both representations during a fade. Keep both resident. Removing
+    // or hiding a participant immediately restores full coverage on the opposite side.
+    // A group without a visible starting representation switches as soon as ready.
+    mtd advanceDetail(proxy: u64, children: [..] const u64, detailed: bool, elapsedSeconds: f32, durationSeconds: f32 = 0.25)->bool
+    {
+        if not children.count or elapsedSeconds < 0 or durationSeconds < 0 or
+           not Math.isFinite(elapsedSeconds) or not Math.isFinite(durationSeconds)
+        {
+            return false
+        }
+
+        if elapsedSeconds >= durationSeconds
+        {
+            return .trySetDetail(proxy, children, detailed)
+        }
+
+        let step = elapsedSeconds / durationSeconds
+        if let active = .fades.tryFind(proxy)
+        {
+            if active.value.children.toSlice() != children
+            {
+                return false
+            }
+
+            let next = active.value.share + (detailed ? step : -step)
+            if next <= 0 or next >= 1
+            {
+                .finishFade(proxy, detailed)
+                return true
+            }
+
+            active.value.share = next
+            .applyFade(proxy, children, next)
+            return false
+        }
+
+        if not .canFade(proxy, children, detailed)
+        {
+            return .trySetDetail(proxy, children, detailed)
+        }
+
+        if step > 0
+        {
+            let share = detailed ? step : 1 - step
+            var fade = DetailFade{share: share}
+            fade.children.add(children)
+            .fades.add(proxy, #move fade)
+            .applyFade(proxy, children, share)
+        }
+
+        return false
+    }
+
+    private mtd const canFade(proxy: u64, children: [..] const u64, detailed: bool)->bool
+    {
+        let parent = .cells.tryFind(proxy)
+        if not parent or parent.value.visible != detailed or not .cellReady(ref parent.value)
+        {
+            return false
+        }
+
+        if parent.value.fading
+        {
+            return false
+        }
+
+        for child in children
+        {
+            let found = .cells.tryFind(child)
+            if child == proxy or not found or found.value.fading or not .cellReady(ref found.value) or
+               found.value.visible == detailed
+            {
+                return false
+            }
+        }
+
+        return true
+    }
+
+    private mtd const belongsToFade(proxy: u64, children: [..] const u64)->bool
+    {
+        if let parent = .cells.tryFind(proxy) where parent.value.fading
+        {
+            return true
+        }
+
+        for child in children
+        {
+            if let found = .cells.tryFind(child) where found.value.fading
+            {
+                return true
+            }
+        }
+
+        return false
+    }
+
+    private mtd applyFade(proxy: u64, children: [..] const u64, share: f32)
+    {
+        .setCoverage(proxy, proxy, -share)
+        for child in children
+        {
+            .setCoverage(child, proxy, share)
+        }
+    }
+
+    private mtd setCoverage(id, proxy: u64, coverage: f32)
+    {
+        .setVisible(id, true)
+        let found = unwrap .cells.tryFind(id)
+        let cell = ref found.value
+
+        cell.fading    = coverage != 0
+        cell.fadeProxy = proxy
+        let world = unwrap .world
+        for instance in cell.instances where world.contains(instance)
+        {
+            let slot = instance.slot
+            if world.cellFades[slot] != coverage
+            {
+                world.cellFades[slot] = coverage
+                world.logChange(slot)
+            }
+        }
+    }
+
+    private mtd finishFade(proxy: u64, detailed: bool)
+    {
+        let active = unwrap .fades.tryFind(proxy)
+        .applyFade(proxy, active.value.children.toSlice(), 0)
+        if detailed
+        {
+            .setVisible(proxy, false)
+        }
+        else
+        {
+            for child in active.value.children
+            {
+                .setVisible(child, false)
+            }
+        }
+
+        .fades.remove(proxy)
+    }
+
     // Releases `id` and its instances, returning whether it was registered.
     #[Swag.Discardable]
     mtd remove(id: u64)->bool
@@ -498,7 +684,14 @@ impl WorldStreaming
             return false
         }
 
-        .releaseCell(ref found.value)
+        if found.value.fading
+        {
+            let proxy = found.value.fadeProxy
+            .finishFade(proxy, id == proxy)
+        }
+
+        let entry = unwrap .cells.tryFind(id)
+        .releaseCell(ref entry.value)
         .cells.remove(id)
         return true
     }
@@ -513,6 +706,7 @@ impl WorldStreaming
         }
 
         .cells.clear()
+        .fades.clear()
     }
 
     private mtd hide(cell: *StreamCell)

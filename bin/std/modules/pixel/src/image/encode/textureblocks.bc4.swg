@@ -5,22 +5,21 @@
 
 using Core, Core.Math
 
-// Subtracting the lower endpoint translates the entire eight-value palette
+// Subtracting the lower endpoint translates the interpolated entries
 // without changing interpolation rounding. Row n holds the n + 1 possible
 // offsets in a span of n, with the index in three bits and squared error above.
-private func buildBc4Fits()->[32896] u16
+private func buildBc4Fits(weights: [..] const s32, divisor: s32)->[32896] u16
 {
     var result: #returntype
-    const Weights: [8] s32 = [7, 0, 6, 5, 4, 3, 2, 1]
     var slot = 0_u64
     for span in 256
     {
         for value in 0 to span
         {
             var best = Swag.S32.Max
-            for weight, index in Weights
+            for weight, index in weights
             {
-                let delta = cast(s32, value) - cast(s32, span) * weight / 7
+                let delta = cast(s32, value) - cast(s32, span) * weight / divisor
                 let score = (delta * delta << 3) | cast(s32, index)
                 best = Math.min(best, score)
             }
@@ -33,7 +32,8 @@ private func buildBc4Fits()->[32896] u16
     return result
 }
 
-const Bc4Fits = #run buildBc4Fits()
+const Bc4Fits      = #run buildBc4Fits([7, 0, 6, 5, 4, 3, 2, 1], 7)
+const Bc4InnerFits = #run buildBc4Fits([0, 5, 1, 2, 3, 4], 5)
 
 private func fitBc4Range!{SHIFT: u32}(pixels: [16] u32, high, low: u8)->{bits: u64, error: s32}
 {
@@ -52,33 +52,20 @@ private func fitBc4Range!{SHIFT: u32}(pixels: [16] u32, high, low: u8)->{bits: u
     return result
 }
 
-// Fits the given endpoints using the same interpolation as the decoder.
-private func fitBc4!{SHIFT: u32}(pixels: [16] u32, first, second: u8)->{bits: u64, error: s32}
+// The two reserved codes fit 0 and 255 exactly. All other samples lie between
+// the inner endpoints and are closer to those than to either reserved code.
+private func fitBc4Inner!{SHIFT: u32}(pixels: [16] u32, low, high: u8)->{bits: u64, error: s32}
 {
-    let endpoints: [2] u8 = [first, second]
-    var palette:   [8] u8
-    alphaPalette(ref palette, endpoints.buffer)
-
+    let span = cast(u32, high) - low
+    let row  = span * (span + 1) / 2
     var result: #returntype
-    result.bits = cast(u64, first) | (cast(u64, second) << 8)
+    result.bits = cast(u64, low) | (cast(u64, high) << 8)
     for pixel, texel in pixels
     {
-        let red       = cast(s32, (pixel >> SHIFT) & 0xFF)
-        var bestError = Swag.S32.Max
-        var bestIndex = 0_u64
-        for value, index in palette
-        {
-            let delta = red - value
-            let error = delta * delta
-            if error < bestError
-            {
-                bestError = error
-                bestIndex = index
-            }
-        }
-
-        result.error += bestError
-        result.bits  |= bestIndex << (16 + 3 * texel)
+        let value = (pixel >> SHIFT) & 255
+        let fit   = value == 0 ? 6_u16 : value == 255 ? 7_u16 : Bc4InnerFits[row + value - low]
+        result.error += cast(s32, fit >> 3)
+        result.bits  |= cast(u64, fit & 7) << (16 + 3 * texel)
     }
 
     return result
@@ -88,26 +75,43 @@ private func fitBc4!{SHIFT: u32}(pixels: [16] u32, first, second: u8)->{bits: u6
 // considering the palette that reserves two entries for 0 and 255.
 func encodeBc4Block!{SHIFT: u32}(pixels: [16] u32, target: [*] u8)
 {
-    var low       = 255_u8
-    var high      = 0_u8
-    var innerLow  = 255_u8
-    var innerHigh = 0_u8
-    for pixel in pixels
+    let a = cast #bit(Simd.S32x4, (Simd.load(pixels.buffer) >> SHIFT) & 255)
+    let b = cast #bit(Simd.S32x4, (Simd.load(pixels.buffer + 4) >> SHIFT) & 255)
+    let c = cast #bit(Simd.S32x4, (Simd.load(pixels.buffer + 8) >> SHIFT) & 255)
+    let d = cast #bit(Simd.S32x4, (Simd.load(pixels.buffer + 12) >> SHIFT) & 255)
+    let values = Simd.packUnsigned(Simd.packSigned(a, b), Simd.packSigned(c, d))
+    let low    = Simd.minimum(values)
+    let high   = Simd.maximum(values)
+    if low == high
     {
-        let red = cast(u8, (pixel >> SHIFT) & 0xFF)
-        low  = Math.min(low, red)
-        high = Math.max(high, red)
-        if red != 0 and red != 255
+        target[0] = low
+        target[1] = low
+        for byte in 2 until 8
         {
-            innerLow  = Math.min(innerLow, red)
-            innerHigh = Math.max(innerHigh, red)
+            target[byte] = 0
         }
+
+        return
     }
 
     var fit = fitBc4Range!{SHIFT}(pixels, high, low)
-    if fit.error and (low == 0 or high == 255) and innerLow <= innerHigh
+    if fit.error and (low == 0 or high == 255)
     {
-        let alternate = fitBc4!{SHIFT}(pixels, innerLow, innerHigh)
+        // A block of only extremes already fit exactly, so at least one
+        // interior sample remains to define the alternate palette.
+        var innerLow  = 255_u8
+        var innerHigh = 0_u8
+        for pixel in pixels
+        {
+            let red = cast(u8, (pixel >> SHIFT) & 0xFF)
+            if red != 0 and red != 255
+            {
+                innerLow  = Math.min(innerLow, red)
+                innerHigh = Math.max(innerHigh, red)
+            }
+        }
+
+        let alternate = fitBc4Inner!{SHIFT}(pixels, innerLow, innerHigh)
         if alternate.error < fit.error
         {
             fit = alternate

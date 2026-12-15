@@ -128,122 +128,6 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   machine.
 - Related: std.prism.010
 
-### std.prism.009 — Schedule the frame as one graph of CPU jobs and GPU passes
-
-- Evidence: `Prism.Renderer.render` declares resources and passes in execution order. The graph
-  drops passes whose writes reach neither imported resources nor histories, pools transient
-  resources, derives barriers from declared accesses, and records live passes and split draw lists
-  in parallel through `Core.Threading.TaskGraph`. Large frames also sort the opaque, transparent
-  and shadow keys independently once the device thread has resolved pipelines and assigned draw
-  indices. Pass declaration, resource compilation and submission still run in order.
-- Evidence: a `Prism.View` frame is one `Core.Threading.TaskGraph` (`Renderer.renderPrepared`).
-  Its first job brings the world up to date: it applies what an attached `Prism.WorldHandoff`
-  carried, or poses the extracted world with the players. Culling, the draw table, streaming
-  demand and lighting bounds wait for it and read the world's counts when they run, not when the
-  graph is built, so the job may add or remove instances. It runs on the pool for a world of at
-  least `RenderWorld.CullBatch` slots and on the view's thread otherwise. On lavapipe (4 shared
-  cores, loaded, one run each, medians of 280 frames at 64x64), the animated fox measured a
-  frame CPU time of 4.8 ms before, 8.3 ms with the job always on the pool, where waking a worker
-  costs more than the 0.01 ms of posing, and 5.7 ms on the view's thread. A 16 384-instance grid
-  with 64 instances moved per frame by another thread publishes and receives in 0.005 ms each,
-  where extracting it takes 6 to 9 ms.
-- Evidence: the view's device thread is a `Swag.Executor`; the renderer pins the device jobs of
-  the frame's graph to it (`Renderer.deviceThread`, `TaskGraph.pin`) and keeps on the view's
-  thread the small jobs that do not use the device (world update, camera, culling, lighting
-  bounds). The draw job spawns the preparation of the view (draw preparation, light grid, shadow
-  planning and culling, sort, traced scene) as jobs of the frame's graph, then a job that waits
-  for them (`TaskJob.spawnCaller` without an executor) declares the passes and spawns one
-  pool job per piece of them (`RenderGraph.beginExecution`, `recordPiece`) and a device job that
-  submits them once they are recorded (`endExecution`), so the device thread never joins a
-  `parallel for`; the passes and their recorders live in `Renderer.viewPasses`, not in locals of
-  `Renderer.drawView`. Once frame N is submitted, the device thread copies it into a readback
-  buffer of its frame slot (`IDevice.copyTargetToBuffer`, `TargetReadback`) without waiting.
-  When another request waits, frame N is read and published once N + 1 is submitted, so N + 1
-  records while the GPU runs N; otherwise as soon as the GPU completes it.
-  `cases/functional/renderer.swg` checks the thread of each job, that the next frame's
-  non-device jobs overlap the device thread's work, that the pieces record on workers and the
-  submission follows them on the device thread, and that a frame records and submits while the
-  copy of the one before is incomplete, each drawing what the in-place renderer draws.
-- Evidence: on lavapipe these overlaps do not show in the frame rate, because the frames are
-  GPU-bound there. With profiling on, the CPU jobs of a frame of the animated fox take under
-  0.5 ms in all and those of a 16 384-cube grid about 7 ms (submit 4.8, record 0.7, draw
-  preparation 0.7), while lavapipe runs the passes of the fox in 17 ms at 64x64 and 73 ms at
-  640x360, and those of the grid in 177 to 200 ms. Fox posed every request, one request always
-  pending, default settings, 4 cores shared with other agents (load 2 to 3), three alternating
-  runs: 64x64 at 67, 78, 68 frames per second (median frame 13.6, 11.8, 13.0 ms) before the
-  readback copy, 69, 81, 81 (13.7, 12.1, 12.0) with it, and 77, 78, 83 (12.7, 12.5, 11.8) with
-  the recording jobs; 640x360 at 22.2 to 22.7 throughout; the grid, profiled, at 5.3 frames
-  per second before the recording jobs and 5.4 after. The gain needs a GPU that runs beside the
-  CPU, or frames whose CPU work exceeds their GPU time.
-- Decision: a frame takes its world at one hand-off: the first job of its graph receives a
-  `WorldHandoff` into the world it draws. Every producer publishes into such a hand-off from its
-  own thread, a game simulating the next frame as the view's own posing, so the renderer never
-  locks the producer's world and each frame applies only the slots the producer's change log
-  names.
-- Evidence: each frame of a `Prism.View` draws the world of its frame slot (`ViewWorlds.slots`),
-  which its own `WorldHandoff` relays from the producer: the posed extraction, or the mirror of
-  an attached hand-off. A relay carries the producer's change log (origin, serials, entries) and
-  its placement and depth revisions, so a slot world continues the producer's log instead of
-  starting its own, and the renderer's single `drawCursor` and `TemporalState.previousCursor`
-  follow the changes from one slot to the next without a full refresh; relaying costs 0.001 to
-  0.006 ms a frame on the fox and the grid. `cases/functional/worldhandoff.swg` checks that two
-  alternating relayed slots keep the source's log and revisions and that each frame refreshes
-  only the moved instance.
-- Evidence: the renderer keeps the graphs of its own view's frames in two `FrameSlot`s. With a
-  completion (`Renderer.renderPrepared`), the call returns once the world update, camera, culling
-  and lighting bounds of frame N + 1 have run into the slot, while N still records and submits on
-  the device thread and the pool; a caller job of N + 1 (`TaskGraph.waitFor`) then completes N,
-  hands N + 1 its culled draws and settings, and only then starts the device jobs of N + 1,
-  because the uploads of the device jobs ride the next submission. `CameraFrame.followFrame`
-  takes the render scale and the temporal frame from the frame before, and the dynamic
-  resolution follows the frame measured when the frame before completed, one frame later than
-  before. The profiler keeps its job records in a ring and counts a job in the frame open when it
-  begins. The view holds each frame (`ViewOutput`), completes it from the next frame and hands it
-  to the device thread as before; picks, a new scene, a relight, new overlays, shared frames and
-  a resize complete the frame in flight first. `cases/functional/renderer.swg` checks that frame
-  N + 1 updates its world before the device thread has submitted N, that frames complete in
-  order, and that they draw what frames drawn one after the other draw.
-- Evidence: on lavapipe the overlap does not show in the frame rate: the CPU jobs of the fox are
-  under 0.5 ms and the frames wait on lavapipe's passes. Five alternating runs, load 5 to 6 on
-  4 shared cores: fox 64x64 at 38.6 to 49.3 frames per second after and 42.8 to 49.0 before,
-  640x360 at 9.5 to 10.0 after and 9.3 to 11.3 before; the grid at 4.9 to 5.5 after and 4.4 to
-  5.1 before, in three runs. With overlapping frames, a frame's reported time no longer holds
-  the wait for the readback of the frame before.
-- Evidence: when frame N is in flight with the same settings, nothing streams and no caster
-  filters light (`Renderer.preparesEarly`), the draw preparation, light grid, shadow planning and
-  culling and sort of N + 1 start once N has declared its passes (`FrameSlot.declared`), so they
-  run while N records and submits. N's passes read only what they captured at declaration: the
-  draw lists and forward constants (`Renderer.recordedDraws`), whose storage the slot holds while
-  they record (`Renderer.holdDraws`), each shadow view's keys, slots and tile, and the light
-  cluster buffers; the pipeline cache never moves its handles. Each frame writes one of two
-  `DrawTable`s, the other one than N's when it prepares early, so its upload, which rides the
-  next submission, never reaches a table N reads; sequential frames use only the first, and the
-  second costs 128 bytes per instance slot on the GPU and as much CPU staging (2 MiB each for the
-  16 384-cube grid) once frames overlap. The environment, probe volume, screen-space view,
-  deformation, material table, traced scene and passes of N + 1 still wait for N's completion.
-  `cases/functional/renderer.swg` holds N's recording until N + 1 has placed its camera, and
-  checks that the two frames read different draw tables and lists and draw what sequential
-  frames draw. On lavapipe (renderer driven directly, one request in flight, 64x64, load 5) every
-  overlapped frame prepared early; the grid's light grid (1.7 to 5.9 ms) ran inside N's record
-  and submit (8 to 9 ms), and the device-pinned preparation fills the device thread's idle time
-  while the pieces record. Frame rates stay GPU-bound: fox 55 to 61 and grid 3.9 to 5.1 frames
-  per second, before and after alike. A `Prism.View` overlaps only when a request already waits
-  as the frame before ends, which the GPU-bound frames of lavapipe never do.
-- Next: move the deformation and material table uploads and the traced scene of N + 1 beside N's
-  passes with per-slot buffers, as the draw tables are. Then several views drawn in turn
-  (`renderViews`), which still prepare as a graph of their own inside the swaps of
-  `renderViewRequest` and record and submit in place, and scene extraction, upload and the
-  environment bake, which still run on the view's thread outside the frame's graph, become jobs
-  of the frame's graph. Measure on a device whose GPU runs beside the CPU, or on a CPU-bound
-  frame.
-- The built-in passes use the graphics queue. The pool reuses lifetimes in declaration order,
-  and the first use of a resource assumes the queue of that pass. Moving compute to a separate
-  queue requires dependencies for pool reuse, histories across frames and graphics uploads.
-  Compare the resulting overlap on a device with independent queues.
-- Done when: the forward renderer and a shadow pass run as such a graph, adding a pass needs no
-  manual barrier or lifetime code, and CPU recording time falls as workers are added.
-- Related: std.prism.014, std.prism.022, std.prism.027, std.core.064
-
 ### std.prism.010 — Share the Vulkan frames of Prism with the OpenGL GUI (done)
 
 - Outcome: Prism exports dedicated color allocations and two binary semaphores per slot. Pixel
@@ -310,7 +194,7 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   measured scene keeps many holes.
 - Done when: a scene of at least 50 million triangles stays interactive in Scope on a mid-range
   GPU, and the CPU frame cost does not grow with object count.
-- Related: std.prism.009, std.prism.010
+- Related: std.prism.010
 
 ### std.prism.013 — Draw alpha modes and vertex colors (done)
 
@@ -329,7 +213,7 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   `alphaToCoverage` for this. Recording tests check the pass routing, pipeline states and order;
   OpenGL tests check the cutoff with one and four samples, blending, and vertex colors.
   `AlphaBlendModeTest` and `VertexColorTest` match their reference images.
-- Related: std.prism.006, std.prism.009, std.prism.028
+- Related: std.prism.006, std.prism.028
 
 ### std.prism.014 — Record draw commands in parallel
 
@@ -435,10 +319,14 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   draws, 78 and 86 ms balanced, 52 and 56 ms with whole passes; the tuner moves toward whole
   passes but needs several hundred frames there. NodePerformanceTest at 640x360: 13.3 and 12.8
   ms fixed, 12.5 and 12.1 balanced, 8.9 and 10.5 whole. Images are unchanged.
+- Evidence (workers): 16 384 cubes at 32x18 on lavapipe, 4 cores at a load of 2.3 to 3, medians
+  of about 25 profiled frames, worker count set by `SWAG_RUNTIME_THREADS` (capped at 3): the
+  `record` job falls from 1.66 ms on one worker to 1.28 on two and 1.12 and 1.06 on three, while
+  its pieces sum to about 1.5 ms throughout; `submit` stays 5.0 to 6.2 ms.
 - Next: run the same comparison on a GPU driver whose recording scales (Intel Arc, Windows),
   where the tuner should settle on more parts than one per pass; then cut the cost per translated
   command (about 1 us on lavapipe).
-- Related: std.prism.009, std.prism.012
+- Related: std.prism.012
 
 ### std.prism.016 — Honor glTF samplers (done)
 
@@ -3082,7 +2970,7 @@ Entries after std.prism.008 describe the modern engine that the first slice must
 - Done when: every streaming-tier scene loads, the first frame of every showcase scene appears
   within a fixed time from its coarsest data whatever the scene size, and GPU memory stays within
   the configured budget while the camera moves through Sponza and traverses the cell route.
-- Related: std.prism.006, std.prism.009, std.prism.012, std.prism.018
+- Related: std.prism.006, std.prism.012, std.prism.018
 
 ### std.prism.025 — Animate skins, morph targets and nodes
 
@@ -3166,7 +3054,6 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   compare frames with the glTF Sample Viewer at fixed times in the benchmark.
 - Done when: every animation-tier scene plays as in the glTF Sample Viewer, and a thousand
   skinned characters animate within frame budget.
-- Related: std.prism.009
 
 ### std.prism.026 — Report the cost of every pass and job
 
@@ -3203,8 +3090,8 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   the machine.
 - Decision: jobs are scoped marks, not `Core.Threading.TaskGraph` hooks. Task-graph nodes have no
   names, and several jobs worth measuring (view extraction, readback) are not task-graph jobs; a
-  mark is cheaper than a hook on every node and leaves `std/core` unchanged. When the frame becomes
-  one task graph (std.prism.009), each job body marks itself.
+  mark is cheaper than a hook on every node and leaves `std/core` unchanged. The frame is one
+  task graph, and each job body marks itself.
 - Evidence: Vulkan calibrated timestamps place GPU passes on the CPU timeline when the device
   exposes compatible GPU and host clocks. The profiler publishes the maximum deviation and falls
   back to anchoring the passes at submission when calibration is unavailable. The integration
@@ -3219,7 +3106,7 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   queries: reset them from the host instead).
 - Done when: a benchmark report on a GPU machine gives, per scene, the time of each pass and job,
   and Swag Scope shows them live.
-- Related: std.prism.009, std.prism.018
+- Related: std.prism.018
 
 ### std.prism.027 — Keep debug drawing apart from the renderer
 
@@ -3376,7 +3263,7 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   at scale.
 - Done when: Swag Scope shows the grid and its debug views through Vulkan, a test renders debug
   lines over a model and checks coverage and depth, and the renderer has no debug-specific code.
-- Related: std.prism.009, std.prism.026, std.prism.030, app.scope.model.008
+- Related: std.prism.026, std.prism.030, app.scope.model.008
 
 ### std.prism.028 — Render opaque and transparent surfaces through separate paths
 
@@ -3639,7 +3526,7 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   std.prism.034 and reserve a bounded path for the effects in std.prism.047.
 - Done when: the transparency and transmission scenes of the benchmark match the reference
   within the benchmark thresholds, and the opaque pass shades each covered sample once.
-- Related: std.prism.009, std.prism.020, std.prism.022
+- Related: std.prism.020, std.prism.022
 
 ### std.prism.030 — Ground the Vulkan backend on generated bindings and a shader toolchain
 
@@ -4080,6 +3967,10 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   by 0.65–0.69 ms in the recorded frames, with clean synchronization validation. Its image varied
   between compute runs while the graphics controls matched.
   [Queue experiment](../docs/reports/prism/intel-arc-ray-queries.md#queue-and-linux-capability-checks)
+- Evidence: the built-in passes use the graphics queue. The pool reuses lifetimes in declaration
+  order, and the first use of a resource assumes the queue of that pass. Moving compute to a
+  separate queue requires dependencies for pool reuse, histories across frames and graphics
+  uploads.
 - Next: validate upload-to-build and previous-frame read-to-rebuild dependencies for the ray
   scene on distinct queue families. Isolate the blend mismatch, including the previous frame's
   reads, before comparing total frame time on hardware.
@@ -4087,7 +3978,7 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   placed, and the aliasing wait covers all earlier commands rather than the passes that used the memory.
 - Done when: on a GPU with an asynchronous compute queue the frame time falls measurably on
   Sponza with all lighting on.
-- Related: std.prism.009, std.prism.026
+- Related: std.prism.026
 
 ### std.prism.045 — Cut the cost of shading each pixel
 
@@ -4296,13 +4187,22 @@ Entries after std.prism.008 describe the modern engine that the first slice must
 - Evidence: frames are timed by the GPU passes they contain (std.prism.026), but the interval
   at which they reach the display and the delay between input and the frame that shows it are
   not measured or controlled, which decides whether interaction feels smooth.
-- Next: measure the present-to-display interval and the input-to-photon latency through
+- Evidence: a frame is one `Core.Threading.TaskGraph`. With a completion, frame N + 1 updates
+  its world, culls, prepares its draws, uploads its deformation and material tables and places
+  its traced scene while frame N records and submits, then records while the GPU runs N. On
+  lavapipe the overlap does not show in the frame rate: the frames are GPU-bound (the passes of
+  the animated fox take 17 ms at 64x64 against under 0.5 ms of CPU jobs, those of a 16 384-cube
+  grid 177 to 200 ms against about 10 ms), and a `Prism.View` overlaps only when a request
+  already waits as the frame before ends.
+- Next: on a GPU that runs beside the CPU, compare the frame rate and the CPU and GPU timelines
+  of the fox and the cube grid with frames overlapping and drawn one after the other. Measure
+  the present-to-display interval and the input-to-photon latency through
   `VK_KHR_present_id` and `VK_KHR_present_wait` where available, select the present mode
   (FIFO, mailbox, immediate) and the number of frames in flight per use, and start CPU work for a
   frame as late as the measured GPU time allows.
 - Done when: a camera moving at constant speed shows even frame intervals under load, and the
   measured input latency is reported and lower than with the default queue depth.
-- Related: std.prism.009, std.prism.026, std.prism.034
+- Related: std.prism.026, std.prism.034
 
 ### std.prism.059 — Render stereo views for XR headsets
 
@@ -4313,7 +4213,7 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   keep the temporal passes and the upscaler per eye.
 - Done when: a glTF scene displays in an OpenXR runtime at the headset's refresh rate without
   dropped frames on a mid-range GPU, with the shared passes recorded once.
-- Related: std.prism.009, std.prism.034, std.prism.058
+- Related: std.prism.034, std.prism.058
 
 ### std.prism.060 — Extend materials with custom shader code
 

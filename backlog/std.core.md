@@ -389,7 +389,7 @@ acting on an entry that proposes a boundary change.
 - Done when: a frame graph consumes the result of a background loading graph the frame it
   completes, without waiting, and a profile of one frame lists its jobs with their threads and
   times.
-- Related: language.parallelism.017, std.prism.009
+- Related: language.parallelism.017
 
 ### std.core.065 — Decode typed JSON close to the speed of the input
 

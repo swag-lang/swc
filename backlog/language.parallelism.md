@@ -354,4 +354,4 @@ of simplicity when every useful helper needs an unchecked contract.
 - Done when: 4 000 trivial jobs run in less than 1 ms on four workers, wide graphs and chains get
   faster or stay level as workers are added, and a thread waiting for a graph helps run it.
 - Related: language.parallelism.001, language.parallelism.003, language.parallelism.006,
-  std.core.064, std.prism.009
+  std.core.064

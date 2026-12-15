@@ -190,11 +190,17 @@ let regions = try catalog.buildHlodLevel(blocks.toSlice(), 128,
 ```
 
 The builder replaces the output geometry with file descriptors before returning.
-It can use these descriptors as input to the next level. Peak build memory still
-includes the generated meshes of the current regional job. Each distinct mesh is
-stored once, with one contiguous range per primitive. The file contains the grid
-nodes, child indices, bounds and static geometry. Preserve the material and texture
-catalog separately, with the original material indices.
+It can use these descriptors as input to the next level. During disk export,
+the builder reads geometry from current cache packs one block at a time.
+Allow memory for the regional index and all newly generated blocks. Older
+packs without a primitive count also stay in memory for the job. If a cached
+block disappears or fails verification during export, the builder retries once
+with all meshes in memory and repairs the cache when publishing is enabled.
+
+Each distinct mesh is stored once, with one contiguous range per primitive.
+The file contains the grid nodes, child indices, bounds and static geometry.
+Preserve the material and texture catalog separately, with the original material
+indices.
 
 In a later session, open the required regional indexes on a loading thread before
 uploading the scene. [[Prism.Scene.loadHlodLevel]] assigns new mesh indices relative

@@ -9,6 +9,7 @@ struct ProbeFocus
     center: Vector3
     width:  f32
     height: f32
+    depth:  f32
 }
 
 impl ProbeFocus
@@ -87,7 +88,7 @@ impl ProbeFocus
 
         var center = near + forward * depth
         center.y = (low + high) * 0.5
-        return {center, 2 * (start + (end - start) * (depth / step)), high - low}
+        return {center, 2 * (start + (end - start) * (depth / step)), high - low, depth}
     }
 }
 

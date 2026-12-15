@@ -371,9 +371,9 @@ void main()
     }
 
     // The clusters the view needs, as MeshClusterDag.demand lists them, each raised to the value of
-    // its group: every child of the root, and in view, those the wanted cut draws, those the
-    // resident cut draws, and the children of each group the wanted cut refines and the resident
-    // one does not yet, below groups it does refine.
+    // its group: every child of the root, those the wanted cut draws, those the resident cut draws,
+    // and every child of each group the wanted cut refines and the resident one does not yet, in
+    // view or not.
     if (resident && viewDemand != NoDemand)
     {
         for (uint cluster = thread; cluster < meshClusterCount; cluster += 64u)
@@ -389,23 +389,9 @@ void main()
             if (!needed)
             {
                 bool next = !residentRefines(group);
-                uint groupEntry = meshGroups + group * GroupWords;
-                uint first      = WORD(push.tables, groupEntry + 7u);
-                uint count      = WORD(push.tables, groupEntry + 8u);
-                for (uint parent = first; parent < first + count; ++parent)
-                {
-                    if (!residentRefines(WORD(push.tables, meshParents + parent)))
-                        next = false;
-                }
-
                 bool drawsWanted   = source == NoGroup || refineOf(source) == 0.0;
                 bool drawsResident = residentRefines(group) && (source == NoGroup || !residentRefines(source));
-                if (next || drawsWanted || drawsResident)
-                {
-                    vec3 low  = vec3(FLOAT(push.tables, entry), FLOAT(push.tables, entry + 1u), FLOAT(push.tables, entry + 2u));
-                    vec3 high = vec3(FLOAT(push.tables, entry + 3u), FLOAT(push.tables, entry + 4u), FLOAT(push.tables, entry + 5u));
-                    needed = meetsFrustum(low, high);
-                }
+                needed = next || drawsWanted || drawsResident;
             }
 
             if (needed)

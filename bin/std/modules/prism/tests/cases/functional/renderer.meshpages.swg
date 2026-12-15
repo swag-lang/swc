@@ -480,7 +480,7 @@ func streamClusters(dag: *MeshClusterDag, view: MeshClusterView, budget: u64, ru
         }
 
         demand.clear()
-        dag.demand(wanted.toSlice(), resident.toSlice(), view.frustum, ref demand)
+        dag.demand(wanted.toSlice(), resident.toSlice(), ref demand)
         var needed: Array!{bool}
         needed.resize(dag.clusters.count)
         for cluster in demand

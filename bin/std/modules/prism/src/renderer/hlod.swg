@@ -21,6 +21,8 @@ internal struct HlodOutput
     mesh:        Mesh
     key:         Cook.Key
     cached:      bool
+    cachePath:   String     // Disk exports defer cache hits until their turn to write.
+    partCount:   u64
     firstLayout: u64
     others:      HashTable!{u64, u64}
 }
@@ -292,7 +294,7 @@ internal impl HlodBuild
         .groups += 1
     }
 
-    mtd const finish(scene: *const Scene, ratio, maxError: f32, cook: CookOptions, cookStats: maybe *Cook.CacheStats)->Array!{HlodOutput} fail
+    mtd const finish(scene: *const Scene, ratio, maxError: f32, cook: CookOptions, cookStats: maybe *Cook.CacheStats, disk: bool = false)->Array!{HlodOutput} fail
     {
         if not (ratio > 0 and ratio <= 1) or not (maxError >= 0)
         {
@@ -310,7 +312,7 @@ internal impl HlodBuild
         let cache = session.cache
         if cache
         {
-            try HlodCook.restore(cache, scene, .batches.toSlice(), outputs.toSlice(), ratio, maxError)
+            try HlodCook.restore(cache, scene, .batches.toSlice(), outputs.toSlice(), ratio, maxError, disk)
         }
 
         for ref batch in .batches
@@ -350,7 +352,7 @@ internal impl HlodBuild
             }
         }
 
-        for ref output in outputs where output.mesh.primitives.isEmpty()
+        for ref output in outputs where not output.partCount and output.mesh.primitives.isEmpty()
         {
             fail Errors.BadParameterError{"the HLOD group has no triangles"}
         }

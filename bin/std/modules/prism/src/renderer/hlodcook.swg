@@ -60,7 +60,7 @@ impl HlodCook
     // Follow the same order as geometry emission. A change to one source
     // invalidates only the groups containing it.
     func restore(cache: *Cook.Cache, scene: *const Scene, batches: [..] const HlodBatch,
-                 outputs: [..] HlodOutput, ratio, maxError: f32) fail
+                 outputs: [..] HlodOutput, ratio, maxError: f32, disk: bool) fail
     {
         cache.register(cooker())
         var base = Cook.KeyBuilder.create(cooker())
@@ -92,6 +92,21 @@ impl HlodCook
                 continue
             }
 
+            // The regional index precedes geometry. Count the parts without
+            // expanding every block. Older packs have no descriptor and use
+            // the regular restore path.
+            if disk
+            {
+                let count = catch countParts(found.path.toString(), output.key) orelse 0_u64
+                if count
+                {
+                    output.cachePath = found.path
+                    output.partCount = count
+                    output.cached    = true
+                    continue
+                }
+            }
+
             var mesh = catch read(ref files, found.path.toString(), output.key)
             {
                 cache.remove(cooker(), output.key)
@@ -103,7 +118,7 @@ impl HlodCook
         }
     }
 
-    private func read(files: *Streaming.FileSource, path: string, key: Cook.Key)->Mesh fail
+    private func checkedIndex(path: string, key: Cook.Key)->Streaming.Pack.Index fail
     {
         let index = try Streaming.Pack.Index.load(path)
         let resource = index.find(Resource)
@@ -113,6 +128,26 @@ impl HlodCook
             fail Errors.InvalidFormatError{"invalid HLOD cook pack"}
         }
 
+        return index
+    }
+
+    private func countParts(path: string, key: Cook.Key)->u64 fail
+    {
+        let index = try checkedIndex(path, key)
+        let resource = index.find(Resource)
+        let descriptor = index.descriptor(resource)
+        var count: u64
+        if descriptor.count == #sizeof(u64)
+        {
+            Memory.copy(ref count, descriptor.buffer, #sizeof(u64))
+        }
+
+        return count <= index.resourceSize(resource) / #sizeof(HlodPart) ? count : 0
+    }
+
+    func read(files: *Streaming.FileSource, path: string, key: Cook.Key)->Mesh fail
+    {
+        let index = try checkedIndex(path, key)
         var source: Streaming.Pack.Source
         source.open(index, path, files)
         let payload = try source.readResource(Resource)
@@ -164,7 +199,9 @@ impl HlodCook
 
         var writer = Streaming.Pack.Writer.create(cooker().producer(), output.key.value64())
         var parts: [1] [..] const u8 = [payload.toSlice()]
-        writer.add(cast(u32, CookedSection.Hlod), Resource, parts)
+        let count = output.mesh.primitives.count
+        let descriptor = Swag.makeSlice(cast([*] const u8, ref count), #sizeof(u64))
+        writer.add(cast(u32, CookedSection.Hlod), Resource, parts, descriptor)
         let pack = writer.finish()
         cache.publish(cooker(), output.key, pack.toSlice())
     }

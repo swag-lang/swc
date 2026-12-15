@@ -4692,3 +4692,15 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   silk room, chair and leather sofa all moved closer to Cycles.
 - Done when: the sealed room remains dark under the exterior HDRI at the ceiling and
   along both side walls without losing indirect lighting through the open roof.
+
+### std.prism.072 — Keep indirect light consistent on beams at different scene scales
+
+- Next: isolate the extra blue light under the ceiling in the 1.2 m and 12 m depots.
+  Inspect visibility across the thin beams and the bright patch near the right crate
+  in the 120 m hall. Check the transition while the outer grid changes scale.
+- Evidence: `render-benchmark/reports/depot/report.html` uses identical framing and an
+  exterior HDRI for a uniformly scaled scene. Expanding the last cascade lowered the
+  120 m view's full-frame RGB mean absolute error against Cycles from 65.88 to 3.23
+  out of 255. The two smaller images stayed byte-identical at 6.42 and 5.63 respectively.
+- Done when: all three views show comparable indirect light below the roof and the
+  far wall remains shaded as the camera moves between near and distant surfaces.

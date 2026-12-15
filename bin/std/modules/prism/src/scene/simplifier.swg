@@ -236,7 +236,10 @@ private impl MeshSimplifier
     mtd prepareTriangles!{Shared: bool}(indices: [..] const u32, locked: [..] const bool)
     {
         let positions = .positions
-        .indices.reserve(indices.count)
+        // Count each accepted corner while its canonical ID is available.
+        .firsts.resize(positions.count + 1)
+        .indices.resize(indices.count)
+        var kept = 0_u64
         for triangle in indices.count / 3
         {
             let a = indices[triangle * 3]
@@ -252,12 +255,17 @@ private impl MeshSimplifier
             let cc = .representative!{Shared}(c)
             if ca != cb and cb != cc and ca != cc
             {
-                .indices.add(a)
-                .indices.add(b)
-                .indices.add(c)
+                .indices[kept]     = a
+                .indices[kept + 1] = b
+                .indices[kept + 2] = c
+                kept += 3
+                .firsts[ca + 1] += 1
+                .firsts[cb + 1] += 1
+                .firsts[cc + 1] += 1
             }
         }
 
+        .indices.resize(kept)
         .lockBorders!{Shared}()
         for fixed, vertex in locked where fixed
         {
@@ -375,7 +383,7 @@ private impl MeshSimplifier
     // uses this same adjacency. Borders and non-manifold edges lock both ends.
     mtd lockBorders!{Shared: bool}()
     {
-        .buildAdjacency!{Shared}()
+        .fillAdjacency!{Shared}()
         for vertex in .positions.count
         {
             .ringA.clear()
@@ -415,7 +423,6 @@ private impl MeshSimplifier
     mtd buildAdjacency!{Shared: bool}()
     {
         let count = .positions.count
-        .ringB.resize(count)
         .firsts.clear()
         .firsts.resize(count + 1)
         for index in .indices
@@ -424,6 +431,14 @@ private impl MeshSimplifier
             .firsts[vertex + 1] += 1
         }
 
+        .fillAdjacency!{Shared}()
+    }
+
+    // Convert the per-vertex counts in firsts[1..] to runs in triangle order.
+    mtd fillAdjacency!{Shared: bool}()
+    {
+        let count = .positions.count
+        .ringB.resize(count)
         .cursors.resize(count)
         var start = 0_u32
         for vertex in count
@@ -746,15 +761,34 @@ private impl MeshSimplifier
                 // Locked rows were skipped. An unlocked position without a
                 // wedge has only one vertex, so every other corner is eligible.
                 let single = mesh.wedges[from] == NoWedge
-                for triangle in mesh.around(cast(u32, from))
+                let triangles = mesh.around(cast(u32, from))
+                if single
                 {
-                    for corner in 3
+                    // Degenerate faces were removed. Exactly one corner is
+                    // the source, and sorting below makes target order immaterial.
+                    for triangle in triangles
                     {
-                        let onto = mesh.indices[cast(u64, triangle) * 3 + corner]
-                        if single ? onto != from : (mesh.canonical[onto] != from and mesh.canMove(cast(u32, from), onto))
+                        let first = cast(u64, triangle) * 3
+                        let a = mesh.indices[first]
+                        let b = mesh.indices[first + 1]
+                        let c = mesh.indices[first + 2]
+                        row[end]     = a == from ? c : a
+                        row[end + 1] = b == from ? c : b
+                        end += 2
+                    }
+                }
+                else
+                {
+                    for triangle in triangles
+                    {
+                        for corner in 3
                         {
-                            row[end] = onto
-                            end += 1
+                            let onto = mesh.indices[cast(u64, triangle) * 3 + corner]
+                            if mesh.canonical[onto] != from and mesh.canMove(cast(u32, from), onto)
+                            {
+                                row[end] = onto
+                                end += 1
+                            }
                         }
                     }
                 }

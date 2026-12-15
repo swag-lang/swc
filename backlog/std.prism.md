@@ -275,9 +275,34 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   not occlusion-culled. With MSAA, the second depth prepass resolves the depth again. A camera
   cut that the caller does not signal with `resetView` or `restart` stays correct but draws its
   first frame mostly in the second phase. Measure on Intel Arc and with the cluster hierarchy.
+- Outcome: with GPU culling, `RenderSettings.gpuShadowCulling` (on by default) culls the shadow
+  casters of the same primitives on the GPU, but for materials that filter light, which keep the
+  CPU thin-caster pass (`ShadowCulling`). One "shadow culling" compute pass (`instancecull.comp`,
+  phase `ShadowViews`) dispatches one row per shadow view drawn again this frame (cascades, spot
+  and point-light faces), tests every slot against that view's frustum planes exactly as
+  `ShadowMaps.cull` does (the cascade frusta already reach back to the casters), and fills
+  per-view lists of shared buckets (one per primitive; shadow pipelines ignore mirroring). Each
+  shadow pass draws its CPU casters, then one indirect draw per bucket. The CPU shadow culling
+  walks only the slots of deformed instances and of meshes with a primitive the GPU does not draw,
+  tracked from the change log and sorted by slot, so CPU-culled casters keep their order. A
+  functional test records the same shadow commands for 16 and 256 instances (one indirect draw per
+  view, no indexed draw); a lavapipe test compares, over three world steps (moves, mirroring
+  changes, removals, additions) in the forward and screen-space paths, the casters of every view
+  (CPU lists plus the read-back GPU lists) and the final images: identical, at least 6 views (4
+  cascades, a spot light, point-light faces). On lavapipe (4 cores shared with other agents, mean
+  of 6 frames, noisy), a grid of cubes under a sun, a spot and a point light (11 shadow views)
+  spent, without and with GPU culling: shadow culling job 0.21 / 0.003 ms and shadow draw
+  preparation ("light upload") 0.39 / 0.0007 ms with 4,096 cubes; 1.44 / 0.003 ms and
+  4.41 / 0.001 ms with 32,768 cubes (42,992 CPU casters). Writing the shadow culling input stays
+  under 0.01 ms in the "draw slots" job. The GPU time of the compute pass was not measured.
+- Next: the shadow lists hold an entry per eligible slot for every culled view, so the culled
+  buffer grows as instances times views (48 local views at 100,000 instances is 19 MB a frame
+  slot); compact the lists with a prefix pass if that matters. Shadow casters are not
+  occlusion-culled, `shadowTriangles` counts only CPU casters, and a frame whose draw table lacks
+  the culling records draws no GPU caster, as for the camera.
 - Next: bring the remaining draws to the GPU: LOD selection and crossfades, deformed instances,
-  streamed meshes and their residency demand, shadow views, and transparent meshes, whose order
-  would need a GPU sort. Visible lists fill in atomic order, not slot order, so coplanar
+  streamed meshes and their residency demand, LOD and cluster shadow casters, and transparent
+  meshes, whose order would need a GPU sort. Visible lists fill in atomic order, not slot order, so coplanar
   overlapping surfaces of one bucket can resolve differently from frame to frame. Triangle counts
   in frame statistics cover only the CPU draws when GPU culling is on.
 - Next: `RayScene.preparePlacements` still walks every slot when ray tracing is on. Store normal
@@ -4448,8 +4473,23 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   far plane rebuilt with the inverse of the jittered transform; its rounding gave a still view a
   motion of 0.01 to 0.05 texel over most of the sky, in rings. They now reproject the direction of
   the view ray, and a still sky has no motion.
-- Next: the transmission glass of the candle holder of the vitrine, which absorbs strongly through
-  a textured thickness, still flickers in a plume beside it.
+- Evidence: the plume beside the candle holder of the vitrine came from the screen-space diffuse
+  light, not from the glass: rays from the wall that hit the holder in front of it give a coverage
+  whose rectification fired nearly every frame. The resolve reuses the rays of neighboring texels,
+  so one frame's neighborhood deviates less than the frame's noise, and each clipping cut the
+  history length. A still texel of the diffuse light now also lets its history stay within the
+  noise measured over its frames (the mean distance of the history to the frame, over about eight
+  frames, kept beside the history length). The plume flickers on 1.1% of its pixels instead of
+  6.9%, and Sponza after convergence on 0.13% instead of 0.60%, with the same converged image.
+  Measured and rejected: the same for the reflections (fireflies at the plinth of the vitrine
+  stayed in the history), a widening capped at twice the deviation of the neighborhood (2.4%), and
+  no hit-distance weight in the neighborhood (no change).
+- Evidence: cf6e63f0 applies the near visibility of the screen-space occlusion to the sky part of
+  a probe reflection. On the smooth floor of the vitrine, which reflects a bright sky, the noise of
+  the occlusion and of its bent-normal cone at the foot of the plinth now flickers in the
+  reflection: 4.8% of a band of pixels along that edge, none before it.
+- Next: settle that band, as a filtered near visibility for smooth reflections or a visibility
+  the probe reflection reads from the denoised occlusion only.
 - Done when: the per-pixel deviation of sixteen still frames of the sphere grid, the vitrine
   and Sponza after convergence stays below two levels of eight bits on every pixel but edges.
 

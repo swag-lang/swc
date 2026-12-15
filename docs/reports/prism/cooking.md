@@ -493,3 +493,29 @@ focused suites passed 53 Prism, 18 Pixel and 51 Assets tests.
   per version, ABBA order). The two stages combined took 462.32 versus
   513.03 ms and improved in all eight four-run groups. Both hashes matched
   throughout. The unmodified stress runner also matched the pack hash.
+
+## Preparing triangles with distinct positions
+
+- Specialize the index filter, border counts and quadric accumulation
+  using the same position flag as reduction. Reserve the input index
+  count before filtering. A tetrahedron test checks invalid, degenerate
+  and incomplete triangles and a caller lock in both paths.
+- From grouped positions through initial quadrics, the wave mesh took
+  20.68 versus 24.21 ms. Keeping all positions but passing only the first
+  half and quarter of the triangles took 9.12 versus 10.65 ms and 5.05
+  versus 5.90 ms (12-run medians in ABBA order). The triangle, lock and
+  quadric fingerprints matched at all three sizes. The standard wave
+  test kept its classic, hierarchy and page pack fingerprints.
+
+## Repeated attributes on split vertices
+
+- Compare attributes to the first vertex at a position and walk a bounded
+  list of distinct alternatives before using the full hash table. Vertices
+  with matching attributes still select the first local index. A regression
+  test covers four and ten different UVs at one position, including repeats
+  after falling back to the hash table.
+- On the two primitives of `rendering/teacup.gltf` (49,944 and 34,608
+  vertices), preparation from welding through initial quadrics took 3.31
+  versus 4.29 ms and 2.16 versus 2.84 ms. Each comparison used 20 runs
+  per version in ABBA order. All four-run groups improved. The triangle
+  hashes stayed `15650924357255588425` and `17018155918736357170`.

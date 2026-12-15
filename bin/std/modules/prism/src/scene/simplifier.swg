@@ -213,7 +213,6 @@ internal impl MeshSimplifier
             result.wedges[vertex]    = NoWedge
         }
 
-        result.indices.reserve(indices.count)
         result.initTriangles(indices, locked)
         return result
     }
@@ -221,7 +220,23 @@ internal impl MeshSimplifier
     // Also locks every position marked by the caller, including its attribute wedges.
     mtd initTriangles(indices: [..] const u32, locked: [..] const bool)
     {
+        if .sharedPositions
+        {
+            .prepareTriangles!{true}(indices, locked)
+        }
+        else
+        {
+            .prepareTriangles!{false}(indices, locked)
+        }
+    }
+}
+
+private impl MeshSimplifier
+{
+    mtd prepareTriangles!{Shared: bool}(indices: [..] const u32, locked: [..] const bool)
+    {
         let positions = .positions
+        .indices.reserve(indices.count)
         for triangle in indices.count / 3
         {
             let a = indices[triangle * 3]
@@ -232,9 +247,9 @@ internal impl MeshSimplifier
                 continue
             }
 
-            let ca = .canonical[a]
-            let cb = .canonical[b]
-            let cc = .canonical[c]
+            let ca = .representative!{Shared}(a)
+            let cb = .representative!{Shared}(b)
+            let cc = .representative!{Shared}(c)
             if ca != cb and cb != cc and ca != cc
             {
                 .indices.add(a)
@@ -243,7 +258,7 @@ internal impl MeshSimplifier
             }
         }
 
-        .lockBorders()
+        .lockBorders!{Shared}()
         for fixed, vertex in locked where fixed
         {
             .locked[.canonical[vertex]] = true
@@ -256,9 +271,9 @@ internal impl MeshSimplifier
             let b       = .indices[triangle * 3 + 1]
             let c       = .indices[triangle * 3 + 2]
             let quadric = SimplifyQuadric.of(positions[a], positions[b], positions[c])
-            .quadrics[.canonical[a]].add(quadric)
-            .quadrics[.canonical[b]].add(quadric)
-            .quadrics[.canonical[c]].add(quadric)
+            .quadrics[.representative!{Shared}(a)].add(quadric)
+            .quadrics[.representative!{Shared}(b)].add(quadric)
+            .quadrics[.representative!{Shared}(c)].add(quadric)
         }
     }
 }
@@ -358,17 +373,9 @@ private impl MeshSimplifier
 
     // Count each undirected edge at its lower endpoint. The first collapse pass
     // uses this same adjacency. Borders and non-manifold edges lock both ends.
-    mtd lockBorders()
+    mtd lockBorders!{Shared: bool}()
     {
-        if .sharedPositions
-        {
-            .buildAdjacency!{true}()
-        }
-        else
-        {
-            .buildAdjacency!{false}()
-        }
-
+        .buildAdjacency!{Shared}()
         for vertex in .positions.count
         {
             .ringA.clear()
@@ -376,7 +383,7 @@ private impl MeshSimplifier
             {
                 for corner in 3
                 {
-                    let other = .canonical[.indices[triangle * 3 + corner]]
+                    let other = .representative!{Shared}(.indices[triangle * 3 + corner])
                     if other <= vertex
                     {
                         continue

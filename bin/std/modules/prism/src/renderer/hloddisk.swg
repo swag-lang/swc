@@ -241,6 +241,11 @@ impl Scene
     // The loader checks each payload when it is requested.
     mtd loadHlodLevel(path: string, cellSize: u32, maxIndexBytes: u64 = 64 * 1024 * 1024)->Array!{HlodCell} fail
     {
+        return try .readHlodLevel(path, cellSize, maxIndexBytes, .materials.count)
+    }
+
+    internal mtd readHlodLevel(path: string, cellSize: u32, maxIndexBytes, materialCount: u64)->Array!{HlodCell} fail
+    {
         var stream = try File.openRead(path)
         let size = try stream.size()
         let limit = Math.min(size, maxIndexBytes)
@@ -323,7 +328,7 @@ impl Scene
             let length = hlodSize(part.flags, part.vertices, part.indices)
             if part.mesh >= header.meshes or not part.vertices or not part.indices or part.indices % 3 or
                part.sets > 29 or ((part.flags >> 3) >> part.sets) or length > size - offset or
-               (part.material != NoMaterial and part.material >= .materials.count) or not validHlodBounds(part.bounds)
+               (part.material != NoMaterial and part.material >= materialCount) or not validHlodBounds(part.bounds)
             {
                 fail Errors.InvalidFormatError{"invalid HLOD primitive"}
             }
@@ -360,5 +365,86 @@ impl Scene
         }
 
         return result
+    }
+}
+
+// A regional index ready to attach to a running world. Geometry stays on disk.
+#[Swag.Opaque]
+struct HlodRegion
+{
+    catalog:  Scene
+    nodes:    Array!{HlodCell}
+    cellSize: u32
+}
+
+impl HlodRegion
+{
+    // Reads a regional index on a loading thread. Pass it to [[Prism.WorldStreaming.mountHlod]]
+    // between frames. The file must remain available until the renderer releases its catalog.
+    // File and index errors follow [[Prism.Scene.loadHlodLevel]]. Material indices are checked
+    // at mount time against the scene originally uploaded to the renderer.
+    func open(path: string, cellSize: u32, maxIndexBytes: u64 = 64 * 1024 * 1024)->HlodRegion fail
+    {
+        var region = HlodRegion{cellSize: cellSize}
+        region.nodes = try region.catalog.readHlodLevel(path, cellSize, maxIndexBytes, NoMaterial)
+        return region
+    }
+}
+
+impl WorldStreaming
+{
+    // Attaches a prepared region without replacing the scene or changing existing handles.
+    //
+    // Set the grid cell size first. Call between frames on the renderer thread.
+    // Success consumes the region and returns nodes with stable renderer mesh indices.
+    // Request selected nodes with [[Prism.WorldStreaming.prefetchHlod]]. Removing the last
+    // user releases geometry. Mesh descriptors remain registered until the next upload.
+    //
+    // An empty or consumed region, a grid mismatch or an unknown material fails with
+    // BadParameterError. Catalog overflow fails with OverflowError. Failure preserves
+    // both the region and the running world.
+    mtd mountHlod(region: *HlodRegion)->Array!{HlodCell} fail
+    {
+        if region.nodes.isEmpty() or region.cellSize != .cellSize
+        {
+            fail Errors.BadParameterError{"empty HLOD region or incompatible grid"}
+        }
+
+        let renderer = unwrap .renderer
+        let world = unwrap .world
+        let first = world.meshBoxes.count
+        let scene = ref region.catalog
+        var count = renderer.primitives.count
+        for ref mesh in scene.meshes
+        {
+            count += mesh.primitives.count
+            for ref part in mesh.primitives where part.material != NoMaterial and part.material >= renderer.defaultMaterial
+            {
+                fail Errors.BadParameterError{"unknown regional HLOD material"}
+            }
+        }
+
+        if count >= Swag.U32.Max or first + scene.meshes.count >= Swag.U32.Max
+        {
+            fail Errors.OverflowError{"regional HLOD exceeds the renderer index range"}
+        }
+
+        if let images = renderer.imageStreaming
+        {
+            // New deferred primitives have no resident UV data at registration.
+            images.texelScales.resize(count)
+        }
+
+        renderer.appendStreamedMeshes(scene, 0, renderer.defaultMaterial, null)
+        world.appendMeshCatalog(scene)
+        .meshRefs.resize(world.meshBoxes.count)
+        var nodes = #move region.nodes
+        for ref node in nodes
+        {
+            node.placements[0].mesh += cast(u32, first)
+        }
+
+        region.catalog.meshes.clear()
+        return nodes
     }
 }

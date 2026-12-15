@@ -552,9 +552,9 @@ these medians for the wave mesh and prefixes of its triangle list.
 
 | Triangles | Serial generation and sort | Parallel generation and sort | Key hash (both) |
 | ---: | ---: | ---: | ---: |
-| 320,000 | 5.988 ms | 2.741 ms | 4758787944687276183 |
-| 160,000 | 3.100 ms | 1.621 ms | 3307537022662141030 |
-| 80,000 | 1.637 ms | 0.999 ms | 7295787396522175752 |
+| 320,000 | 5.988 ms | 2.741 ms | 1935456664651175068 |
+| 160,000 | 3.100 ms | 1.621 ms | 7887975456756705705 |
+| 80,000 | 1.637 ms | 0.999 ms | 12749906916640845884 |
 
 All 12 paired blocks improved at each size. These timings cover ordering
 alone. The focused suite passed 80 tests including a new check of all
@@ -567,7 +567,78 @@ Preallocate the leaves and frontier and fill each Morton run independently.
 Reserve the exact number of indices in each leaf. In the native Release
 wave benchmark, median leaf construction fell from 4.861 to 1.171 ms
 (24 samples per version, all 12 ABBA blocks faster). The hash of frontier
-IDs and ordered leaf indices was 18432582225994768007 in all 48 samples.
+IDs and ordered leaf indices was 5542981185072105376 on both paths in the full-byte recheck.
 The focused suite passed 84 tests including HLOD cooking. The wave test
 checks 1,666 full leaves and one 128-triangle tail after publication.
 The levels, hierarchy, pack and teacup hashes stayed unchanged.
+
+## Cluster adjacency by triangle
+
+Resolve the three canonical endpoints once per triangle and count the
+three edges in their original order. On the 320,000-triangle wave,
+median partition time fell from 7.092 to 5.598 ms at 1,667 clusters,
+6.739 to 5.102 ms at 839 and 5.440 to 4.529 ms at 426. All eight ABBA
+blocks improved at each of these sizes (16 samples per version, Linux
+native Release). The ordered member hashes matched on all nine frontiers.
+The focused suite passed 85 tests with unchanged cooked hashes, including
+a dense versus sparse byte comparison with one collapsed edge in each
+of the three corner slots.
+
+## Direct edge rows at intermediate density
+
+Keep direct rows up to two original positions per triangle of frontier
+capacity. At the 426-cluster wave level, partitioning fell from 4.688 to
+3.080 ms (16 native Release samples per variant, eight of eight ABBA
+blocks faster). The rows take 4.91 MiB there versus 4 MiB for the
+initial sparse table, excluding overflow. The denser levels already
+used the same row allocation. All nine partitions retained their hashes.
+
+Upstream introduced layout 2 in the meantime. On this layout the wave
+hierarchy hashes to 9027648965532861998 and the 24,490,004-byte pack
+to 9267279334525373291 both before and after this change. The 86 focused
+tests passed, including comparisons exactly at the row limit and one
+position beyond it. Parallel resource naming won only eight of twelve
+blocks and was left out.
+
+## Combined cluster build and fingerprint audit
+
+Compared the build, Morton ordering, grouping and group simplification
+functions at e37ab4a530 with cdfd6ef7f5 inside one native Release process.
+Both used layout 2. Over 32 wave runs each (ABBA), hierarchy construction
+including geometry streams fell from 229.47 to 210.90 ms (8.1%, 15 of
+16 blocks faster). All 64 hierarchy and pack fingerprints matched the
+layout 2 values above. Packing was outside the timed region.
+
+The first temporary probes for integer arrays cast slices to bytes without
+scaling their counts, hashing only a prefix. The Morton and leaf values
+above have been corrected using explicit byte lengths. A separate run
+compared every Morton key at all three sizes and rechecked full leaf
+and partition hashes for both builds at all nine levels. The cooked
+outputs use byte arrays already and their hashes did not need correction.
+
+## Pack index assembly for layout 2
+
+Compute the final offsets first, then copy each table directly into the
+output and fill in the header. For 3,375 wave clusters, median assembly
+of the header and index fell from 141 to 46 microseconds, excluding
+compression and payload copies (50 samples per version, 25 of 25 ABBA
+blocks faster). All 100 index prefixes hashed to 4349281902968805225.
+The complete pack retained hash 9267279334525373291.
+
+The 55 Assets tests passed with both writers, and 86 focused Prism tests
+passed with the new writer. The new test checks the empty pack and 1,025
+descriptors without payloads. It uses the serialized index size because
+Index.fileSize() currently returns just the header size for any pack with
+no chunks. That separate reader behavior is unchanged.
+
+## Preparing ordered pack resources
+
+Inspect the final section kinds, skip the index sort for ordered batches
+and reserve the part, resource and string tables from their actual sizes.
+Preparing the layout 2 wave resource tables took 101 versus 163.5 us
+before compression (native Release, 50 samples per variant, all 25 ABBA
+blocks faster). The combined strings, entries and ranges hash was
+7504020348734285581 throughout. The complete pack retained hash
+9267279334525373291. All 56 Assets tests passed with both versions,
+including replacement across sections and back. The 95 focused Prism
+tests passed with the updated writer.

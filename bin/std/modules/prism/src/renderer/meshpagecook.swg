@@ -477,6 +477,21 @@ namespace MeshPageCook
         return found.value - 1
     }
 
+    #[Swag.Inline]
+    private func countEdge(rows: [..] EdgeOwners, edges, pairs: *HashTable!{Edge, u32}, a, b, own: u32)
+    {
+        if a == b
+        {
+            return
+        }
+
+        let first = firstOwner(rows, edges, Math.min(a, b), Math.max(a, b), own)
+        if first != own
+        {
+            pairs.findOrAdd({first, own}).value += 1
+        }
+    }
+
     // Splits the frontier into groups of adjacent clusters, in the Morton order of their centers:
     // each group grows from its first free cluster by the free neighbour sharing the most edges
     // with it, the nearest one on a tie. A group left too small joins its best neighbour group.
@@ -485,9 +500,10 @@ namespace MeshPageCook
         // Count the edges each pair of frontier clusters shares, by position.
         var edges: HashTable!{Edge, u32}
         var pairs: HashTable!{Edge, u32}
-        // Coarse levels touch few vertices in the original position array.
+        // Keep direct rows through the first reductions, up to two rows
+        // per triangle of frontier capacity. Coarser levels use sparse edges.
         var rows: Array!{EdgeOwners}
-        if canonical.count <= frontier.count * ClusterTriangles
+        if canonical.count <= frontier.count * ClusterTriangles * 2
         {
             rows.resize(canonical.count)
         }
@@ -503,21 +519,12 @@ namespace MeshPageCook
             let own     = cast(u32, slot)
             for triangle in indices.count / 3
             {
-                for corner in 3
-                {
-                    let a = canonical[indices[triangle * 3 + corner]]
-                    let b = canonical[indices[triangle * 3 + (corner + 1) % 3]]
-                    if a == b
-                    {
-                        continue
-                    }
-
-                    let first = firstOwner(owners, ref edges, Math.min(a, b), Math.max(a, b), own)
-                    if first != own
-                    {
-                        pairs.findOrAdd({first, own}).value += 1
-                    }
-                }
+                let a = canonical[indices[triangle * 3]]
+                let b = canonical[indices[triangle * 3 + 1]]
+                let c = canonical[indices[triangle * 3 + 2]]
+                countEdge(owners, ref edges, ref pairs, a, b, own)
+                countEdge(owners, ref edges, ref pairs, b, c, own)
+                countEdge(owners, ref edges, ref pairs, c, a, own)
             }
         }
 

@@ -496,3 +496,57 @@ func parses(bytes: [..] const u8)->bool
     Swag.require(index.partCount(0) == 5)
     Swag.require(index.part(0, 4).size == Limit + 18)
 }
+
+// Empty tables occupy no bytes, including in an index with many descriptors
+// but no payload. The header must describe the exact extent of the file.
+#test
+{
+    var writer = Streaming.Pack.Writer.create(17, 31)
+    let empty = writer.finish()
+    Swag.require(empty.count == Streaming.Pack.HeaderSize)
+    let initial = expect Streaming.Pack.Index.parse(empty.toSlice())
+    Swag.require(initial.resourceCount() == 0 and initial.chunkCount() == 0)
+    for item in 1025
+    {
+        let name = Format.toString("cluster-%", item)
+        writer.add(item % 2 == 0 ? TextureKind : BufferKind, name.toString(), [], name.toSlice())
+    }
+
+    let file = writer.finish()
+    let index = expect Streaming.Pack.Index.parse(file.toSlice())
+    Swag.require(index.resourceCount() == 1025 and index.sectionCount() == 2)
+    let size = expect Streaming.Pack.Index.indexSize(file.toSlice())
+    Swag.require(index.chunkCount() == 0 and size == file.count)
+    for item in 1025
+    {
+        let name = Format.toString("cluster-%", item)
+        let resource = index.find(name.toString())
+        Swag.require(resource != Streaming.Pack.NoResource)
+        Swag.require(index.descriptor(resource) == name.toSlice())
+    }
+}
+
+// Resource order follows final kinds, including after a replacement moves
+// a name to a different section. Equal kinds retain insertion order.
+#test
+{
+    var writer = Streaming.Pack.Writer.create(9, 17)
+    writer.add(TextureKind, "first", [])
+    writer.add(TextureKind, "second", [])
+    writer.add(BufferKind, "third", [])
+    let sorted = writer.finish()
+    let initial = expect Streaming.Pack.Index.parse(sorted.toSlice())
+    Swag.require(initial.resourceName(0) == "first" and initial.resourceName(1) == "second")
+    Swag.require(initial.resourceName(2) == "third")
+
+    writer.add(BufferKind, "first", [])
+    let changed = writer.finish()
+    let replaced = expect Streaming.Pack.Index.parse(changed.toSlice())
+    Swag.require(replaced.resourceCount() == 3 and replaced.sectionCount() == 2)
+    Swag.require(replaced.resourceName(0) == "second" and replaced.resourceKind(0) == TextureKind)
+    Swag.require(replaced.resourceName(1) == "first" and replaced.resourceKind(1) == BufferKind)
+    Swag.require(replaced.resourceName(2) == "third")
+
+    writer.add(TextureKind, "first", [])
+    Swag.require(writer.finish().toSlice() == sorted.toSlice())
+}

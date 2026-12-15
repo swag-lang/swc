@@ -382,20 +382,19 @@ impl Bc7Block
             }
 
             var aa, ab, bb: f32
-            var ax, bx:     [4] f32
-            for texel in 16 where (mask >> texel) & 1
+            var ax, bx:     Simd.F32x4
+            var remaining = cast(u32, mask)
+            while remaining
             {
+                let texel = Math.trailingZeros(remaining)
+                remaining &= remaining - 1
                 let b = cast(f32, weights[(deref indices)[texel]]) / 64
                 let a = 1 - b
                 aa += a * a
                 ab += a * b
                 bb += b * b
-                for channel in FIRST until FIRST + COUNT
-                {
-                    let value = cast(f32, .texels[texel * 4 + channel])
-                    ax[channel] += a * value
-                    bx[channel] += b * value
-                }
+                ax += .colors[texel] * a
+                bx += .colors[texel] * b
             }
 
             let determinant = aa * bb - ab * ab
@@ -410,7 +409,13 @@ impl Bc7Block
                 high[channel] = Math.clamp((bx[channel] * aa - ax[channel] * ab) / determinant, 0, 255)
             }
 
-            var refit      = quantize!{FIRST, COUNT}(low, high, bits, parity, forcedBit)
+            // The same quantized endpoints give exactly the same palette and indices.
+            let refit = quantize!{FIRST, COUNT}(low, high, bits, parity, forcedBit)
+            if refit == deref endpoints
+            {
+                break
+            }
+
             var refitIndex = deref indices
             let refitError = .index!{FIRST, COUNT, INDEXBITS}(mask, refit, bits, ref refitIndex)
             if refitError >= error

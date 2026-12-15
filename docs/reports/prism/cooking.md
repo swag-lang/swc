@@ -46,6 +46,9 @@ can retain one extra 64-bit word per candidate in meshes without seams.
   the median of seven runs from 23.01 to 12.15 ms. The combined hash remained
   `8235600438108238386`. The Pixel test compares all 32,896 table entries
   against the decoder palette, including ties.
+- On a fresh seven-run comparison with the same gallery, accumulating BC7
+  endpoint fits in four lanes and skipping unchanged quantized endpoints took
+  the median from 384.86 to 329.15 ms. The combined BC7 hash stayed unchanged.
 
 ## Shader keys
 

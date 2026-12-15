@@ -59,7 +59,8 @@ impl Scene
     //
     // With a nonempty storagePath, writes a new regional file and appends only
     // file-backed mesh descriptors. The destination must not exist. The index
-    // budget defaults to 64 MiB, excluding geometry. Reopen it with
+    // budget defaults to 64 MiB, excluding geometry. Prism checks the minimum
+    // index size before cooking and the actual size before writing. Reopen with
     // [[Prism.Scene.loadHlodLevel]] in a later session. File errors propagate.
     //
     // For disk exports with on-demand cooking, `stagingBytes` targets the memory
@@ -100,6 +101,11 @@ impl Scene
             let key = origin.id()
             if not groups.contains(key)
             {
+                if storagePath.count
+                {
+                    try checkHlodIndex(parents.count + 1, 1, maxIndexBytes)
+                }
+
                 groups.add(key, parents.count)
                 parents.add(HlodCell{origin, level + 1})
             }
@@ -133,6 +139,12 @@ impl Scene
             else
             {
                 layouts.add(key, index)
+            }
+
+            // Each distinct layout needs at least one primitive record.
+            if storagePath.count
+            {
+                try checkHlodIndex(parents.count, build.groups + 1, maxIndexBytes)
             }
 
             if .meshes.count + build.groups >= NoMesh

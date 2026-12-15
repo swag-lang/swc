@@ -414,3 +414,54 @@ using Core, Core.Math, Assets
         Swag.require(proxy.primitives[0].positions[0].x == cast(f32, group * 4) - 1)
     }
 }
+
+// The disk index needs a 40-byte header, 48 bytes per node and 56 bytes per
+// primitive. Reject impossible layouts before publishing any cache entries.
+#test
+{
+    var files = documentFiles()
+    let path = Path.combine(files.directory, "budget.hlod")
+    files.names.add("budget.hlod")
+    let cache = cookDirectory()
+    defer catch Directory.delete(cache, true)
+    let options = CookOptions{directory: cache}
+    var scene = texturedSquares(1, {})
+    var leaves: [2] HlodCell
+    leaves[1].origin = {2, 0}
+    leaves[0].placements.add(StreamCellPlacement{0, Matrix4x4.createIdentity()})
+    leaves[1].placements.add(StreamCellPlacement{0, Matrix4x4.createTranslation({4, 0, 0})})
+    var distinct: Swag.Error
+    discard catch scene.buildHlodLevel(leaves, 128, ratio: 1, storagePath: path.toString(), maxIndexBytes: 247, cook: options) into distinct
+    Swag.require(not distinct.isEmpty() and scene.meshes.count == 1 and not File.exists(path.toString()))
+
+    leaves[1].placements[0].transform = Matrix4x4.createIdentity()
+    var shared: Swag.Error
+    discard catch scene.buildHlodLevel(leaves, 128, ratio: 1, storagePath: path.toString(), maxIndexBytes: 191, cook: options) into shared
+    Swag.require(not shared.isEmpty() and scene.meshes.count == 1 and not File.exists(path.toString()))
+    let packs = expect Directory.enumerateFiles(cache, ".swagpack")
+    Swag.require(packs.isEmpty())
+
+    let result = expect scene.buildHlodLevel(leaves, 128, ratio: 1, storagePath: path.toString(), maxIndexBytes: 192, cook: options)
+    Swag.require(scene.meshes.count == 2 and result.count == 2)
+    Swag.require(result[0].placements[0].mesh == result[1].placements[0].mesh)
+}
+
+// A single mesh can need more than one primitive record. Check the exact
+// index after cooking and ignore disk limits for in-memory levels.
+#test
+{
+    var files = documentFiles()
+    let path = Path.combine(files.directory, "materials.hlod")
+    files.names.add("materials.hlod")
+    var scene = texturedSquares(2, {})
+    var leaves: [1] HlodCell
+    leaves[0].placements.add(StreamCellPlacement{0, Matrix4x4.createIdentity()})
+    leaves[0].placements.add(StreamCellPlacement{1, Matrix4x4.createIdentity()})
+    let options = CookOptions{enabled: false}
+    var limited: Swag.Error
+    discard catch scene.buildHlodLevel(leaves, 128, ratio: 1, storagePath: path.toString(), maxIndexBytes: 199, cook: options) into limited
+    Swag.require(not limited.isEmpty() and scene.meshes.count == 2 and not File.exists(path.toString()))
+    discard expect scene.buildHlodLevel(leaves, 128, ratio: 1, storagePath: path.toString(), maxIndexBytes: 200, cook: options)
+    discard expect scene.buildHlodLevel(leaves, 128, ratio: 1, maxIndexBytes: 0, cook: options)
+    Swag.require(scene.meshes.count == 4 and scene.meshes[3].primitives.count == 2)
+}

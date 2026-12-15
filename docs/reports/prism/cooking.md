@@ -31,6 +31,15 @@ classic median rose to 442 ms and the hierarchy barely changed at 303 ms. This
 variant was discarded. The stable sort uses the seam edge buffer as scratch and
 can retain one extra 64-bit word per candidate in meshes without seams.
 
+## Packing mesh pages
+
+The same mesh stress test measures writing the in-memory page pack separately,
+excluding file I/O. Compressing independent chunks in parallel and borrowing
+raw chunks until final assembly brought the five-run median from 169 to 101 ms.
+Timing varied widely (98 to 239 ms before, 38 to 116 ms after). Each run
+produced 15,388,692 bytes with hash `7563025500078820168`. The Assets tests
+write mixed raw and compressed resources twice and read them back.
+
 ## Textures
 
 - `938b536007` precomputes the sRGB transfer tables and filters large levels in strips.
@@ -46,6 +55,19 @@ can retain one extra 64-bit word per candidate in meshes without seams.
   the median of seven runs from 23.01 to 12.15 ms. The combined hash remained
   `8235600438108238386`. The Pixel test compares all 32,896 table entries
   against the decoder palette, including ties.
+- On a fresh seven-run comparison with the same gallery, accumulating BC7
+  endpoint fits in four lanes and skipping unchanged quantized endpoints took
+  the median from 384.86 to 329.15 ms. The combined BC7 hash stayed unchanged.
+- Looking up BC7 endpoint codes at half-integer boundaries then lowered the
+  seven-run median to 270.00 ms. A fused multiply-add changed the gallery hash
+  in an early experiment. Rounding each squared error before summing restored
+  the original bytes. Tests cover every boundary, quarter steps and a rounding tie.
+- Keeping raw mip chains in top-first order after a single flip avoids allocating
+  and copying a second buffer per subsequent level. Seven-run medians changed
+  from 3.70 to 3.38 ms for the small images and 131.82 to 115.68 ms for the
+  large ones. The latter is noisy (95 to 246 ms after the change). The streaming
+  test compares every level of an odd-sized image to a bottom-first reference
+  for both linear and sRGB filtering.
 
 ## Shader keys
 

@@ -75,6 +75,34 @@ const LevelBytes = 262_144_u64
     }
 }
 
+// Odd sides drop the bottom row and the right column. Compare every level
+// with filtering in the native image order and flipping only for storage.
+#test
+{
+    var source = Pixel.Image.create(519, 301, .RGBA8)
+    for ref byte, index in source.pixels
+    {
+        deref byte = cast(u8, (index * 53 + (index >> 7)) & 255)
+    }
+
+    let curve = SrgbCurve.create()
+    for linear in [false, true]
+    {
+        let cook = TextureCook.create(true, .Rgba8, linearLight: linear)
+        let cooked = expect cook.cook(source)
+        var level = source
+        for bytes, index in cooked.levels
+        {
+            let expected = level.flipped()
+            Swag.require(bytes.toSlice() == expected.pixels.toSlice())
+            if index + 1 < cooked.levels.count
+            {
+                level = halve(ref level, linear ? ref curve : null)
+            }
+        }
+    }
+}
+
 // A red-only use gets BC4, even when the same source file is also used for a different image.
 #test
 {

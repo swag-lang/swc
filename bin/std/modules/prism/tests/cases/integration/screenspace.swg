@@ -185,8 +185,35 @@ func checkDepthPyramid(gpu: Prism.IDevice, graph: *const RenderGraph)
     Swag.require(open > 235, "the open floor is unoccluded")
     Swag.require(corner < open * 0.8, "the corner is occluded")
     checkDepthPyramid(gpu, ref renderer.graph)
+
     discard renderFrames(gpu, ref renderer, ref world, camera, 7, 65, 2)
     checkDepthPyramid(gpu, ref renderer.graph)
+
+    // A close-up of a miniature can project the search radius far beyond the viewport.
+    // Even then the visible wall must block light at the foot of the wall.
+    renderer.settings.screenSpace.occlusion.radius = 1000
+    let closeUp = renderFrames(gpu, ref renderer, ref world, camera, 96, 64, 12)
+    let inner   = meanRed(closeUp, pixelOf(camera, {0, 0.03, -0.97}, 96, 64))
+    let outer   = meanRed(closeUp, pixelOf(camera, {0, 0, 1.2}, 96, 64))
+    Console.printf("large occlusion radius: corner %, floor %\n", inner, outer)
+    Swag.require(inner < outer * 0.8, "a large projected radius skips the nearby wall")
+
+    // Two separate faces with a strip of sky between them. The foreground
+    // edge must not become a solid wall shading the entire strip behind it.
+    var separate: Prism.Scene
+    separate.materials.add(Prism.Material{})
+    let panels: [2] ScreenTestBox = [{{-2, -2, -0.1}, {-0.1, 2, 0}}, {{0.1, -2, 0.5}, {2, 2, 0.6}}]
+    addBoxes(ref separate, panels, 0)
+    expect renderer.upload(ref separate)
+    var panelsWorld: Prism.RenderWorld
+    panelsWorld.extract(ref separate)
+    camera.target = {}
+    camera.pitch  = Angle.fromDegrees(0)
+    let panelsImage = renderFrames(gpu, ref renderer, ref panelsWorld, camera, 256, 192, 12)
+    let edge = meanRed(panelsImage, pixelOf(camera, {-0.18, 0, 0}, 256, 192))
+    let far  = meanRed(panelsImage, pixelOf(camera, {-1.5, 0, 0}, 256, 192))
+    Console.printf("occlusion across a gap: edge %, open %\n", edge, far)
+    Swag.require(far > 235 and edge > far * 0.9, "a disconnected foreground edge casts a dark halo")
 }
 
 // The shading reads the ambient occlusion through its one input: the lit corner of a floor and a

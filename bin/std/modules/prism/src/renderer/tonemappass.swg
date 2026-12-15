@@ -13,6 +13,20 @@ struct OutputConstants
     post:        Vector4         // Bloom intensity, then the width and height of bloom level zero.
     local:       Vector4         // Local strength, source width and height, then map spacing.
     sceneColor:  ColorSource     // Table entries of the resolved scene color.
+    dither:      f32             // Quantization step of the display a screen-fixed noise spans before rounding, zero for a float display.
+}
+
+// Returns the quantization step of a display stored as `format`, which the tone map pass spreads a
+// screen-fixed noise over so that gradients do not band; zero for a float display, which does not
+// band.
+func displayStep(format: TextureFormat)->f32
+{
+    switch format
+    {
+    case .Rgba8, .Rgba8Srgb: return 1.0 / 255.0
+    case .Rgb10A2:           return 1.0 / 1023.0
+    default:                 return 0
+    }
 }
 
 // Turns the HDR scene color into the display target: tone mapping, sRGB encoding, and the

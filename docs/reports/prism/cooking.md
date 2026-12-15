@@ -748,3 +748,19 @@ The flat and seam stress tests now hash every byte of the u32 indices,
 correcting a prefix-only cast. The full flat grid hash is 6984984519810683798,
 the sphere benchmark hash is 5747301538977483349 and the seam input and
 prepared triangles agree at 14920622817892713493.
+
+## Local indices for simplification groups
+
+Use one-based 16-bit slots for the group-local vertex map. The group
+limit bounds the number of distinct corners at 6,336. Probe collisions
+against the original IDs already stored in vertexOf. The table stays
+at most half full even with no shared vertices.
+
+Timing all groups serially on each wave frontier, including hashing
+the remapped buffers, gave 7.287 vs 9.620 ms at 1,667 clusters,
+4.422 vs 5.712 ms at 839 and 2.254 vs 3.419 ms at 426 (16 samples
+per version, all 24 ABBA blocks faster). These timings isolate remapping
+and do not predict the elapsed gain for parallel simplification.
+The remap hashes matched. All 103 focused tests passed, including a
+sphere with scattered source IDs compared byte for byte against its
+compact version. The layout 2 wave hierarchy and pack hashes matched.

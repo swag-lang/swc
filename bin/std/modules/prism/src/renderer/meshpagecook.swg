@@ -346,7 +346,7 @@ namespace MeshPageCook
     private func simplifyGroup(source: GeometryView, clusters: [..] const ClusterBuild, set: [..] const u32, owners: [..] const u32, canonical: [..] const u32, maxError: f32)->GroupBuild
     {
         var result:    #returntype
-        var local:     HashTable!{u32, u32}
+        var local:     Array!{u16}
         var vertexOf:  Array!{u32}
         var indices:   Array!{u32}
         var locked:    Array!{bool}
@@ -358,7 +358,17 @@ namespace MeshPageCook
         }
 
         indices.reserve(indexCount)
-        local.reserve(indexCount / 3)
+        // Store one-based local IDs. Even a group of disjoint triangles
+        // leaves at least half the slots empty, and vertexOf holds the keys.
+        #assert((GroupClusters + MinGroupClusters) * ClusterTriangles * 3 <= Swag.U16.Max)
+        var capacity = 2_u64
+        while capacity < indexCount * 2
+        {
+            capacity *= 2
+        }
+
+        let shift = 32 - Math.trailingZeros(capacity)
+        local.resize(capacity)
         positions.reserve(indexCount / 3)
         locked.reserve(indexCount / 3)
         vertexOf.reserve(indexCount / 3)
@@ -367,8 +377,13 @@ namespace MeshPageCook
         {
             for vertex in clusters[cluster].indices
             {
-                let found = local.findOrAdd(vertex)
-                if not found.value
+                var slot = cast(u64, Hash.hash32(vertex) >> shift)
+                while local[slot] and vertexOf[local[slot] - 1] != vertex
+                {
+                    slot = (slot + 1) & (capacity - 1)
+                }
+
+                if not local[slot]
                 {
                     positions.add(source.vertices[vertex].position)
                     // Distinct source IDs that are all first at their position
@@ -377,10 +392,10 @@ namespace MeshPageCook
                     unique = unique and first == vertex
                     locked.add(owners[first] == SharedPosition)
                     vertexOf.add(vertex)
-                    found.value = cast(u32, vertexOf.count)
+                    local[slot] = cast(u16, vertexOf.count)
                 }
 
-                indices.add(found.value - 1)
+                indices.add(cast(u32, local[slot]) - 1)
             }
         }
 

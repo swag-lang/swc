@@ -461,3 +461,22 @@ func sphereDeviation(positions: [..] const Vector3, indices: [..] const u32)->f3
     Swag.require(mesh.reduce(indices.count / 2, 0))
     Swag.require(mesh.error() == 0)
 }
+
+// Invalid, degenerate and trailing corners are skipped in both paths.
+// A caller lock must still apply to the same position.
+#test
+{
+    const Points: [6] Vector3 = [{0, 0, 0}, {1, 0, 0}, {0, 1, 0},
+                                 {0, 0, 1}, {2, 2, 2}, {2, 2, 2}]
+    const Faces: [12] u32 = [0, 2, 1, 0, 1, 3, 1, 2, 3, 2, 0, 3]
+    const Input: [20] u32 = [0, 2, 1, 0, 1, 3, 2, 2, 3, 1, 2, 3, 9, 2, 0, 2, 0, 3, 0, 1]
+    const Locks: [4] bool = [false, true, false, false]
+    for count in [4_u64, 6]
+    {
+        var mesh = MeshSimplifier.withPositions(Points[0 until count])
+        mesh.initTriangles(Input, Locks)
+        Swag.require(mesh.triangles() == Faces[0 to])
+        Swag.require(mesh.locked.toSlice()[0 until 4] == Locks[0 to])
+        Swag.require(mesh.quadrics[0].w > 0)
+    }
+}

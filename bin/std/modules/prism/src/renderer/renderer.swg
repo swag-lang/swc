@@ -902,7 +902,13 @@ impl Renderer
     mtd setEnvironment(image: Pixel.Image, options: EnvironmentOptions = {}) fail
     {
         .finishFrames()
+        try .useEnvironment(image, options)
+    }
 
+    // Makes the environment of `image` and `options` current, baking it unless it is kept. A frame
+    // calls it from its own jobs once the frame before has completed, so it waits for no frame.
+    private mtd useEnvironment(image: Pixel.Image, options: EnvironmentOptions) fail
+    {
         // Environments kept besides the one in use; each holds a few megabytes of cubes.
         const Kept = 4_u64
 
@@ -973,7 +979,7 @@ impl Renderer
         {
             if not .environment
             {
-                try .setEnvironment(Environment.studioImage(), StudioOptions)
+                try .useEnvironment(Environment.studioImage(), StudioOptions)
             }
 
             .frameEnvironment = .environment

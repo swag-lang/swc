@@ -1369,6 +1369,40 @@ func drawTablesOf(device: RecordingDevice, submissions: [..] const RecordedSubmi
     Swag.require(not renderer.drawTables[1].buffer.buffer.isValid())
 }
 
+// A frame that goes on while the next one prepares bakes the studio environment of a renderer
+// that has none, without the sun, from its own jobs, which wait for no frame.
+#test
+{
+    let scene = shadowedScene()
+    var executor: Swag.Executor
+    executor.start()
+    defer executor.close()
+
+    var device: RecordingDevice
+    let gpu: IDevice = ref device
+    var renderer = expect Renderer.create(gpu, {cook: {enabled: false}})
+    renderer.deviceThread = ref executor
+    renderer.settings.screenSpace.enabled = false
+    renderer.settings.solarSky.enabled    = false
+    expect renderer.upload(ref scene)
+    var world: RenderWorld
+    world.extract(ref scene)
+    let target = expect gpu.createTarget({width: 32, height: 24})
+    defer gpu.destroyTarget(target)
+    var camera: OrbitCamera
+    camera.fit(scene.bounds())
+
+    let prepare   = func(_: Threading.TaskJob) fail {}
+    let completed: func||(string) = func(failure: string) { Swag.require(failure == "", failure) }
+    for 2
+    {
+        expect renderer.renderPrepared(ref world, prepare, {camera: camera, target: target, settings: renderer.settings, background: {0, 0, 0, 1}}, completed)
+    }
+
+    renderer.finishFrames()
+    Swag.require(renderer.environment != null and renderer.frameEnvironment == renderer.environment)
+}
+
 // A frame read back without waiting leaves the GPU running it while the next frame records: the
 // copy of frame one is still incomplete when frame two has been recorded and submitted, and
 // reading it then waits for it. Each frame slot reads back the copy of its own frame.

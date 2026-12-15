@@ -202,6 +202,21 @@ bool historyDepthMatches(ScreenView view, uint depthTexture, vec2 uv, float expe
     return expected > 0.0 && abs(stored - expected) <= tolerance * expected;
 }
 
+// Rejects the history of a resolved image from outside the viewport, or where the previous frame
+// held a surface in front of the point, which then hid it. A point the previous depth places
+// behind the surface it stored was not hidden: a pixel on a silhouette covers both its surface and
+// what lies behind it, and at a sub-pixel offset the nearest texel of the previous depth often
+// holds the farther one. A test of equal depths would drop the history of every edge pixel in
+// motion, leaving the edges unresolved and flickering; the clipping of the history to the
+// current neighborhood removes what such a history no longer shows.
+bool historyVisible(ScreenView view, uint depthTexture, vec2 uv, float expected, float tolerance)
+{
+    if (any(lessThan(uv, vec2(0.0))) || any(greaterThanEqual(uv, vec2(1.0))))
+        return false;
+    float stored = sampleTexture(depthTexture, view.samplers.x, uv, 0.0).x;
+    return expected > 0.0 && stored >= expected * (1.0 - tolerance);
+}
+
 // Returns the unit vector a G-buffer stores in two octahedral coordinates of the range 0 to 1.
 vec3 decodeOctahedral(vec2 encoded)
 {

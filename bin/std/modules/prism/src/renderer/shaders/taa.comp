@@ -7,7 +7,9 @@
 // toward the mean of the current neighborhood, in YCoCg and coverage, within `clipGamma`
 // deviations and its bounding box, so that what the scene no longer shows cannot ghost; then the
 // current raster samples accumulate in their pixel at rest to preserve subpixel detail, with luminance
-// weighting on moving pixels to reduce flicker. The scene color holds pre-exposed linear radiance
+// weighting on moving pixels to reduce flicker. A still pixel keeps the running mean of the frames
+// its history holds, counted in a second history, up to eight jitter sequences; a moving one the
+// steady `blend`. The scene color holds pre-exposed linear radiance
 // premultiplied by its coverage;
 // the history follows a change of exposure by its ratio. Background texels, which the G-buffer
 // gives no motion, move with the camera at the far plane. A camera cut, which `cut.comp` tells
@@ -45,12 +47,19 @@ PRISM_PUSH_CONSTANTS
     uint  reactiveOut;     // Storage view of this frame's reactive mask, when Reactive.
     uint  flags;           // HistoryValid, CutTested, Reactive and PreviousReactive.
     float response;        // Gain from the change transparent surfaces make to the weight of the current frame.
+    uint  samples;         // Previous count of the frames the history holds, sampled, when HistoryValid.
+    uint  samplesOut;      // Storage view of this frame's count.
 } pc;
 
 const uint HistoryValid     = 1u;     // The previous image holds the last frame's result.
 const uint CutTested        = 2u;     // `cut` holds whether the frame is a camera cut, which drops the history.
 const uint Reactive         = 4u;     // The frame has transparent draws: `opaque` and `reactiveOut` are bound.
 const uint PreviousReactive = 8u;     // `reactive` holds the previous frame's mask.
+
+// Most frames the history of a pixel at rest averages: eight sequences of the jitter. A fixed
+// weight would never settle on the mean of the periodic jitter, and the edges and texture detail
+// that the phases sample differently would pulse with the sequence.
+const float RestSamples = 64.0;
 
 void main()
 {
@@ -75,6 +84,7 @@ void main()
     if (!valid && !masked)
     {
         imageStore(IMAGE_RGBA16F(pc.destination), p, current);
+        imageStore(IMAGE_R32F(pc.samplesOut), p, vec4(1.0));
         return;
     }
 
@@ -136,6 +146,7 @@ void main()
     if (valid)
         current = mix(fetchTexel(pc.color, p, 0), current, moving);
     vec4 result = current;
+    float samples = 1.0;
 
     // The reactive mask: how much the transparent draws change the neighborhood, so that the
     // pixels of a transparent surface that leaves their color unchanged follow it as well.
@@ -153,7 +164,7 @@ void main()
     bool reprojected = any(greaterThan(abs(motion * size), vec2(0.25)));
     if (valid && !uncovered && expectedDepth > 0.0 &&
         all(greaterThanEqual(previous, vec2(0.0))) && all(lessThan(previous, vec2(1.0))) &&
-        (!reprojected || historyDepthMatches(view, pc.previousDepth, previousDepthUV, expectedDepth, pc.depthTolerance)))
+        (!reprojected || historyVisible(view, pc.previousDepth, previousDepthUV, expectedDepth, pc.depthTolerance)))
     {
         vec4 mean      = m1 / 9.0;
         vec4 deviation = sqrt(max(m2 / 9.0 - mean * mean, vec4(0.0)));
@@ -177,6 +188,11 @@ void main()
         clipped.a = clamp(history.a, boxLow.a, boxHigh.a);
         history = max(fromYCoCg(clipped), vec4(0.0));
 
+        // The frames the history holds, of which a clipped history keeps the share the clipping
+        // left, so that its lowered confidence persists over the next frames.
+        float previousSamples = max(sampleTexture(pc.samples, view.samplers.y, previous, 0.0).x, 1.0);
+        samples = min(previousSamples / max(worst, 1.0) + 1.0, RestSamples);
+
         // Keep bright subpixel coverage proportional to its radiance at rest. On moving pixels
         // luminance weighting limits flicker as the reprojected samples cross a pixel footprint.
         // Where a transparent surface is or was, or where the G-buffer pass marked the surface
@@ -185,7 +201,12 @@ void main()
         if ((pc.flags & PreviousReactive) != 0u)
             shown = max(shown, sampleTexture(pc.reactive, view.samplers.y, previous, 0.0).x);
 
-        float blend         = mix(pc.blend, 1.0, shown);
+        // At rest the history is the running mean of the frames it holds, which converges on
+        // the mean of the jitter sequence; in motion the steady weight keeps it responsive.
+        float settling      = smoothstep(0.0, 0.25, length(motion * size));
+        float steady        = max(1.0 / samples, mix(1.0 / RestSamples, pc.blend, settling));
+        float blend         = mix(steady, 1.0, shown);
+        samples = min(samples, 1.0 / blend);
         vec3 luminance = vec3(0.2126, 0.7152, 0.0722);
         float currentWeight = blend * (1.0 + moving * dot(history.rgb, luminance));
         float historyWeight = (1.0 - blend) * (1.0 + moving * dot(current.rgb, luminance));
@@ -193,4 +214,5 @@ void main()
     }
 
     imageStore(IMAGE_RGBA16F(pc.destination), p, result);
+    imageStore(IMAGE_R32F(pc.samplesOut), p, vec4(samples));
 }

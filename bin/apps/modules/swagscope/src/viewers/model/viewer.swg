@@ -41,7 +41,7 @@ struct ViewerSettings
     exposureStops:         f32
     environmentRotation:   f32
     solarSky:              bool
-    solarMinute:           s32  = SolarTimeNoon
+    solarMinute:           s32 = SolarTimeNoon
     gridVisible:           bool
     boundsVisible:         bool
     normalsVisible:        bool
@@ -70,6 +70,49 @@ func useFilmDefaults(options: *Prism.RenderOptions)
 }
 
 private var g_RendererDefaultsReady: bool
+
+// What the model viewer keeps between two runs of Scope: the settings each model opens with,
+// the sky that lights it, and the skies chosen lately, most recent first.
+//
+// Every model opened writes its settings back, so the next one opens as the reader left the last.
+// `ModelView.resetOptions` returns them to the factory values and keeps the recent skies.
+struct ModelMemory
+{
+    settings:    ViewerSettings
+    sky:         String     // Panorama chosen in place of the built-in sky, or empty.
+    recentSkies: Array!{String}
+}
+
+var g_ModelMemory: ModelMemory
+
+// Skies the light options offer again.
+const RecentSkyCount = 5
+
+// Remembers `path` as the sky models open with, first of the recent skies.
+func rememberSky(path: string)
+{
+    let recent = ref g_ModelMemory.recentSkies
+    for index in reversed(recent.count) where Path.equals(recent[index], path)
+    {
+        recent.removeAtOrdered(index)
+    }
+
+    recent.insertAt(0, String.from(path))
+    while recent.count > RecentSkyCount
+    {
+        recent.removeBack()
+    }
+
+    g_ModelMemory.sky = String.from(path)
+}
+
+/*
+Text of the HUD over the model. Prism draws it with a font of its own, whose characters are
+ASCII: like the rest of the HUD, it stays in English whatever the language of Scope.
+*/
+const HudTexts: Texts = {}
+const HudBadgesTitle  = "Modified rendering"
+const HudBadgesReset  = "Reset all"
 
 // Render settings the viewer derives from its own controls: the light, the exposure, the
 // background and the diagnostics. Their rows stay out of the options, where a change would not
@@ -276,7 +319,7 @@ private const SolarTimeNoon  = 12 * 60
 private const SolarTimeEnd   = 18 * 60
 private const SolarTimeStep  = 30
 
-private func solarTimeText(minute: s32)->String => Format.toString("%:%{02}", minute / 60, minute % 60)
+func solarTimeText(minute: s32)->String => Format.toString("%:%{02}", minute / 60, minute % 60)
 
 private const RenderQualities: [?] Prism.RenderQuality = [.Low, .Medium, .High, .UltraHigh]
 
@@ -430,8 +473,7 @@ private func qualityLabel(quality: Prism.RenderQuality)->string
 //
 // `base` holds the settings the reader chose in the renderer options; the viewer's own controls
 // override the light, the exposure, the background and the diagnostics.
-func renderSettings(base: Prism.RenderSettings, settings: *const ViewerSettings, hasSceneLights: bool, displayView: Prism.ScreenSpaceDebugView,
-                    customSky = false, sunlight = 0_f32)->Prism.RenderSettings
+func renderSettings(base: Prism.RenderSettings, settings: *const ViewerSettings, hasSceneLights: bool, displayView: Prism.ScreenSpaceDebugView, customSky = false, sunlight = 0_f32)->Prism.RenderSettings
 {
     var result = base
     result.neutralLighting       = displayView == .None and settings.neutralLighting
@@ -453,6 +495,7 @@ func renderSettings(base: Prism.RenderSettings, settings: *const ViewerSettings,
         // sunlight so a brighter sun does not leave the shaded surfaces in near darkness.
         result.environmentIntensity = Math.max(0.35, sunlight * 0.07)
     }
+
     let solar = settings.solarSky and not result.neutralLighting
     result.solarSky = {solar, cast(f32, settings.solarMinute) / 60}
     if solar
@@ -504,7 +547,7 @@ struct ModelView
 
     commandProvider: Prism.ViewCommands
     view:            maybe *Prism.View
-    settings:        ViewerSettings                     // A fresh set of controls for each opened model.
+    settings:        ViewerSettings                     // Controls of this model, from `g_ModelMemory`.
     prism:           Prism.ViewOptions                  // Renderer settings of this view, from `g_RendererDefaults`.
     prismBefore:     Prism.RenderOptions                // Renderer settings when the options page opened.
     debug:           maybe *Prism.DebugDraw.Overlay     // Debug drawing the view borrows until it closes.
@@ -515,6 +558,9 @@ struct ModelView
     skyLoadDiscard:  bool
     skyPath:         String
     skyNotice:       maybe *Toast
+    skyRestoring:    bool     // The sky loading is the one `g_ModelMemory` kept.
+    hudHover:        Prism.DebugDraw.HudTarget     // Close mark or link of the HUD under the pointer.
+    badges:          Array!{Prism.DebugDraw.HudBadge}
     closing:         Viewer.BackgroundOperation
     services:        Viewer.HostServices
     failure:         Viewer.FailureDiagnostic
@@ -576,7 +622,7 @@ impl ModelView
     // Starts the renderer and the import without waiting for either.
     func create(host: Viewer.Host)->*ModelView fail
     {
-        var sky = try builtInSky()
+        var sky  = try builtInSky()
         let view = try Prism.View.start(sharedFrames: host.contentParent().app().renderer.needsNativeWindow())
         defer #fail Prism.View.close(view)
         view.setEnvironment(#move sky)
@@ -598,6 +644,7 @@ impl ModelView
             .services        = host.services()
             .camera          = defaultCamera()
             .initialCamera   = .camera
+            .settings        = g_ModelMemory.settings
             .commandTarget   = Guid128.random().toString()
             .prism.bind(view, g_RendererDefaults.options)
             hideHostSettings(ref .prism)
@@ -629,6 +676,7 @@ impl ModelView
         }
 
         result.views.attach(debug)
+        result.restoreSky()
         result.load.start(host.fileName(), ref loadScene, result)
         result.app().registerFrameEvent(result)
         return result
@@ -692,8 +740,7 @@ impl ModelView
 
     private mtd frameSettings()->Prism.RenderSettings
     {
-        var result = renderSettings(.prism.render, ref .settings, .hasSceneLights, .renderView(),
-                                    customSky: not .skyPath.isEmpty(), sunlight: .sunlight)
+        var result = renderSettings(.prism.render, ref .settings, .hasSceneLights, .renderView(), customSky: not .skyPath.isEmpty(), sunlight: .sunlight)
         if .automationLighting == "direct"
         {
             result.globalIllumination.enabled      = false
@@ -735,6 +782,8 @@ impl ModelView
 
         .grid!.set(.gridSettings())
         .views.show(.settings)
+        .collectBadges()
+        .view.setBadges(HudBadgesTitle, HudBadgesReset, .badges.toSlice())
         .view.setRenderSettings(.frameSettings())
         let camera = .frameCamera()
         .requestedFrame  = .view.request(camera, width, height, background)
@@ -892,6 +941,7 @@ impl ModelView
 
     mtd gridChanged()
     {
+        g_ModelMemory.settings = .settings
         .grid?.set(.gridSettings())
         .info.updateCommandState()
         .stale = true
@@ -1230,14 +1280,25 @@ impl ModelView
         .gridChanged()
     }
 
+    // Returns the model to the factory settings, the built-in sky and the renderer settings
+    // every model opens with, framed as it opened.
     mtd resetOptions()
     {
-        catch .resetSky()
-        .settings      = {}
+        .resetRendering()
         .prism.options = g_RendererDefaults.options
         .resetCamera()
         .resetAnimation()
+    }
+
+    // Returns the light, the inspection and the drawings to the factory settings, under the
+    // built-in sky: the picture shows no badge then. The camera and the playback stay.
+    mtd resetRendering()
+    {
+        catch .resetSky()
+        .automationLighting = ""
+        .settings = {}
         .views.show(.settings)
+        .gridChanged()
     }
 
     // Opens the rendering, inspection and playback options.
@@ -1525,13 +1586,11 @@ impl ModelView
                         stops < ExposureMax)
         if mode == .Scene
         {
-            let load = .sendComputeCommandStateEvent(ModelCommands.LoadSky)
-            page.addAction(load.name, func|view = me|() { view.sendCommandEvent(ModelCommands.LoadSky) }, disabled: load.disabled, closesSheet: true, icon: load.icon)
-            if not .skyPath.isEmpty() or .skyLoad.started
-            {
-                page.addCommand(ModelCommands.ResetSky, me)
-            }
-
+            // The sky is always named: a reader sees that an HDR sky already lights the model.
+            page.addLink(strings.ui_Sky,
+                         .skyName(),
+                         func|view = me|(opened) { view.describeSkyOptions(opened) },
+                         icon: .theme().icon(.Appearance, themeRowIconSize(.themeMetrics())))
             .addSwitchRow(page, .EnvironmentBackground)
             page.addStepper(strings.ui_EnvironmentRotation, Format.toString(strings.ui_Degrees, rotation), func|view = me|(step) { view.sendCommandEvent(step < 0 ? "scope.model.environmentRight" : "scope.model.environmentLeft") })
         }
@@ -1847,9 +1906,17 @@ impl IWnd for ModelView
         }
 
         let position = .surfaceToLocal(evt.surfacePos)
+
+        // A close mark or a link of the HUD takes the click from the camera.
+        if evt.kind == .Pressed and .gesture == .None and evt.button == .Left and .clickHud(position)
+        {
+            return
+        }
+
         switch evt.kind
         {
         case .Pressed where .gesture == .None and (evt.button == .Left or evt.button == .Middle or evt.button == .Right):
+            .leaveHud()
             .setFocus()
             .captureMouse()
             .dragOrigin  = position
@@ -1890,6 +1957,14 @@ impl IWnd for ModelView
 
         case .Wheel where evt.delta.y != 0:
             .queueNavigationPick(.Zoom, position, evt.delta.y)
+
+        case .Move:
+            .pointHud(position)
+            evt.accepted = false
+
+        case .Leave:
+            .leaveHud()
+            evt.accepted = false
 
         default:
             evt.accepted = false
@@ -2043,7 +2118,7 @@ func createViewer(host: Viewer.Host)
     }
 }
 
-private const ModelTuning = "scope.model.configure"
+const ModelTuning = "scope.model.configure"
 
 private struct ModelTuningOptions
 {
@@ -2051,6 +2126,7 @@ private struct ModelTuningOptions
     diagnostic: String
     playing:    bool
     clip:       u32
+    restore:    String     // A setting to return to its factory value, as `ModelView.restore` names it.
 }
 
 private impl ModelView
@@ -2086,6 +2162,11 @@ private impl ModelView
         if parsed.isSet.playing
         {
             .setAnimationPlaying(options.playing)
+        }
+
+        if parsed.isSet.restore
+        {
+            .restore(options.restore)
         }
     }
 

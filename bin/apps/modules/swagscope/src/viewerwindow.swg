@@ -813,6 +813,12 @@ impl IWnd for ViewerWindow
                 .explorer.rememberView()
             }
 
+            .privacy.track(Viewers.Model.g_ModelMemory.sky)
+            for ref path in Viewers.Model.g_ModelMemory.recentSkies
+            {
+                .privacy.track(deref path)
+            }
+
             .privacy.sanitize()
             .captureResume()
         }
@@ -839,6 +845,7 @@ impl IWnd for ViewerWindow
         catch evt.serializer.serialize("ViewerWindow.markdown", ref Viewers.MarkdownText.g_ViewerSettings)
         catch evt.serializer.serialize("ViewerWindow.midi", ref Viewers.Midi.g_ViewerSettings)
         catch evt.serializer.serialize("ViewerWindow.renderer", ref Viewers.Model.g_RendererDefaults.options)
+        catch evt.serializer.serialize("ViewerWindow.model", ref Viewers.Model.g_ModelMemory.settings)
         var hasFilmDefaults = not evt.serializer.isReading()
         catch evt.serializer.serialize("ViewerWindow.rendererFilmDefaults", ref hasFilmDefaults)
         if not hasFilmDefaults

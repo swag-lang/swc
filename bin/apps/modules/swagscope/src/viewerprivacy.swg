@@ -495,8 +495,20 @@ impl ViewerPrivacy
         var resume  = window.resumePoints
         var textBookmarkFiles = window.textBookmarkFiles
         var dialog  = window.fileDlgState
+        var sky     = Viewers.Model.g_ModelMemory.sky
+        var skies   = Viewers.Model.g_ModelMemory.recentSkies
         if not serializer.isReading()
         {
+            if not .mayPersist(sky)
+            {
+                sky.clear()
+            }
+
+            for index in reversed(skies.count) where not .mayPersist(skies[index])
+            {
+                skies.removeAtOrdered(index)
+            }
+
             opened.resize(recent.count)
             for index in reversed(recent.count) where not .mayPersist(recent[index])
             {
@@ -575,6 +587,8 @@ impl ViewerPrivacy
         catch serializer.serialize("ViewerWindow.folderViews", ref views)
         catch serializer.serialize("ViewerWindow.musicChoices", ref music)
         catch serializer.serialize("ViewerWindow.textBookmarkFiles", ref textBookmarkFiles)
+        catch serializer.serialize("ViewerWindow.modelSky", ref sky)
+        catch serializer.serialize("ViewerWindow.recentSkies", ref skies)
         if serializer.isReading()
         {
             for index in reversed(textBookmarkFiles.count) where
@@ -598,16 +612,18 @@ impl ViewerPrivacy
                 }
             }
 
-            window.fileDlgState      = #move dialog
-            window.recent            = #move recent
-            window.recentOpened      = #move opened
-            window.folderHistory     = #move history
-            window.resumePoints      = #move resume
-            window.textBookmarkFiles = #move textBookmarkFiles
-            window.exploredFolders   = #move folders
-            window.pinnedFolders     = #move pinned
-            window.folderViews       = #move views
-            window.musicChoices      = #move music
+            window.fileDlgState                     = #move dialog
+            window.recent                           = #move recent
+            window.recentOpened                     = #move opened
+            window.folderHistory                    = #move history
+            window.resumePoints                     = #move resume
+            window.textBookmarkFiles                = #move textBookmarkFiles
+            window.exploredFolders                  = #move folders
+            window.pinnedFolders                    = #move pinned
+            window.folderViews                      = #move views
+            window.musicChoices                     = #move music
+            Viewers.Model.g_ModelMemory.sky         = #move sky
+            Viewers.Model.g_ModelMemory.recentSkies = #move skies
         }
     }
 

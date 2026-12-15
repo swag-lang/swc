@@ -15,9 +15,10 @@ enum HudIcon: u8
     Ready
     Warning
     Error
+    Close
 }
 
-internal const IconCount       = cast(u32, HudIcon.Error)
+internal const IconCount       = cast(u32, HudIcon.Close)
 internal const IconBitmapSize  = AtlasEm + AtlasSpread * 2
 internal const IconBitmapBytes = IconBitmapSize * IconBitmapSize * 4
 
@@ -56,6 +57,7 @@ private const ErrorStrokes: [?] IconStroke = [
     {{11, 4}, {21, 4}}, {{21, 4}, {28, 11}}, {{28, 11}, {28, 21}}, {{28, 21}, {21, 28}},
     {{21, 28}, {11, 28}}, {{11, 28}, {4, 21}}, {{4, 21}, {4, 11}}, {{4, 11}, {11, 4}},
     {{11, 11}, {21, 21}}, {{21, 11}, {11, 21}}]
+private const CloseStrokes: [?] IconStroke = [{{9, 9}, {23, 23}}, {{23, 9}, {9, 23}}]
 
 private func iconStrokes(icon: HudIcon)->[..] const IconStroke
 {
@@ -70,6 +72,7 @@ private func iconStrokes(icon: HudIcon)->[..] const IconStroke
     case .Ready:       return ReadyStrokes
     case .Warning:     return WarningStrokes
     case .Error:       return ErrorStrokes
+    case .Close:       return CloseStrokes
     }
 }
 

@@ -31,8 +31,43 @@ impl HudPanelPlacement
     }
 }
 
-func drawHudPanels(writer: *Writer, lines: [..] const Array!{HudLine}, width, height: f32, style: HudStyle, logPanel: *HudLogPanel, now: u64)
+// The writer, style, clock and pointer of one frame of a HUD, and what it makes react to the pointer.
+struct HudDraw
 {
+    writer:   *Writer
+    style:    HudStyle
+    now:      u64
+    pointer:  Vector2
+    pointing: bool
+    areas:    maybe *Array!{HudArea}
+}
+
+impl HudDraw
+{
+    mtd const hovers(bounds: Rectangle)->bool => .pointing and bounds.contains(.pointer.x, .pointer.y)
+
+    // Draws a close mark centered in `bounds`, and makes `bounds` react to the pointer as `target`.
+    mtd closeMark(bounds: Rectangle, target: HudTarget, opacity: f32)
+    {
+        let size = Math.min(bounds.width, bounds.height) * 0.62
+        var ink  = .style.softInk
+        if opacity >= 0.5 and .hovers(bounds)
+        {
+            .writer.screenRoundedRect(bounds.x, bounds.y, bounds.width, bounds.height, .style.radius * 0.7, fadedInk(.style.track, opacity))
+            ink = .style.ink
+        }
+
+        .writer.screenIcon(bounds.x + (bounds.width - size) * 0.5, bounds.y + (bounds.height - size) * 0.5, .Close, size, fadedInk(ink, opacity))
+        if opacity >= 0.5 and .areas
+        {
+            .areas.add({bounds, target})
+        }
+    }
+}
+
+func drawHudPanels(draw: *HudDraw, content: *const HudContent, width, height: f32, logPanel: *HudLogPanel)
+{
+    let style      = draw.style
     let inset      = style.margin
     let freeWidth  = width - inset * 2
     let freeHeight = (height - style.gap) * 0.5 - inset
@@ -42,12 +77,13 @@ func drawHudPanels(writer: *Writer, lines: [..] const Array!{HudLine}, width, he
     }
 
     const Anchors: [HudAnchorCount] HudAnchor = [.TopLeft, .TopCenter, .TopRight, .BottomLeft, .BottomCenter, .BottomRight]
+    let hasBadges = not content.badges.items.isEmpty()
     for row in 2
     {
         let first     = row * 3
-        let hasLeft   = not lines[first].isEmpty()
-        let hasCenter = not lines[first + 1].isEmpty()
-        let hasRight  = not lines[first + 2].isEmpty() or (row == 1 and logPanel.isVisible())
+        let hasLeft   = not content.lines[first].isEmpty() or (row == 0 and hasBadges)
+        let hasCenter = not content.lines[first + 1].isEmpty()
+        let hasRight  = not content.lines[first + 2].isEmpty() or (row == 1 and (logPanel.isVisible() or not content.groups.isEmpty()))
         let sharesRow = (hasLeft and hasRight) or (hasCenter and (hasLeft or hasRight))
         let columns   = sharesRow ? (hasCenter ? 3.0_f32 : 2.0_f32) : 1.0_f32
         let room      = (freeWidth - (columns - 1) * style.gap) / columns
@@ -63,16 +99,22 @@ func drawHudPanels(writer: *Writer, lines: [..] const Array!{HudLine}, width, he
             let index     = first + column
             let anchor    = Anchors[index]
             let placement = HudPanelPlacement{{x, y}, room, freeHeight, anchor}
-            if anchor == .BottomRight
+            switch
             {
+            case anchor == .BottomRight:
                 if hasRight
                 {
-                    logPanel.draw(writer, lines[index].toSlice(), placement, style, now)
+                    logPanel.draw(draw, content.lines[index].toSlice(), content.groups.toSlice(), placement)
                 }
-            }
-            else if not lines[index].isEmpty()
-            {
-                drawTextPanel(writer, lines[index].toSlice(), placement, style)
+
+            case anchor == .TopLeft and hasBadges:
+                drawBadgePanel(draw, ref content.badges, placement)
+
+            case not content.lines[index].isEmpty():
+                drawTextPanel(draw.writer, content.lines[index].toSlice(), placement, style)
+
+            default:
+                break
             }
         }
     }
@@ -121,6 +163,83 @@ private func drawTextPanel(writer: *Writer, lines: [..] const HudLine, placement
     }
 }
 
+// Draws the title of the badges and its link, then one panel per badge, down from the top left.
+private func drawBadgePanel(draw: *HudDraw, badges: *const HudBadges, placement: HudPanelPlacement)
+{
+    let style      = draw.style
+    let size       = style.size
+    let padX       = style.padding.x
+    let padY       = style.padding.y
+    let textHeight = hudTextHeight(size)
+    let rowHeight  = textHeight + padY * 2
+    let markSize   = textHeight + padY
+    let dot        = Math.round(size * 0.5)
+    let bottom     = placement.edge.y + placement.height
+    var y          = placement.edge.y
+
+    // The title reads on its own panel, the link after it.
+    let showReset  = badges.items.count > 1 and not badges.reset.isEmpty()
+    let titleStyle = TextStyle{size: size, padding: 0}
+    let titleWidth = measureText(badges.title, titleStyle).x
+    let resetWidth = showReset ? measureText(badges.reset, titleStyle).x : 0
+    if not badges.title.isEmpty() or showReset
+    {
+        let width  = Math.min(placement.width, titleWidth + (showReset ? style.gap * 3 + resetWidth : 0) + padX * 2)
+        let bounds = placement.bounds(width, rowHeight)
+        draw.writer.screenRoundedRect(bounds.x, y, bounds.width, rowHeight, style.radius, style.veil)
+        let titleRuns: [1] HudRun = [{String.from(badges.title)}]
+        drawHudRuns(draw.writer, titleRuns, {bounds.x + padX, y + padY}, Math.max(0, bounds.width - padX * 2 - resetWidth), size, style.softInk)
+        if showReset
+        {
+            let link = Rectangle{bounds.right() - padX - resetWidth, y, resetWidth, rowHeight}
+            let ink  = draw.hovers(link) ? style.ink : style.accent
+            draw.writer.screenText(link.x, y + padY, badges.reset, {size: size, color: ink, padding: 0})
+            if draw.areas
+            {
+                draw.areas.add({link, HudTarget{kind: .ResetBadges}})
+            }
+        }
+
+        y += rowHeight + style.gap
+    }
+
+    for badge in badges.items
+    {
+        if y + rowHeight > bottom
+        {
+            break
+        }
+
+        let valueWidth = badge.value.isEmpty() ? 0 : measureText(badge.value, titleStyle).x + style.gap
+        let markRoom   = badge.dismissible ? markSize + style.gap * 0.5 : 0
+        let labelWidth = measureText(badge.label, titleStyle).x
+        let content    = dot + style.gap * 1.5 + labelWidth + valueWidth + markRoom
+        let width      = Math.min(placement.width, content + padX * 2 - (badge.dismissible ? padX * 0.6 : 0))
+        let bounds     = placement.bounds(width, rowHeight)
+        draw.writer.screenRoundedRect(bounds.x, y, bounds.width, rowHeight, style.radius, style.veil)
+
+        let tone = badge.tone == .Inspection ? style.accent : style.softInk
+        draw.writer.screenRoundedRect(bounds.x + padX, y + (rowHeight - dot) * 0.5, dot, dot, dot * 0.5, tone)
+        let textX    = bounds.x + padX + dot + style.gap * 1.5
+        let markX    = bounds.right() - (badge.dismissible ? padX * 0.4 + markSize : padX)
+        let textRoom = Math.max(0, markX - (badge.dismissible ? style.gap * 0.5 : 0) - textX)
+        let labelRuns: [1] HudRun = [{String.from(badge.label)}]
+        drawHudRuns(draw.writer, labelRuns, {textX, y + padY}, Math.max(0, textRoom - valueWidth), size, style.ink)
+        if valueWidth > 0 and textRoom > valueWidth
+        {
+            let valueRuns: [1] HudRun = [{String.from(badge.value)}]
+            drawHudRuns(draw.writer, valueRuns, {textX + Math.min(labelWidth, textRoom - valueWidth) + style.gap, y + padY}, valueWidth - style.gap, size, style.softInk)
+        }
+
+        if badge.dismissible
+        {
+            draw.closeMark({markX, y + (rowHeight - markSize) * 0.5, markSize, markSize}, HudTarget{kind: .Badge, key: badge.key}, 1)
+        }
+
+        y += rowHeight + style.gap
+    }
+}
+
 private struct HudLogPanelRow
 {
     line:    HudLine
@@ -143,18 +262,20 @@ impl HudLogPanel
 {
     mtd const isVisible()->bool => .rows.count != 0 or .footer > 0
 
-    mtd draw(writer: *Writer, lines: [..] const HudLine, placement: HudPanelPlacement, style: HudStyle, now: u64)
+    mtd draw(draw: *HudDraw, lines: [..] const HudLine, groups: [..] const HudGroup, placement: HudPanelPlacement)
     {
+        let style         = draw.style
+        let now           = draw.now
+        let writer        = draw.writer
         let width         = Math.min(placement.width, style.logWidth)
         let size          = style.size
         let padX          = style.padding.x
         let padY          = style.padding.y
         let textHeight    = hudTextHeight(size)
         let rowHeight     = textHeight + style.gap
-        let bodyRoom      = placement.height - padY * 2
         let iconSize      = Math.min(textHeight, size + padY * 0.5)
         let ellipsisWidth = measureText("...", {size: size, padding: 0}).x
-        if width < padX * 2 + iconSize + style.gap + ellipsisWidth or bodyRoom < textHeight
+        if width < padX * 2 + iconSize + style.gap + ellipsisWidth or placement.height - padY * 2 < textHeight
         {
             .rows.clear()
             .height = 0
@@ -162,8 +283,12 @@ impl HudLogPanel
             return
         }
 
-        let slots   = cast(u64, Math.floor((bodyRoom + style.gap) / rowHeight))
-        var visible = Math.min(lines.count, Math.min(slots, cast(u64, Hud.MaxLines)))
+        // Groups take the bottom of the panel; messages share the room left above them.
+        let groupsHeight = Math.min(hudGroupsHeight(groups, style, textHeight), placement.height - padY * 2)
+        let separator    = groupsHeight > 0 ? style.gap * 2 : 0
+        let bodyRoom     = placement.height - padY * 2 - groupsHeight - separator
+        let slots        = bodyRoom >= textHeight ? cast(u64, Math.floor((bodyRoom + style.gap) / rowHeight)) : 0
+        var visible      = Math.min(lines.count, Math.min(slots, cast(u64, Hud.MaxLines)))
         if slots > 1 and lines.count > visible
         {
             visible = Math.min(visible, slots - 1)
@@ -176,7 +301,7 @@ impl HudLogPanel
         let fade   = Math.min(elapsed / 220, 1)
         .updateRows(lines, visible, motion, fade)
 
-        if slots == 1
+        if slots <= 1
         {
             .footer = 0
         }
@@ -191,7 +316,7 @@ impl HudLogPanel
         }
 
         var rows: f32
-        var opacity = .footer
+        var opacity = Math.max(.footer, groupsHeight > 0 ? 1.0_f32 : 0)
         for row in .rows
         {
             rows    = Math.max(rows, row.slot + 1)
@@ -204,21 +329,35 @@ impl HudLogPanel
             return
         }
 
-        let footerHeight = .footer * rowHeight
-        let bodyHeight   = Math.min(rows * rowHeight, bodyRoom + style.gap - footerHeight)
-        let targetHeight = padY * 2 + bodyHeight + footerHeight - style.gap
+        let footerHeight   = .footer * rowHeight
+        let bodyHeight     = Math.max(0, Math.min(rows * rowHeight, bodyRoom + style.gap - footerHeight))
+        let messagesHeight = bodyHeight + footerHeight
+        let between        = messagesHeight > 0 ? separator : 0
+        let targetHeight   = padY * 2 + messagesHeight - (messagesHeight > 0 ? style.gap : 0) + between + groupsHeight
         .height = Math.min(placement.height, Math.max(targetHeight, Math.lerp(.height, targetHeight, motion)))
         let bounds = placement.bounds(width, .height)
         writer.screenRoundedRect(bounds.x, bounds.y, bounds.width, bounds.height, style.radius, fadedInk(style.veil, opacity))
 
-        let iconX         = bounds.x + padX
-        let categoryX     = iconX + iconSize + style.gap
-        let textRight     = bounds.right() - padX
+        let left       = bounds.x + padX
+        let textRight  = bounds.right() - padX
+        let groupsTop  = bounds.bottom() - padY - groupsHeight
+        let messagesAt = groupsTop - between
+        if groupsHeight > 0
+        {
+            drawHudGroups(draw, groups, {left, groupsTop, textRight - left, groupsHeight}, textHeight)
+            if messagesHeight > 0
+            {
+                writer.screenRect(left, groupsTop - style.gap - 1, textRight - left, 1, style.track)
+            }
+        }
+
+        let categoryX     = left + iconSize + style.gap
         let textSpace     = textRight - categoryX
         let categoryWidth = Math.min(size * 7.5, Math.min(textSpace * 0.40, textSpace - style.gap - ellipsisWidth))
         let showCategory  = categoryWidth >= ellipsisWidth
         let messageX      = showCategory ? categoryX + categoryWidth + style.gap : categoryX
-        let rowsBottom    = bounds.bottom() - padY + style.gap - footerHeight
+        let markSize      = textHeight
+        let rowsBottom    = messagesAt + style.gap - footerHeight
 
         // Departing rows fade behind the live ones to keep the newest text readable.
         for visibleRows in [false, true]
@@ -232,7 +371,7 @@ impl HudLogPanel
                 }
 
                 let icon = row.line.icon == .None ? HudIcon.Message : row.line.icon
-                writer.screenIcon(iconX, top + (textHeight - iconSize) * 0.5, icon, iconSize, fadedInk(hudIconColor(icon), row.opacity))
+                writer.screenIcon(left, top + (textHeight - iconSize) * 0.5, icon, iconSize, fadedInk(hudIconColor(icon), row.opacity))
                 if showCategory
                 {
                     let category: string     = row.line.category.isEmpty() ? "Log" : row.line.category.toString()
@@ -240,8 +379,16 @@ impl HudLogPanel
                     drawHudRuns(writer, runs, {categoryX, top}, categoryWidth, size, fadedInk(style.softInk, row.opacity))
                 }
 
+                var messageRight = textRight
+                if row.line.closable
+                {
+                    messageRight -= markSize + style.gap
+                    let target = HudTarget{kind: .Message, id: row.line.id}
+                    draw.closeMark({textRight - markSize, top, markSize, markSize}, target, row.visible ? row.opacity : 0)
+                }
+
                 let ink = row.line.fresh ? style.ink : style.softInk
-                drawHudRuns(writer, row.line.runs.toSlice(), {messageX, top}, textRight - messageX, size, fadedInk(ink, row.opacity))
+                drawHudRunsRight(writer, row.line.runs.toSlice(), {messageX, top}, messageRight - messageX, size, fadedInk(ink, row.opacity))
             }
         }
 
@@ -249,7 +396,7 @@ impl HudLogPanel
         {
             let text = .hidden == 1 ? String.from("1 hidden line") : Format.toString("% hidden lines", .hidden)
             let runs: [1] HudRun = [{text, .Italic}]
-            drawHudRuns(writer, runs, {iconX, bounds.bottom() - padY - textHeight}, textRight - iconX, size, fadedInk(style.softInk, .footer))
+            drawHudRuns(writer, runs, {left, messagesAt - textHeight}, textRight - left, size, fadedInk(style.softInk, .footer))
         }
     }
 
@@ -323,14 +470,14 @@ private func hudIconColor(icon: HudIcon)->Vector4
 {
     switch #complete icon
     {
-    case .Shaders:        return {0.42, 0.68, 0.96, 1}
-    case .Meshes:         return {0.76, 0.60, 0.92, 1}
-    case .Textures:       return {0.39, 0.81, 0.80, 1}
-    case .Environment:    return {0.95, 0.76, 0.48, 1}
-    case .Ready:          return {0.50, 0.86, 0.64, 1}
-    case .Warning:        return {1, 0.73, 0.32, 1}
-    case .Error:          return {1, 0.53, 0.51, 1}
-    case .None, .Message: return {0.75, 0.79, 0.84, 1}
+    case .Shaders:     return {0.42, 0.68, 0.96, 1}
+    case .Meshes:      return {0.76, 0.60, 0.92, 1}
+    case .Textures:    return {0.39, 0.81, 0.80, 1}
+    case .Environment: return {0.95, 0.76, 0.48, 1}
+    case .Ready:       return {0.50, 0.86, 0.64, 1}
+    case .Warning:     return {1, 0.73, 0.32, 1}
+    case .Error:       return {1, 0.53, 0.51, 1}
+    case .None, .Message, .Close: return {0.75, 0.79, 0.84, 1}
     }
 }
 
@@ -378,3 +525,133 @@ private func drawHudRuns(writer: *Writer, runs: [..] const HudRun, origin: Vecto
         writer.screenText(x, origin.y, ellipsis, {size: size, color: color, padding: 0})
     }
 }
+
+// Draws `runs` against the right edge of the `width` pixels from `origin`, or from `origin` when
+// they need more room than that.
+private func drawHudRunsRight(writer: *Writer, runs: [..] const HudRun, origin: Vector2, width, size: f32, color: Vector4)
+{
+    let extent = measureHudRuns(runs, size).x
+    let x      = extent < width ? origin.x + width - extent : origin.x
+    drawHudRuns(writer, runs, {x, origin.y}, Math.min(width, extent + 1), size, color)
+}
+
+// Pixels of the bar under a row of a group.
+private func hudBarHeight(style: HudStyle)->f32 => Math.max(2, Math.round(style.size * 0.25))
+
+// Height of a row of a group: its text, then its bar.
+private func hudGroupRowHeight(style: HudStyle, textHeight: f32)->f32 => textHeight + style.gap * 0.75 + hudBarHeight(style) + style.gap * 1.5
+
+// Height of the groups of the log, a header and its rows each, apart by twice the row gap.
+private func hudGroupsHeight(groups: [..] const HudGroup, style: HudStyle, textHeight: f32)->f32
+{
+    var result: f32
+    for group, index in groups
+    {
+        if index
+        {
+            result += style.gap * 2
+        }
+
+        result += textHeight + style.gap * 1.5 + cast(f32, group.rows.count) * hudGroupRowHeight(style, textHeight)
+    }
+
+    return Math.max(0, result - style.gap * 1.5)
+}
+
+// Draws each group in `bounds`: its title, time and counts, then one row and bar per kind of work.
+private func drawHudGroups(draw: *HudDraw, groups: [..] const HudGroup, bounds: Rectangle, textHeight: f32)
+{
+    let style  = draw.style
+    let writer = draw.writer
+    let size   = style.size
+    let bar    = hudBarHeight(style)
+    let right  = bounds.right()
+    var y      = bounds.y
+    for group, index in groups
+    {
+        if index
+        {
+            y += style.gap * 2
+        }
+
+        var done, total: u64
+        for row in group.rows
+        {
+            done  += row.progress.done
+            total += hudProgressTotal(row.progress)
+        }
+
+        let seconds           = cast(f32, draw.now - Math.min(draw.now, group.openedAt)) / 1000
+        let count             = Format.toString("% / %", done, total)
+        let counted           = measureText(count, {size: size, padding: 0}).x
+        let title: [1] HudRun = [{String.from(group.title), .Bold}]
+        let time:  [1] HudRun = [{Format.toString("  %{f1} s", seconds)}]
+        let headerWidth       = Math.max(0, bounds.width - counted - style.gap)
+        let titleWidth        = measureHudRuns(title, size).x
+        drawHudRuns(writer, title, {bounds.x, y}, headerWidth, size, style.ink)
+        if titleWidth < headerWidth
+        {
+            drawHudRuns(writer, time, {bounds.x + titleWidth, y}, headerWidth - titleWidth, size, style.faintInk)
+        }
+
+        writer.screenText(right - counted, y, count, {size: size, color: style.ink, padding: 0})
+        y += textHeight + style.gap * 1.5
+
+        for row in group.rows
+        {
+            let progress = row.progress
+            let rowTotal = hudProgressTotal(progress)
+            let finished = progress.active == 0 and progress.done + progress.failed >= rowTotal
+            let opacity  = finished and not progress.failed ? 0.55_f32 : 1
+            let amount   = Format.toString("% / %", progress.done, rowTotal)
+            let amounted = measureText(amount, {size: size, padding: 0}).x
+            writer.screenText(right - amounted, y, amount, {size: size, color: fadedInk(style.ink, opacity), padding: 0})
+
+            // Work in progress and failures read before the count, against it.
+            var notes: Array!{HudRun}
+            var noteColor = style.accent
+            if progress.failed
+            {
+                notes.add(HudRun{Format.toString("% failed", progress.failed)})
+                noteColor = hudIconColor(.Error)
+            }
+            else if progress.active
+            {
+                notes.add(HudRun{Format.toString("% in progress", progress.active), .Italic})
+            }
+
+            let notesRoom = Math.max(0, bounds.width - amounted - style.gap)
+            var noted: f32
+            if not notes.isEmpty()
+            {
+                noted = Math.min(notesRoom, measureHudRuns(notes.toSlice(), size).x)
+                drawHudRunsRight(writer, notes.toSlice(), {bounds.x, y}, notesRoom, size, noteColor)
+            }
+
+            let labels: [1] HudRun = [{String.from(row.label)}]
+            drawHudRuns(writer, labels, {bounds.x, y}, Math.max(0, notesRoom - noted - style.gap), size, fadedInk(style.softInk, opacity))
+
+            // The bar reads done, then in progress, then failed, over the ground of what remains.
+            let barY = y + textHeight + style.gap * 0.75
+            writer.screenRoundedRect(bounds.x, barY, bounds.width, bar, bar * 0.5, fadedInk(style.track, opacity))
+            if rowTotal
+            {
+                let unit = bounds.width / cast(f32, rowTotal)
+                var x    = bounds.x
+                let parts: [3] {count: u32, color: Vector4} = [
+                    {progress.done, style.ink}, {progress.active, style.accent}, {progress.failed, hudIconColor(.Error)}]
+                for part in parts where part.count
+                {
+                    let length = Math.min(cast(f32, part.count) * unit, bounds.right() - x)
+                    writer.screenRect(x, barY, length, bar, fadedInk(part.color, opacity))
+                    x += length
+                }
+            }
+
+            y += hudGroupRowHeight(style, textHeight)
+        }
+    }
+}
+
+// Returns the units a progress counts, at least the sum of its states.
+private func hudProgressTotal(progress: HudProgress)->u32 => Math.max(progress.total, progress.done + progress.active + progress.failed)

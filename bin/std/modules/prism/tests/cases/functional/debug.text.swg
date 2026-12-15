@@ -182,46 +182,113 @@ using Core, Core.Math
     }
 }
 
-// The view publishes active modes in the top-left panel and removes them when they end.
+// The view lists at the top left the render settings that differ from their defaults, and the
+// owner's badges in their place.
 #test
 {
     var hud:      DebugDraw.Hud
     var state:    ViewHudState
     var settings: RenderSettings
-    state.updateModes(ref hud, settings, [])
-    Swag.require(hud.lineCount(.TopLeft) == 0)
+    state.updateModes(ref hud, settings)
+    Swag.require(hud.badges.items.isEmpty())
 
     settings.screenSpace.debugView = .Normals
     settings.neutralLighting       = true
-    let players: [1] AnimationPlayer = [{clip: 0, paused: true}]
-    state.updateModes(ref hud, settings, players)
-    Swag.require(hud.lineCount(.TopLeft) == 3)
-    state.updateModes(ref hud, settings, players)
-    Swag.require(hud.lineCount(.TopLeft) == 3)
-    Swag.require(hud.lineCount(.BottomRight) == 0)
+    state.updateModes(ref hud, settings)
+    Swag.require(hud.badges.items.count == 2 and not hud.badges.items[0].dismissible)
+    Swag.require(hud.lineCount(.TopLeft) == 0 and hud.lineCount(.BottomRight) == 0)
 
-    settings.neutralLighting = false
-    state.updateModes(ref hud, settings, [])
-    Swag.require(hud.lineCount(.TopLeft) == 1)
+    state.owner.owned = true
+    state.owner.reset = String.from("Reset all")
+    state.owner.items.add({key: String.from("wireframe"), label: String.from("Wireframe")})
+    state.updateModes(ref hud, settings)
+    Swag.require(hud.badges.items.count == 1 and
+                 hud.badges.items[0].key == "wireframe" and
+                 hud.badges.reset == "Reset all")
+
     state.settings.modes = false
-    state.updateModes(ref hud, settings, [])
-    Swag.require(hud.lineCount(.TopLeft) == 0)
+    state.updateModes(ref hud, settings)
+    Swag.require(hud.badges.items.isEmpty())
 }
 
-// Cache hits are silent, while work updates one line per category.
+// Cache hits are silent. Work opens a group with one row per kind of work, which closes into a
+// summary once nothing is queued or in progress.
 #test
 {
     var hud: DebugDraw.Hud
     var activity = ViewActivityLog{hud: ref hud}
     reportViewShaders(ref activity, 3, 3)
-    Swag.require(hud.lineCount(.BottomRight) == 0)
+    Swag.require(not hud.hasGroup(PrepareGroup) and hud.lineCount(.BottomRight) == 0)
 
-    reportViewCook(ref activity, .Environment, .Started)
-    Swag.require(hud.lineCount(.BottomRight) == 1)
-    reportViewCook(ref activity, .Environment, .Finished)
-    Swag.require(hud.lineCount(.BottomRight) == 1)
+    reportViewCook(ref activity, .Textures, .Queued)
+    reportViewCook(ref activity, .Textures, .Queued)
+    reportViewCook(ref activity, .Textures, .Started)
+    Swag.require(hud.hasGroup(PrepareGroup) and hud.groups[0].rows.count == 1)
+    let started = hud.groups[0].rows[0].progress
+    Swag.require(started.active == 1 and started.done == 0 and started.total == 2)
+
+    reportViewCook(ref activity, .Textures, .Finished)
     reportViewShaders(ref activity, 4, 3)
-    Swag.require(hud.lineCount(.BottomRight) == 2)
+    Swag.require(hud.hasGroup(PrepareGroup) and hud.groups[0].rows.count == 2)
+    Swag.require(hud.groups[0].rows[0].progress.done == 1 and hud.groups[0].rows[0].progress.total == 2)
+
+    // A queued cook whose request was released holds the group open until the streaming is idle.
+    settleViewCooks(ref activity, false)
+    Swag.require(hud.hasGroup(PrepareGroup))
+    settleViewCooks(ref activity, true)
+    Swag.require(not hud.hasGroup(PrepareGroup) and hud.lineCount(.BottomRight) == 1)
+    Swag.require(not hud.logs[cast(u32, DebugDraw.HudAnchor.BottomRight)].lines[0].closable)
+
+    // A new scene starts over; its failure leaves a summary to close, on the same line.
+    resetViewCooks(ref activity)
+    reportViewCook(ref activity, .Meshes, .Started)
+    reportViewCook(ref activity, .Meshes, .Failed)
+    Swag.require(not hud.hasGroup(PrepareGroup) and hud.lineCount(.BottomRight) == 1)
+    Swag.require(hud.logs[cast(u32, DebugDraw.HudAnchor.BottomRight)].lines[0].closable)
+}
+
+// Close marks and the reset link react to the pointer: a badge reports its key, a log message its
+// identity, which closes it.
+#test
+{
+    var hud:     DebugDraw.Hud
+    let emitter: DebugDraw.IEmitter     = ref hud
+    let badges:  [2] DebugDraw.HudBadge = [
+        {key: String.from("wireframe"), label: String.from("Wireframe")},
+        {key: String.from("exposure"), label: String.from("Exposure"), value: String.from("+1 EV"), tone: .Setting}]
+    hud.setBadges("Modified rendering", "Reset all", badges)
+    let runs: [1] DebugDraw.HudRun = [{String.from("hangar.hdr not found")}]
+    hud.post(.BottomRight, DebugDraw.HudMessage{category: "Sky", runs: runs, icon: .Warning, dismissible: true}, DebugDraw.Hud.Forever)
+    hud.openGroup("prepare", "Preparation")
+    hud.setProgress("prepare", "textures", "Textures", {done: 3, active: 1, total: 8})
+
+    var frame: DebugDraw.Frame
+    frame.reset({})
+    var writer  = frame.writer()
+    let context = OverlayContext{width: 640, height: 360, outputWidth: 640, outputHeight: 360}
+    emitter.emit(ref context, ref writer)
+
+    var counts:  [4] u32
+    var message: DebugDraw.HudTarget
+    for area in hud.areas
+    {
+        counts[cast(u32, area.target.kind)] += 1
+        let center = area.bounds.center()
+        Swag.require(hud.hit(center.x, center.y) == area.target)
+        Swag.require((area.target.kind == .Message) == (center.x > 320 and center.y > 180))
+        if area.target.kind == .Message
+        {
+            message = area.target
+        }
+    }
+
+    Swag.require(counts[cast(u32, DebugDraw.HudTargetKind.Badge)] == 2)
+    Swag.require(counts[cast(u32, DebugDraw.HudTargetKind.ResetBadges)] == 1)
+    Swag.require(counts[cast(u32, DebugDraw.HudTargetKind.Message)] == 1)
+    Swag.require(hud.hit(320, 180).kind == .None)
+
+    hud.dismiss(message.id)
+    Swag.require(hud.lineCount(.BottomRight) == 0 and hud.hasGroup("prepare"))
 }
 
 // The panel prioritizes recent entries and animates the rows through a change in capacity.
@@ -237,33 +304,38 @@ using Core, Core.Math
     frame.reset({})
     var writer    = frame.writer()
     var panel: DebugDraw.HudLogPanel
-    let style     = DebugDraw.HudStyle{}
+    var draw      = DebugDraw.HudDraw{writer: ref writer, now: 1000}
     let placement = DebugDraw.HudPanelPlacement{{400, 280}, 340, 220, .BottomRight}
-    panel.draw(ref writer, lines.toSlice(), placement, style, 1000)
+    panel.draw(ref draw, lines.toSlice(), [], placement)
     Swag.require(panel.hidden == 2 and panel.rows.count == 5)
     Swag.require(panel.rows[0].line.id == 7 and panel.rows[0].slot == 0)
 
     // Two visible entries update in alternating order and keep their positions.
     lines[5].serial = 8
-    panel.draw(ref writer, lines.toSlice(), placement, style, 1010)
+    draw.now        = 1010
+    panel.draw(ref draw, lines.toSlice(), [], placement)
     Swag.require(panel.rows[0].slot == 0 and panel.rows[1].slot == 1)
     Swag.require(panel.rows[1].line.serial == 8)
     lines[6].serial = 9
-    panel.draw(ref writer, lines.toSlice(), placement, style, 1020)
+    draw.now        = 1020
+    panel.draw(ref draw, lines.toSlice(), [], placement)
     Swag.require(panel.rows[0].slot == 0 and panel.rows[1].slot == 1)
     Swag.require(panel.rows[0].line.serial == 9)
 
     lines.add({id: 8, serial: 10})
-    panel.draw(ref writer, lines.toSlice(), placement, style, 1030)
+    draw.now = 1030
+    panel.draw(ref draw, lines.toSlice(), [], placement)
     Swag.require(panel.hidden == 3 and panel.rows.count == 6)
     Swag.require(panel.rows[0].line.id == 7 and panel.rows[0].slot > 0 and panel.rows[0].slot < 1)
     Swag.require(not panel.rows[4].visible and panel.rows[4].opacity > 0 and panel.rows[4].opacity < 1)
     Swag.require(panel.rows[5].line.id == 8 and panel.rows[5].visible)
 
-    panel.draw(ref writer, lines.toSlice(), placement, style, 1300)
+    draw.now = 1300
+    panel.draw(ref draw, lines.toSlice(), [], placement)
     Swag.require(panel.rows.count == 5)
     lines.removeAtOrdered(6)
-    panel.draw(ref writer, lines.toSlice(), placement, style, 1330)
+    draw.now = 1330
+    panel.draw(ref draw, lines.toSlice(), [], placement)
     Swag.require(panel.hidden == 2 and panel.rows.count == 6)
     Swag.require(not panel.rows[0].visible and panel.rows[0].opacity > 0 and panel.rows[0].opacity < 1)
 }

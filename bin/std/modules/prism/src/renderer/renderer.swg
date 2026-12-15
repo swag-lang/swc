@@ -480,6 +480,10 @@ struct Renderer
     meshClusterRefine:                   Array!{f32}
     meshClusterDraws:                    Array!{u32}
     meshPageKeys:                        Array!{u64}
+    clusterPages:                        ClusterPagePool              // Pages of the cluster hierarchies the GPU cuts (std.prism.012).
+    clusterTables:                       ClusterCutTables             // Their hierarchies and residency, on the GPU.
+    clusterResidencyDirty:               bool                         // A page came or went since the residency was last written.
+    poolClusterPages:                    bool                         // Whether a frame of the scene cut on the GPU, so that pages go to the pool.
     meshLevelBytes:                      u64                          // Bytes of the buffers of `meshLevels`.
     meshLevelError:                      f32  = 1                     // Screen pixels the error of a drawn level of detail may cover.
     meshShadowError:                     f32  = 1                     // Shadow texels the error of a caster's level of detail may cover.
@@ -1157,6 +1161,10 @@ impl Renderer
 
         .meshLevels.clear()
         .meshLevelBytes = 0
+        .clusterPages.releaseAll(.device)
+        .clusterTables.release(.device)
+        .clusterResidencyDirty = false
+        .poolClusterPages      = false
 
         for texture, index in .colorTextures
         {
@@ -1852,7 +1860,9 @@ impl Renderer
             sceneReady = jobs.device(prepareScene)
         }
 
-        let cull = scheduleCamera(graph, world, input, ref .viewState, frame, ref slot.culled, ref slot.features, .lighting, 1, .cullFilter(ref input.settings, picking))
+        let filter = .cullFilter(ref input.settings, picking)
+        .poolClusterPages = .poolClusterPages or filter.clusters
+        let cull = scheduleCamera(graph, world, input, ref .viewState, frame, ref slot.culled, ref slot.features, .lighting, 1, filter)
         var lightingBounds: Threading.TaskNode
         if .needsLightingBounds(ref input.settings, true)
         {
@@ -2115,7 +2125,8 @@ impl Renderer
 
         let useWorkers = viewCount > 1 or world.slotCount() >= RenderWorld.CullBatch * 2
         let prepare    = useWorkers ? graph.add(body) : graph.addCaller(body)
-        frame.gpuCulling = filter.active
+        frame.gpuCulling  = filter.active
+        frame.gpuClusters = filter.clusters
         let cull = state.culling.schedule(graph, world, ref frame.planes, items, ref state.frameProfiler, viewCount, filter)
         graph.precede(prepare, cull)
         return cull
@@ -4842,7 +4853,7 @@ private impl Renderer
             renderer.lodPixels = viewPixels(camera, frame.outputHeight)
             let mark = profiler.beginJob("prepare draws")
             defer profiler.endJob(mark)
-            renderer.expandClusterDraws(world, frame.viewProjection)
+            renderer.expandClusterDraws(world, frame.viewProjection, frame.gpuClusters)
             try renderer.prepareDraws(world, eye, forward, picking, frame.screenSpace)
             renderer.cullOccludedDraws(world, frame, picking)
         })

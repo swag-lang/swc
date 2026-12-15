@@ -31,6 +31,7 @@ struct MeshClusterGroup
     planned:     bool     // Whether the memory plan of the last batch kept it.
     priority:    f32
     request:     Streaming.Request
+    place:       ClusterPagePlace     // Where its page lies in the page pool, when the pool holds it.
 }
 
 // How one view measures the hierarchy of one instance.
@@ -547,13 +548,20 @@ private impl Renderer
         return .residentMeshClusters(meshIndex, cut)
     }
 
-    mtd expandClusterDraws(world: *const RenderWorld, viewProjection: Matrix4x4)
+    // Replaces the camera's draws of dense primitives by the clusters of a cut of their hierarchy.
+    // With `gpuClusters`, the draws whose cut the GPU can draw go to the GPU's cut
+    // ([[GpuClusterCut]]) instead.
+    mtd expandClusterDraws(world: *const RenderWorld, viewProjection: Matrix4x4, gpuClusters: bool = false)
     {
         .meshPageDrawLevels.clear()
+        .gpuCulling.clusterViews.clear()
+        .gpuCulling.clusterItems.clear()
         if not .meshStreaming or not .meshStreaming.hasClusters
         {
             return
         }
+
+        let onGpu = gpuClusters and (catch .refreshClusterResidency() orelse false)
 
         let streaming = .meshStreaming
         .meshPageDraws.clear()
@@ -565,6 +573,18 @@ private impl Renderer
                 if index != MeshStreaming.NotStreamed
                 {
                     let view = .screenMeasure(world, item.instance, item.primitive, .lodEye, .lodPixels, 1)
+
+                    // The GPU cuts for the undeformed instances; the others draw their cut here.
+                    if view.seen and onGpu and not world.isDeformed(item.instance)
+                    {
+                        if not .queueClusterCut(world, deref item, viewProjection, index, view.scale)
+                        {
+                            .addMeshPageDraw(deref item)
+                        }
+
+                        continue
+                    }
+
                     if view.seen and .measureMeshClusters(world, deref item, viewProjection, index, view.scale, .lodEye, .lodPixels, draw: true)
                     {
                         continue
@@ -678,8 +698,16 @@ private impl Renderer
             .releaseLevel(ref .meshLevels[dag.clusters[index].slot])
         }
 
+        if group.place.chunk != ClusterPagePool.NoChunk
+        {
+            .meshLevelBytes -= group.place.bytes
+            .clusterPages.release(.device, group.place)
+            group.place = {}
+        }
+
         group.resident = false
         streaming.residentRegions -= group.childCount
+        .clusterResidencyDirty = true
     }
 
     // Reads the page of a group, then writes its children to the GPU at once, so that siblings
@@ -785,8 +813,25 @@ private impl Renderer
             layout.vertices = vertices.toSlice()
             layout.extras   = extras.toSlice()
             layout.indices  = indices.toSlice()
-            let buffers = try .createGeometry(layout)
+
+            // With GPU culling, the page goes to the pool, whose chunks the GPU's cut draws from.
+            var buffers = GpuMeshLevel{}
             var first   = 0_u32
+            if .poolsClusterPages()
+            {
+                let extraStride = layout.extras.count ? cast(u32, (layout.extraSets * 2 + (layout.hasColors ? 4 : 0)) * #sizeof(f32)) : 0
+                group.place = try .clusterPages.place(.device, layout, extraStride)
+                let chunk = ref .clusterPages.chunks[group.place.chunk]
+                buffers         = {vertices: chunk.vertices, extras: chunk.extras, indices: chunk.indices}
+                first           = group.place.indices.first
+                .meshLevelBytes += group.place.bytes
+            }
+            else
+            {
+                let created = try .createGeometry(layout)
+                buffers = {vertices: created.vertices, extras: created.extras, indices: created.indices, bytes: created.bytes}
+            }
+
             for index in group.firstChild until group.firstChild + group.childCount
             {
                 let cluster = ref dag.clusters[index]
@@ -808,6 +853,7 @@ private impl Renderer
             streaming.bytes += group.bytes
             group.resident  = true
             streaming.residentRegions += group.childCount
+            .clusterResidencyDirty = true
             streaming.loader.release(group.request)
             group.request = {}
 

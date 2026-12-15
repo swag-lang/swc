@@ -573,11 +573,20 @@ impl RecordingDevice
                 push     = command.dataOffset
                 pushSize = command.dataSize
 
-            case .Draw, .DrawIndexed, .DrawIndirect, .DrawIndexedIndirect:
+            case .Draw, .DrawIndexed, .DrawIndirect,
+                 .DrawIndexedIndirect, .DrawIndexedIndirectCount:
                 Swag.require(pass.isValid(), "a draw is recorded outside a pass")
                 Swag.require(not .pipelineCompute(pipeline), "a draw binds a compute pipeline")
                 .useSlots(pipeline, list.data.toSlice(), push, pushSize)
-                if command.kind == .DrawIndirect or command.kind == .DrawIndexedIndirect
+                if command.kind == .DrawIndexedIndirectCount
+                {
+                    Swag.require(.owns(command.destination.id, .Buffer), "an indirect draw reads its count from an unknown buffer")
+                    .use(command.destination.id, .Color, .IndirectArgument, "an indirect draw count is read in another state")
+                }
+
+                if command.kind == .DrawIndirect or
+                   command.kind == .DrawIndexedIndirect or
+                   command.kind == .DrawIndexedIndirectCount
                 {
                     Swag.require(.owns(command.buffer.id, .Buffer), "an indirect draw reads an unknown buffer")
                     .use(command.buffer.id, .Color, .IndirectArgument, "indirect arguments are read in another state")

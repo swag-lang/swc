@@ -21,6 +21,7 @@ enum CommandKind
     DispatchIndirect
     DrawIndirect
     DrawIndexedIndirect
+    DrawIndexedIndirectCount
     CopyBuffer
     CopyBufferToTexture
     WriteTimestamp
@@ -64,6 +65,7 @@ struct Command
     layer:          u32
     structure:      AccelerationStructureHandle
     instances:      u32     // Instances of an indexed draw; zero draws one.
+    countOffset:    u64     // Byte of `destination` holding the draw count of an indirect draw with a count.
 }
 
 // Records GPU work for [[Prism.IDevice.submit]], independently of any backend.
@@ -396,7 +398,17 @@ impl CommandList
     // Both buffers are in the `IndirectArgument` state.
     mtd drawMeshTasksIndirectCount(buffer: BufferHandle, offset: u64, countBuffer: BufferHandle, countOffset: u64, maxDrawCount: u32, stride: u32 = 12)
     {
-        .commands.add(Command{kind: .DrawMeshTasksIndirectCount, buffer: buffer, offset: offset, destination: countBuffer, dataOffset: countOffset, count: maxDrawCount, stride: stride})
+        .commands.add(Command{kind: .DrawMeshTasksIndirectCount, buffer: buffer, offset: offset, destination: countBuffer, countOffset: countOffset, count: maxDrawCount, stride: stride})
+    }
+
+    // Draws indexed triangles from the arguments at byte `offset` of `buffer`, as many times as the
+    // `u32` at byte `countOffset` of `countBuffer` says, at most `maxDrawCount`.
+    //
+    // The argument records are those of [[Prism.CommandList.drawIndexedIndirect]]. Both buffers
+    // are in the `IndirectArgument` state. Needs [[Prism.DeviceFeatures.indirectCount]].
+    mtd drawIndexedIndirectCount(buffer: BufferHandle, offset: u64, countBuffer: BufferHandle, countOffset: u64, maxDrawCount: u32, stride: u32 = 20)
+    {
+        .commands.add(Command{kind: .DrawIndexedIndirectCount, buffer: buffer, offset: offset, destination: countBuffer, countOffset: countOffset, count: maxDrawCount, stride: stride})
     }
 
     // Copies `size` bytes from byte `sourceOffset` of `source` to byte `destinationOffset` of

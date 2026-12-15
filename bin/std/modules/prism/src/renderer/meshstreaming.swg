@@ -235,6 +235,7 @@ internal struct MeshStreaming
     released:        u32                        // Levels dropped as finer than the screen needs since the upload.
     residentRegions: u32                        // Clusters currently on the GPU.
     hasClusters:     bool                       // At least one pack supplies a cluster hierarchy.
+    clusterRevision: u64                        // Changes when a primitive's cluster hierarchy is read or the streaming is cleared.
     pageDemand:      Array!{MeshPageLoad}       // Group pages the views of the last batch refine.
     shadowPages:     Array!{MeshPageDemand}     // Group pages the shadow views of the last frame refine, for the next plan.
     previousPages:   Array!{MeshPageLoad}       // Group pages planned for the previous batch.
@@ -342,6 +343,7 @@ internal impl MeshStreaming
         .bytes           = 0
         .wholeBytes      = 0
         .hasClusters     = false
+        .clusterRevision += 1
         .residentRegions = 0
         .evicted         = 0
         .released        = 0
@@ -636,7 +638,8 @@ internal impl MeshStreaming
             streamed.clusters = readMeshClusters(streamed.pack.packIndex(), streamed.levels[0].indexCount)
             if not streamed.clusters.isEmpty()
             {
-                .hasClusters = true
+                .hasClusters     = true
+                .clusterRevision += 1
 
                 // Demand measured before the index arrived named the whole mesh. Wait
                 // for this frame's view before requesting any classic detail.

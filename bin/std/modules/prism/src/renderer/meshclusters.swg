@@ -27,6 +27,7 @@ struct MeshForwardConstants
 {
     forward:  ForwardConstants
     clusters: [4] u32
+    cut:      [4] u32     // For the draws of a bucket of the GPU cut: see [[recordCutClusters]]; zero otherwise.
 }
 
 #assert(#sizeof(MeshForwardConstants) <= 128)
@@ -40,7 +41,9 @@ struct MeshForwardConstants
 // [[MeshClusterTable.MeshletTriangles]] triangles, which fetches the cluster's vertices and
 // indices from the storage entries of its page and shades them as the forward vertex stage does.
 // The clusters come from the CPU cut, one record per position of the frame's opaque draws, in an
-// upload table per frame slot.
+// upload table per frame slot. When the GPU cuts the camera's clusters ([[GpuClusterCut]]), each
+// bucket of the cut is one indirect mesh task draw instead, whose task stage reads the cut's draws
+// ([[recordCutClusters]]).
 struct MeshClusterTable
 {
     buffers: Array!{MeshClusterBuffer}
@@ -263,6 +266,37 @@ func recordMeshClusters(renderer: *const Renderer, keys: [..] const u64, first: 
     commands.setPushConstants(push)
     commands.drawMeshTasks((count + MeshClusterTable.TaskClusters - 1) / MeshClusterTable.TaskClusters)
     return next - first
+}
+
+// Draws the clusters the GPU cut appended to `bucket` through the bound mesh pipeline: one task
+// workgroup per 32 of them, from the mesh task arguments the cut wrote for the bucket
+// (`shaders/clustercut.comp`), skipped when the bucket drew nothing on a device with indirect
+// counts.
+//
+// The task stage reads the count of the bucket's draws, then the triangles and first index of each
+// from its indexed arguments and its instance from its slots; the mesh stage fetches its
+// triangles from the storage entries of the bucket's chunk of the page pool. The cut has already
+// tested each cluster against the frustum.
+func recordCutClusters(renderer: *const Renderer, bucket: CullBucket, constants: ForwardConstants, commands: *CommandList)
+{
+    let draws = ref renderer.recordedDraws
+    let gpu   = ref renderer.primitives[bucket.primitive]
+    var push  = MeshForwardConstants{forward: constants}
+    push.forward.materialIndex = gpu.material
+    push.forward.drawIndex     = bucket.position
+    push.forward.drawSlots     = 0
+    push.clusters              = [draws.culled.entry, bucket.arguments, bucket.capacity, bucket.count]
+    push.cut                   = [bucket.meshBuffers[0], bucket.meshBuffers[1], bucket.meshBuffers[2], gpu.extraStride / cast(u32, #sizeof(f32))]
+    commands.setPushConstants(push)
+    let record = cast(u64, bucket.meshRecord) * #sizeof(u32)
+    if renderer.device.features().indirectCount
+    {
+        commands.drawMeshTasksIndirectCount(draws.culled.buffer, record, draws.culled.buffer, cast(u64, bucket.count) * #sizeof(u32), 1)
+    }
+    else
+    {
+        commands.drawMeshTasksIndirect(draws.culled.buffer, record, 1)
+    }
 }
 
 // Returns the mesh pipeline a draw of `state` takes in `pass`, `PipelineCache.Missing` for none.

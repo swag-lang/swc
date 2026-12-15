@@ -395,12 +395,28 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   0.95 ms; 41 clusters (7,872 triangles) took 23 draws against 5, GPU 210 against 211 ms
   (prepass 56.7 against 65.3 ms), CPU jobs 2.37 against 2.26 ms. Lavapipe runs the task and mesh
   stages on the CPU, so these say nothing about GPU hardware.
-- Next: mesh shaders. The task stage tests the frustum only: the cooked clusters carry no normal
-  cone, and the depth pyramid is not read. Frames with screen-space lighting or a visibility
-  buffer, deformed and crossfading draws, shadow views and the G-buffer pass keep indexed draws.
-  Feed the task stage from the GPU cut (`drawMeshTasksIndirectCount`) instead of CPU records,
-  and measure on hardware with more clusters in view; the larger-view run on lavapipe did not
-  settle within the test's time and was stopped.
+- Outcome: with `gpuCulling` and `meshShaders`, the clusters the GPU cuts take the mesh stages
+  too. `clustercut.comp` also writes, for each bucket of the cut, the arguments of one mesh task
+  draw: a task workgroup per 32 of the bucket's draws (an `atomicMax` at every 32nd draw). The
+  depth prepass and the forward pass draw each bucket with `drawMeshTasksIndirectCount`, the
+  bucket's draw count as the count with at most one record, or `drawMeshTasksIndirect` on a
+  device without indirect counts. The task stage reads each cluster's triangles and first index
+  from the cut's indexed arguments and its instance from the bucket's slots; the mesh stage reads
+  the chunk of the page pool. The cut has already tested the frustum, so the task stage culls
+  nothing there. On lavapipe, with the validation layer, the waves cut on the GPU and drawn
+  through the mesh stages equal the cut's indexed indirect draws pixel for pixel, from up close
+  at full detail and from afar at level error 1 (`meshshaders.swg`). Measured on lavapipe (a CPU
+  implementation, shared cores, noisy), 640x480, mean of 40 frames, one bucket: up close, GPU
+  59.3 ms indexed against 69.1 ms meshed (prepass 17.1 against 21.6 ms, forward 34.7 against
+  38.5 ms); from afar, 119.3 against 143.7 ms (prepass 33.2 against 43.6 ms, forward 73.7
+  against 89.4 ms). Recorded draws were 5 per frame either way. Lavapipe runs the task and mesh
+  stages on the CPU, so these say nothing about GPU hardware.
+- Next: mesh shaders. The task stage reads no depth pyramid: per-cluster occlusion in two phases
+  against `gpuOcclusion`'s pyramid is not done. The cooked clusters carry no normal cone, so there
+  is no backface cone test. Frames with screen-space lighting or a visibility buffer, deformed and
+  crossfading draws, shadow views and the G-buffer pass keep indexed draws. Measure on hardware
+  with more clusters in view; the larger-view run on lavapipe did not settle within the test's
+  time and was stopped.
 - Done when: a scene of at least 50 million triangles stays interactive in Scope on a mid-range
   GPU, and the CPU frame cost does not grow with object count.
 - Evidence (lavapipe, 4 shared cores, load 10 to 14, 640x360, [report](../docs/reports/prism/lavapipe-clusters.md),
@@ -4801,3 +4817,19 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   visible noise on the floor and walls and added a traversal per diffuse hit.
 - Done when: both colors reach the table without brightening the ceiling panels or
   changing the lighting of the three paper controls.
+
+### std.prism.074 — Recover scene intersections with hardware reflections on Intel Arc
+
+- Next: check the bottom and top level build inputs, their synchronization and the
+  descriptor read by the query. Compare a single triangle and the instanced Forge room.
+- Evidence: `render-benchmark/reports/forge/report.html` compares the same 48 frames
+  with traced reflections enabled. On Intel Arc the hardware path lights the interior
+  as though the walls were missing. Forcing opaque hits, all mask bits and a 1000 m
+  limit did not change the polished view. A diagnostic build walking the software
+  BVH in the same shaders restored the colored wall reflections. RGB mean absolute
+  error against Cycles fell from 75.04 to 4.62 for polished metal, 76.42 to 4.71
+  for satin and 71.64 to 5.29 for matte. With traced reflections off the original
+  errors were 7.85, 6.78 and 4.98. The software experiment still shows bright seams
+  under the roof and noise on satin. It is not enabled in the renderer.
+- Done when: hardware traversal preserves the room shadows and reflected panels on
+  all three fixtures and agrees with software on the first hit of controlled rays.

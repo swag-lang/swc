@@ -38,6 +38,25 @@ using Core, Core.Math
     }
 }
 
+// The skylight and camera stay fixed while the two finishes change together.
+#test
+{
+    let roughness = [0.09_f32, 0.48_f32, 0.77_f32]
+    for name, index in ["forge-mirror.glb", "forge-satin.glb", "forge-matte.glb"]
+    {
+        let scene = expect Scene.load(testFixturePath(name))
+        requireCounts(scene, 69, 6, 6, 0, 816)
+        var camera: OrbitCamera
+        Swag.require(camera.fitScene(ref scene, 0))
+        requireVector(camera.position(), {0, 1.45, 4.2})
+        for material in [4, 5]
+        {
+            Swag.require(scene.materials[material].roughness == roughness[index])
+            Swag.require(scene.materials[material].metallic == (index == 2 ? 0_f32 : 1_f32))
+        }
+    }
+}
+
 // The salon has no punctual lights. Only the two emissive materials illuminate it.
 #test
 {

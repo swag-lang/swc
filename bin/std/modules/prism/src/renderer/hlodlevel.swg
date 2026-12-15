@@ -62,12 +62,18 @@ impl Scene
     // budget defaults to 64 MiB, excluding geometry. Reopen it with
     // [[Prism.Scene.loadHlodLevel]] in a later session. File errors propagate.
     //
+    // For disk exports with on-demand cooking, `stagingBytes` targets the memory
+    // used to group source primitives (8 MiB by default). Zero processes one
+    // primitive at a time. A larger primitive runs alone. The target excludes
+    // unfinished output meshes, temporary work and the regional index.
+    //
     // Fails with BadParameterError for empty input, repeated or misaligned origins,
     // mixed levels, levels above 30 or an exhausted mesh index range. Geometry settings
     // and errors follow [[Prism.Scene.buildHlod]]. A failure leaves the scene unchanged.
     mtd buildHlodLevel(cells: [..] const HlodCell, cellSize: u32, ratio: f32 = 0.25, maxError: f32 = Swag.F32.Max,
                        storagePath: string = "", maxIndexBytes: u64 = 64 * 1024 * 1024,
-                       cook: CookOptions = {}, cookStats: maybe *Cook.CacheStats = null)->Array!{HlodCell} fail
+                       cook: CookOptions = {}, cookStats: maybe *Cook.CacheStats = null,
+                       stagingBytes: u64 = 8 * 1024 * 1024)->Array!{HlodCell} fail
     {
         if not cells.count or not cellSize or cells[0].level > 30
         {
@@ -139,7 +145,7 @@ impl Scene
             parents[index].placements.add(StreamCellPlacement{mesh, Matrix4x4.createIdentity()})
         }
 
-        var generated = try build.finish(me, ratio, maxError, cook, cookStats, storagePath.count != 0)
+        var generated = try build.finish(me, ratio, maxError, cook, cookStats, storagePath.count != 0, stagingBytes)
         if storagePath.count
         {
             if not try writeHlodLevel(storagePath, cellSize, me, parents.toSlice(), generated.toSlice(), maxIndexBytes)

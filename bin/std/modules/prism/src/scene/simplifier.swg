@@ -667,6 +667,67 @@ private impl MeshSimplifier
         }
     }
 
+    // Keep eligible keys in candidate order within the assigned range.
+    mtd const writeKeys(first, end: u64, limit: f64, output: [*] u64)->u64
+    {
+        var kept = 0_u64
+        for index in first until end
+        {
+            let candidate = .candidates[index]
+            let from  = cast(u32, candidate >> 32)
+            let onto  = cast(u32, candidate & 0xFFFF_FFFF)
+            let error = .quadrics[from].error(.positions[onto])
+            if error <= limit
+            {
+                let bits = cast #bit (u32, cast(f32, error))
+                output[kept] = (cast(u64, bits) << 32) | index
+                kept += 1
+            }
+        }
+
+        return kept
+    }
+
+    mtd buildKeys(limit: f64)
+    {
+        const Run = 8192_u64
+        let count = .candidates.count
+        .keys.resize(count)
+        let output = .keys.storage()
+        if count < 8 * Run
+        {
+            let kept = .writeKeys(0, count, limit, output)
+            .keys.resize(kept)
+            return
+        }
+
+        // Adjacency no longer needs its cursors. Record one survivor count
+        // per independent run, then close gaps in order to preserve ties.
+        let runs = (count + Run - 1) / Run
+        .cursors.growResize(runs)
+        let sizes = .cursors.storage()
+        let mesh  = me
+        parallel for |mesh, output, sizes, count, limit| run in runs
+        {
+            let first = run * Run
+            sizes[run] = cast(u32, mesh.writeKeys(first, Math.min(first + Run, count), limit, output + first))
+        }
+
+        var kept = 0_u64
+        for run in runs
+        {
+            let first = run * Run
+            if kept != first and sizes[run]
+            {
+                Memory.copyOverlapping(output + kept, output + first, sizes[run] * #sizeof(u64))
+            }
+
+            kept += sizes[run]
+        }
+
+        .keys.resize(kept)
+    }
+
     // Makes one pass of collapses that touch no common triangle, cheapest first, until the mesh
     // would reach `target` indices or the next collapse costs more than `limit`, a squared error.
     // Returns whether it collapsed anything.
@@ -674,19 +735,7 @@ private impl MeshSimplifier
     {
         .buildSeams()
         .buildCandidates()
-        .keys.clear()
-        for candidate, index in .candidates
-        {
-            let from  = cast(u32, candidate >> 32)
-            let onto  = cast(u32, candidate & 0xFFFF_FFFF)
-            let error = .quadrics[from].error(.positions[onto])
-            if error <= limit
-            {
-                let bits = cast #bit (u32, cast(f32, error))
-                .keys.add((cast(u64, bits) << 32) | index)
-            }
-        }
-
+        .buildKeys(limit)
         if .keys.isEmpty()
         {
             return false

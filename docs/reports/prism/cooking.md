@@ -135,3 +135,16 @@ pack reads and graphics pipeline creation are outside the measurement.
   (10.15 to 10.11 ms) varied enough that those gains are inconclusive.
   The hashes matched. Pixel compares widths 5, 6 and 7 to explicitly padded
   images for BC1, BC4, BC5 and BC7.
+
+## Parallel collapse errors
+
+- Above 65,535 candidates the simplifier evaluates independent runs of
+  8,192 directed edges, then closes gaps in source order. The key buffer
+  now has room for every candidate even when the error limit rejects many.
+  On the waves, median key generation for meshes above 50,000 positions
+  fell from 43.49 to 21.09 ms. The full classic cook went from 422.55 to
+  399.21 ms in the same eight instrumented runs per version. Total times
+  varied considerably. All three wave hashes stayed unchanged.
+- The stress test filters a sphere using exact constant errors, covering
+  empty runs, partial runs and ties. It checks every surviving key against
+  the serial candidate order.

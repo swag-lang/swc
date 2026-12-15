@@ -241,6 +241,9 @@ impl WorldStreaming
         discard .cells.add(id, #move cell)
     }
 
+    // Reports whether `id` is registered, including hidden cells and pending loads.
+    mtd const contains(id: u64)->bool => .cells.contains(id)
+
     // Reports whether `id` has drawable geometry and at least the first data of every image.
     //
     // Unknown cells, pending reads and failed resources return false. Visibility is independent

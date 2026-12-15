@@ -102,7 +102,9 @@ using Core, Core.Math
     let origin                          = Matrix4x4.createIdentity()
     let first:  [2] StreamCellPlacement = [{0, origin}, {1, origin}]
     let second: [2] StreamCellPlacement = [{0, origin}, {0, origin}]
+    Swag.require(not cells.contains(10))
     expect cells.prefetch(10, first)
+    Swag.require(cells.contains(10))
     expect cells.prefetch(20, second)
     var duplicate: Swag.Error
     catch cells.prefetch(10, []) into duplicate
@@ -132,6 +134,7 @@ using Core, Core.Math
     Swag.require(cells.setVisible(20, true) and world.instanceCount() == 4)
 
     Swag.require(cells.remove(10))
+    Swag.require(not cells.contains(10) and cells.contains(20))
     Swag.require(world.instanceCount() == 2 and cells.isReady(20))
     Swag.require(renderer.meshStreamingStats().active == 1 and renderer.meshStreamingStats().resident == 1)
     Swag.require(renderer.imageStreamingStats().active == 1)
@@ -189,4 +192,45 @@ using Core, Core.Math
     let neutral = renderer.rayScene.materials[0].textures
     Swag.require(neutral[0] == placeholder and neutral[3] == placeholder)
     Swag.require(renderer.imageStreamingStats().resident == 0)
+}
+
+// A prediction spanning the origin visits each cell once, with the current square first.
+#test
+{
+    var cells: Array!{WorldCell}
+    let start = WorldCell{-2, 1}
+    let nearby = start.plan({8, -9}, ref cells, radius: 1, ahead: 3)
+    Swag.require(nearby == 9 and cells.count == 24 and cells[0].id() == start.id())
+    var ids: HashSet!{u64}
+    for cell, index in cells
+    {
+        Swag.require(not ids.contains(cell.id()))
+        discard ids.add(cell.id())
+        let close = Math.abs(cell.x + 2) <= 1 and Math.abs(cell.z - 1) <= 1
+        Swag.require(close == (index < nearby))
+    }
+
+    Swag.require(ids.contains(WorldCell{2, -3}.id()))
+    Swag.require(not ids.contains(WorldCell{3, -4}.id()))
+    Swag.require(WorldCell{-1, -1}.id() == Swag.U64.Max)
+    Swag.require(WorldCell{-1, 0}.id() != WorldCell{0, -1}.id())
+
+    // Reset the prediction after a teleport. Stale candidates must leave the output.
+    let destination = WorldCell{Swag.S32.Max, Swag.S32.Min}
+    Swag.require(destination.plan(destination, ref cells) == 4 and cells.count == 4)
+    Swag.require(cells[0].id() == destination.id())
+    Swag.require(destination.plan({Swag.S32.Min, Swag.S32.Max}, ref cells, radius: 0, ahead: 2) == 1)
+    Swag.require(cells.count == 3 and cells[2].x == Swag.S32.Max - 2 and cells[2].z == Swag.S32.Min + 2)
+}
+
+// A shallow turn must keep the corridor connected in both directions.
+#test
+{
+    var cells: Array!{WorldCell}
+    let start = WorldCell{0, 0}
+    Swag.require(start.plan({-4, 2}, ref cells, radius: 0) == 1)
+    Swag.require(cells.count == 5 and cells[1].x == -1 and cells[1].z == 1)
+    Swag.require(cells[3].x == -3 and cells[3].z == 2 and cells[4].x == -4)
+    Swag.require(start.plan({0, 8}, ref cells, ahead: 0) == 9 and cells.count == 9)
+    Swag.require(start.plan({0, 2}, ref cells) == 9 and cells.count == 15)
 }

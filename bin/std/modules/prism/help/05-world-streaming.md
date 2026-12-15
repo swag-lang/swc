@@ -44,6 +44,42 @@ Size the retained cell set so that its coarse data fits, including overlap durin
 On Vulkan, [[Prism.VulkanDeviceStats.retiringBytes]] reports the bytes still held by released
 resources that are awaiting GPU completion.
 
+## Predict a corridor on a large grid
+
+For a regular terrain grid, keep absolute cell coordinates separate from local render
+transforms. Choose a cell size in meters and floor the X and Z positions divided by that
+size. Apply the same conversion to the position predicted from velocity and the expected
+loading time. Use double precision or integer world coordinates before this conversion.
+
+[[Prism.WorldCell.plan]] lists nearby cells first and extends the square along the predicted
+path. For a radius of one, each straight step adds three cells and each diagonal step adds
+five. Work depends on the radius and the step limit even if the destination is far away.
+Reuse the array and recompute when the current or predicted cell changes.
+
+```swag
+var wanted: Core.Array!{Prism.WorldCell}
+let current = Prism.WorldCell{-2, 1}
+let nearby = current.plan({2, 1}, ref wanted, radius: 1, ahead: 3)
+for cell, index in wanted
+{
+    let id = cell.id()
+    if not cells.contains(id)
+    {
+        // Look up this cell's placements in the engine's map before prefetching.
+        try cells.prefetch(id, placements)
+    }
+
+    cells.setVisible(id, index < nearby and cells.isReady(id))
+}
+```
+
+The example reuses one placement list. In a game, store the placements for each occupied
+cell, skip empty cells, and limit new requests per frame in list order. Recheck readiness
+each frame. Compare the previous and current sets by [[Prism.WorldCell.id]] and call
+[[Prism.WorldStreaming.remove]] for departed cells after any retention period. On a
+teleport discard the old prediction and begin at the destination. Rebase placement
+transforms separately when the local origin changes.
+
 ## Prioritize the cameras in the next frame
 
 [[Prism.Renderer.render]] and [[Prism.Renderer.renderViews]] measure the camera draws that

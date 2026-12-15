@@ -526,6 +526,8 @@ func requireOcclusionFrame(actual, reference: *const Pixel.Image)
     let target = expect gpu.createTarget({width: 64, height: 64})
     defer gpu.destroyTarget(target)
     var renderer = expect Renderer.create(gpu, {streamOnUpload: false})
+    renderer.settings.gpuCulling          = true
+    renderer.settings.gpuOcclusion        = false
     renderer.settings.screenSpace.enabled = false
     renderer.settings.solarSky.enabled    = false
     renderer.settings.toneMapper          = .Clamp

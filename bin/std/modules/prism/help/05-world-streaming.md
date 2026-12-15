@@ -111,6 +111,32 @@ accumulated error when choosing each level. The output uses the original materia
 and textures. Generated meshes are in memory, so partition huge worlds into regional
 catalogs and budget for their resident geometry. Keep animated objects separate.
 
+### Generate a sparse hierarchy
+
+For an existing grid, supply one [[Prism.HlodCell]] per occupied base cell, with
+placements local to its lower X and Z boundaries. [[Prism.Scene.buildHlodLevel]]
+groups adjacent nodes into aligned two-by-two blocks. It visits the supplied cells
+and skips empty space. Build the next level from its result, keeping the base cell
+size constant.
+
+```swag
+// leaves is an Array!{Prism.HlodCell} from a regional spatial index.
+let blocks = try catalog.buildHlodLevel(leaves.toSlice(), 128, ratio: 0.5)
+let regions = try catalog.buildHlodLevel(blocks.toSlice(), 128, ratio: 0.5)
+```
+
+Each region's `children` index into `blocks`, whose children index into `leaves`.
+Keep these arrays in their original order. Split offline jobs at boundaries aligned
+to the largest block you build. For two levels, use multiples of four base cells.
+A node at negative coordinates belongs to the block starting at the lower aligned
+coordinate. For example, columns -2 and -1 share the parent starting at -2.
+
+After upload, set the grid origin with the same base size. Use
+[[Prism.WorldStreaming.prefetchHlod]] for the active nodes, assigning distinct
+engine IDs even when a parent and child share their origin. Pass those IDs to
+[[Prism.WorldStreaming.advanceDetail]]. Finish a region transition before refining
+its children. Origin changes move all visible levels together.
+
 ## Switch a distant proxy and its children together
 
 Give a distant region one proxy cell with a simplified mesh covering the same area as

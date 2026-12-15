@@ -117,3 +117,55 @@ using Core, Core.Math
     expect cells.prefetch(0, placements)
     Swag.require(cells.trySetDetail(0, children, false))
 }
+
+// A sparse grid that spans the signed range must retain unit offsets within each
+// parent. A second generation combines adjacent parents without changing base units.
+#test
+{
+    var scene = texturedSquares(1, {})
+    scene.roots.clear()
+    scene.materials[0].setTexture(.BaseColor, {})
+    var leaves: [5] HlodCell
+    leaves[0].origin = {Swag.S32.Min, -4}
+    leaves[1].origin = {Swag.S32.Max, -1}
+    leaves[2].origin = {Swag.S32.Min + 1, -3}
+    leaves[3].origin = {Swag.S32.Min + 2, -4}
+    leaves[4].origin = {Swag.S32.Max - 1, -2}
+    for ref leaf in leaves
+    {
+        leaf.placements.add(StreamCellPlacement{0, Matrix4x4.createIdentity()})
+    }
+
+    leaves[3].placements[0].mesh = 42
+    var rejected: Swag.Error
+    discard catch scene.buildHlodLevel(leaves, 128) into rejected
+    Swag.require(not rejected.isEmpty() and scene.meshes.count == 1)
+    leaves[3].placements[0].mesh = 0
+    let parents = expect scene.buildHlodLevel(leaves, 128, ratio: 1)
+    Swag.require(parents.count == 3 and scene.meshes.count == 4)
+    Swag.require(parents[0].children.count == 2 and parents[0].children[1] == 2)
+    Swag.require(parents[1].origin.x == Swag.S32.Max - 1 and parents[1].origin.z == -2)
+    let upper = expect scene.buildHlodLevel(parents.toSlice(), 128, ratio: 1)
+    Swag.require(upper.count == 2 and upper[0].level == 2 and upper[0].placements[0].mesh == 4)
+    let vertices = scene.meshes[4].primitives[0].positions.toSlice()
+    Swag.require(vertices.count == 12 and vertices[4].x == vertices[0].x + 128)
+    Swag.require(vertices[4].z == vertices[0].z + 128 and vertices[8].x == vertices[0].x + 256)
+
+    var device: RecordingDevice
+    let gpu: IDevice = ref device
+    var renderer = expect Renderer.create(gpu, {streamOnUpload: false})
+    expect renderer.upload(ref scene)
+    var world: RenderWorld
+    world.extract(ref scene)
+    var cells = expect WorldStreaming.create(ref renderer, ref world)
+    expect cells.setGridOrigin(leaves[0].origin, 128)
+    expect cells.prefetchHlod(10, ref upper[0])
+    expect cells.prefetchHlod(11, ref parents[0])
+    expect cells.prefetchHlod(12, ref parents[2])
+    Swag.require(cells.trySetDetail(10, [11, 12], false))
+    Swag.require(not cells.advanceDetail(10, [11, 12], true, 0.125))
+    expect cells.setGridOrigin(leaves[2].origin, 128)
+    Swag.require(world.transforms[0].m[3, 0] == -128 and world.transforms[1].m[3, 0] == -128)
+    Swag.require(world.transforms[2].m[3, 0] == 128 and world.cellFades[2] == 0.5)
+    Swag.require(cells.advanceDetail(10, [11, 12], true, 0.125))
+}

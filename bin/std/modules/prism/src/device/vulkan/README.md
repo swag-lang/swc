@@ -44,7 +44,7 @@ backlog entries std.prism.029 and std.prism.030. OpenGL was removed: there is no
 - Prism shaders are GLSL 4.50. The device replaces the `#version` line with `#version 450`, or
   `#version 460` with ray queries, and the prelude of `pipelines.swg`: `PRISM_PUSH_CONSTANTS`,
   `prismTexture2D`, `prismTexture2DShadow`, `prismTextureCube`, `prismTexture3D`,
-  `prismTextureArray`, `prismUTexture2D`, `PRISM_BUFFER`, `PRISM_BUFFER_INSTANCE` and
+  `prismTextureArray`, `prismUTexture2D`, `prismTexture2DMS`, `PRISM_BUFFER`, `PRISM_BUFFER_INSTANCE` and
   `prismBuffer` reach the bindless tables. With
   storage textures the prelude adds `PRISM_STORAGE_TEXTURES`, `PRISM_IMAGE` and `prismImage`;
   with ray queries, `GL_EXT_ray_query`, `PRISM_RAY_QUERY` and `PRISM_ACCELERATION_STRUCTURES`. The
@@ -101,7 +101,11 @@ backlog entries std.prism.029 and std.prism.030. OpenGL was removed: there is no
   it after earlier work and before later work.
 - Targets: a color image, a multisampled color image when `samples > 1` (kept in
   `COLOR_ATTACHMENT_OPTIMAL`, resolved with the resolve attachment of `vkCmdBeginRendering`), and a
-  `D32_SFLOAT` depth image. Sample counts need not be contiguous (lavapipe offers 1 and 4).
+  `D32_SFLOAT` depth image. Sample counts need not be contiguous (lavapipe offers 1 and 4). A
+  target with a custom resolve owns a texture table entry of its multisampled color image zero,
+  written in `SHADER_READ_ONLY_OPTIMAL`; after the pass, the image moves to that layout, the
+  resolve pipeline draws a full-screen triangle with the entry's index pushed as
+  `ResolveConstants`, and the image returns to `COLOR_ATTACHMENT_OPTIMAL`.
 - `Depth32Float` textures are `D32_SFLOAT` images of the depth aspect, depth attachments when
   renderable, with no generated mip levels. `readTexture` returns their depth in red. A sampler
   with `compare` sets `compareEnable` with `VK_COMPARE_OP_LESS_OR_EQUAL`, for `sampler2DShadow`.
@@ -137,8 +141,8 @@ backlog entries std.prism.029 and std.prism.030. OpenGL was removed: there is no
 
 - Set 0, bound once per command buffer, from `PipelineLayout.create` over the reflection of the
   prelude probe:
-  - binding 0: `texture2D[]` and `textureCube[]` aliased, so one index names a texture of either
-    shape;
+  - binding 0: `texture2D[]`, `textureCube[]`, `texture3D[]`, `texture2DArray[]`,
+    `utexture2D[]` and `texture2DMS[]` aliased, so one index names a texture of any shape;
   - binding 1: `sampler[]`;
   - binding 2: storage buffers;
   - binding 3: `STORAGE_IMAGE[]`, with storage textures;

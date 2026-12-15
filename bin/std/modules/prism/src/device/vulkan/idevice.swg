@@ -343,6 +343,11 @@ impl IDevice for VulkanDevice
         garbage.allocations.add(owned.depth.allocation)
         garbage.views.add(owned.depth.view)
         .discardLater(#move garbage)
+        if owned.samples
+        {
+            .discardLater(VulkanGarbage{tableKind: cast(u32, DescriptorKind.Texture) + 1, tableIndex: owned.samples})
+        }
+
         deref owned = {}
     }
 
@@ -1440,7 +1445,7 @@ internal impl VulkanDevice
             result.add(VulkanImageInfo{info, .VK_IMAGE_VIEW_TYPE_2D, .VK_IMAGE_ASPECT_COLOR_BIT})
             if samples > 1
             {
-                // A custom resolve samples the multisampled image of color image zero.
+                // A custom resolve reads the multisampled image of color image zero.
                 info.samples = cast(VkSampleCountFlagBits, samples)
                 info.usage   = .VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT
                 if index == 0 and desc.resolve.isValid()
@@ -1583,6 +1588,14 @@ internal impl VulkanDevice
         if not heap
         {
             try .settleImage(ref target.depth, .DepthWrite)
+        }
+
+        // A custom resolve reads the samples through the texture table, in the layout it moves
+        // them to while it draws.
+        if target.desc.resolve.isValid()
+        {
+            target.samples = try .takeIndex(.Texture)
+            .writeTextureIn(target.samples, target.msaa[0].view, .VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL)
         }
 
         target.live = true

@@ -1212,7 +1212,8 @@ impl VulkanEncoder
     }
 
     // Resolves color image zero of `handle` with the pipeline of its description: one full-screen
-    // triangle in a pass of its own, which reads the multisampled image through texture unit zero.
+    // triangle in a pass of its own, which reads the multisampled image through the texture table
+    // entry the push constants name ([[Prism.ResolveConstants]]).
     // The multisampled image leaves its attachment layout only while the resolve reads it. The
     // resolved image stays in `ColorTarget`, written by a color attachment as an average resolve
     // writes it, so the barriers that follow the pass order its readers.
@@ -1263,19 +1264,20 @@ impl VulkanEncoder
         device.vkd.vkCmdBeginRendering(.commands, ref info)
         .enterPass(target.desc.width, target.desc.height, formats, 1, false)
 
-        // The draw borrows the pipeline and unit zero of the list, and gives them back.
+        // The draw borrows the pipeline and the push constants of the list, and gives them back.
         let pipeline = .pipeline
-        let unit     = .units[0]
         .pipeline = try device.pipeline(target.desc.resolve)
-        .setUnit(0, {samples.view, device.clampSampler, false})
         try .prepareDraw()
+        var constants = ResolveConstants{samples: target.samples}
+        device.vkd.vkCmdPushConstants(.commands, device.bindless.layout, device.pushStages, 0, #sizeof(ResolveConstants), ref constants)
+        .counts.pushConstantWrites += 1
         device.vkd.vkCmdDraw(.commands, 3, 1, 0, 0)
         .counts.draws += 1
         .counts.drawnInstances += 1
         device.vkd.vkCmdEndRendering(.commands)
-        .inPass   = false
-        .pipeline = pipeline
-        .setUnit(0, unit)
+        .inPass    = false
+        .pipeline  = pipeline
+        .pushDirty = true
 
         barriers[0].srcStageMask  = .VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT
         barriers[0].srcAccessMask = .VK_ACCESS_2_NONE

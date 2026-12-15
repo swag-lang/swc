@@ -10,21 +10,22 @@
 // alpha / (alpha + luma); uncovered samples weigh nothing, and the coverage stays the plain
 // average the output pass composites with.
 
-// Pre-exposed linear radiance, premultiplied by the coverage in alpha.
-uniform sampler2DMS samples;
+// Texture table entry of the pre-exposed linear radiance, premultiplied by the coverage in alpha
+// (`Prism.ResolveConstants`).
+PRISM_PUSH_CONSTANTS { uint samples; } resolve;
 
 out vec4 fragment;
 
 void main()
 {
     ivec2 texel    = ivec2(gl_FragCoord.xy);
-    int   count    = textureSamples(samples);
+    int   count    = textureSamples(prismTexture2DMS(resolve.samples));
     vec4  weighted = vec4(0.0);
     float coverage = 0.0;
     for (int i = 0; i < count; i++)
     {
         // An infinite sample would weigh zero and turn the sums into NaN: clamp to the largest half float.
-        vec4  value  = min(texelFetch(samples, texel, i), vec4(65504.0));
+        vec4  value  = min(texelFetch(prismTexture2DMS(resolve.samples), texel, i), vec4(65504.0));
         float alpha  = clamp(value.a, 0.0, 1.0);
         float luma   = max(dot(value.rgb, vec3(0.2126, 0.7152, 0.0722)), 0.0);
         float weight = alpha + luma > 0.0 ? 1.0 / (alpha + luma) : 0.0;

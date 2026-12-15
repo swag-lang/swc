@@ -128,11 +128,12 @@ struct VulkanPlacement
 // has several samples, and the depth image.
 struct VulkanTarget
 {
-    desc:   TargetDesc
-    colors: [MaxColorImages] VulkanImage
-    msaa:   [MaxColorImages] VulkanImage
-    depth:  VulkanImage
-    live:   bool
+    desc:    TargetDesc
+    colors:  [MaxColorImages] VulkanImage
+    msaa:    [MaxColorImages] VulkanImage
+    depth:   VulkanImage
+    samples: u32      // Texture table index of multisampled color image zero, which a custom resolve reads; zero without one.
+    live:    bool
 }
 
 // An acceleration structure: the buffer that holds it, the scratch memory of its builds, and what

@@ -99,9 +99,10 @@ Shaders are GLSL 4.50 written against the Prism prelude, which the device insert
 - `PRISM_BUFFER(Block) { ... } PRISM_BUFFER_INSTANCE(name);` declares the storage buffer table,
   and `prismBuffer(name, index)` selects one entry;
 - `prismTexture3D(texture, sampler)` and `prismTextureArray(texture, sampler)` sample a 3D
-  texture and a 2D array, and `prismUTexture2D(texture)` is an `R32Uint` texture for
-  `texelFetch`; `prismTextures2D[index]` and its siblings are the raw arrays, for `texelFetch`
-  without a sampler.
+  texture and a 2D array, `prismUTexture2D(texture)` is an `R32Uint` texture for `texelFetch`,
+  and `prismTexture2DMS(texture)` a multisampled image for `texelFetch` and `textureSamples`;
+  `prismTextures2D[index]` and its siblings are the raw arrays, for `texelFetch` without a
+  sampler.
 
 A device with [[Prism.DeviceFeatures.storageTextures]] defines `PRISM_STORAGE_TEXTURES`:
 `PRISM_IMAGE(format, type, name);` declares the storage textures of one format and shape, as

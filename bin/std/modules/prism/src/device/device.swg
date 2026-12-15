@@ -440,10 +440,13 @@ const MaxColorImages = 4_u32
 // the samples, or for color image zero, the pipeline `resolve` names.
 //
 // A custom resolve draws one full-screen triangle into color image zero, in a pass of its own
-// after the pass ends, with the multisampled image bound to texture unit zero (a `sampler2DMS`
-// read with `texelFetch`). Its pipeline reads nothing else: no vertex buffer, uniform block or
-// push constant. It is created with attachments `{color: format, samples: 1, depth: false}`, writes
-// every texel, and stays alive as long as the target. A target with one sample ignores it.
+// after the pass ends. The device keeps a texture table entry of the multisampled image for it,
+// in the `texture2DMS` shape, and pushes its index as [[Prism.ResolveConstants]]: the fragment
+// stage reads the samples with `texelFetch(prismTexture2DMS(index), texel, sample)`. Its pipeline
+// reads nothing else, no vertex buffer and no other push constant; it is created with
+// `pushConstantBytes` of at least the size of [[Prism.ResolveConstants]] and attachments
+// `{color: format, samples: 1, depth: false}`, writes every texel, and stays alive as long as the
+// target. A target with one sample ignores it.
 struct TargetDesc
 {
     public
@@ -464,6 +467,16 @@ impl TargetDesc
 {
     // Returns the format of color image `index`.
     mtd const colorFormat(index: u32)->TextureFormat => index == 0 ? .format : .extraFormats[index - 1]
+}
+
+// Push constants of the pipeline that resolves color image zero of a multisampled target
+// ([[Prism.TargetDesc.resolve]]), written by the device before it draws.
+struct ResolveConstants
+{
+    public
+    {
+        samples: u32     // Texture table index of the multisampled image, read through `prismTexture2DMS`.
+    }
 }
 
 // Places one attribute of the vertex shader in a bound vertex buffer.

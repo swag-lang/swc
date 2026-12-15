@@ -384,3 +384,25 @@ pack reads and graphics pipeline creation are outside the measurement.
   3.14 ms and 1.13 versus 1.47 ms (12-run medians per version). Page
   ownership took 6.25 versus 10.92 ms (20-run medians). All comparisons
   used ABBA order and retained the same representative and mesh hashes.
+
+## Combined wave check through 19d6f8f867
+
+The previous six changes were measured together against the mesh sources
+from `d3afb59c42` on native Linux Release. The other sources were held
+fixed. The run order was ten updated, 21 baseline, then eleven updated.
+Each of the 42 runs executed the 320,000-triangle mesh cook test once.
+
+| Median elapsed time | Baseline | Updated |
+| --- | ---: | ---: |
+| Eight classic levels | 330.40 ms | 306.69 ms |
+| Hierarchy of 3,375 clusters | 244.88 ms | 239.18 ms |
+| Both stages together | 575.23 ms | 558.45 ms |
+| Page packing | 56.56 ms | 64.91 ms |
+| All three stages together | 645.39 ms | 647.57 ms |
+
+Totals are medians of per-run sums. Packing code was unchanged and its
+interquartile range was 42.91–93.77 ms before and 49.97–108.87 ms after.
+The full timings do not establish a gain including packing. All runs
+produced classic hash `11569696828371942464`, hierarchy hash
+`4591214228383587171` and pack hash `7563025500078820168`. The final
+focused suites passed 53 Prism, 18 Pixel and 51 Assets tests.

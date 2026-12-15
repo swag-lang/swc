@@ -172,9 +172,9 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   pending, default settings, 4 cores shared with other agents (load 2 to 3), three alternating
   runs: 64x64 at 67, 78, 68 frames per second (median frame 13.6, 11.8, 13.0 ms) before the
   readback copy, 69, 81, 81 (13.7, 12.1, 12.0) with it, and 77, 78, 83 (12.7, 12.5, 11.8) with
-  the recording jobs; 640x360 at 22.2 to 22.7 throughout; the grid, profiled, at 5.3 frames per second
-  before the recording jobs and 5.4 after. The gain needs a GPU that runs beside
-  the CPU, or frames whose CPU work exceeds their GPU time.
+  the recording jobs; 640x360 at 22.2 to 22.7 throughout; the grid, profiled, at 5.3 frames
+  per second before the recording jobs and 5.4 after. The gain needs a GPU that runs beside the
+  CPU, or frames whose CPU work exceeds their GPU time.
 - Decision: a frame takes its world at one hand-off: the first job of its graph receives a
   `WorldHandoff` into the world it draws. Every producer publishes into such a hand-off from its
   own thread, a game simulating the next frame as the view's own posing, so the renderer never

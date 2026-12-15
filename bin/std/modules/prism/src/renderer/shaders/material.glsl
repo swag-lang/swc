@@ -38,7 +38,11 @@ struct MaterialRecord
 PRISM_BUFFER(MaterialRecords) { MaterialRecord records[]; } PRISM_BUFFER_INSTANCE(prismMaterialTables);
 
 // The record of the draw's material: its fields read as the mat* names below.
-#define MATERIAL_RECORD prismBuffer(prismMaterialTables, prismPush.materialTable).records[prismPush.materialIndex]
+// A visibility-buffer resolve names the material of its pixel instead (visibility.glsl).
+#ifndef MATERIAL_INDEX
+#define MATERIAL_INDEX prismPush.materialIndex
+#endif
+#define MATERIAL_RECORD prismBuffer(prismMaterialTables, prismPush.materialTable).records[MATERIAL_INDEX]
 #define matBaseColor           (MATERIAL_RECORD.baseColor)
 #define matEmissive            (MATERIAL_RECORD.emissive)
 #define matSurface             (MATERIAL_RECORD.surface)
@@ -58,7 +62,10 @@ PRISM_BUFFER(MaterialRecords) { MaterialRecord records[]; } PRISM_BUFFER_INSTANC
 
 // Samples a map with the level bias of the frame: negative when the frame renders below its
 // output size and the temporal upscaler restores the detail of the output size (std.prism.034).
+// A visibility-buffer resolve samples with the gradients of its triangle instead.
+#ifndef materialTexture
 #define materialTexture(map, uv) texture(map, uv, viewport.w)
+#endif
 
 #define baseColorMap                materialMap(SlotBaseColor)
 #define metallicRoughnessMap        materialMap(SlotMetallicRoughness)
@@ -187,6 +194,16 @@ vec2 materialTexCoord(Surface s, int slot)
     vec4 row1 = matTextures[slot * 2 + 1];
     uv = vec2(dot(row0.xy, uv) + row0.z, dot(row1.xy, uv) + row1.z);
 #endif
+#ifdef PASS_VISIBILITY_RESOLVE
+    // The gradients of the lookup that reads these coordinates, through the same transform.
+    int set = clamp(int(matTextures[slot * 2].w), 0, 3);
+    resolveUvDx = resolveTexCoordDx[set];
+    resolveUvDy = resolveTexCoordDy[set];
+#if defined(MATERIAL_TEXTURE_TRANSFORM) || defined(FALLBACK_MATERIAL)
+    resolveUvDx = vec2(dot(row0.xy, resolveUvDx), dot(row1.xy, resolveUvDx));
+    resolveUvDy = vec2(dot(row0.xy, resolveUvDy), dot(row1.xy, resolveUvDy));
+#endif
+#endif
     return uv;
 }
 
@@ -265,13 +282,34 @@ vec3 tiltNormal(vec3 mapped, float scale, vec3 t, vec3 b, vec3 ng, out float slo
     return n2 > 1e-12 ? n * inversesqrt(n2) : ng;
 }
 
+#ifdef PASS_VISIBILITY_RESOLVE
+// The step from a pixel to the other pixel of its pair in the pixel quad. The derivatives of the
+// forward pass difference both pixels of a pair from the even one to the odd one.
+#define resolveQuadStep vec2((int(gl_FragCoord.x) & 1) == 0 ? 1.0 : -1.0, (int(gl_FragCoord.y) & 1) == 0 ? 1.0 : -1.0)
+
+// Returns the normal the map `map` tilts the frame of `m` to one pixel step `offset` away from
+// `uv`, where the quad derivatives of the forward pass would have read it.
+#define resolveMapNormal(map, uv, offset, slot, scale, m) \
+    resolveTiltedNormal(decodeNormalMap(materialTexture(map, (uv) + (offset)).rgb, (uv) + (offset), slot), scale, m.t, m.b, m.ng)
+vec3 resolveTiltedNormal(vec3 mapped, float scale, vec3 t, vec3 b, vec3 ng)
+{
+    float unused;
+    return tiltNormal(mapped, scale, t, b, ng, unused);
+}
+#endif
+
 // Widens a perceptual `roughness` by the variation of the unit normal `n` across the pixel, so
 // that a lobe narrower than the normals it covers does not alias: Tokuyoshi and Kaplanyan,
 // "Improved Geometric Specular Antialiasing" (2019), with their kernel variance and clamp.
 float filteredRoughness(vec3 n, float roughness, float slopeVariance)
 {
+#ifdef PASS_VISIBILITY_RESOLVE
+    vec3  dx       = resolveNormalDx + resolveMapNormalDx;
+    vec3  dy       = resolveNormalDy + resolveMapNormalDy;
+#else
     vec3  dx       = dFdx(n);
     vec3  dy       = dFdy(n);
+#endif
     float variance = 0.15915494 * (dot(dx, dx) + dot(dy, dy));
     float kernel   = min(2.0 * variance + slopeVariance, 0.18);
     float alpha2   = roughness * roughness * roughness * roughness;
@@ -317,6 +355,10 @@ MaterialInfo evaluateMaterial(Surface s)
         vec2 uv = materialTexCoord(s, SlotNormal);
         vec3 mapped = decodeNormalMap(materialTexture(normalMap, uv).rgb, uv, SlotNormal);
         m.n = tiltNormal(mapped, matSurface.z, m.t, m.b, m.ng, normalVariance);
+#ifdef PASS_VISIBILITY_RESOLVE
+        resolveMapNormalDx = resolveQuadStep.x * (resolveMapNormal(normalMap, uv, resolveQuadStep.x * resolveUvDx, SlotNormal, matSurface.z, m) - m.n);
+        resolveMapNormalDy = resolveQuadStep.y * (resolveMapNormal(normalMap, uv, resolveQuadStep.y * resolveUvDy, SlotNormal, matSurface.z, m) - m.n);
+#endif
     }
 #endif
 
@@ -389,12 +431,20 @@ MaterialInfo evaluateMaterial(Surface s)
 #ifdef HAS_CLEARCOAT_ROUGHNESS_MAP
     m.clearcoatRoughness *= materialTexture(clearcoatRoughnessMap, materialTexCoord(s, SlotClearcoatRoughness)).g;
 #endif
+#ifdef PASS_VISIBILITY_RESOLVE
+    resolveMapNormalDx = vec3(0.0);
+    resolveMapNormalDy = vec3(0.0);
+#endif
 #ifdef HAS_CLEARCOAT_NORMAL_MAP
     if (hasFrame)
     {
         vec2 uv = materialTexCoord(s, SlotClearcoatNormal);
         vec3 mapped = decodeNormalMap(materialTexture(clearcoatNormalMap, uv).rgb, uv, SlotClearcoatNormal);
         m.clearcoatNormal = tiltNormal(mapped, matClearcoat.z, m.t, m.b, m.ng, coatVariance);
+#ifdef PASS_VISIBILITY_RESOLVE
+        resolveMapNormalDx = resolveQuadStep.x * (resolveMapNormal(clearcoatNormalMap, uv, resolveQuadStep.x * resolveUvDx, SlotClearcoatNormal, matClearcoat.z, m) - m.clearcoatNormal);
+        resolveMapNormalDy = resolveQuadStep.y * (resolveMapNormal(clearcoatNormalMap, uv, resolveQuadStep.y * resolveUvDy, SlotClearcoatNormal, matClearcoat.z, m) - m.clearcoatNormal);
+#endif
     }
 #endif
     m.clearcoatRoughness = clamp(m.clearcoatRoughness, 0.0, 1.0);
@@ -1468,7 +1518,11 @@ vec4 shadeSurface(Surface s)
     }
 #ifdef PRISM_LIGHTS
     // The scene's lights that reach the point, with their shadows (lights.glsl).
+#ifdef PASS_VISIBILITY_RESOLVE
+    mat2x3 footprint = mat2x3(resolvePositionDx, resolvePositionDy);
+#else
     mat2x3 footprint = mat2x3(dFdx(s.position), dFdy(s.position));
+#endif
     LightList lights = lightList(s.position, gl_FragCoord.xy);
     for (uint i = 0u; i < lightListCount(lights); i++)
     {

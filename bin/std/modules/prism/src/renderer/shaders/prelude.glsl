@@ -64,6 +64,9 @@ PRISM_PUSH_CONSTANTS
     uvec4 deformBuffers;     // Buffer table entries of the frame's joint matrices and morph weights, of the offsets, of the previous frame's joint matrices and weights, and of the further influences.
     ivec4 skinLayout;        // Influence sets past the first.
 #endif
+#ifdef PRISM_VISIBILITY_PUSH
+    uvec4 visibility;        // Visibility buffer texture, buffer table entry of its draws, permutation resolved, then an unused word (Prism.VisibilityResolveConstants).
+#endif
 } prismPush;
 #define PRISM_PUSH_DECLARED 1
 

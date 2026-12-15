@@ -46,6 +46,11 @@ PRISM_BUFFER(PreviousDraws) { mat4 models[]; } PRISM_BUFFER_INSTANCE(prismPrevio
 VARYING(8) out vec4 currentClip;
 VARYING(9) out vec4 previousClip;
 #endif
+#ifdef PASS_VISIBILITY
+// The draw of the vertex as the visibility buffer names it: its position in the pass, past the
+// first instance of an instanced draw.
+layout(location = 14) flat out uint visibilityDraw;
+#endif
 
 void main()
 {
@@ -103,6 +108,9 @@ void main()
     vertexColor = inColor;
 #endif
     gl_Position = viewProjection * world;
+#ifdef PASS_VISIBILITY
+    visibilityDraw = prismPush.drawPosition + uint(gl_InstanceIndex);
+#endif
 #ifdef PASS_GBUFFER
     currentClip  = unjitteredViewProjection * world;
     previousClip = previousViewProjection * (previousModel * vec4(previousPosition, 1.0));

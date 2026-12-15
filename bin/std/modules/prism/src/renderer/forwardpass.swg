@@ -216,6 +216,8 @@ internal struct FrameDraws
     constants:       ForwardConstants             // The tables the draws read.
     drawSlots:       u32                          // Entry of the frame's draw slot table, or zero.
     deformation:     DeformationFrame             // The joint matrices and morph weights the deformed draws read.
+    visibilityDraws:  u32 = 0                         // Entry of what the visibility-buffer resolve reads of each draw, zero for none.
+    visibilityGroups: [..] const u32 = []             // Pipelines of the resolve permutations of the visibility buffer.
 }
 
 // Records the draws listed in `keys` with the pipeline each draw has for one pass.
@@ -253,12 +255,20 @@ func recordDraws(renderer: *const Renderer, world: *const RenderWorld, keys: [..
         let item      = draws.items[index]
         let gpu       = ref renderer.primitives[item.primitive]
         let state     = draws.pipelines[index]
+
+        // A draw the visibility buffer resolves is not shaded again.
+        if pass == .Opaque and state.resolve != PipelineCache.Missing
+        {
+            continue
+        }
+
         let depthOnly = pass == .Depth or pass == .Shadow or pass == .ShadowFilter or pass == .TransmissionDepth
         var drawn     = depthOnly ? state.depth : state.shading
         switch pass
         {
         case .GBuffer: drawn = state.gbuffer
         case .Picking: drawn = state.picking
+        case .Visibility: drawn = state.visibility
         default:       break
         }
 
@@ -334,7 +344,9 @@ func sameDraws(draws: *const FrameDraws, keys: [..] const u64, first: u64, primi
            other.casterOffset != state.casterOffset or
            other.depth != state.depth or
            other.shading != state.shading or
-           other.picking != state.picking
+           other.picking != state.picking or
+           other.visibility != state.visibility or
+           other.resolve != state.resolve
         {
             break
         }
@@ -402,6 +414,7 @@ struct ForwardPass
     frame:          FrameRecord
     color:          GraphResource            // Scene color it draws into.
     screenLighting: ScreenLightingInputs     // What the screen-space passes computed, when the frame has them.
+    visibility:     GraphResource            // Visibility buffer whose resolved draws it shades last, when the frame has one.
 }
 
 impl ForwardPass
@@ -421,11 +434,13 @@ impl ForwardPass
 
 impl ForwardPass
 {
-    // Returns the items of the pass: its draws, then the environment when it is drawn.
+    // Returns the items of the pass: its draws, then the environment when it is drawn, then the
+    // resolve of the visibility buffer when the frame has one.
     mtd const itemCount()->u32
     {
         let background = .renderer.settings.background == .Environment ? 1_u32 : 0_u32
-        return cast(u32, .renderer.drawKeys.count) + background
+        let resolve    = .visibility.isValid() ? 1_u32 : 0_u32
+        return cast(u32, .renderer.drawKeys.count) + background + resolve
     }
 }
 
@@ -447,13 +462,20 @@ impl IRenderPass for ForwardPass
 
         // The environment fills the samples no surface covers, at the far plane: the item after
         // the draws.
-        if end > draws
+        let background = renderer.settings.background == .Environment ? 1_u32 : 0_u32
+        if background and items.first <= draws and end > draws
         {
             var constants = renderer.recordedDraws.constants
             constants.frameRecord = record
             commands.setPipeline(renderer.backgroundPipeline)
             commands.setPushConstants(constants)
             commands.draw(3)
+        }
+
+        // The pixels of the visibility buffer that no draw above shaded: the last item.
+        if .visibility.isValid() and end > draws + background
+        {
+            recordVisibilityResolve(renderer, commands, record, graph.textureDescriptor(.visibility).index)
         }
 
         commands.endPass()

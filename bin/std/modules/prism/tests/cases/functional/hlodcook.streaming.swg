@@ -106,3 +106,75 @@ using Core, Core.Math, Assets
         Swag.require(local.primitives[0].positions[0].x == 4)
     }
 }
+
+// Disk builds keep only a reference to each cached block. Combining that
+// reference with a fresh block must reproduce an uncached export byte for byte.
+#test
+{
+    var files = documentFiles()
+    let cache = cookDirectory()
+    defer catch Directory.delete(cache, true)
+    let options = CookOptions{directory: cache}
+    var stats: Cook.CacheStats
+    var scene = texturedSquares(2, {})
+    var leaves: [2] HlodCell
+    leaves[1].origin = {2, 0}
+    leaves[0].placements.add(StreamCellPlacement{0, Matrix4x4.createIdentity()})
+    leaves[0].placements.add(StreamCellPlacement{1, Matrix4x4.createTranslation({4, 0, 0})})
+    leaves[1].placements.add(StreamCellPlacement{1, Matrix4x4.createTranslation({8, 0, 0})})
+    discard expect scene.buildHlod(leaves[0].placements.toSlice(), ratio: 1, cook: options)
+    scope
+    {
+        var build: HlodBuild
+        expect build.addGroup(scene.meshes.count, leaves[0].placements.toSlice())
+        let planned = expect build.finish(ref scene, 1, Swag.F32.Max, options, ref stats, disk: true)
+        Swag.require(planned[0].partCount == 2 and planned[0].mesh.primitives.isEmpty())
+    }
+
+    let reference = Path.combine(files.directory, "direct.hlod")
+    let mixed = Path.combine(files.directory, "mixed.hlod")
+    let warm = Path.combine(files.directory, "warm.hlod")
+    files.names.add("direct.hlod")
+    files.names.add("mixed.hlod")
+    files.names.add("warm.hlod")
+    discard expect scene.buildHlodLevel(leaves, 128, ratio: 1, storagePath: reference.toString(), cook: {enabled: false})
+    discard expect scene.buildHlodLevel(leaves, 128, ratio: 1, storagePath: mixed.toString(), cook: options, cookStats: ref stats)
+    Swag.require(stats.localHits == 1 and stats.published == 1)
+    discard expect scene.buildHlodLevel(leaves, 128, ratio: 1, storagePath: warm.toString(), cook: options, cookStats: ref stats)
+    Swag.require(stats.localHits == 2 and not stats.misses)
+    let directBytes = expect File.readAllBytes(reference.toString())
+    let mixedBytes = expect File.readAllBytes(mixed.toString())
+    let warmBytes = expect File.readAllBytes(warm.toString())
+    Swag.require(directBytes.toSlice() == mixedBytes.toSlice() and mixedBytes.toSlice() == warmBytes.toSlice())
+}
+
+// A valid index can still point to damaged geometry. The deferred read must
+// discard its partial file, rebuild the block and publish a usable export.
+#test
+{
+    var files = documentFiles()
+    let cache = cookDirectory()
+    defer catch Directory.delete(cache, true)
+    let options = CookOptions{directory: cache}
+    var stats: Cook.CacheStats
+    var scene = texturedSquares(1, {})
+    var leaves: [1] HlodCell
+    leaves[0].placements.add(StreamCellPlacement{0, Matrix4x4.createIdentity()})
+    discard expect scene.buildHlodLevel(leaves, 128, ratio: 1, cook: options)
+    let packs = expect Directory.enumerateFiles(cache, ".swagpack")
+    Swag.require(packs.count == 1)
+    let path = packs[0].fullName
+    let index = expect Streaming.Pack.Index.load(path)
+    var bytes = expect File.readAllBytes(path)
+    bytes[index.chunk(0).fileOffset] ^= 1
+    discard expect File.writeAllBytes(path, bytes.toSlice())
+
+    let dest = Path.combine(files.directory, "repaired.hlod")
+    files.names.add("repaired.hlod")
+    let restored = expect scene.buildHlodLevel(leaves, 128, ratio: 1, storagePath: dest.toString(), cook: options, cookStats: ref stats)
+    Swag.require(stats.published == 1)
+    let proxy = expect scene.buildHlod(restored[0].placements.toSlice(), ratio: 1, cook: {enabled: false})
+    Swag.require(proxy.primitives[0].indices.count == 6)
+    let entries = expect Directory.enumerateFiles(files.directory, ".tmp")
+    Swag.require(entries.isEmpty())
+}

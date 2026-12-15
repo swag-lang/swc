@@ -1,0 +1,131 @@
+// Mesh stage of the forward cluster path: one workgroup per meshlet the task stage launched, one
+// invocation per triangle.
+//
+// It fetches the triangles of its meshlet from the cluster's page, then emits their vertices
+// with the outputs of the forward vertex stage (forward.vert), which the forward fragment stage
+// reads unchanged. When the vertices the meshlet references span at most `MESH_MESHLET_VERTICES`
+// indices, as the compact vertex runs of a cluster do, each is emitted once; otherwise each
+// triangle emits its three corners. The positions are computed with the expression of the
+// vertex stage, `precise`, so that the depth prepass and the shading pass agree to the bit.
+
+layout(local_size_x = 64) in;
+layout(triangles, max_vertices = 192, max_primitives = 64) out;
+
+PRISM_BUFFER(MeshFloats) { float values[]; } PRISM_BUFFER_INSTANCE(prismMeshFloats);
+PRISM_BUFFER(MeshIndices) { uint values[]; } PRISM_BUFFER_INSTANCE(prismMeshIndices);
+
+// Floats of one vertex of the first stream: position, normal, first coordinates, tangent.
+const uint MeshVertexFloats = 12u;
+
+layout(location = 0) out vec3 worldPosition[];
+layout(location = 1) out vec3 worldNormal[];
+layout(location = 2) out vec4 worldTangent[];
+layout(location = 3) out vec2 texCoord0[];
+#if TEXCOORD_SETS > 1
+layout(location = 4) out vec2 texCoord1[];
+#endif
+#if TEXCOORD_SETS > 2
+layout(location = 5) out vec2 texCoord2[];
+#endif
+#if TEXCOORD_SETS > 3
+layout(location = 6) out vec2 texCoord3[];
+#endif
+#ifdef HAS_VERTEX_COLOR
+layout(location = 7) out vec4 vertexColor[];
+#endif
+
+shared uint meshLowest;
+shared uint meshHighest;
+
+float meshFloat(uint entry, uint index)
+{
+    return prismBuffer(prismMeshFloats, entry).values[index];
+}
+
+uint meshIndex(uint entry, uint index)
+{
+    return prismBuffer(prismMeshIndices, entry).values[index];
+}
+
+// Emits vertex `vertex` of the cluster's page as output `slot`.
+void emitVertex(uint slot, uint vertex, MeshClusterRecord cluster, DrawRecord draw)
+{
+    uint entry = cluster.buffers.y;
+    uint first = vertex * MeshVertexFloats;
+    vec3 position = vec3(meshFloat(entry, first), meshFloat(entry, first + 1u), meshFloat(entry, first + 2u));
+    vec3 normal   = vec3(meshFloat(entry, first + 3u), meshFloat(entry, first + 4u), meshFloat(entry, first + 5u));
+    vec4 tangent  = vec4(meshFloat(entry, first + 8u), meshFloat(entry, first + 9u), meshFloat(entry, first + 10u), meshFloat(entry, first + 11u));
+
+    precise vec4 world = draw.model * vec4(position, 1.0);
+    precise vec4 clip  = viewProjection * world;
+    gl_MeshVerticesEXT[slot].gl_Position = clip;
+    worldPosition[slot] = world.xyz;
+    worldNormal[slot]   = mat3(draw.normalMatrix) * normal;
+    worldTangent[slot]  = vec4(mat3(draw.model) * tangent.xyz, tangent.w);
+#ifdef MIRRORED_INSTANCE
+    // A reflection flips the handedness of the transformed tangent frame.
+    worldTangent[slot].w = -tangent.w;
+#endif
+    texCoord0[slot] = vec2(meshFloat(entry, first + 6u), meshFloat(entry, first + 7u));
+    prismDrawInstance[slot] = cluster.buffers.x;
+
+    // The second stream holds the further coordinate sets, then the color.
+#if TEXCOORD_SETS > 1 || defined(HAS_VERTEX_COLOR)
+    uint extras = cluster.buffers.w;
+    uint extra  = vertex * cluster.range.z;
+#endif
+#if TEXCOORD_SETS > 1
+    texCoord1[slot] = vec2(meshFloat(extras, extra), meshFloat(extras, extra + 1u));
+#endif
+#if TEXCOORD_SETS > 2
+    texCoord2[slot] = vec2(meshFloat(extras, extra + 2u), meshFloat(extras, extra + 3u));
+#endif
+#if TEXCOORD_SETS > 3
+    texCoord3[slot] = vec2(meshFloat(extras, extra + 4u), meshFloat(extras, extra + 5u));
+#endif
+#ifdef HAS_VERTEX_COLOR
+    uint color = extra + 2u * uint(TEXCOORD_SETS - 1);
+    vertexColor[slot] = vec4(meshFloat(extras, color), meshFloat(extras, color + 1u), meshFloat(extras, color + 2u), meshFloat(extras, color + 3u));
+#endif
+}
+
+void main()
+{
+    uint task                 = prismMeshlets.meshlets[gl_WorkGroupID.x];
+    MeshClusterRecord cluster = meshCluster(task >> 2);
+    DrawRecord draw           = prismBuffer(prismDrawTables, prismPush.drawTable).records[cluster.buffers.x];
+    uint firstTriangle        = (task & 3u) * MESH_MESHLET_TRIANGLES;
+    uint triangles            = min(cluster.range.y - firstTriangle, MESH_MESHLET_TRIANGLES);
+    uint firstIndex           = cluster.range.x + firstTriangle * 3u;
+    uint lane                 = gl_LocalInvocationIndex;
+
+    // The run of vertices the meshlet's triangles reference.
+    if (lane == 0u)
+    {
+        meshLowest  = 0xFFFFFFFFu;
+        meshHighest = 0u;
+    }
+
+    barrier();
+    uvec3 corners = uvec3(0u);
+    if (lane < triangles)
+    {
+        uint index = firstIndex + lane * 3u;
+        corners = uvec3(meshIndex(cluster.buffers.z, index), meshIndex(cluster.buffers.z, index + 1u), meshIndex(cluster.buffers.z, index + 2u));
+        atomicMin(meshLowest, min(corners.x, min(corners.y, corners.z)));
+        atomicMax(meshHighest, max(corners.x, max(corners.y, corners.z)));
+    }
+
+    barrier();
+    bool compact  = triangles != 0u && meshHighest - meshLowest < MESH_MESHLET_VERTICES;
+    uint vertices = compact ? meshHighest - meshLowest + 1u : triangles * 3u;
+    SetMeshOutputsEXT(vertices, triangles);
+    if (lane < triangles)
+        gl_PrimitiveTriangleIndicesEXT[lane] = compact ? corners - uvec3(meshLowest) : uvec3(lane * 3u, lane * 3u + 1u, lane * 3u + 2u);
+
+    for (uint slot = lane; slot < vertices; slot += gl_WorkGroupSize.x)
+    {
+        uint vertex = compact ? meshLowest + slot : meshIndex(cluster.buffers.z, firstIndex + slot);
+        emitVertex(slot, vertex, cluster, draw);
+    }
+}

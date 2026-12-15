@@ -57,10 +57,8 @@ void main()
         return;
     }
 
-    // The rows of the atlas hold the cascades one after the other.
-    uvec4 counts  = probeCounts();
-    uint  cascade = min(uint(uv.y * float(counts.w)), counts.w - 1u);
-    float mean    = probeSampleAtlas(atlases.y, atlases.z, uv).r;
-    float grey    = clamp(mean / (4.0 * probeCascadeSpacing(cascade).x), 0.0, 1.0);
+    // Every cascade stores distances in units of its own grid spacing.
+    float mean = probeSampleAtlas(atlases.y, atlases.z, uv).r;
+    float grey = clamp(mean / 4.0, 0.0, 1.0);
     fragColor = vec4(vec3(grey), 1.0);
 }

@@ -64,11 +64,20 @@ using Core
     discard catch Vulkan.Shader.Layout.merge([compute, fragment]) into conflict
     Swag.require(conflict.value() != null)
 
-    let twice = expect Vulkan.Shader.Layout.merge([fragment, fragment])
+    var twice = expect Vulkan.Shader.Layout.merge([fragment, fragment])
     Swag.require(twice.setCount == 3 and twice.bindings.count == 7)
     Swag.require(twice.pushConstants.offset == 16 and
                  twice.pushConstants.size == 80 and
                  twice.pushConstants.stages == .Fragment)
+
+    // Stages no reflection covered see every binding and the push constants once added.
+    twice.addStages(.Task | .Mesh)
+    for binding in twice.bindings
+    {
+        Swag.require(binding.stages == .Fragment | .Task | .Mesh)
+    }
+
+    Swag.require(twice.pushConstants.stages == .Fragment | .Task | .Mesh)
 }
 
 // Malformed modules are rejected; a module stored in the other byte order is swapped.

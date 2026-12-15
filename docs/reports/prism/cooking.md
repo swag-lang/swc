@@ -552,9 +552,9 @@ these medians for the wave mesh and prefixes of its triangle list.
 
 | Triangles | Serial generation and sort | Parallel generation and sort | Key hash (both) |
 | ---: | ---: | ---: | ---: |
-| 320,000 | 5.988 ms | 2.741 ms | 4758787944687276183 |
-| 160,000 | 3.100 ms | 1.621 ms | 3307537022662141030 |
-| 80,000 | 1.637 ms | 0.999 ms | 7295787396522175752 |
+| 320,000 | 5.988 ms | 2.741 ms | 1935456664651175068 |
+| 160,000 | 3.100 ms | 1.621 ms | 7887975456756705705 |
+| 80,000 | 1.637 ms | 0.999 ms | 12749906916640845884 |
 
 All 12 paired blocks improved at each size. These timings cover ordering
 alone. The focused suite passed 80 tests including a new check of all
@@ -567,7 +567,7 @@ Preallocate the leaves and frontier and fill each Morton run independently.
 Reserve the exact number of indices in each leaf. In the native Release
 wave benchmark, median leaf construction fell from 4.861 to 1.171 ms
 (24 samples per version, all 12 ABBA blocks faster). The hash of frontier
-IDs and ordered leaf indices was 18432582225994768007 in all 48 samples.
+IDs and ordered leaf indices was 5542981185072105376 on both paths in the full-byte recheck.
 The focused suite passed 84 tests including HLOD cooking. The wave test
 checks 1,666 full leaves and one 128-triangle tail after publication.
 The levels, hierarchy, pack and teacup hashes stayed unchanged.
@@ -583,3 +583,168 @@ native Release). The ordered member hashes matched on all nine frontiers.
 The focused suite passed 85 tests with unchanged cooked hashes, including
 a dense versus sparse byte comparison with one collapsed edge in each
 of the three corner slots.
+
+## Direct edge rows at intermediate density
+
+Keep direct rows up to two original positions per triangle of frontier
+capacity. At the 426-cluster wave level, partitioning fell from 4.688 to
+3.080 ms (16 native Release samples per variant, eight of eight ABBA
+blocks faster). The rows take 4.91 MiB there versus 4 MiB for the
+initial sparse table, excluding overflow. The denser levels already
+used the same row allocation. All nine partitions retained their hashes.
+
+Upstream introduced layout 2 in the meantime. On this layout the wave
+hierarchy hashes to 9027648965532861998 and the 24,490,004-byte pack
+to 9267279334525373291 both before and after this change. The 86 focused
+tests passed, including comparisons exactly at the row limit and one
+position beyond it. Parallel resource naming won only eight of twelve
+blocks and was left out.
+
+## Combined cluster build and fingerprint audit
+
+Compared the build, Morton ordering, grouping and group simplification
+functions at e37ab4a530 with cdfd6ef7f5 inside one native Release process.
+Both used layout 2. Over 32 wave runs each (ABBA), hierarchy construction
+including geometry streams fell from 229.47 to 210.90 ms (8.1%, 15 of
+16 blocks faster). All 64 hierarchy and pack fingerprints matched the
+layout 2 values above. Packing was outside the timed region.
+
+The first temporary probes for integer arrays cast slices to bytes without
+scaling their counts, hashing only a prefix. The Morton and leaf values
+above have been corrected using explicit byte lengths. A separate run
+compared every Morton key at all three sizes and rechecked full leaf
+and partition hashes for both builds at all nine levels. The cooked
+outputs use byte arrays already and their hashes did not need correction.
+
+## Pack index assembly for layout 2
+
+Compute the final offsets first, then copy each table directly into the
+output and fill in the header. For 3,375 wave clusters, median assembly
+of the header and index fell from 141 to 46 microseconds, excluding
+compression and payload copies (50 samples per version, 25 of 25 ABBA
+blocks faster). All 100 index prefixes hashed to 4349281902968805225.
+The complete pack retained hash 9267279334525373291.
+
+The 55 Assets tests passed with both writers, and 86 focused Prism tests
+passed with the new writer. The new test checks the empty pack and 1,025
+descriptors without payloads. It uses the serialized index size because
+Index.fileSize() currently returns just the header size for any pack with
+no chunks. That separate reader behavior is unchanged.
+
+## Preparing ordered pack resources
+
+Inspect the final section kinds, skip the index sort for ordered batches
+and reserve the part, resource and string tables from their actual sizes.
+Preparing the layout 2 wave resource tables took 101 versus 163.5 us
+before compression (native Release, 50 samples per variant, all 25 ABBA
+blocks faster). The combined strings, entries and ranges hash was
+7504020348734285581 throughout. The complete pack retained hash
+9267279334525373291. All 56 Assets tests passed with both versions,
+including replacement across sections and back. The 95 focused Prism
+tests passed with the updated writer.
+
+## Parallel targets of a single vertex
+
+Every incident triangle of an unlocked position without wedges has exactly
+two other corners. Emit those directly before the per-row sort. Keep the
+seam checks for split vertices. Against 3589157813, the first three wave
+levels took 1.776 vs 2.283 ms, 1.251 vs 1.492 ms and 1.226 vs 1.682 ms
+to collect candidates (native Release, 20 samples per version, 27 of 30
+ABBA blocks faster). Full candidate hashes matched at each level
+(8029191518115938261, 6719735293850529899, 13959324510461725839).
+All 96 focused Prism tests passed, including reversed faces interleaved
+with repeated corners. Wave, seam, flat grid and teacup hashes matched.
+Two changes to topology marking showed no consistent gain and were discarded.
+
+## First adjacency during face filtering
+
+Count accepted canonical corners while compacting the index buffer and
+reuse those counts when filling the first adjacency. The initial wave
+preparation after position grouping fell from 20.888 to 19.793 ms.
+Using half and a quarter of the triangles with all positions retained
+took 8.558 vs 9.259 ms and 4.819 vs 5.271 ms (12 samples per version,
+16 of 18 ABBA blocks faster). Complete triangle, lock and quadric hashes
+matched. The 97 focused tests passed with unchanged cooked hashes,
+including all-rejected input and incident face IDs after compaction.
+Direct pair emission on the serial candidate path had inconsistent
+timings and was dropped.
+
+## sRGB filter channels
+
+Evaluate the three fixed channel shifts directly. For the nonnegative
+transfer table index, add half and truncate to u32. On native Release,
+1,000 32-square chains took 3.369 vs 3.808 ms, ten 511-square chains
+4.363 vs 5.149 ms and one 4,096-square chain 20.647 vs 22.395 ms
+(20 samples each, 29 of 30 ABBA blocks faster). Complete chain hashes
+were 5356450669469175072, 14554143054930614241 and 15543533818190774529
+on both paths. Unrolling alone had mixed timings. All 98 focused Prism
+tests passed, including a scalar rounding comparison for all three
+channels across 65,536 input pairs.
+
+## BC1 opacity batches
+
+Use four independent vector accumulators and reduce the alpha mask once
+per 256 pixels. A transparent pixel can now cause up to 15 additional
+64-byte groups to be read before rejection. Over roughly 16 MiB of
+opaque input per timing, medians fell from 372 to 161 us (992 65-square
+images), 359 to 210 us (16 511-square images) and 360.5 to 236 us
+(one 2,048-square image). All 36 ABBA blocks improved across the three
+sizes. These timings cover opacity alone. All 99 focused Prism tests
+passed including alpha changes around batch boundaries, a partial batch
+and the scalar tail. The BC1 chain hash remained 5269942665984986832.
+
+## Combined layout 2 comparison through 1a196585ac
+
+Compared the simplifier, mesh hierarchy build, pack writer and texture
+cook from e37ab4a530 with their versions at 18170bd97a. Both builds used
+the current layout 2 serializer, dependencies and stress fixtures.
+Four batches of 12 fresh native Release processes ran in updated, baseline,
+baseline, updated order. Each process ran five tests.
+
+| Median, 24 processes per version | Baseline | Updated |
+| --- | ---: | ---: |
+| Wave classic levels | 271.85 ms | 266.87 ms |
+| Wave hierarchy | 228.44 ms | 212.59 ms |
+| Wave pack | 37.45 ms | 37.21 ms |
+| Wave total | 538.44 ms | 522.75 ms |
+| Teacup levels | 10.07 ms | 9.60 ms |
+| BC1 chain | 22.43 ms | 21.92 ms |
+
+The median of the per-process wave sums fell 2.9%, excluding loading and
+hashing. The two baseline batch medians were 533.33 and 543.88 ms,
+compared with 530.72 and 513.36 ms after the changes. The hierarchy
+accounts for most of the gain. The difference for packing alone is
+small relative to run variation. All 48 runs matched on wave levels
+(11569696828371942464), hierarchy (9027648965532861998), pack
+(9267279334525373291), teacup (6499695460919615240) and BC1
+(5269942665984986832). Both sRGB reference hashes passed in every run.
+After restoring the uninstrumented sources, the focused suites passed
+101 Prism and 56 Assets tests.
+
+## Collapse pairs in processing order
+
+Gather pairs in parallel into the radix scratch when a large reduction
+has at least 131,072 eligible keys and requests at least an eighth of
+the faces. Short passes retain indirect lookup. If every candidate
+qualifies with the same error, consume the original list directly.
+The first prototype branched per candidate and slowed the flat grid.
+Specializing the loop restored the gain.
+
+On native Release, 20 samples per variant in ABBA order gave the
+following medians. Wave selection includes the gather and spans all
+eight levels. The flat and sphere measurements time reduction to a
+quarter of the source indices after creation.
+
+| Stage | Before | After | Faster blocks |
+| --- | ---: | ---: | ---: |
+| Wave selection | 118.884 ms | 109.742 ms | 10/10 |
+| Wave classic cook | 244.855 ms | 233.654 ms | 10/10 |
+| Flat grid reduction | 63.956 ms | 62.179 ms | 9/10 |
+| Sphere reduction | 26.209 ms | 25.729 ms | 9/10 |
+
+All 102 focused Prism tests passed. The sphere test checks the ordered
+pairs against the original keys. The wave hash stayed 11569696828371942464.
+The flat and seam stress tests now hash every byte of the u32 indices,
+correcting a prefix-only cast. The full flat grid hash is 6984984519810683798,
+the sphere benchmark hash is 5747301538977483349 and the seam input and
+prepared triangles agree at 14920622817892713493.

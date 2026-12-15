@@ -409,6 +409,14 @@ func fillProbes(gpu: IDevice, renderer: *Renderer, state: ProbeState, updates: u
     let hidden = giLinear(expect gpu.readTarget(target), center, center)
     Swag.require(hidden < lit * 0.05, "weight normalization restores light from obscured probes")
 
+    // At a beam edge, two rays in seven miss and five hit at the origin. In cell units
+    // their mean is 0.5 and their mean square is 0.875. The wide spread must not open
+    // a path to the sky for a receiver farther away than the beam.
+    fillProbes(gpu, ref renderer, .Active, moments: [0x3800, 0x3B00])
+    expect renderer.render(ref world, giCamera({0.5, 0, 0.5}), target, {0, 0, 0, 1})
+    let edge = giLinear(expect gpu.readTarget(target), center, center)
+    Swag.require(edge < lit * 0.05, "mixed sky and beam distances leak light through the beam")
+
     fillProbes(gpu, ref renderer, .Inactive)
     expect renderer.render(ref world, giCamera(), target, {0, 0, 0, 1})
     Swag.require(giLinear(expect gpu.readTarget(target), center, center) < 0.01)

@@ -236,7 +236,10 @@ private impl MeshSimplifier
     mtd prepareTriangles!{Shared: bool}(indices: [..] const u32, locked: [..] const bool)
     {
         let positions = .positions
-        .indices.reserve(indices.count)
+        // Count each accepted corner while its canonical ID is available.
+        .firsts.resize(positions.count + 1)
+        .indices.resize(indices.count)
+        var kept = 0_u64
         for triangle in indices.count / 3
         {
             let a = indices[triangle * 3]
@@ -252,12 +255,17 @@ private impl MeshSimplifier
             let cc = .representative!{Shared}(c)
             if ca != cb and cb != cc and ca != cc
             {
-                .indices.add(a)
-                .indices.add(b)
-                .indices.add(c)
+                .indices[kept]     = a
+                .indices[kept + 1] = b
+                .indices[kept + 2] = c
+                kept += 3
+                .firsts[ca + 1] += 1
+                .firsts[cb + 1] += 1
+                .firsts[cc + 1] += 1
             }
         }
 
+        .indices.resize(kept)
         .lockBorders!{Shared}()
         for fixed, vertex in locked where fixed
         {
@@ -375,7 +383,7 @@ private impl MeshSimplifier
     // uses this same adjacency. Borders and non-manifold edges lock both ends.
     mtd lockBorders!{Shared: bool}()
     {
-        .buildAdjacency!{Shared}()
+        .fillAdjacency!{Shared}()
         for vertex in .positions.count
         {
             .ringA.clear()
@@ -415,7 +423,6 @@ private impl MeshSimplifier
     mtd buildAdjacency!{Shared: bool}()
     {
         let count = .positions.count
-        .ringB.resize(count)
         .firsts.clear()
         .firsts.resize(count + 1)
         for index in .indices
@@ -424,6 +431,14 @@ private impl MeshSimplifier
             .firsts[vertex + 1] += 1
         }
 
+        .fillAdjacency!{Shared}()
+    }
+
+    // Convert the per-vertex counts in firsts[1..] to runs in triangle order.
+    mtd fillAdjacency!{Shared: bool}()
+    {
+        let count = .positions.count
+        .ringB.resize(count)
         .cursors.resize(count)
         var start = 0_u32
         for vertex in count
@@ -746,15 +761,34 @@ private impl MeshSimplifier
                 // Locked rows were skipped. An unlocked position without a
                 // wedge has only one vertex, so every other corner is eligible.
                 let single = mesh.wedges[from] == NoWedge
-                for triangle in mesh.around(cast(u32, from))
+                let triangles = mesh.around(cast(u32, from))
+                if single
                 {
-                    for corner in 3
+                    // Degenerate faces were removed. Exactly one corner is
+                    // the source, and sorting below makes target order immaterial.
+                    for triangle in triangles
                     {
-                        let onto = mesh.indices[cast(u64, triangle) * 3 + corner]
-                        if single ? onto != from : (mesh.canonical[onto] != from and mesh.canMove(cast(u32, from), onto))
+                        let first = cast(u64, triangle) * 3
+                        let a = mesh.indices[first]
+                        let b = mesh.indices[first + 1]
+                        let c = mesh.indices[first + 2]
+                        row[end]     = a == from ? c : a
+                        row[end + 1] = b == from ? c : b
+                        end += 2
+                    }
+                }
+                else
+                {
+                    for triangle in triangles
+                    {
+                        for corner in 3
                         {
-                            row[end] = onto
-                            end += 1
+                            let onto = mesh.indices[cast(u64, triangle) * 3 + corner]
+                            if mesh.canonical[onto] != from and mesh.canMove(cast(u32, from), onto)
+                            {
+                                row[end] = onto
+                                end += 1
+                            }
                         }
                     }
                 }
@@ -868,45 +902,14 @@ private impl MeshSimplifier
         .keys.resize(kept)
     }
 
-    // Makes one pass of collapses that touch no common triangle, cheapest first, until the mesh
-    // would reach `target` indices or the next collapse costs more than `limit`, a squared error.
-    // Returns whether it collapsed anything.
-    mtd pass!{Shared: bool}(target: u64, limit: f64)->bool
+    // Consume either preordered pairs or the candidate IDs in the sorted keys.
+    mtd selectCollapses!{Shared: bool, Ordered: bool}(removable: u64, ordered: [..] const u64)->bool
     {
-        if .firsts.isEmpty()
-        {
-            .buildAdjacency!{Shared}()
-        }
-
-        #static if Shared
-        {
-            .buildSeams()
-        }
-
-        .buildCandidates!{Shared}()
-        .buildKeys(limit)
-        if .keys.isEmpty()
-        {
-            return false
-        }
-
-        sortMeshKeys(.keys.toSlice(), ref .edges)
-        let count = .positions.count
-        .touched.clear()
-        .touched.resize(count)
-        .collapse.resize(count)
-        for vertex in count
-        {
-            .collapse[vertex] = cast(u32, vertex)
-        }
-
-        // A collapse of a vertex inside the surface removes the two triangles of its edge.
-        let removable = (.indices.count - target + 2) / 3
         var removed   = 0_u64
         var collapsed = false
-        for key in .keys
+        for index in .keys.count
         {
-            let candidate = .candidates[key & 0xFFFF_FFFF]
+            let candidate = Ordered ? ordered[index] : .candidates[.keys[index] & 0xFFFF_FFFF]
             let from      = cast(u32, candidate >> 32)
             let vertex    = cast(u32, candidate & 0xFFFF_FFFF)
             let onto      = .representative!{Shared}(vertex)
@@ -946,6 +949,75 @@ private impl MeshSimplifier
             }
         }
 
+        return collapsed
+    }
+
+    // Makes one pass of collapses that touch no common triangle, cheapest first, until the mesh
+    // would reach `target` indices or the next collapse costs more than `limit`, a squared error.
+    // Returns whether it collapsed anything.
+    mtd pass!{Shared: bool}(target: u64, limit: f64)->bool
+    {
+        if .firsts.isEmpty()
+        {
+            .buildAdjacency!{Shared}()
+        }
+
+        #static if Shared
+        {
+            .buildSeams()
+        }
+
+        .buildCandidates!{Shared}()
+        .buildKeys(limit)
+        if .keys.isEmpty()
+        {
+            return false
+        }
+
+        sortMeshKeys(.keys.toSlice(), ref .edges)
+        let count = .positions.count
+        .touched.clear()
+        .touched.resize(count)
+        .collapse.resize(count)
+        for vertex in count
+        {
+            .collapse[vertex] = cast(u32, vertex)
+        }
+
+        // A collapse of a vertex inside the surface removes the two triangles of its edge.
+        let removable = (.indices.count - target + 2) / 3
+
+        // Gather in parallel into the idle radix scratch. Short passes
+        // may stop after just a few keys. Equal costs already preserve
+        // the original candidate order, so neither case needs a copy.
+        let tied = .keys[0] >> 32 == .keys.back() >> 32
+        var ordered: [..] const u64 = []
+        if tied and .keys.count == .candidates.count
+        {
+            ordered = .candidates.toSlice()
+        }
+        else if not tied and .keys.count >= 131072 and removable >= .indices.count / 24
+        {
+            .edges.growResize(.keys.count)
+            let sorted = .keys.toSlice()
+            let pairs  = .candidates.toSlice()
+            let output = .edges.storage()
+            const Run = 4096_u64
+            parallel for |sorted, pairs, output| run in (sorted.count + Run - 1) / Run
+            {
+                let start = run * Run
+                for index in start until Math.min(start + Run, sorted.count)
+                {
+                    output[index] = pairs[sorted[index] & 0xFFFF_FFFF]
+                }
+            }
+
+            ordered = .edges.toSlice()[0 until sorted.count]
+        }
+
+        let collapsed = ordered.count
+                        ? .selectCollapses!{Shared, true}(removable, ordered)
+                        : .selectCollapses!{Shared, false}(removable, [])
         if not collapsed
         {
             return false

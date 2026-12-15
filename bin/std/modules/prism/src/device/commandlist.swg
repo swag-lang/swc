@@ -28,6 +28,9 @@ enum CommandKind
     ResetQueries
     BeginDepthPass
     BuildAccelerationStructure
+    DrawMeshTasks
+    DrawMeshTasksIndirect
+    DrawMeshTasksIndirectCount
 }
 
 // One recorded command; only the fields of its kind are meaningful.
@@ -54,7 +57,7 @@ struct Command
     face:           u32
     keep:           bool     // Whether a pass keeps the content of its target instead of clearing it, or a build updates its structure.
     clearKeptDepth: bool     // Whether a pass keeps color and clears depth.
-    destination:    BufferHandle
+    destination:    BufferHandle     // Destination of a copy, or count buffer of an indirect draw with a count.
     size:           u64
     groups:         [3] u32
     pool:           QueryPoolHandle
@@ -368,6 +371,34 @@ impl CommandList
     mtd drawIndexedIndirect(buffer: BufferHandle, offset: u64, drawCount: u32, stride: u32 = 20)
     {
         .commands.add(Command{kind: .DrawIndexedIndirect, buffer: buffer, offset: offset, count: drawCount, stride: stride})
+    }
+
+    // Runs the task stage of the bound mesh pipeline, or its mesh stage when it has none, on a
+    // grid of `groupsX` by `groupsY` by `groupsZ` work groups.
+    //
+    // Recorded inside a pass, on a device with [[Prism.DeviceFeatures.meshShaders]]; each size is
+    // at most [[Prism.DeviceFeatures.maxMeshTaskGroups]] along X.
+    mtd drawMeshTasks(groupsX: u32, groupsY: u32 = 1, groupsZ: u32 = 1)
+    {
+        .commands.add(Command{kind: .DrawMeshTasks, groups: [groupsX, groupsY, groupsZ]})
+    }
+
+    // Runs the bound mesh pipeline `drawCount` times, on the grids whose three `u32` sizes are at
+    // byte `offset` of `buffer`, `stride` bytes apart.
+    //
+    // The buffer is in the `IndirectArgument` state.
+    mtd drawMeshTasksIndirect(buffer: BufferHandle, offset: u64, drawCount: u32, stride: u32 = 12)
+    {
+        .commands.add(Command{kind: .DrawMeshTasksIndirect, buffer: buffer, offset: offset, count: drawCount, stride: stride})
+    }
+
+    // Runs the bound mesh pipeline as [[Prism.CommandList.drawMeshTasksIndirect]] does, as many
+    // times as the `u32` at byte `countOffset` of `countBuffer` says, at most `maxDrawCount`.
+    //
+    // Both buffers are in the `IndirectArgument` state.
+    mtd drawMeshTasksIndirectCount(buffer: BufferHandle, offset: u64, countBuffer: BufferHandle, countOffset: u64, maxDrawCount: u32, stride: u32 = 12)
+    {
+        .commands.add(Command{kind: .DrawMeshTasksIndirectCount, buffer: buffer, offset: offset, destination: countBuffer, countOffset: countOffset, count: maxDrawCount, stride: stride})
     }
 
     // Draws indexed triangles from the arguments at byte `offset` of `buffer`, as many times as the

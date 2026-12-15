@@ -221,6 +221,9 @@ internal struct FrameDraws
     culled:          CulledDraws                  // The opaque draws culled on the GPU, drawn after `keys` ([[GpuCulling]]).
     visibilityDraws: u32 = 0                     // Entry of what the visibility-buffer resolve reads of each draw, zero for none.
     visibilityGroups: [..] const u32 = []        // Pipelines of the resolve permutations of the visibility buffer.
+    visibilityChunks: u32 = 0                    // Entry of the draw position of each chunk of a software-rasterized visibility buffer.
+    softwareRaster:   bool                       // Whether the visibility buffer rasterizes its small triangles in software ([[VisibilityRaster]]).
+    meshClusters:    u32 = 0                     // Entry of the frame's clusters drawn through the mesh stages ([[MeshClusterTable]]), zero for none.
 }
 
 // Records the draws listed in `keys` with the pipeline each draw has for one pass.
@@ -259,9 +262,21 @@ func recordDraws(renderer: *const Renderer, world: *const RenderWorld, keys: [..
         let gpu       = ref renderer.primitives[item.primitive]
         let state     = draws.pipelines[index]
 
-        // A draw the visibility buffer resolves is not shaded again.
-        if pass == .Opaque and state.resolve != PipelineCache.Missing
+        // A draw the visibility buffer resolves is not shaded again, and one it rasterizes in
+        // software is not drawn into it.
+        if (pass == .Opaque and state.resolve != PipelineCache.Missing) or
+           (pass == .Visibility and state.software and draws.softwareRaster)
         {
+            continue
+        }
+
+        // A cluster that takes the mesh stages draws with the clusters that follow it.
+        let meshed = meshPipelineOf(state, pass)
+        if meshed != PipelineCache.Missing and slots != DrawSlotTable.None
+        {
+            commands.setPipeline(renderer.meshPipelines.handle(meshed))
+            pipeline = Swag.U32.Max
+            skipped  = recordMeshClusters(renderer, keys, position, pass, constants, slots + cast(u32, position), commands) - 1
             continue
         }
 
@@ -487,12 +502,13 @@ impl IRenderPass for DepthPrepass
 // of [[Prism.LightGrid]], with their shadows (std.prism.022).
 struct ForwardPass
 {
-    renderer:       *const Renderer
-    world:          *const RenderWorld
-    frame:          FrameRecord
-    color:          GraphResource            // Scene color it draws into.
-    screenLighting: ScreenLightingInputs     // What the screen-space passes computed, when the frame has them.
-    visibility:     GraphResource            // Visibility buffer whose resolved draws it shades last, when the frame has one.
+    renderer:         *const Renderer
+    world:            *const RenderWorld
+    frame:            FrameRecord
+    color:            GraphResource             // Scene color it draws into.
+    screenLighting:   ScreenLightingInputs      // What the screen-space passes computed, when the frame has them.
+    visibility:       GraphResource             // Visibility buffer whose resolved draws it shades last, when the frame has one.
+    visibilityRaster: VisibilityRasterFrame     // Its 64-bit buffer, when the frame rasterizes in software.
 }
 
 impl ForwardPass
@@ -556,7 +572,10 @@ impl IRenderPass for ForwardPass
         // The pixels of the visibility buffer that no draw above shaded: the last item.
         if .visibility.isValid() and end > drawn + background
         {
-            recordVisibilityResolve(renderer, commands, record, graph.textureDescriptor(.visibility).index)
+            let raster = .visibilityRaster
+            let texels = raster.isValid() ? graph.bufferDescriptor(raster.texels).index : 0
+            let target = graph.textureDescriptor(.visibility).index
+            recordVisibilityResolve(renderer, commands, record, target, texels, raster.width)
         }
 
         commands.endPass()

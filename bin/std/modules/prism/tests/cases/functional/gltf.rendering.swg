@@ -38,6 +38,36 @@ using Core, Core.Math
     }
 }
 
+// The depot camera and every mesh scale together across two orders of magnitude.
+#test
+{
+    let scales = [0.1_f32, 1_f32, 10_f32]
+    for name, index in ["depot-model.glb", "depot.glb", "depot-hangar.glb"]
+    {
+        let scene = expect Scene.load(testFixturePath(name))
+        requireCounts(scene, 90, 5, 5, 0, 1068)
+        var camera: OrbitCamera
+        Swag.require(camera.fitScene(ref scene, 0))
+        requireVector(camera.position(), Vector3{0, 1.45, 4.5} * scales[index])
+        requireVector(scene.nodes[0].scale, Vector3{9, 0.2, 12} * scales[index])
+    }
+}
+
+// The roof variants share the same camera. Five slats or a solid cover close the aperture.
+#test
+{
+    let counts = [63_u64, 68_u64, 64_u64]
+    for name, index in ["light-well-oculus.glb", "light-well-colonnade.glb", "light-well-blackout.glb"]
+    {
+        let scene = expect Scene.load(testFixturePath(name))
+        let nodes = counts[index]
+        requireCounts(scene, nodes, 5, 5, 0, (nodes - 1) * 12)
+        var camera: OrbitCamera
+        Swag.require(camera.fitScene(ref scene, 0))
+        requireVector(camera.position(), {0, 1.45, 3.55})
+    }
+}
+
 // The silk rooms share their geometry buffer. Only the closed one has the extra wall.
 #test
 {

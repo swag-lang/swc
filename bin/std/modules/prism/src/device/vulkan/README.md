@@ -34,6 +34,9 @@ backlog entry std.prism.030. OpenGL was removed: there is no fallback.
   - `rayQuery`: `VK_KHR_acceleration_structure`, `VK_KHR_ray_query` and
     `VK_KHR_deferred_host_operations`, with the acceleration structure update after bind feature
     and buffer device addresses.
+  - `meshShaders`: `VK_EXT_mesh_shader` with its `taskShader` and `meshShader` features; the
+    limits of `VkPhysicalDeviceMeshShaderPropertiesEXT` fill the `maxMesh*` and `maxTask*`
+    fields. Mesa 25.2 lavapipe reports it.
   - `volumeTextures`, `arrayTextures` and `sampledDepth` are core, and `maxColorImages` is
     `min(4, maxColorAttachments)`. Mesa 25.2 lavapipe reports all of them.
 - `VulkanDeviceOptions.validation` runs under the Khronos validation layer. Its warnings and errors
@@ -49,6 +52,11 @@ backlog entry std.prism.030. OpenGL was removed: there is no fallback.
   storage textures the prelude adds `PRISM_STORAGE_TEXTURES`, `PRISM_IMAGE` and `prismImage`;
   with ray queries, `GL_EXT_ray_query`, `PRISM_RAY_QUERY` and `PRISM_ACCELERATION_STRUCTURES`. The
   prelude, and so every cache key, depends on these features.
+- A pipeline whose `ShaderSources.glslMesh` is set has an optional task stage, a mesh stage and
+  the fragment stage, and no vertex input or input assembly state. Its task and mesh stages get
+  `meshPrelude`: the prelude with `#extension GL_EXT_mesh_shader : require`. The fragment inputs
+  take the locations of the mesh outputs of the same name. It has no fallback and is never
+  deferred, and creating one fails without `meshShaders` or with vertex attributes.
 - Sources follow `Vulkan.Shader.Dialect.Implicit`: varyings may omit their locations. Each stage
   is compiled on its own; `Vulkan.Shader.Remap` then gives the fragment inputs the locations of
   the vertex outputs of the same name. A stage that declares a resource other than the tables
@@ -149,7 +157,9 @@ backlog entry std.prism.030. OpenGL was removed: there is no fallback.
   - binding 3: `STORAGE_IMAGE[]`, with storage textures;
   - binding 4: `ACCELERATION_STRUCTURE_KHR[]`, with ray queries, written through
     `VkWriteDescriptorSetAccelerationStructureKHR`.
-- One push constant range of 128 bytes for every stage.
+- One push constant range of 128 bytes for every stage. With `meshShaders` the bindings and the
+  range also name the task and mesh stages (`Vulkan.Shader.Layout.addStages`), which the probe
+  does not compile.
 - Index 0 of each table holds a null entry: an opaque black 2D texture, a repeat sampler and a
   zeroed 64 KiB buffer. Index 0 of the storage image and acceleration structure tables stays
   unwritten.
@@ -207,6 +217,10 @@ backlog entry std.prism.030. OpenGL was removed: there is no fallback.
   `ACCELERATION_STRUCTURE_BUILD` with `SHADER_READ` (`AccelerationInput`),
   `ACCELERATION_STRUCTURE_WRITE` (`AccelerationWrite`), and `ACCELERATION_STRUCTURE_READ` at the
   build stage and the shader stages (`AccelerationRead`), as barriers on the structure's buffer.
+- `DrawMeshTasks`, `DrawMeshTasksIndirect` and `DrawMeshTasksIndirectCount` are
+  `vkCmdDrawMeshTasksEXT`, `vkCmdDrawMeshTasksIndirectEXT` and
+  `vkCmdDrawMeshTasksIndirectCountEXT`, and need a mesh pipeline. With `meshShaders` the shader
+  states of a barrier on the graphics queue include the task and mesh stages.
 - Mipmaps are built with blits. Timestamps use `vkCmdWriteTimestamp2`, masked to the
   `timestampValidBits` of the graphics queue and scaled by `timestampPeriod`. A queue without
   valid bits fails the submission that writes one; a copy-only queue cannot reset queries.

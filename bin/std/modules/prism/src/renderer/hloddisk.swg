@@ -1,6 +1,6 @@
 #global public
 
-using Core, Core.Math
+using Core, Core.Math, Assets
 
 // Fixed-width records. The index is followed by one contiguous byte range per
 // primitive. Mesh numbers are relative to the start of this level, never scene IDs.
@@ -172,7 +172,9 @@ internal impl PrimitiveFile
     }
 }
 
-internal func writeHlodLevel(path: string, cellSize: u32, scene: *const Scene, parents: [..] const HlodCell, generated: [..] const HlodOutput, maxIndexBytes: u64) fail
+// A deferred cache hit may be evicted or damaged after lookup. Return false
+// in that case so the caller can restore or rebuild before publishing.
+internal func writeHlodLevel(path: string, cellSize: u32, scene: *const Scene, parents: [..] const HlodCell, generated: [..] const HlodOutput, maxIndexBytes: u64)->bool fail
 {
     var header = HlodHeader{nodes: parents.count, cellSize: cellSize, meshes: cast(u32, generated.count)}
     var nodes: Array!{HlodNode}
@@ -189,11 +191,21 @@ internal func writeHlodLevel(path: string, cellSize: u32, scene: *const Scene, p
 
     for ref output in generated
     {
-        header.parts += output.mesh.primitives.count
+        header.parts += output.partCount ? output.partCount : output.mesh.primitives.count
     }
 
     let temporary = Format.toString("%.%{X016}.tmp", path, Guid64.random().value)
-    defer #fail catch File.delete(temporary)
+    var published = false
+    defer
+    {
+        if not published
+        {
+            catch File.delete(temporary)
+        }
+    }
+
+    var files: Streaming.FileSource
+    var opened = false
     var stream = try File.openWrite(temporary)
     var parts: Array!{HlodPart}
     var bytes: Array!{u8}
@@ -205,7 +217,30 @@ internal func writeHlodLevel(path: string, cellSize: u32, scene: *const Scene, p
 
     for ref output, index in generated
     {
-        for ref part in output.mesh.primitives
+        var restored: Mesh
+        var mesh: *const Mesh = ref output.mesh
+        if output.partCount
+        {
+            if not opened
+            {
+                files = Streaming.FileSource.create({threads: 1})
+                opened = true
+            }
+
+            restored = catch HlodCook.read(ref files, output.cachePath.toString(), output.key)
+            {
+                return false
+            }
+
+            if restored.primitives.count != output.partCount
+            {
+                return false
+            }
+
+            mesh = ref restored
+        }
+
+        for ref part in mesh.primitives
         {
             if part.material != NoMaterial and part.material >= scene.materials.count
             {
@@ -225,6 +260,8 @@ internal func writeHlodLevel(path: string, cellSize: u32, scene: *const Scene, p
     try stream.flush()
     stream.close()
     try File.move(path, temporary, false)
+    published = true
+    return true
 }
 
 impl Scene

@@ -519,3 +519,26 @@ focused suites passed 53 Prism, 18 Pixel and 51 Assets tests.
   versus 4.29 ms and 2.16 versus 2.84 ms. Each comparison used 20 runs
   per version in ABBA order. All four-run groups improved. The triangle
   hashes stayed `15650924357255588425` and `17018155918736357170`.
+
+## Combined mesh check through 4b347a30ed
+
+Compared the four preceding changes against the mesh algorithms at
+`16bf3c4c39`, retaining the current file recipe and other sources.
+Each Linux Release native process ran one wave cook and one two-primitive
+teacup cook. Order was 12 baseline, 24 updated, 12 baseline. The stress
+test now compares the teacup's welded indices to the full attribute table
+and reports the hash of its encoded classic levels.
+
+| Median across 24 processes per version | Baseline | Updated |
+| --- | ---: | ---: |
+| Wave classic levels | 299.35 ms | 264.06 ms |
+| Wave hierarchy | 237.10 ms | 211.14 ms |
+| Wave page packing | 33.72 ms | 33.49 ms |
+| Wave total | 572.36 ms | 522.14 ms |
+| Teacup classic levels | 10.81 ms | 8.06 ms |
+
+The total is the median of per-run sums, excluding loading and hashing.
+All runs retained hashes `11569696828371942464` (levels),
+`4591214228383587171` (hierarchy), `7563025500078820168` (pack) and
+`6499695460919615240` (teacup levels). The final focused suites passed
+72 Prism and 54 Assets tests.

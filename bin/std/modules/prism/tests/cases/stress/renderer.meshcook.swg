@@ -66,3 +66,42 @@ using Core, Assets
     discard expect Streaming.Pack.Index.parse(pack.toSlice())
     Console.printf("page pack in % us, % bytes, hash %\n", watch.elapsedMicroseconds(), pack.count, Hash.xxHash64(pack.toSlice()))
 }
+
+// The teacup repeats positions with both identical and split attributes.
+// Check the local lists against the full attribute table for both meshes.
+#[Swag.TestTag("stress")]
+#test
+{
+    let scene = expect Scene.load(testFixturePath("rendering/teacup.gltf"))
+    Swag.require(scene.meshes.count == 2)
+    var watch: Time.Stopwatch
+    var hash = 0_u64
+    for number in scene.meshes.count
+    {
+        let shape = ref scene.meshes[number].primitives[0]
+        let streams = GeometryStreams.build(shape)
+        let view = streams.view(shape.indices.toSlice())
+        let positions = shape.positions.toSlice()
+        let remap = attributeRemap(view, [], view.extras.count / view.vertices.count)
+        var indices: Array!{u32}
+        for index in view.indices
+        {
+            indices.add(remap[index] ? remap[index] - 1 : index)
+        }
+
+        let reference = MeshSimplifier.create(positions, indices.toSlice())
+        let actual = weldedSimplifier(positions, view, [])
+        Swag.require(actual.triangles().count > 0 and actual.triangles() == reference.triangles())
+
+        watch.start()
+        let cooked = MeshCook.cook(shape)
+        watch.stop()
+        hash = Hash.xxHash64(MeshCook.descriptorOf(cooked).toSlice(), hash)
+        for level in cooked.levels
+        {
+            hash = Hash.xxHash64(level.toSlice(), hash)
+        }
+    }
+
+    Console.printf("teacup levels in % us, hash %\n", watch.elapsedMicroseconds(), hash)
+}

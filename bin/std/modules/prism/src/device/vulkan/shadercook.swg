@@ -563,7 +563,52 @@ impl VulkanDevice
         result.layout = .bindless.layout
         result.vertex   = try .createModule(vertex.toSlice())
         result.fragment = try .createModule(fragment.toSlice())
-        with ref result
+        try .finishPipeline(ref result, state)
+        return result
+    }
+
+    // Builds a mesh pipeline from the SPIR-V of its task stage (empty for none), its mesh stage
+    // and its fragment stage, which it remaps, and the variants `state` lists.
+    mtd buildMeshPipeline(state: *const VulkanPipelineState, task, mesh, fragment: *Array!{u32})->VulkanPipeline fail
+    {
+        // Fragment inputs take the locations of the mesh outputs of the same name.
+        let meshOutputs = try Vulkan.Shader.Reflection.parse(mesh.toSlice())
+        var locations: Array!{Vulkan.Shader.LocationAssignment}
+        for output in meshOutputs.outputs
+        {
+            locations.add(Vulkan.Shader.LocationAssignment{output.name, output.location})
+        }
+
+        try Vulkan.Shader.Remap{inputs: locations.toSlice()}.apply(fragment.toSlice())
+        var stages: Array!{Vulkan.Shader.Reflection}
+        if task.count
+        {
+            stages.add(try Vulkan.Shader.Reflection.parse(task.toSlice()))
+        }
+
+        stages.add(meshOutputs)
+        stages.add(try Vulkan.Shader.Reflection.parse(fragment.toSlice()))
+
+        var result: #returntype
+        defer #fail .destroyPipelineNow(ref result)
+        try checkBindings(stages.toSlice())
+        result.layout = .bindless.layout
+        if task.count
+        {
+            result.task = try .createModule(task.toSlice())
+        }
+
+        result.mesh     = try .createModule(mesh.toSlice())
+        result.fragment = try .createModule(fragment.toSlice())
+        try .finishPipeline(ref result, state)
+        return result
+    }
+
+    // Gives `pipeline`, whose modules are made, the fixed-function state of `state` and builds the
+    // variants it lists.
+    mtd finishPipeline(pipeline: *VulkanPipeline, state: *const VulkanPipelineState) fail
+    {
+        with pipeline
         {
             .live            = true
             .cullMode        = state.cullMode
@@ -581,10 +626,8 @@ impl VulkanDevice
 
         for format in state.variants
         {
-            discard try .createVariant(ref result, format.colors, format.samples, format.depth)
+            discard try .createVariant(pipeline, format.colors, format.samples, format.depth)
         }
-
-        return result
     }
 
     // Starts cooking the shaders of pipeline `pipeline`, created from its fallback, on the cook
@@ -751,7 +794,7 @@ impl VulkanDevice
     mtd discardPipeline(owned: *VulkanPipeline)
     {
         var garbage: VulkanGarbage
-        garbage.modules = [owned.vertex, owned.fragment]
+        garbage.modules = [owned.vertex, owned.fragment, owned.task, owned.mesh]
         if owned.pipeline != cast(VkPipeline, 0)
         {
             garbage.pipelines.add(owned.pipeline)

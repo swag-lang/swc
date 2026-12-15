@@ -457,6 +457,11 @@ impl IDevice for VulkanDevice
             fail Errors.BadParameterError{"the push constants of the pipeline exceed the largest block the device takes"}
         }
 
+        if desc.shaders.glslMesh.count
+        {
+            return try .createMeshPipeline(desc)
+        }
+
         for attribute in desc.attributes where attribute.slot >= MaxVertexSlots
         {
             fail Errors.BadParameterError{"vertex buffer slots must be below 8"}
@@ -1154,10 +1159,34 @@ internal impl VulkanDevice
     }
 
     // Destroys the objects of a pipeline that was never handed out.
+    // Creates the mesh pipeline of `desc`, its stages found in a tier or cooked now: mesh
+    // pipelines have no fallback and are not prepared ahead.
+    mtd createMeshPipeline(desc: PipelineDesc)->PipelineHandle fail
+    {
+        if desc.attributes.count
+        {
+            fail Errors.BadParameterError{"a mesh pipeline reads no vertex attribute"}
+        }
+
+        let state    = try .pipelineState(desc)
+        var task:    Array!{u32}
+        if desc.shaders.glslTask.count
+        {
+            task = try .loadStage(.stageSource(try .meshStageText(desc.shaders.glslTask), .Task, "task"))
+        }
+
+        var mesh     = try .loadStage(.stageSource(try .meshStageText(desc.shaders.glslMesh), .Mesh, "mesh"))
+        var fragment = try .loadStage(.stageSource(try .stageText(desc.shaders.glslFragment), .Fragment, "fragment"))
+        var pipeline = try .buildMeshPipeline(state, ref task, ref mesh, ref fragment)
+        return .addPipeline(#move pipeline)
+    }
+
     mtd destroyPipelineNow(pipeline: *VulkanPipeline)
     {
         .vkd.vkDestroyShaderModule(.device, pipeline.vertex, null)
         .vkd.vkDestroyShaderModule(.device, pipeline.fragment, null)
+        .vkd.vkDestroyShaderModule(.device, pipeline.task, null)
+        .vkd.vkDestroyShaderModule(.device, pipeline.mesh, null)
         .vkd.vkDestroyPipeline(.device, pipeline.pipeline, null)
         for variant in pipeline.variants
         {

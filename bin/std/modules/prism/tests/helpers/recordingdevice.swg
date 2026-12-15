@@ -200,6 +200,7 @@ struct RecordedPipeline
     fragment:        String                     // Source of its fragment stage.
     attachments:     Prism.AttachmentLayout     // Formats of the images it draws into.
     compute:         bool                       // Whether it is a compute pipeline.
+    mesh:            bool                       // Whether it draws from a mesh stage.
     slots:           Array!{RecordedSlot}       // Where it reads descriptor indices.
 }
 
@@ -582,6 +583,23 @@ impl RecordingDevice
                     .use(command.buffer.id, .Color, .IndirectArgument, "indirect arguments are read in another state")
                 }
 
+            case .DrawMeshTasks, .DrawMeshTasksIndirect, .DrawMeshTasksIndirectCount:
+                Swag.require(.featureSet.meshShaders, "a mesh draw is recorded on a device without mesh shaders")
+                Swag.require(pass.isValid(), "a mesh draw is recorded outside a pass")
+                Swag.require(.pipelineMesh(pipeline), "a mesh draw binds a pipeline without a mesh stage")
+                .useSlots(pipeline, list.data.toSlice(), push, pushSize)
+                if command.kind != .DrawMeshTasks
+                {
+                    Swag.require(.owns(command.buffer.id, .Buffer), "an indirect mesh draw reads an unknown buffer")
+                    .use(command.buffer.id, .Color, .IndirectArgument, "indirect arguments are read in another state")
+                }
+
+                if command.kind == .DrawMeshTasksIndirectCount
+                {
+                    Swag.require(.owns(command.destination.id, .Buffer), "an indirect mesh draw reads an unknown count buffer")
+                    .use(command.destination.id, .Color, .IndirectArgument, "an indirect draw count is read in another state")
+                }
+
             case .Dispatch, .DispatchIndirect:
                 Swag.require(not pass.isValid(), "a dispatch is recorded inside a pass")
                 Swag.require(pipeline.isValid() and .pipelineCompute(pipeline), "a dispatch has no compute pipeline")
@@ -687,6 +705,17 @@ impl RecordingDevice
         for recorded in .pipelines where recorded.id == pipeline.id
         {
             return recorded.compute
+        }
+
+        return false
+    }
+
+    // Reports whether the pipeline `pipeline` draws from a mesh stage.
+    mtd const pipelineMesh(pipeline: Prism.PipelineHandle)->bool
+    {
+        for recorded in .pipelines where recorded.id == pipeline.id
+        {
+            return recorded.mesh
         }
 
         return false
@@ -1352,7 +1381,9 @@ impl Prism.IDevice for RecordingDevice
 
     mtd impl createPipeline(desc: Prism.PipelineDesc)->Prism.PipelineHandle fail
     {
-        Swag.require(desc.shaders.glslVertex.count > 0 and desc.shaders.glslFragment.count > 0, "a pipeline has no shader")
+        let meshed = desc.shaders.glslMesh.count > 0
+        Swag.require((desc.shaders.glslVertex.count > 0 or meshed) and desc.shaders.glslFragment.count > 0, "a pipeline has no shader")
+        Swag.require(not meshed or (.featureSet.meshShaders and not desc.shaders.glslVertex.count and not desc.attributes.count), "a mesh pipeline is created without mesh shaders, or with a vertex stage")
         Swag.require(desc.attachments.noColor or (desc.attachments.colorCount > 0 and desc.attachments.colorCount <= .featureSet.maxColorImages),
                      "a pipeline draws into more color images than the device has")
         Swag.require(desc.pushConstantBytes <= .featureSet.maxPushConstantBytes, "a pipeline has too many push constants")
@@ -1362,7 +1393,7 @@ impl Prism.IDevice for RecordingDevice
                                         depthWrite: desc.depthWrite, blend: desc.blend, depthCompare: desc.depthCompare,
                                         depthBias: desc.depthBias, slopeBias: desc.slopeBias,
                                         colorWrite: desc.colorWrite, alphaToCoverage: desc.alphaToCoverage,
-                                        fragment: String.from(desc.shaders.glslFragment), attachments: desc.attachments}
+                                        fragment: String.from(desc.shaders.glslFragment), attachments: desc.attachments, mesh: meshed}
         .pipelines.add(#move recorded)
         return {id}
     }

@@ -204,8 +204,24 @@ func checkDepthPyramid(gpu: Prism.IDevice, graph: *const RenderGraph)
         return
     }
 
+    checkCornerOcclusion(gpu, false)
+    // A metal has no diffuse response. With reflections disabled on screen, only the sky
+    // reflected through the probe field can darken at the foot of the wall.
+    if Prism.GlobalIllumination.isSupported(gpu)
+    {
+        checkCornerOcclusion(gpu, true)
+    }
+}
+
+func checkCornerOcclusion(gpu: Prism.IDevice, probes: bool)
+{
     var scene: Prism.Scene
-    scene.materials.add(Prism.Material{baseColor: {0.8, 0.8, 0.8, 1}, roughness: 0.9})
+    var material = Prism.Material{baseColor: {0.8, 0.8, 0.8, 1}, roughness: 0.9}
+    if probes
+    {
+        material.metallic = 1
+    }
+    scene.materials.add(material)
     let boxes: [2] ScreenTestBox = [{{-4, -0.2, -4}, {4, 0, 4}}, {{-4, 0, -1.2}, {4, 2, -1}}]
     addBoxes(ref scene, boxes, 0)
 
@@ -221,6 +237,23 @@ func checkDepthPyramid(gpu: Prism.IDevice, graph: *const RenderGraph)
         var renderer = expect Prism.Renderer.create(gpu)
         renderer.settings.solarSky.enabled    = false
         renderer.settings.screenSpace.enabled = enabled == 1
+        if probes
+        {
+            renderer.settings.screenSpace.enabled             = true
+            renderer.settings.screenSpace.occlusion.enabled   = enabled == 1
+            renderer.settings.screenSpace.reflections.enabled = false
+            renderer.settings.screenSpace.diffuse.enabled     = false
+            renderer.settings.screenSpace.antiAliasing.enabled = false
+            with ref renderer.settings.globalIllumination
+            {
+                .enabled      = true
+                .probeCounts  = [8, 8, 8]
+                .probeSpacing = 1.5
+                .cascades     = 1
+                .raysPerProbe = 64
+                .rayBudget    = 8 * 8 * 8 * 64
+            }
+        }
         expect renderer.upload(ref scene)
         var world: Prism.RenderWorld
         world.extract(ref scene)
@@ -229,7 +262,7 @@ func checkDepthPyramid(gpu: Prism.IDevice, graph: *const RenderGraph)
         open[enabled]   = meanRed(image, pixelOf(camera, {0, 0, 1.2}, 96, 64))
     }
 
-    Console.printf("screen-space shading: corner % then %, open floor % then %\n", corner[0], corner[1], open[0], open[1])
+    Console.printf("screen-space shading (probes %): corner % then %, open floor % then %\n", probes, corner[0], corner[1], open[0], open[1])
     Swag.require(corner[1] < corner[0] * 0.9, "the occlusion darkens the lit corner")
     Swag.require(Math.abs(open[1] - open[0]) <= open[0] * 0.03, "the open floor keeps its light")
 }

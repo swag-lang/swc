@@ -4740,3 +4740,17 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   moved from 3.233 to 3.234. A thin blue edge remains beneath the middle beam.
 - Done when: all three views show comparable indirect light below the roof and the
   far wall remains shaded as the camera moves between near and distant surfaces.
+
+### std.prism.073 — Spread light from concealed strips across the room
+
+- Next: compare energy on the center table and back wall under the salon cove lights.
+  Separate probe relocation beside the narrow recess from subsequent diffuse bounces.
+- Evidence: `render-benchmark/reports/salon/report.html` compares the same room and camera
+  under three pairs of emissive materials without an environment. Retaining a scene-scale
+  camera grid for emitters restored the missing ceiling light. Against Cycles, full-image
+  RGB mean absolute error dropped from 32.19 to 18.08 for the cove, 23.76 to 15.07 for
+  vertical strips and 6.01 to 5.60 for panels. The middle of the room remains too dark.
+  Applying the same spacing to scenes without emitters raised the paper screen error
+  from 5.15 to 6.83, so these scenes keep their previous spacing.
+- Done when: both colors reach the table without brightening the ceiling panels or
+  changing the lighting of the three paper controls.

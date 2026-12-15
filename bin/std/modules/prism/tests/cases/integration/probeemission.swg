@@ -1,0 +1,57 @@
+#global private
+
+using Core, Core.Math
+
+// The cove hides both luminous strips from the camera. The ceiling must catch their light.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    let gpu: IDevice = device
+    if not GlobalIllumination.isSupported(gpu)
+    {
+        return
+    }
+
+    let scene = expect Scene.load(testFixturePath("salon-cove.glb"))
+    var camera: OrbitCamera
+    Swag.require(camera.fitScene(ref scene, 0))
+    var world: RenderWorld
+    world.extract(ref scene)
+    let target = expect gpu.createTarget({width: 128, height: 96})
+    defer gpu.destroyTarget(target)
+    var renderer = expect Renderer.create(gpu)
+    with ref renderer.settings
+    {
+        .globalIllumination.enabled = true
+        .environmentIntensity       = 0
+        .headlight                  = 0
+        .solarSky.enabled           = false
+        .screenSpace.enabled        = false
+        .toneMapper                 = .Clamp
+        .samples                    = 1
+    }
+
+    expect renderer.upload(ref scene)
+    for 48
+    {
+        expect renderer.render(ref world, camera, target, {})
+    }
+
+    let image = expect gpu.readTarget(target)
+    var warm, cool: f32
+    for y in 12_u32
+    {
+        for x in 32_u32
+        {
+            warm += cast(f32, image.pixelColor(x, y).r)
+            cool += cast(f32, image.pixelColor(127 - x, y).b)
+        }
+    }
+
+    warm /= 32 * 12
+    cool /= 32 * 12
+    Console.printf("cove ceiling: warm %, cool %\n", warm, cool)
+    Swag.require(warm > 40 and cool > 40, "the probe grids miss the hidden ceiling lights")
+}

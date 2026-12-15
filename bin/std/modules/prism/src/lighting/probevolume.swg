@@ -205,26 +205,28 @@ internal impl ProbeVolume
         if .focus.width > 0 and .geometry == scene.revision and .placements == scene.instanceRevision and
            Memory.compare(ref .projection, ref projection, #sizeof(Matrix4x4)) == 0
         {
-            .adapt(.focus)
+            .adapt(.focus, not scene.lightWeights.isEmpty())
             return
         }
 
         .geometry   = scene.revision
         .placements = scene.instanceRevision
         .projection = projection
-        .adapt(ProbeFocus.measure(scene, projection))
+        .adapt(ProbeFocus.measure(scene, projection), not scene.lightWeights.isEmpty())
     }
 
     // Fit the center of the image with room for interpolation. Use discrete
     // scales and insist on a sustained change outside the current scale's
     // dead band. Keep a camera grid at the scene pitch when there are at
     // least three cascades. Expand the last grid for views wider than its footprint.
-    mtd adapt(focus: ProbeFocus)
+    mtd adapt(focus: ProbeFocus, hasEmitters: bool = false)
     {
         .focus = focus
-        if .cascadeCount >= 3 and .baseSpacing == 1
+        if .cascadeCount >= 3
         {
-            .spacing[1] = .baseSpacing
+            // A focused grid can end below a ceiling fixture. Keep a scene-scale
+            // grid over small emitters so their light reaches the room as it moves.
+            .spacing[1] = .baseSpacing == 1 or hasEmitters ? .baseSpacing : 2 * .baseSpacing
         }
 
         if focus.width <= 0 or .counts[0] <= 4
@@ -518,7 +520,12 @@ internal impl ProbeVolume
 
             result.cascades[base + 4] = cast #bit (u32, .spacing[cascade])
             result.cascades[base + 5] = cast #bit (u32, 1 / Math.max(.spacing[cascade], 1e-6))
-            let scale = cascade == 0 ? .level : (cascade + 1 == .cascadeCount ? .outerLevel : 0)
+            var scale = cascade == 0 ? .level : (cascade + 1 == .cascadeCount ? .outerLevel : 0)
+            if cascade == 1 and .cascadeCount >= 3 and .spacing[1] == .baseSpacing
+            {
+                scale = 1
+            }
+
             result.cascades[base + 6] = scale << 24
             result.cascades[base + 7] = cast #bit (u32, .baseSpacing)
         }

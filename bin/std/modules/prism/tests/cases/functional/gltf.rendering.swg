@@ -50,6 +50,17 @@ using Core, Core.Math
     }
 }
 
+// The volume and iridescence comparison cameras travel with the meshes.
+#test
+{
+    let triangles = [4126_u64, 13396_u64, 14349_u64, 32996_u64]
+    for name, index in ["glass-candle.glb", "sunglasses.glb", "mosquito-amber.glb", "usd-shader-ball.glb"]
+    {
+        let scene = expect Scene.load(testFixturePath(Format.toString("rendering/%", name)), {deferImageFiles: true})
+        Swag.require(scene.cameras.count == 1 and scene.triangleCount() == triangles[index])
+    }
+}
+
 // All views and material controls must resolve the same external porcelain buffer.
 #test
 {

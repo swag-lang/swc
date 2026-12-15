@@ -761,3 +761,40 @@ const LevelBytes = 262_144_u64
     let opaque = expect cook.cook(image)
     Swag.require(opaque.format == .Bc1)
 }
+
+// A freshly cooked chain and a cached range must deliver identical
+// largest-first bytes, including the separate normal Z plane.
+#test
+{
+    var image = Pixel.Image.create(37, 19, .RGBA8)
+    for ref byte, index in image.pixels
+    {
+        deref byte = cast(u8, (index * 53) & 255)
+    }
+
+    for format in [TextureFormat.Rgba8, TextureFormat.Bc5]
+    {
+        let cook = TextureCook.create(true, format, linearLight: false)
+        let cooked = expect cook.cook(image)
+        Swag.require(cooked.format == format)
+        var fresh, packed: Array!{u8}
+        deliverCookedTexture(ref fresh, cooked)
+        for index in cooked.levels.count
+        {
+            packed.add(cooked.levels[cooked.levels.count - 1 - index].toSlice())
+        }
+
+        let job = CookedLevelDecode{0, cast(u32, cooked.levels.count), format, 37, 19}
+        var ctx = Streaming.DecodeContext{input: packed.toSlice()}
+        expect decodeCookedLevels(ref ctx, job)
+        Swag.require(ctx.output.toSlice() == fresh.toSlice())
+        var offset = cast(u64, #sizeof(StreamedLevels))
+        for level in cooked.levels
+        {
+            Swag.require(fresh.toSlice()[offset until offset + level.count] == level.toSlice())
+            offset += level.count
+        }
+
+        Swag.require(offset == fresh.count)
+    }
+}

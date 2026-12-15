@@ -764,3 +764,69 @@ and do not predict the elapsed gain for parallel simplification.
 The remap hashes matched. All 103 focused tests passed, including a
 sphere with scattered source IDs compared byte for byte against its
 compact version. The layout 2 wave hierarchy and pack hashes matched.
+
+## Bounded cluster publication
+
+Combine a fixed 1,024-slot local table with a bounded list of source IDs
+and gather each vertex and its extras directly into the final record.
+Unlike gathering alone, this removes the dynamic map as well as both
+temporary streams. Publishing all 3,375 wave clusters fell from 11.564
+to 8.758 ms (24 native Release samples per version, 12 of 12 ABBA
+blocks faster). All 48 hierarchies hashed to 9027648965532861998.
+The 105 focused tests passed, including three colliding IDs probing
+across the end of the table and then reusing their earlier color slots.
+The test uses exact triangle centers so both rotations sort together.
+
+## Combined wave check through a956a6c6ba
+
+Alternated the reduction pass, group remapping and cluster encoder from
+3b09d45429 with the updated versions in a single native Release process,
+24 runs per version. Median wave cooking time including packing fell
+from 478.253 to 474.167 ms (0.9%, nine of twelve ABBA blocks faster).
+The hierarchy fell from 192.468 to 187.631 ms. Classic levels measured
+246.278 vs 247.451 ms, so the isolated classic improvement did not
+repeat in this comparison. Packing took 33.108 vs 33.032 ms. All
+48 runs matched on levels, hierarchy and the entire layout 2 pack.
+
+## Large geometry record initialization
+
+For records from 64 KiB through the u32 allocation limit, initialize
+only alignment gaps before writing the header and streams. Smaller
+records keep the original resize path. Using a reusable output buffer
+for the wave mesh, median encoding fell from 802.5 to 373.5 us with
+contiguous vertices and from 857.5 to 475.5 us with a reverse map
+(32 samples per version, all 32 ABBA blocks faster). Full record hashes
+were 143640635113174720 and 6175179644527304781 respectively. This
+measures encoding alone, excluding allocation on a cold buffer.
+All 106 focused Prism and 56 Assets tests passed. A regression test
+checks alignment bytes after reusing nonzero storage, including a
+16-byte prefix and an odd vertex count. All cooked hashes matched.
+
+## Reserve complete streaming deliveries
+
+Reserve once for the mesh descriptor, aligned levels and publication
+flag. For fresh textures sum the encoded level sizes, and for a valid
+cached range use its byte length. Timings cover assembly into an empty
+decoder output after cooking or reading, excluding hashing and I/O.
+
+| Native Release median | Before | After | Faster ABBA blocks |
+| --- | ---: | ---: | ---: |
+| Eight wave levels | 2.260 ms | 1.294 ms | 16/16 |
+| Fresh 2,048-square RGBA8 chain | 2.465 ms | 1.247 ms | 10/10 |
+| Cached range of the same chain | 2.239 ms | 1.172 ms | 10/10 |
+
+All 64 mesh deliveries hashed to 14198615431058608394 and all 80
+texture deliveries to 5296840032528719937. The 108 focused Prism
+tests passed, including odd mesh level lengths, reused storage, both
+publication flags and complete RGBA8 and BC5 chains from both paths.
+
+## Parallel delivery of large levels
+
+Copy levels from 1 MiB through the u32 allocation limit in independent
+256 KiB runs. Against the already reserved delivery path in d422248d4f,
+the wave levels took 0.756 vs 1.071 ms, the fresh 2,048-square RGBA8
+chain 0.613 vs 1.026 ms and the cached range 0.615 vs 0.980 ms. All
+36 ABBA blocks improved with the same two delivery hashes as above.
+These are separate comparisons under different host load. The 109
+focused Prism tests passed, including a byte comparison one byte below
+the threshold, at the threshold and 37 bytes above with a three-byte prefix.

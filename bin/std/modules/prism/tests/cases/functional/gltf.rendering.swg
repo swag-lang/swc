@@ -38,6 +38,21 @@ using Core, Core.Math
     }
 }
 
+// The salon has no punctual lights. Only the two emissive materials illuminate it.
+#test
+{
+    let counts = [43_u64, 45_u64, 51_u64]
+    let strengths = [3_f32, 4_f32, 12_f32]
+    for name, index in ["salon-panels.glb", "salon-cove.glb", "salon-ribbons.glb"]
+    {
+        let scene = expect Scene.load(testFixturePath(name))
+        requireCounts(scene, counts[index], 7, 7, 0, (counts[index] - 1) * 12)
+        Swag.require(scene.cameras.count == 1 and scene.lights.count == 0)
+        Swag.require(scene.materials[5].emissiveStrength == strengths[index])
+        Swag.require(scene.materials[6].emissiveStrength == strengths[index])
+    }
+}
+
 // The depot camera and every mesh scale together across two orders of magnitude.
 #test
 {

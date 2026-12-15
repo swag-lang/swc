@@ -9,6 +9,7 @@ struct ThumbnailService
 {
     registry: ViewerPluginRegistry
     renderer: ThumbnailRenderer
+    models:   maybe *Viewers.Model.ThumbnailWorker
     ready:    bool
 }
 
@@ -26,7 +27,7 @@ impl ThumbnailService
     {
         .prepare()
 
-        var image   = try renderThumbnail(ref .registry, ref .renderer, path)
+        var image   = try renderThumbnail(ref .registry, ref .renderer, path, .models)
         let largest = Math.max(image.width, image.height)
         if largest > ThumbnailMaxSize
         {
@@ -52,13 +53,17 @@ impl ThumbnailService
 // Uses a plugin decoder when it has one, otherwise renders a bounded source sample.
 func renderThumbnail(registry: *const ViewerPluginRegistry,
                      renderer: *ThumbnailRenderer,
-                     path: string)->Image fail
+                     path: string,
+                     models: maybe *Viewers.Model.ThumbnailWorker = null)->Image fail
 {
     var pluginIndex: u64
     let knownPlugin = registry.namePlugin(path, ref pluginIndex)
     if knownPlugin and registry.plugins[pluginIndex].thumbnail
     {
-        let image = try registry.plugins[pluginIndex].thumbnail!(path, ThumbnailMaxSize)
+        let plugin = ref registry.plugins[pluginIndex]
+        let image  = models and plugin.key == "model" ?
+                     try models.render(path, ThumbnailMaxSize) :
+                     try plugin.thumbnail!(path, ThumbnailMaxSize)
         if image.isValid() or Swag.isCancelled()
         {
             return image

@@ -1070,7 +1070,6 @@ func glassPanelScene(roughness: f32)->Prism.Scene
     defer gpu.destroyPipeline(pipeline)
 
     var commands: Prism.CommandList
-    commands.declareExplicit()
     commands.barrier(Prism.Barrier.ofTexture(filtered, .ShaderRead, .ShaderWrite))
     commands.barrier(Prism.Barrier.ofTexture(depth, .ShaderRead, .ShaderWrite))
     commands.setPipeline(pipeline)

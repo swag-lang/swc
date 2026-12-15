@@ -42,7 +42,6 @@ using Core, Core.Math
         constants.passTables[0]  = destination.index
 
         var commands: CommandList
-        commands.declareExplicit()
         commands.barrier(Barrier.ofTexture(output, .ShaderRead, .ShaderWrite))
         commands.setPipeline(pipeline)
         commands.setPushConstants(constants)

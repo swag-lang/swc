@@ -38,20 +38,28 @@ func waitMenuExplorer(host: *Testing.HeadlessHost, window: *ViewerWindow)
     Swag.require(not explorer.load.started)
 }
 
-// The overflow menu keeps the folder picker and the page of the places within reach beside the
-// address. The page is the home; a place opened from it is explored again.
+func clickAddressOverflow(host: *Testing.HeadlessHost, explorer: *Explorer)
+{
+    let breadcrumb = explorer.address.breadcrumb
+    let rect       = breadcrumb.surfaceRect()
+    var point      = Math.Point{rect.x + breadcrumb.themeMetrics().control_DialogHeight * 0.5, rect.vertCenter()}
+    host.surface.surfaceToScreen(ref point)
+    host.click(point)
+}
+
+// The overflow groups its two actions beneath any hidden parents. Selecting Places returns
+// home, from where a place can be explored again.
 #test
 {
-    var host: Testing.HeadlessHost
-    let window     = openMenuExplorer(ref host)
-    let explorer   = unwrap window.explorer
-    let breadcrumb = explorer.address.breadcrumb
-    Swag.require(not window.sendComputeCommandStateEvent(ViewerCommands.ChooseFolder).hidden)
-    Swag.require(not window.sendComputeCommandStateEvent(ViewerCommands.Places).hidden)
-    Swag.require(breadcrumb.overflowAlways)
-
-    for hidden in [true]
+    for hidden in [false, true]
     {
+        var host: Testing.HeadlessHost
+        let window     = openMenuExplorer(ref host)
+        let explorer   = unwrap window.explorer
+        let breadcrumb = explorer.address.breadcrumb
+        Swag.require(not window.sendComputeCommandStateEvent(ViewerCommands.Places).hidden)
+        Swag.require(breadcrumb.overflowAlways)
+
         breadcrumb.clear()
         breadcrumb.maxVisibleItems = 1
         if hidden
@@ -61,9 +69,6 @@ func waitMenuExplorer(host: *Testing.HeadlessHost, window: *ViewerWindow)
 
         breadcrumb.addItem("Current", hasArrow: false)
         explorer.address.refreshPath()
-        let rect  = breadcrumb.surfaceRect()
-        var point = Math.Point{rect.x + breadcrumb.themeMetrics().control_DialogHeight * 0.5, rect.vertCenter()}
-        host.surface.surfaceToScreen(ref point)
 
         var checked: bool
         host.app.sigFrame += func|host = ref host, window, ref checked, hidden|(_)
@@ -79,43 +84,41 @@ func waitMenuExplorer(host: *Testing.HeadlessHost, window: *ViewerWindow)
                 return
             }
 
-            Swag.require(menu.items.count == (hidden ? 5 : 3))
+            Swag.require(menu.items.count == (hidden ? 4 : 2))
             if hidden
             {
                 Swag.require(menu.items[0]!.name.text == "Parent" and menu.items[1]!.separator)
             }
 
-            let chooseFolder = unwrap (hidden ? menu.items[2] : menu.items[0])
-            Swag.require(chooseFolder.id == ViewerCommands.ChooseFolder)
+            let chooseFolder = unwrap menu.items[menu.items.count - 2]
+            Swag.require(chooseFolder.id == ViewerCommands.ChooseFolder and not chooseFolder.separator)
             let placesItem = unwrap menu.items.back()
             Swag.require(placesItem.id == ViewerCommands.Places and placesItem.popup == null)
             let openPlace = window.sendComputeCommandStateEvent(ViewerCommands.OpenPlace)
             Swag.require(openPlace.argumentRequired and not openPlace.disabled)
             checked = true
-            Swag.require(host.dismissPopupMenu())
+            let selected = host.clickPopupMenuItem(ViewerCommands.Places)
+            Swag.require(selected)
         }
 
-        host.click(point)
+        clickAddressOverflow(ref host, explorer)
         host.app.sigFrame.clear()
         Swag.require(checked)
+        Swag.require(not window.isExploring() and window.home.isLocallyVisible())
+        Swag.require(window.sendComputeCommandStateEvent(ViewerCommands.Places).hidden)
+
+        let parent = expect Path.absolute(unwrap Path.directoryName(scopeTestFixtureDirectory()))
+        let opened = window.runWindowCommand(ViewerCommands.OpenPlace, [Format.toString("--path=%", parent)])
+        Swag.require(opened)
+        waitMenuExplorer(ref host, window)
+        Swag.require(Path.equals(explorer.listing.path, parent))
     }
-
-    Swag.require(window.runWindowCommand(ViewerCommands.Places, []))
-    Swag.require(not window.isExploring() and window.home.isLocallyVisible())
-    Swag.require(window.sendComputeCommandStateEvent(ViewerCommands.Places).hidden)
-
-    let parent = Path.directoryName(scopeTestFixtureDirectory()) orelse ""
-    var normalizedParent = String.from(parent)
-    Path.normalize(ref normalizedParent)
-    Swag.require(window.runWindowCommand(ViewerCommands.OpenPlace, [Format.toString("--path=%", parent)]))
-    waitMenuExplorer(ref host, window)
-    Swag.require(Path.equals(explorer.listing.path, normalizedParent.toString()),
-                 Format.toString("listing %, requested %, expected %", explorer.listing.path, explorer.requested, normalizedParent))
 }
 
-func selectParentInFolderPicker(host: *Testing.HeadlessHost, window: *ViewerWindow, current, parent: string)
+func selectParentInFolderPicker(host: *Testing.HeadlessHost, explorer: *Explorer, current, parent: string)
 {
     var picked: bool
+    host.clickPopupMenuItemWhenShown(ViewerCommands.ChooseFolder)
     host.app.sigFrame += func|host, ref picked, current, parent|(_)
     {
         if picked
@@ -138,9 +141,9 @@ func selectParentInFolderPicker(host: *Testing.HeadlessHost, window: *ViewerWind
         }
     }
 
-    window.sendCommandEvent(ViewerCommands.ChooseFolder)
+    clickAddressOverflow(host, explorer)
     host.app.sigFrame.clear()
-    Swag.require(picked)
+    Swag.require(host.autoHandled and picked)
 }
 
 // Confirmation opens the chosen directory in the current Explorer.
@@ -151,9 +154,97 @@ func selectParentInFolderPicker(host: *Testing.HeadlessHost, window: *ViewerWind
     let explorer = unwrap window.explorer
     let current  = explorer.locationText()
     let parent   = expect Path.absolute(unwrap Path.directoryName(current))
-    selectParentInFolderPicker(ref host, window, current, parent)
+    selectParentInFolderPicker(ref host, explorer, current, parent)
     waitMenuExplorer(ref host, window)
     Swag.require(Path.equals(explorer.listing.path, parent))
+}
+
+// Cancelling the folder picker leaves the filtered listing and its history in place.
+#test
+{
+    var host: Testing.HeadlessHost
+    let window   = openMenuExplorer(ref host)
+    defer host.shutdown()
+    let explorer = unwrap window.explorer
+    window.showSearch()
+    window.searchBox.setText("txt")
+    let location = explorer.locationText()
+    let revision = explorer.listingRevision
+    let history  = explorer.history.entries.count
+    let shown    = explorer.shown.count
+    var cancelled: bool
+
+    host.clickPopupMenuItemWhenShown(ViewerCommands.ChooseFolder)
+    host.app.sigFrame += func|host = ref host, ref cancelled|(_)
+    {
+        if cancelled
+        {
+            return
+        }
+
+        for surface in host.app.surfaces
+        {
+            if surface.view() is FileDlg as picker
+            {
+                cancelled = true
+                Swag.require(picker.closeWithResult(Dialog.BtnCancel))
+                return
+            }
+        }
+    }
+
+    clickAddressOverflow(ref host, explorer)
+    host.app.sigFrame.clear()
+    Swag.require(host.autoHandled and cancelled)
+    Swag.require(window.isExploring() and window.explorer == explorer and not explorer.load.started)
+    Swag.require(explorer.locationText() == location and explorer.listingRevision == revision)
+    Swag.require(explorer.history.entries.count == history and explorer.shown.count == shown)
+    Swag.require(explorer.filter.text() == "txt" and window.searchBox.text() == "txt")
+}
+
+// The overflow's hidden parent uses the same navigation history as a visible breadcrumb.
+#test
+{
+    let root   = Testing.tempFilePath("scope-crumb-parent-", "")
+    let parent = Path.combine(root, "Parent folder")
+    let child  = Path.combine(parent, "Child folder")
+    expect Directory.create(child, recurse: true)
+    defer discard catch Directory.delete(root, recurse: true)
+    var host: Testing.HeadlessHost
+    host.setup(960, 640)
+    defer host.shutdown()
+    let window = ViewerWindow.create(ref host.surfaceWnd, createViewerPluginRegistry())
+    window.openExplorer(child)
+    let explorer = unwrap window.explorer
+    explorer.setMode(.Names)
+    waitMenuExplorer(ref host, window)
+    let breadcrumb = explorer.address.breadcrumb
+    breadcrumb.maxVisibleItems = 1
+    explorer.address.refreshPath()
+    window.applyLayout()
+
+    Swag.require(breadcrumb.items.count > 1)
+    var chosen: bool
+    host.app.sigFrame += func|host = ref host, ref chosen|(_)
+    {
+        if let menu = host.capturedPopupMenu() where not chosen
+        {
+            Swag.require(menu.items.count >= 4)
+            let item = unwrap menu.items[menu.items.count - 4]
+            Swag.require(item.name.text == "Parent folder")
+            chosen = true
+            Swag.require(host.clickPopupMenuItem(unwrap item.id))
+        }
+    }
+
+    clickAddressOverflow(ref host, explorer)
+    host.app.sigFrame.clear()
+    Swag.require(chosen)
+    waitMenuExplorer(ref host, window)
+    Swag.require(Path.equals(explorer.listing.path, parent) and explorer.history.canGoBack())
+    explorer.goBack()
+    waitMenuExplorer(ref host, window)
+    Swag.require(Path.equals(explorer.listing.path, child) and explorer.history.canGoForward())
 }
 
 // Context actions follow the clicked breadcrumb or entry in both listing presentations.

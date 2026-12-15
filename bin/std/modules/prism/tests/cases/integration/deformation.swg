@@ -279,7 +279,6 @@ func expectedPalettes(renderer: *const Prism.Renderer, world: *const Prism.Rende
     let readback = expect gpu.createBuffer(Prism.BufferDesc{size: size, usage: .CopyDest, memory: .Readback}, [])
     defer gpu.destroyBuffer(readback)
     var commands: Prism.CommandList
-    commands.declareExplicit()
     commands.barrier(Prism.Barrier.ofBuffer(frame.buffer, .AnyRead, .CopySource))
     commands.copyBuffer(frame.buffer, 0, readback, 0, size)
     commands.barrier(Prism.Barrier.ofBuffer(frame.buffer, .CopySource, .AnyRead))

@@ -11,9 +11,6 @@ enum CommandKind
     SetPipeline
     SetVertexBuffer
     SetIndexBuffer
-    SetUniforms
-    SetTexture
-    SetTargetTexture
     Draw
     DrawIndexed
     BeginTexturePass
@@ -52,7 +49,6 @@ struct Command
     dataSize:       u64
     clearColor:     Vector4
     clearDepth:     f32
-    sampler:        SamplerHandle
     level:          u32
     face:           u32
     keep:           bool     // Whether a pass keeps the content of its target instead of clearing it, or a build updates its structure.
@@ -77,15 +73,14 @@ struct Command
 //
 // Draws happen between [[Prism.CommandList.beginPass]], or [[Prism.CommandList.beginTexturePass]],
 // and [[Prism.CommandList.endPass]]; dispatches, copies and acceleration structure builds happen
-// outside passes. Uniform data and
-// push constants are copied when recorded, so the source may change afterwards. A list can be
-// submitted several times and recorded again after [[Prism.CommandList.clear]].
+// outside passes. Push constants are copied when recorded, so the source may change afterwards.
+// A list can be submitted several times and recorded again after [[Prism.CommandList.clear]].
 //
-// A list is tracked unless [[Prism.CommandList.declareExplicit]] was called: the device then moves
-// the resources the commands use into the states they need. An explicit list moves them itself
-// with [[Prism.CommandList.barrier]], and the device inserts nothing; see [[Prism.ResourceState]].
+// A list moves the resources it uses between states with [[Prism.CommandList.barrier]], both those
+// its commands name and those its shaders reach through the tables, and the device inserts no
+// barrier for them; see [[Prism.ResourceState]].
 //
-// One pass can span several consecutive explicit lists of one submission, so that parallel jobs
+// One pass can span several consecutive lists of one submission, so that parallel jobs
 // record and translate the parts of a pass of many draws. The list holding a part that another
 // list continues declares [[Prism.CommandList.declareSuspended]], the list continuing it
 // [[Prism.CommandList.declareResumed]]; a middle part declares both. Each part begins with the
@@ -97,10 +92,9 @@ struct Command
 struct CommandList
 {
     commands:    Array!{Command}
-    data:        Array!{u8}
+    data:        Array!{u8}              // Push constants of the `SetPushConstants` commands, which give their range.
     barrierData: Array!{Barrier}         // Barriers of the `Barrier` commands, which give their range.
     viewData:    Array!{TextureView}     // Color images of the texture passes that draw into several, which give their range.
-    explicit:    bool                    // Whether the recorder states every barrier.
     resumed:     bool                    // Whether the first pass of the list continues the last pass of the previous list.
     suspended:   bool                    // Whether the next list continues the last pass of the list.
     builds:      u32                     // Acceleration structure builds and updates, which a backend checks in list order with the barriers.
@@ -111,8 +105,8 @@ struct CommandList
 
 impl CommandList
 {
-    // Byte alignment of each uniform block in `data`, the largest offset alignment drivers ask for.
-    internal const UniformAlignment = 256_u64
+    // Byte alignment of the push constants in `data`: that of a `vec4`, so readers copy them whole.
+    internal const PushAlignment = 16_u64
 
     // Forgets every recorded command.
     mtd clear()
@@ -121,7 +115,6 @@ impl CommandList
         .data.clear()
         .barrierData.clear()
         .viewData.clear()
-        .explicit  = false
         .resumed   = false
         .suspended = false
         .builds    = 0
@@ -130,26 +123,16 @@ impl CommandList
         .statisticsIndex = 0
     }
 
-    // Declares that the list states every barrier its commands need, so the device adds none.
-    mtd declareExplicit()
-    {
-        .explicit = true
-    }
-
-    // Reports whether the list states its own barriers.
-    mtd const isExplicit()->bool => .explicit
-
     // Declares that the first pass of the list continues the last pass of the previous list of the
-    // submission, which declared [[Prism.CommandList.declareSuspended]]. The list is explicit, and
-    // its first pass begins with the same command as the pass it continues.
+    // submission, which declared [[Prism.CommandList.declareSuspended]]. Its first pass begins with
+    // the same command as the pass it continues.
     mtd declareResumed()
     {
         .resumed = true
     }
 
     // Declares that the next list of the submission, which declared
-    // [[Prism.CommandList.declareResumed]], continues the last pass of the list. The list is
-    // explicit.
+    // [[Prism.CommandList.declareResumed]], continues the last pass of the list.
     mtd declareSuspended()
     {
         .suspended = true
@@ -239,15 +222,6 @@ impl CommandList
         .commands.add(Command{kind: .SetIndexBuffer, buffer: buffer, indexFormat: format, offset: offset})
     }
 
-    // Copies `value` into uniform block `binding` of following draws.
-    //
-    // `T` must follow the std140 layout of the shader block.
-    mtd setUniforms!{T}(binding: u32, value: T)
-    {
-        let dataOffset = .copyData(cast(*const u8, ref value), #sizeof(T))
-        .commands.add(Command{kind: .SetUniforms, slot: binding, dataOffset: dataOffset, dataSize: #sizeof(T)})
-    }
-
     // Copies `value` into the push constants of following draws and dispatches.
     //
     // `T` is at most the `pushConstantBytes` of the pipeline, and follows the std430 layout of the
@@ -256,24 +230,6 @@ impl CommandList
     {
         let dataOffset = .copyData(cast(*const u8, ref value), #sizeof(T))
         .commands.add(Command{kind: .SetPushConstants, dataOffset: dataOffset, dataSize: #sizeof(T)})
-    }
-
-    // Binds `texture` to texture unit `unit` of following draws, read through `sampler`.
-    //
-    // The zero sampler reads the texture with its default state: trilinear filtering when it has
-    // mip levels, repeat wrapping for a 2D texture and clamping for a cube.
-    mtd setTexture(unit: u32, texture: TextureHandle, sampler: SamplerHandle = {})
-    {
-        .commands.add(Command{kind: .SetTexture, slot: unit, texture: texture, sampler: sampler})
-    }
-
-    // Binds the color image of `target` to texture unit `unit` of following draws.
-    //
-    // `target` must be sampled and must not be the target of the current pass. Its texels are
-    // read with `texelFetch` or sampled with linear filtering, clamped at the edges, without mips.
-    mtd setTexture(unit: u32, target: TargetHandle)
-    {
-        .commands.add(Command{kind: .SetTargetTexture, slot: unit, target: target})
     }
 
     // Draws `vertexCount` vertices as triangles, starting at vertex `first`.
@@ -471,10 +427,10 @@ impl CommandList
 
 private impl CommandList
 {
-    // Copies `size` bytes into `data` at the next uniform alignment, and returns their offset.
+    // Copies `size` bytes into `data` at the next push constant alignment, and returns their offset.
     mtd copyData(source: *const u8, size: u64)->u64
     {
-        let dataOffset = (.data.count + UniformAlignment - 1) & ~(UniformAlignment - 1)
+        let dataOffset = (.data.count + PushAlignment - 1) & ~(PushAlignment - 1)
         .data.resize(dataOffset + size)
         Memory.copy(.data.storage() + dataOffset, source, size)
         return dataOffset

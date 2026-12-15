@@ -200,6 +200,55 @@ struct JobFailure
     Swag.require(value == 7)
 }
 
+// A job hands the rest of its work to the thread that started the graph, without waiting: the
+// spawned caller jobs run there in the order of their edges, after the pool jobs they wait for,
+// and the successors of the job see them done.
+#test
+{
+    let callerId = Env.Process.currentThreadId()
+    var graph: Threading.TaskGraph
+    var order: [4] u32
+    var clock: AtomicValue!{u32}
+    let device = graph.addCaller(func|callerId, ref order, ref clock|(job)
+    {
+        let pool  = job.spawn(func|ref order, ref clock|(_) { order[0] = clock.add(1) })
+        let first = job.spawnCaller(func|callerId, ref order, ref clock|(_)
+        {
+            Swag.require(Env.Process.currentThreadId() == callerId)
+            order[1] = clock.add(1)
+        })
+        let second = job.spawnCaller(func|callerId, ref order, ref clock|(_)
+        {
+            Swag.require(Env.Process.currentThreadId() == callerId)
+            order[2] = clock.add(1)
+        })
+        job.graph().precede(pool, first)
+        job.graph().precede(first, second)
+    })
+    let after = graph.add(func|ref order, ref clock|(_) { order[3] = clock.add(1) })
+    graph.precede(device, after)
+    expect graph.run()
+    for index in 4
+    {
+        Swag.require(order[index] == index)
+    }
+}
+
+// A pool job can also spawn work for the thread that started the graph.
+#test
+{
+    let callerId = Env.Process.currentThreadId()
+    var graph: Threading.TaskGraph
+    var ran    = false
+    discard graph.addCaller(func(_) {})
+    discard graph.add(func|callerId, ref ran|(job)
+    {
+        discard job.spawnCaller(func|callerId, ref ran|(_) { ran = Env.Process.currentThreadId() == callerId })
+    })
+    expect graph.run()
+    Swag.require(ran)
+}
+
 // Cancelling skips pending caller work, and reset opens a new build.
 #test
 {

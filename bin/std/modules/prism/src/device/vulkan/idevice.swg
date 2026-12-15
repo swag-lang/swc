@@ -343,6 +343,11 @@ impl IDevice for VulkanDevice
         garbage.allocations.add(owned.depth.allocation)
         garbage.views.add(owned.depth.view)
         .discardLater(#move garbage)
+        if owned.samples
+        {
+            .discardLater(VulkanGarbage{tableKind: cast(u32, DescriptorKind.Texture) + 1, tableIndex: owned.samples})
+        }
+
         deref owned = {}
     }
 
@@ -455,11 +460,6 @@ impl IDevice for VulkanDevice
         for attribute in desc.attributes where attribute.slot >= MaxVertexSlots
         {
             fail Errors.BadParameterError{"vertex buffer slots must be below 8"}
-        }
-
-        if desc.uniformBlocks.count > VulkanLegacyBlocks or desc.samplers.count > VulkanLegacyUnits
-        {
-            fail Errors.BadParameterError{"a pipeline binds at most 32 uniform blocks and 32 samplers"}
         }
 
         var state          = try .pipelineState(desc)
@@ -670,7 +670,7 @@ impl IDevice for VulkanDevice
             fail Errors.BadParameterError{"a sampler descriptor names no sampler"}
         }
 
-        let owned = try .sampler(sampler, false)
+        let owned = try .sampler(sampler)
         let index = try .takeIndex(.Sampler)
         .writeSampler(index, owned)
         return {.Sampler, index}
@@ -781,19 +781,16 @@ impl IDevice for VulkanDevice
             }
         }
 
-        // Explicit lists read and write no record while they are translated, so several of them
-        // translate in parallel, each into a command buffer of its own lane, once they hold enough
-        // commands to pay for the jobs. A tracked list moves the record as it goes, so a
-        // submission that holds one translates in order.
-        var inParallel = desc.lists.count > 1
-        var commands   = 0_u64
+        // Lists read and write no record while they are translated, so several of them translate
+        // in parallel, each into a command buffer of its own lane, once they hold enough commands
+        // to pay for the jobs.
+        var commands = 0_u64
         for list in desc.lists
         {
-            inParallel = inParallel and list.isExplicit()
-            commands   += list.commands.count
+            commands += list.commands.count
         }
 
-        inParallel = inParallel and commands >= .parallelCommands
+        let inParallel = desc.lists.count > 1 and commands >= .parallelCommands
         var timings: [..] ListTiming = desc.timings
         let timed = timings.count != 0
         Swag.assert(not timed or desc.timings.count == desc.lists.count, "give one timing per submitted list")
@@ -806,11 +803,7 @@ impl IDevice for VulkanDevice
                 buffers.add(try .beginCommands(queue))
                 lanes.add(0)
                 var encoder = .encoder(list, queueIndex, buffers.back())
-                if encoder.explicit
-                {
-                    try .recordList(list)
-                }
-
+                try .recordList(list)
                 try encoder.run()
                 .addCounts(encoder.counts)
                 if timed
@@ -1146,13 +1139,6 @@ internal impl VulkanDevice
         {
             .vkd.vkDestroyPipeline(.device, variant.pipeline, null)
         }
-
-        if pipeline.layout != .bindless.layout
-        {
-            .vkd.vkDestroyPipelineLayout(.device, pipeline.layout, null)
-        }
-
-        .vkd.vkDestroyDescriptorSetLayout(.device, pipeline.legacyLayout, null)
     }
 }
 
@@ -1440,7 +1426,7 @@ internal impl VulkanDevice
             result.add(VulkanImageInfo{info, .VK_IMAGE_VIEW_TYPE_2D, .VK_IMAGE_ASPECT_COLOR_BIT})
             if samples > 1
             {
-                // A custom resolve samples the multisampled image of color image zero.
+                // A custom resolve reads the multisampled image of color image zero.
                 info.samples = cast(VkSampleCountFlagBits, samples)
                 info.usage   = .VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT
                 if index == 0 and desc.resolve.isValid()
@@ -1583,6 +1569,14 @@ internal impl VulkanDevice
         if not heap
         {
             try .settleImage(ref target.depth, .DepthWrite)
+        }
+
+        // A custom resolve reads the samples through the texture table, in the layout it moves
+        // them to while it draws.
+        if target.desc.resolve.isValid()
+        {
+            target.samples = try .takeIndex(.Texture)
+            .writeTextureIn(target.samples, target.msaa[0].view, .VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL)
         }
 
         target.live = true

@@ -282,6 +282,7 @@ struct ViewerWorkspace
     restored:            Array!{SavedScene}
     restoredTab:         u64
     restoreScan:         ViewerPrivacyScan
+    modelPreviews:       Viewers.Model.ThumbnailWorker
     saveAfterRestore:    bool
     startupFiles:        Array!{String}
     automation:          bool

@@ -72,7 +72,6 @@ using Core, Core.Math
     Memory.set(texels.bytes.buffer, 255, 16)
     expect ring.flush()
     var commands: CommandList
-    commands.declareExplicit()
     commands.barrier(Barrier.ofTexture(texture, .ShaderRead, .CopyDest))
     commands.copyBufferToTexture(texels.buffer, texels.offset, {texture})
     commands.barrier(Barrier.ofTexture(texture, .CopyDest, .ShaderRead))

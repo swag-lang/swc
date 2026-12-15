@@ -22,7 +22,7 @@ Keeping the recorder portable costs one linear translation per list. It buys rec
 the device and tests that read the recorded commands. If the translation ever shows in a profile, a backend can encode while the
 list records, behind the same recording methods.
 
-A pass of many draws spans several consecutive explicit lists of one submission, so that its
+A pass of many draws spans several consecutive lists of one submission, so that its
 recording and its translation spread over the workers instead of bounding the frame by its
 largest pass. The lists declare [[Prism.CommandList.declareSuspended]] and
 [[Prism.CommandList.declareResumed]]; each part begins the pass with the same command and ends it,
@@ -53,10 +53,11 @@ Every resource is in one [[Prism.ResourceState]] at a time. Textures rest in `Sh
 images of a target in `ColorTarget` and `DepthWrite`, buffers in `AnyRead`, and readback buffers
 in `CopyDest`.
 
-A list declared explicit with [[Prism.CommandList.declareExplicit]] moves its resources with
-[[Prism.CommandList.barrier]], and the device inserts nothing. Any other list is tracked: the
-device moves its resources from its own record of their states. Tracked lists are the adapter
-that keeps existing code running. The render graph records only explicit lists.
+A list moves its resources with [[Prism.CommandList.barrier]], and the device inserts nothing.
+The barriers cover what the commands name and what shaders reach through the tables alike, which
+a device could not see by reading the commands. Work recorded outside the render graph, such as
+the environment baker and the picking frame of [[Prism.Renderer]], states its barriers itself and
+leaves every resource in its resting state.
 
 The render graph computes the barriers. Each pass declares its usage of each resource. The graph
 derives the state the pass needs and emits a [[Prism.Barrier]] when:
@@ -70,6 +71,11 @@ A queue transfer is recorded twice: the release after the last pass of the old q
 acquisition before the next pass. The second submission also waits for the first. Imported
 resources leave the frame in the state they entered it in. Pooled targets keep their state from
 frame to frame, and their first barrier of a frame discards their content.
+
+The graph keeps one state per resource, not per level: a pass that writes the levels of a texture
+in several dispatches orders them itself with `ShaderWrite` to `ShaderWrite` barriers, and leaves
+the texture in the state the graph gave it. An imported resource first used on a queue other than
+graphics is treated as shared: the graph records no ownership transfer for it.
 
 When the graph aliases transients (`RenderSettings.aliasTransients`), a transient used on one
 queue is placed in a heap ([[Prism.IDevice.createHeap]], `placeBuffer`, `placeTexture`,
@@ -99,9 +105,10 @@ Shaders are GLSL 4.50 written against the Prism prelude, which the device insert
 - `PRISM_BUFFER(Block) { ... } PRISM_BUFFER_INSTANCE(name);` declares the storage buffer table,
   and `prismBuffer(name, index)` selects one entry;
 - `prismTexture3D(texture, sampler)` and `prismTextureArray(texture, sampler)` sample a 3D
-  texture and a 2D array, and `prismUTexture2D(texture)` is an `R32Uint` texture for
-  `texelFetch`; `prismTextures2D[index]` and its siblings are the raw arrays, for `texelFetch`
-  without a sampler.
+  texture and a 2D array, `prismUTexture2D(texture)` is an `R32Uint` texture for `texelFetch`,
+  and `prismTexture2DMS(texture)` a multisampled image for `texelFetch` and `textureSamples`;
+  `prismTextures2D[index]` and its siblings are the raw arrays, for `texelFetch` without a
+  sampler.
 
 A device with [[Prism.DeviceFeatures.storageTextures]] defines `PRISM_STORAGE_TEXTURES`:
 `PRISM_IMAGE(format, type, name);` declares the storage textures of one format and shape, as
@@ -111,11 +118,12 @@ with [[Prism.DeviceFeatures.rayQuery]] compiles every stage as GLSL 4.60 and def
 declares the acceleration structure table, indexed with a dynamically uniform index. A shader
 written for one of these features tests its macro, or is only created when the feature is there.
 
-Passes written before the tables still list uniform blocks and samplers in
-[[Prism.PipelineDesc]] and bind them per draw with [[Prism.CommandList.setUniforms]] and
-[[Prism.CommandList.setTexture]]. Their blocks, samplers and varyings may omit bindings and
-locations: the device gives them the bindings of the description by name. This path stays until
-the passes move to push constants and the tables (std.prism.029).
+Push constants and the tables are the only way a shader reads resources: a stage that declares
+any other uniform, sampler or buffer fails pipeline creation. Varyings may omit their locations:
+the device gives each fragment input the location of the vertex output of the same name. A
+multisampled target resolved by a pipeline of its own ([[Prism.TargetDesc.resolve]]) reads its
+samples through a texture table entry the device keeps for it, whose index it pushes as
+[[Prism.ResolveConstants]].
 
 ## Buffers and uploads
 

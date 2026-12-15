@@ -152,6 +152,9 @@ explore_OneSelected 1 sélectionné
 explore_OneSelectedSize 1 sélectionné, %
 explore_FreeSpace % libres
 explore_FolderEmpty vide
+explore_PreviewTooLarge trop lourd
+explore_PreviewLimit limite atteinte
+explore_PreviewError erreur
 size_Byte octet
 size_Bytes octets
 size_Kilo Ko

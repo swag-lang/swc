@@ -4,7 +4,7 @@
 binding module (`std/vulkan`: loader, instance and device tables, `PipelineLayout`) and the shader
 toolchain (`Vulkan.Shader`: compiler, cache, reflection, remap). Prism never parses SPIR-V and never
 writes a binding table by hand. The contract is described in `help/01-device-contract.md` and
-backlog entries std.prism.029 and std.prism.030. OpenGL was removed: there is no fallback.
+backlog entry std.prism.030. OpenGL was removed: there is no fallback.
 
 ## Files
 
@@ -44,15 +44,15 @@ backlog entries std.prism.029 and std.prism.030. OpenGL was removed: there is no
 - Prism shaders are GLSL 4.50. The device replaces the `#version` line with `#version 450`, or
   `#version 460` with ray queries, and the prelude of `pipelines.swg`: `PRISM_PUSH_CONSTANTS`,
   `prismTexture2D`, `prismTexture2DShadow`, `prismTextureCube`, `prismTexture3D`,
-  `prismTextureArray`, `prismUTexture2D`, `PRISM_BUFFER`, `PRISM_BUFFER_INSTANCE` and
+  `prismTextureArray`, `prismUTexture2D`, `prismTexture2DMS`, `PRISM_BUFFER`, `PRISM_BUFFER_INSTANCE` and
   `prismBuffer` reach the bindless tables. With
   storage textures the prelude adds `PRISM_STORAGE_TEXTURES`, `PRISM_IMAGE` and `prismImage`;
   with ray queries, `GL_EXT_ray_query`, `PRISM_RAY_QUERY` and `PRISM_ACCELERATION_STRUCTURES`. The
   prelude, and so every cache key, depends on these features.
-- Sources follow `Vulkan.Shader.Dialect.Implicit`: blocks, samplers and varyings may omit their bindings
-  and locations. Each stage is compiled on its own; `Vulkan.Shader.Remap` then gives the uniform blocks
-  and samplers a pipeline lists their bindings in set 1, and the fragment inputs the locations of
-  the vertex outputs of the same name.
+- Sources follow `Vulkan.Shader.Dialect.Implicit`: varyings may omit their locations. Each stage
+  is compiled on its own; `Vulkan.Shader.Remap` then gives the fragment inputs the locations of
+  the vertex outputs of the same name. A stage that declares a resource other than the tables
+  fails pipeline creation: shaders read push constants and the tables only.
 - SPIR-V is cooked by `Vulkan.Shader.Cache` on `Assets.Cook`: a stage is an asset keyed by its text, every
   file it includes, its defines, the target environment, the compiler and the device features in
   the prelude. The tiers are the local one, `<cacheDirectory>/shaders`; the baked set,
@@ -101,7 +101,11 @@ backlog entries std.prism.029 and std.prism.030. OpenGL was removed: there is no
   it after earlier work and before later work.
 - Targets: a color image, a multisampled color image when `samples > 1` (kept in
   `COLOR_ATTACHMENT_OPTIMAL`, resolved with the resolve attachment of `vkCmdBeginRendering`), and a
-  `D32_SFLOAT` depth image. Sample counts need not be contiguous (lavapipe offers 1 and 4).
+  `D32_SFLOAT` depth image. Sample counts need not be contiguous (lavapipe offers 1 and 4). A
+  target with a custom resolve owns a texture table entry of its multisampled color image zero,
+  written in `SHADER_READ_ONLY_OPTIMAL`; after the pass, the image moves to that layout, the
+  resolve pipeline draws a full-screen triangle with the entry's index pushed as
+  `ResolveConstants`, and the image returns to `COLOR_ATTACHMENT_OPTIMAL`.
 - `Depth32Float` textures are `D32_SFLOAT` images of the depth aspect, depth attachments when
   renderable, with no generated mip levels. `readTexture` returns their depth in red. A sampler
   with `compare` sets `compareEnable` with `VK_COMPARE_OP_LESS_OR_EQUAL`, for `sampler2DShadow`.
@@ -137,58 +141,53 @@ backlog entries std.prism.029 and std.prism.030. OpenGL was removed: there is no
 
 - Set 0, bound once per command buffer, from `PipelineLayout.create` over the reflection of the
   prelude probe:
-  - binding 0: `texture2D[]` and `textureCube[]` aliased, so one index names a texture of either
-    shape;
+  - binding 0: `texture2D[]`, `textureCube[]`, `texture3D[]`, `texture2DArray[]`,
+    `utexture2D[]` and `texture2DMS[]` aliased, so one index names a texture of any shape;
   - binding 1: `sampler[]`;
   - binding 2: storage buffers;
   - binding 3: `STORAGE_IMAGE[]`, with storage textures;
   - binding 4: `ACCELERATION_STRUCTURE_KHR[]`, with ray queries, written through
     `VkWriteDescriptorSetAccelerationStructureKHR`.
 - One push constant range of 128 bytes for every stage.
-- Index 0 of each table holds a null entry: an opaque black 2D texture, a black cube, a repeat
-  sampler and a zeroed 64 KiB buffer. Index 0 of the storage image and acceleration structure
-  tables stays unwritten.
-- A pipeline that lists uniform blocks or samplers adds set 1: block `i` at binding `i`, sampler
-  unit `u` at binding `32 + u`. `setUniforms` data is copied once per list into transient memory.
-  Uniform blocks are `UNIFORM_BUFFER_DYNAMIC` (up to `maxDescriptorSetUniformBuffersDynamic`):
-  their descriptors name the list's data and each bind gives their offsets. A transient set, from
-  pools recycled at retirement, is written only when a texture unit, the pipeline's set layout or
-  the size of a block changes; a draw that only moves its uniform data rebinds the same set with
-  other offsets. Unbound entries read the null resource of the reflected dimension. This set goes
-  away as the passes move to push constants and the tables (std.prism.029).
+- Index 0 of each table holds a null entry: an opaque black 2D texture, a repeat sampler and a
+  zeroed 64 KiB buffer. Index 0 of the storage image and acceleration structure tables stays
+  unwritten.
+- Every pipeline has this one layout: set 0 and the push constant range. No descriptor set is
+  written or bound per draw.
 
 ## Commands and synchronization
 
-- `submit`: each list of one submission is recorded into its own primary command buffer; they
-  are submitted together with `vkQueueSubmit2`, timeline waits for `desc.waits` and a signal of
-  the next value. When every list is explicit and they hold at least `ParallelEncodeCommands`
-  commands, the record of states first follows their barriers in list order (`recordList`), then
-  each list is translated by a job of the device task graph into a command buffer of its own
-  lane: one command pool per list index of a queue, the job resetting and beginning its buffer.
+- `submit`: each list of one submission is recorded into its own primary command buffer; they are
+  submitted together with `vkQueueSubmit2`, timeline waits for `desc.waits` and a signal of the
+  next value. The record of states first follows the barriers of the lists in list order
+  (`recordList`), which also checks and marks the acceleration structures they build; translating a
+  list then reads and writes no record. When the lists hold at least `ParallelEncodeCommands`
+  commands, each list is translated by a job of the device task graph into a command buffer of its
+  own lane: one command pool per list index of a queue, the job resetting and beginning its buffer.
   Jobs start with the list of the most commands, so the runners that take the last, short lists
   finish close together. When `desc.timings` is given, both paths write the start and end of the
-  translation of each list there, which the render graph uses to balance its parts.
-  The transient chunks, the legacy descriptor pools, pipeline variants and pass views are shared
-  under `encodeLock`. Only the last command buffer of a submission ends with the barrier that
-  makes its writes visible to the host.
+  translation of each list there, which the render graph uses to balance its parts. The transient
+  chunks, pipeline variants and pass views are shared under `encodeLock`. Only the last command
+  buffer of a submission ends with the barrier that makes its writes visible to the host.
 - Split passes: the begin command of the first pass of a resumed list gets
   `VK_RENDERING_RESUMING_BIT`, and that of the last pass of a suspended list
   `VK_RENDERING_SUSPENDING_BIT`; a resumed part of a multisampled pass skips the barrier that
   orders the writes of the multisampled images. `submit` checks that a suspended list is followed
-  by a resumed one and that both are explicit, and the encoder fails a barrier, dispatch, copy,
-  timestamp or other pass between two parts. The validation layers through 1.4.304 report the
-  list after a part that resumes and suspends as resuming nothing
-  (`VUID-VkSubmitInfo2-commandBuffer-06192`, the `vkQueueSubmit2` path updates its tracking
-  before checking it); the device drops that one report, whose rule `submit` checks itself.
+  by a resumed one, and the encoder fails a barrier, dispatch, copy, timestamp or other pass
+  between two parts. The validation layers through 1.4.304 report the list after a part that
+  resumes and suspends as resuming nothing (`VUID-VkSubmitInfo2-commandBuffer-06192`, the
+  `vkQueueSubmit2` path updates its tracking before checking it); the device drops that one report,
+  whose rule `submit` checks itself.
 - The encoder records a command only for a state that changes: the pipeline variant, each vertex
-  buffer binding, the index buffer, the legacy set and the push constants are compared with what
-  the command buffer has. `stats()` counts draws, binds and set writes, so tests check the
-  number of Vulkan calls per draw.
-- Explicit lists: each `Barrier` becomes a synchronization2 barrier; the old layout comes from
-  `before`, and a mismatch with the device's record counts in `stats().stateMismatches`.
-- Tracked lists: the device records the state of every subresource, scans each pass before
-  `vkCmdBeginRendering` for the reads inside it, inserts barriers, adds a global barrier after
-  each dispatch, and leaves every touched resource in its resting state.
+  buffer binding, the index buffer and the push constants are compared with what the command
+  buffer has. `stats()` counts draws, binds and push constant writes, so tests check the number
+  of Vulkan calls per draw.
+- Barriers: each `Barrier` becomes a synchronization2 barrier; the old layout comes from
+  `before`, and a mismatch with the device's record counts in `stats().stateMismatches`. The
+  device inserts no barrier of its own for a list, except on the multisampled images of a target,
+  which barriers do not name: one orders their writes from pass to pass, in a layout they keep,
+  and a custom resolve moves image zero to be sampled and back. Apart from them, only the host
+  barrier at the end of a submission is the device's.
 - Pipelines: variants keyed by color format, samples and depth, created eagerly when
   `AttachmentLayout.samples` is set and otherwise at the first draw (`stats().variantMisses`).
   Viewport, scissor and vertex strides are dynamic. A `VkPipelineCache` is saved to
@@ -207,13 +206,10 @@ backlog entries std.prism.029 and std.prism.030. OpenGL was removed: there is no
   `ACCELERATION_STRUCTURE_BUILD` with `SHADER_READ` (`AccelerationInput`),
   `ACCELERATION_STRUCTURE_WRITE` (`AccelerationWrite`), and `ACCELERATION_STRUCTURE_READ` at the
   build stage and the shader stages (`AccelerationRead`), as barriers on the structure's buffer.
-  A tracked list moves the inputs, orders a top level after earlier builds, and leaves every
-  structure in `AccelerationRead`.
 - Mipmaps are built with blits. Timestamps use `vkCmdWriteTimestamp2`, masked to the
   `timestampValidBits` of the graphics queue and scaled by `timestampPeriod`. A queue without
   valid bits fails the submission that writes one; a copy-only queue cannot reset queries.
 
 ## Not done yet
 
-- Reversed depth, and the move of the passes from set 1 to push constants and the tables.
-- `VK_KHR_push_descriptor` is in the bindings but unused: transient sets work everywhere.
+- Reversed depth.

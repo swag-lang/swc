@@ -2,6 +2,148 @@
 
 using Core, Gui, Pixel
 
+// Filtering during a completed decode discards its pending result. Clearing the filter can
+// request that item again and publish the failure under the right row.
+#test
+{
+    let picture = isolatedScopeFixture("svg/sample.svg", asName: "visible.svg")
+    defer discardIsolatedScopeFixture(picture)
+    let folder = unwrap Path.directoryName(picture)
+    expect File.writeAllText(Path.combine(folder, "broken.gltf"), "{")
+    var host: Testing.HeadlessHost
+    host.setup(960, 640)
+    defer host.shutdown()
+    let window = ViewerWindow.create(ref host.surfaceWnd, createViewerPluginRegistry())
+    window.onlineMovies = false
+    window.onlineMusic  = false
+    window.openExplorer(folder)
+    let explorer = unwrap window.explorer
+    explorer.setMode(.Names)
+    completeExplorer(ref host, explorer)
+    explorer.setMode(.Medium)
+    window.applyLayout()
+    explorer.requestPreview()
+    let slot = explorer.previewSlot(0)
+    Swag.require(slot != Swag.U64.Max)
+    let hidden = explorer.previews[slot]
+    hidden.task.wait()
+    Swag.require(hidden.started and hidden.failure == .Error)
+
+    explorer.filter.setText("visible")
+    Swag.require(explorer.shown.count == 1 and explorer.shown[0] == 1)
+    Swag.require(explorer.previewSlot(0) == Swag.U64.Max)
+    host.pump()
+    Swag.require(not explorer.entries[0].attempted and explorer.entries[0].previewFailure == .None)
+
+    explorer.filter.setText("")
+    for 8
+    {
+        for preview in explorer.previews where preview.started
+        {
+            preview.task.wait()
+        }
+
+        host.pump()
+        if explorer.entries[0].previewFailure == .Error and explorer.entries[1].texture.isValid()
+        {
+            break
+        }
+    }
+
+    Swag.require(explorer.entries[0].previewFailure == .Error and not explorer.entries[0].texture.isValid())
+    Swag.require(explorer.cached.count == 1 and explorer.cached[0] == 1)
+}
+
+// The shared model executor can finish work for one pane after the other pane goes to Places.
+#test
+{
+    if Swag.jit()
+    {
+        return
+    }
+
+    let root  = Testing.tempFilePath("scope-two-model-folders-", "")
+    let left  = Path.combine(root, "left")
+    let right = Path.combine(root, "right")
+    expect Directory.create(left, recurse: true)
+    expect Directory.create(right)
+    defer discard catch Directory.delete(root, recurse: true)
+    expect File.writeAllText(Path.combine(left, "left.gltf"), "{")
+    expect File.writeAllText(Path.combine(right, "right.gltf"), "{")
+
+    var release: Sync.Event
+    release.init(manual: true)
+    var held: Swag.Task
+    var host: Testing.HeadlessHost
+    let workspace = testWorkspace(ref host)
+    defer host.shutdown()
+    workspace.modelPreviews.executor.start(.Background)
+    held.submit(func|gate = ref release|() { gate.wait() }, executor: ref workspace.modelPreviews.executor)
+    defer release.signal()
+
+    workspace.openScene([left, right], .SideBySide, manual: true)
+    openViews(ref host, workspace)
+    let scene = unwrap workspace.scene()
+    let first = unwrap scene.views[0].document
+    let second = unwrap scene.views[1].document
+    let departed = unwrap first.explorer
+    let remaining = unwrap second.explorer
+    for explorer in [departed, remaining]
+    {
+        explorer.setMode(.Medium)
+        completeExplorer(ref host, explorer)
+        explorer.window.applyLayout()
+        explorer.requestPreview()
+        Swag.require(explorer.entries.count == 1 and explorer.previewSlot(0) != Swag.U64.Max)
+    }
+
+    let outgoing = departed.previews[departed.previewSlot(0)]
+    let incoming = remaining.previews[remaining.previewSlot(0)]
+    first.sendCommandEvent(ViewerCommands.Places)
+    Swag.require(first.home.isLocallyVisible() and second.isExploring())
+    Swag.require(outgoing.task.isCancelled() and not incoming.task.isCancelled())
+
+    release.signal()
+    held.wait()
+    outgoing.task.wait()
+    incoming.task.wait()
+    host.pump()
+    Swag.require(departed.entries[0].previewFailure == .None and not departed.entries[0].attempted)
+    Swag.require(remaining.entries[0].name == "right.gltf" and remaining.entries[0].previewFailure == .Error)
+}
+
+// Changing thumbnail settings while an archive member is being extracted preserves the
+// explicit open action and its logical path.
+#test
+{
+    let archive = scopeTestFixturePath("zip/archive.zip")
+    var host: Testing.HeadlessHost
+    host.setup(960, 640)
+    defer host.shutdown()
+    let window = ViewerWindow.create(ref host.surfaceWnd, createViewerPluginRegistry())
+    window.onlineMovies = false
+    window.openExplorer(archive)
+    let explorer = unwrap window.explorer
+    explorer.setMode(.Names)
+    explorer.navigate(archive, "docs/")
+    completeExplorer(ref host, explorer)
+    Swag.require(explorer.entries.count == 1 and explorer.entries[0].name == "readme.txt")
+
+    explorer.refreshPreviewSettings()
+    explorer.activate(0)
+    let preview = explorer.previews[0]
+    preview.task.wait()
+    Swag.require(preview.started and preview.opening and not preview.temporary.isEmpty())
+    let generation = explorer.generation
+    window.sendCommandEvent(ViewerCommands.OnlineMovies)
+    Swag.require(explorer.generation != generation and not preview.task.isCancelled())
+
+    host.pump()
+    completeQueuedViewerFile(ref host, window)
+    Swag.require(window.currentView != null and window.isArchivePreview())
+    Swag.require(Utf8.endsWith(explorer.logicalPath(window.currentFile), "/docs/readme.txt"))
+}
+
 // Scheduling sends identified releases straight to artwork and ordinary clips to local frames.
 #test
 {
@@ -116,6 +258,143 @@ using Core, Gui, Pixel
     let window   = ViewerWindow.create(ref host.surfaceWnd, createViewerPluginRegistry())
     let explorer = Explorer.create(window.documentPanel, window)
     Swag.require(explorer.previews.count == 1)
+}
+
+// Models queue behind the workspace's 3D worker while ordinary thumbnails still publish.
+// Leaving for Places cancels the queued work before it can touch the departed listing.
+#test
+{
+    if Swag.jit()
+    {
+        return
+    }
+
+    let picture = isolatedScopeFixture("svg/sample.svg")
+    defer discardIsolatedScopeFixture(picture)
+    let folder = unwrap Path.directoryName(picture)
+    for name in ["first.gltf", "second.gltf"]
+    {
+        discard expect File.writeAllText(Path.combine(folder, name), "{")
+    }
+
+    var release: Sync.Event
+    release.init(manual: true)
+    var held: Swag.Task
+    var host: Testing.HeadlessHost
+    host.setup(960, 640)
+    defer host.shutdown()
+    let workspace = ViewerWorkspace.create(ref host.surfaceWnd, createViewerPluginRegistry())
+    let window    = workspace.primary
+    workspace.modelPreviews.executor.start(.Background)
+    held.submit(func|gate = ref release|() { gate.wait() }, executor: ref workspace.modelPreviews.executor)
+    defer release.signal()
+
+    window.openExplorer(folder)
+    let explorer = unwrap window.explorer
+    explorer.setMode(.Medium)
+    completeExplorer(ref host, explorer)
+    window.applyLayout()
+    explorer.requestPreview()
+
+    let deadline = Time.monotonicMilliseconds() + 5_000
+    while explorer.cached.isEmpty() and Time.monotonicMilliseconds() < deadline
+    {
+        host.pump()
+        Threading.Thread.sleep(1_ms)
+    }
+
+    Swag.require(explorer.entries.count == 3 and explorer.cached.count == 1)
+    Swag.require(Path.equals(explorer.entries[explorer.cached[0]].path, picture))
+    var queued = 0
+    for preview in explorer.previews where preview.started
+    {
+        Swag.require(not preview.isDone() and Path.hasExtension(preview.path, ".gltf"))
+        queued += 1
+    }
+
+    Swag.require(queued == 2)
+    window.sendCommandEvent(ViewerCommands.Places)
+    Swag.require(window.home.isLocallyVisible() and not window.isExploring())
+    for preview in explorer.previews where preview.started
+    {
+        Swag.require(preview.task.isCancelled())
+    }
+
+    release.signal()
+    held.wait()
+    for preview in explorer.previews where preview.started
+    {
+        preview.task.wait()
+    }
+
+    host.pump()
+    for ref entry in explorer.entries where Path.hasExtension(entry.path, ".gltf")
+    {
+        Swag.require(not entry.attempted and not entry.texture.isValid())
+    }
+}
+
+// Failure reasons reach their tiles, survive caching and are translated at paint time.
+#test
+{
+    let folder = Testing.tempFilePath("scope-thumbnail-failures-", "")
+    expect Directory.create(folder)
+    defer discard catch Directory.delete(folder, recurse: true)
+    discard expect File.writeAllText(Path.combine(folder, "broken.gltf"), "{")
+    var large = String.from("{\"asset\":{\"version\":\"2.0\"},\"nodes\":[{}")
+    for 2048
+    {
+        large += ",{}"
+    }
+
+    large += "]}"
+    discard expect File.writeAllText(Path.combine(folder, "large.gltf"), large)
+
+    var host: Testing.HeadlessHost
+    host.setup(800, 560)
+    defer host.shutdown()
+    registerAppStrings(ref host.app.resources)
+    expect host.app.setLanguage(ReferenceLanguage)
+    defer expect host.app.setLanguage(ReferenceLanguage)
+    let window = ViewerWindow.create(ref host.surfaceWnd, createViewerPluginRegistry())
+    window.onlineMovies = false
+    window.onlineMusic  = false
+    window.openExplorer(folder)
+    let explorer = unwrap window.explorer
+    explorer.setMode(.Medium)
+    completeExplorer(ref host, explorer)
+    window.applyLayout()
+    explorer.requestPreview()
+    for preview in explorer.previews where preview.started
+    {
+        preview.task.wait()
+    }
+
+    host.pump()
+    Swag.require(explorer.entries.count == 2)
+    for ref entry in explorer.entries
+    {
+        let expected = entry.name == "large.gltf" ? ThumbnailFailure.TooLarge : .Error
+        Swag.require(entry.previewFailure == expected and not entry.texture.isValid(), entry.name.toString())
+        let key    = expect ThumbnailCache.key(entry.path, settings: ThumbnailSettings.cacheIdentity("", entry.path))
+        let cached = ThumbnailCache.read(key)
+        Swag.require(cachedThumbnailFailure(ref cached) == expected)
+
+        var datum, quote: String
+        let specimen = explorer.grid.specimen(entry, ref datum, ref quote)
+        Swag.require(specimen.kind == .Model and specimen.faded)
+        Swag.require(specimen.remark == (expected == .TooLarge ? "too large" : "error"))
+    }
+
+    expect host.app.setLanguage("fr")
+    for ref entry in explorer.entries
+    {
+        var datum, quote: String
+        let specimen = explorer.grid.specimen(entry, ref datum, ref quote)
+        Swag.require(specimen.remark == (entry.previewFailure == .TooLarge ? "trop lourd" : "erreur"), specimen.remark)
+        let key = expect ThumbnailCache.key(entry.path, settings: ThumbnailSettings.cacheIdentity("", entry.path))
+        discard expect File.delete(key)
+    }
 }
 
 // Cache clearing waits for old previews and disables duplicate requests until cleanup finishes.

@@ -148,6 +148,14 @@ func submitList(device: Prism.IDevice, commands: *const Prism.CommandList)->Pris
     return try device.submit(Prism.SubmitDesc{lists: lists})
 }
 
+// Records the barriers that order a pass over `target` after an earlier pass over it, which keeps
+// what that pass drew.
+func orderPasses(commands: *Prism.CommandList, target: Prism.TargetHandle)
+{
+    commands.barriers([Prism.Barrier.ofTarget(target, .Color, .ColorTarget, .ColorTarget),
+                       Prism.Barrier.ofTarget(target, .Depth, .DepthWrite, .DepthWrite)])
+}
+
 // Reports whether submitting `commands` to `device` fails.
 func failsToSubmit(device: Prism.IDevice, commands: *const Prism.CommandList)->bool
 {
@@ -268,7 +276,6 @@ func readFloats(gpu: Prism.IDevice, buffer: Prism.BufferHandle, offset, count: u
     defer gpu.destroyBuffer(readback)
 
     var commands: Prism.CommandList
-    commands.declareExplicit()
     commands.barrier(Prism.Barrier.ofBuffer(buffer, .AnyRead, .CopySource))
     commands.copyBuffer(buffer, offset, readback, 0, size)
     commands.barrier(Prism.Barrier.ofBuffer(buffer, .CopySource, .AnyRead))

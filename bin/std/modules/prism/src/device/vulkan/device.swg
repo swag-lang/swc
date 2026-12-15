@@ -11,7 +11,7 @@ internal const MaxPushConstantBytes = 128_u32
 // Largest bindless table, whatever the driver allows: the descriptor pool holds every entry.
 internal const MaxTableEntries = 16384_u32
 
-// Commands a submission of explicit lists holds at least before its lists translate as parallel
+// Commands a submission of several lists holds at least before its lists translate as parallel
 // jobs: below, starting the jobs costs more than they save.
 internal const ParallelEncodeCommands = 1024_u64
 
@@ -52,7 +52,7 @@ struct VulkanDeviceStats
     {
         validationMessages: u32     // Warnings and errors the validation layer reported.
         variantMisses:      u32     // Pipelines specialized at their first draw for formats they did not state.
-        stateMismatches:    u32     // Explicit barriers whose `before` state differs from the device's record.
+        stateMismatches:    u32     // Barriers whose `before` state differs from the device's record.
         allocatedBytes:     u64     // Bytes of device memory allocated from the driver.
         usedBytes:          u64     // Bytes of that memory given to resources.
         retiringBytes:      u64     // Of `usedBytes`, bytes awaiting queued GPU work before reclamation.
@@ -65,8 +65,6 @@ struct VulkanDeviceStats
         pipelineBinds:      u64     // `vkCmdBindPipeline` calls.
         vertexBufferBinds:  u64     // `vkCmdBindVertexBuffers2` calls.
         indexBufferBinds:   u64     // `vkCmdBindIndexBuffer` calls.
-        setBinds:           u64     // `vkCmdBindDescriptorSets` calls of legacy sets.
-        setWrites:          u64     // Legacy descriptor sets allocated and written.
         pushConstantWrites: u64     // `vkCmdPushConstants` calls.
         parallelLists:      u64     // Lists translated as parallel jobs, each in its own command pool.
 
@@ -101,8 +99,7 @@ struct GpuMemoryBudgetError
 // reports what it found. Shaders arrive as GLSL 4.50 written against the Prism prelude. Their
 // SPIR-V is a cooked asset ([[Vulkan.Shader.Cache]]): the device finds it in its tiers (the local one under
 // `cacheDirectory`, the baked set shipped with the program, a shared one), and otherwise compiles
-// it with shaderc when the library is installed; it then gives the uniform blocks and samplers of
-// [[Prism.PipelineDesc]] their bindings by name. A pipeline whose shaders no tier holds and that
+// it with shaderc when the library is installed. A pipeline whose shaders no tier holds and that
 // names fallback shaders found in a tier is created from them at once, while its own shaders cook
 // on a thread of the device; a later submission swaps the cooked pipeline in, its compilation
 // done off the frame (unless `shaderFallbacks` is off). Clip depth runs from -1 to 1, as the
@@ -110,12 +107,11 @@ struct GpuMemoryBudgetError
 //
 // Memory comes from a sub-allocator of 64 MiB blocks. Each submission records each list into its
 // own command buffer, recording a command only for a state that changes, and signals the timeline
-// semaphore of its queue; tickets are timeline values. Explicit lists translate their barriers to
-// synchronization2 barriers and nothing else; tracked lists get the barriers the device derives
-// from its record of resource states, and leave every resource they touched in its resting state.
-// When a submission holds several lists and every one is explicit, the device first moves its
-// record through their barriers in list order, then translates the lists as parallel jobs of a
-// parallel jobs, each into a command buffer of its own command pool.
+// semaphore of its queue; tickets are timeline values. Lists translate their barriers to
+// synchronization2 barriers, and the device adds none for what their commands use. It first moves
+// its record of resource states through the barriers of a submission in list order; a submission
+// of several lists then translates them as parallel jobs, each into a command buffer of its own
+// command pool.
 struct VulkanDevice
 {
     loader:               *const Loader     // The loader of the process.
@@ -176,19 +172,15 @@ struct VulkanDevice
     tableFree:    [DescriptorTableCount] Array!{u32}     // Released indices of each table.
     pushStages:   VkShaderStageFlags                     // Stages of the push constant range of every layout.
 
-    // Resources behind the null entries and the default bindings of legacy draws.
+    // Resources behind the null entries of the tables.
     null2D:         VulkanImage
-    nullCube:       VulkanImage
     nullBuffer:     VkBuffer
     nullAllocation: VulkanAllocation
-    nullRange:      u64           // Bytes of the null buffer a uniform block reads.
-    repeatSampler:  VkSampler     // Default sampling of a 2D texture.
-    clampSampler:   VkSampler     // Default sampling of a cube or a target.
+    repeatSampler:  VkSampler
 
     // Work recorded outside lists, such as initial uploads, submitted before the next submission.
     uploads:         VkCommandBuffer
     chunks:          Array!{VulkanChunk}
-    descriptorPools: Array!{VulkanDescriptorPool}
     garbage:         Array!{VulkanGarbage}
     readback:        VulkanChunk     // Host buffer of readTarget and readTexture.
 
@@ -914,17 +906,10 @@ internal impl VulkanDevice
 
         .vkd.vkDestroyBuffer(.device, .readback.buffer, null)
         .memory.free(.readback.allocation)
-        for pool in .descriptorPools
-        {
-            .vkd.vkDestroyDescriptorPool(.device, pool.pool, null)
-        }
-
         .destroyImage(ref .null2D)
-        .destroyImage(ref .nullCube)
         .vkd.vkDestroyBuffer(.device, .nullBuffer, null)
         .memory.free(.nullAllocation)
         .vkd.vkDestroySampler(.device, .repeatSampler, null)
-        .vkd.vkDestroySampler(.device, .clampSampler, null)
         .vkd.vkDestroyDescriptorPool(.device, .bindlessPool, null)
         .bindless.destroy(.vkd, .device)
         if .pipelineCache != cast(VkPipelineCache, 0)

@@ -425,6 +425,7 @@ struct Renderer
     defaultMaterial:                     u32
     streamingProxyBound:                 f32  = -1
     probeSceneBounds:                    Bounds
+    probeRayQueries:                     bool
     defaultEntry:                        Descriptor                  // Sampler table entry of `defaultSampler`.
     materialBuffers:                     [2] ElementArray            // `materialTable` on the GPU, read by the forward shaders, by table slot.
     materialsDirty:                      [2] DirtyRecords            // Records of `materialTable` that each of `materialBuffers` does not hold yet.
@@ -1352,9 +1353,9 @@ impl Renderer
         .meshFirst.add(cast(u32, .primitives.count))
         try .deformation.addSkins(.device, scene)
 
-        // Build hardware structures for emissive lighting, traced reflections or local visibility
-        // on alpha-blended surfaces. Their probe rays use the same structure.
-        // Probe tracing can use the scene's GPU BVH when those structures are absent.
+        // Only explicit traced lighting selects ray queries for the probes. A blended
+        // material can still request hardware visibility without changing diffuse GI
+        // throughout the scene, even for an off-camera or fully transparent surface.
         let probesSupported      = GlobalIllumination.isSupported(.device)
         let reflectionsSupported = TracedReflections.supports(features)
         var blended              = false
@@ -1370,6 +1371,7 @@ impl Renderer
         var hardware   = false
         var proxyBound = -1_f32
         .probeSceneBounds = {}
+        .probeRayQueries  = false
         if RayScene.isSupported(.device)
         {
             for index in viewSettings.count + 1
@@ -1381,11 +1383,10 @@ impl Renderer
                                    settings.screenSpace.enabled and
                                    settings.screenSpace.occlusion.enabled and
                                    settings.screenSpace.occlusion.radius > 0
-                let usesHardware = settings.emissiveLights or
-                                   (settings.tracedReflections.enabled and reflectionsSupported) or
-                                   blendShadows
-                hardware = hardware or usesHardware
-                if usesHardware or usesProbes
+                let tracedLighting = settings.emissiveLights or (settings.tracedReflections.enabled and reflectionsSupported)
+                .probeRayQueries = .probeRayQueries or tracedLighting
+                hardware = hardware or tracedLighting or blendShadows
+                if tracedLighting or usesProbes
                 {
                     let probes = settings.globalIllumination
                     if usesProbes and probes.probeSpacing <= 0 and .probeSceneBounds.isEmpty()
@@ -1518,13 +1519,21 @@ impl Renderer
             .addMaterial(scene, material, firstImage, firstSampler)
         }
 
+        .appendStreamedMeshes(scene, firstMaterial, scene.materials.count, source)
+    }
+
+    // Pack meshes use the new materials of the pack. HLOD regions bind to the
+    // original scene's material slots and read ordinary file ranges.
+    internal mtd appendStreamedMeshes(scene: *const Scene, firstMaterial: u32, materialCount: u64, source: maybe Streaming.ISource)
+    {
+        let firstPrimitive = cast(u32, .primitives.count)
         discard .meshFirst.popBack()
         for mesh in scene.meshes
         {
             .meshFirst.add(cast(u32, .primitives.count))
             for primitive in mesh.primitives
             {
-                let material = primitive.material < scene.materials.count ? firstMaterial + primitive.material : .defaultMaterial
+                let material = primitive.material < materialCount ? firstMaterial + primitive.material : .defaultMaterial
                 .primitives.add(GpuPrimitive{material: material, center: primitive.bounds().center()})
                 .primitives.backPtr().pipelines = Unresolved
                 .deformation.primitives.add({})
@@ -2398,6 +2407,7 @@ impl Renderer
         let slotting = profiler.beginJob("draw slots")
         try .writeDrawSlots(slot, prepared.shadowViews)
         try .prepareCulledDraws(world, cameraFrame, slot, screenSpace)
+        try .prepareShadowCulledDraws(world, slot, shadowViews)
         profiler.endJob(slotting)
         if .lighting and not neutral
         {
@@ -2514,7 +2524,7 @@ impl Renderer
             let view = ref .shadows.views[index]
             var shadowFrame = frame
             shadowFrame.viewProjection = view.viewProjection
-            shadowPasses.add(ShadowPass{renderer: me, world: world, keys: view.keys.toSlice(), slots: view.keySlots, tile: view.tile, frame: shadowFrame})
+            shadowPasses.add(ShadowPass{renderer: me, world: world, keys: view.keys.toSlice(), slots: view.keySlots, tile: view.tile, frame: shadowFrame, culled: .viewState.shadowCulling.drawsOf(index)})
         }
 
         let filterPasses = ref passes.filterPasses
@@ -2611,11 +2621,13 @@ impl Renderer
                     }
                 }
 
+                let shadowCulled = me.declareShadowCulling(graph, recorders)
                 for ref pass in shadowPasses
                 {
                     pass.atlas = atlas
                     let shadow = .addPass("shadow")
                     readViewTextures(graph, shadow, inputs.toSlice())
+                    readCulledDraws(graph, shadow, shadowCulled)
                     .use(shadow, atlas, .DepthTarget)
                     .splitPass(shadow, pass.itemCount())
                     recorders.add(pass)
@@ -4848,11 +4860,14 @@ private impl Renderer
                         prepared.shadowViews = renderer.shadows.viewCount
                     }
                 })
-                let cull = jobs.pool(func|renderer, profiler, world, prepared|(job)
+                // The GPU culls the casters of the primitives it culls for the camera.
+                let onGpu = .cullFilter(ref request.settings, picking).active and request.settings.gpuShadowCulling
+                let cull  = jobs.pool(func|renderer, profiler, world, prepared, onGpu|(job)
                 {
+                    let casters = renderer.viewState.shadowCulling.select(renderer, world, onGpu)
                     if prepared.shadowViews
                     {
-                        renderer.shadows.cull(world, job, profiler, prepared.lightsJob)
+                        renderer.shadows.cull(world, job, profiler, prepared.lightsJob, casters)
                     }
                 })
                 jobs.precede(grid, plan)
@@ -5268,7 +5283,7 @@ private impl Renderer
             try .prepareTracedFrame(world, traced, toLight)
         }
 
-        try .globalIllumination.prepareTrace(.device, ref .rayScene)
+        try .globalIllumination.prepareTrace(.device, ref .rayScene, .probeRayQueries)
         try .globalIllumination.writeConstants(.device)
         return true
     }

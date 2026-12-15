@@ -300,3 +300,245 @@ pack reads and graphics pipeline creation are outside the measurement.
   for ramps, 3.10 versus 4.03 ms for steps of 71 modulo 256 and 5.48
   versus 8.91 ms for ramps with one forced 255. All four fingerprints
   matched. Without the inner table the last case was slightly slower.
+
+## Page groups with distinct positions
+
+- If all local vertices are the first source vertex at their position, they
+  have distinct positions. Skip the second position hash table in those
+  groups. Keep the general weld for any other group. Reserve the local
+  arrays from the triangle count and the output indices from each cut.
+- The full wave hierarchy took 240.76 versus 244.74 ms (60 runs each in
+  one executable, alternating in ABBA order across three invocations).
+  The new version won 23 of 30 four-run comparisons by total time. This
+  is a small gain. The hierarchy hash remained `4591214228383587171`
+  and separate runs also matched the classic and page pack hashes.
+- A locked icosphere test compares two successive reductions with the
+  general path, checking the exact triangle sequence and reported error.
+
+## Triangle adjacency offsets
+
+- Compute each row's write cursor and the next row's offset in a single
+  prefix scan. Fill the rows in index order. A regression test checks
+  empty rows, duplicate positions, a rejected triangle and incident order.
+- On the waves, building adjacency took 3.50 versus 3.70 ms initially,
+  1.72 versus 1.80 ms after one reduction and 0.89 versus 0.93 ms after
+  two. These are medians of 20 runs per version per level in ABBA order.
+  The new version won 27 of 30 four-run groups. Offsets and triangles
+  had identical hashes at every level. Using shifted offsets as cursors
+  instead slowed the initial build and was discarded.
+
+## Parallel candidates away from seams
+
+- Once locked vertices are excluded, a position without a wedge only
+  needs a comparison against the source vertex. Keep both seam checks
+  for paired vertices. The seam stress test now checks exact targets at
+  the split and the use of the correct copy by a neighbouring vertex.
+- Parallel candidate construction on the waves took 2.19 versus 2.82 ms,
+  1.99 versus 2.52 ms and 1.71 versus 1.97 ms on the first three levels
+  (20-run medians per version, ABBA order). All 30 four-run comparisons
+  favoured the shortcut. Candidate and mesh fingerprints matched.
+
+## Parallel emission of directed edges
+
+- Count candidates within each 1,024-vertex run as workers finish their
+  rows. Prefix sums across runs give workers disjoint ranges for emission
+  in source order. This costs eight bytes per run. A sphere with 2,048
+  unused vertices tests empty runs and the complete remapped edge order.
+- On the same three wave levels the parallel candidate stage took 1.91
+  versus 2.27 ms, 1.65 versus 1.81 ms and 1.23 versus 1.58 ms. Medians
+  cover 20 runs each in ABBA order. 29 of 30 four-run comparisons improved,
+  with matching candidate and mesh hashes.
+
+## Triangle orientation checks
+
+- Reject triangles containing the destination from the orientation check
+  before loading positions. Use the three corners directly, preserving
+  both cross products' order. A concave fan covers flipped and flattened
+  triangles at all three rotations of the indices.
+- Checking every thirteenth directed candidate on the first three wave
+  levels took 13.17 versus 15.31 ms, 6.54 versus 7.61 ms and 3.60 versus
+  4.01 ms (12-run medians in ABBA order). These timings isolate the check,
+  including candidates the full pass may skip. The decision arrays and
+  all three mesh outputs retained their hashes.
+
+## Stable parallel sorting of large mesh key arrays
+
+- From 131,072 keys, count each byte in independent runs of 32,768 keys
+  and compute output ranges by byte then run. Each pass preserves the
+  input order of equal digits. Extra memory is 2 KiB per run. Smaller
+  arrays retain the serial sort. Stress coverage compares to a full sort
+  on both sides of the threshold with repeated codes and reused scratch.
+- Sorting 955,206, 475,425 and 235,835 wave collapse keys took 3.57, 1.80
+  and 1.13 ms versus 6.95, 3.22 and 1.67 ms (12-run medians in ABBA
+  order). All 18 four-run comparisons improved. The three sorted-key
+  hashes and all three wave cook hashes matched.
+
+## Compact first-position lookup
+
+- Use a half-full or sparser table of one-based vertex IDs. Check the
+  original coordinates on collisions. A regression test forces a collision
+  with vertex zero and checks two- and three-vertex groups. Signed zeros
+  remain distinct for simplification and merge for page ownership.
+- On 160,801 wave vertices, grouping for simplification took 5.97 versus
+  7.77 ms. The first half and quarter of the vertices took 2.69 versus
+  3.14 ms and 1.13 versus 1.47 ms (12-run medians per version). Page
+  ownership took 6.25 versus 10.92 ms (20-run medians). All comparisons
+  used ABBA order and retained the same representative and mesh hashes.
+
+## Combined wave check through 19d6f8f867
+
+The previous six changes were measured together against the mesh sources
+from `d3afb59c42` on native Linux Release. The other sources were held
+fixed. The run order was ten updated, 21 baseline, then eleven updated.
+Each of the 42 runs executed the 320,000-triangle mesh cook test once.
+
+| Median elapsed time | Baseline | Updated |
+| --- | ---: | ---: |
+| Eight classic levels | 330.40 ms | 306.69 ms |
+| Hierarchy of 3,375 clusters | 244.88 ms | 239.18 ms |
+| Both stages together | 575.23 ms | 558.45 ms |
+| Page packing | 56.56 ms | 64.91 ms |
+| All three stages together | 645.39 ms | 647.57 ms |
+
+Totals are medians of per-run sums. Packing code was unchanged and its
+interquartile range was 42.91–93.77 ms before and 49.97–108.87 ms after.
+The full timings do not establish a gain including packing. All runs
+produced classic hash `11569696828371942464`, hierarchy hash
+`4591214228383587171` and pack hash `7563025500078820168`. The final
+focused suites passed 53 Prism, 18 Pixel and 51 Assets tests.
+
+## Parallel page copies
+
+- Copy independent page resources in parallel, then register their names
+  in input order. A regression test compares the entire pack with serial
+  adds across overlapping slices, empty resources, duplicate names and
+  reused input storage. Existing callers of the single-resource API keep
+  their copy and replacement semantics.
+- With the wave hierarchy held fixed, 90 packs per version across three
+  ABBA series took 3.92 versus 7.35 ms to add the pages and 32.71 versus
+  35.63 ms including finish (medians, native Linux Release). The updated
+  path won 42 of 45 four-run comparisons for page copies and 37 of 45 for
+  both stages. All 180 packs hashed to `7563025500078820168`. These
+  repeated measurements do not predict first-use allocation costs.
+- Reusing Zstandard scratch across eight chunks saved less than 1 ms in
+  two separate series, with inconsistent wins. That experiment was dropped.
+
+## Parallel payload assembly
+
+- At 32 chunks and above, each worker fills its chunk and the preceding
+  alignment gap directly in the reserved file. There is no padding after
+  the last chunk. Tests verify the stored payloads, every gap byte and
+  file length for 31, 32 and 33 mixed raw and compressed chunks.
+- On the wave hierarchy, assembly alone took 1.68 versus 4.46 ms and
+  Writer.finish took 26.02 versus 28.89 ms. Full packing took 29.54 versus
+  32.39 ms (90-run medians per version, three ABBA series). The updated
+  assembly won 44 of 45 four-run comparisons, and full packing won 40.
+  Every pack retained hash `7563025500078820168`.
+
+## Large individual resource parts
+
+- Copy single-resource parts of 1 MiB through the u32 allocation limit in
+  256 KiB runs. Batch copies retain resource-level parallelism. The test
+  compares complete packs at the threshold, including a nonzero starting
+  offset, an empty part and a partial final run.
+- For the eight classic wave levels, adding the resource took 1.31 versus
+  1.77 ms (80-run medians per version over four ABBA series, 39 of 40
+  four-run groups faster). With finish included, medians were 21.48 versus
+  21.92 ms and just 26 of 40 groups improved. The copy gain is clearer
+  than the total. All 160 isolated level packs hashed to
+  `17650928870676258203` (producer 42, key 7, resource "mesh", kind 1).
+
+## First pack per process through 63b2c07244
+
+- Compared the pack writer and mesh page code from `994d578b0e` with
+  the updated sources, holding all other production sources fixed.
+  Each native Linux Release process ran one wave mesh stress test.
+  The order was 12 updated, 24 baseline, 12 updated, 24 baseline and
+  24 updated. The stress test packs the pages separately from classic
+  levels, so it measures the first two packing changes above.
+- For 48 processes per version the page pack median fell from 49.21 to
+  34.96 ms (29%). The interquartile range narrowed from 43.12–92.60 ms
+  to 31.35–39.05 ms. Both 24-run comparisons showed the same direction.
+  The unchanged level and hierarchy stages also varied. The combined
+  median of the three stages was 589.88 versus 595.03 ms, too close
+  relative to the variation to establish an overall speedup.
+- All 96 runs retained level hash `11569696828371942464`, hierarchy hash
+  `4591214228383587171` and pack hash `7563025500078820168`. The final
+  focused run passed 54 Assets and 53 Prism tests.
+
+## Seam edges from incident triangles
+
+- Build adjacency before finding seams. Count neighbours per actual
+  attribute vertex using the existing ring buffers, then sort only the
+  edges held by one triangle. A grid test splits every interior row and
+  checks the ordered endpoints on both sides before reducing again.
+- On the waves with a 401-vertex split, seam detection took 0.24, 0.24
+  and 0.23 ms versus 1.50, 0.81 and 0.45 ms across three levels (20-run
+  medians each, ABBA order). With alternating copies on every strip, the
+  same stages took 11.85, 7.51 and 5.27 ms versus 27.19, 14.41 and 7.35
+  ms (six-run medians). All seam offset and endpoint hashes matched.
+  The ordinary wave mesh, hierarchy and page pack hashes also matched.
+
+## Direct vertex IDs for distinct positions
+
+- Record whether grouping found any coincident positions. For distinct
+  positions, specialize the collapse pass to use vertex IDs directly,
+  without checking for seams or looking up canonical IDs. A test adds
+  an unused coincident pair to force the general path on the same two
+  spheres. Serial and parallel reductions must agree on every candidate,
+  output triangle and error at two levels.
+- Compared against forcing the general path in the same executable, the
+  320,000-triangle wave cook took 253.08 versus 291.71 ms for eight classic
+  levels and 209.46 versus 221.32 ms for the hierarchy (16-run medians
+  per version, ABBA order). The two stages combined took 462.32 versus
+  513.03 ms and improved in all eight four-run groups. Both hashes matched
+  throughout. The unmodified stress runner also matched the pack hash.
+
+## Preparing triangles with distinct positions
+
+- Specialize the index filter, border counts and quadric accumulation
+  using the same position flag as reduction. Reserve the input index
+  count before filtering. A tetrahedron test checks invalid, degenerate
+  and incomplete triangles and a caller lock in both paths.
+- From grouped positions through initial quadrics, the wave mesh took
+  20.68 versus 24.21 ms. Keeping all positions but passing only the first
+  half and quarter of the triangles took 9.12 versus 10.65 ms and 5.05
+  versus 5.90 ms (12-run medians in ABBA order). The triangle, lock and
+  quadric fingerprints matched at all three sizes. The standard wave
+  test kept its classic, hierarchy and page pack fingerprints.
+
+## Repeated attributes on split vertices
+
+- Compare attributes to the first vertex at a position and walk a bounded
+  list of distinct alternatives before using the full hash table. Vertices
+  with matching attributes still select the first local index. A regression
+  test covers four and ten different UVs at one position, including repeats
+  after falling back to the hash table.
+- On the two primitives of `rendering/teacup.gltf` (49,944 and 34,608
+  vertices), preparation from welding through initial quadrics took 3.31
+  versus 4.29 ms and 2.16 versus 2.84 ms. Each comparison used 20 runs
+  per version in ABBA order. All four-run groups improved. The triangle
+  hashes stayed `15650924357255588425` and `17018155918736357170`.
+
+## Combined mesh check through 4b347a30ed
+
+Compared the four preceding changes against the mesh algorithms at
+`16bf3c4c39`, retaining the current file recipe and other sources.
+Each Linux Release native process ran one wave cook and one two-primitive
+teacup cook. Order was 12 baseline, 24 updated, 12 baseline. The stress
+test now compares the teacup's welded indices to the full attribute table
+and reports the hash of its encoded classic levels.
+
+| Median across 24 processes per version | Baseline | Updated |
+| --- | ---: | ---: |
+| Wave classic levels | 299.35 ms | 264.06 ms |
+| Wave hierarchy | 237.10 ms | 211.14 ms |
+| Wave page packing | 33.72 ms | 33.49 ms |
+| Wave total | 572.36 ms | 522.14 ms |
+| Teacup classic levels | 10.81 ms | 8.06 ms |
+
+The total is the median of per-run sums, excluding loading and hashing.
+All runs retained hashes `11569696828371942464` (levels),
+`4591214228383587171` (hierarchy), `7563025500078820168` (pack) and
+`6499695460919615240` (teacup levels). The final focused suites passed
+72 Prism and 54 Assets tests.

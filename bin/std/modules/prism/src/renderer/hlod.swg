@@ -2,12 +2,63 @@
 
 using Core, Core.Math
 
-// One source mesh can be placed hundreds of times in a region. Decode and simplify
-// each primitive once, then release its scratch space before processing the next one.
-private struct HlodBatch
+// Collect placements across distinct blocks so each source primitive is read,
+// simplified and remapped once. Only the current primitive needs decoded storage.
+internal struct HlodInstance
 {
-    mesh:       u32
-    transforms: Array!{Matrix4x4}
+    group:     u64
+    transform: Matrix4x4
+}
+
+internal struct HlodBatch
+{
+    mesh:      u32
+    instances: Array!{HlodInstance}
+}
+
+internal struct HlodOutput
+{
+    mesh:        Mesh
+    firstLayout: u64
+    others:      HashTable!{u64, u64}
+}
+
+internal impl HlodOutput
+{
+    // Single-material blocks with one layout need no hash allocation.
+    mtd partFor(key, sets: u64)->u64
+    {
+        let index = .mesh.primitives.count
+        if not index
+        {
+            .firstLayout = key
+        }
+        else if key == .firstLayout
+        {
+            return 0
+        }
+        else
+        {
+            if let found = .others.tryFind(key)
+            {
+                return found.value
+            }
+
+            .others.add(key, index)
+        }
+
+        var primitive = Primitive{material: cast(u32, key >> 32)}
+        primitive.texCoordSets.resize(sets)
+        .mesh.primitives.add(#move primitive)
+        return index
+    }
+}
+
+internal struct HlodBuild
+{
+    groups:  u64
+    batches: Array!{HlodBatch}
+    byMesh:  HashTable!{u32, u64}
 }
 
 private func readHlodSource(file: *const PrimitiveFile)->Primitive fail
@@ -81,7 +132,7 @@ private func hlodLayout(source: *const Primitive, material: u32)->u64 fail
     return key
 }
 
-private func appendHlod(target: *Primitive, source: *const Primitive, transforms: [..] const Matrix4x4, ratio, maxError: f32) fail
+private func appendHlod(outputs: [..] HlodOutput, key: u64, source: *const Primitive, instances: [..] const HlodInstance, ratio, maxError: f32) fail
 {
     let wanted = Math.max(1_u64, cast(u64, cast(f64, source.triangleCount()) * ratio))
     let indices = source.indices.toSlice()
@@ -91,15 +142,15 @@ private func appendHlod(target: *Primitive, source: *const Primitive, transforms
         discard simplified.reduce(wanted * 3, maxError)
         if simplified.triangles().count
         {
-            try emitHlod(target, source, transforms, simplified.triangles())
+            try emitHlod(outputs, key, source, instances, simplified.triangles())
             return
         }
     }
 
-    try emitHlod(target, source, transforms, indices)
+    try emitHlod(outputs, key, source, instances, indices)
 }
 
-private func emitHlod(target: *Primitive, source: *const Primitive, transforms: [..] const Matrix4x4, indices: [..] const u32) fail
+private func emitHlod(outputs: [..] HlodOutput, key: u64, source: *const Primitive, instances: [..] const HlodInstance, indices: [..] const u32) fail
 {
     // Compact all attribute streams with the same remap, in first-use order.
     var remap: Array!{u32}
@@ -116,13 +167,23 @@ private func emitHlod(target: *Primitive, source: *const Primitive, transforms: 
         local.add(remap[index] - 1)
     }
 
-    if transforms.count > (Swag.U32.Max - target.positions.count) / vertices.count
+    var part: u64
+    for instance, index in instances
     {
-        fail Errors.BadParameterError{"HLOD group exceeds the vertex index range"}
-    }
+        let output = ref outputs[instance.group]
+        // Instances of a group are consecutive within a source batch.
+        if not index or instances[index - 1].group != instance.group
+        {
+            part = output.partFor(key, source.texCoordSets.count)
+        }
 
-    for transform in transforms
-    {
+        let target = ref output.mesh.primitives[part]
+        if vertices.count > Swag.U32.Max - target.positions.count
+        {
+            fail Errors.BadParameterError{"HLOD group exceeds the vertex index range"}
+        }
+
+        let transform = instance.transform
         let first = cast(u32, target.positions.count)
         let mirrored = transform.determinant() < 0
         let normalMatrix = transform.inverted().transposed()
@@ -179,39 +240,58 @@ impl Scene
     // singular transforms, variants and animated geometry fail with `BadParameterError`.
     mtd const buildHlod(placements: [..] const StreamCellPlacement, ratio: f32 = 0.25, maxError: f32 = Swag.F32.Max)->Mesh fail
     {
-        if not placements.count or not (ratio > 0 and ratio <= 1) or not (maxError >= 0)
+        var build: HlodBuild
+        try build.addGroup(.meshes.count, placements)
+        var generated = try build.finish(me, ratio, maxError)
+        return #move generated[0].mesh
+    }
+}
+
+internal impl HlodBuild
+{
+    mtd addGroup(meshCount: u64, placements: [..] const StreamCellPlacement) fail
+    {
+        if not placements.count
         {
-            fail Errors.BadParameterError{"invalid HLOD group or reduction settings"}
+            fail Errors.BadParameterError{"empty HLOD group"}
         }
 
-        var batches: Array!{HlodBatch}
-        var byMesh: HashTable!{u32, u64}
         for placement in placements
         {
             let mesh = placement.mesh
             let determinant = placement.transform.determinant()
-            if mesh >= .meshes.count or not Math.isFinite(determinant) or determinant == 0 or
+            if mesh >= meshCount or not Math.isFinite(determinant) or determinant == 0 or
                placement.transform.m[0, 3] != 0 or placement.transform.m[1, 3] != 0 or
                placement.transform.m[2, 3] != 0 or placement.transform.m[3, 3] != 1
             {
                 fail Errors.BadParameterError{"invalid HLOD placement"}
             }
 
-            if not byMesh.contains(mesh)
+            if not .byMesh.contains(mesh)
             {
-                byMesh.add(mesh, batches.count)
-                batches.add(HlodBatch{mesh})
+                .byMesh.add(mesh, .batches.count)
+                .batches.add(HlodBatch{mesh})
             }
 
-            let found = unwrap byMesh.tryFind(mesh)
-            batches[found.value].transforms.add(placement.transform)
+            let found = unwrap .byMesh.tryFind(mesh)
+            .batches[found.value].instances.add(HlodInstance{.groups, placement.transform})
         }
 
-        var result: Mesh
-        var byLayout: HashTable!{u64, u64}
-        for ref batch in batches
+        .groups += 1
+    }
+
+    mtd const finish(scene: *const Scene, ratio, maxError: f32)->Array!{HlodOutput} fail
+    {
+        if not (ratio > 0 and ratio <= 1) or not (maxError >= 0)
         {
-            for ref primitive in .meshes[batch.mesh].primitives
+            fail Errors.BadParameterError{"invalid HLOD reduction settings"}
+        }
+
+        var outputs: Array!{HlodOutput}
+        outputs.resize(.groups)
+        for ref batch in .batches
+        {
+            for ref primitive in scene.meshes[batch.mesh].primitives
             {
                 if primitive.variants.count
                 {
@@ -227,24 +307,15 @@ impl Scene
                 }
 
                 let key = try hlodLayout(source, primitive.material)
-                if not byLayout.contains(key)
-                {
-                    byLayout.add(key, result.primitives.count)
-                    var part = Primitive{material: primitive.material}
-                    part.texCoordSets.resize(source.texCoordSets.count)
-                    result.primitives.add(#move part)
-                }
-
-                let found = unwrap byLayout.tryFind(key)
-                try appendHlod(ref result.primitives[found.value], source, batch.transforms.toSlice(), ratio, maxError)
+                try appendHlod(outputs.toSlice(), key, source, batch.instances.toSlice(), ratio, maxError)
             }
         }
 
-        if result.primitives.isEmpty()
+        for ref output in outputs where output.mesh.primitives.isEmpty()
         {
             fail Errors.BadParameterError{"the HLOD group has no triangles"}
         }
 
-        return result
+        return outputs
     }
 }

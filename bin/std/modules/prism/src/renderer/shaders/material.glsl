@@ -807,10 +807,9 @@ vec3 probeDiffuseLight(vec3 n, vec4 probes, float environmentVisibility)
     return probes.a >= 1.0 ? radiance : mix(iblDiffuseLight(n) * environmentVisibility, radiance, probes.a);
 }
 
-vec3 probeSpecularLight(vec3 direction, float roughness, vec3 reflectedIrradiance, float coverage,
-                        float environmentVisibility, float nearVisibility, float nearEmissiveCoverage)
+vec3 probeFilteredLight(vec3 environment, vec3 direction, float roughBlend, vec3 reflectedIrradiance,
+                        float coverage, float environmentVisibility, float nearVisibility, float nearEmissiveCoverage)
 {
-    vec3 environment = iblSpecularDirection(direction, roughness);
     vec3 fallback = environment * environmentVisibility;
     if (coverage == 0.0)
         return fallback;
@@ -825,7 +824,6 @@ vec3 probeSpecularLight(vec3 direction, float roughness, vec3 reflectedIrradianc
     // contribution with the locally transported light. A polished conductor in
     // an interior still reflects local light when its screen ray misses.
     vec3 local = max(radiance - skyRadiance * visible, vec3(0.0));
-    float roughBlend = smoothstep(0.5, 1.0, roughness);
     vec3 occluded = mix(environment * visible + local, radiance, roughBlend);
     if (nearVisibility < 1.0)
     {
@@ -837,6 +835,13 @@ vec3 probeSpecularLight(vec3 direction, float roughness, vec3 reflectedIrradianc
     // A ray that reaches local emission replaces the probe's estimate for that part of the lobe.
     occluded -= local * nearEmissiveCoverage;
     return mix(fallback, occluded, coverage);
+}
+
+vec3 probeSpecularLight(vec3 direction, float roughness, vec3 reflectedIrradiance, float coverage,
+                        float environmentVisibility, float nearVisibility, float nearEmissiveCoverage)
+{
+    return probeFilteredLight(iblSpecularDirection(direction, roughness), direction, smoothstep(0.5, 1.0, roughness),
+                              reflectedIrradiance, coverage, environmentVisibility, nearVisibility, nearEmissiveCoverage);
 }
 
 // What the screen-space passes found at the shaded pixel (std.prism.023), read in the opaque pass
@@ -1097,6 +1102,12 @@ vec3 shadeEnvironment(MaterialInfo m, vec3 position, vec3 v)
     if (visibility < 1.0)
         diffuse *= multiBounceVisibility(visibility, baseColor);
 #endif
+    // Screen-space occlusion and bounce sample the front hemisphere. Apply them
+    // before mixing in light transmitted from the other side of a thin sheet.
+    if (screen.diffuse)
+        diffuse = screen.indirect.rgb * baseColor + diffuse * min(m.ambientVisibility, 1.0 - screen.indirect.a);
+    else if (m.ambientVisibility < 1.0)
+        diffuse *= multiBounceVisibility(m.ambientVisibility, baseColor * (1.0 - m.metallic));
 #ifdef MATERIAL_DIFFUSE_TRANSMISSION
     vec4 back = vec4(0.0);
 #ifdef PRISM_PROBES
@@ -1109,10 +1120,6 @@ vec3 shadeEnvironment(MaterialInfo m, vec3 position, vec3 v)
 #endif
     diffuse = mix(diffuse, scattered, m.diffuseTransmissionFactor);
 #endif
-    if (screen.diffuse)
-        diffuse = screen.indirect.rgb * baseColor + diffuse * min(m.ambientVisibility, 1.0 - screen.indirect.a);
-    else if (m.ambientVisibility < 1.0)
-        diffuse *= multiBounceVisibility(m.ambientVisibility, baseColor * (1.0 - m.metallic));
 #ifdef MATERIAL_TRANSMISSION
     // The scene copy already contains shaded radiance. Surface occlusion belongs to the
     // reflected diffuse lobe and must not darken the objects viewed through the glass.
@@ -1139,7 +1146,12 @@ vec3 shadeEnvironment(MaterialInfo m, vec3 position, vec3 v)
 
     vec3 color = mix(dielectric, metal, m.metallic);
 #ifdef MATERIAL_SHEEN
-    color = iblSheenLight(n, v, m.sheenRoughness, m.sheenAlbedo) * m.sheenColor * m.specularOcclusion + color * (1.0 - maxComponent(m.sheenColor) * m.sheenAlbedo);
+    // The broad cloth lobe sees the same hemisphere as the diffuse layer. Retain the
+    // Charlie sky filter, but transport local light even when the sky is disabled.
+    vec3 sheenSky = iblSheenLight(n, v, m.sheenRoughness, 1.0);
+    vec3 sheen = probeFilteredLight(sheenSky, diffuseNormal, 0.0, probes.rgb, probes.a,
+                                    m.specularOcclusion, m.specularOcclusion, 0.0);
+    color = sheen * m.sheenColor * m.sheenAlbedo + color * (1.0 - maxComponent(m.sheenColor) * m.sheenAlbedo);
 #endif
 #ifdef MATERIAL_CLEARCOAT
     vec4 coatProbes = vec4(0.0);

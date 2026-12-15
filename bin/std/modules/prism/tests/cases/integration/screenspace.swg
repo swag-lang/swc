@@ -294,6 +294,53 @@ func checkCornerOcclusion(gpu: Prism.IDevice, probes: bool)
     Swag.require(Math.abs(open[1] - open[0]) <= open[0] * 0.03, "the open floor keeps its light")
 }
 
+// A wall in front of a translucent sheet cannot occlude its backlight. With
+// complete diffuse transmission the reflected bounce must also disappear.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    let gpu: Prism.IDevice = device
+    if not ScreenSpaceLighting.supports(gpu.features())
+    {
+        return
+    }
+
+    var scene: Prism.Scene
+    scene.materials.add(Prism.Material{baseColor: {0, 0, 0, 1}, metallic: 0, roughness: 1, ior: 1,
+                                       diffuseTransmission: {factor: 1, color: {1, 0, 0}}})
+    let boxes: [2] ScreenTestBox = [{{-4, -0.02, -4}, {4, 0, 4}}, {{-4, 0, -1.2}, {4, 2, -1}}]
+    addBoxes(ref scene, boxes, 0)
+    var world: Prism.RenderWorld
+    world.extract(ref scene)
+    var camera: Prism.OrbitCamera
+    camera.target      = {0, 0.3, 0}
+    camera.distance    = 4
+    camera.pitch       = Angle.fromDegrees(30)
+    camera.sceneRadius = 5
+
+    var renderer = expect Prism.Renderer.create(gpu)
+    renderer.settings.solarSky.enabled                 = false
+    renderer.settings.globalIllumination.enabled       = false
+    renderer.settings.screenSpace.enabled              = true
+    renderer.settings.screenSpace.reflections.enabled  = false
+    renderer.settings.screenSpace.antiAliasing.enabled = false
+    var sky = uniformEnvironment(0.5)
+    expect renderer.setEnvironment(sky, {cubeSize: 16, specularSize: 16, specularLowestSize: 4, specularSamples: 16,
+                                         irradianceSize: 8, sheenSize: 8, sheenSamples: 8})
+    expect renderer.upload(ref scene)
+    for bounce in [false, true]
+    {
+        renderer.settings.screenSpace.diffuse.enabled = bounce
+        let image  = renderFrames(gpu, ref renderer, ref world, camera, 96, 64, 4)
+        let corner = meanRed(image, pixelOf(camera, {0, 0.03, -0.97}, 96, 64))
+        let open   = meanRed(image, pixelOf(camera, {0, 0, 1.2}, 96, 64))
+        Console.printf("transmitted light (bounce %): corner %, open %\n", bounce, corner, open)
+        Swag.require(open > 64 and Math.abs(corner - open) < open * 0.03, "the front wall darkens the transmitted light")
+    }
+}
+
 // A mirror floor reflects an emissive cube above it: the reflection view shows its red light
 // where the mirror image of the cube is seen, and nothing on the floor beside it.
 #[Swag.TestTag("integration.renderer.vulkan")]

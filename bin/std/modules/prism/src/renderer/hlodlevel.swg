@@ -14,19 +14,54 @@ struct HlodCell
     }
 }
 
+// Compare only packed mesh indices and matrix elements, with no padding.
+#assert(#sizeof(StreamCellPlacement) == #sizeof(u32) + 16 * #sizeof(f32))
+
+private func placementBytes(placements: [..] const StreamCellPlacement)->[..] const u8
+{
+    return Swag.makeSlice(cast([*] const u8, placements.buffer), placements.count * #sizeof(StreamCellPlacement))
+}
+
+private func collectHlodPlacements(parent: *const HlodCell, cells: [..] const HlodCell, cellSize: u32, placements: *Array!{StreamCellPlacement})
+{
+    placements.clear()
+    for index in parent.children
+    {
+        let child = ref cells[index]
+        let dx = cast(f32, child.origin.x - parent.origin.x) * cast(f32, cellSize)
+        let dz = cast(f32, child.origin.z - parent.origin.z) * cast(f32, cellSize)
+        for placement in child.placements
+        {
+            var local = StreamCellPlacement{placement.mesh, placement.transform}
+            local.transform.m[3, 0] += dx
+            local.transform.m[3, 2] += dz
+            placements.add(local)
+        }
+    }
+}
+
 impl Scene
 {
-    // Groups occupied cells in aligned two-by-two blocks and appends one mesh per block.
+    // Groups occupied cells in aligned two-by-two blocks and appends their proxy meshes.
     //
     // Supply one level at a time, before renderer upload. Use the same nonzero base
     // cell size as [[Prism.WorldStreaming.setGridOrigin]] throughout. Parents appear
     // in first encounter order. Feed the returned nodes to the next call for a coarser
-    // level. Only occupied nodes are visited, even across gaps spanning billions of cells.
+    // level. Blocks with identical ordered mesh indices and bitwise identical local
+    // transforms can share a proxy mesh. Each node keeps its own origin and children.
+    // Only occupied nodes are visited, even across gaps spanning billions of cells.
+    // Each source primitive is decoded and simplified at most once per call, even
+    // when its placements differ across blocks.
+    //
+    // With a nonempty storagePath, writes a new regional file and appends only
+    // file-backed mesh descriptors. The destination must not exist. The index
+    // budget defaults to 64 MiB, excluding geometry. Reopen it with
+    // [[Prism.Scene.loadHlodLevel]] in a later session. File errors propagate.
     //
     // Fails with BadParameterError for empty input, repeated or misaligned origins,
     // mixed levels, levels above 30 or an exhausted mesh index range. Geometry settings
     // and errors follow [[Prism.Scene.buildHlod]]. A failure leaves the scene unchanged.
-    mtd buildHlodLevel(cells: [..] const HlodCell, cellSize: u32, ratio: f32 = 0.25, maxError: f32 = Swag.F32.Max)->Array!{HlodCell} fail
+    mtd buildHlodLevel(cells: [..] const HlodCell, cellSize: u32, ratio: f32 = 0.25, maxError: f32 = Swag.F32.Max, storagePath: string = "", maxIndexBytes: u64 = 64 * 1024 * 1024)->Array!{HlodCell} fail
     {
         if not cells.count or not cellSize or cells[0].level > 30
         {
@@ -61,40 +96,54 @@ impl Scene
             parents[group.value].children.add(index)
         }
 
-        if .meshes.count + parents.count > NoMesh
+        // Keep only a representative parent index per layout. Reconstruct its
+        // local transforms on a hash hit to verify equality without retaining a
+        // second copy of the entire level. Collisions can only miss a reuse.
+        var build: HlodBuild
+        var layouts: HashTable!{u64, u64}
+        var placements, candidate: Array!{StreamCellPlacement}
+        for index in parents.count
         {
-            fail Errors.BadParameterError{"too many HLOD meshes"}
-        }
-
-        // Stage the meshes until every group has succeeded. Reuse a single group's
-        // placement buffer and convert only local differences to floating point.
-        var generated: Array!{Mesh}
-        var placements: Array!{StreamCellPlacement}
-        for ref parent in parents
-        {
-            placements.clear()
-            for index in parent.children
+            collectHlodPlacements(ref parents[index], cells, cellSize, ref placements)
+            let bytes = placementBytes(placements.toSlice())
+            let key   = Hash.xxHash64(bytes)
+            if let found = layouts.tryFind(key)
             {
-                let child = ref cells[index]
-                let dx = cast(f32, child.origin.x - parent.origin.x) * cast(f32, cellSize)
-                let dz = cast(f32, child.origin.z - parent.origin.z) * cast(f32, cellSize)
-                for placement in child.placements
+                let first = ref parents[found.value]
+                collectHlodPlacements(first, cells, cellSize, ref candidate)
+                if placementBytes(candidate.toSlice()) == bytes
                 {
-                    var local = StreamCellPlacement{placement.mesh, placement.transform}
-                    local.transform.m[3, 0] += dx
-                    local.transform.m[3, 2] += dz
-                    placements.add(local)
+                    let shared = first.placements[0]
+                    parents[index].placements.add(shared)
+                    continue
                 }
             }
+            else
+            {
+                layouts.add(key, index)
+            }
 
-            let mesh = cast(u32, .meshes.count + generated.count)
-            generated.add(try .buildHlod(placements.toSlice(), ratio, maxError))
-            parent.placements.add(StreamCellPlacement{mesh, Matrix4x4.createIdentity()})
+            if .meshes.count + build.groups >= NoMesh
+            {
+                fail Errors.BadParameterError{"too many HLOD meshes"}
+            }
+
+            let mesh = cast(u32, .meshes.count + build.groups)
+            try build.addGroup(.meshes.count, placements.toSlice())
+            parents[index].placements.add(StreamCellPlacement{mesh, Matrix4x4.createIdentity()})
         }
 
-        for ref mesh in generated
+        var generated = try build.finish(me, ratio, maxError)
+        if storagePath.count
         {
-            .meshes.add(#move deref mesh)
+            try writeHlodLevel(storagePath, cellSize, me, parents.toSlice(), generated.toSlice(), maxIndexBytes)
+            generated.clear()
+            return try .loadHlodLevel(storagePath, cellSize, maxIndexBytes)
+        }
+
+        for ref output in generated
+        {
+            .meshes.add(#move output.mesh)
         }
 
         return parents

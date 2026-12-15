@@ -169,3 +169,227 @@ using Core, Core.Math
     Swag.require(world.transforms[2].m[3, 0] == 128 and world.cellFades[2] == 0.5)
     Swag.require(cells.advanceDetail(10, [11, 12], true, 0.125))
 }
+
+// Identical blocks can be separated by unrelated cells. A different material or
+// a small local displacement must keep its own mesh, even at extreme grid origins.
+#test
+{
+    var scene = texturedSquares(2, {})
+    var leaves: [4] HlodCell
+    leaves[0].origin = {Swag.S32.Min, 0}
+    leaves[1].origin = {-2, 0}
+    leaves[2].origin = {0, 0}
+    leaves[3].origin = {Swag.S32.Max - 1, 0}
+    for ref leaf in leaves
+    {
+        leaf.placements.add(StreamCellPlacement{0, Matrix4x4.createIdentity()})
+    }
+
+    leaves[1].placements[0].mesh = 1
+    leaves[2].placements[0].transform = Matrix4x4.createTranslation({0.125, 0, 0})
+    let blocks = expect scene.buildHlodLevel(leaves, 128, ratio: 1)
+    Swag.require(blocks.count == 4 and scene.meshes.count == 5)
+    Swag.require(blocks[0].placements[0].mesh == 2 and blocks[3].placements[0].mesh == 2)
+    Swag.require(blocks[1].placements[0].mesh == 3 and blocks[2].placements[0].mesh == 4)
+    Swag.require(blocks[3].children[0] == 3 and blocks[3].origin.x == Swag.S32.Max - 1)
+    Swag.require(scene.meshes[3].primitives[0].material == 1)
+    Swag.require(scene.meshes[4].primitives[0].positions[0].x == scene.meshes[2].primitives[0].positions[0].x + 0.125)
+}
+
+// The same source can feed different material slots in neighboring blocks.
+// Reusing the source topology must not reuse a destination's vertex offsets.
+#test
+{
+    var scene = texturedSquares(3, {})
+    scene.meshes[2].primitives[0].material = 1
+    var leaves: [2] HlodCell
+    leaves[1].origin = {2, 0}
+    let identity = Matrix4x4.createIdentity()
+    leaves[0].placements.add(StreamCellPlacement{0, identity})
+    for ref leaf in leaves
+    {
+        leaf.placements.add(StreamCellPlacement{1, identity})
+        leaf.placements.add(StreamCellPlacement{2, Matrix4x4.createTranslation({4, 0, 0})})
+    }
+
+    leaves[1].placements.add(StreamCellPlacement{1, Matrix4x4.createTranslation({8, 0, 0})})
+    let blocks = expect scene.buildHlodLevel(leaves, 128, ratio: 1)
+    Swag.require(blocks.count == 2 and scene.meshes.count == 5)
+    let left  = ref scene.meshes[3].primitives
+    let right = ref scene.meshes[4].primitives
+    Swag.require(left.count == 2 and right.count == 1)
+    Swag.require(left[0].material == 0 and left[1].material == 1 and right[0].material == 1)
+    Swag.require(left[1].positions.count == 8 and right[0].positions.count == 12)
+    Swag.require(left[1].indices[6] == 4 and right[0].indices[12] == 8)
+    Swag.require(left[1].positions[4].x == right[0].positions[8].x)
+}
+
+// Reopen a disk level without the source catalog. Shared blocks refer to one
+// stream, and the inactive source stays unloaded throughout the handoff.
+#test
+{
+    var files = documentFiles()
+    let path = Path.combine(files.directory, "blocks.hlod")
+    files.names.add("blocks.hlod")
+    scope
+    {
+        let source = writeSpheresDocument(ref files, 2, 2)
+        var catalog = expect Scene.load(source.toString(), {deferMeshBuffers: true})
+        var leaves: [3] HlodCell
+        for ref leaf, index in leaves
+        {
+            leaf.origin.x = cast(s32, index * 2)
+            leaf.placements.add(StreamCellPlacement{cast(u32, index % 2), Matrix4x4.createIdentity()})
+        }
+
+        let built = expect catalog.buildHlodLevel(leaves, 128, storagePath: path.toString())
+        Swag.require(built.count == 3 and catalog.meshes.count == 4)
+        Swag.require(catalog.meshes[2].primitives[0].positions.isEmpty())
+        Swag.require(not catalog.meshes[2].primitives[0].deferred.isEmpty())
+        let next = expect catalog.buildHlodLevel(built.toSlice(), 128)
+        Swag.require(next.count == 2 and catalog.meshes[4].primitives[0].positions.count > 0)
+    }
+
+    var scene: Scene
+    var wrongGrid: Swag.Error
+    discard catch scene.loadHlodLevel(path.toString(), 64) into wrongGrid
+    Swag.require(not wrongGrid.isEmpty() and scene.meshes.isEmpty())
+    let blocks = expect scene.loadHlodLevel(path.toString(), 128)
+    Swag.require(scene.meshes.count == 2 and blocks.count == 3)
+    Swag.require(blocks[0].placements[0].mesh == 0 and blocks[2].placements[0].mesh == 0)
+    Swag.require(blocks[2].origin.x == 4 and blocks[2].children[0] == 2 and blocks[2].level == 1)
+    let cache = cookDirectory()
+    defer catch Directory.delete(cache, true)
+    var device: RecordingDevice
+    let gpu: IDevice = ref device
+    var renderer = expect Renderer.create(gpu, {streamOnUpload: false, cook: {directory: cache, racyWindow: 0}})
+    expect renderer.upload(ref scene)
+    var world: RenderWorld
+    world.extract(ref scene)
+    var cells = expect WorldStreaming.create(ref renderer, ref world)
+    expect cells.setGridOrigin({}, 128)
+    let target = expect gpu.createTarget({width: 16, height: 16})
+    defer gpu.destroyTarget(target)
+    var camera: OrbitCamera
+    camera.fit(squareBounds(0))
+    let idle = renderer.meshStreamingStats()
+    Swag.require(idle.primitives == 2 and idle.active == 0 and idle.residentBytes == 0)
+    expect cells.prefetchHlod(1, ref blocks[0])
+    expect cells.prefetchHlod(3, ref blocks[2])
+    drawViewUntil(ref renderer, ref world, camera, target, Swag.U64.Max, func(renderer: *Renderer)->bool => renderer.meshStreamingStats().resident == 1)
+    let active = renderer.meshStreamingStats()
+    Swag.require(cells.isReady(1) and cells.isReady(3) and active.active == 1 and active.residentBytes > 0)
+    cells.remove(1)
+    Swag.require(cells.isReady(3))
+    cells.remove(3)
+    expect renderer.render(ref world, camera, target, {})
+    Swag.require(renderer.meshStreamingStats().residentBytes == 0)
+    expect cells.prefetchHlod(2, ref blocks[1])
+    drawViewUntil(ref renderer, ref world, camera, target, Swag.U64.Max, func(renderer: *Renderer)->bool => renderer.meshStreamingStats().resident == 1)
+    Swag.require(cells.isReady(2) and renderer.meshStreamingStats().active == 1)
+}
+
+// The index is checked immediately. A damaged payload fails only when decoded.
+#test
+{
+    var files = documentFiles()
+    let path = Path.combine(files.directory, "region.hlod")
+    files.names.add("region.hlod")
+    var scene = texturedSquares(1, {})
+    var leaves: [1] HlodCell
+    leaves[0].placements.add(StreamCellPlacement{0, Matrix4x4.createIdentity()})
+    discard expect scene.buildHlodLevel(leaves, 32, ratio: 1, storagePath: path.toString())
+    var bytes = expect File.readAllBytes(path.toString())
+    bytes[bytes.count - 1] ^= 1
+    discard expect File.writeAllBytes(path.toString(), bytes.toSlice())
+    let reopened = expect scene.loadHlodLevel(path.toString(), 32)
+    var damaged: Swag.Error
+    discard catch scene.buildHlod(reopened[0].placements.toSlice()) into damaged
+    Swag.require(not damaged.isEmpty())
+    bytes[40] ^= 1
+    discard expect File.writeAllBytes(path.toString(), bytes.toSlice())
+    var invalid: Swag.Error
+    discard catch scene.loadHlodLevel(path.toString(), 32) into invalid
+    Swag.require(not invalid.isEmpty() and scene.meshes.count == 3)
+}
+
+// Preserve sparse UV streams, colors, tangent handedness and material indices
+// through the disk path. A second writer must leave a live regional file intact.
+#test
+{
+    var files = documentFiles()
+    let path = Path.combine(files.directory, "attributes.hlod")
+    files.names.add("attributes.hlod")
+    var scene = texturedSquares(2, {})
+    scope
+    {
+        let source = ref scene.meshes[1].primitives[0]
+        source.texCoordSets.resize(3)
+        for 4
+        {
+            source.tangents.add({1, 0, 0, -1})
+            source.colors.add({0.25, 0.5, 1, 1})
+            source.texCoordSets[2].add({0.75, 0.5})
+        }
+    }
+
+    var leaves: [1] HlodCell
+    leaves[0].placements.add(StreamCellPlacement{1, Matrix4x4.createIdentity()})
+    leaves[0].placements.add(StreamCellPlacement{0, Matrix4x4.createTranslation({4, 0, 0})})
+    let blocks = expect scene.buildHlodLevel(leaves, 32, ratio: 1, storagePath: path.toString())
+    var exists: Swag.Error
+    discard catch scene.buildHlodLevel(leaves, 32, storagePath: path.toString()) into exists
+    Swag.require(not exists.isEmpty() and scene.meshes.count == 3)
+    let mesh = expect scene.buildHlod(blocks[0].placements.toSlice(), ratio: 1)
+    Swag.require(mesh.primitives.count == 2 and mesh.primitives[1].material == 0)
+    let part = ref mesh.primitives[0]
+    Swag.require(part.material == 1 and part.texCoordSets.count == 3 and part.texCoordSets[1].isEmpty())
+    Swag.require(part.texCoordSets[2][1].x == 0.75 and part.colors[0].y == 0.5)
+    Swag.require(part.tangents[3].w == -1 and part.normals[2].z == 1)
+}
+
+// A region can join an active catalog without disturbing an existing placement.
+// It uses the original material bindings and holds its image only while requested.
+#test
+{
+    var files = documentFiles()
+    let path = Path.combine(files.directory, "mount.hlod")
+    files.names.add("mount.hlod")
+    var catalog = texturedSquares(1, {})
+    var leaves: [1] HlodCell
+    leaves[0].placements.add(StreamCellPlacement{0, Matrix4x4.createIdentity()})
+    discard expect catalog.buildHlodLevel(leaves, 128, ratio: 1, storagePath: path.toString())
+    var region = expect HlodRegion.open(path.toString(), 128)
+    let image = writeLevelsFile()
+    defer catch File.delete(image.toString())
+    var scene = texturedSquares(1, {})
+    addImageFile(ref scene, image)
+    var world: RenderWorld
+    world.extract(ref scene)
+    let original = world.instanceOf(0)
+    var device: RecordingDevice
+    let gpu: IDevice = ref device
+    var renderer = expect Renderer.create(gpu, {streamOnUpload: false})
+    expect renderer.upload(ref scene)
+    var cells = expect WorldStreaming.create(ref renderer, ref world)
+    var wrongGrid: Swag.Error
+    discard catch cells.mountHlod(ref region) into wrongGrid
+    Swag.require(not wrongGrid.isEmpty() and world.meshBoxes.count == 1)
+    expect cells.setGridOrigin({}, 128)
+    let blocks = expect cells.mountHlod(ref region)
+    Swag.require(blocks[0].placements[0].mesh == 1 and world.contains(original))
+    Swag.require(renderer.meshStreamingStats().active == 0 and renderer.imageStreamingStats().active == 0)
+    var consumed: Swag.Error
+    discard catch cells.mountHlod(ref region) into consumed
+    Swag.require(not consumed.isEmpty() and world.meshBoxes.count == 2)
+    expect cells.prefetchHlod(5, ref blocks[0])
+    let target = expect gpu.createTarget({width: 16, height: 16})
+    defer gpu.destroyTarget(target)
+    var camera: OrbitCamera
+    camera.fit(squareBounds(0))
+    drawViewUntil(ref renderer, ref world, camera, target, Swag.U64.Max, func(renderer: *Renderer)->bool => renderer.meshStreamingStats().resident == 1 and renderer.imageStreamingStats().drawable == 1)
+    Swag.require(cells.isReady(5) and world.contains(original))
+    cells.remove(5)
+    expect renderer.render(ref world, camera, target, {})
+    Swag.require(renderer.meshStreamingStats().residentBytes == 0 and renderer.imageStreamingStats().resident == 0)
+}

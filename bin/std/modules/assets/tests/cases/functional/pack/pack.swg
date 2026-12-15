@@ -407,3 +407,92 @@ func parses(bytes: [..] const u8)->bool
     let read = expect source.readResource("page")
     Swag.require(read.toSlice() == original.toSlice())
 }
+
+// A parallel batch has the same replacement order and owned data as
+// individual adds, including overlapping parts and empty descriptors.
+#test
+{
+    var serial = Streaming.Pack.Writer.create(7, 42)
+    var batch  = Streaming.Pack.Writer.create(7, 42)
+    var data = testBytes(131075, 29, false)
+    let parts: [3] [..] const u8 = [data.toSlice()[0 until 65536], [], data.toSlice()[50000 to]]
+    var inputs: Array!{Streaming.Pack.ResourceInput}
+    serial.add(BufferKind, "page-0", [])
+    batch.add(BufferKind, "page-0", [])
+    batch.addBatch([])
+    for page in 37
+    {
+        let name = Format.toString("page-%", page % 29)
+        let descriptor = data.toSlice()[page until page + 7]
+        let kind = page % 3 ? BufferKind : TextureKind
+        let slices = parts[0 until page % 4]
+        inputs.add({kind: kind, name: name, parts: slices, descriptor: descriptor})
+        serial.add(kind, name.toString(), slices, descriptor)
+    }
+
+    batch.addBatch(inputs.toSlice())
+    inputs.clear()
+    Memory.set(data.storage(), 0, data.count)
+    let expected = serial.finish()
+    let actual   = batch.finish()
+    Swag.require(actual.toSlice() == expected.toSlice())
+    let index = expect Streaming.Pack.Index.parse(actual.toSlice())
+    Swag.require(index.resourceCount() == 29)
+}
+
+// Both sides of the parallel assembly threshold must zero every alignment
+// gap, including the first one, and stop at the last payload byte.
+#test
+{
+    for count in [31_u32, 32, 33]
+    {
+        var writer = Streaming.Pack.Writer.create(9, count)
+        for item in count
+        {
+            let bytes = testBytes(4096 + item, item, item % 2 == 1)
+            let parts: [1] [..] const u8 = [bytes.toSlice()]
+            writer.add(BufferKind, Format.toString("data-%", item), parts)
+        }
+
+        let file = writer.finish()
+        let index = expect Streaming.Pack.Index.parse(file.toSlice())
+        expect index.verify(file.toSlice())
+        Swag.require(index.chunkCount() == count)
+        let header = cast(*const Streaming.Pack.Header, file.storage())
+        var end = cast(u64, header.indexSize)
+        for item in count
+        {
+            let chunk = index.chunk(item)
+            for offset in end until chunk.fileOffset
+            {
+                Swag.require(file[offset] == 0)
+            }
+
+            end = chunk.fileOffset + chunk.storedSize
+        }
+
+        Swag.require(end == file.count)
+    }
+}
+
+// Split a large copy across workers at a nonzero destination offset.
+// Compare the complete pack against the unsplit per-resource batch path.
+#test
+{
+    const Limit = 1024_u64 * 1024
+    var data = testBytes(Limit + 19, 47, false)
+    let parts: [5] [..] const u8 = [data.toSlice()[0 until 3], data.toSlice()[0 until Limit - 1],
+                                    data.toSlice()[0 until Limit], [], data.toSlice()[1 to]]
+    var direct = Streaming.Pack.Writer.create(7, 8)
+    var batch  = Streaming.Pack.Writer.create(7, 8)
+    direct.add(BufferKind, "levels", parts)
+    let inputs: [1] Streaming.Pack.ResourceInput = [{kind: BufferKind, name: String.from("levels"), parts: parts}]
+    batch.addBatch(inputs)
+    Memory.set(data.storage(), 0, data.count)
+    let expected = batch.finish()
+    let actual = direct.finish()
+    Swag.require(actual.toSlice() == expected.toSlice())
+    let index = expect Streaming.Pack.Index.parse(actual.toSlice())
+    Swag.require(index.partCount(0) == 5)
+    Swag.require(index.part(0, 4).size == Limit + 18)
+}

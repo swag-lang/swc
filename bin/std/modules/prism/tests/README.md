@@ -48,6 +48,55 @@ The model sources below are pinned to glTF-Sample-Assets commit
 The [forward transparency benchmark](../../../../../../tools/benchmarks/render-benchmark/README.md#forward-transparency)
 lists the camera, lighting and public reference images.
 
+## Rendering comparisons
+
+Open the GLB or glTF directly. Keep each shared BIN beside its glTF files. The five tests in
+[`gltf.rendering.swg`](cases/functional/gltf.rendering.swg) check the scene variants on import.
+
+The following scenes in [glb](fixtures/glb) were generated under the repository license.
+Camera coordinates are in metres with Y up. Angles are vertical fields of view in degrees.
+
+| Scene | Camera or control |
+| --- | --- |
+| `gi-open`, `gi-sealed` | (0, 1.4, 0.85) toward (0, 0.52, -0.58), 54° |
+| `gi-bleed` | (0, 1.05, 3.8) toward (0, 0.95, -0.35), 40° |
+| `gi-divider` | (1.45, 1.05, 0.78) toward (0.58, 0.85, -0.5), 43° |
+| `macro-maquette` | Small-scale probe coverage |
+| `probe-vestibule`, `probe-gallery`, `probe-terrace` | Same geometry, looking down -Z from (0, 1.45, z) at 58°. Move z from 3 through -5 to -13 in one scene to test temporal adaptation. |
+| `paper-screen`, `paper-lanterns`, `paper-lattice` | Backlit panel with diffuse transmission factors 1, 0.72 and 0 respectively |
+
+The [GLB](fixtures/glb/rendering) and [glTF](fixtures/gltf/rendering) comparison scenes below
+adapt Khronos samples. Each adds a camera. The upstream licenses apply to the source assets.
+
+- `chess-floor` adds a 20 m floor to [A Beautiful Game](https://github.com/KhronosGroup/glTF-Sample-Assets/tree/main/Models/ABeautifulGame)
+  by Moeen Sayed and Mujtaba Sayed for SideFX, [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
+- `chair-window` places [SheenChair](https://github.com/KhronosGroup/glTF-Sample-Assets/tree/main/Models/SheenChair)
+  in a side-lit room, [CC0](https://creativecommons.org/publicdomain/zero/1.0/).
+- `leather-window` places [SheenWoodLeatherSofa](https://github.com/KhronosGroup/glTF-Sample-Assets/tree/main/Models/SheenWoodLeatherSofa)
+  in the room. © 2024 Darmstadt Graphics Group GmbH, changes by Eric Chadwick,
+  [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Original by Fran Calvente, Poly Haven, CC0.
+- `silk-window` and `silk-dark` place [SpecularSilkPouf](https://github.com/KhronosGroup/glTF-Sample-Assets/tree/main/Models/SpecularSilkPouf)
+  in the room with the opening exposed or sealed. Both use `silk.bin`. © 2023 Wayfair,
+  material by Eric Chadwick, [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
+- `teacup`, `-high` and `-side` frame [DiffuseTransmissionTeacup](https://github.com/KhronosGroup/glTF-Sample-Assets/tree/main/Models/DiffuseTransmissionTeacup)
+  from three angles. The controls remove the extension (`-opaque`), halve its factor (`-half`),
+  remove the factor map (`-constant`) or use a black transmission tint (`-black`). All use
+  `teacup.bin`. Poly Haven tea_set_01, edited by Eric Chadwick, [CC0](https://creativecommons.org/publicdomain/zero/1.0/).
+
+The following four [glass scenes](fixtures/glb/rendering) add only a camera. They are licensed
+under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), excluding logos and associated
+[Khronos trademarks](https://github.com/KhronosGroup/glTF-Sample-Assets/blob/main/LICENSES/LicenseRef-LegalMark-Khronos.txt).
+
+- `glass-candle` uses [Glass Hurricane Candle Holder](https://github.com/KhronosGroup/glTF-Sample-Assets/tree/main/Models/GlassHurricaneCandleHolder)
+  by Eric Chadwick, © 2021 and 2023 Wayfair LLC.
+- `sunglasses` uses [Sunglasses Khronos](https://github.com/KhronosGroup/glTF-Sample-Assets/tree/main/Models/SunglassesKhronos)
+  by Eric Chadwick, Darmstadt Graphics Group GmbH, 2024. The logos on these two models belong
+  to the Khronos Group.
+- `mosquito-amber` uses [Mosquito in Amber](https://github.com/KhronosGroup/glTF-Sample-Assets/tree/main/Models/MosquitoInAmber)
+  by Loic Norgeot, refraction by Sketchfab, © 2018 and 2019 Sketchfab.
+- `usd-shader-ball` uses [USD Shader Ball for glTF](https://github.com/KhronosGroup/glTF-Sample-Assets/tree/main/Models/USDShaderBallForGltf)
+  by Chris Rydalch, André Mazzone and Thomas Anagnostou, converted by Eric Chadwick.
+
 ## Repository-generated fixtures
 
 `cube.gltf`, `cube.glb`, `nodes.gltf` with `nodes.bin`, `badaccessor.gltf`, `shortbuffer.gltf`

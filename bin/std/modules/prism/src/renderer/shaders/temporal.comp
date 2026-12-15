@@ -31,9 +31,9 @@ PRISM_PUSH_CONSTANTS
     uint  history;           // Previous image of the history, sampled.
     uint  previousDepth;     // Linear depth of the previous frame, sampled.
     uint  destination;       // Storage view of the current image of the history.
-    uint  previousLength;    // Accepted history samples at the reprojected pixel; for a visibility, whether it left the box.
-    uint  historyLengthOutput; // Storage view of the current history length, in samples a clipping may cut, and for a
-                               // visibility whether the history left the box of the frame (R32F, or RG32F).
+    uint  previousLength;    // Accepted history samples at the reprojected pixel, and the second value of `historyLengthOutput`.
+    uint  historyLengthOutput; // Storage view of the current history length, in samples a clipping may cut, then for a
+                               // visibility whether the history left the box of the frame, for a light its noise (RG32F).
     uint  scale;             // Full-resolution texels per signal texel along each axis: 1 or 2.
     uvec2 signalSize;        // Texels of the signal.
     uint  hitDistance;       // Mean world-space distance to the signal's accepted hits, or zero.
@@ -44,6 +44,14 @@ PRISM_PUSH_CONSTANTS
     float clipGamma;         // Deviations of the neighborhood the history may stay from its mean.
 } pc;
 
+// Whether the clipping of a still texel also allows the noise measured over its frames. The diffuse
+// rays of neighboring texels are reused by each other in the resolve, so the deviation of one
+// frame's neighborhood measures less than the noise of the frame.
+#ifdef INDIRECT_DIFFUSE
+const bool STILL_NOISE = true;
+#else
+const bool STILL_NOISE = false;
+#endif
 const uint HistoryValid = 1u;     // The previous image holds the last frame's result.
 const uint CutTested    = 2u;     // `cut` holds whether the frame is a camera cut, which drops the history.
 // Most samples a history counts. A still view reaches it: its weight then falls below the steady
@@ -165,10 +173,7 @@ void main()
     if (d >= 1.0)
     {
         imageStore(IMAGE_RGBA16F(pc.destination), p, colors ? vec4(0.0) : vec4(0.0, 0.0, 0.0, 1.0));
-        if (colors)
-            imageStore(IMAGE_R32F(pc.historyLengthOutput), p, vec4(0.0));
-        else
-            imageStore(IMAGE_RG32F(pc.historyLengthOutput), p, vec4(0.0));
+        imageStore(IMAGE_RG32F(pc.historyLengthOutput), p, vec4(0.0));
         return;
     }
 
@@ -279,6 +284,7 @@ void main()
     float alpha    = 1.0;
     float historyLength = sampled ? 1.0 : 0.0;
     float outsideBefore = 0.0;
+    float temporalNoise = 0.0;
     vec4  result   = current;
     bool  cut      = (pc.flags & CutTested) != 0u && fetchTexel(pc.cut, ivec2(0), 0).x > 0.5;
     if ((pc.flags & HistoryValid) != 0u && !cut && all(greaterThanEqual(previous, vec2(0.0))) && all(lessThan(previous, vec2(1.0))))
@@ -315,12 +321,17 @@ void main()
             // neighborhood of enough lit texels bounds the history.
             float litTexels = momentTotal * momentTotal / max(momentSquares, 1e-12);
             float bounded   = clipWeight * smoothstep(1.5, 4.0, litTexels);
+            temporalNoise = colors ? previousState.y : 0.0;
             if (colors && bounded > 0.0 && momentTotal > 0.05 && history.a > 1e-4)
             {
                 // Rectify the light without resetting the coverage estimate. An empty
                 // neighborhood is a set of misses, so its contribution decays by blending.
-                vec3 extent = max(deviation.rgb * pc.clipGamma, vec3(1e-4));
                 vec3 offsetToHistory = history.rgb / history.a - mean.rgb;
+                // The mean distance of the history to the frame's light, over about eight frames,
+                // in luminance; for a normal noise the deviation is a quarter larger.
+                float stillNoise = speed < 0.5 && STILL_NOISE ? previousState.y * 1.25 : 0.0;
+                temporalNoise = mix(previousState.y, abs(offsetToHistory.x), 0.125);
+                vec3 extent = max(max(deviation.rgb, vec3(stillNoise)) * pc.clipGamma, vec3(1e-4));
                 vec3 units = abs(offsetToHistory / extent);
                 float worst = max(units.x, max(units.y, units.z));
                 if (worst > 1.0)
@@ -372,8 +383,5 @@ void main()
     if (colors)
         result.rgb = clamp(result.rgb, vec3(0.0), vec3(65504.0));
     imageStore(IMAGE_RGBA16F(pc.destination), p, result);
-    if (colors)
-        imageStore(IMAGE_R32F(pc.historyLengthOutput), p, vec4(historyLength));
-    else
-        imageStore(IMAGE_RG32F(pc.historyLengthOutput), p, vec4(historyLength, outsideBefore, 0.0, 0.0));
+    imageStore(IMAGE_RG32F(pc.historyLengthOutput), p, vec4(historyLength, colors ? temporalNoise : outsideBefore, 0.0, 0.0));
 }

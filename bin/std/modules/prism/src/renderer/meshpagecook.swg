@@ -116,18 +116,23 @@ namespace MeshPageCook
         writer.add(cast(u32, CookedSection.MeshClusters), Resource, [], descriptor.toSlice())
 
         var parts: Array!{[..] const u8}
+        parts.reserve(dag.parts.count)
+        for part in dag.parts
+        {
+            parts.add(part.toSlice())
+        }
+
+        var pages: Array!{Streaming.Pack.ResourceInput}
+        pages.reserve(dag.groups.count)
         for index in dag.groups.count
         {
             let group = dag.groups.count - 1 - index
             let first = dag.groups[group].firstChild
-            parts.clear()
-            for child in first until first + dag.groups[group].childCount
-            {
-                parts.add(dag.parts[child].toSlice())
-            }
-
-            writer.add(cast(u32, CookedSection.MeshClusters), pageName(group), parts.toSlice())
+            let end   = first + dag.groups[group].childCount
+            pages.add({kind: cast(u32, CookedSection.MeshClusters), name: pageName(group), parts: parts.toSlice()[first until end]})
         }
+
+        writer.addBatch(pages.toSlice())
     }
 
     // Returns the descriptor of `dag`.
@@ -333,6 +338,18 @@ namespace MeshPageCook
         var indices:   Array!{u32}
         var locked:    Array!{bool}
         var positions: Array!{Vector3}
+        var indexCount = 0_u64
+        for cluster in set
+        {
+            indexCount += clusters[cluster].indices.count
+        }
+
+        indices.reserve(indexCount)
+        local.reserve(indexCount / 3)
+        positions.reserve(indexCount / 3)
+        locked.reserve(indexCount / 3)
+        vertexOf.reserve(indexCount / 3)
+        var unique = true
         for cluster in set
         {
             for vertex in clusters[cluster].indices
@@ -341,7 +358,11 @@ namespace MeshPageCook
                 if not found.value
                 {
                     positions.add(source.vertices[vertex].position)
-                    locked.add(owners[canonical[vertex]] == SharedPosition)
+                    // Distinct source IDs that are all first at their position
+                    // cannot share a position within this group.
+                    let first = canonical[vertex]
+                    unique = unique and first == vertex
+                    locked.add(owners[first] == SharedPosition)
                     vertexOf.add(vertex)
                     found.value = cast(u32, vertexOf.count)
                 }
@@ -352,7 +373,9 @@ namespace MeshPageCook
 
         var view = source
         view.indices = indices.toSlice()
-        var simplifier = weldedSimplifier(positions.toSlice(), view, locked.toSlice(), vertexOf.toSlice())
+        var simplifier = unique
+                         ? MeshSimplifier.createUnique(positions.toSlice(), view.indices, locked.toSlice())
+                         : weldedSimplifier(positions.toSlice(), view, locked.toSlice(), vertexOf.toSlice())
         discard simplifier.reduce(indices.count / 6 * 3, maxError)
         let reduced = simplifier.triangles()
         if not reduced.count or cast(f32, reduced.count) > cast(f32, indices.count) * MeshCook.LevelShare
@@ -370,10 +393,14 @@ namespace MeshPageCook
         let triangles = reduced.count / 3
         let order     = mortonOrder(positions.toSlice(), reduced, box)
         let count     = (triangles + ClusterTriangles - 1) / ClusterTriangles
+        result.clusters.reserve(count)
         for part in count
         {
+            let start = part * triangles / count
+            let end   = (part + 1) * triangles / count
             var cluster: Array!{u32}
-            for key in order.toSlice()[part * triangles / count until (part + 1) * triangles / count]
+            cluster.reserve((end - start) * 3)
+            for key in order.toSlice()[start until end]
             {
                 let triangle = (key & 0xFFFF_FFFF) * 3
                 for corner in 3
@@ -735,27 +762,7 @@ namespace MeshPageCook
     // Returns, for each vertex, the first vertex at the same position, so that a position split by
     // a UV or normal seam is one position for grouping and locking.
     private func canonicalPositions(primitive: *const Primitive)->Array!{u32}
-    {
-        var positions: HashTable!{[3] u32, u32}
-        positions.reserve(primitive.positions.count)
-        var result: #returntype
-        result.resize(primitive.positions.count)
-        for point, vertex in primitive.positions
-        {
-            let key: [3] u32 = [point.x == 0 ? 0 : cast #bit (u32, point.x),
-                                point.y == 0 ? 0 : cast #bit (u32, point.y),
-                                point.z == 0 ? 0 : cast #bit (u32, point.z)]
-            let found = positions.findOrAdd(key)
-            if not found.value
-            {
-                found.value = cast(u32, vertex + 1)
-            }
-
-            result[vertex] = found.value - 1
-        }
-
-        return result
-    }
+        => canonicalMeshPositions!{true}(primitive.positions.toSlice())
 
     // Encodes the cluster drawn by `indices` over `source`, with only the vertices it uses, and
     // returns its box.

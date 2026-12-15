@@ -221,41 +221,28 @@ impl Writer
             compressChunk(ref table[i], ref encoded[i], sources[i])
         }
 
-        // The index: header, tables, strings.
-        var index: Array!{u8}
-        for section in sections
-        {
-            appendRaw(ref index, deref section)
-        }
-
-        for entry in entries
-        {
-            appendRaw(ref index, deref entry)
-        }
-
-        for part in parts
-        {
-            appendRaw(ref index, deref part)
-        }
-
-        let chunkTable = index.count
-        for chunk in chunks
-        {
-            appendRaw(ref index, deref chunk)
-        }
-
-        index.add(strings.toSlice())
-
-        // Each chunk starts on a boundary after the index.
-        let indexSize = HeaderSize + index.count
+        // Compute final offsets before copying the tables. Even a pack with
+        // thousands of small clusters needs only one copy of each table.
+        let sectionBytes  = Swag.makeSlice(cast([*] const u8, sections.storage()), sections.count * #sizeof(SectionEntry))
+        let resourceBytes = Swag.makeSlice(cast([*] const u8, entries.storage()), entries.count * #sizeof(ResourceEntry))
+        let partBytes     = Swag.makeSlice(cast([*] const u8, parts.storage()), parts.count * #sizeof(Range))
+        let chunkBytes    = Swag.makeSlice(cast([*] const u8, chunks.storage()), chunks.count * #sizeof(ChunkEntry))
+        let indexSize = HeaderSize + sectionBytes.count + resourceBytes.count + partBytes.count + chunkBytes.count + strings.count
         var position  = alignUp(indexSize)
-        for ref chunk, i in chunks
+        for ref chunk in chunks
         {
             chunk.fileOffset = position
-            Memory.copy(unwrap index.buffer + chunkTable + i * #sizeof(ChunkEntry), chunk, #sizeof(ChunkEntry))
             position = alignUp(position + chunk.storedSize)
         }
 
+        var result: #returntype
+        result.reserve(chunks.count ? chunks.backPtr().fileOffset + chunks.backPtr().storedSize : indexSize)
+        result.resize(HeaderSize)
+        result.add(sectionBytes)
+        result.add(resourceBytes)
+        result.add(partBytes)
+        result.add(chunkBytes)
+        result.add(strings.toSlice())
         let header = Header{magic: Magic,
                             version: Version,
                             indexSize: cast(u32, indexSize),
@@ -266,12 +253,9 @@ impl Writer
                             partCount: cast(u32, parts.count),
                             chunkCount: cast(u32, chunks.count),
                             stringsSize: cast(u32, strings.count),
-                            indexHash: Hash.xxHash64(index.toSlice())}
+                            indexHash: Hash.xxHash64(result.toSlice()[HeaderSize to])}
 
-        var result: #returntype
-        result.reserve(chunks.count ? chunks.backPtr().fileOffset + chunks.backPtr().storedSize : indexSize)
-        appendRaw(ref result, header)
-        result.add(index.toSlice())
+        Memory.copy(result.storage(), ref header, HeaderSize)
         if chunks.count < 32
         {
             for chunk, i in chunks

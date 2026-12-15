@@ -62,6 +62,12 @@ write mixed raw and compressed resources twice and read them back.
   seven-run median to 270.00 ms. A fused multiply-add changed the gallery hash
   in an early experiment. Rounding each squared error before summing restored
   the original bytes. Tests cover every boundary, quarter steps and a rounding tie.
+- Keeping raw mip chains in top-first order after a single flip avoids allocating
+  and copying a second buffer per subsequent level. Seven-run medians changed
+  from 3.70 to 3.38 ms for the small images and 131.82 to 115.68 ms for the
+  large ones. The latter is noisy (95 to 246 ms after the change). The streaming
+  test compares every level of an odd-sized image to a bottom-first reference
+  for both linear and sRGB filtering.
 
 ## Shader keys
 

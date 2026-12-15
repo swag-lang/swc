@@ -129,14 +129,17 @@ impl Scene
     }
 
     // Returns the world-space box of every mesh the hierarchy places, every instance included.
-    mtd const bounds()->Bounds
+    mtd const bounds()->Bounds => .placedBounds([])
+
+    // Upload already visits every vertex. Reuse its mesh boxes for the initial probe layout.
+    internal mtd const placedBounds(boxes: [..] const Bounds)->Bounds
     {
         var result: #returntype
         let transforms = .worldTransforms()
         let reached    = .reachedNodes()
         for node, index in .nodes where node.mesh != NoMesh and reached[index]
         {
-            let local = .meshes[node.mesh].bounds()
+            let local = boxes.count ? boxes[node.mesh] : .meshes[node.mesh].bounds()
             if node.instances.isEmpty()
             {
                 result.add(local.transformed(transforms[index]))

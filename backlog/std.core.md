@@ -429,3 +429,13 @@ acting on an entry that proposes a boundary change.
 - Done when: a cancelled import whose image jobs are still decoding returns within one job's
   duration, and a test shows a job observing its creator's cancellation.
 - Related: std.core.064, std.prism.006
+
+### std.core.070 — Hash fixed arrays of four or eight bytes
+
+- Evidence: using a pair of vertex indices as a key in Prism's cluster cooker
+  (std.prism.012) made `HashTable!{[2] u32, u32}.findOrAdd` fail with
+  `sema_err_bit_cast_invalid_type` in `Hash.hash32`. The eight-byte fallback bit-casts an
+  array to a scalar. Prism uses a struct with named endpoints.
+- Next: handle fixed arrays before the scalar bit casts in `crypto/hash32.swg` and check
+  the equivalent four-byte case.
+- Done when: tests insert and retrieve distinct `[2] u32` and `[2] u16` keys by value.

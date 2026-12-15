@@ -191,10 +191,16 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   3.80 MB of pages; the classic finest level is 1.51 MB. On 320,000 triangles it reads 6.09 MB
   of 30.1 MB. Cut tests cover watertightness, mixed levels and missing pages. A full-detail cut
   matches the whole mesh on lavapipe.
+- Cooking time: the integer hash folded packed endpoints with XOR, so consecutive vertex
+  pairs starting at even indices all collided. Hashing the endpoints as a struct and reserving
+  the edge table reduced the 320,000-triangle hierarchy build from 29.03 s to 1.77 s
+  (median of three runs after the change, Linux Release, four CPU cores). The descriptor and
+  parts kept the same combined hash across all 3,375 clusters. The stress test
+  `renderer.meshcook.swg` times the hierarchy and the classic levels separately.
 - Next: shrink close-view reads. Try a tighter grouping, such as a graph partition that keeps
-  the products of one group together, and smaller coarse pages. Profile the 35-second cook of
-  320,000 triangles. Share the vertices of a page between its clusters: level-zero clusters
-  take 1.84 MB against 1.51 MB for the classic finest level. The pack still holds both the classic chain and the hierarchy.
+  the products of one group together, and smaller coarse pages. Share the vertices of a page
+  between its clusters: level-zero clusters take 1.84 MB against 1.51 MB for the classic finest
+  level. The pack still holds both the classic chain and the hierarchy.
   Measure cut error and page residency under camera motion on the close chessboard view of
   Vitrine before moving cut selection, depth-pyramid occlusion (std.prism.023) and indirect
   draw generation to compute. The data is ready for that: flat group and cluster tables,

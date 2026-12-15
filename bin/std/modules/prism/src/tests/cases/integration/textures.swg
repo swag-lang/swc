@@ -11,17 +11,24 @@ const FullScreenVertex = """
 // Writes the face index in red, the level size in green and the fragment row in blue.
 const FaceFragment = """
     #version 450
-    layout(std140) uniform Paint { vec4 color; };
+    PRISM_PUSH_CONSTANTS { vec4 color; } paint;
     out vec4 fragment;
-    void main() { fragment = vec4(color.x, color.y, gl_FragCoord.y, 1.0); }
+    void main() { fragment = vec4(paint.color.x, paint.color.y, gl_FragCoord.y, 1.0); }
     """
+
+// Push constants of the sampling shader: the table entries of the texture and of its sampler.
+struct SampleConstants
+{
+    texture: u32
+    sampler: u32
+}
 
 // Reads one texture at a texture coordinate given per fragment column.
 const SampleFragment = """
     #version 450
-    uniform sampler2D image;
+    PRISM_PUSH_CONSTANTS { uint textureIndex; uint samplerIndex; } source;
     out vec4 fragment;
-    void main() { fragment = textureLod(image, vec2((gl_FragCoord.x - 0.5) * 0.5 - 0.25, 0.5), 0.0); }
+    void main() { fragment = textureLod(prismTexture2D(image, source.textureIndex, source.samplerIndex), vec2((gl_FragCoord.x - 0.5) * 0.5 - 0.25, 0.5), 0.0); }
     """
 
 // A 2D float texture reads back what was written, level by level, first row first.
@@ -77,8 +84,7 @@ const SampleFragment = """
     let cube = expect gpu.createTexture({width: 8, height: 8, format: .Rgba16Float, dimension: .Cube, renderable: true}, [])
     defer gpu.destroyTexture(cube)
 
-    let blocks: [1] string = ["Paint"]
-    let pipeline = expect gpu.createPipeline({shaders: {FullScreenVertex, FaceFragment}, uniformBlocks: blocks, cullMode: .None, depthTest: false})
+    let pipeline = expect gpu.createPipeline({shaders: {FullScreenVertex, FaceFragment}, pushConstantBytes: cast(u32, #sizeof(Vector4)), cullMode: .None, depthTest: false})
     defer gpu.destroyPipeline(pipeline)
 
     var commands: CommandList
@@ -88,7 +94,7 @@ const SampleFragment = """
         {
             commands.beginTexturePass({cube, level, face}, {9, 9, 9, 9})
             commands.setPipeline(pipeline)
-            commands.setUniforms(0, Vector4{cast(f32, face), cast(f32, 8 >> level), 0, 0})
+            commands.setPushConstants(Vector4{cast(f32, face), cast(f32, 8 >> level), 0, 0})
             commands.draw(3)
             commands.endPass()
         }
@@ -131,7 +137,7 @@ const SampleFragment = """
     Swag.require(failsToSubmit(gpu, ref commands))
 }
 
-// A sampler sets the wrap mode and filter of the texture it is bound with.
+// A sampler sets the wrap mode and filter of the texture it is read with.
 #[Swag.TestTag("integration.renderer.vulkan")]
 #test
 {
@@ -142,20 +148,24 @@ const SampleFragment = """
     // A two-texel row, 0 then 1, sampled at u = -0.25, 0.25, 0.75 and 1.25 by four columns.
     let row: [8] f32 = [0, 0, 0, 1, 1, 1, 1, 1]
     let image        = expect gpu.createTexture({width: 2, height: 1, format: .Rgba32Float, mipmaps: false}, bytesOf(row))
-    defer gpu.destroyTexture(image)
-    let output = expect gpu.createTexture({width: 4, height: 1, format: .Rgba32Float, mipmaps: false, renderable: true}, [])
-    defer gpu.destroyTexture(output)
+    let entry        = expect gpu.createTextureDescriptor(image)
+    let output       = expect gpu.createTexture({width: 4, height: 1, format: .Rgba32Float, mipmaps: false, renderable: true}, [])
+    defer
+    {
+        gpu.destroyTexture(output)
+        gpu.destroyDescriptor(entry)
+        gpu.destroyTexture(image)
+    }
 
-    let samplerNames: [1] string = ["image"]
-    let pipeline = expect gpu.createPipeline({shaders: {FullScreenVertex, SampleFragment}, samplers: samplerNames, cullMode: .None, depthTest: false})
+    let pipeline = expect gpu.createPipeline({shaders: {FullScreenVertex, SampleFragment}, pushConstantBytes: cast(u32, #sizeof(SampleConstants)), cullMode: .None, depthTest: false})
     defer gpu.destroyPipeline(pipeline)
 
-    func sampleRow(gpu: IDevice, pipeline: PipelineHandle, image, output: TextureHandle, sampler: SamplerHandle)->[4] f32
+    func sampleRow(gpu: IDevice, pipeline: PipelineHandle, image: Descriptor, output: TextureHandle, sampler: Descriptor)->[4] f32
     {
         var commands: CommandList
         commands.beginTexturePass({output}, {})
         commands.setPipeline(pipeline)
-        commands.setTexture(0, image, sampler)
+        commands.setPushConstants(SampleConstants{image.index, sampler.index})
         commands.draw(3)
         commands.endPass()
         discard expect submitList(gpu, ref commands)
@@ -171,21 +181,32 @@ const SampleFragment = """
         }
     }
 
-    let nearestRepeat = expect gpu.createSampler({magFilter: .Nearest, minFilter: .Nearest, mipFilter: .None})
-    let nearestMirror = expect gpu.createSampler({addressU: .MirroredRepeat, magFilter: .Nearest, minFilter: .Nearest, mipFilter: .None})
-    let linearClamp   = expect gpu.createSampler({addressU: .ClampToEdge, mipFilter: .None, maxAnisotropy: 16})
-    defer
+    let descs: [3] SamplerDesc = [{magFilter: .Nearest, minFilter: .Nearest, mipFilter: .None},
+                                  {addressU: .MirroredRepeat, magFilter: .Nearest, minFilter: .Nearest, mipFilter: .None},
+                                  {addressU: .ClampToEdge, mipFilter: .None, maxAnisotropy: 16}]
+    var samplers: [3] SamplerHandle
+    var entries:  [3] Descriptor
+    for index in 3
     {
-        gpu.destroySampler(nearestRepeat)
-        gpu.destroySampler(nearestMirror)
-        gpu.destroySampler(linearClamp)
+        samplers[index] = expect gpu.createSampler(descs[index])
+        entries[index]  = expect gpu.createSamplerDescriptor(samplers[index])
     }
 
-    requireRow(sampleRow(gpu, pipeline, image, output, nearestRepeat), [1, 0, 1, 0])
-    requireRow(sampleRow(gpu, pipeline, image, output, nearestMirror), [0, 0, 1, 1])
-    requireRow(sampleRow(gpu, pipeline, image, output, linearClamp), [0, 0, 1, 1])
+    defer
+    {
+        for index in 3
+        {
+            gpu.destroyDescriptor(entries[index])
+            gpu.destroySampler(samplers[index])
+        }
+    }
 
-    // The zero sampler restores the texture's own state, which repeats; the samples fall on texel
-    // centers, where linear filtering reads one texel.
-    requireRow(sampleRow(gpu, pipeline, image, output, {}), [1, 0, 1, 0])
+    // Nearest and repeated, nearest and mirrored, linear and clamped.
+    requireRow(sampleRow(gpu, pipeline, entry, output, entries[0]), [1, 0, 1, 0])
+    requireRow(sampleRow(gpu, pipeline, entry, output, entries[1]), [0, 0, 1, 1])
+    requireRow(sampleRow(gpu, pipeline, entry, output, entries[2]), [0, 0, 1, 1])
+
+    // The null entry of the sampler table repeats; the samples fall on texel centers, where
+    // linear filtering reads one texel.
+    requireRow(sampleRow(gpu, pipeline, entry, output, {}), [1, 0, 1, 0])
 }

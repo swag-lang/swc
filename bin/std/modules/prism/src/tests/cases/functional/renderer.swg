@@ -635,9 +635,9 @@ func passTarget(pass: RecordedSubmission)->TargetHandle
 }
 
 // A multisampled scene color resolves with the renderer's tone-mapped resolve: the target the
-// forward pass draws into names it, it reads the samples of unit zero and writes one sample, and
-// the output pass reads that target through the texture table. A single-sampled scene color
-// names no resolve.
+// forward pass draws into names it, it reads the samples through the texture table entry its
+// push constants name and writes one sample, and the output pass reads that target through the
+// texture table. A single-sampled scene color names no resolve.
 #test
 {
     var scene: Scene
@@ -659,7 +659,8 @@ func passTarget(pass: RecordedSubmission)->TargetHandle
     Swag.require(resolve.attachments.color == .Rgba16Float and
                  resolve.attachments.samples == 1 and
                  not resolve.attachments.depth)
-    Swag.require(resolve.fragment.contains("uniform sampler2DMS samples;"))
+    Swag.require(resolve.fragment.contains("PRISM_PUSH_CONSTANTS { uint samples; } resolve;"))
+    Swag.require(resolve.fragment.contains("texelFetch(prismTexture2DMS(resolve.samples), texel, i)"))
     Swag.require(resolve.fragment.contains("1.0 / (alpha + luma)"))
 
     var read   = false

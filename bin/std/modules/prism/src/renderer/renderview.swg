@@ -20,7 +20,8 @@ impl RenderViewHandle
 //
 // Reuse the handle for the same camera across frames to preserve its temporal history. The
 // target size defines the viewport and the camera's aspect ratio. A sampled target can be
-// composed on screen, read by another view or bound with [[Prism.CommandList.setTexture]].
+// composed on screen, read by another view or read by custom passes through
+// [[Prism.IDevice.createTargetDescriptor]].
 struct RenderView
 {
     public

@@ -3,26 +3,100 @@
 
 using Core, Core.Math
 
+// Push constants of the cell shaders.
+struct CellConstants
+{
+    offset:  Vector4     // Clip space offset of the quad.
+    color:   Vector4     // Color painted, modulated by the texture.
+    texture: u32         // Texture table entry of the texture.
+    sampler: u32         // Sampler table entry it is read with.
+}
+
 // Moves a quad of the lower left cell of a four by four grid to its cell.
 const CellVertex = """
     #version 450
     layout(location = 0) in vec2 position;
-    layout(std140) uniform Shift { vec4 offset; };
-    void main() { gl_Position = vec4(position + offset.xy, 0.0, 1.0); }
+    PRISM_PUSH_CONSTANTS { vec4 offset; vec4 color; uint textureIndex; uint samplerIndex; } cell;
+    void main() { gl_Position = vec4(position + cell.offset.xy, 0.0, 1.0); }
     """
 
-// Paints a constant color, modulated by a white texture.
+// Paints a constant color, modulated by a texture of the table.
 const CellFragment = """
     #version 450
-    layout(std140) uniform Paint { vec4 color; };
-    uniform sampler2D image;
+    PRISM_PUSH_CONSTANTS { vec4 offset; vec4 color; uint textureIndex; uint samplerIndex; } cell;
     out vec4 fragment;
-    void main() { fragment = color * textureLod(image, vec2(0.5), 0.0); }
+    void main() { fragment = cell.color * textureLod(prismTexture2D(image, cell.textureIndex, cell.samplerIndex), vec2(0.5), 0.0); }
     """
 
-// Draws that share a pipeline, buffers, a texture and a constant block, and differ only by a
-// per-draw uniform block, record one bind of each and one descriptor set: each draw only rebinds
-// the set with its offset, even when the list repeats the shared state before every draw.
+// What the cell pipeline draws with: a quad, its indices, a white texture and its table entries.
+struct CellResources
+{
+    gpu:      IDevice
+    vertices: BufferHandle
+    index:    BufferHandle
+    texture:  TextureHandle
+    sampler:  SamplerHandle
+    white:    Descriptor     // Texture table entry of the white texture.
+    linear:   Descriptor     // Sampler table entry of the default sampler.
+    pipeline: PipelineHandle
+}
+
+impl CellResources
+{
+    // Creates the resources of a quad of corners `corners`, drawn by a pipeline that writes depth
+    // when `depthWrite` is set.
+    func create(gpu: IDevice, corners: [8] f32, depthWrite = true)->CellResources
+    {
+        let indices: [6] u32 = [0, 1, 2, 0, 2, 3]
+        let white:   [4] u8  = [255, 255, 255, 255]
+        let attributes: [1] VertexAttribute = [{location: 0, format: .Float2, slot: 0}]
+        var result: #returntype
+        result.gpu      = gpu
+        result.vertices = expect gpu.createBuffer(BufferDesc{size: #sizeof(corners), usage: .Vertex}, Swag.makeSlice(cast([*] const u8, ref corners[0]), #sizeof(corners)))
+        result.index    = expect gpu.createBuffer(BufferDesc{size: #sizeof(indices), usage: .Index}, Swag.makeSlice(cast([*] const u8, ref indices[0]), #sizeof(indices)))
+        result.texture  = expect gpu.createTexture({width: 1, height: 1, format: .Rgba8, mipmaps: false}, white)
+        result.sampler  = expect gpu.createSampler({})
+        result.white    = expect gpu.createTextureDescriptor(result.texture)
+        result.linear   = expect gpu.createSamplerDescriptor(result.sampler)
+        result.pipeline = expect gpu.createPipeline({shaders: {CellVertex, CellFragment},
+                                                     attributes: attributes,
+                                                     pushConstantBytes: cast(u32, #sizeof(CellConstants)),
+                                                     cullMode: .None,
+                                                     depthWrite: depthWrite})
+        return result
+    }
+
+    mtd release()
+    {
+        .gpu.destroyPipeline(.pipeline)
+        .gpu.destroyDescriptor(.linear)
+        .gpu.destroyDescriptor(.white)
+        .gpu.destroySampler(.sampler)
+        .gpu.destroyTexture(.texture)
+        .gpu.destroyBuffer(.index)
+        .gpu.destroyBuffer(.vertices)
+    }
+
+    // Records the pipeline and the buffers of the quad.
+    mtd const bind(commands: *CommandList)
+    {
+        commands.setPipeline(.pipeline)
+        commands.setVertexBuffer(0, .vertices, 8)
+        commands.setIndexBuffer(.index, .U32)
+    }
+
+    // Returns the constants of a quad moved to cell `cell` of the grid, painted `color` times the
+    // texture of entry `texture`, the white texture when none.
+    mtd const constants(cell: u32, color: Vector4, texture: Descriptor = {})->CellConstants
+    {
+        let offset = Vector4{cast(f32, cell % 4) * 0.5, cast(f32, cell / 4) * 0.5, 0, 0}
+        return {offset, color, texture.isValid() ? texture.index : .white.index, .linear.index}
+    }
+}
+
+// Draws that share a pipeline, buffers and a texture, and differ only by their push constants,
+// record one bind of each and only a push per draw, even when the list repeats the shared state
+// before every draw: the texture comes from the tables, bound once per command buffer.
 #[Swag.TestTag("integration.renderer.vulkan")]
 #test
 {
@@ -30,34 +104,21 @@ const CellFragment = """
     defer closeTestDevice(device)
     let gpu: IDevice = device
 
-    let corners: [8] f32 = [-1, -1, -0.5, -1, -0.5, -0.5, -1, -0.5]
-    let indices: [6] u32 = [0, 1, 2, 0, 2, 3]
-    let white:   [4] u8  = [255, 255, 255, 255]
-    let vertices         = expect gpu.createBuffer(BufferDesc{size: #sizeof(corners), usage: .Vertex}, Swag.makeSlice(cast([*] const u8, ref corners[0]), #sizeof(corners)))
-    let index            = expect gpu.createBuffer(BufferDesc{size: #sizeof(indices), usage: .Index}, Swag.makeSlice(cast([*] const u8, ref indices[0]), #sizeof(indices)))
-    let texture          = expect gpu.createTexture({width: 1, height: 1, format: .Rgba8, mipmaps: false}, white)
-    let target           = expect gpu.createTarget({width: 32, height: 32})
-
-    let attributes: [1] VertexAttribute = [{location: 0, format: .Float2, slot: 0}]
-    let blocks:     [2] string = ["Shift", "Paint"]
-    let samplers:   [1] string = ["image"]
-    let pipeline = expect gpu.createPipeline({shaders: {CellVertex, CellFragment},
-                                              attributes: attributes,
-                                              uniformBlocks: blocks,
-                                              samplers: samplers,
-                                              cullMode: .None})
+    var cells  = CellResources.create(gpu, [-1, -1, -0.5, -1, -0.5, -0.5, -1, -0.5])
+    let target = expect gpu.createTarget({width: 32, height: 32})
+    defer
+    {
+        gpu.destroyTarget(target)
+        cells.release()
+    }
 
     const Cells = 16_u32
     var commands: CommandList
     commands.beginPass(target, {0, 0, 0, 1})
-    commands.setUniforms(1, Vector4{0, 1, 0, 1})
     for cell in Cells
     {
-        commands.setPipeline(pipeline)
-        commands.setVertexBuffer(0, vertices, 8)
-        commands.setIndexBuffer(index, .U32)
-        commands.setTexture(0, texture)
-        commands.setUniforms(0, Vector4{cast(f32, cell % 4) * 0.5, cast(f32, cell / 4) * 0.5, 0, 0})
+        cells.bind(ref commands)
+        commands.setPushConstants(cells.constants(cell, {0, 1, 0, 1}))
         commands.drawIndexed(6)
     }
 
@@ -70,8 +131,7 @@ const CellFragment = """
     Swag.require(after.pipelineBinds - before.pipelineBinds == 1)
     Swag.require(after.vertexBufferBinds - before.vertexBufferBinds == 1)
     Swag.require(after.indexBufferBinds - before.indexBufferBinds == 1)
-    Swag.require(after.setWrites - before.setWrites == 1)
-    Swag.require(after.setBinds - before.setBinds == Cells)
+    Swag.require(after.pushConstantWrites - before.pushConstantWrites == Cells)
 
     // Every cell is drawn, at the offset of its own draw.
     let image = expect gpu.readTarget(target)
@@ -81,12 +141,6 @@ const CellFragment = """
         let y = cast(s32, (cell / 4) * 8 + 4)
         Swag.require(image.pixelColor(x, y).argb == Pixel.Argb.Lime)
     }
-
-    gpu.destroyPipeline(pipeline)
-    gpu.destroyTarget(target)
-    gpu.destroyTexture(texture)
-    gpu.destroyBuffer(index)
-    gpu.destroyBuffer(vertices)
 }
 
 // Builds a grid of `count` unit cubes sharing one material, placing `meshes` copies of one cube
@@ -148,8 +202,6 @@ func steadyFrame(device: *Prism.VulkanDevice, scene: *const Prism.Scene)->Prism.
     result.pipelineBinds      = after.pipelineBinds - before.pipelineBinds
     result.vertexBufferBinds  = after.vertexBufferBinds - before.vertexBufferBinds
     result.indexBufferBinds   = after.indexBufferBinds - before.indexBufferBinds
-    result.setBinds           = after.setBinds - before.setBinds
-    result.setWrites          = after.setWrites - before.setWrites
     result.pushConstantWrites = after.pushConstantWrites - before.pushConstantWrites
     result.parallelLists      = after.parallelLists - before.parallelLists
     result.stateMismatches    = after.stateMismatches - before.stateMismatches
@@ -158,8 +210,8 @@ func steadyFrame(device: *Prism.VulkanDevice, scene: *const Prism.Scene)->Prism.
 
 // A frame of four times as many instances of one material and one mesh records the same
 // commands: each pass draws the instances of the mesh in one instanced call, which reads their
-// transforms through the frame's draw slots and the bindless tables. No descriptor set is
-// written or bound, and no pipeline or buffer is bound again.
+// transforms through the frame's draw slots and the bindless tables. No pipeline or buffer is
+// bound again.
 #[Swag.TestTag("integration.renderer.vulkan")]
 #test
 {
@@ -171,11 +223,9 @@ func steadyFrame(device: *Prism.VulkanDevice, scene: *const Prism.Scene)->Prism.
     let large = steadyFrame(device, cubeGrid(Few * 4))
     Swag.require(small.draws >= 2 and small.draws < Few)
     Swag.require(large.draws == small.draws)
-    Swag.require(large.setWrites == small.setWrites)
     Swag.require(large.pipelineBinds == small.pipelineBinds)
     Swag.require(large.vertexBufferBinds == small.vertexBufferBinds)
     Swag.require(large.indexBufferBinds == small.indexBufferBinds)
-    Swag.require(large.setBinds == small.setBinds)
     Swag.require(large.pushConstantWrites == small.pushConstantWrites)
 
     Swag.require(small.stateMismatches == 0 and large.stateMismatches == 0)
@@ -195,7 +245,7 @@ func steadyFrame(device: *Prism.VulkanDevice, scene: *const Prism.Scene)->Prism.
     device.parallelCommands = 0
     let jobs = steadyFrame(device, scene)
     Swag.require(jobs.parallelLists > 1 and jobs.stateMismatches == 0)
-    Swag.require(jobs.draws == serial.draws and jobs.setWrites == serial.setWrites)
+    Swag.require(jobs.draws == serial.draws)
     Swag.require(jobs.pushConstantWrites == serial.pushConstantWrites)
 }
 
@@ -210,30 +260,19 @@ func steadyFrame(device: *Prism.VulkanDevice, scene: *const Prism.Scene)->Prism.
     let gpu: IDevice = device
     device.parallelCommands = 0
 
-    let corners: [8] f32 = [-1, -1, 1, -1, 1, 1, -1, 1]
-    let indices: [6] u32 = [0, 1, 2, 0, 2, 3]
-    let white:   [4] u8  = [255, 255, 255, 255]
-    let vertices         = expect gpu.createBuffer(BufferDesc{size: #sizeof(corners), usage: .Vertex}, Swag.makeSlice(cast([*] const u8, ref corners[0]), #sizeof(corners)))
-    let index            = expect gpu.createBuffer(BufferDesc{size: #sizeof(indices), usage: .Index}, Swag.makeSlice(cast([*] const u8, ref indices[0]), #sizeof(indices)))
-    let texture          = expect gpu.createTexture({width: 1, height: 1, format: .Rgba8, mipmaps: false}, white)
-
-    let attributes: [1] VertexAttribute = [{location: 0, format: .Float2, slot: 0}]
-    let blocks:     [2] string = ["Shift", "Paint"]
-    let samplers:   [1] string = ["image"]
-    let pipeline = expect gpu.createPipeline({shaders: {CellVertex, CellFragment},
-                                              attributes: attributes,
-                                              uniformBlocks: blocks,
-                                              samplers: samplers,
-                                              cullMode: .None})
+    var cells = CellResources.create(gpu, [-1, -1, 1, -1, 1, 1, -1, 1])
+    defer cells.release()
 
     // List zero paints its target lime; each later list copies the target before it.
     const Lists = 4
     var targets: [Lists] TargetHandle
+    var entries: [Lists] Descriptor
     var lists:   [Lists] CommandList
     var slice:   Array!{*const CommandList}
     for list in Lists
     {
         targets[list] = expect gpu.createTarget({width: 8, height: 8, sampled: true})
+        entries[list] = expect gpu.createTargetDescriptor(targets[list])
     }
 
     for list in Lists
@@ -246,20 +285,8 @@ func steadyFrame(device: *Prism.VulkanDevice, scene: *const Prism.Scene)->Prism.
         }
 
         commands.beginPass(targets[list], {0, 0, 0, 1})
-        commands.setPipeline(pipeline)
-        commands.setVertexBuffer(0, vertices, 8)
-        commands.setIndexBuffer(index, .U32)
-        if list
-        {
-            commands.setTexture(0, targets[list - 1])
-        }
-        else
-        {
-            commands.setTexture(0, texture)
-        }
-
-        commands.setUniforms(0, Vector4{0, 0, 0, 0})
-        commands.setUniforms(1, list ? Vector4{1, 1, 1, 1} : Vector4{0, 1, 0, 1})
+        cells.bind(commands)
+        commands.setPushConstants(list ? cells.constants(0, {1, 1, 1, 1}, entries[list - 1]) : cells.constants(0, {0, 1, 0, 1}))
         commands.drawIndexed(6)
         commands.endPass()
         if list
@@ -280,30 +307,21 @@ func steadyFrame(device: *Prism.VulkanDevice, scene: *const Prism.Scene)->Prism.
     for list in Lists
     {
         Swag.require((expect gpu.readTarget(targets[list])).pixelColor(4, 4).argb == Pixel.Argb.Lime)
+        gpu.destroyDescriptor(entries[list])
         gpu.destroyTarget(targets[list])
     }
-
-    gpu.destroyPipeline(pipeline)
-    gpu.destroyTexture(texture)
-    gpu.destroyBuffer(index)
-    gpu.destroyBuffer(vertices)
 }
 
 // Records `draws` overlapping draws of one pass over `target`, from draw `first`: draw `d` covers
 // cell `d % 16` of the four by four grid in a color of its own, so a later draw of a cell hides
 // an earlier one, and only the order of the draws decides the image.
-func recordCells(commands: *CommandList, target: TargetHandle, pipeline: PipelineHandle, vertices, index: BufferHandle, texture: TextureHandle, first, count: u32)
+func recordCells(commands: *CommandList, target: TargetHandle, cells: CellResources, first, count: u32)
 {
     commands.beginPass(target, {0, 0, 0.5, 1})
-    commands.setPipeline(pipeline)
-    commands.setVertexBuffer(0, vertices, 8)
-    commands.setIndexBuffer(index, .U32)
-    commands.setTexture(0, texture)
+    cells.bind(commands)
     for draw in first until first + count
     {
-        let cell = draw % 16
-        commands.setUniforms(0, Vector4{cast(f32, cell % 4) * 0.5, cast(f32, cell / 4) * 0.5, 0, 0})
-        commands.setUniforms(1, Vector4{cast(f32, draw % 3) * 0.5, cast(f32, draw % 5) * 0.25, cast(f32, draw % 7) / 6, 1})
+        commands.setPushConstants(cells.constants(draw % 16, {cast(f32, draw % 3) * 0.5, cast(f32, draw % 5) * 0.25, cast(f32, draw % 7) / 6, 1}))
         commands.drawIndexed(6)
     }
 
@@ -329,29 +347,19 @@ func sameImage(a, b: Pixel.Image)->bool
     defer closeTestDevice(device)
     let gpu: IDevice = device
 
-    let corners: [8] f32 = [-1, -1, -0.5, -1, -0.5, -0.5, -1, -0.5]
-    let indices: [6] u32 = [0, 1, 2, 0, 2, 3]
-    let white:   [4] u8  = [255, 255, 255, 255]
-    let vertices         = expect gpu.createBuffer(BufferDesc{size: #sizeof(corners), usage: .Vertex}, Swag.makeSlice(cast([*] const u8, ref corners[0]), #sizeof(corners)))
-    let index            = expect gpu.createBuffer(BufferDesc{size: #sizeof(indices), usage: .Index}, Swag.makeSlice(cast([*] const u8, ref indices[0]), #sizeof(indices)))
-    let texture          = expect gpu.createTexture({width: 1, height: 1, format: .Rgba8, mipmaps: false}, white)
-    let target           = expect gpu.createTarget({width: 32, height: 32, samples: 4})
-
-    let attributes: [1] VertexAttribute = [{location: 0, format: .Float2, slot: 0}]
-    let blocks:     [2] string = ["Shift", "Paint"]
-    let samplers:   [1] string = ["image"]
-    let pipeline = expect gpu.createPipeline({shaders: {CellVertex, CellFragment},
-                                              attributes: attributes,
-                                              uniformBlocks: blocks,
-                                              samplers: samplers,
-                                              cullMode: .None,
-                                              depthWrite: false})
+    var cells  = CellResources.create(gpu, [-1, -1, -0.5, -1, -0.5, -0.5, -1, -0.5], depthWrite: false)
+    let target = expect gpu.createTarget({width: 32, height: 32, samples: 4})
+    defer
+    {
+        gpu.destroyTarget(target)
+        cells.release()
+    }
 
     // The whole pass in one list.
     const Draws = 60_u32
     var whole: CommandList
     whole.declareExplicit()
-    recordCells(ref whole, target, pipeline, vertices, index, texture, 0, Draws)
+    recordCells(ref whole, target, cells, 0, Draws)
     discard expect submitList(gpu, ref whole)
     let expected = expect gpu.readTarget(target)
 
@@ -373,7 +381,7 @@ func sameImage(a, b: Pixel.Image)->bool
             commands.declareSuspended()
         }
 
-        recordCells(commands, target, pipeline, vertices, index, texture, part * (Draws / Parts), Draws / Parts)
+        recordCells(commands, target, cells, part * (Draws / Parts), Draws / Parts)
         pointers.add(commands)
     }
 
@@ -388,12 +396,6 @@ func sameImage(a, b: Pixel.Image)->bool
         Swag.require(after.validationMessages == before.validationMessages)
         Swag.require(sameImage(expect gpu.readTarget(target), expected))
     }
-
-    gpu.destroyPipeline(pipeline)
-    gpu.destroyTarget(target)
-    gpu.destroyTexture(texture)
-    gpu.destroyBuffer(index)
-    gpu.destroyBuffer(vertices)
 }
 
 // The device refuses a split pass whose parts do not meet: a suspended list with no resumed list

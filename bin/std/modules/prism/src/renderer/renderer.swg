@@ -513,9 +513,6 @@ impl Renderer
         return result
     }
 
-    // The device binds the multisampled scene color of a custom resolve to texture unit zero.
-    private const ResolveSamplers: [1] string = ["samples"]
-
     // Returns the description of the output pass, which tone maps the scene color.
     private func toneMapDesc()->PipelineDesc
     {
@@ -529,11 +526,11 @@ impl Renderer
     private func resolveDesc()->PipelineDesc
     {
         return {shaders: {cast(string, FullScreenShader), cast(string, ResolveShader)},
-                samplers: ResolveSamplers,
                 cullMode: .None,
                 depthTest: false,
                 depthWrite: false,
-                attachments: {color: .Rgba16Float, samples: 1, depth: false}}
+                attachments: {color: .Rgba16Float, samples: 1, depth: false},
+                pushConstantBytes: cast(u32, #sizeof(ResolveConstants))}
     }
 
     // Returns the description of the pass that copies the opaque scene for transmission.

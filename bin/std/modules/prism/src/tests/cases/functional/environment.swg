@@ -61,26 +61,22 @@ func constantImage(radiance: Vector3)->Pixel.Image
     Swag.require(device.liveCount() == 0)
 }
 
-// A command list records the sampler of each texture binding, texture passes and mip builds.
+// A command list records texture passes and mip builds.
 #test
 {
     var commands: Prism.CommandList
-    commands.setTexture(2, {5})
-    commands.setTexture(3, {5}, {7})
     commands.beginTexturePass({{4}, level: 2, face: 3}, {1, 0, 0, 1})
     commands.endPass()
     commands.generateMipmaps({4})
 
-    Swag.require(commands.commands.count == 5)
-    Swag.require(commands.commands[0].sampler.id == 0)
-    Swag.require(commands.commands[1].slot == 3 and commands.commands[1].sampler.id == 7)
-    with let pass = commands.commands[2]
+    Swag.require(commands.commands.count == 3)
+    with let pass = commands.commands[0]
     {
         Swag.require(.kind == .BeginTexturePass and .texture.id == 4 and .level == 2 and .face == 3)
         Swag.require(.clearColor.x == 1)
     }
 
-    Swag.require(commands.commands[4].kind == .GenerateMipmaps and commands.commands[4].texture.id == 4)
+    Swag.require(commands.commands[2].kind == .GenerateMipmaps and commands.commands[2].texture.id == 4)
 }
 
 // The baker integrates its BRDF table at creation, then bakes an environment in one submission

@@ -53,7 +53,7 @@ struct RecordingDevice
 {
     kinds:          Array!{RecordedKind}           // Kind of the resource named by each id, at index id - 1.
     commands:       Array!{Prism.Command}          // Commands of the last submission, without its barriers and queries.
-    uniforms:       Array!{u8}                     // Uniform data of the last submission.
+    uniforms:       Array!{u8}                     // Push constant data of the last submission.
     submissions:    Array!{RecordedSubmission}     // Every submitted command list, in order.
     batches:        Array!{RecordedBatch}          // Every submission of several lists, in order.
     states:         Array!{RecordedState}          // States of each resource, at index id - 1.
@@ -140,7 +140,7 @@ struct RecordedStructure
 struct RecordedSubmission
 {
     commands:  Array!{Prism.Command}       // Recorded commands, without the barriers and queries.
-    uniforms:  Array!{u8}                  // Uniform data the commands point into.
+    uniforms:  Array!{u8}                  // Push constant data the commands point into.
     barriers:  Array!{RecordedBarrier}     // Recorded barriers, in order.
     queries:   Array!{RecordedQuery}       // Recorded query commands, in order.
     explicit:  bool                        // Whether the list stated its own barriers.
@@ -533,12 +533,6 @@ impl RecordingDevice
             case .EndPass:
                 pass = {}
 
-            case .SetTargetTexture:
-                Swag.require(.owns(command.target.id, .Target), "an unknown target is sampled")
-                Swag.require(.targetDescs[command.target.id - 1].sampled, "a target that is not sampled is read")
-                Swag.require(command.target.id != pass.id, "a pass reads the target it draws into")
-                .use(explicit, command.target.id, .Color, .ShaderRead, "a target is sampled in another state")
-
             case .SetPipeline:
                 Swag.require(.owns(command.pipeline.id, .Pipeline), "an unknown pipeline is bound")
                 pipeline = command.pipeline
@@ -546,11 +540,6 @@ impl RecordingDevice
             case .SetVertexBuffer, .SetIndexBuffer:
                 Swag.require(.owns(command.buffer.id, .Buffer), "an unknown buffer is bound")
                 .use(explicit, command.buffer.id, .Color, .VertexInput, "a vertex buffer is read in another state")
-
-            case .SetTexture:
-                Swag.require(.owns(command.texture.id, .Texture), "an unknown texture is bound")
-                Swag.require(command.sampler.id == 0 or .owns(command.sampler.id, .Sampler), "an unknown sampler is bound")
-                .use(explicit, command.texture.id, .Color, .ShaderRead, "a texture is sampled in another state")
 
             case .BeginTexturePass:
                 let (width, height) = .viewSize({command.texture, command.level, command.face, command.layer})
@@ -581,9 +570,6 @@ impl RecordingDevice
             case .GenerateMipmaps:
                 Swag.require(.owns(command.texture.id, .Texture), "the mips of an unknown texture are built")
                 .use(explicit, command.texture.id, .Color, .CopyDest, "mips are built into a texture in another state")
-
-            case .SetUniforms:
-                break
 
             case .SetPushConstants:
                 push     = command.dataOffset

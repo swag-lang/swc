@@ -26,6 +26,7 @@ struct RenderViewState
     drawItems:                  Array!{DrawItem}       // Camera draws followed by the casters of each shadow view.
     drawSlots:                  DrawSlotTable          // Instance of each position of the sorted draw lists, per frame slot.
     gpuCulling:                 GpuCulling             // Buckets and lists of the instances culled on the GPU, per frame slot.
+    meshClusters:               MeshClusterTable       // Clusters drawn through the mesh stages, per frame slot.
     shadowPipelines:            PipelineCache          // Shadow variants of a view with its own bias.
     shadowBias:                 Vector2                // Constant and slope bias baked into shadow pipelines.
     shadowBiasValid:            bool
@@ -73,6 +74,7 @@ impl RenderViewState
         .drawSlots.release(device)
         .previousTransforms.release(device)
         .gpuCulling.release(device)
+        .meshClusters.release(device)
     }
 
     mtd resetGeometry(device: IDevice)
@@ -80,6 +82,7 @@ impl RenderViewState
         .drawSlots.release(device)
         .previousTransforms.release(device)
         .gpuCulling.release(device)
+        .meshClusters.release(device)
         for ref view in .shadows.views where view.filterTarget.isValid()
         {
             view.releaseFilter(device)
@@ -106,5 +109,6 @@ impl RenderViewState
         .drawSlots.release(device)
         .previousTransforms.release(device)
         .gpuCulling.release(device)
+        .meshClusters.release(device)
     }
 }

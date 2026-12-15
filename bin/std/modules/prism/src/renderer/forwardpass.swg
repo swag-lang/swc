@@ -221,6 +221,7 @@ internal struct FrameDraws
     culled:          CulledDraws                  // The opaque draws culled on the GPU, drawn after `keys` ([[GpuCulling]]).
     visibilityDraws: u32 = 0                     // Entry of what the visibility-buffer resolve reads of each draw, zero for none.
     visibilityGroups: [..] const u32 = []        // Pipelines of the resolve permutations of the visibility buffer.
+    meshClusters:    u32 = 0                     // Entry of the frame's clusters drawn through the mesh stages ([[MeshClusterTable]]), zero for none.
 }
 
 // Records the draws listed in `keys` with the pipeline each draw has for one pass.
@@ -262,6 +263,16 @@ func recordDraws(renderer: *const Renderer, world: *const RenderWorld, keys: [..
         // A draw the visibility buffer resolves is not shaded again.
         if pass == .Opaque and state.resolve != PipelineCache.Missing
         {
+            continue
+        }
+
+        // A cluster that takes the mesh stages draws with the clusters that follow it.
+        let meshed = meshPipelineOf(state, pass)
+        if meshed != PipelineCache.Missing and slots != DrawSlotTable.None
+        {
+            commands.setPipeline(renderer.meshPipelines.handle(meshed))
+            pipeline = Swag.U32.Max
+            skipped  = recordMeshClusters(renderer, keys, position, pass, constants, slots + cast(u32, position), commands) - 1
             continue
         }
 

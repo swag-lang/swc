@@ -179,3 +179,101 @@ func drawMeshes(gpu: IDevice, target: TargetHandle, pipeline: PipelineHandle, co
     let skipped = drawMeshes(gpu, target, bands, split, func|arguments, none|(commands: *CommandList) { commands.drawMeshTasksIndirectCount(arguments, 0, none, 0, 1) })
     Swag.require(skipped.left == Pixel.Argb.Blue and skipped.right == Pixel.Argb.Blue)
 }
+
+// Returns a renderer of the deferred waves of `scene` that cooks into `directory` and draws them
+// at full detail from their cluster pages, without shadows or screen-space passes, with the
+// cluster draws through the mesh stages when `meshShaders` is set.
+func clusterRenderer(gpu: IDevice, scene: *const Scene, directory: string, meshShaders: bool)->Renderer
+{
+    var result = expect Renderer.create(gpu, {cook: {directory: directory, racyWindow: 0}})
+    result.settings.toneMapper          = .Clamp
+    result.settings.screenSpace.enabled = false
+    result.settings.solarSky.enabled    = false
+    result.settings.shadows.enabled     = false
+    result.settings.meshShaders         = meshShaders
+    expect result.upload(scene)
+    result.setMeshLevelError(0)
+    result.setMeshLevelFade(0)
+    return result
+}
+
+// Draws one frame of `world` into `target` with `renderer` and returns it, with the draws the
+// device recorded for it.
+func clusterFrame(device: *VulkanDevice, renderer: *Renderer, world: *const RenderWorld, camera: OrbitCamera, target: TargetHandle)->{image: Pixel.Image, draws: u64}
+{
+    let gpu: IDevice = device
+    let before = device.stats().draws
+    expect renderer.render(world, camera, target, {0, 0, 0, 1})
+    let draws = device.stats().draws - before
+    return {expect gpu.readTarget(target), draws}
+}
+
+// The clusters of the waves drawn through the task and mesh stages cover the pixels of their
+// indexed draws with the same colors, in fewer draws.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    let gpu: IDevice = device
+    if not gpu.features().meshShaders
+    {
+        return
+    }
+
+    let target = expect gpu.createTarget({width: 96, height: 96})
+    defer gpu.destroyTarget(target)
+    var files     = documentFiles()
+    let directory = cookDirectory()
+    defer catch Directory.delete(directory, true)
+    let path   = writeWavesDocument(ref files, 144, 0.025)
+    let camera = OrbitCamera{target: {0, 0, 0}, distance: 0.12, sceneRadius: 2, pitch: Angle.fromDegrees(75)}
+    let scene  = expect Scene.load(path.toString(), {deferMeshBuffers: true})
+    var world: RenderWorld
+    world.extract(ref scene)
+
+    var indexed = clusterRenderer(gpu, ref scene, directory.toString(), false)
+    drawMeshesUntil(ref indexed, ref world, camera, target, func(renderer: *Renderer)->bool => renderer.meshStreamingStats().drawnRegions > 0)
+    let expected = clusterFrame(device, ref indexed, ref world, camera, target)
+
+    var meshed = clusterRenderer(gpu, ref scene, directory.toString(), true)
+    drawMeshesUntil(ref meshed, ref world, camera, target, func(renderer: *Renderer)->bool => renderer.meshStreamingStats().drawnRegions > 0)
+    let drawn = clusterFrame(device, ref meshed, ref world, camera, target)
+    Swag.require(meshed.meshPipelines.count() > 0, "no cluster took the mesh stages")
+    Swag.require(indexed.meshPipelines.count() == 0)
+    Swag.require(meshed.meshStreamingStats().drawnRegions == indexed.meshStreamingStats().drawnRegions)
+
+    var covered, differ = 0_u32
+    var largest = 0_s32
+    for y in 96
+    {
+        for x in 96
+        {
+            let p = expected.image.pixelColor(x, y)
+            let q = drawn.image.pixelColor(x, y)
+            if p.r or p.g or p.b
+            {
+                covered += 1
+            }
+
+            let distance = Math.max(Math.abs(cast(s32, p.r) - q.r), Math.max(Math.abs(cast(s32, p.g) - q.g), Math.abs(cast(s32, p.b) - q.b)))
+            if distance
+            {
+                differ  += 1
+                largest = Math.max(largest, distance)
+            }
+        }
+    }
+
+    Console.printf("mesh clusters: % regions, % pixels covered, % differ by up to %, % draws indexed, % through the mesh stages\n",
+                   meshed.meshStreamingStats().drawnRegions,
+                   covered,
+                   differ,
+                   largest,
+                   expected.draws,
+                   drawn.draws)
+    Swag.require(covered > 96 * 96 / 2, "the waves do not cover the view: the test shows nothing")
+    Swag.require(differ == 0, "the mesh stages draw other pixels than the indexed draws")
+    Swag.require(drawn.draws < expected.draws, "the mesh stages do not merge the cluster draws")
+    Swag.require(device.stats().validationMessages == 0)
+}

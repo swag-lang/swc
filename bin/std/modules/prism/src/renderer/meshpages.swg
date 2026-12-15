@@ -799,7 +799,7 @@ private impl Renderer
                 let error = cluster.source == MeshPageCook.NoGroup ? 0 : dag.groups[cluster.source].error
                 .meshLevels[cluster.slot] = {vertices: buffers.vertices, extras: buffers.extras, indices: buffers.indices,
                                              indexCount: cluster.indexCount, firstIndex: first, error: error,
-                                             bytes: index == group.firstChild ? buffers.bytes : 0}
+                                             bytes: index == group.firstChild ? buffers.bytes : 0, drawBounds: WorldBox.from(cluster.bounds)}
                 first += cluster.indexCount
             }
 

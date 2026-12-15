@@ -67,6 +67,9 @@ PRISM_PUSH_CONSTANTS
 #ifdef PRISM_VISIBILITY_PUSH
     uvec4 visibility;        // Visibility buffer texture, buffer table entry of its draws, permutation resolved, then an unused word (Prism.VisibilityResolveConstants).
 #endif
+#ifdef PRISM_MESH_PUSH
+    uvec4 meshClusters;      // Buffer table entry of the frame's clusters, first record of the run, its length, then an unused word (Prism.MeshForwardConstants).
+#endif
 } prismPush;
 #define PRISM_PUSH_DECLARED 1
 
@@ -119,6 +122,14 @@ uint drawInstance()
     if (prismPush.drawSlots == 0u)
         return prismPush.drawIndex;
     return prismBuffer(prismDrawSlots, prismPush.drawSlots).slots[prismPush.drawIndex + uint(gl_InstanceIndex)];
+}
+#elif defined(PRISM_FORWARD_MESH)
+// A mesh stage reads the instance of each cluster from its record and hands it to each vertex.
+layout(location = 15) flat out uint prismDrawInstance[];
+
+uint drawInstance()
+{
+    return prismPush.drawIndex;
 }
 #elif defined(PRISM_FORWARD_FRAGMENT)
 layout(location = 15) flat in uint prismDrawInstance;

@@ -51,7 +51,7 @@ struct MeshSimplifier
     seamFirsts: Array!{u32}      // First entry of each vertex in `seamEnds`, then the count of entries.
     seamEnds:   Array!{u32}      // Vertices each vertex shares an edge of one triangle with: its seam or border neighbours.
     ringA:      Array!{u32}      // Neighbours of the vertex being collapsed.
-    ringB:      Array!{u32}      // One for each neighbour not yet seen around the destination, zero elsewhere.
+    ringB:      Array!{u32}      // Edge counts during border detection, then membership marks for the source ring.
 }
 
 // The quadric of a set of planes, `x^T A x + 2 b.x + c`, and the sum of their weights.
@@ -276,40 +276,43 @@ private impl MeshSimplifier
         }
     }
 
-    // Locks the vertices of the edges that one triangle, or more than two, holds.
+    // Count each undirected edge at its lower endpoint. The first collapse pass
+    // uses this same adjacency. Borders and non-manifold edges lock both ends.
     mtd lockBorders()
     {
-        var edges: Array!{u64}
-        edges.reserve(.indices.count)
-        for triangle in .indices.count / 3
+        .buildAdjacency()
+        for vertex in .positions.count
         {
-            for corner in 3
+            .ringA.clear()
+            for triangle in .around(cast(u32, vertex))
             {
-                let a = .canonical[.indices[triangle * 3 + corner]]
-                let b = .canonical[.indices[triangle * 3 + (corner + 1) % 3]]
-                edges.add((cast(u64, Math.min(a, b)) << 32) | Math.max(a, b))
-            }
-        }
+                for corner in 3
+                {
+                    let other = .canonical[.indices[triangle * 3 + corner]]
+                    if other <= vertex
+                    {
+                        continue
+                    }
 
-        Slice.sort(edges.toSlice())
-        var start = 0_u64
-        while start < edges.count
-        {
-            var end = start + 1
-            while end < edges.count and edges[end] == edges[start]
-            {
-                end += 1
-            }
+                    if not .ringB[other]
+                    {
+                        .ringA.add(other)
+                    }
 
-            if end - start != 2
-            {
-                let low  = cast(u32, edges[start] & 0xFFFF_FFFF)
-                let high = cast(u32, edges[start] >> 32)
-                .locked[low]  = true
-                .locked[high] = true
+                    .ringB[other] += 1
+                }
             }
 
-            start = end
+            for other in .ringA
+            {
+                if .ringB[other] != 2
+                {
+                    .locked[vertex] = true
+                    .locked[other]  = true
+                }
+
+                .ringB[other] = 0
+            }
         }
     }
 
@@ -565,7 +568,11 @@ private impl MeshSimplifier
     // incident to a source appears in its adjacency, including both sides of a seam.
     mtd buildCandidates()
     {
-        .buildAdjacency()
+        if .firsts.isEmpty()
+        {
+            .buildAdjacency()
+        }
+
         let count = .positions.count
         .candidates.clear()
         .collapse.resize(count)
@@ -754,6 +761,7 @@ private impl MeshSimplifier
         }
 
         .indices.resize(kept)
+        .firsts.clear()
         return true
     }
 }

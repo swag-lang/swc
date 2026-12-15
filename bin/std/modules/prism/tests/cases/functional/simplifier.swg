@@ -257,3 +257,17 @@ func sphereDeviation(positions: [..] const Vector3, indices: [..] const u32)->f3
 
     Swag.require(ties > 0)
 }
+
+// Two closed tetrahedra meet along edge 0-1. Only that edge belongs to four
+// faces. Its two ends must be locked even though neither is on an open border.
+#test
+{
+    let points: [6] Vector3 = [{0, 0, 0}, {0, 0, 1}, {1, 0, 0}, {0, 1, 0}, {-1, 0, 0}, {0, -1, 0}]
+    let faces: [24] u32 = [0, 1, 2, 0, 3, 1, 1, 3, 2, 2, 3, 0,
+                            0, 1, 4, 0, 5, 1, 1, 5, 4, 4, 5, 0]
+    let mesh = MeshSimplifier.create(points, faces)
+    for locked, vertex in mesh.locked
+    {
+        Swag.require(locked == (vertex < 2))
+    }
+}

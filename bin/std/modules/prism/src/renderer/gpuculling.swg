@@ -166,8 +166,8 @@ struct CullBucket
     depth:           u32     // Pipeline cache index in the depth prepass.
     shading:         u32     // In the opaque forward pass.
     gbuffer:         u32     // In the G-buffer pass, `PipelineCache.Missing` without one.
-    visibility:      u32     // In the visibility pass, `PipelineCache.Missing` without a visibility buffer.
-    resolve:         u32     // In the resolve of the visibility buffer that shades it instead of the forward pass, or `PipelineCache.Missing`.
+    visibility:      u32 = PipelineCache.Missing     // In the visibility pass; none without a visibility buffer.
+    resolve:         u32 = PipelineCache.Missing     // In the resolve of the visibility buffer that shades it instead of the forward pass.
     position:        u32     // Word of the frame's culled buffer where its instances start.
     arguments:       u32     // Word where its indirect arguments start.
     secondPosition:  u32     // Word where the instances of its second list start, with occlusion.

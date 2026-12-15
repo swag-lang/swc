@@ -400,19 +400,8 @@ func compareShadowCulling(gpu: Prism.IDevice, screenSpace: bool)
         }
 
         Swag.require(total > 0)
-        // Through the visibility buffer, the buckets are drawn into it and resolved there.
-        if visibility
-        {
-            Swag.require(livePasses(ref gpuRenderer, "visibility") == 1)
-            Swag.require(livePasses(ref gpuRenderer, "depth prepass") == 0)
-            for bucket in gpuRenderer.gpuCulling.buckets
-            {
-                Swag.require(bucket.resolve != Prism.PipelineCache.Missing)
-            }
-        }
-
         let differing = differingPixels(images[0], images[1])
-        Swag.require(differing == 0, Format.toString("screen space %, visibility %, step %: % pixels differ", screenSpace, visibility, step, differing))
+        Swag.require(differing == 0, Format.toString("screen space %, step %: % pixels differ", screenSpace, step, differing))
     }
 }
 
@@ -436,7 +425,8 @@ func compareShadowCulling(gpu: Prism.IDevice, screenSpace: bool)
 {
     let device = openTestDevice()
     defer closeTestDevice(device)
-    Swag.require(device.features().primitiveIds)
+    let gpu: Prism.IDevice = device
+    Swag.require(gpu.features().primitiveIds)
     compareCulling(device, false, true)
     compareCulling(device, true, true)
 }

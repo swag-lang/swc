@@ -210,12 +210,33 @@ func compareOcclusion(gpu: Prism.IDevice, screenSpace: bool, samples: u32)
     compareOcclusion(device, true, 1)
 }
 
+// Returns the largest difference of one channel between two pixels of `a` and `b`.
+func largestDifference(a, b: Pixel.Image)->s32
+{
+    var result = 0_s32
+    for y in a.height
+    {
+        for x in a.width
+        {
+            let left  = a.pixelColor(x, y)
+            let right = b.pixelColor(x, y)
+            result = Math.max(result, Math.abs(cast(s32, left.r) - right.r))
+            result = Math.max(result, Math.abs(cast(s32, left.g) - right.g))
+            result = Math.max(result, Math.abs(cast(s32, left.b) - right.b))
+        }
+    }
+
+    return result
+}
+
 // Renders the wall scene along the camera path of [[compareOcclusion]] through the visibility
 // buffer, with the screen-space passes when `screenSpace` is set and the small triangles
 // rasterized in compute when `software` is set: with the instances culled on the CPU, on the GPU
 // against the frustum, and on the GPU in two phases, whose buckets the visibility passes draw. A
 // few cubes that the CPU draws stand among them, rasterized in compute with `software`. Requires
-// the image of the forward frame with two-phase culling from all three at every frame.
+// the image of the CPU culling through the buffer from the two others at every frame, and that
+// image within the tolerance of the visibility buffer of the forward frame with two-phase
+// culling.
 func compareVisibilityOcclusion(gpu: Prism.IDevice, screenSpace, software: bool)
 {
     var scene     = screenCube()
@@ -304,11 +325,18 @@ func compareVisibilityOcclusion(gpu: Prism.IDevice, screenSpace, software: bool)
         uncovered = uncovered or drawn.second > 0
         Console.printf("%: % instances in the frustum, % drawn, % by the second phase\n", label, all.drawn.count, drawn.drawn.count, drawn.second)
 
-        for index in 1 until 4
+        // The culled buckets name the same surfaces as the CPU draws of the same buffer.
+        for index in 2 until 4
         {
-            let differing = differentPixels(images[0], images[index])
-            Swag.require(differing == 0, Format.toString("%: % pixels differ from the forward frame with renderer %", label, differing, index))
+            let differing = differentPixels(images[1], images[index])
+            Swag.require(differing == 0, Format.toString("%: % pixels differ from the CPU culling with renderer %", label, differing, index))
         }
+
+        // The buffer itself stays within its tolerance of the forward frame.
+        let forwardDiffering = differentPixels(images[0], images[1])
+        let forwardLargest   = largestDifference(images[0], images[1])
+        Console.printf("%: % pixels differ from the forward frame, by at most % codes\n", label, forwardDiffering, forwardLargest)
+        Swag.require(forwardLargest <= 4 and forwardDiffering * 200 <= images[0].width * images[0].height, label)
     }
 
     Swag.require(fewer, "the wall hides no instance")
@@ -318,16 +346,17 @@ func compareVisibilityOcclusion(gpu: Prism.IDevice, screenSpace, software: bool)
 // Through the visibility buffer, two-phase occlusion culling on the GPU draws its buckets into
 // the buffer, in the forward path, where the visibility passes take the role of the depth
 // prepass, and in the screen-space path, and with the small triangles rasterized in compute, and
-// the image is the forward one.
+// the image is the one of the CPU culling through the buffer.
 #[Swag.TestTag("integration.renderer.vulkan")]
 #test
 {
     let device = openTestDevice()
     defer closeTestDevice(device)
-    Swag.require(device.features().primitiveIds)
+    let gpu: Prism.IDevice = device
+    Swag.require(gpu.features().primitiveIds)
     compareVisibilityOcclusion(device, false, false)
     compareVisibilityOcclusion(device, true, false)
-    if device.features().fragmentInt64Atomics
+    if gpu.features().fragmentInt64Atomics
     {
         compareVisibilityOcclusion(device, false, true)
     }

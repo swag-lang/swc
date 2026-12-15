@@ -824,47 +824,39 @@ namespace MeshPageCook
     // returns its box.
     private func encodeCluster(output: *Array!{u8}, head: StreamedGeometry, source: GeometryView, indices: [..] const u32)->Bounds
     {
-        var result:   #returntype
-        let stride = source.extras.count / source.vertices.count
-        var local:    HashTable!{u32, u32}
-        var vertices: Array!{Vertex}
-        var extras:   Array!{f32}
+        var result: #returntype
+        // Every triangle can contribute three distinct source IDs.
+        // Store one-based slots and verify collisions against the source list.
+        const Capacity = 1024_u64
+        #assert(ClusterTriangles * 3 < Capacity)
+        var slots:    [Capacity] u16
+        var vertexOf: [ClusterTriangles * 3] u32
         var remapped: [ClusterTriangles * 3] u32
-        local.reserve(indices.count)
-        vertices.reserve(indices.count)
-        if stride
-        {
-            extras.reserve(indices.count * stride)
-        }
-
+        var count = 0_u64
         for vertex, index in indices
         {
-            let found = local.findOrAdd(vertex)
-            if not found.value
+            var slot = cast(u64, Hash.hash32(vertex)) & (Capacity - 1)
+            while slots[slot] and vertexOf[slots[slot] - 1] != vertex
             {
-                vertices.add(source.vertices[vertex])
-                if stride
-                {
-                    extras.add(source.extras[vertex * stride until (vertex + 1) * stride])
-                }
-
-                result.add(source.vertices[vertex].position)
-                found.value = cast(u32, vertices.count)
+                slot = (slot + 1) & (Capacity - 1)
             }
 
-            remapped[index] = found.value - 1
+            if not slots[slot]
+            {
+                vertexOf[count] = vertex
+                count += 1
+                slots[slot] = cast(u16, count)
+                result.add(source.vertices[vertex].position)
+            }
+
+            remapped[index] = cast(u32, slots[slot]) - 1
         }
 
         var header = head
         header.center = result.center()
-        var view: GeometryView
-        view.vertices    = vertices.toSlice()
-        view.extras      = extras.toSlice()
-        view.indices     = remapped[0 until indices.count]
-        view.extraSets   = source.extraSets
-        view.hasColors   = source.hasColors
-        view.flatNormals = source.flatNormals
-        encodeGeometry(output, header, view)
+        var view = source
+        view.indices = remapped[0 until indices.count]
+        encodeGeometry(output, header, view, vertexOf[0 until count])
         return result
     }
 }

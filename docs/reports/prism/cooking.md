@@ -764,3 +764,15 @@ and do not predict the elapsed gain for parallel simplification.
 The remap hashes matched. All 103 focused tests passed, including a
 sphere with scattered source IDs compared byte for byte against its
 compact version. The layout 2 wave hierarchy and pack hashes matched.
+
+## Bounded cluster publication
+
+Combine a fixed 1,024-slot local table with a bounded list of source IDs
+and gather each vertex and its extras directly into the final record.
+Unlike gathering alone, this removes the dynamic map as well as both
+temporary streams. Publishing all 3,375 wave clusters fell from 11.564
+to 8.758 ms (24 native Release samples per version, 12 of 12 ABBA
+blocks faster). All 48 hierarchies hashed to 9027648965532861998.
+The 105 focused tests passed, including three colliding IDs probing
+across the end of the table and then reusing their earlier color slots.
+The test uses exact triangle centers so both rotations sort together.

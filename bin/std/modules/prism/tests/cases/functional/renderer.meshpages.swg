@@ -1020,3 +1020,39 @@ func shadowClusterTriangles(renderer: *const Renderer, dag: *const MeshClusterDa
 
     Swag.require(released, "the shadow views did not hold clusters of their own")
 }
+
+// Changing source IDs must not change local vertex order, even when
+// neighbouring indices become far apart and the local lookup collides.
+#test
+{
+    let sphere = icosphere(4)
+    var compact, scattered: Primitive
+    compact.positions.add(sphere.positions.toSlice())
+    compact.normals.add(sphere.positions.toSlice())
+    compact.indices.add(sphere.indices.toSlice())
+
+    const Slots = 8192_u32
+    Swag.require(sphere.positions.count < Slots)
+    scattered.positions.resize(Slots)
+    scattered.normals.resize(Slots)
+    for point, index in sphere.positions
+    {
+        let slot = (index * 251 + 137) % Slots
+        scattered.positions[slot] = point
+        scattered.normals[slot] = point
+    }
+
+    for index in sphere.indices
+    {
+        scattered.indices.add((index * 251 + 137) % Slots)
+    }
+
+    let expected = cookClusters(ref compact)
+    let actual = cookClusters(ref scattered)
+    Swag.require(expected.groups.count > 1 and expected.parts.count == actual.parts.count)
+    Swag.require(sameBytes(MeshPageCook.descriptorOf(expected).toSlice(), MeshPageCook.descriptorOf(actual).toSlice()))
+    for part, index in expected.parts
+    {
+        Swag.require(sameBytes(part.toSlice(), actual.parts[index].toSlice()))
+    }
+}

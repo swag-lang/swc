@@ -816,7 +816,7 @@ ScreenLighting screenLighting()
 float contactShadowVisibility(SceneLight light, float receiverDepth)
 {
 #ifdef PASS_OPAQUE
-    if (contactShadows.x != 0u && light.kind == LightDirectional && light.directionalSlot == contactShadows.y)
+    if (contactShadows.x != 0u && contactShadows.z == 0u && light.kind == LightDirectional && light.directionalSlot == contactShadows.y)
     {
         uint map = contactShadows.x;
         ivec2 size = textureSize(prismTextures2D[nonuniformEXT(map)], 0);
@@ -850,6 +850,23 @@ float contactShadowVisibility(SceneLight light, float receiverDepth)
     }
 #endif
     return 1.0;
+}
+
+// Returns the share of `light` that reaches `worldPosition`, at view depth `viewDepth`: the traced
+// shadow of the light the frame traces it for, where its pixel holds the shaded surface, else
+// the shadow map times the contact mask.
+vec3 sceneLightVisibility(SceneLight light, vec3 worldPosition, vec3 normal, mat2x3 footprint, float viewDepth)
+{
+#ifdef PASS_OPAQUE
+    if (contactShadows.z != 0u && light.kind == LightDirectional && light.directionalSlot == contactShadows.y)
+    {
+        // A multisampled edge shades a surface the single-sampled pixel may not hold.
+        vec4 traced = texelFetch(prismTextures2D[nonuniformEXT(contactShadows.x)], ivec2(gl_FragCoord.xy), 0);
+        if (abs(traced.r - viewDepth) < max(0.02, viewDepth * 0.02))
+            return vec3(traced.a * lightMediumTransmittance(worldPosition, -light.direction));
+    }
+#endif
+    return lightVisibility(light, worldPosition, normal, footprint, viewDepth) * contactShadowVisibility(light, viewDepth);
 }
 #endif
 
@@ -1433,9 +1450,9 @@ vec4 shadeSurface(Surface s)
         if (dot(shadowNormal, incident.l) < 0.0)
             shadowNormal = -shadowNormal;
 #endif
-        vec3 shadow = lightVisibility(light, s.position, shadowNormal, footprint, lights.viewDepth);
+        vec3 shadow = sceneLightVisibility(light, s.position, shadowNormal, footprint, lights.viewDepth);
         if (any(greaterThan(shadow, vec3(0.0))))
-            color += shadeLight(m, v, incident) * shadow * contactShadowVisibility(light, lights.viewDepth);
+            color += shadeLight(m, v, incident) * shadow;
     }
 #endif
     color += m.emissive;

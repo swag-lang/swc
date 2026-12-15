@@ -1,0 +1,584 @@
+#global private
+
+using Core, Core.Math, Assets
+
+// GPU bytes of the levels of a streamed test texture, RGBA8: its tail, levels 128 down to 1,
+// and its level zero.
+const TailBytes  = 87_380_u64
+const LevelBytes = 262_144_u64
+
+// Every uncompressed mip is stored top first, even though the next one is filtered from
+// the image's bottom-first rows.
+#test
+{
+    var image = Pixel.Image.create(1, 4, .RGBA8)
+    let pixels: [16] u8 = [20, 40, 60, 80, 40, 60, 80, 100,
+                           140, 160, 180, 200, 200, 220, 240, 240]
+    Memory.copy(image.pixels.storage(), pixels.buffer, pixels.count)
+
+    let cook   = TextureCook.create(true, .Rgba8, linearLight: false)
+    let cooked = expect cook.cook(image)
+    let finest: [16] u8 = [200, 220, 240, 240, 140, 160, 180, 200,
+                           40, 60, 80, 100, 20, 40, 60, 80]
+    let middle: [8] u8 = [170, 190, 210, 220, 30, 50, 70, 90]
+    let tail:   [4] u8 = [100, 120, 140, 155]
+    Swag.require(cooked.format == .Rgba8 and cooked.levels.count == 3)
+    Swag.require(cooked.levels[0].toSlice() == finest)
+    Swag.require(cooked.levels[1].toSlice() == middle)
+    Swag.require(cooked.levels[2].toSlice() == tail)
+    Swag.require(image.pixels.toSlice() == pixels)
+}
+
+// A one-row color texture averages RGB in linear light and alpha in byte space.
+#test
+{
+    var image = Pixel.Image.create(5, 1, .RGBA8)
+    let pixels: [20] u8 = [0, 0, 0, 0, 255, 255, 255, 1,
+                           32, 96, 192, 254, 32, 96, 192, 255, 255, 255, 255, 0]
+    Memory.copy(image.pixels.storage(), pixels.buffer, pixels.count)
+
+    let cook           = TextureCook.create(true, .Rgba8, linearLight: true)
+    let cooked         = expect cook.cook(image)
+    let middle: [8] u8 = [188, 188, 188, 1, 32, 96, 192, 255]
+    Swag.require(cooked.levels.count == 3)
+    Swag.require(cooked.levels[0].toSlice() == pixels)
+    Swag.require(cooked.levels[1].toSlice() == middle)
+}
+
+// A red-only use gets BC4, even when the same source file is also used for a different image.
+#test
+{
+    var image = Pixel.Image.create(17, 9, .RGBA8)
+    for texel in 17 * 9
+    {
+        image.pixels[texel * 4]     = cast(u8, texel)
+        image.pixels[texel * 4 + 3] = 255
+    }
+
+    let directory = cookDirectory()
+    defer catch Directory.delete(directory, true)
+    let path = Path.combine(directory, "scalar.png")
+    discard expect File.writeAllBytes(path, expect image.encode("scalar.png"))
+    var scene = texturedSquares(2, {})
+    addImageFile(ref scene, path)
+    addImageFile(ref scene, path)
+    scene.materials[0].setTexture(.BaseColor, {})
+    scene.materials[0].setTexture(.Occlusion, {texture: 0})
+    scene.materials[1].setTexture(.Occlusion, {texture: 1})
+
+    var device: RecordingDevice
+    let gpu:    IDevice = ref device
+    let target = expect gpu.createTarget({width: 64, height: 64})
+    defer gpu.destroyTarget(target)
+    var world: RenderWorld
+    world.extract(ref scene)
+    var camera: OrbitCamera
+    camera.fit(scene.bounds())
+
+    // The cold path writes two independent packs. The warm path reads both formats from them.
+    for pass in 2
+    {
+        var renderer = expect Renderer.create(gpu, {cook: {directory: directory, racyWindow: 0}})
+        expect renderer.upload(ref scene)
+        drawViewUntil(ref renderer, ref world, camera, target, Swag.U64.Max, func(r: *Renderer)->bool => r.imageStreamingStats().drawable == 2)
+        Swag.require(streamed(ref renderer, 0).format == .Bc4)
+        Swag.require(streamed(ref renderer, 1).format == .Bc7)
+        let scalar   = streamed(ref renderer, 0)
+        let key      = scalar.cook.key
+        let pack     = expect Assets.Streaming.Pack.Index.load(renderer.cookCache!.localPath(TextureCook.cooker(), key))
+        let resource = pack.find(TextureCook.Resource)
+        Swag.require(pack.part(resource, pack.partCount(resource) - 1).size == TextureFormat.Bc4.byteCount(17, 9))
+        if pass
+        {
+            Swag.require(scalar.pack != null and streamed(ref renderer, 1).pack != null)
+        }
+    }
+}
+
+// Cold cooks and cached packs agree about BC1, BC5, and the BC7 fallback. A reused
+// normal map keeps its third channel when another material input also needs the image.
+#test
+{
+    let directory = cookDirectory()
+    defer catch Directory.delete(directory, true)
+    var scene = texturedSquares(6, {})
+    for index in 6
+    {
+        var image  = Pixel.Image.create(137, 133, .RGBA8)
+        let pixels = image.pixels.storage()
+        for texel in 137 * 133
+        {
+            let at = texel * 4
+            if index == 1
+            {
+                const Colors: [4, 3] u8 = [[255, 0, 0], [0, 255, 0], [0, 0, 255], [255, 255, 255]]
+                for channel in 3
+                {
+                    pixels[at + channel] = Colors[texel % 4, channel]
+                }
+            }
+            else
+            {
+                pixels[at]     = index >= 2 ? 181 : 0
+                pixels[at + 1] = index >= 2 ? 128 : 0
+                pixels[at + 2] = index == 5 ? 13 : 255
+            }
+
+            pixels[at + 3] = 255
+        }
+
+        let path = Path.combine(directory, Format.toString("format%.png", index))
+        discard expect File.writeAllBytes(path, expect image.encode("format.png"))
+        addImageFile(ref scene, path)
+    }
+
+    for index in 2 until 4
+    {
+        scene.materials[index].setTexture(.BaseColor, {})
+        scene.materials[index].setTexture(.Normal, {texture: cast(u32, index)})
+    }
+
+    scene.materials[3].setTexture(.MetallicRoughness, {texture: 3})
+    scene.materials[4].alphaMode = .Mask
+    scene.materials[5].setTexture(.BaseColor, {})
+    scene.materials[5].setTexture(.Normal, {texture: 5})
+
+    var device: RecordingDevice
+    let gpu:    IDevice = ref device
+    let target = expect gpu.createTarget({width: 64, height: 64})
+    defer gpu.destroyTarget(target)
+    var world: RenderWorld
+    world.extract(ref scene)
+    var camera: OrbitCamera
+    camera.fit(scene.bounds())
+
+    const Expected: [6] TextureFormat = [.Bc1, .Bc7, .Bc5, .Bc7, .Bc7, .Bc5]
+    const Normal = cast(u32, TextureSlot.Normal)
+    for pass in 2
+    {
+        var renderer = expect Renderer.create(gpu, {cook: {directory: directory, racyWindow: 0}})
+        expect renderer.upload(ref scene)
+        drawViewUntil(ref renderer, ref world, camera, target, Swag.U64.Max, func(r: *Renderer)->bool => r.imageStreamingStats().complete == 6)
+        for format, index in Expected
+        {
+            let texture = streamed(ref renderer, cast(u32, index))
+            Swag.require(texture.format == format)
+            Swag.require((texture.pack != null) == (pass != 0))
+        }
+
+        let stats = renderer.imageStreamingStats()
+        Swag.require(stats.bc1 == 1 and stats.bc5 == 2 and stats.bc7 == 3)
+        for index in 6 where Expected[index] == .Bc5
+        {
+            let image = streamed(ref renderer, cast(u32, index))
+            let blue  = device.texture(image.normalZ.texture.id)
+            let xy    = device.texture(renderer.dataTextures[index].id)
+            Swag.require(blue.format == .Bc4 and xy.format == .Bc5 and blue.levels == xy.levels)
+            Swag.require(renderer.materialTable[index].textures[Normal].row1.w == cast(f32, image.normalZ.entry.index))
+            var bytes = 0_u64
+            for level in blue.levels
+            {
+                bytes += streamedLevelBytes(.Bc5, Math.max(xy.width >> level, 1), Math.max(xy.height >> level, 1), true)
+            }
+
+            Swag.require(image.residentBytes == bytes)
+        }
+
+        Swag.require(renderer.materialTable[3].textures[Normal].row1.w == 0)
+        if pass
+        {
+            let normal   = streamed(ref renderer, 2)
+            let previous = normal.normalZ.texture
+            normal.dropTo = normal.tailFirst
+            expect renderer.lowerResidency(unwrap renderer.imageStreaming, 2, normal)
+            Swag.require(normal.resident == 1 and normal.normalZ.texture.id != previous.id)
+            Swag.require(device.texture(normal.normalZ.texture.id).width == 68)
+            Swag.require(renderer.materialTable[2].textures[Normal].row1.w == cast(f32, normal.normalZ.entry.index))
+            drawViewUntil(ref renderer, ref world, camera, target, Swag.U64.Max, func(r: *Renderer)->bool => r.imageStreamingStats().complete == 6)
+            Swag.require(device.texture(normal.normalZ.texture.id).width == 137)
+
+            let resident    = renderer.imageStreamingStats().resident
+            let normalBytes = normal.residentBytes
+            renderer.setImageStreamingActive(2, false)
+            Swag.require(not normal.normalZ.texture.isValid())
+            Swag.require(renderer.materialTable[2].textures[Normal].row1.w == 0)
+            Swag.require(renderer.imageStreamingStats().resident == resident - normalBytes)
+
+            renderer.setImageStreamingActive(2, true)
+            drawViewUntil(ref renderer, ref world, camera, target, Swag.U64.Max, func(r: *Renderer)->bool => r.imageStreamingStats().complete == 6)
+            Swag.require(device.texture(normal.normalZ.texture.id).width == 137)
+            Swag.require(renderer.materialTable[2].textures[Normal].row1.w == cast(f32, normal.normalZ.entry.index))
+        }
+    }
+}
+
+// Opposing unit normals shorten the filtered mean. The Z plane keeps that shorter
+// normal at the next mip, even though its filtered X and Y are neutral.
+#test
+{
+    var image = Pixel.Image.create(2, 2, .RGBA8)
+    let pixels: [16] u8 = [51, 128, 230, 255, 204, 128, 230, 255,
+                           51, 128, 230, 255, 204, 128, 230, 255]
+    Memory.copy(image.pixels.storage(), pixels.buffer, pixels.count)
+
+    var cook = TextureCook.create(true, .Bc7, linearLight: false)
+    cook.candidate = .Bc5
+    let cooked = expect cook.cook(image)
+    Swag.require(cooked.format == .Bc5 and cooked.levels.count == 2)
+    let last = cooked.levels[1].toSlice()
+    Swag.require(last.count == 24)
+    Swag.require(last[0] == 128 and last[8] == 128 and last[16] == 230 and last[17] == 230)
+}
+
+// A failed Vulkan initialization leaves a normal CPU pack that a CPU renderer can read.
+#test
+{
+    let directory = cookDirectory()
+    defer catch Directory.delete(directory, true)
+    let path  = Path.combine(directory, "color.png")
+    let image = Pixel.Image.create(17, 9, .RGBA8)
+    discard expect File.writeAllBytes(path, expect image.encode("color.png"))
+    var scene = texturedSquare({})
+    addImageFile(ref scene, path)
+
+    var device: RecordingDevice
+    let gpu:    IDevice = ref device
+    let target = expect gpu.createTarget({width: 64, height: 64})
+    defer gpu.destroyTarget(target)
+    var world: RenderWorld
+    world.extract(ref scene)
+    var camera: OrbitCamera
+    camera.fit(scene.bounds())
+
+    scope
+    {
+        var renderer = expect Renderer.create(gpu, {cook: {directory: directory, racyWindow: 0, vulkanBc7: true}})
+        expect renderer.upload(ref scene)
+        renderer.imageStreaming!.vulkanBc7!.opened = true
+        drawViewUntil(ref renderer, ref world, camera, target, Swag.U64.Max, func(r: *Renderer)->bool => r.imageStreamingStats().complete == 1)
+        let texture = streamed(ref renderer, 0)
+        let cache   = unwrap renderer.cookCache
+        Swag.require(texture.format == .Bc7 and not texture.cook.cpuKey.isEmpty())
+        Swag.require(texture.cook.cpuKey != texture.cook.key)
+        Swag.require(File.exists(cache.localPath(TextureCook.cooker(), texture.cook.cpuKey)))
+        Swag.require(not File.exists(cache.localPath(TextureCook.cooker(), texture.cook.key)))
+    }
+
+    var renderer = expect Renderer.create(gpu, {cook: {directory: directory, racyWindow: 0}})
+    expect renderer.upload(ref scene)
+    drawViewUntil(ref renderer, ref world, camera, target, Swag.U64.Max, func(r: *Renderer)->bool => r.imageStreamingStats().drawable == 1)
+    let texture = streamed(ref renderer, 0)
+    Swag.require(texture.pack != null and texture.format == .Bc7)
+}
+
+// Dirty records are written as runs of consecutive records, once each, and the whole array when
+// it grows.
+#test
+{
+    var device: RecordingDevice
+    let gpu:    IDevice = ref device
+    var array:  ElementArray
+    defer array.release(gpu)
+    var elements: [16] Vector4
+    var dirty:    DirtyRecords
+    dirty.markAll()
+    expect dirty.write(gpu, ref array, elements, 2)
+    Swag.require(array.count == 16 and dirty.isClean() and device.bufferWrites.isEmpty())
+
+    dirty.mark(5)
+    dirty.mark(1)
+    dirty.mark(2)
+    dirty.mark(2)
+    dirty.mark(7)
+    expect dirty.write(gpu, ref array, elements, 2)
+    let writes = device.bufferWrites.toSlice()
+    Swag.require(writes.count == 3 and dirty.isClean())
+    Swag.require(writes[0].offset == 32 and writes[0].size == 64)
+    Swag.require(writes[1].offset == 160 and writes[1].size == 32)
+    Swag.require(writes[2].offset == 224 and writes[2].size == 32)
+
+    expect dirty.write(gpu, ref array, elements, 2)
+    Swag.require(device.bufferWrites.count == 3)
+}
+
+// A frame measures what each streamed image needs: the screen pixels one texture unit covers at
+// the nearest point of the draws that read it, and their share of the screen. An image no draw
+// reads stays unseen, and its levels rank after those of the visible one; the priority its
+// caller gives scales its demand.
+#test
+{
+    let first  = writeLevelsFile(0)
+    let second = writeLevelsFile(1)
+    defer
+    {
+        catch File.delete(first.toString())
+        catch File.delete(second.toString())
+    }
+
+    var scene = texturedSquares(2, {})
+    addImageFile(ref scene, first)
+    addImageFile(ref scene, second)
+
+    var device: RecordingDevice
+    let gpu:    IDevice = ref device
+    var renderer        = expect Renderer.create(ref device)
+    renderer.settings.screenSpace.enabled = false
+    expect renderer.upload(ref scene)
+    var world: RenderWorld
+    world.extract(ref scene)
+    let target = expect gpu.createTarget({width: 8, height: 8})
+    defer gpu.destroyTarget(target)
+
+    var camera: OrbitCamera
+    camera.fit(squareBounds(0))
+    expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
+
+    // The square spans one texture unit over two units of length, and its box reaches sqrt(2)
+    // units toward the camera.
+    let pixels   = 4 / Math.tan(camera.verticalFov.radians * 0.5)
+    let nearest  = camera.distance - Math.sqrt(2_f32)
+    let expected = Math.log2(pixels / nearest / 0.5)
+    let seen     = streamed(ref renderer, 0)
+    let unseen   = streamed(ref renderer, 1)
+    Swag.require(Math.abs(seen.demand - expected) < 1e-3)
+    Swag.require(seen.coverage > 0 and seen.coverage <= 1)
+    Swag.require(unseen.demand == UnseenDemand and unseen.coverage == 0)
+    Swag.require(renderer.imageStreamingStats().visible == 1)
+
+    drawViewUntil(ref renderer, ref world, camera, target, Swag.U64.Max, func(renderer: *Renderer)->bool => streamed(renderer, 0).levels.levelCount != 0 and streamed(renderer, 1).levels.levelCount != 0)
+    let streaming = unwrap renderer.imageStreaming
+    for level in seen.tailFirst
+    {
+        Swag.require(streaming.levelPriority(seen, level, 1) > streaming.levelPriority(unseen, level, 1))
+    }
+
+    Swag.require(streaming.levelPriority(seen, 1, 8) > streaming.levelPriority(seen, 0, 1))
+    renderer.setImagePriority(1, 2)
+    Swag.require(Math.abs(streaming.need(unseen) - (UnseenDemand + 1)) < 1e-6)
+}
+
+// Within a memory budget that holds both tails and one level zero, the image the camera sees
+// gets its level zero and the other keeps its tail. When the camera turns to the other image,
+// the first drops its level zero to make room, and gains it again when the camera comes back,
+// its header read again. Each change writes only the material records that changed.
+#test
+{
+    let first  = writeLevelsFile(0)
+    let second = writeLevelsFile(1)
+    defer
+    {
+        catch File.delete(first.toString())
+        catch File.delete(second.toString())
+    }
+
+    var scene = texturedSquares(2, {})
+    addImageFile(ref scene, first)
+    addImageFile(ref scene, second)
+
+    var device: RecordingDevice
+    let gpu:    IDevice = ref device
+    var renderer        = expect Renderer.create(ref device)
+    renderer.settings.screenSpace.enabled = false
+    renderer.settings.emissiveLights      = true
+    let budget = 2 * TailBytes + LevelBytes + 4096
+    renderer.setImageMemoryBudget(budget)
+    expect renderer.upload(ref scene)
+    var world: RenderWorld
+    world.extract(ref scene)
+    let target = expect gpu.createTarget({width: 8, height: 8})
+    defer gpu.destroyTarget(target)
+    let uploaded = device.bufferWrites.count
+
+    var camera: OrbitCamera
+    camera.fit(squareBounds(0))
+    drawViewUntil(ref renderer, ref world, camera, target, budget, func(renderer: *Renderer)->bool => streamed(renderer, 0).stage == .Complete and streamed(renderer, 1).resident == 1)
+    var stats = renderer.imageStreamingStats()
+    Swag.require(streamed(ref renderer, 1).target == 1 and stats.evicted == 0)
+    Swag.require(stats.resident == 2 * TailBytes + LevelBytes and
+                 stats.visible == 1 and
+                 stats.visibleSettled == 1 and
+                 stats.settled == 2)
+
+    camera.fit(squareBounds(1))
+    drawViewUntil(ref renderer, ref world, camera, target, budget, func(renderer: *Renderer)->bool => streamed(renderer, 1).stage == .Complete)
+    stats = renderer.imageStreamingStats()
+    Swag.require(streamed(ref renderer, 0).resident == 1 and streamed(ref renderer, 0).stage == .Levels)
+    Swag.require(stats.evicted == 1 and stats.resident == 2 * TailBytes + LevelBytes)
+
+    camera.fit(squareBounds(0))
+    drawViewUntil(ref renderer, ref world, camera, target, budget, func(renderer: *Renderer)->bool => streamed(renderer, 0).stage == .Complete)
+    stats = renderer.imageStreamingStats()
+    Swag.require(streamed(ref renderer, 1).resident == 1)
+    Swag.require(stats.evicted == 2 and stats.resident == 2 * TailBytes + LevelBytes)
+
+    // The textures hold the levels their images keep.
+    Swag.require(device.texture(renderer.colorTextures[0].id).levels == LevelsFileLevels)
+    Swag.require(device.texture(renderer.colorTextures[1].id).levels == LevelsFileLevels - 1)
+
+    // After the upload, the material tables are written one changed record at a time, or two
+    // neighbors when both images changed in a frame: never the default material's record.
+    let table  = renderer.materialBuffer.buffer.id
+    let traced = renderer.rayScene.materialArray.buffer.id
+    Swag.require(renderer.rayScene.uploaded and renderer.rayScene.materials.count == 3)
+    var written: [2] u32
+    for index in uploaded until device.bufferWrites.count
+    {
+        let write = device.bufferWrites[index]
+        if write.buffer == table
+        {
+            Swag.require(write.offset % #sizeof(MaterialRecord) == 0 and write.offset + write.size <= 2 * #sizeof(MaterialRecord))
+            written[0] += 1
+        }
+        else if write.buffer == traced
+        {
+            Swag.require(write.offset % #sizeof(TracedMaterial) == 0 and write.offset + write.size <= 2 * #sizeof(TracedMaterial))
+            written[1] += 1
+        }
+    }
+
+    Swag.require(written[0] >= 3 and written[1] >= 3)
+}
+
+// Color and data copies share one upload budget. Both passes read the new descriptor only after
+// both copies are ready, including the traced material reading the same slots.
+#test
+{
+    let first  = writeLevelsFile(0)
+    let second = writeLevelsFile(1)
+    defer
+    {
+        catch File.delete(first.toString())
+        catch File.delete(second.toString())
+    }
+
+    var scene = texturedSquares(2, {})
+    addImageFile(ref scene, first)
+    addImageFile(ref scene, second)
+    scene.materials[0].setTexture(.Normal, {texture: 0})
+    scene.materials[1].setTexture(.Normal, {texture: 1})
+
+    var device: RecordingDevice
+    var renderer = expect Renderer.create(ref device)
+    renderer.settings.emissiveLights = true
+    renderer.setImageMemoryBudget(4 * TailBytes)
+    renderer.setImageUploadBudget(2 * (TailBytes + #sizeof(StreamedLevels)))
+    expect renderer.upload(ref scene)
+
+    let streaming = unwrap renderer.imageStreaming
+    let color     = renderer.colorEntries[0].index
+    let data      = renderer.dataEntries[0].index
+    let waiting   = renderer.colorEntries[1].index
+    Swag.require(renderer.rayScene.uploaded)
+    Swag.require(renderer.rayScene.materials[0].textures[0] == color)
+    Swag.require(renderer.rayScene.materials[0].textures[2] == data)
+
+    Swag.helpUntil(func|streaming|()->bool => streaming.loader.isIdle())
+    expect renderer.pumpImages()
+    Swag.helpUntil(func|streaming|()->bool => streaming.loader.isIdle())
+    expect renderer.pumpImages()
+    Swag.require(streaming.changes == 1 and streaming.residentBytes == 2 * TailBytes)
+    Swag.require(renderer.colorEntries[0].index != color and renderer.dataEntries[0].index != data)
+    Swag.require(renderer.colorEntries[1].index == waiting)
+    Swag.require(renderer.rayScene.materials[0].textures[0] == renderer.colorEntries[0].index)
+    Swag.require(renderer.rayScene.materials[0].textures[2] == renderer.dataEntries[0].index)
+    Swag.require(renderer.materialTable[0].maps[cast(u32, TextureSlot.Normal)].texture == renderer.dataEntries[0].index)
+
+    expect renderer.pumpImages()
+    Swag.require(streaming.changes == 2 and streaming.residentBytes == 4 * TailBytes)
+    Swag.require(renderer.colorEntries[1].index != waiting)
+}
+
+// An eviction exposes the next level of the same image to the heap. Equal levels are dropped
+// oldest first, and equal ages keep stable image order.
+#test
+{
+    var streaming: ImageStreaming
+    for frame, index in [2_u64, 1, 2]
+    {
+        streaming.images.add(StreamedImage{stage: .Complete, colorUse: true, format: .Rgba8,
+                                           levels: {width: LevelsFileSide, height: LevelsFileSide, levelCount: LevelsFileLevels},
+                                           tailFirst: 2, raisedFrame: frame})
+        streaming.active.add(cast(u32, index))
+    }
+
+    streaming.plan(0)
+    streaming.planDrops(LevelBytes + 1)
+    Swag.require(streaming.images[0].dropTo == 1 and
+                 streaming.images[1].dropTo == 1 and
+                 streaming.images[2].dropTo == 0)
+
+    streaming.plan(0)
+    streaming.planDrops(3 * LevelBytes + 1)
+    Swag.require(streaming.images[0].dropTo == 1 and
+                 streaming.images[1].dropTo == 2 and
+                 streaming.images[2].dropTo == 1)
+}
+
+// Already resident bytes above the new budget have first claim on the evictable bytes, even
+// when a finer level is ready and the plan had room for its estimated size.
+#test
+{
+    let head = StreamedLevels{.Rgba8, LevelsFileSide, LevelsFileSide, 1}
+    var source: Streaming.MemorySource
+    source.add("level", Swag.makeSlice(cast([*] const u8, cast(*const void, ref head)), #sizeof(StreamedLevels)))
+    var streaming: ImageStreaming
+    streaming.loader = Streaming.Loader.create({})
+    let request = streaming.loader.request({source: ref source, resource: "level", size: #sizeof(StreamedLevels)})
+    Swag.require(streaming.loader.state(request) == .Ready)
+
+    let levels = LevelIndex{width: LevelsFileSide, height: LevelsFileSide, levelCount: LevelsFileLevels}
+    var ready  = StreamedImage{stage: .Levels, colorUse: true, levels: levels, tailFirst: 1, resident: 1, target: 0}
+    ready.requests.resize(LevelsFileLevels)
+    ready.requests[0] = request
+    streaming.images.add(#move ready)
+    streaming.active.add(0)
+    streaming.residentBytes = 2 * TailBytes + LevelBytes
+    streaming.evictable     = LevelBytes
+    let needed = streaming.planRaises(Swag.U64.Max, streaming.residentBytes - 1)
+    Swag.require(needed == 1 and streaming.raises.isEmpty())
+}
+
+// A visible mip tail takes the only upload slot even if an earlier whole image is ready.
+#test
+{
+    let whole = StreamedLevels{.Rgba8, 1, 1, 0}
+    let mip   = StreamedLevels{.Rgba8, 1, 1, 1}
+    let pixel:  [4] u8 = [255, 255, 255, 255]
+    var source: Streaming.MemorySource
+    var bytes:  Array!{u8}
+    bytes.add(Swag.makeSlice(cast([*] const u8, cast(*const void, ref whole)), #sizeof(StreamedLevels)))
+    bytes.add(pixel)
+    source.add("whole", bytes.toSlice())
+    bytes.clear()
+    bytes.add(Swag.makeSlice(cast([*] const u8, cast(*const void, ref mip)), #sizeof(StreamedLevels)))
+    bytes.add(pixel)
+    source.add("tail", bytes.toSlice())
+
+    var streaming: ImageStreaming
+    streaming.loader = Streaming.Loader.create({})
+    let wholeRequest = streaming.loader.request({source: ref source, resource: "whole", size: bytes.count})
+    let tailRequest  = streaming.loader.request({source: ref source, resource: "tail", size: bytes.count})
+    Swag.require(streaming.loader.state(wholeRequest) == .Ready and streaming.loader.state(tailRequest) == .Ready)
+    streaming.images.add(StreamedImage{stage: .Whole, whole: wholeRequest, colorUse: true})
+    var visible = StreamedImage{stage: .Levels, levels: {width: 1, height: 1, levelCount: 1}, resident: 1, colorUse: true, demand: 8}
+    visible.requests.add(tailRequest)
+    streaming.images.add(#move visible)
+    streaming.active.add(0)
+    streaming.active.add(1)
+
+    discard streaming.planRaises(4, 8)
+    Swag.require(streaming.raises.count == 1 and streaming.raises[0].image == 1)
+
+    // The finer level of this same image still competes on its own priority.
+    let image = ref streaming.images[1]
+    image.levels    = {width: 2, height: 2, levelCount: 2}
+    image.resident  = 2
+    image.tailFirst = 1
+    image.requests.add(tailRequest)
+    image.requests[0] = streaming.loader.request({source: ref source, resource: "tail", size: bytes.count})
+    discard streaming.planRaises(8, 24)
+    Swag.require(streaming.raises.count == 2 and
+                 streaming.raises[0].image == 1 and
+                 streaming.raises[0].first == 1 and
+                 streaming.raises[1].image == 0)
+}

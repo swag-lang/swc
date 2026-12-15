@@ -134,7 +134,7 @@ SWC_DIAG_DEF(cmd_err_api_supporting_decl_not_exportable, Error, "cannot export n
 SWC_DIAG_DEF(cmd_err_api_whole_file_body_not_exportable, Error, "cannot export the body of function '{sym}': {because}; [help] use '#global public' to publish declarations, or export the referenced implementation too")
 SWC_DIAG_DEF(cmd_err_workspace_modules_missing, Error, "workspace '{path}' is missing the required 'modules' directory")
 SWC_DIAG_DEF(cmd_err_workspace_module_file_missing, Error, "workspace module '{path}' is missing 'module.swg'")
-SWC_DIAG_DEF(cmd_err_workspace_module_src_missing, Error, "workspace module '{path}' is missing the required 'src' directory")
+SWC_DIAG_DEF(cmd_err_workspace_module_sources_missing, Error, "workspace module '{path}' has neither a 'src' nor a 'tests' directory")
 SWC_DIAG_DEF(cmd_err_workspace_dependency_cycle, Error, "workspace dependency cycle detected involving module '{sym}'")
 SWC_DIAG_DEF(cmd_err_workspace_ignored_dependency, Error, "workspace module '{sym}' depends on ignored module '{target}'")
 SWC_DIAG_DEF(cmd_err_workspace_requested_module_missing, Error, "workspace '{path}' does not contain module '{sym}'")

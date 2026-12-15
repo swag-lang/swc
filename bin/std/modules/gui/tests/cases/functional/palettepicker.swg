@@ -1,0 +1,62 @@
+#global private
+
+using Pixel
+using Swag, Core
+
+var PalettePickerHeadlessChangedCount: u32
+
+func palettePickerHeadlessChanged(_: *PalettePicker)
+{
+    PalettePickerHeadlessChangedCount += 1
+}
+
+// Colors can be added individually and in generated ranges.
+#test
+{
+    var host: Testing.HeadlessHost
+    host.setup(240, 120)
+    let picker = PalettePicker.create(ref host.root, {10, 10, 220, 100})
+    Swag.require(picker.colors.isEmpty())
+    Swag.require(picker.selectedIndex == Swag.S32.Max)
+
+    picker.addColor(Argb.Red)
+    picker.addColor(Argb.Blue)
+    Swag.require(picker.colors.count == 2)
+    Swag.require(picker.colors[0] == Argb.Red)
+
+    picker.addHueRamp(8, 1, 0.5)
+    Swag.require(picker.colors.count == 10)
+}
+
+// Mouse and keyboard selection share one index, color, and notification contract.
+#test
+{
+    var host: Testing.HeadlessHost
+    host.setup(240, 120)
+    PalettePickerHeadlessChangedCount = 0
+
+    let picker = PalettePicker.create(ref host.root, {10, 10, 220, 100})
+    picker.setItemMetrics(24, 3)
+    picker.addColor(Argb.Red)
+    picker.addColor(Argb.Green)
+    picker.addColor(Argb.Blue)
+    picker.sigSelectionChanged += ref palettePickerHeadlessChanged
+
+    // Hit testing is valid before the first paint.
+    host.click({22, 22})
+    Swag.require(picker.selectedIndex == 0)
+    Swag.require(picker.selectedColor == Argb.Red)
+    Swag.require(PalettePickerHeadlessChangedCount == 1)
+
+    host.focus(picker)
+    host.keyPress(Input.Key.Right)
+    Swag.require(picker.selectedIndex == 1)
+    Swag.require(picker.selectedColor == Argb.Green)
+    host.keyPress(Input.Key.End)
+    Swag.require(picker.selectedIndex == 2)
+    Swag.require(PalettePickerHeadlessChangedCount == 3)
+
+    picker.clearSelection(notify: false)
+    Swag.require(picker.selectedIndex == Swag.S32.Max)
+    Swag.require(PalettePickerHeadlessChangedCount == 3)
+}

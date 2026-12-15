@@ -1,0 +1,133 @@
+#global private
+
+using Core, Gui
+
+func lifecycleTestLoad(fileName: string)->s32 fail
+{
+    if fileName == "success"
+    {
+        return 42
+    }
+
+    fail Errors.InvalidFormatError{Errors.mkString(fileName)}
+}
+
+// The worker's caught value has ended before finish reads its independently owned message.
+#test
+{
+    var load: Viewer.BackgroundLoad!{s32}
+    load.start("worker-owned failure", ref lifecycleTestLoad)
+    load.task.wait()
+    var value: s32
+    let failure = load.finish(ref value)
+    Swag.require(failure == failureShape(appStrings().ui_FailureFormat, "worker-owned failure"))
+    Swag.require(not load.started)
+
+    load.start("success", ref lifecycleTestLoad)
+    load.task.wait()
+    let success = load.finish(ref value)
+    Swag.require(success.isEmpty() and value == 42)
+
+    load.start("replacement failure", ref lifecycleTestLoad)
+    load.task.wait()
+    let replacement = load.finish(ref value)
+    Swag.require(replacement == failureShape(appStrings().ui_FailureFormat, "replacement failure"))
+    Swag.require(failure == failureShape(appStrings().ui_FailureFormat, "worker-owned failure"))
+
+    load.start("typed failure", ref lifecycleTestLoad)
+    load.task.wait()
+    let diagnostic = load.finishDiagnostic(ref value)
+    Swag.require(diagnostic.kind == .InvalidContent and diagnostic.detail == "typed failure" and value == 42)
+
+    load.start("success", ref lifecycleTestLoad)
+    load.task.wait()
+    let completed = load.finishDiagnostic(ref value)
+    Swag.require(completed.kind == .None and completed.text().isEmpty() and value == 42)
+    Swag.require(diagnostic.detail == "typed failure")
+}
+
+struct SnapshotRetirementGate
+{
+    entered:   Sync.Event
+    release:   Sync.Event
+    cancelled: u32
+}
+
+// A PDF publishes its real phase. Replacement retires its worker and clears the old wait.
+#test
+{
+    if Swag.jit()
+    {
+        return
+    }
+
+    var gate: SnapshotRetirementGate
+    gate.entered.init(manual: true)
+    gate.release.init(manual: true)
+    var host: Testing.HeadlessHost
+    host.setup(720, 520)
+    registerAppStrings(ref host.app.resources)
+    let window = ViewerWindow.create(ref host.surfaceWnd, createViewerPluginRegistry())
+    window.openFile(scopeTestFixturePath("pdf/sample.pdf"), remember: false)
+    completeQueuedViewerFile(ref host, window)
+
+    let active   = ref window.instances[window.activeChoiceIndex]
+    let progress = unwrap active.readLoadingProgress
+    let decoded  = progress()
+    Swag.require(decoded.phase == .ReadingFirstPage and decoded.percent == -1)
+
+    let panel = assume cast(*Viewers.PdfDocument.Panel, window.currentView)
+    let held  = ref gate
+    panel.load.start(func|held|()->Viewers.PdfDocument.ViewerContent fail
+    {
+        held.entered.signal()
+        held.release.wait()
+        if Swag.isCancelled()
+        {
+            Atomic.set(ref held.cancelled, 1)
+            fail File.SnapshotCopyCancelledError{}
+        }
+
+        return {}
+    },
+                     panel)
+    defer gate.release.signal()
+    gate.entered.wait()
+
+    var reads: u32
+    active.readLoadingProgress = func|ref reads|()->Viewer.LoadingProgress
+    {
+        reads += 1
+        return {phase: .CopyingDocument, percent: 42}
+    }
+
+    window.updateLoadingIndicator()
+    expireViewerLoadingDelay(window)
+    let overlay = window.loadingOverlay
+    Swag.require(overlay.isLocallyVisible())
+    Swag.require(overlay.label.text() == Format.toString("% %", appStrings().ui_CopyingDocument, Viewer.zoomText(42)))
+    Swag.require(overlay.label.position.right() <= overlay.card.clientRect().right())
+    expect window.appearanceButton.setAppearanceLanguage("fr", notify: true)
+    Swag.require(overlay.label.text() == "Copie du fichier… 42 %", overlay.label.text())
+    overlay.cover({0, 0, 144, 120})
+    Swag.require(overlay.card.position.x >= 0 and overlay.card.position.right() <= 144)
+    Swag.require(overlay.label.position.right() <= overlay.card.clientRect().right())
+    expect window.appearanceButton.setAppearanceLanguage(ReferenceLanguage, notify: true)
+
+    let polls = reads
+    window.openFile(scopeTestFixturePath("md/sample.md"), remember: false)
+    window.updateLoadingIndicator()
+    Swag.require(reads == polls and overlay.label.text() == appStrings().ui_Loading)
+
+    host.fireTimer(window.startupTimer)
+    window.choiceLoad.task.wait()
+    host.pump()
+    Swag.require(window.awaitingRetirement and panel.load.task.isCancelled() and panel.load.task.isPending())
+    Swag.require(reads == polls)
+
+    gate.release.signal()
+    completeQueuedViewerFile(ref host, window)
+    Swag.require(Atomic.get(ref gate.cancelled) == 1 and reads == polls)
+    Swag.require(window.currentView != null and not (window.currentView is ViewerErrorView))
+    Swag.require(overlay.progress.phase == .Opening and overlay.progress.percent == -1)
+}

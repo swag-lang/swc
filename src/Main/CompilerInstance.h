@@ -564,6 +564,7 @@ private:
         fs::path            moduleDir;
         fs::path            moduleFile;
         fs::path            sourceDir;
+        fs::path            testDir;
         ModuleSetupSnapshot setup;
         std::vector<Utf8>   workspaceDependencies;
         bool                ignoreInWorkspace = false;
@@ -653,6 +654,7 @@ private:
     mutable std::vector<std::unique_ptr<Job>> externalJobs_;
 
     fs::path                               modulePathSrc_;
+    fs::path                               modulePathTests_;
     fs::path                               modulePathFile_;
     fs::path                               exeFullName_;
     DataSegment                            constantSegment_;

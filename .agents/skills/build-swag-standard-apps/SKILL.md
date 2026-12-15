@@ -412,7 +412,7 @@ language before calling a feature done**, at the window's declared minimum size.
   `Testing.assertContentFits`, which fails when a window is arranged smaller than its content.
 - **Assert the containment the generic check cannot see**, such as a block overflowing its
   parent, and run it over every entry of `Gui.languages()`. Swag Vault's `assertColumnFits` in
-  `src/tests/cases/functional/mainwindow.swg` is the worked example.
+  `tests/cases/functional/mainwindow.swg` is the worked example.
 - **Shorten the text before changing the layout.** If the wording is already as short as it can
   honestly be, fix the measurement rather than adding room.
 - **Translate as you write.** A key added to the reference table but missing from
@@ -473,9 +473,9 @@ Pixel.Testing.assertImageGolden(ref image, "surface.encre")
 ## Keep The Workspace Shippable
 
 - Keep every standard application in the `bin/apps` workspace, as
-  `bin/apps/modules/<application>` with `module.swg`, `src/`, `src/tests/cases/` and a
+  `bin/apps/modules/<application>` with `module.swg`, `src/`, `tests/cases/` and a
   root-level `datas/` for icons and other immutable resources. Test fixtures go in
-  `src/tests/fixtures/<extension>/`. Lay out tests as described in
+  `tests/fixtures/<extension>/`. Lay out tests as described in
   [modify-swag-codebase](../modify-swag-codebase/SKILL.md).
 - Put a genuinely shared application helper directly under `bin/apps/modules`. Compile one
   application's viewers and optional backends into its own module. Do not create loadable plugin
@@ -497,13 +497,13 @@ Apply [validate-swag-changes](../validate-swag-changes/SKILL.md) to each changed
 
 Keep test families separate using their category directories in
 [modify-swag-codebase](../modify-swag-codebase/SKILL.md#lay-out-a-modules-tests-the-same-way-every-time).
-Application journeys belong in `src/tests/cases/journeys/<plan>.swg`, one `#test` per file,
+Application journeys belong in `tests/cases/journeys/<plan>.swg`, one `#test` per file,
 named for the user journey across the application, with the tag `integration.application.journey`.
-Desktop input journeys belong in `src/tests/cases/desktop/<plan>.swg`, one `#test` per file,
+Desktop input journeys belong in `tests/cases/desktop/<plan>.swg`, one `#test` per file,
 with the tag `integration.desktop.input`. Use `Gui.Testing.DesktopInput` for native pointer and
 keyboard input; the plan still states user actions and observable checkpoints.
 Keep the plan format common across applications but app-specific setup and wait helpers in that
-application's `src/tests/helpers/`. Use an unsuffixed `.swg` journey on every supported OS where
+application's `tests/helpers/`. Use an unsuffixed `.swg` journey on every supported OS where
 the user task works; reserve platform suffixes for platform-specific behavior. A control or the first screen is
 not the owner of a journey that also opens documents, returns, saves or restores state. Keep the
 plan's setup, actions, readiness deadlines and observable checkpoints readable in the `#test`;
@@ -514,8 +514,8 @@ Run native journeys on the normal interactive desktop. The shared contract and c
 [tools/application-scenarios.md](../../../tools/application-scenarios.md).
 Ordinary focused tests, scenario tests and the shipped executable's bounded startup smoke prove
 different contracts; none replaces the other two. Keep maintained snapshots in
-`src/tests/cases/golden/<subject>.swg`, with the `golden` tag; reference images belong in
-`src/tests/goldens/`.
+`tests/cases/golden/<subject>.swg`, with the `golden` tag; reference images belong in
+`tests/goldens/`.
 
 1. While iterating, run the owning test file:
    `python tools/tool.py apps test <application> --test-file <name>.swg`.

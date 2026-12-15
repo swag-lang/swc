@@ -10,20 +10,20 @@ attribution and licence text in one place.
 
 Some redistributions are documented closer to the files they cover:
 
-- `apps/modules/swagscope/src/tests/README.md`: media viewer fixtures and provenance.
+- `apps/modules/swagscope/tests/README.md`: media viewer fixtures and provenance, including copies of Prism's scene fixtures.
 - `apps/modules/swagvault/THIRDPARTY.md`: WinFsp and the other Swag Vault dependencies.
-- `std/modules/audio/src/tests/README.md`: audio test fixtures.
+- `std/modules/audio/tests/README.md`: audio test fixtures.
 - `std/modules/audio/src/codec/dts/THIRDPARTY.md`: FFmpeg's DTS ADPCM predictor codebook.
 - `std/modules/audio/src/codec/opus/THIRDPARTY.md`: libopus SILK and CELT tables.
 - `std/modules/audio/src/codec/vorbis/THIRDPARTY.md`: the libvorbis floor 1 inverse decibel table.
-- `std/modules/core/src/tests/README.md`: peer-script fixtures.
+- `std/modules/core/tests/README.md`: peer-script fixtures.
 - `std/modules/gui/src/theme/THIRDPARTY.md`: GUI theme fonts.
-- `std/modules/gui/src/tests/README.md`: sourced HTML and font fixtures; the headless host uses the GUI theme face.
-- `std/modules/pixel/src/tests/README.md`: SVG Web Platform Tests fixtures.
+- `std/modules/gui/tests/README.md`: sourced HTML and font fixtures; the headless host uses the GUI theme face.
+- `std/modules/pixel/tests/README.md`: SVG Web Platform Tests fixtures; the Bungee color font beside its `txt/bungee-color-regular-license.txt`.
 - `std/modules/prism/src/debug/fonts/THIRDPARTY.md`: the font of Prism debug text.
-- `std/modules/prism/src/tests/README.md`: 3D scene fixtures.
-- `std/modules/truetype/src/tests/README.md`: real-world font parser fixtures.
-- `std/modules/video/src/tests/README.md`: video test fixtures.
+- `std/modules/prism/tests/README.md`: 3D scene fixtures.
+- `std/modules/truetype/tests/README.md`: real-world font parser fixtures.
+- `std/modules/video/tests/README.md`: video test fixtures.
 - `std/modules/video/src/decode/realvideo/THIRDPARTY.md`: RealVideo decoder algorithms and tables.
 
 ## Go standard library
@@ -249,8 +249,8 @@ no source code, graphics, or fonts from that repository are redistributed.
 - Licence: CC BY 3.0
 - Copyright: Copyright 2010 Frank Meinl, Crytek; after the Sponza model by Marko Dabrovic.
 - Origin: <https://casual-effects.com/data> (Morgan McGuire, Computer Graphics Archive, July 2017)
-- Used by: the Prism load fixture `std/modules/prism/src/tests/fixtures/glb/mcguire/crytek-sponza.glb`,
-  converted to glTF with scaled-down textures; provenance in `std/modules/prism/src/tests/README.md`.
+- Used by: the Prism load fixture `std/modules/prism/tests/fixtures/glb/mcguire/crytek-sponza.glb`,
+  converted to glTF with scaled-down textures; provenance in `std/modules/prism/tests/README.md`.
 
 ## Licence texts
 

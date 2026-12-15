@@ -17,7 +17,7 @@ struct FrameRecord
     exposure:                 Vector4               // Exposure scale, neutral-lighting flag, reciprocal exposure.
     viewport:                 Vector4               // Width and height of the scene color, mean extent of the transmission source, level bias of the material maps.
     screenTextures:           [4] u32               // Screen-space occlusion, reflections and diffuse light, then a clamped sampler, in the tables; zero for none.
-    contactShadows:           [4] u32               // Contact visibility texture, directional-light slot, then unused words.
+    contactShadows:           [4] u32               // Contact visibility texture, directional-light slot, one when it is the traced shadow, then an unused word.
     emissiveLighting:         [4] u32               // Entry of the emissive radiance of each pixel, zero for none, then the width of a row.
     indirectOcclusion:        [4] u32               // Transparent visibility texture, sampler and near-field reach in float bits.
     glassTextures:            [4] u32               // Reflection texture, signed roughness limit (negative for temporal samples), packed origin and grid size.

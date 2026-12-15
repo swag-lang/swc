@@ -360,7 +360,7 @@ Operating-system integrations, including native accessibility and input methods,
   on each machine.
 - Next: subset U+D55C, U+AD6D, U+C5B4 from the Korean face of Noto Sans CJK and the letters of
   the Arabic word from Noto Sans Arabic with the fontTools recipe in
-  `gui/src/tests/datas/fonts/README.md`, add both to the host's fallback faces with their
+  `gui/tests/datas/fonts/README.md`, add both to the host's fallback faces with their
   licences, and record those five goldens again.
 - Done when: every script of the shared text fixtures draws its own glyphs in a test run, from
   faces the repository carries.

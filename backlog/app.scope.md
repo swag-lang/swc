@@ -251,19 +251,3 @@ Reusable engine work remains in the backlog of the standard module that owns it.
   filter result offers both ways out.
 - Related: app.scope.024, app.scope.028
 
-### app.scope.037 — Give Explore Folder and Places distinct menu icons
-
-- Evidence: Explore Folder and Places both use the same generic folder glyph.
-- Next: assign each command its own glyph and check both entries in the ellipsis menus.
-- Done when: Explore Folder and Places each have a recognizable icon, distinct from each other
-  and from the glyph used for folders.
-
-### app.scope.038 — Stop the previous folder from flashing after opening a place
-
-- Evidence: after opening Places from an Explorer folder and choosing another folder, the previous
-  folder appears to flash back for a few frames.
-- Next: reproduce the Places → folder transition and trace which Explorer content is painted
-  between activation and the new listing becoming ready.
-- Done when: selecting a folder from Places goes directly to that folder or its loading state,
-  with no frame showing the previous folder's listing.
-

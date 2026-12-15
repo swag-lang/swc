@@ -241,6 +241,7 @@ struct ScreenLightingInputs
     diffuse:          GraphResource     // Diffuse light and the share of the hemisphere its hits cover.
     contactShadows:   GraphResource     // Visibility for one selected scene directional light.
     contactLightSlot: u32               // Directional-light slot represented by `contactShadows`.
+    tracedShadow:     bool              // Whether `contactShadows` is the traced shadow, which replaces the light's shadow map.
     sampler:          u32               // Clamped linear sampler that reads them, in the sampler table.
 }
 
@@ -278,7 +279,8 @@ impl ScreenLightingInputs
         return result
     }
 
-    // Returns the contact-shadow texture descriptor and its directional-light slot.
+    // Returns the contact-shadow texture descriptor, its directional-light slot, and one when it
+    // is the traced shadow.
     mtd const contactTexture(graph: *const RenderGraph)->[4] u32
     {
         var result: [4] u32
@@ -286,6 +288,7 @@ impl ScreenLightingInputs
         {
             result[0] = graph.textureDescriptor(.contactShadows).index
             result[1] = .contactLightSlot
+            result[2] = .tracedShadow ? 1 : 0
         }
 
         return result
@@ -300,6 +303,26 @@ struct ScreenOcclusionTracing
     active:    bool
     constants: TraceConstants
     top:       GraphResource
+}
+
+// The traced scene of a frame as the shadow of one directional light traces it, in place of its
+// shadow map ([[Prism.TracedShadowSettings]]): the constants of its tables, its top level, invalid
+// without ray queries, and the light's direction and size.
+struct ScreenShadowTracing
+{
+    active:    bool
+    constants: TraceConstants
+    top:       GraphResource
+    toward:    Vector3     // Unit direction from a surface toward the light.
+    sinRadius: f32         // Sine of the angular radius of the light's disk.
+}
+
+// Push constants of `shaders/tracedshadow.comp`: those of the traced scene, then the direction
+// toward the light and the sine of its angular radius, as bits.
+struct TracedShadowConstants
+{
+    trace: TraceConstants
+    extra: [4] u32
 }
 
 // The screen-space half of the renderer's indirect lighting (std.prism.023): ambient occlusion
@@ -386,6 +409,8 @@ struct ScreenSpaceLighting
     probes:               ScreenProbes          // Probe volume that lights diffuse ray hits, set each frame; none by default.
     occlusionTracing:     ScreenOcclusionTracing     // The traced scene the ambient occlusion traces, set each frame; none by default.
     tracedOcclusionPipeline: PipelineHandle
+    tracedShadowPipeline: PipelineHandle
+    shadowToward:         Vector3     // Direction toward the light of the previous traced shadow, whose history a move of the light drops.
 }
 
 impl ScreenSpaceLighting
@@ -401,6 +426,7 @@ impl ScreenSpaceLighting
     private const GtaoSource      = #include("shaders/gtao.comp")
     private const TemporalSource  = #include("shaders/temporal.comp")
     private const OcclusionTraceSource = #include("shaders/tracedocclusion.comp")
+    private const ShadowTraceSource    = #include("shaders/tracedshadow.comp")
     private const CutSource       = #include("shaders/cut.comp")
     private const OpaqueSource    = #include("shaders/opaquecopy.comp")
     private const GuideSource     = #include("shaders/guide.comp")
@@ -472,6 +498,17 @@ impl ScreenSpaceLighting
         result += cast(string, RayScene.ShaderSource)
         result += cast(string, CommonSource)
         result += cast(string, OcclusionTraceSource)
+        return result
+    }
+
+    // Returns the compute stage of the traced shadow: the traced scene with its extra push
+    // constants and thin panes, then the shared declarations and its body.
+    private func tracedShadowSource()->String
+    {
+        var result = String.from("#version 450\n#define TRACE_PASS_EXTRA\n#define TRACE_THIN_GLASS\n")
+        result += cast(string, RayScene.ShaderSource)
+        result += cast(string, CommonSource)
+        result += cast(string, ShadowTraceSource)
         return result
     }
 
@@ -637,6 +674,18 @@ impl ScreenSpaceLighting
             try ensure(device, ref .temporalPipelines[cast(u32, ScreenTemporalSignal.Occlusion)], cast(string, TemporalSource), OcclusionTemporal)
         }
 
+        // The traced shadow shares the denoiser of the occlusion, a visibility too.
+        if frame.shadows.enabled and frame.shadows.traced.enabled
+        {
+            if not .tracedShadowPipeline.id
+            {
+                let text = tracedShadowSource()
+                .tracedShadowPipeline = try device.createComputePipeline({shaders: {glslCompute: text}, pushConstantBytes: ScreenDispatch.PushConstantBytes})
+            }
+
+            try ensure(device, ref .temporalPipelines[cast(u32, ScreenTemporalSignal.Occlusion)], cast(string, TemporalSource), OcclusionTemporal)
+        }
+
         if settings.reflections.enabled or reflects
         {
             try ensure(device, ref .temporalPipelines[cast(u32, ScreenTemporalSignal.Reflections)], cast(string, TemporalSource), ReflectionTemporal)
@@ -687,6 +736,7 @@ impl ScreenSpaceLighting
         releaseOptional(device, ref .guidePipeline)
         releaseOptional(device, ref .gtaoPipeline)
         releaseOptional(device, ref .tracedOcclusionPipeline)
+        releaseOptional(device, ref .tracedShadowPipeline)
         releaseOptional(device, ref .opaqueCopyPipeline)
         releaseOptional(device, ref .antiAliasingPipeline)
         for ref pipeline in .temporalPipelines
@@ -1082,6 +1132,42 @@ impl ScreenSpaceLighting
         graph.read(pass, sceneColor)
         graph.write(pass, .lit)
         return ref .litCopy
+    }
+
+    // Declares the shadow of one directional light traced through the scene of `tracing`, after
+    // `declare`, with the rays of `settings`, and returns its denoised history at `width` by
+    // `height`: the linear depth of each pixel in R, and the share of the light its casters leave
+    // in A.
+    mtd declareTracedShadow(graph: *RenderGraph, screen: ScreenSpaceSettings, settings: TracedShadowSettings, tracing: ScreenShadowTracing, width, height: u32)->GraphResource
+    {
+        let size      = signalSize(settings.resolution, width, height)
+        let raw       = graph.createTexture("traced shadow", {width: size.width, height: size.height, format: .Rgba16Float, mipmaps: false, storage: true})
+        var constants = TracedShadowConstants{trace: tracing.constants}
+        constants.trace.passTables = [.viewDescriptor.index, 0, 0, 0]
+        constants.trace.passParams = [size.width | (size.height << 16), Math.clamp(settings.rays, 1, 16) | (size.scale << 8), cast #bit (u32, Math.max(settings.distance, 0)), 0]
+        constants.extra = [cast #bit (u32, tracing.toward.x), cast #bit (u32, tracing.toward.y), cast #bit (u32, tracing.toward.z), cast #bit (u32, tracing.sinRadius)]
+
+        let tables   = #offsetof(TracedShadowConstants.trace) + #offsetof(TraceConstants.passTables)
+        var dispatch = ScreenDispatch.of(.tracedShadowPipeline, constants, size.width, size.height)
+        dispatch.bind(tables + 4, .gbuffer, .Depth)
+        dispatch.bind(tables + 8, .gbuffer, .Color, 0)
+        dispatch.bind(tables + 12, raw, .Storage)
+        let pass = graph.addPass("traced shadow", .Compute)
+        .readGBuffer(graph, pass)
+        if tracing.top.isValid()
+        {
+            graph.read(pass, tracing.top)
+        }
+
+        graph.write(pass, raw)
+        .dispatches.add(dispatch)
+
+        // The history holds the shadow of the previous direction of the light: once the light
+        // has moved by more than its radius, or a milliradian for a point-like disk, the edges it
+        // left behind would fade only as the blend replaces them.
+        let moved = .shadowToward.dot(tracing.toward) < Math.cos(Math.max(Math.asin(Math.clamp(tracing.sinRadius, 0, 1)), 0.001))
+        .shadowToward = tracing.toward
+        return .declareTemporal(graph, screen, "traced shadow history", "traced shadow history length", raw, {}, size, width, height, .Occlusion, .previousDepth, .previousDepthValid and not moved, ref .dispatches)
     }
 
     // Declares the pass that shows `settings.debugView` over `display`, after the output pass;

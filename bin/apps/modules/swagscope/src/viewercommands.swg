@@ -1103,7 +1103,7 @@ impl ViewerWindow
         case ViewerCommands.Explore:
             evt.argumentHelp = "Use --path with an existing folder. With no arguments, Scope opens the current file's folder or the folder picker."
             name = texts.cmd_Explore
-            icon = .commandGlyph(.Folder)
+            icon = .commandGlyph(.ExploreFolder)
 
         case ViewerCommands.ReturnToExplorer:
             name   = texts.cmd_ReturnToExplorer
@@ -1385,17 +1385,17 @@ impl ViewerWindow
         case ViewerCommands.ChooseFolder:
             owned  = Format.toString("%…", Gui.strings().fileDlg_TitleSelectFolder)
             name   = owned
-            icon   = .commandGlyph(.Folder)
+            icon   = .commandGlyph(.ExploreFolder)
             hidden = not exploring
 
         case ViewerCommands.Places:
             name   = texts.home_Places
-            icon   = .commandGlyph(.Folder)
+            icon   = .commandGlyph(.PlacePin)
             hidden = .home.isLocallyVisible()
 
         case ViewerCommands.OpenPlace:
             name                 = texts.home_Places
-            icon                 = .commandGlyph(.Folder)
+            icon                 = .commandGlyph(.PlacePin)
             evt.argumentHelp     = "Use --path with an existing folder."
             evt.argumentRequired = true
 

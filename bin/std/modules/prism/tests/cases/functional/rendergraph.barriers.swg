@@ -1,0 +1,439 @@
+#global private
+
+using Core, Core.Math
+
+// A pass that draws into its target, or records nothing for a buffer or a compute pass.
+struct BarrierPass
+{
+    resource: GraphResource
+    draws:    bool
+}
+
+impl IRenderPass for BarrierPass
+{
+    mtd impl record(graph: *const RenderGraph, commands: *CommandList, _: GraphItems)
+    {
+        if .draws
+        {
+            commands.resumePass(graph.target(.resource))
+            commands.endPass()
+        }
+    }
+}
+
+// Requires `barrier` to move the image `aspect` of target `target` from `before` to `after`.
+func requireTargetBarrier(barrier: Barrier, target: TargetHandle, aspect: TargetAspect, before, after: ResourceState)
+{
+    Swag.require(barrier.resource == .Target and barrier.target.id == target.id and barrier.aspect == aspect)
+    Swag.require(barrier.before == before and barrier.after == after)
+}
+
+// The frame of the renderer: the forward pass draws the scene color, overlays draw over it, and
+// the output pass samples it into the display. Each pass finds its targets in the states it
+// needs, the recording device checks every state of the lists, and the state a frame
+// leaves a pooled target in starts the next frame.
+#test
+{
+    var device: RecordingDevice
+    let gpu:    IDevice = ref device
+    let display         = expect gpu.createTarget({width: 4, height: 4})
+    var graph:  RenderGraph
+    defer graph.release(gpu)
+
+    for frame in 2
+    {
+        graph.begin()
+        let scene   = graph.createTarget("scene", {width: 4, height: 4, format: .Rgba16Float, sampled: true})
+        let shown   = graph.importTarget("display", display)
+        var draw    = BarrierPass{scene, true}
+        var over    = BarrierPass{scene, true}
+        var output  = BarrierPass{shown, true}
+        let forward = graph.addPass("forward")
+        graph.write(forward, scene)
+        let overlays = graph.addPass("overlays")
+        graph.read(overlays, scene)
+        graph.write(overlays, scene)
+        let present = graph.addPass("output")
+        graph.read(present, scene)
+        graph.write(present, shown)
+        let recorders: [3] IRenderPass = [ref draw, ref over, ref output]
+        expect graph.execute(gpu, recorders)
+        let sceneTarget = graph.target(scene)
+
+        // The first use of the transient target discards what the previous frame left in it,
+        // after waiting for it: a sample on the second frame.
+        let first = graph.barriersBefore(forward)
+        Swag.require(first.count == 2 and first[0].discardContent and first[1].discardContent)
+        requireTargetBarrier(first[0], sceneTarget, .Color, frame == 0 ? .ColorTarget : .ShaderRead, .ColorTarget)
+        requireTargetBarrier(first[1], sceneTarget, .Depth, .DepthWrite, .DepthWrite)
+
+        // Drawing over the scene orders the two passes without a change of state; the load is
+        // not a sample.
+        let second = graph.barriersBefore(overlays)
+        Swag.require(second.count == 2 and not second[0].discardContent)
+        requireTargetBarrier(second[0], sceneTarget, .Color, .ColorTarget, .ColorTarget)
+        requireTargetBarrier(second[1], sceneTarget, .Depth, .DepthWrite, .DepthWrite)
+
+        // The output samples the scene from its shaders and draws into the display, which leaves
+        // the frame in the state it entered it in, so no barrier follows the last pass.
+        let third = graph.barriersBefore(present)
+        Swag.require(third.count == 3)
+        requireTargetBarrier(third[0], sceneTarget, .Color, .ColorTarget, .ShaderRead)
+        Swag.require(third[0].afterStages == (.Vertex | .Fragment))
+        requireTargetBarrier(third[1], display, .Color, .ColorTarget, .ColorTarget)
+        requireTargetBarrier(third[2], display, .Depth, .DepthWrite, .DepthWrite)
+        Swag.require(device.stateOf(display.id) == .ColorTarget and device.stateOf(sceneTarget.id) == .ShaderRead)
+
+        // One submission runs the three lists on the graphics queue.
+        let batch = device.batches.back()
+        Swag.require(batch.queue == .Graphics and batch.count == 3 and batch.waits.isEmpty())
+        Swag.require(device.submissions.back().barriers.count == 3)
+        Swag.require(graph.submissions().count == 1 and graph.submissions()[0].value == cast(u64, frame + 1))
+    }
+}
+
+// A buffer written on the compute queue and read by a graphics pass moves between queues: the
+// compute list releases it, the graphics list acquires it, and the graphics submission waits for
+// the compute one. A later compute pass on the graphics queue widens the stages that see it, and
+// the imported buffer leaves the frame in the state it entered it in.
+#test
+{
+    var device: RecordingDevice
+    let gpu:    IDevice = ref device
+    let display         = expect gpu.createTarget({width: 4, height: 4})
+    let particles       = expect gpu.createBuffer(BufferDesc{size: 256, usage: .Storage | .Vertex}, [])
+    let bounds          = expect gpu.createBuffer(BufferDesc{size: 256, usage: .Storage}, [])
+    defer gpu.destroyBuffer(bounds)
+    var graph: RenderGraph
+    defer graph.release(gpu)
+
+    graph.begin()
+    let data     = graph.importBuffer("particles", particles)
+    let boxes    = graph.importBuffer("bounds", bounds)
+    let shown    = graph.importTarget("display", display)
+    var simulate = BarrierPass{data, false}
+    var draw     = BarrierPass{shown, true}
+    var count    = BarrierPass{data, false}
+    let update   = graph.addPass("simulate", .Compute, .Compute)
+    graph.write(update, data)
+    graph.write(update, boxes)
+    let render = graph.addPass("draw")
+    graph.read(render, data)
+    graph.read(render, boxes)
+    graph.write(render, shown)
+    let tally = graph.addPass("count", .Compute)
+    graph.read(tally, data)
+    graph.write(tally, shown)
+    let recorders: [3] IRenderPass = [ref simulate, ref draw, ref count]
+    expect graph.execute(gpu, recorders)
+
+    // The compute pass makes the buffer writable by its shaders.
+    let first = graph.barriersBefore(update)
+    Swag.require(first.count == 2 and first[0].resource == .Buffer and first[0].buffer.id == particles.id)
+    Swag.require(first[0].before == .AnyRead and
+                 first[0].after == .ShaderWrite and
+                 first[0].afterStages == .Compute)
+    Swag.require(not first[0].isQueueTransfer())
+
+    // The graphics pass acquires it from the compute queue, readable by its shaders.
+    let second = graph.barriersBefore(render)
+    Swag.require(second[0].before == .ShaderWrite and second[0].after == .ShaderRead)
+    Swag.require(second[0].fromQueue == .Compute and second[0].toQueue == .Graphics)
+    Swag.require(second[0].afterStages == (.Vertex | .Fragment))
+
+    // Both releases follow the compute work, in the same order as the acquires.
+    Swag.require(device.submissions.count == 3)
+    let simulated = ref device.submissions[0]
+    Swag.require(simulated.queue == .Compute and simulated.barriers.count == 4)
+    for index in 2
+    {
+        let released = simulated.barriers[index + 2].barrier
+        Swag.require(released.isQueueTransfer() and released.toQueue == .Graphics)
+        Swag.require(released.buffer.id == second[index].buffer.id)
+    }
+
+    // Both buffers cross queues. The graphics submission waits once and runs both lists.
+    Swag.require(device.batches.count == 2)
+    Swag.require(device.batches[0].queue == .Compute and
+                 device.batches[1].queue == .Graphics and
+                 device.batches[1].count == 2)
+    Swag.require(device.batches[1].waits.count == 1 and device.batches[1].waits[0].queue == .Compute)
+    Swag.require(device.batches[1].waits[0].value == device.batches[0].ticket.value)
+
+    // A compute read after the graphics read needs the content visible to one more stage, and the
+    // buffer goes back to its resting state after the last pass.
+    let third = graph.barriersBefore(tally)
+    Swag.require(third[0].before == .ShaderRead and
+                 third[0].after == .ShaderRead and
+                 third[0].afterStages == .Compute)
+    let last = device.submissions[2].barriers.back().barrier
+    Swag.require(last.before == .ShaderRead and last.after == .AnyRead)
+    Swag.require(last.beforeStages == (.Vertex | .Fragment | .Compute))
+    Swag.require(device.stateOf(particles.id) == .AnyRead)
+}
+
+// Independent graphics work can start while compute is still running. Its transient storage
+// must remain distinct from storage compute can still be writing, even across frames.
+#test
+{
+    var device: RecordingDevice
+    let gpu:    IDevice = ref device
+    let desc   = BufferDesc{size: 256, usage: .Storage}
+    let result = expect gpu.createBuffer(desc, [])
+    defer gpu.destroyBuffer(result)
+    var graph: RenderGraph
+    defer graph.release(gpu)
+    var empty:     BarrierPass
+    let recorders: [4] IRenderPass = [ref empty, ref empty, ref empty, ref empty]
+    for 2
+    {
+        let signal = expect gpu.createBuffer(desc, [])
+        defer gpu.destroyBuffer(signal)
+        graph.begin()
+        let scratch = graph.createBuffer("compute scratch", desc)
+        let tiles   = graph.createBuffer("graphics tiles", desc)
+        let ready   = graph.importBuffer("compute result", signal)
+        let output  = graph.importBuffer("output", result)
+        let prepare = graph.addPass("prepare", .Compute, .Compute)
+        graph.write(prepare, scratch)
+        let finish = graph.addPass("finish", .Compute, .Compute)
+        graph.read(finish, scratch)
+        graph.write(finish, ready)
+        let independent = graph.addPass("tiles", .Compute)
+        graph.write(independent, tiles)
+        let combine = graph.addPass("combine", .Compute)
+        graph.read(combine, tiles)
+        graph.read(combine, ready)
+        graph.write(combine, output)
+        let first = device.batches.count
+        expect graph.execute(gpu, recorders)
+
+        Swag.require(graph.buffer(scratch).id != graph.buffer(tiles).id and graph.pooledCount() == 2)
+        Swag.require(device.batches.count == first + 3)
+        let compute          = device.batches[first]
+        let independentBatch = device.batches[first + 1]
+        let dependentBatch   = device.batches[first + 2]
+        Swag.require(compute.queue == .Compute and compute.count == 2)
+        Swag.require(independentBatch.queue == .Graphics and
+                     independentBatch.count == 1 and
+                     independentBatch.waits.isEmpty())
+        Swag.require(dependentBatch.queue == .Graphics and
+                     dependentBatch.count == 1 and
+                     dependentBatch.waits.count == 1)
+        Swag.require(dependentBatch.waits[0].queue == .Compute and dependentBatch.waits[0].value == compute.ticket.value)
+    }
+}
+
+// Release graphics after the last compute result it needs, while independent compute continues.
+#test
+{
+    var device: RecordingDevice
+    let gpu:    IDevice = ref device
+    let desc  = BufferDesc{size: 256, usage: .Storage}
+    let saved = expect gpu.createBuffer(desc, [])
+    defer gpu.destroyBuffer(saved)
+    let shown = expect gpu.createBuffer(desc, [])
+    defer gpu.destroyBuffer(shown)
+    var graph: RenderGraph
+    defer graph.release(gpu)
+    graph.begin()
+    let a      = graph.createBuffer("first result", desc)
+    let b      = graph.createBuffer("second result", desc)
+    let other  = graph.importBuffer("independent result", saved)
+    let output = graph.importBuffer("output", shown)
+    let first  = graph.addPass("first", .Compute, .Compute)
+    graph.write(first, a)
+    let second = graph.addPass("second", .Compute, .Compute)
+    graph.write(second, b)
+    let tail = graph.addPass("independent", .Compute, .Compute)
+    graph.write(tail, other)
+    let draw = graph.addPass("draw")
+    graph.read(draw, b)
+    graph.read(draw, a)
+    graph.write(draw, output)
+
+    var empty:     BarrierPass
+    let recorders: [4] IRenderPass = [ref empty, ref empty, ref empty, ref empty]
+    expect graph.execute(gpu, recorders)
+    Swag.require(device.batches.count == 3)
+    let ready       = device.batches[0]
+    let independent = device.batches[1]
+    let graphics    = device.batches[2]
+    Swag.require(ready.queue == .Compute and ready.count == 2 and ready.waits.isEmpty())
+    Swag.require(independent.queue == .Compute and independent.count == 1 and independent.waits.isEmpty())
+    Swag.require(graphics.queue == .Graphics and graphics.count == 1 and graphics.waits.count == 1)
+    Swag.require(graphics.waits[0].queue == .Compute and graphics.waits[0].value == ready.ticket.value)
+}
+
+// Compute passes on a device with only a graphics queue share one submission with draws.
+#test
+{
+    var device: RecordingDevice
+    device.featureSet.asyncCompute = false
+    let gpu: IDevice = ref device
+    let data         = expect gpu.createBuffer(BufferDesc{size: 16, usage: .Storage}, [])
+    defer gpu.destroyBuffer(data)
+    let display = expect gpu.createTarget({width: 4, height: 4})
+    defer gpu.destroyTarget(display)
+    var graph: RenderGraph
+    defer graph.release(gpu)
+
+    graph.begin()
+    let buffer  = graph.importBuffer("data", data)
+    let target  = graph.importTarget("display", display)
+    let compute = graph.addPass("prepare", .Compute, .Compute)
+    graph.write(compute, buffer)
+    let draw = graph.addPass("draw")
+    graph.read(draw, buffer)
+    graph.write(draw, target)
+    var prepare = BarrierPass{buffer, false}
+    var render  = BarrierPass{target, true}
+    let recorders: [2] IRenderPass = [ref prepare, ref render]
+    expect graph.execute(gpu, recorders)
+
+    Swag.require(device.batches.count == 1)
+    let batch = device.batches.back()
+    Swag.require(batch.queue == .Graphics and batch.count == 2 and batch.waits.isEmpty())
+    let barrier = graph.barriersBefore(draw)[0]
+    Swag.require(barrier.before == .ShaderWrite and barrier.after == .ShaderRead and not barrier.isQueueTransfer())
+}
+
+// Two transient targets that share one pooled target hand it over with a barrier that waits for
+// the reads of the first and discards its content for the second.
+#test
+{
+    var device: RecordingDevice
+    let gpu:    IDevice = ref device
+    let display         = expect gpu.createTarget({width: 4, height: 4})
+    var graph:  RenderGraph
+    defer graph.release(gpu)
+
+    graph.begin()
+    let desc                         = TargetDesc{width: 4, height: 4, format: .Rgba16Float, sampled: true}
+    let a                            = graph.createTarget("a", desc)
+    let b                            = graph.createTarget("b", desc)
+    let c                            = graph.createTarget("c", desc)
+    let d                            = graph.importTarget("display", display)
+    var passes:    [4] BarrierPass   = [{a, true}, {b, true}, {c, true}, {d, true}]
+    let resources: [4] GraphResource = [a, b, c, d]
+    var declared:  [4] GraphPass
+    for index in 4
+    {
+        declared[index] = graph.addPass("chain")
+        if index > 0
+        {
+            graph.read(declared[index], resources[index - 1])
+        }
+
+        graph.write(declared[index], resources[index])
+    }
+
+    let recorders: [4] IRenderPass = [ref passes[0], ref passes[1], ref passes[2], ref passes[3]]
+    expect graph.execute(gpu, recorders)
+    Swag.require(graph.target(a).id == graph.target(c).id)
+
+    // `c` takes over the target `a` left sampled by the second pass.
+    var handover: Barrier
+    for barrier in graph.barriersBefore(declared[2]) where barrier.target.id == graph.target(c).id and barrier.aspect == .Color
+    {
+        handover = barrier
+    }
+
+    Swag.require(handover.before == .ShaderRead and handover.after == .ColorTarget and handover.discardContent)
+}
+
+// A pass that draws into the texture of its resource.
+struct TextureDrawPass
+{
+    resource: GraphResource
+}
+
+impl IRenderPass for TextureDrawPass
+{
+    mtd impl record(graph: *const RenderGraph, commands: *CommandList, _: GraphItems)
+    {
+        commands.beginTexturePass({graph.texture(.resource)}, {})
+        commands.endPass()
+    }
+}
+
+// A texture of the caller handed from the pass that draws it to the pass that samples it: the
+// writer discards what the texture held and finds it as a color image without a depth image, and
+// the reader samples it. A frame where nothing reads the texture drops its writer.
+#test
+{
+    var device: RecordingDevice
+    let gpu:    IDevice = ref device
+    let copy = expect gpu.createTexture({width: 4, height: 4, format: .Rgba16Float, mipmaps: false, renderable: true}, [])
+    defer gpu.destroyTexture(copy)
+    let display = expect gpu.createTarget({width: 4, height: 4})
+    var graph: RenderGraph
+    defer graph.release(gpu)
+
+    for read in [false, true]
+    {
+        graph.begin()
+        let texture = graph.importTexture("copy", copy)
+        let shown   = graph.importTarget("display", display)
+        var copier  = TextureDrawPass{texture}
+        var reader  = BarrierPass{shown, true}
+        let written = graph.addPass("copy")
+        graph.write(written, texture)
+        let sampling = graph.addPass("sample")
+        if read
+        {
+            graph.read(sampling, texture)
+        }
+
+        graph.write(sampling, shown)
+        let recorders: [2] IRenderPass = [ref copier, ref reader]
+        expect graph.execute(gpu, recorders)
+        Swag.require(graph.isLive(written) == read and graph.texture(texture).id == copy.id)
+        if not read
+        {
+            continue
+        }
+
+        let drawn = graph.barriersBefore(written)
+        Swag.require(drawn.count == 1 and drawn[0].resource == .Texture and drawn[0].texture.id == copy.id)
+        Swag.require(drawn[0].after == .ColorTarget and drawn[0].discardContent)
+
+        let sampled = graph.barriersBefore(sampling)
+        Swag.require(sampled[0].resource == .Texture and
+                     sampled[0].before == .ColorTarget and
+                     sampled[0].after == .ShaderRead)
+        Swag.require(device.stateOf(copy.id) == .ShaderRead)
+    }
+}
+
+// Non-adjacent reads of the same buffer widen its state once. Neither the
+// intervening buffer nor the next pass inherits that combined state.
+#test
+{
+    var device: RecordingDevice
+    let gpu:    IDevice = ref device
+    let vertices        = expect gpu.createBuffer(BufferDesc{size: 256, usage: .Storage | .Vertex}, [])
+    defer gpu.destroyBuffer(vertices)
+    let other = expect gpu.createBuffer(BufferDesc{size: 256, usage: .Storage}, [])
+    defer gpu.destroyBuffer(other)
+    var graph: RenderGraph
+    defer graph.release(gpu)
+    graph.begin()
+    let data   = graph.importBuffer("vertices", vertices)
+    let output = graph.importBuffer("output", other)
+    let draw   = graph.addPass("draw")
+    graph.use(draw, data, .VertexInput)
+    graph.write(draw, output)
+    graph.use(draw, data, .StorageRead)
+    let next = graph.addPass("consume")
+    graph.read(next, data)
+    graph.write(next, output)
+
+    var recorder:  BarrierPass
+    let recorders: [2] IRenderPass = [ref recorder, ref recorder]
+    expect graph.execute(gpu, recorders)
+    let first = graph.barriersBefore(draw)
+    Swag.require(first.count == 1 and first[0].buffer.id == other.id)
+    let second = graph.barriersBefore(next)
+    Swag.require(second.count == 2 and second[0].before == .AnyRead and second[0].after == .ShaderRead)
+}

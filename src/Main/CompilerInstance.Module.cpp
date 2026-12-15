@@ -604,6 +604,9 @@ namespace
 
     void collectSwagFilesRec(const CommandLine& cmdLine, const fs::path& folder, std::vector<fs::path>& files, const bool canFilter = true)
     {
+        // A module's test root keeps the data its cases read beside them. Those folders hold
+        // inputs, and a Swag source among them is a fixture, not part of the module.
+        const bool      moduleTestRoot = WorkspaceLayout::isModuleTestDirectory(folder);
         std::error_code ec;
         for (fs::recursive_directory_iterator it(folder, fs::directory_options::skip_permission_denied, ec), end; it != end; it.increment(ec))
         {
@@ -614,6 +617,12 @@ namespace
             }
 
             const fs::directory_entry& entry = *it;
+            if (moduleTestRoot && it.depth() == 0 && WorkspaceLayout::isModuleTestDataDirectoryName(entry.path().filename()))
+            {
+                it.disable_recursion_pending();
+                continue;
+            }
+
             if (!entry.is_regular_file(ec))
             {
                 ec.clear();
@@ -1186,54 +1195,17 @@ namespace
             outInputs.push_back(filePath);
     }
 
-    bool isDisabledInProductionBuild(const fs::path& path)
-    {
-        // This is a conservative cache proof, not a file-name rule. Recheck the guard on
-        // every probe so changing or removing it immediately invalidates the artifact.
-        bool underTests = false;
-        for (const fs::path& component : path.parent_path())
-            underTests |= component == "tests";
-        if (!underTests)
-            return false;
-
-        std::ifstream input(path, std::ios::binary);
-        std::string   line;
-        if (!std::getline(input, line))
-            return false;
-        if (line.ends_with('\r'))
-            line.pop_back();
-        if (line != "#global if #command == Swag.CompilerCommand.Test")
-            return false;
-
-        // A later #global condition could re-enable declarations in this file. Accept only
-        // visibility directives after the guard; unknown forms remain ordinary inputs.
-        while (std::getline(input, line))
-        {
-            const size_t directive = line.find("#global");
-            if (directive == std::string::npos)
-                continue;
-            if (line.ends_with('\r'))
-                line.pop_back();
-            const std::string_view tail(line.data() + directive, line.size() - directive);
-            if (tail != "#global private" && tail != "#global public")
-                return false;
-        }
-        return input.eof();
-    }
-
-    void collectWorkspaceModuleInputs(std::vector<fs::path>& outInputs, const CommandLine& cmdLine, const fs::path& moduleFile, const fs::path& sourceDir, const std::set<fs::path>& loadedFiles, const std::set<fs::path>& setupCompilerInputFiles, const std::set<fs::path>& buildCompilerInputFiles)
+    // The inputs of a module are exactly the sources its compilation reads: a test case edit
+    // never touches the artifact of a command that leaves the test folder out.
+    void collectWorkspaceModuleInputs(std::vector<fs::path>& outInputs, const CommandLine& cmdLine, const fs::path& moduleFile, const fs::path& sourceDir, const fs::path& testDir, const std::set<fs::path>& loadedFiles, const std::set<fs::path>& setupCompilerInputFiles, const std::set<fs::path>& buildCompilerInputFiles)
     {
         outInputs.clear();
         if (!moduleFile.empty())
             outInputs.push_back(moduleFile);
-
         if (!sourceDir.empty())
-        {
-            const size_t sourceInputStart = outInputs.size();
             collectSwagFilesRec(cmdLine, sourceDir, outInputs, true);
-            if (cmdLine.command == CommandKind::Build && !cmdLine.sourceDrivenTest)
-                outInputs.erase(std::remove_if(outInputs.begin() + sourceInputStart, outInputs.end(), isDisabledInProductionBuild), outInputs.end());
-        }
+        if (!testDir.empty() && commandReadsModuleTests(cmdLine.command))
+            collectSwagFilesRec(cmdLine, testDir, outInputs, true);
 
         appendWorkspaceInputFiles(outInputs, loadedFiles);
         appendWorkspaceInputFiles(outInputs, setupCompilerInputFiles);
@@ -3179,7 +3151,8 @@ ExitCode CompilerInstance::runWorkspace(const DependencyPlan* preparedDependenci
         WorkspaceModuleBuild moduleBuild;
         moduleBuild.moduleDir  = FileSystem::normalizePath(entry.path());
         moduleBuild.moduleFile = (moduleBuild.moduleDir / "module.swg").lexically_normal();
-        moduleBuild.sourceDir  = (moduleBuild.moduleDir / "src").lexically_normal();
+        moduleBuild.sourceDir  = WorkspaceLayout::moduleSourceDirectory(moduleBuild.moduleDir);
+        moduleBuild.testDir    = WorkspaceLayout::moduleTestDirectory(moduleBuild.moduleDir);
         moduleBuild.name       = moduleBuild.moduleDir.filename().string();
 
         if (FileSystem::resolveExistingFile(moduleBuild.moduleFile, because) != Result::Continue)
@@ -3188,9 +3161,15 @@ ExitCode CompilerInstance::runWorkspace(const DependencyPlan* preparedDependenci
             return ExitCode::CompileError;
         }
 
+        // A module ships the sources in 'src' and tests itself with those in 'tests'. Either may
+        // be absent: a module can exist only to be tested.
         if (FileSystem::resolveExistingFolder(moduleBuild.sourceDir, because) != Result::Continue)
+            moduleBuild.sourceDir.clear();
+        if (FileSystem::resolveExistingFolder(moduleBuild.testDir, because) != Result::Continue)
+            moduleBuild.testDir.clear();
+        if (moduleBuild.sourceDir.empty() && moduleBuild.testDir.empty())
         {
-            FileSystem::reportPathError(ctx, DiagnosticId::cmd_err_workspace_module_src_missing, moduleBuild.moduleDir);
+            FileSystem::reportPathError(ctx, DiagnosticId::cmd_err_workspace_module_sources_missing, moduleBuild.moduleDir);
             return ExitCode::CompileError;
         }
 
@@ -3605,7 +3584,10 @@ Result CompilerInstance::runWorkspaceModule(const WorkspaceModuleRun& moduleRun,
     moduleCmdLine.modulePath     = moduleBuild.moduleDir;
     moduleCmdLine.moduleFilePath = moduleBuild.moduleFile;
     moduleCmdLine.directories.clear();
-    moduleCmdLine.directories.insert(moduleBuild.sourceDir);
+    if (!moduleBuild.sourceDir.empty())
+        moduleCmdLine.directories.insert(moduleBuild.sourceDir);
+    if (!moduleBuild.testDir.empty() && commandReadsModuleTests(moduleCmdLine.command))
+        moduleCmdLine.directories.insert(moduleBuild.testDir);
     moduleCmdLine.files.clear();
     moduleCmdLine.outDir  = workspaceModuleOutputDirectory(cmdLine().workspacePath, moduleBuild.name, moduleCmdLine, moduleBuild.setup.buildCfg.backendKind, false);
     moduleCmdLine.workDir = workspaceModuleOutputDirectory(cmdLine().workspacePath, moduleBuild.name, moduleCmdLine, moduleBuild.setup.buildCfg.backendKind, true);
@@ -3638,7 +3620,7 @@ Result CompilerInstance::runWorkspaceModule(const WorkspaceModuleRun& moduleRun,
     std::vector<fs::path> currentInputs;
     if (tryReuse)
     {
-        collectWorkspaceModuleInputs(currentInputs, moduleCmdLine, moduleBuild.moduleFile, moduleBuild.sourceDir, moduleBuild.setup.loadedFiles, moduleBuild.setup.compilerInputFiles, {});
+        collectWorkspaceModuleInputs(currentInputs, moduleCmdLine, moduleBuild.moduleFile, moduleBuild.sourceDir, moduleBuild.testDir, moduleBuild.setup.loadedFiles, moduleBuild.setup.compilerInputFiles, {});
         if (moduleRun.pendingDependency && *moduleRun.pendingDependency)
         {
             // An owned input edit already proves that compilation is required.
@@ -3867,7 +3849,7 @@ Result CompilerInstance::runWorkspaceModule(const WorkspaceModuleRun& moduleRun,
                 normalizeWorkspacePathsLexically(manifest.apiInputs);
                 manifest.configuration   = workspaceArtifactConfiguration(*moduleCompiler);
                 manifest.tagsFingerprint = workspaceTagsFingerprint(moduleCmdLine.tags);
-                collectWorkspaceModuleInputs(manifest.inputs, moduleCmdLine, moduleBuild.moduleFile, moduleBuild.sourceDir, moduleBuild.setup.loadedFiles, moduleBuild.setup.compilerInputFiles, moduleCompiler->compilerInputFiles());
+                collectWorkspaceModuleInputs(manifest.inputs, moduleCmdLine, moduleBuild.moduleFile, moduleBuild.sourceDir, moduleBuild.testDir, moduleBuild.setup.loadedFiles, moduleBuild.setup.compilerInputFiles, moduleCompiler->compilerInputFiles());
                 if (moduleCompiler->collectWorkspaceModuleDependencyDirs(moduleCtx, manifest.dependencyDirs, dependencies, moduleBuild.setup.imports) != Result::Continue)
                     return Result::Error;
                 collectWorkspaceOutputArtifacts(manifest.artifacts, moduleCmdLine.outDir);
@@ -3901,7 +3883,7 @@ Result CompilerInstance::runWorkspaceModule(const WorkspaceModuleRun& moduleRun,
             normalizeWorkspacePathsLexically(link->manifest.apiInputs);
             link->manifest.configuration   = workspaceArtifactConfiguration(*moduleCompiler);
             link->manifest.tagsFingerprint = workspaceTagsFingerprint(moduleCmdLine.tags);
-            collectWorkspaceModuleInputs(link->manifest.inputs, moduleCmdLine, moduleBuild.moduleFile, moduleBuild.sourceDir, moduleBuild.setup.loadedFiles, moduleBuild.setup.compilerInputFiles, moduleCompiler->compilerInputFiles());
+            collectWorkspaceModuleInputs(link->manifest.inputs, moduleCmdLine, moduleBuild.moduleFile, moduleBuild.sourceDir, moduleBuild.testDir, moduleBuild.setup.loadedFiles, moduleBuild.setup.compilerInputFiles, moduleCompiler->compilerInputFiles());
             if (moduleCompiler->collectWorkspaceModuleDependencyDirs(moduleCtx, link->manifest.dependencyDirs, dependencies, moduleBuild.setup.imports) != Result::Continue)
                 return Result::Error;
         }
@@ -4347,10 +4329,18 @@ Result CompilerInstance::resolveModuleInputPaths(TaskContext& ctx)
 
     if (modulePathSrc_.empty())
     {
-        modulePathSrc_ = cmdLine.modulePath / "src";
+        modulePathSrc_ = WorkspaceLayout::moduleSourceDirectory(cmdLine.modulePath);
         Utf8 because;
         if (FileSystem::resolveExistingFolder(modulePathSrc_, because) != Result::Continue)
             modulePathSrc_.clear();
+    }
+
+    if (modulePathTests_.empty() && commandReadsModuleTests(cmdLine.command))
+    {
+        modulePathTests_ = WorkspaceLayout::moduleTestDirectory(cmdLine.modulePath);
+        Utf8 because;
+        if (FileSystem::resolveExistingFolder(modulePathTests_, because) != Result::Continue)
+            modulePathTests_.clear();
     }
 
     return Result::Continue;
@@ -4566,6 +4556,8 @@ Result CompilerInstance::collectFiles(TaskContext& ctx)
     {
         if (!modulePathSrc_.empty())
             collectFolderFiles(modulePathSrc_, FileFlagsE::ModuleSrc, true);
+        if (!modulePathTests_.empty())
+            collectFolderFiles(modulePathTests_, FileFlagsE::ModuleSrc, true);
     }
 
     SWC_RESULT(collectImportedApiFiles(ctx));

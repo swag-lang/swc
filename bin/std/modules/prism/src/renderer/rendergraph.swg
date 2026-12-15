@@ -458,6 +458,9 @@ struct RenderGraph
     tickets:       Array!{SubmitTicket}           // Ticket of each submission of the last execution.
     recordParts:   Array!{{pass, part: u32}}      // Independent pieces to record, indexed like the lists.
     recordOrder:   Array!{u64}                    // Pieces to record, longest predicted first: ticks above 20 bits, piece below.
+    recordingJob:  ProfileJob                     // Profile mark of the recording of the execution.
+    recordInPlace: bool                           // Whether the execution has one list, which its end records.
+    startTicks:    u64                            // Ticks when the execution's lists were laid out.
     bounds:        Array!{u32}                    // Item bounds of the parts of each live pass.
     listTicks:     Array!{u64}                    // Ticks spent recording each list of the execution.
     listTimings:   Array!{ListTiming}             // Ticks the device spent translating each list of the execution.
@@ -882,13 +885,43 @@ impl RenderGraph
     // device fails to create a target or to run a pass.
     mtd execute(device: IDevice, recorders: [..] const IRenderPass) fail
     {
+        let pieces = try .beginExecution(device, recorders)
+        .recordPieces(pieces, recorders)
+        try .endExecution(device, recorders)
+    }
+
+    // Records the first `count` pieces of the execution in parallel, and returns once they are
+    // recorded.
+    mtd recordPieces(count: u64, recorders: [..] const IRenderPass)
+    {
+        if not count
+        {
+            return
+        }
+
+        // Join only this frame's pieces. Helping the shared scheduler here can decode or cook an
+        // unrelated asset on the render thread.
+        let graph = me
+        parallel for |graph, recorders| index in count
+        {
+            graph.recordPiece(index, recorders)
+        }
+    }
+
+    // Compiles the declared frame for `device` and lays out its command lists, then returns the
+    // number of pieces to record with [[RenderGraph.recordPiece]], any thread each, before
+    // [[RenderGraph.endExecution]]; zero when the frame has one list, which that call records.
+    //
+    // Fails as [[RenderGraph.execute]] does.
+    mtd beginExecution(device: IDevice, recorders: [..] const IRenderPass)->u64 fail
+    {
         Swag.assert(recorders.count == .passes.count, "give one recorder per declared pass")
         .tickets.clear()
         let compiling = .beginJob("compile graph")
         .selectQueues(device.features())
         try .cullPasses()
         try .compile(device)
-        let started   = Time.monotonicTicks()
+        .startTicks = Time.monotonicTicks()
         let listCount = .layoutLists()
         try .reserveProfileQueries(device)
         var parts = 0_u32
@@ -904,43 +937,47 @@ impl RenderGraph
         try .records.begin(device, parts, listCount)
         .endJob(compiling)
 
-        // Record every live pass into its own lists, one per part, from parallel jobs when there
-        // are several.
+        // Every live pass records into its own lists, one per part.
         if .lists.count < listCount
         {
             .lists.resize(listCount)
         }
 
-        let recording = .beginJob("record")
-        if listCount > 1
-        {
-            // Join only this frame's partitions. Helping the shared scheduler here can
-            // decode or cook an unrelated asset on the render thread.
-            let graph = me
-            let parts = .recordParts.toSlice()
-            let order = .recordOrder.toSlice()
-            parallel for |graph, parts, order, recorders, recording| index in parts.count
-            {
-                let part = ref parts[order[index] & 0xF_FFFF]
-                graph.recordPart(part.pass, part.part, recorders[part.pass], recording)
-            }
-        }
-        else
+        .recordingJob  = .beginJob("record")
+        .recordInPlace = listCount <= 1
+        return .recordInPlace ? 0 : .recordParts.count
+    }
+
+    // Records piece `index` of the execution begun by [[RenderGraph.beginExecution]], longest
+    // predicted first. Pieces record in parallel, each into its own list.
+    mtd recordPiece(index: u64, recorders: [..] const IRenderPass)
+    {
+        let part = ref .recordParts[.recordOrder[index] & 0xF_FFFF]
+        .recordPart(part.pass, part.part, recorders[part.pass], .recordingJob)
+    }
+
+    // Submits the execution whose pieces are recorded, after recording the passes of a frame of one
+    // list, then keeps the histories and trims the pool.
+    //
+    // Fails when the device fails to run a pass.
+    mtd endExecution(device: IDevice, recorders: [..] const IRenderPass) fail
+    {
+        if .recordInPlace
         {
             for passEntry, index in .passes where passEntry.live
             {
-                .recordPart(index, 0, recorders[index], recording)
+                .recordPart(index, 0, recorders[index], .recordingJob)
             }
         }
 
-        .endJob(recording)
+        .endJob(.recordingJob)
 
         let submitting = .beginJob("submit")
         try .records.flush(device)
         try .submit(device)
         .records.finish(.tickets.toSlice())
         .endJob(submitting)
-        .learnCosts(Time.monotonicTicks() - started)
+        .learnCosts(Time.monotonicTicks() - .startTicks)
         .swapHistories()
         .trimPool(device)
     }

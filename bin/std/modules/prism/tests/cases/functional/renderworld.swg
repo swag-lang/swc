@@ -1,0 +1,487 @@
+#global private
+
+using Core, Core.Math
+
+// Returns a mesh of one triangle in the XY plane per offset, each moved by its offset.
+func triangles(offsets: [..] const Vector3)->Mesh
+{
+    var result: #returntype
+    for offset in offsets
+    {
+        var primitive: Primitive
+        let corners:   [3] Vector3 = [{0, 0, 0}, {1, 0, 0}, {0, 1, 0}]
+        let indices:   [3] u32     = [0, 1, 2]
+        for corner in corners
+        {
+            primitive.positions.add(corner + offset)
+        }
+
+        primitive.indices.add(indices)
+        result.primitives.add(#move primitive)
+    }
+
+    return result
+}
+
+// A root group moved along X holding a mirrored child, a second root, and a node no root
+// reaches, all placing one triangle.
+func hierarchy()->Scene
+{
+    var result: #returntype
+    let origin: [1] Vector3 = [{0, 0, 0}]
+    result.meshes.add(triangles(origin))
+
+    var group = Node{translation: {2, 0, 0}}
+    group.children.add(1)
+    result.nodes.add(#move group)
+    result.nodes.add(Node{mesh: 0, scale: {-1, 1, 1}})
+    result.nodes.add(Node{mesh: 0, translation: {0, 3, 0}})
+    result.nodes.add(Node{mesh: 0})
+    result.roots.add(0)
+    result.roots.add(2)
+    return result
+}
+
+// Returns the planes of a camera at +Z looking at the origin, seeing about a unit around it.
+func frontPlanes()->CullPlanes
+{
+    var camera: OrbitCamera
+    var bounds: Bounds
+    bounds.add(Vector3{-1, -1, -1})
+    bounds.add(Vector3{1, 1, 1})
+    camera.fit(bounds)
+    return CullPlanes.from(camera.viewMatrix().multiplied(camera.projectionMatrix(1)))
+}
+
+// Touching any clip plane keeps the box, including boxes with zero extent on that plane.
+#test
+{
+    let planes = CullPlanes.from(Matrix4x4.createIdentity())
+    let normals: [6] Vector3 = [{-1, 0, 0}, {1, 0, 0}, {0, -1, 0}, {0, 1, 0}, {0, 0, -1}, {0, 0, 1}]
+    let extent = Vector3{0.25, 0.25, 0.25}
+    for normal in normals
+    {
+        Swag.require(planes.classify({normal, {}}) == .Inside)
+        Swag.require(planes.classify({normal * 0.75, extent}) == .Inside)
+        Swag.require(planes.classify({normal * 1.25, extent}) == .Partial)
+        Swag.require(planes.classify({normal * 1.5, extent}) == .Outside)
+    }
+
+    Swag.require(planes.classify(WorldBox.from(Bounds{})) == .Outside)
+}
+
+// Each node a root reaches and that places a mesh becomes one instance, with its world
+// transform, normal matrix, box and winding, in the order of the roots and children.
+#test
+{
+    let scene = hierarchy()
+    var world: RenderWorld
+    world.extract(ref scene)
+    Swag.require(world.instanceCount() == 2)
+
+    let child = world.instanceOf(1)
+    let other = world.instanceOf(2)
+    Swag.require(child.isValid() and other.isValid())
+    Swag.require(not world.instanceOf(0).isValid() and not world.instanceOf(3).isValid())
+    Swag.require(child.slot == 0 and other.slot == 1)
+
+    requireVector(world.transform(child).transformPoint({1, 0, 0}), {1, 0, 0})
+    requireVector(world.transform(other).transformPoint({0, 0, 0}), {0, 3, 0})
+    Swag.require(world.mirrored[child.slot] and not world.mirrored[other.slot])
+    requireVector(world.normalMatrices[child.slot].transformDirection({1, 0, 0}), {-1, 0, 0})
+
+    let bounds = world.bounds()
+    requireVector(bounds.min, scene.bounds().min)
+    requireVector(bounds.max, scene.bounds().max)
+}
+
+// A node with instances places one instance per entry, each transform applying before the
+// node's world transform, and moving the node moves them all.
+#test
+{
+    var scene  = hierarchy()
+    var stride = Transform3.Identity
+    for x in 3
+    {
+        stride.position = {cast(f32, x) * 10, 0, 0}
+        scene.nodes[2].instances.add(stride)
+    }
+
+    var world: RenderWorld
+    world.extract(ref scene)
+    Swag.require(world.instanceCount() == 4)
+    let instances = world.instancesOf(2)
+    Swag.require(instances.count == 3 and world.instancesOf(1).count == 1 and world.instancesOf(3).count == 0)
+    Swag.require(world.instanceOf(2).slot == instances[0].slot)
+    for instance, x in instances
+    {
+        requireVector(world.transform(instance).transformPoint({0, 0, 0}), {cast(f32, x) * 10, 3, 0})
+    }
+
+    let bounds = world.bounds()
+    requireVector(bounds.min, scene.bounds().min)
+    requireVector(bounds.max, scene.bounds().max)
+
+    scene.nodes[2].translation = {0, 5, 0}
+    let moved: [1] u32 = [2]
+    Swag.require(world.refresh(ref scene, moved) == 3)
+    requireVector(world.transform(world.instancesOf(2)[2]).transformPoint({0, 0, 0}), {20, 5, 0})
+}
+
+// A removed instance's handle stops naming anything, and its slot comes back under a new
+// generation.
+#test
+{
+    let scene = hierarchy()
+    var world: RenderWorld
+    world.extract(ref scene)
+
+    let first = world.instanceOf(1)
+    world.remove(first)
+    Swag.require(not world.contains(first) and world.instanceCount() == 1)
+
+    let added = world.add(0, Matrix4x4.createTranslation({5, 0, 0}))
+    Swag.require(added.slot == first.slot and added.generation != first.generation)
+    Swag.require(world.contains(added) and not world.contains(first))
+    requireVector(world.transform(added).transformPoint({0, 0, 0}), {5, 0, 0})
+
+    world.setTransform(added, Matrix4x4.createTranslation({6, 0, 0}))
+    requireVector(world.bounds().max, {7, 4, 0})
+}
+
+// Refreshing a moved node updates the instances under it, and only those.
+#test
+{
+    var scene = hierarchy()
+    var world: RenderWorld
+    world.extract(ref scene)
+
+    let child = world.instanceOf(1)
+    let other = world.instanceOf(2)
+    let still = world.transform(other)
+
+    scene.nodes[0].translation = {-4, 0, 0}
+    let moved: [1] u32 = [0]
+    Swag.require(world.refresh(ref scene, moved) == 1)
+    requireVector(world.transform(child).transformPoint({0, 0, 0}), {-4, 0, 0})
+    requireMatrix(world.transform(other), still)
+
+    // A node no root reaches is not drawn, so refreshing it does nothing.
+    let unreached: [1] u32 = [3]
+    Swag.require(world.refresh(ref scene, unreached) == 0)
+}
+
+// A hidden node places no instance, and neither do the nodes under it. Showing it again places
+// new instances where the node is then, and culling keeps them.
+#test
+{
+    var scene   = hierarchy()
+    var shifted = Transform3.Identity
+    shifted.position = {10, 0, 0}
+    scene.nodes[2].instances.add(Transform3.Identity)
+    scene.nodes[2].instances.add(shifted)
+    scene.nodes[0].visible = false
+    var world: RenderWorld
+    world.extract(ref scene)
+    Swag.require(world.instanceCount() == 2)
+    Swag.require(not world.contains(world.instanceOf(1)))
+
+    var items: Array!{DrawItem}
+    world.cull(frontPlanes(), 0, world.slotCount(), ref items)
+    Swag.require(items.isEmpty())
+
+    // Hiding a node with several placements removes every one; its handles stop naming anything.
+    let placed: [2] InstanceHandle = [world.instancesOf(2)[0], world.instancesOf(2)[1]]
+    scene.nodes[2].visible = false
+    Swag.require(world.refresh(ref scene, [2_u32]) == 2)
+    Swag.require(world.instanceCount() == 0)
+    Swag.require(not world.contains(placed[0]) and not world.contains(placed[1]))
+    Swag.require(world.bounds().isEmpty())
+
+    // Showing the group again places its child under the group as it now stands.
+    scene.nodes[0].visible     = true
+    scene.nodes[0].translation = {0, 0, 0}
+    Swag.require(world.refresh(ref scene, [0_u32]) == 1)
+    let child = world.instanceOf(1)
+    Swag.require(world.contains(child) and world.instanceCount() == 1)
+    requireVector(world.transform(child).transformPoint({1, 0, 0}), {-1, 0, 0})
+    items.clear()
+    world.cull(frontPlanes(), 0, world.slotCount(), ref items)
+    Swag.require(items.count == 1 and items[0].instance == child.slot)
+
+    scene.nodes[2].visible = true
+    world.refresh(ref scene, [2_u32])
+    let shown = world.instancesOf(2)
+    Swag.require(world.instanceCount() == 3 and world.contains(shown[0]) and world.contains(shown[1]))
+    requireVector(world.transform(shown[1]).transformPoint({0, 0, 0}), {10, 3, 0})
+}
+
+// An animation instance never places what a hidden node draws: posing a bound world leaves the
+// node's placements out, attaching adds none for it, and once a refresh shows the node again and
+// the instance binds again, the pose places it.
+#test
+{
+    var scene = hierarchy()
+    scene.nodes[2].visible = false
+    var world: RenderWorld
+    world.extract(ref scene)
+    let rig  = AnimationRig.create(ref scene)
+    var pose = AnimationInstance.create(ref rig)
+    pose.bind(ref world)
+    pose.root = Matrix4x4.createTranslation({0, 0, 4})
+    pose.evaluate(ref world)
+    Swag.require(world.instanceCount() == 1)
+    requireVector(world.transform(world.instanceOf(1)).transformPoint({0, 0, 0}), {2, 0, 4})
+
+    var copy = AnimationInstance.create(ref rig)
+    copy.attach(ref world)
+    Swag.require(world.instanceCount() == 2)
+    copy.evaluate(ref world)
+    copy.detach(ref world)
+    Swag.require(world.instanceCount() == 1)
+
+    scene.nodes[2].visible = true
+    world.refresh(ref scene, [2_u32])
+    pose.bind(ref world)
+    pose.evaluate(ref world)
+    Swag.require(world.instanceCount() == 2)
+    requireVector(world.transform(world.instanceOf(2)).transformPoint({0, 0, 0}), {0, 3, 4})
+}
+
+// Culling keeps the instances in view and, for an instance crossing the frustum, the primitives
+// in view.
+#test
+{
+    var scene: Scene
+    let near:  [1] Vector3 = [{0, 0, 0}]
+    let parts: [2] Vector3 = [{-0.5, -0.5, 0}, {1000, 0, 0}]
+    scene.meshes.add(triangles(near))
+    scene.meshes.add(triangles(parts))
+    scene.nodes.add(Node{mesh: 0})
+    scene.nodes.add(Node{mesh: 0, translation: {1000, 0, 0}})
+    scene.nodes.add(Node{mesh: 0, translation: {0, 0, 50}})
+    scene.nodes.add(Node{mesh: 1})
+    for node in 4
+    {
+        scene.roots.add(cast(u32, node))
+    }
+
+    var world: RenderWorld
+    world.extract(ref scene)
+    var items: Array!{DrawItem}
+    world.cull(frontPlanes(), 0, world.slotCount(), ref items)
+
+    // The first node and the first part of the last one, primitive 1 across the meshes.
+    Swag.require(items.count == 2)
+    Swag.require(items[0].instance == 0 and items[0].primitive == 0)
+    Swag.require(items[1].instance == 3 and items[1].primitive == 1)
+
+    // A removed instance is never kept.
+    world.remove(world.instanceOf(0))
+    items.clear()
+    world.cull(frontPlanes(), 0, world.slotCount(), ref items)
+    Swag.require(items.count == 1 and items[0].instance == 3)
+}
+
+// Fog volumes keep stable handles: a removed volume's slot goes to the next one under a new
+// generation, and clearing the world forgets them all.
+#test
+{
+    var world: RenderWorld
+    let first  = world.addFogVolume(FogVolume{density: 0.2}, Matrix4x4.createIdentity())
+    let second = world.addFogVolume(FogVolume{shape: .Sphere}, Matrix4x4.createTranslation({0, 1, 0}))
+    Swag.require(world.fogVolumeCount() == 2)
+    Swag.require(world.containsFogVolume(first) and world.containsFogVolume(second))
+
+    world.setFogVolume(first, FogVolume{density: 0.4, edge: 0.1})
+    world.setFogVolumeTransform(second, Matrix4x4.createScale({3, 3, 3}))
+    world.removeFogVolume(first)
+    Swag.require(not world.containsFogVolume(first))
+    Swag.require(world.fogVolumeCount() == 1)
+
+    let third = world.addFogVolume(FogVolume{}, Matrix4x4.createIdentity())
+    Swag.require(third.slot == first.slot and third.generation != first.generation)
+    Swag.require(not world.containsFogVolume(first) and world.containsFogVolume(third))
+
+    world.clear()
+    Swag.require(world.fogVolumeCount() == 0)
+    Swag.require(not world.containsFogVolume(second) and not world.containsFogVolume(third))
+}
+
+// Returns the slots `world` changed since `cursor`, sorted, each once, or fails the test when the
+// log no longer answers for them.
+func changedSince(world: *const RenderWorld, cursor: ChangeCursor)->Array!{u32}
+{
+    var result: #returntype
+    Swag.require(world.changedSlots(cursor, ref result))
+    Slice.sort(result.toSlice())
+    var unique: Array!{u32}
+    for slot in result where unique.isEmpty() or unique[unique.count - 1] != slot
+    {
+        unique.add(slot)
+    }
+
+    return unique
+}
+
+// The change log names the slots each edit touches, and only those: a moved instance, the
+// instances under a refreshed node, an added and a removed one. A copy, a cleared world, or more
+// changes than the log keeps, make readers compare every slot.
+#test
+{
+    var scene = hierarchy()
+    scene.nodes[2].instances.add(Transform3.Identity)
+    scene.nodes[2].instances.add(Transform3.Identity)
+    var world: RenderWorld
+    world.extract(ref scene)
+    Swag.require(world.slotCount() == 3)
+
+    var cursor = world.changeCursor()
+    Swag.require(changedSince(ref world, cursor).isEmpty())
+    world.setTransform(world.instanceOf(1), Matrix4x4.createTranslation({1, 0, 0}))
+    let moved = changedSince(ref world, cursor)
+    Swag.require(moved.count == 1 and moved[0] == world.instanceOf(1).slot)
+
+    cursor = world.changeCursor()
+    scene.nodes[2].translation = {0, 1, 0}
+    world.refresh(ref scene, [2_u32])
+    let refreshed = changedSince(ref world, cursor)
+    Swag.require(refreshed.count == 2 and
+                 refreshed[0] == world.instancesOf(2)[0].slot and
+                 refreshed[1] == world.instancesOf(2)[1].slot)
+
+    cursor = world.changeCursor()
+    let added = world.add(0, Matrix4x4.createIdentity())
+    world.remove(world.instanceOf(1))
+    let edited = changedSince(ref world, cursor)
+    Swag.require(edited.count == 2 and edited[0] == 0 and edited[1] == added.slot)
+
+    // A copy has its own log; the original's cursor reads it from scratch.
+    cursor = world.changeCursor()
+    var copy = world
+    var slots: Array!{u32}
+    Swag.require(not copy.changedSlots(cursor, ref slots))
+    Swag.require(world.changedSlots(cursor, ref slots) and slots.isEmpty())
+
+    // The log keeps at least four changes per slot; past that, readers compare every slot.
+    for 1024
+    {
+        world.setTransform(added, Matrix4x4.createIdentity())
+    }
+
+    Swag.require(world.changedSlots(cursor, ref slots) and slots.count == 1024)
+    for 1
+    {
+        world.setTransform(added, Matrix4x4.createIdentity())
+    }
+
+    Swag.require(not world.changedSlots(cursor, ref slots))
+    cursor = world.changeCursor()
+    world.clear()
+    Swag.require(not world.changedSlots(cursor, ref slots))
+}
+
+// Instances leaving from the end of the world shrink its slot arrays, new instances fill the
+// lowest free slots first, and every handle keeps naming its instance or nothing: a dropped
+// slot keeps its generation, so its old handle never names the instance that takes it later.
+#test
+{
+    let scene = hierarchy()
+    var world: RenderWorld
+    world.extract(ref scene)
+    var handles: Array!{InstanceHandle}
+    for index in 8
+    {
+        handles.add(world.add(0, Matrix4x4.createTranslation({cast(f32, index), 0, 0})))
+    }
+
+    Swag.require(world.slotCount() == 10)
+
+    // Removing from the middle leaves holes; removing the last ones drops them and the holes
+    // before them.
+    world.remove(handles[2])
+    world.remove(handles[3])
+    Swag.require(world.slotCount() == 10)
+    for index in 4 until 8
+    {
+        world.remove(handles[index])
+    }
+
+    Swag.require(world.slotCount() == 4 and world.instanceCount() == 4)
+    for handle, index in handles
+    {
+        Swag.require(world.contains(handle) == (index < 2))
+    }
+
+    for index in 2
+    {
+        requireVector(world.transform(handles[index]).transformPoint({0, 0, 0}), {cast(f32, index), 0, 0})
+    }
+
+    // A hole in the middle is filled before the arrays grow again.
+    world.remove(handles[0])
+    let first = world.add(0, Matrix4x4.createIdentity())
+    Swag.require(first.slot == handles[0].slot and first.generation != handles[0].generation)
+    let second = world.add(0, Matrix4x4.createIdentity())
+    Swag.require(second.slot == handles[2].slot and second.generation != handles[2].generation)
+    Swag.require(world.contains(second) and not world.contains(handles[2]))
+    Swag.require(world.slotCount() == 5 and world.instanceCount() == 5)
+
+    // Culling walks the live slots only.
+    var items: Array!{DrawItem}
+    let all:   CullPlanes
+    world.cull(all, 0, world.slotCount(), ref items)
+    Swag.require(items.count == 5)
+}
+
+// The draw table writes the records of the instances that moved, not the range between them,
+// and a copy of the world, which has its own change log, is compared slot by slot.
+#test
+{
+    var scene:  Scene
+    let origin: [1] Vector3 = [{0, 0, 0}]
+    scene.meshes.add(triangles(origin))
+    for index in 64
+    {
+        scene.nodes.add(Node{mesh: 0, translation: {cast(f32, index), 0, 0}})
+        scene.roots.add(cast(u32, index))
+    }
+
+    var device: RecordingDevice
+    let gpu:    IDevice = ref device
+    var renderer        = expect Renderer.create(gpu, {cook: {enabled: false}})
+    expect renderer.upload(ref scene)
+    var world: RenderWorld
+    world.extract(ref scene)
+    expect renderer.uploadDrawTable(ref world)
+
+    let first  = world.instanceOf(3)
+    let second = world.instanceOf(60)
+    let moved  = Matrix4x4.createTranslation({0, 9, 0})
+    world.setTransform(first, moved)
+    world.setTransform(second, moved)
+    var writes = device.bufferWrites.count
+    expect renderer.uploadDrawTable(ref world)
+    Swag.require(device.bufferWrites.count == writes + 2)
+    for write in device.bufferWrites[writes until device.bufferWrites.count]
+    {
+        Swag.require(write.size == #sizeof(DrawRecord))
+    }
+
+    requireMatrix(renderer.drawRecords[first.slot].model, moved, 0)
+    requireMatrix(renderer.drawRecords[second.slot].model, moved, 0)
+
+    // Placing an instance where it already is writes nothing.
+    world.setTransform(first, moved)
+    writes = device.bufferWrites.count
+    expect renderer.uploadDrawTable(ref world)
+    Swag.require(device.bufferWrites.count == writes)
+
+    var copy = world
+    copy.setTransform(first, Matrix4x4.createIdentity())
+    expect renderer.uploadDrawTable(ref copy)
+    requireMatrix(renderer.drawRecords[first.slot].model, Matrix4x4.createIdentity(), 0)
+    requireMatrix(renderer.drawRecords[second.slot].model, moved, 0)
+    expect renderer.uploadDrawTable(ref world)
+    requireMatrix(renderer.drawRecords[first.slot].model, moved, 0)
+}

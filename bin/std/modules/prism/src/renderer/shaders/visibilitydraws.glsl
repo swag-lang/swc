@@ -2,10 +2,11 @@
 // (std.prism.028), inserted before the shaders that read them: the resolve permutations, and the
 // software rasterization, its hardware tail and its merge (shaders/visibilityraster.comp).
 
-// What the passes read of one draw of the visibility pass, as Prism.VisibilityDraw packs it.
+// What the passes read of one draw of the visibility pass, then of each bucket of the instances
+// culled on the GPU, as Prism.VisibilityDraw packs it.
 struct VisibilityDraw
 {
-    uint instance;      // Draw record of its instance.
+    uint instance;      // Draw record of its instance; unused for a bucket.
     uint material;      // Material record.
     uint vertices;      // Buffer table entries of the first vertex stream, of the indices and of the second stream.
     uint indices;
@@ -15,8 +16,8 @@ struct VisibilityDraw
     uint firstChunk;    // First chunk of its triangles in a software-rasterized frame.
     uint triangles;     // Triangles of its primitive.
     uint flags;         // VisibilityMirrored, VisibilityDoubleSided.
-    uint unused0;
-    uint unused1;
+    uint firstEntry;    // Of a bucket, its first entry in the lists of the culled buffer.
+    uint unused;
 };
 
 const uint VisibilityMirrored    = 1u;     // Front faces wind clockwise on screen.
@@ -34,9 +35,12 @@ PRISM_BUFFER(VisibilityTexels) { uvec2 texels[]; } PRISM_BUFFER_INSTANCE(prismVi
 const uint VisibilityVertexFloats = 12u;
 
 // Triangles of one chunk, and the payload of a texel: the chunk, the triangle in the chunk, then
-// the face seen, in 25, 6 and 1 bits. An empty texel holds all ones.
+// the face seen, in 25, 6 and 1 bits. An empty texel holds all ones. The payload of the last
+// chunk's last triangle seen from the back, which no chunk takes, names the surface the
+// visibility texture holds at the pixel: an instance culled on the GPU, which keeps the hardware.
 const uint VisibilityChunkTriangles = 64u;
 const uint VisibilityEmpty          = 0xFFFFFFFFu;
+const uint VisibilityCulled         = 0xFFFFFFFEu;
 
 uint visibilityPayload(uint chunk, uint triangle, bool front)
 {

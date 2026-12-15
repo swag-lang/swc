@@ -23,6 +23,7 @@ internal struct HlodOutput
     cached:      bool
     cachePath:   String     // Disk exports defer cache hits until their turn to write.
     partCount:   u64
+    remaining:   u64        // Primitive instances still needed before disk publication.
     firstLayout: u64
     others:      HashTable!{u64, u64}
 }
@@ -136,7 +137,8 @@ internal func hlodLayout(source: *const Primitive, material: u32)->u64 fail
     return key
 }
 
-private func appendHlod(outputs: [..] HlodOutput, key: u64, source: *const Primitive, instances: [..] const HlodInstance, ratio, maxError: f32) fail
+private func appendHlod(outputs: [..] HlodOutput, key: u64, source: *const Primitive, instances: [..] const HlodInstance,
+                        ratio, maxError: f32, diskCache: maybe *Cook.Cache) fail
 {
     let wanted = Math.max(1_u64, cast(u64, cast(f64, source.triangleCount()) * ratio))
     let indices = source.indices.toSlice()
@@ -146,15 +148,16 @@ private func appendHlod(outputs: [..] HlodOutput, key: u64, source: *const Primi
         discard simplified.reduce(wanted * 3, maxError)
         if simplified.triangles().count
         {
-            try emitHlod(outputs, key, source, instances, simplified.triangles())
+            try emitHlod(outputs, key, source, instances, simplified.triangles(), diskCache)
             return
         }
     }
 
-    try emitHlod(outputs, key, source, instances, indices)
+    try emitHlod(outputs, key, source, instances, indices, diskCache)
 }
 
-private func emitHlod(outputs: [..] HlodOutput, key: u64, source: *const Primitive, instances: [..] const HlodInstance, indices: [..] const u32) fail
+private func emitHlod(outputs: [..] HlodOutput, key: u64, source: *const Primitive, instances: [..] const HlodInstance,
+                      indices: [..] const u32, diskCache: maybe *Cook.Cache) fail
 {
     // Compact all attribute streams with the same remap, in first-use order.
     var remap: Array!{u32}
@@ -228,6 +231,15 @@ private func emitHlod(outputs: [..] HlodOutput, key: u64, source: *const Primiti
             target.indices.add(first + local[start])
             target.indices.add(first + local[start + (mirrored ? 2 : 1)])
             target.indices.add(first + local[start + (mirrored ? 1 : 2)])
+        }
+
+        if diskCache
+        {
+            output.remaining -= 1
+            if not output.remaining
+            {
+                try HlodCook.publishBlock(diskCache, output)
+            }
         }
     }
 }
@@ -315,6 +327,7 @@ internal impl HlodBuild
             try HlodCook.restore(cache, scene, .batches.toSlice(), outputs.toSlice(), ratio, maxError, disk)
         }
 
+        let diskCache: maybe *Cook.Cache = disk and cook.onDemand ? cache : null
         for ref batch in .batches
         {
             if cache
@@ -348,7 +361,7 @@ internal impl HlodBuild
                 }
 
                 let key = try hlodLayout(source, primitive.material)
-                try appendHlod(outputs.toSlice(), key, source, batch.instances.toSlice(), ratio, maxError)
+                try appendHlod(outputs.toSlice(), key, source, batch.instances.toSlice(), ratio, maxError, diskCache)
             }
         }
 

@@ -10,18 +10,18 @@ const CoverVertex = """
 
 const CoverFragment = """
     #version 450
-    layout(std140) uniform Paint { vec4 color; };
+    PRISM_PUSH_CONSTANTS { vec4 color; } paint;
     out vec4 fragment;
-    void main() { fragment = color; }
+    void main() { fragment = paint.color; }
     """
 
-// Reads the same block as the cover fragment and draws its green channel in red: the fallback
-// of the cover pipeline.
+// Reads the same push constants as the cover fragment and draws its green channel in red: the
+// fallback of the cover pipeline.
 const RedFragment = """
     #version 450
-    layout(std140) uniform Paint { vec4 color; };
+    PRISM_PUSH_CONSTANTS { vec4 color; } paint;
     out vec4 fragment;
-    void main() { fragment = vec4(color.g, 0.0, 0.0, 1.0); }
+    void main() { fragment = vec4(paint.color.g, 0.0, 0.0, 1.0); }
     """
 
 // Returns a new directory under the temporary directory.
@@ -53,7 +53,7 @@ func drawCover(gpu: IDevice, pipeline: PipelineHandle)->Pixel.Color fail
     var commands: CommandList
     commands.beginPass(target, {0, 0, 0, 1})
     commands.setPipeline(pipeline)
-    commands.setUniforms(0, Vector4{0, 1, 0, 1})
+    commands.setPushConstants(Vector4{0, 1, 0, 1})
     commands.draw(3)
     commands.endPass()
     discard try submitList(gpu, ref commands)
@@ -63,8 +63,7 @@ func drawCover(gpu: IDevice, pipeline: PipelineHandle)->Pixel.Color fail
 // Creates the cover pipeline drawing `fragment`, with `fallback` as its fallback fragment.
 func createCover(gpu: IDevice, fragment: string, fallback: string = "")->PipelineHandle fail
 {
-    let blocks: [1] string = ["Paint"]
-    var desc = PipelineDesc{shaders: {CoverVertex, fragment}, uniformBlocks: blocks, cullMode: .None, depthTest: false}
+    var desc = PipelineDesc{shaders: {CoverVertex, fragment}, pushConstantBytes: cast(u32, #sizeof(Vector4)), cullMode: .None, depthTest: false}
     if fallback.count
     {
         desc.fallback = {CoverVertex, fallback}
@@ -213,8 +212,7 @@ func coverColor(gpu: IDevice)->Pixel.Color fail
     let gpu = expect VulkanDevice.open({validation: true, cacheDirectory: cache, bakedShaders: empty})
     defer closeTestDevice(gpu)
     let before   = gpu.stats()
-    let blocks: [1] string = ["Paint"]
-    let pipeline = expect gpu.queueMaterialPipeline({shaders: {CoverVertex, CoverFragment}, uniformBlocks: blocks,
+    let pipeline = expect gpu.queueMaterialPipeline({shaders: {CoverVertex, CoverFragment}, pushConstantBytes: cast(u32, #sizeof(Vector4)),
                                                      cullMode: .None, depthTest: false, attachments: {samples: 1}})
     defer releasePipeline(gpu, pipeline)
     Swag.require(not (expect gpu.materialPipelineReady(pipeline)))

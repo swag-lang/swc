@@ -11,9 +11,9 @@ const TriangleVertex = """
 
 const TriangleFragment = """
     #version 450
-    layout(std140) uniform Paint { vec4 color; };
+    PRISM_PUSH_CONSTANTS { vec4 color; } paint;
     out vec4 fragment;
-    void main() { fragment = color; }
+    void main() { fragment = paint.color; }
     """
 
 // A recorded clear and draw reaches the target and reads back in Pixel.Image row order.
@@ -30,17 +30,16 @@ const TriangleFragment = """
     let target           = expect gpu.createTarget({width: 32, height: 32, samples: 4})
 
     let attributes: [1] VertexAttribute = [{location: 0, format: .Float2, slot: 0}]
-    let blocks:     [1] string = ["Paint"]
     let pipeline = expect gpu.createPipeline({shaders: {TriangleVertex, TriangleFragment},
                                               attributes: attributes,
-                                              uniformBlocks: blocks,
+                                              pushConstantBytes: cast(u32, #sizeof(Vector4)),
                                               cullMode: .None})
 
     var commands: CommandList
     commands.beginPass(target, {0, 0, 1, 1})
     commands.setPipeline(pipeline)
     commands.setVertexBuffer(0, vertices, 8)
-    commands.setUniforms(0, Vector4{1, 0, 0, 1})
+    commands.setPushConstants(Vector4{1, 0, 0, 1})
     commands.draw(3)
     commands.endPass()
     discard expect submitList(gpu, ref commands)

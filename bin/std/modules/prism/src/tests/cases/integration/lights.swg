@@ -5,8 +5,8 @@ using Core, Core.Math
 
 const CoverVertex = """
     #version 450
-    layout(std140) uniform Depth { vec4 depth; };
-    void main() { gl_Position = vec4(vec2((gl_VertexIndex << 1) & 2, gl_VertexIndex & 2) * 2.0 - 1.0, depth.x, 1.0); }
+    PRISM_PUSH_CONSTANTS { float depth; } cover;
+    void main() { gl_Position = vec4(vec2((gl_VertexIndex << 1) & 2, gl_VertexIndex & 2) * 2.0 - 1.0, cover.depth, 1.0); }
     """
 
 const FullVertex = """
@@ -19,15 +19,23 @@ const EmptyFragment = """
     void main() {}
     """
 
+// Push constants of the comparison shader: the table entries of the shadow map and of its
+// comparison sampler.
+struct CompareConstants
+{
+    shadowMap: u32
+    sampler:   u32
+}
+
 // Compares a reference depth growing along X with a shadow map, texel for texel.
 const CompareFragment = """
     #version 450
-    uniform sampler2DShadow shadowMap;
+    PRISM_PUSH_CONSTANTS { uint shadowMap; uint samplerIndex; } compare;
     out vec4 fragment;
     void main()
     {
         vec2 uv = gl_FragCoord.xy / 4.0;
-        fragment = vec4(texture(shadowMap, vec3(uv, gl_FragCoord.x / 4.0)), 0.0, 0.0, 1.0);
+        fragment = vec4(texture(prismTexture2DShadow(compare.shadowMap, compare.samplerIndex), vec3(uv, gl_FragCoord.x / 4.0)), 0.0, 0.0, 1.0);
     }
     """
 
@@ -148,13 +156,12 @@ func whiteRough(n, v, l: Vector3, illuminance: f32)->f32
 
     let shadowMap = expect gpu.createTexture({width: 4, height: 4, format: .Depth32Float, mipmaps: false, renderable: true}, [])
     defer gpu.destroyTexture(shadowMap)
-    let blocks: [1] string = ["Depth"]
-    let depthPipeline      = expect gpu.createPipeline({shaders: {CoverVertex, EmptyFragment},
-                                                        uniformBlocks: blocks,
-                                                        cullMode: .None,
-                                                        attachments: {noColor: true, samples: 1},
-                                                        depthBias: 1,
-                                                        slopeBias: 1})
+    let depthPipeline = expect gpu.createPipeline({shaders: {CoverVertex, EmptyFragment},
+                                                   pushConstantBytes: cast(u32, #sizeof(f32)),
+                                                   cullMode: .None,
+                                                   attachments: {noColor: true, samples: 1},
+                                                   depthBias: 1,
+                                                   slopeBias: 1})
     defer gpu.destroyPipeline(depthPipeline)
 
     // The whole map is cleared to one, then the right half gets a depth of a quarter; the bias of
@@ -164,7 +171,7 @@ func whiteRough(n, v, l: Vector3, illuminance: f32)->f32
     commands.endPass()
     commands.beginDepthPass({shadowMap}, {x: 2, y: 0, width: 2, height: 4}, 1)
     commands.setPipeline(depthPipeline)
-    commands.setUniforms(0, Vector4{-0.5, 0, 0, 0})
+    commands.setPushConstants(-0.5_f32)
     commands.draw(3)
     commands.endPass()
     discard expect submitList(gpu, ref commands)
@@ -177,13 +184,20 @@ func whiteRough(n, v, l: Vector3, illuminance: f32)->f32
 
     // A reference of (x + 0.5) / 4 passes where it is at most the stored depth: every column of
     // the left half, none of the right half.
-    let sampler = expect gpu.createSampler({compare: true, magFilter: .Nearest, minFilter: .Nearest, mipFilter: .None, addressU: .ClampToEdge, addressV: .ClampToEdge})
-    defer gpu.destroySampler(sampler)
-    let samplers: [1] string = ["shadowMap"]
-    let comparePipeline      = expect gpu.createPipeline({shaders: {FullVertex, CompareFragment},
-                                                          samplers: samplers,
-                                                          cullMode: .None,
-                                                          depthTest: false})
+    let sampler      = expect gpu.createSampler({compare: true, magFilter: .Nearest, minFilter: .Nearest, mipFilter: .None, addressU: .ClampToEdge, addressV: .ClampToEdge})
+    let mapEntry     = expect gpu.createTextureDescriptor(shadowMap)
+    let samplerEntry = expect gpu.createSamplerDescriptor(sampler)
+    defer
+    {
+        gpu.destroyDescriptor(samplerEntry)
+        gpu.destroyDescriptor(mapEntry)
+        gpu.destroySampler(sampler)
+    }
+
+    let comparePipeline = expect gpu.createPipeline({shaders: {FullVertex, CompareFragment},
+                                                     pushConstantBytes: cast(u32, #sizeof(CompareConstants)),
+                                                     cullMode: .None,
+                                                     depthTest: false})
     defer gpu.destroyPipeline(comparePipeline)
     let target = expect gpu.createTarget({width: 4, height: 4})
     defer gpu.destroyTarget(target)
@@ -191,7 +205,7 @@ func whiteRough(n, v, l: Vector3, illuminance: f32)->f32
     commands.clear()
     commands.beginPass(target, {})
     commands.setPipeline(comparePipeline)
-    commands.setTexture(0, shadowMap, sampler)
+    commands.setPushConstants(CompareConstants{mapEntry.index, samplerEntry.index})
     commands.draw(3)
     commands.endPass()
     discard expect submitList(gpu, ref commands)

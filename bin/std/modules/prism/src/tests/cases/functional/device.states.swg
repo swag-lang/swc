@@ -4,8 +4,7 @@
 using Core, Core.Math
 
 // An explicit list states every barrier: sampling a target still drawn into is a violation, and
-// the barrier that moves it first makes the same list valid. A tracked list leaves the moves to
-// the device.
+// the barrier that moves it first makes the same list valid.
 #test
 {
     var device: RecordingDevice
@@ -13,20 +12,25 @@ using Core, Core.Math
     let gpu: IDevice = ref device
     let source       = expect gpu.createTarget({width: 4, height: 4, sampled: true})
     let target       = expect gpu.createTarget({width: 4, height: 4})
+    let entry        = expect gpu.createTargetDescriptor(source)
+    let pipeline     = expect gpu.createPipeline({shaders: {"vertex", "fragment"}, pushConstantBytes: cast(u32, #sizeof(u32))})
+    let slots: [1] RecordedSlot = [{kind: .Texture, offset: 0}]
+    device.declareSlots(pipeline, slots)
 
-    func sample(commands: *CommandList, source, target: TargetHandle)
+    func sample(commands: *CommandList, pipeline: PipelineHandle, entry: Descriptor, target: TargetHandle)
     {
         commands.beginPass(target, {0, 0, 0, 1})
-        commands.setTexture(0, source)
+        commands.setPipeline(pipeline)
+        commands.setPushConstants(entry.index)
         commands.draw(3)
         commands.endPass()
     }
 
     var commands: CommandList
     commands.declareExplicit()
-    sample(ref commands, source, target)
+    sample(ref commands, pipeline, entry, target)
     discard expect submitList(gpu, ref commands)
-    Swag.require(device.violations.count == 1 and device.violations[0] == "a target is sampled in another state")
+    Swag.require(device.violations.count == 1 and device.violations[0] == "a texture is sampled in another state")
 
     commands.clear()
     commands.declareExplicit()
@@ -35,7 +39,7 @@ using Core, Core.Math
     commands.barrier(Barrier.ofTarget(source, .Color, .ColorTarget, .ShaderRead))
     commands.barriers([Barrier.ofTarget(source, .Depth, .DepthWrite, .DepthRead)])
     Swag.require(commands.commands.count == 1 and commands.barriersOf(commands.commands[0]).count == 2)
-    sample(ref commands, source, target)
+    sample(ref commands, pipeline, entry, target)
     let restores = [Barrier.ofTarget(source, .Color, .ShaderRead, .ColorTarget),
                     Barrier.ofTarget(source, .Depth, .DepthRead, .DepthWrite)]
     commands.barriers(restores)
@@ -49,13 +53,6 @@ using Core, Core.Math
     commands.barrier(Barrier.ofTarget(source, .Color, .ShaderRead, .ColorTarget))
     discard expect submitList(gpu, ref commands)
     Swag.require(device.violations.count == 2 and device.violations[1] == "a barrier does not start from the state of its resource")
-
-    // A tracked list moves the target itself, and leaves it where it moved it.
-    commands.clear()
-    sample(ref commands, source, target)
-    discard expect submitList(gpu, ref commands)
-    Swag.require(device.violations.count == 2 and device.stateOf(source.id) == .ShaderRead)
-    Swag.require(not device.submissions.back().explicit)
 }
 
 // Copies need their source and destination in the copy states, and a buffer of readback memory

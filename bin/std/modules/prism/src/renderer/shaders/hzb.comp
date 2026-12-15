@@ -21,7 +21,7 @@ PRISM_PUSH_CONSTANTS
     uvec2 sourceSize;      // Texels of what the level reduces.
     uvec2 size;            // Texels of the level built.
     uint  samples;         // With HZB_OCCLUSION, samples of each pixel of the depth.
-    uint  sampler;         // With HZB_OCCLUSION, sampler table entry the single-sampled depth is read with.
+    uint  samplerIndex;    // With HZB_OCCLUSION, sampler table entry the single-sampled depth is read with.
 } pc;
 
 #if defined(HZB_OCCLUSION)
@@ -30,7 +30,7 @@ vec2 pixelDepths(ivec2 texel)
 {
     if (pc.samples <= 1u)
     {
-        float depth = texelFetch(prismTexture2D(none, pc.depth, pc.sampler), texel, 0).r;
+        float depth = texelFetch(prismTexture2D(none, pc.depth, pc.samplerIndex), texel, 0).r;
         return vec2(depth);
     }
 

@@ -186,8 +186,8 @@ internal struct ViewPasses
     clusterPass:          LightClusterPass
     depthPass:            DepthPrepass
     gbufferPass:          GBufferPass
-    secondDepthPass:        DepthPrepass     // The second phase of occlusion culling, with `depthPass`,
-    secondGBufferPass:      GBufferPass      // or with `gbufferPass` ([[GpuCulling]]).
+    secondDepthPass:      DepthPrepass     // The second phase of occlusion culling, with `depthPass`,
+    secondGBufferPass:    GBufferPass      // or with `gbufferPass` ([[GpuCulling]]).
     forwardPass:          ForwardPass
     visibilityPass:       VisibilityPass
     overlayContext:       OverlayContext
@@ -2409,8 +2409,8 @@ impl Renderer
         let clusterPass          = ref passes.clusterPass
         let depthPass            = ref passes.depthPass
         let gbufferPass          = ref passes.gbufferPass
-        let secondDepthPass        = ref passes.secondDepthPass
-        let secondGBufferPass      = ref passes.secondGBufferPass
+        let secondDepthPass      = ref passes.secondDepthPass
+        let secondGBufferPass    = ref passes.secondGBufferPass
         let forwardPass          = ref passes.forwardPass
         let visibilityPass       = ref passes.visibilityPass
         let overlayContext       = ref passes.overlayContext

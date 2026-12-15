@@ -124,7 +124,7 @@ func cpuCulled(renderer: *const Prism.Renderer)->Array!{u64}
 }
 
 // Returns a renderer of `scene` without shadows, with the screen-space passes when `screenSpace`
-// is set, culling its instances on the GPU when `gpuCulling` is set.
+// is set, culling its instances on the GPU against the frustum alone when `gpuCulling` is set.
 func cullingRenderer(gpu: Prism.IDevice, scene: *Prism.Scene, screenSpace, gpuCulling: bool)->Prism.Renderer
 {
     var result = expect Prism.Renderer.create(gpu)
@@ -133,6 +133,7 @@ func cullingRenderer(gpu: Prism.IDevice, scene: *Prism.Scene, screenSpace, gpuCu
     result.settings.exposure             = {0.5}
     result.settings.environmentIntensity = 0
     result.settings.gpuCulling           = gpuCulling
+    result.settings.gpuOcclusion         = false
     expect result.upload(scene)
     return result
 }

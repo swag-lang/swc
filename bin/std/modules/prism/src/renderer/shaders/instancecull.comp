@@ -45,7 +45,7 @@ PRISM_PUSH_CONSTANTS
     uint  phase;           // 0 for the frustum alone, 1 and 2 for the phases of occlusion.
     uint  history;         // Whether the visibility words hold the frame before's; if not, the first phase keeps every instance.
     uint  pyramid;         // Texture table entry of the depth pyramid, read by the second phase.
-    uint  sampler;         // Sampler table entry it is read with.
+    uint  samplerIndex;    // Sampler table entry it is read with.
     uint  levels;          // Levels of the pyramid.
     uint  padding;
     uvec2 viewSize;        // Pixels of the depth the pyramid reduces.
@@ -162,7 +162,7 @@ bool occluded(vec3 center, vec3 extent)
     float farthest = 0.0;
     for (int y = from.y; y <= to.y; ++y)
         for (int x = from.x; x <= to.x; ++x)
-            farthest = max(farthest, texelFetch(prismTexture2D(none, push.pyramid, push.sampler), ivec2(x, y), level).y);
+            farthest = max(farthest, texelFetch(prismTexture2D(none, push.pyramid, push.samplerIndex), ivec2(x, y), level).y);
 
     return nearest > farthest + DepthMargin;
 }

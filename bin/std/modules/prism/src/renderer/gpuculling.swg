@@ -155,12 +155,12 @@ impl CpuCullSlots
 // holds them too, after the first phase's, for the passes that shade.
 struct CullBucket
 {
-    primitive:     u32
-    depth:         u32     // Pipeline cache index in the depth prepass.
-    shading:       u32     // In the opaque forward pass.
-    gbuffer:       u32     // In the G-buffer pass, `PipelineCache.Missing` without one.
-    position:      u32     // Word of the frame's culled buffer where its instances start.
-    arguments:     u32     // Word where its indirect arguments start.
+    primitive:       u32
+    depth:           u32     // Pipeline cache index in the depth prepass.
+    shading:         u32     // In the opaque forward pass.
+    gbuffer:         u32     // In the G-buffer pass, `PipelineCache.Missing` without one.
+    position:        u32     // Word of the frame's culled buffer where its instances start.
+    arguments:       u32     // Word where its indirect arguments start.
     secondPosition:  u32     // Word where the instances of its second list start, with occlusion.
     secondArguments: u32     // Word where the arguments of its second list start, with occlusion.
 }
@@ -176,21 +176,21 @@ struct CulledDraws
 // The push constants of `shaders/instancecull.comp`.
 struct InstanceCullConstants
 {
-    drawTable:   u32         // Buffer table entries of the draw records,
-    cullTable:   u32         // of the culling records,
-    boxes:       u32         // of the local box of each primitive,
-    meshes:      u32         // of the primitives of each mesh,
-    input:       u32         // of the frame's culling input,
-    output:      u32         // and of its culled buffer.
-    slotCount:   u32         // Slots the pass culls; words the reset copies.
+    drawTable:   u32     // Buffer table entries of the draw records,
+    cullTable:   u32     // of the culling records,
+    boxes:       u32     // of the local box of each primitive,
+    meshes:      u32     // of the primitives of each mesh,
+    input:       u32     // of the frame's culling input,
+    output:      u32     // and of its culled buffer.
+    slotCount:   u32     // Slots the pass culls; words the reset copies.
     bucketCount: u32
-    frustum:     u32         // Word of the input where the planes and the transform from world to clip start.
-    visibility:  u32         // Buffer table entry of the visibility word of each slot, with occlusion.
-    phase:       u32         // `FrustumOnly`, `FirstPhase` or `SecondPhase`.
-    history:     u32         // One when the visibility words hold the frame before's.
-    pyramid:     u32         // Texture table entry of the depth pyramid, which the second phase reads,
-    sampler:     u32         // and sampler table entry it is read with.
-    levels:      u32         // Levels of the pyramid.
+    frustum:     u32     // Word of the input where the planes and the transform from world to clip start.
+    visibility:  u32     // Buffer table entry of the visibility word of each slot, with occlusion.
+    phase:       u32     // `FrustumOnly`, `FirstPhase` or `SecondPhase`.
+    history:     u32     // One when the visibility words hold the frame before's.
+    pyramid:     u32     // Texture table entry of the depth pyramid, which the second phase reads,
+    sampler:     u32     // and sampler table entry it is read with.
+    levels:      u32     // Levels of the pyramid.
     padding:     u32
     viewSize:    [2] u32     // Pixels of the depth the pyramid reduces.
     pyramidSize: [2] u32     // Texels of the first level of the pyramid.
@@ -241,13 +241,13 @@ impl InstanceCullConstants
 // path, which draws its depth again after the G-buffer, culls against the frustum alone.
 struct GpuCulling
 {
-    buffers:  Array!{GpuCullBuffer}     // One per frame slot.
-    buckets:  Array!{CullBucket}        // The buckets of the current frame.
-    current:  u32     // Frame slot of the current frame.
-    pass:     InstanceCullPass          // What the current frame dispatches.
-    occludes: bool    // Whether the current frame culls in two phases.
-    secondPass: InstanceCullPass          // Its second phase.
-    pyramid:  Array!{ScreenDispatch}    // The dispatches that build its depth pyramid.
+    buffers:    Array!{GpuCullBuffer}      // One per frame slot.
+    buckets:    Array!{CullBucket}         // The buckets of the current frame.
+    current:    u32                        // Frame slot of the current frame.
+    pass:       InstanceCullPass           // What the current frame dispatches.
+    occludes:   bool                       // Whether the current frame culls in two phases.
+    secondPass: InstanceCullPass           // Its second phase.
+    pyramid:    Array!{ScreenDispatch}     // The dispatches that build its depth pyramid.
 
     // The visibility word of each slot in the last frame that occluded, in device memory: the
     // generation bits of the slot's culling flags with the low bit set when the instance was
@@ -420,14 +420,14 @@ impl GpuCullBuffer
 // phase of occlusion culls the slots alone, against the depth pyramid.
 struct InstanceCullPass
 {
-    pipelines: [2] PipelineHandle     // The reset, then the culling.
-    input:     GraphResource          // The frame's culling input, imported.
-    output:    GraphResource          // Its culled buffer, imported.
-    visibility: GraphResource         // The visibility words of the view, imported, with occlusion.
-    pyramid:   GraphResource          // The depth pyramid the second phase reads.
-    buffer:    BufferHandle           // The culled buffer.
-    groups:    u32
-    constants: InstanceCullConstants
+    pipelines:  [2] PipelineHandle     // The reset, then the culling.
+    input:      GraphResource          // The frame's culling input, imported.
+    output:     GraphResource          // Its culled buffer, imported.
+    visibility: GraphResource          // The visibility words of the view, imported, with occlusion.
+    pyramid:    GraphResource          // The depth pyramid the second phase reads.
+    buffer:     BufferHandle           // The culled buffer.
+    groups:     u32
+    constants:  InstanceCullConstants
 }
 
 impl IRenderPass for InstanceCullPass
@@ -707,14 +707,15 @@ impl Renderer
         let buffer = ref culling.buffers[slot]
         try .device.flushBuffer(buffer.input, 0, inputs * #sizeof(u32))
         try .prepareInstanceCullPipelines(occludes)
+
+        // Words created anew by the reservation hold no visibility.
+        let remembered = occludes and history and culling.visibilityCapacity >= world.slotCount()
         if occludes
         {
             try culling.reserveVisibility(.device, world.slotCount())
         }
 
-        // Words created anew by the reservation hold no visibility.
         culling.occludes = occludes
-        let remembered = occludes and history and culling.visibility.isValid()
         with ref culling.pass
         {
             .pipelines = me.instanceCullPipelines

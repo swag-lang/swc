@@ -95,6 +95,7 @@ struct RecordingDevice
     placements:      Array!{RecordedPlacement}       // Every placed resource, in placement order.
     aliasClock:      u64                             // Advances at each barrier of a placed resource.
     aliasedBarriers: u32                             // Barriers that waited for the earlier users of their memory.
+    targetCopies:    Array!{RecordedTargetCopy}      // Every copy of a target into a buffer, in order.
 }
 
 // One heap of a [[RecordingDevice]].
@@ -122,6 +123,16 @@ struct RecordedBufferWrite
     buffer: u32     // Id of the buffer.
     offset: u64     // First byte written.
     size:   u64     // Bytes written.
+}
+
+// One copy of a target into a readback buffer, recorded by a [[RecordingDevice]].
+struct RecordedTargetCopy
+{
+    target:      u32     // Id of the target.
+    buffer:      u32     // Id of the buffer.
+    offset:      u64     // First byte written.
+    ticket:      Prism.SubmitTicket
+    submissions: u32     // Command lists submitted before the copy.
 }
 
 // One acceleration structure created by a [[RecordingDevice]].
@@ -1381,5 +1392,31 @@ impl Prism.IDevice for RecordingDevice
         Swag.require(.owns(target.id, .Target), "an unknown target is read")
         var result: #returntype
         return result
+    }
+
+    // Records the copy as a submission of the graphics queue, and fills the copied range with the
+    // low byte of its ticket's value, so that a reader can tell which copy it reads.
+    mtd impl copyTargetToBuffer(target: Prism.TargetHandle, buffer: Prism.BufferHandle, offset: u64)->Prism.SubmitTicket fail
+    {
+        Swag.require(.owns(target.id, .Target), "an unknown target is copied")
+        Swag.require(.owns(buffer.id, .Buffer), "a target is copied into an unknown buffer")
+        let desc  = .targetDescs[target.id - 1]
+        let bytes = cast(u64, desc.width) * desc.height * desc.format.bytesPerTexel()
+        if .bufferDescs[buffer.id - 1].memory != .Readback or offset + bytes > .bufferDescs[buffer.id - 1].size
+        {
+            fail Swag.SystemError{"the target does not fit in the readback memory of the buffer"}
+        }
+
+        let queue = cast(u32, Prism.QueueKind.Graphics)
+        .queueValues[queue] += 1
+        if not .holdQueues
+        {
+            .queueDone[queue] = .queueValues[queue]
+        }
+
+        let ticket = Prism.SubmitTicket{.Graphics, .queueValues[queue]}
+        Memory.set(.contents[buffer.id - 1].storage() + offset, cast(u8, ticket.value), bytes)
+        .targetCopies.add(RecordedTargetCopy{target: target.id, buffer: buffer.id, offset: offset, ticket: ticket, submissions: cast(u32, .submissions.count)})
+        return ticket
     }
 }

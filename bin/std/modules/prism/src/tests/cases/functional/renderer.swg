@@ -1102,3 +1102,52 @@ func renderFrames(scene: *const Scene, deviceThread: maybe *Swag.Executor, devic
     Swag.require(overlapped)
     Swag.require(drawsOf(device.lastPassInto(.Rgba16Float)).count != 0)
 }
+
+// A frame read back without waiting leaves the GPU running it while the next frame records: the
+// copy of frame one is still incomplete when frame two has been recorded and submitted, and
+// reading it then waits for it. Each frame slot reads back the copy of its own frame.
+#test
+{
+    let scene = shadowedScene()
+    var device: RecordingDevice
+    device.holdQueues = true
+    let gpu: IDevice = ref device
+
+    var renderer = expect Renderer.create(gpu, {cook: {enabled: false}})
+    renderer.settings.screenSpace.enabled = false
+    expect renderer.upload(ref scene)
+    var world: RenderWorld
+    world.extract(ref scene)
+    let target = expect gpu.createTarget({width: 32, height: 24})
+    defer gpu.destroyTarget(target)
+    var camera: OrbitCamera
+    camera.fit(scene.bounds())
+
+    var readback: TargetReadback
+    defer readback.release(gpu)
+    expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
+    let first = expect readback.begin(gpu, target)
+
+    let recorded = device.submissions.count
+    camera.yaw += Angle.fromDegrees(10)
+    expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
+    Swag.require(device.submissions.count > recorded)
+    Swag.require(readback.isPending(first) and not readback.isComplete(gpu, first))
+    let second = expect readback.begin(gpu, target)
+    Swag.require(second != first)
+
+    // The copies follow the work of their frames, the second after the passes of frame two.
+    let copies = ref device.targetCopies
+    Swag.require(copies.count == 2 and copies[0].submissions == recorded and copies[1].submissions == device.submissions.count)
+    Swag.require(copies[0].buffer != copies[1].buffer)
+
+    let waited = device.waited
+    let image  = expect readback.finish(gpu, first)
+    Swag.require(device.waited == waited + 1)
+    Swag.require(image.width == 32 and image.height == 24)
+    Swag.require(image.pixels[0] == cast(u8, copies[0].ticket.value) and image.pixels.back() == cast(u8, copies[0].ticket.value))
+    Swag.require(not readback.isPending(first) and readback.isPending(second))
+
+    let next = expect readback.finish(gpu, second)
+    Swag.require(next.pixels[0] == cast(u8, copies[1].ticket.value))
+}

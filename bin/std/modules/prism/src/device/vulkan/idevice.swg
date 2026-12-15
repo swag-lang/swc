@@ -926,6 +926,21 @@ impl IDevice for VulkanDevice
 
         return result
     }
+
+    mtd impl copyTargetToBuffer(target: TargetHandle, buffer: BufferHandle, offset: u64)->SubmitTicket fail
+    {
+        let owned = try .target(target)
+        let into  = try .buffer(buffer)
+        let bytes = cast(u64, owned.desc.width) * owned.desc.height * owned.desc.format.bytesPerTexel()
+        if into.kind != .Readback or offset + bytes > into.size
+        {
+            fail Errors.BadParameterError{"the target does not fit in the readback memory of the buffer"}
+        }
+
+        let image = ref owned.colors[0]
+        let value = try .submitImageCopy(image, 0, 0, owned.desc.width, owned.desc.height, image.states[0], into.buffer, offset)
+        return {.Graphics, value}
+    }
 }
 
 impl ITargetTexelReadback for VulkanDevice
@@ -1102,7 +1117,6 @@ internal impl VulkanDevice
 
     mtd readImage(image: *VulkanImage, level, face, width, height: u32, bytes: u64, state: ResourceState, z: u32 = 0)->[*] u8 fail
     {
-        try .flushUploads()
         if .readback.size < bytes
         {
             .vkd.vkDestroyBuffer(.device, .readback.buffer, null)
@@ -1114,26 +1128,36 @@ internal impl VulkanDevice
             .readback = {buffer: raw.buffer, allocation: raw.allocation, size: size}
         }
 
+        let value = try .submitImageCopy(image, level, face, width, height, state, .readback.buffer, 0, z)
+        try .waitQueue(0, value)
+        try .memory.invalidate(.readback.allocation, 0, bytes)
+        .collect(false)
+        return unwrap .readback.allocation.mapped
+    }
+
+    // Copies one level of one face, layer or slice of `image` into `buffer` from byte `offset`,
+    // tightly packed, on the graphics queue after the work submitted before, and returns the point
+    // of its timeline that completes with the copy. The image returns to `state` afterwards.
+    mtd submitImageCopy(image: *VulkanImage, level, face, width, height: u32, state: ResourceState, buffer: VkBuffer, offset: u64, z: u32 = 0)->u64 fail
+    {
+        try .flushUploads()
         let commands = try .beginCommands(ref .queues[0])
         var barriers: Array!{VkImageMemoryBarrier2}
         .transitionImage(ref barriers, image, level, 1, face, 1, .CopySource, .All, false, .Undefined)
         .emitBarriers(commands, barriers.toSlice(), [])
         with var region: VkBufferImageCopy
         {
+            .bufferOffset     = offset
             .imageSubresource = {aspectMask: image.aspect, mipLevel: level, baseArrayLayer: face, layerCount: 1}
             .imageOffset      = {0, 0, cast(s32, z)}
             .imageExtent      = {width, height, 1}
         }
 
-        .vkd.vkCmdCopyImageToBuffer(commands, image.image, .VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, .readback.buffer, 1, ref region)
+        .vkd.vkCmdCopyImageToBuffer(commands, image.image, .VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, buffer, 1, ref region)
         barriers.clear()
         .transitionImage(ref barriers, image, level, 1, face, 1, state == .Undefined ? .ShaderRead : state, .All, false, .Undefined)
         .emitBarriers(commands, barriers.toSlice(), [])
-        let value = try .submitCommands(0, [commands], [])
-        try .waitQueue(0, value)
-        try .memory.invalidate(.readback.allocation, 0, bytes)
-        .collect(false)
-        return unwrap .readback.allocation.mapped
+        return try .submitCommands(0, [commands], [])
     }
 
     // Destroys the objects of a pipeline that was never handed out.

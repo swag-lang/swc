@@ -180,8 +180,10 @@ internal func resetViewCooks(log: *ViewActivityLog)
 //
 // The view's thread runs the task graph of each frame, whose jobs that use the device run on a
 // device thread of the view, a [[Swag.Executor]]. Once a frame is submitted, the device thread
-// reads it back and publishes it while the view's thread takes the next request and starts the
-// jobs of the next frame that do not use the device.
+// copies it into a readback buffer while the view's thread takes the next request and starts the
+// jobs of the next frame that do not use the device. When another request waits, the frame is
+// read and published once the next frame is submitted, so that the next frame records while the
+// GPU still runs this one.
 //
 // A frame draws a [[Prism.RenderWorld]]. By default the view extracts it from its scene and
 // poses it with the players of [[Prism.View.setAnimation]]. A program whose own thread changes
@@ -728,6 +730,13 @@ impl View
 
 private impl View
 {
+    // Reports whether the owner asked for a frame that the view's thread has not taken yet.
+    mtd hasRequest()->bool
+    {
+        Sync.scopedLock(ref .mutex)
+        return .requested
+    }
+
     mtd failStartup(message: #move String)
     {
         Sync.scopedLock(ref .mutex)
@@ -826,14 +835,20 @@ private impl View
             }
         }
 
-        // The device thread runs the device jobs of every frame, then reads the frame back and
-        // publishes it, while this thread takes the next request and starts the jobs of the next
-        // frame that do not use the device. This thread uses the device itself only once the
-        // device thread has published (`presenting`), so the device is used by one thread at a time.
+        // The device thread runs the device jobs of every frame, then copies the frame into a
+        // readback buffer and publishes it once the GPU completes it, while this thread takes the
+        // next request and starts the jobs of the next frame that do not use the device. This
+        // thread uses the device itself only once the device thread is done (`presenting`), so the
+        // device is used by one thread at a time.
         var presenting: Swag.Work
         view.deviceThread.start()
         defer view.deviceThread.close()
         renderer.deviceThread = ref view.deviceThread
+        defer
+        {
+            presenting.wait()
+            published.readback.release(device)
+        }
 
         // A completed shader cook can replace a mask fallback between submissions. Redraw its depth
         // before trusting tiles produced by the previous pipeline.
@@ -1047,6 +1062,16 @@ private impl View
 
             if not requested
             {
+                // No next frame comes to publish the frame whose copy waits: publish it now.
+                if published.waiting
+                {
+                    presenting.wait()
+                    presenting.submit(func|view, profiler, device, ref published|()
+                    {
+                        published.publishWaiting(view, device, profiler)
+                    }, executor: ref view.deviceThread)
+                }
+
                 continue
             }
 
@@ -1127,11 +1152,12 @@ private impl View
                 }
             }
 
-            // The frame's graph has completed: the device thread is idle until the frame is read
-            // back. Capture what the frame publishes before the jobs of the next frame change it.
+            // The frame's graph has completed. Capture what the frame publishes before the jobs of
+            // the next frame change it, once the device thread is done with the frame before.
             staleShadows = view.fallbacks and fallbacksChanged(vulkan, ref swappedPipelines)
             presenting.wait()
-            with ref published
+            let record = published.capture()
+            with record
             {
                 .request = request
                 .players.clear()
@@ -1148,30 +1174,31 @@ private impl View
                 }
             }
 
-            hudState.updateReadings(ref view.hud, ref published.stats, published.failure.isEmpty())
+            hudState.updateReadings(ref view.hud, ref record.stats, record.failure.isEmpty())
             reportViewShaders(activity, shaderCompileCount(device), shaderBase)
-            if not readback
-            {
-                published.publish(view)
-                continue
-            }
 
-            // The device thread reads the frame back while this thread starts the next frame.
-            let source = target
-            presenting.submit(func|view, profiler, device, source, ref published|()
+            // The device thread publishes the frame before, whose copy the GPU has had the time of
+            // this frame to complete, then copies this frame into a readback buffer. With another
+            // request waiting, this frame is published at the end of the next one, which records
+            // while the GPU still runs this one; otherwise as soon as the GPU completes it.
+            let waitForNext = readback and view.hasRequest()
+            let source      = target
+            presenting.submit(func|view, profiler, device, source, readback, waitForNext, ref published|()
             {
-                let reading = profiler.beginWait("readback")
-                catch
+                published.publishWaiting(view, device, profiler)
+                if readback
                 {
-                    published.frame = try device.readTarget(source)
-                } as error
+                    published.startReadback(view, device, source)
+                }
+                else
                 {
-                    published.failure          = Format.toString("cannot render the scene: %", Errors.message(error))
-                    published.drawnMeshRegions = 0
+                    published.publishCurrent(view)
                 }
 
-                profiler.endJob(reading)
-                published.publish(view)
+                if not waitForNext
+                {
+                    published.publishWaiting(view, device, profiler)
+                }
             }, executor: ref view.deviceThread)
         }
     }
@@ -1187,14 +1214,10 @@ private func fallbacksChanged(vulkan: *VulkanDevice, swapped: *u32)->bool
     return changed
 }
 
-// What the thread of a [[Prism.View]] publishes after each frame, and the frames it keeps for
-// picks.
-#[Swag.NoCopy]
-private struct ViewPublisher
+// What one frame of a [[Prism.View]] publishes.
+private struct ViewFrameRecord
 {
-    recent:           [3] RenderedViewFrame
-    latest:           u32
-    request:          FrameRequest     // The frame being published.
+    request:          FrameRequest
     players:          Array!{AnimationPlayer}
     frame:            Pixel.Image
     picking:          PickingBuffer
@@ -1204,15 +1227,85 @@ private struct ViewPublisher
     worldHandoffs:    u64
     stats:            FrameStats
     hasStats:         bool
+    readback:         u32     // Slot of the publisher's readback that holds the frame's copy.
+}
+
+// What the thread of a [[Prism.View]] publishes after each frame, and the frames it keeps for
+// picks.
+//
+// The view's thread captures each frame into one of two records, and the device thread publishes
+// them in order. The record of a frame read back without waiting stays until its copy is read,
+// while the view's thread captures the next frame into the other record.
+#[Swag.NoCopy]
+private struct ViewPublisher
+{
+    recent:   [3] RenderedViewFrame
+    latest:   u32
+    frames:   [2] ViewFrameRecord
+    current:  u32     // Record of the frame captured last.
+    waiting:  u32     // One more than the record whose copy waits to be read and published; zero for none.
+    readback: TargetReadback
 }
 
 private impl ViewPublisher
 {
-    // Hands the frame to the owner of `view`, and keeps its request and pose for picks.
-    mtd publish(view: *View)
+    // Returns the record of the next frame. The frame of that record has been published.
+    mtd capture()->*ViewFrameRecord
+    {
+        .current = (.current + 1) % cast(u32, .frames.count)
+        Swag.assert(.waiting != .current + 1, "a frame record is captured before its frame was published")
+        return ref .frames[.current]
+    }
+
+    // Copies the frame captured last from `target` into a readback buffer, to be read and
+    // published later by [[ViewPublisher.publishWaiting]]. A failed copy publishes the failure.
+    mtd startReadback(view: *View, device: IDevice, target: TargetHandle)
+    {
+        let record = ref .frames[.current]
+        catch
+        {
+            record.readback = try .readback.begin(device, target)
+            .waiting        = .current + 1
+        } as error
+        {
+            record.failure          = Format.toString("cannot render the scene: %", Errors.message(error))
+            record.drawnMeshRegions = 0
+            .publish(view, record)
+        }
+    }
+
+    // Publishes the frame captured last, which reads nothing back.
+    mtd publishCurrent(view: *View) => .publish(view, ref .frames[.current])
+
+    // Reads the frame whose copy waits, once the GPU completes it, and publishes it.
+    mtd publishWaiting(view: *View, device: IDevice, profiler: *FrameProfiler)
+    {
+        if not .waiting
+        {
+            return
+        }
+
+        let record = ref .frames[.waiting - 1]
+        .waiting = 0
+        let reading = profiler.beginWait("readback")
+        catch
+        {
+            record.frame = try .readback.finish(device, record.readback)
+        } as error
+        {
+            record.failure          = Format.toString("cannot render the scene: %", Errors.message(error))
+            record.drawnMeshRegions = 0
+        }
+
+        profiler.endJob(reading)
+        .publish(view, record)
+    }
+
+    // Hands the frame of `record` to the owner of `view`, and keeps its request and pose for picks.
+    mtd publish(view: *View, record: *ViewFrameRecord)
     {
         Sync.scopedLock(ref view.mutex)
-        if .failure.isEmpty()
+        if record.failure.isEmpty()
         {
             // Keep the presented pose and the two newest submissions independently.
             var oldest = Swag.U64.Max
@@ -1227,36 +1320,36 @@ private impl ViewPublisher
             }
 
             let rendered = ref .recent[.latest]
-            rendered.request = .request
+            rendered.request = record.request
             rendered.players.clear()
-            rendered.players.add(.players.toSlice())
+            rendered.players.add(record.players.toSlice())
         }
 
-        if .sharedFrame.slot
+        if record.sharedFrame.slot
         {
             if view.sharedFrames
             {
-                view.sharedBusy[.sharedFrame.slot - 1] = true
-                view.sharedFrame = .sharedFrame
+                view.sharedBusy[record.sharedFrame.slot - 1] = true
+                view.sharedFrame = record.sharedFrame
             }
             else
             {
-                .sharedFrame.image.close()
+                record.sharedFrame.image.close()
             }
 
-            .sharedFrame = {}
+            record.sharedFrame = {}
         }
 
-        view.frame            = #move .frame
-        view.picking          = #move .picking
-        view.frameSerial      = .request.serial
+        view.frame            = #move record.frame
+        view.picking          = #move record.picking
+        view.frameSerial      = record.request.serial
         view.framePending     = true
-        view.failure          = #move .failure
-        view.drawnMeshRegions = .drawnMeshRegions
-        view.worldHandoffs    = .worldHandoffs
-        if .hasStats
+        view.failure          = #move record.failure
+        view.drawnMeshRegions = record.drawnMeshRegions
+        view.worldHandoffs    = record.worldHandoffs
+        if record.hasStats
         {
-            view.stats.copyFrom(ref .stats)
+            view.stats.copyFrom(ref record.stats)
         }
 
         view.ready.signal()

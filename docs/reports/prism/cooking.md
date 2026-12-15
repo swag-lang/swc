@@ -98,3 +98,12 @@ pack reads and graphics pipeline creation are outside the measurement.
   the sort and its scratch buffer. Median reduction time over seven runs
   fell from 125.24 to 110.89 ms. The 240,000 output indices retained hash
   `5197364616499257773`. The curved waves case retained all three hashes.
+
+## Curved mesh sorting
+
+- On the 320,000-triangle waves, counting all four error bytes together
+  cut the median time inside the classic simplifier's key sort from 41.97
+  to 37.21 ms (six instrumented runs per version, meshes above 50,000
+  positions). This measures the sort alone. The topology and pack hashes
+  stayed unchanged. The sphere test verifies strict key ordering again
+  after the first collapse shortens the candidate list.

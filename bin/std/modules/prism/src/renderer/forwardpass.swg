@@ -204,6 +204,19 @@ struct Vertex
     tangent:  Vector4     // Zero when the primitive has no texture coordinates.
 }
 
+// The draws of the frame whose passes record, as the renderer hands them to its passes once their
+// declaration has completed: the renderer's own lists may then take the next frame while the
+// passes record from these.
+internal struct FrameDraws
+{
+    items:           [..] const DrawItem = []
+    pipelines:       [..] const DrawPipelines = []     // Pipelines of each of `items`.
+    keys:            [..] const u64 = []               // Opaque draws, sorted.
+    transparentKeys: [..] const u64 = []               // Transparent draws, sorted.
+    constants:       ForwardConstants             // The tables the draws read.
+    drawSlots:       u32                          // Entry of the frame's draw slot table, or zero.
+}
+
 // Records the draws listed in `keys` with the pipeline each draw has for one pass.
 //
 // The draws arrive sorted so that the pass binds a pipeline and a vertex buffer only when it
@@ -214,16 +227,18 @@ struct Vertex
 // With a position, consecutive draws that differ only by their instance become one instanced
 // draw that reads its instances and deformation ranges from the table. A G-buffer draw, which
 // reads the previous transform of its instance at its position, stays single. Every draw pushes
-// `frameRecord`, the buffer table entry of the pass's [[FrameRecord]].
+// `frameRecord`, the buffer table entry of the pass's [[FrameRecord]]. The keys index the draws
+// the renderer handed to the passes that record ([[Renderer.recordedDraws]]).
 func recordDraws(renderer: *const Renderer, world: *const RenderWorld, keys: [..] const u64, pass: ShadingPass, commands: *CommandList, frameRecord: u32, slots: u32 = DrawSlotTable.None)
 {
-    let merges     = slots != DrawSlotTable.None and renderer.drawSlots.entry and pass != .GBuffer
+    let draws      = ref renderer.recordedDraws
+    let merges     = slots != DrawSlotTable.None and draws.drawSlots and pass != .GBuffer
     var skipped    = 0_u64
     let pipelines  = pass == .Shadow and renderer.activeView.isValid() ? ref renderer.viewState.shadowPipelines : ref renderer.pipelines
     var pipeline   = Swag.U32.Max
     var primitive  = Swag.U32.Max
     var boundLevel = NoLevel
-    var constants  = renderer.forwardConstants()
+    var constants  = draws.constants
     constants.frameRecord = frameRecord
     for key, position in keys
     {
@@ -234,9 +249,9 @@ func recordDraws(renderer: *const Renderer, world: *const RenderWorld, keys: [..
         }
 
         let index     = key & Renderer.DrawIndexMask
-        let item      = renderer.drawItems[index]
+        let item      = draws.items[index]
         let gpu       = ref renderer.primitives[item.primitive]
-        let state     = renderer.drawPipelines[index]
+        let state     = draws.pipelines[index]
         let depthOnly = pass == .Depth or pass == .Shadow or pass == .ShadowFilter or pass == .TransmissionDepth
         var drawn     = depthOnly ? state.depth : state.shading
         switch pass
@@ -280,9 +295,9 @@ func recordDraws(renderer: *const Renderer, world: *const RenderWorld, keys: [..
         }
 
         let deformed = pipelines.key(drawn).has(ShaderKey.DeformedBit)
-        let run      = merges ? sameDraws(renderer, keys, position, item.primitive, state) : 1
+        let run      = merges ? sameDraws(draws, keys, position, item.primitive, state) : 1
         constants.drawIndex     = run > 1 ? slots + cast(u32, position) : item.instance
-        constants.drawSlots     = run > 1 ? renderer.drawSlots.entry : 0
+        constants.drawSlots     = run > 1 ? draws.drawSlots : 0
         constants.materialIndex = gpu.material
         constants.levelFade     = state.fade
         constants.casterOffset  = state.casterOffset
@@ -305,14 +320,14 @@ func recordDraws(renderer: *const Renderer, world: *const RenderWorld, keys: [..
 // Returns how many draws from `keys[first]` on draw `primitive` with the same state, so that
 // they differ only by their instance. Every pipeline of the state must match: the pass reads one
 // of them.
-func sameDraws(renderer: *const Renderer, keys: [..] const u64, first: u64, primitive: u32, state: DrawPipelines)->u32
+func sameDraws(draws: *const FrameDraws, keys: [..] const u64, first: u64, primitive: u32, state: DrawPipelines)->u32
 {
     var next = first + 1
     while next < keys.count
     {
         let index = keys[next] & Renderer.DrawIndexMask
-        let other = renderer.drawPipelines[index]
-        if renderer.drawItems[index].primitive != primitive or
+        let other = draws.pipelines[index]
+        if draws.items[index].primitive != primitive or
            other.level != state.level or
            other.fade != state.fade or
            other.casterOffset != state.casterOffset or
@@ -358,7 +373,7 @@ impl IRenderPass for DepthPrepass
     {
         commands.beginPass(graph.target(.color), {0, 0, 0, 0})
         let record = graph.writeRecord(commands, .frame)
-        recordDraws(.renderer, .world, .renderer.drawKeys.toSlice()[items.first until items.first + items.count], .Depth, commands, record, items.first)
+        recordDraws(.renderer, .world, .renderer.recordedDraws.keys[items.first until items.first + items.count], .Depth, commands, record, items.first)
         commands.endPass()
     }
 }
@@ -424,7 +439,7 @@ impl IRenderPass for ForwardPass
         commands.resumePass(graph.target(.color))
         let record = graph.writeRecord(commands, frame)
 
-        let keys  = renderer.drawKeys.toSlice()
+        let keys  = renderer.recordedDraws.keys
         let end   = items.first + items.count
         let draws = cast(u32, keys.count)
         recordDraws(renderer, .world, keys[Math.min(items.first, draws) until Math.min(end, draws)], .Opaque, commands, record, Math.min(items.first, draws))
@@ -433,7 +448,7 @@ impl IRenderPass for ForwardPass
         // the draws.
         if end > draws
         {
-            var constants = renderer.forwardConstants()
+            var constants = renderer.recordedDraws.constants
             constants.frameRecord = record
             commands.setPipeline(renderer.backgroundPipeline)
             commands.setPushConstants(constants)

@@ -169,20 +169,20 @@ func render(device: *RecordingDevice, renderer: *Renderer, scene: *const Scene)
     let instance = first.instanceOf(0)
     let initial  = first.transforms[instance.slot]
     expect renderer.render(ref first, camera, target, {})
-    requireMatrix(renderer.drawRecords[instance.slot].model, initial, 0)
+    requireMatrix(renderer.drawTable().records[instance.slot].model, initial, 0)
 
     var second = first
     let moved  = Matrix4x4.createTranslation({1, 2, 3})
     second.setTransform(instance, moved)
     expect renderer.render(ref second, camera, target, {})
-    requireMatrix(renderer.drawRecords[instance.slot].model, moved, 0)
+    requireMatrix(renderer.drawTable().records[instance.slot].model, moved, 0)
     expect renderer.render(ref first, camera, target, {})
-    requireMatrix(renderer.drawRecords[instance.slot].model, initial, 0)
+    requireMatrix(renderer.drawTable().records[instance.slot].model, initial, 0)
 
     scene.nodes[0].translation = {4, 5, 6}
     discard first.refresh(ref scene, [0])
     expect renderer.render(ref first, camera, target, {})
-    requireMatrix(renderer.drawRecords[instance.slot].model, Matrix4x4.createTranslation({4, 5, 6}), 0)
+    requireMatrix(renderer.drawTable().records[instance.slot].model, Matrix4x4.createTranslation({4, 5, 6}), 0)
 }
 
 // Each image gets one texture per role materials read it in, sRGB for colors and linear for
@@ -521,8 +521,8 @@ func render(device: *RecordingDevice, renderer: *Renderer, scene: *const Scene)
     var camera: OrbitCamera
     camera.fit(scene.bounds())
     expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
-    let previous      = renderer.drawTable.buffer
-    let previousCount = renderer.drawTable.count
+    let previous      = renderer.drawTable().buffer.buffer
+    let previousCount = renderer.drawTable().buffer.count
     Swag.require(previous.isValid())
 
     discard world.add(0, Matrix4x4.createTranslation({0.125, 0, 0}))
@@ -530,11 +530,11 @@ func render(device: *RecordingDevice, renderer: *Renderer, scene: *const Scene)
     var error: Swag.Error
     discard catch renderer.render(ref world, camera, target, {0, 0, 0, 1}) into error
     Swag.require(Errors.message(error.value()) == "the recording device is out of buffers")
-    Swag.require(renderer.drawTable.buffer == previous and renderer.drawTable.count == previousCount)
+    Swag.require(renderer.drawTable().buffer.buffer == previous and renderer.drawTable().buffer.count == previousCount)
 
     device.bufferQuota = Swag.U32.Max
     expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
-    Swag.require(renderer.drawTable.buffer.isValid() and renderer.drawTable.count == 2 * #sizeof(DrawRecord) / #sizeof(Vector4))
+    Swag.require(renderer.drawTable().buffer.buffer.isValid() and renderer.drawTable().buffer.count == 2 * #sizeof(DrawRecord) / #sizeof(Vector4))
 }
 
 // The exposure reaches the forward pass, which stores pre-exposed radiance, and the tone mapper
@@ -738,14 +738,17 @@ func passTarget(pass: RecordedSubmission)->TargetHandle
         }
     }
 
-    Swag.require(renderer.drawKeys.count == 4097 and renderer.transparentKeys.count == 4097)
-    requireSorted(renderer.drawKeys.toSlice())
-    requireSorted(renderer.transparentKeys.toSlice())
+    // The lists as the passes recorded them, held by the frame's slot.
+    let draws = ref renderer.recordedDraws
+    Swag.require(draws.keys.count == 4097 and draws.transparentKeys.count == 4097)
+    requireSorted(draws.keys)
+    requireSorted(draws.transparentKeys)
 
     var casters = 0_u64
+    let held    = ref renderer.frameSlots[renderer.frameSlot]
     for index in renderer.shadows.viewCount
     {
-        let keys = renderer.shadows.views[index].keys.toSlice()
+        let keys = held.shadowKeys[index * 2].toSlice()
         requireSorted(keys)
         casters += keys.count
     }
@@ -1199,6 +1202,205 @@ func renderFrames(scene: *const Scene, deviceThread: maybe *Swag.Executor, devic
     {
         Swag.require(draw.indexCount == expected[index].indexCount and draw.constants.drawIndex == expected[index].constants.drawIndex)
     }
+}
+
+// An overlay whose draw, in the frame it holds, waits while it records until the preparation of
+// the next frame has placed that frame's camera, and remembers whether it saw it.
+struct HoldingOverlay
+{
+    renderer:   *const Renderer
+    eye:        Vector3     // The eye of the frame after the one held.
+    hold:       u32         // One more than the index of the frame held.
+    declared:   u32
+    overlapped: bool
+}
+
+impl IRenderOverlay for HoldingOverlay
+{
+    mtd impl declare(_: IDevice, _: *const OverlayContext, graph: *OverlayGraph) fail
+    {
+        .declared += 1
+        if .declared == .hold
+        {
+            discard graph.addDraw("hold", me)
+        }
+    }
+
+    mtd impl release(_: IDevice) {}
+}
+
+impl IOverlayRecorder for HoldingOverlay
+{
+    mtd impl record(_: *CommandList)
+    {
+        var waiting: Time.Stopwatch
+        waiting.restart()
+        while (.renderer.lodEye - .eye).length() > 1e-4 and waiting.elapsedMilliseconds() < 10000
+        {
+            Threading.Thread.yield()
+        }
+
+        .overlapped = (.renderer.lodEye - .eye).length() <= 1e-4
+    }
+}
+
+// Returns the buffers of the draw tables the draws of `submissions` read, in order, each run of
+// draws reading the same table once.
+func drawTablesOf(device: RecordingDevice, submissions: [..] const RecordedSubmission)->Array!{u32}
+{
+    var result: #returntype
+    for submission in submissions
+    {
+        for draw in drawsOf(submission)
+        {
+            let table = entryId(device, .Buffer, draw.constants.drawTable)
+            if result.isEmpty() or result.back() != table
+            {
+                result.add(table)
+            }
+        }
+    }
+
+    return result
+}
+
+// While the passes of a frame record, the next frame with the same settings prepares its draws,
+// lights and shadows and writes its own draw table: the passes read the lists and the table of
+// their frame, held apart from those the next frame writes, and the frames draw what frames drawn
+// one after the other draw.
+#test
+{
+    let scene = shadowedScene()
+    var direct:     RecordingDevice
+    var directJobs: Array!{JobThread}
+    renderFrames(ref scene, null, ref direct, ref directJobs)
+
+    var executor: Swag.Executor
+    executor.start()
+    defer executor.close()
+
+    var device: RecordingDevice
+    let gpu: IDevice = ref device
+    var renderer = expect Renderer.create(gpu, {cook: {enabled: false}})
+    renderer.deviceThread = ref executor
+    renderer.settings.screenSpace.enabled = false
+    expect renderer.upload(ref scene)
+    var world: RenderWorld
+    world.extract(ref scene)
+    let target = expect gpu.createTarget({width: 32, height: 24})
+    defer gpu.destroyTarget(target)
+
+    var cameras: [3] OrbitCamera
+    cameras[0].fit(scene.bounds())
+    for index in 1 until 3
+    {
+        cameras[index] = cameras[index - 1]
+        cameras[index].yaw += Angle.fromDegrees(10)
+    }
+
+    // The passes of frame one wait for the preparation of frame two.
+    var overlay = HoldingOverlay{renderer: ref renderer, eye: cameras[2].position(), hold: 2}
+    let overlays: [1] IRenderOverlay = [ref overlay]
+    let first   = device.submissions.count
+    let prepare = func(_: Threading.TaskJob) fail {}
+    let completed: func||(string) = func(failure: string) { Swag.require(failure == "", failure) }
+    for frame in 3
+    {
+        expect renderer.renderPrepared(ref world, prepare, {camera: cameras[frame], target: target, settings: renderer.settings,
+                                                            background: {0, 0, 0, 1}, overlays: overlays}, completed)
+    }
+
+    renderer.finishFrames()
+    Swag.require(overlay.overlapped)
+    Swag.require(renderer.frameSlots[0].early and renderer.frameSlots[1].early)
+
+    // Each frame drew from the draw table it wrote, the two frames in flight from different ones.
+    let tables = renderer.drawTables[0].buffer.buffer.id
+    let other  = renderer.drawTables[1].buffer.buffer.id
+    Swag.require(tables != 0 and other != 0 and tables != other)
+    let frames = drawTablesOf(device, device.submissions.toSlice()[first until device.submissions.count])
+    Swag.require(frames.count == 3 and frames[0] == tables and frames[1] == other and frames[2] == tables)
+
+    // The lists the passes of the last two frames recorded are held by their slots.
+    Swag.require(renderer.frameSlots[0].keys.toSlice().buffer != renderer.frameSlots[1].keys.toSlice().buffer)
+
+    let draws    = drawsOf(device.lastPassInto(.Rgba16Float))
+    let expected = drawsOf(direct.lastPassInto(.Rgba16Float))
+    Swag.require(draws.count != 0 and draws.count == expected.count)
+    for draw, index in draws
+    {
+        Swag.require(draw.indexCount == expected[index].indexCount and draw.constants.drawIndex == expected[index].constants.drawIndex)
+    }
+}
+
+// A frame whose settings differ from the frame before's prepares once that frame has completed,
+// into the draw table the frame before wrote.
+#test
+{
+    let scene = shadowedScene()
+    var executor: Swag.Executor
+    executor.start()
+    defer executor.close()
+
+    var device: RecordingDevice
+    let gpu: IDevice = ref device
+    var renderer = expect Renderer.create(gpu, {cook: {enabled: false}})
+    renderer.deviceThread = ref executor
+    renderer.settings.screenSpace.enabled = false
+    expect renderer.upload(ref scene)
+    var world: RenderWorld
+    world.extract(ref scene)
+    let target = expect gpu.createTarget({width: 32, height: 24})
+    defer gpu.destroyTarget(target)
+    var camera: OrbitCamera
+    camera.fit(scene.bounds())
+
+    let prepare = func(_: Threading.TaskJob) fail {}
+    var settings = renderer.settings
+    for frame in 2
+    {
+        settings.exposure.scale = frame ? 0.5 : 1
+        expect renderer.renderPrepared(ref world, prepare, {camera: camera, target: target, settings: settings, background: {0, 0, 0, 1}}, func(_: string) {})
+    }
+
+    renderer.finishFrames()
+    let last = ref renderer.frameSlots[renderer.frameSlot]
+    Swag.require(not last.early and last.table == 0 and renderer.drawTableSlot == 0)
+    Swag.require(not renderer.drawTables[1].buffer.buffer.isValid())
+}
+
+// A frame that goes on while the next one prepares bakes the studio environment of a renderer
+// that has none, without the sun, from its own jobs, which wait for no frame.
+#test
+{
+    let scene = shadowedScene()
+    var executor: Swag.Executor
+    executor.start()
+    defer executor.close()
+
+    var device: RecordingDevice
+    let gpu: IDevice = ref device
+    var renderer = expect Renderer.create(gpu, {cook: {enabled: false}})
+    renderer.deviceThread = ref executor
+    renderer.settings.screenSpace.enabled = false
+    renderer.settings.solarSky.enabled    = false
+    expect renderer.upload(ref scene)
+    var world: RenderWorld
+    world.extract(ref scene)
+    let target = expect gpu.createTarget({width: 32, height: 24})
+    defer gpu.destroyTarget(target)
+    var camera: OrbitCamera
+    camera.fit(scene.bounds())
+
+    let prepare   = func(_: Threading.TaskJob) fail {}
+    let completed: func||(string) = func(failure: string) { Swag.require(failure == "", failure) }
+    for 2
+    {
+        expect renderer.renderPrepared(ref world, prepare, {camera: camera, target: target, settings: renderer.settings, background: {0, 0, 0, 1}}, completed)
+    }
+
+    renderer.finishFrames()
+    Swag.require(renderer.environment != null and renderer.frameEnvironment == renderer.environment)
 }
 
 // A frame read back without waiting leaves the GPU running it while the next frame records: the

@@ -134,8 +134,8 @@ func requireMirror(mirror, source: *const RenderWorld)
         expect renderer.uploadDrawTable(world)
         if frame
         {
-            Swag.require(renderer.drawChanges.count != 0)
-            for changed in renderer.drawChanges
+            Swag.require(renderer.drawTable().changes.count != 0)
+            for changed in renderer.drawTable().changes
             {
                 Swag.require(changed == moved.slot)
             }
@@ -143,7 +143,7 @@ func requireMirror(mirror, source: *const RenderWorld)
 
         for index in world.slotCount()
         {
-            requireMatrix(renderer.drawRecords[index].model, world.transforms[index], 0)
+            requireMatrix(renderer.drawTable().records[index].model, world.transforms[index], 0)
         }
     }
 }
@@ -272,7 +272,7 @@ func changeWorld(thread: *const Threading.Thread)
         requireMirror(ref mirror, ref run.source)
         for slot in mirror.slotCount()
         {
-            requireMatrix(renderer.drawRecords[slot].model, mirror.transforms[slot], 0)
+            requireMatrix(renderer.drawTable().records[slot].model, mirror.transforms[slot], 0)
         }
     }
 

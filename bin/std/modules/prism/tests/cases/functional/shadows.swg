@@ -348,9 +348,9 @@ func originTexel(grid: *const LightGrid, index: u32)->Vector2
     expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
     Swag.require(renderer.shadowTriangles > 0 and renderer.pipelines.count() == count)
     var checked = false
-    for key, index in renderer.pipelines.keys where key.pass() == .Shadow
+    for index in cast(u32, renderer.pipelines.count()) where renderer.pipelines.key(index).pass() == .Shadow
     {
-        let pipeline = device.pipeline(renderer.pipelines.handle(cast(u32, index)).id)
+        let pipeline = device.pipeline(renderer.pipelines.handle(index).id)
         Swag.require(pipeline.depthBias == 3 and pipeline.slopeBias == 0.5)
         checked = true
     }

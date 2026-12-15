@@ -43,7 +43,7 @@ impl IRenderPass for GBufferPass
         frame.previousDraws = [.renderer.previousDraws.descriptor.index, 0, 0, 0]
         commands.beginPass(graph.target(.gbuffer), {0, 0, 0, 0})
         let record = graph.writeRecord(commands, frame)
-        recordDraws(.renderer, .world, .renderer.drawKeys.toSlice()[items.first until items.first + items.count], .GBuffer, commands, record, items.first)
+        recordDraws(.renderer, .world, .renderer.recordedDraws.keys[items.first until items.first + items.count], .GBuffer, commands, record, items.first)
         commands.endPass()
     }
 }

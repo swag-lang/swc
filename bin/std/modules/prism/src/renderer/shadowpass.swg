@@ -11,29 +11,33 @@ using Core, Core.Math
 // pipelines of [[ShadingPass.Shadow]] through `recordDraws`: depth only, both faces, the depth
 // bias of [[Prism.ShadowSettings]], masked materials tested against their cutoff, and skinned or
 // morphed instances deformed as the camera sees them.
+//
+// The pass takes the casters of its view when it is declared, so that the preparation of the
+// next frame may plan and cull the shadow views again while it records.
 struct ShadowPass
 {
     renderer: *const Renderer
     world:    *const RenderWorld
-    view:     *const ShadowView
-    frame:    FrameRecord       // Constants of the frame, the view's transform in place of the camera's.
-    atlas:    GraphResource     // Shadow atlas it draws into.
+    keys:     [..] const u64     // The casters of the view, sorted.
+    slots:    u32                // Position of `keys` in the frame's draw slot table.
+    tile:     AtlasTile          // Tile of the view in the atlas.
+    frame:    FrameRecord        // Constants of the frame, the view's transform in place of the camera's.
+    atlas:    GraphResource      // Shadow atlas it draws into.
 }
 
 impl ShadowPass
 {
     // Returns the items of the pass: its casters.
-    mtd const itemCount()->u32 => cast(u32, .view.keys.count)
+    mtd const itemCount()->u32 => cast(u32, .keys.count)
 }
 
 impl IRenderPass for ShadowPass
 {
     mtd impl record(graph: *const RenderGraph, commands: *CommandList, items: GraphItems)
     {
-        let tile = .view.tile
-        commands.beginDepthPass({graph.texture(.atlas)}, {tile.x, tile.y, tile.size, tile.size})
+        commands.beginDepthPass({graph.texture(.atlas)}, {.tile.x, .tile.y, .tile.size, .tile.size})
         let record = graph.writeRecord(commands, .frame)
-        recordDraws(.renderer, .world, .view.keys.toSlice()[items.first until items.first + items.count], .Shadow, commands, record, .view.keySlots + items.first)
+        recordDraws(.renderer, .world, .keys[items.first until items.first + items.count], .Shadow, commands, record, .slots + items.first)
         commands.endPass()
     }
 }
@@ -44,7 +48,8 @@ struct ShadowFilterPass
 {
     renderer: *const Renderer
     world:    *const RenderWorld
-    view:     *const ShadowView
+    keys:     [..] const u64     // The thin casters of the view, sorted.
+    slots:    u32                // Position of `keys` in the frame's draw slot table.
     frame:    FrameRecord
     target:   GraphResource
 }
@@ -55,7 +60,7 @@ impl IRenderPass for ShadowFilterPass
     {
         commands.beginPass(graph.target(.target), {})
         let record = graph.writeRecord(commands, .frame)
-        recordDraws(.renderer, .world, .view.filterKeys.toSlice()[items.first until items.first + items.count], .ShadowFilter, commands, record, .view.filterSlots + items.first)
+        recordDraws(.renderer, .world, .keys[items.first until items.first + items.count], .ShadowFilter, commands, record, .slots + items.first)
         commands.endPass()
     }
 }

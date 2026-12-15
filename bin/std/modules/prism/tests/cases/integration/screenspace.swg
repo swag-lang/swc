@@ -917,6 +917,14 @@ func checkTransparentMotion(gpu: Prism.IDevice, scale: f32, leaves: bool = false
             if variant == 0
             {
                 x = 0.2
+
+                // The bars the moving box uncovers hold the frames since it left. The thin-feature
+                // locks let still bars average the whole jitter sequence, so the reference starts
+                // its history where the box starts to move.
+                if frame == 12 and scale >= 1 and not leaves
+                {
+                    renderer.temporal.finished = false
+                }
             }
 
             if leaves
@@ -944,7 +952,12 @@ func checkTransparentMotion(gpu: Prism.IDevice, scale: f32, leaves: bool = false
     Console.printf("transparent box at scale %: where it rested % against %, % with the mask; where it is % against %, % with the mask\n", scale, trail[1], trail[0], trail[2], box[1], box[0], box[2])
     Swag.require(trail[0] > 0.3, "the bars show where the box rested")
     Swag.require(trail[1] < trail[0] * 0.95, "without the mask, the box leaves a trail")
-    Swag.require(Math.abs(trail[2] - trail[0]) <= trail[0] * 0.03, "with the mask, no trail where the box rested")
+    // A trail darkens where the box rested. Where the box moves on, the mask still edges the
+    // uncovered bars for a frame and keeps their locks off, so those bars may average a few
+    // phases of the jitter fewer than the reference, which can only show them brighter.
+    let below = trail[0] - trail[2]
+    let apart = scale >= 1 and not leaves ? 0.08 : 0.03
+    Swag.require(below <= trail[0] * 0.03 and Math.abs(below) <= trail[0] * apart, "with the mask, no trail where the box rested")
     if not leaves
     {
         Swag.require(Math.abs(box[2] - box[0]) <= box[0] * 0.1, "the box shows where it is")

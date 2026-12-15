@@ -994,28 +994,7 @@ internal impl LightGrid
     // Records the passes that fill the cluster table and the light index list of the uploaded
     // light data from the inputs of the last build, made with `onGpu`. The light data is in the
     // `ShaderWrite` state, and stays in it.
-    mtd const recordClusters(commands: *CommandList)
-    {
-        let clusters  = .tilesX * .tilesY * Slices
-        let groups    = (clusters + ClusterGroup - 1) / ClusterGroup
-        let data      = .descriptor.index
-        let constants = LightClusterConstants{data, cast(u32, .buildFirst), cast(u32, .bounds.count), 0}
-        var barrier   = Barrier.ofBuffer(.buffer, .ShaderWrite, .ShaderWrite)
-        barrier.beforeStages = .Compute
-        barrier.afterStages  = .Compute
-
-        commands.setPipeline(.clusterPipelines[0])
-        commands.setPushConstants(constants)
-        commands.dispatch(groups)
-        commands.barrier(barrier)
-        commands.setPipeline(.clusterPipelines[1])
-        commands.setPushConstants(constants)
-        commands.dispatch(1)
-        commands.barrier(barrier)
-        commands.setPipeline(.clusterPipelines[2])
-        commands.setPushConstants(constants)
-        commands.dispatch(groups)
-    }
+    mtd const recordClusters(commands: *CommandList) => LightClusterPass.of(me).recordClusters(commands)
 
     // Packs the inputs of the GPU build from the clipped slices, as `shaders/lightclusters.comp`
     // reads them, and the most light indices its lists can take: every tile of every rectangle.
@@ -1122,16 +1101,51 @@ internal impl LightGrid
 
 // The compute pass of a frame that lists the lights of each cluster on the GPU, before the passes
 // that read them.
+//
+// It takes what it dispatches from the grid when it is declared, so that the grid may build the
+// lights of the next frame while the pass records.
 internal struct LightClusterPass
 {
-    grid: *const LightGrid
-    data: GraphResource     // The light data, imported.
+    data:      GraphResource     // The light data, imported.
+    buffer:    BufferHandle
+    groups:    u32
+    constants: LightClusterConstants
+    pipelines: [3] PipelineHandle
+}
+
+internal impl LightClusterPass
+{
+    // Returns the pass that lists the lights of the last build of `grid` on the GPU.
+    func of(grid: *const LightGrid)->LightClusterPass
+    {
+        return {buffer: grid.buffer,
+                groups: (grid.tilesX * grid.tilesY * LightGrid.Slices + LightGrid.ClusterGroup - 1) / LightGrid.ClusterGroup,
+                constants: {grid.descriptor.index, cast(u32, grid.buildFirst), cast(u32, grid.bounds.count), 0},
+                pipelines: grid.clusterPipelines}
+    }
+
+    // Records the dispatches that count, place and list the lights of each cluster.
+    mtd const recordClusters(commands: *CommandList)
+    {
+        var barrier = Barrier.ofBuffer(.buffer, .ShaderWrite, .ShaderWrite)
+        barrier.beforeStages = .Compute
+        barrier.afterStages  = .Compute
+
+        commands.setPipeline(.pipelines[0])
+        commands.setPushConstants(.constants)
+        commands.dispatch(.groups)
+        commands.barrier(barrier)
+        commands.setPipeline(.pipelines[1])
+        commands.setPushConstants(.constants)
+        commands.dispatch(1)
+        commands.barrier(barrier)
+        commands.setPipeline(.pipelines[2])
+        commands.setPushConstants(.constants)
+        commands.dispatch(.groups)
+    }
 }
 
 internal impl IRenderPass for LightClusterPass
 {
-    mtd impl record(_: *const RenderGraph, commands: *CommandList, _: GraphItems)
-    {
-        .grid.recordClusters(commands)
-    }
+    mtd impl record(_: *const RenderGraph, commands: *CommandList, _: GraphItems) => .recordClusters(commands)
 }

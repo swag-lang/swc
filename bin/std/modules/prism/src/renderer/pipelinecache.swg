@@ -222,18 +222,42 @@ impl ShaderKey
 //
 // The cache hands out the dense indices carried by draw sort keys. A handle keeps its index
 // while cooking and after its native pipeline becomes available.
+//
+// Handles and keys live in blocks that never move, so the jobs that record a frame read the
+// pipelines its draws name while the preparation of the next frame adds others on the device
+// thread. Only the thread that adds pipelines looks keys up.
 #[Swag.NoCopy]
 struct PipelineCache
 {
-    indices:   HashTable!{u64, u32}     // Index of each key in `pipelines`.
-    pipelines: Array!{PipelineHandle}
-    keys:      Array!{ShaderKey}
+    indices: HashTable!{u64, u32}                          // Index of each key.
+    blocks:  [PipelineCache.MaxBlocks] maybe *PipelineBlock     // Handles and keys by index.
+    used:    u32                                             // Pipelines added.
+}
+
+// One block of a [[PipelineCache]].
+struct PipelineBlock
+{
+    handles: [PipelineCache.BlockSize] PipelineHandle
+    keys:    [PipelineCache.BlockSize] ShaderKey
 }
 
 impl PipelineCache
 {
     // Returned by [[PipelineCache.find]] for a key that has no pipeline yet.
     const Missing = Swag.U32.Max
+
+    // Pipelines a block holds, and blocks of a cache: as many pipelines as the pipeline field of
+    // a draw sort key names.
+    const BlockSize = 256_u32
+    const MaxBlocks = 64_u32
+
+    mtd opDrop()
+    {
+        for block in .blocks
+        {
+            Memory.delete(block)
+        }
+    }
 
     // Returns the index of the pipeline of `key`, or `Missing`.
     mtd const find(key: ShaderKey)->u32
@@ -245,32 +269,48 @@ impl PipelineCache
     // Records the pipeline handle for `key` and returns its index.
     mtd add(key: ShaderKey, pipeline: PipelineHandle)->u32
     {
-        let index = cast(u32, .pipelines.count)
-        .pipelines.add(pipeline)
-        .keys.add(key)
+        let index = .used
+        Swag.assert(index < BlockSize * MaxBlocks, "too many material pipelines")
+        if not .blocks[index / BlockSize]
+        {
+            .blocks[index / BlockSize] = Memory.new!{PipelineBlock}()
+        }
+
+        let block = unwrap .blocks[index / BlockSize]
+        block.handles[index % BlockSize] = pipeline
+        block.keys[index % BlockSize]    = key
+        .used = index + 1
         discard .indices.add(key.bits, index)
         return index
     }
 
     // Returns the pipeline at `index`.
-    mtd const handle(index: u32)->PipelineHandle => .pipelines[index]
+    mtd const handle(index: u32)->PipelineHandle => (unwrap .blocks[index / BlockSize]).handles[index % BlockSize]
 
     // Returns the key of the pipeline at `index`.
-    mtd const key(index: u32)->ShaderKey => .keys[index]
+    mtd const key(index: u32)->ShaderKey => (unwrap .blocks[index / BlockSize]).keys[index % BlockSize]
+
+    // Replaces the pipeline at `index`, which keeps its key, and returns the one it held.
+    mtd replace(index: u32, pipeline: PipelineHandle)->PipelineHandle
+    {
+        let block  = unwrap .blocks[index / BlockSize]
+        let result = block.handles[index % BlockSize]
+        block.handles[index % BlockSize] = pipeline
+        return result
+    }
 
     // Returns the number of pipeline handles.
-    mtd const count()->u64 => .pipelines.count
+    mtd const count()->u64 => .used
 
     // Destroys every pipeline on `device`.
     mtd release(device: IDevice)
     {
-        for pipeline in .pipelines
+        for index in .used
         {
-            device.destroyPipeline(pipeline)
+            device.destroyPipeline(.handle(index))
         }
 
-        .pipelines.clear()
-        .keys.clear()
+        .used = 0
         .indices.clear()
     }
 }

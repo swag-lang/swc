@@ -231,60 +231,15 @@ impl VulkanDevice
 
 impl VulkanEncoder
 {
-    // Records the build or the update of an acceleration structure. A tracked list moves what the
-    // build reads and writes, and leaves the structure ready for rays and for the builds of top
-    // levels.
+    // Records the build or the update of an acceleration structure. The list moved what the build
+    // reads and writes, and [[Prism.VulkanDevice.recordList]] checked and marked the build.
     mtd buildStructure(command: Command) fail
     {
         let device    = .device
         let structure = try device.structure(command.structure)
         let update    = command.keep
-
-        // An explicit list had its builds checked and marked before its translation.
-        if not .explicit and update and (not structure.allowUpdate or not structure.built)
-        {
-            fail Errors.BadParameterError{"an update names an acceleration structure that was not created with allowUpdate, or never built"}
-        }
-
-        let input = try device.buildInput(structure, command.count, true)
-        if not .explicit
-        {
-            if structure.level == .Top
-            {
-                try .useBuffer(structure.instanceBuffer, .AccelerationInput)
-            }
-
-            for part in structure.geometries
-            {
-                try .useBuffer(part.vertexBuffer, .AccelerationInput)
-                if part.indexBuffer.isValid()
-                {
-                    try .useBuffer(part.indexBuffer, .AccelerationInput)
-                }
-            }
-
-            // The bottom levels a top level instances were built earlier in submission order.
-            var buffers: Array!{VkBufferMemoryBarrier2}
-            if structure.level == .Top
-            {
-                with var built: VkMemoryBarrier2
-                {
-                    .srcStageMask  = .VK_PIPELINE_STAGE_2_ACCELERATION_STRUCTURE_BUILD_BIT_KHR
-                    .srcAccessMask = .VK_ACCESS_2_ACCELERATION_STRUCTURE_WRITE_BIT_KHR
-                    .dstStageMask  = .VK_PIPELINE_STAGE_2_ACCELERATION_STRUCTURE_BUILD_BIT_KHR
-                    .dstAccessMask = .VK_ACCESS_2_ACCELERATION_STRUCTURE_READ_BIT_KHR
-                }
-
-                var dependency = VkDependencyInfo{memoryBarrierCount: 1, pMemoryBarriers: ref built}
-                device.vkd.vkCmdPipelineBarrier2(.commands, ref dependency)
-            }
-
-            device.transitionStructure(ref buffers, structure, .AccelerationWrite, .All, .Undefined)
-            device.emitBarriers(.commands, [], buffers.toSlice(), .graphics)
-            .touch(.AccelerationStructure, command.structure.id)
-        }
-
-        let type = structure.level == .Top ? VkAccelerationStructureTypeKHR.VK_ACCELERATION_STRUCTURE_TYPE_TOP_LEVEL_KHR : .VK_ACCELERATION_STRUCTURE_TYPE_BOTTOM_LEVEL_KHR
+        let input     = try device.buildInput(structure, command.count, true)
+        let type      = structure.level == .Top ? VkAccelerationStructureTypeKHR.VK_ACCELERATION_STRUCTURE_TYPE_TOP_LEVEL_KHR : .VK_ACCELERATION_STRUCTURE_TYPE_BOTTOM_LEVEL_KHR
         with var info: VkAccelerationStructureBuildGeometryInfoKHR
         {
             .type                     = type
@@ -299,17 +254,5 @@ impl VulkanEncoder
         info.scratchData.deviceAddress = structure.scratchAddress
         let ranges: [1] maybe *const VkAccelerationStructureBuildRangeInfoKHR = [input.ranges.buffer]
         device.vkd.vkCmdBuildAccelerationStructuresKHR!(.commands, 1, ref info, ranges.buffer)
-        if not .explicit
-        {
-            structure.built = true
-        }
-
-        // A tracked list makes the build visible to every later trace and build.
-        if not .explicit
-        {
-            var buffers: Array!{VkBufferMemoryBarrier2}
-            device.transitionStructure(ref buffers, structure, .AccelerationRead, .All, .Undefined)
-            device.emitBarriers(.commands, [], buffers.toSlice(), .graphics)
-        }
     }
 }

@@ -249,7 +249,7 @@ func steadyFrame(device: *Prism.VulkanDevice, scene: *const Prism.Scene)->Prism.
     Swag.require(jobs.pushConstantWrites == serial.pushConstantWrites)
 }
 
-// Explicit lists of one submission translate as parallel jobs, while the record of states
+// The lists of one submission translate as parallel jobs, while the record of states
 // follows their barriers in list order: each list samples the target the list before it drew,
 // through barriers whose `before` states only that order makes right.
 #[Swag.TestTag("integration.renderer.vulkan")]
@@ -278,7 +278,6 @@ func steadyFrame(device: *Prism.VulkanDevice, scene: *const Prism.Scene)->Prism.
     for list in Lists
     {
         let commands = ref lists[list]
-        commands.declareExplicit()
         if list
         {
             commands.barrier(Barrier.ofTarget(targets[list - 1], .Color, .ColorTarget, .ShaderRead))
@@ -358,7 +357,6 @@ func sameImage(a, b: Pixel.Image)->bool
     // The whole pass in one list.
     const Draws = 60_u32
     var whole: CommandList
-    whole.declareExplicit()
     recordCells(ref whole, target, cells, 0, Draws)
     discard expect submitList(gpu, ref whole)
     let expected = expect gpu.readTarget(target)
@@ -370,7 +368,6 @@ func sameImage(a, b: Pixel.Image)->bool
     for part in Parts
     {
         let commands = ref parts[part]
-        commands.declareExplicit()
         if part
         {
             commands.declareResumed()
@@ -399,8 +396,8 @@ func sameImage(a, b: Pixel.Image)->bool
 }
 
 // The device refuses a split pass whose parts do not meet: a suspended list with no resumed list
-// after it, a resumed list that starts its submission, a tracked part, and a command that would
-// run between two parts.
+// after it, a resumed list that starts its submission, and a command that would run between two
+// parts.
 #[Swag.TestTag("integration.renderer.vulkan")]
 #test
 {
@@ -417,25 +414,18 @@ func sameImage(a, b: Pixel.Image)->bool
         return Errors.message(error.value())
     }
 
-    var suspended, resumed, tracked: CommandList
-    suspended.declareExplicit()
+    var suspended, resumed: CommandList
     suspended.declareSuspended()
     suspended.beginPass(target, {0, 0, 0, 1})
     suspended.endPass()
-    resumed.declareExplicit()
     resumed.declareResumed()
     resumed.beginPass(target, {0, 0, 0, 1})
     resumed.endPass()
-    tracked.declareSuspended()
-    tracked.beginPass(target, {0, 0, 0, 1})
-    tracked.endPass()
 
     let alone: [1] *const CommandList = [ref suspended]
     Swag.require(message(gpu, alone) == "a suspended command list is not followed by a resumed one in its submission")
     let first: [1] *const CommandList = [ref resumed]
     Swag.require(message(gpu, first) == "a resumed command list starts its submission")
-    let untracked: [2] *const CommandList = [ref tracked, ref resumed]
-    Swag.require(message(gpu, untracked) == "a command list that suspends or resumes a pass is not explicit")
 
     suspended.barrier(Barrier.ofTarget(target, .Color, .ColorTarget, .ColorTarget))
     let between: [2] *const CommandList = [ref suspended, ref resumed]

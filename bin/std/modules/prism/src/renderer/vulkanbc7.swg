@@ -99,7 +99,6 @@ impl VulkanBc7Encoder
         defer gpu.destroyBuffer(readback)
 
         var commands: CommandList
-        commands.declareExplicit()
         commands.barrier(Barrier.ofBuffer(output, .AnyRead, .ShaderWrite))
         commands.setPipeline(.pipeline)
         commands.setPushConstants(VulkanBc7Constants{sourceEntry.index, outputEntry.index, cast(u32, image.width), cast(u32, image.height)})

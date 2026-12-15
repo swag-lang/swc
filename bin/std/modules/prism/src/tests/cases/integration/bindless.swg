@@ -43,7 +43,6 @@ const FillCompute = """
 func submitQueueBarrier(gpu: IDevice, barrier: Barrier, queue: QueueKind, waits: [..] const SubmitTicket = [])->SubmitTicket
 {
     var commands: CommandList
-    commands.declareExplicit()
     commands.barrier(barrier)
     let lists: [1] *const CommandList = [ref commands]
     return expect gpu.submit(SubmitDesc{queue, lists, waits})
@@ -162,7 +161,6 @@ func submitQueueBarrier(gpu: IDevice, barrier: Barrier, queue: QueueKind, waits:
 
     // Sixteen values from 100, then the first eight again from 200 through the indirect grid.
     var commands: CommandList
-    commands.declareExplicit()
     commands.barrier(handover)
     var counters: QueryPoolHandle
     defer gpu.destroyQueryPool(counters)
@@ -242,7 +240,6 @@ func submitQueueBarrier(gpu: IDevice, barrier: Barrier, queue: QueueKind, waits:
     }
 
     var commands: CommandList
-    commands.declareExplicit()
     commands.barrier(toCopy)
     commands.copyBufferToTexture(staged.buffer, staged.offset, {texture})
     commands.barrier(toSample)

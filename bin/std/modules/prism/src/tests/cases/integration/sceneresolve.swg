@@ -65,6 +65,7 @@ impl EdgeScene
         var commands: CommandList
         commands.beginPass(target, background)
         commands.endPass()
+        orderPasses(ref commands, target)
         commands.resumePass(target)
         commands.setPipeline(.pipeline)
         commands.setVertexBuffer(0, .vertices, 8)

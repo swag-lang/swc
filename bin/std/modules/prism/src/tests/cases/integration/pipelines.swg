@@ -27,6 +27,7 @@ func drawCover(gpu: IDevice, target: TargetHandle, pipeline: PipelineHandle, col
     var commands: CommandList
     commands.beginPass(target, {0, 0, 1, 1})
     commands.endPass()
+    orderPasses(ref commands, target)
     commands.resumePass(target)
     commands.setPipeline(pipeline)
     commands.setPushConstants(color)

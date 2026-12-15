@@ -3,7 +3,7 @@
 
 using Core, Core.Math
 
-// An explicit list states every barrier: sampling a target still drawn into is a violation, and
+// A list states every barrier: sampling a target still drawn into is a violation, and
 // the barrier that moves it first makes the same list valid.
 #test
 {
@@ -27,13 +27,11 @@ using Core, Core.Math
     }
 
     var commands: CommandList
-    commands.declareExplicit()
     sample(ref commands, pipeline, entry, target)
     discard expect submitList(gpu, ref commands)
     Swag.require(device.violations.count == 1 and device.violations[0] == "a texture is sampled in another state")
 
     commands.clear()
-    commands.declareExplicit()
     commands.barriers([])
     Swag.require(commands.commands.isEmpty())
     commands.barrier(Barrier.ofTarget(source, .Color, .ColorTarget, .ShaderRead))
@@ -49,7 +47,6 @@ using Core, Core.Math
 
     // A barrier must start from the state its resource is in.
     commands.clear()
-    commands.declareExplicit()
     commands.barrier(Barrier.ofTarget(source, .Color, .ShaderRead, .ColorTarget))
     discard expect submitList(gpu, ref commands)
     Swag.require(device.violations.count == 2 and device.violations[1] == "a barrier does not start from the state of its resource")
@@ -73,7 +70,6 @@ using Core, Core.Math
 
     // Reading the resting state of a buffer is allowed, writing it is not.
     var commands: CommandList
-    commands.declareExplicit()
     commands.copyBuffer(source, 0, result, 0, 16)
     commands.copyBuffer(result, 0, source, 0, 16)
     discard expect submitList(gpu, ref commands)

@@ -11,7 +11,7 @@ internal const MaxPushConstantBytes = 128_u32
 // Largest bindless table, whatever the driver allows: the descriptor pool holds every entry.
 internal const MaxTableEntries = 16384_u32
 
-// Commands a submission of explicit lists holds at least before its lists translate as parallel
+// Commands a submission of several lists holds at least before its lists translate as parallel
 // jobs: below, starting the jobs costs more than they save.
 internal const ParallelEncodeCommands = 1024_u64
 
@@ -52,7 +52,7 @@ struct VulkanDeviceStats
     {
         validationMessages: u32     // Warnings and errors the validation layer reported.
         variantMisses:      u32     // Pipelines specialized at their first draw for formats they did not state.
-        stateMismatches:    u32     // Explicit barriers whose `before` state differs from the device's record.
+        stateMismatches:    u32     // Barriers whose `before` state differs from the device's record.
         allocatedBytes:     u64     // Bytes of device memory allocated from the driver.
         usedBytes:          u64     // Bytes of that memory given to resources.
         retiringBytes:      u64     // Of `usedBytes`, bytes awaiting queued GPU work before reclamation.
@@ -107,12 +107,11 @@ struct GpuMemoryBudgetError
 //
 // Memory comes from a sub-allocator of 64 MiB blocks. Each submission records each list into its
 // own command buffer, recording a command only for a state that changes, and signals the timeline
-// semaphore of its queue; tickets are timeline values. Explicit lists translate their barriers to
-// synchronization2 barriers and nothing else; tracked lists get the barriers the device derives
-// from its record of resource states, and leave every resource they touched in its resting state.
-// When a submission holds several lists and every one is explicit, the device first moves its
-// record through their barriers in list order, then translates the lists as parallel jobs of a
-// parallel jobs, each into a command buffer of its own command pool.
+// semaphore of its queue; tickets are timeline values. Lists translate their barriers to
+// synchronization2 barriers, and the device adds none for what their commands use. It first moves
+// its record of resource states through the barriers of a submission in list order; a submission
+// of several lists then translates them as parallel jobs, each into a command buffer of its own
+// command pool.
 struct VulkanDevice
 {
     loader:               *const Loader     // The loader of the process.

@@ -58,7 +58,6 @@ func resolveQueueCommand(_: VkDevice, name: [*] const u8)->maybe *const void
     }
 
     var list: CommandList
-    list.declareExplicit()
     var released, acquired: CapturedTransfer
     var graphics = device.encoder(ref list, queueIndex: 0, commands: cast(VkCommandBuffer, ref released))
     var compute  = device.encoder(ref list, queueIndex: 1, commands: cast(VkCommandBuffer, ref acquired))

@@ -31,7 +31,7 @@ func requireTargetBarrier(barrier: Barrier, target: TargetHandle, aspect: Target
 
 // The frame of the renderer: the forward pass draws the scene color, overlays draw over it, and
 // the output pass samples it into the display. Each pass finds its targets in the states it
-// needs, the recording device checks every state of the explicit lists, and the state a frame
+// needs, the recording device checks every state of the lists, and the state a frame
 // leaves a pooled target in starts the next frame.
 #test
 {
@@ -85,10 +85,10 @@ func requireTargetBarrier(barrier: Barrier, target: TargetHandle, aspect: Target
         requireTargetBarrier(third[2], display, .Depth, .DepthWrite, .DepthWrite)
         Swag.require(device.stateOf(display.id) == .ColorTarget and device.stateOf(sceneTarget.id) == .ShaderRead)
 
-        // One submission runs the three explicit lists on the graphics queue.
+        // One submission runs the three lists on the graphics queue.
         let batch = device.batches.back()
         Swag.require(batch.queue == .Graphics and batch.count == 3 and batch.waits.isEmpty())
-        Swag.require(device.submissions.back().explicit and device.submissions.back().barriers.count == 3)
+        Swag.require(device.submissions.back().barriers.count == 3)
         Swag.require(graph.submissions().count == 1 and graph.submissions()[0].value == cast(u64, frame + 1))
     }
 }

@@ -781,19 +781,16 @@ impl IDevice for VulkanDevice
             }
         }
 
-        // Explicit lists read and write no record while they are translated, so several of them
-        // translate in parallel, each into a command buffer of its own lane, once they hold enough
-        // commands to pay for the jobs. A tracked list moves the record as it goes, so a
-        // submission that holds one translates in order.
-        var inParallel = desc.lists.count > 1
-        var commands   = 0_u64
+        // Lists read and write no record while they are translated, so several of them translate
+        // in parallel, each into a command buffer of its own lane, once they hold enough commands
+        // to pay for the jobs.
+        var commands = 0_u64
         for list in desc.lists
         {
-            inParallel = inParallel and list.isExplicit()
-            commands   += list.commands.count
+            commands += list.commands.count
         }
 
-        inParallel = inParallel and commands >= .parallelCommands
+        let inParallel = desc.lists.count > 1 and commands >= .parallelCommands
         var timings: [..] ListTiming = desc.timings
         let timed = timings.count != 0
         Swag.assert(not timed or desc.timings.count == desc.lists.count, "give one timing per submitted list")
@@ -806,11 +803,7 @@ impl IDevice for VulkanDevice
                 buffers.add(try .beginCommands(queue))
                 lanes.add(0)
                 var encoder = .encoder(list, queueIndex, buffers.back())
-                if encoder.explicit
-                {
-                    try .recordList(list)
-                }
-
+                try .recordList(list)
                 try encoder.run()
                 .addCounts(encoder.counts)
                 if timed

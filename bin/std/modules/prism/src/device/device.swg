@@ -606,12 +606,11 @@ struct ComputePipelineDesc
 // [[Prism.SubmitTicket]], a point on the queue's timeline that the CPU polls or waits for and
 // that later submissions wait for on the GPU; [[Prism.FrameRing]] keeps frames in flight with it.
 //
-// Every resource is in one [[Prism.ResourceState]] at a time. A list declared explicit moves its
-// resources between states with [[Prism.CommandList.barrier]], as the render graph computes them;
-// in any other list the device moves them itself, from its record of the state each resource was
-// left in. Shaders of the explicit binding model reach textures, samplers and buffers through
-// bindless tables, by the index of a [[Prism.Descriptor]], and take their per-draw values from push
-// constants.
+// Every resource is in one [[Prism.ResourceState]] at a time. A list moves its resources between
+// states with [[Prism.CommandList.barrier]], as the render graph computes them; the device inserts
+// no barrier for them. Shaders of the explicit binding model reach textures, samplers and buffers
+// through bindless tables, by the index of a [[Prism.Descriptor]], and take their per-draw values
+// from push constants.
 interface IDevice
 {
     // Returns what the device supports.

@@ -22,7 +22,7 @@ Keeping the recorder portable costs one linear translation per list. It buys rec
 the device and tests that read the recorded commands. If the translation ever shows in a profile, a backend can encode while the
 list records, behind the same recording methods.
 
-A pass of many draws spans several consecutive explicit lists of one submission, so that its
+A pass of many draws spans several consecutive lists of one submission, so that its
 recording and its translation spread over the workers instead of bounding the frame by its
 largest pass. The lists declare [[Prism.CommandList.declareSuspended]] and
 [[Prism.CommandList.declareResumed]]; each part begins the pass with the same command and ends it,
@@ -53,11 +53,11 @@ Every resource is in one [[Prism.ResourceState]] at a time. Textures rest in `Sh
 images of a target in `ColorTarget` and `DepthWrite`, buffers in `AnyRead`, and readback buffers
 in `CopyDest`.
 
-A list declared explicit with [[Prism.CommandList.declareExplicit]] moves its resources with
-[[Prism.CommandList.barrier]], and the device inserts nothing. Any other list is tracked: the
-device moves the resources its commands name from its own record of their states, and cannot see
-what shaders read through the tables. Tracked lists are the adapter that keeps existing code
-running. The render graph records only explicit lists.
+A list moves its resources with [[Prism.CommandList.barrier]], and the device inserts nothing.
+The barriers cover what the commands name and what shaders reach through the tables alike, which
+a device could not see by reading the commands. Work recorded outside the render graph, such as
+the environment baker and the picking frame of [[Prism.Renderer]], states its barriers itself and
+leaves every resource in its resting state.
 
 The render graph computes the barriers. Each pass declares its usage of each resource. The graph
 derives the state the pass needs and emits a [[Prism.Barrier]] when:
@@ -71,6 +71,11 @@ A queue transfer is recorded twice: the release after the last pass of the old q
 acquisition before the next pass. The second submission also waits for the first. Imported
 resources leave the frame in the state they entered it in. Pooled targets keep their state from
 frame to frame, and their first barrier of a frame discards their content.
+
+The graph keeps one state per resource, not per level: a pass that writes the levels of a texture
+in several dispatches orders them itself with `ShaderWrite` to `ShaderWrite` barriers, and leaves
+the texture in the state the graph gave it. An imported resource first used on a queue other than
+graphics is treated as shared: the graph records no ownership transfer for it.
 
 When the graph aliases transients (`RenderSettings.aliasTransients`), a transient used on one
 queue is placed in a heap ([[Prism.IDevice.createHeap]], `placeBuffer`, `placeTexture`,

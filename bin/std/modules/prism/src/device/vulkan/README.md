@@ -4,7 +4,7 @@
 binding module (`std/vulkan`: loader, instance and device tables, `PipelineLayout`) and the shader
 toolchain (`Vulkan.Shader`: compiler, cache, reflection, remap). Prism never parses SPIR-V and never
 writes a binding table by hand. The contract is described in `help/01-device-contract.md` and
-backlog entries std.prism.029 and std.prism.030. OpenGL was removed: there is no fallback.
+backlog entry std.prism.030. OpenGL was removed: there is no fallback.
 
 ## Files
 
@@ -157,37 +157,37 @@ backlog entries std.prism.029 and std.prism.030. OpenGL was removed: there is no
 
 ## Commands and synchronization
 
-- `submit`: each list of one submission is recorded into its own primary command buffer; they
-  are submitted together with `vkQueueSubmit2`, timeline waits for `desc.waits` and a signal of
-  the next value. When every list is explicit and they hold at least `ParallelEncodeCommands`
-  commands, the record of states first follows their barriers in list order (`recordList`), then
-  each list is translated by a job of the device task graph into a command buffer of its own
-  lane: one command pool per list index of a queue, the job resetting and beginning its buffer.
+- `submit`: each list of one submission is recorded into its own primary command buffer; they are
+  submitted together with `vkQueueSubmit2`, timeline waits for `desc.waits` and a signal of the
+  next value. The record of states first follows the barriers of the lists in list order
+  (`recordList`), which also checks and marks the acceleration structures they build; translating a
+  list then reads and writes no record. When the lists hold at least `ParallelEncodeCommands`
+  commands, each list is translated by a job of the device task graph into a command buffer of its
+  own lane: one command pool per list index of a queue, the job resetting and beginning its buffer.
   Jobs start with the list of the most commands, so the runners that take the last, short lists
   finish close together. When `desc.timings` is given, both paths write the start and end of the
-  translation of each list there, which the render graph uses to balance its parts.
-  The transient chunks, pipeline variants and pass views are shared under `encodeLock`. Only the last command buffer of a submission ends with the barrier that
-  makes its writes visible to the host.
+  translation of each list there, which the render graph uses to balance its parts. The transient
+  chunks, pipeline variants and pass views are shared under `encodeLock`. Only the last command
+  buffer of a submission ends with the barrier that makes its writes visible to the host.
 - Split passes: the begin command of the first pass of a resumed list gets
   `VK_RENDERING_RESUMING_BIT`, and that of the last pass of a suspended list
   `VK_RENDERING_SUSPENDING_BIT`; a resumed part of a multisampled pass skips the barrier that
   orders the writes of the multisampled images. `submit` checks that a suspended list is followed
-  by a resumed one and that both are explicit, and the encoder fails a barrier, dispatch, copy,
-  timestamp or other pass between two parts. The validation layers through 1.4.304 report the
-  list after a part that resumes and suspends as resuming nothing
-  (`VUID-VkSubmitInfo2-commandBuffer-06192`, the `vkQueueSubmit2` path updates its tracking
-  before checking it); the device drops that one report, whose rule `submit` checks itself.
+  by a resumed one, and the encoder fails a barrier, dispatch, copy, timestamp or other pass
+  between two parts. The validation layers through 1.4.304 report the list after a part that
+  resumes and suspends as resuming nothing (`VUID-VkSubmitInfo2-commandBuffer-06192`, the
+  `vkQueueSubmit2` path updates its tracking before checking it); the device drops that one report,
+  whose rule `submit` checks itself.
 - The encoder records a command only for a state that changes: the pipeline variant, each vertex
   buffer binding, the index buffer and the push constants are compared with what the command
   buffer has. `stats()` counts draws, binds and push constant writes, so tests check the number
   of Vulkan calls per draw.
-- Explicit lists: each `Barrier` becomes a synchronization2 barrier; the old layout comes from
-  `before`, and a mismatch with the device's record counts in `stats().stateMismatches`.
-- Tracked lists: the device records the state of every subresource, scans each pass before
-  `vkCmdBeginRendering` for the vertex, index and indirect buffers it reads, inserts barriers,
-  adds a global barrier after each dispatch, and leaves every touched resource in its resting
-  state. It cannot see what shaders read through the tables: those resources must already be in
-  a state shaders read, as a texture at rest is.
+- Barriers: each `Barrier` becomes a synchronization2 barrier; the old layout comes from
+  `before`, and a mismatch with the device's record counts in `stats().stateMismatches`. The
+  device inserts no barrier of its own for a list, except on the multisampled images of a target,
+  which barriers do not name: one orders their writes from pass to pass, in a layout they keep,
+  and a custom resolve moves image zero to be sampled and back. Apart from them, only the host
+  barrier at the end of a submission is the device's.
 - Pipelines: variants keyed by color format, samples and depth, created eagerly when
   `AttachmentLayout.samples` is set and otherwise at the first draw (`stats().variantMisses`).
   Viewport, scissor and vertex strides are dynamic. A `VkPipelineCache` is saved to
@@ -206,8 +206,6 @@ backlog entries std.prism.029 and std.prism.030. OpenGL was removed: there is no
   `ACCELERATION_STRUCTURE_BUILD` with `SHADER_READ` (`AccelerationInput`),
   `ACCELERATION_STRUCTURE_WRITE` (`AccelerationWrite`), and `ACCELERATION_STRUCTURE_READ` at the
   build stage and the shader stages (`AccelerationRead`), as barriers on the structure's buffer.
-  A tracked list moves the inputs, orders a top level after earlier builds, and leaves every
-  structure in `AccelerationRead`.
 - Mipmaps are built with blits. Timestamps use `vkCmdWriteTimestamp2`, masked to the
   `timestampValidBits` of the graphics queue and scaled by `timestampPeriod`. A queue without
   valid bits fails the submission that writes one; a copy-only queue cannot reset queries.

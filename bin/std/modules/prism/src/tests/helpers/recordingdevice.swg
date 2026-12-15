@@ -40,9 +40,8 @@ struct RecordedEntry
 // commands of every submission, so the portable layer can be tested without a graphics driver.
 //
 // It also plays an explicit backend. It tracks the state of every resource in submission order:
-// in an explicit list, each barrier must start from the state the resource is in, and each
-// command must find its resources in the states it needs; in a tracked list, commands move their
-// resources into those states, as a backend does. It keeps the bindless tables and checks that
+// each barrier must start from the state the resource is in, and each command, and each table
+// entry a shader reaches, must find its resource in the state it needs. It keeps the bindless tables and checks that
 // every descriptor a draw or dispatch indexes through the slots of its pipeline is live, and it
 // keeps one timeline per queue whose completion the tests control.
 //
@@ -154,7 +153,6 @@ struct RecordedSubmission
     uniforms:  Array!{u8}                  // Push constant data the commands point into.
     barriers:  Array!{RecordedBarrier}     // Recorded barriers, in order.
     queries:   Array!{RecordedQuery}       // Recorded query commands, in order.
-    explicit:  bool                        // Whether the list stated its own barriers.
     resumed:   bool                        // Whether its first pass continues a pass of the list before.
     suspended: bool                        // Whether the list after continues its last pass.
     queue:     Prism.QueueKind             // Queue the list ran on.
@@ -374,18 +372,12 @@ impl RecordingDevice
         .states[id - 1] = RecordedState{main: .Undefined, depth: .Undefined}
     }
 
-    // Makes the resource `id` meet `state` for a command: an explicit list must have moved it there,
-    // a tracked list moves it.
-    mtd use(explicit: bool, id: u32, aspect: Prism.TargetAspect, state: Prism.ResourceState, message: string)
+    // Requires the resource `id` to meet `state` for a command: the list must have moved it there.
+    mtd use(id: u32, aspect: Prism.TargetAspect, state: Prism.ResourceState, message: string)
     {
         .checkResident(id)
         let held  = ref .states[id - 1]
         let place = aspect == .Depth ? ref held.depth : ref held.main
-        if not explicit
-        {
-            deref place = state
-            return
-        }
 
         // Every read of a buffer is allowed in its resting state, as it is in Direct3D 12.
         let current = deref place
@@ -459,7 +451,7 @@ impl RecordingDevice
 
     // Requires every descriptor the slots of `pipeline` index to be live, in the state it is read
     // in, and records it.
-    mtd useSlots(explicit: bool, pipeline: Prism.PipelineHandle, uniforms: [..] const u8, push, pushSize: u64)
+    mtd useSlots(pipeline: Prism.PipelineHandle, uniforms: [..] const u8, push, pushSize: u64)
     {
         for recorded in .pipelines where recorded.id == pipeline.id
         {
@@ -482,26 +474,22 @@ impl RecordingDevice
                 switch slot.kind
                 {
                 case .Buffer:
-                    .check(not explicit or
-                           state == .ShaderRead or
-                           state == .ShaderWrite or
-                           state == .AnyRead,
-                           "a storage buffer is read in another state")
+                    .check(state == .ShaderRead or state == .ShaderWrite or state == .AnyRead, "a storage buffer is read in another state")
 
                 case .StorageTexture:
-                    .check(not explicit or state == .ShaderRead or state == .ShaderWrite, "a storage texture is used in another state")
+                    .check(state == .ShaderRead or state == .ShaderWrite, "a storage texture is used in another state")
 
                 case .AccelerationStructure:
-                    .use(explicit, entry.id, .Color, .AccelerationRead, "an acceleration structure is traced in another state")
+                    .use(entry.id, .Color, .AccelerationRead, "an acceleration structure is traced in another state")
 
                 default:
                     if entry.depth
                     {
-                        .use(explicit, entry.id, .Depth, .DepthRead, "a depth image is sampled in another state")
+                        .use(entry.id, .Depth, .DepthRead, "a depth image is sampled in another state")
                     }
                     else
                     {
-                        .use(explicit, entry.id, .Color, .ShaderRead, "a texture is sampled in another state")
+                        .use(entry.id, .Color, .ShaderRead, "a texture is sampled in another state")
                     }
                 }
             }
@@ -514,7 +502,6 @@ impl RecordingDevice
         .commands.clear()
         .uniforms.clear()
         .uniforms.add(list.data.toSlice())
-        let explicit = list.isExplicit()
         var barriers:       Array!{RecordedBarrier}
         var recorded:       Array!{RecordedQuery}
         var pass:           Prism.TargetHandle
@@ -538,8 +525,8 @@ impl RecordingDevice
             case .BeginPass:
                 Swag.require(.owns(command.target.id, .Target), "a pass names an unknown target")
                 pass = command.target
-                .use(explicit, pass.id, .Color, .ColorTarget, "a pass draws into a color image in another state")
-                .use(explicit, pass.id, .Depth, .DepthWrite, "a pass draws into a depth image in another state")
+                .use(pass.id, .Color, .ColorTarget, "a pass draws into a color image in another state")
+                .use(pass.id, .Depth, .DepthWrite, "a pass draws into a depth image in another state")
 
             case .EndPass:
                 pass = {}
@@ -550,12 +537,12 @@ impl RecordingDevice
 
             case .SetVertexBuffer, .SetIndexBuffer:
                 Swag.require(.owns(command.buffer.id, .Buffer), "an unknown buffer is bound")
-                .use(explicit, command.buffer.id, .Color, .VertexInput, "a vertex buffer is read in another state")
+                .use(command.buffer.id, .Color, .VertexInput, "a vertex buffer is read in another state")
 
             case .BeginTexturePass:
                 let (width, height) = .viewSize({command.texture, command.level, command.face, command.layer})
                 Swag.require(.texture(command.texture.id).renderable, "a pass draws into a texture that is not renderable")
-                .use(explicit, command.texture.id, .Color, .ColorTarget, "a pass draws into a texture in another state")
+                .use(command.texture.id, .Color, .ColorTarget, "a pass draws into a texture in another state")
                 if command.count
                 {
                     Swag.require(command.count <= .featureSet.maxColorImages, "a texture pass draws into more color images than the device has")
@@ -564,7 +551,7 @@ impl RecordingDevice
                         let (viewWidth, viewHeight) = .viewSize(view)
                         Swag.require(viewWidth == width and viewHeight == height, "the color images of a texture pass differ in size")
                         Swag.require(.texture(view.texture.id).renderable, "a pass draws into a texture that is not renderable")
-                        .use(explicit, view.texture.id, .Color, .ColorTarget, "a pass draws into a texture in another state")
+                        .use(view.texture.id, .Color, .ColorTarget, "a pass draws into a texture in another state")
                     }
                 }
 
@@ -575,12 +562,12 @@ impl RecordingDevice
                 let region = command.region
                 Swag.require(.texture(command.texture.id).renderable and .texture(command.texture.id).format == .Depth32Float, "a depth pass draws into a texture that is not a renderable depth texture")
                 Swag.require(region.x + region.width <= width and region.y + region.height <= height, "a depth pass region passes the edge of its level")
-                .use(explicit, command.texture.id, .Color, .DepthWrite, "a depth pass draws into a texture in another state")
+                .use(command.texture.id, .Color, .DepthWrite, "a depth pass draws into a texture in another state")
                 pass = {Swag.U32.Max}
 
             case .GenerateMipmaps:
                 Swag.require(.owns(command.texture.id, .Texture), "the mips of an unknown texture are built")
-                .use(explicit, command.texture.id, .Color, .CopyDest, "mips are built into a texture in another state")
+                .use(command.texture.id, .Color, .CopyDest, "mips are built into a texture in another state")
 
             case .SetPushConstants:
                 push     = command.dataOffset
@@ -589,37 +576,37 @@ impl RecordingDevice
             case .Draw, .DrawIndexed, .DrawIndirect, .DrawIndexedIndirect:
                 Swag.require(pass.isValid(), "a draw is recorded outside a pass")
                 Swag.require(not .pipelineCompute(pipeline), "a draw binds a compute pipeline")
-                .useSlots(explicit, pipeline, list.data.toSlice(), push, pushSize)
+                .useSlots(pipeline, list.data.toSlice(), push, pushSize)
                 if command.kind == .DrawIndirect or command.kind == .DrawIndexedIndirect
                 {
                     Swag.require(.owns(command.buffer.id, .Buffer), "an indirect draw reads an unknown buffer")
-                    .use(explicit, command.buffer.id, .Color, .IndirectArgument, "indirect arguments are read in another state")
+                    .use(command.buffer.id, .Color, .IndirectArgument, "indirect arguments are read in another state")
                 }
 
             case .Dispatch, .DispatchIndirect:
                 Swag.require(not pass.isValid(), "a dispatch is recorded inside a pass")
                 Swag.require(pipeline.isValid() and .pipelineCompute(pipeline), "a dispatch has no compute pipeline")
-                .useSlots(explicit, pipeline, list.data.toSlice(), push, pushSize)
+                .useSlots(pipeline, list.data.toSlice(), push, pushSize)
                 if command.kind == .DispatchIndirect
                 {
                     Swag.require(.owns(command.buffer.id, .Buffer), "an indirect dispatch reads an unknown buffer")
-                    .use(explicit, command.buffer.id, .Color, .IndirectArgument, "indirect arguments are read in another state")
+                    .use(command.buffer.id, .Color, .IndirectArgument, "indirect arguments are read in another state")
                 }
 
             case .CopyBuffer:
                 Swag.require(.owns(command.buffer.id, .Buffer) and .owns(command.destination.id, .Buffer), "a copy names an unknown buffer")
                 Swag.require(command.offset + command.size <= .bufferDescs[command.buffer.id - 1].size, "a copy reads past its source")
                 Swag.require(command.dataOffset + command.size <= .bufferDescs[command.destination.id - 1].size, "a copy writes past its destination")
-                .use(explicit, command.buffer.id, .Color, .CopySource, "a copy reads a buffer in another state")
-                .use(explicit, command.destination.id, .Color, .CopyDest, "a copy writes a buffer in another state")
+                .use(command.buffer.id, .Color, .CopySource, "a copy reads a buffer in another state")
+                .use(command.destination.id, .Color, .CopyDest, "a copy writes a buffer in another state")
 
             case .CopyBufferToTexture:
                 Swag.require(.owns(command.buffer.id, .Buffer), "a copy names an unknown buffer")
                 let (width, height) = .viewSize({command.texture, command.level, command.face, command.layer})
                 let bytes = .texture(command.texture.id).format.byteCount(width, height)
                 Swag.require(command.offset + bytes <= .bufferDescs[command.buffer.id - 1].size, "a copy to a texture reads past its buffer")
-                .use(explicit, command.buffer.id, .Color, .CopySource, "a copy reads a buffer in another state")
-                .use(explicit, command.texture.id, .Color, .CopyDest, "a copy writes a texture in another state")
+                .use(command.buffer.id, .Color, .CopySource, "a copy reads a buffer in another state")
+                .use(command.texture.id, .Color, .CopyDest, "a copy writes a texture in another state")
 
             case .BuildAccelerationStructure:
                 Swag.require(not pass.isValid(), "an acceleration structure is built inside a pass")
@@ -628,14 +615,14 @@ impl RecordingDevice
                 Swag.require(not command.keep or (structure.allowUpdate and structure.built), "an acceleration structure is updated without a build that allows it")
                 Swag.require(structure.level == .Top or command.count == 0, "a bottom level is built with an instance count")
                 Swag.require(command.count <= structure.maxInstances, "a top level is built with more instances than it holds")
-                .use(explicit, command.structure.id, .Color, .AccelerationWrite, "an acceleration structure is built in another state")
+                .use(command.structure.id, .Color, .AccelerationWrite, "an acceleration structure is built in another state")
                 for geometry in structure.geometries
                 {
-                    .useInput(explicit, geometry.vertexBuffer)
-                    .useInput(explicit, geometry.indexBuffer)
+                    .useInput(geometry.vertexBuffer)
+                    .useInput(geometry.indexBuffer)
                 }
 
-                .useInput(explicit, structure.instances)
+                .useInput(structure.instances)
                 structure.built = true
                 .builds         += 1
 
@@ -668,17 +655,17 @@ impl RecordingDevice
         }
 
         Swag.require(not pass.isValid(), "a list ends inside a pass")
-        .submissions.add(RecordedSubmission{commands: .commands, uniforms: .uniforms, barriers: #move barriers, queries: #move recorded, explicit: explicit,
+        .submissions.add(RecordedSubmission{commands: .commands, uniforms: .uniforms, barriers: #move barriers, queries: #move recorded,
                                             resumed: list.isResumed(), suspended: list.isSuspended(), queue: queue})
     }
 
     // Makes a buffer read by an acceleration structure build meet its state; ignores no buffer.
-    mtd useInput(explicit: bool, buffer: Prism.BufferHandle)
+    mtd useInput(buffer: Prism.BufferHandle)
     {
         if buffer.isValid()
         {
             Swag.require(.owns(buffer.id, .Buffer), "an acceleration structure reads an unknown buffer")
-            .use(explicit, buffer.id, .Color, .AccelerationInput, "an acceleration structure build reads a buffer in another state")
+            .use(buffer.id, .Color, .AccelerationInput, "an acceleration structure build reads a buffer in another state")
         }
     }
 
@@ -1116,7 +1103,6 @@ impl Prism.IDevice for RecordingDevice
             let resumable = index + 1 < desc.lists.count and desc.lists[index + 1].isResumed()
             Swag.require(list.isSuspended() == resumable, "a suspended list is not followed by a resumed one in its submission")
             Swag.require(not list.isResumed() or index > 0, "a resumed list starts its submission")
-            Swag.require(list.isExplicit() or (not list.isResumed() and not list.isSuspended()), "a list that suspends or resumes a pass is not explicit")
             .record(list, desc.queue)
         }
 

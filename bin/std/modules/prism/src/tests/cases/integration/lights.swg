@@ -167,13 +167,16 @@ func whiteRough(n, v, l: Vector3, illuminance: f32)->f32
     // The whole map is cleared to one, then the right half gets a depth of a quarter; the bias of
     // a triangle facing the view adds less than a texel can show.
     var commands: CommandList
+    commands.barrier(Barrier.ofTexture(shadowMap, .ShaderRead, .DepthWrite))
     commands.beginDepthPass({shadowMap})
     commands.endPass()
+    commands.barrier(Barrier.ofTexture(shadowMap, .DepthWrite, .DepthWrite))
     commands.beginDepthPass({shadowMap}, {x: 2, y: 0, width: 2, height: 4}, 1)
     commands.setPipeline(depthPipeline)
     commands.setPushConstants(-0.5_f32)
     commands.draw(3)
     commands.endPass()
+    commands.barrier(Barrier.ofTexture(shadowMap, .DepthWrite, .ShaderRead))
     discard expect submitList(gpu, ref commands)
 
     let depths = expect gpu.readTexture({shadowMap})

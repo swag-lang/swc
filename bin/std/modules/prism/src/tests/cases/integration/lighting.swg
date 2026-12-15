@@ -118,11 +118,13 @@ func drawTexel(gpu: IDevice, pipeline: PipelineHandle, constants: LightingConsta
     let output = expect gpu.createTexture({width: 1, height: 1, format: .Rgba32Float, mipmaps: false, renderable: true}, [])
     defer gpu.destroyTexture(output)
     var commands: CommandList
+    commands.barrier(Barrier.ofTexture(output, .ShaderRead, .ColorTarget))
     commands.beginTexturePass({output}, {0, 0, 0, 0})
     commands.setPipeline(pipeline)
     commands.setPushConstants(constants)
     commands.draw(3)
     commands.endPass()
+    commands.barrier(Barrier.ofTexture(output, .ColorTarget, .ShaderRead))
     discard expect submitList(gpu, ref commands)
     return texelAt(expect gpu.readTexture({output}), 0, 0)
 }
@@ -197,7 +199,6 @@ func requireNear(actual, expected: Vector4)
     let store = expect gpu.createComputePipeline({shaders: {glslCompute: StoreCompute}, pushConstantBytes: cast(u32, #sizeof(LightingConstants))})
 
     var commands: CommandList
-    commands.declareExplicit()
     commands.barrier(Barrier.ofTexture(gradient, .ShaderRead, .ShaderWrite))
     commands.barrier(Barrier.ofTexture(counts, .ShaderRead, .ShaderWrite))
     commands.setPipeline(store)
@@ -256,10 +257,12 @@ func requireNear(actual, expected: Vector4)
     let second = expect gpu.createTexture({width: 2, height: 2, format: .Rg16Float, mipmaps: false, renderable: true}, [])
     let views:    [2] TextureView = [{first}, {second}]
     var commands: CommandList
+    commands.barriers([Barrier.ofTexture(first, .ShaderRead, .ColorTarget), Barrier.ofTexture(second, .ShaderRead, .ColorTarget)])
     commands.beginTexturePass(views, {0, 0, 0, 0})
     commands.setPipeline(twoOutputs)
     commands.draw(3)
     commands.endPass()
+    commands.barriers([Barrier.ofTexture(first, .ColorTarget, .ShaderRead), Barrier.ofTexture(second, .ColorTarget, .ShaderRead)])
     discard expect submitList(gpu, ref commands)
     requireTexel(expect gpu.readTexture({first}), 1, 1, {0, 1, 0, 1})
     requireTexel(expect gpu.readTexture({second}), 0, 1, {0.25, 0.75, 0, 1})
@@ -277,7 +280,6 @@ func requireNear(actual, expected: Vector4)
     let output       = expect gpu.createTexture({width: 1, height: 1, format: .Rgba32Float, mipmaps: false, renderable: true}, [])
 
     commands.clear()
-    commands.declareExplicit()
     commands.beginPass(target, {0, 0, 0, 1})
     commands.setPipeline(depthTested)
     commands.draw(3)
@@ -346,7 +348,7 @@ func requireNear(actual, expected: Vector4)
 
 // A bottom level holds one triangle and a top level one instance of it: a ray query finds the
 // triangle at distance one with the instance's custom index, and misses beside it. Moving the
-// instance and updating the top level in an explicit list moves the hit.
+// instance and updating the top level in a second list moves the hit.
 #[Swag.TestTag("integration.renderer.vulkan")]
 #test
 {
@@ -401,22 +403,34 @@ func requireNear(actual, expected: Vector4)
         return result
     }
 
-    // A tracked list builds both levels, then traces.
+    // One list builds both levels, then traces.
     var commands: CommandList
+    commands.barriers([Barrier.ofBuffer(vertices, .AnyRead, .AccelerationInput),
+                       Barrier.ofBuffer(triangles, .AnyRead, .AccelerationInput),
+                       Barrier.ofAccelerationStructure(bottom, .AccelerationRead, .AccelerationWrite)])
     commands.buildAccelerationStructure(bottom)
+    commands.barriers([Barrier.ofAccelerationStructure(bottom, .AccelerationWrite, .AccelerationRead),
+                       Barrier.ofBuffer(instances, .AnyRead, .AccelerationInput),
+                       Barrier.ofAccelerationStructure(top, .AccelerationRead, .AccelerationWrite)])
     commands.buildAccelerationStructure(top)
+    commands.barriers([Barrier.ofAccelerationStructure(top, .AccelerationWrite, .AccelerationRead),
+                       Barrier.ofBuffer(vertices, .AccelerationInput, .AnyRead),
+                       Barrier.ofBuffer(triangles, .AccelerationInput, .AnyRead),
+                       Barrier.ofBuffer(instances, .AccelerationInput, .AnyRead),
+                       Barrier.ofBuffer(results, .AnyRead, .ShaderWrite)])
     commands.setPipeline(trace)
     commands.setPushConstants(LightingConstants{scene.index, resultEntry.index})
     commands.dispatch(1)
+    commands.barrier(Barrier.ofBuffer(results, .ShaderWrite, .CopySource))
     commands.copyBuffer(results, 0, readback, 0, 32)
+    commands.barrier(Barrier.ofBuffer(results, .CopySource, .AnyRead))
     var found = traceHits(gpu, ref commands, readback)
     requireNear(found[0], {1, 7, 0.25, 0.25})
     requireNear(found[1], {-1, -1, -1, -1})
 
-    // The instance moves two units away; an explicit list updates the top level and traces again.
+    // The instance moves two units away; a list updates the top level and traces again.
     place(gpu, instances, bottom, {0, 0, 2})
     commands.clear()
-    commands.declareExplicit()
     commands.barrier(Barrier.ofBuffer(instances, .AnyRead, .AccelerationInput))
     commands.barrier(Barrier.ofAccelerationStructure(top, .AccelerationRead, .AccelerationWrite))
     commands.updateAccelerationStructure(top)

@@ -558,8 +558,11 @@ float lightShadowQuad(vec2 uv, float depth, vec2 slope, vec2 weightX, vec2 weigh
 
 // With unit spacing, the nine bilinear comparisons share a four by four footprint.
 // Each interior texel has unit weight on its axis. The outer two have fractional weights.
-float lightShadowUnitPcf(vec3 receiver, vec2 slope, vec2 atlas)
+float lightShadowUnitPcf(vec3 receiver, vec2 slope, vec2 atlas, float magnification)
 {
+    if (magnification == 1.0)
+        return lightShadowCompare(receiver.xy, receiver, slope, atlas.y);
+
     vec2 position = receiver.xy * atlas.y - 0.5;
     vec2 f = fract(position);
     vec2 uv = floor(position) * atlas.x;
@@ -570,6 +573,12 @@ float lightShadowUnitPcf(vec3 receiver, vec2 slope, vec2 atlas)
     vec2 right = vec2(1.0, f.x);
     vec2 lower = vec2(1.0 - f.y, 1.0);
     vec2 upper = vec2(1.0, f.y);
+    // Fold the center comparison into the same four gathers during the transition.
+    // The weights on each axis still sum to three.
+    left  = mix(left,  vec2(0.0, 3.0 * (1.0 - f.x)), magnification);
+    right = mix(right, vec2(3.0 * f.x, 0.0), magnification);
+    lower = mix(lower, vec2(0.0, 3.0 * (1.0 - f.y)), magnification);
+    upper = mix(upper, vec2(3.0 * f.y, 0.0), magnification);
     float sum = lightShadowQuad(uv, firstDepth, slope, left, lower);
     sum += lightShadowQuad(uv + vec2(stepUv, 0.0), firstDepth + dxdy.x, slope, right, lower);
     sum += lightShadowQuad(uv + vec2(0.0, stepUv), firstDepth + dxdy.y, slope, left, upper);
@@ -615,6 +624,7 @@ float lightOpaqueVisibility(vec3 p, vec4 rect, vec4 params, vec4 toDepth, mat4 t
     // The overlap only blends visibility. In each map, the taps depend on the receiver's
     // footprint, so sliding a cascade over it does not sweep through intermediate tap radii.
     vec2 taps = vec2(shadow.z);
+    float magnification = 0.0;
     vec2 texel  = vec2(shadow.x);
     vec2 low    = rect.xy + texel * 0.5;
     vec2 high   = rect.zw - texel * 0.5;
@@ -652,6 +662,11 @@ float lightOpaqueVisibility(vec3 p, vec4 rect, vec4 params, vec4 toDepth, mat4 t
         // A screen pixel can cover many shadow texels on a receding surface. Filter the
         // projected pixel footprint instead of point-sampling its fine occlusion pattern.
         vec2 halfPixel = 0.5 * shadow.y * (abs(projected[0].xy) + abs(projected[1].xy));
+        // One bilinear comparison already filters a magnified texel. Blend
+        // out the extra box filter where it would blur a hard edge over many pixels.
+        float span = 2.0 * max(halfPixel.x, halfPixel.y);
+        if (shadow.z == 1.0 && span > 0.0)
+            magnification = 1.0 - smoothstep(0.125, 0.5, span);
         taps = clamp(halfPixel, vec2(shadow.z), vec2(max(shadow.z, 8.0)));
     }
 
@@ -722,7 +737,7 @@ float lightOpaqueVisibility(vec3 p, vec4 rect, vec4 params, vec4 toDepth, mat4 t
     float fixedLit;
     if (all(equal(taps, vec2(1.0))) && all(greaterThanEqual(p.xy - texel, low)) && all(lessThanEqual(p.xy + texel, high)))
     {
-        fixedLit = perspective && !soft ? lightLocalUnitPcf(p, shadow.xy) : lightShadowUnitPcf(p, depthSlope, shadow.xy);
+        fixedLit = perspective && !soft ? lightLocalUnitPcf(p, shadow.xy) : lightShadowUnitPcf(p, depthSlope, shadow.xy, magnification);
     }
     else
     {

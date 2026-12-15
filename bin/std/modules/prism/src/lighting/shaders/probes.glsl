@@ -33,7 +33,7 @@
 //         irradiance arriving at a surface point of normal `normal` in .rgb, and in .a how much
 //         the volumes cover the point, from
 //         zero to one; the caller blends the rest from the environment.
-//     vec4 sampleProbeRadiance(vec3 position, vec3 direction);
+//     vec4 sampleProbeRadiance(vec3 position, vec3 normal, vec3 direction);
 //         an estimate of the radiance arriving at `position` from around `direction`: the
 //         irradiance of a surface facing it over pi, for a reflection ray that found nothing on
 //         screen and for rough reflections. Coverage in .a.
@@ -207,7 +207,7 @@ vec2 probeAtlasUv(uint index, vec3 direction, uint texels, vec2 scale)
 
 // Returns the irradiance and usable trilinear coverage of a cascade at a surface.
 vec3 probeCascadeIrradiance(uint cascade, vec3 position, vec3 normal, vec2 diffuseUv, vec2 specularUv,
-                            bool sampleSpecular, out vec3 specular, out float coverage)
+                            bool sampleSpecular, bool directional, out vec3 specular, out float coverage)
 {
     const float minimumWrapWeight = 0.2;
     uvec4 atlases = probeAtlases();
@@ -293,7 +293,9 @@ vec3 probeCascadeIrradiance(uint cascade, vec3 position, vec3 normal, vec2 diffu
         sum       += sqrt(max(irradiance, vec3(0.0))) * weight;
         if (sampleSpecular && weight != 0.0)
         {
-            vec3 reflected = probeSampleAtlas(atlases.x, atlases.z, (irradianceOrigin + specularUv) * scale.xy).rgb;
+            vec4 incoming = probeSampleAtlas(atlases.x, atlases.z, (irradianceOrigin + specularUv) * scale.xy);
+            // Fog uses the second lobe as another diffuse hemisphere.
+            vec3 reflected = incoming.rgb * (directional ? incoming.a : 1.0);
             specular += sqrt(max(reflected, vec3(0.0))) * weight;
         }
         weightSum += weight;
@@ -330,7 +332,7 @@ float probeCascadeCoverage(uint cascade, vec3 position)
 // Visibility belongs to the receiving surface. Changing a lobe direction reads a different
 // texel of the same visible probes, without moving the receiver across a wall or a grid cell.
 vec4 sampleProbeLobes(vec3 position, vec3 normal, vec3 diffuseDirection, vec3 specularDirection,
-                      bool sampleSpecular, out vec3 specular)
+                      bool sampleSpecular, bool directional, out vec3 specular)
 {
     uint  cascades  = probeCounts().w;
     vec3  result    = vec3(0.0);
@@ -346,7 +348,7 @@ vec4 sampleProbeLobes(vec3 position, vec3 normal, vec3 diffuseDirection, vec3 sp
 
         float available;
         vec3 reflected;
-        vec3 irradiance = probeCascadeIrradiance(cascade, position, normal, diffuseUv, specularUv, sampleSpecular, reflected, available);
+        vec3 irradiance = probeCascadeIrradiance(cascade, position, normal, diffuseUv, specularUv, sampleSpecular, directional, reflected, available);
         float share = coverage * clamp(available, 0.0, 1.0) * remaining;
         result    += irradiance * share;
         specular  += reflected * share;
@@ -362,7 +364,7 @@ vec4 sampleProbeLobes(vec3 position, vec3 normal, vec3 diffuseDirection, vec3 sp
 vec4 sampleProbeIrradiance(vec3 position, vec3 normal, vec3 direction)
 {
     vec3 unused;
-    return sampleProbeLobes(position, normal, direction, direction, false, unused);
+    return sampleProbeLobes(position, normal, direction, direction, false, false, unused);
 }
 
 vec4 sampleProbeIrradiance(vec3 position, vec3 normal)
@@ -370,10 +372,11 @@ vec4 sampleProbeIrradiance(vec3 position, vec3 normal)
     return sampleProbeIrradiance(position, normal, normal);
 }
 
-vec4 sampleProbeRadiance(vec3 position, vec3 direction)
+vec4 sampleProbeRadiance(vec3 position, vec3 normal, vec3 direction)
 {
-    vec4 irradiance = sampleProbeIrradiance(position, direction);
-    return vec4(irradiance.rgb / ProbePi, irradiance.a);
+    vec3 reflected;
+    vec4 probes = sampleProbeLobes(position, normal, direction, direction, true, true, reflected);
+    return vec4(reflected / ProbePi, probes.a);
 }
 
 #endif

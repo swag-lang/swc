@@ -453,7 +453,8 @@ struct Renderer
     drawnRegions:                        u32
     meshPageDraws:                       Array!{DrawItem}
     meshPageDrawLevels:                  Array!{u32}
-    meshPageDemand:                      Array!{MeshRegionDemand}
+    meshClusterRefine:                   Array!{f32}
+    meshClusterDraws:                    Array!{u32}
     meshPageKeys:                        Array!{u64}
     meshLevelBytes:                      u64                          // Bytes of the buffers of `meshLevels`.
     meshLevelError:                      f32  = 1                     // Screen pixels the error of a drawn level of detail may cover.
@@ -1667,7 +1668,7 @@ impl Renderer
         let eye = camera.position()
         .lodEye    = eye
         .lodPixels = viewPixels(camera, height)
-        .expandRegionalDraws(world, projection)
+        .expandClusterDraws(world, projection)
         try .prepareDraws(world, eye, (camera.target - eye).normalized(), picking: true, screenSpace: false, advanceLevels: false)
         try .preparePickingTarget(TileSize, TileSize)
         try .uploadDrawTable(world)
@@ -3855,7 +3856,7 @@ internal impl Renderer
         let needsDemand = .hasStreamingDemand()
         return .addDeviceJob(graph, func|renderer, world, views, frames, profiler, needsDemand, viewDemandOnly|(_) fail
         {
-            renderer.meshStreaming?.resetRegionDemand()
+            renderer.meshStreaming?.resetPageDemand()
             if needsDemand
             {
                 let measuring = profiler.beginJob("streaming demand")
@@ -4637,7 +4638,7 @@ private impl Renderer
             renderer.lodPixels = viewPixels(camera, frame.outputHeight)
             let mark = profiler.beginJob("prepare draws")
             defer profiler.endJob(mark)
-            renderer.expandRegionalDraws(world, frame.viewProjection)
+            renderer.expandClusterDraws(world, frame.viewProjection)
             try renderer.prepareDraws(world, eye, forward, picking, frame.screenSpace)
             renderer.cullOccludedDraws(world, frame, picking)
         })

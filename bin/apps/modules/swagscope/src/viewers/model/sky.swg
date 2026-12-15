@@ -101,7 +101,7 @@ impl ModelView
         let strings = texts()
         with var options: FileDlgOptions
         {
-            .mode = .SelectFile
+            .mode  = .SelectFile
             .title = strings.cmd_LoadSky
             .filters.add({strings.ui_SkyFiles, ".hdr;.rgbe;.exr"})
         }
@@ -117,10 +117,41 @@ impl ModelView
         }
     }
 
+    // Lights the model with the sky `g_ModelMemory` kept, in the background. A sky that is gone
+    // leaves the built-in one, and the log says so once.
+    mtd restoreSky()
+    {
+        if g_ModelMemory.sky.isEmpty()
+        {
+            return
+        }
+
+        if not File.exists(g_ModelMemory.sky)
+        {
+            .reportLostSky(g_ModelMemory.sky, "not found")
+            return
+        }
+
+        .skyRestoring   = true
+        .skyLoadDiscard = false
+        .skyLoad.start(g_ModelMemory.sky, ref readSky, me)
+    }
+
+    // Tells in the log that the kept sky `path` cannot light the model, and forgets it.
+    private mtd reportLostSky(path, reason: string)
+    {
+        let name = Path.fileName(path) orelse path
+        let runs: [1] Prism.DebugDraw.HudRun = [{Format.toString("% %, built-in sky instead", name, reason)}]
+        .view?.postHudMessage({category: "Sky", runs: runs, icon: .Warning, dismissible: true}, Prism.DebugDraw.Hud.Forever)
+        g_ModelMemory.sky.clear()
+    }
+
     mtd finishSkyLoad()
     {
         var image: Image
-        let failure = .skyLoad.finish(ref image)
+        let failure   = .skyLoad.finish(ref image)
+        let restoring = .skyRestoring
+        .skyRestoring = false
         if .skyLoadDiscard or not .view
         {
             return
@@ -128,18 +159,32 @@ impl ModelView
 
         if not failure.isEmpty()
         {
+            if restoring
+            {
+                .reportLostSky(.skyLoad.fileName, "unreadable")
+                return
+            }
+
             .showSkyFailure(failure)
             return
         }
 
         .skyPath = .skyLoad.fileName
         .view.setEnvironment(#move image)
+        if restoring
+        {
+            .gridChanged()
+            return
+        }
+
+        rememberSky(.skyPath)
         .settings.environmentBackground = true
         .restoreSceneLighting()
     }
 
     mtd resetSky() fail
     {
+        g_ModelMemory.sky.clear()
         if not .skyPath.isEmpty()
         {
             var sky = try builtInSky()
@@ -149,6 +194,64 @@ impl ModelView
         }
 
         .skyLoadDiscard = .skyLoad.started
+        .skyRestoring   = false
+    }
+
+    // Empties the list of recent skies. The sky that lights the model stays.
+    mtd forgetSkies()
+    {
+        g_ModelMemory.recentSkies.clear()
+    }
+
+    // Lights the model with the recent sky at `index`.
+    mtd chooseRecentSky(index: u64)
+    {
+        let recent = ref g_ModelMemory.recentSkies
+        if index < recent.count and not Path.equals(.skyPath, recent[index])
+        {
+            .sendCommandEvent(ModelCommands.LoadSky, ["--file", recent[index]])
+        }
+    }
+
+    // Returns the name of the sky that lights the model, or of the one on its way.
+    mtd skyName()->String
+    {
+        let path = .skyLoad.started and not .skyLoadDiscard ? .skyLoad.fileName : .skyPath
+        if path.isEmpty()
+        {
+            return String.from(texts().ui_BuiltInSky)
+        }
+
+        return String.from(Path.fileName(path) orelse path)
+    }
+
+    // Fills the page of the skies: the built-in one, the recent ones, then a file to choose.
+    mtd describeSkyOptions(page: *OptionSheet.Page)
+    {
+        let strings = texts()
+        page.addChoice(strings.ui_BuiltInSky, .skyPath.isEmpty() and not .skyLoad.started, func|view = me|() { view.sendCommandEvent(ModelCommands.ResetSky) })
+        let recent = ref g_ModelMemory.recentSkies
+        if not recent.isEmpty()
+        {
+            page.addHeading(strings.ui_RecentSkies)
+            for index in recent.count
+            {
+                let path  = ref recent[index]
+                let found = File.exists(deref path)
+                page.addChoice(Path.fileName(deref path) orelse deref path,
+                               Path.equals(.skyPath, deref path),
+                               func|view = me, index|() { view.chooseRecentSky(index) },
+                               detail: found ? null : strings.ui_SkyNotFound,
+                               disabled: not found)
+            }
+        }
+
+        let load = .sendComputeCommandStateEvent(ModelCommands.LoadSky)
+        page.addAction(load.name, func|view = me|() { view.sendCommandEvent(ModelCommands.LoadSky) }, disabled: load.disabled, closesSheet: true, icon: load.icon)
+        if not recent.isEmpty()
+        {
+            page.addCommand(ModelCommands.ForgetSkies, me)
+        }
     }
 
     private mtd showSkyFailure(message: string)

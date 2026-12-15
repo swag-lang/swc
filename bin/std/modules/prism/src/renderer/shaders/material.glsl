@@ -143,6 +143,7 @@ struct MaterialInfo
     vec3  f90Dielectric;
     float specularWeight;
     float occlusion;                // Visibility of the diffuse ambient light.
+    float nearSpecularVisibility;   // Visibility of the reflection within the screen-space occlusion radius.
     float specularOcclusion;        // Visibility of the specular ambient light.
     float ambientVisibility;        // Ambient visibility the stage provides, one without it; apart from `occlusion`.
     vec3  bentNormal;               // Average unoccluded direction, which ambient diffuse light is read along.
@@ -363,6 +364,7 @@ MaterialInfo evaluateMaterial(Surface s)
 #endif
     m.occlusion = 1.0 + matSurface.w * (ao - 1.0);
 #endif
+    m.nearSpecularVisibility = 1.0;
     m.specularOcclusion = m.occlusion;
     m.ambientVisibility = 1.0;
     m.bentNormal        = m.n;
@@ -759,7 +761,7 @@ vec3 probeSpecularLight(vec3 n, vec3 v, float roughness, vec3 reflectedIrradianc
                         float environmentVisibility, float nearVisibility, float nearEmissiveCoverage)
 {
     vec3 environment = iblSpecularLight(n, v, roughness);
-    vec3 fallback = environment * (environmentVisibility * nearVisibility);
+    vec3 fallback = environment * environmentVisibility;
     if (coverage == 0.0)
         return fallback;
 
@@ -777,7 +779,7 @@ vec3 probeSpecularLight(vec3 n, vec3 v, float roughness, vec3 reflectedIrradianc
     vec3 occluded = mix(environment * visible + local, radiance, roughBlend);
     if (nearVisibility < 1.0)
     {
-        // The extra ray measures the sky that the short segment blocks. Preserve the reflected
+        // The screen or a short transparent ray can hide the sky. Preserve the reflected
         // local radiance from the probes and the part already supplied by traced reflections.
         vec3 skyContribution = mix(environment * visible, radiance - local, roughBlend);
         occluded -= skyContribution * (1.0 - nearVisibility);
@@ -992,9 +994,9 @@ vec3 iblAnisotropicNormal(vec3 n, vec3 v, float roughness, float anisotropy, vec
 // Over probes (std.prism.023), the screen measures only the near field: the renderer limits the
 // occlusion radius and the reach of the diffuse rays to a fraction of the probe spacing, since the
 // probes already hold how farther geometry hides the light (their rays, their Chebyshev
-// visibility). The diffuse rule above then stands as it is. The specular occlusion of the screen
-// does not apply where the probes cover the point: the fallback already occludes the reflection by
-// the probes' own light toward it, and the cone of the bent normal would occlude it a second time.
+// visibility). The diffuse rule above then stands as it is.
+// Apply the screen's short-range visibility only to the sky part of a probe reflection. The
+// environment fallback already includes it in specularOcclusion, together with material AO.
 vec3 shadeEnvironment(MaterialInfo m, vec3 position, vec3 v)
 {
     vec3  n         = m.n;
@@ -1037,7 +1039,7 @@ vec3 shadeEnvironment(MaterialInfo m, vec3 position, vec3 v)
     bool needsSpecular = screen.reflection.a < 1.0;
 #ifdef PRISM_PROBES
     if (prismPush.probeVolumeIndex != 0u)
-        probes = sampleProbeLobes(position, m.ng, diffuseNormal, reflect(-v, specularNormal), needsSpecular, reflected);
+        probes = sampleProbeLobes(position, m.ng, diffuseNormal, reflect(-v, specularNormal), needsSpecular, true, reflected);
 #endif
     vec3 diffuse = probeDiffuseLight(diffuseNormal, probes, m.occlusion) * baseColor;
 #ifdef PRISM_TRANSPARENT_OCCLUSION
@@ -1067,8 +1069,8 @@ vec3 shadeEnvironment(MaterialInfo m, vec3 position, vec3 v)
 #endif
 
     vec3 specular = needsSpecular ? probeSpecularLight(specularNormal, v, m.perceptualRoughness, reflected,
-                                                      probes.a, m.specularOcclusion, nearSpecular,
-                                                      nearEmissiveCoverage) : vec3(0.0);
+                                                      probes.a, m.specularOcclusion * nearSpecular,
+                                                      min(nearSpecular, m.nearSpecularVisibility), nearEmissiveCoverage) : vec3(0.0);
     specular = screen.reflection.rgb + (specular + nearEmission) * (1.0 - screen.reflection.a);
 
     vec3 metal      = iblGgxReflectance(nv, m.perceptualRoughness, m.ggxAlbedo, baseColor, 1.0) * specular;
@@ -1086,10 +1088,14 @@ vec3 shadeEnvironment(MaterialInfo m, vec3 position, vec3 v)
     vec4 coatProbes = vec4(0.0);
 #ifdef PRISM_PROBES
     if (prismPush.probeVolumeIndex != 0u && m.clearcoatFactor > 0.0)
-        coatProbes = sampleProbeIrradiance(position, m.ng, reflect(-v, m.clearcoatNormal));
+    {
+        vec3 coatReflection;
+        coatProbes = sampleProbeLobes(position, m.ng, n, reflect(-v, m.clearcoatNormal), true, true, coatReflection);
+        coatProbes.rgb = coatReflection;
+    }
 #endif
     vec3 coat = probeSpecularLight(m.clearcoatNormal, v, m.clearcoatRoughness, coatProbes.rgb, coatProbes.a,
-                                   m.specularOcclusion, 1.0, 0.0);
+                                   m.specularOcclusion, m.nearSpecularVisibility, 0.0);
     color = mix(color, coat, m.clearcoatFactor);
 #endif
     return color;
@@ -1145,13 +1151,15 @@ void applyOcclusion(inout MaterialInfo m, Surface s, vec3 v)
         // does not place the occlusion, to the cone.
         float cone    = clamp(specularOcclusion(m.bentNormal, m.ambientVisibility, r, lobe) / max(open, 1e-4), 0.0, 1.0);
         float spread  = clamp(pow(nv + m.ambientVisibility, exp2(-16.0 * m.alphaRoughness - 1.0)) - 1.0 + m.ambientVisibility, 0.0, 1.0);
-        m.specularOcclusion *= mix(spread, cone, smoothstep(0.0, 0.25, 1.0 - m.ambientVisibility));
+        m.nearSpecularVisibility = mix(spread, cone, smoothstep(0.0, 0.25, 1.0 - m.ambientVisibility));
+        m.specularOcclusion *= m.nearSpecularVisibility;
     }
     else if (ambient.w < 1.0)
     {
         float visibility    = clamp(ambient.w, 0.0, 1.0);
         float occlusion     = m.occlusion * visibility;
         m.ambientVisibility = visibility;
+        m.nearSpecularVisibility = clamp(pow(nv + visibility, exp2(-16.0 * m.alphaRoughness - 1.0)) - 1.0 + visibility, 0.0, 1.0);
         m.specularOcclusion = clamp(pow(nv + occlusion, exp2(-16.0 * m.alphaRoughness - 1.0)) - 1.0 + occlusion, 0.0, 1.0);
     }
 #endif

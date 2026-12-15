@@ -2,20 +2,88 @@
 
 using Core, Core.Math, Assets
 
-// A region of a dense primitive, with its own chain of levels. Nearby regions share a
-// pack resource. Each region lists its box and levels, with the coarsest part first.
-struct CookedMeshRegion
+// Head of the descriptor of the cluster hierarchy of a dense primitive, followed by its groups,
+// then its clusters ([[CookedClusterGroup]], [[CookedCluster]]).
+struct CookedClusterHead
 {
-    bounds: Bounds
-    mesh:   CookedMesh
+    version:  u32
+    groups:   u32
+    clusters: u32
+    reserved: u32
 }
 
+// A group of the cluster hierarchy: the clusters it merged and simplified, its children, and the
+// bounds and error of the clusters it produced. The last group is the root: its children are the
+// coarsest clusters, it produced none, and its error is the largest value.
+struct CookedClusterGroup
+{
+    center:     Vector3
+    radius:     f32     // Sphere enclosing the spheres of the groups that produced its children.
+    error:      f32     // Largest error of what it produced, in the primitive's local units; at least that of its children.
+    firstChild: u32     // Its children follow those of the previous group.
+    childCount: u32
+    reserved:   u32
+}
+
+// A cluster of the hierarchy: at most `MeshPageCook.ClusterTriangles` triangles, drawn whole.
+struct CookedCluster
+{
+    bounds:     Bounds
+    source:     u32     // Group that produced it; `MeshPageCook.NoGroup` for the clusters of the original surface.
+    indexCount: u32
+    bytes:      u32     // Bytes of its part in the page of its group.
+    reserved:   u32
+}
+
+// The cluster hierarchy of a dense primitive, cooked in memory: groups finest first, clusters by
+// group, and the encoded geometry of each cluster.
+struct CookedClusterDag
+{
+    groups:   Array!{CookedClusterGroup}
+    clusters: Array!{CookedCluster}
+    parts:    Array!{Array!{u8}}
+}
+
+// A cluster while the hierarchy is built: its triangles over the vertices of the primitive.
+private struct ClusterBuild
+{
+    indices: Array!{u32}
+    center:  Vector3     // Sphere of the group that produced it, or of its own box.
+    radius:  f32
+    error:   f32
+    source:  u32
+}
+
+// What simplifying one group produced: the triangles of its new clusters, and its local error.
+private struct GroupBuild
+{
+    clusters: Array!{Array!{u32}}
+    error:    f32
+}
+
+// Cooks the cluster hierarchy of a dense primitive (std.prism.012).
+//
+// Level zero cuts the triangles, in Morton order, into clusters of `ClusterTriangles`. Each pass
+// then groups adjacent clusters of the current frontier, merges each group, simplifies it to
+// about half with only the outer boundary of the group locked, and cuts the result into new
+// clusters. Positions shared between groups never move, so any cut of the hierarchy where each
+// group shows either its children or its products is watertight. The frontier stops when no
+// group reduces; its clusters become the children of the root group.
 namespace MeshPageCook
 {
-    const MinTriangles       = 32768
-    const RegionTriangles    = 192_u64
-    const RegionsPerResource = 16_u32
-    const SharedRegion       = Swag.U32.Max
+    const MinTriangles     = 32768
+    const ClusterTriangles = 192_u64
+    const NoGroup          = Swag.U32.Max
+    const SharedPosition   = NoGroup - 1     // Owner of a position several groups of a pass hold: it is locked.
+    const LayoutVersion    = 1_u32
+
+    // Clusters a group merges: enough to reduce across inner boundaries, few enough to stay local.
+    const GroupClusters    = 8_u64
+    const MinGroupClusters = 3_u64
+    const MaxPasses        = 32
+
+    // Name of the resource of the hierarchy, and of the page of the children of each group.
+    const Resource = "clusters"
 
     func supports(primitive: *const Primitive)->bool
     {
@@ -32,49 +100,515 @@ namespace MeshPageCook
         return true
     }
 
+    // Returns the name of the page holding the children of group `group`.
+    func pageName(group: u64)->String => Format.toString("clusters.%", group)
+
+    // Adds the hierarchy of `primitive` to `writer`: its descriptor, then one page per group, the
+    // root first and every group before those that produced its children, so that ancestors read
+    // first.
     func write(writer: *Streaming.Pack.Writer, primitive: *const Primitive, head: StreamedGeometry, geometry: GeometryView)
+        => writeDag(writer, build(primitive, head, geometry))
+
+    // Adds the descriptor and pages of `dag` to `writer`.
+    func writeDag(writer: *Streaming.Pack.Writer, dag: CookedClusterDag)
     {
-        let bounds = primitive.bounds()
-        let order  = sortTriangles(primitive, bounds)
-        let fixed  = sharedVertices(primitive, order.toSlice())
-        let source = ref geometry
-        let header = ref head
-        let count  = (order.count + RegionTriangles - 1) / RegionTriangles
+        let descriptor = descriptorOf(dag)
+        writer.add(cast(u32, CookedSection.MeshClusters), Resource, [], descriptor.toSlice())
 
-        // Each job owns a region. Publish in spatial order, independently of job completion.
-        var regions: Array!{CookedMeshRegion}
-        regions.resize(count)
-        let output = ref regions
-        let sorted = order.toSlice()
-        let shared = fixed.toSlice()
-        parallel for |primitive, source, header, output, sorted, shared| region in count
+        var parts: Array!{[..] const u8}
+        for index in dag.groups.count
         {
-            let first = region * RegionTriangles
-            let end   = Math.min(sorted.count, first + RegionTriangles)
-            (deref output)[region] = cookRegion(primitive, source, deref header, sorted[first until end], shared)
-        }
-
-        var descriptor: Array!{u8}
-        var parts:      Array!{[..] const u8}
-        for group in (regions.count + RegionsPerResource - 1) / RegionsPerResource
-        {
-            descriptor.clear()
+            let group = dag.groups.count - 1 - index
+            let first = dag.groups[group].firstChild
             parts.clear()
-            let first = group * RegionsPerResource
-            let end   = Math.min(first + RegionsPerResource, regions.count)
-            for region in regions.toSlice()[first until end]
+            for child in first until first + dag.groups[group].childCount
             {
-                descriptor.add(Swag.makeSlice(cast([*] const u8, ref region.bounds), #sizeof(Bounds)))
-                let levels = MeshCook.descriptorOf(region.mesh)
-                descriptor.add(levels.toSlice())
-                for index in region.mesh.levels.count
+                parts.add(dag.parts[child].toSlice())
+            }
+
+            writer.add(cast(u32, CookedSection.MeshClusters), pageName(group), parts.toSlice())
+        }
+    }
+
+    // Returns the descriptor of `dag`.
+    func descriptorOf(dag: CookedClusterDag)->Array!{u8}
+    {
+        var result: #returntype
+        let head = CookedClusterHead{LayoutVersion, cast(u32, dag.groups.count), cast(u32, dag.clusters.count), 0}
+        result.add(Swag.makeSlice(cast([*] const u8, ref head), #sizeof(CookedClusterHead)))
+        result.add(Swag.makeSlice(cast([*] const u8, dag.groups.storage()), dag.groups.count * #sizeof(CookedClusterGroup)))
+        result.add(Swag.makeSlice(cast([*] const u8, dag.clusters.storage()), dag.clusters.count * #sizeof(CookedCluster)))
+        return result
+    }
+
+    // Builds the hierarchy of `primitive`, whose streams are `geometry`.
+    func build(primitive: *const Primitive, head: StreamedGeometry, geometry: GeometryView)->CookedClusterDag
+    {
+        let bounds    = primitive.bounds()
+        let canonical = canonicalPositions(primitive)
+        let maxError  = bounds.radius() * MeshCook.MaxRelativeError
+        let source    = ref geometry
+
+        // Level zero: runs of the triangles in Morton order.
+        var clusters: Array!{ClusterBuild}
+        var frontier: Array!{u32}
+        let order = sortTriangles(primitive, bounds)
+        for run in (order.count + ClusterTriangles - 1) / ClusterTriangles
+        {
+            let first   = run * ClusterTriangles
+            var cluster = ClusterBuild{source: NoGroup}
+            var box: Bounds
+            for key in order.toSlice()[first until Math.min(order.count, first + ClusterTriangles)]
+            {
+                let triangle = (key & 0xFFFF_FFFF) * 3
+                for corner in 3
                 {
-                    parts.add(region.mesh.levels[region.mesh.levels.count - 1 - index].toSlice())
+                    let vertex = primitive.indices[triangle + corner]
+                    cluster.indices.add(vertex)
+                    box.add(primitive.positions[vertex])
                 }
             }
 
-            writer.add(cast(u32, CookedSection.MeshRegions), Format.toString("regions.%", group), parts.toSlice(), descriptor.toSlice())
+            cluster.center = box.center()
+            cluster.radius = box.radius()
+            frontier.add(cast(u32, clusters.count))
+            clusters.add(#move cluster)
         }
+
+        // Each pass groups the frontier, then simplifies the groups in parallel; the results are
+        // published in group order, independently of job completion.
+        var groups:  Array!{CookedClusterGroup}
+        var members: Array!{Array!{u32}}
+        var owners:  Array!{u32}
+        owners.resize(primitive.positions.count)
+        for MaxPasses
+        {
+            if frontier.count < 2
+            {
+                break
+            }
+
+            let partition = groupClusters(clusters.toSlice(), frontier.toSlice(), canonical.toSlice(), bounds)
+            for ref owner in owners
+            {
+                deref owner = NoGroup
+            }
+
+            for set, number in partition
+            {
+                for cluster in set
+                {
+                    for vertex in clusters[cluster].indices
+                    {
+                        let owner = ref owners[canonical[vertex]]
+                        if deref owner == NoGroup
+                        {
+                            deref owner = cast(u32, number)
+                        }
+                        else if deref owner != number
+                        {
+                            deref owner = SharedPosition
+                        }
+                    }
+                }
+            }
+
+            var results: Array!{GroupBuild}
+            results.resize(partition.count)
+            let output = ref results
+            let sets   = ref partition
+            let built  = ref clusters
+            let shared = ref owners
+            let points = ref canonical
+            parallel for |source, output, sets, built, shared, points, maxError| number in partition.count
+            {
+                let set = (deref sets)[number].toSlice()
+                (deref output)[number] = simplifyGroup(deref source, built.toSlice(), set, shared.toSlice(), points.toSlice(), maxError)
+            }
+
+            var next: Array!{u32}
+            var reduced = false
+            for set, number in partition
+            {
+                if results[number].clusters.isEmpty()
+                {
+                    next.add(set.toSlice())
+                    continue
+                }
+
+                reduced = true
+                let group  = cast(u32, groups.count)
+                var record = enclosing(clusters.toSlice(), set.toSlice())
+                record.error += results[number].error
+                for ref produced in results[number].clusters
+                {
+                    next.add(cast(u32, clusters.count))
+                    clusters.add(ClusterBuild{indices: #move deref produced, center: record.center, radius: record.radius, error: record.error, source: group})
+                }
+
+                groups.add(record)
+                members.add(set)
+            }
+
+            frontier = #move next
+            if not reduced
+            {
+                break
+            }
+        }
+
+        // The root holds what no group reduced further.
+        var root = enclosing(clusters.toSlice(), frontier.toSlice())
+        root.error = Swag.F32.Max
+        groups.add(root)
+        members.add(frontier)
+        return publish(clusters.toSlice(), groups.toSlice(), members.toSlice(), head, source)
+    }
+
+    // Orders the clusters by group, as children of consecutive ranges, and encodes them.
+    private func publish(clusters: [..] const ClusterBuild, groups: [..] const CookedClusterGroup, members: [..] const Array!{u32}, head: StreamedGeometry, source: *const GeometryView)->CookedClusterDag
+    {
+        var result: #returntype
+        var order:  Array!{u32}
+        for group, number in groups
+        {
+            var record = deref group
+            record.firstChild = cast(u32, order.count)
+            record.childCount = cast(u32, members[number].count)
+            result.groups.add(record)
+            order.add(members[number].toSlice())
+        }
+
+        result.clusters.resize(order.count)
+        result.parts.resize(order.count)
+        let output = ref result
+        let sorted = ref order
+        let header = ref head
+        let built  = clusters.buffer
+        parallel for |built, output, sorted, header, source| index in order.count
+        {
+            let cluster = ref built[(deref sorted)[index]]
+            let part    = ref (deref output).parts[index]
+            let bounds  = encodeCluster(part, deref header, deref source, cluster.indices.toSlice())
+            (deref output).clusters[index] = {bounds: bounds, source: cluster.source, indexCount: cast(u32, cluster.indices.count), bytes: cast(u32, part.count)}
+        }
+
+        return result
+    }
+
+    // Returns a group whose sphere encloses the spheres of `set`, and whose error is the largest
+    // of theirs: a group is never more precise than what it merged.
+    private func enclosing(clusters: [..] const ClusterBuild, set: [..] const u32)->CookedClusterGroup
+    {
+        var box:   Bounds
+        var error: f32
+        for cluster in set
+        {
+            let sphere = ref clusters[cluster]
+            let extent = Vector3{sphere.radius, sphere.radius, sphere.radius}
+            box.add(sphere.center - extent)
+            box.add(sphere.center + extent)
+            error = Math.max(error, sphere.error)
+        }
+
+        var result = CookedClusterGroup{center: box.center(), error: error}
+        for cluster in set
+        {
+            let sphere = ref clusters[cluster]
+            result.radius = Math.max(result.radius, (sphere.center - result.center).length() + sphere.radius)
+        }
+
+        // Rounding must not let a child sphere leak out of its parent when it is checked again.
+        result.radius = result.radius * 1.0001 + 1e-6
+        return result
+    }
+
+    // Merges the clusters of `set`, simplifies them to about half with the positions other groups
+    // share locked, and cuts the result into clusters; empty when the group does not reduce.
+    private func simplifyGroup(source: GeometryView, clusters: [..] const ClusterBuild, set: [..] const u32, owners: [..] const u32, canonical: [..] const u32, maxError: f32)->GroupBuild
+    {
+        var result:    #returntype
+        var streams = GeometryStreams{extraSets: source.extraSets, hasColors: source.hasColors, flatNormals: source.flatNormals}
+        let stride  = source.extras.count / source.vertices.count
+        var local:     HashTable!{u32, u32}
+        var vertexOf:  Array!{u32}
+        var indices:   Array!{u32}
+        var locked:    Array!{bool}
+        var positions: Array!{Vector3}
+        for cluster in set
+        {
+            for vertex in clusters[cluster].indices
+            {
+                let found = local.findOrAdd(vertex)
+                if not found.value
+                {
+                    streams.vertices.add(source.vertices[vertex])
+                    streams.extras.add(source.extras[vertex * stride until (vertex + 1) * stride])
+                    positions.add(source.vertices[vertex].position)
+                    locked.add(owners[canonical[vertex]] == SharedPosition)
+                    vertexOf.add(vertex)
+                    found.value = cast(u32, vertexOf.count)
+                }
+
+                indices.add(found.value - 1)
+            }
+        }
+
+        let welded     = weldedIndices(streams, indices.toSlice(), stride)
+        var simplifier = MeshSimplifier.createLocked(positions.toSlice(), welded.toSlice(), locked.toSlice())
+        discard simplifier.reduce(indices.count / 6 * 3, maxError)
+        let reduced = simplifier.triangles()
+        if not reduced.count or cast(f32, reduced.count) > cast(f32, indices.count) * MeshCook.LevelShare
+        {
+            return result
+        }
+
+        // Cut the result in Morton order into clusters of balanced sizes.
+        var box: Bounds
+        for index in reduced
+        {
+            box.add(positions[index])
+        }
+
+        let triangles = reduced.count / 3
+        let order     = mortonOrder(positions.toSlice(), reduced, box)
+        let count     = (triangles + ClusterTriangles - 1) / ClusterTriangles
+        for part in count
+        {
+            var cluster: Array!{u32}
+            for key in order.toSlice()[part * triangles / count until (part + 1) * triangles / count]
+            {
+                let triangle = (key & 0xFFFF_FFFF) * 3
+                for corner in 3
+                {
+                    cluster.add(vertexOf[reduced[triangle + corner]])
+                }
+            }
+
+            result.clusters.add(#move cluster)
+        }
+
+        result.error = simplifier.error()
+        return result
+    }
+
+    // Splits the frontier into groups of adjacent clusters, in the Morton order of their centers:
+    // each group grows from its first free cluster by the free neighbour sharing the most edges
+    // with it, the nearest one on a tie. A group left too small joins its best neighbour group.
+    private func groupClusters(clusters: [..] const ClusterBuild, frontier: [..] const u32, canonical: [..] const u32, bounds: Bounds)->Array!{Array!{u32}}
+    {
+        // Count the edges each pair of frontier clusters shares, by position.
+        var edges: HashTable!{u64, u32}
+        var pairs: HashTable!{u64, u32}
+        for cluster, slot in frontier
+        {
+            let indices = clusters[cluster].indices.toSlice()
+            let own     = cast(u32, slot)
+            for triangle in indices.count / 3
+            {
+                for corner in 3
+                {
+                    let a = canonical[indices[triangle * 3 + corner]]
+                    let b = canonical[indices[triangle * 3 + (corner + 1) % 3]]
+                    if a == b
+                    {
+                        continue
+                    }
+
+                    let found = edges.findOrAdd((cast(u64, Math.min(a, b)) << 32) | Math.max(a, b))
+                    if not found.value
+                    {
+                        found.value = own + 1
+                    }
+                    else if found.value - 1 != own
+                    {
+                        let other = found.value - 1
+                        pairs.findOrAdd((cast(u64, Math.min(other, own)) << 32) | Math.max(other, own)).value += 1
+                    }
+                }
+            }
+        }
+
+        // Neighbours of each slot, in a deterministic order.
+        var keys: Array!{u64}
+        for key, _ in pairs
+        {
+            keys.add(key)
+        }
+
+        Slice.sort(keys.toSlice())
+        var firsts: Array!{u32}
+        firsts.resize(frontier.count + 1)
+        for key in keys
+        {
+            firsts[key >> 32]         += 1
+            firsts[key & 0xFFFF_FFFF] += 1
+        }
+
+        var total = 0_u32
+        for ref first in firsts
+        {
+            let count = deref first
+            deref first = total
+            total       += count
+        }
+
+        var neighbours: Array!{u32}
+        var weights:    Array!{u32}
+        var cursors:    Array!{u32}
+        neighbours.resize(total)
+        weights.resize(total)
+        cursors.add(firsts.toSlice())
+        for key in keys
+        {
+            let a      = cast(u32, key >> 32)
+            let b      = cast(u32, key & 0xFFFF_FFFF)
+            let weight = pairs.find(key).value
+            neighbours[cursors[a]] = b
+            weights[cursors[a]]    = weight
+            cursors[a]             += 1
+            neighbours[cursors[b]] = a
+            weights[cursors[b]]    = weight
+            cursors[b]             += 1
+        }
+
+        // Grow the groups from the seeds in spatial order.
+        var centers: Array!{Vector3}
+        for cluster in frontier
+        {
+            centers.add(clusters[cluster].center)
+        }
+
+        let seeds = mortonOrder(centers.toSlice(), [], bounds)
+        var groupOf: Array!{u32}
+        groupOf.resize(frontier.count)
+        for ref group in groupOf
+        {
+            deref group = NoGroup
+        }
+
+        var sets:       Array!{Array!{u32}}
+        var candidates: Array!{u64}
+        for key in seeds
+        {
+            let seed = cast(u32, key & 0xFFFF_FFFF)
+            if groupOf[seed] != NoGroup
+            {
+                continue
+            }
+
+            let number = cast(u32, sets.count)
+            var set: Array!{u32}
+            var sum    = centers[seed]
+            set.add(seed)
+            groupOf[seed] = number
+            while set.count < GroupClusters
+            {
+                let middle   = sum / cast(f32, set.count)
+                var best     = NoGroup
+                var weight   = 0_u32
+                var distance = Swag.F32.Max
+                for member in set
+                {
+                    for entry in firsts[member] until firsts[member + 1] where groupOf[neighbours[entry]] == NoGroup
+                    {
+                        let candidate = neighbours[entry]
+                        var shared    = 0_u32
+                        for other in set
+                        {
+                            for next in firsts[other] until firsts[other + 1] where neighbours[next] == candidate
+                            {
+                                shared += weights[next]
+                            }
+                        }
+
+                        let away = (centers[candidate] - middle).lengthSquared()
+                        if shared > weight or
+                           (shared == weight and (away < distance or (away == distance and candidate < best)))
+                        {
+                            best     = candidate
+                            weight   = shared
+                            distance = away
+                        }
+                    }
+                }
+
+                if best == NoGroup
+                {
+                    break
+                }
+
+                set.add(best)
+                sum += centers[best]
+                groupOf[best] = number
+            }
+
+            sets.add(#move set)
+        }
+
+        // A small group joins the neighbour group it shares the most edges with.
+        for number in sets.count where sets[number].count and sets[number].count < MinGroupClusters
+        {
+            candidates.clear()
+            for member in sets[number]
+            {
+                for entry in firsts[member] until firsts[member + 1] where groupOf[neighbours[entry]] != number
+                {
+                    candidates.add((cast(u64, groupOf[neighbours[entry]]) << 32) | weights[entry])
+                }
+            }
+
+            Slice.sort(candidates.toSlice())
+            var best   = NoGroup
+            var weight = 0_u32
+            var start  = 0_u64
+            while start < candidates.count
+            {
+                let candidate = cast(u32, candidates[start] >> 32)
+                var shared    = 0_u32
+                var end       = start
+                while end < candidates.count and cast(u32, candidates[end] >> 32) == candidate
+                {
+                    shared += cast(u32, candidates[end] & 0xFFFF_FFFF)
+                    end    += 1
+                }
+
+                if shared > weight and sets[candidate].count + sets[number].count <= GroupClusters + MinGroupClusters
+                {
+                    best   = candidate
+                    weight = shared
+                }
+
+                start = end
+            }
+
+            if best == NoGroup
+            {
+                continue
+            }
+
+            let moved = #move sets[number]
+            for member in moved
+            {
+                groupOf[member] = best
+                sets[best].add(member)
+            }
+        }
+
+        // Back to cluster numbers, without the emptied groups.
+        var result: #returntype
+        for set in sets where set.count
+        {
+            var group: Array!{u32}
+            for slot in set
+            {
+                group.add(frontier[slot])
+            }
+
+            result.add(#move group)
+        }
+
+        return result
     }
 
     private func spread(value: u32)->u32
@@ -85,41 +619,61 @@ namespace MeshPageCook
         return (bits | (bits << 2)) & 0x0924_9249
     }
 
-    // Sorts triangle centers by Morton code. Breaks ties by source triangle, preserving
-    // deterministic partitioning even on a plane or when many centers are coincident.
-    private func sortTriangles(primitive: *const Primitive, bounds: Bounds)->Array!{u64}
+    // Returns the Morton code of `point` within `bounds`. Every axis has the scale of the longest
+    // one, so that runs of codes stay compact on a thin surface.
+    private func mortonCode(point: Vector3, bounds: Bounds)->u32
     {
         let box    = bounds.size()
-        let scaleX = box.x > 0 ? 1023 / cast(f64, box.x) : 0
-        let scaleY = box.y > 0 ? 1023 / cast(f64, box.y) : 0
-        let scaleZ = box.z > 0 ? 1023 / cast(f64, box.z) : 0
-        var order: #returntype
-        order.resize(primitive.triangleCount())
-        for triangle in order.count
-        {
-            let a      = primitive.positions[primitive.indices[triangle * 3]]
-            let b      = primitive.positions[primitive.indices[triangle * 3 + 1]]
-            let c      = primitive.positions[primitive.indices[triangle * 3 + 2]]
-            let center = a + ((b - a) + (c - a)) / 3 - bounds.min
-            let x      = cast(u32, Math.clamp(cast(f64, center.x) * scaleX, 0, 1023))
-            let y      = cast(u32, Math.clamp(cast(f64, center.y) * scaleY, 0, 1023))
-            let z      = cast(u32, Math.clamp(cast(f64, center.z) * scaleZ, 0, 1023))
-            let code   = spread(x) | (spread(y) << 1) | (spread(z) << 2)
-            order[triangle] = (cast(u64, code) << 32) | triangle
-        }
-
-        order.sort()
-        return order
+        let side   = Math.max(box.x, Math.max(box.y, box.z))
+        let scale  = side > 0 ? 1023 / cast(f64, side) : 0
+        let offset = point - bounds.min
+        let x      = cast(u32, Math.clamp(cast(f64, offset.x) * scale, 0, 1023))
+        let y      = cast(u32, Math.clamp(cast(f64, offset.y) * scale, 0, 1023))
+        let z      = cast(u32, Math.clamp(cast(f64, offset.z) * scale, 0, 1023))
+        return spread(x) | (spread(y) << 1) | (spread(z) << 2)
     }
 
-    // Marks a position shared by regions even if it is split by a UV or normal seam. The
-    // original surface stays watertight when adjacent regions use different levels.
-    private func sharedVertices(primitive: *const Primitive, order: [..] const u64)->Array!{bool}
+    // Sorts the triangles `indices` draws over `points` by the Morton code of their centers, or
+    // the points themselves when `indices` is empty. Ties keep the source order, so the result
+    // stays deterministic on a plane or when many centers coincide.
+    private func mortonOrder(points: [..] const Vector3, indices: [..] const u32, bounds: Bounds)->Array!{u64}
+    {
+        var result: #returntype
+        let count = indices.count ? indices.count / 3 : points.count
+        result.resize(count)
+        for item in count
+        {
+            var center: Vector3
+            if indices.count
+            {
+                let a = points[indices[item * 3]]
+                let b = points[indices[item * 3 + 1]]
+                let c = points[indices[item * 3 + 2]]
+                center = a + ((b - a) + (c - a)) / 3
+            }
+            else
+            {
+                center = points[item]
+            }
+
+            result[item] = (cast(u64, mortonCode(center, bounds)) << 32) | item
+        }
+
+        result.sort()
+        return result
+    }
+
+    private func sortTriangles(primitive: *const Primitive, bounds: Bounds)->Array!{u64}
+        => mortonOrder(primitive.positions.toSlice(), primitive.indices.toSlice(), bounds)
+
+    // Returns, for each vertex, the first vertex at the same position, so that a position split by
+    // a UV or normal seam is one position for grouping and locking.
+    private func canonicalPositions(primitive: *const Primitive)->Array!{u32}
     {
         var positions: HashTable!{[3] u32, u32}
         positions.reserve(primitive.positions.count)
-        var canonical: Array!{u32}
-        canonical.resize(primitive.positions.count)
+        var result: #returntype
+        result.resize(primitive.positions.count)
         for point, vertex in primitive.positions
         {
             let key: [3] u32 = [point.x == 0 ? 0 : cast #bit (u32, point.x),
@@ -131,71 +685,46 @@ namespace MeshPageCook
                 found.value = cast(u32, vertex + 1)
             }
 
-            canonical[vertex] = found.value - 1
-        }
-
-        var owners: Array!{u32}
-        owners.resize(primitive.positions.count)
-        for key, index in order
-        {
-            let region   = cast(u32, index / RegionTriangles + 1)
-            let triangle = cast(u64, cast(u32, key & 0xFFFF_FFFF)) * 3
-            for corner in 3
-            {
-                let vertex = canonical[primitive.indices[triangle + corner]]
-                let owner  = ref owners[vertex]
-                if not deref owner
-                {
-                    deref owner = region
-                }
-                else if deref owner != region
-                {
-                    deref owner = SharedRegion
-                }
-            }
-        }
-
-        var result: #returntype
-        result.resize(canonical.count)
-        for vertex in canonical.count
-        {
-            result[vertex] = owners[canonical[vertex]] == SharedRegion
+            result[vertex] = found.value - 1
         }
 
         return result
     }
 
-    private func cookRegion(primitive: *const Primitive, source: *const GeometryView, head: StreamedGeometry, order: [..] const u64, shared: [..] const bool)->CookedMeshRegion
+    // Encodes the cluster drawn by `indices` over `source`, with only the vertices it uses, and
+    // returns its box.
+    private func encodeCluster(output: *Array!{u8}, head: StreamedGeometry, source: GeometryView, indices: [..] const u32)->Bounds
     {
-        var streams = GeometryStreams{extraSets: source.extraSets, hasColors: source.hasColors, flatNormals: source.flatNormals}
-        let stride  = source.extras.count / source.vertices.count
-        var local:   HashTable!{u32, u32}
-        var indices: Array!{u32}
-        var locked:  Array!{bool}
-        var result:  #returntype
-        for key in order
+        var result:   #returntype
+        let stride = source.extras.count / source.vertices.count
+        var local:    HashTable!{u32, u32}
+        var vertices: Array!{Vertex}
+        var extras:   Array!{f32}
+        var remapped: Array!{u32}
+        for vertex in indices
         {
-            let triangle = (key & 0xFFFF_FFFF) * 3
-            for corner in 3
+            let found = local.findOrAdd(vertex)
+            if not found.value
             {
-                let vertex = primitive.indices[triangle + corner]
-                let found  = local.findOrAdd(vertex)
-                if not found.value
-                {
-                    streams.vertices.add(source.vertices[vertex])
-                    streams.extras.add(source.extras[vertex * stride until (vertex + 1) * stride])
-                    locked.add(shared[vertex])
-                    result.bounds.add(source.vertices[vertex].position)
-                    found.value = cast(u32, streams.vertices.count)
-                }
-
-                indices.add(found.value - 1)
+                vertices.add(source.vertices[vertex])
+                extras.add(source.extras[vertex * stride until (vertex + 1) * stride])
+                result.add(source.vertices[vertex].position)
+                found.value = cast(u32, vertices.count)
             }
+
+            remapped.add(found.value - 1)
         }
 
         var header = head
-        header.center = result.bounds.center()
-        result.mesh   = MeshCook.cookLevels(header, streams, indices.toSlice(), result.bounds.radius(), locked.toSlice())
+        header.center = result.center()
+        var view: GeometryView
+        view.vertices    = vertices.toSlice()
+        view.extras      = extras.toSlice()
+        view.indices     = remapped.toSlice()
+        view.extraSets   = source.extraSets
+        view.hasColors   = source.hasColors
+        view.flatNormals = source.flatNormals
+        encodeGeometry(output, header, view)
         return result
     }
 }

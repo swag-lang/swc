@@ -43,7 +43,7 @@ struct ViewStatus
         completedFrame:   u64        // Last request the worker finished, including failed requests.
         startupFailed:    bool       // Whether the renderer failed to open.
         failure:          String     // Startup or frame failure, or an empty string.
-        drawnMeshRegions: u32        // Regional geometry draws in the completed frame, zero before a frame or on failure.
+        drawnMeshRegions: u32        // Cluster draws of dense primitives in the completed frame, zero before a frame or on failure.
         worldHandoffs:    u64        // Hand-offs from attached [[Prism.WorldHandoff]] values applied up to the completed frame.
     }
 }
@@ -93,6 +93,7 @@ internal struct ViewActivityLog
     bc1:     u32
     bc5:     u32
     cooks:   [4] ViewCookCount     // Per [[Prism.ViewCook]], since the scene was set.
+    group:   ViewPrepareGroup      // The log group of the work, while it lasts.
 }
 
 internal func reportViewActivity(log: maybe *ViewActivityLog, activity: ViewActivity)
@@ -116,7 +117,11 @@ internal func reportViewCook(log: maybe *ViewActivityLog, kind: ViewCook, event:
     let count = ref log.cooks[cast(u32, kind)]
     switch event
     {
+    case .Queued:
+        count.queued += 1
+
     case .Started:
+        count.queued  -= Math.min(count.queued, 1)
         count.cooking += 1
 
     case .Finished:
@@ -136,7 +141,7 @@ internal func reportViewCook(log: maybe *ViewActivityLog, kind: ViewCook, event:
 
     if log.logs and log.hud
     {
-        logViewCook(log.hud, kind, count)
+        logViewCooks(log.hud, ref log.group, log.cooks)
     }
 }
 
@@ -154,7 +159,30 @@ internal func reportViewShaders(log: *ViewActivityLog, compiled, base: u64)
     count.cooked = cooked
     if log.logs and log.hud
     {
-        logViewCook(log.hud, .Shaders, count)
+        logViewCooks(log.hud, ref log.group, log.cooks)
+    }
+}
+
+// Forgets the cooks still queued once the streaming has nothing left to read or decode: their
+// requests were released before they began.
+internal func settleViewCooks(log: *ViewActivityLog, streamingIdle: bool)
+{
+    if not streamingIdle
+    {
+        return
+    }
+
+    Sync.scopedLock(ref log.mutex)
+    var dropped = false
+    for ref count in log.cooks where count.queued
+    {
+        count.queued = 0
+        dropped      = true
+    }
+
+    if dropped and log.logs and log.hud
+    {
+        logViewCooks(log.hud, ref log.group, log.cooks)
     }
 }
 
@@ -168,6 +196,8 @@ internal func resetViewCooks(log: *ViewActivityLog)
     {
         log.cooks[index] = {}
     }
+
+    log.group.reset(log.hud)
 }
 
 // Renders one scene on a dedicated thread with its own device, for a user interface.
@@ -195,9 +225,9 @@ struct View
 {
     thread:       Threading.Thread
     deviceThread: Swag.Executor     // Runs the device jobs of the frames and reads them back.
-    wake:         Sync.Event     // Signaled when the owner leaves work for the worker.
-    ready:        Sync.Event     // Signaled when the worker started, or published a frame.
-    pickReady:    Sync.Event     // Signaled when the worker answered a pick request.
+    wake:         Sync.Event        // Signaled when the owner leaves work for the worker.
+    ready:        Sync.Event        // Signaled when the worker started, or published a frame.
+    pickReady:    Sync.Event        // Signaled when the worker answered a pick request.
     activity:     ViewActivityLog
     screenSpaceLightingSupported: Swag.AtomicFlag     // Published by the device thread.
     handoffMutex: Swag.Mutex     // Guards `handoff`; the worker holds it while it receives.
@@ -237,8 +267,9 @@ struct View
     profiling: bool = true     // Whether following frames are measured.
     pipelineStatistics: bool
 
-    hudSettings: ViewHud     // What the view tells over following frames.
-    sceneAt:     u64         // Monotonic milliseconds when the last scene was handed over.
+    hudSettings:    ViewHud        // What the view tells over following frames.
+    badges:         ViewBadges     // What the owner set with [[Prism.View.setBadges]].
+    badgesRevision: u64            // Changes with `badges`.
 
     hud:        DebugDraw.Hud         // The text the view tells over its frames; any thread writes it.
     hudOverlay: DebugDraw.Overlay     // Draws `hud`, after the owner's overlays.
@@ -333,8 +364,7 @@ impl View
             Memory.delete(.scene)
         }
 
-        .scene   = owned
-        .sceneAt = Time.monotonicMilliseconds()
+        .scene = owned
         .wake.signal()
     }
 
@@ -876,14 +906,14 @@ private impl View
             var newScene:       maybe *Scene
             var newEnvironment: Pixel.Image
             var request:        FrameRequest
-            var requested = false
-            var relight   = false
-            var profiling = true
+            var requested          = false
+            var relight            = false
+            var profiling          = true
             var sharedSlot:     u32
             var uploadSettings: RenderSettings
             var pipelineStatistics = false
-            var mirrored  = false
-            var newOverlays = false
+            var mirrored           = false
+            var newOverlays        = false
             scope
             {
                 Sync.scopedLock(ref view.mutex)
@@ -897,8 +927,13 @@ private impl View
                     pickRequests.add(pending.request)
                 }
 
-                requested                = view.requested
+                requested = view.requested
                 output.hudState.settings = view.hudSettings
+                if output.hudState.ownerRevision != view.badgesRevision
+                {
+                    output.hudState.owner         = view.badges
+                    output.hudState.ownerRevision = view.badgesRevision
+                }
 
                 pipelineStatistics = view.pipelineStatistics
                 profiling = view.profiling or
@@ -906,9 +941,8 @@ private impl View
                             (view.hudSettings.visible and view.hudSettings.frameRate)
                 if newScene
                 {
-                    view.uploaded           = view.settings
-                    view.sceneUploaded      = true
-                    output.hudState.sceneAt = view.sceneAt
+                    view.uploaded      = view.settings
+                    view.sceneUploaded = true
                 }
 
                 if requested and view.sharedFrames
@@ -965,7 +999,7 @@ private impl View
             // Picks read the published frames, and the other work below uses the device or what
             // the frames read: complete the frame still drawn, and let the device thread publish
             // it, first.
-            let profiler = renderer.profiler()
+            let profiler  = renderer.profiler()
             let measuring = profiler.isEnabled() != profiling or profiler.isPipelineStatisticsEnabled() != pipelineStatistics
             if pickRequests.count or newScene or relight or newOverlays or sharedSlot or measuring
             {
@@ -1038,7 +1072,7 @@ private impl View
                 reportViewActivity(activity, .Upload)
                 resetViewCooks(activity)
                 output.shaderBase = shaderCompileCount(device)
-                scene             = #move deref newScene
+                scene = #move deref newScene
                 Memory.delete(newScene)
                 work.scene    = ref scene
                 work.settings = uploadSettings
@@ -1073,17 +1107,18 @@ private impl View
                     output.presenting.submit(func|view, profiler, device, published|()
                     {
                         published.publishWaiting(view, device, profiler)
-                    }, executor: ref view.deviceThread)
+                    },
+                                             executor: ref view.deviceThread)
                 }
 
                 continue
             }
 
-            output.hudState.updateModes(ref view.hud, request.settings, worlds.players.toSlice())
+            output.hudState.updateModes(ref view.hud, request.settings)
 
             // The frame is held before it is rendered: rendering it may complete the frame before,
             // and it completes after that one.
-            let frame = output.hold(request, worlds.players.toSlice(), target)
+            let frame      = output.hold(request, worlds.players.toSlice(), target)
             var sharedFrame: SharedViewFrame
             var overlapped = false
             if failure.isEmpty() and sharedSlot
@@ -1252,7 +1287,7 @@ private impl ViewPublisher
             .waiting        = .current + 1
         } as error
         {
-            record.failure          = Format.toString("cannot render the scene: %", Errors.message(error))
+            record.failure = Format.toString("cannot render the scene: %", Errors.message(error))
             record.drawnMeshRegions = 0
             .publish(view, record)
         }
@@ -1277,7 +1312,7 @@ private impl ViewPublisher
             record.frame = try .readback.finish(device, record.readback)
         } as error
         {
-            record.failure          = Format.toString("cannot render the scene: %", Errors.message(error))
+            record.failure = Format.toString("cannot render the scene: %", Errors.message(error))
             record.drawnMeshRegions = 0
         }
 
@@ -1362,13 +1397,13 @@ private struct ViewPendingFrame
 private struct ViewOutput
 {
     published:        ViewPublisher
-    presenting:       Swag.Work               // The device thread's work of the frame completed last.
+    presenting:       Swag.Work     // The device thread's work of the frame completed last.
     hudState:         ViewHudState
-    shaderBase:       u64                     // Shader compilations before the scene was set.
+    shaderBase:       u64     // Shader compilations before the scene was set.
     swappedPipelines: u32
     frames:           [2] ViewPendingFrame
-    held:             u64                     // Frames held since the view opened.
-    completed:        u64                     // Frames completed since the view opened.
+    held:             u64     // Frames held since the view opened.
+    completed:        u64     // Frames completed since the view opened.
 }
 
 private impl ViewOutput
@@ -1378,7 +1413,7 @@ private impl ViewOutput
     {
         Swag.assert(.held - .completed < cast(u64, .frames.count), "a view holds more frames than it can complete")
         let frame = ref .frames[.held % cast(u64, .frames.count)]
-        .held += 1
+        .held         += 1
         frame.request = request
         frame.players.clear()
         frame.players.add(players)
@@ -1429,6 +1464,7 @@ private impl ViewOutput
 
         .hudState.updateReadings(ref view.hud, ref record.stats, record.failure.isEmpty())
         reportViewShaders(ref view.activity, shaderCompileCount(renderer.device), .shaderBase)
+        settleViewCooks(ref view.activity, streamingIdle(renderer))
 
         // The device thread publishes the frame before, whose copy the GPU has had the time of
         // this frame to complete, then copies this frame into a readback buffer. With a later
@@ -1455,7 +1491,8 @@ private impl ViewOutput
             {
                 published.publishWaiting(view, device, profiler)
             }
-        }, executor: ref view.deviceThread)
+        },
+                           executor: ref view.deviceThread)
     }
 }
 
@@ -1494,8 +1531,7 @@ private func pickRenderedFrame(renderer: *Renderer, worlds: *ViewWorlds, mirrore
 // The frame's graph first brings the world of its slot up to date, after extracting a new scene
 // `work` names, and runs what `work` asks of the device beside it. With `completed`, the frame
 // goes on once this returns, and completes with `completed` while the next frame prepares.
-private func renderViewRequest(renderer: *Renderer, worlds: *ViewWorlds, mirrored: bool, view: *View, target: TargetHandle, request: FrameRequest, overlays: [..] const IRenderOverlay,
-                               picking: *PickingBuffer, completed: maybe func||(string), work: *ViewSceneWork, vulkan: *VulkanDevice, output: *ViewOutput) fail
+private func renderViewRequest(renderer: *Renderer, worlds: *ViewWorlds, mirrored: bool, view: *View, target: TargetHandle, request: FrameRequest, overlays: [..] const IRenderOverlay, picking: *PickingBuffer, completed: maybe func||(string), work: *ViewSceneWork, vulkan: *VulkanDevice, output: *ViewOutput) fail
 {
     let slot    = worlds.nextSlot()
     let world   = ref worlds.slots[slot].world
@@ -1711,4 +1747,20 @@ private impl ViewWorlds
             renderer.dropRetainedShadows = true
         }
     }
+}
+
+// Returns whether the streaming loaders of `renderer` have nothing left to read or decode.
+internal func streamingIdle(renderer: *Renderer)->bool
+{
+    if let images = renderer.imageStreaming where not images.loader.isIdle()
+    {
+        return false
+    }
+
+    if let meshes = renderer.meshStreaming where not meshes.loader.isIdle()
+    {
+        return false
+    }
+
+    return true
 }

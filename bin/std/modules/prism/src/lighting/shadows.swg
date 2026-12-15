@@ -16,8 +16,8 @@ using Core, Core.Math
 // a contact-hardening soft shadow when `softShadows` is on: the shader averages the depth of the
 // casters between the receiver and the light, sizes the penumbra from the light's size and the
 // distances to the casters and the receiver, as percentage-closer soft shadows do, and filters
-// that wide, up to `maxPenumbra` texels. Punctual lights keep the fixed filter of
-// `filterRadius`.
+// that wide, up to `maxPenumbra` texels. At unit filter spacing, directional shadows narrow to a
+// bilinear comparison where a single shadow texel spans several screen pixels.
 struct ShadowSettings
 {
     public
@@ -27,13 +27,13 @@ struct ShadowSettings
         cascadeCount:    u32  = 4        // Cascades of each directional light, from one to four.
         cascadeSize:     u32  = 1024     // Side of each cascade in texels, a power of two.
         cascadeDistance: f32             // View depth the cascades cover; zero covers the whole view.
-        cascadeSplit:    f32  = 0.8      // Blend of logarithmic, at one, and uniform, at zero, cascade depths.
+        cascadeSplit:    f32  = 0.94     // Blend of logarithmic, at one, and uniform, at zero, cascade depths.
         localViews:      u32  = 48       // Most views drawn for point and spot lights in a frame.
         localMaxSize:    u32  = 1024     // Largest tile of a point or spot light view, a power of two.
         localMinSize:    u32  = 128      // Smallest tile of a point or spot light view, a power of two.
         depthBias:       f32  = 1        // Constant depth bias of shadow casters, in depth steps.
         slopeBias:       f32  = 2        // Slope-scaled depth bias of shadow casters.
-        normalOffset:    f32  = 1.5      // Distance receivers move along their normal, in shadow texels.
+        normalOffset:    f32  = 0.5      // Distance receivers move along their normal, in shadow texels.
         filterRadius:    f32  = 1        // Spacing of the filter taps, in shadow texels.
         softShadows:     bool = true     // Whether sized lights cast contact-hardening soft shadows.
         maxPenumbra:     f32  = 16       // Widest radius of a soft shadow filter, in shadow texels.

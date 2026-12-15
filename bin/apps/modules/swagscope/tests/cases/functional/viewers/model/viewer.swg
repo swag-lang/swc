@@ -216,15 +216,19 @@ func showModelFrame(host: *Testing.HeadlessHost, window: *ViewerWindow, view: *V
     view.optionsButton.setFocus()
     Swag.require(view.flyVelocity.lengthSquared() == 0)
 
-    let fresh = openTestViewer(viewerPlugin(), ref host.root, path)
-    let other = assume cast(*ModelView, fresh.view)
-    Swag.require(not other.settings.solarSky and other.settings.solarMinute == 12 * 60)
-    Swag.require(other.settings.exposureStops == 0 and
-                 other.prism.quality == .High and
-                 not other.settings.gridVisible)
+    // The next model opens with the settings the reader left, and a reset returns them all.
     Swag.require(not view.settings.solarSky and
                  view.settings.solarMinute == 18 * 60 and
                  view.settings.gridVisible)
+    let fresh = openTestViewer(viewerPlugin(), ref host.root, path)
+    let other = assume cast(*ModelView, fresh.view)
+    Swag.require(not other.settings.solarSky and other.settings.solarMinute == 18 * 60)
+    Swag.require(other.settings.exposureStops == 0 and
+                 other.prism.quality == .High and
+                 other.settings.gridVisible)
+    other.resetOptions()
+    Swag.require(other.settings.solarMinute == 12 * 60 and not other.settings.gridVisible)
+    Swag.require(g_ModelMemory.settings.solarMinute == 12 * 60 and not g_ModelMemory.settings.gridVisible)
 }
 
 // A file that is not a scene fails in the background, and the viewer keeps the reason.

@@ -204,8 +204,24 @@ func checkDepthPyramid(gpu: Prism.IDevice, graph: *const RenderGraph)
         return
     }
 
+    checkCornerOcclusion(gpu, false)
+    // A metal has no diffuse response. With reflections disabled on screen, only the sky
+    // reflected through the probe field can darken at the foot of the wall.
+    if Prism.GlobalIllumination.isSupported(gpu)
+    {
+        checkCornerOcclusion(gpu, true)
+    }
+}
+
+func checkCornerOcclusion(gpu: Prism.IDevice, probes: bool)
+{
     var scene: Prism.Scene
-    scene.materials.add(Prism.Material{baseColor: {0.8, 0.8, 0.8, 1}, roughness: 0.9})
+    var material = Prism.Material{baseColor: {0.8, 0.8, 0.8, 1}, roughness: 0.9}
+    if probes
+    {
+        material.metallic = 1
+    }
+    scene.materials.add(material)
     let boxes: [2] ScreenTestBox = [{{-4, -0.2, -4}, {4, 0, 4}}, {{-4, 0, -1.2}, {4, 2, -1}}]
     addBoxes(ref scene, boxes, 0)
 
@@ -221,6 +237,23 @@ func checkDepthPyramid(gpu: Prism.IDevice, graph: *const RenderGraph)
         var renderer = expect Prism.Renderer.create(gpu)
         renderer.settings.solarSky.enabled    = false
         renderer.settings.screenSpace.enabled = enabled == 1
+        if probes
+        {
+            renderer.settings.screenSpace.enabled             = true
+            renderer.settings.screenSpace.occlusion.enabled   = enabled == 1
+            renderer.settings.screenSpace.reflections.enabled = false
+            renderer.settings.screenSpace.diffuse.enabled     = false
+            renderer.settings.screenSpace.antiAliasing.enabled = false
+            with ref renderer.settings.globalIllumination
+            {
+                .enabled      = true
+                .probeCounts  = [8, 8, 8]
+                .probeSpacing = 1.5
+                .cascades     = 1
+                .raysPerProbe = 64
+                .rayBudget    = 8 * 8 * 8 * 64
+            }
+        }
         expect renderer.upload(ref scene)
         var world: Prism.RenderWorld
         world.extract(ref scene)
@@ -229,7 +262,7 @@ func checkDepthPyramid(gpu: Prism.IDevice, graph: *const RenderGraph)
         open[enabled]   = meanRed(image, pixelOf(camera, {0, 0, 1.2}, 96, 64))
     }
 
-    Console.printf("screen-space shading: corner % then %, open floor % then %\n", corner[0], corner[1], open[0], open[1])
+    Console.printf("screen-space shading (probes %): corner % then %, open floor % then %\n", probes, corner[0], corner[1], open[0], open[1])
     Swag.require(corner[1] < corner[0] * 0.9, "the occlusion darkens the lit corner")
     Swag.require(Math.abs(open[1] - open[0]) <= open[0] * 0.03, "the open floor keeps its light")
 }
@@ -621,6 +654,62 @@ func partialPixels(image, other: Pixel.Image, full: f32)->{count: u32, differenc
 
     result.difference = result.count ? sum / result.count : 0
     return result
+}
+
+// A bright panel uncovers a stationary dim grille. The newly visible bars can lock
+// their subpixel coverage, but must not keep the panel's light from earlier frames.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    let gpu: Prism.IDevice = device
+    if not ScreenSpaceLighting.supports(gpu.features())
+    {
+        return
+    }
+
+    var scene: Prism.Scene
+    scene.materials.add(Prism.Material{baseColor: {0, 0, 0, 1}, unlit: true})
+    scene.materials.add(Prism.Material{baseColor: {0.1, 0.1, 0.1, 1}, unlit: true})
+    scene.materials.add(Prism.Material{baseColor: {1, 1, 1, 1}, unlit: true})
+    let wall:  [1] ScreenTestBox = [{{-8, -8, -0.2}, {8, 8, -0.1}}]
+    let panel: [1] ScreenTestBox = [{{-0.8, -0.8, 0.2}, {0.8, 0.8, 0.3}}]
+    var bars: Array!{ScreenTestBox}
+    for i in 9
+    {
+        let x = cast(f32, i) * 0.16 - 0.64
+        bars.add({{x - 0.018, -1, 0}, {x + 0.018, 1, 0.01}})
+    }
+
+    addBoxes(ref scene, wall, 0)
+    addBoxes(ref scene, bars.toSlice(), 1)
+    addBoxes(ref scene, panel, 2)
+    var world: Prism.RenderWorld
+    world.extract(ref scene)
+    var camera: Prism.OrbitCamera
+    camera.distance    = 4
+    camera.sceneRadius = 8
+    var renderer = antiAliasingRenderer(gpu, ref scene, true)
+    renderer.settings.toneMapper     = .Clamp
+    renderer.settings.exposure.scale = 1
+    let target = expect gpu.createTarget({width: 97, height: 65})
+    defer gpu.destroyTarget(target)
+    for 12
+    {
+        expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
+    }
+
+    world.setTransform(world.instanceOf(2), Matrix4x4.createTranslation({4, 0, 0}))
+    expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
+    let image = expect gpu.readTarget(target)
+    var peak = 0_f32
+    for x in 40 until 57
+    {
+        peak = Math.max(peak, image.pixelColor(x, 32).toLinear().x)
+    }
+
+    Swag.require(peak > 0.02 and peak < 0.13, "the uncovered grille should retain its bars without the bright panel's history")
 }
 
 // Temporal anti-aliasing resolves the jitter: a glowing box seen against a black background has

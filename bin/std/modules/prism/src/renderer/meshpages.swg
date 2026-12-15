@@ -16,9 +16,10 @@ struct MeshCluster
 // A group of the hierarchy: the clusters it merged are its children, read as one page.
 struct MeshClusterGroup
 {
-    center:      Vector3
+    center:      Vector3     // Sphere enclosing those of the groups below it, for a cut deciding each group alone.
     radius:      f32
-    error:       f32     // Error of the clusters it produced, in the primitive's local units.
+    bounds:      Bounds     // Box of its children, where the clusters it produced lie.
+    error:       f32        // Error of the clusters it produced, in the primitive's local units.
     firstChild:  u32
     childCount:  u32
     firstParent: u32     // Groups its products are children of, in `MeshClusterDag.parents`.
@@ -47,10 +48,12 @@ struct MeshClusterView
 // The cluster hierarchy of a dense primitive: groups finest first, the root last.
 //
 // A cut draws each cluster whose parent group is refined and whose producing group is not. A group
-// is refined when its error covers more than the view allows, its page is resident when that is
-// asked, and every group its products are children of is refined. Errors grow and spheres enclose
-// toward the root, so the products of a group never show beside its children, and the cut is
-// watertight wherever residency stops it.
+// is refined when the error of what it produced covers more than the view allows where its
+// children lie, or when a group below it is refined, and its page is resident when that is asked.
+// The refined groups are thus closed toward the root: the products of a group never show beside
+// its children, and the cut is watertight wherever residency stops it. Each group is measured
+// on its own children, not on the sphere enclosing those below it, which grows faster than the
+// surface a group covers and would refine coarse groups far from what the view needs.
 struct MeshClusterDag
 {
     groups:   Array!{MeshClusterGroup}
@@ -88,44 +91,82 @@ impl MeshClusterDag
         return .parents.toSlice()[entry.firstParent until entry.firstParent + entry.parentCount]
     }
 
-    // Fills `refine` with, for each group, the screen pixels its error covers when the cut refines
-    // it, and zero when it does not. Parents are decided before their descendants.
+    // Returns the screen pixels the error of what `group` produced covers at the point of its
+    // children nearest to the eye, or zero when its children are out of view.
+    mtd const projectedError(group: MeshClusterGroup, view: MeshClusterView)->f32
+    {
+        if not view.frustum.intersects({min: group.bounds.min, max: group.bounds.max})
+        {
+            return 0
+        }
+
+        let box     = group.bounds.transformed(view.transform)
+        let nearest = Bounds3{min: box.min, max: box.max}.closestPoint(view.eye)
+        return group.error * view.pixels * view.scale / Math.max((nearest - view.eye).length(), 0.0001)
+    }
+
+    // Fills `refine` with, for each group, the screen pixels whose error makes the cut refine it,
+    // the largest of its own and of the groups below it, and zero when the cut does not refine it.
     mtd const cut(refine: *Array!{f32}, view: MeshClusterView)
     {
         refine.resize(.groups.count)
-        let root = .root()
-        for index in .groups.count
+        for ref value in deref refine
         {
-            let number = root - cast(u32, index)
-            let group  = ref .groups[number]
-            var value  = 0_f32
+            deref value = 0
+        }
+
+        // What each group asks, finest first, raises every group its products belong to.
+        let root = .root()
+        for group, number in .groups
+        {
+            var value = refine[number]
             if number == root
             {
-                value = view.resident and not group.resident ? 0 : RootPriority
+                value = RootPriority
             }
-            else if not view.resident or group.resident
+            else
             {
-                var refined = true
-                for parent in .parentsOf(number) where refine[parent] == 0
+                let projected = .projectedError(group, view)
+                if projected > view.error
                 {
-                    refined = false
-                    break
-                }
-
-                let extent = Vector3{group.radius, group.radius, group.radius}
-                if refined and view.frustum.intersects({min: group.center - extent, max: group.center + extent})
-                {
-                    let center    = view.transform.transformPoint(group.center)
-                    let nearest   = Math.max((center - view.eye).length() - group.radius * view.scale, 0.0001)
-                    let projected = group.error * view.pixels * view.scale / nearest
-                    if projected > view.error
-                    {
-                        value = projected
-                    }
+                    value = Math.max(value, projected)
                 }
             }
 
             refine[number] = value
+            if value > 0
+            {
+                for parent in .parentsOf(cast(u32, number))
+                {
+                    refine[parent] = Math.max(refine[parent], value)
+                }
+            }
+        }
+
+        // A group whose page or one of whose parents is missing stays coarse; parents first.
+        if not view.resident
+        {
+            return
+        }
+
+        for index in .groups.count
+        {
+            let number = root - cast(u32, index)
+            if refine[number] == 0
+            {
+                continue
+            }
+
+            var refined = .groups[number].resident
+            for parent in .parentsOf(number) where refine[parent] == 0
+            {
+                refined = false
+            }
+
+            if not refined
+            {
+                refine[number] = 0
+            }
         }
     }
 
@@ -257,6 +298,7 @@ func readMeshClusters(pack: *const Streaming.Pack.Index, indexCount: u32)->MeshC
             }
 
             result.clusters.add({bounds: cluster.bounds, source: cluster.source, group: cast(u32, number), indexCount: cluster.indexCount, part: part})
+            group.bounds.add(cluster.bounds)
         }
 
         result.groups.add(group)

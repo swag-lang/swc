@@ -341,14 +341,24 @@ func checkWatertight(cooked: *const CookedClusterDag, cut: [..] const u32, verti
         Swag.require(close.drawnTriangles > 0 and close.drawnTriangles < mesh.levels[0].indexCount / 3)
 
         // Coarse groups span the whole surface, so the close view reads them, but only the
-        // finer pages near the camera.
+        // finer pages near the camera: less than the classic finest level.
         var pages = 0_u64
         for group in dag.groups
         {
             pages += group.bytes
         }
 
-        Swag.require(close.loader.bytesRead - coarse.loader.bytesRead < pages * 2 / 3, "the close view read the whole hierarchy")
+        if run == 0
+        {
+            Console.printf("close cluster view: % triangles drawn in % clusters, % page bytes read of %, classic finest level % bytes\n",
+                           close.drawnTriangles,
+                           close.drawnRegions,
+                           close.loader.bytesRead - coarse.loader.bytesRead,
+                           pages,
+                           mesh.levels[0].bytes)
+        }
+
+        Swag.require(close.loader.bytesRead - coarse.loader.bytesRead < mesh.levels[0].bytes, "the close view read more than the finest level")
         Swag.require(close.residentRegions * 2 < dag.clusters.count)
 
         // The root page is planned first; damaging it later makes the hierarchy fail.

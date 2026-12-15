@@ -500,9 +500,10 @@ namespace MeshPageCook
         // Count the edges each pair of frontier clusters shares, by position.
         var edges: HashTable!{Edge, u32}
         var pairs: HashTable!{Edge, u32}
-        // Coarse levels touch few vertices in the original position array.
+        // Keep direct rows through the first reductions, up to two rows
+        // per triangle of frontier capacity. Coarser levels use sparse edges.
         var rows: Array!{EdgeOwners}
-        if canonical.count <= frontier.count * ClusterTriangles
+        if canonical.count <= frontier.count * ClusterTriangles * 2
         {
             rows.resize(canonical.count)
         }

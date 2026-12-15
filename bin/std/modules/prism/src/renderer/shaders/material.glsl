@@ -1037,7 +1037,7 @@ vec3 shadeEnvironment(MaterialInfo m, vec3 position, vec3 v)
     bool needsSpecular = screen.reflection.a < 1.0;
 #ifdef PRISM_PROBES
     if (prismPush.probeVolumeIndex != 0u)
-        probes = sampleProbeLobes(position, m.ng, diffuseNormal, reflect(-v, specularNormal), needsSpecular, reflected);
+        probes = sampleProbeLobes(position, m.ng, diffuseNormal, reflect(-v, specularNormal), needsSpecular, true, reflected);
 #endif
     vec3 diffuse = probeDiffuseLight(diffuseNormal, probes, m.occlusion) * baseColor;
 #ifdef PRISM_TRANSPARENT_OCCLUSION
@@ -1086,7 +1086,11 @@ vec3 shadeEnvironment(MaterialInfo m, vec3 position, vec3 v)
     vec4 coatProbes = vec4(0.0);
 #ifdef PRISM_PROBES
     if (prismPush.probeVolumeIndex != 0u && m.clearcoatFactor > 0.0)
-        coatProbes = sampleProbeIrradiance(position, m.ng, reflect(-v, m.clearcoatNormal));
+    {
+        vec3 coatReflection;
+        coatProbes = sampleProbeLobes(position, m.ng, n, reflect(-v, m.clearcoatNormal), true, true, coatReflection);
+        coatProbes.rgb = coatReflection;
+    }
 #endif
     vec3 coat = probeSpecularLight(m.clearcoatNormal, v, m.clearcoatRoughness, coatProbes.rgb, coatProbes.a,
                                    m.specularOcclusion, 1.0, 0.0);

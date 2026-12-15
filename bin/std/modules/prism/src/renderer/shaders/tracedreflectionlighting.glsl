@@ -43,7 +43,7 @@ vec3 reflectedIndirectLight(TraceSurface s, vec3 wo)
     if (passParams.z != 0u)
     {
         vec4 probes    = sampleProbeIrradiance(s.position, s.normal);
-        vec4 reflected = sampleProbeRadiance(s.position, mirror);
+        vec4 reflected = sampleProbeRadiance(s.position, s.normal, mirror);
         irradiance = mix(irradiance, probes.rgb, probes.a);
         radiance   = mix(radiance, reflected.rgb, reflected.a);
     }

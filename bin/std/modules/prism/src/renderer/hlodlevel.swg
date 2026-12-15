@@ -139,10 +139,18 @@ impl Scene
             parents[index].placements.add(StreamCellPlacement{mesh, Matrix4x4.createIdentity()})
         }
 
-        var generated = try build.finish(me, ratio, maxError, cook, cookStats)
+        var generated = try build.finish(me, ratio, maxError, cook, cookStats, storagePath.count != 0)
         if storagePath.count
         {
-            try writeHlodLevel(storagePath, cellSize, me, parents.toSlice(), generated.toSlice(), maxIndexBytes)
+            if not try writeHlodLevel(storagePath, cellSize, me, parents.toSlice(), generated.toSlice(), maxIndexBytes)
+            {
+                // Retry once with owned geometry. The normal cache reader
+                // repairs corrupt entries and rebuilds those evicted meanwhile.
+                generated.clear()
+                generated = try build.finish(me, ratio, maxError, cook, cookStats)
+                discard try writeHlodLevel(storagePath, cellSize, me, parents.toSlice(), generated.toSlice(), maxIndexBytes)
+            }
+
             generated.clear()
             return try .loadHlodLevel(storagePath, cellSize, maxIndexBytes)
         }

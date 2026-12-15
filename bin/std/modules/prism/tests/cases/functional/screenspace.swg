@@ -556,7 +556,8 @@ func ndcOf(transform: Matrix4x4, point: Vector3)->Vector3 => transform.transform
     renderer.settings.screenSpace.reflections.enabled  = false
     renderer.settings.screenSpace.occlusion.enabled    = false
     renderScreenSpace(ref device, ref renderer, 2, 97, 73)
-    Swag.require(renderer.graph.historyCount() == 2)
+    // The anti-aliased scene, the count of the frames it holds, and the linear depth.
+    Swag.require(renderer.graph.historyCount() == 3)
     Swag.require(renderer.screenSpace.antiAliasingPipeline.id != 0 and renderer.screenSpace.gtaoPipeline.id == 0)
     Swag.require(renderer.screenSpace.guidePipeline.id == 0)
     Swag.require(renderer.screenSpace.tracePipelines[0].id == 0 and renderer.screenSpace.tracePipelines[1].id == 0)

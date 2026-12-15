@@ -98,7 +98,7 @@ struct TemporalSettings
     public
     {
         jitter:         bool           // Whether the projection moves by a sub-pixel Halton offset each frame; it does whenever the anti-aliasing pass runs.
-        blend:          f32 = 0.1      // Weight of the current frame in a steady state, from 0 to 1.
+        blend:          f32 = 0.1      // Weight of the current frame in a steady state of motion, from 0 to 1; a still pixel averages up to 64 frames.
         depthTolerance: f32 = 0.05     // Relative change of depth past which a pixel's history is dropped.
         clipGamma:      f32 = 1.25     // Deviations of the current neighborhood a reflection's history may stay from its mean.
     }
@@ -119,7 +119,7 @@ struct AntiAliasingSettings
     public
     {
         enabled:   bool          // Whether frames are jittered and resolved over time; off by default.
-        blend:     f32 = 0.1     // Weight of the current frame in a steady state, from 0 to 1.
+        blend:     f32 = 0.1     // Weight of the current frame in a steady state of motion, from 0 to 1; a still pixel averages up to 64 frames.
         clipGamma: f32 = 1       // Deviations of the current neighborhood the history may stay from its mean: lower ghosts less and flickers more.
         transparencyResponse: f32 = 4     // Gain from the change transparent surfaces make to a pixel's tone-mapped color to the weight of the current frame there; zero turns the reactive mask off.
     }

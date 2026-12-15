@@ -15,7 +15,7 @@ using Core, Core.Math
     let box    = WorldBox{{}, {0.1, 0.1, 0.1}}
     var occlusion: StreamingOcclusion
     occlusion.snapshot = {layout, camera, view, view.multiplied(lens),
-                          {lens.m[0, 0], lens.m[1, 1]}, ref world, world.depthRevision, 0, 1}
+                          {lens.m[0, 0], lens.m[1, 1]}, world.changeOrigin, world.depthRevision, 0, 1}
     occlusion.depths.resize(layout.columns * layout.rows)
     for ref depth in occlusion.depths
     {

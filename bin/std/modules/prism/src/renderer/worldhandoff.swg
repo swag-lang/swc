@@ -31,7 +31,8 @@ internal struct SlotRecord
 }
 
 // The changes of a world that one hand-off carries: a whole copy to start from when the reader
-// cannot follow the source's change log, then the slots that changed, in order.
+// cannot follow the source's change log, then the slots that changed, in order, with the entries
+// of the source's log that name them, so that the reader continues that log.
 internal struct WorldChanges
 {
     serial:           u64      // Order of the hand-off.
@@ -46,6 +47,12 @@ internal struct WorldChanges
     lightGenerations: Array!{u32}
     lightCount:       u64
     fogVolumes:       WorldFogVolumes
+    placementRevision: u64           // Revisions of the source once the packet is applied.
+    depthRevision:     u64
+    logOrigin:         u64           // Change log of the source the entries belong to.
+    logStart:          u64           // First serial the log of `world` answers for, when `full`.
+    logFirst:          u64           // Serial of the first of `log`.
+    log:               Array!{u32}   // Entries of the source's log from `logFirst`, in order.
 }
 
 internal impl WorldChanges
@@ -56,6 +63,7 @@ internal impl WorldChanges
         .full = false
         .records.clear()
         .deformation.clear()
+        .log.clear()
     }
 
     // Reports whether the packet changes nothing.
@@ -88,17 +96,22 @@ internal impl WorldChanges
         .lights.add(source.lights.records.toSlice())
         .lightGenerations.clear()
         .lightGenerations.add(source.lights.generations.toSlice())
-        .lightCount = source.lights.liveCount
-        .fogVolumes = source.fogVolumes
+        .lightCount        = source.lights.liveCount
+        .fogVolumes        = source.fogVolumes
+        .placementRevision = source.placementRevision
+        .depthRevision     = source.depthRevision
     }
 
-    // Brings `target` to the state the packet describes.
+    // Brings `target` to the state the packet describes, and its change log to the point of the
+    // source's log the packet ends at.
     mtd apply(target: *RenderWorld)
     {
         if .full
         {
+            // The copy keeps the ring of the source, whose entries stay valid under its log.
             deref target = #move .world
-            target.restartChanges()
+            target.changeOrigin = .logOrigin
+            target.changeStart  = .logStart
         }
 
         if target.deformation.count < .deformElements
@@ -117,10 +130,11 @@ internal impl WorldChanges
         target.lights.records.add(.lights.toSlice())
         target.lights.generations.clear()
         target.lights.generations.add(.lightGenerations.toSlice())
-        target.lights.liveCount = .lightCount
-        target.fogVolumes       = .fogVolumes
-        target.notePlacementChange()
-        target.depthRevision += 1
+        target.lights.liveCount  = .lightCount
+        target.fogVolumes        = .fogVolumes
+        target.placementRevision = .placementRevision
+        target.depthRevision     = .depthRevision
+        target.continueChanges(.logOrigin, .logFirst, .log.toSlice())
     }
 }
 
@@ -192,8 +206,45 @@ internal impl RenderWorld
         {
             .deformation[record.deformFirst + element] = deformation[record.deformOffset + element]
         }
+    }
 
-        .logChange(slot)
+    // Continues, in the log of this world, the log `origin` of the world it mirrors: `entries`
+    // are the entries of that log from serial `first`, whose slots this world now holds as the
+    // source does. A cursor on the source's log, or on another mirror of the same source, then
+    // reads this world's log as well, so that a reader alternating between mirrors follows the
+    // changes instead of comparing every slot.
+    //
+    // When the entries do not follow the ones this world holds, its log answers from `first` on.
+    mtd continueChanges(origin: u64, first: u64, entries: [..] const u32)
+    {
+        .reserveChanges()
+        let end = first + entries.count
+        if .changeOrigin != origin or .changeEnd != first
+        {
+            .changeOrigin = origin
+            .changeStart  = first
+        }
+
+        // The source's ring holds more than this one: the log answers only for what fits.
+        let capacity = cast(u64, .changeRing.count)
+        if entries.count > capacity
+        {
+            .changeStart = end
+            .changeEnd   = end
+            return
+        }
+
+        let mask = capacity - 1
+        for entry, index in entries
+        {
+            .changeRing[(first + index) & mask] = entry
+        }
+
+        .changeEnd = end
+        if end - .changeStart > capacity
+        {
+            .changeStart = end - capacity
+        }
     }
 }
 
@@ -242,11 +293,21 @@ impl WorldHandoff
         if not source.changedSlots(.cursor, ref .changed)
         {
             packet.reset()
-            packet.full  = true
-            packet.world = deref source
+            packet.full      = true
+            packet.world     = deref source
+            packet.logOrigin = source.changeOrigin
+            packet.logStart  = source.changeStart
+            packet.logFirst  = source.changeEnd
         }
         else
         {
+            if packet.isEmpty() and packet.log.isEmpty()
+            {
+                packet.logOrigin = source.changeOrigin
+                packet.logFirst  = .cursor.serial
+            }
+
+            packet.log.add(.changed.toSlice())
             for slot in .changed where slot < source.slotCount()
             {
                 packet.addSlot(source, slot)

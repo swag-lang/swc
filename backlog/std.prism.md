@@ -180,18 +180,43 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   own thread, a game simulating the next frame as the view's own posing, so the renderer never
   locks the producer's world and each frame applies only the slots the producer's change log
   names.
-- Next: overlap the preparation of N + 1 with the recording of N. The passes read the render
-  world, the draw lists, the light grid, the shadow views and the pass recorders the preparation
-  writes. Give each frame slot its own copy of that state: a render world per slot, fed by its own
-  `WorldHandoff` relaying the producer's world, so that each applies the changes since its slot's
-  last frame; the view's posing then becomes a producer like a game. The renderer's change
-  cursors (`drawCursor`, `TemporalState.previousCursor`) follow one world's log, so they, the
-  draw tables they keep and `viewPasses` become per slot as well, or alternating worlds would
-  refresh every slot each frame. Measure on a device whose GPU runs beside the CPU, or on a
-  CPU-bound frame. Then several views drawn in turn (`renderViews`), which still prepare as a
-  graph of their own inside the swaps of `renderViewRequest` and record and submit in place, and
-  scene extraction, upload and the environment bake, which still run on the view's thread
-  outside the frame's graph, become jobs of the frame's graph.
+- Evidence: each frame of a `Prism.View` draws the world of its frame slot (`ViewWorlds.slots`),
+  which its own `WorldHandoff` relays from the producer: the posed extraction, or the mirror of
+  an attached hand-off. A relay carries the producer's change log (origin, serials, entries) and
+  its placement and depth revisions, so a slot world continues the producer's log instead of
+  starting its own, and the renderer's single `drawCursor` and `TemporalState.previousCursor`
+  follow the changes from one slot to the next without a full refresh; relaying costs 0.001 to
+  0.006 ms a frame on the fox and the grid. `cases/functional/worldhandoff.swg` checks that two
+  alternating relayed slots keep the source's log and revisions and that each frame refreshes
+  only the moved instance.
+- Evidence: the renderer keeps the graphs of its own view's frames in two `FrameSlot`s. With a
+  completion (`Renderer.renderPrepared`), the call returns once the world update, camera, culling
+  and lighting bounds of frame N + 1 have run into the slot, while N still records and submits on
+  the device thread and the pool; a caller job of N + 1 (`TaskGraph.waitFor`) then completes N,
+  hands N + 1 its culled draws and settings, and only then starts the device jobs of N + 1,
+  because the uploads of the device jobs ride the next submission. `CameraFrame.followFrame`
+  takes the render scale and the temporal frame from the frame before, and the dynamic
+  resolution follows the frame measured when the frame before completed, one frame later than
+  before. The profiler keeps its job records in a ring and counts a job in the frame open when it
+  begins. The view holds each frame (`ViewOutput`), completes it from the next frame and hands it
+  to the device thread as before; picks, a new scene, a relight, new overlays, shared frames and
+  a resize complete the frame in flight first. `cases/functional/renderer.swg` checks that frame
+  N + 1 updates its world before the device thread has submitted N, that frames complete in
+  order, and that they draw what frames drawn one after the other draw.
+- Evidence: on lavapipe the overlap does not show in the frame rate: the CPU jobs of the fox are
+  under 0.5 ms and the frames wait on lavapipe's passes. Five alternating runs, load 5 to 6 on
+  4 shared cores: fox 64x64 at 38.6 to 49.3 frames per second after and 42.8 to 49.0 before,
+  640x360 at 9.5 to 10.0 after and 9.3 to 11.3 before; the grid at 4.9 to 5.5 after and 4.4 to
+  5.1 before, in three runs. With overlapping frames, a frame's reported time no longer holds
+  the wait for the readback of the frame before.
+- Next: let the device-side preparation of N + 1 (draw preparation, light grid, shadow planning,
+  sort, traced scene) run beside the recording of N. It writes the draw tables, light data and
+  `viewPasses` that N's passes read and uploads through the next submission, so it needs per-slot
+  GPU tables and uploads that ride their own frame. Measure on a device whose GPU runs beside the
+  CPU, or on a CPU-bound frame. Then several views drawn in turn (`renderViews`), which still
+  prepare as a graph of their own inside the swaps of `renderViewRequest` and record and submit
+  in place, and scene extraction, upload and the environment bake, which still run on the view's
+  thread outside the frame's graph, become jobs of the frame's graph.
 - The built-in passes use the graphics queue. The pool reuses lifetimes in declaration order,
   and the first use of a resource assumes the queue of that pass. Moving compute to a separate
   queue requires dependencies for pool reuse, histories across frames and graphics uploads.
@@ -4288,3 +4313,24 @@ Entries after std.prism.008 describe the modern engine that the first slice must
 - Done when: the showcase scenes render on macOS on Apple silicon with zero validation messages,
   and the features MoltenVK lacks fall back as on other devices without them.
 - Related: std.prism.030, std.prism.037
+
+### std.prism.063 — Find the intermittent crash of the parallel culling stress test
+
+- Evidence: one Linux Release run of the Prism workspace tests ended with a segmentation fault
+  (exit code 139) at `tests/cases/stress/culling.swg:43`, while a Vulkan capture loaded every
+  core; nine full runs and 24 runs of that file alone, three and four at once, passed.
+- Next: run the test in a loop under full CPU load, with the parallel culling of `ViewCulling`
+  and `ShadowMaps.cull` built with bounds checks, until it fails, then read the faulting batch.
+- Done when: the cause is fixed and the stress test passes a hundred times in a row under load.
+
+### std.prism.064 — Settle the temporal noise left by the high preset
+
+- Evidence: after the noise reduction of the anti-aliasing, the screen-space denoiser and the
+  probe bootstrap, still frames of the Khronos sphere grid keep a speckle of the half-resolution
+  ambient occlusion on the far sides of the spheres, and sub-pixel highlights the anti-aliasing
+  clips back to the raw frame (a bright glint behind the glass of the vitrine scene follows the
+  jitter sequence); thin features keep no history lock outside the temporal upscaler.
+- Next: give the anti-aliasing the thin-feature lock of `upscale.comp`, and measure whether a
+  spatial pass on the occlusion before its temporal blend removes the speckle.
+- Done when: the per-pixel deviation of sixteen still frames of the sphere grid, the vitrine
+  and Sponza after convergence stays below two levels of eight bits on every pixel but edges.

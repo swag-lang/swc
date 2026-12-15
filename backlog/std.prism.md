@@ -4312,6 +4312,18 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   5.0% and left the contact line for three frames.
 - Evidence: after a removed occluder, the faint visibility left inside the box of the frame, between
   its low bound and the mean minus the clip deviations, fades over ten frames, before and after.
-- Next: find which pass makes the objects behind the vitrine glass flicker.
+- Evidence: behind the vitrine glass, the reactive mask of `taa.comp` took the largest change of a
+  texel of the neighborhood; refracted edges seen through a still transmission glass differ from
+  the opaque texel behind them by what the jitter shows of them, so the mask flickered on 7 to 10%
+  of the glass pixels each frame as if the glass moved, and reset their history. It now compares
+  the mean colors of the neighborhood: 0.13% of the pixels flicker instead of 0.35%, and a box
+  moving over thin bars still leaves no trail. A range test against the previous mask of the three
+  by three neighborhood reached 0.20% but let the box arrive with its old history.
+- Evidence: the anti-aliasing and the upscaler reprojected the background through a point on the
+  far plane rebuilt with the inverse of the jittered transform; its rounding gave a still view a
+  motion of 0.01 to 0.05 texel over most of the sky, in rings. They now reproject the direction of
+  the view ray, and a still sky has no motion.
+- Next: the transmission glass of the candle holder of the vitrine, which absorbs strongly through
+  a textured thickness, still flickers in a plume beside it.
 - Done when: the per-pixel deviation of sixteen still frames of the sphere grid, the vitrine
   and Sponza after convergence stays below two levels of eight bits on every pixel but edges.

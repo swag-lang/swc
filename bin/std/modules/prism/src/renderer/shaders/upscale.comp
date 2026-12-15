@@ -308,9 +308,10 @@ void main()
     }
     else
     {
-        // The background moves with the camera: reproject its point on the far plane.
+        // The background moves with the camera: reproject its direction, and its point on the far
+        // plane for the depth it had.
         vec3 world = worldPosition(view, jittered, 1.0);
-        motion = uv - previousCoordinates(view, world);
+        motion = uv - previousBackgroundCoordinates(view, jittered);
         expectedDepth = previousDepth(view, world);
     }
 

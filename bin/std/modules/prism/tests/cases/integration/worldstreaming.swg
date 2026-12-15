@@ -456,3 +456,44 @@ func requireOcclusionFrame(actual, reference: *const Pixel.Image)
     discard expect gpu.readTarget(target)
     Swag.require(device.stats().retiringBytes == 0)
 }
+
+// Moving the grid origin while a frame is in flight updates culling and draw transforms.
+// Returning to the original cell must restore exactly the same pixels.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    var scene = texturedSquares(1, {})
+    scene.roots.clear()
+    scene.materials[0].setTexture(.BaseColor, {})
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    let gpu: IDevice = device
+    let target = expect gpu.createTarget({width: 32, height: 32})
+    defer gpu.destroyTarget(target)
+    var renderer = expect Renderer.create(gpu, {streamOnUpload: false})
+    renderer.settings.screenSpace.enabled = false
+    renderer.settings.solarSky.enabled    = false
+    renderer.settings.toneMapper          = .Clamp
+    expect renderer.upload(ref scene)
+    var world: RenderWorld
+    world.extract(ref scene)
+    var cells = expect WorldStreaming.create(ref renderer, ref world)
+    var camera: OrbitCamera
+    camera.fit(squareBounds(0))
+    let home = WorldCell{2_000_000_000, -2_000_000_000}
+    let placements: [1] StreamCellPlacement = [{0, Matrix4x4.createIdentity()}]
+    expect cells.setGridOrigin(home, 128)
+    expect cells.prefetchCell(home, placements)
+    cells.setVisible(home.id(), true)
+    expect renderer.render(ref world, camera, target, {})
+    let reference = expect gpu.readTarget(target)
+    expect renderer.render(ref world, camera, target, {})
+    expect cells.setGridOrigin({home.x + 1, home.z}, 128)
+    expect renderer.render(ref world, camera, target, {})
+    let away = expect gpu.readTarget(target)
+    Swag.require(away.pixels.toSlice() != reference.pixels.toSlice())
+    expect cells.setGridOrigin(home, 128)
+    expect renderer.render(ref world, camera, target, {})
+    let restored = expect gpu.readTarget(target)
+    Swag.require(restored.pixels.toSlice() == reference.pixels.toSlice())
+}

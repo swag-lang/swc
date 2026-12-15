@@ -59,6 +59,7 @@ Reuse the array and recompute when the current or predicted cell changes.
 ```swag
 var wanted: Core.Array!{Prism.WorldCell}
 let current = Prism.WorldCell{-2, 1}
+try cells.setGridOrigin(current, 128)
 let nearby = current.plan({2, 1}, ref wanted, radius: 1, ahead: 3)
 for cell, index in wanted
 {
@@ -66,7 +67,7 @@ for cell, index in wanted
     if not cells.contains(id)
     {
         // Look up this cell's placements in the engine's map before prefetching.
-        try cells.prefetch(id, placements)
+        try cells.prefetchCell(cell, placements)
     }
 
     cells.setVisible(id, index < nearby and cells.isReady(id))
@@ -77,8 +78,12 @@ The example reuses one placement list. In a game, store the placements for each 
 cell, skip empty cells, and limit new requests per frame in list order. Recheck readiness
 each frame. Compare the previous and current sets by [[Prism.WorldCell.id]] and call
 [[Prism.WorldStreaming.remove]] for departed cells after any retention period. On a
-teleport discard the old prediction and begin at the destination. Rebase placement
-transforms separately when the local origin changes.
+teleport discard the old prediction and begin at the destination. Keep transforms local to their cell when using
+[[Prism.WorldStreaming.prefetchCell]]. The example uses 128-meter cells. Choose an origin
+near the player and keep it stable across ordinary cell crossings. When render coordinates
+lose precision, call [[Prism.WorldStreaming.setGridOrigin]] between frames and move the
+camera, lights and non-grid objects into the same coordinate system. A change waits for
+in-flight frames and restarts temporal effects, so avoid shifting the origin every frame.
 
 ## Prioritize the cameras in the next frame
 

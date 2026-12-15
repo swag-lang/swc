@@ -125,3 +125,68 @@ using Core, Core.Math
         Swag.require(mesh.target == 2)
     }
 }
+
+// Traverse two distant regions of the same sparse grid. Reuse shared geometry across
+// crossings, change origin every 32 cells and discard the old corridor on a teleport.
+#[Swag.TestTag("stress")]
+#test
+{
+    var scene = texturedSquares(1, {})
+    scene.roots.clear()
+    scene.materials[0].setTexture(.BaseColor, {})
+    var device: RecordingDevice
+    let gpu: IDevice = ref device
+    var renderer = expect Renderer.create(gpu, {streamOnUpload: false})
+    expect renderer.upload(ref scene)
+    var world: RenderWorld
+    world.extract(ref scene)
+    var cells = expect WorldStreaming.create(ref renderer, ref world)
+    let placements: [1] StreamCellPlacement = [{0, Matrix4x4.createIdentity()}]
+    var previous: Array!{WorldCell}
+    var wanted:   Array!{WorldCell}
+    var ids:      HashSet!{u64}
+    for step in 1024
+    {
+        let base = step < 512 ? -2_000_000_000_s32 : 2_000_000_000_s32
+        let x = cast(s32, step % 512)
+        let current = WorldCell{base + x, base - x}
+        if step % 32 == 0
+        {
+            expect cells.setGridOrigin(current, 128)
+        }
+
+        let nearby = current.plan({current.x + 100, current.z - 100}, ref wanted)
+        Swag.require(nearby == 9 and wanted.count == 29)
+        ids.clear()
+        for cell in wanted
+        {
+            discard ids.add(cell.id())
+        }
+
+        Swag.require(ids.count == wanted.count)
+        for cell in previous where not ids.contains(cell.id())
+        {
+            Swag.require(cells.remove(cell.id()))
+        }
+
+        var added = 0
+        for cell, index in wanted
+        {
+            if not cells.contains(cell.id())
+            {
+                expect cells.prefetchCell(cell, placements)
+                added += 1
+            }
+
+            Swag.require(cells.setVisible(cell.id(), index < nearby))
+        }
+
+        Swag.require(added == (step % 512 == 0 ? 29 : 5))
+        Swag.require(world.instanceCount() == nearby and world.slotCount() == nearby)
+        previous.clear()
+        previous.add(wanted.toSlice())
+    }
+
+    cells.clear()
+    Swag.require(not world.instanceCount() and not world.slotCount())
+}

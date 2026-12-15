@@ -3663,6 +3663,39 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   temporal stability of contact shading on blended surfaces and of small reflected highlights,
   including layers with different motion. Coordinate motion and history changes with
   std.prism.034 and reserve a bounded path for the effects in std.prism.047.
+- Outcome (visibility buffer, software rasterization): `RenderSettings.softwareRaster` (off by
+  default; needs the visibility buffer, compute, indirect draws and 64-bit buffer atomics)
+  rasterizes small triangles in compute (`src/renderer/visibilityraster.swg`,
+  `shaders/visibilityraster.comp`). Each pixel of a 64-bit buffer holds the window depth bits
+  in its high word and a payload in its low word (a 25-bit chunk of 64 triangles of one draw,
+  the 6-bit triangle in the chunk and the face seen), and `atomicMin` keeps the nearest, the
+  first draw on a depth tie as the hardware `Less` test does. The compute pass takes the
+  triangles of undeformed, unmasked draws the resolve shades, culls those outside one plane
+  of the frustum and the back faces of single-sided ones, and rasterizes the triangles whose
+  box of pixel centers holds at most 32 of them (`VisibilityRaster.smallPixels`) with 8
+  subpixel bits and the top-left rule, with the depth the hardware writes in clip-control
+  [-1, 1]. Triangles that cross a plane of the frustum or are larger are appended to a tail
+  that one indirect draw adds to the `visibility` pass, beside the masked and other draws it
+  keeps; a merge folds that pass into the 64-bit buffer, a depth copy writes its depth into
+  the scene color, and the resolve reads the 64-bit buffer.
+  `tests/cases/integration/visibilityraster.swg` renders each fixture forward, through the
+  hardware visibility buffer and through software rasterization at thresholds of 0, 32 and
+  2^20 pixel centers, at 160x120 on lavapipe under the validation layer (zero messages): the
+  textured cube, NormalTangentMirrorTest, the masked fixture, the negative-scale fixture, the
+  rigged figure and a dense scene of 298,114 triangles (a faceted sphere of 147,456 triangles
+  with one color per triangle, a double-sided sphere, a mirrored copy and a wall) match the
+  hardware visibility buffer bit for bit at every threshold; at 32, the tail holds 64 of 5,240
+  triangles of NormalTangentMirrorTest and 2 of the dense scene.
+- Evidence (software rasterization, lavapipe, 640x480, 4 shared cores, two alternating runs
+  of 10 frames per mode, medians of GPU timestamps, hardware against software): dense scene,
+  `visibility` 116.0 and 130.8 ms against 2.1 and 2.4 ms plus 27.8 and 11.6 ms of compute
+  rasterization and 1.8 and 2.4 ms of merge, whole frame 420 and 357 ms against 266 and 174
+  ms; MetalRoughSpheresNoTextures, 538.9 and 548.2 ms against 3.1 and 1.9 plus 45.1 and 42.1
+  plus 3.5 and 1.9 ms, frame 878 and 867 against 418 and 405 ms; NormalTangentMirrorTest, 7.7
+  and 3.9 ms against 2.5 and 2.6 plus 1.1 and 1.0 plus 2.7 and 1.9 ms; Sponza, 66.5 and 78.0
+  ms against 22.4 and 28.6 plus 8.9 and 11.3 plus 1.5 and 4.3 ms, frame 332 and 392 against
+  333 and 430 ms, within the noise of the forward pass. Lavapipe rasterizes on the CPU, so
+  these numbers say little of a GPU, where the hardware rasterizer is far faster.
 - Next (visibility buffer): measure the prototype on a GPU, where the extra fixed cost of the
   `Rg32Uint` pass and depth copy should be small. Classify pixels into tiles per resolve
   permutation in compute so each pixel is read once, then resolve in compute. Let the G-buffer
@@ -3675,6 +3708,16 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   does not cull on the GPU today (`Renderer.cullFilter`), because its texels name draws by their
   position in the CPU draw list: draw the culled buckets into the buffer instead, naming a pixel
   by its bucket and its index in the bucket's visible list, so that both settings combine.
+- Next (software rasterization): measure it on a GPU and pick `smallPixels` there. The exact
+  match rests on lavapipe's 8 subpixel bits and depth interpolation; check other drivers,
+  whose subpixel precision and depth plane evaluation may differ by one bit, and read the
+  precision from `VkPhysicalDeviceLimits.subPixelPrecisionBits`. Rasterize deformed draws,
+  mesh levels and streamed cluster pages from their deformed or paged buffers, and masked
+  draws with a coverage lookup. Cull in compute against the two-phase occlusion pyramid,
+  bin triangles per tile instead of one thread per triangle, and drop the merge by having the
+  hardware tail write the 64-bit buffer from its fragments. Clip near-plane triangles in
+  compute. Frames past 2^25 chunks fall back to the hardware pass. Within the tail, coplanar
+  ties resolve in the order its triangles were appended, not in draw order.
 - Done when: the transparency and transmission scenes of the benchmark match the reference
   within the benchmark thresholds, and the opaque pass shades each covered sample once.
 - Related: std.prism.020, std.prism.022

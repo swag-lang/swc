@@ -1,0 +1,579 @@
+#global internal
+
+using Core, Core.Math
+
+// One view of the hierarchy of one instance, as the cluster cut pass reads it: the
+// [[MeshClusterView]] of the instance, the mesh whose hierarchy it cuts, where the pass writes the
+// value of each group and, for a view that draws, where the clusters it draws go.
+struct ClusterCutView
+{
+    planes: [6] Vector4     // Planes of the frustum in the primitive's local space: normal, then distance.
+    rows:   [4] Vector4     // Rows of the transform, for row vectors.
+    depth:  Vector4
+    eye:    Vector3
+    pixels: f32
+    scale:  f32
+    error:  f32
+    mesh:   u32     // Entry of [[ClusterCutTables.meshes]].
+    flags:  u32     // `Shadow`, `Resident` and `Draw`.
+    refine: u32     // Word of the cut buffer where the value of each group goes; set by [[GpuClusterCut.prepare]].
+    bucket: u32     // With `Draw`, the bucket of the instance's primitive and mirroring for the first chunk of the page pool.
+    slot:   u32     // With `Draw`, the instance slot the draws place.
+    unused: u32
+}
+
+#assert(#sizeof(ClusterCutView) == 56 * #sizeof(u32))
+
+impl ClusterCutView
+{
+    const Shadow   = 1_u32     // Distances are measured along `depth` rather than from `eye`.
+    const Resident = 2_u32     // The view draws the cut of the resident pages.
+    const Draw     = 4_u32     // The clusters drawn go to the indirect draws of the buckets, not to the drawn list.
+
+    // Returns the record of `view` for the hierarchy of mesh `mesh`.
+    func of(view: MeshClusterView, mesh: u32)->ClusterCutView
+    {
+        var result: #returntype
+        let frustum = view.frustum
+        let planes  = [frustum.left, frustum.right, frustum.bottom, frustum.top, frustum.near, frustum.far]
+        for plane, index in planes
+        {
+            result.planes[index] = {plane.normal.x, plane.normal.y, plane.normal.z, plane.distance}
+        }
+
+        for row in 4
+        {
+            let m = view.transform.m
+            result.rows[row] = {m[row, 0], m[row, 1], m[row, 2], m[row, 3]}
+        }
+
+        result.depth  = view.depth
+        result.eye    = view.eye
+        result.pixels = view.pixels
+        result.scale  = view.scale
+        result.error  = view.error
+        result.mesh   = mesh
+        result.flags  = (view.shadow ? Shadow : 0) | (view.resident ? Resident : 0)
+        return result
+    }
+}
+
+// Where the indices of one cluster lie in the page pool ([[ClusterPagePool]]).
+struct ClusterPlacement
+{
+    firstIndex: u32
+    chunk:      u32 = ClusterPagePool.NoChunk
+}
+
+// Where the hierarchy of one mesh lies in the tables of [[ClusterCutTables]].
+struct ClusterCutMesh
+{
+    groups:       u32     // Word of its first group record.
+    groupCount:   u32
+    clusters:     u32     // Word of its first cluster record.
+    clusterCount: u32
+    residency:    u32     // Word of the residency table where its groups' bits start, then its clusters' placements.
+}
+
+// The cluster hierarchies of a renderer as the cluster cut pass reads them (std.prism.012), and the
+// pipelines of the pass.
+//
+// The tables hold, for each mesh, a header, its groups (box of their children, error, run of
+// parents, level, children), the runs of parents, and its clusters (box, producing group, parent
+// group, indices). They change only when a hierarchy is read.
+//
+// The residency table holds, for each mesh, one word per group, set when the group's page and
+// those of every group above it are on the GPU in the page pool, then the placement of each
+// cluster in the pool: its first index and its chunk. With the refined groups closed toward the
+// root, a group refines in the resident cut exactly when it refines in the wanted cut and its word
+// is set, which is what the CPU decides parents first. A mesh's words are rewritten when one of
+// its pages arrives or leaves, in order with the frames submitted before.
+//
+// The level of a group is one more than the largest level of the groups that produced its
+// children, so the pass raises the groups level by level, each group's value being final when
+// its level comes.
+struct ClusterCutTables
+{
+    tables:         ElementArray
+    residency:      ElementArray
+    meshes:         Array!{ClusterCutMesh}
+    residencyWords: Array!{u32}
+    dirty:          Array!{u32}            // Meshes whose residency the GPU has not received.
+    revision:       u64                    // Revision of the hierarchies the tables hold.
+    pipelines:      [2] PipelineHandle     // The reset, then the cut.
+}
+
+impl ClusterCutTables
+{
+    private const Source = #include("shaders/clustercut.comp")
+
+    // Words of a mesh header, a group record and a cluster record in the tables.
+    const MeshWords    = 8_u32
+    const GroupWords   = 12_u32
+    const ClusterWords = 12_u32
+
+    // Writes the tables of hierarchies `dags`, mesh `n` of the cut being `dags[n]`, which may be
+    // empty, and their residency, every cluster in the pool where its group is resident.
+    mtd build(device: IDevice, dags: [..] *const MeshClusterDag) fail
+    {
+        .meshes.clear()
+        .residencyWords.clear()
+        .dirty.clear()
+        var words: Array!{u32}
+        words.resize(dags.count * MeshWords)
+
+        var levels: Array!{u32}
+        for dag, number in dags
+        {
+            let groupCount   = cast(u32, dag.groups.count)
+            let clusterCount = cast(u32, dag.clusters.count)
+            let groups       = cast(u32, words.count)
+            let parents      = groups + groupCount * GroupWords
+            let clusters     = parents + cast(u32, dag.parents.count)
+            let residency    = cast(u32, .residencyWords.count)
+            .meshes.add({groups, groupCount, clusters, clusterCount, residency})
+            .residencyWords.resize(residency + groupCount + clusterCount * 2)
+
+            // Each group is one level above the groups that produced its children; a cluster
+            // comes after every cluster of the group that produced it.
+            levels.clear()
+            levels.resize(groupCount)
+            var levelCount = groupCount ? 1_u32 : 0
+            for cluster in dag.clusters where cluster.source != MeshPageCook.NoGroup
+            {
+                levels[cluster.group] = Math.max(levels[cluster.group], levels[cluster.source] + 1)
+                levelCount = Math.max(levelCount, levels[cluster.group] + 1)
+            }
+
+            let header = number * MeshWords
+            words[header]     = groups
+            words[header + 1] = groupCount
+            words[header + 2] = parents
+            words[header + 3] = clusters
+            words[header + 4] = clusterCount
+            words[header + 5] = levelCount
+            words[header + 6] = residency
+            words[header + 7] = residency + groupCount
+
+            for group, index in dag.groups
+            {
+                let bounds = group.bounds
+                words.add([cast #bit (u32, bounds.min.x), cast #bit (u32, bounds.min.y), cast #bit (u32, bounds.min.z),
+                           cast #bit (u32, bounds.max.x), cast #bit (u32, bounds.max.y), cast #bit (u32, bounds.max.z),
+                           cast #bit (u32, group.error), group.firstParent, group.parentCount, levels[index],
+                           group.firstChild, group.childCount])
+            }
+
+            words.add(dag.parents.toSlice())
+            for cluster in dag.clusters
+            {
+                let bounds = cluster.bounds
+                words.add([cast #bit (u32, bounds.min.x), cast #bit (u32, bounds.min.y), cast #bit (u32, bounds.min.z),
+                           cast #bit (u32, bounds.max.x), cast #bit (u32, bounds.max.y), cast #bit (u32, bounds.max.z),
+                           cluster.source, cluster.group, cluster.indexCount, 0, 0, 0])
+            }
+
+            discard .setResidency(cast(u32, number), dag, [])
+        }
+
+        .dirty.clear()
+        try .tables.write(device, elementsOf(ref words))
+        try .residency.write(device, elementsOf(ref .residencyWords))
+    }
+
+    // Sets the residency of mesh `mesh`, whose hierarchy is `dag` and whose clusters lie at
+    // `placements` in the page pool, for the next upload. A group counts as resident when its page
+    // is resident and, with placements, in the pool. Returns whether a word changed.
+    mtd setResidency(mesh: u32, dag: *const MeshClusterDag, placements: [..] const ClusterPlacement)->bool
+    {
+        let entry   = .meshes[mesh]
+        let base    = entry.residency
+        var changed = false
+        for index in dag.groups.count
+        {
+            let number   = cast(u32, dag.groups.count - 1 - index)
+            let group    = ref dag.groups[number]
+            var resident = group.resident and (not placements.count or placements[group.firstChild].chunk != ClusterPagePool.NoChunk)
+            for parent in dag.parentsOf(number) where .residencyWords[base + parent] == 0
+            {
+                resident = false
+            }
+
+            let word = resident ? 1_u32 : 0
+            changed = changed or .residencyWords[base + number] != word
+            .residencyWords[base + number] = word
+        }
+
+        let words = base + entry.groupCount
+        for placement, index in placements
+        {
+            let at = words + cast(u32, index) * 2
+            changed = changed or
+                      .residencyWords[at] != placement.firstIndex or
+                      .residencyWords[at + 1] != placement.chunk
+            .residencyWords[at]     = placement.firstIndex
+            .residencyWords[at + 1] = placement.chunk
+        }
+
+        if changed and not .dirty.contains(mesh)
+        {
+            .dirty.add(mesh)
+        }
+
+        return changed
+    }
+
+    // Reports whether the resident cut of mesh `mesh` refines group `group` wherever the wanted
+    // cut does: whether its page and those above it are resident.
+    mtd const isResident(mesh, group: u32)->bool => .residencyWords[.meshes[mesh].residency + group] != 0
+
+    // Writes the residency of the meshes that changed since the last upload.
+    mtd upload(device: IDevice) fail
+    {
+        let all = elementsOf(ref .residencyWords)
+        for mesh in .dirty
+        {
+            // Whole elements of four words cover the mesh's words.
+            let entry = .meshes[mesh]
+            let first = entry.residency / 4
+            let end   = (entry.residency + entry.groupCount + entry.clusterCount * 2 + 3) / 4
+            try .residency.writeAt(device, first, all[first until end])
+        }
+
+        .dirty.clear()
+    }
+
+    // Creates the pipelines of the pass, once: the reset, then the cut.
+    mtd preparePipelines(device: IDevice) fail
+    {
+        if .pipelines[0].isValid()
+        {
+            return
+        }
+
+        defer #fail
+        {
+            for ref pipeline in .pipelines
+            {
+                device.destroyPipeline(deref pipeline)
+                deref pipeline = {}
+            }
+        }
+
+        let modes: [2] string = ["CLUSTER_CUT_RESET", "CLUSTER_CUT_TEST"]
+        for mode, index in modes
+        {
+            var source = String.from("#version 450\n#define ")
+            source += mode
+            source += "\n"
+            source += cast(string, Source)
+            .pipelines[index] = try device.createComputePipeline({shaders: {glslCompute: source}, pushConstantBytes: cast(u32, #sizeof(ClusterCutConstants))})
+        }
+    }
+
+    mtd release(device: IDevice)
+    {
+        for ref pipeline in .pipelines
+        {
+            device.destroyPipeline(deref pipeline)
+            deref pipeline = {}
+        }
+
+        .tables.release(device)
+        .residency.release(device)
+        .meshes.clear()
+        .residencyWords.clear()
+        .dirty.clear()
+        .revision = 0
+    }
+}
+
+// The indirect draws of one bucket in the cut buffer: the word of their count, of their first
+// argument record and of the instance slot of each, and how many it holds at most.
+struct ClusterCutBucket
+{
+    count:    u32
+    commands: u32
+    slots:    u32
+    capacity: u32
+}
+
+// The cut of cluster hierarchies on the GPU for the frames of one view (std.prism.012): the rule
+// of [[MeshClusterDag.cut]] and [[MeshClusterDag.drawn]] for every instance and view of a frame in
+// one compute dispatch, `shaders/clustercut.comp`, over the tables of [[ClusterCutTables]].
+//
+// Each frame slot has the views of its frame and the table of its buckets, written by the CPU in
+// upload memory, and a cut buffer in device memory: the length of the drawn list and spare words,
+// the indices of the wanted cut of each view, the count of draws of each bucket, the value of each
+// group for each view, the drawn list, a pair (view, cluster) per cluster a view without `Draw`
+// draws, then the indexed indirect arguments and the instance slots of each bucket. The header and
+// the wanted indices are copied to a readback buffer of the slot, which the CPU reads once the
+// slot's work completes ([[GpuClusterCut.feedback]]).
+struct GpuClusterCut
+{
+    frames:    Array!{ClusterCutFrame}     // One per frame slot.
+    current:   u32
+    pipelines: [2] PipelineHandle      // Those of the tables.
+    constants: ClusterCutConstants     // Of the current frame.
+}
+
+// The buffers of the cut of one frame slot.
+struct ClusterCutFrame
+{
+    views:            BufferHandle
+    viewsDescriptor:  Descriptor
+    viewData:         [..] u32       = []     // The mapped views, then the bucket table.
+    output:           BufferHandle
+    outputDescriptor: Descriptor
+    outputCapacity:   u64     // Words.
+    readback:         BufferHandle
+    readbackData:     [..] const u32 = []
+    readbackCapacity: u64     // Words.
+    feedbackViews:    u32     // Views of the last frame recorded in the slot.
+    pending:          Array!{ClusterGateEntry}     // What that frame decides from its wanted indices.
+}
+
+// A view of a frame that decides, once its wanted indices are read back, whether its instance
+// keeps its classic level: its draw and the indices of the classic level within the same error.
+struct ClusterGateEntry
+{
+    draw:  u64     // [[DrawItem.id]].
+    limit: u64
+}
+
+// The push constants of `shaders/clustercut.comp`.
+struct ClusterCutConstants
+{
+    tables:       u32
+    residency:    u32
+    views:        u32
+    output:       u32
+    viewCount:    u32     // Views, one workgroup each.
+    listBase:     u32     // Word of the cut buffer where the drawn list starts.
+    listCapacity: u32
+    bucketTable:  u32     // Word of the views where the bucket table starts.
+    resetWords:   u32     // Words the reset zeroes.
+}
+
+impl GpuClusterCut
+{
+    // Words of the cut buffer before the wanted indices of each view.
+    const HeaderWords = 4_u32
+
+    // Words of the indexed indirect arguments of one draw.
+    const ArgumentWords = 5_u32
+
+    const GroupSize = 64_u32
+
+    // Returns the readback of the last frame recorded in slot `slot`, whose work is complete: the
+    // header, then the wanted indices of each of its views.
+    mtd feedback(device: IDevice, slot: u32)->[..] const u32 fail
+    {
+        if slot >= .frames.count or not .frames[slot].feedbackViews
+        {
+            return []
+        }
+
+        let frame = ref .frames[slot]
+        let words = cast(u64, HeaderWords) + frame.feedbackViews
+        try device.invalidateBuffer(frame.readback, 0, words * #sizeof(u32))
+        return frame.readbackData[0 until words]
+    }
+
+    // Writes `views` and the buckets `buckets` into the frame slot `slot`, whose work is complete,
+    // places the values of their groups, the drawn list and the draws of each bucket in its cut
+    // buffer, and sets the constants of the dispatch. A bucket gives its capacity; the call fills
+    // the rest.
+    mtd prepare(device: IDevice, tables: *ClusterCutTables, slot: u32, views: [..] const ClusterCutView, buckets: [..] ClusterCutBucket) fail
+    {
+        if .frames.count <= slot
+        {
+            .frames.resize(slot + 1)
+        }
+
+        let frame      = ref .frames[slot]
+        let viewWords  = views.count * (#sizeof(ClusterCutView) / #sizeof(u32))
+        let inputWords = viewWords + buckets.count * 4
+        if frame.viewData.count < inputWords
+        {
+            frame.releaseViews(device)
+            let capacity = Math.max(inputWords + inputWords / 2, 1024)
+            frame.views = try device.createBuffer(BufferDesc{size: capacity * #sizeof(u32), usage: .Storage, memory: .Upload}, [])
+            frame.viewsDescriptor = try device.createBufferDescriptor(frame.views, 0, 0)
+            var bytes = try device.mapBuffer(frame.views)
+            frame.viewData = Swag.makeSlice(cast([*] u32, bytes.buffer), capacity)
+        }
+
+        // The counts of the buckets follow the wanted indices; the reset zeroes both.
+        let counts  = cast(u64, HeaderWords) + views.count
+        var refine  = counts + buckets.count
+        var pairs   = 0_u64
+        let records = Swag.makeSlice(cast([*] ClusterCutView, frame.viewData.buffer), views.count)
+        for view, index in views
+        {
+            let mesh = tables.meshes[view.mesh]
+            records[index]        = view
+            records[index].refine = cast(u32, refine)
+            refine                += mesh.groupCount
+            if not (view.flags & ClusterCutView.Draw)
+            {
+                pairs += mesh.clusterCount
+            }
+        }
+
+        var words = refine + pairs * 2
+        for ref bucket, index in buckets
+        {
+            bucket.count    = cast(u32, counts + index)
+            bucket.commands = cast(u32, words)
+            bucket.slots    = cast(u32, words + cast(u64, bucket.capacity) * ArgumentWords)
+            words           += cast(u64, bucket.capacity) * (ArgumentWords + 1)
+            let at = viewWords + index * 4
+            frame.viewData[at]     = bucket.count
+            frame.viewData[at + 1] = bucket.commands
+            frame.viewData[at + 2] = bucket.slots
+            frame.viewData[at + 3] = bucket.capacity
+        }
+
+        if frame.outputCapacity < words
+        {
+            frame.releaseOutput(device)
+            let capacity = Math.max(words + words / 2, 1024)
+            frame.output           = try device.createBuffer(BufferDesc{size: capacity * #sizeof(u32), usage: .Storage | .Indirect | .CopySource}, [])
+            frame.outputDescriptor = try device.createBufferDescriptor(frame.output, 0, 0)
+            frame.outputCapacity   = capacity
+        }
+
+        if frame.readbackCapacity < counts
+        {
+            frame.releaseReadback(device)
+            let capacity = Math.max(counts + counts / 2, 256)
+            frame.readback = try device.createBuffer(BufferDesc{size: capacity * #sizeof(u32), usage: .CopyDest, memory: .Readback}, [])
+            let bytes = try device.mapBuffer(frame.readback)
+            frame.readbackData     = Swag.makeSlice(cast([*] const u32, bytes.buffer), capacity)
+            frame.readbackCapacity = capacity
+        }
+
+        if inputWords
+        {
+            try device.flushBuffer(frame.views, 0, inputWords * #sizeof(u32))
+        }
+
+        try tables.preparePipelines(device)
+        .pipelines = tables.pipelines
+        .current   = slot
+        frame.feedbackViews = cast(u32, views.count)
+        .constants = {tables: tables.tables.descriptor.index,
+                      residency: tables.residency.descriptor.index,
+                      views: frame.viewsDescriptor.index,
+                      output: frame.outputDescriptor.index,
+                      viewCount: cast(u32, views.count),
+                      listBase: cast(u32, refine),
+                      listCapacity: cast(u32, pairs),
+                      bucketTable: cast(u32, viewWords),
+                      resetWords: cast(u32, refine)}
+    }
+
+    // Records the cut of the current frame, its cut buffer in the `ShaderWrite` state: the reset of
+    // its counters, the cut, one workgroup per view, then the copy of the wanted indices to the
+    // readback buffer of the slot. The cut buffer is left in the `ShaderWrite` state.
+    mtd const record(commands: *CommandList)
+    {
+        if not .constants.viewCount
+        {
+            return
+        }
+
+        let frame = ref .frames[.current]
+        commands.setPipeline(.pipelines[0])
+        commands.setPushConstants(.constants)
+        commands.dispatch((.constants.resetWords + GroupSize - 1) / GroupSize)
+
+        var barrier = Barrier.ofBuffer(frame.output, .ShaderWrite, .ShaderWrite)
+        barrier.beforeStages = .Compute
+        barrier.afterStages  = .Compute
+        commands.barrier(barrier)
+        commands.setPipeline(.pipelines[1])
+        commands.setPushConstants(.constants)
+        commands.dispatch(.constants.viewCount)
+
+        commands.barrier(Barrier.ofBuffer(frame.output, .ShaderWrite, .CopySource))
+        commands.copyBuffer(frame.output, 0, frame.readback, 0, (cast(u64, HeaderWords) + .constants.viewCount) * #sizeof(u32))
+        commands.barrier(Barrier.ofBuffer(frame.output, .CopySource, .ShaderWrite))
+    }
+
+    // Returns the cut buffer of the current frame.
+    mtd const output()->BufferHandle => .frames.count ? .frames[.current].output : {}
+
+    // Returns the word of the cut buffer of the current frame where the values of the groups of its
+    // view `view` start.
+    mtd const refineOf(view: u64)->u32
+    {
+        let views = cast([*] const ClusterCutView, .frames[.current].viewData.buffer)
+        return views[view].refine
+    }
+
+    mtd release(device: IDevice)
+    {
+        for ref frame in .frames
+        {
+            frame.releaseViews(device)
+            frame.releaseOutput(device)
+            frame.releaseReadback(device)
+        }
+
+        .frames.clear()
+        .pipelines[0] = {}
+        .pipelines[1] = {}
+        .constants    = {}
+    }
+}
+
+impl ClusterCutFrame
+{
+    mtd releaseViews(device: IDevice)
+    {
+        if .views.isValid()
+        {
+            device.destroyDescriptor(.viewsDescriptor)
+            device.destroyBuffer(.views)
+        }
+
+        .views           = {}
+        .viewsDescriptor = {}
+        .viewData        = []
+    }
+
+    mtd releaseOutput(device: IDevice)
+    {
+        if .output.isValid()
+        {
+            device.destroyDescriptor(.outputDescriptor)
+            device.destroyBuffer(.output)
+        }
+
+        .output           = {}
+        .outputDescriptor = {}
+        .outputCapacity   = 0
+    }
+
+    mtd releaseReadback(device: IDevice)
+    {
+        device.destroyBuffer(.readback)
+        .readback         = {}
+        .readbackData     = []
+        .readbackCapacity = 0
+        .feedbackViews    = 0
+    }
+}
+
+// Pads `words` to whole elements of four words and returns them as elements.
+private func elementsOf(words: *Array!{u32})->[..] const Vector4
+{
+    while words.count % 4
+    {
+        words.add(0)
+    }
+
+    return Swag.makeSlice(cast([*] const Vector4, words.toSlice().buffer), words.count / 4)
+}

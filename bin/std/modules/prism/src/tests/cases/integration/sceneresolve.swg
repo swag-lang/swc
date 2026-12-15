@@ -1,7 +1,7 @@
 #global if #command == Swag.CompilerCommand.Test
 #global private
 
-using Core, Core.Math
+using Core, Core.Math, Pixel
 
 const EdgeVertex = """
     #version 450
@@ -174,4 +174,47 @@ func requireTexel(actual: [4] f32, expected: Vector4)
     let single = expect scene.gpu.createTarget({width: 4, height: 4, format: .Rgba16Float, sampled: true, resolve: renderer.resolvePipeline})
     defer scene.gpu.destroyTarget(single)
     Swag.require(not (expect scene.gpu.targetDesc(single)).resolve.isValid())
+}
+
+// The resolve of a preview-sized target preserves full coverage inside a solid surface,
+// including on a second frame reusing the renderer and its target.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    let gpu: IDevice = device
+    var renderer = expect Renderer.create(gpu, {mode: .Thumbnail})
+    renderer.settings.samples = 4
+
+    var scene: Scene
+    scene.materials.add(Material{baseColor: {1, 1, 1, 1}})
+    var quad = primitiveOf(0)
+    addQuad(ref quad, {-1, -1, 0}, {2, 0, 0}, {0, 2, 0})
+    var primitives: Array!{Primitive}
+    primitives.add(#move quad)
+    placeMesh(ref scene, #move primitives)
+    var world: RenderWorld
+    world.extract(ref scene)
+    expect renderer.upload(ref scene)
+
+    var camera = OrbitCamera{yaw: Angle.fromDegrees(30), pitch: Angle.fromDegrees(20)}
+    Swag.require(camera.tryFit(world.bounds(), 1, 0.88))
+    let target = expect gpu.createTarget({width: 320, height: 320})
+    defer gpu.destroyTarget(target)
+    for 2
+    {
+        expect renderer.render(ref world, camera, target, {})
+        let image = expect gpu.readTarget(target)
+        var holes = 0
+        for y in 120 until 200
+        {
+            for x in 120 until 200 where image.pixelColor(x, y).a != 255
+            {
+                holes += 1
+            }
+        }
+
+        Swag.require(holes == 0, Format.toString("% interior pixels lost coverage", holes))
+    }
 }

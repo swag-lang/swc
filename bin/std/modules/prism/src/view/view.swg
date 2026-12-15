@@ -175,8 +175,13 @@ internal func resetViewCooks(log: *ViewActivityLog)
 // The owner hands over a scene with [[Prism.View.setScene]], asks for frames with
 // [[Prism.View.request]], and collects them with [[Prism.View.takeFrame]] without ever waiting
 // for the GPU. Only the latest request is drawn: a request made while a frame renders replaces
-// any earlier one still waiting. The device lives on the view's thread, so the view never
+// any earlier one still waiting. The device lives on the view's own threads, so the view never
 // touches the graphics context of the caller. Call every method from one thread.
+//
+// The view's thread runs the task graph of each frame, whose jobs that use the device run on a
+// device thread of the view, a [[Swag.Executor]]. Once a frame is submitted, the device thread
+// reads it back and publishes it while the view's thread takes the next request and starts the
+// jobs of the next frame that do not use the device.
 //
 // A frame draws a [[Prism.RenderWorld]]. By default the view extracts it from its scene and
 // poses it with the players of [[Prism.View.setAnimation]]. A program whose own thread changes
@@ -187,6 +192,7 @@ internal func resetViewCooks(log: *ViewActivityLog)
 struct View
 {
     thread:       Threading.Thread
+    deviceThread: Swag.Executor     // Runs the device jobs of the frames and reads them back.
     wake:         Sync.Event     // Signaled when the owner leaves work for the worker.
     ready:        Sync.Event     // Signaled when the worker started, or published a frame.
     pickReady:    Sync.Event     // Signaled when the worker answered a pick request.
@@ -792,8 +798,7 @@ private impl View
         // from the one an attached hand-off carries.
         var scene:         Scene
         var worlds:        ViewWorlds
-        var recent:        [3] RenderedViewFrame
-        var latest:        u32
+        var published:     ViewPublisher
         var pickRequests:  Array!{PickRequest}
         var target:        TargetHandle
         var width, height: u32
@@ -821,6 +826,19 @@ private impl View
             }
         }
 
+        // The device thread runs the device jobs of every frame, then reads the frame back and
+        // publishes it, while this thread takes the next request and starts the jobs of the next
+        // frame that do not use the device. This thread uses the device itself only once the
+        // device thread has published (`presenting`), so the device is used by one thread at a time.
+        var presenting: Swag.Work
+        view.deviceThread.start()
+        defer view.deviceThread.close()
+        renderer.deviceThread = ref view.deviceThread
+
+        // A completed shader cook can replace a mask fallback between submissions. Redraw its depth
+        // before trusting tiles produced by the previous pipeline.
+        var staleShadows = view.fallbacks and fallbacksChanged(vulkan, ref swappedPipelines)
+
         while true
         {
             view.wake.wait()
@@ -840,6 +858,7 @@ private impl View
             var uploadSettings: RenderSettings
             var pipelineStatistics = false
             var mirrored  = false
+            var newOverlays = false
             scope
             {
                 Sync.scopedLock(ref view.mutex)
@@ -906,6 +925,7 @@ private impl View
                     overlays.clear()
                     overlays.add(view.overlays.toSlice())
                     view.overlaysSet = false
+                    newOverlays      = true
                 }
             }
 
@@ -917,12 +937,19 @@ private impl View
                 mirrored = view.handoff != null
             }
 
+            // Picks read the published frames, and the other work below uses the device: wait for
+            // the device thread to publish the previous frame first.
+            if pickRequests.count or newScene or relight or newOverlays or sharedSlot
+            {
+                presenting.wait()
+            }
+
             for pick in pickRequests
             {
-                var result = ViewPick{frameRequest: recent[latest].request.serial}
+                var result = ViewPick{frameRequest: published.recent[published.latest].request.serial}
                 if not newScene
                 {
-                    for ref rendered in recent where rendered.request.serial == pick.frame
+                    for ref rendered in published.recent where rendered.request.serial == pick.frame
                     {
                         result = pickRenderedFrame(ref renderer, ref worlds, mirrored, not scene.animations.isEmpty(), rendered, pick)
                         break
@@ -968,7 +995,7 @@ private impl View
             var failure: String
             if newScene
             {
-                for ref rendered in recent
+                for ref rendered in published.recent
                 {
                     rendered.request.serial = 0
                 }
@@ -1013,29 +1040,25 @@ private impl View
                 }
             }
 
+            if newScene or relight
+            {
+                staleShadows = staleShadows or (view.fallbacks and fallbacksChanged(vulkan, ref swappedPipelines))
+            }
+
             if not requested
             {
                 continue
             }
 
             hudState.updateModes(ref view.hud, request.settings, worlds.players.toSlice())
-
-            // A completed shader cook can replace a mask fallback between submissions.
-            // Redraw its depth before trusting tiles produced by the previous pipeline.
-            if view.fallbacks
+            if staleShadows
             {
-                let shaders = vulkan.stats()
-                if shaders.pendingPipelines or shaders.swappedPipelines != swappedPipelines
-                {
-                    renderer.shadows.retainedViews = 0
-                }
-
-                swappedPipelines = shaders.swappedPipelines
+                renderer.shadows.retainedViews = 0
             }
 
-            var frame:       Pixel.Image
             var picking:     PickingBuffer
             var sharedFrame: SharedViewFrame
+            var readback = false
             if failure.isEmpty() and sharedSlot
             {
                 let slot = ref shared[sharedSlot - 1]
@@ -1084,7 +1107,9 @@ private impl View
                 {
                     if request.width != width or request.height != height
                     {
-                        // Forget the old target first: a failed creation must not leave it named.
+                        // The device thread may still read the previous frame from the old target.
+                        // Forget it first: a failed creation must not leave it named.
+                        presenting.wait()
                         device.destroyTarget(target)
                         target = {}
                         width  = 0
@@ -1095,66 +1120,146 @@ private impl View
                     }
 
                     try renderViewRequest(ref renderer, ref worlds, mirrored, view, target, request, drawn.toSlice(), ref picking)
-                    let reading = profiler.beginWait("readback")
-                    frame = try device.readTarget(target)
-                    profiler.endJob(reading)
+                    readback = true
                 } as error
                 {
                     failure = Format.toString("cannot render the scene: %", Errors.message(error))
                 }
             }
 
-            Sync.scopedLock(ref view.mutex)
-            if failure.isEmpty()
+            // The frame's graph has completed: the device thread is idle until the frame is read
+            // back. Capture what the frame publishes before the jobs of the next frame change it.
+            staleShadows = view.fallbacks and fallbacksChanged(vulkan, ref swappedPipelines)
+            presenting.wait()
+            with ref published
             {
-                // Keep the presented pose and the two newest submissions independently.
-                var oldest = Swag.U64.Max
-                for ref rendered, index in recent
+                .request = request
+                .players.clear()
+                .players.add(worlds.players.toSlice())
+                .picking          = #move picking
+                .sharedFrame      = sharedFrame
+                .failure          = #move failure
+                .drawnMeshRegions = .failure.isEmpty() ? renderer.drawnRegions : 0
+                .worldHandoffs    = worlds.received
+                .hasStats         = profiler.hasFrameStats()
+                if .hasStats
                 {
-                    let serial = rendered.request.serial
-                    if serial < oldest and (not serial or serial != view.presentedFrame)
-                    {
-                        latest = cast(u32, index)
-                        oldest = serial
-                    }
-                }
-
-                let rendered = ref recent[latest]
-                rendered.request = request
-                rendered.players.clear()
-                rendered.players.add(worlds.players.toSlice())
-            }
-
-            if sharedFrame.slot
-            {
-                if view.sharedFrames
-                {
-                    view.sharedBusy[sharedFrame.slot - 1] = true
-                    view.sharedFrame = sharedFrame
-                }
-                else
-                {
-                    sharedFrame.image.close()
+                    .stats.copyFrom(renderer.frameStats())
                 }
             }
 
-            view.frame            = #move frame
-            view.picking          = #move picking
-            view.frameSerial      = request.serial
-            view.framePending     = true
-            view.failure          = #move failure
-            view.drawnMeshRegions = view.failure.isEmpty() ? renderer.drawnRegions : 0
-            view.worldHandoffs    = worlds.received
-            if profiler.hasFrameStats()
-            {
-                view.stats.copyFrom(renderer.frameStats())
-            }
-
-            hudState.updateReadings(ref view.hud, ref view.stats, view.failure.isEmpty())
+            hudState.updateReadings(ref view.hud, ref published.stats, published.failure.isEmpty())
             reportViewShaders(activity, shaderCompileCount(device), shaderBase)
+            if not readback
+            {
+                published.publish(view)
+                continue
+            }
 
-            view.ready.signal()
+            // The device thread reads the frame back while this thread starts the next frame.
+            let source = target
+            presenting.submit(func|view, profiler, device, source, ref published|()
+            {
+                let reading = profiler.beginWait("readback")
+                catch
+                {
+                    published.frame = try device.readTarget(source)
+                } as error
+                {
+                    published.failure          = Format.toString("cannot render the scene: %", Errors.message(error))
+                    published.drawnMeshRegions = 0
+                }
+
+                profiler.endJob(reading)
+                published.publish(view)
+            }, executor: ref view.deviceThread)
         }
+    }
+}
+
+// Reports whether the shader cooks of `vulkan` may have replaced a fallback pipeline since the
+// last call, which keeps the count of pipelines it swapped in `swapped`.
+private func fallbacksChanged(vulkan: *VulkanDevice, swapped: *u32)->bool
+{
+    let shaders = vulkan.stats()
+    let changed = shaders.pendingPipelines != 0 or shaders.swappedPipelines != deref swapped
+    deref swapped = shaders.swappedPipelines
+    return changed
+}
+
+// What the thread of a [[Prism.View]] publishes after each frame, and the frames it keeps for
+// picks.
+#[Swag.NoCopy]
+private struct ViewPublisher
+{
+    recent:           [3] RenderedViewFrame
+    latest:           u32
+    request:          FrameRequest     // The frame being published.
+    players:          Array!{AnimationPlayer}
+    frame:            Pixel.Image
+    picking:          PickingBuffer
+    sharedFrame:      SharedViewFrame
+    failure:          String
+    drawnMeshRegions: u32
+    worldHandoffs:    u64
+    stats:            FrameStats
+    hasStats:         bool
+}
+
+private impl ViewPublisher
+{
+    // Hands the frame to the owner of `view`, and keeps its request and pose for picks.
+    mtd publish(view: *View)
+    {
+        Sync.scopedLock(ref view.mutex)
+        if .failure.isEmpty()
+        {
+            // Keep the presented pose and the two newest submissions independently.
+            var oldest = Swag.U64.Max
+            for ref rendered, index in .recent
+            {
+                let serial = rendered.request.serial
+                if serial < oldest and (not serial or serial != view.presentedFrame)
+                {
+                    .latest = cast(u32, index)
+                    oldest  = serial
+                }
+            }
+
+            let rendered = ref .recent[.latest]
+            rendered.request = .request
+            rendered.players.clear()
+            rendered.players.add(.players.toSlice())
+        }
+
+        if .sharedFrame.slot
+        {
+            if view.sharedFrames
+            {
+                view.sharedBusy[.sharedFrame.slot - 1] = true
+                view.sharedFrame = .sharedFrame
+            }
+            else
+            {
+                .sharedFrame.image.close()
+            }
+
+            .sharedFrame = {}
+        }
+
+        view.frame            = #move .frame
+        view.picking          = #move .picking
+        view.frameSerial      = .request.serial
+        view.framePending     = true
+        view.failure          = #move .failure
+        view.drawnMeshRegions = .drawnMeshRegions
+        view.worldHandoffs    = .worldHandoffs
+        if .hasStats
+        {
+            view.stats.copyFrom(ref .stats)
+        }
+
+        view.ready.signal()
     }
 }
 

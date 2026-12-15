@@ -136,6 +136,22 @@ impl TaskJob
         node.body = body
         return {node}
     }
+
+    // Spawns a job that belongs to the running one and runs on the thread that started the graph,
+    // as a job added with [[Core.Threading.TaskGraph.addCaller]] does.
+    //
+    // A job that borrows a resource of that thread, such as a graphics device, can hand the rest
+    // of its work to jobs ordered among themselves without waiting for a graph of its own. The
+    // graph must have a caller job, so that the thread that started it runs the ones it spawns.
+    mtd const spawnCaller(body: func||(TaskJob) fail)->TaskNode
+    {
+        let graph = .graph()
+        Swag.assert(graph.hasCaller, "a graph without caller jobs has no thread to run a spawned caller job")
+        let node = graph.reserve(.node)
+        node.body     = body
+        node.onCaller = true
+        return {node}
+    }
 }
 
 impl TaskGraph

@@ -149,3 +149,12 @@ app.scope.model.001 tracks its validation on Windows, and later entries build on
 - Review: open the scene through the Swag Scope MCP server and call `prism.view.camera.set` through
   `run_command` with the view's target and saved coordinates. Select a probe or screen-space
   diagnostic with `scope.model.setDiagnostic` and wait for the requested frame before capturing it.
+
+### app.scope.model.011 — Identify the reported Khronos gallery crash
+
+- Evidence: browsing a Khronos model folder on Windows was reported to crash while generating
+  thumbnails. The repository's 18 GLB samples settle with the bounded thumbnail worker. That
+  run does not identify the fault in the earlier process.
+- Next: capture a stack and the active model paths if the failure recurs with a cold thumbnail
+  cache, then reduce the trigger to an Explorer regression or a Prism device test.
+- Done when: a reproducer identifies the failing code and a test exercises the corrected path.

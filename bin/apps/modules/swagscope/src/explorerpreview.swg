@@ -66,22 +66,62 @@ func onlinePreviewStamped(image: *const Image)->bool
 // the file: once the file changes, its key changes and it is tried again.
 const PreviewFailedTag = "PreviewFailed"
 
-func previewFailed(image: *const Image)->bool
+enum ThumbnailFailure
+{
+    None
+    TooLarge
+    Limit
+    Error
+}
+
+func thumbnailFailureLabel(reason: ThumbnailFailure)->string
+{
+    let strings = appStrings()
+    switch #complete reason
+    {
+    case .None:     return ""
+    case .TooLarge: return strings.explore_PreviewTooLarge
+    case .Limit:    return strings.explore_PreviewLimit
+    case .Error:    return strings.explore_PreviewError
+    }
+}
+
+private func thumbnailFailure(error: maybe any)->ThumbnailFailure
+{
+    if error is Errors.OverflowError
+    {
+        return .TooLarge
+    }
+
+    return error is Viewers.Archive.PreviewLimit ? ThumbnailFailure.Limit : .Error
+}
+
+func cachedThumbnailFailure(image: *const Image)->ThumbnailFailure
 {
     for ref record in image.metadata where record.isTag(cast([..] const u8, PreviewFailedTag))
     {
-        return true
+        switch cast(string, record.value.toSlice())
+        {
+        case "too-large":
+            return .TooLarge
+
+        case "limit":
+            return .Limit
+
+        default:
+            return .Error     // Older markers had only a flag.
+        }
     }
 
-    return false
+    return .None
 }
 
-private func failedPreview()->Image
+private func failedPreview(reason: ThumbnailFailure)->Image
 {
     var image = Image.create(1, 1, .RGBA8)
     var record: ImageMetadata
     record.tag   = PreviewFailedTag
-    record.value = "1"
+    record.value = reason == .TooLarge ? "too-large" : (reason == .Limit ? "limit" : "error")
     image.metadata.add(#move record)
     return image
 }
@@ -264,6 +304,7 @@ struct ExplorerPreview
     image:           Image
     temporary:       String
     error:           String
+    failure:         ThumbnailFailure
     index:           u64
     generation:      u64
     opening:         bool
@@ -285,11 +326,35 @@ impl ExplorerPreview
         .archiveRange = {}
         .linkTarget.clear()
         .error.clear()
+        .failure = .None
         .clearTemporary()
-        .archivePool = null
-        if let window = maybeViewerWindowFor(owner) where not .archivePath.isEmpty()
+        .archivePool    = null
+        .service.models = null
+        var worker = executor
+        if let window = maybeViewerWindowFor(owner)
         {
-            .archivePool = ref window.archivePreviews
+            if not .archivePath.isEmpty()
+            {
+                .archivePool = ref window.archivePreviews
+            }
+
+            // Each model preview imports a scene and opens a Vulkan device. Share one worker
+            // across the workspace, leaving the ordinary thumbnail pool available.
+            var plugin: u64
+            if not .opening and
+               not .folderMosaic and
+               window.index.namePlugin(.path, ref plugin) and
+               window.index.plugins[plugin].key == "model"
+            {
+                let modelWorker = window.workspace ? ref window.workspace.modelPreviews : ref window.modelPreviews
+                if not modelWorker.executor.isStarted()
+                {
+                    modelWorker.executor.start(.Background)
+                }
+
+                .service.models = modelWorker
+                worker = ref modelWorker.executor
+            }
         }
 
         let operation = me
@@ -298,11 +363,15 @@ impl ExplorerPreview
             catch operation.produce() as e
             {
                 operation.error = Viewers.Archive.previewFailureText(e)
+                if not operation.opening and not operation.image.isValid()
+                {
+                    operation.failure = thumbnailFailure(e)
+                }
             }
         },
                 owner,
                 priority: .opening ? Swag.TaskPriority.Normal : Swag.TaskPriority.Background,
-                executor: executor)
+                executor: worker)
     }
 
     mtd clearTemporary()
@@ -386,9 +455,10 @@ impl ExplorerPreview
         let identity = ThumbnailSettings.cacheIdentity(.settings, media)
         if not .opening
         {
-            cache  = catch ThumbnailCache.key(source, member, settings: identity, privacy: .privacy) orelse {}
-            .image = ThumbnailCache.read(cache)
-            if .image.isValid() and previewFailed(ref .image)
+            cache    = catch ThumbnailCache.key(source, member, settings: identity, privacy: .privacy) orelse {}
+            .image   = ThumbnailCache.read(cache)
+            .failure = cachedThumbnailFailure(ref .image)
+            if .failure != .None
             {
                 .image = {}
                 return
@@ -505,8 +575,13 @@ impl ExplorerPreview
                 {
                     // Online artwork does not depend on the local codec succeeding.
                     var failure: Swag.Error
-                    .image       = catch .service.render(file) into failure orelse {}
-                    .error       = Viewer.failureText(failure.value())
+                    .image = catch .service.render(file) into failure orelse {}
+                    .error = Viewer.failureText(failure.value())
+                    if not .image.isValid()
+                    {
+                        .failure = thumbnailFailure(failure.value())
+                    }
+
                     .needsOnline = .archivePath.isEmpty() and
                                    onlinePreviewWanted(file, ref settings, thumbnailDuration(ref .image))
                 }
@@ -522,7 +597,7 @@ impl ExplorerPreview
                         not Swag.isCancelled() and
                         cache == current
                 {
-                    let failed = failedPreview()
+                    let failed = failedPreview(.failure)
                     catch ThumbnailCache.write(cache, ref failed, source, .privacy)
                 }
 

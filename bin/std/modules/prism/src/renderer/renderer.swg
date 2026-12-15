@@ -2055,9 +2055,9 @@ impl Renderer
         deref forwardPass      = ForwardPass{renderer: me, world: world, frame: frame}
         deref copyPass         = TransmissionCopyPass{pipeline: .copyPipeline, downsample: .downsamplePipeline, sampler: .clampEntry}
         deref transparentPass  = TransparentPass{renderer: me, world: world, frame: frame}
-        deref overlappingBack = deref transparentPass
+        deref overlappingBack  = deref transparentPass
         deref overlappingFront = deref transparentPass
-        deref betweenPanes = deref transparentPass
+        deref betweenPanes     = deref transparentPass
         deref rearPane         = deref transparentPass
         deref paneDepthPass    = TransmissionDepthPass{renderer: me, world, frame: frame}
         deref outputPass       = ToneMapPass{pipeline: .toneMapPipeline, sampler: .clampEntry.index}
@@ -2241,7 +2241,7 @@ impl Renderer
                 let temporalVisibility = antiAliasing or temporalUpscaling
                 let sampleFrame        = temporalVisibility ? me.globalIllumination.volume.frame : 0
                 deref blendOcclusion = TransparentVisibilityPass{pipeline: me.transparentVisibilityPipeline,
-                                                           constants: me.rayScene.constants()}
+                                                                 constants: me.rayScene.constants()}
                 blendOcclusion.declare(graph, top, width, height, blendVisibility, occlusion.resolution, occlusion.radius, sampleFrame, streamingMeshes, temporalVisibility)
                 transparentPass.frame.indirectOcclusion[2] = cast #bit (u32, occlusion.radius)
                 recorders.add(blendOcclusion)
@@ -2302,7 +2302,7 @@ impl Renderer
                                   me.settings.tracedReflections.maxRoughness > GlassReflectionPass.GlossyThreshold
                 let viewIndex = reuseGlossy ? me.screenSpace.viewDescriptor.index : 0
                 deref glassReflections = GlassReflectionPass{pipeline: me.glassReflectionPipeline,
-                                                       constants: {me.rayScene.constants(), localLights, sampleFrame, viewIndex}}
+                                                             constants: {me.rayScene.constants(), localLights, sampleFrame, viewIndex}}
                 glassReflections.declare(graph, top, probes, volume, width, height, me.settings.tracedReflections, glassBounds, frame.viewProjection)
                 transparentPass.reflections = glassReflections.output
                 transparentPass.frame.glassTextures[1] = glassReflections.constants.trace.passTables[2]
@@ -2725,7 +2725,7 @@ impl Renderer
                     let strength    = Math.min(1.0, cast(f32, GlassRefractionPass.PixelBudget - GlassRefractionPass.workPixels(region)) / 8192.0)
                     let opaqueDepth = gbufferPass.itemCount() ? gbuffer : GraphResource{}
                     deref glassRefraction = {pipeline: me.glassRefractionPipeline, constants: me.rayScene.constants(), region: region,
-                                       paneDepth: paneDepth, opaqueDepth: opaqueDepth, nearest: volume.nearest, sampler: me.screenSpace.nearest}
+                                             paneDepth: paneDepth, opaqueDepth: opaqueDepth, nearest: volume.nearest, sampler: me.screenSpace.nearest}
                     glassRefraction.declare(graph, top, width, height)
                     transparentPass.frame.glassExit[2] = region.left | (region.top << 16)
                     transparentPass.frame.glassExit[3] = cast #bit (u32, strength)

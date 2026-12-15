@@ -4488,3 +4488,36 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   source fixtures, camera settings and the 15% outer ring used for that control.
 - Done when: repeated captures show no reproducible visible loss, or the affected highlights
   match Cycles more closely without losing the rough sphere contours.
+
+### std.prism.066 — Reduce residual light in the vestibule after returning from outside
+
+- Next: in the companion benchmark's `render-benchmark/reports/night/report.html`, compare
+  frames 48 and 400 with probe coverage and irradiance displayed at the inner door. Separate
+  the light stored by the middle cascade from the contribution of the newly positioned grid.
+- Evidence: on the same 16 m walk, the vestibule at rest after the return has a mean absolute
+  RGB error against Cycles of 2.38 with automatic placement and 1.56 at a fixed meter
+  (0–255, images reduced to 240 × 180). The gallery improves from 4.56 to 4.24 on the way out.
+- Done when: the return no longer brightens the vestibule compared with the initial view,
+  while the gallery and the chessboard on the 20 m floor retain their indirect light.
+
+### std.prism.067 — Check the remaining sky tint on exposed silk folds
+
+- Next: compare the top folds of Specular Silk Pouf under Cannon Exterior in the companion
+  benchmark's `render-benchmark/reports/fabric/report.html`. Check the Charlie filter against
+  the receiving hemisphere before changing its visibility for open surfaces.
+- Evidence: on foreground pixels the mean absolute RGB error against Cycles goes from 6.06
+  to 6.08 (0–255) outdoors, while the side-window scene improves from 3.27 to 2.42.
+- Done when: repeated views agree within render noise outdoors and the cloth still darkens
+  with the window sealed.
+
+### std.prism.068 — Match the decorated porcelain under diffuse transmission
+
+- Next: reconstruct the diffuse transmission lobe of the Khronos teacup in Cycles using the
+  alpha channel of each packed material texture. Check the printed flowers and the saucer
+  against this reference before tuning either the backlight or the occlusion.
+- Evidence: the default Blender import omits the extension. The mean RGB difference on the
+  object changes from 35.01 to 35.29 out of 255 when separating the two hemispheres. The
+  controlled paper panels in `render-benchmark/reports/paper/report.html` use explicit Cycles
+  translucent nodes. Unreal 5.9 reports that its importer ignores the extension.
+- Done when: both renderers use the same transmission maps and the remaining difference in
+  contrast is explained or corrected without darkening backlit paper beside a front occluder.

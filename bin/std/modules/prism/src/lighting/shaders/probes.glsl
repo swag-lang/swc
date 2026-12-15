@@ -113,10 +113,17 @@ uint  probePeriod(uint index)      { return probeDataTexel(index * ProbeDataTexe
 float probeExcess(uint index)      { return uintBitsToFloat(probeDataTexel(index * ProbeDataTexels + 2u).z); }
 uint  probeRelit(uint index)       { return probeDataTexel(index * ProbeDataTexels + 2u).w; }
 
+// A change of scale moves even probes whose integer coordinates have not
+// changed. Include the scale in the stored key without growing the atlas.
+ivec3 probeGridKey(uint cascade, ivec3 grid)
+{
+    return grid ^ ivec3(int(probeVolumeTexel(9u + cascade * 2u).z));
+}
+
 // Reports whether probe `index` was updated at its current grid coordinate `grid`.
 bool probeIsCurrent(uint index, ivec3 grid)
 {
-    return all(equal(probeStoredGrid(index), grid)) && probeState(index) != ProbeStateFresh;
+    return all(equal(probeStoredGrid(index), probeGridKey(index / probesPerCascade(), grid))) && probeState(index) != ProbeStateFresh;
 }
 
 // Fixed rays are deterministic at the same origin in the same scene. A probe that still needs
@@ -125,7 +132,7 @@ bool probePlacementCurrent(uint index, ivec3 grid)
 {
     uint state = probeState(index);
     uint stamp = probeDataTexel(index * ProbeDataTexels + 2u).x;
-    return (state == ProbeStateActive || state == ProbeStateInactive) && all(equal(probeStoredGrid(index), grid))
+    return (state == ProbeStateActive || state == ProbeStateInactive) && all(equal(probeStoredGrid(index), probeGridKey(index / probesPerCascade(), grid)))
         && stamp != 0u && stamp >= probeVolumeTexel(16u).y;
 }
 
@@ -215,7 +222,8 @@ vec3 probeCascadeIrradiance(uint cascade, vec3 position, vec3 normal, vec2 diffu
     float spacing = probeCascadeSpacing(cascade).x;
 
     // Sample on the outward side of the surface at a world-space position independent of the camera.
-    vec3  biased = position + normal * probeParams().y * min(spacing, probeCascadeSpacing(0u).x);
+    float baseSpacing = uintBitsToFloat(probeVolumeTexel(9u).w);
+    vec3  biased = position + normal * probeParams().y * min(spacing, baseSpacing);
     vec3  cell   = biased / spacing;
     ivec3 base   = ivec3(floor(cell));
     vec3  alpha  = cell - vec3(base);
@@ -249,7 +257,7 @@ vec3 probeCascadeIrradiance(uint cascade, vec3 position, vec3 normal, vec2 diffu
         uint index = tile.y * columns + tile.x;
         uvec4 update = probeDataTexel(index * ProbeDataTexels + 1u);
         uvec4 placement = probeDataTexel(index * ProbeDataTexels);
-        uint state = all(equal(ivec3(update.xyz), grid)) ? placement.w : ProbeStateFresh;
+        uint state = all(equal(ivec3(update.xyz), probeGridKey(cascade, grid))) ? placement.w : ProbeStateFresh;
         // A cell classified as empty or inside geometry has no missing irradiance to fill.
         // Fresh and pending probes still take their share as their lighting settles.
         if (state == ProbeStateInactive)

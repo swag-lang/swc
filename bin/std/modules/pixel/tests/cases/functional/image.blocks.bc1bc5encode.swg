@@ -91,3 +91,27 @@
         }
     }
 }
+
+// Cross a parallel run boundary and include partial blocks on both axes.
+#test
+{
+    var image = Image.create(131, 9, .RGBA8)
+    var blue  = Image.create(131, 9, .RGBA8)
+    for pixel in 131 * 9
+    {
+        let at = pixel * 4
+        image.pixels[at]     = cast(u8, (pixel * 11) & 255)
+        image.pixels[at + 1] = cast(u8, (pixel * 19) & 255)
+        image.pixels[at + 2] = cast(u8, (pixel * 31) & 255)
+        image.pixels[at + 3] = 255
+        blue.pixels[at]      = image.pixels[at + 2]
+    }
+
+    let xy = expect CompressedTextureSource.encode(image, .BC5)
+    let z  = expect CompressedTextureSource.encode(blue, .BC4)
+    let planes = expect CompressedTextureSource.encodeNormalPlanes(image)
+    let converted = expect CompressedTextureSource.encodeNormalPlanes(image.convertedTo(.BGR8))
+    Swag.require(planes.toSlice() == converted.toSlice())
+    Swag.require(planes.toSlice()[0 until xy.data().count] == xy.data())
+    Swag.require(planes.toSlice()[xy.data().count to] == z.data())
+}

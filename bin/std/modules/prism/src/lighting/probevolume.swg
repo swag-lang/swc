@@ -17,7 +17,10 @@ enum ProbeDebugView
 //
 // Diffuse indirect light comes from volumes of irradiance probes around the camera, after Dynamic
 // Diffuse Global Illumination (Majercik et al., 2019 and 2021). Each cascade is a grid of
-// `probeCounts` probes spaced `probeSpacing` apart, the next cascade twice as far apart, centered
+// `probeCounts` probes. With `probeSpacing` zero, the renderer concentrates the finest grid
+// on surfaces in view, between one centimeter and one meter per cell. With multiple grids the
+// outermost keeps its reach as the view changes. A positive value fixes the finest spacing
+// in meters and each successive grid doubles it. The grids are centered
 // on the scene on axes where it fits, or scrolled by whole probes along larger axes as the
 // camera moves. A frame traces `raysPerProbe` rays from
 // as many probes as `rayBudget` allows against the ray tracing scene: first the probes that just
@@ -30,7 +33,7 @@ enum ProbeDebugView
 //
 // A primitive the renderer streams ([[Prism.ImportOptions.deferMeshBuffers]]) is traced through a
 // fixed proxy level of detail: the coarsest cooked level whose error, scaled by its largest
-// placement in the scene, stays below `proxyError` times `probeSpacing`, chosen when its levels
+// placement in the scene, stays below `proxyError` times the initial scene spacing, chosen when its levels
 // are known. Probes integrate over their spacing, so finer geometry changes nothing they resolve,
 // and a level that does not follow the camera keeps their history steady. The proxy stays
 // resident whatever the camera sees, and counts as a fixed cost of
@@ -48,20 +51,52 @@ struct GlobalIlluminationSettings
     {
         #[AppliesOnLoad, Gui.Properties.Description("Applies when a scene is next loaded.")]
         enabled: bool     // Whether probes give the diffuse indirect light, where the device traces rays.
-        #[AppliesOnLoad, Gui.Properties.Description("Applies when a scene is next loaded.")]
-        probeSpacing: f32     = 1               // Distance between neighbor probes of the finest cascade, in meters.
+        #[AppliesOnLoad, Gui.Properties.Description("Zero adapts to visible surfaces. A positive value sets the spacing in meters. Applies when a scene is next loaded.")]
+        probeSpacing: f32                       // Finest spacing in meters, or zero to adapt to the view.
         probeCounts:  [3] u32 = [16, 8, 16]     // Probes of each cascade along X, Y and Z, from two to 64 each.
-        cascades:     u32     = 3               // Cascades, from one to four, each twice as coarse as the previous one.
+        cascades:     u32     = 3               // Cascades, from one to four.
         raysPerProbe: u32     = 128             // Rays a probe traces when it updates, from 64 to 256, a multiple of 32.
         rayBudget:    u32     = 131072          // Rays traced per frame, across the cascades: new probes first, then those whose light changed, then the others in turn; an inactive probe costs its 32 fixed rays.
         hysteresis:   f32     = 0.995           // Fraction of the previous irradiance kept per frame since a probe's last update, from zero to below one; after an edit of the lighting, a plain mean of the updates since, from 0.3.
         bias:         f32     = 0.3             // Normal offset for probe visibility, as a fraction of the finest spacing.
         #[AppliesOnLoad, Gui.Properties.Description("Applies when a scene is next loaded.")]
-        proxyError:       f32 = 0.5          // Error a streamed primitive's traced level of detail may have, as a fraction of the finest spacing.
+        proxyError:       f32 = 0.5          // Proxy error as a fraction of the initial spacing, before the grid adapts to the view.
         intensity:        f32 = 1            // Scale of the indirect light, one for physically consistent light.
         debugView:        ProbeDebugView     // What a debug view shows.
         useRadianceCache: bool               // Enables the experimental world-space bounce cache.
     }
+}
+
+// The grid snaps to whole cells. Allow a full interpolation cell at both ends
+// and one more cell for snapping, besides the gap between probe and cell counts.
+// The scene fit sets the outer reach and proxy detail, independent of the view.
+internal func sceneProbeSpacing(settings: GlobalIlluminationSettings, bounds: Bounds)->f32
+{
+    if settings.probeSpacing > 0
+    {
+        return Math.max(settings.probeSpacing, 0.01)
+    }
+
+    if bounds.isEmpty()
+    {
+        return 1
+    }
+
+    let size = bounds.size()
+    let lengths: [3] f32 = [size.x, size.y, size.z]
+    var spacing = 0_f32
+    for axis in 3
+    {
+        let count = Math.clamp(settings.probeCounts[axis], 2, 64)
+        if count <= 4
+        {
+            return 1
+        }
+
+        spacing = Math.max(spacing, lengths[axis] / cast(f32, count - 4))
+    }
+
+    return Math.clamp(spacing, 0.01, 1)
 }
 
 // The layout of the probe volume of a frame: cascades of probes around a point, the rays each
@@ -83,6 +118,15 @@ internal struct ProbeVolume
     raysPerProbe: u32
     rayBudget:    u32             // Rays a frame traces at most.
     spacing:      [4] f32         // Distance between neighbor probes of each cascade.
+    baseSpacing:  f32             // Initial spacing of the scene before adapting to the view.
+    focus:        ProbeFocus
+    projection:   Matrix4x4
+    geometry:     u64
+    placements:   u64
+    automatic:    bool
+    level:        u32             // Number of halvings from the initial spacing of the focused grid.
+    pendingLevel: u32
+    stableFrames: u32
     origins:      [4] [3] s32     // World grid coordinate of the first probe of each cascade.
     frame:        u32             // Frames since the layout was set.
     placed:       bool            // Whether the cascade origins are already set.
@@ -122,7 +166,7 @@ internal impl ProbeVolume
                .counts[0] != wanted.probeCounts[0] or
                .counts[1] != wanted.probeCounts[1] or
                .counts[2] != wanted.probeCounts[2] or
-               .spacing[0] != wanted.probeSpacing or
+               .baseSpacing != wanted.probeSpacing or
                .rayBudget != wanted.rayBudget
     }
 
@@ -137,11 +181,83 @@ internal impl ProbeVolume
         .rayBudget    = wanted.rayBudget
         .frame        = 0
         .placed       = false
+        .focus        = {}
+        .automatic    = false
+        .baseSpacing  = wanted.probeSpacing
+        .level        = 0
+        .stableFrames = 0
         for cascade in MaxCascades
         {
             .spacing[cascade] = wanted.probeSpacing * cast(f32, 1 << cascade)
             .origins[cascade] = [0, 0, 0]
         }
+    }
+
+    // Reuse a stationary measurement, but keep counting stable frames until
+    // the requested scale settles. Streaming and instance motion invalidate it.
+    mtd adaptView(scene: *const RayScene, projection: Matrix4x4)
+    {
+        if .focus.width > 0 and .geometry == scene.revision and .placements == scene.instanceRevision and
+           Memory.compare(ref .projection, ref projection, #sizeof(Matrix4x4)) == 0
+        {
+            .adapt(.focus)
+            return
+        }
+
+        .geometry   = scene.revision
+        .placements = scene.instanceRevision
+        .projection = projection
+        .adapt(ProbeFocus.measure(scene, projection))
+    }
+
+    // Fit the center of the image with room for interpolation. Use discrete
+    // scales and insist on a sustained change outside the current scale's
+    // dead band. Keep a camera grid at the scene pitch when there are at
+    // least three cascades, and never rescale the outermost grid.
+    mtd adapt(focus: ProbeFocus)
+    {
+        .focus = focus
+        if .cascadeCount >= 3 and .baseSpacing == 1
+        {
+            .spacing[1] = .baseSpacing
+        }
+
+        if focus.width <= 0 or .counts[0] <= 4
+        {
+            .stableFrames = 0
+            return
+        }
+
+        let vertical = focus.height / cast(f32, Math.max(.counts[1], 3) - 2)
+        let wanted = Math.max(Math.max(0.01, vertical), focus.width * 0.6 / cast(f32, .counts[0] - 4))
+        var level = .level
+        var pitch = .spacing[0]
+        while wanted < pitch * 0.64 and pitch > 0.01
+        {
+            level += 1
+            pitch *= 0.5
+        }
+
+        while level and wanted > pitch * 1.6
+        {
+            level -= 1
+            pitch *= 2
+        }
+
+        if level != .pendingLevel
+        {
+            .pendingLevel = level
+            .stableFrames = 0
+        }
+
+        if .placed and .stableFrames < 5
+        {
+            .stableFrames += 1
+            return
+        }
+
+        .level      = level
+        .spacing[0] = Math.max(0.01, .baseSpacing / cast(f32, 1 << level))
     }
 
     // Pins each axis that can cover `bounds` with a full interpolation cell on both ends.
@@ -156,7 +272,8 @@ internal impl ProbeVolume
         for cascade in .cascadeCount
         {
             let spacing        = .spacing[cascade]
-            let point: [3] f32 = [eye.x, eye.y, eye.z]
+            let target = .focus.width > 0 and cascade == 0 ? .focus.center : eye
+            let point: [3] f32 = [target.x, target.y, target.z]
             for axis in 3
             {
                 let focus  = bounded ? Math.clamp(point[axis], low[axis], high[axis]) : point[axis]
@@ -363,6 +480,8 @@ internal impl ProbeVolume
 
             result.cascades[base + 4] = cast #bit (u32, .spacing[cascade])
             result.cascades[base + 5] = cast #bit (u32, 1 / Math.max(.spacing[cascade], 1e-6))
+            result.cascades[base + 6] = cascade == 0 ? .level << 24 : 0
+            result.cascades[base + 7] = cast #bit (u32, .baseSpacing)
         }
     }
 
@@ -627,7 +746,7 @@ private func sanitized(settings: GlobalIlluminationSettings)->GlobalIllumination
     result.cascades     = Math.clamp(settings.cascades, 1, ProbeVolume.MaxCascades)
     result.raysPerProbe = Math.clamp((settings.raysPerProbe / 32) * 32, 64, ProbeVolume.MaxRays)
     result.rayBudget    = Math.max(settings.rayBudget, result.raysPerProbe)
-    result.probeSpacing = Math.max(settings.probeSpacing, 0.01)
+    result.probeSpacing = sceneProbeSpacing(settings, {})
     for axis in 3
     {
         result.probeCounts[axis] = Math.clamp(settings.probeCounts[axis], 2, 64)

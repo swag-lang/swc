@@ -17,7 +17,7 @@ struct CullRecord
 impl CullRecord
 {
     const Mirrored = 1_u32     // The transform mirrors the geometry: the draws take the mirrored pipelines.
-    const Deformed = 2_u32     // Skinned or morphed: the slot is culled and drawn on the CPU.
+    const Deformed = 2_u32     // Deformed or fading slots require individual CPU draws.
 
     // First bit of the generation of the slot, whose low bits tell the instance that holds the
     // slot from the one that held it before, for the visibility of the frame before.
@@ -28,7 +28,7 @@ impl CullRecord
     {
         let box   = world.boxes[slot]
         var flags = (world.generations[slot] << GenerationShift) | (world.mirrored[slot] ? Mirrored : 0)
-        if world.isDeformed(slot)
+        if world.isDeformed(slot) or world.cellFades[slot] != 0
         {
             flags |= Deformed
         }
@@ -116,7 +116,7 @@ impl CpuCullSlots
         if slot < count
         {
             let mesh = world.meshes[slot]
-            wants = mesh != NoMesh and (world.isDeformed(slot) or mesh >= filter.meshes.count or not filter.meshes[mesh])
+            wants = mesh != NoMesh and (world.isDeformed(slot) or world.cellFades[slot] != 0 or mesh >= filter.meshes.count or not filter.meshes[mesh])
         }
 
         if slot >= .position.count

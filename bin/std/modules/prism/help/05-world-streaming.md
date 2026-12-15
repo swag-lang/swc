@@ -85,6 +85,66 @@ lose precision, call [[Prism.WorldStreaming.setGridOrigin]] between frames and m
 camera, lights and non-grid objects into the same coordinate system. A change waits for
 in-flight frames and restarts temporal effects, so avoid shifting the origin every frame.
 
+## Generate hierarchical levels of detail
+
+Use [[Prism.Scene.buildHlod]] during asset preparation for one region at a time.
+Group nearby static placements in a common local coordinate system. The builder reads
+only the selected geometry ranges, simplifies each distinct source primitive once per
+group, compacts its vertex attributes and batches placements by material and layout.
+A ratio of 0.25 targets a quarter of the triangles. Borders and the error limit can
+prevent the simplifier from reaching that target.
+
+```swag
+// Before renderer.upload, with the original meshes in catalog.
+let group: [2] Prism.StreamCellPlacement = [
+    {0, Core.Math.Matrix4x4.createIdentity()},
+    {0, Core.Math.Matrix4x4.createTranslation({128, 0, 0})}]
+var proxyMesh = try catalog.buildHlod(group, ratio: 0.25, maxError: 0.5)
+let proxyIndex = cast(u32, catalog.meshes.count)
+catalog.meshes.add(#move proxyMesh)
+```
+
+Place `proxyIndex` at the group's origin. To build the next level, supply the proxy
+indices of adjacent regions with transforms relative to their common parent. Error
+limits apply per simplification in the source mesh's units. Account for scale and
+accumulated error when choosing each level. The output uses the original materials
+and textures. Generated meshes are in memory, so partition huge worlds into regional
+catalogs and budget for their resident geometry. Keep animated objects separate.
+
+### Generate a sparse hierarchy
+
+For an existing grid, supply one [[Prism.HlodCell]] per occupied base cell, with
+placements local to its lower X and Z boundaries. [[Prism.Scene.buildHlodLevel]]
+groups adjacent nodes into aligned two-by-two blocks. It visits the supplied cells
+and skips empty space. Build the next level from its result, keeping the base cell
+size constant. Repeated blocks can share a proxy mesh within one call. Use a stable
+order for children and placements so identical local transforms and mesh indices
+match. Keep separate streaming IDs for the instances of a shared mesh.
+
+Even with different layouts, one call reads and simplifies each source primitive
+at most once. The builder groups transforms by source mesh and holds the decoded
+geometry of one primitive at a time. Budget for the queued transforms and the
+generated meshes of the entire input region. Use smaller aligned regions to limit
+peak memory during generation.
+
+```swag
+// leaves is an Array!{Prism.HlodCell} from a regional spatial index.
+let blocks = try catalog.buildHlodLevel(leaves.toSlice(), 128, ratio: 0.5)
+let regions = try catalog.buildHlodLevel(blocks.toSlice(), 128, ratio: 0.5)
+```
+
+Each region's `children` index into `blocks`, whose children index into `leaves`.
+Keep these arrays in their original order. Split offline jobs at boundaries aligned
+to the largest block you build. For two levels, use multiples of four base cells.
+A node at negative coordinates belongs to the block starting at the lower aligned
+coordinate. For example, columns -2 and -1 share the parent starting at -2.
+
+After upload, set the grid origin with the same base size. Use
+[[Prism.WorldStreaming.prefetchHlod]] for the active nodes, assigning distinct
+engine IDs even when a parent and child share their origin. Pass those IDs to
+[[Prism.WorldStreaming.advanceDetail]]. Finish a region transition before refining
+its children. Origin changes move all visible levels together.
+
 ## Switch a distant proxy and its children together
 
 Give a distant region one proxy cell with a simplified mesh covering the same area as
@@ -111,8 +171,24 @@ if cells.trySetDetail(proxy, children, true)
 If the proxy was released, prefetch it again before switching back. Retain the
 current selection between two distance thresholds to avoid repeated changes near
 a boundary. For example, request detail below 200 meters and return to the proxy
-above 250 meters. Budget for both representations during the handoff. The switch
-takes effect in a single frame and does not cross-fade the meshes.
+above 250 meters. Budget for both representations during the handoff. Use the instant
+switch for teleports. For continuous travel, call [[Prism.WorldStreaming.advanceDetail]]
+once per frame before rendering any views.
+
+```swag
+// Keep wantDetail unchanged inside the hysteresis band.
+let settled = cells.advanceDetail(proxy, children, wantDetail, deltaSeconds)
+```
+
+The default transition takes 0.25 seconds. Reversing direction retraces the current
+fade. Keep the child IDs in the same order and avoid simultaneous transitions that
+share a cell. A false result can indicate a pending request or an unfinished fade.
+Removing a participant restores full visibility on the other side.
+
+The camera uses complementary screen-space masks. Match proxy silhouettes and
+region boundaries to avoid exposing gaps where only one mesh covers a pixel.
+Use opaque static geometry. Shadow maps do not crossfade. During the transition
+both sides use individual draws, so limit concurrent fades to nearby regions.
 
 ## Prioritize the cameras in the next frame
 

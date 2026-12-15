@@ -76,3 +76,12 @@ The Vulkan stress test `shader.keys.swg` registers a 4,096-line CRLF shader
 16 times. The median of five runs fell from 93.58 to 5.62 ms. The test compares
 each key with the LF source. This times registration alone. Shader compilation,
 pack reads and graphics pipeline creation are outside the measurement.
+
+## Opaque BC1
+
+- `renderer.bc1cook.swg` times a 2048 × 2048 stepped gray ramp with flat
+  blocks and mixed mip levels. Writing equal RGB565 endpoints directly on
+  constant RGB blocks reduced median CPU cook time from 61.33 to 38.99 ms
+  across six runs per version. The 12 levels retained the baseline hash
+  `5269942665984986832`. This workload favors flat colors. Pixel also checks
+  the exact endpoint and index bytes when alpha varies.

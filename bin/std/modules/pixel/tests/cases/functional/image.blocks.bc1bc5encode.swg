@@ -29,3 +29,25 @@
         Swag.require(channels.pixels[at + 2] == 0)
     }
 }
+
+// Varying alpha does not change the equal RGB565 endpoints or the zero indices.
+#test
+{
+    var image = Image.create(4, 4, .RGBA8)
+    for texel in 16
+    {
+        image.pixels[texel * 4]     = 255
+        image.pixels[texel * 4 + 1] = 128
+        image.pixels[texel * 4 + 2] = 0
+        image.pixels[texel * 4 + 3] = cast(u8, texel * 17)
+    }
+
+    let encoded = expect CompressedTextureSource.encode(image, .BC1)
+    let bytes   = encoded.data()
+    Swag.require(bytes.count == 8)
+    Swag.require(bytes[0] == 0 and bytes[1] == 0xFC and bytes[2] == 0 and bytes[3] == 0xFC)
+    for index in 4 until 8
+    {
+        Swag.require(bytes[index] == 0)
+    }
+}

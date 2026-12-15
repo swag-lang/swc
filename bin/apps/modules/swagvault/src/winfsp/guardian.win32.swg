@@ -227,20 +227,29 @@ namespace WinFsp
         catch RemoveDirectoryW(path16.buffer) { catch MoveFileExW(path16.buffer, null, MoveDelayUntilReboot) }
     }
 
+    // Load both files from the same package layout so their versions agree.
+    func portableRuntimePaths(directory: string)->{dll: String, driver: String} fail
+    {
+        for prefix in ["", "swagvault-"]
+        {
+            var dll    = Path.combine(directory, String.join(prefix, WinFspDllName))
+            var driver = Path.combine(directory, String.join(prefix, WinFspDriverName))
+            if File.exists(dll) and File.exists(driver)
+            {
+                return {dll: #move dll, driver: #move driver}
+            }
+        }
+
+        fail volumeError(.DriverUnavailable)
+    }
+
     // Copies the portable library and driver into a fresh temporary directory, under an identity of
     // their own, and returns the path of the library.
     func stagePortableWinFsp()->String fail
     {
-        let executablePath      = try Env.Process.currentExecutablePath()
-        let executableDirectory = Path.directoryName(executablePath) orelse ""
-        let sourceDll           = Path.combine(executableDirectory, WinFspDllName)
-        let sourceDriver        = Path.combine(executableDirectory, WinFspDriverName)
-        if not File.exists(sourceDll) or not File.exists(sourceDriver)
-        {
-            fail volumeError(.DriverUnavailable)
-        }
-
-        let temp = Env.getSpecialDirectory(.Temp)
+        let executablePath = try Env.Process.currentExecutablePath()
+        let source         = try portableRuntimePaths(Path.directoryName(executablePath) orelse "")
+        let temp           = Env.getSpecialDirectory(.Temp)
         if temp.isEmpty()
         {
             fail volumeError(.DriverUnavailable)
@@ -258,10 +267,10 @@ namespace WinFsp
         let dll    = Path.combine(bin, WinFspDllName)
         let driver = Path.combine(bin, WinFspDriverName)
         var dllErrorOutcome: Swag.Error
-        discard catch File.duplicate(dll, sourceDll) into dllErrorOutcome
+        discard catch File.duplicate(dll, source.dll) into dllErrorOutcome
         let dllError = dllErrorOutcome.value()
         var driverErrorOutcome: Swag.Error
-        discard catch File.duplicate(driver, sourceDriver) into driverErrorOutcome
+        discard catch File.duplicate(driver, source.driver) into driverErrorOutcome
         let driverError = driverErrorOutcome.value()
         if dllError != null or driverError != null or not File.exists(dll) or not File.exists(driver)
         {

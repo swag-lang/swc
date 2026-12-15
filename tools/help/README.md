@@ -9,7 +9,7 @@ the help pages is `python tools/tool.py docs`.
 | `brand.swgs` | The mark, the icons, and the favicons, cut from one geometric definition |
 | `syntax/` | The page captured into `bin/help/imgs/syntax.png`, colored by the compiler itself |
 
-Run the brand generator from the repository root with `bin/swc.exe run -f tools/help/brand.swgs`.
+Run the brand generator from the repository root with `swc run -f tools/help/brand.swgs` after setup.
 
 A tool here owns its subject and nothing else. `brand.swgs` owns the geometry of the mark;
 rasterizing it, writing SVG, and encoding an icon are general problems, so they live in

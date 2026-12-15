@@ -64,7 +64,7 @@ palette per screenshot scenario and rotate palettes across sibling cases. Do not
 same composition in both themes; test palette roles and contrast with assertions instead.
 Choose the theme arbitrarily once when writing each golden test and keep that choice fixed.
 Cover the other theme in different tests, never in a palette loop within the same golden test.
-Use the checkout-local `bin\\swc.exe` or `bin\\swc.dm.exe` when multiple worktrees may be
+Use `python tools/tool.py` or a compiler from the intended checkout when multiple worktrees may be
 present. Treat [bin/help/](bin/help/) as generated output: edit its source under `bin/reference` or the
 relevant module, then regenerate it through `python tools/tool.py docs`.
 
@@ -73,18 +73,18 @@ ordinary compiler changes. Change it only for an explicit release or cache-ident
 Because it participates in compiler cache identity, isolate or clear affected caches before
 validating changed compiler behavior against artifacts from an older binary.
 
-Release executables under `bin/` are publishable repository artifacts, but commit them only when
-the user requests artifact publication. Every Prompt 1 repository-health campaign publishes the
-current Release Windows and Linux compilers as `bin/swc.exe` and `bin/swc`. Place every shipped
-application executable directly in `bin/`, using `<technical-stem>.exe` for Windows and the
-extensionless `<technical-stem>` for Linux. Prefix required app-specific sidecars with the stem,
+Commit Release executables only when the user requests artifact publication. Every Prompt 1
+repository-health campaign publishes the current Release compilers as `bin/published/windows/swc.exe`
+and `bin/published/linux/swc`. Publish each shipped application in the same directory as the compiler
+for its platform, using `<technical-stem>.exe` for Windows and `<technical-stem>` for Linux. Prefix
+required app-specific sidecars with the stem,
 such as `swagvault-winfsp-x64.dll`; exclude build metadata, test executables, caches and installer
 archives. Build both hosts from the same committed sources and verify every artifact before
 publication. Publish the complete compiler-and-app artifact set in one commit after both hosts are
 ready; never push a partial platform set. If a later source fix changes compiler or app outputs,
 rebuild the affected outputs on both hosts before publishing the replacement set together. Include
-`bin/release-manifest.json` with the validated source revision, `SWC_BUILD_NUM`, and the size and
-SHA-256 of every published executable and required sidecar.
+`bin/published/release-manifest.json` with the validated source revision, `SWC_BUILD_NUM`, and the
+checkout-relative path, size and SHA-256 of every published executable and required sidecar.
 
 Before changing code, tests, examples, or build files, read and follow
 [modify-swag-codebase](.agents/skills/modify-swag-codebase/SKILL.md).

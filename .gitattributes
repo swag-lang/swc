@@ -9,6 +9,9 @@ tools/setup.sh text eol=lf
 tools/package-linux.py text eol=lf
 tools/benchmarks/serialization-benchmark/native/*.sh text eol=lf
 
+# Published notices carry the exact bytes recorded in the release manifest.
+bin/published/windows/swagvault-*.md -text !eol
+
 
 # Test and application fixtures are byte-exact: a test compares their sizes and hashes
 bin/**/datas/** -text !eol

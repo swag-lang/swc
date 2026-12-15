@@ -583,3 +583,19 @@ native Release). The ordered member hashes matched on all nine frontiers.
 The focused suite passed 85 tests with unchanged cooked hashes, including
 a dense versus sparse byte comparison with one collapsed edge in each
 of the three corner slots.
+
+## Direct edge rows at intermediate density
+
+Keep direct rows up to two original positions per triangle of frontier
+capacity. At the 426-cluster wave level, partitioning fell from 4.688 to
+3.080 ms (16 native Release samples per variant, eight of eight ABBA
+blocks faster). The rows take 4.91 MiB there versus 4 MiB for the
+initial sparse table, excluding overflow. The denser levels already
+used the same row allocation. All nine partitions retained their hashes.
+
+Upstream introduced layout 2 in the meantime. On this layout the wave
+hierarchy hashes to 9027648965532861998 and the 24,490,004-byte pack
+to 9267279334525373291 both before and after this change. The 86 focused
+tests passed, including comparisons exactly at the row limit and one
+position beyond it. Parallel resource naming won only eight of twelve
+blocks and was left out.

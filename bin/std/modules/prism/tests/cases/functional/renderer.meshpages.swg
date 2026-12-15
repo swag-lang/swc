@@ -208,6 +208,7 @@ func checkWatertight(cooked: *const CookedClusterDag, cut: [..] const u32, verti
         shape.normals.add(sphere.positions[original])
         shape.indices[triangle + (corner + 1) % 3] = copy
     }
+
     checkEdgeOwners(ref shape)
 }
 
@@ -215,19 +216,26 @@ func checkEdgeOwners(shape: *Primitive)
 {
     let dense = cookClusters(shape)
     Swag.require(dense.clusters.count > 1)
-    let sphere = icosphere(3)
-    for 3
+    // Keep the geometry fixed and cross the direct row limit by one vertex.
+    let triangles = shape.indices.count / 3
+    let leaves = (triangles + MeshPageCook.ClusterTriangles - 1) / MeshPageCook.ClusterTriangles
+    let limit = leaves * MeshPageCook.ClusterTriangles * 2
+    Swag.require(shape.positions.count < limit)
+    for extra in 2
     {
-        shape.positions.add(sphere.positions.toSlice())
-        shape.normals.add(sphere.positions.toSlice())
-    }
+        while shape.positions.count < limit + extra
+        {
+            shape.positions.add({1, 0, 0})
+            shape.normals.add({1, 0, 0})
+        }
 
-    let sparse = cookClusters(shape)
-    Swag.require(sameBytes(MeshPageCook.descriptorOf(dense).toSlice(), MeshPageCook.descriptorOf(sparse).toSlice()))
-    Swag.require(dense.parts.count == sparse.parts.count)
-    for part, index in dense.parts
-    {
-        Swag.require(sameBytes(part.toSlice(), sparse.parts[index].toSlice()))
+        let padded = cookClusters(shape)
+        Swag.require(sameBytes(MeshPageCook.descriptorOf(dense).toSlice(), MeshPageCook.descriptorOf(padded).toSlice()))
+        Swag.require(dense.parts.count == padded.parts.count)
+        for part, index in dense.parts
+        {
+            Swag.require(sameBytes(part.toSlice(), padded.parts[index].toSlice()))
+        }
     }
 }
 

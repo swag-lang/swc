@@ -1,6 +1,6 @@
 #global private
 
-using Core
+using Core, Assets
 
 // Time both mesh cookers on the same 320,000 triangles, excluding loading and hashing.
 // The fingerprints make changes in the cooked bytes visible across benchmark runs.
@@ -55,4 +55,13 @@ using Core
 
     Console.printf("% levels in % us, hash %\n", mesh.levels.count, levelsTime, levelsHash)
     Console.printf("% clusters in % us, hash %\n", dag.clusters.count, watch.elapsedMicroseconds(), pagesHash)
+
+    watch.reset()
+    watch.start()
+    var writer = Streaming.Pack.Writer.create(MeshCook.cooker().producer(), 1)
+    MeshPageCook.writeDag(ref writer, dag)
+    let pack = writer.finish()
+    watch.stop()
+    discard expect Streaming.Pack.Index.parse(pack.toSlice())
+    Console.printf("page pack in % us, % bytes, hash %\n", watch.elapsedMicroseconds(), pack.count, Hash.xxHash64(pack.toSlice()))
 }

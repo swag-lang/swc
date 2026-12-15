@@ -172,6 +172,8 @@ internal struct ViewPreparation
     emissive:        bool
     traces:          bool
     reflects:        bool
+    tracesShadow:    bool    // Whether the brightest directional light's shadow is traced in place of its shadow map.
+    fogShadows:      bool    // Whether the volumetric fog reads the shadow maps of the frame.
 }
 
 // The passes of the view being drawn, and their recorders in declaration order. The renderer keeps
@@ -1860,6 +1862,19 @@ impl Renderer
             .temporal.reset()
         }
 
+        // The shadow planning needs to know, before the traced scene is prepared, whether the frame
+        // traces it and whether the fog reads the shadow maps.
+        prepared.tracesShadow = screenSpace and
+                                .lighting and
+                                not neutral and
+                                .settings.shadows.enabled and
+                                .settings.shadows.traced.enabled and
+                                (.tracesEmissive() or .tracesProbes() or .tracesReflections())
+        prepared.fogShadows = screenSpace and
+                              not neutral and
+                              .settings.volumetricFog.enabled and
+                              .device.features().volumeTextures
+
         // Casters with opacity sample their textures at the frame's texture bias. Streaming
         // can also replace caster geometry or texture levels independently of the world's pose.
         let streamingImages = .imageStreaming and .imageStreaming.active.items.count != 0
@@ -1921,11 +1936,8 @@ impl Renderer
 
         // The brightest directional light gets contact shadows, or a traced shadow in place of its
         // shadow map in frames that trace the scene for another pass.
-        let tracesShadow = screenSpace and
-                           .lighting and
-                           .settings.shadows.enabled and
-                           .settings.shadows.traced.enabled and
-                           (emissive or reflects or traces)
+        let tracesShadow = prepared.tracesShadow
+        Swag.assert(not tracesShadow or emissive or reflects or traces, "the frame traces the shadow without a traced scene")
         let contacts = screenSpace and
            .lighting and
            .settings.contactShadows.enabled and
@@ -1934,21 +1946,15 @@ impl Renderer
         var contactDirection       = Vector3{}
         var contactRadius          = 0_f32
         var contactDirectionalSlot = Swag.U32.Max
-        var contactBrightness      = 0_f32
         if tracesShadow or contacts
         {
-            for gpuIndex, slot in .lightGrid.directional
+            contactDirectionalSlot = .lightGrid.brightestDirectional()
+            if contactDirectionalSlot != Swag.U32.Max
             {
-                let light      = .lightGrid.gpuLights[gpuIndex]
-                let brightness = cast #bit (f32, light.words[8]) + cast #bit (f32, light.words[9]) + cast #bit (f32, light.words[10])
-                if brightness > contactBrightness
-                {
-                    let travel = Vector3{cast #bit (f32, light.words[4]), cast #bit (f32, light.words[5]), cast #bit (f32, light.words[6])}
-                    contactDirection       = travel * -1
-                    contactRadius          = cast #bit (f32, light.words[19])
-                    contactDirectionalSlot = cast(u32, slot)
-                    contactBrightness      = brightness
-                }
+                let light  = .lightGrid.gpuLights[.lightGrid.directional[contactDirectionalSlot]]
+                let travel = Vector3{cast #bit (f32, light.words[4]), cast #bit (f32, light.words[5]), cast #bit (f32, light.words[6])}
+                contactDirection = travel * -1
+                contactRadius    = cast #bit (f32, light.words[19])
             }
 
             if contactDirectionalSlot != Swag.U32.Max and not tracesShadow
@@ -4389,7 +4395,7 @@ private impl Renderer
                         defer profiler.endJob(mark)
                         try renderer.refreshShadowBias()
                         try renderer.shadows.prepare(renderer.device, renderer.settings.shadows)
-                        renderer.shadows.plan(ref renderer.lightGrid, renderer.settings.shadows, prepared.lightingBounds)
+                        renderer.shadows.plan(ref renderer.lightGrid, renderer.settings.shadows, prepared.lightingBounds, renderer.tracedCascades(prepared))
                         prepared.shadowViews = renderer.shadows.viewCount
                     }
                 })
@@ -4463,6 +4469,24 @@ private impl Renderer
         })
         jobs.precede(drawLists, trace)
         return [trace, sort]
+    }
+
+    // Returns the cascades the frame draws for the directional light whose shadow it traces.
+    //
+    // The opaque surfaces take the traced shadow; a multisampled edge that shades another surface
+    // than its pixel holds takes it from the neighbor pixel of the nearest depth. The transparent
+    // surfaces sample the shadow at points the traced shadow does not hold, so they keep the
+    // cascades of the settings. So does the volumetric fog, whose coarse cells take a single
+    // cascade over the whole depth. The draws of the frame must be prepared.
+    mtd const tracedCascades(prepared: *const ViewPreparation)->TracedCascades
+    {
+        if not prepared.tracesShadow or not .transparentKeys.isEmpty()
+        {
+            return {}
+        }
+
+        let slot = .lightGrid.brightestDirectional()
+        return prepared.fogShadows ? TracedCascades{slot, .settings.shadows.cascadeSize, 1} : TracedCascades{slot}
     }
 
     mtd uploadLights(world: *const RenderWorld, views: u64) fail
@@ -4661,6 +4685,24 @@ private impl Renderer
         }
     }
 
+    // Whether the probe volume of the frame traces the scene: when it is on and the scene was
+    // uploaded for tracing.
+    mtd const tracesProbes()->bool => .globalIllumination.active and .rayScene.uploaded
+
+    // Whether a frame with screen-space lighting traces its reflections through the scene: when
+    // the settings ask for them, the device can, and the scene was uploaded with ray queries.
+    mtd const tracesReflections()->bool
+    {
+        return .settings.tracedReflections.enabled and
+               TracedReflections.supports(.device.features()) and
+               .rayScene.uploaded and
+               .rayStructures.isBuilt()
+    }
+
+    // Whether the frame runs the emissive lighting: when the settings ask for it and the traced
+    // scene holds emissive triangles.
+    mtd const tracesEmissive()->bool => .settings.emissiveLights and .rayScene.uploaded and .rayScene.hasLights()
+
     // Sends the constants of the probe volume of the frame seen through `frame`, and prepares the
     // traced scene for its trace unless the emissive lighting, when `prepared`, already did.
     // Returns whether the probes are traced: when the volume is on and the scene was uploaded for
@@ -4672,7 +4714,7 @@ private impl Renderer
             return false
         }
 
-        if not .rayScene.uploaded
+        if not .tracesProbes()
         {
             try .globalIllumination.writeConstants(.device)
             return false
@@ -4699,16 +4741,12 @@ private impl Renderer
     // for them, the device can, and the scene was uploaded for tracing with ray queries.
     mtd prepareReflectionTracing(world: *const RenderWorld, frame: FrameRecord, toLight: Vector3, prepared: bool, width, height: u32)->bool fail
     {
-        let settings = .settings.tracedReflections
-        if not settings.enabled or
-           not TracedReflections.supports(.device.features()) or
-           not .rayScene.uploaded or
-           not .rayStructures.isBuilt()
+        if not .tracesReflections()
         {
             return false
         }
 
-        try .tracedReflections.prepare(.device, settings, .settings.screenSpace, width, height)
+        try .tracedReflections.prepare(.device, .settings.tracedReflections, .settings.screenSpace, width, height)
         if not prepared
         {
             var traced: TraceFrameData
@@ -4727,7 +4765,7 @@ private impl Renderer
     // traced scene holds emissive triangles.
     mtd prepareEmissiveLighting(world: *const RenderWorld, frame: FrameRecord, toLight: Vector3, width, height: u32)->bool fail
     {
-        if not .settings.emissiveLights or not .rayScene.uploaded or not .rayScene.hasLights()
+        if not .tracesEmissive()
         {
             .emissiveLighting.restart()
             return false

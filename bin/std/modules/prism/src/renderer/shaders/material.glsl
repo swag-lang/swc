@@ -853,17 +853,40 @@ float contactShadowVisibility(SceneLight light, float receiverDepth)
 }
 
 // Returns the share of `light` that reaches `worldPosition`, at view depth `viewDepth`: the traced
-// shadow of the light the frame traces it for, where its pixel holds the shaded surface, else
-// the shadow map times the contact mask.
+// shadow of the light the frame traces it for, else the shadow map times the contact mask. The
+// traced shadow is read at the pixel, or at the neighbor pixel whose surface lies nearest in depth
+// when the pixel holds another surface.
 vec3 sceneLightVisibility(SceneLight light, vec3 worldPosition, vec3 normal, mat2x3 footprint, float viewDepth)
 {
 #ifdef PASS_OPAQUE
     if (contactShadows.z != 0u && light.kind == LightDirectional && light.directionalSlot == contactShadows.y)
     {
-        // A multisampled edge shades a surface the single-sampled pixel may not hold.
-        vec4 traced = texelFetch(prismTextures2D[nonuniformEXT(contactShadows.x)], ivec2(gl_FragCoord.xy), 0);
-        if (abs(traced.r - viewDepth) < max(0.02, viewDepth * 0.02))
-            return vec3(traced.a * lightMediumTransmittance(worldPosition, -light.direction));
+        uint  map    = contactShadows.x;
+        ivec2 pixel  = ivec2(gl_FragCoord.xy);
+        vec4  traced = texelFetch(prismTextures2D[nonuniformEXT(map)], pixel, 0);
+        float error  = abs(traced.r - viewDepth);
+
+        // A multisampled edge shades a surface the single-sampled pixel may not hold; a pixel
+        // beside it does. Its shadow map, if the frame draws one, leaks more.
+        if (error >= max(0.02, viewDepth * 0.02))
+        {
+            ivec2 last = textureSize(prismTextures2D[nonuniformEXT(map)], 0) - 1;
+            for (int y = -1; y <= 1; y++)
+            {
+                for (int x = -1; x <= 1; x++)
+                {
+                    vec4  neighbor = texelFetch(prismTextures2D[nonuniformEXT(map)], clamp(pixel + ivec2(x, y), ivec2(0), last), 0);
+                    float distance = abs(neighbor.r - viewDepth);
+                    if (distance < error)
+                    {
+                        traced = neighbor;
+                        error  = distance;
+                    }
+                }
+            }
+        }
+
+        return vec3(traced.a * lightMediumTransmittance(worldPosition, -light.direction));
     }
 #endif
     return lightVisibility(light, worldPosition, normal, footprint, viewDepth) * contactShadowVisibility(light, viewDepth);

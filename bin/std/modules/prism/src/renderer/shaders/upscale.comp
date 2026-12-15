@@ -359,7 +359,7 @@ void main()
         // surface that stays where it was, over a still pixel, leaves the history right: it
         // releases it only as it moves with the pixel, or where its mask changed.
         float settling = smoothstep(0.0, 0.25, length(motion * renderSize));
-        float moved    = max(settling, smoothstep(0.05, 0.25, abs(reactive - previousLock.w)));
+        float moved    = max(settling, smoothstep(0.15, 0.4, abs(reactive - previousLock.w)) * smoothstep(0.25, 0.6, abs(reactive - previousLock.w) / max(max(reactive, previousLock.w), 1e-3)));
         keep = 1.0 - max(surfaceReactive, max(reactive, previousLock.w) * moved);
         lifetime *= keep;
         float lock = moving && !holds ? 0.0 : clamp(lifetime * 4.0, 0.0, 1.0);

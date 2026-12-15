@@ -4344,12 +4344,11 @@ Entries after std.prism.008 describe the modern engine that the first slice must
 
 ### std.prism.064 — Settle the temporal noise left by the high preset
 
-- Evidence: after the noise reduction of the anti-aliasing, the screen-space denoiser and the
-  probe bootstrap, still frames of the Khronos sphere grid keep a speckle of the half-resolution
-  ambient occlusion on the far sides of the spheres, and sub-pixel highlights the anti-aliasing
-  clips back to the raw frame (a bright glint behind the glass of the vitrine scene follows the
-  jitter sequence); thin features keep no history lock outside the temporal upscaler.
-- Next: give the anti-aliasing the thin-feature lock of `upscale.comp`, and measure whether a
-  spatial pass on the occlusion before its temporal blend removes the speckle.
+- Evidence: after the noise reduction of the anti-aliasing, its thin-feature locks, the
+  screen-space denoiser and the probe bootstrap, still frames of the Khronos sphere grid keep a
+  speckle of the half-resolution ambient occlusion on the far sides of the spheres, and objects
+  seen through the glass of the vitrine scene still flicker on 0.3% of the pixels.
+- Next: measure whether a spatial pass on the occlusion before its temporal blend removes the
+  speckle, and which pass makes the objects behind the vitrine glass flicker.
 - Done when: the per-pixel deviation of sixteen still frames of the sphere grid, the vitrine
   and Sponza after convergence stays below two levels of eight bits on every pixel but edges.

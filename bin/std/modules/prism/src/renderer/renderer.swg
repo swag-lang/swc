@@ -3231,7 +3231,7 @@ impl Renderer
             {
                 if antiAliasing
                 {
-                    lit = me.screenSpace.declareAntiAliasing(graph, me.settings.screenSpace, sceneColor, width, height, me.temporal.valid)
+                    lit = me.screenSpace.declareAntiAliasing(graph, me.settings.screenSpace, sceneColor, width, height, me.temporal.valid, me.temporal.jitterPhases)
                     recorders.add(ref me.screenSpace.antiAliasing)
                 }
 

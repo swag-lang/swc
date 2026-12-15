@@ -262,6 +262,29 @@ impl WorldStreaming
 
     private mtd registerCell(id: u64, placements: [..] const StreamCellPlacement, onGrid: bool, coordinate: WorldCell) fail
     {
+        // The first distinct resource already has a slot in the cell. Keep just the
+        // others in the set so single-asset cells need no temporary hash allocation.
+        func addUnique(items: *Array!{u32}, others: *HashSet!{u32}, index: u32)->bool
+        {
+            if items.count
+            {
+                if items[0] == index
+                {
+                    return false
+                }
+
+                let count = others.count
+                discard others.add(index)
+                if others.count == count
+                {
+                    return false
+                }
+            }
+
+            items.add(index)
+            return true
+        }
+
         if .cells.contains(id)
         {
             fail Errors.BadParameterError{"the streaming cell is already registered"}
@@ -279,13 +302,11 @@ impl WorldStreaming
                 fail Errors.BadParameterError{"a streaming cell places an unknown mesh"}
             }
 
-            if meshes.contains(mesh)
+            if not addUnique(ref cell.meshes, ref meshes, mesh)
             {
                 continue
             }
 
-            discard meshes.add(mesh)
-            cell.meshes.add(mesh)
             if let streaming = renderer.imageStreaming
             {
                 for primitive in renderer.meshFirst[mesh] until renderer.meshFirst[mesh + 1]
@@ -298,12 +319,7 @@ impl WorldStreaming
 
                     for index in streaming.useFirst[material] until streaming.useFirst[material + 1]
                     {
-                        let image = streaming.uses[index].image
-                        if not images.contains(image)
-                        {
-                            discard images.add(image)
-                            cell.images.add(image)
-                        }
+                        discard addUnique(ref cell.images, ref images, streaming.uses[index].image)
                     }
                 }
             }

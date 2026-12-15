@@ -29,6 +29,12 @@ func encodeBlocks!{FORMAT: CompressedTextureFormat}(image: *const Image, output:
             {
                 let top    = Math.min(row * 4 + y, height - 1)
                 let source = cast([*] const u32, pixels.buffer + (height - 1 - top) * stride)
+                if column * 4 + 4 <= width
+                {
+                    Simd.store(texels.buffer + y * 4, Simd.load(source + column * 4))
+                    continue
+                }
+
                 for x in 4
                 {
                     texels[y * 4 + x] = source[Math.min(column * 4 + x, width - 1)]

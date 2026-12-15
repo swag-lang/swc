@@ -125,3 +125,13 @@ pack reads and graphics pipeline creation are outside the measurement.
   The 24 gallery images measured 271.14 and 270.05 ms, effectively unchanged,
   with hash `17845985279778170491` in both runs. Pixel checks 130 repeated
   blocks across worker boundaries and an isolated last-byte difference.
+
+## Loading RGBA blocks
+
+- Reading a complete row of four texels with one vector load leaves only
+  the partial right edge to clamp per pixel. In a separate nine-run comparison
+  the BC1 ramp median fell from 25.510 to 21.439 ms and the repeated BC7 ramp
+  from 1.803 to 1.563 ms. The gallery (274.47 to 265.94 ms) and normal maps
+  (10.15 to 10.11 ms) varied enough that those gains are inconclusive.
+  The hashes matched. Pixel compares widths 5, 6 and 7 to explicitly padded
+  images for BC1, BC4, BC5 and BC7.

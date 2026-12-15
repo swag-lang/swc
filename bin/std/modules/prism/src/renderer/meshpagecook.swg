@@ -31,7 +31,7 @@ struct CookedCluster
     bounds:     Bounds
     source:     u32     // Group that produced it; `MeshPageCook.NoGroup` for the clusters of the original surface.
     indexCount: u32
-    bytes:      u32     // Bytes of its part in the page of its group.
+    bytes:      u32     // Bytes of its resource.
     reserved:   u32
 }
 
@@ -75,14 +75,14 @@ namespace MeshPageCook
     const ClusterTriangles = 192_u64
     const NoGroup          = Swag.U32.Max
     const SharedPosition   = NoGroup - 1     // Owner of a position several groups of a pass hold: it is locked.
-    const LayoutVersion    = 1_u32
+    const LayoutVersion    = 2_u32
 
     // Clusters a group merges: enough to reduce across inner boundaries, few enough to stay local.
     const GroupClusters    = 8_u64
     const MinGroupClusters = 3_u64
     const MaxPasses        = 32
 
-    // Name of the resource of the hierarchy, and of the page of the children of each group.
+    // Name of the resource of the hierarchy, whose descriptor lists its groups and clusters.
     const Resource = "clusters"
 
     func supports(primitive: *const Primitive)->bool
@@ -100,16 +100,19 @@ namespace MeshPageCook
         return true
     }
 
-    // Returns the name of the page holding the children of group `group`.
-    func pageName(group: u64)->String => Format.toString("clusters.%", group)
+    // Returns the name of the resource holding the geometry of cluster `cluster`.
+    func clusterName(cluster: u64)->String => Format.toString("clusters.%", cluster)
 
-    // Adds the hierarchy of `primitive` to `writer`: its descriptor, then one page per group, the
-    // root first and every group before those that produced its children, so that ancestors read
-    // first.
+    // Adds the hierarchy of `primitive` to `writer`: its descriptor, then one resource per
+    // cluster, the children of the root first and those of every group before those of the groups
+    // that produced them, so that ancestors read first.
+    //
+    // A resource never shares a chunk of the pack with another: each cluster reads, decompresses
+    // and is checked alone, without its siblings, which a view may not need (std.prism.012).
     func write(writer: *Streaming.Pack.Writer, primitive: *const Primitive, head: StreamedGeometry, geometry: GeometryView)
         => writeDag(writer, build(primitive, head, geometry))
 
-    // Adds the descriptor and pages of `dag` to `writer`.
+    // Adds the descriptor and the clusters of `dag` to `writer`.
     func writeDag(writer: *Streaming.Pack.Writer, dag: CookedClusterDag)
     {
         let descriptor = descriptorOf(dag)
@@ -122,17 +125,19 @@ namespace MeshPageCook
             parts.add(part.toSlice())
         }
 
-        var pages: Array!{Streaming.Pack.ResourceInput}
-        pages.reserve(dag.groups.count)
+        var clusters: Array!{Streaming.Pack.ResourceInput}
+        clusters.reserve(dag.clusters.count)
         for index in dag.groups.count
         {
             let group = dag.groups.count - 1 - index
             let first = dag.groups[group].firstChild
-            let end   = first + dag.groups[group].childCount
-            pages.add({kind: cast(u32, CookedSection.MeshClusters), name: pageName(group), parts: parts.toSlice()[first until end]})
+            for child in first until first + dag.groups[group].childCount
+            {
+                clusters.add({kind: cast(u32, CookedSection.MeshClusters), name: clusterName(child), parts: parts.toSlice()[child until child + 1]})
+            }
         }
 
-        writer.addBatch(pages.toSlice())
+        writer.addBatch(clusters.toSlice())
     }
 
     // Returns the descriptor of `dag`.

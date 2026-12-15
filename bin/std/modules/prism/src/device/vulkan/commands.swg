@@ -615,6 +615,13 @@ impl VulkanEncoder
                 vkd.vkCmdDrawIndexedIndirect(.commands, buffer.buffer, command.offset, command.count, command.stride)
             }
 
+        case .DrawIndexedIndirectCount:
+            try .prepareDraw()
+            .counts.draws += 1
+            let buffer = try device.buffer(command.buffer)
+            let counts = try device.buffer(command.destination)
+            vkd.vkCmdDrawIndexedIndirectCount(.commands, buffer.buffer, command.offset, counts.buffer, command.countOffset, command.count, command.stride)
+
         case .Dispatch, .DispatchIndirect:
             try .requireOutsidePass("a dispatch runs inside a pass")
             if not .pipeline or not .pipeline.compute
@@ -787,8 +794,8 @@ impl VulkanEncoder
             {
             case .EndPass: .statisticsEnd = index
 
-            case .Draw, .DrawIndexed, .DrawIndirect,
-                 .DrawIndexedIndirect, .Dispatch, .DispatchIndirect:
+            case .Draw, .DrawIndexed, .DrawIndirect, .DrawIndexedIndirect,
+                 .DrawIndexedIndirectCount, .Dispatch, .DispatchIndirect:
                 .statisticsEnd = Swag.U64.Max
 
             default: break

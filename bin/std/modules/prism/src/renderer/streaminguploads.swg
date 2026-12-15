@@ -153,7 +153,7 @@ internal impl Renderer
             meshes.ready.resize(kept)
             if meshes.hasClusters
             {
-                catch .pumpMeshPages(meshes, blockedBase ? 0 : meshes.pageBudget, ref meshUploaded) as error
+                catch .pumpMeshClusters(meshes, blockedBase ? 0 : meshes.clusterBudget, ref meshUploaded) as error
                 {
                     if not (error is GpuMemoryBudgetError)
                     {

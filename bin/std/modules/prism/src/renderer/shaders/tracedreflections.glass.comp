@@ -166,7 +166,7 @@ vec4 traceGlassReflection(uvec2 cell, out vec4 motion)
     vec3 origin, direction;
     traceCameraRay(vec2(cell) + 0.5, origin, direction);
     traceGlassReceiver = true;
-    TraceHit hit = traceHardware(origin, direction, 1e27, false);
+    TraceHit hit = traceClosest(origin, direction, 1e27);
     traceGlassReceiver = false;
     if (hit.instance == TraceNone || (glassHitFlags(hit) & TraceSpecularTransmission) == 0u)
         return vec4(0.0);
@@ -206,7 +206,7 @@ vec4 traceGlassReflection(uvec2 cell, out vec4 motion)
     float reach = uintBitsToFloat(passTables.y);
     traceBeginThinGlass(reach);
     traceBeginGlassFilms(reach);
-    TraceHit target = traceHardware(start, reflected, reach, false);
+    TraceHit target = traceClosest(start, reflected, reach);
     traceThroughGlass = false;
     bool sampledTail = traceGlassFilmTail.t < target.t;
     if (sampledTail)

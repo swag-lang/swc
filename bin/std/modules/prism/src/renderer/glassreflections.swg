@@ -234,7 +234,10 @@ impl GlassReflectionPass
         .constants.trace.passTables[2] = cast #bit (u32, Math.min(settings.maxRoughness, MaxRoughness))
         .constants.trace.passTables[3] = region[1]
         let pass = graph.addPass("glass reflections", .Compute)
-        graph.read(pass, top)
+        if top.isValid()
+        {
+            graph.read(pass, top)
+        }
         if probes.irradiance.isValid()
         {
             graph.read(pass, probes.irradiance)

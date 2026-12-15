@@ -80,7 +80,7 @@ impl IRenderPass for TracedReflectionTrace
 // composition, which use the G-buffer and the view record they read:
 //
 // - the trace: one ray per texel at half or full resolution, drawn from the GGX distribution of
-//   visible normals and traced with the traced scene's ray queries; a hit is shaded with its
+//   visible normals and traced through the scene; a hit is shaded with its
 //   emission, the punctual lights and their traced shadows, and the probe volume; each ray also
 //   records whether the screen-space reflections cover it;
 // - the resolve, at the resolution of the rays: the ratio estimator over the rays of neighbors,
@@ -93,7 +93,7 @@ impl IRenderPass for TracedReflectionTrace
 //   followed by a composition pass that merges traced and screen-space reflection coverage for
 //   shading.
 //
-// It runs where the device has ray queries and runs the screen-space passes
+// It runs where the device runs the screen-space passes
 // ([[TracedReflections.supports]]); the pipelines are compiled by the first frame that needs them.
 #[Swag.NoCopy]
 struct TracedReflections
@@ -121,9 +121,8 @@ impl TracedReflections
     private const ProbesSource   = #include("../lighting/shaders/probes.glsl")
     private const CacheSource    = #include("../lighting/shaders/radiancecache.glsl")
 
-    // Reports whether a device with `features` traces the reflections: ray queries, and the
-    // screen-space passes whose G-buffer they read.
-    func supports(features: DeviceFeatures)->bool => features.rayQuery and ScreenSpaceLighting.supports(features)
+    // The G-buffer and the software BVH both use the screen-space passes' compute features.
+    func supports(features: DeviceFeatures)->bool => ScreenSpaceLighting.supports(features)
 
     private func rayShaderSource(thinGlass: bool = false, glassReflection: bool = false)->String
     {

@@ -535,6 +535,17 @@ internal impl VulkanDevice
                     probeAccel.accelerationStructure != 0 and
                     probeAccel.descriptorBindingAccelerationStructureUpdateAfterBind != 0 and
                     probeQuery.rayQuery != 0
+        #static if #os == Swag.TargetOs.Windows
+        {
+            // Arc 7D55 with driver 101.8860 leaves both the hit and miss unwritten in
+            // the single-triangle query test (std.prism.074). Keep the software BVH
+            // on this driver. A new driver must exercise the query test again.
+            if properties.vendorID == 0x8086 and properties.deviceID == 0x7D55 and properties.driverVersion == (101 << 14 | 8860)
+            {
+                .rayQuery = false
+            }
+        }
+
         if .rayQuery
         {
             var accelProperties = VkPhysicalDeviceAccelerationStructurePropertiesKHR{}

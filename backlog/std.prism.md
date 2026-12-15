@@ -4830,6 +4830,16 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   error against Cycles fell from 75.04 to 4.62 for polished metal, 76.42 to 4.71
   for satin and 71.64 to 5.29 for matte. With traced reflections off the original
   errors were 7.85, 6.78 and 4.98. The software experiment still shows bright seams
-  under the roof and noise on satin. It is not enabled in the renderer.
+  under the roof and noise on satin.
+- Workaround: on Windows with Intel 8086:7D55 and driver 101.8860, even the isolated
+  triangle test left both output vectors at zero, including the miss sentinel. The
+  query-free shader wrote its controls. Disable queries on that exact combination.
+  The hardware test takes its unsupported branch here until the driver changes.
+  Traced reflections now walk the software BVH where queries are unavailable, including
+  film coverage and glass exits. The default still leaves traced reflections off.
+  `render-benchmark/reports/forge-arc/report.html` reproduces the software results on
+  the shipping path. At 960 × 720, GPU medians were 14.83, 16.37 and 13.02 ms versus
+  7.87, 8.31 and 8.02 ms with screen-space reflections alone. The driver issue remains
+  open. Test the triangle again on a newer driver before broadening any workaround.
 - Done when: hardware traversal preserves the room shadows and reflected panels on
   all three fixtures and agrees with software on the first hit of controlled rays.

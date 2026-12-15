@@ -32,7 +32,7 @@ struct ShadowSettings
         localMaxSize:    u32  = 1024     // Largest tile of a point or spot light view, a power of two.
         localMinSize:    u32  = 128      // Smallest tile of a point or spot light view, a power of two.
         depthBias:       f32  = 1        // Constant depth bias of shadow casters, in depth steps.
-        slopeBias:       f32  = 2        // Slope-scaled depth bias of shadow casters.
+        slopeBias:       f32  = 0.75     // Slope-scaled depth bias of shadow casters.
         normalOffset:    f32  = 0.5      // Distance receivers move along their normal, in shadow texels.
         filterRadius:    f32  = 1        // Spacing of the filter taps, in shadow texels.
         softShadows:     bool = true     // Whether sized lights cast contact-hardening soft shadows.

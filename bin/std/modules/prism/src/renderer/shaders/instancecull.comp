@@ -1,0 +1,141 @@
+// Culls the instances of a frame against the view frustum into the instance lists of its buckets
+// (Prism.GpuCulling).
+//
+// - INSTANCE_CULL_RESET: one invocation per word copies the indexed indirect arguments of the
+//   buckets, with no instance, from the culling input into the culled buffer.
+// - INSTANCE_CULL_TEST: one invocation per instance slot of the draw table tests the slot as
+//   Prism.RenderWorld.cull does, with the same inputs: an instance whose world box lies past one
+//   plane is skipped; one that crosses a plane and places several primitives tests the local box
+//   of each, carried by its transform. Each visible primitive with a bucket takes the next entry
+//   of the bucket's list and counts one more instance in the bucket's arguments, which the opaque
+//   passes draw. Deformed instances are left to the CPU. The arithmetic is `precise`, in the order
+//   of the CPU test, so that no multiply fuses with an add.
+//
+// Words of the culling input: the arguments of each bucket, five words each, then the word of
+// the culled buffer where the list of each bucket starts, then the bucket of each primitive,
+// unmirrored then mirrored, or none. The culled buffer holds the arguments, then the lists.
+
+layout(local_size_x = 64) in;
+
+PRISM_PUSH_CONSTANTS
+{
+    vec4 planes[6];     // Inward planes: normal, then distance.
+    uint drawTable;     // Buffer table entry of the draw records.
+    uint cullTable;     // Of the culling record of each slot: box center and mesh, half extents and flags.
+    uint boxes;         // Of the local box of each primitive: center, then half extents.
+    uint meshes;        // Of the first primitive of each mesh, then the primitive count, as words.
+    uint inputs;        // Of the frame's culling input, as words.
+    uint outputs;       // Of its culled buffer, as words.
+    uint slotCount;     // Slots culled; words copied by the reset.
+    uint bucketCount;
+} push;
+
+PRISM_BUFFER(CullElements) { vec4 elements[]; } PRISM_BUFFER_INSTANCE(prismCullElements);
+PRISM_BUFFER(CullWords) { uint words[]; } PRISM_BUFFER_INSTANCE(prismCullWords);
+
+#define ELEMENT(table, index) prismBuffer(prismCullElements, table).elements[index]
+#define WORD(table, index) prismBuffer(prismCullWords, table).words[index]
+
+#if defined(INSTANCE_CULL_RESET)
+void main()
+{
+    uint word = gl_GlobalInvocationID.x;
+    if (word < push.slotCount)
+        WORD(push.outputs, word) = WORD(push.inputs, word);
+}
+#else
+const uint NoMesh   = 0xFFFFFFFFu;
+const uint NoBucket = 0xFFFFFFFFu;
+const uint Mirrored = 1u;
+const uint Deformed = 2u;
+
+const uint Outside = 0u;
+const uint Partial = 1u;
+const uint Inside  = 2u;
+
+// Returns how the box of `center` and half extents `extent` lies against the planes.
+uint classify(vec3 center, vec3 extent)
+{
+    if (extent.x < 0.0)
+        return Outside;
+
+    bool partial = false;
+    for (uint i = 0u; i < 6u; ++i)
+    {
+        vec4 plane = push.planes[i];
+        precise float reach  = abs(plane.x) * extent.x + abs(plane.y) * extent.y + abs(plane.z) * extent.z;
+        precise float offset = plane.x * center.x + plane.y * center.y + plane.z * center.z - plane.w;
+        precise float nearest  = offset + reach;
+        precise float farthest = offset - reach;
+        if (nearest < 0.0)
+            return Outside;
+        if (farthest < 0.0)
+            partial = true;
+    }
+
+    return partial ? Partial : Inside;
+}
+
+void main()
+{
+    uint slot = gl_GlobalInvocationID.x;
+    if (slot >= push.slotCount)
+        return;
+
+    vec4 box    = ELEMENT(push.cullTable, slot * 2u);
+    vec4 extent = ELEMENT(push.cullTable, slot * 2u + 1u);
+    uint mesh   = floatBitsToUint(box.w);
+    uint flags  = floatBitsToUint(extent.w);
+    if (mesh == NoMesh || (flags & Deformed) != 0u)
+        return;
+
+    uint containment = classify(box.xyz, extent.xyz);
+    if (containment == Outside)
+        return;
+
+    uint first     = WORD(push.meshes, mesh);
+    uint end       = WORD(push.meshes, mesh + 1u);
+    bool testParts = containment == Partial && end - first > 1u;
+    uint mirrored  = flags & Mirrored;
+    uint lists     = push.bucketCount * 5u;
+    uint map       = lists + push.bucketCount;
+
+    // The model transform of the draw record, its first four elements, for row vectors.
+    mat4 model = mat4(1.0);
+    if (testParts)
+    {
+        uint record = slot * 8u;
+        model = mat4(ELEMENT(push.drawTable, record), ELEMENT(push.drawTable, record + 1u),
+                     ELEMENT(push.drawTable, record + 2u), ELEMENT(push.drawTable, record + 3u));
+    }
+
+    for (uint primitive = first; primitive < end; ++primitive)
+    {
+        uint bucket = WORD(push.inputs, map + primitive * 2u + mirrored);
+        if (bucket == NoBucket)
+            continue;
+
+        if (testParts)
+        {
+            // The box that contains the local box once the transform maps it, as WorldBox.transformed.
+            vec3 center = ELEMENT(push.boxes, primitive * 2u).xyz;
+            vec3 size   = ELEMENT(push.boxes, primitive * 2u + 1u).xyz;
+            vec3 placed = center;
+            vec3 reach  = size;
+            if (size.x >= 0.0)
+            {
+                precise vec3 moved = center.x * model[0].xyz + center.y * model[1].xyz + center.z * model[2].xyz + model[3].xyz;
+                precise vec3 grown = abs(model[0].xyz) * size.x + abs(model[1].xyz) * size.y + abs(model[2].xyz) * size.z;
+                placed = moved;
+                reach  = grown;
+            }
+
+            if (classify(placed, reach) == Outside)
+                continue;
+        }
+
+        uint entry = atomicAdd(WORD(push.outputs, bucket * 5u + 1u), 1u);
+        WORD(push.outputs, WORD(push.inputs, lists + bucket) + entry) = slot;
+    }
+}
+#endif

@@ -855,30 +855,61 @@ internal impl RenderWorld
     {
         for slot in first until end
         {
-            let mesh = .meshes[slot]
-            if mesh == NoMesh
+            .cullSlot(planes, slot, items)
+        }
+    }
+
+    // Appends to `items` the primitives of the instances in `slots` that may be seen through
+    // `planes`, except, for an undeformed instance, those `gpuDrawn` marks: the GPU culls and
+    // draws those ([[GpuCulling]]).
+    mtd const cullSlots(planes: CullPlanes, slots: [..] const u32, gpuDrawn: [..] const bool, items: *Array!{DrawItem})
+    {
+        for slot in slots
+        {
+            if .isDeformed(slot)
+            {
+                .cullSlot(planes, slot, items)
+            }
+            else
+            {
+                .cullSlot(planes, slot, items, gpuDrawn)
+            }
+        }
+    }
+
+    // Appends to `items` the primitives of slot `slot` that may be seen through `planes` and that
+    // `skipped` does not mark.
+    #[Swag.Inline]
+    mtd const cullSlot(planes: CullPlanes, slot: u64, items: *Array!{DrawItem}, skipped: [..] const bool = [])
+    {
+        let mesh = .meshes[slot]
+        if mesh == NoMesh
+        {
+            return
+        }
+
+        let containment = planes.classify(.boxes[slot])
+        if containment == .Outside
+        {
+            return
+        }
+
+        let firstPrimitive = .meshFirst[mesh]
+        let endPrimitive   = .meshFirst[mesh + 1]
+        let testParts      = containment == .Partial and endPrimitive - firstPrimitive > 1 and not .isDeformed(slot)
+        for primitive in firstPrimitive until endPrimitive
+        {
+            if primitive < skipped.count and skipped[primitive]
             {
                 continue
             }
 
-            let containment = planes.classify(.boxes[slot])
-            if containment == .Outside
+            if testParts and planes.classify(.primitiveBoxes[primitive].transformed(.transforms[slot])) == .Outside
             {
                 continue
             }
 
-            let firstPrimitive = .meshFirst[mesh]
-            let endPrimitive   = .meshFirst[mesh + 1]
-            let testParts      = containment == .Partial and endPrimitive - firstPrimitive > 1 and not .isDeformed(slot)
-            for primitive in firstPrimitive until endPrimitive
-            {
-                if testParts and planes.classify(.primitiveBoxes[primitive].transformed(.transforms[slot])) == .Outside
-                {
-                    continue
-                }
-
-                items.add(DrawItem{cast(u32, slot), primitive})
-            }
+            items.add(DrawItem{cast(u32, slot), primitive})
         }
     }
 }

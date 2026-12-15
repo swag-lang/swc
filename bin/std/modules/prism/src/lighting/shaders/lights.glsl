@@ -662,11 +662,11 @@ float lightOpaqueVisibility(vec3 p, vec4 rect, vec4 params, vec4 toDepth, mat4 t
         // A screen pixel can cover many shadow texels on a receding surface. Filter the
         // projected pixel footprint instead of point-sampling its fine occlusion pattern.
         vec2 halfPixel = 0.5 * shadow.y * (abs(projected[0].xy) + abs(projected[1].xy));
-        // One bilinear comparison already filters a magnified texel. Blend
-        // out the extra box filter where it would blur a hard edge over many pixels.
+        // Use the bilinear comparison alone at high magnification. Crossfade over
+        // half a texel of projected footprint to keep cascade transitions smooth.
         float span = 2.0 * max(halfPixel.x, halfPixel.y);
         if (shadow.z == 1.0 && span > 0.0)
-            magnification = 1.0 - smoothstep(0.125, 0.5, span);
+            magnification = 1.0 - smoothstep(0.125, 0.625, span);
         taps = clamp(halfPixel, vec2(shadow.z), vec2(max(shadow.z, 8.0)));
     }
 

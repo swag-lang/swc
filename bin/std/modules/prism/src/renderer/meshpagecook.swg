@@ -392,14 +392,24 @@ namespace MeshPageCook
         return result
     }
 
+    // Hash both endpoints as a struct. The integer hash folds a packed pair with XOR,
+    // sending half the horizontal edges of a regular grid to one bucket.
+    private struct Edge
+    {
+        low:  u32
+        high: u32
+    }
+
     // Splits the frontier into groups of adjacent clusters, in the Morton order of their centers:
     // each group grows from its first free cluster by the free neighbour sharing the most edges
     // with it, the nearest one on a tie. A group left too small joins its best neighbour group.
     private func groupClusters(clusters: [..] const ClusterBuild, frontier: [..] const u32, canonical: [..] const u32, bounds: Bounds)->Array!{Array!{u32}}
     {
         // Count the edges each pair of frontier clusters shares, by position.
-        var edges: HashTable!{u64, u32}
-        var pairs: HashTable!{u64, u32}
+        var edges: HashTable!{Edge, u32}
+        var pairs: HashTable!{Edge, u32}
+        // Most edges belong to two triangles. Allow two slots per shared edge.
+        edges.reserve(frontier.count * ClusterTriangles * 3)
         for cluster, slot in frontier
         {
             let indices = clusters[cluster].indices.toSlice()
@@ -415,15 +425,15 @@ namespace MeshPageCook
                         continue
                     }
 
-                    let found = edges.findOrAdd((cast(u64, Math.min(a, b)) << 32) | Math.max(a, b))
+                    let found = edges.findOrAdd({Math.min(a, b), Math.max(a, b)})
                     if not found.value
                     {
                         found.value = own + 1
                     }
                     else if found.value - 1 != own
                     {
-                        let other = found.value - 1
-                        pairs.findOrAdd((cast(u64, Math.min(other, own)) << 32) | Math.max(other, own)).value += 1
+                        // The first owner is always the lower slot.
+                        pairs.findOrAdd({found.value - 1, own}).value += 1
                     }
                 }
             }
@@ -433,7 +443,7 @@ namespace MeshPageCook
         var keys: Array!{u64}
         for key, _ in pairs
         {
-            keys.add(key)
+            keys.add((cast(u64, key.low) << 32) | key.high)
         }
 
         Slice.sort(keys.toSlice())
@@ -463,7 +473,7 @@ namespace MeshPageCook
         {
             let a      = cast(u32, key >> 32)
             let b      = cast(u32, key & 0xFFFF_FFFF)
-            let weight = pairs.find(key).value
+            let weight = pairs.find({a, b}).value
             neighbours[cursors[a]] = b
             weights[cursors[a]]    = weight
             cursors[a]             += 1

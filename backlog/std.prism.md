@@ -4465,3 +4465,14 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   source fixtures, camera settings and the 15% outer ring used for that control.
 - Done when: repeated captures show no reproducible visible loss, or the affected highlights
   match Cycles more closely without losing the rough sphere contours.
+
+### std.prism.066 — Reduce residual light in the vestibule after returning from outside
+
+- Next: in the companion benchmark's `render-benchmark/reports/night/report.html`, compare
+  frames 48 and 400 with probe coverage and irradiance displayed at the inner door. Separate
+  the light stored by the middle cascade from the contribution of the newly positioned grid.
+- Evidence: on the same 16 m walk, the vestibule at rest after the return has a mean absolute
+  RGB error against Cycles of 2.38 with automatic placement and 1.56 at a fixed meter
+  (0–255, images reduced to 240 × 180). The gallery improves from 4.56 to 4.24 on the way out.
+- Done when: the return no longer brightens the vestibule compared with the initial view,
+  while the gallery and the chessboard on the 20 m floor retain their indirect light.

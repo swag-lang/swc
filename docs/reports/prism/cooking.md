@@ -274,3 +274,14 @@ pack reads and graphics pipeline creation are outside the measurement.
   waves took 44.97 versus 56.56 ms to prepare through initial quadrics
   (15-run medians, excluding simplification). The index hash stayed
   `13856913390891824304`. Individual runs were noisy.
+
+## Fused normal planes
+
+- Read each 4 by 4 block once, writing the BC5 red and green plane and
+  then the BC4 blue plane into their final ranges in a single allocation.
+  This removes the temporary blue image and a second parallel dispatch.
+- The six gallery normals with all mip levels took 8.64 ms versus 12.08 ms
+  (11-run medians, native Linux Release). All runs produced
+  `8235600438108238386`. A 131 by 9 image crosses a worker run boundary
+  and tests both partial edges against separate BC5 and BC4 encodes, for
+  RGBA8 and converted BGR8 inputs.

@@ -145,7 +145,7 @@ private struct HlodPrepared
     decoded:   Primitive
     key:       u64
     instances: [..] const HlodInstance = []
-    vertices:  Array!{u32}
+    vertices:  Array!{u32}     // Empty when decoded streams are already in local order.
     local:     Array!{u32}
 }
 
@@ -172,6 +172,7 @@ private func remapHlod(item: *HlodPrepared, count: u64, indices: [..] const u32)
     // Compact all attribute streams with the same remap, in first-use order.
     var remap: Array!{u32}
     remap.resize(count)
+    item.local.reserve(indices.count)
     for index in indices
     {
         if not remap[index]
@@ -182,6 +183,47 @@ private func remapHlod(item: *HlodPrepared, count: u64, indices: [..] const u32)
 
         item.local.add(remap[index] - 1)
     }
+}
+
+// The staging array owns deferred geometry. Keep only the attributes needed
+// by the remapped triangles, in the same first-use order as direct emission.
+private func trimHlod(item: *HlodPrepared)
+{
+    func gather!{T}(stream: *Array!{T}, vertices: [..] const u32)
+    {
+        if stream.isEmpty()
+        {
+            return
+        }
+
+        var compact: Array!{T}
+        compact.reserve(vertices.count)
+        for vertex in vertices
+        {
+            compact.add(stream[vertex])
+        }
+
+        deref stream = #move compact
+    }
+
+    let decoded = ref item.decoded
+    decoded.indices = {}
+    if item.vertices.count == decoded.positions.count
+    {
+        return
+    }
+
+    let vertices = item.vertices.toSlice()
+    gather(ref decoded.positions, vertices)
+    gather(ref decoded.normals, vertices)
+    gather(ref decoded.tangents, vertices)
+    gather(ref decoded.colors, vertices)
+    for ref set in decoded.texCoordSets
+    {
+        gather(set, vertices)
+    }
+
+    item.vertices = {}
 }
 
 // One cursor per prepared primitive, independent of the number of placements.
@@ -260,6 +302,7 @@ private func emitHlod(outputs: [..] HlodOutput, item: *const HlodPrepared,
 {
     let source = item.original orelse ref item.decoded
     let vertices = item.vertices.toSlice()
+    let vertexCount = vertices.count ? vertices.count : source.positions.count
     let local = item.local.toSlice()
     var part: u64
     for instance, index in instances
@@ -276,7 +319,7 @@ private func emitHlod(outputs: [..] HlodOutput, item: *const HlodPrepared,
         }
 
         let target = ref output.mesh.primitives[part]
-        if vertices.count > Swag.U32.Max - target.positions.count
+        if vertexCount > Swag.U32.Max - target.positions.count
         {
             fail Errors.BadParameterError{"HLOD group exceeds the vertex index range"}
         }
@@ -285,8 +328,9 @@ private func emitHlod(outputs: [..] HlodOutput, item: *const HlodPrepared,
         let first = cast(u32, target.positions.count)
         let mirrored = transform.determinant() < 0
         let normalMatrix = transform.inverted().transposed()
-        for vertex in vertices
+        for ordinal in vertexCount
         {
+            let vertex = vertices.count ? cast(u64, vertices[ordinal]) : ordinal
             target.positions.add(transform.transformPoint(source.positions[vertex]))
             if source.normals.count
             {
@@ -456,6 +500,11 @@ internal impl HlodBuild
                 {
                     try emitHlod(outputs.toSlice(), ref item, item.instances, diskCache)
                     continue
+                }
+
+                if not item.original
+                {
+                    trimHlod(ref item)
                 }
 
                 // Charge metadata too so even very small resident primitives

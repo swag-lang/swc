@@ -2395,6 +2395,7 @@ impl Renderer
         let slotting = profiler.beginJob("draw slots")
         try .writeDrawSlots(slot, prepared.shadowViews)
         try .prepareCulledDraws(world, cameraFrame, slot, screenSpace)
+        try .prepareShadowCulledDraws(world, slot, shadowViews)
         profiler.endJob(slotting)
         if .lighting and not neutral
         {
@@ -2511,7 +2512,7 @@ impl Renderer
             let view = ref .shadows.views[index]
             var shadowFrame = frame
             shadowFrame.viewProjection = view.viewProjection
-            shadowPasses.add(ShadowPass{renderer: me, world: world, keys: view.keys.toSlice(), slots: view.keySlots, tile: view.tile, frame: shadowFrame})
+            shadowPasses.add(ShadowPass{renderer: me, world: world, keys: view.keys.toSlice(), slots: view.keySlots, tile: view.tile, frame: shadowFrame, culled: .viewState.shadowCulling.drawsOf(index)})
         }
 
         let filterPasses = ref passes.filterPasses
@@ -2608,11 +2609,13 @@ impl Renderer
                     }
                 }
 
+                let shadowCulled = me.declareShadowCulling(graph, recorders)
                 for ref pass in shadowPasses
                 {
                     pass.atlas = atlas
                     let shadow = .addPass("shadow")
                     readViewTextures(graph, shadow, inputs.toSlice())
+                    readCulledDraws(graph, shadow, shadowCulled)
                     .use(shadow, atlas, .DepthTarget)
                     .splitPass(shadow, pass.itemCount())
                     recorders.add(pass)
@@ -4826,11 +4829,14 @@ private impl Renderer
                         prepared.shadowViews = renderer.shadows.viewCount
                     }
                 })
-                let cull = jobs.pool(func|renderer, profiler, world, prepared|(job)
+                // The GPU culls the casters of the primitives it culls for the camera.
+                let onGpu = .cullFilter(ref request.settings, picking).active and request.settings.gpuShadowCulling
+                let cull  = jobs.pool(func|renderer, profiler, world, prepared, onGpu|(job)
                 {
+                    let casters = renderer.viewState.shadowCulling.select(renderer, world, onGpu)
                     if prepared.shadowViews
                     {
-                        renderer.shadows.cull(world, job, profiler, prepared.lightsJob)
+                        renderer.shadows.cull(world, job, profiler, prepared.lightsJob, casters)
                     }
                 })
                 jobs.precede(grid, plan)

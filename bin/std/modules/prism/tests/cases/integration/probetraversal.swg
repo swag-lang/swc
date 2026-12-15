@@ -53,7 +53,10 @@ using Core, Core.Math
     {
         renderer.settings.tracedReflections.enabled = true
         expect renderer.upload(ref scene)
-        Swag.require(renderer.probeRayQueries and renderer.rayStructures.isBuilt())
+        Swag.require(renderer.probeRayQueries == gpu.features().rayQuery)
+        Swag.require(renderer.rayStructures.isBuilt() == gpu.features().rayQuery)
+        expect renderer.render(ref world, camera, target, {})
+        Swag.require(renderer.globalIllumination.traceRayQuery == gpu.features().rayQuery)
         renderer.settings.tracedReflections.enabled = false
     }
 

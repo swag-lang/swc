@@ -420,3 +420,28 @@ func streamedMesh(renderer: *Renderer, index: u32)->*StreamedMesh => ref (unwrap
         Memory.set(output.storage(), 255, output.count)
     }
 }
+
+// Compare the complete appended bytes on both sides of the parallel
+// threshold, with a non-aligned prefix and a partial final copy.
+#test
+{
+    const Limit = 1024_u64 * 1024
+    var source: Array!{u8}
+    source.resize(Limit + 37)
+    for ref byte, i in source
+    {
+        deref byte = cast(u8, (i * 59 + (i >> 16)) & 255)
+    }
+
+    for size in [Limit - 1, Limit, Limit + 37]
+    {
+        var output: Array!{u8}
+        output.reserve(size + 3)
+        output.add([9_u8, 8, 7])
+        let bytes = source.toSlice()[0 until size]
+        appendCookedBytes(ref output, bytes)
+        Swag.require(output.count == size + 3)
+        Swag.require(output[0] == 9 and output[1] == 8 and output[2] == 7)
+        Swag.require(output.toSlice()[3 to] == bytes)
+    }
+}

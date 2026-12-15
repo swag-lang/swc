@@ -437,7 +437,7 @@ func appendCookedMesh(output: *Array!{u8}, cooked: CookedMesh, published: bool)
     for index in cooked.levels.count
     {
         output.resize(aligned(output.count))
-        output.add(cooked.levels[cooked.levels.count - 1 - index].toSlice())
+        appendCookedBytes(output, cooked.levels[cooked.levels.count - 1 - index].toSlice())
     }
 
     // Only the in-memory delivery has this footer. A published pack with a cluster hierarchy lets the
@@ -486,4 +486,23 @@ func cookedLevelsOf(data: [..] const u8)->{levels: [..] const CookedMeshLevel, p
     result.parts     = #move parts
     result.published = offset < data.count and data[offset] == 1
     return result
+}
+
+// The finest level often accounts for most of the bytes delivered.
+// Copy disjoint ranges of a large level after reserving the entire chain.
+internal func appendCookedBytes(output: *Array!{u8}, bytes: [..] const u8)
+{
+    const Run = 256_u64 * 1024
+    if bytes.count < 4 * Run or bytes.count > Swag.U32.Max
+    {
+        output.add(bytes)
+        return
+    }
+
+    let target = output.emplaceAddress(cast(u32, bytes.count))
+    parallel for |bytes, target| run in (bytes.count + Run - 1) / Run
+    {
+        let first = run * Run
+        Memory.copy(target + first, bytes.buffer + first, Math.min(Run, bytes.count - first))
+    }
 }

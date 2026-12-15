@@ -819,3 +819,14 @@ All 64 mesh deliveries hashed to 14198615431058608394 and all 80
 texture deliveries to 5296840032528719937. The 108 focused Prism
 tests passed, including odd mesh level lengths, reused storage, both
 publication flags and complete RGBA8 and BC5 chains from both paths.
+
+## Parallel delivery of large levels
+
+Copy levels from 1 MiB through the u32 allocation limit in independent
+256 KiB runs. Against the already reserved delivery path in d422248d4f,
+the wave levels took 0.756 vs 1.071 ms, the fresh 2,048-square RGBA8
+chain 0.613 vs 1.026 ms and the cached range 0.615 vs 0.980 ms. All
+36 ABBA blocks improved with the same two delivery hashes as above.
+These are separate comparisons under different host load. The 109
+focused Prism tests passed, including a byte comparison one byte below
+the threshold, at the threshold and 37 bytes above with a three-byte prefix.

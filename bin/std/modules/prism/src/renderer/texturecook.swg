@@ -532,7 +532,7 @@ func deliverCookedTexture(output: *Array!{u8}, cooked: CookedLevels)
     Memory.copy(unwrap output.buffer, ref head, #sizeof(StreamedLevels))
     for level in cooked.levels
     {
-        output.add(level.toSlice())
+        appendCookedBytes(output, level.toSlice())
     }
 }
 
@@ -565,7 +565,7 @@ func decodeCookedLevels(context: *Streaming.DecodeContext, job: CookedLevelDecod
             fail Errors.InvalidFormatError{"a cooked level lies outside the range read"}
         }
 
-        context.output.add(context.input[end - size until end])
+        appendCookedBytes(ref context.output, context.input[end - size until end])
         end -= size
     }
 

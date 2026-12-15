@@ -285,3 +285,18 @@ pack reads and graphics pipeline creation are outside the measurement.
   `8235600438108238386`. A 131 by 9 image crosses a worker run boundary
   and tests both partial edges against separate BC5 and BC4 encodes, for
   RGBA8 and converted BGR8 inputs.
+
+## BC4 channel bounds and inner palettes
+
+- Pack the 16 samples for SIMD min and max. Constant channels select index
+  zero. Find inner endpoints only when the first fit has an error and the
+  block includes 0 or 255. A second 65,792-byte table handles the six inner
+  codes. Tests compare every reachable span with the decoder, including ties,
+  and cover all constant values and both reserved codes.
+- In 21 runs per version, the six gallery normals took 6.53 versus 9.10 ms
+  after the fused-plane change. All hashes were `8235600438108238386`.
+  An isolated alternating comparison of 65,521 blocks (seven runs per
+  version) took 1.70 versus 3.55 ms for constants, 2.84 versus 3.53 ms
+  for ramps, 3.10 versus 4.03 ms for steps of 71 modulo 256 and 5.48
+  versus 8.91 ms for ramps with one forced 255. All four fingerprints
+  matched. Without the inner table the last case was slightly slower.

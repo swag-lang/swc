@@ -40,8 +40,9 @@
 // cluster's placed box against it as instancecull.comp tests an instance: a cluster whose nearest
 // depth lies behind the farthest depth over its rectangle is hidden. It sets the bit of each
 // visible cluster, and appends each visible cluster the first phase did not draw to its bucket and
-// to the bucket's second list (bucket + `bucketCount`), which a second prepass draws. A hidden
-// cluster lies behind depth already drawn, so leaving it out changes no pixel.
+// to the bucket's second list (bucket + `bucketCount`), which a second prepass draws. A draw of
+// a second list names as its first instance the place of the same cluster in the first list. A
+// hidden cluster lies behind depth already drawn, so leaving it out changes no pixel.
 //
 // The arithmetic is `precise` and in the order of the CPU code, so that no multiply fuses with an
 // add and the cut is the CPU's wherever the device rounds division and square roots correctly.
@@ -89,21 +90,26 @@ const uint HeaderWords = 4u;
 const uint VisibilityHeader = 3u;
 
 // Appends a draw of `indexCount` indices from index `first` of instance `instance` to bucket
-// `bucketIndex`, with its mesh task arguments.
-void appendDraw(uint bucketIndex, uint indexCount, uint first, uint instance)
+// `bucketIndex`, with its mesh task arguments, and returns its place in the bucket, `NoDraw` when
+// the bucket is full. Its first instance is `named`, its place when `named` is `NoDraw`: a draw of
+// a second list names the place of the same cluster in the first list, whose slot and identifier
+// in the visibility buffer the indexed draws take.
+const uint NoDraw = 0xFFFFFFFFu;
+
+uint appendDraw(uint bucketIndex, uint indexCount, uint first, uint instance, uint named)
 {
     uint bucket   = push.bucketTable + bucketIndex * 4u;
     uint capacity = WORD(push.views, bucket + 3u);
     uint draw     = atomicAdd(WORD(push.outputs, WORD(push.views, bucket)), 1u);
     if (draw >= capacity)
-        return;
+        return NoDraw;
 
     uint arguments = WORD(push.views, bucket + 1u) + draw * 5u;
     WORD(push.outputs, arguments)      = indexCount;
     WORD(push.outputs, arguments + 1u) = 1u;
     WORD(push.outputs, arguments + 2u) = first;
     WORD(push.outputs, arguments + 3u) = 0u;
-    WORD(push.outputs, arguments + 4u) = draw;
+    WORD(push.outputs, arguments + 4u) = named == NoDraw ? draw : named;
     WORD(push.outputs, WORD(push.views, bucket + 2u) + draw) = instance;
 
     // The first draw of each run of 32 adds a task workgroup.
@@ -114,6 +120,8 @@ void appendDraw(uint bucketIndex, uint indexCount, uint first, uint instance)
         WORD(push.outputs, record + 1u) = 1u;
         WORD(push.outputs, record + 2u) = 1u;
     }
+
+    return draw;
 }
 
 #if defined(CLUSTER_CUT_RESET)
@@ -220,8 +228,9 @@ void main()
     uint bucket = WORD(push.views, record + 53u) + chunk;
     uint slot   = WORD(push.views, record + 54u);
     uint count  = WORD(push.tables, clusterRecord + 8u);
-    appendDraw(bucket, count, first, slot);
-    appendDraw(bucket + push.bucketCount, count, first, slot);
+    uint draw = appendDraw(bucket, count, first, slot, NoDraw);
+    if (draw != NoDraw)
+        appendDraw(bucket + push.bucketCount, count, first, slot, draw);
 }
 #else
 const uint NoGroup = 0xFFFFFFFFu;
@@ -627,7 +636,7 @@ void main()
             }
 
             if (early)
-                appendDraw(viewBucket + chunk, WORD(push.tables, entry + 8u), first, viewSlot);
+                appendDraw(viewBucket + chunk, WORD(push.tables, entry + 8u), first, viewSlot, NoDraw);
         }
         else if (drawn && (viewFlags & MeasureFlag) == 0u)
         {

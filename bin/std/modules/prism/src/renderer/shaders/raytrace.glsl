@@ -482,6 +482,19 @@ void traceRememberGlassFilm(TraceGlassFilm candidate, vec3 origin, vec3 directio
 }
 #endif
 
+#ifdef TRACE_GLASS_REFLECTION
+// Both traversals composite unlit films in front of a reflected object in depth order.
+bool traceGlassFilmPasses(TraceHit candidate, uint material, uint flags, vec3 origin, vec3 direction)
+{
+    float opacity = traceAlphaCoverage(material, flags, traceTriangleRecord(candidate.triangle).xyz, candidate.barycentrics).x;
+    if (opacity >= 1.0)
+        return false;
+    if (opacity > 0.0)
+        traceRememberGlassFilm(TraceGlassFilm(candidate, opacity), origin, direction);
+    return true;
+}
+#endif
+
 // Intersects the triangles of the primitive of `instance`, in its object space; returns whether
 // it found a hit closer than `hit.t`, which it updates.
 bool traceInstanceTriangles(uint instance, vec3 worldOrigin, vec3 worldDirection, bool anyHit, inout TraceHit hit)
@@ -503,6 +516,17 @@ bool traceInstanceTriangles(uint instance, vec3 worldOrigin, vec3 worldDirection
     vec3 inverse    = 1.0 / mix(direction, vec3(1.0), parallel);
     uint flags      = traceMaterialFlags(primitive.z);
     bool hasAlpha   = (flags & TraceMaterialAlpha) != 0u;
+#ifdef TRACE_GLASS_REFLECTION
+    if (traceGlassReceiver && (flags & (TraceMaterialBlended | TraceSpecularTransmission)) == TraceMaterialBlended)
+        return false;
+    const uint filmFlags = TraceMaterialAlpha | TraceMaterialUnlit | TraceSpecularTransmission;
+    bool film = !anyHit && traceThroughGlass && (flags & filmFlags) == (TraceMaterialBlended | TraceMaterialUnlit);
+    hasAlpha = hasAlpha && !film;
+#endif
+#ifdef TRACE_GLASS_REFRACTION
+    // Let the layered screen result handle blended surfaces in the exit path.
+    hasAlpha = hasAlpha && (flags & TraceMaterialBlended) == 0u;
+#endif
 #ifdef TRACE_THIN_GLASS
     bool thinGlass = traceThroughGlass && (flags & TraceThinGlass) != 0u;
 #endif
@@ -566,6 +590,10 @@ bool traceInstanceTriangles(uint instance, vec3 worldOrigin, vec3 worldDirection
             if (guarded > 0.0 && traceGuardSkips(w0, w1, w2, cross(e1, e2), t * dot(worldDirection, traceGuard.xyz), guarded))
                 continue;
 
+#ifdef TRACE_GLASS_REFLECTION
+            if (film && traceGlassFilmPasses(TraceHit(t, instance, i, vec2(u, v)), primitive.z, flags, worldOrigin, worldDirection))
+                continue;
+#endif
             if (hasAlpha && traceAlphaRejects(info, primitive.z, flags, tri, vec2(u, v), worldOrigin, worldDirection, anyHit))
                 continue;
 
@@ -686,15 +714,8 @@ bool traceCandidateRejected(rayQueryEXT query, vec3 origin, vec3 direction, bool
     const uint filmFlags = TraceMaterialAlpha | TraceMaterialUnlit | TraceSpecularTransmission;
     if (!anyHit && traceThroughGlass && (flags & filmFlags) == (TraceMaterialBlended | TraceMaterialUnlit))
     {
-        float opacity = traceAlphaCoverage(primitive.z, flags, traceTriangleRecord(triangle).xyz, w).x;
-        if (opacity >= 1.0)
-            return false;
-        if (opacity > 0.0)
-        {
-            float t = rayQueryGetIntersectionTEXT(query, false);
-            traceRememberGlassFilm(TraceGlassFilm(TraceHit(t, instance, triangle, w), opacity), origin, direction);
-        }
-        return true;
+        float t = rayQueryGetIntersectionTEXT(query, false);
+        return traceGlassFilmPasses(TraceHit(t, instance, triangle, w), primitive.z, flags, origin, direction);
     }
 #endif
     if (hasAlpha && traceAlphaRejects(info, primitive.z, flags, traceTriangleRecord(triangle), w, origin, direction, anyHit))

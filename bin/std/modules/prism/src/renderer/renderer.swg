@@ -446,7 +446,10 @@ struct Renderer
     visibilityFrame:                     bool                        // Whether the frame draws its opaque surfaces into the visibility buffer.
     meshFrame:                           bool                        // Whether the frame draws its opaque clusters through the mesh stages.
     visibilityDraws:                     ElementArray                // What the resolve reads of each draw of the frame, by position.
+    visibilityBlocks:                    ElementArray                // The bucket of each block of identifiers past the CPU draws ([[VisibilityPass.LookupBlock]]).
+    visibilityBlockWords:                Array!{u32}                 // Staging of `visibilityBlocks`.
     visibilityRecords:                   Array!{VisibilityDraw}      // Staging of `visibilityDraws`.
+    clusterVisibility:                   Array!{VisibilityStorage}   // Storage entries of the buffers of each chunk of the page pool, once a resolve shaded its clusters.
     visibilityGroups:                    Array!{u32}                 // Pipelines of the resolve permutations of the frame.
     visibilityRaster:                    VisibilityRaster            // Software rasterization of the small triangles of the visibility buffer.
     multisample:                         bool                        // Whether the resolved pipelines of `primitives` assume several samples.
@@ -802,8 +805,12 @@ impl Renderer
         {
             GlobalIllumination.preparePipelines(device)
             compute(device, cast(string, EmissiveLighting.source()))
-            compute(device, cast(string, TransparentVisibilityPass.traceSource()))
-            compute(device, cast(string, TransparentVisibilityPass.filterSource()))
+            if features.rayQuery
+            {
+                compute(device, cast(string, TransparentVisibilityPass.traceSource()))
+                compute(device, cast(string, TransparentVisibilityPass.filterSource()))
+            }
+
             compute(device, cast(string, GlassRefractionPass.source()))
         }
 
@@ -928,6 +935,13 @@ impl Renderer
         }
 
         .visibilityDraws.release(.device)
+        .visibilityBlocks.release(.device)
+        for ref storage in .clusterVisibility
+        {
+            storage.release(.device)
+        }
+
+        .clusterVisibility.clear()
         .visibilityRaster.release(.device)
         .device.destroyDescriptor(.clampEntry)
         .device.destroySampler(.clampSampler)
@@ -1407,7 +1421,7 @@ impl Renderer
                                    settings.screenSpace.occlusion.enabled and
                                    settings.screenSpace.occlusion.radius > 0
                 let tracedLighting = settings.emissiveLights or (settings.tracedReflections.enabled and reflectionsSupported)
-                .probeRayQueries = .probeRayQueries or tracedLighting
+                .probeRayQueries = .probeRayQueries or (tracedLighting and features.rayQuery)
                 hardware = hardware or tracedLighting or blendShadows
                 if tracedLighting or usesProbes
                 {
@@ -2732,7 +2746,7 @@ impl Renderer
                 }
             }
 
-            if reflects and transmits and top.isValid() and me.settings.tracedReflections.distance > 0
+            if reflects and transmits and me.settings.tracedReflections.distance > 0
             {
                 if not me.glassReflectionPipeline.isValid()
                 {
@@ -3254,7 +3268,6 @@ impl Renderer
 
             if reflects and
                transmits and
-               top.isValid() and
                gbuffer.isValid() and
                sceneColorDesc.samples == 1
             {
@@ -4166,6 +4179,7 @@ internal impl Renderer
                 transparentKeys: .transparentKeys.toSlice(), constants: .forwardConstants(), drawSlots: .drawSlots.entry,
                 deformation: .deformation.captured(), culled: .gpuCulling.captured(),
                 visibilityDraws: .visibilityFrame ? .visibilityDraws.descriptor.index : 0, visibilityGroups: .visibilityGroups.toSlice(),
+                visibilityBlocks: .visibilityFrame ? .visibilityBlocks.descriptor.index : 0,
                 visibilityChunks: .visibilityRaster.chunks.descriptor.index, softwareRaster: .visibilityFrame and .visibilityRaster.active,
                 meshClusters: .meshFrame ? .meshClusters.entry : 0}
     }
@@ -5326,13 +5340,12 @@ private impl Renderer
     mtd const tracesProbes()->bool => .globalIllumination.active and .rayScene.uploaded
 
     // Whether a frame with screen-space lighting traces its reflections through the scene: when
-    // the settings ask for them, the device can, and the scene was uploaded with ray queries.
+    // the settings ask for them, the device can, and the scene was uploaded for tracing.
     mtd const tracesReflections()->bool
     {
         return .settings.tracedReflections.enabled and
                TracedReflections.supports(.device.features()) and
-               .rayScene.uploaded and
-               .rayStructures.isBuilt()
+               .rayScene.uploaded
     }
 
     // Whether the frame runs the emissive lighting: when the settings ask for it and the traced
@@ -5374,7 +5387,7 @@ private impl Renderer
     // Prepares the traced reflections of a frame of `width` by `height` pixels seen through
     // `frame`, and the traced scene for their trace unless the emissive lighting or the probes,
     // when `prepared`, already did. Returns whether the frame traces them: when the settings ask
-    // for them, the device can, and the scene was uploaded for tracing with ray queries.
+    // for them, the device can, and the scene was uploaded for tracing.
     mtd prepareReflectionTracing(world: *const RenderWorld, frame: FrameRecord, toLight: Vector3, prepared: bool, width, height: u32)->bool fail
     {
         if not .tracesReflections()

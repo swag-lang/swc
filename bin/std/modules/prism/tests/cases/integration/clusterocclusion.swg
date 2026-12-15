@@ -2,22 +2,31 @@
 
 using Core, Core.Math
 
+// How a renderer of the test draws: with the screen-space passes, through the mesh stages, or
+// through the visibility buffer.
+struct Variant
+{
+    screenSpace: bool
+    meshShaders: bool
+    visibility:  bool
+}
+
 // Returns a renderer of the uploaded `scene` that streams its meshes from the packs it cooks into
 // `directory` and cuts their clusters on the GPU, in two phases against the depth pyramid when
-// `occlusion` is set, without shadows, with a linear output, the screen-space passes when
-// `screenSpace` is set, single-sampled as their occlusion needs, and the mesh stages when
-// `meshShaders` is.
-func clusterOcclusionRenderer(gpu: IDevice, scene: *const Scene, directory: string, occlusion, screenSpace, meshShaders: bool)->Renderer
+// `occlusion` is set, without shadows, with a linear output, drawn as `variant` says,
+// single-sampled where the variant's occlusion needs it.
+func clusterOcclusionRenderer(gpu: IDevice, scene: *const Scene, directory: string, occlusion: bool, variant: Variant)->Renderer
 {
     var result = expect Renderer.create(gpu, {cook: {directory: directory, racyWindow: 0}})
     result.settings.toneMapper          = .Clamp
-    result.settings.screenSpace.enabled = screenSpace
+    result.settings.screenSpace.enabled = variant.screenSpace
     result.settings.solarSky.enabled    = false
     result.settings.shadows.enabled     = false
     result.settings.gpuCulling          = true
     result.settings.gpuOcclusion        = occlusion
-    result.settings.meshShaders         = meshShaders
-    if screenSpace
+    result.settings.meshShaders         = variant.meshShaders
+    result.settings.visibilityBuffer    = variant.visibility
+    if variant.screenSpace or variant.visibility
     {
         result.settings.samples = 1
     }
@@ -103,7 +112,7 @@ func readCutDraws(gpu: IDevice, renderer: *Renderer)->CutDraws
 // so a large coarse cluster whose rectangle reaches past the other sheet's depth stays. Once the
 // sheet moves above the other, its clusters, hidden the frame before, are drawn by the second phase
 // of the frame that uncovers them, with the same pixels again. In the forward path, the
-// screen-space path and through the mesh stages.
+// screen-space path, through the mesh stages and through the visibility buffer.
 #[Swag.TestTag("integration.renderer.vulkan")]
 #test
 {
@@ -125,32 +134,27 @@ func readCutDraws(gpu: IDevice, renderer: *Renderer)->CutDraws
     let scene  = expect Scene.load(path.toString(), {deferMeshBuffers: true})
     let camera = OrbitCamera{target: {0, 0, 0}, distance: 1.5, sceneRadius: 2, pitch: Angle.fromDegrees(75)}
 
-    struct Variant
-    {
-        screenSpace: bool
-        meshShaders: bool
-    }
-
-    let variants: [3] Variant = [{false, false}, {true, false}, {false, true}]
+    let variants: [4] Variant = [{false, false, false}, {true, false, false}, {false, true, false}, {false, false, true}]
     for variant in variants
     {
-        if variant.meshShaders and not gpu.features().meshShaders
+        if (variant.meshShaders and not gpu.features().meshShaders) or (variant.visibility and not gpu.features().primitiveIds)
         {
             continue
         }
 
-        let label = Format.toString("screen space %, mesh shaders %", variant.screenSpace, variant.meshShaders)
+        let label = Format.toString("screen space %, mesh shaders %, visibility buffer %", variant.screenSpace, variant.meshShaders, variant.visibility)
         var world: RenderWorld
         world.extract(ref scene)
         let under = world.add(0, Matrix4x4.createTranslation({0, -0.3, 0}))
 
-        var plain     = clusterOcclusionRenderer(gpu, ref scene, directory.toString(), false, variant.screenSpace, variant.meshShaders)
-        var occluding = clusterOcclusionRenderer(gpu, ref scene, directory.toString(), true, variant.screenSpace, variant.meshShaders)
+        var plain     = clusterOcclusionRenderer(gpu, ref scene, directory.toString(), false, variant)
+        var occluding = clusterOcclusionRenderer(gpu, ref scene, directory.toString(), true, variant)
         let expected  = drawSettledClusters(gpu, ref plain, ref world, camera, target)
         let all       = readCutDraws(gpu, ref plain)
         let image     = drawSettledClusters(gpu, ref occluding, ref world, camera, target)
         let kept      = readCutDraws(gpu, ref occluding)
         Swag.require(occluding.viewState.gpuCulling.clusters and occluding.viewState.gpuCulling.occludes, label)
+        Swag.require(occluding.visibilityFrame == variant.visibility, label)
         Swag.require(image.pixels.toSlice() == expected.pixels.toSlice(), Format.toString("%: occlusion changes the pixels of the hidden sheet's scene", label))
         Swag.require(kept.drawn < all.drawn, Format.toString("%: occlusion rejects no cluster of the hidden sheet", label))
         Swag.require(kept.tested >= all.drawn, Format.toString("%: the second phase tests fewer clusters than are in view", label))

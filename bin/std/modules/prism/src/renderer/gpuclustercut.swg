@@ -1051,15 +1051,28 @@ impl Renderer
         var buckets: Array!{ClusterCutBucket}
         for head, run in heads
         {
-            let gpu     = ref .primitives[head.item.primitive]
-            let shading = try .pipelineFor(gpu, .Opaque, head.mirrored, false)
-            let depth   = try .pipelineFor(gpu, .Depth, head.mirrored, false)
-            let gbuffer = screenSpace ? try .pipelineFor(gpu, .GBuffer, head.mirrored, false) : PipelineCache.Missing
+            let gpu        = ref .primitives[head.item.primitive]
+            let shading    = try .pipelineFor(gpu, .Opaque, head.mirrored, false)
+            let depth      = try .pipelineFor(gpu, .Depth, head.mirrored, false)
+            let gbuffer    = screenSpace ? try .pipelineFor(gpu, .GBuffer, head.mirrored, false) : PipelineCache.Missing
+            let visibility = .visibilityFrame ? try .pipelineFor(gpu, .Visibility, head.mirrored, false) : PipelineCache.Missing
             if not try .materialPipelineReady(shading, ref .pipelines) or
                not try .materialPipelineReady(depth, ref .pipelines) or
-               not try .materialPipelineReady(gbuffer, ref .pipelines)
+               not try .materialPipelineReady(gbuffer, ref .pipelines) or
+               not try .materialPipelineReady(visibility, ref .pipelines)
             {
                 continue
+            }
+
+            // The resolve shades the clusters of a chunk once it can fetch them from its buffers.
+            var resolve = PipelineCache.Missing
+            if visibility != PipelineCache.Missing
+            {
+                let candidate = try .pipelineFor(gpu, .VisibilityResolve, head.mirrored, false)
+                if try .materialPipelineReady(candidate, ref .pipelines)
+                {
+                    resolve = candidate
+                }
             }
 
             // With mesh shaders, the depth prepass and the forward pass draw the bucket through
@@ -1078,6 +1091,7 @@ impl Renderer
                 buckets.add({capacity: valid ? capacities[run] : 0})
                 if valid
                 {
+                    let resolved = resolve != PipelineCache.Missing and .clusterVisibilityStorage(chunk) ? resolve : PipelineCache.Missing
                     var meshBuffers: [3] u32
                     if meshDepth != PipelineCache.Missing
                     {
@@ -1088,6 +1102,7 @@ impl Renderer
                     }
 
                     culling.buckets.add(CullBucket{primitive: head.item.primitive, depth: depth, shading: shading, gbuffer: gbuffer, chunk: chunk,
+                                                   visibility: visibility, resolve: resolved,
                                                    meshDepth: meshDepth, meshShading: meshShading, meshBuffers: meshBuffers})
                 }
             }
@@ -1128,8 +1143,10 @@ impl Renderer
 
         try cut.prepare(.device, ref .clusterTables, slot, culling.clusterViews.toSlice(), buckets.toSlice(), occlusion)
 
-        // The buckets of valid chunks, in order, take the words the preparation gave them.
-        var next = 0_u64
+        // The buckets of valid chunks, in order, take the words the preparation gave them, and
+        // the identifiers of their draws in the visibility buffer, one per cluster it may hold.
+        var next    = 0_u64
+        var entries = 0_u64
         for index in first where buckets[index].capacity
         {
             let bucket = buckets[index]
@@ -1139,6 +1156,8 @@ impl Renderer
             drawn.count      = bucket.count
             drawn.capacity   = bucket.capacity
             drawn.meshRecord = bucket.meshRecord
+            drawn.entry      = cast(u32, entries)
+            entries          += bucket.capacity
             if occludes
             {
                 let second = buckets[first + index]
@@ -1149,6 +1168,18 @@ impl Renderer
             }
 
             next += 1
+        }
+
+        // A frame of more draws and clusters than the texels of the visibility buffer name
+        // leaves it ([[VisibilityPass.MaxIds]]).
+        if .visibilityFrame and .drawKeys.count + entries > VisibilityPass.MaxIds
+        {
+            .leaveVisibilityBuffer()
+            for ref bucket in culling.buckets
+            {
+                bucket.visibility = PipelineCache.Missing
+                bucket.resolve    = PipelineCache.Missing
+            }
         }
 
         // The clusters the views that draw need stream from what the GPU reads back; the CPU no

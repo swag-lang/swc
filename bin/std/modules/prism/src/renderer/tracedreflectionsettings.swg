@@ -2,7 +2,7 @@
 
 using Core
 
-// Glossy reflections traced through the scene with ray queries (std.prism.023): specular light
+// Glossy reflections traced through the scene (std.prism.023): specular light
 // gathered along rays drawn from each surface's GGX lobe, reused between neighbors and
 // accumulated over frames, for the rough lobes and for the rays the screen-space reflections miss.
 //
@@ -13,8 +13,9 @@ using Core
 // and the traced rays light the rest; above it, the traced rays light the whole lobe.
 //
 // They read the G-buffer of the screen-space lighting, so they run in frames that run it
-// ([[Prism.ScreenSpaceSettings.enabled]]), on a device with ray queries, and over a scene uploaded
-// while they were on. Off by default, like the other techniques: their history makes each frame
+// ([[Prism.ScreenSpaceSettings.enabled]]) over a scene uploaded for tracing. Rays use hardware
+// queries when available and walk the scene's BVH in compute otherwise.
+// Off by default, like the other techniques: their history makes each frame
 // depend on the frames before it.
 struct TracedReflectionSettings
 {

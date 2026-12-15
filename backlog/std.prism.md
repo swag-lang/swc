@@ -229,8 +229,9 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   "fewer than two thirds of the classic level's indices" rule uses wanted indices the GPU counts
   and the CPU reads back when the frame slot completes, so it lags by the frames in flight; an
   instance not yet measured draws clusters, and one keeping its classic level is still measured.
-  Deformed instances, page demand (`measureMeshDemand`), shadow casters, picking and the
-  visibility buffer keep the CPU cut. On lavapipe, `clustercut.swg` compares 168 views of the
+  Deformed instances, page demand (`measureMeshDemand`), shadow casters and picking keep the
+  CPU cut; the visibility buffer takes the GPU cut since the outcome of std.prism.028 that names
+  cluster draws in the buffer. On lavapipe, `clustercut.swg` compares 168 views of the
   waves under 5 residency patterns with the CPU: in devmode all 47,040 group values are
   bit-equal; in release 360 differ by at most about 1e-6 relative, because the release preset
   contracts the CPU's multiply-adds, and all 30,402 drawn clusters and the 136 mixed cuts are
@@ -3878,10 +3879,26 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   raster with CPU-drawn cubes among the buckets: byte-identical among the three, and 6 to 26 of
   24,576 pixels off the forward frame by 1 code, as the buffer was before; with history the
   first phase drew 13 of 173 instances and the second phase 3 to 54.
-- Next (visibility buffer with GPU culling): the GPU cluster cut still turns off for visibility
-  frames (`CullFilter.clusters`); name cluster draws in the buffer too. Replace the per-pixel
-  binary search over buckets with a tile classification. Rasterize the small triangles of the
-  buckets in compute and build the occlusion pyramid from the merged 64-bit depth.
+- Outcome (GPU cluster cut in the visibility buffer): `CullFilter.clusters` no longer turns off
+  for visibility frames. Each cut bucket (primitive, mirroring, pool chunk) gets the visibility
+  pipeline and, when its chunk's buffers can be read as storage
+  (`Renderer.clusterVisibilityStorage`), the resolve pipeline; it takes its capacity of
+  identifiers after the CPU draws (`CullBucket.entry`), and a frame whose CPU draws and cut
+  capacity overflow `VisibilityPass.MaxIds` leaves the buffer. A cluster's identifier is its
+  draw in the bucket: the resolve reads the instance from the slot and the cluster's first
+  index from the indirect arguments (`VisibilityDraw.commands`), then the triangle from the
+  pool chunk's index and vertex buffers. The per-pixel binary search over buckets is replaced by
+  a table of the bucket of the first identifier of each block of 64 (`VisibilityPass.LookupBlock`),
+  from which the resolve walks the few buckets starting in the block. On lavapipe under
+  validation, `clusterdraws.swg` draws the waves at two cameras after streaming settles with
+  the CPU cut through the buffer, the GPU cut forward and the GPU cut through the buffer, all
+  single-sampled: the three images are byte-identical, the buffer frame has one visibility pass
+  and no depth prepass, and every cut bucket is resolved. `visibilitybuffer.swg`,
+  `visibilityraster.swg`, `clustercut.swg`, `gpuculling.swg` and `gpuocclusion.swg` pass with the
+  block lookup. Cost was not measured.
+- Next (visibility buffer with GPU culling): replace the block lookup with a tile
+  classification. Rasterize the small triangles of the buckets in compute and build the
+  occlusion pyramid from the merged 64-bit depth.
 - Next (software rasterization): measure it on a GPU and pick `smallPixels` there. The exact
   match rests on lavapipe's 8 subpixel bits and depth interpolation; check other drivers,
   whose subpixel precision and depth plane evaluation may differ by one bit, and read the
@@ -4830,6 +4847,16 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   error against Cycles fell from 75.04 to 4.62 for polished metal, 76.42 to 4.71
   for satin and 71.64 to 5.29 for matte. With traced reflections off the original
   errors were 7.85, 6.78 and 4.98. The software experiment still shows bright seams
-  under the roof and noise on satin. It is not enabled in the renderer.
+  under the roof and noise on satin.
+- Workaround: on Windows with Intel 8086:7D55 and driver 101.8860, even the isolated
+  triangle test left both output vectors at zero, including the miss sentinel. The
+  query-free shader wrote its controls. Disable queries on that exact combination.
+  The hardware test takes its unsupported branch here until the driver changes.
+  Traced reflections now walk the software BVH where queries are unavailable, including
+  film coverage and glass exits. The default still leaves traced reflections off.
+  `render-benchmark/reports/forge-arc/report.html` reproduces the software results on
+  the shipping path. At 960 × 720, GPU medians were 14.83, 16.37 and 13.02 ms versus
+  7.87, 8.31 and 8.02 ms with screen-space reflections alone. The driver issue remains
+  open. Test the triangle again on a newer driver before broadening any workaround.
 - Done when: hardware traversal preserves the room shadows and reflected panels on
   all three fixtures and agrees with software on the first hit of controlled rays.

@@ -181,6 +181,7 @@ struct CullBucket
     meshDepth:       u32 = PipelineCache.Missing     // For clusters drawn through the mesh stages, in `Renderer.meshPipelines`, in the depth prepass,
     meshShading:     u32 = PipelineCache.Missing     // and in the opaque forward pass,
     meshBuffers:     [3] u32                         // with the storage entries of the chunk's vertices, indices and extras for the frame.
+    entry:           u32     // First identifier of its instances, or of its clusters, among those the visibility buffer names past the CPU draws ([[VisibilityPass]]).
 }
 
 // The draws a frame culls on the GPU, as its passes record them ([[FrameDraws]]).
@@ -189,7 +190,6 @@ struct CulledDraws
     buckets: [..] const CullBucket = []
     buffer:  BufferHandle     // The frame's culled buffer: arguments, then the instance lists.
     entry:   u32     // Its buffer table entry.
-    lists:   u32     // Word of the culled buffer where the first list starts.
     entries: u32     // Entries of the first lists of every bucket, which the second lists repeat.
 }
 
@@ -281,7 +281,6 @@ struct GpuCulling
 {
     buffers:    Array!{GpuCullBuffer}      // One per frame slot.
     buckets:    Array!{CullBucket}         // The buckets of the current frame.
-    lists:      u32                        // Word of the culled buffer where the first lists start.
     entries:    u32                        // Entries of the first lists, which the second lists repeat.
     current:    u32                        // Frame slot of the current frame.
     pass:       InstanceCullPass           // What the current frame dispatches.
@@ -352,7 +351,7 @@ impl GpuCulling
         }
 
         let buffer = ref .buffers[.current]
-        return {.buckets.toSlice(), buffer.output, buffer.outputDescriptor.index, .lists, .entries}
+        return {.buckets.toSlice(), buffer.output, buffer.outputDescriptor.index, .entries}
     }
 
     // Returns `inputWords` writable words of the culling input of frame slot `slot`, whose work is
@@ -592,8 +591,11 @@ func recordCulledDraws(renderer: *const Renderer, buckets: [..] const CullBucket
             }
 
             commands.setIndexBuffer(pages.indices, .U32)
-            constants.drawIndex     = second ? bucket.secondPosition : bucket.position
-            constants.materialIndex = gpu.material
+            // A draw of a second list names the place of the cluster in the first list as its
+            // first instance, whose slot and identifier it takes.
+            constants.drawIndex      = bucket.position
+            constants.materialIndex  = gpu.material
+            constants.visibilityDraw = cast(u32, draws.keys.count) + bucket.entry
             commands.setPushConstants(constants)
             let arguments = cast(u64, second ? bucket.secondArguments : bucket.arguments) * #sizeof(u32)
             let count     = cast(u64, second ? bucket.secondCount : bucket.count) * #sizeof(u32)
@@ -610,7 +612,7 @@ func recordCulledDraws(renderer: *const Renderer, buckets: [..] const CullBucket
         commands.setIndexBuffer(gpu.indices, .U32)
         constants.drawIndex      = second ? bucket.secondPosition : bucket.position
         constants.materialIndex  = gpu.material
-        constants.visibilityDraw = cast(u32, draws.keys.count) + constants.drawIndex - draws.culled.lists
+        constants.visibilityDraw = cast(u32, draws.keys.count) + bucket.entry + (second ? draws.culled.entries : 0)
         commands.setPushConstants(constants)
         commands.drawIndexedIndirect(draws.culled.buffer, cast(u64, second ? bucket.secondArguments : bucket.arguments) * #sizeof(u32), 1)
     }
@@ -643,7 +645,6 @@ impl Renderer
                        not .cullPrimitives.isEmpty()
         let clusters = settings.gpuCulling and
                        not picking and
-                       not .visibilityBufferFor(settings) and
                        .meshStreaming and
                        .meshStreaming.hasClusters and
                        .clusterCutFeatures()
@@ -816,7 +817,6 @@ impl Renderer
         let frustum  = map + .primitives.count * 2
         let inputs   = frustum + GpuCulling.FrustumWords
         let words    = try culling.begin(.device, slot, inputs, lists + (occludes ? entries * 2 : entries))
-        culling.lists   = cast(u32, lists)
         culling.entries = cast(u32, entries)
         for index in map until frustum
         {
@@ -836,6 +836,7 @@ impl Renderer
         for ref bucket, index in culling.buckets
         {
             let indexCount = .primitives[bucket.primitive].indexCount
+            bucket.entry     = bucket.position
             bucket.position  += cast(u32, lists)
             bucket.arguments = cast(u32, index * GpuCulling.ArgumentWords)
             writeArguments(words, index, indexCount)

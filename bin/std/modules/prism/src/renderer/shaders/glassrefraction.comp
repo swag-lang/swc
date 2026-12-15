@@ -31,7 +31,7 @@ vec4 traceGlassExit(uvec2 pixel, float paneDepth)
         origin += direction * max(distance - margin, 0.0);
         limit = margin * 2.0;
     }
-    TraceHit entry = traceHardware(origin, direction, limit, false);
+    TraceHit entry = traceClosest(origin, direction, limit);
     if (entry.instance == TraceNone || (traceMaterialFlags(hitMaterial(entry)) & TraceClosedGlass) == 0u ||
         traceInstanceOffset(entry.instance) > 0.0)
         return vec4(0.0);
@@ -51,7 +51,7 @@ vec4 traceGlassExit(uvec2 pixel, float paneDepth)
     for (uint boundary = 0u; boundary < 2u; ++boundary)
     {
         vec3 start = traceOffset(position, normal, inside);
-        TraceHit exitHit = traceHardware(start, inside, 1e27, false);
+        TraceHit exitHit = traceClosest(start, inside, 1e27);
         if (exitHit.instance != entry.instance)
             return vec4(0.0);
 
@@ -64,7 +64,7 @@ vec4 traceGlassExit(uvec2 pixel, float paneDepth)
         if (dot(outside, exitSurface.geometric) < 0.0)
         {
             vec3 exitStart = traceOffset(exitSurface.position, exitSurface.geometric, outside);
-            if (traceHardware(exitStart, outside, 1e27, true).instance != TraceNone)
+            if (traceAny(exitStart, outside, 1e27))
                 return vec4(0.0);
 
             vec4 medium = traceMaterial(surface.material * TraceMaterialStride + 22u);

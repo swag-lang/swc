@@ -35,3 +35,34 @@ using Core
         }
     }
 }
+
+// Compare every offset in every span to the decoder palette, including
+// repeated entries and distances tied between two palette indices.
+#test
+{
+    var slot = 0_u64
+    for span in 256
+    {
+        let endpoints: [2] u8 = [cast(u8, span), 0]
+        var palette: [8] u8
+        TextureBlocks.alphaPalette(ref palette, endpoints.buffer)
+        for value in 0 to span
+        {
+            var bestError = Swag.S32.Max
+            var bestIndex = 0_u64
+            for code, index in palette
+            {
+                let delta = cast(s32, value) - code
+                if delta * delta < bestError
+                {
+                    bestError = delta * delta
+                    bestIndex = index
+                }
+            }
+
+            let fit = TextureBlocks.Bc4Fits[slot]
+            Swag.require((fit & 7) == bestIndex and (fit >> 3) == bestError)
+            slot += 1
+        }
+    }
+}

@@ -215,6 +215,28 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   `renderer.meshcook.swg` times the hierarchy and the classic levels separately. Stable
   byte passes and reuse of triangle adjacency reduced them further to 308 ms and 387 ms
   respectively. See [CPU cooking measurements](../docs/reports/prism/cooking.md).
+- Outcome: with `RenderSettings.gpuCulling` while meshes stream, the camera's cluster cut runs on
+  the GPU (`gpuclustercut.swg`, `shaders/clustercut.comp`). `ClusterCutTables` holds every
+  hierarchy as flat group, parent and cluster records, and per mesh one residency word per group
+  (resident and every ancestor resident) and a placement (first index, pool chunk) per cluster;
+  a page arriving or leaving rewrites only its mesh's words. One workgroup per (instance, view)
+  computes each group's own value, raises parents level by level with `atomicMax`, forces the
+  root, and appends the drawn clusters. Pages go to `ClusterPagePool`, shared chunk buffers of
+  128 Ki vertices and 512 Ki indices per vertex layout with first-fit runs, so each drawn cluster
+  becomes one record of an indexed indirect draw with a count (`DrawIndexedIndirectCount`,
+  `DeviceFeatures.indirectCount`, which also needs `drawIndirectFirstInstance`) per primitive,
+  mirroring and chunk, drawn by the depth prepass, the G-buffer pass and the forward pass. The
+  "fewer than two thirds of the classic level's indices" rule uses wanted indices the GPU counts
+  and the CPU reads back when the frame slot completes, so it lags by the frames in flight; an
+  instance not yet measured draws clusters, and one keeping its classic level is still measured.
+  Deformed instances, page demand (`measureMeshDemand`), shadow casters, picking and the
+  visibility buffer keep the CPU cut. On lavapipe, `clustercut.swg` compares 168 views of the
+  waves under 5 residency patterns with the CPU: in devmode all 47,040 group values are
+  bit-equal; in release 360 differ by at most about 1e-6 relative, because the release preset
+  contracts the CPU's multiply-adds, and all 30,402 drawn clusters and the 136 mixed cuts are
+  equal. `clusterdraws.swg` draws the waves close at full detail and at 1.5 units with a
+  one-pixel error after streaming settles: images are byte-identical to the CPU cluster path
+  (21 cluster draws on the CPU side) and no cluster is drawn by the CPU. Cost was not measured.
 - Next: shrink close-view reads further. Read only the children of a refined group that lie in
   view (each page part its own chunk, residency per cluster, a group refined when its children
   in view are resident), or try a tighter grouping, such as a graph partition that keeps the
@@ -226,9 +248,11 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   Merge cluster draws of a page across instances and pages (one arena per primitive and
   multi-draw indirect) once the forward cluster path meets the GPU-culled draw list.
   Measure cut error and page residency under camera motion on the close chessboard view of
-  Vitrine before moving cut selection, depth-pyramid occlusion (std.prism.023) and indirect
-  draw generation to compute. The data is ready for that: flat group and cluster tables,
-  parents as index runs, and one range per page. Measure the visibility-buffer resolve, mesh shaders where available, and compute
+  Vitrine, and the GPU cut's cost against the CPU's on a large scene and on Intel Arc. Move page
+  demand to the GPU (read back the refine values of each view instead of measuring on the CPU),
+  cut shadow casters and deformed instances there, test clusters against the depth pyramid, and
+  bound bucket capacity, which today reserves every cluster of every view for each chunk. Count
+  GPU cluster draws in the frame statistics, which see only the CPU's. Measure the visibility-buffer resolve, mesh shaders where available, and compute
   rasterization for subpixel triangles against the current forward passes (std.prism.028).
 - Outcome: with `RenderSettings.gpuCulling` (off by default) the draw table keeps a GPU copy of
   each slot's world box, mesh and mirroring, written from the world change log, with the local

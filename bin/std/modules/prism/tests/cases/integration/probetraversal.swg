@@ -1,0 +1,64 @@
+#global private
+
+using Core, Core.Math
+
+// A material can request transparent visibility even when no draw uses it.
+// The probes must still trace exactly the same scene as before the upload.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    let gpu: IDevice = device
+    if not GlobalIllumination.isSupported(gpu) or not ScreenSpaceLighting.supports(gpu.features())
+    {
+        return
+    }
+
+    var scene: Scene
+    scene.materials.add(lambertian({0.8, 0.8, 0.8}))
+    var floor = primitiveOf(0)
+    addQuad(ref floor, {-2, 0, -2}, {0, 0, 4}, {4, 0, 0})
+    var primitives: Array!{Primitive}
+    primitives.add(#move floor)
+    placeMesh(ref scene, #move primitives)
+    var world: RenderWorld
+    world.extract(ref scene)
+    var camera: OrbitCamera
+    camera.pitch       = Angle.fromDegrees(89)
+    camera.distance    = 1
+    camera.sceneRadius = 4
+    let target = expect gpu.createTarget({width: 32, height: 32})
+    defer gpu.destroyTarget(target)
+
+    var renderer = expect Renderer.create(gpu)
+    with ref renderer.settings
+    {
+        .globalIllumination.enabled       = true
+        .globalIllumination.probeCounts   = [6, 6, 6]
+        .globalIllumination.raysPerProbe  = 64
+        .screenSpace.enabled              = true
+        .screenSpace.occlusion.enabled    = true
+        .screenSpace.occlusion.radius     = 0.5
+        .emissiveLights                   = false
+        .tracedReflections.enabled        = false
+    }
+
+    expect renderer.upload(ref scene)
+    expect renderer.render(ref world, camera, target, {})
+    Swag.require(not renderer.globalIllumination.traceRayQuery)
+
+    scene.materials.add(Material{alphaMode: .Blend, baseColor: {1, 1, 1, 0.5}})
+    if TracedReflections.supports(gpu.features())
+    {
+        renderer.settings.tracedReflections.enabled = true
+        expect renderer.upload(ref scene)
+        Swag.require(renderer.probeRayQueries and renderer.rayStructures.isBuilt())
+        renderer.settings.tracedReflections.enabled = false
+    }
+
+    expect renderer.upload(ref scene)
+    expect renderer.render(ref world, camera, target, {})
+    Swag.require(renderer.rayStructures.isBuilt() == RayTracingScene.isSupported(gpu))
+    Swag.require(not renderer.globalIllumination.traceRayQuery, "a blended material switched the probe traversal")
+}

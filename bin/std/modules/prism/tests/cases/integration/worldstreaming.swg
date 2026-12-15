@@ -512,12 +512,29 @@ func requireOcclusionFrame(actual, reference: *const Pixel.Image)
 
     scene.materials[0].baseColor = {1, 0, 0, 1}
     scene.materials[1].baseColor = {0, 0, 1, 1}
+    let half = Matrix4x4.createScale({0.5, 1, 1})
+    let coarse: [1] StreamCellPlacement = [{2, Matrix4x4.createIdentity()}]
+    let left:   [1] StreamCellPlacement = [{1, half.multiplied(Matrix4x4.createTranslation({-0.5, 0, 0}))}]
+    let right:  [1] StreamCellPlacement = [{1, half.multiplied(Matrix4x4.createTranslation({0.5, 0, 0}))}]
+    let sources: [2] StreamCellPlacement = [left[0], right[0]]
+    var leaves: [2] HlodCell
+    leaves[1].origin = {2, 0}
+    for ref leaf in leaves
+    {
+        leaf.placements.add(sources)
+    }
+
+    let blocks = expect scene.buildHlodLevel(leaves, 1, ratio: 1)
+    Swag.require(blocks.count == 2 and scene.meshes.count == 3)
+    scene.meshes[2].primitives[0].material = 0
     let device = openTestDevice()
     defer closeTestDevice(device)
     let gpu: IDevice = device
     let target = expect gpu.createTarget({width: 64, height: 64})
     defer gpu.destroyTarget(target)
     var renderer = expect Renderer.create(gpu, {streamOnUpload: false})
+    renderer.settings.gpuCulling          = true
+    renderer.settings.gpuOcclusion        = false
     renderer.settings.screenSpace.enabled = false
     renderer.settings.solarSky.enabled    = false
     renderer.settings.toneMapper          = .Clamp
@@ -528,10 +545,6 @@ func requireOcclusionFrame(actual, reference: *const Pixel.Image)
     var camera: OrbitCamera
     camera.fit(squareBounds(0))
 
-    let half = Matrix4x4.createScale({0.5, 1, 1})
-    let coarse: [1] StreamCellPlacement = [{0, Matrix4x4.createIdentity()}]
-    let left:   [1] StreamCellPlacement = [{1, half.multiplied(Matrix4x4.createTranslation({-0.5, 0, 0}))}]
-    let right:  [1] StreamCellPlacement = [{1, half.multiplied(Matrix4x4.createTranslation({0.5, 0, 0}))}]
     let children: [2] u64 = [1, 2]
     expect cells.prefetch(0, coarse)
     Swag.require(cells.trySetDetail(0, children, false))
@@ -544,7 +557,42 @@ func requireOcclusionFrame(actual, reference: *const Pixel.Image)
     Swag.require(pending.pixels.toSlice() == reference.pixels.toSlice())
 
     expect cells.prefetch(2, right)
-    Swag.require(cells.trySetDetail(0, children, true))
+    var previous = 0
+    for step in 5
+    {
+        let forward = step != 2
+        Swag.require(not cells.advanceDetail(0, children, forward, 0.0625))
+        expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
+        let frame = expect gpu.readTarget(target)
+        var blue = 0
+        var red  = 0
+        for y in 64
+        {
+            for x in 64
+            {
+                let before = reference.pixelColor(cast(s32, x), cast(s32, y))
+                if before.r > before.b
+                {
+                    let pixel = frame.pixelColor(cast(s32, x), cast(s32, y))
+                    Swag.require(pixel.r != pixel.b)
+                    if pixel.b > pixel.r
+                    {
+                        blue += 1
+                    }
+                    else
+                    {
+                        red += 1
+                    }
+                }
+            }
+        }
+
+        Swag.require(red > 0 and blue > 0)
+        Swag.require(forward ? blue > previous : blue < previous)
+        previous = blue
+    }
+
+    Swag.require(cells.advanceDetail(0, children, true, 0.0625))
     expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
     let detail = expect gpu.readTarget(target)
     var covered = 0
@@ -567,4 +615,40 @@ func requireOcclusionFrame(actual, reference: *const Pixel.Image)
     expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
     let restored = expect gpu.readTarget(target)
     Swag.require(restored.pixels.toSlice() == reference.pixels.toSlice())
+
+    // The neighbor uses the same proxy mesh. Its GPU draw must stay fully
+    // covered while the first instance moves to the per-draw fade path.
+    expect cells.setGridOrigin({}, 1)
+    expect cells.prefetchHlod(3, ref blocks[1])
+    cells.setVisible(0, false)
+    cells.setVisible(3, true)
+    var bounds = squareBounds(0)
+    bounds.add({3, 1, 0})
+    camera.fit(bounds)
+    expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
+    let neighbor = expect gpu.readTarget(target)
+    cells.setVisible(0, true)
+    Swag.require(not cells.advanceDetail(0, children, true, 0.125))
+    expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
+    let mixed = expect gpu.readTarget(target)
+    var stable, transitioning: u32
+    for y in 64
+    {
+        for x in 64
+        {
+            let before = neighbor.pixelColor(cast(s32, x), cast(s32, y))
+            let after  = mixed.pixelColor(cast(s32, x), cast(s32, y))
+            if before.r > before.b
+            {
+                Swag.require(after.r > after.b)
+                stable += 1
+            }
+            else if after.b > after.r
+            {
+                transitioning += 1
+            }
+        }
+    }
+
+    Swag.require(stable > 64 and transitioning > 32)
 }

@@ -149,6 +149,6 @@ void main()
 
     uint base = probe * ProbeDataTexels;
     prismBuffer(probeBuffers, probePushData).texels[base]      = uvec4(floatBitsToUint(offset), state);
-    prismBuffer(probeBuffers, probePushData).texels[base + 1u] = uvec4(uvec3(grid), updates);
+    prismBuffer(probeBuffers, probePushData).texels[base + 1u] = uvec4(uvec3(probeGridKey(probe / probesPerCascade(), grid)), updates);
     prismBuffer(probeBuffers, probePushData).texels[base + 2u] = blend;
 }

@@ -305,3 +305,76 @@ func sphereDeviation(positions: [..] const Vector3, indices: [..] const u32)->f3
         }
     }
 }
+
+// A page group of unique positions must keep the same locks, collapses
+// and errors as the general position grouping path.
+#test
+{
+    let sphere = icosphere(3)
+    let points = sphere.positions.toSlice()
+    let indices = sphere.indices.toSlice()
+    var locks: Array!{bool}
+    locks.resize(points.count)
+    for vertex in points.count
+    {
+        locks[vertex] = vertex % 23 == 0
+    }
+
+    var reference = MeshSimplifier.withPositions(points)
+    reference.initTriangles(indices, locks.toSlice())
+    var group = MeshSimplifier.createUnique(points, indices, locks.toSlice())
+    for 2
+    {
+        let target = reference.triangles().count / 6 * 3
+        Swag.require(reference.reduce(target, 0.5))
+        Swag.require(group.reduce(target, 0.5))
+        Swag.require(group.triangles() == reference.triangles())
+        Swag.require(group.error() == reference.error())
+    }
+}
+
+// Row offsets must include unused positions and the empty row of a seam
+// copy. Both copies contribute triangles in source order to vertex zero.
+#test
+{
+    const Points: [7] Vector3 = [{0, 0, 0}, {1, 0, 0}, {0, 1, 0}, {2, 2, 2},
+                                 {0, 0, 0}, {0, 0, 1}, {3, 3, 3}]
+    const Input: [12] u32 = [4, 2, 1, 1, 2, 5, 0, 5, 2, 4, 0, 1]
+    const Firsts: [8] u32 = [0, 2, 4, 7, 7, 7, 9, 9]
+    const Neighbours: [9] u32 = [0, 2, 0, 1, 0, 1, 2, 1, 2]
+    let mesh = MeshSimplifier.create(Points, Input)
+    Swag.require(mesh.firsts.toSlice() == Firsts[0 to])
+    Swag.require(mesh.adjacency.toSlice() == Neighbours[0 to])
+}
+
+// Moving the center onto rim vertex one would turn over or flatten the
+// triangle on edge 2-3. Vertex two is safe, regardless of corner order.
+#test
+{
+    for variant in 2
+    {
+        let inset = variant ? 1_f32 : 0.25_f32
+        let points: [6] Vector3 = [{0, 0, 0}, {2, 0, 0}, {inset, inset, 0},
+                                   {0, 2, 0}, {-2, 0, 0}, {0, -2, 0}]
+        for rotation in 3
+        {
+            var indices: Array!{u32}
+            for edge in 5
+            {
+                let triangle: [3] u32 = [0, cast(u32, edge + 1), cast(u32, (edge + 1) % 5 + 1)]
+                for corner in 3
+                {
+                    indices.add(triangle[(corner + rotation) % 3])
+                }
+            }
+
+            var mesh = MeshSimplifier.create(points, indices.toSlice())
+            Swag.require(mesh.reduce(9, 0))
+            Swag.require(mesh.triangles().count == 9)
+            for triangle in 3
+            {
+                Swag.require(mesh.triangles()[triangle * 3 + (3 - rotation) % 3] == 2)
+            }
+        }
+    }
+}

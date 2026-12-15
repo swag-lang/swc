@@ -6,7 +6,7 @@ using Core, Core.Math
 // the image: [[Pixel.Image]] rows are stored bottom first, so block row zero reads the last rows.
 // Texels past the right or bottom edge repeat the last column or row. Runs of `RunBlocks` blocks
 // are encoded in parallel.
-func encodeBlocks!{FORMAT: CompressedTextureFormat}(image: *const Image, output: [..] u8)
+func encodeBlocks!{FORMAT: CompressedTextureFormat, BLUE: bool = false}(image: *const Image, output: [..] u8)
 {
     const RunBlocks  = 64_u64
     const BlockBytes = (FORMAT == .BC1 or FORMAT == .BC4) ? 8_u64 : 16_u64
@@ -54,6 +54,10 @@ func encodeBlocks!{FORMAT: CompressedTextureFormat}(image: *const Image, output:
             {
                 encodeBc4Block!{0}(texels, target)
                 encodeBc4Block!{8}(texels, target + 8)
+                #static if BLUE
+                {
+                    encodeBc4Block!{16}(texels, blocks.buffer + count * 16 + block * 8)
+                }
             }
             else
             {

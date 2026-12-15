@@ -274,3 +274,101 @@ pack reads and graphics pipeline creation are outside the measurement.
   waves took 44.97 versus 56.56 ms to prepare through initial quadrics
   (15-run medians, excluding simplification). The index hash stayed
   `13856913390891824304`. Individual runs were noisy.
+
+## Fused normal planes
+
+- Read each 4 by 4 block once, writing the BC5 red and green plane and
+  then the BC4 blue plane into their final ranges in a single allocation.
+  This removes the temporary blue image and a second parallel dispatch.
+- The six gallery normals with all mip levels took 8.64 ms versus 12.08 ms
+  (11-run medians, native Linux Release). All runs produced
+  `8235600438108238386`. A 131 by 9 image crosses a worker run boundary
+  and tests both partial edges against separate BC5 and BC4 encodes, for
+  RGBA8 and converted BGR8 inputs.
+
+## BC4 channel bounds and inner palettes
+
+- Pack the 16 samples for SIMD min and max. Constant channels select index
+  zero. Find inner endpoints only when the first fit has an error and the
+  block includes 0 or 255. A second 65,792-byte table handles the six inner
+  codes. Tests compare every reachable span with the decoder, including ties,
+  and cover all constant values and both reserved codes.
+- In 21 runs per version, the six gallery normals took 6.53 versus 9.10 ms
+  after the fused-plane change. All hashes were `8235600438108238386`.
+  An isolated alternating comparison of 65,521 blocks (seven runs per
+  version) took 1.70 versus 3.55 ms for constants, 2.84 versus 3.53 ms
+  for ramps, 3.10 versus 4.03 ms for steps of 71 modulo 256 and 5.48
+  versus 8.91 ms for ramps with one forced 255. All four fingerprints
+  matched. Without the inner table the last case was slightly slower.
+
+## Page groups with distinct positions
+
+- If all local vertices are the first source vertex at their position, they
+  have distinct positions. Skip the second position hash table in those
+  groups. Keep the general weld for any other group. Reserve the local
+  arrays from the triangle count and the output indices from each cut.
+- The full wave hierarchy took 240.76 versus 244.74 ms (60 runs each in
+  one executable, alternating in ABBA order across three invocations).
+  The new version won 23 of 30 four-run comparisons by total time. This
+  is a small gain. The hierarchy hash remained `4591214228383587171`
+  and separate runs also matched the classic and page pack hashes.
+- A locked icosphere test compares two successive reductions with the
+  general path, checking the exact triangle sequence and reported error.
+
+## Triangle adjacency offsets
+
+- Compute each row's write cursor and the next row's offset in a single
+  prefix scan. Fill the rows in index order. A regression test checks
+  empty rows, duplicate positions, a rejected triangle and incident order.
+- On the waves, building adjacency took 3.50 versus 3.70 ms initially,
+  1.72 versus 1.80 ms after one reduction and 0.89 versus 0.93 ms after
+  two. These are medians of 20 runs per version per level in ABBA order.
+  The new version won 27 of 30 four-run groups. Offsets and triangles
+  had identical hashes at every level. Using shifted offsets as cursors
+  instead slowed the initial build and was discarded.
+
+## Parallel candidates away from seams
+
+- Once locked vertices are excluded, a position without a wedge only
+  needs a comparison against the source vertex. Keep both seam checks
+  for paired vertices. The seam stress test now checks exact targets at
+  the split and the use of the correct copy by a neighbouring vertex.
+- Parallel candidate construction on the waves took 2.19 versus 2.82 ms,
+  1.99 versus 2.52 ms and 1.71 versus 1.97 ms on the first three levels
+  (20-run medians per version, ABBA order). All 30 four-run comparisons
+  favoured the shortcut. Candidate and mesh fingerprints matched.
+
+## Parallel emission of directed edges
+
+- Count candidates within each 1,024-vertex run as workers finish their
+  rows. Prefix sums across runs give workers disjoint ranges for emission
+  in source order. This costs eight bytes per run. A sphere with 2,048
+  unused vertices tests empty runs and the complete remapped edge order.
+- On the same three wave levels the parallel candidate stage took 1.91
+  versus 2.27 ms, 1.65 versus 1.81 ms and 1.23 versus 1.58 ms. Medians
+  cover 20 runs each in ABBA order. 29 of 30 four-run comparisons improved,
+  with matching candidate and mesh hashes.
+
+## Triangle orientation checks
+
+- Reject triangles containing the destination from the orientation check
+  before loading positions. Use the three corners directly, preserving
+  both cross products' order. A concave fan covers flipped and flattened
+  triangles at all three rotations of the indices.
+- Checking every thirteenth directed candidate on the first three wave
+  levels took 13.17 versus 15.31 ms, 6.54 versus 7.61 ms and 3.60 versus
+  4.01 ms (12-run medians in ABBA order). These timings isolate the check,
+  including candidates the full pass may skip. The decision arrays and
+  all three mesh outputs retained their hashes.
+
+## Stable parallel sorting of large mesh key arrays
+
+- From 131,072 keys, count each byte in independent runs of 32,768 keys
+  and compute output ranges by byte then run. Each pass preserves the
+  input order of equal digits. Extra memory is 2 KiB per run. Smaller
+  arrays retain the serial sort. Stress coverage compares to a full sort
+  on both sides of the threshold with repeated codes and reused scratch.
+- Sorting 955,206, 475,425 and 235,835 wave collapse keys took 3.57, 1.80
+  and 1.13 ms versus 6.95, 3.22 and 1.67 ms (12-run medians in ABBA
+  order). All 18 four-run comparisons improved. The three sorted-key
+  hashes and all three wave cook hashes matched.

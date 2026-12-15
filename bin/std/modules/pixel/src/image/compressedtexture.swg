@@ -293,6 +293,29 @@ impl CompressedTextureSource
         return result
     }
 
+    // Encodes the red and green channels of `image` as a BC5 plane followed by a BC4 plane
+    // of blue samples. Both planes start at the top row of blocks and repeat edge texels
+    // to fill partial blocks. The first two thirds of the returned bytes hold BC5.
+    // Converts to RGBA8 if needed and ignores alpha. An empty image fails with
+    // [[Core.Errors.InvalidFormatError]].
+    func encodeNormalPlanes(image: Image)->Array!{u8} fail
+    {
+        let blueBytes = try compressedBlockByteCount(.BC4, image.width, image.height)
+        var result: #returntype
+        result.resize(blueBytes * 3)
+        if image.pixelFormat == .RGBA8
+        {
+            TextureBlocks.encodeBlocks!{CompressedTextureFormat.BC5, true}(ref image, result.toSlice())
+        }
+        else
+        {
+            let converted = image.convertedTo(.RGBA8)
+            TextureBlocks.encodeBlocks!{CompressedTextureFormat.BC5, true}(ref converted, result.toSlice())
+        }
+
+        return result
+    }
+
     private func encodeBlocks(image: *const Image, format: CompressedTextureFormat, output: [..] u8)
     {
         switch format

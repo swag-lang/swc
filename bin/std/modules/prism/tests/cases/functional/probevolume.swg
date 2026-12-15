@@ -2,6 +2,110 @@
 
 using Core, Core.Math
 
+// Automatic spacing fits the limiting axis of the uploaded scene. Neither
+// the camera nor the offset of the scene from the world origin sets its scale.
+#test
+{
+    var settings: GlobalIlluminationSettings
+    let board = Bounds{min: {-0.375, 0, -0.375}, max: {0.375, 0.125, 0.375}}
+    let tall  = Bounds{min: {10, -5, 0}, max: {10.5, -3, 0.5}}
+    let hall  = Bounds{min: {-10, 0, -10}, max: {10, 5, 10}}
+    Swag.require(sceneProbeSpacing(settings, board) == 0.0625)
+    Swag.require(sceneProbeSpacing(settings, tall) == 0.5)
+    Swag.require(sceneProbeSpacing(settings, hall) == 1)
+    Swag.require(sceneProbeSpacing(settings, {}) == 1)
+    Swag.require(sceneProbeSpacing(settings, {min: {}, max: {0.01, 0.01, 0.01}}) == 0.01)
+
+    settings.probeCounts = [8, 8, 8]
+    Swag.require(sceneProbeSpacing(settings, board) == 0.1875)
+    settings.probeCounts = [2, 4, 4]
+    Swag.require(sceneProbeSpacing(settings, board) == 1)
+    settings.probeSpacing = 2
+    Swag.require(sceneProbeSpacing(settings, board) == 2)
+    Swag.require(sceneProbeSpacing(settings, hall) == 2)
+}
+
+// One mesh contains both rooms and the far wall outside. Its world bounds
+// never change. The near wall hides the far wall until the eye passes it.
+#test
+{
+    var scene: RayScene
+    scene.materials.add(TracedMaterial{})
+    scene.primitives.add(TracedPrimitive{triangleCount: 3})
+    for z in [-40_f32, 7_f32, -2_f32]
+    {
+        let start = cast(u32, scene.vertices.count)
+        scene.vertices.add(TracedVertex{position: {-100, -100, z}})
+        scene.vertices.add(TracedVertex{position: {100, -100, z}})
+        scene.vertices.add(TracedVertex{position: {0, 100, z}})
+        scene.triangles.add(TracedTriangle{start, start + 1, start + 2, 0})
+    }
+
+    let bounds = Bounds{min: {-100, -100, -40}, max: {100, 100, 7}}
+    let instance = TracedInstance{toObject: [{1, 0, 0, 0}, {0, 1, 0, 0}, {0, 0, 1, 0}]}
+    scene.instances.add(instance)
+    scene.ordered.add(instance)
+    scene.tlasNodes.add(BvhNode{bounds.min, 0, bounds.max, 1})
+    scene.blasNodes.add(BvhNode{bounds.min, 0, bounds.max, 3})
+
+    let projection = Matrix4x4.createPerspective(Math.ConstF32.Pi / 4, 1, 0.1, 100)
+    let turn = Matrix4x4.createLookAt({}, {0, 0, 1}, {0, 1, 0})
+    let walk = Matrix4x4.createLookAt({0, 0, -3}, {0, 0, -4}, {0, 1, 0})
+    let room = ProbeFocus.measure(ref scene, projection)
+    let hall = ProbeFocus.measure(ref scene, turn.multiplied(projection))
+    let yard = ProbeFocus.measure(ref scene, walk.multiplied(projection))
+    Swag.require(Math.abs(room.center.z + 2) < 0.001)
+    Swag.require(Math.abs(hall.center.z - 7) < 0.001)
+    Swag.require(Math.abs(yard.center.z + 40) < 0.001)
+
+    var volume: ProbeVolume
+    volume.setLayout({})
+    volume.adapt(room)
+    volume.follow({}, bounds)
+    let initial = volume.spacing[0]
+    Swag.require(initial < 1 and not volume.needsLayout({}))
+    let origin = volume.origins[0]
+    for 20
+    {
+        volume.adapt({room.center + Vector3{0.001, 0, 0}, room.width * 1.01, room.height})
+        volume.follow({}, bounds)
+        Swag.require(volume.spacing[0] == initial and volume.origins[0] == origin)
+    }
+
+    volume.adapt(hall)
+    Swag.require(volume.spacing[0] == initial)
+    for 12
+    {
+        volume.adapt(hall)
+        volume.follow({}, bounds)
+    }
+
+    let wider = volume.spacing[0]
+    Swag.require(wider > initial and volume.origins[0][2] > origin[2])
+    for 12
+    {
+        volume.adapt(yard)
+        volume.follow({0, 0, -3}, bounds)
+    }
+
+    Swag.require(volume.spacing[0] > wider and volume.spacing[2] == 4)
+    for 12
+    {
+        volume.adapt(room)
+        volume.follow({}, bounds)
+    }
+
+    Swag.require(volume.spacing[0] == initial and volume.spacing[2] == 4)
+    Swag.require(not volume.needsLayout({}))
+
+    // With only sky ahead there is no receiver to anchor the near grid.
+    let sky = Matrix4x4.createLookAt({0, 0, -42}, {0, 0, -43}, {0, 1, 0})
+    volume.adaptView(ref scene, sky.multiplied(projection))
+    volume.follow({0, 0, -42}, bounds)
+    Swag.require(volume.focus.width == 0 and volume.spacing[0] == initial)
+    Swag.require(volume.origins[0][2] < origin[2])
+}
+
 // Probe updates use the software BVH when ray queries are unavailable, but still need compute
 // shaders, storage buffers and storage textures.
 #test

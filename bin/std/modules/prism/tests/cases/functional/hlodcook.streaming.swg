@@ -359,3 +359,58 @@ using Core, Core.Math, Assets
     let b = expect File.readAllBytes(staged.toString())
     Swag.require(a.toSlice() == b.toSlice())
 }
+
+// A damaged payload and a simultaneous eviction must not expand the other
+// blocks. Even a read-only export can retry with just the missing meshes.
+#test
+{
+    var files = documentFiles()
+    let cache = cookDirectory()
+    defer catch Directory.delete(cache, true)
+    let path = Path.combine(files.directory, "retry.hlod")
+    files.names.add("retry.hlod")
+    var stats: Cook.CacheStats
+    var scene = texturedSquares(1, {})
+    var build: HlodBuild
+    var parents: [4] HlodCell
+    for ref parent, index in parents
+    {
+        let transform = Matrix4x4.createTranslation({cast(f32, index * 4), 0, 0})
+        let placements: [1] StreamCellPlacement = [{0, transform}]
+        expect build.addGroup(scene.meshes.count, placements)
+        parent.origin.x = cast(s32, index * 2)
+        parent.level = 1
+        parent.children.add(index)
+        parent.placements.add(StreamCellPlacement{cast(u32, index + 1), Matrix4x4.createIdentity()})
+    }
+
+    let planned = expect build.finish(ref scene, 1, Swag.F32.Max, {directory: cache}, ref stats, disk: true)
+    Swag.require(stats.published == 4)
+    let damaged = planned[1].cachePath.toString()
+    let index = expect Streaming.Pack.Index.load(damaged)
+    var bytes = expect File.readAllBytes(damaged)
+    bytes[index.chunk(0).fileOffset] ^= 1
+    discard expect File.writeAllBytes(damaged, bytes.toSlice())
+    expect File.delete(planned[3].cachePath.toString())
+
+    var repair: Array!{bool}
+    let written = expect writeHlodLevel(path.toString(), 128, ref scene, parents, planned.toSlice(), 4096, ref repair)
+    Swag.require(not written and not File.exists(path.toString()))
+    Swag.require(repair.count == 4 and not repair[0] and repair[1] and not repair[2] and repair[3])
+    let options = CookOptions{directory: cache, onDemand: false}
+    let retry = expect build.finish(ref scene, 1, Swag.F32.Max, options, ref stats, disk: true, repair: repair.toSlice())
+    Swag.require(not stats.published)
+    for ref block, group in retry
+    {
+        Swag.require(block.mesh.primitives.isEmpty() == (not repair[group]))
+        Swag.require(block.partCount == (repair[group] ? 0 : 1))
+    }
+
+    Swag.require(expect writeHlodLevel(path.toString(), 128, ref scene, parents, retry.toSlice(), 4096))
+    let loaded = expect scene.loadHlodLevel(path.toString(), 128)
+    for ref block, group in loaded
+    {
+        let proxy = expect scene.buildHlod(block.placements.toSlice(), ratio: 1, cook: {enabled: false})
+        Swag.require(proxy.primitives[0].positions[0].x == cast(f32, group * 4) - 1)
+    }
+}

@@ -1305,6 +1305,15 @@ Result CodeGenFunctionHelpers::emitStructDefaultValue(CodeGen& codeGen, const Ty
         return Result::Continue;
     }
 
+    // Keep a single loop body for large sparse elements. The scalar initializer
+    // can reuse smaller field defaults without retaining a full element image.
+    if (!symStruct.isUnion() && !symStruct.isTagged() && !symStruct.fields().empty() && shouldComposeLargeSparseStructDefault(codeGen, typeInfo, payloadBytes))
+    {
+        const MicroReg countReg = codeGen.nextVirtualIntRegister();
+        codeGen.builder().emitLoadRegImm(countReg, ApInt(count, 64), MicroOpBits::B64);
+        return emitStructDefaultValue(codeGen, typeInfo, dstAddressReg, countReg);
+    }
+
     const MicroReg payloadReg = codeGen.nextVirtualIntRegister();
     codeGen.builder().emitLoadRegPtrReloc(payloadReg, reinterpret_cast<uint64_t>(payloadBytes.data()), safeDefaultValueRef);
     CodeGenMemoryHelpers::emitMemRepeatCopy(codeGen, dstAddressReg, payloadReg, sizeOf, count);

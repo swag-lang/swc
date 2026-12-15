@@ -189,6 +189,40 @@ func refractionRenderer(gpu: Prism.IDevice, exposure: f32 = 0.5, sky: f32 = 0.25
     Swag.require(smooth * 256 <= 2 and air * 256 <= 2)
 }
 
+// A bent ray leaving a volume sees the environment across empty pixels. A flat pane,
+// a straight ray and an opaque wall must still show the black backdrop or the wall.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    let gpu: Prism.IDevice = device
+    var renderer = expect refractionRenderer(gpu, 1, 0.6)
+    renderer.settings.headlight = 0
+    renderer.settings.samples   = 1
+
+    func center(gpu: Prism.IDevice, renderer: *Prism.Renderer, angle, thickness: f32, wall: bool)->u8
+    {
+        var scene: Prism.Scene
+        scene.materials.add(Prism.Material{metallic: 0, roughness: 0, transmission: 1, volume: {thickness: thickness}})
+        addSquare(ref scene, 1, 0, 0, angle)
+        if wall
+        {
+            scene.materials.add(Prism.Material{unlit: true, baseColor: {0, 0, 0, 1}})
+            addSquare(ref scene, 2, -1, 1)
+        }
+
+        return (expect drawnFromFront(gpu, renderer, ref scene, 128, 128)).pixelColor(64, 64).g
+    }
+
+    let angle    = Angle.fromDegrees(35).radians
+    let bent     = center(gpu, ref renderer, angle, 0.5, false)
+    let straight = center(gpu, ref renderer, 0, 0.5, false)
+    let thin     = center(gpu, ref renderer, angle, 0, false)
+    let blocked  = center(gpu, ref renderer, angle, 0.5, true)
+    Swag.require(bent > 160 and straight < 90 and thin < 90 and blocked < 90)
+}
+
 // A volume refracts the scene behind by the path light takes through its thickness, which is
 // given in the node's units: a slab turned away from the view shows the wall's edge where the
 // refracted ray leaves it, the same with half the thickness under a node twice as large, and a

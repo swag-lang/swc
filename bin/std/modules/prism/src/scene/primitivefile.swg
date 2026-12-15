@@ -62,7 +62,11 @@ struct PrimitiveFile
         ranges:      Array!{GeometryRange}     // Byte ranges read to build it; empty when the primitive is not deferred.
     }
 
-    recipe: Gltf.PrimitiveRecipe
+    recipe:     Gltf.PrimitiveRecipe
+    hlod:       bool
+    hlodFlags:  u32
+    hlodSets:   u32
+    hlodDigest: u64
 }
 
 impl PrimitiveFile
@@ -76,16 +80,35 @@ impl PrimitiveFile
     // The result holds the vertex arrays and the indices, and the tangents the importer would have
     // generated; its material is left to the deferred primitive. Safe to call from any thread.
     // Fails when the bytes do not hold the geometry the file describes.
-    mtd const decode(ranges: [..] [..] const u8)->Primitive fail => try .recipe.decode(ranges)
+    mtd const decode(ranges: [..] [..] const u8)->Primitive fail
+    {
+        if .hlod
+        {
+            return try .decodeHlod(ranges)
+        }
+
+        return try .recipe.decode(ranges)
+    }
 }
 
 internal impl PrimitiveFile
 {
+    mtd const decodeIdentity(seed: u64)->u64
+    {
+        if .hlod
+        {
+            let layout: [4] u64 = [0x31444F4C484D5350, .hlodFlags, .hlodSets, .hlodDigest]
+            return Hash.xxHash64(Swag.makeSlice(cast([*] const u8, layout.buffer), #sizeof(layout)), seed)
+        }
+
+        return .recipe.identity(seed)
+    }
+
     // Returns a hash of the geometry the file describes, from `seed`: its ranges, as places in
     // files and encodings, and how they are decoded. The contents of the files are not read.
     mtd const identity(seed: u64)->u64
     {
-        var result = .recipe.identity(seed)
+        var result = .decodeIdentity(seed)
         for range in .ranges
         {
             let key: [1] u64 = [range.key()]

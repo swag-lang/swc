@@ -479,11 +479,14 @@ struct Renderer
     meshPageDrawLevels:                  Array!{u32}
     meshClusterRefine:                   Array!{f32}
     meshClusterDraws:                    Array!{u32}
-    meshPageKeys:                        Array!{u64}
-    clusterPages:                        ClusterPagePool              // Pages of the cluster hierarchies the GPU cuts (std.prism.012).
+    meshClusterResident:                 Array!{f32}
+    meshClusterDemand:                   Array!{u32}
+    meshClusterKeys:                     Array!{u64}
+    meshClusterUploads:                  Array!{u64}                  // Clusters read and admitted by the upload budget, by mesh then number.
+    clusterPages:                        ClusterPagePool              // Geometry of the resident clusters of the cluster hierarchies (std.prism.012).
     clusterTables:                       ClusterCutTables             // Their hierarchies and residency, on the GPU.
-    clusterResidencyDirty:               bool                         // A page came or went since the residency was last written.
-    poolClusterPages:                    bool                         // Whether a frame of the scene cut on the GPU, so that pages go to the pool.
+    clusterResidencyDirty:               bool                         // A cluster came or went since the residency was last written.
+    poolClusterPages:                    bool                         // Whether a frame of the scene cut on the GPU, so that the GPU keeps the residency.
     meshLevelBytes:                      u64                          // Bytes of the buffers of `meshLevels`.
     meshLevelError:                      f32  = 1                     // Screen pixels the error of a drawn level of detail may cover.
     meshShadowError:                     f32  = 1                     // Shadow texels the error of a caster's level of detail may cover.
@@ -1533,13 +1536,21 @@ impl Renderer
             .addMaterial(scene, material, firstImage, firstSampler)
         }
 
+        .appendStreamedMeshes(scene, firstMaterial, scene.materials.count, source)
+    }
+
+    // Pack meshes use the new materials of the pack. HLOD regions bind to the
+    // original scene's material slots and read ordinary file ranges.
+    internal mtd appendStreamedMeshes(scene: *const Scene, firstMaterial: u32, materialCount: u64, source: maybe Streaming.ISource)
+    {
+        let firstPrimitive = cast(u32, .primitives.count)
         discard .meshFirst.popBack()
         for mesh in scene.meshes
         {
             .meshFirst.add(cast(u32, .primitives.count))
             for primitive in mesh.primitives
             {
-                let material = primitive.material < scene.materials.count ? firstMaterial + primitive.material : .defaultMaterial
+                let material = primitive.material < materialCount ? firstMaterial + primitive.material : .defaultMaterial
                 .primitives.add(GpuPrimitive{material: material, center: primitive.bounds().center()})
                 .primitives.backPtr().pipelines = Unresolved
                 .deformation.primitives.add({})
@@ -2417,6 +2428,7 @@ impl Renderer
         try .writeDrawSlots(slot, prepared.shadowViews)
         try .writeMeshClusters(slot)
         try .prepareCulledDraws(world, cameraFrame, slot, screenSpace)
+        try .prepareShadowCulledDraws(world, slot, shadowViews)
         profiler.endJob(slotting)
         if .lighting and not neutral
         {
@@ -2476,7 +2488,8 @@ impl Renderer
         deref forwardPass      = ForwardPass{renderer: me, world: world, frame: frame}
         deref visibilityPass   = VisibilityPass{renderer: me, world: world, frame: frame}
         deref copyPass         = TransmissionCopyPass{pipeline: .copyPipeline, downsample: .downsamplePipeline, sampler: .clampEntry}
-        deref transparentPass  = TransparentPass{renderer: me, world: world, frame: frame}
+        copyPass.constants.background = backgroundRadiance(background, .settings.background == .Environment)
+        deref transparentPass  = TransparentPass{renderer: me, world: world, frame: frame, background: copyPass.constants.background}
         deref overlappingBack  = deref transparentPass
         deref overlappingFront = deref transparentPass
         deref betweenPanes     = deref transparentPass
@@ -2486,7 +2499,6 @@ impl Renderer
         outputPass.constants.background = background
         outputPass.constants.toneMapper = cast(s32, .settings.toneMapper)
         outputPass.constants.dither     = displayStep(try .device.targetDesc(target).format)
-        copyPass.constants.background   = backgroundRadiance(background, .settings.background == .Environment)
         if overlays.count
         {
             let range = camera.depthRange()
@@ -2533,7 +2545,7 @@ impl Renderer
             let view = ref .shadows.views[index]
             var shadowFrame = frame
             shadowFrame.viewProjection = view.viewProjection
-            shadowPasses.add(ShadowPass{renderer: me, world: world, keys: view.keys.toSlice(), slots: view.keySlots, tile: view.tile, frame: shadowFrame})
+            shadowPasses.add(ShadowPass{renderer: me, world: world, keys: view.keys.toSlice(), slots: view.keySlots, tile: view.tile, frame: shadowFrame, culled: .viewState.shadowCulling.drawsOf(index)})
         }
 
         let filterPasses = ref passes.filterPasses
@@ -2630,11 +2642,13 @@ impl Renderer
                     }
                 }
 
+                let shadowCulled = me.declareShadowCulling(graph, recorders)
                 for ref pass in shadowPasses
                 {
                     pass.atlas = atlas
                     let shadow = .addPass("shadow")
                     readViewTextures(graph, shadow, inputs.toSlice())
+                    readCulledDraws(graph, shadow, shadowCulled)
                     .use(shadow, atlas, .DepthTarget)
                     .splitPass(shadow, pass.itemCount())
                     recorders.add(pass)
@@ -4007,7 +4021,7 @@ internal impl Renderer
         let needsDemand = .hasStreamingDemand()
         return .addDeviceJob(graph, func|renderer, world, views, frames, profiler, needsDemand, viewDemandOnly|(_) fail
         {
-            renderer.meshStreaming?.resetPageDemand()
+            renderer.meshStreaming?.resetClusterDemand()
             if needsDemand
             {
                 let measuring = profiler.beginJob("streaming demand")
@@ -4886,11 +4900,14 @@ private impl Renderer
                         prepared.shadowViews = renderer.shadows.viewCount
                     }
                 })
-                let cull = jobs.pool(func|renderer, profiler, world, prepared|(job)
+                // The GPU culls the casters of the primitives it culls for the camera.
+                let onGpu = .cullFilter(ref request.settings, picking).active and request.settings.gpuShadowCulling
+                let cull  = jobs.pool(func|renderer, profiler, world, prepared, onGpu|(job)
                 {
+                    let casters = renderer.viewState.shadowCulling.select(renderer, world, onGpu)
                     if prepared.shadowViews
                     {
-                        renderer.shadows.cull(world, job, profiler, prepared.lightsJob)
+                        renderer.shadows.cull(world, job, profiler, prepared.lightsJob, casters)
                     }
                 })
                 jobs.precede(grid, plan)

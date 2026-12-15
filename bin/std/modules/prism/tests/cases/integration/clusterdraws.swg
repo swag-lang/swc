@@ -19,11 +19,23 @@ func clusterRenderer(gpu: IDevice, scene: *const Scene, directory: string, gpuCu
     return result
 }
 
-// Draws the waves streamed from their pages through `camera` until `done` holds and every page
-// they ask for is resident, then `settle` more frames, and returns the last frame.
+// Draws the waves streamed cluster by cluster through `camera` until `done` holds and a settled
+// run of frames loads and releases no cluster, then `settle` more frames, and returns the last
+// frame.
 func drawClusters(gpu: IDevice, renderer: *Renderer, world: *const RenderWorld, camera: OrbitCamera, target: TargetHandle, settle: u32, done: func(*Renderer)->bool)->Pixel.Image
 {
-    drawMeshesUntil(renderer, world, camera, target, done)
+    for 100
+    {
+        drawMeshesUntil(renderer, world, camera, target, done)
+        let before = renderer.meshStreamingStats()
+        drawMeshesUntil(renderer, world, camera, target, done)
+        let after = renderer.meshStreamingStats()
+        if after.loadedRegions == before.loadedRegions and after.releasedRegions == before.releasedRegions
+        {
+            break
+        }
+    }
+
     for settle
     {
         expect renderer.render(world, camera, target, {0, 0, 0, 1})

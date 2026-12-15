@@ -15,9 +15,12 @@
 // largest of the group's own and of the groups below, written as float bits: positive floats order
 // as their bits do.
 //
-// With residency, a group stays refined only when its page and the pages of every group above it
-// are resident, which the residency table holds per group as one bit (Prism.GpuClusterCut): the
-// refined groups being closed toward the root, this is the CPU's test of the parents in order.
+// With residency, a group of the wanted cut stays refined while every group its products belong to
+// does, and each child of it in view is resident or replaced by its refined producer, as
+// Prism.MeshClusterDag.keepResident decides: the residency table holds one bit per cluster
+// (Prism.GpuClusterCut). Passes over the groups remove those that fail until one removes none; the
+// set they leave, the largest that holds, is the CPU's whatever the order of the removals. Whether
+// the resident cut refines each group follows the values of the view.
 //
 // A cluster is drawn when its parent group is refined, its producing group is not, and its box
 // meets the frustum. The workgroup counts the indices of the clusters the wanted cut draws, and
@@ -88,6 +91,7 @@ shared uint  viewFlags;
 shared uint  viewRefine;
 shared uint  viewBucket;
 shared uint  viewSlot;
+shared uint  removedGroups;
 
 // The fields of a mesh header.
 uint meshGroups;
@@ -98,6 +102,7 @@ uint meshClusterCount;
 uint meshLevels;
 uint meshResidency;
 uint meshPlacements;
+uint meshClusterBits;
 
 // Whether the box of `low` and `high` meets every plane of the view, as Frustum3.intersects.
 bool meetsFrustum(vec3 low, vec3 high)
@@ -200,12 +205,50 @@ float refineOf(uint group)
     return uintBitsToFloat(WORD(push.outputs, viewRefine + group));
 }
 
-// Whether the cut refines `group`, with residency when the view asks for it.
+// Whether the resident cut refines `group`.
+bool residentRefines(uint group)
+{
+    return WORD(push.outputs, viewRefine + meshGroupCount + group) != 0u;
+}
+
+// Whether the cut refines `group`, the resident one when the view asks for it.
 bool refined(uint group, bool resident)
 {
-    if (refineOf(group) <= 0.0)
-        return false;
-    return !resident || WORD(push.residency, meshResidency + group) != 0u;
+    return resident ? residentRefines(group) : refineOf(group) > 0.0;
+}
+
+// Whether the refined group `group` stays refined in the resident cut: whether the groups its
+// products belong to do, and each child of it in view is resident or replaced by its producer.
+bool keepsRefined(uint group)
+{
+    uint entry = meshGroups + group * GroupWords;
+    uint first = WORD(push.tables, entry + 7u);
+    uint count = WORD(push.tables, entry + 8u);
+    for (uint parent = first; parent < first + count; ++parent)
+    {
+        if (!residentRefines(WORD(push.tables, meshParents + parent)))
+            return false;
+    }
+
+    uint firstChild = WORD(push.tables, entry + 10u);
+    uint childCount = WORD(push.tables, entry + 11u);
+    for (uint cluster = firstChild; cluster < firstChild + childCount; ++cluster)
+    {
+        if (WORD(push.residency, meshClusterBits + cluster) != 0u)
+            continue;
+
+        uint record = meshClusters + cluster * ClusterWords;
+        uint source = WORD(push.tables, record + 6u);
+        if (source != NoGroup && residentRefines(source))
+            continue;
+
+        vec3 low  = vec3(FLOAT(push.tables, record), FLOAT(push.tables, record + 1u), FLOAT(push.tables, record + 2u));
+        vec3 high = vec3(FLOAT(push.tables, record + 3u), FLOAT(push.tables, record + 4u), FLOAT(push.tables, record + 5u));
+        if (meetsFrustum(low, high))
+            return false;
+    }
+
+    return true;
 }
 
 void main()
@@ -244,6 +287,7 @@ void main()
     meshLevels       = WORD(push.tables, mesh + 5u);
     meshResidency    = WORD(push.tables, mesh + 6u);
     meshPlacements   = WORD(push.tables, mesh + 7u);
+    meshClusterBits  = meshPlacements + meshClusterCount * 2u;
     uint root = meshGroupCount - 1u;
 
     // What each group asks for itself.
@@ -289,8 +333,41 @@ void main()
     memoryBarrierBuffer();
     barrier();
 
-    // The clusters each cut draws.
+    // The resident cut: the wanted one, less the groups that fail, until a pass removes none.
     bool resident = (viewFlags & ResidentFlag) != 0u;
+    if (resident)
+    {
+        for (uint group = thread; group < meshGroupCount; group += 64u)
+            WORD(push.outputs, viewRefine + meshGroupCount + group) = refineOf(group) > 0.0 ? 1u : 0u;
+
+        memoryBarrierBuffer();
+        barrier();
+        for (;;)
+        {
+            if (thread == 0u)
+                removedGroups = 0u;
+
+            barrier();
+            for (uint group = thread; group < meshGroupCount; group += 64u)
+            {
+                if (residentRefines(group) && !keepsRefined(group))
+                {
+                    WORD(push.outputs, viewRefine + meshGroupCount + group) = 0u;
+                    atomicOr(removedGroups, 1u);
+                }
+            }
+
+            memoryBarrierBuffer();
+            memoryBarrierShared();
+            barrier();
+            bool done = removedGroups == 0u;
+            barrier();
+            if (done)
+                break;
+        }
+    }
+
+    // The clusters each cut draws.
     uint wanted   = 0u;
     for (uint cluster = thread; cluster < meshClusterCount; cluster += 64u)
     {

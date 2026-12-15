@@ -134,3 +134,29 @@ using Core, Core.Math
         Swag.require(keys.toSlice() == expected.toSlice())
     }
 }
+
+// An unused pair of coincident points forces the general reduction path
+// without changing the surface. Compare the serial and parallel passes.
+#[Swag.TestTag("stress")]
+#test
+{
+    for depth in [3_u32, 6]
+    {
+        let sphere = icosphere(depth)
+        var points: Array!{Vector3}
+        points.add(sphere.positions.toSlice())
+        points.add(Vector3{3, 4, 5})
+        points.add(Vector3{3, 4, 5})
+        var direct = MeshSimplifier.create(sphere.positions.toSlice(), sphere.indices.toSlice())
+        var shared = MeshSimplifier.create(points.toSlice(), sphere.indices.toSlice())
+        for 2
+        {
+            let target = direct.triangles().count / 6 * 3
+            Swag.require(direct.reduce(target, 0.5))
+            Swag.require(shared.reduce(target, 0.5))
+            Swag.require(direct.triangles() == shared.triangles())
+            Swag.require(direct.error() == shared.error())
+            Swag.require(direct.candidates.toSlice() == shared.candidates.toSlice())
+        }
+    }
+}

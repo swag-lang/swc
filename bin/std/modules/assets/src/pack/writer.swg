@@ -56,7 +56,7 @@ impl Writer
     // unique in a pack; adding a name again replaces its resource.
     mtd add(kind: u32, name: string, parts: [..] [..] const u8, descriptor: [..] const u8 = [])
     {
-        var resource = prepare(kind, name, parts, descriptor)
+        var resource = prepare(kind, name, parts, descriptor, true)
         .storeResource(ref resource)
     }
 
@@ -71,7 +71,7 @@ impl Writer
         parallel for |inputs, output| index in inputs.count
         {
             let input = ref inputs[index]
-            output[index] = prepare(input.kind, input.name.toString(), input.parts, input.descriptor)
+            output[index] = prepare(input.kind, input.name.toString(), input.parts, input.descriptor, false)
         }
 
         for ref resource in pending
@@ -80,7 +80,7 @@ impl Writer
         }
     }
 
-    private func prepare(kind: u32, name: string, parts: [..] [..] const u8, descriptor: [..] const u8)->WriterResource
+    private func prepare(kind: u32, name: string, parts: [..] [..] const u8, descriptor: [..] const u8, split: bool)->WriterResource
     {
         var resource = WriterResource{kind: kind, name: String.from(name)}
         resource.descriptor.add(descriptor)
@@ -101,7 +101,21 @@ impl Writer
         for part in parts
         {
             resource.parts.add(part.count)
-            resource.bytes.add(part)
+            // A single mesh level or large mip can dominate the chain.
+            // Batched resources already have outer parallelism.
+            const Run = 256_u64 * 1024
+            if not split or part.count < 4 * Run or part.count > Swag.U32.Max
+            {
+                resource.bytes.add(part)
+                continue
+            }
+
+            let output = resource.bytes.emplaceAddress(cast(u32, part.count))
+            parallel for |part, output| run in (part.count + Run - 1) / Run
+            {
+                let first = run * Run
+                Memory.copy(output + first, part.buffer + first, Math.min(Run, part.count - first))
+            }
         }
 
         return resource

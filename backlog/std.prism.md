@@ -4793,5 +4793,11 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   vertical strips and 6.01 to 5.60 for panels. The middle of the room remains too dark.
   Applying the same spacing to scenes without emitters raised the paper screen error
   from 5.15 to 6.83, so these scenes keep their previous spacing.
+  In `render-benchmark/reports/salon-bounce/report.html`, linear irradiance interpolation
+  during probe tracing for mesh lights lowered the cove error to 14.84 and the strip
+  error to 14.63. Panel error rose to 5.66. Keep square-root filtering for display and
+  sky-only scenes. Using linear interpolation everywhere raised the sealed light well
+  error from 1.72 to 2.17. A second cosine ray reduced cove error to 11.97 but left
+  visible noise on the floor and walls and added a traversal per diffuse hit.
 - Done when: both colors reach the table without brightening the ceiling panels or
   changing the lighting of the three paper controls.

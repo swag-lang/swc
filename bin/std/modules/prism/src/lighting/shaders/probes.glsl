@@ -233,6 +233,13 @@ vec3 probeCascadeIrradiance(uint cascade, vec3 position, vec3 normal, vec2 diffu
     uint columns = uint(counts.x * counts.y);
     vec3 sum = vec3(0.0);
     specular = vec3(0.0);
+    // Square-root interpolation hides the grid in the displayed image. Repeating it
+    // at every bounce suppresses isolated bright samples from small mesh lights.
+#ifdef PROBE_TRACES
+    bool propagateEmission = traceFrame.counts.x != 0u;
+#else
+    const bool propagateEmission = false;
+#endif
     float weightSum = 0.0;
     float eligible = 0.0;
     coverage = 0.0;
@@ -303,10 +310,10 @@ vec3 probeCascadeIrradiance(uint cascade, vec3 position, vec3 normal, vec2 diffu
         coverage += covered;
         weight *= covered;
 
-        // Interpolated in the square root of irradiance, which hides the grid (Majercik et al. 2019).
         vec2 irradianceOrigin = vec2(tile * (ProbeIrradianceTexels + 2u) + 1u);
         vec3 irradiance = probeSampleAtlas(atlases.x, atlases.z, (irradianceOrigin + diffuseUv) * scale.xy).rgb;
-        sum       += sqrt(max(irradiance, vec3(0.0))) * weight;
+        irradiance = max(irradiance, vec3(0.0));
+        sum += (propagateEmission ? irradiance : sqrt(irradiance)) * weight;
         if (sampleSpecular && weight != 0.0)
         {
             vec4 incoming = probeSampleAtlas(atlases.x, atlases.z, (irradianceOrigin + specularUv) * scale.xy);
@@ -328,7 +335,8 @@ vec3 probeCascadeIrradiance(uint cascade, vec3 position, vec3 normal, vec2 diffu
     specular /= normalizer;
     specular *= specular;
     vec3 result = sum / normalizer;
-    return result * result;
+    // Keep the same squared visibility attenuation when the normalization floor applies.
+    return propagateEmission ? result * (weightSum / normalizer) : result * result;
 }
 
 // Returns how fully `cascade` covers `position`. An inner cascade covers fully what lies a cell

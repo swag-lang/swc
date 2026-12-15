@@ -642,3 +642,16 @@ blocks faster). The combined strings, entries and ranges hash was
 9267279334525373291. All 56 Assets tests passed with both versions,
 including replacement across sections and back. The 95 focused Prism
 tests passed with the updated writer.
+
+## Parallel targets of a single vertex
+
+Every incident triangle of an unlocked position without wedges has exactly
+two other corners. Emit those directly before the per-row sort. Keep the
+seam checks for split vertices. Against 3589157813, the first three wave
+levels took 1.776 vs 2.283 ms, 1.251 vs 1.492 ms and 1.226 vs 1.682 ms
+to collect candidates (native Release, 20 samples per version, 27 of 30
+ABBA blocks faster). Full candidate hashes matched at each level
+(8029191518115938261, 6719735293850529899, 13959324510461725839).
+All 96 focused Prism tests passed, including reversed faces interleaved
+with repeated corners. Wave, seam, flat grid and teacup hashes matched.
+Two changes to topology marking showed no consistent gain and were discarded.

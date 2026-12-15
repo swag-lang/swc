@@ -746,15 +746,34 @@ private impl MeshSimplifier
                 // Locked rows were skipped. An unlocked position without a
                 // wedge has only one vertex, so every other corner is eligible.
                 let single = mesh.wedges[from] == NoWedge
-                for triangle in mesh.around(cast(u32, from))
+                let triangles = mesh.around(cast(u32, from))
+                if single
                 {
-                    for corner in 3
+                    // Degenerate faces were removed. Exactly one corner is
+                    // the source, and sorting below makes target order immaterial.
+                    for triangle in triangles
                     {
-                        let onto = mesh.indices[cast(u64, triangle) * 3 + corner]
-                        if single ? onto != from : (mesh.canonical[onto] != from and mesh.canMove(cast(u32, from), onto))
+                        let first = cast(u64, triangle) * 3
+                        let a = mesh.indices[first]
+                        let b = mesh.indices[first + 1]
+                        let c = mesh.indices[first + 2]
+                        row[end]     = a == from ? c : a
+                        row[end + 1] = b == from ? c : b
+                        end += 2
+                    }
+                }
+                else
+                {
+                    for triangle in triangles
+                    {
+                        for corner in 3
                         {
-                            row[end] = onto
-                            end += 1
+                            let onto = mesh.indices[cast(u64, triangle) * 3 + corner]
+                            if mesh.canonical[onto] != from and mesh.canMove(cast(u32, from), onto)
+                            {
+                                row[end] = onto
+                                end += 1
+                            }
                         }
                     }
                 }

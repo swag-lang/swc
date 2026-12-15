@@ -4801,3 +4801,19 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   visible noise on the floor and walls and added a traversal per diffuse hit.
 - Done when: both colors reach the table without brightening the ceiling panels or
   changing the lighting of the three paper controls.
+
+### std.prism.074 — Recover scene intersections with hardware reflections on Intel Arc
+
+- Next: check the bottom and top level build inputs, their synchronization and the
+  descriptor read by the query. Compare a single triangle and the instanced Forge room.
+- Evidence: `render-benchmark/reports/forge/report.html` compares the same 48 frames
+  with traced reflections enabled. On Intel Arc the hardware path lights the interior
+  as though the walls were missing. Forcing opaque hits, all mask bits and a 1000 m
+  limit did not change the polished view. A diagnostic build walking the software
+  BVH in the same shaders restored the colored wall reflections. RGB mean absolute
+  error against Cycles fell from 75.04 to 4.62 for polished metal, 76.42 to 4.71
+  for satin and 71.64 to 5.29 for matte. With traced reflections off the original
+  errors were 7.85, 6.78 and 4.98. The software experiment still shows bright seams
+  under the roof and noise on satin. It is not enabled in the renderer.
+- Done when: hardware traversal preserves the room shadows and reflected panels on
+  all three fixtures and agrees with software on the first hit of controlled rays.

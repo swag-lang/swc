@@ -14,7 +14,7 @@ const EnvironmentPush = """
 
                         """
 
-// Evaluates the image-based lighting chunk once per column of a 4 by 1 texture.
+// Evaluate the lighting, then the dominant reflection at a grazing angle.
 const ProbeFragment = """
     out vec4 fragment;
 
@@ -30,8 +30,16 @@ const ProbeFragment = """
             value = iblSpecularLight(n, v, 0.6);
         else if (column == 2)
             value = iblGgxFresnel(n, v, 0.6, vec3(1.0), 1.0);
-        else
+        else if (column == 3)
             value = iblMetallicRoughness(n, v, vec3(1.0), 0.0, 0.6, vec3(0.04), 1.0);
+        else
+        {
+            n = vec3(0.0, 1.0, 0.0);
+            v = vec3(1.0, 0.0, 0.0);
+            float roughness = column == 4 ? 0.0 : 1.0;
+            float metallic = column == 6 ? 0.0 : 1.0;
+            value = iblReflectionDirection(n, v, roughness, metallic);
+        }
         fragment = vec4(value, 1.0);
     }
     """
@@ -243,7 +251,7 @@ func referenceSheenAlbedo(nv, roughness: f64)->f64
                                               depthTest: false,
                                               pushConstantBytes: cast(u32, #sizeof(EnvironmentRecord))})
     defer gpu.destroyPipeline(pipeline)
-    let output = expect gpu.createTexture({width: 4, height: 1, format: .Rgba32Float, mipmaps: false, renderable: true}, [])
+    let output = expect gpu.createTexture({width: 7, height: 1, format: .Rgba32Float, mipmaps: false, renderable: true}, [])
     defer gpu.destroyTexture(output)
 
     var commands: CommandList
@@ -262,6 +270,12 @@ func referenceSheenAlbedo(nv, roughness: f64)->f64
     requireTexel(lit, 1, 0, doubled, 0.003)
     requireTexel(lit, 2, 0, {1, 1, 1, 1}, 0.003)
     requireTexel(lit, 3, 0, doubled, 0.003)
+
+    // At the silhouette a mirror sees the horizon, a fully rough conductor
+    // sees the normal, and the dielectric keeps its original reflection.
+    requireTexel(lit, 4, 0, {-1, 0, 0, 1}, 0.001)
+    requireTexel(lit, 5, 0, {0, 1, 0, 1}, 0.001)
+    requireTexel(lit, 6, 0, {-1, 0, 0, 1}, 0.001)
 }
 
 // The image maps to the cube as the glTF Sample Viewer maps it: the top row to +Y, the center

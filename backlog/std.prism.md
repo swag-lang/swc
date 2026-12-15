@@ -4431,3 +4431,16 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   a textured thickness, still flickers in a plume beside it.
 - Done when: the per-pixel deviation of sixteen still frames of the sphere grid, the vitrine
   and Sponza after convergence stays below two levels of eight bits on every pixel but edges.
+
+### std.prism.065 — Check small rough-metal reflection differences after the larger lighting gaps
+
+- Next: when revisiting metal reflections, repeat the fixed-camera pairs in the companion
+  benchmark's `render-benchmark/reports/silhouettes/report.html` with warm pipelines. Compare
+  the painted metal and terrace crops against repeated captures of the same build before
+  attributing a visible change to the dominant reflection direction.
+- Evidence: mean absolute luma error against Cycles (0–255) changed from 2.892 to 2.932 on
+  Clear Coat Car Paint, 8.760 to 8.812 on Bistro terrace and 11.784 to 11.785 on the scooter.
+  The rough sphere contour control improved from 19.67 to 15.36. The report includes the
+  source fixtures, camera settings and the 15% outer ring used for that control.
+- Done when: repeated captures show no reproducible visible loss, or the affected highlights
+  match Cycles more closely without losing the rough sphere contours.

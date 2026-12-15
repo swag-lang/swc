@@ -38,3 +38,10 @@ Related entries track the behavior behind the design.
   change navigation keep all three panes aligned, and inserts on either side leave a visible gap
   in the other panes. The two-file comparison keeps its existing behavior.
 - Related: app.scope.diff.001
+
+### design.multiview.009 — Animate the arrival and departure of scene tabs
+
+- Next: animate the tab entering or leaving and ease the remaining tabs into their new positions,
+  including the transition between the single-scene caption and the tab strip.
+- Done when: opening or closing a scene moves tabs smoothly into place, input follows the new
+  layout immediately, and reduced motion applies the new layout instantly.

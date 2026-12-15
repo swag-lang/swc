@@ -18,6 +18,9 @@ struct GBufferTemporal
 // frame in texture units (`Rg16Float`), and its depth image is sampled. Motion comes from the
 // previous transform of each instance, the previous view, and for skinned and morphed draws the
 // previous frame's joints and weights, all without the jitter of the projection.
+//
+// When the frame culls occluded instances in two phases ([[GpuCulling]]), a `second` pass
+// resumes the first after the second phase and draws the second lists of the buckets.
 struct GBufferPass
 {
     renderer: *const Renderer
@@ -25,12 +28,18 @@ struct GBufferPass
     frame:    FrameRecord
     temporal: GBufferTemporal
     gbuffer:  GraphResource
+    second:   bool     // Whether it draws the second lists of the buckets alone.
 }
 
 impl GBufferPass
 {
-    // Returns the items of the pass: its draws, then the buckets of the instances culled on the GPU.
-    mtd const itemCount()->u32 => cast(u32, .renderer.drawKeys.count + .renderer.gpuCulling.buckets.count)
+    // Returns the items of the pass: its draws, then the buckets of the instances culled on the
+    // GPU; the buckets alone for the `second` pass.
+    mtd const itemCount()->u32
+    {
+        let buckets = cast(u32, .renderer.gpuCulling.buckets.count)
+        return .second ? buckets : cast(u32, .renderer.drawKeys.count) + buckets
+    }
 }
 
 impl IRenderPass for GBufferPass
@@ -41,6 +50,15 @@ impl IRenderPass for GBufferPass
         frame.unjitteredViewProjection = .temporal.unjitteredViewProjection
         frame.previousViewProjection   = .temporal.previousViewProjection
         frame.previousTransforms       = [.renderer.previousTransforms.buffer.descriptor.index, 0, 0, 0]
+        if .second
+        {
+            commands.resumePass(graph.target(.gbuffer))
+            let record = graph.writeRecord(commands, frame)
+            recordCulledDraws(.renderer, secondItems(ref .renderer.recordedDraws, items), .GBuffer, commands, record, second: true)
+            commands.endPass()
+            return
+        }
+
         commands.beginPass(graph.target(.gbuffer), {0, 0, 0, 0})
         let record = graph.writeRecord(commands, frame)
         let draws  = ref .renderer.recordedDraws

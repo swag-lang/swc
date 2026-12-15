@@ -415,16 +415,59 @@ private impl MeshSimplifier
         }
     }
 
-    // Finds single-triangle edges incident to a movable seam vertex. The edges use the actual
-    // attribute vertices so each side of the seam stays linked to its own neighbours.
+    // Count the edges of one side of a seam. Both sides share the same
+    // adjacency row, but their neighbours must remain distinct.
+    mtd collectSeamEdges(vertex: u32)
+    {
+        .ringA.clear()
+        for triangle in .around(.canonical[vertex])
+        {
+            let start = cast(u64, triangle) * 3
+            for corner in 3 where .indices[start + corner] == vertex
+            {
+                for step in 2
+                {
+                    let other = .indices[start + (corner + step + 1) % 3]
+                    if other < vertex and .movableSeamVertex(other)
+                    {
+                        continue
+                    }
+
+                    if not .ringB[other]
+                    {
+                        .ringA.add(other)
+                    }
+
+                    .ringB[other] += 1
+                }
+            }
+        }
+
+        for other in .ringA
+        {
+            if .ringB[other] == 1
+            {
+                .edges.add((cast(u64, Math.min(vertex, other)) << 32) | Math.max(vertex, other))
+            }
+
+            .ringB[other] = 0
+        }
+    }
+
+    // Sort only single-triangle edges to preserve the order of seam targets.
     mtd buildSeams()
     {
-        let count   = .positions.count
+        let count = .positions.count
         var hasSeam = false
         for vertex in count where .movableSeamVertex(cast(u32, vertex))
         {
-            hasSeam = true
-            break
+            if not hasSeam
+            {
+                .edges.clear()
+                hasSeam = true
+            }
+
+            .collectSeamEdges(cast(u32, vertex))
         }
 
         if not hasSeam
@@ -432,42 +475,8 @@ private impl MeshSimplifier
             return
         }
 
-        .edges.clear()
-        for triangle in .indices.count / 3
-        {
-            for corner in 3
-            {
-                let a = .indices[triangle * 3 + corner]
-                let b = .indices[triangle * 3 + (corner + 1) % 3]
-                if not .movableSeamVertex(a) and not .movableSeamVertex(b)
-                {
-                    continue
-                }
-
-                .edges.add((cast(u64, Math.min(a, b)) << 32) | Math.max(a, b))
-            }
-        }
-
         Slice.sort(.edges.toSlice())
-        var single = 0_u64
-        var start  = 0_u64
-        while start < .edges.count
-        {
-            var end = start + 1
-            while end < .edges.count and .edges[end] == .edges[start]
-            {
-                end += 1
-            }
-
-            if end - start == 1
-            {
-                .edges[single] = .edges[start]
-                single         += 1
-            }
-
-            start = end
-        }
-
+        let single = .edges.count
         .seamFirsts.clear()
         .seamFirsts.resize(count + 1)
         for edge in single
@@ -478,18 +487,16 @@ private impl MeshSimplifier
             .seamFirsts[high + 1] += 1
         }
 
+        .cursors.resize(count)
+        var start = 0_u32
         for vertex in count
         {
-            .seamFirsts[vertex + 1] += .seamFirsts[vertex]
+            .cursors[vertex] = start
+            start += .seamFirsts[vertex + 1]
+            .seamFirsts[vertex + 1] = start
         }
 
         .seamEnds.resize(single * 2)
-        .cursors.resize(count)
-        for vertex in count
-        {
-            .cursors[vertex] = .seamFirsts[vertex]
-        }
-
         for edge in single
         {
             let low  = cast(u32, .edges[edge] >> 32)
@@ -633,11 +640,6 @@ private impl MeshSimplifier
     // incident to a source appears in its adjacency, including both sides of a seam.
     mtd buildCandidates()
     {
-        if .firsts.isEmpty()
-        {
-            .buildAdjacency()
-        }
-
         let count = .positions.count
         if .indices.count >= 65536
         {
@@ -842,6 +844,11 @@ private impl MeshSimplifier
     // Returns whether it collapsed anything.
     mtd pass(target: u64, limit: f64)->bool
     {
+        if .firsts.isEmpty()
+        {
+            .buildAdjacency()
+        }
+
         .buildSeams()
         .buildCandidates()
         .buildKeys(limit)

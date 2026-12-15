@@ -340,3 +340,32 @@ func parses(bytes: [..] const u8)->bool
     discard catch damaged.unpackChunks() into failure
     Swag.require(failure.value() is Errors.InvalidFormatError)
 }
+
+// Different resources share a compression batch. Repeated finishes must
+// preserve the chunk order and raw bytes, including an empty resource.
+#test
+{
+    var writer = Streaming.Pack.Writer.create(7, 42)
+    for i in 12
+    {
+        let data = testBytes(131_075, cast(u32, i), i % 2 == 0)
+        let parts: [1] [..] const u8 = [data.toSlice()]
+        writer.add(BufferKind, Format.toString("part-%", i), parts)
+    }
+
+    writer.add(TextureKind, "empty", [])
+    let first = writer.finish()
+    let again = writer.finish()
+    Swag.require(first.toSlice() == again.toSlice())
+
+    let index = expect Streaming.Pack.Index.parse(first.toSlice())
+    var memory: Streaming.MemorySource
+    memory.add("pack", first.toSlice())
+    var source: Streaming.Pack.Source
+    source.open(index, "pack", ref memory)
+    for i in 12
+    {
+        let data = expect source.readResource(Format.toString("part-%", i))
+        Swag.require(data.toSlice() == testBytes(131_075, cast(u32, i), i % 2 == 0).toSlice())
+    }
+}

@@ -4,11 +4,11 @@
 The registry is pinned by tag and SHA-256. Without --registry, the script downloads `vk.xml`
 for the pinned tag from the KhronosGroup/Vulkan-Docs repository and checks its hash before use.
 
-    python3 tools/std/vulkan/generate-bindings.py [--registry vk.xml] [--output bin/std/modules/vulkan/src]
+    python3 tools/std/vulkan/generate-bindings.py [--registry vk.xml] [--output bin/std/modules/vulkan]
 
 The selection is the list of FEATURES and EXTENSIONS below. Each declaration is written to the
 file of the first selected feature that requires it: one file per core version
-(`vulkan.1.0.swg` ...), one per extension vendor (`vulkan.khr.swg`, `vulkan.ext.swg`). The
+(`src/vulkan.1.0.swg` ...), one per extension vendor (`vulkan.khr.swg`, `vulkan.ext.swg`). The
 dispatch tables go to `dispatch.swg`, and the C layout of every struct, as computed here, to the
 test file `tests/cases/functional/layout.swg`. Generated files carry a header naming the tag.
 """
@@ -821,7 +821,7 @@ class Generator:
         return EOL.join(out) + EOL
 
     def emit_layout(self, header):
-        out = [header, '#global if #command == Swag.CompilerCommand.Test', '#global private', '',
+        out = [header, '#global private', '',
                '// Sizes, alignments and field offsets follow the C rules of the 64-bit Vulkan ABI.']
         for file in self.files:
             for kind, name in self.files[file]:
@@ -851,7 +851,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument('--registry', help=f'local copy of vk.xml {REGISTRY_TAG}; downloaded when omitted')
     parser.add_argument('--output', type=Path,
-                        default=Path(__file__).resolve().parents[3] / 'bin/std/modules/vulkan/src')
+                        default=Path(__file__).resolve().parents[3] / 'bin/std/modules/vulkan')
     args = parser.parse_args()
 
     registry = Registry(load_registry(args.registry))

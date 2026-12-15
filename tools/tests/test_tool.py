@@ -59,7 +59,7 @@ class ToolTests(unittest.TestCase):
                 self.assertIn(str(self.root / 'bin/std'), self.stages[0].command)
 
     def test_golden_accept_needs_no_compiler_and_preserves_unrelated_files(self):
-        folder = self.root / 'bin/std/modules/fixture/src/tests/goldens'
+        folder = self.root / 'bin/std/modules/fixture/tests/goldens'
         folder.mkdir(parents=True)
         for path in (self.root / 'bin').glob('swc*'):
             path.unlink()
@@ -87,7 +87,7 @@ class ToolTests(unittest.TestCase):
             self.invoke(['goldens', 'unexpected'])
 
     def test_coverage_keeps_suite_configuration_and_failure_boundaries(self):
-        test = self.root / 'bin/apps/modules/scope/src/tests/cases/golden/menu with spaces.swg'
+        test = self.root / 'bin/apps/modules/scope/tests/cases/golden/menu with spaces.swg'
         test.parent.mkdir(parents=True)
         test.write_text('#[Swag.TestTag("golden")]\n#test {}\n')
         for suite, configuration, excludes_goldens in (
@@ -115,7 +115,7 @@ class ToolTests(unittest.TestCase):
             self.invoke(['coverage', '--suite', 'goldens', '--configuration', 'devmode'])
 
     def test_coverage_parity_discovers_render_tests(self):
-        case = self.root / 'bin/std/modules/pixel/src/tests/cases/integration/parity.ogl.swg'
+        case = self.root / 'bin/std/modules/pixel/tests/cases/integration/parity.ogl.swg'
         case.parent.mkdir(parents=True)
         case.write_text('#[Swag.TestTag("integration.renderer.opengl")]\n#test {}\n')
         self.invoke(['coverage', '--suite', 'parity'], windows=True)
@@ -158,7 +158,7 @@ class ToolTests(unittest.TestCase):
 
     def test_functional_pass_uses_same_suites_on_both_hosts(self):
         for workspace, tag in (('std', 'golden'), ('std', 'stress'), ('apps', 'golden'), ('reference', 'stress')):
-            path = self.root / f'bin/{workspace}/modules/fixture/src/tests/cases/{tag}.swg'
+            path = self.root / f'bin/{workspace}/modules/fixture/tests/cases/{tag}.swg'
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_text(f'#[Swag.TestTag("{tag}")]\n#test {{}}\n', encoding='utf-8')
         for windows in (False, True):
@@ -184,10 +184,11 @@ class ToolTests(unittest.TestCase):
     def test_tagged_passes_use_case_owners_and_keep_independent_stages(self):
         for workspace, case, tag in (('std', 'scene.swg', 'golden'), ('examples', 'example.swg', 'golden'),
                                      ('apps', 'large.swg', 'stress'), ('reference', 'stress.swg', 'stress')):
-            path = self.root / f'bin/{workspace}/modules/fixture/src/tests/cases/nested' / case
+            path = self.root / f'bin/{workspace}/modules/fixture/tests/cases/nested' / case
             path.parent.mkdir(parents=True)
             path.write_text(f'#[Swag.TestTag("{tag}")]\n#test {{}}\n', encoding='utf-8')
         prose = self.root / 'bin/reference/modules/fixture/src/guide.swg'
+        prose.parent.mkdir(parents=True)
         prose.write_text('#[Swag.TestTag("golden")]\n', encoding='utf-8')
 
         self.assertEqual(self.invoke(['tests', 'goldens', '--num-cores', '2'], windows=True), 0)
@@ -219,11 +220,11 @@ class ToolTests(unittest.TestCase):
             ('apps', 'vault', 'resident.win32.swg', 'integration.application.journey'),
         )
         for workspace, module, case, tag in fixtures:
-            path = self.root / f'bin/{workspace}/modules/{module}/src/tests/cases' / case
+            path = self.root / f'bin/{workspace}/modules/{module}/tests/cases' / case
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_text(f'#[Swag.TestTag("{tag}")]\n#test {{}}\n', encoding='utf-8')
-        guarded_case = self.root / 'bin/apps/modules/vault/src/tests/cases/mount.swg'
-        guarded_case.write_text('#global if #os == Swag.TargetOs.Linux and #command == Swag.CompilerCommand.Test\n'
+        guarded_case = self.root / 'bin/apps/modules/vault/tests/cases/mount.swg'
+        guarded_case.write_text('#global if #os == Swag.TargetOs.Linux\n'
                                 '#[Swag.TestTag("integration.filesystem.fuse")]\n#test {}\n', encoding='utf-8')
 
         for windows in (False, True):

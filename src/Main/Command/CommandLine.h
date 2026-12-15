@@ -119,6 +119,14 @@ inline bool isRunLikeCommand(const CommandKind command)
     return command == CommandKind::Run || command == CommandKind::Smoke;
 }
 
+// Reports whether a module's `tests` folder joins its sources. A test run compiles the cases with
+// the module; the source-only passes read them because the module owns them like any other file.
+// Every command that analyzes what the module ships leaves them out.
+inline bool commandReadsModuleTests(const CommandKind command)
+{
+    return command == CommandKind::Test || command == CommandKind::Format || command == CommandKind::Syntax;
+}
+
 inline bool hasRunArg(const std::vector<Utf8>& runArgs, const std::string_view value)
 {
     for (const Utf8& arg : runArgs)

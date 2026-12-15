@@ -125,7 +125,7 @@ products.
 
 ### platform.portability.013 — Paths have no target-independent lexical conformance suite
 
-- Evidence: `core/src/tests/cases/functional/filesystem/path.swg` already tests lexical Windows path behavior
+- Evidence: `core/tests/cases/functional/filesystem/path.swg` already tests lexical Windows path behavior
   without touching the filesystem.
 - Next: extend that coverage to independent target-policy tables for Windows and Unix: root forms,
   case policy, trailing separators, dot segments, invalid names, and normalization. A host must be

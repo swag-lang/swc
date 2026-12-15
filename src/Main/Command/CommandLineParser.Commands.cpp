@@ -69,7 +69,7 @@ void CommandLineParser::registerCommands()
 
     add(HelpOptionGroup::Input, "info new clean sema doc test build run smoke", "--workspace", "-w",
         &cmdLine_->workspacePath,
-        "Use modules/<name>/module.swg and modules/<name>/src in this workspace; new creates it when absent, info reports its folders, and compilation writes .output/.tmp; excludes --module, --module-file, --directory, and --file");
+        "Use modules/<name>/module.swg, modules/<name>/src and, for test, modules/<name>/tests in this workspace; new creates it when absent, info reports its folders, and compilation writes .output/.tmp; excludes --module, --module-file, --directory, and --file");
     add(HelpOptionGroup::Input, "info clean sema doc test build run smoke", "--workspace-module", "-m",
         &cmdLine_->workspaceModuleFilter,
         "With --workspace, select this module and its internal workspace dependencies; info reports its folders");

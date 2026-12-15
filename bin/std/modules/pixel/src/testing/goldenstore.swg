@@ -20,7 +20,7 @@ struct ImageGoldenOptions
 // drawing emits, not on the pixels it would produce: it needs no GPU and no window, and its
 // result is identical on every machine.
 //
-// Goldens live in 'src/tests/goldens', beside the categorized cases folder, one '.txt' file per name.
+// Goldens live in 'tests/goldens', beside the categorized cases folder, one '.txt' file per name.
 // 'name' may contain '/' to group goldens in sub-folders.
 //
 // Golden operations are supported only in Release, where their reference output is produced.
@@ -176,7 +176,7 @@ func assertRenderersAgree(cpu, gpu: *const Image, name: string, options: ImageGo
 
 // Compares owned pixels against the PNG golden named `name`.
 //
-// Goldens live under `src/tests/goldens/<name>.png`. A PNG golden is a CPU reference: only
+// Goldens live under `tests/goldens/<name>.png`. A PNG golden is a CPU reference: only
 // [[Pixel.RenderCpu]] produces the same pixels on every machine, so a golden is recorded,
 // compared and replaced from a CPU render and from nothing else. The comparison is exact.
 // A missing golden is created and passes, like [[Pixel.Testing.assertGolden]]. A mismatch writes
@@ -614,7 +614,7 @@ private
         Console.println("         run the test with 'swag.sandbox.corpus=<directory>' to record there")
     }
 
-    // Categorized test sources share the module's src/tests/goldens corpus.
+    // Categorized test sources share the module's tests/goldens corpus.
     func goldenPath(name, extension: string, loc: Swag.SourceCodeLocation)->String
     {
         var testRoot = Path.directoryName(loc.fileName)

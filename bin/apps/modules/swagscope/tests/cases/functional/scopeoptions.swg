@@ -1,0 +1,77 @@
+#global private
+
+using Core, Gui, Pixel
+
+// Local credentials can be replaced and removed without touching the checkout.
+#test
+{
+    let folder = Path.combine(Env.getSpecialDirectory(.Temp), Format.toString("scope-tmdb-options-%", Guid64.random()))
+    defer catch Directory.delete(folder, recurse: true)
+    let token = "aaa.bbb.cccccccccccccccc"
+    let key   = "0123456789abcdef0123456789abcdef"
+    Swag.require(validTMDBToken(token) and validTMDBKey(key))
+    expect saveTMDBCredentials(folder, token, key, false)
+    Swag.require(tmdbStoredCredential("tmdb.token", folder) == token)
+    Swag.require(tmdbStoredCredential("tmdb.key", folder) == key)
+    expect saveTMDBCredentials(folder, "", "", true)
+    Swag.require(tmdbStoredCredential("tmdb.token", folder).isEmpty())
+    Swag.require(tmdbStoredCredential("tmdb.key", folder).isEmpty())
+}
+
+private func optionsGrid(wnd: *Wnd)->maybe *PropertiesCtrl
+{
+    if wnd is PropertiesCtrl as grid
+    {
+        return grid
+    }
+
+    for child in wnd.children
+    {
+        if let grid = optionsGrid(child)
+        {
+            return grid
+        }
+    }
+
+    return null
+}
+
+private func optionsGroup(grid: *PropertiesCtrl, name: string)->*PropertiesItem
+{
+    for it in grid.properties.items
+    {
+        let item = unwrap it
+        if item.flags.has(.Group) and item.typeValue.name == name
+        {
+            return item
+        }
+    }
+
+    Swag.require(false, name)
+    unreachable
+}
+
+// The options page opens its groups as the reader left them, and the window keeps that state
+// with its settings.
+#test
+{
+    var host: Testing.HeadlessHost
+    host.setup(1100, 860)
+    registerAppStrings(ref host.app.resources)
+    let window = ViewerWindow.create(ref host.surfaceWnd, createViewerPluginRegistry())
+    var media  = ScopeMediaOptions{onlineMovies: true, onlineMusic: true,
+                                   movieDetection: Viewers.Film.MovieDetectionSettings.defaults()}
+
+    var dialog  = window.createGeneralOptionsDialog(ref media)
+    var grid    = unwrap optionsGrid(dialog)
+    let shadows = optionsGroup(grid, "shadows")
+    Swag.require(shadows.flags.has(.Expanded))
+    grid.properties.setItemExpanded(shadows, false)
+    Swag.require(window.optionGroups.contains("-"))
+    dialog.surface?.destroy()
+
+    dialog = window.createGeneralOptionsDialog(ref media)
+    grid   = unwrap optionsGrid(dialog)
+    Swag.require(not optionsGroup(grid, "shadows").flags.has(.Expanded))
+    dialog.surface?.destroy()
+}

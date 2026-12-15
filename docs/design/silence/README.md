@@ -602,10 +602,10 @@ its failure tone; the status words remain in body ink. Both follow the current p
 ## Property grid
 
 Swag Capture shows the four layouts in its options dialog.
-[List](../../../bin/apps/modules/swagcapture/src/tests/goldens/options.capture.encre.png)
-· [Grid](../../../bin/apps/modules/swagcapture/src/tests/goldens/options.grid.editor.paper.png)
-· [Condensed](../../../bin/apps/modules/swagcapture/src/tests/goldens/options.condensed.capture.encre.png)
-· [Panel](../../../bin/apps/modules/swagcapture/src/tests/goldens/options.panel.recording.paper.png)
+[List](../../../bin/apps/modules/swagcapture/tests/goldens/options.capture.encre.png)
+· [Grid](../../../bin/apps/modules/swagcapture/tests/goldens/options.grid.editor.paper.png)
+· [Condensed](../../../bin/apps/modules/swagcapture/tests/goldens/options.condensed.capture.encre.png)
+· [Panel](../../../bin/apps/modules/swagcapture/tests/goldens/options.panel.recording.paper.png)
 
 ![Search, sections, states](imgs/gui.properties.ctrl.paper.png)
 
@@ -635,10 +635,10 @@ flag's own row goes; switched off, the header says "Off" on the right and its fi
 while they stay editable. A folded group says on the right how many settings it holds, or how
 many of them changed, and the Arc dot of a change it hides sits on its header. Space on a header
 with a switch turns the group on or off, and its context menu folds and switches it.
-[List](../../../bin/std/modules/gui/src/tests/goldens/properties.groups.list.open.ink.png)
-· [Grid](../../../bin/std/modules/gui/src/tests/goldens/properties.groups.grid.open.paper.png)
-· [Condensed](../../../bin/std/modules/gui/src/tests/goldens/properties.groups.condensed.folded.paper.png)
-· [Panel](../../../bin/std/modules/gui/src/tests/goldens/properties.groups.panel.folded.ink.png)
+[List](../../../bin/std/modules/gui/tests/goldens/properties.groups.list.open.ink.png)
+· [Grid](../../../bin/std/modules/gui/tests/goldens/properties.groups.grid.open.paper.png)
+· [Condensed](../../../bin/std/modules/gui/tests/goldens/properties.groups.condensed.folded.paper.png)
+· [Panel](../../../bin/std/modules/gui/tests/goldens/properties.groups.panel.folded.ink.png)
 
 ## Dialogs
 
@@ -780,7 +780,7 @@ the screen to its work.
 ![Photos](imgs/scope.explorer.photos.png)
 
 The Scope pictures of this section and of the home and archive below are generated: the real window
-renders them from `golden/charter.swg` in `bin/apps/modules/swagscope/src/tests/cases/golden/`
+renders them from `golden/charter.swg` in `bin/apps/modules/swagscope/tests/cases/golden/`
 (generated gradient pictures and tiny generated files, 1280 x 800, one palette per scenario), and
 `tools/design/refresh-charter-images.py` copies the golden images here. They show the folder as the window draws it
 (path as a breadcrumb, View button, one foot line), not a mock-up.

@@ -1656,7 +1656,7 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   the compute traversal passed the test with the same cameras and lights. A masked candidate
   uses the same alpha test in both traversals.
 - Open: hardware ray queries on Windows, Intel Arc Graphics driver 32.0.101.8860, Release
-  (2026-12-12). The one-triangle ray query in `src/tests/cases/integration/lighting.swg` read back
+  (2026-12-12). The one-triangle ray query in `tests/cases/integration/lighting.swg` read back
   zeros for both the known hit and the known miss. The control shader that wrote a constant to the
   same output returned that constant. The failure reproduced with validation disabled and with the
   builds submitted and completed before dispatch. In `tracedreflections.swg`, a metal floor showed
@@ -3289,7 +3289,7 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   deferred destruction, and batches drawn with no frame. A stress test fills a batch of 4
   million lines with 8 writers: the frame that uploads it takes 81 ms on the recording device,
   the next ones 0.4 ms and 250 KB of indirect arguments.
-- Evidence: the retained batch integration in `src/tests/cases/integration/debug.swg` can exhaust
+- Evidence: the retained batch integration in `tests/cases/integration/debug.swg` can exhaust
   a 16-entry Vulkan buffer table with one visible batch. Compare the descriptor lifetimes of the
   batch's persistent storage with the allocations made for its frame slots.
 - Decision: blocks are culled on the GPU. Each block keeps, as it is written, the box around the

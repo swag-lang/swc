@@ -1,0 +1,269 @@
+#global private
+
+using Core, Core.Math
+
+// Returns how many live passes of the last frame of `renderer` are named `name`.
+func tracedPasses(renderer: *const Renderer, name: string)->u32
+{
+    var result = 0_u32
+    for pass in renderer.graph.passes where pass.live and pass.name == name
+    {
+        result += 1
+    }
+
+    return result
+}
+
+// Uploads a scene of one unit cube to `renderer` and renders `frames` frames of it on the
+// recording device into a 32 by 24 target.
+func renderTracedCube(device: *RecordingDevice, renderer: *Renderer, frames: u32, mirrorLast: bool = false)
+{
+    let gpu:       IDevice = device
+    var scene:     Scene
+    var primitive: Primitive
+    for corner in 8
+    {
+        primitive.positions.add({(corner & 1) ? 0.5 : -0.5, (corner & 2) ? 0.5 : -0.5, (corner & 4) ? 0.5 : -0.5})
+    }
+
+    let faces: [36] u32 = [0, 2, 3, 0, 3, 1, 4, 5, 7, 4, 7, 6, 0, 1, 5, 0, 5, 4,
+                           2, 6, 7, 2, 7, 3, 0, 4, 6, 0, 6, 2, 1, 3, 7, 1, 7, 5]
+    primitive.indices.add(faces)
+    var mesh: Mesh
+    mesh.primitives.add(#move primitive)
+    scene.meshes.add(#move mesh)
+    scene.materials.add(Material{baseColor: {0.8, 0.8, 0.8, 1}, roughness: 0.3})
+    scene.nodes.add(Node{mesh: 0})
+    scene.roots.add(0)
+
+    expect renderer.upload(ref scene)
+    var world: RenderWorld
+    world.extract(ref scene)
+    var camera: OrbitCamera
+    camera.fit(scene.bounds())
+    let target = expect gpu.createTarget({width: 32, height: 24})
+    defer gpu.destroyTarget(target)
+    for frame in frames
+    {
+        if mirrorLast and frame + 1 == frames
+        {
+            scene.nodes[0].scale = {-1, 1, 1}
+            world.refresh(ref scene, [0_u32])
+        }
+
+        expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
+    }
+}
+
+// With the screen-space lighting, the first frame already traces the reflections: the top level
+// of the traced scene is built, then the trace, resolve, shared temporal denoiser and composition
+// run after the screen-space passes and before the forward pass, with one history more. The
+// recording device checks the state of every resource each pass reads or writes.
+#test
+{
+    var device: RecordingDevice
+    let gpu:    IDevice = ref device
+    var renderer        = expect Renderer.create(gpu)
+    renderer.settings.screenSpace.enabled       = true
+    renderer.settings.tracedReflections.enabled = true
+    renderTracedCube(ref device, ref renderer, 1)
+
+    Swag.require(tracedPasses(ref renderer, "ray scene top") == 1)
+    Swag.require(tracedPasses(ref renderer, "traced reflection trace") == 1)
+    Swag.require(tracedPasses(ref renderer, "traced reflection resolve") == 1)
+    Swag.require(tracedPasses(ref renderer, "traced reflections") == 1)
+    Swag.require(tracedPasses(ref renderer, "reflection trace") == 0)
+    Swag.require(renderer.graph.historyCount() == 6)
+
+    var order: Array!{string}
+    for pass in renderer.graph.passes where pass.live
+    {
+        order.add(pass.name)
+    }
+
+    func indexOf(names: Array!{string}, name: string)->u64
+    {
+        for item, i in names where item == name
+        {
+            return i
+        }
+
+        return Swag.U64.Max
+    }
+
+    Swag.require(indexOf(order, "ambient occlusion history") < indexOf(order, "traced reflection trace"))
+    Swag.require(indexOf(order, "traced reflection trace") < indexOf(order, "traced reflection resolve"))
+    Swag.require(indexOf(order, "traced reflection resolve") < indexOf(order, "traced reflections"))
+    Swag.require(indexOf(order, "traced reflections") < indexOf(order, "traced reflection composition"))
+    Swag.require(indexOf(order, "traced reflection composition") < indexOf(order, "forward"))
+
+    renderTracedCube(ref device, ref renderer, 2)
+    Swag.require(tracedPasses(ref renderer, "ray scene top") == 0, "the static cube reuses its top level")
+    Swag.require(tracedPasses(ref renderer, "reflections") == 1)
+    Swag.require(tracedPasses(ref renderer, "traced reflections") == 1)
+    Swag.require(tracedPasses(ref renderer, "traced reflection composition") == 1)
+    Swag.require(renderer.graph.historyCount() == 8)
+
+    // Mirroring the cube preserves its box but changes its transform.
+    renderTracedCube(ref device, ref renderer, 2, true)
+    Swag.require(tracedPasses(ref renderer, "ray scene top") == 1, "an instance transform invalidates the top level")
+    Swag.require(renderer.rayScene.ordered[0].toWorld[0].x == -1)
+}
+
+// An abandoned graph must not consume pending builds. The next graph builds both levels,
+// and a third graph can import the top level without adding any passes.
+#test
+{
+    var device: RecordingDevice
+    let gpu:    IDevice = ref device
+    var renderer        = expect Renderer.create(gpu)
+    renderer.settings.screenSpace.enabled       = true
+    renderer.settings.tracedReflections.enabled = true
+    renderTracedCube(ref device, ref renderer, 1)
+
+    var structures: RayTracingScene
+    defer structures.release(gpu)
+    expect structures.build(gpu, ref renderer.rayScene)
+    var graph: RenderGraph
+    defer graph.release(gpu)
+    var recorders: Array!{IRenderPass}
+    let before = device.builds
+    for attempt in 3
+    {
+        graph.begin()
+        recorders.clear()
+        expect structures.prepareFrame(gpu, ref renderer.rayScene)
+        let top = structures.declare(ref graph, ref recorders)
+        Swag.require(top.isValid() and graph.accelerationStructure(top).id == structures.top.id)
+        Swag.require(recorders.count == (attempt < 2 ? 2 : 0))
+        if attempt == 0
+        {
+            continue
+        }
+
+        expect graph.execute(gpu, recorders.toSlice())
+        structures.submitted()
+        Swag.require(device.builds == before + 2)
+    }
+}
+
+// Probe and reflection updates share the persistent radiance cache with graph-ordered writes.
+#test
+{
+    var device: RecordingDevice
+    let gpu:    IDevice = ref device
+    var renderer        = expect Renderer.create(gpu)
+    renderer.settings.screenSpace.enabled        = true
+    renderer.settings.tracedReflections.enabled  = true
+    renderer.settings.globalIllumination.enabled = true
+    renderer.settings.globalIllumination.useRadianceCache = true
+    renderTracedCube(ref device, ref renderer, 1)
+
+    var cacheWriters: Array!{string}
+    for pass in renderer.graph.passes where pass.live
+    {
+        for access in renderer.graph.accesses[pass.firstAccess until pass.firstAccess + pass.accessCount]
+        {
+            if access.usage == .StorageWrite and renderer.graph.resources[access.resource].name == "probe radiance cache"
+            {
+                cacheWriters.add(pass.name)
+            }
+        }
+    }
+
+    Swag.require(cacheWriters.contains("probe radiance cache"))
+    Swag.require(cacheWriters.contains("traced reflection trace"))
+
+    var cacheOrdered = false
+    let cacheBuffer  = renderer.globalIllumination.cache.buffer
+    for pass, i in renderer.graph.passes where pass.live and pass.name == "traced reflection trace"
+    {
+        for barrier in renderer.graph.barriersBefore({cast(u32, i + 1)}) where barrier.resource == .Buffer and barrier.buffer.id == cacheBuffer.id
+        {
+            cacheOrdered = barrier.before == .ShaderWrite and barrier.after == .ShaderWrite
+        }
+    }
+
+    Swag.require(cacheOrdered, "the graph orders probe and reflection writes to the cache")
+}
+
+// Global illumination still builds and traces the software BVH when ray queries are unavailable.
+#test
+{
+    var device: RecordingDevice
+    device.featureSet.rayQuery = false
+    let gpu: IDevice = ref device
+    var renderer     = expect Renderer.create(gpu)
+    renderer.settings.screenSpace.enabled        = false
+    renderer.settings.globalIllumination.enabled = true
+    renderer.settings.globalIllumination.useRadianceCache = true
+    renderTracedCube(ref device, ref renderer, 1)
+
+    Swag.require(renderer.globalIllumination.active)
+    Swag.require(tracedPasses(ref renderer, "probe trace") == 1)
+    Swag.require(tracedPasses(ref renderer, "probe radiance cache") == 1)
+    Swag.require(not renderer.rayStructures.isBuilt())
+}
+
+// At half resolution the traced reflections share the screen-space passes' guide of their rays;
+// at full resolution, which no screen-space signal uses by default, the full-resolution guide is
+// declared for them, after the trace and before the resolve.
+#test
+{
+    for variant in 2
+    {
+        var device: RecordingDevice
+        let gpu:    IDevice = ref device
+        var renderer        = expect Renderer.create(gpu)
+        renderer.settings.screenSpace.enabled          = true
+        renderer.settings.tracedReflections.enabled    = true
+        renderer.settings.tracedReflections.resolution = variant == 1 ? .Full : .Half
+        renderTracedCube(ref device, ref renderer, 2)
+        Swag.require(tracedPasses(ref renderer, "signal guide") == variant)
+        Swag.require(tracedPasses(ref renderer, "traced reflection resolve") == 1)
+        if variant == 1
+        {
+            var trace, guide, resolve: u64
+            for pass, i in renderer.graph.passes where pass.live
+            {
+                if pass.name == "traced reflection trace"
+                {
+                    trace = i
+                }
+                else if pass.name == "signal guide"
+                {
+                    guide = i
+                }
+                else if pass.name == "traced reflection resolve"
+                {
+                    resolve = i
+                }
+            }
+
+            Swag.require(trace < guide and guide < resolve)
+        }
+    }
+}
+
+// The reflections are not traced without the setting, without the screen-space lighting whose
+// G-buffer they read, or on a device without ray queries: the frame keeps the passes it had.
+#test
+{
+    for variant in 3
+    {
+        var device: RecordingDevice
+        if variant == 2
+        {
+            device.featureSet.rayQuery = false
+        }
+
+        let gpu: IDevice = ref device
+        var renderer     = expect Renderer.create(gpu)
+        renderer.settings.screenSpace.enabled       = variant != 1
+        renderer.settings.tracedReflections.enabled = variant != 0
+        renderTracedCube(ref device, ref renderer, 2)
+        Swag.require(tracedPasses(ref renderer, "traced reflection trace") == 0)
+        Swag.require(tracedPasses(ref renderer, "traced reflections") == 0)
+        Swag.require(tracedPasses(ref renderer, "ray scene top") == 0)
+    }
+}

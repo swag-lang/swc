@@ -455,6 +455,68 @@ SWC_FILESYSTEM_TEST_BEGIN(Compiler_ModuleFilePreservesExplicitInputs)
 }
 SWC_TEST_END()
 
+// A module's 'tests' folder joins its sources only for the commands that read tests, and the
+// data folders inside it are never sources.
+SWC_FILESYSTEM_TEST_BEGIN(Compiler_ModuleDirectoryReadsTestsOnlyForTestCommands)
+{
+    NewCommandTestDirectory directory("ModuleDirectoryTests");
+    SWC_RESULT(CompilerTestFile::writeText(directory.path() / "module.swg", ""));
+    SWC_RESULT(CompilerTestFile::writeText(directory.path() / "src" / "main.swg", "const Shipped = 1\n"));
+    SWC_RESULT(CompilerTestFile::writeText(directory.path() / "tests" / "cases" / "case.swg", "#assert(Shipped == 1)\n"));
+    SWC_RESULT(CompilerTestFile::writeText(directory.path() / "tests" / "fixtures" / "swg" / "input.swg", "#assert(false)\n"));
+    SWC_RESULT(CompilerTestFile::writeText(directory.path() / "tests" / "goldens" / "probe.swg", "#assert(false)\n"));
+
+    const fs::path sourceDir = directory.path() / "src";
+    const fs::path testDir   = directory.path() / "tests";
+    for (const std::string_view commandName : {"sema", "build", "doc", "test", "format", "syntax"})
+    {
+        CommandLine command;
+        command.silent             = true;
+        command.devStopDiagnostics = false;
+        char              arg0[]   = "swc.dm";
+        std::string       arg1(commandName);
+        char              arg2[]     = "--module";
+        std::string       modulePath = directory.path().string();
+        char              arg4[]     = "--num-cores";
+        char              arg5[]     = "1";
+        char*             argv[]     = {arg0, arg1.data(), arg2, modulePath.data(), arg4, arg5};
+        CommandLineParser parser(const_cast<Global&>(ctx.global()), command);
+        SWC_RESULT(parser.parse(std::size(argv), argv));
+
+        const bool readsTests = commandName == "test" || commandName == "format" || commandName == "syntax";
+        bool       hasSources = false;
+        bool       hasTests   = false;
+        for (const fs::path& folder : command.directories)
+        {
+            hasSources |= FileSystem::pathEquals(folder, sourceDir);
+            hasTests |= FileSystem::pathEquals(folder, testDir);
+        }
+        if (!hasSources || hasTests != readsTests || command.directories.size() != (readsTests ? 2u : 1u))
+            return Result::Error;
+        if (commandName != "syntax")
+            continue;
+
+        // Parsing reads the whole module, which shows what the test folder contributes.
+        CompilerInstance compiler(ctx.global(), command);
+        if (compiler.run() != ExitCode::Success)
+            return Result::Error;
+        bool hasCase = false;
+        for (const SourceFile* file : compiler.files())
+        {
+            const fs::path relative = file->path().lexically_relative(testDir);
+            if (relative.empty() || *relative.begin() == "..")
+                continue;
+            if (FileSystem::pathEquals(file->path(), testDir / "cases" / "case.swg"))
+                hasCase = true;
+            else
+                return Result::Error;
+        }
+        if (!hasCase)
+            return Result::Error;
+    }
+}
+SWC_TEST_END()
+
 SWC_FILESYSTEM_TEST_BEGIN(Compiler_CleanModuleDoesNotRequireSetupFile)
 {
     NewCommandTestDirectory directory("CleanModuleWithoutSetup");

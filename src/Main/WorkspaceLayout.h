@@ -25,6 +25,55 @@ SWC_BEGIN_NAMESPACE();
 // immutable external dependencies, and a published copy is what ships.
 namespace WorkspaceLayout
 {
+    // A module directory holds its setup file, the sources it ships and the sources that only
+    // test it, side by side:
+    //
+    //   `<module>/module.swg`   the setup file.
+    //   `<module>/src`          the implementation. Every source below it is compiled by every
+    //                           command, and nothing else belongs there.
+    //   `<module>/tests`        the test cases and their helpers. They join the module's own
+    //                           compilation, so they see what the module keeps private, but only
+    //                           for the commands that read tests (`commandReadsModuleTests`).
+    //   `<module>/tests/fixtures`, `<module>/tests/goldens`
+    //                           the data those cases read and compare against. Never compiled,
+    //                           so a Swag source can be a fixture like any other file.
+    inline fs::path moduleSourceDirectory(const fs::path& moduleDir)
+    {
+        return (moduleDir / "src").lexically_normal();
+    }
+
+    inline fs::path moduleTestDirectory(const fs::path& moduleDir)
+    {
+        return (moduleDir / "tests").lexically_normal();
+    }
+
+    inline constexpr std::string_view MODULE_TEST_DATA_DIRECTORIES[] = {"fixtures", "goldens"};
+
+    // Whether 'folder' is the test root of a module: a `tests` folder beside a `module.swg`.
+    inline bool isModuleTestDirectory(const fs::path& folder)
+    {
+        fs::path normalized = folder.lexically_normal();
+        if (normalized.filename().empty())
+            normalized = normalized.parent_path();
+        if (normalized.filename() != "tests")
+            return false;
+
+        std::error_code ec;
+        return fs::is_regular_file(normalized.parent_path() / "module.swg", ec);
+    }
+
+    // Whether a folder directly below a module's test root holds test data rather than sources.
+    inline bool isModuleTestDataDirectoryName(const fs::path& name)
+    {
+        for (const std::string_view dataDir : MODULE_TEST_DATA_DIRECTORIES)
+        {
+            if (name == dataDir)
+                return true;
+        }
+
+        return false;
+    }
+
     // Artifacts a workspace build publishes, and the intermediate files it does not.
     inline fs::path workspaceOutputDirectory(const fs::path& workspacePath)
     {

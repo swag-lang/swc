@@ -29,3 +29,38 @@ using Core, Core.Math
         Swag.require(mesh.primitives[0].positions.isEmpty())
     }
 }
+
+// Build six levels near a far corner of the grid. Batching alone must preserve
+// every triangle, including those at the far edge of the final region.
+#[Swag.TestTag("stress")]
+#test
+{
+    var scene = texturedSquares(1, {})
+    var nodes: Array!{HlodCell}
+    for index in 4096
+    {
+        let x = Swag.S32.Max - 63 + cast(s32, index % 64)
+        let z = Swag.S32.Min + cast(s32, index / 64)
+        var leaf = HlodCell{WorldCell{x, z}}
+        leaf.placements.add(StreamCellPlacement{0, Matrix4x4.createIdentity()})
+        nodes.add(#move leaf)
+    }
+
+    for level in 6
+    {
+        var parents = expect scene.buildHlodLevel(nodes.toSlice(), 128, ratio: 1)
+        Swag.require(parents.count * 4 == nodes.count)
+        for ref node in parents
+        {
+            Swag.require(node.children.count == 4 and node.level == level + 1)
+        }
+
+        nodes = #move parents
+    }
+
+    Swag.require(nodes.count == 1 and scene.meshes.count == 1366)
+    let mesh = ref scene.meshes[nodes[0].placements[0].mesh]
+    Swag.require(mesh.primitives.count == 1 and mesh.primitives[0].triangleCount() == 8192)
+    let size = mesh.primitives[0].bounds().size()
+    Swag.require(size.x == 63 * 128 + 2 and size.z == 63 * 128)
+}

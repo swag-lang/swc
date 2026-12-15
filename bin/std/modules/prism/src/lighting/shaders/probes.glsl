@@ -281,8 +281,12 @@ vec3 probeCascadeIrradiance(uint cascade, vec3 position, vec3 normal, vec2 diffu
 
         // Only a receiver beyond the mean depth needs Chebyshev attenuation. Guard
         // zero variance and zero excess, which occur together at an unoccluded probe.
-        float excess = max(distance - moments.x, 0.0);
-        float variance = max(moments.y - moments.x * moments.x, 0.0);
+        float excess = max(distance * probeCascadeSpacing(cascade).y - moments.x, 0.0);
+        // At a beam edge the visibility filter mixes nearby hits with distant sky.
+        // Limit the standard deviation to 5% of a cell so this depth discontinuity
+        // cannot make a blocked receiver appear fully visible.
+        const float maxDeviation = 0.05;
+        float variance = clamp(moments.y - moments.x * moments.x, 0.0, maxDeviation * maxDeviation);
         float bound = excess > 0.0 ? variance / (variance + excess * excess) : 1.0;
         weight *= bound * bound * bound;
         // The visibility lobe can straddle the roof at a corner. Fade probes behind

@@ -11,7 +11,8 @@
 // place matches the depth the point had then, and when the frame is not a camera cut
 // (`cut.comp`), and rectified: clamped to the box of the current
 // neighborhood (per channel), or clipped toward its mean within a few deviations (in YCoCg for
-// colors), so that it cannot keep what the scene no longer shows. The blend then keeps most of the
+// colors), so that it cannot keep what the scene no longer shows; a color neighborhood lit by too few
+// texels to measure the noise of the signal leaves it as it is. The blend then keeps most of the
 // history, by the samples it has accumulated: a clipped color history keeps only the share of its
 // samples the clipping left, so that its lowered confidence persists over the next frames. Occlusion stores a bent normal and visibility. Color history stores radiance times
 // coverage, so a missed ray lowers coverage without darkening the light of the rays that hit.
@@ -43,7 +44,10 @@ PRISM_PUSH_CONSTANTS
 
 const uint HistoryValid = 1u;     // The previous image holds the last frame's result.
 const uint CutTested    = 2u;     // `cut` holds whether the frame is a camera cut, which drops the history.
-const float MaxHistoryLength = 32.0;
+// Most samples a history counts. A still view reaches it: its weight then falls below the steady
+// blend, so that the noise of the signal keeps averaging out instead of settling at the level a
+// fixed weight leaves.
+const float MaxHistoryLength = 64.0;
 
 // Converts a signal to the space where its neighborhood is measured, and back.
 vec4 toSpace(vec4 value)
@@ -188,6 +192,7 @@ void main()
     vec4  low  = vec4(1e30);
     vec4  high = vec4(-1e30);
     float momentTotal = 0.0;
+    float momentSquares = 0.0;
     ivec2 centerLocal = nearest - tileFirst;
     int centerIndex = centerLocal.y * tileWidth + centerLocal.x;
     float centerHitDistance = colors ? tileHitDistances[centerIndex] : 0.0;
@@ -236,6 +241,7 @@ void main()
             m1.a        += value.a * weight;
             m2          += value * value * moment;
             momentTotal += moment;
+            momentSquares += moment * moment;
             total       += weight;
             low          = min(low, value);
             high         = max(high, value);
@@ -295,7 +301,13 @@ void main()
                 history *= coverage / history.a;
             }
 #endif
-            if (colors && clipWeight > 0.0 && momentTotal > 0.05 && history.a > 1e-4)
+            // The deviation of a neighborhood whose light comes from one or two texels, as where
+            // most rays of a dim crevice miss, measures nothing of the noise of the signal: it is
+            // near zero, and would clip every history back to the noisy current light. Only a
+            // neighborhood of enough lit texels bounds the history.
+            float litTexels = momentTotal * momentTotal / max(momentSquares, 1e-12);
+            float bounded   = clipWeight * smoothstep(1.5, 4.0, litTexels);
+            if (colors && bounded > 0.0 && momentTotal > 0.05 && history.a > 1e-4)
             {
                 // Rectify the light without resetting the coverage estimate. An empty
                 // neighborhood is a set of misses, so its contribution decays by blending.
@@ -305,10 +317,10 @@ void main()
                 float worst = max(units.x, max(units.y, units.z));
                 if (worst > 1.0)
                 {
-                    history.rgb = mix(history.rgb, (mean.rgb + offsetToHistory / worst) * history.a, clipWeight);
+                    history.rgb = mix(history.rgb, (mean.rgb + offsetToHistory / worst) * history.a, bounded);
                     // The confidence of a clipped history persists: it keeps only the share
                     // of its samples the clipping left, and the next frames follow the signal.
-                    persistence = mix(1.0, 1.0 / worst, clipWeight);
+                    persistence = mix(1.0, 1.0 / worst, bounded);
                 }
             }
             else if (!colors)
@@ -334,7 +346,8 @@ void main()
             motionBlend = min(motionBlend, max(coverageChange, 0.0));
 #endif
             historyLength = min(previousLength * persistence + 1.0, MaxHistoryLength);
-            alpha  = clamp(max(max(pc.blend, 1.0 / (historyLength * confidence)), motionBlend), 0.0, 1.0);
+            float steady = mix(1.0 / MaxHistoryLength, pc.blend, smoothstep(0.0, 1.0, speed));
+            alpha  = clamp(max(max(steady, 1.0 / (historyLength * confidence)), motionBlend), 0.0, 1.0);
             result = mix(history, current, alpha);
         }
     }

@@ -442,3 +442,37 @@ func renderFrames(device: *RecordingDevice, renderer: *Renderer, scene: *const S
     Swag.require(list != Swag.U64.Max and count == events and escaped == 2)
     gpu.destroyTarget(display)
 }
+
+// With overlapping frames, a job belongs to the frame open when it begins: the preparation of the
+// next frame, begun before the frame ends, counts in it whether it has ended or not, and the next
+// frame counts only the jobs begun after. Frames that together begin more jobs than a frame keeps
+// reuse the records of the frames before, each frame keeping all of its own.
+#test
+{
+    var now:    u64
+    var device: RecordingDevice
+    device.featureSet.timestamps = false
+    let gpu: IDevice = ref device
+    var profiler     = FrameProfiler.create(func|ref now|()->u64 => now)
+    defer profiler.release(gpu)
+
+    for frame in 5
+    {
+        // The frame records most of the jobs a frame keeps, then the next frame begins to prepare.
+        for FrameProfiler.MaxJobs - 2
+        {
+            profiler.endJob(profiler.beginJob("record"))
+        }
+
+        let next = profiler.beginJob("next")
+        now += Millisecond
+        profiler.beginFrame(gpu, 0)
+        profiler.endFrame(gpu, [])
+        profiler.endJob(next)
+
+        let stats = profiler.frameStats()
+        Swag.require(stats.jobs.count == FrameProfiler.MaxJobs - 1 and stats.droppedJobs == 0)
+        Swag.require(stats.jobs[stats.jobs.count - 1].name == "next" and stats.jobMs("next") == 1)
+        Swag.require(stats.jobs[0].name == "record" and stats.frameIndex == cast(u64, frame))
+    }
+}

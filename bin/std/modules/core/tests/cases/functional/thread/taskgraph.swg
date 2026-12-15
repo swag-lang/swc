@@ -249,6 +249,45 @@ struct JobFailure
     Swag.require(ran)
 }
 
+// A thread can wait for one job, running the caller jobs before it, while the rest of the graph
+// goes on, and wait for the whole graph later.
+#test
+{
+    let callerId = Env.Process.currentThreadId()
+    var graph: Threading.TaskGraph
+    var release:  AtomicFlag
+    var prepared = 0_u32
+    var finished = false
+    let first    = graph.addCaller(func|callerId, ref prepared|(_)
+    {
+        Swag.require(Env.Process.currentThreadId() == callerId)
+        prepared += 1
+    })
+    let gate = graph.addCaller(func|callerId, ref prepared|(_)
+    {
+        Swag.require(Env.Process.currentThreadId() == callerId)
+        prepared += 1
+    })
+    let tail = graph.add(func|ref release, ref finished|(_)
+    {
+        while not release.isRaised()
+        {
+            Threading.Thread.yield()
+        }
+
+        finished = true
+    })
+    graph.precede(first, gate)
+    graph.precede(gate, tail)
+
+    graph.start()
+    graph.waitFor(gate)
+    Swag.require(prepared == 2 and not graph.isDone())
+    discard release.raise()
+    expect graph.join()
+    Swag.require(finished)
+}
+
 // Cancelling skips pending caller work, and reset opens a new build.
 #test
 {

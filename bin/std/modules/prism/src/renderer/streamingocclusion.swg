@@ -34,7 +34,7 @@ struct StreamingDepthSnapshot
     view:          Matrix4x4
     projection:    Matrix4x4
     focal:         Vector2
-    world:         maybe *const RenderWorld
+    worldLog:      u64     // Change log of the world drawn, which the mirrors of one source share.
     worldRevision: u64
     epoch:         u64
     serial:        u64
@@ -127,7 +127,7 @@ impl StreamingOcclusion
             let layout = StreamingDepthLayout.of(frame.width, frame.height)
             try slot.prepare(device, layout.bytes())
             let focal = Vector2{frame.projection.m[0, 0], frame.projection.m[1, 1]}
-            slot.snapshot = {layout, camera, frame.view, frame.viewProjection, focal, world, world.depthRevision, .epoch, .serial}
+            slot.snapshot = {layout, camera, frame.view, frame.viewProjection, focal, world.changeOrigin, world.depthRevision, .epoch, .serial}
             return slot
         }
 
@@ -179,7 +179,7 @@ impl StreamingOcclusion
         }
 
         .usable = .depths.count != 0 and
-                  .snapshot.world == world and
+                  .snapshot.worldLog == world.changeOrigin and
                   .snapshot.worldRevision == world.depthRevision and
                   .snapshot.layout.width == frame.width and
                   .snapshot.layout.height == frame.height and

@@ -5,7 +5,7 @@ using Core
 // Names a job measured by a [[Prism.FrameProfiler]]; the zero value names none.
 struct ProfileJob
 {
-    index: u32     // One more than the record of the job in its frame.
+    index: u64     // One more than the serial of the job among every job the profiler measured.
 }
 
 impl ProfileJob
@@ -48,8 +48,9 @@ struct FrameProfiler
 {
     enabled:     bool = true
     clock:       maybe func||()->u64        // Replaces the monotonic clock, for tests.
-    records:     Array!{ProfileRecord}      // Jobs of the open frame, with a fixed capacity.
-    recordCount: Swag.AtomicValue!{u32}     // Jobs begun in the open frame, dropped ones included.
+    records:     Array!{ProfileRecord}      // Jobs of the open frame and of the one before, a ring of fixed capacity.
+    recordCount: Swag.AtomicValue!{u64}     // Jobs begun so far, dropped ones included.
+    frameFirst:  u64                        // Serial of the first job of the open frame; read and written atomically.
     frameStart:  u64                        // Clock at the start of the open frame.
     frames:      u64                        // Frames ended.
     passNames:   Array!{string}             // Timed passes of the open frame, borrowed until it ends.
@@ -75,8 +76,9 @@ private struct CpuJobInterval
 // A job of the open frame, written by the thread that runs it.
 internal struct ProfileRecord
 {
+    serial: u64      // One more than the serial of the job, stored last and read atomically.
     name:   string = ""
-    parent: u32      // One more than the record of the job it belongs to.
+    parent: u64      // One more than the serial of the job it belongs to.
     waits:  bool     // Whether the job waits rather than works.
     thread: u64
     start:  u64
@@ -132,6 +134,10 @@ impl FrameProfiler
     // Jobs one frame records; the jobs begun past it are counted in [[Prism.FrameStats.droppedJobs]].
     const MaxJobs = 512_u32
 
+    // Records the ring keeps: the jobs of the open frame, and those of the frame before that may
+    // still end.
+    private const RecordCapacity = MaxJobs * 2
+
     // Frames the recent statistics summarize.
     const HistoryFrames = 120_u32
 
@@ -140,7 +146,7 @@ impl FrameProfiler
     {
         var result: #returntype
         result.clock = clock
-        result.records.resize(MaxJobs)
+        result.records.resize(RecordCapacity)
         result.frameStart = result.now()
         for measure in [ProfileMeasure.Frame, .Cpu, .Gpu, .CriticalPath]
         {
@@ -226,6 +232,10 @@ impl FrameProfiler
     // spawned it; a job without one is a frame job. `name` is borrowed until the frame ends. The
     // returned mark names nothing when profiling is off or the frame already holds
     // [[Prism.FrameProfiler.MaxJobs]] jobs.
+    //
+    // A job belongs to the frame open when it begins. When frames overlap, as the frames of a
+    // [[Prism.View]] do, the jobs that prepare the next frame before the current one ends count
+    // in the current one, and the jobs that end after it are measured up to its end.
     mtd beginJob(name: string, parent: ProfileJob = {})->ProfileJob => .begin(name, parent, false)
 
     // Starts measuring a job that waits, for the GPU or another thread, rather than works.
@@ -242,7 +252,7 @@ impl FrameProfiler
     {
         if job.index
         {
-            .records[job.index - 1].end = .now()
+            .records[(job.index - 1) % RecordCapacity].end = .now()
         }
     }
 
@@ -261,18 +271,21 @@ private impl FrameProfiler
     // Records the start of a job of the open frame.
     mtd begin(name: string, parent: ProfileJob, waits: bool)->ProfileJob
     {
-        if not .enabled
+        // A profiler not made by `create` has no records, and measures nothing.
+        if not .enabled or .records.isEmpty()
         {
             return {}
         }
 
+        let first = Swag.atomicLoad(ref .frameFirst)
         let index = .recordCount.add(1)
-        if index >= .records.count
+        if index - first >= MaxJobs
         {
             return {}
         }
 
-        with ref .records[index]
+        let record = ref .records[index % RecordCapacity]
+        with record
         {
             .name   = name
             .parent = parent.index
@@ -282,6 +295,7 @@ private impl FrameProfiler
             .start  = me.now()
         }
 
+        Swag.atomicStore(ref record.serial, index + 1)
         return {index + 1}
     }
 }
@@ -398,6 +412,7 @@ internal impl FrameProfiler
         }
 
         let end   = .now()
+        let begun = .recordCount.load()
         let timed = .slot != Swag.U32.Max and .passNames.count != 0
         var stats = ref .building
         if timed
@@ -415,7 +430,7 @@ internal impl FrameProfiler
         stats.gpuStart   = {}
         stats.gpuMs      = 0
         stats.passesMs   = 0
-        .fillJobs(stats, end)
+        .fillJobs(stats, begun, end)
 
         if timed
         {
@@ -435,7 +450,7 @@ internal impl FrameProfiler
 
         .frames     += 1
         .frameStart = end
-        .recordCount.store(0)
+        Swag.atomicStore(ref .frameFirst, begun)
         .slot = Swag.U32.Max
         .passNames.clear()
         .passQueues.clear()
@@ -450,7 +465,7 @@ internal impl FrameProfiler
     // Forgets the jobs and passes of a frame that failed before it ended; they count in no frame.
     mtd abandonFrame()
     {
-        .recordCount.store(0)
+        Swag.atomicStore(ref .frameFirst, .recordCount.load())
         .slot = Swag.U32.Max
         .passNames.clear()
         .passQueues.clear()
@@ -587,13 +602,13 @@ internal impl FrameProfiler
         }
     }
 
-    // Copies the jobs of the open frame, ended at `end`, into `stats`, with the CPU totals and the
-    // critical path.
-    mtd fillJobs(stats: *FrameStats, end: u64)
+    // Copies the jobs of the open frame, the jobs begun before serial `begun`, ended at `end`,
+    // into `stats`, with the CPU totals and the critical path.
+    mtd fillJobs(stats: *FrameStats, begun, end: u64)
     {
-        let begun = .recordCount.load()
-        let count = Math.min(begun, cast(u32, .records.count))
-        stats.droppedJobs = begun - count
+        let base  = .frameFirst
+        let count = cast(u32, Math.min(begun - base, cast(u64, MaxJobs)))
+        stats.droppedJobs = cast(u32, begun - base - count)
 
         var first     = end
         var last      = .frameStart
@@ -603,9 +618,15 @@ internal impl FrameProfiler
         var workTime, waitTime: u64
         for index in count
         {
-            let record   = .records[index]
+            // A job counted but not yet written began as the frame ended: it takes no time.
+            var record = .records[(base + index) % RecordCapacity]
+            if Swag.atomicLoad(ref .records[(base + index) % RecordCapacity].serial) != base + index + 1
+            {
+                record = {start: end, end: end}
+            }
+
             let finish   = record.end ? record.end : end
-            let parent   = record.parent <= count ? record.parent : 0
+            let parent   = record.parent > base and record.parent - base <= count ? cast(u32, record.parent - base) : 0
             let duration = finish - Math.min(record.start, finish)
             let elapsed  = milliseconds(0, duration)
             first = Math.min(first, record.start)

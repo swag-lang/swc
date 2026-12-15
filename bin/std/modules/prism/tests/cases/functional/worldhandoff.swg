@@ -94,6 +94,60 @@ func requireMirror(mirror, source: *const RenderWorld)
     requireMirror(ref mirror, ref source)
 }
 
+// A mirror continues the change log of its source, and so does a mirror of that mirror: the
+// frame slots of a view, each fed by its own hand-off relaying the world a program hands over,
+// share that log. A renderer alternating between the slots then reads the slots changed since
+// the world it drew last, on whichever slot it reads them, instead of comparing every slot.
+#test
+{
+    var scene = rowScene(64)
+    var source, relayed: RenderWorld
+    source.extract(ref scene)
+    var handoff: WorldHandoff
+    var slots:   [2] RenderWorld
+    var relays:  [2] WorldHandoff
+
+    var device: RecordingDevice
+    let gpu:    IDevice = ref device
+    var renderer        = expect Renderer.create(gpu, {cook: {enabled: false}})
+    expect renderer.upload(ref scene)
+
+    let moved = source.instanceOf(5)
+    for frame in 6
+    {
+        if frame
+        {
+            source.setTransform(moved, Matrix4x4.createTranslation({0, cast(f32, frame), 0}))
+        }
+
+        Swag.require(handoff.publish(ref source))
+        discard handoff.receive(ref relayed)
+        let slot = frame % 2
+        Swag.require(relays[slot].publish(ref relayed))
+        discard relays[slot].receive(ref slots[slot])
+        let world = ref slots[slot]
+        requireMirror(world, ref source)
+        Swag.require(world.changeOrigin == source.changeOrigin and world.changeEnd == source.changeEnd)
+        Swag.require(world.placementRevision == source.placementRevision and world.depthRevision == source.depthRevision)
+
+        // Past the first frame, the draw table takes the moved slot alone, from either slot.
+        expect renderer.uploadDrawTable(world)
+        if frame
+        {
+            Swag.require(renderer.drawChanges.count != 0)
+            for changed in renderer.drawChanges
+            {
+                Swag.require(changed == moved.slot)
+            }
+        }
+
+        for index in world.slotCount()
+        {
+            requireMatrix(renderer.drawRecords[index].model, world.transforms[index], 0)
+        }
+    }
+}
+
 // What the thread that changes a world shares with the thread that renders its mirror.
 struct HandoffRun
 {

@@ -387,8 +387,9 @@ internal impl ShadowMaps
     }
 
     // Culls the views whose tiles need drawing. Its parent job completes after their casters
-    // have been joined in slot order.
-    mtd cull(world: *const RenderWorld, job: Threading.TaskJob, profiler: *FrameProfiler, parent: ProfileJob = {})
+    // have been joined in slot order. With active `casters`, the GPU culls the casters of the
+    // primitives it draws ([[ShadowCulling]]), and each view walks only the slots of `casters`.
+    mtd cull(world: *const RenderWorld, job: Threading.TaskJob, profiler: *FrameProfiler, parent: ProfileJob = {}, casters: ShadowCasterSlots = {})
     {
         let views      = .views.toSlice()[0 until .viewCount]
         var dirtyViews = 0_u64
@@ -405,6 +406,12 @@ internal impl ShadowMaps
         let mark          = profiler.beginJob("shadow culling", parent)
         let slots         = world.slotCount()
         let parallelSlots = 2 * RenderWorld.CullBatch
+        if casters.active
+        {
+            .cullSlots(world, casters, dirtyViews, job, profiler, mark)
+            return
+        }
+
         if slots >= parallelSlots
         {
             let workers = cast(u64, Swag.workerCount())
@@ -439,6 +446,36 @@ internal impl ShadowMaps
             {
                 view.items.clear()
                 world.cull(view.planes, 0, slots, ref view.items)
+            })
+            job.graph().precede(cull, join)
+        }
+    }
+
+    // Culls the slots of `casters` against each of the `dirtyViews` views whose tiles need
+    // drawing, one job a view when they are many.
+    private mtd cullSlots(world: *const RenderWorld, casters: ShadowCasterSlots, dirtyViews: u64, job: Threading.TaskJob, profiler: *FrameProfiler, mark: ProfileJob)
+    {
+        let views = .views.toSlice()[0 until .viewCount]
+        if casters.slots.count * dirtyViews < 2 * RenderWorld.CullBatch
+        {
+            for ref view in views where not view.retained
+            {
+                view.items.clear()
+                world.cullSlots(view.planes, casters.slots, casters.primitives, ref view.items)
+            }
+
+            profiler.endJob(mark)
+            return
+        }
+
+        let join = job.spawn(func|profiler, mark|(_) { profiler.endJob(mark) })
+        for index in views.count where not views[index].retained
+        {
+            let view = ref views[index]
+            let cull = job.spawn(func|view, world, casters|(_)
+            {
+                view.items.clear()
+                world.cullSlots(view.planes, casters.slots, casters.primitives, ref view.items)
             })
             job.graph().precede(cull, join)
         }

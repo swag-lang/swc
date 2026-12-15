@@ -275,9 +275,34 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   not occlusion-culled. With MSAA, the second depth prepass resolves the depth again. A camera
   cut that the caller does not signal with `resetView` or `restart` stays correct but draws its
   first frame mostly in the second phase. Measure on Intel Arc and with the cluster hierarchy.
+- Outcome: with GPU culling, `RenderSettings.gpuShadowCulling` (on by default) culls the shadow
+  casters of the same primitives on the GPU, but for materials that filter light, which keep the
+  CPU thin-caster pass (`ShadowCulling`). One "shadow culling" compute pass (`instancecull.comp`,
+  phase `ShadowViews`) dispatches one row per shadow view drawn again this frame (cascades, spot
+  and point-light faces), tests every slot against that view's frustum planes exactly as
+  `ShadowMaps.cull` does (the cascade frusta already reach back to the casters), and fills
+  per-view lists of shared buckets (one per primitive; shadow pipelines ignore mirroring). Each
+  shadow pass draws its CPU casters, then one indirect draw per bucket. The CPU shadow culling
+  walks only the slots of deformed instances and of meshes with a primitive the GPU does not draw,
+  tracked from the change log and sorted by slot, so CPU-culled casters keep their order. A
+  functional test records the same shadow commands for 16 and 256 instances (one indirect draw per
+  view, no indexed draw); a lavapipe test compares, over three world steps (moves, mirroring
+  changes, removals, additions) in the forward and screen-space paths, the casters of every view
+  (CPU lists plus the read-back GPU lists) and the final images: identical, at least 6 views (4
+  cascades, a spot light, point-light faces). On lavapipe (4 cores shared with other agents, mean
+  of 6 frames, noisy), a grid of cubes under a sun, a spot and a point light (11 shadow views)
+  spent, without and with GPU culling: shadow culling job 0.21 / 0.003 ms and shadow draw
+  preparation ("light upload") 0.39 / 0.0007 ms with 4,096 cubes; 1.44 / 0.003 ms and
+  4.41 / 0.001 ms with 32,768 cubes (42,992 CPU casters). Writing the shadow culling input stays
+  under 0.01 ms in the "draw slots" job. The GPU time of the compute pass was not measured.
+- Next: the shadow lists hold an entry per eligible slot for every culled view, so the culled
+  buffer grows as instances times views (48 local views at 100,000 instances is 19 MB a frame
+  slot); compact the lists with a prefix pass if that matters. Shadow casters are not
+  occlusion-culled, `shadowTriangles` counts only CPU casters, and a frame whose draw table lacks
+  the culling records draws no GPU caster, as for the camera.
 - Next: bring the remaining draws to the GPU: LOD selection and crossfades, deformed instances,
-  streamed meshes and their residency demand, shadow views, and transparent meshes, whose order
-  would need a GPU sort. Visible lists fill in atomic order, not slot order, so coplanar
+  streamed meshes and their residency demand, LOD and cluster shadow casters, and transparent
+  meshes, whose order would need a GPU sort. Visible lists fill in atomic order, not slot order, so coplanar
   overlapping surfaces of one bucket can resolve differently from frame to frame. Triangle counts
   in frame statistics cover only the CPU draws when GPU culling is on.
 - Next: `RayScene.preparePlacements` still walks every slot when ray tracing is on. Store normal

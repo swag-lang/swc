@@ -493,3 +493,16 @@ focused suites passed 53 Prism, 18 Pixel and 51 Assets tests.
   per version, ABBA order). The two stages combined took 462.32 versus
   513.03 ms and improved in all eight four-run groups. Both hashes matched
   throughout. The unmodified stress runner also matched the pack hash.
+
+## Preparing triangles with distinct positions
+
+- Specialize the index filter, border counts and quadric accumulation
+  using the same position flag as reduction. Reserve the input index
+  count before filtering. A tetrahedron test checks invalid, degenerate
+  and incomplete triangles and a caller lock in both paths.
+- From grouped positions through initial quadrics, the wave mesh took
+  20.68 versus 24.21 ms. Keeping all positions but passing only the first
+  half and quarter of the triangles took 9.12 versus 10.65 ms and 5.05
+  versus 5.90 ms (12-run medians in ABBA order). The triangle, lock and
+  quadric fingerprints matched at all three sizes. The standard wave
+  test kept its classic, hierarchy and page pack fingerprints.

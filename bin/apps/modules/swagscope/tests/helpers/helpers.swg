@@ -503,6 +503,8 @@ func shipFrame(host: *Testing.HeadlessHost)
 // Builds the shipped frame at the test viewport, ready to open a document.
 func createFramedViewerWindow(host: *Testing.HeadlessHost, light: bool, width = 960, height = 600, fallbackFaces: [..] const (*TypeFace) = [])->*ViewerWindow
 {
+    // A new window opens models as a first run of Scope does, with the factory settings.
+    Viewers.Model.g_ModelMemory = {}
     host.setup(width, height)
     if fallbackFaces.count
     {

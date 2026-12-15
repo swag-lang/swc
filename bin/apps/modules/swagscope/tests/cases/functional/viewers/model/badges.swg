@@ -1,0 +1,107 @@
+#global private
+
+using Core, Gui
+using Viewers.Model
+
+// Waits until the render thread of `view` has presented `frames` images.
+private func waitForFrames(host: *Testing.HeadlessHost, window: *ViewerWindow, view: *ModelView, frames: u64)
+{
+    for 500
+    {
+        if view.framesShown >= frames
+        {
+            break
+        }
+
+        Threading.Thread.sleep(10_ms)
+        host.runFrames(1)
+    }
+
+    Swag.require(view.framesShown >= frames)
+    discard host.render(window)
+}
+
+// Returns a point of `view` where the HUD reports a target of `kind` named `key`.
+private func findHudTarget(view: *ModelView, kind: Prism.DebugDraw.HudTargetKind, key = "")->Math.Point
+{
+    let rect = view.clientRect()
+    for row in cast(u32, rect.height / 2)
+    {
+        for column in cast(u32, rect.width / 2)
+        {
+            let point  = Math.Point{column * 2_f32, row * 2_f32}
+            let target = view.hudTargetAt(point)
+            if target.kind == kind and target.key == key
+            {
+                return point
+            }
+        }
+    }
+
+    Swag.require(false, Format.toString("no HUD target % '%'", kind, key))
+    return {}
+}
+
+// Each way the picture differs from the factory settings is a badge over the model, which
+// names the setting that returns it. The settings the reader leaves are those the next model
+// opens with.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    var host: Testing.HeadlessHost
+    host.setup(640, 360)
+    g_ModelMemory = {}
+    defer g_ModelMemory = {}
+    var result = openTestViewer(viewerPlugin(), ref host.root, scopeTestFixturePath("glb/scene.glb"))
+    let view   = assume cast(*ModelView, result.view)
+    completeViewerBackgroundLoad(ref host, ref view.load)
+    view.collectBadges()
+    Swag.require(view.badges.isEmpty())
+
+    // The exposure does not change a neutral picture.
+    view.setSwitch(.Wireframe, true)
+    view.stepExposure(2)
+    view.setRenderView(.None, neutral: true)
+    view.collectBadges()
+    Swag.require(view.badges.count == 2)
+    Swag.require(view.badges[0].key == RestoreLighting and view.badges[1].key == "wireframe")
+    Swag.require(g_ModelMemory.settings.wireframeVisible and g_ModelMemory.settings.neutralLighting)
+
+    view.restore(RestoreLighting)
+    view.collectBadges()
+    Swag.require(view.badges.count == 2 and view.badges[1].key == RestoreExposure and view.badges[1].tone == .Setting)
+    view.restore("wireframe")
+    Swag.require(not view.settings.wireframeVisible and view.settings.exposureStops != 0)
+
+    view.setSwitch(.Normals, true)
+    view.restore(RestoreAll)
+    view.collectBadges()
+    Swag.require(view.badges.isEmpty())
+    Swag.require(g_ModelMemory.settings.exposureStops == 0 and not g_ModelMemory.settings.normalsVisible)
+}
+
+// The close marks and the link of the badges answer the pointer over the frame.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    var host: Testing.HeadlessHost
+    let window = openFramedViewerWindow(ref host, scopeTestFixturePath("glb/scene.glb"), false)
+    defer host.shutdown()
+    let view = assume cast(*ModelView, window.currentView)
+    waitForFrames(ref host, window, view, 1)
+    view.setSwitch(.Wireframe, true)
+    view.stepExposure(2)
+    waitForFrames(ref host, window, view, view.framesShown + 2)
+    let mark = findHudTarget(view, .Badge, "wireframe")
+    view.pointHud(mark)
+    Swag.require(view.hudHover.kind == .Badge)
+    Swag.require(view.clickHud(mark))
+    host.runFrames(1)
+    Swag.require(not view.settings.wireframeVisible and view.settings.exposureStops != 0)
+
+    view.setSwitch(.Normals, true)
+    waitForFrames(ref host, window, view, view.framesShown + 2)
+    Swag.require(view.clickHud(findHudTarget(view, .ResetBadges)))
+    host.runFrames(1)
+    Swag.require(view.settings.exposureStops == 0 and not view.settings.normalsVisible)
+}

@@ -39,12 +39,18 @@ VARYING(6) out vec2 texCoord3;
 VARYING(7) out vec4 vertexColor;
 #endif
 #ifdef PASS_GBUFFER
-// The model transform the previous frame drew each draw of the pass with, by position.
-PRISM_BUFFER(PreviousDraws) { mat4 models[]; } PRISM_BUFFER_INSTANCE(prismPreviousDraws);
-#define previousModel prismBuffer(prismPreviousDraws, prismFrame.previousDraws.x).models[prismPush.drawPosition]
+// The model transform the previous frame drew each instance with, by instance slot, as the draw
+// table is indexed: the draws of one primitive merge into one instanced draw.
+PRISM_BUFFER(PreviousTransforms) { mat4 models[]; } PRISM_BUFFER_INSTANCE(prismPreviousTransforms);
+#define previousModel prismBuffer(prismPreviousTransforms, prismFrame.previousTransforms.x).models[prismDrawInstance]
 
 VARYING(8) out vec4 currentClip;
 VARYING(9) out vec4 previousClip;
+#endif
+#ifdef PASS_VISIBILITY
+// The draw of the vertex as the visibility buffer names it: its position in the pass, past the
+// first instance of an instanced draw.
+layout(location = 14) flat out uint visibilityDraw;
 #endif
 
 void main()
@@ -103,6 +109,9 @@ void main()
     vertexColor = inColor;
 #endif
     gl_Position = viewProjection * world;
+#ifdef PASS_VISIBILITY
+    visibilityDraw = prismPush.visibilityDraw + uint(gl_InstanceIndex);
+#endif
 #ifdef PASS_GBUFFER
     currentClip  = unjitteredViewProjection * world;
     previousClip = previousViewProjection * (previousModel * vec4(previousPosition, 1.0));

@@ -122,6 +122,7 @@ struct VulkanDevice
     device:               VkDevice
     vkd:                  DeviceTable
     fragmentInt64Atomics: bool
+    primitiveIds:         bool     // The geometry shader feature, which lets fragment shaders read `gl_PrimitiveID`.
     limits:               VkPhysicalDeviceLimits
     memory:               VulkanMemory
     lastStreamingDenials: u64
@@ -585,6 +586,8 @@ internal impl VulkanDevice
         features.features.pipelineStatisticsQuery           = supported.pipelineStatisticsQuery
         .caps.pipelineStatistics                            = supported.pipelineStatisticsQuery != 0
         features.features.fragmentStoresAndAtomics          = supported.fragmentStoresAndAtomics
+        features.features.geometryShader                    = supported.geometryShader
+        .primitiveIds                                       = supported.geometryShader != 0
         features.features.shaderInt64                       = .fragmentInt64Atomics ? VK_TRUE : VK_FALSE
         features.features.vertexPipelineStoresAndAtomics    = supported.vertexPipelineStoresAndAtomics
         features.features.shaderStorageImageExtendedFormats = .storageImages ? VK_TRUE : VK_FALSE
@@ -817,6 +820,7 @@ internal impl VulkanDevice
             .compute               = true
             .storageBuffers        = true
             .fragmentInt64Atomics  = me.fragmentInt64Atomics
+            .primitiveIds          = me.primitiveIds
             .maxStorageBufferBytes = me.limits.maxStorageBufferRange
             .indirect              = true
             .timestamps            = me.queues[0].timestampMask != 0

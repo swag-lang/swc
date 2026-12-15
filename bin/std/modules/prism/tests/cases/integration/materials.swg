@@ -127,6 +127,24 @@ func whiteFurnace()->Pixel.Image
     let rough = expect drawn(gpu, ref renderer, ref metal)
     Swag.require(channelDistance(rough.pixelColor(32, 32), reference) <= 3)
 
+    // A mirror tilted by a normal map still reflects the white environment at
+    // 30 degrees. At 75 degrees its reflection points back into the surface.
+    var mapped = square(Prism.Material{metallic: 1, roughness: 0.1})
+    for 4
+    {
+        mapped.meshes[0].primitives[0].tangents.add({1, 0, 0, 1})
+    }
+    mapped.images.add(Pixel.Image.create(1, 1, .RGBA8))
+    mapped.textures.add(Prism.Texture{image: 0})
+    mapped.materials[0].setTexture(.Normal, {texture: 0})
+    mapped.images[0].fill(Pixel.Color.fromRgb(191, 128, 238))
+    let visible = (expect drawn(gpu, ref renderer, ref mapped)).pixelColor(32, 32)
+    mapped.images[0].fill(Pixel.Color.fromRgb(251, 128, 161))
+    let hidden = (expect drawn(gpu, ref renderer, ref mapped)).pixelColor(32, 32)
+    Console.printf("mapped mirror: % above the surface, % below\n", visible.r, hidden.r)
+    Swag.require(channelDistance(visible, reference) <= 5, "a visible mapped reflection keeps the environment light")
+    Swag.require(hidden.r < visible.r / 3, "a reflection beneath the surface still sees the sky")
+
     if ScreenSpaceLighting.supports(gpu.features())
     {
         renderer.settings.screenSpace.reflections.enabled = false

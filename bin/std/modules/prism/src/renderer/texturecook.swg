@@ -172,11 +172,6 @@ impl TextureCook
         var level = source
         let count = levelCountOf(result.width, result.height)
         result.levels.reserve(count)
-        var curve: SrgbCurve
-        if .linearLight
-        {
-            curve = SrgbCurve.create()
-        }
 
         for index in count
         {
@@ -215,7 +210,7 @@ impl TextureCook
 
             if index + 1 < count
             {
-                filtered = halve(level, .linearLight ? ref curve : null)
+                filtered = halve(level, .linearLight ? ref g_SrgbTransfer : null)
                 level    = ref filtered
             }
         }
@@ -378,23 +373,46 @@ impl SrgbCurve
     }
 }
 
+private var g_SrgbTransfer = #run SrgbCurve.create()
+
 // Returns half the size of an RGBA8 image, at least one texel. The box filter starts at the
 // top of the source and repeats the single row or column when a dimension is already one.
 func halve(image: *const Pixel.Image, curve: maybe *const SrgbCurve)->Pixel.Image
 {
-    const EvenBytes = 0x00FF_00FF_u32
-    const Rounding  = 0x0002_0002_u32
     let width   = cast(u64, image.width)
     let height  = cast(u64, image.height)
-    let stride  = cast(u64, image.rowStride)
     let targetW = Math.max(width >> 1, 1)
     let targetH = Math.max(height >> 1, 1)
     var result  = Pixel.Image.create(cast(s32, targetW), cast(s32, targetH), .RGBA8)
-    let source  = image.pixels.toSlice().buffer
     let target  = cast([*] u32, result.pixels.storage())
+
+    // Keep the mip tail on the caller. Larger levels split into independent strips.
+    let rows = Math.max(16384_u64 / targetW, 1)
+    if targetH <= rows
+    {
+        filterRows(image, curve, target, targetW, targetH, 0, targetH)
+    }
+    else
+    {
+        parallel for |image, curve, target, targetW, targetH, rows| strip in (targetH + rows - 1) / rows
+        {
+            filterRows(image, curve, target, targetW, targetH, strip * rows, Math.min((strip + 1) * rows, targetH))
+        }
+    }
+
+    return result
+}
+
+private func filterRows(image: *const Pixel.Image, curve: maybe *const SrgbCurve, target: [*] u32, targetW, targetH, begin, end: u64)
+{
+    const EvenBytes = 0x00FF_00FF_u32
+    const Rounding  = 0x0002_0002_u32
+    let height  = cast(u64, image.height)
+    let stride  = cast(u64, image.rowStride)
+    let source  = image.pixels.toSlice().buffer
     let nextRow = height > 1 ? stride : 0
-    let nextCol = width > 1 ? 1_u64 : 0
-    for top in targetH
+    let nextCol = image.width > 1 ? 1_u64 : 0
+    for top in begin until end
     {
         let row0   = source + (height - 1 - top * 2) * stride
         let first  = cast([*] const u32, row0)
@@ -431,8 +449,6 @@ func halve(image: *const Pixel.Image, curve: maybe *const SrgbCurve)->Pixel.Imag
             }
         }
     }
-
-    return result
 }
 
 // Decodes a whole image file and cooks its levels, which it delivers largest first, as a

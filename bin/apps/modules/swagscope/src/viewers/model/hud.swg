@@ -1,0 +1,226 @@
+#global internal
+#global namespace Viewers.Model
+
+using Core, Gui
+
+// Settings the badges of the HUD name, as `scope.model.configure --restore` returns them to their
+// factory value. `all` returns every one of them.
+const RestoreLighting   = "lighting"
+const RestoreView       = "view"
+const RestoreDiagnostic = "diagnostic"
+const RestoreExposure   = "exposure"
+const RestoreRotation   = "rotation"
+const RestoreSky        = "sky"
+const RestoreAll        = "all"
+
+// Returns the name `--restore` gives to the switch `option`.
+func switchRestoreKey(option: ViewSwitch)->string
+{
+    switch option
+    {
+    case .EnvironmentBackground: return "background"
+    case .Grid:      return "grid"
+    case .Bounds:    return "bounds"
+    case .Normals:   return "normals"
+    case .Wireframe: return "wireframe"
+    }
+}
+
+// Returns how the HUD names `view`, one of the screen-space views.
+private func hudViewLabel(view: Prism.ScreenSpaceDebugView)->string
+{
+    switch view
+    {
+    case .None:             return HudTexts.ui_NaturalLighting
+    case .AmbientOcclusion: return HudTexts.ui_AmbientOcclusion
+    case .IndirectDiffuse:  return HudTexts.ui_IndirectDiffuse
+    case .Reflections:      return HudTexts.ui_Reflections
+    case .ReflectionHits:   return HudTexts.ui_ReflectionHits
+    case .Normals:          return HudTexts.ui_ShadingNormals
+    case .BentNormals:      return HudTexts.ui_BentNormals
+    case .Roughness:        return HudTexts.ui_Roughness
+    case .MotionVectors:    return HudTexts.ui_MotionVectors
+    }
+}
+
+// Returns how the HUD names the switch `option`.
+private func hudSwitchLabel(option: ViewSwitch)->string
+{
+    switch option
+    {
+    case .EnvironmentBackground: return "Sky background"
+    case .Grid:      return HudTexts.ui_Grid
+    case .Bounds:    return HudTexts.ui_Bounds
+    case .Normals:   return "Normal vectors"
+    case .Wireframe: return HudTexts.ui_Wireframe
+    }
+}
+
+// The badges over the model: each way the picture differs from the factory settings, with a
+// close mark that returns that setting alone, and a link that returns them all.
+impl ModelView
+{
+    // Lists in `.badges` how the picture differs from the factory settings: what an inspection
+    // draws first, then the settings of the look.
+    mtd collectBadges()
+    {
+        .badges.clear()
+        if .showsNeutralLighting()
+        {
+            .addBadge(RestoreLighting, HudTexts.ui_NeutralLighting)
+        }
+
+        let view = .renderView()
+        if view != .None
+        {
+            .addBadge(RestoreView, hudViewLabel(view))
+        }
+
+        let diagnostic = .diagnostic()
+        if diagnostic.screen == .None and diagnostic.name != Diagnostics[0].name
+        {
+            .addBadge(RestoreDiagnostic, "Diagnostic", diagnostic.name)
+        }
+
+        for option in [ViewSwitch.Wireframe, .Normals, .Bounds, .Grid] where .settings.isOn(option)
+        {
+            .addBadge(switchRestoreKey(option), hudSwitchLabel(option))
+        }
+
+        let mode = .lightingMode()
+        if mode == .Daylight
+        {
+            .addBadge(RestoreLighting, "Daylight", solarTimeText(.settings.solarMinute), .Setting)
+        }
+
+        if mode != .Neutral and .settings.exposureStops != 0
+        {
+            let stops = .settings.exposureStops
+            .addBadge(RestoreExposure, HudTexts.ui_Exposure, Format.toString(stops > 0 ? HudTexts.ui_ExposureRaised : HudTexts.ui_ExposureStops, stops), .Setting)
+        }
+
+        if mode == .Scene
+        {
+            if .settings.environmentRotation != 0
+            {
+                .addBadge(RestoreRotation, "Sky rotation", Format.toString("% deg", .settings.environmentRotation), .Setting)
+            }
+
+            if not .skyPath.isEmpty()
+            {
+                .addBadge(RestoreSky, "Sky", Path.fileName(.skyPath) orelse .skyPath, .Setting)
+            }
+
+            if .settings.environmentBackground
+            {
+                .addBadge(switchRestoreKey(.EnvironmentBackground), hudSwitchLabel(.EnvironmentBackground), tone: .Setting)
+            }
+        }
+    }
+
+    private mtd addBadge(key, label: string, value: string = "", tone = Prism.DebugDraw.HudBadgeTone.Inspection)
+    {
+        .badges.add({key: String.from(key), label: String.from(label), value: String.from(value), tone: tone})
+    }
+
+    // Returns `setting`, a badge of the HUD, to its factory value. See `collectBadges`.
+    mtd restore(setting: string)
+    {
+        switch setting
+        {
+        case RestoreAll:
+            .resetRendering()
+
+        case RestoreLighting:
+            .restoreSceneLighting()
+
+        case RestoreView:
+            .setRenderView(.None)
+
+        case RestoreDiagnostic:
+            catch .showDiagnostic(Diagnostics[0])
+
+        case RestoreExposure:
+            .settings.exposureStops = 0
+            .gridChanged()
+
+        case RestoreRotation:
+            .settings.environmentRotation = 0
+            .gridChanged()
+
+        case RestoreSky:
+            catch .resetSky()
+
+        default:
+            for option in ModelCommands.Switches where switchRestoreKey(option) == setting
+            {
+                .setSwitch(option, false)
+            }
+        }
+    }
+
+    // Returns the close mark or link of the HUD at `position`, in logical pixels of the view.
+    mtd hudTargetAt(position: Math.Point)->Prism.DebugDraw.HudTarget
+    {
+        if not .view
+        {
+            return {}
+        }
+
+        let density = .surface ? .surface.dpiScale : 1
+        return .view.hudTarget(position.x * density, position.y * density)
+    }
+
+    // Follows the pointer over the HUD, which highlights the close mark or link under it.
+    mtd pointHud(position: Math.Point)
+    {
+        if not .view
+        {
+            return
+        }
+
+        let density = .surface ? .surface.dpiScale : 1
+        .view.setHudPointer(position.x * density, position.y * density)
+        let target = .hudTargetAt(position)
+        if target != .hudHover
+        {
+            .hudHover = target
+            .stale    = true
+            .invalidate()
+        }
+    }
+
+    // Takes the pointer away from the HUD.
+    mtd leaveHud()
+    {
+        if not .view
+        {
+            return
+        }
+
+        .view.clearHudPointer()
+        if .hudHover.kind != .None
+        {
+            .hudHover = {}
+            .stale    = true
+            .invalidate()
+        }
+    }
+
+    // Acts on the close mark or link of the HUD at `position`, and reports whether there was one.
+    mtd clickHud(position: Math.Point)->bool
+    {
+        let target = .hudTargetAt(position)
+        switch target.kind
+        {
+        case .None:        return false
+        case .Badge:       .sendCommandEvent(ModelTuning, [Format.toString("--restore=%", target.key)])
+        case .ResetBadges: .sendCommandEvent(ModelTuning, [Format.toString("--restore=%", RestoreAll)])
+        case .Message:     .view!.dismissHudMessage(target.id)
+        }
+
+        .stale = true
+        .invalidate()
+        return true
+    }
+}

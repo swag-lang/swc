@@ -201,3 +201,73 @@ func sphereDeviation(positions: [..] const Vector3, indices: [..] const u32)->f3
         Swag.require(used.contains(vertexAt(x, 0, x >= 8)) and used.contains(vertexAt(x, Side, x >= 8)))
     }
 }
+
+// A fan has just one movable vertex. A triangle joining rim vertices 1 and 4
+// gives the first collapse a third common neighbour. The next candidate must
+// see a clean ring, even though its predecessor was rejected.
+#test
+{
+    const Rim = 256_u32
+    var positions: Array!{Vector3}
+    var indices:   Array!{u32}
+    positions.add(Vector3{})
+    for i in Rim
+    {
+        let angle = cast(f32, i) * (2 * ConstF32.Pi / Rim)
+        positions.add(Vector3{Math.cos(angle), Math.sin(angle), 0})
+        indices.add([0_u32, cast(u32, i + 1), cast(u32, (i + 1) % Rim + 1)])
+    }
+
+    positions.add(Vector3{2, 0, 0})
+    indices.add([1_u32, 4_u32, Rim + 1])
+    var simplifier = MeshSimplifier.create(positions.toSlice(), indices.toSlice())
+    Swag.require(simplifier.reduce(indices.count - 6, 0))
+    let reduced = simplifier.triangles()
+    Swag.require(reduced.count == indices.count - 6)
+    Swag.require(reduced[0] == 2 and reduced[1] == 3 and reduced[2] == 4)
+}
+
+// Stop after one collapse so the candidate keys still describe the original
+// sphere. Every directed edge appears once, with ties in candidate order.
+#test
+{
+    let sphere = icosphere(3)
+    var mesh   = MeshSimplifier.create(sphere.positions.toSlice(), sphere.indices.toSlice())
+    Swag.require(mesh.reduce(sphere.indices.count - 6, 1))
+    Swag.require(mesh.keys.count == sphere.indices.count and mesh.keys.count > 1024)
+
+    var seen: Array!{bool}
+    seen.resize(mesh.keys.count)
+    var ties = 0_u64
+    for key, index in mesh.keys
+    {
+        let candidate = key & 0xFFFF_FFFF
+        Swag.require(candidate < seen.count and not seen[candidate])
+        seen[candidate] = true
+        if index
+        {
+            let previous = mesh.keys[index - 1]
+            Swag.require(previous < key)
+            if previous >> 32 == key >> 32
+            {
+                ties += 1
+            }
+        }
+    }
+
+    Swag.require(ties > 0)
+}
+
+// Two closed tetrahedra meet along edge 0-1. Only that edge belongs to four
+// faces. Its two ends must be locked even though neither is on an open border.
+#test
+{
+    let points: [6] Vector3 = [{0, 0, 0}, {0, 0, 1}, {1, 0, 0}, {0, 1, 0}, {-1, 0, 0}, {0, -1, 0}]
+    let faces: [24] u32 = [0, 1, 2, 0, 3, 1, 1, 3, 2, 2, 3, 0,
+                            0, 1, 4, 0, 5, 1, 1, 5, 4, 4, 5, 0]
+    let mesh = MeshSimplifier.create(points, faces)
+    for locked, vertex in mesh.locked
+    {
+        Swag.require(locked == (vertex < 2))
+    }
+}

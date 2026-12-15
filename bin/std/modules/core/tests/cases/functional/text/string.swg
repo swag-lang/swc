@@ -698,3 +698,20 @@ func reverseIndexOfByteAtLeast(value: String, minByte: u8)->u64
         }
     }
 }
+
+// Compact adjacent matches, leave lone carriage returns alone and preserve the
+// terminator even when the last match reaches the end of the buffer.
+#test
+{
+    var lines = String.from("\r\n\r\ntext\r\r\nend\r\n")
+    lines.replace("\r\n", "\n")
+    Swag.require(assertString(lines, "\n\ntext\r\nend\n") and lines.storage()[lines.count] == 0)
+
+    var pairs = String.from("AaAaa!")
+    pairs.replace("aa", "a", .Latin1NoCase)
+    Swag.require(assertString(pairs, "aaa!"))
+    pairs.replace("a", "a")
+    Swag.require(assertString(pairs, "aaa!"))
+    pairs.replace("a", "")
+    Swag.require(assertString(pairs, "!") and pairs.storage()[1] == 0)
+}

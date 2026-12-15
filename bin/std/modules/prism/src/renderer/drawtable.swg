@@ -5,6 +5,11 @@ using Core, Core.Math
 // The record of each instance slot of a world on the GPU, which the draws of a frame read
 // ([[DrawRecord]]), and what keeps it in step with the world's change log.
 //
+// The table also mirrors what the instance culling pass reads ([[GpuCulling]]): the box, mesh
+// and flags of each slot ([[CullRecord]]), the local box of each primitive and the primitives of
+// each mesh, and counts, for each mesh, the live slots that place it, so that the pass's lists
+// can be sized without walking the slots.
+//
 // A renderer keeps two: the preparation of a frame writes one while the passes of the frame
 // before read the other, and frames drawn one after the other keep writing the same one.
 struct DrawTable
@@ -16,6 +21,16 @@ struct DrawTable
     changes:  Array!{u32}                 // Slots the world changed since `cursor`.
     dirty:    DirtyRecords                // Records of `records` to write to `buffer`.
     ranges:   Array!{DrawTableRange}      // Changed records reported by each update job.
+
+    // What the instance culling pass reads.
+    cullBuffer:     ElementArray           // Each instance's `CullRecord`.
+    cullRecords:    Array!{CullRecord}     // Staging of `cullBuffer`, as last uploaded.
+    cullDirty:      DirtyRecords           // Records of `cullRecords` to write to `cullBuffer`.
+    meshCounts:     Array!{u32}            // Live slots that place each mesh undeformed, at `mesh * 2`, plus one when mirrored.
+    primitiveBoxes: ElementArray           // Local box of each primitive, center then half extents.
+    meshPrimitives: ElementArray           // First primitive of each mesh, then the primitive count, as words.
+    catalogStale:   bool                   // Whether the two arrays above must be written again.
+    cullCurrent:    bool                   // Whether the three arrays above hold the culling of `records`.
 }
 
 // First changed draw record and one past the last, zero when nothing changed.
@@ -28,11 +43,14 @@ impl DrawTable
 {
     // Writes the records of the instance slots whose transforms or deformation ranges changed.
     // The world's change log names those slots. Without a usable cursor, compare every slot.
-    mtd upload(device: IDevice, world: *const RenderWorld) fail
+    //
+    // With `culling`, also writes what the instance culling pass reads. Without it, the table
+    // releases that copy and writes it whole when a frame culls on the GPU again.
+    mtd upload(device: IDevice, world: *const RenderWorld, culling = false) fail
     {
         let count    = world.slotCount()
         let revision = world.placementRevision
-        if not count or (revision and revision == .revision)
+        if not count or (revision and revision == .revision and culling == .cullCurrent)
         {
             return
         }
@@ -59,6 +77,24 @@ impl DrawTable
         const PerRecord = #sizeof(DrawRecord) / #sizeof(Vector4)
         let records = Swag.makeSlice(cast([*] const Vector4, cast(*const void, .records.storage())), count * PerRecord)
         try .dirty.write(device, ref .buffer, records, PerRecord)
+
+        if culling
+        {
+            const PerCull = #sizeof(CullRecord) / #sizeof(Vector4)
+            let culls = Swag.makeSlice(cast([*] const Vector4, cast(*const void, .cullRecords.storage())), count * PerCull)
+            try .cullDirty.write(device, ref .cullBuffer, culls, PerCull)
+            if .catalogStale
+            {
+                try .writeCatalog(device, world)
+            }
+        }
+        else
+        {
+            .releaseCulling(device)
+        }
+
+        .cullCurrent = culling
+
         .revision = revision
         .cursor   = world.changeCursor()
     }
@@ -67,10 +103,24 @@ impl DrawTable
     mtd release(device: IDevice)
     {
         .buffer.release(device)
+        .releaseCulling(device)
         .records.clear()
+        .cullRecords.clear()
+        .meshCounts.clear()
         .revision = 0
         .cursor   = {}
         .dirty.markAll()
+    }
+
+    // Releases the GPU copy of what the instance culling pass reads, to be written whole again.
+    private mtd releaseCulling(device: IDevice)
+    {
+        .cullBuffer.release(device)
+        .primitiveBoxes.release(device)
+        .meshPrimitives.release(device)
+        .cullDirty.markAll()
+        .catalogStale = true
+        .cullCurrent  = false
     }
 
     // Updates the records of the slots in `changes`, and of the slots past the previous count.
@@ -92,6 +142,101 @@ impl DrawTable
             discard .records[slot].refresh(world, slot, uploaded: false)
             .dirty.mark(slot)
         }
+
+        // The slots dropped from the end of the world no longer count for their mesh.
+        for slot in count until .cullRecords.count
+        {
+            .countSlot(.cullRecords[slot], -1)
+        }
+
+        let culled = Math.min(.cullRecords.count, count)
+        .cullRecords.resize(count)
+        for slot in .changes where slot < culled
+        {
+            .refreshCull(world, slot)
+        }
+
+        for slot in culled until count
+        {
+            .cullRecords[slot] = {mesh: NoMesh}
+            .refreshCull(world, slot)
+            .cullDirty.mark(slot)
+        }
+    }
+
+    // Updates the culling record of slot `slot`, and the counts of the meshes it places before
+    // and after, when it changed.
+    private mtd refreshCull(world: *const RenderWorld, slot: u64)
+    {
+        let record = CullRecord.of(world, slot)
+        if Memory.bytesEqual(ref .cullRecords[slot], ref record)
+        {
+            return
+        }
+
+        .countSlot(.cullRecords[slot], -1)
+        .countSlot(record, 1)
+        .cullRecords[slot] = record
+        .cullDirty.mark(slot)
+    }
+
+    // Adds `step` to the count of the mesh `record` places, when it counts: a live, undeformed slot.
+    private mtd countSlot(record: CullRecord, step: s32)
+    {
+        if record.mesh == NoMesh or record.flags & CullRecord.Deformed
+        {
+            return
+        }
+
+        let index = cast(u64, record.mesh) * 2 + (record.flags & CullRecord.Mirrored)
+        if index >= .meshCounts.count
+        {
+            .meshCounts.resize(index + 1)
+        }
+
+        .meshCounts[index] = cast(u32, cast(s32, .meshCounts[index]) + step)
+    }
+
+    // Rewrites the culling record of every slot and the counts of every mesh, and marks the
+    // catalog of the world's meshes to be written.
+    private mtd refreshAllCulls(world: *const RenderWorld)
+    {
+        let count = world.slotCount()
+        .cullRecords.resize(count)
+        .meshCounts.clear()
+        .meshCounts.resize(world.meshBoxes.count * 2)
+        for slot in count
+        {
+            .cullRecords[slot] = CullRecord.of(world, slot)
+            .countSlot(.cullRecords[slot], 1)
+        }
+
+        .cullDirty.markAll()
+        .catalogStale = true
+    }
+
+    // Writes the local box of every primitive of the world and the primitives of each mesh.
+    private mtd writeCatalog(device: IDevice, world: *const RenderWorld) fail
+    {
+        var boxes: Array!{Vector4}
+        boxes.reserve(world.primitiveBoxes.count * 2)
+        for box in world.primitiveBoxes
+        {
+            boxes.add({box.center.x, box.center.y, box.center.z, 0})
+            boxes.add({box.extent.x, box.extent.y, box.extent.z, 0})
+        }
+
+        // Four words to an element, the last one padded.
+        var words: Array!{u32}
+        words.add(world.meshFirst.toSlice())
+        while words.count % 4
+        {
+            words.add(0)
+        }
+
+        try .primitiveBoxes.write(device, boxes.toSlice())
+        try .meshPrimitives.write(device, Swag.makeSlice(cast([*] const Vector4, cast(*const void, words.storage())), words.count / 4))
+        .catalogStale = false
     }
 
     // Compares every slot with its record, and marks the changed ones as one range from the first
@@ -134,6 +279,7 @@ impl DrawTable
             changed = refreshRange(world, draws, uploaded, 0, count)
         }
 
+        .refreshAllCulls(world)
         if not changed.end
         {
             return

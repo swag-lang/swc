@@ -45,6 +45,36 @@ const LevelBytes = 262_144_u64
     Swag.require(cooked.levels[1].toSlice() == middle)
 }
 
+// A wide image crosses strip boundaries and ends with a partial strip. Each row
+// repeats one texel, so its filtered rows must match the single-column path.
+#test
+{
+    var column = Pixel.Image.create(1, 299, .RGBA8)
+    var wide   = Pixel.Image.create(515, 299, .RGBA8)
+    for ref byte, index in column.pixels
+    {
+        deref byte = cast(u8, (index * 37) & 255)
+    }
+
+    for ref byte, index in wide.pixels
+    {
+        deref byte = column.pixels[index / (515 * 4) * 4 + index % 4]
+    }
+
+    for linear in [false, true]
+    {
+        let cook     = TextureCook.create(true, .Rgba8, linearLight: linear)
+        let expected = expect cook.cook(column)
+        let actual   = expect cook.cook(wide)
+        let middle   = actual.levels[1].toSlice()
+        Swag.require(middle.count == 257 * 149 * 4)
+        for byte, index in middle
+        {
+            Swag.require(byte == expected.levels[1][index / (257 * 4) * 4 + index % 4])
+        }
+    }
+}
+
 // A red-only use gets BC4, even when the same source file is also used for a different image.
 #test
 {

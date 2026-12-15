@@ -492,6 +492,7 @@ internal impl MeshStreaming
             let cook     = streamed.cook
             let cache    = unwrap .cache
             let activity = .activity
+            reportViewCook(activity, .Meshes, .Queued)
             build = func|file, cook, cache, activity|(context: *Streaming.DecodeContext) fail
             {
                 reportViewActivity(activity, .Meshes)
@@ -1294,6 +1295,7 @@ impl Renderer
                 streaming.active.remove(index)
                 .releaseLevels(streamed.primitive)
                 let gpu = ref .primitives[streamed.primitive]
+                gpu.visibility.release(.device)
                 .device.destroyBuffer(gpu.vertices)
                 .device.destroyBuffer(gpu.extras)
                 .device.destroyBuffer(gpu.indices)

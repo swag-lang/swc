@@ -181,6 +181,19 @@ vec2 previousCoordinates(ScreenView view, vec3 world)
     return clip.xy / clip.w * 0.5 + 0.5;
 }
 
+// Returns the texture coordinates, without jitter, at which the previous frame saw the background
+// seen at texture coordinates `uv` of this frame's jittered raster: the direction of the view ray,
+// built from the projection and turned by the camera, as at infinity. A point on the far plane,
+// rebuilt through the inverse of the jittered transform, would carry its rounding into a motion
+// of a still view.
+vec2 previousBackgroundCoordinates(ScreenView view, vec2 uv)
+{
+    vec2 ndc       = uv * 2.0 - 1.0 - view.jitter.xy;
+    vec3 direction = mat3(view.inverseView) * vec3(ndc / view.projection.xy, -1.0);
+    vec4 clip      = view.previousViewProjection * vec4(direction, 0.0);
+    return clip.xy / clip.w * 0.5 + 0.5;
+}
+
 // Returns the positive view depth world point `world` had in the previous frame, for a static point.
 float previousDepth(ScreenView view, vec3 world)
 {

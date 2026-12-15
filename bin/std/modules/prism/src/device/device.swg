@@ -159,6 +159,7 @@ enum TextureFormat
     R32Float         // Red as a 32-bit float, such as linear depth; storage `r32f`.
     Rg32Float        // Red and green as 32-bit floats, such as depth moments; storage `rg32f`.
     R32Uint          // Red as a 32-bit unsigned integer, read without filtering; storage `r32ui`.
+    Rg32Uint         // Red and green as 32-bit unsigned integers, such as the draw and triangle of a visibility buffer, read without filtering; storage `rg32ui`.
     Rg11B10Float     // Packed HDR color: 11-bit red and green, 10-bit blue floats, no sign; storage `r11f_g11f_b10f`.
     Rgb10A2          // Packed 10-bit red, green, blue and 2-bit alpha, such as encoded normals; storage `rgb10_a2`.
     Bc1              // Linear BC1 blocks of 8 bytes, with one-bit alpha.
@@ -195,7 +196,7 @@ impl TextureFormat
              .R32Float, .R32Uint, .Rg11B10Float, .Rgb10A2:
             return 4
 
-        case .Rgba16Float, .Rg32Float: return 8
+        case .Rgba16Float, .Rg32Float, .Rg32Uint: return 8
         case .Rgba32Float: return 16
 
         case .Bc1, .Bc1Srgb, .Bc2, .Bc2Srgb, .Bc3, .Bc3Srgb, .Bc4,
@@ -258,7 +259,7 @@ impl TextureFormat
     func supportsStorage(me)->bool => me != .Rgba8Srgb and me != .Depth32Float and not me.isCompressed()
 
     // Reports whether shaders read the format as unsigned integers, through a `utexture`.
-    func isInteger(me)->bool => me == .R32Uint
+    func isInteger(me)->bool => me == .R32Uint or me == .Rg32Uint
 }
 
 // Shape of a texture.

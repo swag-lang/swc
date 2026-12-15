@@ -310,6 +310,8 @@ struct RenderSettings
         balanceLists:     bool = true     // Whether a measured pass of many draws is cut into parts of equal measured cost, sized to the workers, instead of parts of `drawsPerList` draws.
         aliasTransients:  bool = true     // Whether the transient targets, textures and buffers of a frame whose lifetimes do not overlap share memory, leaving a transient undefined after its last pass; see [[Prism.TransientMemoryStats]].
         gpuLightClusters: bool            // Whether a compute pass lists the lights of each cluster on a device with compute, instead of the CPU; the lists are the same, but for a light that touches a cluster to within a rounding.
+        gpuCulling:       bool            // Whether a compute pass culls the camera's opaque instances drawn at full detail against the view, on a device with compute and indirect draws, and the opaque passes draw them with one indirect draw per primitive; deformed, transparent and detail-level draws, shadows and picking stay on the CPU, and so does every draw while images or meshes stream.
+        visibilityBuffer: bool            // Experimental: whether a single-sampled scene shades its opaque and masked draws that are not skinned or morphed from a buffer of their draw and triangle at each pixel, once per pixel, instead of drawing them again in the forward pass. Needs `DeviceFeatures.primitiveIds`; turns `gpuCulling` off for the frame.
         #[Gui.Properties.After("neutralLighting")]
         solarSky: SolarSkySettings     // Procedural atmosphere and primary direct sun, enabled by default.
     }

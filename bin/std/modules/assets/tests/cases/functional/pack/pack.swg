@@ -439,3 +439,38 @@ func parses(bytes: [..] const u8)->bool
     let index = expect Streaming.Pack.Index.parse(actual.toSlice())
     Swag.require(index.resourceCount() == 29)
 }
+
+// Both sides of the parallel assembly threshold must zero every alignment
+// gap, including the first one, and stop at the last payload byte.
+#test
+{
+    for count in [31_u32, 32, 33]
+    {
+        var writer = Streaming.Pack.Writer.create(9, count)
+        for item in count
+        {
+            let bytes = testBytes(4096 + item, item, item % 2 == 1)
+            let parts: [1] [..] const u8 = [bytes.toSlice()]
+            writer.add(BufferKind, Format.toString("data-%", item), parts)
+        }
+
+        let file = writer.finish()
+        let index = expect Streaming.Pack.Index.parse(file.toSlice())
+        expect index.verify(file.toSlice())
+        Swag.require(index.chunkCount() == count)
+        let header = cast(*const Streaming.Pack.Header, file.storage())
+        var end = cast(u64, header.indexSize)
+        for item in count
+        {
+            let chunk = index.chunk(item)
+            for offset in end until chunk.fileOffset
+            {
+                Swag.require(file[offset] == 0)
+            }
+
+            end = chunk.fileOffset + chunk.storedSize
+        }
+
+        Swag.require(end == file.count)
+    }
+}

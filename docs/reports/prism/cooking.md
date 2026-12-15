@@ -422,3 +422,15 @@ focused suites passed 53 Prism, 18 Pixel and 51 Assets tests.
   repeated measurements do not predict first-use allocation costs.
 - Reusing Zstandard scratch across eight chunks saved less than 1 ms in
   two separate series, with inconsistent wins. That experiment was dropped.
+
+## Parallel payload assembly
+
+- At 32 chunks and above, each worker fills its chunk and the preceding
+  alignment gap directly in the reserved file. There is no padding after
+  the last chunk. Tests verify the stored payloads, every gap byte and
+  file length for 31, 32 and 33 mixed raw and compressed chunks.
+- On the wave hierarchy, assembly alone took 1.68 versus 4.46 ms and
+  Writer.finish took 26.02 versus 28.89 ms. Full packing took 29.54 versus
+  32.39 ms (90-run medians per version, three ABBA series). The updated
+  assembly won 44 of 45 four-run comparisons, and full packing won 40.
+  Every pack retained hash `7563025500078820168`.

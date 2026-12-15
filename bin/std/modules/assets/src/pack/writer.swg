@@ -258,10 +258,33 @@ impl Writer
         result.reserve(chunks.count ? chunks.backPtr().fileOffset + chunks.backPtr().storedSize : indexSize)
         appendRaw(ref result, header)
         result.add(index.toSlice())
-        for chunk, i in chunks
+        if chunks.count < 32
         {
-            result.resize(chunk.fileOffset)
-            result.add(payloads[i].isEmpty() ? sources[i] : payloads[i].toSlice())
+            for chunk, i in chunks
+            {
+                result.resize(chunk.fileOffset)
+                result.add(payloads[i].isEmpty() ? sources[i] : payloads[i].toSlice())
+            }
+
+            return result
+        }
+
+        // Each worker owns a chunk and its leading alignment gap. The
+        // final chunk ends exactly at the file size without trailing padding.
+        for chunk in chunks
+        {
+            let size = chunk.fileOffset + chunk.storedSize - result.count
+            discard result.emplaceAddress(cast(u32, size))
+        }
+
+        let output = result.storage()
+        parallel for |table, encoded, sources, output, indexSize| i in chunks.count
+        {
+            let start = i ? table[i - 1].fileOffset + table[i - 1].storedSize : indexSize
+            let offset = table[i].fileOffset
+            Memory.set(output + start, 0, offset - start)
+            let bytes = encoded[i].isEmpty() ? sources[i] : encoded[i].toSlice()
+            Memory.copy(output + offset, bytes.buffer, bytes.count)
         }
 
         return result

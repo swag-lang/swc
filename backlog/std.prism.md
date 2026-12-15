@@ -170,19 +170,32 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   transmission-depth draws stay single.
 - Next: the G-buffer pass binds each instance's previous transform as a uniform block. Read
   previous transforms from a table indexed like the draw table so those draws can merge.
-- Next: build parent clusters that simplify across internal region boundaries while retaining
-  the group's outer edges. Prism can already choose between whole-primitive LODs and the
-  visible pages of a dense static primitive. Its independent regional LOD chains lock shared
-  positions, which limits coarse reduction, and the camera still frustum-culls and submits
-  regions on the CPU. The checked-in Sponza has many small primitives and exercises the
-  classic path. Use the close chessboard view of Vitrine to exercise regional selection in
-  a scene with large textured primitives. Shared chunk reads reduce cache overhead, while
-  the pack still includes both classic and regional geometry. Measure ancestor error and
-  page residency under camera motion before
-  moving selection, depth-pyramid occlusion (std.prism.023), and indirect draw generation to
-  compute. Extend page selection to shadow views. Measure the visibility-buffer resolve, mesh
-  shaders where available, and compute rasterization for subpixel triangles against the
-  current forward passes (std.prism.028).
+- Outcome: a dense static primitive cooks a cluster hierarchy (`MeshPageCook`, section
+  `MeshClusters`). Level zero is runs of 192 triangles in Morton order; each pass groups up to
+  8 adjacent frontier clusters by shared edges, simplifies each group to about half with only
+  the positions other groups share locked, and cuts the result into new clusters. Group errors
+  never decrease and group spheres enclose those of the groups below. Each group's children
+  form one page, the root page first. The CPU cut refines a group when its projected error
+  exceeds the threshold, its page is resident and every group above it is refined, so a
+  missing page shows its resident ancestors. On the 144-cell waves (41,472 triangles) the
+  hierarchy has 434 clusters, 56 groups and depth 6. Its root holds 646 triangles. Locking the
+  shared positions of each of the 216 original clusters gives independent chains a floor of
+  12,710 triangles. The waves cook in 0.57 s and 320,000 triangles in 35.5 s (3,375 clusters).
+  Close views read many coarse pages because enclosing spheres grow faster than groups. A
+  camera 0.12 units from the 41,472-triangle mesh draws 1,728 triangles but reads 1.78 MB of
+  3.80 MB of pages; the classic finest level is 1.51 MB. On 320,000 triangles it reads 6.09 MB
+  of 30.1 MB. Cut tests cover watertightness, mixed levels and missing pages. A full-detail cut
+  matches the whole mesh on lavapipe.
+- Next: shrink close-view reads. Try a tighter grouping, such as a graph partition that keeps
+  the products of one group together, and smaller coarse pages. Profile the 35-second cook of
+  320,000 triangles. Share the vertices of a page between its clusters: level-zero clusters
+  take 1.84 MB against 1.51 MB for the classic finest level. The pack still holds both the classic chain and the hierarchy.
+  Measure cut error and page residency under camera motion on the close chessboard view of
+  Vitrine before moving cut selection, depth-pyramid occlusion (std.prism.023) and indirect
+  draw generation to compute. The data is ready for that: flat group and cluster tables,
+  parents as index runs, and one draw per cluster. Extend cut selection to shadow views.
+  Measure the visibility-buffer resolve, mesh shaders where available, and compute
+  rasterization for subpixel triangles against the current forward passes (std.prism.028).
 - Next: keep a GPU-resident copy of the instance arrays of `Prism.RenderWorld`, fed from its
   change log as the draw table already is, and cull it in a compute pass there.
   `RayScene.preparePlacements` still walks every slot when ray tracing is on. Store normal

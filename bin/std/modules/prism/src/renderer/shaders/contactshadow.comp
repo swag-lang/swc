@@ -46,10 +46,11 @@ void main()
     vec2 center = vec2(p) + 0.5;
     vec2 ndc = center * (2.0 / view.viewport.xy) - 1.0 - view.jitter.xy;
     vec2 travel = (towardLight.xy * view.projection.xy + ndc * towardLight.z) * (0.5 * view.viewport.xy);
-    // A fixed thickness as a starting bias hides small gaps on close receivers.
-    // Keep a pixel of tolerance for rounding the projected ray to a depth texel.
+    // Rounding the ray to a depth texel costs about one pixel of precision. Limit
+    // both edges of the hit interval to that scale: a fixed world-space back edge
+    // would turn a thin foreground leaf into a thick blocker in close views.
     float footprint = 2.0 * receiverDepth / (view.viewport.y * view.projection.y);
-    float bias = min(pc.thickness, footprint);
+    float tolerance = min(pc.thickness, footprint);
     float visibility = 1.0;
     for (uint step = 0u; step < pc.samples; ++step)
     {
@@ -58,7 +59,7 @@ void main()
         float t = (float(step) + 1.0) / float(pc.samples);
         float distance = pc.maxDistance * t * t;
         float stepLength = pc.maxDistance * (2.0 * t - 1.0 / float(pc.samples)) / float(pc.samples);
-        float slab = 2.0 * pc.thickness + abs(towardLight.z) * stepLength;
+        float slab = 2.0 * tolerance + abs(towardLight.z) * stepLength;
         float rayDepth = receiverDepth - towardLight.z * distance;
         if (rayDepth <= 0.0)
             break;
@@ -80,8 +81,8 @@ void main()
         float separation = rayDepth - blockerDepth;
         // A visible foreground surface further ahead in depth cannot intersect this ray
         // segment. Soften the two slab edges as the projected samples move over a blocker.
-        float hit = smoothstep(bias, 2.0 * bias, separation) *
-                    (1.0 - smoothstep(slab, slab + pc.thickness, separation));
+        float hit = smoothstep(tolerance, 2.0 * tolerance, separation) *
+                    (1.0 - smoothstep(slab, slab + tolerance, separation));
         visibility = min(visibility, 1.0 - hit * pc.strength);
         if (hit >= 1.0)
             break;

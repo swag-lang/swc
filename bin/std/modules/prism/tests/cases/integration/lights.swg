@@ -1110,6 +1110,9 @@ func penumbraWidth(image: Pixel.Image, viewProjection: Matrix4x4, inside, outsid
     var scene = litGround(sun, place)
     scene.meshes[0].primitives.add(square(0.45, 0.18))
     scene.meshes[0].primitives.add(square(0.08, 0.016, {1, 0, 0}))
+    // A second plate projects across the ray, but the ray passes underneath it.
+    // Its actual shadow falls 10 cm to the right of the plate, beyond the sample.
+    scene.meshes[0].primitives.add(square(0.024, 0.05, {1.09, 0, 0.09}))
     var renderer = expect Renderer.create(gpu)
     renderer.settings.samples                         = 1
     renderer.settings.shadows.enabled                 = false
@@ -1149,6 +1152,11 @@ func penumbraWidth(image: Pixel.Image, viewProjection: Matrix4x4, inside, outsid
     let closeProjection = closeView.viewMatrix().multiplied(closeView.projectionMatrix(1))
     let (nearX, nearY) = pixelOf(closeProjection, {1.054, 0, 0}, Size)
     let (farX, farY)   = pixelOf(closeProjection, {1.12, 0, 0}, Size)
+    let (gapX, gapY)   = pixelOf(closeProjection, {1.12, 0, 0.09}, Size)
+    renderer.settings.contactShadows.enabled = false
+    expect renderer.render(ref world, closeView, target, {0, 0, 0, 1})
+    let reference = expect gpu.readTarget(target)
+    let unblocked = linearRed(reference, gapX, gapY)
     for resolution in [ScreenSpaceResolution.Half, .Full]
     {
         renderer.settings.contactShadows = {resolution: resolution}
@@ -1156,8 +1164,10 @@ func penumbraWidth(image: Pixel.Image, viewProjection: Matrix4x4, inside, outsid
         let image = expect gpu.readTarget(target)
         let shaded = linearRed(image, nearX, nearY)
         let open = linearRed(image, farX, farY)
-        Console.printf("contact shadow: % near, % open\n", shaded, open)
+        let gap    = linearRed(image, gapX, gapY)
+        Console.printf("contact shadow: % near, % open, % under raised plate\n", shaded, open, gap)
         Swag.require(open > 0.1 and shaded < open * 0.6)
+        Swag.require(unblocked > 0.1 and Math.abs(gap - unblocked) < 0.005, "a foreground plate casts a false contact shadow below it")
     }
 }
 

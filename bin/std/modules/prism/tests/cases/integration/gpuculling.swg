@@ -1,0 +1,239 @@
+#global private
+
+using Core, Core.Math
+
+// Returns a scene of three meshes: a cube, a mesh of a cube and a half-size cube three units away
+// as two primitives of their own material, and a flat slab.
+func cullingScene()->Prism.Scene
+{
+    var result = screenCube()
+    result.nodes.clear()
+    result.roots.clear()
+    result.materials[0].baseColor = {0.9, 0.5, 0.2, 1}
+    result.materials.add(Prism.Material{baseColor: {0.2, 0.6, 0.9, 1}})
+    result.materials.add(Prism.Material{baseColor: {0.3, 0.9, 0.3, 1}})
+
+    var pair: Prism.Mesh
+    for side in 2
+    {
+        var primitive = result.meshes[0].primitives[0]
+        for ref position in primitive.positions where side == 1
+        {
+            deref position = deref position * 0.5 + Vector3{3, 0, 0}
+        }
+
+        primitive.material = cast(u32, side + 1)
+        pair.primitives.add(#move primitive)
+    }
+
+    result.meshes.add(#move pair)
+    var slab = result.meshes[0].primitives[0]
+    for ref position in slab.positions
+    {
+        position.x *= 8
+        position.z *= 8
+        position.y *= 0.25
+    }
+
+    slab.material = 2
+    var mesh: Prism.Mesh
+    mesh.primitives.add(#move slab)
+    result.meshes.add(#move mesh)
+    return result
+}
+
+// Adds a block of cubes in three layers, the layers behind the front rows hidden by them, some
+// two-cube meshes among them, some mirrored, and instances far outside the view.
+func addCrowd(world: *Prism.RenderWorld)->Array!{Prism.InstanceHandle}
+{
+    var result: #returntype
+    for layer in 3
+    {
+        for row in 24
+        {
+            for column in 24
+            {
+                let index = (layer * 24 + row) * 24 + column
+                let place = Vector3{cast(f32, column) * 2 - 23, cast(f32, layer) * 1.5, cast(f32, row) * -2 + 10}
+                var model = Matrix4x4.createTranslation(place)
+                if index % 7 == 3
+                {
+                    model = Matrix4x4.createScale({-1, 1, 1}).multiplied(model)
+                }
+
+                result.add(world.add(index % 5 == 0 ? 1 : 0, model))
+            }
+        }
+    }
+
+    for index in 64
+    {
+        let angle = cast(f32, index) * 0.0982
+        result.add(world.add(index % 2, Matrix4x4.createTranslation({Math.cos(angle) * 300, 0, Math.sin(angle) * 300})))
+    }
+
+    discard world.add(2, Matrix4x4.createTranslation({0, -1, 0}))
+    return result
+}
+
+// Returns the draws `renderer` culled on the GPU in its last frame, read back from its culled
+// buffer: one identifier per instance and primitive ([[Prism.DrawItem.id]]), in increasing order.
+func gpuCulled(gpu: Prism.IDevice, renderer: *Prism.Renderer)->Array!{u64}
+{
+    let culled   = renderer.gpuCulling.captured()
+    let size     = renderer.gpuCulling.buffers[renderer.gpuCulling.current].outputCapacity * 4
+    let readback = expect gpu.createBuffer(Prism.BufferDesc{size: size, usage: .CopyDest, memory: .Readback}, [])
+    defer gpu.destroyBuffer(readback)
+
+    var commands: Prism.CommandList
+    commands.barrier(Prism.Barrier.ofBuffer(culled.buffer, .AnyRead, .CopySource))
+    commands.copyBuffer(culled.buffer, 0, readback, 0, size)
+    commands.barrier(Prism.Barrier.ofBuffer(culled.buffer, .CopySource, .AnyRead))
+    let lists: [1] *const Prism.CommandList = [ref commands]
+    let ticket = expect gpu.submit(Prism.SubmitDesc{lists: lists})
+    expect gpu.wait(ticket)
+    expect gpu.invalidateBuffer(readback, 0, size)
+    let bytes = expect gpu.mapBuffer(readback)
+    let words = cast([*] const u32, bytes.buffer)
+
+    var result: #returntype
+    for bucket in culled.buckets
+    {
+        let count = words[bucket.arguments + 1]
+        for index in count
+        {
+            result.add(Prism.DrawItem{instance: words[bucket.position + index], primitive: bucket.primitive}.id())
+        }
+    }
+
+    result.sort()
+    return result
+}
+
+// Returns the draws `renderer` culled on the CPU in its last frame, in increasing order.
+func cpuCulled(renderer: *const Prism.Renderer)->Array!{u64}
+{
+    var result: #returntype
+    for item in renderer.recordedDraws.items
+    {
+        result.add(item.id())
+    }
+
+    result.sort()
+    return result
+}
+
+// Returns a renderer of `scene` without shadows, with the screen-space passes when `screenSpace`
+// is set, culling its instances on the GPU when `gpuCulling` is set.
+func cullingRenderer(gpu: Prism.IDevice, scene: *Prism.Scene, screenSpace, gpuCulling: bool)->Prism.Renderer
+{
+    var result = expect Prism.Renderer.create(gpu)
+    result.settings.screenSpace.enabled  = screenSpace
+    result.settings.shadows.enabled      = false
+    result.settings.exposure             = {0.5}
+    result.settings.environmentIntensity = 0
+    result.settings.gpuCulling           = gpuCulling
+    expect result.upload(scene)
+    return result
+}
+
+// Returns how many pixels of `a` and `b` differ.
+func differingPixels(a, b: Pixel.Image)->u32
+{
+    Swag.require(a.width == b.width and a.height == b.height)
+    var result = 0_u32
+    for y in a.height
+    {
+        for x in a.width
+        {
+            if a.pixelColor(x, y).argb != b.pixelColor(x, y).argb
+            {
+                result += 1
+            }
+        }
+    }
+
+    return result
+}
+
+// Renders the crowd with and without GPU culling, the screen-space passes on when `screenSpace` is
+// set, before and after the world changes, and requires the same draws and the same image.
+func compareCulling(gpu: Prism.IDevice, screenSpace: bool)
+{
+    var scene       = cullingScene()
+    var cpuRenderer = cullingRenderer(gpu, ref scene, screenSpace, false)
+    var gpuRenderer = cullingRenderer(gpu, ref scene, screenSpace, true)
+    let renderers: [2] *Prism.Renderer = [ref cpuRenderer, ref gpuRenderer]
+    let target      = expect gpu.createTarget({width: 256, height: 192})
+    defer gpu.destroyTarget(target)
+
+    var world: Prism.RenderWorld
+    world.extract(ref scene)
+    var crowd  = addCrowd(ref world)
+    let camera = Prism.OrbitCamera{target: {0, 0, 0}, distance: 24, yaw: Angle.fromDegrees(30), pitch: Angle.fromDegrees(20), sceneRadius: 80}
+
+    for step in 3
+    {
+        if step == 1
+        {
+            // Moves that make mirrored instances plain, removals, and additions, some mirrored.
+            for index in 0 until crowd.count where index % 11 == 0
+            {
+                let moved = index / 11
+                world.setTransform(crowd[index], Matrix4x4.createTranslation({cast(f32, moved % 12) * 2.5 - 14, cast(f32, moved / 12) * 2.5 + 3, -4}))
+            }
+
+            for index in 0 until crowd.count where index % 17 == 0
+            {
+                world.remove(crowd[index])
+            }
+
+            for index in 40
+            {
+                discard world.add(index % 2, Matrix4x4.createScale({index % 3 == 0 ? -1 : 1, 1, 1}).multiplied(Matrix4x4.createTranslation({cast(f32, index) * 5 - 100, 5, 4})))
+            }
+        }
+        else if step == 2
+        {
+            // The whole crowd leaves, but for a few instances.
+            for index in 0 until crowd.count where index % 17 != 0 and index % 97 != 0
+            {
+                world.remove(crowd[index])
+            }
+        }
+
+        var images: [2] Pixel.Image
+        for index in 2
+        {
+            expect renderers[index].render(ref world, camera, target, {0.02, 0.02, 0.03, 1})
+            images[index] = expect gpu.readTarget(target)
+        }
+
+        let gpuItems = gpuCulled(gpu, ref gpuRenderer)
+        let cpuItems = cpuCulled(ref cpuRenderer)
+        Swag.require(gpuRenderer.recordedDraws.keys.count == 0)
+        Swag.require(gpuRenderer.gpuCulling.buckets.count == 7, Format.toString("screen space %, step %: % buckets", screenSpace, step, gpuRenderer.gpuCulling.buckets.count))
+        Swag.require(cpuItems.count > 0 and cpuItems.count < world.instanceCount())
+        Swag.require(gpuItems.count == cpuItems.count, Format.toString("screen space %, step %: % draws on the GPU, % on the CPU", screenSpace, step, gpuItems.count, cpuItems.count))
+        for item, index in gpuItems
+        {
+            Swag.require(item == cpuItems[index], Format.toString("screen space %, step %: draw % of instance % differs", screenSpace, step, index, cpuItems[index] >> 32))
+        }
+
+        let differing = differingPixels(images[0], images[1])
+        Swag.require(differing == 0, Format.toString("screen space %, step %: % pixels differ", screenSpace, step, differing))
+    }
+}
+
+// Culling instances on the GPU draws the same image as culling them on the CPU, from a crowd of
+// instances partly outside the view and partly hidden, before and after the world changes, in
+// the forward path and in the screen-space path, whose G-buffer reads the previous transforms.
+// The GPU keeps exactly the draws the CPU keeps, read back from its culled buffer.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    compareCulling(device, false)
+    compareCulling(device, true)
+}

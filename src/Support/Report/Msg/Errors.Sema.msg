@@ -246,6 +246,8 @@ SWC_DIAG_DEF(sema_err_assign_to_const, Error, "cannot modify read-only parameter
 SWC_DIAG_DEF(sema_err_assign_to_const, Error, "cannot assign to read-only storage")
 SWC_DIAG_DEF(sema_err_assign_to_let, Error, "cannot assign to 'let' variable '{sym}'; [help] declare it with 'var' if reassignment is needed")
 SWC_DIAG_DEF(sema_err_assign_to_let, Error, "cannot assign to a 'let' variable; [help] declare it with 'var' if reassignment is needed")
+SWC_DIAG_DEF(sema_err_assign_to_temporary, Error, "cannot assign into the temporary copy returned by '{sym}'; [help] write through a pointer to the original, or store the copy in a 'var' first")
+SWC_DIAG_DEF(sema_err_assign_to_temporary, Error, "cannot assign into the temporary copy returned by a call; [help] write through a pointer to the original, or store the copy in a 'var' first")
 SWC_DIAG_DEF(sema_err_field_private, Error, "field '{sym}' is private to '{type}'; [help] reach it from an 'impl {type}' in the module that declares the type, or ask for a public accessor")
 SWC_DIAG_DEF(sema_err_method_private, Error, "method '{sym}' is private to '{type}'; [help] call it from an 'impl {type}' in the module that declares the type, or declare the method 'internal'")
 SWC_DIAG_DEF(sema_err_symbol_private, Error, "'{sym}' is private to file '{value}'; [help] declare it 'internal' to share it with the other files of the module")

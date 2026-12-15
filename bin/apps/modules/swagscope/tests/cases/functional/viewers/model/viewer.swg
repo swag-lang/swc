@@ -62,10 +62,10 @@ func showModelFrame(host: *Testing.HeadlessHost, window: *ViewerWindow, view: *V
     }
 
     Swag.require(view.nodeCount == 2 and view.meshCount == 2 and view.triangleCount == 20)
-    let daylight = Viewers.Model.renderSettings(view.prism.render, ref view.settings, view.hasSceneLights, .None)
-    Swag.require(daylight.solarSky.enabled and
-                 daylight.solarSky.hour == 12 and
-                 daylight.environmentIntensity == 1)
+    let openingLight = Viewers.Model.renderSettings(view.prism.render, ref view.settings, view.hasSceneLights, .None)
+    Swag.require(not openingLight.solarSky.enabled and
+                 openingLight.background == .Color and
+                 openingLight.environmentIntensity == 1)
 
     // The frame-rate reading is available once the renderer measured its first frame.
     view.view!.setHud({style: {veil: {0.25, 0.07, 0.4, 1}}})
@@ -218,7 +218,7 @@ func showModelFrame(host: *Testing.HeadlessHost, window: *ViewerWindow, view: *V
 
     let fresh = openTestViewer(viewerPlugin(), ref host.root, path)
     let other = assume cast(*ModelView, fresh.view)
-    Swag.require(other.settings.solarSky and other.settings.solarMinute == 12 * 60)
+    Swag.require(not other.settings.solarSky and other.settings.solarMinute == 12 * 60)
     Swag.require(other.settings.exposureStops == 0 and
                  other.prism.quality == .High and
                  not other.settings.gridVisible)

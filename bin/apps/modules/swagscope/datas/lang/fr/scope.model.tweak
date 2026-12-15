@@ -11,9 +11,12 @@ ui_ExposureStops  % IL
 ui_ExposureRaised +% IL
 ui_EnvironmentRotation Rotation
 ui_SolarTime      Heure solaire
-ui_LightingMode   Mode d’éclairage
-ui_Daylight       Lumière du jour
-ui_SceneLighting  Éclairage de la scène
+ui_Daylight       Ciel procédural
+ui_SceneLighting  Scène + ciel HDR
+ui_SkyFiles       Panoramas HDR
+ui_SkyLoadFailed  Impossible de charger le ciel HDR
+cmd_LoadSky       Charger un ciel HDR...
+cmd_ResetSky      Rétablir le ciel HDR intégré
 ui_CameraControls % · Bouton gauche pour orbiter · Bouton droit pour regarder · Bouton central pour déplacer · Molette pour zoomer au pointeur
 ui_KeyboardNavigation ZQSD ou flèches · Maj + flèches pour orbiter
 cmd_ResetCamera    Recentrer la caméra

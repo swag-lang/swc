@@ -35,7 +35,8 @@ func rendererRow(grid: *PropertiesCtrl, data: *void)->*PropertiesItem
 
     let options = ref Viewers.Model.g_RendererDefaults
     Swag.require(options.quality == .High)
-    Swag.require(not rendererRow(grid, ref options.toneMapper).line.isVisible())
+    Swag.require(rendererRow(grid, ref options.toneMapper).line.isVisible())
+    Swag.require(rendererRow(grid, ref options.autoExposure.localStrength).line.isVisible())
     Swag.require(not rendererRow(grid, ref options.solarSky.hour).line.isVisible())
     Swag.require(rendererRow(grid, ref options.solarSky.atmosphere).line.isVisible())
     Swag.require(rendererRow(grid, ref options.samples).line.isVisible())
@@ -50,7 +51,45 @@ func rendererRow(grid: *PropertiesCtrl, data: *void)->*PropertiesItem
     var settings: Viewers.Model.ViewerSettings
     let frame = Viewers.Model.renderSettings(options.render, ref settings, false, .None)
     Swag.require(frame.samples == 1 and not frame.shadows.enabled)
-    Swag.require(frame.toneMapper == .AgxPunchy and frame.solarSky.enabled)
+    Swag.require(frame.toneMapper == .Aces and not frame.solarSky.enabled)
+    Swag.require(frame.autoExposure.enabled and frame.autoExposure.localStrength == 0)
+
+    options.toneMapper = .AgxPunchy
+    options.autoExposure.localStrength = 0.3
+    settings.solarSky = true
+    let daylight = Viewers.Model.renderSettings(options.render, ref settings, true, .None)
+    Swag.require(daylight.solarSky.enabled and daylight.toneMapper == .AgxPunchy)
+    Swag.require(daylight.autoExposure.localStrength == 0.3)
+}
+
+// The built-in HDR fill follows visible directional lighting. A local fixture or a hidden sun
+// must not amplify it, and a reader's panorama keeps its own radiance.
+#test
+{
+    using Viewers.Model
+
+    var scene: Prism.Scene
+    scene.lights.add(Prism.Light{kind: .Directional, intensity: 150})
+    scene.lights.add(Prism.Light{kind: .Directional, intensity: 1000})
+    scene.lights.add(Prism.Light{kind: .Point, intensity: 3000})
+    scene.nodes.add(Prism.Node{light: 0})
+    scene.nodes.add(Prism.Node{visible: false})
+    scene.nodes.add(Prism.Node{light: 1})
+    scene.nodes.add(Prism.Node{light: 2})
+    scene.nodes[1].children.add(2)
+    scene.roots.add([0_u32, 1, 3])
+
+    let sun = directionalIlluminance(ref scene)
+    Swag.require(Math.abs(sun - 150) < 1e-4)
+    var settings: ViewerSettings
+    let fill = renderSettings({}, ref settings, true, .None, sunlight: sun)
+    Swag.require(Math.abs(fill.environmentIntensity - 10.5) < 1e-5)
+    let custom = renderSettings({}, ref settings, true, .None, customSky: true, sunlight: sun)
+    Swag.require(custom.environmentIntensity == 1)
+
+    scene.nodes[0].visible = false
+    let indoor = renderSettings({}, ref settings, true, .None, sunlight: directionalIlluminance(ref scene))
+    Swag.require(indoor.environmentIntensity == 0.35)
 }
 
 // The renderer options are a settings record of the model commands: an option reaches a nested

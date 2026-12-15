@@ -78,6 +78,14 @@ Changing the sort reorders the current listing and keeps its preview cache. List
 grids render only their visible rows. Background jobs produce previews through the viewer
 registry. Image, Video, Comic, PDF, Sound and 3D models supply decoded content previews.
 Model thumbnails use the reader's initial framing and Prism's studio lighting and material shading.
+
+The 3D viewer opens with the scene lights and a photographic HDR sky for ambient light and
+reflections. ACES is the default tone mapper. The model's renderer options expose the tone
+mapper and local exposure strength, which starts at zero while global metering stays on.
+In **Light**, choose **Load HDR Sky...** to use an equirectangular Radiance HDR, RGBE or OpenEXR
+panorama for the open view. Switch off **Environment Background** to use it for lighting only.
+The bundled [Overcast Soil (Pure Sky)](https://polyhaven.com/a/overcast_soil_puresky) panorama is
+by Sergej Majboroda and Jarod Guest, distributed by Poly Haven under CC0.
 OpenDocument drawings and presentations can show their first page with authored shapes and text.
 MP3 and FLAC use local cover art when available and otherwise try a waveform. Textual previews
 use a bounded source sample. Other formats show a card with file facts. Thumbnail work does not

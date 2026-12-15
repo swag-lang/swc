@@ -17,6 +17,8 @@ impl ModelCommands
     const FrameTimings = Prism.ViewCommands.Timings.name
     const Animation    = "scope.model.setAnimation"
     const Diagnostic   = "scope.model.setDiagnostic"
+    const LoadSky      = "scope.model.environment.load"
+    const ResetSky     = "scope.model.environment.reset"
 
     const Parameterized = [MoveCamera, SetCamera, Animation, Diagnostic]
     const Switches: [?] ViewSwitch = [.EnvironmentBackground, .Grid, .Wireframe, .Bounds, .Normals]
@@ -38,7 +40,7 @@ impl IActionUI for ModelCommands
     {
         switch cxt.id
         {
-        case .Options, .Reset, .Recenter, .FrameTimings: return true
+        case .Options, .Reset, .Recenter, .FrameTimings, .LoadSky, .ResetSky: return true
         default: return Slice.contains(ModelCommands.Parameterized, cxt.id) or ModelCommands.switchFor(cxt.id) != null
         }
     }
@@ -47,6 +49,16 @@ impl IActionUI for ModelCommands
     {
         let view    = assume cast(*ModelView, unwrap cxt.wnd)
         let strings = texts()
+        if cxt.id == ModelCommands.LoadSky or cxt.id == ModelCommands.ResetSky
+        {
+            let binding = skyCommand(view, cxt.id)
+            Gui.describeCommand(evt, binding.spec)
+            evt.disabled = binding.disabled
+            evt.icon = view.theme().icon(cxt.id == ModelCommands.LoadSky ? .OpenFile : .Undo, themeRowIconSize(view.themeMetrics()))
+            evt.updatedFields |= .Disabled | .Icon
+            return true
+        }
+
         if let spec = sharedCommand(cxt.id)
         {
             Gui.describeCommand(evt, deref spec)
@@ -148,6 +160,7 @@ impl IActionUI for ModelCommands
         case .FrameTimings: catch view.showFrameTimings() { return false }
         case .Animation:    catch view.setAnimationCommand(cxt.arguments) { return false }
         case .Diagnostic:   catch view.setDiagnosticCommand(cxt.arguments) { return false }
+        case .LoadSky, .ResetSky: catch view.runViewCommand(cxt.id, cxt.arguments) { return false }
         case .Options:      view.showOptions()
         case .Reset:        view.resetOptions()
         case .Recenter:     view.resetCamera()
@@ -155,6 +168,24 @@ impl IActionUI for ModelCommands
 
         return true
     }
+}
+
+func skyCommand(view: *ModelView, id: WndId)->Commands.Binding
+{
+    let strings = texts()
+    if id == ModelCommands.LoadSky
+    {
+        return {
+            spec: {name: id, title: strings.cmd_LoadSky, description: "Use a Radiance HDR or OpenEXR panorama to light the model.",
+                   argumentHelp: "Use --file with the panorama path, or omit it to choose a file.", argumentType: SkyRequest},
+            disabled: not view.view or view.skyLoad.started,
+            invoke: func|view|(_, arguments, _) fail { try view.loadSkyCommand(arguments) }}
+    }
+
+    return {
+        spec: {name: id, title: strings.cmd_ResetSky, description: "Restore the built-in HDR sky."},
+        disabled: not view.view or (view.skyPath.isEmpty() and not view.skyLoad.started),
+        invoke: func|view|(_, _, _) fail { try view.resetSky() }}
 }
 
 private func sharedCommand(id: WndId)->maybe *const Commands.Spec

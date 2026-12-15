@@ -125,16 +125,17 @@ app.scope.model.001 tracks its validation on Windows, and later entries build on
 
 - Evidence: the viewer always showed the theme color behind the model and lit it with the
   default studio, with no way to judge a material under other light or exposure.
-- Progress: Lighting offers a physical sky with a solar time, scene lighting with environment
-  controls, and a neutral light for inspecting geometry. Daylight starts at noon. Exposure
-  compensation is available in Daylight and Scene Lighting. These settings belong to the open
-  model and reach the render thread through
-  `Prism.View.setRenderSettings`. `Prism.View.setEnvironment` lights the view with any
-  equirectangular panorama and goes back to the studio with an empty image.
-- Next: offer the HDR and EXR panoramas of the folder, or a dropped one, as the environment,
-  for the open view.
-- Done when: a panorama chosen in the viewer lights and surrounds the model, and a viewer test
-  checks the background, exposure and rotation settings.
+- Progress: The viewer opens with a photographic HDR environment and the scene's authored
+  lights. Light options list scene lighting with HDR, procedural daylight with adjustable
+  solar time, and neutral inspection. A Radiance HDR, RGBE or OpenEXR panorama can be loaded
+  for the open view using the file picker or `scope.model.environment.load --file`.
+  The viewer controls compensation, background visibility and rotation separately.
+- The original FBX2glTF Bistro export on the workstation declared stale vertex counts for 285
+  Draco primitives. The reference decoder and Prism agreed on the decoded counts. The sample
+  was repaired by updating only those accessor counts. Its 150-lux directional light also
+  exposed the weak HDR fill in the shadows. The bundled panorama now scales with the brightest
+  visible directional light in the scene. A user-supplied panorama keeps its own radiance.
+- Next: offer panoramas in the model's folder and panoramas dropped on the model.
 - Related: std.prism.019
 
 ### app.scope.model.010 — Check temporal lighting in the live model viewer

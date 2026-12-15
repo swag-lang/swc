@@ -40,7 +40,7 @@ struct ViewerSettings
     environmentBackground: bool
     exposureStops:         f32
     environmentRotation:   f32
-    solarSky:              bool = true
+    solarSky:              bool
     solarMinute:           s32  = SolarTimeNoon
     gridVisible:           bool
     boundsVisible:         bool
@@ -53,7 +53,21 @@ struct ViewerSettings
 The renderer settings every model opens with. The general options edit them, Scope saves them
 with its state, and each view starts from a copy that the options of the view edit live.
 */
-var g_RendererDefaults: Prism.ViewOptions
+private const DefaultRenderOptions: Prism.RenderOptions = #run
+{
+    var options: Prism.RenderOptions
+    useFilmDefaults(ref options)
+    return options
+}
+
+var g_RendererDefaults: Prism.ViewOptions = {options: DefaultRenderOptions}
+
+// Upgrades the two display settings that older versions controlled on behalf of the reader.
+func useFilmDefaults(options: *Prism.RenderOptions)
+{
+    options.render.toneMapper = .Aces
+    options.render.autoExposure.localStrength = 0
+}
 
 private var g_RendererDefaultsReady: bool
 
@@ -61,10 +75,9 @@ private var g_RendererDefaultsReady: bool
 // background and the diagnostics. Their rows stay out of the options, where a change would not
 // show.
 const HostRenderSettings: [?] string = [
-    "exposure", "toneMapper", "background", "neutralLighting", "environmentIntensity",
+    "exposure", "background", "neutralLighting", "environmentIntensity",
     "environmentRotation", "solarSky.enabled", "solarSky.hour", "screenSpace.debugView",
-    "globalIllumination.debugView", "autoExposure.localStrength", "autoExposure.lowPercentile",
-    "autoExposure.highPercentile"]
+    "globalIllumination.debugView", "autoExposure.lowPercentile", "autoExposure.highPercentile"]
 
 // Hides the rows of the settings the viewer drives.
 func hideHostSettings(options: *Prism.ViewOptions)
@@ -266,7 +279,6 @@ private const SolarTimeStep  = 30
 private func solarTimeText(minute: s32)->String => Format.toString("%:%{02}", minute / 60, minute % 60)
 
 private const RenderQualities: [?] Prism.RenderQuality = [.Low, .Medium, .High, .UltraHigh]
-private const LightingModes:   [?] LightingMode        = [.Daylight, .Scene, .Neutral]
 
 private func lightingLabel(mode: LightingMode)->string
 {
@@ -418,7 +430,8 @@ private func qualityLabel(quality: Prism.RenderQuality)->string
 //
 // `base` holds the settings the reader chose in the renderer options; the viewer's own controls
 // override the light, the exposure, the background and the diagnostics.
-func renderSettings(base: Prism.RenderSettings, settings: *const ViewerSettings, hasSceneLights: bool, displayView: Prism.ScreenSpaceDebugView)->Prism.RenderSettings
+func renderSettings(base: Prism.RenderSettings, settings: *const ViewerSettings, hasSceneLights: bool, displayView: Prism.ScreenSpaceDebugView,
+                    customSky = false, sunlight = 0_f32)->Prism.RenderSettings
 {
     var result = base
     result.neutralLighting       = displayView == .None and settings.neutralLighting
@@ -433,9 +446,13 @@ func renderSettings(base: Prism.RenderSettings, settings: *const ViewerSettings,
     result.background = settings.environmentBackground and not result.neutralLighting ? .Environment : .Color
     result.exposure   = Prism.Exposure{}.compensated(settings.exposureStops)
 
-    // The studio previews models without a lighting rig. Authored lights supply all radiance
-    // for a lit scene, including the input to both indirect-lighting passes.
-    result.environmentIntensity = hasSceneLights ? 0 : 1
+    result.environmentIntensity = 1
+    if hasSceneLights and not customSky
+    {
+        // The bundled panorama has normalized radiance. Scale its fill with the authored
+        // sunlight so a brighter sun does not leave the shaded surfaces in near darkness.
+        result.environmentIntensity = Math.max(0.35, sunlight * 0.07)
+    }
     let solar = settings.solarSky and not result.neutralLighting
     result.solarSky = {solar, cast(f32, settings.solarMinute) / 60}
     if solar
@@ -453,18 +470,13 @@ func renderSettings(base: Prism.RenderSettings, settings: *const ViewerSettings,
         result.globalIllumination.debugView = settings.renderDebugView
     }
 
-    // Keep detail and hue in the highlights of a naturally lit scene, with the depth and color
-    // of a photograph. Local exposure keeps shaded surfaces readable beside sunlit ones.
+    // Deep unlit recesses can fill much of the opening view. Meter the visible lit
+    // surfaces as well, including daylight that enters through a small opening.
     if (hasSceneLights or solar) and
        not result.neutralLighting and
        displayView == .None and
        result.globalIllumination.debugView == .None
     {
-        result.toneMapper = .AgxPunchy
-        result.autoExposure.localStrength = 0.6
-
-        // Deep unlit recesses can fill much of the opening view. Meter the visible lit
-        // surfaces as well, including daylight that enters through a small opening.
         result.autoExposure.lowPercentile  = 0.30
         result.autoExposure.highPercentile = 0.98
     }
@@ -499,6 +511,10 @@ struct ModelView
     grid:            maybe *Prism.DebugDraw.Grid        // Grid the debug drawing emits each frame.
     views:           DebugViews                         // Bounds, normals, wireframe and frame rate over the scene.
     load:            Viewer.BackgroundLoad!{Prism.Scene}
+    skyLoad:         Viewer.BackgroundLoad!{Pixel.Image}
+    skyLoadDiscard:  bool
+    skyPath:         String
+    skyNotice:       maybe *Toast
     closing:         Viewer.BackgroundOperation
     services:        Viewer.HostServices
     failure:         Viewer.FailureDiagnostic
@@ -536,6 +552,7 @@ struct ModelView
     triangleCount:   u64
     sceneRadius:     f32  = 1
     hasSceneLights:  bool
+    sunlight:        f32
 
     pointerNavigation: Array!{PointerNavigation}
 
@@ -559,8 +576,10 @@ impl ModelView
     // Starts the renderer and the import without waiting for either.
     func create(host: Viewer.Host)->*ModelView fail
     {
+        var sky = try builtInSky()
         let view = try Prism.View.start(sharedFrames: host.contentParent().app().renderer.needsNativeWindow())
         defer #fail Prism.View.close(view)
+        view.setEnvironment(#move sky)
         let grid = Memory.new!{Prism.DebugDraw.Grid}()
         defer #fail Memory.delete(grid)
         let debug = Memory.new!{Prism.DebugDraw.Overlay}()
@@ -623,6 +642,7 @@ impl ModelView
     mtd retire()->bool
     {
         let importDone = .load.retire()
+        let skyDone    = .skyLoad.retire()
         if let view = .view where not .framesShown
         {
             let rendererView: *Prism.View = view
@@ -632,7 +652,7 @@ impl ModelView
             .closing.submit(func|rendererView|() { Prism.View.close(rendererView) }, me)
         }
 
-        return importDone and (not .closing.isPending() or .closing.isDone())
+        return importDone and skyDone and (not .closing.isPending() or .closing.isDone())
     }
 
     // The host can replace a failed viewer once its workers have released it.
@@ -654,6 +674,7 @@ impl ModelView
         .meshCount      = scene.meshes.count
         .triangleCount  = scene.triangleCount()
         .hasSceneLights = not scene.lights.isEmpty()
+        .sunlight       = directionalIlluminance(scene)
         .camera.fitScene(scene)
         .initialCamera = .camera
         .orbitPivot    = .camera.target
@@ -671,7 +692,8 @@ impl ModelView
 
     private mtd frameSettings()->Prism.RenderSettings
     {
-        var result = renderSettings(.prism.render, ref .settings, .hasSceneLights, .renderView())
+        var result = renderSettings(.prism.render, ref .settings, .hasSceneLights, .renderView(),
+                                    customSky: not .skyPath.isEmpty(), sunlight: .sunlight)
         if .automationLighting == "direct"
         {
             result.globalIllumination.enabled      = false
@@ -1210,6 +1232,7 @@ impl ModelView
 
     mtd resetOptions()
     {
+        catch .resetSky()
         .settings      = {}
         .prism.options = g_RendererDefaults.options
         .resetCamera()
@@ -1474,8 +1497,7 @@ impl ModelView
         }
     }
 
-    // Adds the lighting, side by side, then only the controls that affect it: the solar time
-    // of the daylight, the exposure, and the background and turn of the scene's environment.
+    // Lists the lighting choices followed by the controls for the selected mode.
     mtd describeLightOptions(page: *OptionSheet.Page)
     {
         let strings  = texts()
@@ -1483,20 +1505,9 @@ impl ModelView
         let rotation = .settings.environmentRotation
         let minute   = .settings.solarMinute
         let mode     = .lightingMode()
-        let labels: [?] string = [lightingLabel(.Daylight), lightingLabel(.Scene), lightingLabel(.Neutral)]
-
-        #assert(LightingModes[0] == .Daylight and
-                LightingModes[1] == .Scene and
-                LightingModes[2] == .Neutral)
-        page.addSegments(strings.ui_LightingMode, labels, cast(u32, mode), func|view = me|(index)
-        {
-            switch #complete LightingModes[index]
-            {
-                case .Daylight: view.sendCommandEvent("scope.model.enableSolarSky")
-                case .Scene:    view.sendCommandEvent("scope.model.restoreSceneLighting")
-                case .Neutral:  view.sendCommandEvent("scope.model.neutralLighting")
-            }
-        })
+        page.addChoice(lightingLabel(.Scene), mode == .Scene, func|view = me|() { view.sendCommandEvent("scope.model.restoreSceneLighting") })
+        page.addChoice(lightingLabel(.Daylight), mode == .Daylight, func|view = me|() { view.sendCommandEvent("scope.model.enableSolarSky") })
+        page.addChoice(lightingLabel(.Neutral), mode == .Neutral, func|view = me|() { view.sendCommandEvent("scope.model.neutralLighting") })
         if mode == .Neutral
         {
             return
@@ -1514,6 +1525,13 @@ impl ModelView
                         stops < ExposureMax)
         if mode == .Scene
         {
+            let load = .sendComputeCommandStateEvent(ModelCommands.LoadSky)
+            page.addAction(load.name, func|view = me|() { view.sendCommandEvent(ModelCommands.LoadSky) }, disabled: load.disabled, closesSheet: true, icon: load.icon)
+            if not .skyPath.isEmpty() or .skyLoad.started
+            {
+                page.addCommand(ModelCommands.ResetSky, me)
+            }
+
             .addSwitchRow(page, .EnvironmentBackground)
             page.addStepper(strings.ui_EnvironmentRotation, Format.toString(strings.ui_Degrees, rotation), func|view = me|(step) { view.sendCommandEvent(step < 0 ? "scope.model.environmentRight" : "scope.model.environmentLeft") })
         }
@@ -1642,6 +1660,8 @@ impl ModelView
             entries.add(strings.cmd_RestoreSceneLighting, .Appearance, func|view = me|() { view.setLightingMode(.Scene) }, bindId: "scope.model.restoreSceneLighting")
         }
 
+        entries.addCommand(ModelCommands.LoadSky, me)
+        entries.addCommand(ModelCommands.ResetSky, me)
         if lighting == .Scene
         {
             entries.addCommand(switchWording(.EnvironmentBackground).bindId, me)
@@ -1710,6 +1730,12 @@ impl IWnd for ModelView
         if .closing.claim(evt) or .failure.kind != .None
         {
             .reportFailure()
+            return
+        }
+
+        if .skyLoad.claim(evt)
+        {
+            .finishSkyLoad()
             return
         }
 

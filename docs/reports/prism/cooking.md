@@ -41,6 +41,11 @@ can retain one extra 64-bit word per candidate in meshes without seams.
   subset already rules them out. In `renderer.bc7cook.swg` the median CPU cook of
   the 24 gallery textures fell from 374 to 358 ms over eleven alternating runs per
   version. All 22 runs produced the same hash, `17845985279778170491`.
+- `renderer.normalcook.swg` measures the six gallery normal maps with BC5 XY and
+  BC4 Z at every level. A 65,792-byte table of nearest indices and errors reduced
+  the median of seven runs from 23.01 to 12.15 ms. The combined hash remained
+  `8235600438108238386`. The Pixel test compares all 32,896 table entries
+  against the decoder palette, including ties.
 
 ## Shader keys
 

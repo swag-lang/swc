@@ -1,0 +1,196 @@
+#global internal
+
+using Core, Core.Math
+
+// A small sample of the surfaces in front of the camera, taken from the same
+// triangles as the probe traces. No depth readback or per-frame allocation.
+struct ProbeFocus
+{
+    center: Vector3
+    width:  f32
+    height: f32
+}
+
+impl ProbeFocus
+{
+    // Use the median depth so a gap through a door or a single foreground
+    // object cannot place the volume in another room. Each ray starts at the
+    // near plane, which also handles an orthographic camera.
+    func measure(scene: *const RayScene, projection: Matrix4x4)->ProbeFocus
+    {
+        if scene.tlasNodes.isEmpty() or scene.instances.isEmpty()
+        {
+            return {}
+        }
+
+        let inverse = projection.inverted()
+        let near    = inverse.transformPoint({0, 0, -1})
+        let middle  = inverse.transformPoint({0, 0, 0})
+        let forward = (middle - near).normalized()
+        let step    = (middle - near).length()
+        let start   = (inverse.transformPoint({1, 0, -1}) - near).length()
+        let end     = (inverse.transformPoint({1, 0, 0}) - middle).length()
+        let far     = inverse.transformVector({0, 0, 1, 1})
+        let limit   = far.w > 0 ? (Vector3{far.x, far.y, far.z} / far.w - near).dot(forward) : Swag.F32.Max
+
+        var depths: [25] f32
+        var heights: [25] f32
+        var hits = 0_u32
+        for row in 5
+        {
+            for column in 5
+            {
+                let x = (cast(f32, column) - 2) * 0.32
+                let y = (cast(f32, row) - 2) * 0.32
+                let origin    = inverse.transformPoint({x, y, -1})
+                let direction = (inverse.transformPoint({x, y, 0}) - origin) / step
+                var ray = FocusRay{closest: limit}
+                ray.trace(scene, scene.tlasNodes.toSlice(), 0, origin, direction, true)
+                if ray.closest < limit
+                {
+                    var i = hits
+                    while i and depths[i - 1] > ray.closest
+                    {
+                        depths[i] = depths[i - 1]
+                        heights[i] = heights[i - 1]
+                        i -= 1
+                    }
+
+                    depths[i] = ray.closest
+                    heights[i] = origin.y + direction.y * ray.closest
+                    hits += 1
+                }
+            }
+        }
+
+        if not hits
+        {
+            return {}
+        }
+
+        // A ground plane can fill the image below the horizon without
+        // crossing the center ray. Anchor the grid on the actual receivers.
+        // Keep distant surfaces beyond the current room out of this span.
+        let depth = depths[(hits - 1) / 2]
+        var low = heights[0]
+        var high = low
+        for i in hits
+        {
+            if depths[i] > depth * 1.5
+            {
+                break
+            }
+
+            low  = Math.min(low, heights[i])
+            high = Math.max(high, heights[i])
+        }
+
+        var center = near + forward * depth
+        center.y = (low + high) * 0.5
+        return {center, 2 * (start + (end - start) * (depth / step)), high - low}
+    }
+}
+
+private struct FocusRay
+{
+    closest: f32
+    budget:  u32 = 768
+}
+
+private impl FocusRay
+{
+    // Both hierarchies have bounded depth. Keep the ray parameter in view
+    // units even in scaled instances, and cap work for coincident geometry.
+    mtd trace(scene: *const RayScene, nodes: [..] const BvhNode, index: u32, origin, direction: Vector3, top: bool)
+    {
+        if not .budget
+        {
+            return
+        }
+
+        .budget -= 1
+        let node = ref nodes[index]
+        var first = 0_f32
+        var last  = .closest
+        for axis in 3
+        {
+            let component = axisOf(direction, axis)
+            let lo = axisOf(node.lo, axis) - axisOf(origin, axis)
+            let hi = axisOf(node.hi, axis) - axisOf(origin, axis)
+            if component == 0
+            {
+                if lo > 0 or hi < 0
+                {
+                    return
+                }
+
+                continue
+            }
+
+            let a = lo / component
+            let b = hi / component
+            first = Math.max(first, Math.min(a, b))
+            last  = Math.min(last, Math.max(a, b))
+            if first > last
+            {
+                return
+            }
+        }
+
+        if not node.count
+        {
+            .trace(scene, nodes, node.first, origin, direction, top)
+            .trace(scene, nodes, node.first + 1, origin, direction, top)
+            return
+        }
+
+        for item in node.first until node.first + node.count
+        {
+            if not .budget
+            {
+                return
+            }
+
+            .budget -= 1
+            if top
+            {
+                let instance  = ref scene.ordered[item]
+                let primitive = scene.primitives[instance.primitive]
+                if instance.deforming or not primitive.triangleCount or
+                   scene.materials[primitive.material].flags & (RayScene.BlendedFlag | RayScene.ClosedGlassFlag)
+                {
+                    continue
+                }
+
+                let rows = instance.toObject
+                let o = Vector4{origin.x, origin.y, origin.z, 1}
+                let d = Vector4{direction.x, direction.y, direction.z, 0}
+                .trace(scene, scene.blasNodes.toSlice(), primitive.root,
+                       {rows[0].dot(o), rows[1].dot(o), rows[2].dot(o)},
+                       {rows[0].dot(d), rows[1].dot(d), rows[2].dot(d)}, false)
+                continue
+            }
+
+            let triangle = scene.triangles[item]
+            let a = scene.vertices[triangle.a].position
+            let b = scene.vertices[triangle.b].position - a
+            let c = scene.vertices[triangle.c].position - a
+            let p = direction.cross(c)
+            let determinant = b.dot(p)
+            if determinant == 0
+            {
+                continue
+            }
+
+            let offset = origin - a
+            let u = offset.dot(p) / determinant
+            let q = offset.cross(b)
+            let v = direction.dot(q) / determinant
+            let t = c.dot(q) / determinant
+            if u >= 0 and v >= 0 and u + v <= 1 and t > 0 and t < .closest
+            {
+                .closest = t
+            }
+        }
+    }
+}

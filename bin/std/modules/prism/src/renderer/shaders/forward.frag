@@ -9,6 +9,9 @@
 layout(early_fragment_tests) in;
 #endif
 
+// A visibility-buffer resolve rebuilds these values from the triangle of its pixel instead
+// (visibility.glsl).
+#ifndef PASS_VISIBILITY_RESOLVE
 VARYING(0) in vec3 worldPosition;
 VARYING(1) in vec3 worldNormal;
 VARYING(2) in vec4 worldTangent;
@@ -25,8 +28,13 @@ VARYING(6) in vec2 texCoord3;
 #ifdef HAS_VERTEX_COLOR
 VARYING(7) in vec4 vertexColor;
 #endif
+#endif
 
-#if !defined(PASS_SHADOW) && !defined(PASS_TRANSMISSION_DEPTH)
+#ifdef PASS_VISIBILITY
+// The draw of the fragment, as its position in the pass, and the face seen.
+layout(location = 14) flat in uint visibilityDraw;
+layout(location = 0) out uvec2 visibility;
+#elif !defined(PASS_SHADOW) && !defined(PASS_TRANSMISSION_DEPTH)
 layout(location = 0) out vec4 fragment;
 #endif
 #ifdef PASS_ALPHA_CAPTURE
@@ -122,9 +130,15 @@ Surface interpolatedSurface()
 #ifdef FLAT_NORMALS
     // A primitive without normals is shaded flat, as glTF requires: the normal of the triangle,
     // on the side of its front face, which faces the camera when the front face is seen.
+#ifdef PASS_VISIBILITY_RESOLVE
+    vec3 face = normalize(resolveFaceNormal);
+    if ((dot(face, cameraPosition.xyz - worldPosition) < 0.0) == resolveFrontFacing)
+        face = -face;
+#else
     vec3 face = normalize(cross(dFdx(worldPosition), dFdy(worldPosition)));
     if ((dot(face, cameraPosition.xyz - worldPosition) < 0.0) == gl_FrontFacing)
         face = -face;
+#endif
     s.normal = face;
 #endif
     s.tangent      = worldTangent;
@@ -145,7 +159,11 @@ Surface interpolatedSurface()
 #ifdef HAS_VERTEX_COLOR
     s.color = vertexColor;
 #endif
+#ifdef PASS_VISIBILITY_RESOLVE
+    s.frontFacing = resolveFrontFacing;
+#else
     s.frontFacing = gl_FrontFacing;
+#endif
     return s;
 }
 
@@ -156,7 +174,11 @@ float sampledPaneDepth(uint descriptor)
 
 void main()
 {
-#ifdef LEVEL_FADE
+#ifdef PASS_VISIBILITY_RESOLVE
+    if (!resolveVisibility())
+        discard;
+#endif
+#if defined(LEVEL_FADE) && !defined(PASS_VISIBILITY_RESOLVE)
     clipLevelFade();
 #endif
 #if defined(PASS_TRANSMISSION_DEPTH)
@@ -282,7 +304,7 @@ void main()
     uint slot = drawInstance();
     fragment = vec4(gl_FragCoord.z, float(slot & 0xFFFFu), float(slot >> 16), 1.0);
 #elif defined(PASS_DEPTH)
-#if !defined(PASS_SHADOW) && !defined(PASS_TRANSMISSION_DEPTH)
+#if !defined(PASS_SHADOW) && !defined(PASS_TRANSMISSION_DEPTH) && !defined(PASS_VISIBILITY)
     fragment = vec4(0.0);
 #endif
 #ifdef ALPHA_MASK
@@ -295,6 +317,11 @@ void main()
     if (alpha < cutoff)
         discard;
 #endif
+#endif
+#ifdef PASS_VISIBILITY
+    // Zero marks a pixel no draw covers: positions are stored plus one, above the face bit.
+    // gl_PrimitiveID counts the triangles of the draw from its first index, for each instance.
+    visibility = uvec2(((visibilityDraw + 1u) << 1) | (gl_FrontFacing ? 1u : 0u), uint(gl_PrimitiveID));
 #endif
 #else
     vec4 shaded;

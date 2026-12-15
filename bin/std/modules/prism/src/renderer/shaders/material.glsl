@@ -38,7 +38,11 @@ struct MaterialRecord
 PRISM_BUFFER(MaterialRecords) { MaterialRecord records[]; } PRISM_BUFFER_INSTANCE(prismMaterialTables);
 
 // The record of the draw's material: its fields read as the mat* names below.
-#define MATERIAL_RECORD prismBuffer(prismMaterialTables, prismPush.materialTable).records[prismPush.materialIndex]
+// A visibility-buffer resolve names the material of its pixel instead (visibility.glsl).
+#ifndef MATERIAL_INDEX
+#define MATERIAL_INDEX prismPush.materialIndex
+#endif
+#define MATERIAL_RECORD prismBuffer(prismMaterialTables, prismPush.materialTable).records[MATERIAL_INDEX]
 #define matBaseColor           (MATERIAL_RECORD.baseColor)
 #define matEmissive            (MATERIAL_RECORD.emissive)
 #define matSurface             (MATERIAL_RECORD.surface)
@@ -58,7 +62,10 @@ PRISM_BUFFER(MaterialRecords) { MaterialRecord records[]; } PRISM_BUFFER_INSTANC
 
 // Samples a map with the level bias of the frame: negative when the frame renders below its
 // output size and the temporal upscaler restores the detail of the output size (std.prism.034).
+// A visibility-buffer resolve samples with the gradients of its triangle instead.
+#ifndef materialTexture
 #define materialTexture(map, uv) texture(map, uv, viewport.w)
+#endif
 
 #define baseColorMap                materialMap(SlotBaseColor)
 #define metallicRoughnessMap        materialMap(SlotMetallicRoughness)
@@ -188,6 +195,16 @@ vec2 materialTexCoord(Surface s, int slot)
     vec4 row1 = matTextures[slot * 2 + 1];
     uv = vec2(dot(row0.xy, uv) + row0.z, dot(row1.xy, uv) + row1.z);
 #endif
+#ifdef PASS_VISIBILITY_RESOLVE
+    // The gradients of the lookup that reads these coordinates, through the same transform.
+    int set = clamp(int(matTextures[slot * 2].w), 0, 3);
+    resolveUvDx = resolveTexCoordDx[set];
+    resolveUvDy = resolveTexCoordDy[set];
+#if defined(MATERIAL_TEXTURE_TRANSFORM) || defined(FALLBACK_MATERIAL)
+    resolveUvDx = vec2(dot(row0.xy, resolveUvDx), dot(row1.xy, resolveUvDx));
+    resolveUvDy = vec2(dot(row0.xy, resolveUvDy), dot(row1.xy, resolveUvDy));
+#endif
+#endif
     return uv;
 }
 
@@ -266,13 +283,34 @@ vec3 tiltNormal(vec3 mapped, float scale, vec3 t, vec3 b, vec3 ng, out float slo
     return n2 > 1e-12 ? n * inversesqrt(n2) : ng;
 }
 
+#ifdef PASS_VISIBILITY_RESOLVE
+// The step from a pixel to the other pixel of its pair in the pixel quad. The derivatives of the
+// forward pass difference both pixels of a pair from the even one to the odd one.
+#define resolveQuadStep vec2((int(gl_FragCoord.x) & 1) == 0 ? 1.0 : -1.0, (int(gl_FragCoord.y) & 1) == 0 ? 1.0 : -1.0)
+
+// Returns the normal the map `map` tilts the frame of `m` to one pixel step `offset` away from
+// `uv`, where the quad derivatives of the forward pass would have read it.
+#define resolveMapNormal(map, uv, offset, slot, scale, m) \
+    resolveTiltedNormal(decodeNormalMap(materialTexture(map, (uv) + (offset)).rgb, (uv) + (offset), slot), scale, m.t, m.b, m.ng)
+vec3 resolveTiltedNormal(vec3 mapped, float scale, vec3 t, vec3 b, vec3 ng)
+{
+    float unused;
+    return tiltNormal(mapped, scale, t, b, ng, unused);
+}
+#endif
+
 // Widens a perceptual `roughness` by the variation of the unit normal `n` across the pixel, so
 // that a lobe narrower than the normals it covers does not alias: Tokuyoshi and Kaplanyan,
 // "Improved Geometric Specular Antialiasing" (2019), with their kernel variance and clamp.
 float filteredRoughness(vec3 n, float roughness, float slopeVariance)
 {
+#ifdef PASS_VISIBILITY_RESOLVE
+    vec3  dx       = resolveNormalDx + resolveMapNormalDx;
+    vec3  dy       = resolveNormalDy + resolveMapNormalDy;
+#else
     vec3  dx       = dFdx(n);
     vec3  dy       = dFdy(n);
+#endif
     float variance = 0.15915494 * (dot(dx, dx) + dot(dy, dy));
     float kernel   = min(2.0 * variance + slopeVariance, 0.18);
     float alpha2   = roughness * roughness * roughness * roughness;
@@ -318,6 +356,10 @@ MaterialInfo evaluateMaterial(Surface s)
         vec2 uv = materialTexCoord(s, SlotNormal);
         vec3 mapped = decodeNormalMap(materialTexture(normalMap, uv).rgb, uv, SlotNormal);
         m.n = tiltNormal(mapped, matSurface.z, m.t, m.b, m.ng, normalVariance);
+#ifdef PASS_VISIBILITY_RESOLVE
+        resolveMapNormalDx = resolveQuadStep.x * (resolveMapNormal(normalMap, uv, resolveQuadStep.x * resolveUvDx, SlotNormal, matSurface.z, m) - m.n);
+        resolveMapNormalDy = resolveQuadStep.y * (resolveMapNormal(normalMap, uv, resolveQuadStep.y * resolveUvDy, SlotNormal, matSurface.z, m) - m.n);
+#endif
     }
 #endif
 
@@ -391,12 +433,20 @@ MaterialInfo evaluateMaterial(Surface s)
 #ifdef HAS_CLEARCOAT_ROUGHNESS_MAP
     m.clearcoatRoughness *= materialTexture(clearcoatRoughnessMap, materialTexCoord(s, SlotClearcoatRoughness)).g;
 #endif
+#ifdef PASS_VISIBILITY_RESOLVE
+    resolveMapNormalDx = vec3(0.0);
+    resolveMapNormalDy = vec3(0.0);
+#endif
 #ifdef HAS_CLEARCOAT_NORMAL_MAP
     if (hasFrame)
     {
         vec2 uv = materialTexCoord(s, SlotClearcoatNormal);
         vec3 mapped = decodeNormalMap(materialTexture(clearcoatNormalMap, uv).rgb, uv, SlotClearcoatNormal);
         m.clearcoatNormal = tiltNormal(mapped, matClearcoat.z, m.t, m.b, m.ng, coatVariance);
+#ifdef PASS_VISIBILITY_RESOLVE
+        resolveMapNormalDx = resolveQuadStep.x * (resolveMapNormal(clearcoatNormalMap, uv, resolveQuadStep.x * resolveUvDx, SlotClearcoatNormal, matClearcoat.z, m) - m.clearcoatNormal);
+        resolveMapNormalDy = resolveQuadStep.y * (resolveMapNormal(clearcoatNormalMap, uv, resolveQuadStep.y * resolveUvDy, SlotClearcoatNormal, matClearcoat.z, m) - m.clearcoatNormal);
+#endif
     }
 #endif
     m.clearcoatRoughness = clamp(m.clearcoatRoughness, 0.0, 1.0);
@@ -757,10 +807,9 @@ vec3 probeDiffuseLight(vec3 n, vec4 probes, float environmentVisibility)
     return probes.a >= 1.0 ? radiance : mix(iblDiffuseLight(n) * environmentVisibility, radiance, probes.a);
 }
 
-vec3 probeSpecularLight(vec3 n, vec3 v, float roughness, vec3 reflectedIrradiance, float coverage,
-                        float environmentVisibility, float nearVisibility, float nearEmissiveCoverage)
+vec3 probeFilteredLight(vec3 environment, vec3 direction, float roughBlend, vec3 reflectedIrradiance,
+                        float coverage, float environmentVisibility, float nearVisibility, float nearEmissiveCoverage)
 {
-    vec3 environment = iblSpecularLight(n, v, roughness);
     vec3 fallback = environment * environmentVisibility;
     if (coverage == 0.0)
         return fallback;
@@ -768,14 +817,13 @@ vec3 probeSpecularLight(vec3 n, vec3 v, float roughness, vec3 reflectedIrradianc
     vec3 radiance = reflectedIrradiance / Pi;
     if (iblIntensity == 0.0)
         return radiance * (coverage * (1.0 - nearEmissiveCoverage));
-    vec3 skyRadiance = iblDiffuseLight(reflect(-v, n));
+    vec3 skyRadiance = iblDiffuseLight(direction);
     float sky = dot(skyRadiance, vec3(0.2126, 0.7152, 0.0722));
     float visible = sky > 0.0 ? clamp(dot(radiance, vec3(0.2126, 0.7152, 0.0722)) / sky, 0.0, 1.0) : 1.0;
     // Keep the environment's directional detail and replace its low-frequency
     // contribution with the locally transported light. A polished conductor in
     // an interior still reflects local light when its screen ray misses.
     vec3 local = max(radiance - skyRadiance * visible, vec3(0.0));
-    float roughBlend = smoothstep(0.5, 1.0, roughness);
     vec3 occluded = mix(environment * visible + local, radiance, roughBlend);
     if (nearVisibility < 1.0)
     {
@@ -787,6 +835,13 @@ vec3 probeSpecularLight(vec3 n, vec3 v, float roughness, vec3 reflectedIrradianc
     // A ray that reaches local emission replaces the probe's estimate for that part of the lobe.
     occluded -= local * nearEmissiveCoverage;
     return mix(fallback, occluded, coverage);
+}
+
+vec3 probeSpecularLight(vec3 direction, float roughness, vec3 reflectedIrradiance, float coverage,
+                        float environmentVisibility, float nearVisibility, float nearEmissiveCoverage)
+{
+    return probeFilteredLight(iblSpecularDirection(direction, roughness), direction, smoothstep(0.5, 1.0, roughness),
+                              reflectedIrradiance, coverage, environmentVisibility, nearVisibility, nearEmissiveCoverage);
 }
 
 // What the screen-space passes found at the shaded pixel (std.prism.023), read in the opaque pass
@@ -1034,18 +1089,25 @@ vec3 shadeEnvironment(MaterialInfo m, vec3 position, vec3 v)
 #ifdef MATERIAL_ANISOTROPY
     specularNormal = iblAnisotropicNormal(n, v, m.perceptualRoughness, m.anisotropyStrength, m.anisotropicB);
 #endif
+    vec3 reflection = iblReflectionDirection(specularNormal, v, m.perceptualRoughness, m.metallic);
     vec4 probes = vec4(0.0);
     vec3 reflected = vec3(0.0);
     bool needsSpecular = screen.reflection.a < 1.0;
 #ifdef PRISM_PROBES
     if (prismPush.probeVolumeIndex != 0u)
-        probes = sampleProbeLobes(position, m.ng, diffuseNormal, reflect(-v, specularNormal), needsSpecular, true, reflected);
+        probes = sampleProbeLobes(position, m.ng, diffuseNormal, reflection, needsSpecular, true, reflected);
 #endif
     vec3 diffuse = probeDiffuseLight(diffuseNormal, probes, m.occlusion) * baseColor;
 #ifdef PRISM_TRANSPARENT_OCCLUSION
     if (visibility < 1.0)
         diffuse *= multiBounceVisibility(visibility, baseColor);
 #endif
+    // Screen-space occlusion and bounce sample the front hemisphere. Apply them
+    // before mixing in light transmitted from the other side of a thin sheet.
+    if (screen.diffuse)
+        diffuse = screen.indirect.rgb * baseColor + diffuse * min(m.ambientVisibility, 1.0 - screen.indirect.a);
+    else if (m.ambientVisibility < 1.0)
+        diffuse *= multiBounceVisibility(m.ambientVisibility, baseColor * (1.0 - m.metallic));
 #ifdef MATERIAL_DIFFUSE_TRANSMISSION
     vec4 back = vec4(0.0);
 #ifdef PRISM_PROBES
@@ -1058,21 +1120,23 @@ vec3 shadeEnvironment(MaterialInfo m, vec3 position, vec3 v)
 #endif
     diffuse = mix(diffuse, scattered, m.diffuseTransmissionFactor);
 #endif
-    if (screen.diffuse)
-        diffuse = screen.indirect.rgb * baseColor + diffuse * min(m.ambientVisibility, 1.0 - screen.indirect.a);
-    else if (m.ambientVisibility < 1.0)
-        diffuse *= multiBounceVisibility(m.ambientVisibility, baseColor * (1.0 - m.metallic));
 #ifdef MATERIAL_TRANSMISSION
     // The scene copy already contains shaded radiance. Surface occlusion belongs to the
     // reflected diffuse lobe and must not darken the objects viewed through the glass.
     diffuse = mix(diffuse, iblVolumeRefraction(m, position, v), m.transmissionFactor);
 #endif
 
-    vec3 specular = needsSpecular ? probeSpecularLight(specularNormal, v, m.perceptualRoughness, reflected,
+    vec3 specular = needsSpecular ? probeSpecularLight(reflection, m.perceptualRoughness, reflected,
                                                       probes.a, m.specularOcclusion * nearSpecular,
                                                       min(nearSpecular, m.nearSpecularVisibility), nearEmissiveCoverage) : vec3(0.0);
     specular = screen.reflection.rgb + (specular + nearEmission) * (1.0 - screen.reflection.a);
 
+#ifdef HAS_NORMAL_MAP
+    // A tilted normal can send a reflection beneath the unperturbed surface.
+    // Fade that lobe below the horizon without dimming a flat grazing mirror.
+    float horizon = clamp(1.0 + dot(reflect(-v, specularNormal), m.ng), 0.0, 1.0);
+    specular *= horizon * horizon;
+#endif
     vec3 metal      = iblGgxReflectance(nv, m.perceptualRoughness, m.ggxAlbedo, baseColor, 1.0) * specular;
     vec3 dielectric = mix(diffuse, specular, iblGgxReflectance(nv, m.perceptualRoughness, m.ggxAlbedo, m.f0Dielectric, m.specularWeight));
 #ifdef MATERIAL_IRIDESCENCE
@@ -1082,7 +1146,12 @@ vec3 shadeEnvironment(MaterialInfo m, vec3 position, vec3 v)
 
     vec3 color = mix(dielectric, metal, m.metallic);
 #ifdef MATERIAL_SHEEN
-    color = iblSheenLight(n, v, m.sheenRoughness, m.sheenAlbedo) * m.sheenColor * m.specularOcclusion + color * (1.0 - maxComponent(m.sheenColor) * m.sheenAlbedo);
+    // The broad cloth lobe sees the same hemisphere as the diffuse layer. Retain the
+    // Charlie sky filter, but transport local light even when the sky is disabled.
+    vec3 sheenSky = iblSheenLight(n, v, m.sheenRoughness, 1.0);
+    vec3 sheen = probeFilteredLight(sheenSky, diffuseNormal, 0.0, probes.rgb, probes.a,
+                                    m.specularOcclusion, m.specularOcclusion, 0.0);
+    color = sheen * m.sheenColor * m.sheenAlbedo + color * (1.0 - maxComponent(m.sheenColor) * m.sheenAlbedo);
 #endif
 #ifdef MATERIAL_CLEARCOAT
     vec4 coatProbes = vec4(0.0);
@@ -1094,7 +1163,7 @@ vec3 shadeEnvironment(MaterialInfo m, vec3 position, vec3 v)
         coatProbes.rgb = coatReflection;
     }
 #endif
-    vec3 coat = probeSpecularLight(m.clearcoatNormal, v, m.clearcoatRoughness, coatProbes.rgb, coatProbes.a,
+    vec3 coat = probeSpecularLight(reflect(-v, m.clearcoatNormal), m.clearcoatRoughness, coatProbes.rgb, coatProbes.a,
                                    m.specularOcclusion, m.nearSpecularVisibility, 0.0);
     color = mix(color, coat, m.clearcoatFactor);
 #endif
@@ -1476,7 +1545,11 @@ vec4 shadeSurface(Surface s)
     }
 #ifdef PRISM_LIGHTS
     // The scene's lights that reach the point, with their shadows (lights.glsl).
+#ifdef PASS_VISIBILITY_RESOLVE
+    mat2x3 footprint = mat2x3(resolvePositionDx, resolvePositionDy);
+#else
     mat2x3 footprint = mat2x3(dFdx(s.position), dFdy(s.position));
+#endif
     LightList lights = lightList(s.position, gl_FragCoord.xy);
     for (uint i = 0u; i < lightListCount(lights); i++)
     {

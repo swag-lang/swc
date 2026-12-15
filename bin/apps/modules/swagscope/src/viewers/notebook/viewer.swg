@@ -618,6 +618,7 @@ private func pluginProbe(content: Viewer.ProbeContent)->bool
 
 // Retains the decoded notebook so a language change can reword its generated reading without
 // reopening the file. The outline always addresses the current rendered source.
+#[Swag.ReflectPublic]
 struct Panel
 {
     using wnd:     Wnd

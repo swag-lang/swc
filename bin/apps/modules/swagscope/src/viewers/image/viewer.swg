@@ -690,6 +690,7 @@ private impl ViewerFacts
 
 // The picture viewer: a still or animated image, its frame and zoom controls, the transform menu,
 // and the media information panel.
+#[Swag.ReflectPublic]
 struct Panel
 {
     using wnd: Wnd

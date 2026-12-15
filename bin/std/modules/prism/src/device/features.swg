@@ -15,6 +15,7 @@ struct DeviceFeatures
         identity:                          string = ""     // Backend, adapter and driver version, the same in every run on one machine: keys what is cached from the results of the device.
         compute:                           bool            // Compute pipelines and dispatches.
         fragmentInt64Atomics:              bool            // 64-bit atomic operations on storage buffers in fragment shaders.
+        primitiveIds:                      bool            // Fragment shaders read the index of their triangle in its draw, `gl_PrimitiveID`.
         maxStorageBufferBytes:             u64             // Largest byte range a storage buffer descriptor can name.
         storageBuffers:                    bool            // Buffers that shaders read and write, and their descriptors.
         indirect:                          bool            // Indirect draws and dispatches.
@@ -33,6 +34,7 @@ struct DeviceFeatures
         volumeTextures:                    bool            // 3D textures.
         arrayTextures:                     bool            // 2D array textures.
         sampledDepth:                      bool            // Depth images of targets that shaders read.
+        sampledDepthSamples:               u32             // Sample counts of targets whose depth image shaders read, one bit per count: one for single-sampled targets only, zero without `sampledDepth`.
         r16FloatBlend:                     bool            // Blendable single-channel float color images that shaders can sample.
         maxColorImages:                    u32    = 1      // Color images of one target or pass, at most [[Prism.MaxColorImages]].
         maxBindlessStorageTextures:        u32             // Entries of the storage texture table.

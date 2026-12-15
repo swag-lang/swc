@@ -53,6 +53,7 @@ private struct Eac3Frame
     fineSnr:     u32
 }
 
+#[Swag.ReflectPublic]
 private struct Eac3Codec
 {
     using base: Codec

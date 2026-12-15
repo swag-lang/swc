@@ -380,9 +380,9 @@ impl GlobalIllumination
     }
 
     // Prepares the probe trace and stamps the last edit of its geometry or incident light.
-    mtd prepareTrace(device: IDevice, scene: *const RayScene) fail
+    mtd prepareTrace(device: IDevice, scene: *const RayScene, rayQueries: bool) fail
     {
-        .traceRayQuery = scene.frame.structures[0] != 0
+        .traceRayQuery = rayQueries and scene.frame.structures[0] != 0
         let pipeline = .traceRayQuery ? ref .rayQueryTrace : ref .pipelines[cast(u32, ProbeStage.Trace)]
         if not pipeline.isValid()
         {

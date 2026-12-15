@@ -9,7 +9,7 @@ struct RenderViewSlot
 }
 
 // GPU resources and histories that must follow one logical camera even when other views draw.
-#[Swag.NoCopy]
+#[Swag.NoCopy, Swag.ReflectPublic]
 struct RenderViewState
 {
     solarEnvironment:           maybe *Environment
@@ -26,6 +26,7 @@ struct RenderViewState
     drawItems:                  Array!{DrawItem}       // Camera draws followed by the casters of each shadow view.
     drawSlots:                  DrawSlotTable          // Instance of each position of the sorted draw lists, per frame slot.
     gpuCulling:                 GpuCulling             // Buckets and lists of the instances culled on the GPU, per frame slot.
+    shadowCulling:              ShadowCulling          // Buckets and lists of the shadow casters culled on the GPU, per frame slot.
     shadowPipelines:            PipelineCache          // Shadow variants of a view with its own bias.
     shadowBias:                 Vector2                // Constant and slope bias baked into shadow pipelines.
     shadowBiasValid:            bool
@@ -62,6 +63,7 @@ impl RenderViewState
         .levelFades.clear()
         .shadows.resetCascadeEye()
         .occlusion.reset()
+        .gpuCulling.history = false
     }
 
     mtd resetScene(device: IDevice)
@@ -73,6 +75,7 @@ impl RenderViewState
         .drawSlots.release(device)
         .previousTransforms.release(device)
         .gpuCulling.release(device)
+        .shadowCulling.release(device)
     }
 
     mtd resetGeometry(device: IDevice)
@@ -80,6 +83,7 @@ impl RenderViewState
         .drawSlots.release(device)
         .previousTransforms.release(device)
         .gpuCulling.release(device)
+        .shadowCulling.release(device)
         for ref view in .shadows.views where view.filterTarget.isValid()
         {
             view.releaseFilter(device)
@@ -106,5 +110,6 @@ impl RenderViewState
         .drawSlots.release(device)
         .previousTransforms.release(device)
         .gpuCulling.release(device)
+        .shadowCulling.release(device)
     }
 }

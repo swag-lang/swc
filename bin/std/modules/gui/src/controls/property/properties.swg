@@ -97,6 +97,7 @@ internal const PropCondensedControlHeight = 20_f32
 internal const PropCondensedCheckTextGap = 6_f32
 
 // Builds and edits reflected structure fields with validation, filtering, defaults, and undo support.
+#[Swag.ReflectPublic]
 struct Properties
 {
     public

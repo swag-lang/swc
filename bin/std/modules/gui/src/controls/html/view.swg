@@ -195,6 +195,7 @@ enum HtmlPaginationStatus
     Unsupported     // The document contains layout that cannot be split safely; Flow remains active.
 }
 
+#[Swag.ReflectPublic]
 struct HtmlView
 {
     public

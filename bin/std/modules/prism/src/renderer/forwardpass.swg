@@ -171,18 +171,18 @@ impl DrawRecord
 // material or instance change costs one push and no descriptor set.
 struct ForwardConstants
 {
-    lightData:     u32     // Buffer table entry of the light data, first as the light functions read it.
-    drawTable:     u32     // Buffer table entry of the frame's draw records.
-    materialTable: u32     // Buffer table entry of the material records.
-    drawIndex:     u32     // Instance whose record the draw reads; with `drawSlots`, position of the draw's first instance in that table.
-    materialIndex: u32     // Material whose record the draw reads.
-    probeVolume:   u32     // Buffer table entry of the constants of the probe volume, zero when shading does not read it.
-    probeData:     u32     // Buffer table entry of the data of its probes.
-    levelFade:     f32     // Crossfade of a level of detail: positive, the share of pixels the incoming level draws; negative, that the outgoing one leaves; zero, every pixel.
-    casterOffset:  f32     // World distance a shadow caster moves away from the light: the error of the level it draws.
-    drawSlots:     u32     // Buffer table entry of the instances of an instanced draw ([[DrawSlotTable]]), zero for one instance.
-    frameRecord:   u32     // Buffer table entry of the pass's [[FrameRecord]].
-    reserved:      u32     // Unused: the constants of a deformation start on 16 bytes, as the shaders place them.
+    lightData:      u32     // Buffer table entry of the light data, first as the light functions read it.
+    drawTable:      u32     // Buffer table entry of the frame's draw records.
+    materialTable:  u32     // Buffer table entry of the material records.
+    drawIndex:      u32     // Instance whose record the draw reads; with `drawSlots`, position of the draw's first instance in that table.
+    materialIndex:  u32     // Material whose record the draw reads.
+    probeVolume:    u32     // Buffer table entry of the constants of the probe volume, zero when shading does not read it.
+    probeData:      u32     // Buffer table entry of the data of its probes.
+    levelFade:      f32     // Crossfade of a level of detail: positive, the share of pixels the incoming level draws; negative, that the outgoing one leaves; zero, every pixel.
+    casterOffset:   f32     // World distance a shadow caster moves away from the light: the error of the level it draws.
+    drawSlots:      u32     // Buffer table entry of the instances of an instanced draw ([[DrawSlotTable]]), zero for one instance.
+    frameRecord:    u32     // Buffer table entry of the pass's [[FrameRecord]].
+    visibilityDraw: u32     // Position of the draw in the frame's opaque draws, which the visibility pass stores; unused elsewhere. The constants of a deformation start on 16 bytes after it, as the shaders place them.
 }
 
 #assert(#sizeof(ForwardConstants) % 16 == 0)
@@ -219,6 +219,8 @@ internal struct FrameDraws
     drawSlots:       u32                          // Entry of the frame's draw slot table, or zero.
     deformation:     DeformationFrame             // The joint matrices and morph weights the deformed draws read.
     culled:          CulledDraws                  // The opaque draws culled on the GPU, drawn after `keys` ([[GpuCulling]]).
+    visibilityDraws: u32 = 0                     // Entry of what the visibility-buffer resolve reads of each draw, zero for none.
+    visibilityGroups: [..] const u32 = []        // Pipelines of the resolve permutations of the visibility buffer.
 }
 
 // Records the draws listed in `keys` with the pipeline each draw has for one pass.
@@ -241,7 +243,7 @@ func recordDraws(renderer: *const Renderer, world: *const RenderWorld, keys: [..
     let pipelines  = pass == .Shadow and renderer.activeView.isValid() ? ref renderer.viewState.shadowPipelines : ref renderer.pipelines
     var pipeline   = Swag.U32.Max
     var primitive  = Swag.U32.Max
-    var boundLevel = NoLevel
+    var indexBound = BufferHandle{}
     var constants  = draws.constants
     constants.frameRecord = frameRecord
     for key, position in keys
@@ -256,12 +258,20 @@ func recordDraws(renderer: *const Renderer, world: *const RenderWorld, keys: [..
         let item      = draws.items[index]
         let gpu       = ref renderer.primitives[item.primitive]
         let state     = draws.pipelines[index]
+
+        // A draw the visibility buffer resolves is not shaded again.
+        if pass == .Opaque and state.resolve != PipelineCache.Missing
+        {
+            continue
+        }
+
         let depthOnly = pass == .Depth or pass == .Shadow or pass == .ShadowFilter or pass == .TransmissionDepth
         var drawn     = depthOnly ? state.depth : state.shading
         switch pass
         {
         case .GBuffer: drawn = state.gbuffer
         case .Picking: drawn = state.picking
+        case .Visibility: drawn = state.visibility
         default:       break
         }
 
@@ -276,6 +286,7 @@ func recordDraws(renderer: *const Renderer, world: *const RenderWorld, keys: [..
         var extras     = gpu.extras
         var indices    = gpu.indices
         var indexCount = gpu.indexCount
+        var firstIndex = 0_u32
         if state.level != NoLevel
         {
             let level = ref renderer.meshLevels[state.level]
@@ -283,9 +294,10 @@ func recordDraws(renderer: *const Renderer, world: *const RenderWorld, keys: [..
             extras     = level.extras
             indices    = level.indices
             indexCount = level.indexCount
+            firstIndex = level.firstIndex
         }
 
-        if item.primitive != primitive or state.level != boundLevel
+        if item.primitive != primitive or indices.id != indexBound.id
         {
             commands.setVertexBuffer(0, vertices, cast(u32, #sizeof(Vertex)))
             if extras.isValid()
@@ -295,7 +307,7 @@ func recordDraws(renderer: *const Renderer, world: *const RenderWorld, keys: [..
 
             commands.setIndexBuffer(indices, .U32)
             primitive  = item.primitive
-            boundLevel = state.level
+            indexBound = indices
         }
 
         let deformed = pipelines.key(drawn).has(ShaderKey.DeformedBit)
@@ -305,6 +317,11 @@ func recordDraws(renderer: *const Renderer, world: *const RenderWorld, keys: [..
         constants.materialIndex = gpu.material
         constants.levelFade     = state.fade
         constants.casterOffset  = state.casterOffset
+        if pass == .Visibility
+        {
+            constants.visibilityDraw = slots + cast(u32, position)
+        }
+
         if deformed
         {
             let deform = renderer.deformation.bind(commands, world, item.instance, item.primitive, gpu.vertices, run > 1, draws.deformation)
@@ -315,9 +332,55 @@ func recordDraws(renderer: *const Renderer, world: *const RenderWorld, keys: [..
             commands.setPushConstants(constants)
         }
 
-        commands.drawIndexed(indexCount, instances: run)
-        skipped = run - 1
+        // Clusters of one page drawn one after the other draw as one range.
+        var merged = 1_u32
+        if run == 1 and state.level != NoLevel
+        {
+            let range = adjacentClusters(renderer, draws, keys, position, state, indices, firstIndex + indexCount)
+            indexCount += range.indexCount
+            merged     = range.draws
+        }
+
+        commands.drawIndexed(indexCount, firstIndex, instances: run)
+        skipped = run - 1 + merged - 1
     }
+}
+
+// Returns how many draws from `keys[first]` on draw the clusters of the same instance that follow
+// each other in `indices` from index `end` on, with the same state, and their indices past the
+// first draw, so that they draw as one range.
+func adjacentClusters(renderer: *const Renderer, draws: *const FrameDraws, keys: [..] const u64, first: u64, state: DrawPipelines, indices: BufferHandle, end: u32)->{draws: u32, indexCount: u32}
+{
+    let item   = draws.items[keys[first] & Renderer.DrawIndexMask]
+    var next   = first + 1
+    var finish = end
+    while next < keys.count
+    {
+        let index = keys[next] & Renderer.DrawIndexMask
+        let other = draws.pipelines[index]
+        if other.level == NoLevel or
+           draws.items[index].id() != item.id() or
+           other.fade != state.fade or
+           other.casterOffset != state.casterOffset or
+           other.depth != state.depth or
+           other.shading != state.shading or
+           other.gbuffer != state.gbuffer or
+           other.picking != state.picking
+        {
+            break
+        }
+
+        let level = ref renderer.meshLevels[other.level]
+        if level.indices.id != indices.id or level.firstIndex != finish
+        {
+            break
+        }
+
+        finish += level.indexCount
+        next   += 1
+    }
+
+    return {cast(u32, next - first), finish - end}
 }
 
 // Returns how many draws from `keys[first]` on draw `primitive` with the same state, so that
@@ -336,7 +399,9 @@ func sameDraws(draws: *const FrameDraws, keys: [..] const u64, first: u64, primi
            other.casterOffset != state.casterOffset or
            other.depth != state.depth or
            other.shading != state.shading or
-           other.picking != state.picking
+           other.picking != state.picking or
+           other.visibility != state.visibility or
+           other.resolve != state.resolve
         {
             break
         }
@@ -356,24 +421,43 @@ func sameDraws(draws: *const FrameDraws, keys: [..] const u64, first: u64, primi
 // with a multisampled scene color they write coverage with alpha to coverage, so their edges are
 // anti-aliased, and without it they discard below the cutoff. The pass clears the scene color
 // to zero, which the output pass reads as no coverage.
+//
+// When the frame culls occluded instances in two phases ([[GpuCulling]]), a `second` pass
+// resumes the first after the second phase and draws the second lists of the buckets: the
+// instances the first phase left out that the depth pyramid did not hide.
 struct DepthPrepass
 {
     renderer: *const Renderer
     world:    *const RenderWorld
     frame:    FrameRecord
     color:    GraphResource     // Scene color whose depth it writes.
+    second:   bool              // Whether it draws the second lists of the buckets alone.
 }
 
 impl DepthPrepass
 {
-    // Returns the items of the pass: its draws, then the buckets of the instances culled on the GPU.
-    mtd const itemCount()->u32 => cast(u32, .renderer.drawKeys.count + .renderer.gpuCulling.buckets.count)
+    // Returns the items of the pass: its draws, then the buckets of the instances culled on the
+    // GPU; the buckets alone for the `second` pass.
+    mtd const itemCount()->u32
+    {
+        let buckets = cast(u32, .renderer.gpuCulling.buckets.count)
+        return .second ? buckets : cast(u32, .renderer.drawKeys.count) + buckets
+    }
 }
 
 impl IRenderPass for DepthPrepass
 {
     mtd impl record(graph: *const RenderGraph, commands: *CommandList, items: GraphItems)
     {
+        if .second
+        {
+            commands.resumePass(graph.target(.color))
+            let record = graph.writeRecord(commands, .frame)
+            recordCulledDraws(.renderer, secondItems(ref .renderer.recordedDraws, items), .Depth, commands, record, second: true)
+            commands.endPass()
+            return
+        }
+
         commands.beginPass(graph.target(.color), {0, 0, 0, 0})
         let record = graph.writeRecord(commands, .frame)
         let draws  = ref .renderer.recordedDraws
@@ -408,6 +492,7 @@ struct ForwardPass
     frame:          FrameRecord
     color:          GraphResource            // Scene color it draws into.
     screenLighting: ScreenLightingInputs     // What the screen-space passes computed, when the frame has them.
+    visibility:     GraphResource            // Visibility buffer whose resolved draws it shades last, when the frame has one.
 }
 
 impl ForwardPass
@@ -428,11 +513,13 @@ impl ForwardPass
 impl ForwardPass
 {
     // Returns the items of the pass: its draws, the buckets of the instances culled on the GPU,
-    // then the environment when it is drawn.
+    // then the environment when it is drawn, then the resolve of the visibility buffer when the
+    // frame has one.
     mtd const itemCount()->u32
     {
         let background = .renderer.settings.background == .Environment ? 1_u32 : 0_u32
-        return cast(u32, .renderer.drawKeys.count + .renderer.gpuCulling.buckets.count) + background
+        let resolve    = .visibility.isValid() ? 1_u32 : 0_u32
+        return cast(u32, .renderer.drawKeys.count + .renderer.gpuCulling.buckets.count) + background + resolve
     }
 }
 
@@ -455,13 +542,21 @@ impl IRenderPass for ForwardPass
 
         // The environment fills the samples no surface covers, at the far plane: the item after
         // the draws and the buckets.
-        if end > draws + cast(u32, renderer.recordedDraws.culled.buckets.count)
+        let drawn      = draws + cast(u32, renderer.recordedDraws.culled.buckets.count)
+        let background = renderer.settings.background == .Environment ? 1_u32 : 0_u32
+        if background and items.first <= drawn and end > drawn
         {
             var constants = renderer.recordedDraws.constants
             constants.frameRecord = record
             commands.setPipeline(renderer.backgroundPipeline)
             commands.setPushConstants(constants)
             commands.draw(3)
+        }
+
+        // The pixels of the visibility buffer that no draw above shaded: the last item.
+        if .visibility.isValid() and end > drawn + background
+        {
+            recordVisibilityResolve(renderer, commands, record, graph.textureDescriptor(.visibility).index)
         }
 
         commands.endPass()

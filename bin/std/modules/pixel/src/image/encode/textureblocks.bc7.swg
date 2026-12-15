@@ -166,31 +166,60 @@ func expandBc7Code(code, bits, bit: s32)->s32
     return expanded | (expanded >> width)
 }
 
+// Two consecutive decoded codes change places at their midpoint, always
+// an integer or half integer. At the midpoint itself the lower code wins.
+// Store the code and its decoded byte together for the endpoint error.
+private func buildBc7Codes()->[4, 3, 511] u16
+{
+    var result: #returntype
+    for bits in 5_s32 to 8
+    {
+        for bit in -1_s32 to 1
+        {
+            if bits == 8 and bit >= 0
+            {
+                continue
+            }
+
+            var code  = 0
+            var value = expandBc7Code(code, bits, bit)
+            for step in 0_s32 to 510
+            {
+                if code + 1 < (1 << bits)
+                {
+                    let next = expandBc7Code(code + 1, bits, bit)
+                    if step > value + next
+                    {
+                        code += 1
+                        value = next
+                    }
+                }
+
+                result[bits - 5, bit + 1, step] = cast(u16, code | (value << 8))
+            }
+        }
+    }
+
+    return result
+}
+
+private const Bc7Codes = #run buildBc7Codes()
+
 // Quantizes the channels `FIRST` to `FIRST + COUNT` of `value` to codes of `bits` bits with
 // parity bit `bit` (none when negative), each code the one that decodes closest; returns the
 // squared distance of the decoded endpoint.
 func quantizeBc7Channels!{FIRST: s32, COUNT: s32}(value: [4] f32, bits, bit: s32, codes: *[4] s32)->f32
 {
-    let top      = (1 << bits) - 1
-    let steps    = cast(f32, (1 << (bit >= 0 ? bits + 1 : bits)) - 1)
     var distance = 0_f32
     for channel in FIRST until FIRST + COUNT
     {
-        // The rounded estimate is within one code of the closest.
-        let scaled = value[channel] * steps / 255
-        let guess  = cast(s32, Math.round(bit >= 0 ? (scaled - cast(f32, bit)) / 2 : scaled))
-        var best   = Swag.F32.Max
-        for code in Math.max(guess - 1, 0) to Math.min(guess + 1, top)
-        {
-            let delta = cast(f32, expandBc7Code(code, bits, bit)) - value[channel]
-            if delta * delta < best
-            {
-                best = delta * delta
-                (deref codes)[channel] = code
-            }
-        }
-
-        distance += best
+        let step  = Math.ceilS32(value[channel] * 2)
+        let pair  = Bc7Codes[bits - 5, bit + 1, step]
+        let delta = cast(f32, pair >> 8) - value[channel]
+        (deref codes)[channel] = cast(s32, pair & 255)
+        // Preserve the separate rounding of each squared error before summing.
+        // A fused multiply-add can change the winning parity on a near tie.
+        distance += cast(f32, cast(f64, delta) * cast(f64, delta))
     }
 
     return distance
@@ -278,30 +307,68 @@ impl Bc7Block
         let direction = cast(Simd.S16x8, high) - start
         let weights   = bc7EncodeWeights(INDEXBITS)
         let steps     = (1 << INDEXBITS)
-        var palette: [16] Simd.S16x8
-        for index in steps
-        {
-            palette[index] = (start * 64 + direction * cast(s16, weights[index]) + 32) >> 6
-        }
-
         const Lanes = cast(Simd.S16x8, [0_s16, 1, 2, 3, 4, 5, 6, 7])
         let active    = (Lanes >= Simd.splat(cast(s16, FIRST))) & (Lanes < Simd.splat(cast(s16, FIRST + COUNT)))
         let channels  = cast #bit(Simd.S16x8, active)
-        let length    = Simd.sum(Simd.mulAddPairs(direction, direction))
-        var error     = 0
-        var remaining = cast(u32, mask)
-        while remaining
-        {
-            let texel = Math.trailingZeros(remaining)
-            remaining &= remaining - 1
-            let sample = Simd.packSigned(Simd.load(.texels.buffer + texel * 4), Simd.splat(0_s32)) & channels
 
-            // Sixteen steps: the projection gives the nearest index within one, and its
-            // neighbours decide. Fewer steps are all tried.
-            var lowestIndex  = 0
-            var highestIndex = steps - 1
-            #static if INDEXBITS == 4
+        #static if INDEXBITS < 4
+        {
+            // Each pair of lanes holds RG or BA for one palette entry.
+            // Pairwise products then give four exact squared distances at once.
+            const Rg = cast(Simd.U16x8, [0_u16, 1, 0, 1, 0, 1, 0, 1])
+            const Ba = cast(Simd.U16x8, [2_u16, 3, 2, 3, 2, 3, 2, 3])
+            const Repeat = cast(Simd.U16x8, [0_u16, 0, 1, 1, 2, 2, 3, 3])
+            const Offsets = cast(Simd.S32x4, [0_s32, 1, 2, 3])
+            var rg, ba: [2] Simd.S16x8
+            for group in steps / 4
             {
+                let w = Simd.load(weights + group * 4)
+                let factors = Simd.permute(Simd.packSigned(w, w), Repeat)
+                rg[group] = (Simd.permute(start, Rg) * 64 + Simd.permute(direction, Rg) * factors + 32) >> 6
+                ba[group] = (Simd.permute(start, Ba) * 64 + Simd.permute(direction, Ba) * factors + 32) >> 6
+            }
+
+            var total   = 0
+            var pending = cast(u32, mask)
+            while pending
+            {
+                let texel = Math.trailingZeros(pending)
+                pending &= pending - 1
+                let sample = Simd.packSigned(Simd.load(.texels.buffer + texel * 4), Simd.splat(0_s32)) & channels
+                var best = Swag.S32.Max
+                for group in steps / 4
+                {
+                    let x = rg[group] - Simd.permute(sample, Rg)
+                    let y = ba[group] - Simd.permute(sample, Ba)
+                    let distances = Simd.mulAddPairs(x, x) + Simd.mulAddPairs(y, y)
+                    // Pack the index below the distance to prefer the first on ties.
+                    best = Math.min(best, Simd.minimum(distances * 8 + Offsets) + cast(s32, group * 4))
+                }
+
+                (deref indices)[texel] = best & 7
+                total += best >> 3
+            }
+
+            return total
+        }
+        else
+        {
+            var palette: [16] Simd.S16x8
+            for index in steps
+            {
+                palette[index] = (start * 64 + direction * cast(s16, weights[index]) + 32) >> 6
+            }
+
+            let length    = Simd.sum(Simd.mulAddPairs(direction, direction))
+            var error     = 0
+            var remaining = cast(u32, mask)
+            while remaining
+            {
+                let texel = Math.trailingZeros(remaining)
+                remaining &= remaining - 1
+                let sample = Simd.packSigned(Simd.load(.texels.buffer + texel * 4), Simd.splat(0_s32)) & channels
+
+                // The sixteen-step projection is within one of the nearest index.
                 var guess = 0
                 if length
                 {
@@ -309,28 +376,27 @@ impl Bc7Block
                     guess = Math.clamp(cast(s32, Math.round(cast(f32, dot) * 15 / cast(f32, length))), 0, 15)
                 }
 
-                lowestIndex  = Math.max(guess - 1, 0)
-                highestIndex = Math.min(guess + 1, 15)
-            }
-
-            var bestIndex = lowestIndex
-            var bestError = Swag.S32.Max
-            for index in lowestIndex to highestIndex
-            {
-                let delta    = palette[index] - sample
-                let distance = Simd.sum(Simd.mulAddPairs(delta, delta))
-                if distance < bestError
+                let lowestIndex  = Math.max(guess - 1, 0)
+                let highestIndex = Math.min(guess + 1, 15)
+                var bestIndex = lowestIndex
+                var bestError = Swag.S32.Max
+                for index in lowestIndex to highestIndex
                 {
-                    bestError = distance
-                    bestIndex = index
+                    let delta    = palette[index] - sample
+                    let distance = Simd.sum(Simd.mulAddPairs(delta, delta))
+                    if distance < bestError
+                    {
+                        bestError = distance
+                        bestIndex = index
+                    }
                 }
+
+                (deref indices)[texel] = bestIndex
+                error += bestError
             }
 
-            (deref indices)[texel] = bestIndex
-            error += bestError
+            return error
         }
-
-        return error
     }
 
     // Fits one line of colors to the texels of `mask` over channels `FIRST` to `FIRST + COUNT`,
@@ -382,20 +448,19 @@ impl Bc7Block
             }
 
             var aa, ab, bb: f32
-            var ax, bx:     [4] f32
-            for texel in 16 where (mask >> texel) & 1
+            var ax, bx:     Simd.F32x4
+            var remaining = cast(u32, mask)
+            while remaining
             {
+                let texel = Math.trailingZeros(remaining)
+                remaining &= remaining - 1
                 let b = cast(f32, weights[(deref indices)[texel]]) / 64
                 let a = 1 - b
                 aa += a * a
                 ab += a * b
                 bb += b * b
-                for channel in FIRST until FIRST + COUNT
-                {
-                    let value = cast(f32, .texels[texel * 4 + channel])
-                    ax[channel] += a * value
-                    bx[channel] += b * value
-                }
+                ax += .colors[texel] * a
+                bx += .colors[texel] * b
             }
 
             let determinant = aa * bb - ab * ab
@@ -410,7 +475,13 @@ impl Bc7Block
                 high[channel] = Math.clamp((bx[channel] * aa - ax[channel] * ab) / determinant, 0, 255)
             }
 
-            var refit      = quantize!{FIRST, COUNT}(low, high, bits, parity, forcedBit)
+            // The same quantized endpoints give exactly the same palette and indices.
+            let refit = quantize!{FIRST, COUNT}(low, high, bits, parity, forcedBit)
+            if refit == deref endpoints
+            {
+                break
+            }
+
             var refitIndex = deref indices
             let refitError = .index!{FIRST, COUNT, INDEXBITS}(mask, refit, bits, ref refitIndex)
             if refitError >= error
@@ -773,6 +844,27 @@ func encodeBc7Block(pixels: [16] u32, target: [*] u8)
     writeBc7Block(best, target)
 }
 
+// Mode 6 has a fixed layout. Its parity bits straddle the word boundary,
+// and the short first index puts all remaining indices on nibble boundaries.
+private func writeMode6(block: Bc7Candidate, target: [*] u8)
+{
+    let endpoints = ref block.subsets[0]
+    var bits: [2] u64 = [64 | (cast(u64, endpoints.lowBit) << 63), cast(u64, endpoints.highBit)]
+    for channel in 4
+    {
+        let pair = endpoints.low[channel] | (endpoints.high[channel] << 7)
+        bits[0] |= cast(u64, pair) << (7 + channel * 14)
+    }
+
+    bits[1] |= cast(u64, block.indices[0]) << 1
+    for texel in 1 until 16
+    {
+        bits[1] |= cast(u64, block.indices[texel]) << (texel * 4)
+    }
+
+    Memory.copy(target, bits.buffer, #sizeof(bits))
+}
+
 // Packs a block in its mode: the mode bits, the partition or the rotation, the endpoints channel
 // by channel, the parity bits, then the indices, one bit shorter at each anchor texel.
 func writeBc7Block(block: Bc7Candidate, target: [*] u8)
@@ -816,8 +908,8 @@ func writeBc7Block(block: Bc7Candidate, target: [*] u8)
         parity    = .None
 
     case 6:
-        alphaBits = 7
-        indexBits = 4
+        writeMode6(block, target)
+        return
 
     case 7:
         subsets   = 2

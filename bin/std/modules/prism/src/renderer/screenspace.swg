@@ -31,6 +31,8 @@ struct HzbConstants
     levels:      u32
     sourceSize:  [2] u32
     size:        [2] u32
+    samples:     u32     // Samples of the depth the occlusion culling pyramid reduces ([[GpuCulling]]).
+    sampler:     u32     // Sampler table entry it reads a single-sampled depth with.
 }
 
 // Push constants of `shaders/gtao.comp`.
@@ -639,10 +641,9 @@ impl ScreenSpaceLighting
                                                         pushConstantBytes: cast(u32, #sizeof(ScreenDebugConstants))})
         }
 
-        if frame.samples <= 1 and not .depthCopyPipeline.id
+        if frame.samples <= 1
         {
-            let depthCopyText = source(cast(string, DepthCopySource))
-            .depthCopyPipeline = try device.createPipeline(depthCopyDesc(fullScreenVertex, depthCopyText))
+            try .prepareDepthCopy(device, fullScreenVertex)
         }
 
         if reflects or
@@ -1011,8 +1012,19 @@ impl ScreenSpaceLighting
         return result
     }
 
-    // Declares the copy of the depth of `gbuffer` into `sceneColor`, a single-sampled target, in
-    // place of a depth prepass; returns the recorder to add.
+    // Creates the pipeline that copies a depth image into a single-sampled scene color, once.
+    mtd prepareDepthCopy(device: IDevice, fullScreenVertex: string) fail
+    {
+        if not .depthCopyPipeline.id
+        {
+            let depthCopyText = source(cast(string, DepthCopySource))
+            .depthCopyPipeline = try device.createPipeline(depthCopyDesc(fullScreenVertex, depthCopyText))
+        }
+    }
+
+    // Declares the copy of the depth of `gbuffer`, or of another single-sampled target drawn
+    // with the same transform such as the visibility buffer, into `sceneColor`, a
+    // single-sampled target, in place of a depth prepass; returns the recorder to add.
     mtd declareDepthCopy(graph: *RenderGraph, gbuffer, sceneColor: GraphResource)->*ScreenDepthCopyPass
     {
         .depthCopy = ScreenDepthCopyPass{pipeline: .depthCopyPipeline, gbuffer: gbuffer, color: sceneColor}

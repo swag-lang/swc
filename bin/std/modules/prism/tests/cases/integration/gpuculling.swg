@@ -124,7 +124,7 @@ func cpuCulled(renderer: *const Prism.Renderer)->Array!{u64}
 }
 
 // Returns a renderer of `scene` without shadows, with the screen-space passes when `screenSpace`
-// is set, culling its instances on the GPU when `gpuCulling` is set.
+// is set, culling its instances on the GPU against the frustum alone when `gpuCulling` is set.
 func cullingRenderer(gpu: Prism.IDevice, scene: *Prism.Scene, screenSpace, gpuCulling: bool)->Prism.Renderer
 {
     var result = expect Prism.Renderer.create(gpu)
@@ -133,6 +133,7 @@ func cullingRenderer(gpu: Prism.IDevice, scene: *Prism.Scene, screenSpace, gpuCu
     result.settings.exposure             = {0.5}
     result.settings.environmentIntensity = 0
     result.settings.gpuCulling           = gpuCulling
+    result.settings.gpuOcclusion         = false
     expect result.upload(scene)
     return result
 }
@@ -236,4 +237,167 @@ func compareCulling(gpu: Prism.IDevice, screenSpace: bool)
     defer closeTestDevice(device)
     compareCulling(device, false)
     compareCulling(device, true)
+}
+
+// Returns the casters of each shadow view `renderer` drew in its last frame, one identifier per
+// instance and primitive ([[Prism.DrawItem.id]]), in increasing order: those it culled on the CPU
+// and, read back from its culled shadow buffer, those it culled on the GPU.
+func shadowCasters(gpu: Prism.IDevice, renderer: *Prism.Renderer)->Array!{Array!{u64}}
+{
+    var result: #returntype
+    let shadows = ref renderer.shadows
+    for index in shadows.viewCount
+    {
+        var casters: Array!{u64}
+        for item in shadows.views[index].items
+        {
+            casters.add(item.id())
+        }
+
+        result.add(#move casters)
+    }
+
+    let culling = ref renderer.viewState.shadowCulling
+    if not culling.buckets.isEmpty()
+    {
+        let output   = culling.buffers[culling.current].output
+        let size     = culling.buffers[culling.current].outputCapacity * 4
+        let readback = expect gpu.createBuffer(Prism.BufferDesc{size: size, usage: .CopyDest, memory: .Readback}, [])
+        defer gpu.destroyBuffer(readback)
+
+        var commands: Prism.CommandList
+        commands.barrier(Prism.Barrier.ofBuffer(output, .AnyRead, .CopySource))
+        commands.copyBuffer(output, 0, readback, 0, size)
+        commands.barrier(Prism.Barrier.ofBuffer(output, .CopySource, .AnyRead))
+        let lists: [1] *const Prism.CommandList = [ref commands]
+        let ticket = expect gpu.submit(Prism.SubmitDesc{lists: lists})
+        expect gpu.wait(ticket)
+        expect gpu.invalidateBuffer(readback, 0, size)
+        let bytes = expect gpu.mapBuffer(readback)
+        let words = cast([*] const u32, bytes.buffer)
+        for index in shadows.viewCount
+        {
+            let draws = culling.drawsOf(index)
+            for bucket in draws.buckets
+            {
+                let count = words[draws.arguments + bucket.index * 5 + 1]
+                for entry in count
+                {
+                    result[index].add(Prism.DrawItem{instance: words[draws.position + bucket.offset + entry], primitive: bucket.primitive}.id())
+                }
+            }
+        }
+    }
+
+    for ref casters in result
+    {
+        casters.sort()
+    }
+
+    return result
+}
+
+// Renders the crowd under a sun of four cascades, a spot light and a point light, with the shadow
+// casters culled on the CPU and on the GPU, before and after the world changes, and requires the
+// same casters in every shadow view and the same image.
+func compareShadowCulling(gpu: Prism.IDevice, screenSpace: bool)
+{
+    func shadowRenderer(gpu: Prism.IDevice, scene: *Prism.Scene, screenSpace, gpuCulling: bool)->Prism.Renderer
+    {
+        var result = cullingRenderer(gpu, scene, screenSpace, gpuCulling)
+        result.settings.shadows.enabled = true
+        return result
+    }
+
+    var scene       = cullingScene()
+    var cpuRenderer = shadowRenderer(gpu, ref scene, screenSpace, false)
+    var gpuRenderer = shadowRenderer(gpu, ref scene, screenSpace, true)
+    let renderers: [2] *Prism.Renderer = [ref cpuRenderer, ref gpuRenderer]
+    let target      = expect gpu.createTarget({width: 256, height: 192})
+    defer gpu.destroyTarget(target)
+
+    var world: Prism.RenderWorld
+    world.extract(ref scene)
+    var crowd = addCrowd(ref world)
+    let sun   = Matrix4x4.createLookAt({0, 0, 0}, {1, -1, 0.5}, {0, 1, 0}).inverted()
+    discard world.addLight(Prism.Light{kind: .Directional, intensity: 3}, sun)
+    discard world.addLight(Prism.Light{kind: .Spot, intensity: 400, range: 30}, Matrix4x4.createLookAt({-6, 9, 6}, {-2, 0, 0}, {0, 1, 0}).inverted())
+    discard world.addLight(Prism.Light{kind: .Point, intensity: 200, range: 12}, Matrix4x4.createTranslation({6, 4, 2}))
+    let camera = Prism.OrbitCamera{target: {0, 0, 0}, distance: 24, yaw: Angle.fromDegrees(30), pitch: Angle.fromDegrees(20), sceneRadius: 80}
+
+    for step in 3
+    {
+        if step == 1
+        {
+            // Moves that make mirrored instances plain, removals, and additions, some mirrored.
+            for index in 0 until crowd.count where index % 11 == 0
+            {
+                let moved = index / 11
+                world.setTransform(crowd[index], Matrix4x4.createTranslation({cast(f32, moved % 12) * 2.5 - 14, cast(f32, moved / 12) * 2.5 + 3, -4}))
+            }
+
+            for index in 0 until crowd.count where index % 17 == 0
+            {
+                world.remove(crowd[index])
+            }
+
+            for index in 40
+            {
+                discard world.add(index % 2, Matrix4x4.createScale({index % 3 == 0 ? -1 : 1, 1, 1}).multiplied(Matrix4x4.createTranslation({cast(f32, index) * 5 - 100, 5, 4})))
+            }
+        }
+        else if step == 2
+        {
+            for index in 0 until crowd.count where index % 17 != 0 and index % 97 != 0
+            {
+                world.remove(crowd[index])
+            }
+        }
+
+        var images: [2] Pixel.Image
+        for index in 2
+        {
+            expect renderers[index].render(ref world, camera, target, {0.02, 0.02, 0.03, 1})
+            images[index] = expect gpu.readTarget(target)
+        }
+
+        // The GPU renderer culls every caster on the GPU, in one pass for every view.
+        let views = cpuRenderer.shadows.viewCount
+        Swag.require(views >= 6 and gpuRenderer.shadows.viewCount == views, Format.toString("step %: % and % shadow views", step, views, gpuRenderer.shadows.viewCount))
+        Swag.require(livePasses(ref gpuRenderer, "shadow culling") == 1)
+        Swag.require(gpuRenderer.viewState.shadowCulling.pass.constants.viewCount == views)
+
+        let cpuCasters = shadowCasters(gpu, ref cpuRenderer)
+        let gpuCasters = shadowCasters(gpu, ref gpuRenderer)
+        var total      = 0_u64
+        for index in views
+        {
+            Swag.require(gpuRenderer.shadows.views[index].items.isEmpty())
+            let expected = ref cpuCasters[index]
+            let culled   = ref gpuCasters[index]
+            Swag.require(culled.count == expected.count, Format.toString("screen space %, step %, view %: % casters on the GPU, % on the CPU", screenSpace, step, index, culled.count, expected.count))
+            for item, position in culled
+            {
+                Swag.require(item == expected[position], Format.toString("screen space %, step %, view %: caster % differs", screenSpace, step, index, position))
+            }
+
+            total += expected.count
+        }
+
+        Swag.require(total > 0)
+        let differing = differingPixels(images[0], images[1])
+        Swag.require(differing == 0, Format.toString("screen space %, step %: % pixels differ", screenSpace, step, differing))
+    }
+}
+
+// Culling the shadow casters on the GPU keeps, in every cascade and every view of a spot or point
+// light, exactly the casters the CPU keeps, read back from the culled shadow buffer, and draws the
+// same image, in the forward and the screen-space paths, before and after the world changes.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    compareShadowCulling(device, false)
+    compareShadowCulling(device, true)
 }

@@ -159,6 +159,7 @@ enum TextureFormat
     R32Float         // Red as a 32-bit float, such as linear depth; storage `r32f`.
     Rg32Float        // Red and green as 32-bit floats, such as depth moments; storage `rg32f`.
     R32Uint          // Red as a 32-bit unsigned integer, read without filtering; storage `r32ui`.
+    Rg32Uint         // Red and green as 32-bit unsigned integers, such as the draw and triangle of a visibility buffer, read without filtering; storage `rg32ui`.
     Rg11B10Float     // Packed HDR color: 11-bit red and green, 10-bit blue floats, no sign; storage `r11f_g11f_b10f`.
     Rgb10A2          // Packed 10-bit red, green, blue and 2-bit alpha, such as encoded normals; storage `rgb10_a2`.
     Bc1              // Linear BC1 blocks of 8 bytes, with one-bit alpha.
@@ -195,7 +196,7 @@ impl TextureFormat
              .R32Float, .R32Uint, .Rg11B10Float, .Rgb10A2:
             return 4
 
-        case .Rgba16Float, .Rg32Float: return 8
+        case .Rgba16Float, .Rg32Float, .Rg32Uint: return 8
         case .Rgba32Float: return 16
 
         case .Bc1, .Bc1Srgb, .Bc2, .Bc2Srgb, .Bc3, .Bc3Srgb, .Bc4,
@@ -258,7 +259,7 @@ impl TextureFormat
     func supportsStorage(me)->bool => me != .Rgba8Srgb and me != .Depth32Float and not me.isCompressed()
 
     // Reports whether shaders read the format as unsigned integers, through a `utexture`.
-    func isInteger(me)->bool => me == .R32Uint
+    func isInteger(me)->bool => me == .R32Uint or me == .Rg32Uint
 }
 
 // Shape of a texture.
@@ -457,7 +458,7 @@ struct TargetDesc
         sampled:      bool                       // Whether later passes read the color images as textures.
         colorCount:   u32 = 1                    // Color images, from one to [[Prism.MaxColorImages]].
         extraFormats: [3] TextureFormat          // Storage of color images one and above.
-        sampledDepth: bool                       // Whether shaders read the depth image, a single-sample target's only.
+        sampledDepth: bool                       // Whether shaders read the depth image; with several samples, only of a count [[Prism.DeviceFeatures.sampledDepthSamples]] holds.
         resolve:      PipelineHandle             // Pipeline that resolves color image zero of a multisampled target; none for the average of its samples.
     }
 }
@@ -719,8 +720,9 @@ interface IDevice
     // Creates an offscreen color and depth target.
     //
     // Fails when `desc.colorCount` exceeds [[Prism.DeviceFeatures.maxColorImages]], with
-    // `sampledDepth` on a device without [[Prism.DeviceFeatures.sampledDepth]] or with several
-    // samples, or when `desc.resolve` names no graphics pipeline.
+    // `sampledDepth` on a device without [[Prism.DeviceFeatures.sampledDepth]] or with a sample
+    // count [[Prism.DeviceFeatures.sampledDepthSamples]] does not hold, or when `desc.resolve`
+    // names no graphics pipeline.
     mtd createTarget(desc: TargetDesc)->TargetHandle fail
 
     // Releases a target.
@@ -814,7 +816,8 @@ interface IDevice
     // table.
     //
     // Shaders read it as a float texture, in the `DepthRead` state, with a plain sampler or a
-    // comparison sampler.
+    // comparison sampler; the depth of a multisampled target in the `texture2DMS` shape, with
+    // `texelFetch(prismTexture2DMS(index), texel, sample)`.
     mtd createTargetDepthDescriptor(target: TargetHandle)->Descriptor fail
 
     // Writes one level of a texture created with `storage` into the bindless storage texture table.

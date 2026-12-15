@@ -185,8 +185,35 @@ func checkDepthPyramid(gpu: Prism.IDevice, graph: *const RenderGraph)
     Swag.require(open > 235, "the open floor is unoccluded")
     Swag.require(corner < open * 0.8, "the corner is occluded")
     checkDepthPyramid(gpu, ref renderer.graph)
+
     discard renderFrames(gpu, ref renderer, ref world, camera, 7, 65, 2)
     checkDepthPyramid(gpu, ref renderer.graph)
+
+    // A close-up of a miniature can project the search radius far beyond the viewport.
+    // Even then the visible wall must block light at the foot of the wall.
+    renderer.settings.screenSpace.occlusion.radius = 1000
+    let closeUp = renderFrames(gpu, ref renderer, ref world, camera, 96, 64, 12)
+    let inner   = meanRed(closeUp, pixelOf(camera, {0, 0.03, -0.97}, 96, 64))
+    let outer   = meanRed(closeUp, pixelOf(camera, {0, 0, 1.2}, 96, 64))
+    Console.printf("large occlusion radius: corner %, floor %\n", inner, outer)
+    Swag.require(inner < outer * 0.8, "a large projected radius skips the nearby wall")
+
+    // Two separate faces with a strip of sky between them. The foreground
+    // edge must not become a solid wall shading the entire strip behind it.
+    var separate: Prism.Scene
+    separate.materials.add(Prism.Material{})
+    let panels: [2] ScreenTestBox = [{{-2, -2, -0.1}, {-0.1, 2, 0}}, {{0.1, -2, 0.5}, {2, 2, 0.6}}]
+    addBoxes(ref separate, panels, 0)
+    expect renderer.upload(ref separate)
+    var panelsWorld: Prism.RenderWorld
+    panelsWorld.extract(ref separate)
+    camera.target = {}
+    camera.pitch  = Angle.fromDegrees(0)
+    let panelsImage = renderFrames(gpu, ref renderer, ref panelsWorld, camera, 256, 192, 12)
+    let edge = meanRed(panelsImage, pixelOf(camera, {-0.18, 0, 0}, 256, 192))
+    let far  = meanRed(panelsImage, pixelOf(camera, {-1.5, 0, 0}, 256, 192))
+    Console.printf("occlusion across a gap: edge %, open %\n", edge, far)
+    Swag.require(far > 235 and edge > far * 0.9, "a disconnected foreground edge casts a dark halo")
 }
 
 // The shading reads the ambient occlusion through its one input: the lit corner of a floor and a
@@ -265,6 +292,53 @@ func checkCornerOcclusion(gpu: Prism.IDevice, probes: bool)
     Console.printf("screen-space shading (probes %): corner % then %, open floor % then %\n", probes, corner[0], corner[1], open[0], open[1])
     Swag.require(corner[1] < corner[0] * 0.9, "the occlusion darkens the lit corner")
     Swag.require(Math.abs(open[1] - open[0]) <= open[0] * 0.03, "the open floor keeps its light")
+}
+
+// A wall in front of a translucent sheet cannot occlude its backlight. With
+// complete diffuse transmission the reflected bounce must also disappear.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    let gpu: Prism.IDevice = device
+    if not ScreenSpaceLighting.supports(gpu.features())
+    {
+        return
+    }
+
+    var scene: Prism.Scene
+    scene.materials.add(Prism.Material{baseColor: {0, 0, 0, 1}, metallic: 0, roughness: 1, ior: 1,
+                                       diffuseTransmission: {factor: 1, color: {1, 0, 0}}})
+    let boxes: [2] ScreenTestBox = [{{-4, -0.02, -4}, {4, 0, 4}}, {{-4, 0, -1.2}, {4, 2, -1}}]
+    addBoxes(ref scene, boxes, 0)
+    var world: Prism.RenderWorld
+    world.extract(ref scene)
+    var camera: Prism.OrbitCamera
+    camera.target      = {0, 0.3, 0}
+    camera.distance    = 4
+    camera.pitch       = Angle.fromDegrees(30)
+    camera.sceneRadius = 5
+
+    var renderer = expect Prism.Renderer.create(gpu)
+    renderer.settings.solarSky.enabled                 = false
+    renderer.settings.globalIllumination.enabled       = false
+    renderer.settings.screenSpace.enabled              = true
+    renderer.settings.screenSpace.reflections.enabled  = false
+    renderer.settings.screenSpace.antiAliasing.enabled = false
+    var sky = uniformEnvironment(0.5)
+    expect renderer.setEnvironment(sky, {cubeSize: 16, specularSize: 16, specularLowestSize: 4, specularSamples: 16,
+                                         irradianceSize: 8, sheenSize: 8, sheenSamples: 8})
+    expect renderer.upload(ref scene)
+    for bounce in [false, true]
+    {
+        renderer.settings.screenSpace.diffuse.enabled = bounce
+        let image  = renderFrames(gpu, ref renderer, ref world, camera, 96, 64, 4)
+        let corner = meanRed(image, pixelOf(camera, {0, 0.03, -0.97}, 96, 64))
+        let open   = meanRed(image, pixelOf(camera, {0, 0, 1.2}, 96, 64))
+        Console.printf("transmitted light (bounce %): corner %, open %\n", bounce, corner, open)
+        Swag.require(open > 64 and Math.abs(corner - open) < open * 0.03, "the front wall darkens the transmitted light")
+    }
 }
 
 // A mirror floor reflects an emissive cube above it: the reflection view shows its red light

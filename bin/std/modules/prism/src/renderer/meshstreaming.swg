@@ -129,6 +129,7 @@ internal struct GpuMeshLevel
     extras:     BufferHandle
     indices:    BufferHandle
     indexCount: u32
+    firstIndex: u32     // Its first index in `indices`, which the clusters of one page share.
     error:      f32     // How far its surface may lie from level zero, in the primitive's local units.
     bytes:      u64     // Bytes of its buffers.
     drawBounds: WorldBox
@@ -223,26 +224,26 @@ internal struct MeshStreaming
     owners:          HashTable!{u64, u32}     // Streamed primitive of each held request, by request id.
     ready:           Array!{MeshDelivery}     // Deliveries not yet written.
     delivered:       Array!{Streaming.Request}
-    byPrimitive:     Array!{u32}              // Streamed primitive of each renderer primitive, `NotStreamed` for the others.
-    bytes:           u64                      // Bytes of geometry written since the upload.
-    wholeBytes:      u64                      // Bytes of the buffers of the primitives written whole, without levels.
-    levelError:      f32 = 1                  // Screen pixels a level's error may cover where it is drawn.
-    shadowError:     f32 = 1                  // Shadow texels a caster's level error may cover.
-    steps:           Array!{MeshPlanStep}     // Finer levels the plan weighs, kept between frames.
-    keys:            Array!{u64}              // `steps` by need, most needed first.
-    evicted:         u32                      // Levels dropped for the memory budget since the upload.
-    released:        u32                      // Levels dropped as finer than the screen needs since the upload.
-    residentRegions: u32                      // Clusters currently on the GPU.
-    hasClusters:     bool                     // At least one pack supplies a cluster hierarchy.
-    pageDemand:      Array!{MeshPageLoad}     // Group pages the views of the last batch refine.
-    previousPages:   Array!{MeshPageLoad}     // Group pages planned for the previous batch.
-    pageBudget:      u64                      // Bytes the classic level plan leaves for cluster pages.
+    byPrimitive:     Array!{u32}                // Streamed primitive of each renderer primitive, `NotStreamed` for the others.
+    bytes:           u64                        // Bytes of geometry written since the upload.
+    wholeBytes:      u64                        // Bytes of the buffers of the primitives written whole, without levels.
+    levelError:      f32 = 1                    // Screen pixels a level's error may cover where it is drawn.
+    shadowError:     f32 = 1                    // Shadow texels a caster's level error may cover.
+    steps:           Array!{MeshPlanStep}       // Finer levels the plan weighs, kept between frames.
+    keys:            Array!{u64}                // `steps` by need, most needed first.
+    evicted:         u32                        // Levels dropped for the memory budget since the upload.
+    released:        u32                        // Levels dropped as finer than the screen needs since the upload.
+    residentRegions: u32                        // Clusters currently on the GPU.
+    hasClusters:     bool                       // At least one pack supplies a cluster hierarchy.
+    pageDemand:      Array!{MeshPageLoad}       // Group pages the views of the last batch refine.
+    shadowPages:     Array!{MeshPageDemand}     // Group pages the shadow views of the last frame refine, for the next plan.
+    previousPages:   Array!{MeshPageLoad}       // Group pages planned for the previous batch.
+    pageBudget:      u64                        // Bytes the classic level plan leaves for cluster pages.
 }
 
 // One level finer than the coarsest of a primitive, as the memory plan weighs it.
 internal struct MeshPlanStep
 {
-    need:  f32
     mesh:  u32     // Index in `MeshStreaming.meshes`.
     level: u32
 }
@@ -337,6 +338,7 @@ internal impl MeshStreaming
         .byPrimitive.clear()
         .pageDemand.clear()
         .previousPages.clear()
+        .shadowPages.clear()
         .bytes           = 0
         .wholeBytes      = 0
         .hasClusters     = false
@@ -760,6 +762,21 @@ internal impl MeshStreaming
         .previousPages = #move .pageDemand
         .pageDemand    = #move previous
         .pageDemand.clear()
+
+        // The pages the shadow views of the last frame refined stream beside the camera's.
+        for demand in .shadowPages
+        {
+            let group = ref .meshes[demand.mesh].clusters.groups[demand.group]
+            if not group.wanted
+            {
+                .pageDemand.add({demand.mesh, demand.group})
+                group.wanted = true
+            }
+
+            group.priority = Math.max(group.priority, demand.priority)
+        }
+
+        .shadowPages.clear()
     }
 
     // Keep the last draws until after planning, so a fading level can survive a view change.
@@ -852,8 +869,10 @@ internal impl MeshStreaming
     // levels as candidates, least needed of all, until their memory goes to others.
     mtd plan(budget: u64)
     {
-        var fixed = .wholeBytes
+        var fixed  = .wholeBytes
+        var detail = 0_u64
         .steps.clear()
+        .keys.clear()
         for index in .active.items where .meshes[index].levels.count
         {
             let streamed = ref .meshes[index]
@@ -877,29 +896,47 @@ internal impl MeshStreaming
                 streamed.needed = Math.max(streamed.needed, Math.min(streamed.resident, coarsest))
             }
 
-            for step in proxy
+            // Most frames can keep every requested level without ranking primitives.
+            if fixed < budget and detail <= budget - fixed
             {
-                let level = proxy - 1 - step
-                if level < streamed.needed
+                streamed.target = Math.min(proxy, streamed.needed)
+                for level in streamed.target until proxy
                 {
-                    break
+                    detail += streamed.levels[level].bytes
                 }
-
-                let resident = level >= streamed.resident
-                let need     = .levelPriority(streamed, level) + (resident ? ResidentBonus : 0)
-                .steps.add(MeshPlanStep{need, cast(u32, index), level})
             }
         }
 
-        // Most needed first; among equals, in the order they were listed.
-        .keys.clear()
-        for step, index in .steps
+        var room = budget > fixed ? budget - fixed : 0
+        if detail <= room
         {
-            .keys.add((cast(u64, ~orderedBits(step.need)) << 32) | index)
+            .pageBudget = room - detail
+            return
+        }
+
+        // Restore the mandatory levels before competing for the remaining space.
+        // Equal priorities keep the original coarse-to-fine order.
+        for index in .active.items where .meshes[index].levels.count
+        {
+            let streamed = ref .meshes[index]
+            let proxy    = Math.min(streamed.proxy, cast(u32, streamed.levels.count - 1))
+            streamed.target = proxy
+            if not room or streamed.needed >= proxy
+            {
+                continue
+            }
+
+            for offset in reversed(proxy - streamed.needed)
+            {
+                let level    = streamed.needed + cast(u32, offset)
+                let resident = level >= streamed.resident
+                let need     = .levelPriority(streamed, level) + (resident ? ResidentBonus : 0)
+                .keys.add((cast(u64, ~orderedBits(need)) << 32) | .steps.count)
+                .steps.add(MeshPlanStep{index, level})
+            }
         }
 
         Slice.sort(.keys.toSlice())
-        var room = budget > fixed ? budget - fixed : 0
         for key in .keys
         {
             let step     = .steps[key & 0xFFFF_FFFF]
@@ -1103,18 +1140,21 @@ internal func proxyLevelOf(levels: [..] const StreamedMeshLevel, bound: f32)->u3
 internal func aligned(size: u64)->u64 => (size + 15) & ~15_u64
 
 // Appends `view` to `output` as streamed geometry under `head`, whose counts it sets.
-internal func encodeGeometry(output: *Array!{u8}, head: StreamedGeometry, view: GeometryView)
+// With a local vertex map the indices already address that map. Gather both
+// streams directly into the final allocation in first-use order.
+internal func encodeGeometry(output: *Array!{u8}, head: StreamedGeometry, view: GeometryView, vertexOf: [..] const u32 = [])
 {
     var counted = head
-    counted.vertexCount = view.vertices.count
-    counted.extraCount  = view.extras.count
+    let stride = vertexOf.count ? view.extras.count / view.vertices.count : 0
+    counted.vertexCount = vertexOf.count ? vertexOf.count : view.vertices.count
+    counted.extraCount  = vertexOf.count ? vertexOf.count * stride : view.extras.count
     counted.indexCount  = view.indices.count
     counted.padding     = 0
     counted.tailPadding = 0
 
     let base        = output.count
-    let vertexBytes = view.vertices.count * #sizeof(Vertex)
-    let extraBytes  = view.extras.count * #sizeof(f32)
+    let vertexBytes = counted.vertexCount * #sizeof(Vertex)
+    let extraBytes  = counted.extraCount * #sizeof(f32)
     let indexBytes  = view.indices.count * #sizeof(u32)
     let vertexStart = aligned(#sizeof(StreamedGeometry))
     let extraStart  = aligned(vertexStart + vertexBytes)
@@ -1122,8 +1162,24 @@ internal func encodeGeometry(output: *Array!{u8}, head: StreamedGeometry, view: 
     output.resize(base + indexStart + indexBytes)
     let bytes = output.storage() + base
     Memory.copy(bytes, ref counted, #sizeof(StreamedGeometry))
-    Memory.copy(bytes + vertexStart, view.vertices.buffer, vertexBytes)
-    Memory.copy(bytes + extraStart, view.extras.buffer, extraBytes)
+    if vertexOf.count
+    {
+        let strideBytes = stride * #sizeof(f32)
+        for vertex, local in vertexOf
+        {
+            Memory.copy(bytes + vertexStart + local * #sizeof(Vertex), ref view.vertices[vertex], #sizeof(Vertex))
+            if stride
+            {
+                Memory.copy(bytes + extraStart + local * strideBytes, ref view.extras[vertex * stride], strideBytes)
+            }
+        }
+    }
+    else
+    {
+        Memory.copy(bytes + vertexStart, view.vertices.buffer, vertexBytes)
+        Memory.copy(bytes + extraStart, view.extras.buffer, extraBytes)
+    }
+
     Memory.copy(bytes + indexStart, view.indices.buffer, indexBytes)
 }
 
@@ -1277,6 +1333,7 @@ impl Renderer
                 streaming.active.remove(index)
                 .releaseLevels(streamed.primitive)
                 let gpu = ref .primitives[streamed.primitive]
+                gpu.visibility.release(.device)
                 .device.destroyBuffer(gpu.vertices)
                 .device.destroyBuffer(gpu.extras)
                 .device.destroyBuffer(gpu.indices)
@@ -1320,7 +1377,9 @@ impl Renderer
     // the caster rather than the camera, and does not change as the camera turns. A caster
     // switches levels without a crossfade, and moves away from the light by the error of the
     // level it draws, so that a coarse caster does not shadow the finer surface it stands for.
-    // Zero draws the finest resident level. The default is one texel.
+    // A dense primitive with a cluster hierarchy casts instead the clusters of a cut of it within
+    // the same texels, when that cut holds fewer triangles. Zero draws the finest resident level.
+    // The default is one texel.
     mtd setMeshShadowLevelError(texels: f32)
     {
         .meshShadowError = Math.max(texels, 0)
@@ -1624,15 +1683,22 @@ internal impl Renderer
             return result
         }
 
+        let texels = shadowTexels(view)
+        let alongW = Vector3{texels.depth.x, texels.depth.y, texels.depth.z}
+        let w      = Math.max(alongW.dot(box.center) + texels.depth.w - box.extent.length() * alongW.length(), 0.0001)
+        result.texels = texels.pixels / w * result.worldScale
+        return result
+    }
+
+    // Returns the texels of shadow view `view` a world unit covers where the clip w is one, and the
+    // clip w of a world point `p` as `dot(p, depth.xyz) + depth.w`: one for an orthographic view.
+    func shadowTexels(view: *const ShadowView)->{pixels: f32, depth: Vector4}
+    {
         // With row vectors, clip x, y and w grow along the first, second and fourth columns.
         let m      = view.viewProjection.m
         let alongX = Vector3{m[0, 0], m[1, 0], m[2, 0]}.length()
         let alongY = Vector3{m[0, 1], m[1, 1], m[2, 1]}.length()
-        let alongW = Vector3{m[0, 3], m[1, 3], m[2, 3]}
-        let center = box.center.x * alongW.x + box.center.y * alongW.y + box.center.z * alongW.z + m[3, 3]
-        let w      = Math.max(center - box.extent.length() * alongW.length(), 0.0001)
-        result.texels = 0.5 * cast(f32, view.tile.size) * Math.max(alongX, alongY) / w * result.worldScale
-        return result
+        return {0.5 * cast(f32, view.tile.size) * Math.max(alongX, alongY), {m[0, 3], m[1, 3], m[2, 3], m[3, 3]}}
     }
 
     // Records that a draw or a caster of the frame drew level `level` of primitive `primitive`.
@@ -1738,12 +1804,18 @@ internal impl Renderer
     }
 
     // Releases the buffers of level entry `slot`.
+    // Releases the buffers of a level. A level without bytes shares the buffers of another, the
+    // first cluster of its page, which owns them: it only forgets them.
     mtd releaseLevel(slot: *GpuMeshLevel)
     {
-        .device.destroyBuffer(slot.vertices)
-        .device.destroyBuffer(slot.extras)
-        .device.destroyBuffer(slot.indices)
-        .meshLevelBytes -= slot.bytes
+        if slot.bytes
+        {
+            .device.destroyBuffer(slot.vertices)
+            .device.destroyBuffer(slot.extras)
+            .device.destroyBuffer(slot.indices)
+            .meshLevelBytes -= slot.bytes
+        }
+
         slot.vertices   = {}
         slot.extras     = {}
         slot.indices    = {}

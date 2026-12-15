@@ -106,6 +106,66 @@ func checkWatertight(cooked: *const CookedClusterDag, cut: [..] const u32, verti
     }
 }
 
+// Fill one cluster with distinct vertices. Spatial ordering reverses the
+// input triangles, and the second stream must follow each remapped vertex.
+#test
+{
+    var shape: Primitive
+    for triangle in MeshPageCook.ClusterTriangles
+    {
+        let x = cast(f32, (MeshPageCook.ClusterTriangles - triangle) * 2)
+        shape.positions.add(Vector3{x, 0, 0})
+        shape.positions.add(Vector3{x + 1, 0, 0})
+        shape.positions.add(Vector3{x, 1, 0})
+        for corner in 3
+        {
+            let index = triangle * 3 + corner
+            shape.indices.add(cast(u32, index))
+            shape.colors.add(Vector4{cast(f32, index) / 1024, 0, 0, 1})
+        }
+    }
+
+    let cooked = cookClusters(ref shape)
+    Swag.require(cooked.parts.count == 1)
+    let geometry = expect geometryOf(cooked.parts[0].toSlice())
+    let view = geometry.view
+    Swag.require(view.indices.count == shape.indices.count and view.vertices.count == shape.positions.count)
+    Swag.require(view.hasColors and view.extras.count == shape.colors.count * 4)
+    for local, index in view.indices
+    {
+        let original = (MeshPageCook.ClusterTriangles - 1 - index / 3) * 3 + index % 3
+        Swag.require(local == index)
+        Swag.require(view.vertices[local].position == shape.positions[original])
+        Swag.require(view.extras[local * 4] == shape.colors[original].x)
+    }
+}
+
+// The original sphere vertices have five higher-index neighbours, exercising
+// overflow. Unreferenced copies force the sparse path without moving any edge.
+#test
+{
+    let sphere = icosphere(3)
+    var shape: Primitive
+    shape.positions.add(sphere.positions.toSlice())
+    shape.normals.add(sphere.positions.toSlice())
+    shape.indices.add(sphere.indices.toSlice())
+    let dense = cookClusters(ref shape)
+    Swag.require(dense.clusters.count > 1)
+    for 3
+    {
+        shape.positions.add(sphere.positions.toSlice())
+        shape.normals.add(sphere.positions.toSlice())
+    }
+
+    let sparse = cookClusters(ref shape)
+    Swag.require(sameBytes(MeshPageCook.descriptorOf(dense).toSlice(), MeshPageCook.descriptorOf(sparse).toSlice()))
+    Swag.require(dense.parts.count == sparse.parts.count)
+    for part, index in dense.parts
+    {
+        Swag.require(sameBytes(part.toSlice(), sparse.parts[index].toSlice()))
+    }
+}
+
 // The hierarchy of a dense primitive keeps its invariants, reduces it far below what independent
 // regions allow, gives watertight cuts at every threshold and with missing pages, cooks the same
 // bytes twice, and is refused once it is inconsistent.
@@ -341,15 +401,54 @@ func checkWatertight(cooked: *const CookedClusterDag, cut: [..] const u32, verti
         Swag.require(close.drawnTriangles > 0 and close.drawnTriangles < mesh.levels[0].indexCount / 3)
 
         // Coarse groups span the whole surface, so the close view reads them, but only the
-        // finer pages near the camera.
+        // finer pages near the camera: less than the classic finest level.
         var pages = 0_u64
         for group in dag.groups
         {
             pages += group.bytes
         }
 
-        Swag.require(close.loader.bytesRead - coarse.loader.bytesRead < pages * 2 / 3, "the close view read the whole hierarchy")
+        if run == 0
+        {
+            Console.printf("close cluster view: % triangles drawn in % clusters, % page bytes read of %, classic finest level % bytes\n",
+                           close.drawnTriangles,
+                           close.drawnRegions,
+                           close.loader.bytesRead - coarse.loader.bytesRead,
+                           pages,
+                           mesh.levels[0].bytes)
+        }
+
+        Swag.require(close.loader.bytesRead - coarse.loader.bytesRead < mesh.levels[0].bytes, "the close view read more than the finest level")
         Swag.require(close.residentRegions * 2 < dag.clusters.count)
+
+        // The clusters of one page share its buffers: the shading pass binds each page drawn once,
+        // and siblings that follow each other draw as one range.
+        var drawnPages: HashTable!{u32, u32}
+        for cluster in dag.clusters where cluster.slot != NoLevel
+        {
+            for level in renderer.meshPageDrawLevels where level == cluster.slot
+            {
+                discard drawnPages.findOrAdd(cluster.group)
+            }
+        }
+
+        var draws, binds = 0_u64
+        for command in device.lastPassInto(.Rgba16Float).commands
+        {
+            switch command.kind
+            {
+            case .DrawIndexed:    draws += 1
+            case .SetIndexBuffer: binds += 1
+            default: break
+            }
+        }
+
+        if run == 0
+        {
+            Console.printf("close cluster view: % pages drawn, % draw calls, % index buffers bound\n", drawnPages.count, draws, binds)
+        }
+
+        Swag.require(draws <= close.drawnRegions and binds == drawnPages.count)
 
         // The root page is planned first; damaging it later makes the hierarchy fail.
         let demand       = (unwrap renderer.meshStreaming).pageDemand[0]
@@ -458,4 +557,95 @@ func checkWatertight(cooked: *const CookedClusterDag, cut: [..] const u32, verti
                      fallback.drawnTriangles > 0 and
                      fallback.failed == 0)
     }
+}
+
+// Returns the triangles the casters of every shadow view of the last frame drew from clusters of
+// `dag`, and adds the number of the other casters to `classic`.
+func shadowClusterTriangles(renderer: *const Renderer, dag: *const MeshClusterDag, classic: *u64)->u64
+{
+    var slots: HashTable!{u32, u32}
+    for cluster in dag.clusters where cluster.slot != NoLevel
+    {
+        slots.add(cluster.slot, 1)
+    }
+
+    var result = 0_u64
+    for view in renderer.shadows.views.toSlice()[0 until renderer.shadows.viewCount]
+    {
+        for key in view.keys
+        {
+            let level = renderer.drawPipelines[key & Renderer.DrawIndexMask].level
+            if level != NoLevel and slots.tryFind(level)
+            {
+                result += renderer.meshLevels[level].indexCount / 3
+            }
+            else
+            {
+                deref classic += 1
+            }
+        }
+    }
+
+    return result
+}
+
+// The casters of a dense primitive cut its hierarchy in texels of each shadow view, and stream the
+// pages that cut refines; from afar, they draw the cheaper classic level.
+#test
+{
+    var files     = documentFiles()
+    let directory = cookDirectory()
+    defer catch Directory.delete(directory, true)
+    let path  = writeWavesDocument(ref files, 144, 0.025)
+    var scene = expect Scene.load(path.toString(), {deferMeshBuffers: true})
+    scene.lights.add(Light{kind: .Directional, intensity: 3})
+    scene.nodes.add(Node{light: 0, rotation: Quaternion.fromAxisAngle({1, 0, 0}, -Math.ConstF32.Pi / 3)})
+    scene.roots.add(cast(u32, scene.nodes.count - 1))
+    var world: RenderWorld
+    world.extract(ref scene)
+
+    var device: RecordingDevice
+    let gpu:    IDevice = ref device
+    let target = expect gpu.createTarget({width: 64, height: 64})
+    defer gpu.destroyTarget(target)
+    var renderer = expect Renderer.create(gpu, {cook: {directory: directory, racyWindow: 0}})
+    renderer.settings.screenSpace.enabled = false
+    renderer.setMeshLevelFade(0)
+    expect renderer.upload(ref scene)
+
+    let near = pageTestCamera()
+    var far  = near
+    far.distance = 100
+    drawMeshesUntil(ref renderer, ref world, far, target, func(renderer: *Renderer)->bool => (unwrap renderer.meshStreaming).hasClusters)
+    let dag     = ref (unwrap renderer.meshStreaming).meshes[0].clusters
+    var classic = 0_u64
+    Swag.require(shadowClusterTriangles(ref renderer, dag, ref classic) == 0 and classic > 0, "a far caster cut its hierarchy")
+
+    // Close to the surface, the cascades cut the hierarchy, and their pages stay resident.
+    drawMeshesUntil(ref renderer, ref world, near, target, ref cameraDrawsPage)
+    expect renderer.render(ref world, near, target, {0, 0, 0, 1})
+    classic = 0
+    let clustered = shadowClusterTriangles(ref renderer, dag, ref classic)
+    let finest    = (unwrap renderer.meshStreaming).meshes[0].levels[0].indexCount / 3
+    Console.printf("close shadow casters: % triangles in % views, % from clusters\n", renderer.shadowTriangles, renderer.shadows.viewCount, clustered)
+    Swag.require(clustered > 0, "no caster cut the hierarchy")
+    Swag.require(renderer.shadowTriangles < finest * renderer.shadows.viewCount)
+
+    // The shadow views alone keep their pages: without them the plan releases the pages they refined.
+    var refined: Array!{bool}
+    for group in dag.groups
+    {
+        refined.add(group.resident)
+    }
+
+    renderer.setMeshShadowLevelError(1e6)
+    drawMeshesUntil(ref renderer, ref world, near, target, ref cameraDrawsPage)
+    var released = false
+    for group, number in dag.groups
+    {
+        Swag.require(not group.resident or refined[number], "a page loaded without a view refining it")
+        released = released or (refined[number] and not group.resident)
+    }
+
+    Swag.require(released, "the shadow views did not hold pages of their own")
 }

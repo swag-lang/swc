@@ -82,7 +82,7 @@ impl MeshCook
             result.addNumber("regions", 3)
         }
 
-        result.addNumber("recipe", file.recipe.identity(0))
+        result.addNumber("recipe", file.decodeIdentity(0))
         result.addNumber("vertices", file.vertexCount)
         result.addNumber("indices", file.indexCount)
         result.addParameter("bounds", Swag.makeSlice(cast([*] const u8, ref file.bounds), #sizeof(Bounds)))
@@ -144,7 +144,6 @@ impl MeshCook
     func cookLevels(head: StreamedGeometry, streams: GeometryStreams, sourceIndices: [..] const u32, radius: f32, locked: [..] const bool)->CookedMesh
     {
         var result: #returntype
-        let extraStride = streams.vertices.count ? streams.extras.count / streams.vertices.count : 0
         var level0: Array!{u8}
         encodeGeometry(ref level0, head, streams.view(sourceIndices))
         result.levels.add(#move level0)
@@ -155,9 +154,6 @@ impl MeshCook
             return result
         }
 
-        // Vertices that differ in nothing are one vertex for the simplifier, so that only true
-        // seams lock it.
-        let welded = weldedIndices(streams, sourceIndices, extraStride)
         var positions: Array!{Vector3}
         positions.resize(streams.vertices.count)
         for vertex, index in streams.vertices
@@ -166,7 +162,7 @@ impl MeshCook
         }
 
         let maxError   = radius * MaxRelativeError
-        var simplifier = MeshSimplifier.createLocked(positions.toSlice(), welded.toSlice(), locked)
+        var simplifier = weldedSimplifier(positions.toSlice(), streams.view(sourceIndices), locked)
         var previous   = originalCount
         while result.levels.count < MaxLevels
         {
@@ -184,7 +180,7 @@ impl MeshCook
             }
 
             var level: Array!{u8}
-            encodeLevel(ref level, head, streams, extraStride, indices)
+            encodeLevel(ref level, head, streams, indices)
             result.infos.add(CookedMeshLevel{level.count, cast(u32, indices.count), simplifier.error()})
             result.levels.add(#move level)
             previous = indices.count
@@ -241,49 +237,97 @@ func geometryHead(primitive: *const Primitive, streams: GeometryStreams)->Stream
     return result
 }
 
-// Returns `indices` where each vertex is replaced by the first vertex of `streams` equal to it in
-// every attribute.
-func weldedIndices(streams: GeometryStreams, indices: [..] const u32, extraStride: u64)->Array!{u32}
+// Only vertices sharing a position can match in every attribute. Reuse
+// the simplifier's position groups and skip welding on unique geometry.
+// For page groups, vertexOf maps the local positions back to the source.
+func weldedSimplifier(positions: [..] const Vector3, streams: GeometryView, locked: [..] const bool, vertexOf: [..] const u32 = [])->MeshSimplifier
 {
-    let count = streams.vertices.count
+    var mesh = MeshSimplifier.withPositions(positions)
+    let stride = streams.vertices.count ? streams.extras.count / streams.vertices.count : 0
+    var remap: Array!{u32}
+    for first, vertex in mesh.canonical where first != vertex
+    {
+        // A two-vertex seam needs only one exact comparison. For larger
+        // groups the matching attributes may belong to any earlier vertex.
+        if mesh.wedges[first] != vertex
+        {
+            remap = attributeRemap(streams, vertexOf, stride)
+            break
+        }
+
+        let a = vertexOf.count ? vertexOf[first] : first
+        let b = vertexOf.count ? vertexOf[vertex] : cast(u32, vertex)
+        if sameVertex(streams, a, b, stride)
+        {
+            if remap.isEmpty()
+            {
+                remap.resize(positions.count)
+            }
+
+            remap[vertex] = first + 1
+        }
+    }
+
+    if remap.isEmpty()
+    {
+        mesh.initTriangles(streams.indices, locked)
+    }
+    else
+    {
+        var welded: Array!{u32}
+        welded.resize(streams.indices.count)
+        for index, at in streams.indices
+        {
+            welded[at] = remap[index] ? remap[index] - 1 : index
+        }
+
+        mesh.initTriangles(welded.toSlice(), locked)
+    }
+
+    return mesh
+}
+
+// A zero entry keeps the source vertex. Other entries point at the first
+// byte-identical local vertex, plus one so that vertex zero is representable.
+func attributeRemap(streams: GeometryView, vertexOf: [..] const u32, extraStride: u64)->Array!{u32}
+{
+    let count = vertexOf.count ? vertexOf.count : streams.vertices.count
     var first: HashTable!{u64, u32}
     var remap: Array!{u32}
     first.reserve(count * 2)
     remap.resize(count)
     for vertex in count
     {
-        let attributes = Swag.makeSlice(cast([*] const u8, ref streams.vertices[vertex]), #sizeof(Vertex))
+        let source = vertexOf.count ? vertexOf[vertex] : cast(u32, vertex)
+        let attributes = Swag.makeSlice(cast([*] const u8, ref streams.vertices[source]), #sizeof(Vertex))
         var hash       = Hash.xxHash64(attributes)
         if extraStride
         {
-            let extras = Swag.makeSlice(cast([*] const u8, ref streams.extras[vertex * extraStride]), extraStride * #sizeof(f32))
+            let extras = Swag.makeSlice(cast([*] const u8, ref streams.extras[source * extraStride]), extraStride * #sizeof(f32))
             hash = Hash.xxHash64(extras, hash)
         }
 
-        remap[vertex] = cast(u32, vertex)
         let found = first.findOrAdd(hash)
         if not found.value
         {
             found.value = cast(u32, vertex + 1)
         }
-        else if sameVertex(streams, found.value - 1, cast(u32, vertex), extraStride)
+        else
         {
-            remap[vertex] = found.value - 1
+            let firstIndex = found.value - 1
+            let previous = vertexOf.count ? vertexOf[firstIndex] : firstIndex
+            if sameVertex(streams, previous, source, extraStride)
+            {
+                remap[vertex] = found.value
+            }
         }
     }
 
-    var result: #returntype
-    result.resize(indices.count)
-    for index, position in indices
-    {
-        result[position] = remap[index]
-    }
-
-    return result
+    return remap
 }
 
 // Reports whether vertices `a` and `b` of `streams` hold the same bytes in both streams.
-func sameVertex(streams: GeometryStreams, a, b: u32, extraStride: u64)->bool
+func sameVertex(streams: GeometryView, a, b: u32, extraStride: u64)->bool
 {
     if Memory.compare(ref streams.vertices[a], ref streams.vertices[b], #sizeof(Vertex)) != 0
     {
@@ -301,46 +345,23 @@ func sameVertex(streams: GeometryStreams, a, b: u32, extraStride: u64)->bool
 
 // Encodes the level drawn by `indices` over `streams`: only the vertices it uses, in the order it
 // first uses them.
-func encodeLevel(output: *Array!{u8}, source: StreamedGeometry, streams: GeometryStreams, extraStride: u64, indices: [..] const u32)
+func encodeLevel(output: *Array!{u8}, source: StreamedGeometry, streams: GeometryStreams, indices: [..] const u32)
 {
-    var remap: Array!{u32}
+    var remap, vertexOf, levelIndices: Array!{u32}
     remap.resize(streams.vertices.count)
-    for vertex in remap.count
-    {
-        remap[vertex] = Swag.U32.Max
-    }
-
-    var vertices:     Array!{Vertex}
-    var extras:       Array!{f32}
-    var levelIndices: Array!{u32}
     levelIndices.resize(indices.count)
     for index, position in indices
     {
-        if remap[index] == Swag.U32.Max
+        if not remap[index]
         {
-            remap[index] = cast(u32, vertices.count)
-            vertices.add(streams.vertices[index])
-            if extraStride
-            {
-                extras.add(streams.extras.toSlice()[index * extraStride until (index + 1) * extraStride])
-            }
+            vertexOf.add(index)
+            remap[index] = cast(u32, vertexOf.count)
         }
 
-        levelIndices[position] = remap[index]
+        levelIndices[position] = remap[index] - 1
     }
 
-    var head = source
-    head.vertexCount = vertices.count
-    head.extraCount  = extras.count
-    head.indexCount  = indices.count
-    var view: GeometryView
-    view.vertices    = vertices.toSlice()
-    view.extras      = extras.toSlice()
-    view.indices     = levelIndices.toSlice()
-    view.extraSets   = streams.extraSets
-    view.hasColors   = streams.hasColors
-    view.flatNormals = streams.flatNormals
-    encodeGeometry(output, head, view)
+    encodeGeometry(output, source, streams.view(levelIndices.toSlice()), vertexOf.toSlice())
 }
 
 // Decodes a deferred primitive from its ranges, cooks its levels, publishes them as the pack of

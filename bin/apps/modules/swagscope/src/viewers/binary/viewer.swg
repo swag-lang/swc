@@ -68,6 +68,7 @@ enum Column
 // Every format reader produces the same thing — a flat, levelled list of rows — so this view knows
 // nothing about executables, libraries or containers. It turns rows into a tree, maps a file offset
 // back onto the row that covers it, and copies the whole report as text.
+#[Swag.ReflectPublic]
 struct Panel
 {
     using wnd: Wnd

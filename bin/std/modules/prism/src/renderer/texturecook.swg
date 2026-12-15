@@ -168,49 +168,57 @@ impl TextureCook
         result.format = format
         result.width  = cast(u32, source.width)
         result.height = cast(u32, source.height)
-        var filtered: Pixel.Image
-        var level = source
         let count = levelCountOf(result.width, result.height)
         result.levels.reserve(count)
 
+        let curve = .linearLight ? ref g_SrgbTransfer : null
+        if not format.isCompressed()
+        {
+            // The pack stores rows top first. Flip once, then filter in that order
+            // and transfer each finished buffer directly to the pack.
+            var top = source.flipped()
+            for count - 1
+            {
+                var next = halve(ref top, curve, topDown: true)
+                result.levels.add(#move top.pixels)
+                top = #move next
+            }
+
+            result.levels.add(#move top.pixels)
+            return result
+        }
+
+        var filtered: Pixel.Image
+        var level = source
         for index in count
         {
-            if format.isCompressed()
+            var bytes: Array!{u8}
+            if encoder and format == .Bc7 and index == 0
             {
-                var bytes: Array!{u8}
-                if encoder and format == .Bc7 and index == 0
+                bytes = encoder.tryEncode(deref level)
+                result.vulkanBc7 = not bytes.isEmpty()
+            }
+
+            if format == .Bc5
+            {
+                bytes = try Pixel.CompressedTextureSource.encodeNormalPlanes(deref level)
+            }
+            else if bytes.isEmpty()
+            {
+                let blocks = try encodeCookedBlocks(level, format)
+                if format == .Bc1 and not (try withinBc1Error(level, blocks))
                 {
-                    bytes = encoder.tryEncode(deref level)
-                    result.vulkanBc7 = not bytes.isEmpty()
+                    return {}
                 }
 
-                if bytes.isEmpty()
-                {
-                    let blocks = try encodeCookedBlocks(level, format)
-                    if format == .Bc1 and not (try withinBc1Error(level, blocks))
-                    {
-                        return {}
-                    }
-
-                    bytes.add(blocks.data())
-                    if format == .Bc5
-                    {
-                        let blue = try encodeNormalZ(level)
-                        bytes.add(blue.data())
-                    }
-                }
-
-                result.levels.add(#move bytes)
+                bytes.add(blocks.data())
             }
-            else
-            {
-                var texels = level.flipped()
-                result.levels.add(#move texels.pixels)
-            }
+
+            result.levels.add(#move bytes)
 
             if index + 1 < count
             {
-                filtered = halve(level, .linearLight ? ref g_SrgbTransfer : null)
+                filtered = halve(level, curve)
                 level    = ref filtered
             }
         }
@@ -237,11 +245,26 @@ impl TextureCook
     }
 }
 
+private const CookRgbMask = cast(Simd.U8x16, [255_u8, 255, 255, 0, 255, 255, 255, 0, 255, 255, 255, 0, 255, 255, 255, 0])
+
 // BC1 is only tried on images with fully opaque source pixels.
 private func opaqueRgba(image: *const Pixel.Image)->bool
 {
     let bytes = image.pixels.toSlice()
-    for pixel in cast(u64, image.width) * cast(u64, image.height) where bytes[pixel * 4 + 3] != 255
+    let count = cast(u64, image.width) * cast(u64, image.height)
+    let aligned = count - count % 16
+    for group in aligned / 16
+    {
+        let start = bytes.buffer + group * 64
+        let first = Simd.load(start) & Simd.load(start + 16)
+        let last  = Simd.load(start + 32) & Simd.load(start + 48)
+        if Simd.bitwiseAnd((first & last) | CookRgbMask) != 255
+        {
+            return false
+        }
+    }
+
+    for pixel in aligned until count where bytes[pixel * 4 + 3] != 255
     {
         return false
     }
@@ -255,29 +278,8 @@ private func encodeCookedBlocks(level: *const Pixel.Image, format: TextureFormat
     {
     case .Bc1: return try Pixel.CompressedTextureSource.encode(deref level, .BC1)
     case .Bc4: return try Pixel.CompressedTextureSource.encode(deref level, .BC4)
-    case .Bc5: return try Pixel.CompressedTextureSource.encode(deref level, .BC5)
     default:   return try Pixel.CompressedTextureSource.encode(deref level, .BC7)
     }
-}
-
-// BC5 carries the filtered X and Y. BC4 carries the filtered Z at the same resolution so
-// bilinear and mip filtering preserve the mean direction and its length across both planes.
-private func encodeNormalZ(level: *const Pixel.Image)->Pixel.CompressedTextureSource fail
-{
-    var blue   = Pixel.Image.create(level.width, level.height, .RGBA8)
-    let target = blue.pixels.storage()
-    let source = level.pixels.toSlice()
-    for y in cast(u64, level.height)
-    {
-        let row = y * cast(u64, level.rowStride)
-        let out = target + y * cast(u64, blue.rowStride)
-        for x in cast(u64, level.width)
-        {
-            out[x * 4] = source[row + x * 4 + 2]
-        }
-    }
-
-    return try Pixel.CompressedTextureSource.encode(blue, .BC4)
 }
 
 // Samples complete, aligned blocks across a large image. A sample that violates the
@@ -326,7 +328,35 @@ private func withinBc1Error(source: *const Pixel.Image, encoded: Pixel.Compresse
     let b       = decoded.pixels.toSlice()
     let count   = cast(u64, source.width) * cast(u64, source.height)
     var squared = 0_u64
-    for pixel in count
+    // Evaluate four RGBA texels at a time, excluding alpha from both error bounds.
+    // Reduce once per batch. Even 1024 * 12 * 255 squared fits in s32.
+    const Groups = 1024_u64
+    let aligned = count - count % 4
+    for batch in (aligned / 4 + Groups - 1) / Groups
+    {
+        var excess: Simd.U8x16
+        var sums:   Simd.S32x4
+        let first = batch * Groups
+        for group in first until Math.min(first + Groups, aligned / 4)
+        {
+            let x = Simd.load(a.buffer + group * 16)
+            let y = Simd.load(b.buffer + group * 16)
+            let delta = (Simd.subSaturating(x, y) | Simd.subSaturating(y, x)) & CookRgbMask
+            excess |= Simd.subSaturating(delta, Simd.splat(32_u8))
+            let low  = cast #bit(Simd.S16x8, Simd.widenLow(delta))
+            let high = cast #bit(Simd.S16x8, Simd.widenHigh(delta))
+            sums += Simd.mulAddPairs(low, low) + Simd.mulAddPairs(high, high)
+        }
+
+        if Simd.bitwiseOr(excess)
+        {
+            return false
+        }
+
+        squared += cast(u64, Simd.sum(sums))
+    }
+
+    for pixel in aligned until count
     {
         for channel in 3
         {
@@ -377,7 +407,8 @@ private var g_SrgbTransfer = #run SrgbCurve.create()
 
 // Returns half the size of an RGBA8 image, at least one texel. The box filter starts at the
 // top of the source and repeats the single row or column when a dimension is already one.
-func halve(image: *const Pixel.Image, curve: maybe *const SrgbCurve)->Pixel.Image
+// Both buffers use the same row order, top first for raw packs and bottom first for encoders.
+func halve(image: *const Pixel.Image, curve: maybe *const SrgbCurve, topDown = false)->Pixel.Image
 {
     let width   = cast(u64, image.width)
     let height  = cast(u64, image.height)
@@ -390,20 +421,20 @@ func halve(image: *const Pixel.Image, curve: maybe *const SrgbCurve)->Pixel.Imag
     let rows = Math.max(16384_u64 / targetW, 1)
     if targetH <= rows
     {
-        filterRows(image, curve, target, targetW, targetH, 0, targetH)
+        filterRows(image, curve, topDown, target, targetW, targetH, 0, targetH)
     }
     else
     {
-        parallel for |image, curve, target, targetW, targetH, rows| strip in (targetH + rows - 1) / rows
+        parallel for |image, curve, topDown, target, targetW, targetH, rows| strip in (targetH + rows - 1) / rows
         {
-            filterRows(image, curve, target, targetW, targetH, strip * rows, Math.min((strip + 1) * rows, targetH))
+            filterRows(image, curve, topDown, target, targetW, targetH, strip * rows, Math.min((strip + 1) * rows, targetH))
         }
     }
 
     return result
 }
 
-private func filterRows(image: *const Pixel.Image, curve: maybe *const SrgbCurve, target: [*] u32, targetW, targetH, begin, end: u64)
+private func filterRows(image: *const Pixel.Image, curve: maybe *const SrgbCurve, topDown: bool, target: [*] u32, targetW, targetH, begin, end: u64)
 {
     const EvenBytes = 0x00FF_00FF_u32
     const Rounding  = 0x0002_0002_u32
@@ -414,10 +445,10 @@ private func filterRows(image: *const Pixel.Image, curve: maybe *const SrgbCurve
     let nextCol = image.width > 1 ? 1_u64 : 0
     for top in begin until end
     {
-        let row0   = source + (height - 1 - top * 2) * stride
+        let row0   = source + (topDown ? top * 2 : height - 1 - top * 2) * stride
         let first  = cast([*] const u32, row0)
-        let second = cast([*] const u32, row0 - nextRow)
-        let out    = target + (targetH - 1 - top) * targetW
+        let second = cast([*] const u32, topDown ? row0 + nextRow : row0 - nextRow)
+        let out    = target + (topDown ? top : targetH - 1 - top) * targetW
         for x in targetW
         {
             let a = first[x * 2]

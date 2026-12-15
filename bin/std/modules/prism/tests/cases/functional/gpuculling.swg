@@ -281,3 +281,274 @@ func requireCullMirror(device: *RecordingDevice, table: *const DrawTable, world:
     let culled = gbufferDraws(ref device)
     Swag.require(culled.direct == 0 and culled.indirect == 1)
 }
+
+// With occlusion, a frame culls in two phases: the culling pass, the depth prepass, the passes
+// that build the depth pyramid, the second culling pass and a second prepass. Each bucket has a
+// second list after the first ones. The first frame, a frame after a cut, after the visibility
+// words grew, or after a frame that did not occlude, has no history; the others read the words
+// the frame before wrote. A multisampled scene occludes only on a device that reads its depth.
+#test
+{
+    var device: RecordingDevice
+    let gpu:    IDevice = ref device
+    var renderer        = expect Renderer.create(gpu, {cook: {enabled: false}})
+    renderer.settings.neutralLighting = true
+    renderer.settings.gpuCulling      = true
+    renderer.settings.samples         = 1
+    let target = expect gpu.createTarget({width: 64, height: 48})
+    defer gpu.destroyTarget(target)
+
+    var scene = screenCube()
+    scene.nodes.clear()
+    scene.roots.clear()
+    expect renderer.upload(ref scene)
+    var world: RenderWorld
+    world.extract(ref scene)
+    discard addGrid(ref world, 0, 0, 32)
+    var camera: OrbitCamera
+    camera.fit(world.bounds())
+
+    expect renderer.render(ref world, camera, target, {})
+    Swag.require(renderer.gpuCulling.occludes and renderer.gpuCulling.buckets.count == 1)
+    Swag.require(livePasses(ref renderer, "instance culling") == 1 and livePasses(ref renderer, "instance occlusion") == 1)
+    Swag.require(livePasses(ref renderer, "occlusion depth pyramid") == 2 and livePasses(ref renderer, "depth prepass, second phase") == 1)
+    Swag.require(renderer.gpuCulling.pass.constants.phase == InstanceCullConstants.FirstPhase and renderer.gpuCulling.pass.constants.history == 0)
+    Swag.require(renderer.gpuCulling.secondPass.constants.phase == InstanceCullConstants.SecondPhase)
+    Swag.require(renderer.gpuCulling.secondPass.constants.viewSize[0] == 64 and renderer.gpuCulling.secondPass.constants.pyramidSize[0] == 32)
+    Swag.require(renderer.gpuCulling.visibilityCapacity >= 32)
+
+    // The arguments of the two lists, then where each starts: the second after every first one.
+    let bucket = renderer.gpuCulling.buckets[0]
+    let input  = renderer.gpuCulling.buffers[renderer.gpuCulling.current].data
+    Swag.require(bucket.arguments == 0 and bucket.secondArguments == 5)
+    Swag.require(bucket.position == 10 and bucket.secondPosition == 10 + 32)
+    Swag.require(input[0] == 36 and input[5] == 36 and input[10] == 10 and input[11] == 42)
+    Swag.require(renderer.gpuCulling.buffers[renderer.gpuCulling.current].outputCapacity >= 10 + 64)
+
+    // The pyramid of six levels takes two dispatches. The second prepass draws one indirect draw
+    // a bucket.
+    var indirect: u32
+    for pass in device.framePasses()
+    {
+        indirect += countDraws(pass).indirect
+    }
+
+    Swag.require(indirect == 3)
+    expect renderer.render(ref world, camera, target, {})
+    Swag.require(renderer.gpuCulling.pass.constants.history == 1)
+
+    // A cut forgets the visibility, so does a frame culled against the frustum alone.
+    renderer.viewState.restart()
+    expect renderer.render(ref world, camera, target, {})
+    Swag.require(renderer.gpuCulling.pass.constants.history == 0)
+    renderer.settings.gpuOcclusion = false
+    expect renderer.render(ref world, camera, target, {})
+    Swag.require(not renderer.gpuCulling.occludes and renderer.gpuCulling.pass.constants.phase == InstanceCullConstants.FrustumOnly)
+    Swag.require(livePasses(ref renderer, "instance occlusion") == 0 and livePasses(ref renderer, "depth prepass, second phase") == 0)
+    renderer.settings.gpuOcclusion = true
+    expect renderer.render(ref world, camera, target, {})
+    Swag.require(renderer.gpuCulling.occludes and renderer.gpuCulling.pass.constants.history == 0)
+    expect renderer.render(ref world, camera, target, {})
+    Swag.require(renderer.gpuCulling.pass.constants.history == 1)
+
+    // Words grown for more slots hold no visibility.
+    discard addGrid(ref world, 0, 32, cast(u32, renderer.gpuCulling.visibilityCapacity))
+    expect renderer.render(ref world, camera, target, {})
+    Swag.require(renderer.gpuCulling.pass.constants.history == 0 and renderer.gpuCulling.visibilityCapacity >= world.slotCount())
+
+    // A multisampled scene: only where the device reads the depth of its sample count.
+    renderer.settings.samples = 4
+    expect renderer.render(ref world, camera, target, {})
+    Swag.require(not renderer.gpuCulling.occludes)
+    device.featureSet.sampledDepthSamples = 1 | 4
+    expect renderer.render(ref world, camera, target, {})
+    Swag.require(renderer.gpuCulling.occludes)
+    Swag.require(livePasses(ref renderer, "depth prepass, second phase") == 1)
+}
+
+// Returns the indexed and indexed indirect draws, and the commands, that the shadow passes of
+// the submissions of `device` from `first` on record: the passes that begin by drawing depth alone.
+func shadowDraws(device: *const RecordingDevice, first: u64)->{direct: u32, indirect: u32, commands: u64}
+{
+    var result: #returntype
+    for index in first until device.submissions.count
+    {
+        let submission = ref device.submissions[index]
+        if submission.commands.isEmpty() or submission.commands[0].kind != .BeginDepthPass
+        {
+            continue
+        }
+
+        let draws = countDraws(deref submission)
+        result.direct   += draws.direct
+        result.indirect += draws.indirect
+        result.commands += submission.commands.count
+    }
+
+    return result
+}
+
+// Makes `renderer` cull on the GPU and draw `scene`, and `world` place its lights: a sun and a
+// spot light, without instances.
+func prepareShadowCulling(renderer: *Renderer, world: *RenderWorld, scene: *const Scene)
+{
+    renderer.settings.screenSpace.enabled = false
+    renderer.settings.gpuCulling          = true
+    renderer.settings.gpuOcclusion        = false
+    expect renderer.upload(scene)
+
+    world.extract(scene)
+    let sun = Matrix4x4.createLookAt({0, 0, 0}, {1, -1, 0.5}, {0, 1, 0}).inverted()
+    discard world.addLight(Light{kind: .Directional, intensity: 3}, sun)
+    discard world.addLight(Light{kind: .Spot, intensity: 50, range: 40}, Matrix4x4.createLookAt({8, 12, -8}, {8, 0, -8}, {0, 0, 1}).inverted())
+}
+
+// The shadow passes draw every caster the GPU culls with one indirect draw a primitive, whatever
+// the number of instances: the CPU records the same commands for 16 instances as for 256, and one
+// culling pass tests every slot against every shadow view, one row of the dispatch a view.
+#test
+{
+    var device: RecordingDevice
+    let gpu:    IDevice = ref device
+    var scene = screenCube()
+    scene.nodes.clear()
+    scene.roots.clear()
+    var renderer = expect Renderer.create(gpu, {cook: {enabled: false}})
+    var world: RenderWorld
+    prepareShadowCulling(ref renderer, ref world, ref scene)
+    let target = expect gpu.createTarget({width: 16, height: 16})
+    defer gpu.destroyTarget(target)
+
+    var recorded: u64
+    var grid:     Array!{InstanceHandle}
+    for total in [16_u32, 256_u32]
+    {
+        grid.add(addGrid(ref world, 0, cast(u32, world.slotCount()), total - cast(u32, world.slotCount())).toSlice())
+        var camera: OrbitCamera
+        camera.fit(world.bounds())
+        let first = device.submissions.count
+        expect renderer.render(ref world, camera, target, {})
+
+        // Every view is drawn again, as the world changed: the cascades and the spot light.
+        let views   = cast(u32, renderer.shadows.viewCount)
+        let culling = ref renderer.viewState.shadowCulling
+        Swag.require(views >= 2, Format.toString("% shadow views", views))
+        Swag.require(culling.active and culling.buckets.count == 1 and culling.ordered.isEmpty())
+        Swag.require(livePasses(ref renderer, "shadow culling") == 1)
+        with culling.pass
+        {
+            Swag.require(.constants.phase == InstanceCullConstants.ShadowViews and .constants.viewCount == views)
+            Swag.require(.constants.slotCount == total and .groups == (total + 63) / 64)
+            Swag.require(.constants.blocks() == views)
+        }
+
+        for index in views
+        {
+            Swag.require(renderer.shadows.views[index].items.isEmpty())
+            let draws = culling.drawsOf(index)
+            Swag.require(draws.buckets.count == 1 and draws.arguments == cast(u32, index) * 5)
+            Swag.require(draws.position == views * 5 + cast(u32, index) * total)
+        }
+
+        // The input holds the arguments of the bucket in each view, where each view's list
+        // starts, the bucket of the cube, mirrored or not, then the planes of each view.
+        let input = culling.buffers[culling.current].data
+        let lists = views * 5
+        Swag.require(input[0] == 36 and input[1] == 0 and input[5] == 36)
+        Swag.require(input[lists] == lists and input[lists + 1] == lists + total)
+        Swag.require(input[lists + views] == 0 and input[lists + views + 1] == 0)
+        Swag.require(culling.buffers[culling.current].outputCapacity >= lists + views * total)
+
+        let draws = shadowDraws(ref device, first)
+        Swag.require(draws.direct == 0 and draws.indirect == views)
+        Swag.require(recorded == 0 or draws.commands == recorded)
+        recorded = draws.commands
+    }
+
+    // Without the shadow sub-option, the CPU culls and draws every caster again.
+    renderer.settings.gpuShadowCulling = false
+    world.setTransform(grid[0], Matrix4x4.createTranslation({0, 1, 0}))
+    var camera: OrbitCamera
+    camera.fit(world.bounds())
+    let first = device.submissions.count
+    expect renderer.render(ref world, camera, target, {})
+    Swag.require(not renderer.viewState.shadowCulling.active and livePasses(ref renderer, "shadow culling") == 0)
+    let draws = shadowDraws(ref device, first)
+    Swag.require(draws.direct > 0 and draws.indirect == 0)
+}
+
+// The GPU casts the primitives it culls for the camera, but for those whose material filters
+// light: those cast through the thin-caster pass from the CPU. The CPU culls the casters of the
+// slots of a deformed instance or of a mesh with a primitive the GPU does not draw, in slot order,
+// and keeps only their primitives the GPU does not draw.
+#test
+{
+    var device: RecordingDevice
+    let gpu:    IDevice = ref device
+    var scene = screenCube()
+    scene.nodes.clear()
+    scene.roots.clear()
+
+    // A cube of a thin surface that transmits light, and a mesh of a cube and a blended cube.
+    var thin = screenCube()
+    scene.meshes.add(#move thin.meshes[0])
+    scene.meshes[1].primitives[0].material = 1
+    scene.materials.add(Material{baseColor: {0.4, 0.8, 0.4, 1}, metallic: 0, diffuseTransmission: {factor: 1}})
+    var pair = screenCube()
+    var pane = pair.meshes[0].primitives[0]
+    pane.material = 2
+    pair.meshes[0].primitives.add(#move pane)
+    scene.meshes.add(#move pair.meshes[0])
+    scene.materials.add(Material{baseColor: {0.2, 0.4, 0.8, 0.5}, alphaMode: .Blend})
+
+    var renderer = expect Renderer.create(gpu, {cook: {enabled: false}})
+    var world: RenderWorld
+    prepareShadowCulling(ref renderer, ref world, ref scene)
+    let target = expect gpu.createTarget({width: 16, height: 16})
+    defer gpu.destroyTarget(target)
+    Swag.require(renderer.materials[1].filtersLight and not renderer.materials[1].transparent)
+
+    let grid     = addGrid(ref world, 0, 0, 6)
+    let deformed = world.addDeformed(0, Matrix4x4.createTranslation({4, 0, 2}), jointCount: 1, weightCount: 0)
+    let glass    = world.add(1, Matrix4x4.createTranslation({6, 0, 2}))
+    let mixed    = world.add(2, Matrix4x4.createTranslation({8, 0, 2}))
+    var camera: OrbitCamera
+    camera.fit(world.bounds())
+    expect renderer.render(ref world, camera, target, {})
+
+    let culling = ref renderer.viewState.shadowCulling
+    Swag.require(culling.primitives.count == 4)
+    Swag.require(culling.primitives[0] and
+                 not culling.primitives[1] and
+                 culling.primitives[2] and
+                 not culling.primitives[3])
+    Swag.require(culling.meshes[0] and not culling.meshes[1] and not culling.meshes[2])
+    Swag.require(culling.ordered.count == 3)
+    Swag.require(culling.ordered[0] == deformed.slot and
+                 culling.ordered[1] == glass.slot and
+                 culling.ordered[2] == mixed.slot)
+
+    // The cube's buckets: the plain one and the first cube of the mixed mesh.
+    Swag.require(culling.buckets.count == 2)
+    Swag.require(culling.buckets[0].primitive == 0 and culling.buckets[1].primitive == 2)
+    Swag.require(culling.buckets[1].offset == cast(u32, grid.count))
+
+    // The CPU keeps the deformed cube, the thin cube and the pane wherever they cast.
+    var kept: [4] u32
+    for index in renderer.shadows.viewCount
+    {
+        for item in renderer.shadows.views[index].items
+        {
+            kept[item.primitive] += 1
+            Swag.require(item.instance != grid[0].slot)
+        }
+    }
+
+    Swag.require(kept[0] > 0 and kept[1] > 0 and kept[2] == 0 and kept[3] > 0)
+
+    // A removed glass slot leaves the CPU's slots.
+    world.remove(glass)
+    expect renderer.render(ref world, camera, target, {})
+    let after = ref renderer.viewState.shadowCulling.ordered
+    Swag.require(after.count == 2 and after[1] == mixed.slot)
+}

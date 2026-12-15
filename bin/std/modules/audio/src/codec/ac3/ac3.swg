@@ -79,6 +79,7 @@ private const MaxChannelBandwidthCode = 60_u32
 // The lowest sample rate has up to six bytes per kbps in a sync frame.
 private const MaxAc3FrameBytes = 6 * BitRates[BitRates.count - 1]
 
+#[Swag.ReflectPublic]
 private struct Ac3Codec
 {
     using base: Codec

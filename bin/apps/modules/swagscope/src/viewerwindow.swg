@@ -68,6 +68,7 @@ private func reportViewerFailureDiagnostic(view: *Wnd, diagnostic: *const Viewer
 // it knows about the open file is in the sheet `I` opens. Viewers can contribute contextual
 // controls and readings around their document, while search floats at the top when asked for and
 // the lens lists the files beside the open one on demand.
+#[Swag.ReflectPublic]
 struct ViewerWindow
 {
     using wnd: Wnd

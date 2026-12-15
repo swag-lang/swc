@@ -2687,6 +2687,33 @@ SWC_TEST_BEGIN(SymbolTable_DeduplicatesNamesAndOwnsSerializedStrings)
 }
 SWC_TEST_END()
 
+SWC_TEST_BEGIN(SymbolTable_PacksRepeatedPrefixesAcrossWindowBoundaries)
+{
+    // Interleaved viewers put more than two competing names in each prefix
+    // chain. The names alone span two LZ4 windows.
+    constexpr uint32_t count = 4096;
+    std::vector<SymbolTable::Entry> entries(count);
+    for (uint32_t i = 0; i < count; ++i)
+    {
+        entries[i].name = Utf8(std::format("Module.Viewer{}.openDocument{}", i % 32, i));
+        entries[i].size = 16;
+        entries[i].line = i + 1;
+    }
+    ByteArray table;
+    SymbolTable::buildImage(table, entries);
+    for (uint32_t i = 0; i < count; ++i)
+        table.writeLe32(SymbolTable::HEADER_SIZE + i * SymbolTable::ENTRY_SIZE, i * 16);
+
+    const ByteArray packed = SymbolTable::packRuntimeSymbols(table);
+    // The two-position search alone needs 25,288 bytes for this table.
+    if (packed.size() <= SymbolTable::COMPACT_HEADER_SIZE || packed.size() >= 24 * 1024 ||
+        packed.readLe32(0) != SymbolTable::MAGIC || packed.readLe32(4) != SymbolTable::VERSION_COMPACT_LZ4 ||
+        packed.readLe32(8) != table.size() || packed.readLe32(12) != packed.size() - SymbolTable::COMPACT_HEADER_SIZE ||
+        packed.readLe32(20) != count)
+        return Result::Error;
+}
+SWC_TEST_END()
+
 SWC_TEST_BEGIN(SymbolTable_ImageKeepsSourcePathsTogether)
 {
     const std::array<SymbolTable::Entry, 3> entries = {

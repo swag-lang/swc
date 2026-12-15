@@ -473,6 +473,7 @@ func prepareFrame(packet: [..] const u8, destinationSize: u64, sampleRate, chann
 // The instance belongs to one voice: a frame reaches back into the main data of the frames before
 // it, and every channel carries filter state across granules, so frames must arrive in order and a
 // seek must go through `reset`.
+#[Swag.ReflectPublic]
 struct Codec
 {
     // Every registered codec starts with the registry's own header.

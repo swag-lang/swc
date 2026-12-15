@@ -68,6 +68,26 @@ private func fitBc1(colors: [..] const Vector3, low, high: Vector3)->Bc1Fit
 // indices by least squares. The block always decodes with opaque alpha.
 func encodeBc1Block(pixels: [16] u32, target: [*] u8)
 {
+    // Equal RGB endpoints always select index zero. Alpha is ignored for opaque BC1.
+    var differences = 0_u32
+    for pixel in pixels
+    {
+        differences |= pixel ^ pixels[0]
+    }
+
+    if (differences & 0xFFFFFF) == 0
+    {
+        let code = bc1Code(bc1Rgb(pixels[0]))
+        for byte in 2
+        {
+            target[byte]     = cast(u8, (code >> (byte * 8)) & 255)
+            target[byte + 2] = target[byte]
+        }
+
+        Memory.set(target + 4, 0, 4)
+        return
+    }
+
     var colors: [16] Vector3
     for pixel, texel in pixels
     {

@@ -201,3 +201,282 @@ func sphereDeviation(positions: [..] const Vector3, indices: [..] const u32)->f3
         Swag.require(used.contains(vertexAt(x, 0, x >= 8)) and used.contains(vertexAt(x, Side, x >= 8)))
     }
 }
+
+// A fan has just one movable vertex. A triangle joining rim vertices 1 and 4
+// gives the first collapse a third common neighbour. The next candidate must
+// see a clean ring, even though its predecessor was rejected.
+#test
+{
+    const Rim = 256_u32
+    var positions: Array!{Vector3}
+    var indices:   Array!{u32}
+    positions.add(Vector3{})
+    for i in Rim
+    {
+        let angle = cast(f32, i) * (2 * ConstF32.Pi / Rim)
+        positions.add(Vector3{Math.cos(angle), Math.sin(angle), 0})
+        indices.add([0_u32, cast(u32, i + 1), cast(u32, (i + 1) % Rim + 1)])
+    }
+
+    positions.add(Vector3{2, 0, 0})
+    indices.add([1_u32, 4_u32, Rim + 1])
+    var simplifier = MeshSimplifier.create(positions.toSlice(), indices.toSlice())
+    Swag.require(simplifier.reduce(indices.count - 6, 0))
+    let reduced = simplifier.triangles()
+    Swag.require(reduced.count == indices.count - 6)
+    Swag.require(reduced[0] == 2 and reduced[1] == 3 and reduced[2] == 4)
+}
+
+// Stop after one collapse so the candidate keys still describe the original
+// sphere. Every directed edge appears once, with ties in candidate order.
+#test
+{
+    let sphere = icosphere(3)
+    var mesh   = MeshSimplifier.create(sphere.positions.toSlice(), sphere.indices.toSlice())
+    Swag.require(mesh.reduce(sphere.indices.count - 6, 1))
+    Swag.require(mesh.keys.count == sphere.indices.count and mesh.keys.count > 1024)
+
+    var seen: Array!{bool}
+    seen.resize(mesh.keys.count)
+    var ties = 0_u64
+    for key, index in mesh.keys
+    {
+        let candidate = key & 0xFFFF_FFFF
+        Swag.require(candidate < seen.count and not seen[candidate])
+        seen[candidate] = true
+        if index
+        {
+            let previous = mesh.keys[index - 1]
+            Swag.require(previous < key)
+            if previous >> 32 == key >> 32
+            {
+                ties += 1
+            }
+        }
+    }
+
+    Swag.require(ties > 0)
+
+    // A second pass must rebuild the byte counts for a shorter candidate list.
+    let remaining = mesh.triangles().count
+    Swag.require(mesh.reduce(remaining - 6, 1))
+    Swag.require(mesh.keys.count == remaining)
+    for index in 1 until mesh.keys.count
+    {
+        Swag.require(mesh.keys[index - 1] < mesh.keys[index])
+    }
+}
+
+// Two closed tetrahedra meet along edge 0-1. Only that edge belongs to four
+// faces. Its two ends must be locked even though neither is on an open border.
+#test
+{
+    let points: [6] Vector3 = [{0, 0, 0}, {0, 0, 1}, {1, 0, 0}, {0, 1, 0}, {-1, 0, 0}, {0, -1, 0}]
+    let faces: [24] u32 = [0, 1, 2, 0, 3, 1, 1, 3, 2, 2, 3, 0,
+                            0, 1, 4, 0, 5, 1, 1, 5, 4, 4, 5, 0]
+    let mesh = MeshSimplifier.create(points, faces)
+    for locked, vertex in mesh.locked
+    {
+        Swag.require(locked == (vertex < 2))
+    }
+}
+
+// Morton codes repeat when triangle centers share a cell. Check the original
+// item order on ties on both sides of the radix threshold, reusing scratch.
+#test
+{
+    const Counts: [4] u64 = [1023, 1024, 8193, 1025]
+    var scratch: Array!{u64}
+    for count in Counts
+    {
+        var keys, expected: Array!{u64}
+        for item in count
+        {
+            let code = ((item % 257) * 0x9E37_79B9_u64) & 0x3FFF_FFFF
+            keys.add((code << 32) | item)
+        }
+
+        expected.add(keys.toSlice())
+        expected.sort()
+        sortMeshKeys(keys.toSlice(), ref scratch)
+        for key, index in keys
+        {
+            Swag.require(key == expected[index])
+        }
+    }
+}
+
+// A page group of unique positions must keep the same locks, collapses
+// and errors as the general position grouping path.
+#test
+{
+    let sphere = icosphere(3)
+    let points = sphere.positions.toSlice()
+    let indices = sphere.indices.toSlice()
+    var locks: Array!{bool}
+    locks.resize(points.count)
+    for vertex in points.count
+    {
+        locks[vertex] = vertex % 23 == 0
+    }
+
+    var reference = MeshSimplifier.withPositions(points)
+    reference.initTriangles(indices, locks.toSlice())
+    var group = MeshSimplifier.createUnique(points, indices, locks.toSlice())
+    for 2
+    {
+        let target = reference.triangles().count / 6 * 3
+        Swag.require(reference.reduce(target, 0.5))
+        Swag.require(group.reduce(target, 0.5))
+        Swag.require(group.triangles() == reference.triangles())
+        Swag.require(group.error() == reference.error())
+    }
+}
+
+// Row offsets must include unused positions and the empty row of a seam
+// copy. Both copies contribute triangles in source order to vertex zero.
+#test
+{
+    const Points: [7] Vector3 = [{0, 0, 0}, {1, 0, 0}, {0, 1, 0}, {2, 2, 2},
+                                 {0, 0, 0}, {0, 0, 1}, {3, 3, 3}]
+    const Input: [12] u32 = [4, 2, 1, 1, 2, 5, 0, 5, 2, 4, 0, 1]
+    const Firsts: [8] u32 = [0, 2, 4, 7, 7, 7, 9, 9]
+    const Neighbours: [9] u32 = [0, 2, 0, 1, 0, 1, 2, 1, 2]
+    let mesh = MeshSimplifier.create(Points, Input)
+    Swag.require(mesh.firsts.toSlice() == Firsts[0 to])
+    Swag.require(mesh.adjacency.toSlice() == Neighbours[0 to])
+}
+
+// Moving the center onto rim vertex one would turn over or flatten the
+// triangle on edge 2-3. Vertex two is safe, regardless of corner order.
+#test
+{
+    for variant in 2
+    {
+        let inset = variant ? 1_f32 : 0.25_f32
+        let points: [6] Vector3 = [{0, 0, 0}, {2, 0, 0}, {inset, inset, 0},
+                                   {0, 2, 0}, {-2, 0, 0}, {0, -2, 0}]
+        for rotation in 3
+        {
+            var indices: Array!{u32}
+            for edge in 5
+            {
+                let triangle: [3] u32 = [0, cast(u32, edge + 1), cast(u32, (edge + 1) % 5 + 1)]
+                for corner in 3
+                {
+                    indices.add(triangle[(corner + rotation) % 3])
+                }
+            }
+
+            var mesh = MeshSimplifier.create(points, indices.toSlice())
+            Swag.require(mesh.reduce(9, 0))
+            Swag.require(mesh.triangles().count == 9)
+            for triangle in 3
+            {
+                Swag.require(mesh.triangles()[triangle * 3 + (3 - rotation) % 3] == 2)
+            }
+        }
+    }
+}
+
+// Two different positions share the first slot of a 16-slot table.
+// Each must find its own first vertex across collisions and repeats.
+#test
+{
+    let zero: [3] u32 = [0, 0, 0]
+    let slot = Hash.hash32(zero) & 15
+    var other = 0_f32
+    for number in 1 until 1024
+    {
+        let value = cast(f32, number)
+        let bits: [3] u32 = [0, cast #bit (u32, value), 0]
+        if (Hash.hash32(bits) & 15) == slot
+        {
+            other = value
+            break
+        }
+    }
+
+    Swag.require(other > 0)
+    let negative = cast #bit (f32, 0x8000_0000_u32)
+    let points: [6] Vector3 = [{}, {0, other, 0}, {negative, 0, 0},
+                               {0, other, 0}, {}, {0, other, 0}]
+    const Exact: [6] u32 = [0, 1, 2, 1, 0, 1]
+    const Merged: [6] u32 = [0, 1, 0, 1, 0, 1]
+    let mesh = MeshSimplifier.withPositions(points)
+    Swag.require(mesh.canonical.toSlice() == Exact[0 to])
+    Swag.require(mesh.wedges[0] == 4 and mesh.wedges[4] == 0)
+    Swag.require(mesh.locked[1] and not mesh.locked[0])
+    let pages = canonicalMeshPositions!{true}(points)
+    Swag.require(pages.toSlice() == Merged[0 to])
+}
+
+// Alternate the attribute copy used by each strip. Every interior row is
+// a seam, and each side must keep exactly its two horizontal neighbours.
+#test
+{
+    const Side = 12_u32
+    const Stride = Side + 1
+    const Plane = Stride * Stride
+    var points: Array!{Vector3}
+    for 2
+    {
+        for y in Stride
+        {
+            for x in Stride
+            {
+                points.add(Vector3{cast(f32, x), cast(f32, y), 0})
+            }
+        }
+    }
+
+    var indices: Array!{u32}
+    for y in Side
+    {
+        for x in Side
+        {
+            let a = (y % 2) * Plane + y * Stride + x
+            let b = a + Stride
+            indices.add([a, a + 1, b + 1, a, b + 1, b])
+        }
+    }
+
+    var mesh = MeshSimplifier.create(points.toSlice(), indices.toSlice())
+    Swag.require(mesh.reduce(indices.count - 6, 0))
+    for copy in 2
+    {
+        for y in 1_u32 until Side
+        {
+            for x in 1_u32 until Side
+            {
+                let vertex = copy * Plane + y * Stride + x
+                let start = mesh.seamFirsts[vertex]
+                Swag.require(mesh.seamFirsts[vertex + 1] == start + 2)
+                Swag.require(mesh.seamEnds[start] == vertex - 1)
+                Swag.require(mesh.seamEnds[start + 1] == vertex + 1)
+            }
+        }
+    }
+
+    Swag.require(mesh.reduce(indices.count / 2, 0))
+    Swag.require(mesh.error() == 0)
+}
+
+// Invalid, degenerate and trailing corners are skipped in both paths.
+// A caller lock must still apply to the same position.
+#test
+{
+    const Points: [6] Vector3 = [{0, 0, 0}, {1, 0, 0}, {0, 1, 0},
+                                 {0, 0, 1}, {2, 2, 2}, {2, 2, 2}]
+    const Faces: [12] u32 = [0, 2, 1, 0, 1, 3, 1, 2, 3, 2, 0, 3]
+    const Input: [20] u32 = [0, 2, 1, 0, 1, 3, 2, 2, 3, 1, 2, 3, 9, 2, 0, 2, 0, 3, 0, 1]
+    const Locks: [4] bool = [false, true, false, false]
+    for count in [4_u64, 6]
+    {
+        var mesh = MeshSimplifier.withPositions(Points[0 until count])
+        mesh.initTriangles(Input, Locks)
+        Swag.require(mesh.triangles() == Faces[0 to])
+        Swag.require(mesh.locked.toSlice()[0 until 4] == Locks[0 to])
+        Swag.require(mesh.quadrics[0].w > 0)
+    }
+}

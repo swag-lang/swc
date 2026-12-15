@@ -160,7 +160,11 @@ func plannedMesh(bytes: [4] u64, scale: f32, resident: u32, seen: bool = true)->
     Swag.require(near.target == 1 and far.target == 2, "the plan did not give the levels by need")
     streaming.plan(Swag.U64.Max)
     Swag.require(near.target == 0 and far.target == 2, "a level finer than the screen needs was planned")
+    Swag.require(streaming.pageBudget == Swag.U64.Max - 1800 and streaming.keys.isEmpty())
+    streaming.plan(1800)
+    Swag.require(near.target == 0 and far.target == 2 and not streaming.pageBudget)
     streaming.plan(150)
+    Swag.require(not streaming.pageBudget and streaming.keys.isEmpty())
     Swag.require(near.target == 3 and far.target == 3, "a budget below the coarsest levels must keep them")
 
     // Every level of the near one resident: its level 0, needed least, is the one evicted.

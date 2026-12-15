@@ -330,6 +330,13 @@ namespace Swag
     #[AttrUsage(AttributeUsage.Enum | AttributeUsage.File)]
     attr Incomplete()
 
+    // Limits the reflected fields of a struct to its public fields and all 'using' fields.
+    //
+    // Both compile-time and runtime reflection keep these fields in declaration order.
+    // The omitted fields still participate in storage, initialization, copying and destruction.
+    #[AttrUsage(AttributeUsage.Struct)]
+    attr ReflectPublic()
+
     // Runtime reflection data that [[ExportType]] adds to the type information of a struct.
     #[Swag.EnumFlags]
     enum ExportWhat: u32

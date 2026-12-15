@@ -162,6 +162,7 @@ internal func roundOpusPcm16(samples: Simd.F32x4)->Simd.S32x4
 // The codec keeps the SILK and CELT states across frames and, when it decodes page runs, the
 // granule position the last run ended on, which is what trims the first and last runs exactly as
 // the container promised.
+#[Swag.ReflectPublic]
 private struct Decoder
 {
     // Every registered codec starts with the registry's own header: a voice destroys one through

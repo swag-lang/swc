@@ -109,21 +109,34 @@ func makeImage(width, height: s32, texel: func(s32, s32, *[4] u8))->Image
         }
     }
 
-    let image   = makeImage(16, 8, ref twoGradients)
+    let image   = makeImage(260, 8, ref twoGradients)
     let encoded = expect CompressedTextureSource.encode(image, .BC7)
-    Swag.require(Hash.xxHash64(encoded.data()[0 until 16]) == 15579781326189887197_u64)
-    for block in 8
+    Swag.require(encoded.data().count == 130 * 16)
+    for block in 130
     {
+        let start = block * 16
+        Swag.require(Hash.xxHash64(encoded.data()[start until start + 16]) == 15579781326189887197_u64)
         let mode = blockMode(encoded.data(), block)
         Swag.require(mode == 1 or mode == 3, "a two-subset opaque mode")
     }
 
     let decoded = expect encoded.decode()
     Swag.require(psnr(image, decoded) > 40)
-    for index in 16 * 8
+    for index in 260 * 8
     {
         Swag.require(decoded.pixels[index * 4 + 3] == 255)
     }
+}
+
+// A difference in the last byte alone must invalidate the preceding block.
+#test
+{
+    var image = Image.create(8, 4, .RGBA8)
+    Memory.set(image.pixels.storage(), 255, image.pixels.count)
+    image.pixels[7 * 4 + 3] = 0
+    let encoded = expect CompressedTextureSource.encode(image, .BC7)
+    let decoded = expect encoded.decode()
+    Swag.require(decoded.pixels[3 * 4 + 3] == 255 and decoded.pixels[7 * 4 + 3] <= 1)
 }
 
 // Blocks whose alpha varies apart from their colors encode with a separate line of alpha or two

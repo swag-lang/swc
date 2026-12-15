@@ -1023,7 +1023,7 @@ private struct PagePacketSpan
 // The codec keeps the lapping state of the previous block and, when it decodes page runs, the
 // granule position the last run ended on, which is what lets it trim the first and last runs
 // exactly as the container promised.
-#[Swag.NoCopy]
+#[Swag.NoCopy, Swag.ReflectPublic]
 private struct Codec
 {
     // Every registered codec starts with the registry's own header: a voice destroys one through

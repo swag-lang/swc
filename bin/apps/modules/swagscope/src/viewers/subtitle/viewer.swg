@@ -634,6 +634,7 @@ private struct CueRegexSearch
 }
 
 // Presents a timed subtitle file as a reading list of its cues.
+#[Swag.ReflectPublic]
 struct Panel
 {
     using wnd: Wnd

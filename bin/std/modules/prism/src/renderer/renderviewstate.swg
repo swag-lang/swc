@@ -9,7 +9,7 @@ struct RenderViewSlot
 }
 
 // GPU resources and histories that must follow one logical camera even when other views draw.
-#[Swag.NoCopy]
+#[Swag.NoCopy, Swag.ReflectPublic]
 struct RenderViewState
 {
     solarEnvironment:           maybe *Environment

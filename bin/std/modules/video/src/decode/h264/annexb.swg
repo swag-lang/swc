@@ -300,7 +300,7 @@ impl AnnexIndex
     }
 }
 
-#[Swag.NoCopy]
+#[Swag.NoCopy, Swag.ReflectPublic]
 struct AnnexBReader
 {
     stream: AvcStream

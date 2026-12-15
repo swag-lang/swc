@@ -3852,10 +3852,6 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   meter spacing, while the error in the change when the lamp moves is 0.629. Halving the spacing
   at the same ray budget and probe count brings this response error down to 0.300, at the cost of
   halving the volume's reach on each axis. A single energy ratio hides this spatial error.
-- Evidence: `sky-sealed` still measures an absolute luminance error of 0.0285 with one-meter
-  spacing and 0.0159 with half-meter spacing. In a diagnostic that removes sky contributions
-  from probe rays that miss the scene, the one-meter error falls to 0.0002. The remaining leak
-  travels through the probe field, from probes that can see the sky to the enclosed surfaces.
 - Evidence: in the documented oblique Bistro view, matched lighting at 640x360 gives mean
   linear luminance 4.5 times Cycles on the Italian cypress and 8.7 times on the hedge. The
   masonry on the same shaded side is 5 to 15 % brighter. Isolating the directional sun leaves
@@ -4431,3 +4427,16 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   a textured thickness, still flickers in a plume beside it.
 - Done when: the per-pixel deviation of sixteen still frames of the sphere grid, the vitrine
   and Sponza after convergence stays below two levels of eight bits on every pixel but edges.
+
+### std.prism.065 — Check small rough-metal reflection differences after the larger lighting gaps
+
+- Next: when revisiting metal reflections, repeat the fixed-camera pairs in the companion
+  benchmark's `render-benchmark/reports/silhouettes/report.html` with warm pipelines. Compare
+  the painted metal and terrace crops against repeated captures of the same build before
+  attributing a visible change to the dominant reflection direction.
+- Evidence: mean absolute luma error against Cycles (0–255) changed from 2.892 to 2.932 on
+  Clear Coat Car Paint, 8.760 to 8.812 on Bistro terrace and 11.784 to 11.785 on the scooter.
+  The rough sphere contour control improved from 19.67 to 15.36. The report includes the
+  source fixtures, camera settings and the 15% outer ring used for that control.
+- Done when: repeated captures show no reproducible visible loss, or the affected highlights
+  match Cycles more closely without losing the rough sphere contours.

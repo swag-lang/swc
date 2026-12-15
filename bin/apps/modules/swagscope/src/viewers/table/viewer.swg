@@ -781,6 +781,7 @@ internal func dateKey(text: string)->u32
 
 // The table viewer: rows under each column's name and kind, quantities aligned on the right,
 // and search matches highlighted in place. File and selection facts use the host's reading line.
+#[Swag.ReflectPublic]
 struct Panel
 {
     using wnd: Wnd

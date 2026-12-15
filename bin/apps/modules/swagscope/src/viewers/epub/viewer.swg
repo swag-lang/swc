@@ -186,6 +186,7 @@ impl Panel
 }
 
 // Owns book navigation while the HTML control streams the selected chapter and its resources.
+#[Swag.ReflectPublic]
 struct Panel
 {
     using wnd: Wnd

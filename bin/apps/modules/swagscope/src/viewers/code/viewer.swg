@@ -219,6 +219,7 @@ private
 
 // The source-code viewer: a read-only editor colored by the Swag lexer or the generic one,
 // over a bounded window of the file streamed in the background.
+#[Swag.ReflectPublic]
 struct Panel
 {
     using wnd: Wnd

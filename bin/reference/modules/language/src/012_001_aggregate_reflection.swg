@@ -7,6 +7,13 @@ Every 'typeinfo' begins with 'Swag.TypeInfo'. Use an 'is' pattern to borrow a
 specialized descriptor in a branch, or 'assume cast' when its type is known. A struct descriptor exposes layout, fields,
 interfaces, lifecycle hooks, generic arguments, and any methods requested with
 'Swag.ExportType'.
+
+By default, reflection includes fields of every access level. Apply
+'#[Swag.ReflectPublic]' to a struct to expose only public fields and all 'using'
+fields, in declaration order. This applies to both compile-time and runtime
+reflection. The omitted fields still occupy storage and retain their normal
+initialization, copy and destruction behavior. Avoid this attribute when a
+serializer or other reflection consumer needs the omitted fields.
 */
 
 #[Swag.ExportType(.Methods)]

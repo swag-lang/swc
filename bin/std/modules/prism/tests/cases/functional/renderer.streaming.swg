@@ -153,6 +153,53 @@ const LevelBytes = 262_144_u64
     }
 }
 
+// A single large green error must reject BC1 both inside a four-pixel group and
+// at the last scalar texel. Smaller distributed errors can exceed the mean alone.
+#test
+{
+    var cook = TextureCook.create(true, .Bc7, linearLight: false)
+    cook.candidate = .Bc1
+    var image = Pixel.Image.create(35, 11, .RGBA8)
+    for variant in 4
+    {
+        for pixel in 385
+        {
+            let at = pixel * 4
+            image.pixels[at]     = (pixel % 35) % 2 == 0 ? 255 : 0
+            image.pixels[at + 1] = variant == 3 and (pixel / 35) % 2 == 0 ? 24 : 0
+            image.pixels[at + 2] = 0
+            image.pixels[at + 3] = 255
+        }
+
+        if variant == 1 or variant == 2
+        {
+            let outlier = variant == 1 ? 41 : 384
+            image.pixels[outlier * 4 + 1] = 80
+        }
+
+        let cooked = expect cook.cook(image)
+        Swag.require(cooked.format == (variant == 0 ? TextureFormat.Bc1 : TextureFormat.Bc7))
+    }
+}
+
+// A single nonopaque byte in any SIMD lane or the final scalar pixel rules out BC1.
+#test
+{
+    var cook = TextureCook.create(true, .Bc7, linearLight: false)
+    cook.candidate = .Bc1
+    var image = Pixel.Image.create(17, 1, .RGBA8)
+    Memory.set(image.pixels.storage(), 255, image.pixels.count)
+    let opaque = expect cook.cook(image)
+    Swag.require(opaque.format == .Bc1)
+    for pixel in 17
+    {
+        image.pixels[pixel * 4 + 3] = 254
+        let cooked = expect cook.cook(image)
+        Swag.require(cooked.format == .Bc7)
+        image.pixels[pixel * 4 + 3] = 255
+    }
+}
+
 // Cold cooks and cached packs agree about BC1, BC5, and the BC7 fallback. A reused
 // normal map keeps its third channel when another material input also needs the image.
 #test
@@ -626,6 +673,21 @@ const LevelBytes = 262_144_u64
 
     discard streaming.planRaises(4, 8)
     Swag.require(streaming.raises.count == 1 and streaming.raises[0].image == 1)
+
+    // After a turn, a broad visible tail beats a tiny, highly magnified whole image.
+    streaming.images[0].demand   = MaxDemand
+    streaming.images[0].coverage = 0.01
+    streaming.images[1].coverage = 0.75
+    discard streaming.planRaises(1, 8)
+    Swag.require(streaming.raises.count == 1 and streaming.raises[0].image == 1)
+
+    // Reconsider deferred uploads with the next frame's coverage and caller weights.
+    streaming.images[0].priority = 100
+    discard streaming.planRaises(4, 8)
+    Swag.require(streaming.raises.count == 1 and streaming.raises[0].image == 0)
+    streaming.images[0].priority = 1
+    streaming.images[0].demand   = UnseenDemand
+    streaming.images[0].coverage = 0
 
     // The finer level of this same image still competes on its own priority.
     let image = ref streaming.images[1]

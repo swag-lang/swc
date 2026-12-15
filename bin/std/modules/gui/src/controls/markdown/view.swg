@@ -235,6 +235,7 @@ internal struct SelectionSourceSpan
 // [[Gui.Markdown.View.createFile]] streams a file without tying the renderer to an application.
 // Mathematics use [[Pixel.MathExpression]]. Inline mathematics follow the document font;
 // display mathematics use the active theme font.
+#[Swag.ReflectPublic]
 struct View
 {
     public

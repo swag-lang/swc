@@ -81,3 +81,47 @@ using Core, Core.Math
     expect renderer.render(ref world, camera, target, {})
     Swag.require(renderer.meshStreamingStats().residentBytes == 0 and renderer.imageStreamingStats().resident == 0)
 }
+
+// A large retained set can go from full detail to coarse geometry in a single frame.
+// A newly visible primitive at the end of the catalog wins the last available level.
+#[Swag.TestTag("stress")]
+#test
+{
+    const Count = 4096_u32
+    const Base  = Count * 128_u64
+    let streaming = MeshStreaming.create(null, false)
+    defer Memory.delete(streaming)
+    for index in Count
+    {
+        var mesh = StreamedMesh{stage: .Levels, resident: 0, drawn: 0}
+        mesh.levels.add(StreamedMeshLevel{bytes: 512, indexCount: 3})
+        mesh.levels.add(StreamedMeshLevel{bytes: 256, indexCount: 3, error: 1})
+        mesh.levels.add(StreamedMeshLevel{bytes: 128, indexCount: 3, error: 2})
+        streaming.meshes.add(#move mesh)
+        streaming.active.add(cast(u32, index))
+    }
+
+    let last = ref streaming.meshes[Count - 1]
+    last.seen  = true
+    last.scale = 100
+    streaming.plan(Base * 7 + 64)
+    Swag.require(streaming.keys.isEmpty() and streaming.pageBudget == 64)
+    for ref mesh in streaming.meshes
+    {
+        Swag.require(mesh.target == 0)
+    }
+
+    streaming.plan(Base + 256)
+    Swag.require(last.target == 1 and not streaming.pageBudget)
+    for index in Count - 1
+    {
+        Swag.require(streaming.meshes[index].target == 2)
+    }
+
+    streaming.plan(Base)
+    Swag.require(streaming.keys.isEmpty() and not streaming.pageBudget)
+    for ref mesh in streaming.meshes
+    {
+        Swag.require(mesh.target == 2)
+    }
+}

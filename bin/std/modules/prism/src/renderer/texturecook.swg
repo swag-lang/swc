@@ -253,12 +253,26 @@ private func opaqueRgba(image: *const Pixel.Image)->bool
     let bytes = image.pixels.toSlice()
     let count = cast(u64, image.width) * cast(u64, image.height)
     let aligned = count - count % 16
-    for group in aligned / 16
+    // Reduce the alpha lanes once per KiB. Keep four independent
+    // accumulators so the loads do not form one dependency chain.
+    const Groups = 16_u64
+    for batch in (aligned / 16 + Groups - 1) / Groups
     {
-        let start = bytes.buffer + group * 64
-        let first = Simd.load(start) & Simd.load(start + 16)
-        let last  = Simd.load(start + 32) & Simd.load(start + 48)
-        if Simd.bitwiseAnd((first & last) | CookRgbMask) != 255
+        var a = Simd.splat(255_u8)
+        var b = a
+        var c = a
+        var d = a
+        let begin = batch * Groups
+        for group in begin until Math.min(begin + Groups, aligned / 16)
+        {
+            let start = bytes.buffer + group * 64
+            a &= Simd.load(start)
+            b &= Simd.load(start + 16)
+            c &= Simd.load(start + 32)
+            d &= Simd.load(start + 48)
+        }
+
+        if Simd.bitwiseAnd((a & b & c & d) | CookRgbMask) != 255
         {
             return false
         }

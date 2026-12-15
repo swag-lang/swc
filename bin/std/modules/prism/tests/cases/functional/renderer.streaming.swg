@@ -741,3 +741,23 @@ const LevelBytes = 262_144_u64
         }
     }
 }
+
+// Check the last pixel of each complete alpha batch, the first of the
+// next batch, the partial SIMD batch and the scalar tail.
+#test
+{
+    var cook = TextureCook.create(true, .Bc7, linearLight: false)
+    cook.candidate = .Bc1
+    var image = Pixel.Image.create(529, 1, .RGBA8)
+    Memory.set(image.pixels.storage(), 255, image.pixels.count)
+    for pixel in [255_u32, 256, 511, 512, 527, 528]
+    {
+        image.pixels[pixel * 4 + 3] = 254
+        let changed = expect cook.cook(image)
+        Swag.require(changed.format == .Bc7)
+        image.pixels[pixel * 4 + 3] = 255
+    }
+
+    let opaque = expect cook.cook(image)
+    Swag.require(opaque.format == .Bc1)
+}

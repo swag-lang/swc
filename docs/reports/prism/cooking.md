@@ -680,3 +680,15 @@ were 5356450669469175072, 14554143054930614241 and 15543533818190774529
 on both paths. Unrolling alone had mixed timings. All 98 focused Prism
 tests passed, including a scalar rounding comparison for all three
 channels across 65,536 input pairs.
+
+## BC1 opacity batches
+
+Use four independent vector accumulators and reduce the alpha mask once
+per 256 pixels. A transparent pixel can now cause up to 15 additional
+64-byte groups to be read before rejection. Over roughly 16 MiB of
+opaque input per timing, medians fell from 372 to 161 us (992 65-square
+images), 359 to 210 us (16 511-square images) and 360.5 to 236 us
+(one 2,048-square image). All 36 ABBA blocks improved across the three
+sizes. These timings cover opacity alone. All 99 focused Prism tests
+passed including alpha changes around batch boundaries, a partial batch
+and the scalar tail. The BC1 chain hash remained 5269942665984986832.

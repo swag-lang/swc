@@ -478,3 +478,18 @@ focused suites passed 53 Prism, 18 Pixel and 51 Assets tests.
   same stages took 11.85, 7.51 and 5.27 ms versus 27.19, 14.41 and 7.35
   ms (six-run medians). All seam offset and endpoint hashes matched.
   The ordinary wave mesh, hierarchy and page pack hashes also matched.
+
+## Direct vertex IDs for distinct positions
+
+- Record whether grouping found any coincident positions. For distinct
+  positions, specialize the collapse pass to use vertex IDs directly,
+  without checking for seams or looking up canonical IDs. A test adds
+  an unused coincident pair to force the general path on the same two
+  spheres. Serial and parallel reductions must agree on every candidate,
+  output triangle and error at two levels.
+- Compared against forcing the general path in the same executable, the
+  320,000-triangle wave cook took 253.08 versus 291.71 ms for eight classic
+  levels and 209.46 versus 221.32 ms for the hierarchy (16-run medians
+  per version, ABBA order). The two stages combined took 462.32 versus
+  513.03 ms and improved in all eight four-run groups. Both hashes matched
+  throughout. The unmodified stress runner also matched the pack hash.

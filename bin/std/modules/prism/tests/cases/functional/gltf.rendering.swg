@@ -1,0 +1,68 @@
+#global private
+
+using Core, Core.Math
+
+// Keep the room geometry and the three stops of the continuous camera walk in sync.
+#test
+{
+    let depths = [3_f32, -5_f32, -13_f32]
+    for name, index in ["probe-vestibule.glb", "probe-gallery.glb", "probe-terrace.glb"]
+    {
+        let scene = expect Scene.load(testFixturePath(name))
+        requireCounts(scene, 45, 5, 5, 0, 528)
+        var camera: OrbitCamera
+        Swag.require(camera.fitScene(ref scene, 0))
+        requireVector(camera.position(), {0, 1.45, depths[index]})
+    }
+}
+
+#test
+{
+    let factors = [1_f32, 0.72_f32, 0_f32]
+    for name, index in ["paper-screen.glb", "paper-lanterns.glb", "paper-lattice.glb"]
+    {
+        let scene = expect Scene.load(testFixturePath(name))
+        Swag.require(scene.cameras.count == 1 and scene.materials.count == 8)
+        Swag.require(scene.triangleCount() == (index == 1 ? 910 : 790))
+        Swag.require(scene.materials[5].diffuseTransmission.factor == factors[index])
+    }
+}
+
+#test
+{
+    let triangles = [10_u64, 14_u64, 18_u64, 20_u64, 144_u64]
+    for name, index in ["gi-bleed.glb", "gi-divider.glb", "gi-open.glb", "gi-sealed.glb", "macro-maquette.glb"]
+    {
+        let scene = expect Scene.load(testFixturePath(name))
+        Swag.require(scene.triangleCount() == triangles[index])
+    }
+}
+
+// The silk rooms share their geometry buffer. Only the closed one has the extra wall.
+#test
+{
+    let triangles = [81400_u64, 81388_u64, 40044_u64, 46600_u64, 1499074_u64]
+    for name, index in ["silk-dark.gltf", "silk-window.gltf", "chair-window.glb", "leather-window.glb", "chess-floor.glb"]
+    {
+        let path = testFixturePath(Format.toString("rendering/%", name))
+        let scene = expect Scene.load(path, {deferImageFiles: true})
+        Swag.require(scene.cameras.count == 1 and scene.triangleCount() == triangles[index])
+    }
+}
+
+// All views and material controls must resolve the same external porcelain buffer.
+#test
+{
+    let factors = [1_f32, 1_f32, 1_f32, 0_f32, 0.5_f32, 1_f32, 1_f32]
+    for suffix, index in ["", "-high", "-side", "-opaque", "-half", "-constant", "-black"]
+    {
+        let path = testFixturePath(Format.toString("rendering/teacup%.gltf", suffix))
+        let scene = expect Scene.load(path, {deferImageFiles: true})
+        requireCounts(scene, 3, 2, 2, 6, 28184)
+        for ref material in scene.materials
+        {
+            Swag.require(material.diffuseTransmission.factor == factors[index])
+            Swag.require(material.texture(.DiffuseTransmission).isPresent() == (index != 3 and index != 5))
+        }
+    }
+}

@@ -39,6 +39,10 @@ struct MeshSimplifier
     quadrics:  Array!{SimplifyQuadric}     // Quadric of each canonical vertex.
     largest:   f64              // Largest error of a collapse made, squared.
 
+    // Set once while grouping. Unique positions can use vertex IDs
+    // directly throughout every subsequent reduction.
+    private sharedPositions: bool
+
     // Work arrays of a pass, kept between passes.
     adjacency:  Array!{u32}      // Triangles around each canonical vertex, as runs of `firsts`.
     firsts:     Array!{u32}      // First entry of each vertex in `adjacency`, then the count of entries.
@@ -172,7 +176,10 @@ impl MeshSimplifier
         let limit = cast(f64, maxError) * maxError
         while .indices.count > targetIndexCount
         {
-            if not .pass(targetIndexCount, limit)
+            let changed = .sharedPositions
+                          ? .pass!{true}(targetIndexCount, limit)
+                          : .pass!{false}(targetIndexCount, limit)
+            if not changed
             {
                 break
             }
@@ -310,6 +317,9 @@ private impl MeshSimplifier
     // Marks a vertex whose position no other vertex holds.
     const NoWedge = Swag.U32.Max
 
+    #[Swag.Inline]
+    mtd const representative!{Shared: bool}(vertex: u32)->u32 => Shared ? .canonical[vertex] : vertex
+
     // Groups positions by their exact coordinate bits. Visiting vertices in index order
     // keeps the lowest index as the representative, including when a group has many wedges.
     mtd groupPositions()
@@ -326,6 +336,7 @@ private impl MeshSimplifier
                 continue
             }
 
+            .sharedPositions = true
             if .locked[first]
             {
                 continue
@@ -349,7 +360,15 @@ private impl MeshSimplifier
     // uses this same adjacency. Borders and non-manifold edges lock both ends.
     mtd lockBorders()
     {
-        .buildAdjacency()
+        if .sharedPositions
+        {
+            .buildAdjacency!{true}()
+        }
+        else
+        {
+            .buildAdjacency!{false}()
+        }
+
         for vertex in .positions.count
         {
             .ringA.clear()
@@ -386,7 +405,7 @@ private impl MeshSimplifier
     }
 
     // Lists the triangles around each canonical vertex.
-    mtd buildAdjacency()
+    mtd buildAdjacency!{Shared: bool}()
     {
         let count = .positions.count
         .ringB.resize(count)
@@ -394,7 +413,8 @@ private impl MeshSimplifier
         .firsts.resize(count + 1)
         for index in .indices
         {
-            .firsts[.canonical[index] + 1] += 1
+            let vertex = .representative!{Shared}(index)
+            .firsts[vertex + 1] += 1
         }
 
         .cursors.resize(count)
@@ -409,7 +429,7 @@ private impl MeshSimplifier
         .adjacency.resize(.indices.count)
         for index, offset in .indices
         {
-            let vertex = .canonical[index]
+            let vertex = .representative!{Shared}(index)
             .adjacency[.cursors[vertex]] = cast(u32, offset / 3)
             .cursors[vertex] += 1
         }
@@ -556,7 +576,7 @@ private impl MeshSimplifier
     // A collapse needs exactly two incident triangles and two distinct common
     // neighbours. Mark the source ring by vertex so a wide fan takes linear time.
     // Keep its list for the touched vertices of a successful collapse.
-    mtd keepsTopology(from, onto: u32)->bool
+    mtd keepsTopology!{Shared: bool}(from, onto: u32)->bool
     {
         .ringA.clear()
         var shared = 0_u32
@@ -564,7 +584,8 @@ private impl MeshSimplifier
         {
             for corner in 3
             {
-                let vertex = .canonical[.indices[triangle * 3 + corner]]
+                let index = .indices[triangle * 3 + corner]
+                let vertex = .representative!{Shared}(index)
                 if vertex == onto
                 {
                     shared += 1
@@ -583,7 +604,8 @@ private impl MeshSimplifier
         {
             for corner in 3
             {
-                let vertex = .canonical[.indices[triangle * 3 + corner]]
+                let index = .indices[triangle * 3 + corner]
+                let vertex = .representative!{Shared}(index)
                 if vertex != onto and .ringB[vertex]
                 {
                     common += 1
@@ -602,7 +624,7 @@ private impl MeshSimplifier
 
     // Reports whether moving canonical vertex `from` to the position of `onto` turns over, or
     // flattens, a triangle around it that does not hold `onto`.
-    mtd const flips(from, onto: u32)->bool
+    mtd const flips!{Shared: bool}(from, onto: u32)->bool
     {
         let target = .positions[onto]
         for triangle in .around(from)
@@ -610,9 +632,9 @@ private impl MeshSimplifier
             let a = .indices[triangle * 3]
             let b = .indices[triangle * 3 + 1]
             let c = .indices[triangle * 3 + 2]
-            let ca = .canonical[a]
-            let cb = .canonical[b]
-            let cc = .canonical[c]
+            let ca = .representative!{Shared}(a)
+            let cb = .representative!{Shared}(b)
+            let cc = .representative!{Shared}(c)
             if ca == onto or cb == onto or cc == onto
             {
                 continue
@@ -638,7 +660,7 @@ private impl MeshSimplifier
 
     // Emits each possible directed collapse once, in source then target order. Every edge
     // incident to a source appears in its adjacency, including both sides of a seam.
-    mtd buildCandidates()
+    mtd buildCandidates!{Shared: bool}()
     {
         let count = .positions.count
         if .indices.count >= 65536
@@ -668,13 +690,13 @@ private impl MeshSimplifier
                 for corner in 3
                 {
                     let onto = .indices[cast(u64, triangle) * 3 + corner]
-                    if .canonical[onto] == from or .collapse[onto] == from
+                    if .representative!{Shared}(onto) == from or .collapse[onto] == from
                     {
                         continue
                     }
 
                     .collapse[onto] = cast(u32, from)
-                    if .canMove(cast(u32, from), onto)
+                    if not Shared or .canMove(cast(u32, from), onto)
                     {
                         .candidates.add((from << 32) | onto)
                     }
@@ -842,15 +864,19 @@ private impl MeshSimplifier
     // Makes one pass of collapses that touch no common triangle, cheapest first, until the mesh
     // would reach `target` indices or the next collapse costs more than `limit`, a squared error.
     // Returns whether it collapsed anything.
-    mtd pass(target: u64, limit: f64)->bool
+    mtd pass!{Shared: bool}(target: u64, limit: f64)->bool
     {
         if .firsts.isEmpty()
         {
-            .buildAdjacency()
+            .buildAdjacency!{Shared}()
         }
 
-        .buildSeams()
-        .buildCandidates()
+        #static if Shared
+        {
+            .buildSeams()
+        }
+
+        .buildCandidates!{Shared}()
         .buildKeys(limit)
         if .keys.isEmpty()
         {
@@ -876,8 +902,9 @@ private impl MeshSimplifier
             let candidate = .candidates[key & 0xFFFF_FFFF]
             let from      = cast(u32, candidate >> 32)
             let vertex    = cast(u32, candidate & 0xFFFF_FFFF)
-            let onto      = .canonical[vertex]
-            if .touched[from] or .touched[onto] or not .keepsTopology(from, onto) or .flips(from, onto)
+            let onto      = .representative!{Shared}(vertex)
+            if .touched[from] or .touched[onto] or
+               not .keepsTopology!{Shared}(from, onto) or .flips!{Shared}(from, onto)
             {
                 continue
             }
@@ -885,7 +912,7 @@ private impl MeshSimplifier
             // A seam moves both of its vertices, each along its own side. The triangles around
             // the position stay as they are for the rest of the pass, so that each check above
             // sees the triangles the collapses produce.
-            let other = .wedges[from]
+            let other = Shared ? .wedges[from] : NoWedge
             if other == NoWedge
             {
                 .collapse[from] = vertex
@@ -923,9 +950,9 @@ private impl MeshSimplifier
             let a  = .collapse[.indices[triangle * 3]]
             let b  = .collapse[.indices[triangle * 3 + 1]]
             let c  = .collapse[.indices[triangle * 3 + 2]]
-            let ca = .canonical[a]
-            let cb = .canonical[b]
-            let cc = .canonical[c]
+            let ca = .representative!{Shared}(a)
+            let cb = .representative!{Shared}(b)
+            let cc = .representative!{Shared}(c)
             if ca == cb or cb == cc or ca == cc
             {
                 continue

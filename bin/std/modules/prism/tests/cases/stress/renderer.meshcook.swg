@@ -105,3 +105,35 @@ using Core, Assets
 
     Console.printf("teacup levels in % us, hash %\n", watch.elapsedMicroseconds(), hash)
 }
+
+// Repeat two triangle centers across worker boundaries and end on a partial run.
+// Equal Morton codes must keep the original triangle order.
+#[Swag.TestTag("stress")]
+#test
+{
+    var shape: Primitive
+    shape.positions.add({0, 0, 0})
+    shape.positions.add({1, 0, 0})
+    shape.positions.add({0, 1, 0})
+    shape.positions.add({1, 1, 0})
+    for triangle in 65537
+    {
+        shape.indices.add(1)
+        shape.indices.add(2)
+        shape.indices.add(triangle % 2 == 0 ? 3 : 0)
+    }
+
+    let points  = shape.positions.toSlice()
+    let indices = shape.indices.toSlice()
+    let bounds  = shape.bounds()
+    let pair    = MeshPageCook.mortonOrder(points, indices[0 until 6], bounds)
+    let order   = MeshPageCook.mortonOrder(points, indices, bounds)
+    Swag.require(pair.count == 2 and pair[0] >> 32 < pair[1] >> 32)
+    Swag.require(order.count == 65537)
+    for key, index in order
+    {
+        let group = index < 32768 ? 0 : 1
+        let item = group == 0 ? index * 2 + 1 : (index - 32768) * 2
+        Swag.require(key >> 32 == pair[group] >> 32 and (key & 0xFFFF_FFFF) == item)
+    }
+}

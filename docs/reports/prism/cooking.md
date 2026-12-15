@@ -542,3 +542,21 @@ All runs retained hashes `11569696828371942464` (levels),
 `4591214228383587171` (hierarchy), `7563025500078820168` (pack) and
 `6499695460919615240` (teacup levels). The final focused suites passed
 72 Prism and 54 Assets tests.
+
+## Parallel Morton code generation
+
+For at least 65,536 items, generate keys in independent runs of 4,096
+before the stable sort. On Linux native Release, alternating the old and
+new order functions in the same process (24 samples each, ABBA) gave
+these medians for the wave mesh and prefixes of its triangle list.
+
+| Triangles | Serial generation and sort | Parallel generation and sort | Key hash (both) |
+| ---: | ---: | ---: | ---: |
+| 320,000 | 5.988 ms | 2.741 ms | 4758787944687276183 |
+| 160,000 | 3.100 ms | 1.621 ms | 3307537022662141030 |
+| 80,000 | 1.637 ms | 0.999 ms | 7295787396522175752 |
+
+All 12 paired blocks improved at each size. These timings cover ordering
+alone. The focused suite passed 80 tests including a new check of all
+65,537 keys across tied centers and a partial run. Wave levels, hierarchy,
+page pack and teacup hashes matched the preceding table's reference runs.

@@ -38,6 +38,21 @@ using Core, Core.Math
     }
 }
 
+// The roof variants share the same camera. Five slats or a solid cover close the aperture.
+#test
+{
+    let counts = [63_u64, 68_u64, 64_u64]
+    for name, index in ["light-well-oculus.glb", "light-well-colonnade.glb", "light-well-blackout.glb"]
+    {
+        let scene = expect Scene.load(testFixturePath(name))
+        let nodes = counts[index]
+        requireCounts(scene, nodes, 5, 5, 0, (nodes - 1) * 12)
+        var camera: OrbitCamera
+        Swag.require(camera.fitScene(ref scene, 0))
+        requireVector(camera.position(), {0, 1.45, 3.55})
+    }
+}
+
 // The silk rooms share their geometry buffer. Only the closed one has the extra wall.
 #test
 {

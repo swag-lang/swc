@@ -332,3 +332,17 @@ func sphereDeviation(positions: [..] const Vector3, indices: [..] const u32)->f3
         Swag.require(group.error() == reference.error())
     }
 }
+
+// Row offsets must include unused positions and the empty row of a seam
+// copy. Both copies contribute triangles in source order to vertex zero.
+#test
+{
+    const Points: [7] Vector3 = [{0, 0, 0}, {1, 0, 0}, {0, 1, 0}, {2, 2, 2},
+                                 {0, 0, 0}, {0, 0, 1}, {3, 3, 3}]
+    const Input: [12] u32 = [4, 2, 1, 1, 2, 5, 0, 5, 2, 4, 0, 1]
+    const Firsts: [8] u32 = [0, 2, 4, 7, 7, 7, 9, 9]
+    const Neighbours: [9] u32 = [0, 2, 0, 1, 0, 1, 2, 1, 2]
+    let mesh = MeshSimplifier.create(Points, Input)
+    Swag.require(mesh.firsts.toSlice() == Firsts[0 to])
+    Swag.require(mesh.adjacency.toSlice() == Neighbours[0 to])
+}

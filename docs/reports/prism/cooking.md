@@ -314,3 +314,15 @@ pack reads and graphics pipeline creation are outside the measurement.
   and separate runs also matched the classic and page pack hashes.
 - A locked icosphere test compares two successive reductions with the
   general path, checking the exact triangle sequence and reported error.
+
+## Triangle adjacency offsets
+
+- Compute each row's write cursor and the next row's offset in a single
+  prefix scan. Fill the rows in index order. A regression test checks
+  empty rows, duplicate positions, a rejected triangle and incident order.
+- On the waves, building adjacency took 3.50 versus 3.70 ms initially,
+  1.72 versus 1.80 ms after one reduction and 0.89 versus 0.93 ms after
+  two. These are medians of 20 runs per version per level in ABBA order.
+  The new version won 27 of 30 four-run groups. Offsets and triangles
+  had identical hashes at every level. Using shifted offsets as cursors
+  instead slowed the initial build and was discarded.

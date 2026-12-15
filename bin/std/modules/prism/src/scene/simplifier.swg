@@ -356,26 +356,21 @@ private impl MeshSimplifier
             .firsts[.canonical[index] + 1] += 1
         }
 
+        .cursors.resize(count)
+        var start = 0_u32
         for vertex in count
         {
-            .firsts[vertex + 1] += .firsts[vertex]
+            .cursors[vertex] = start
+            start += .firsts[vertex + 1]
+            .firsts[vertex + 1] = start
         }
 
         .adjacency.resize(.indices.count)
-        .cursors.resize(count)
-        for vertex in count
+        for index, offset in .indices
         {
-            .cursors[vertex] = .firsts[vertex]
-        }
-
-        for triangle in .indices.count / 3
-        {
-            for corner in 3
-            {
-                let vertex = .canonical[.indices[triangle * 3 + corner]]
-                .adjacency[.cursors[vertex]] = cast(u32, triangle)
-                .cursors[vertex] += 1
-            }
+            let vertex = .canonical[index]
+            .adjacency[.cursors[vertex]] = cast(u32, offset / 3)
+            .cursors[vertex] += 1
         }
     }
 

@@ -22,7 +22,7 @@ private struct HlodNode
     children: [4] u64
 }
 
-private struct HlodPart
+internal struct HlodPart
 {
     bounds:    Bounds
     mesh:      u32
@@ -38,7 +38,7 @@ private struct HlodPart
 #assert(#sizeof(HlodNode) == 48)
 #assert(#sizeof(HlodPart) == 56)
 
-private func hlodBytes!{T}(values: [..] const T)->[..] const u8
+internal func hlodBytes!{T}(values: [..] const T)->[..] const u8
 {
     return Swag.makeSlice(cast([*] const u8, values.buffer), values.count * #sizeof(T))
 }
@@ -58,7 +58,7 @@ private func validHlodBounds(box: Bounds)->bool
            box.min.x <= box.max.x and box.min.y <= box.max.y and box.min.z <= box.max.z
 }
 
-private func encodeHlodPart(part: *const Primitive, mesh: u32, bytes: *Array!{u8})->HlodPart fail
+internal func encodeHlodPart(part: *const Primitive, mesh: u32, bytes: *Array!{u8})->HlodPart fail
 {
     if part.indices.count > Swag.U32.Max
     {
@@ -104,7 +104,7 @@ private func encodeHlodPart(part: *const Primitive, mesh: u32, bytes: *Array!{u8
     return entry
 }
 
-private func hlodSize(flags: u32, vertices, indices: u64)->u64
+internal func hlodSize(flags: u32, vertices, indices: u64)->u64
 {
     var stride = 12_u64
     stride += flags & 1 ? 12 : 0

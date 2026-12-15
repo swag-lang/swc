@@ -668,7 +668,14 @@ func requireOcclusionFrame(actual, reference: *const Pixel.Image)
     var leaves: [1] HlodCell
     leaves[0].placements.add(StreamCellPlacement{0, Matrix4x4.createIdentity()})
     var catalog = texturedSquares(1, {})
-    discard expect catalog.buildHlodLevel(leaves, 128, ratio: 1, storagePath: path.toString())
+    let cache = cookDirectory()
+    defer catch Directory.delete(cache, true)
+    let options = CookOptions{directory: cache}
+    var stats: Assets.Cook.CacheStats
+    discard expect catalog.buildHlodLevel(leaves, 128, ratio: 1, cook: options)
+    discard expect catalog.buildHlodLevel(leaves, 128, ratio: 1, storagePath: path.toString(), cook: options, cookStats: ref stats)
+    Swag.require(stats.localHits == 1 and not stats.misses)
+    expect Directory.delete(cache, true)
     let device = openTestDevice()
     defer closeTestDevice(device)
     let gpu: IDevice = device

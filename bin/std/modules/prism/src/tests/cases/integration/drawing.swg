@@ -36,6 +36,7 @@ const TriangleFragment = """
                                               cullMode: .None})
 
     var commands: CommandList
+    commands.declareExplicit()
     commands.beginPass(target, {0, 0, 1, 1})
     commands.setPipeline(pipeline)
     commands.setVertexBuffer(0, vertices, 8)

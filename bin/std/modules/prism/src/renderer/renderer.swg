@@ -1459,6 +1459,7 @@ impl Renderer
         let recordEntry = try .device.createBufferDescriptor(record, 0, #sizeof(FrameRecord))
         defer .device.destroyDescriptor(recordEntry)
         var commands: CommandList
+        commands.declareExplicit()
         if .deformation.pendingPalettes
         {
             let palettes = .deformation.frame.buffer
@@ -1467,6 +1468,12 @@ impl Renderer
             commands.barrier(Barrier.ofBuffer(palettes, .ShaderWrite, .AnyRead))
         }
 
+        // The pass clears the target it finds at rest, after whatever drew into it or read it.
+        var color = Barrier.ofTarget(.pickingTarget, .Color, .ColorTarget, .ColorTarget)
+        var depth = Barrier.ofTarget(.pickingTarget, .Depth, .DepthWrite, .DepthWrite)
+        color.discardContent = true
+        depth.discardContent = true
+        commands.barriers([color, depth])
         pass.recordTarget(.pickingTarget, ref commands, recordEntry.index)
         let lists: [1] *const CommandList = [ref commands]
         discard try .device.submit(SubmitDesc{lists: lists})

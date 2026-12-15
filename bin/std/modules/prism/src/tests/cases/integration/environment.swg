@@ -248,11 +248,14 @@ func referenceSheenAlbedo(nv, roughness: f64)->f64
     defer gpu.destroyTexture(output)
 
     var commands: CommandList
+    commands.declareExplicit()
+    commands.barrier(Barrier.ofTexture(output, .ShaderRead, .ColorTarget))
     commands.beginTexturePass({output}, {})
     commands.setPipeline(pipeline)
     commands.setPushConstants(baker.record(ref environment))
     commands.draw(3)
     commands.endPass()
+    commands.barrier(Barrier.ofTexture(output, .ColorTarget, .ShaderRead))
     discard expect submitList(gpu, ref commands)
 
     let lit     = expect gpu.readTexture({output})
@@ -672,11 +675,14 @@ func referenceSheen(source: CubeTexels, n: Vector3, roughness: f32)->Vector3
     defer gpu.destroyTexture(output)
 
     var commands: CommandList
+    commands.declareExplicit()
+    commands.barrier(Barrier.ofTexture(output, .ShaderRead, .ColorTarget))
     commands.beginTexturePass({output}, {})
     commands.setPipeline(pipeline)
     commands.setPushConstants(baker.record(ref environment))
     commands.draw(3)
     commands.endPass()
+    commands.barrier(Barrier.ofTexture(output, .ColorTarget, .ShaderRead))
     discard expect submitList(gpu, ref commands)
 
     let lit = expect gpu.readTexture({output})
@@ -715,10 +721,13 @@ func referenceSheen(source: CubeTexels, n: Vector3, roughness: f32)->Vector3
     let output = expect gpu.createTexture({width: 5, height: 1, format: .Rgba32Float, mipmaps: false, renderable: true}, [])
     defer gpu.destroyTexture(output)
     var commands: CommandList
+    commands.declareExplicit()
+    commands.barrier(Barrier.ofTexture(output, .ShaderRead, .ColorTarget))
     commands.beginTexturePass({output}, {})
     commands.setPipeline(pipeline)
     commands.draw(3)
     commands.endPass()
+    commands.barrier(Barrier.ofTexture(output, .ColorTarget, .ShaderRead))
     discard expect submitList(gpu, ref commands)
 
     let image = expect gpu.readTexture({output})

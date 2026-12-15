@@ -114,6 +114,7 @@ impl CellResources
 
     const Cells = 16_u32
     var commands: CommandList
+    commands.declareExplicit()
     commands.beginPass(target, {0, 0, 0, 1})
     for cell in Cells
     {

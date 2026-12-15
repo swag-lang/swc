@@ -91,6 +91,7 @@ func submitQueueBarrier(gpu: IDevice, barrier: Barrier, queue: QueueKind, waits:
     func drawWith(gpu: IDevice, pipeline: PipelineHandle, target: TargetHandle, constants: ExplicitConstants, indirect: BufferHandle)->u32
     {
         var commands: CommandList
+        commands.declareExplicit()
         commands.beginPass(target, {0, 0, 1, 1})
         commands.setPipeline(pipeline)
         commands.setPushConstants(constants)

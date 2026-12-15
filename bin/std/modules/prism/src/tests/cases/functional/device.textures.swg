@@ -44,8 +44,11 @@ struct StorageConstants
 
     // A texture pass draws into one layer of the array.
     var commands: CommandList
+    commands.declareExplicit()
+    commands.barrier(Barrier.ofTexture(atlas, .ShaderRead, .ColorTarget))
     commands.beginTexturePass({texture: atlas, layer: 1}, {0, 0, 0, 1})
     commands.endPass()
+    commands.barrier(Barrier.ofTexture(atlas, .ColorTarget, .ShaderRead))
     discard expect submitList(gpu, ref commands)
     Swag.require(device.submissions[0].commands[0].layer == 1)
 }

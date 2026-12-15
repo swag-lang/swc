@@ -88,6 +88,8 @@ const SampleFragment = """
     defer gpu.destroyPipeline(pipeline)
 
     var commands: CommandList
+    commands.declareExplicit()
+    commands.barrier(Barrier.ofTexture(cube, .ShaderRead, .ColorTarget))
     for level in 2
     {
         for face in 6
@@ -100,6 +102,7 @@ const SampleFragment = """
         }
     }
 
+    commands.barrier(Barrier.ofTexture(cube, .ColorTarget, .ShaderRead))
     discard expect submitList(gpu, ref commands)
     for level in 2
     {
@@ -114,7 +117,10 @@ const SampleFragment = """
 
     // Built mips average the first level: every face of the 1-texel level keeps its face index.
     commands.clear()
+    commands.declareExplicit()
+    commands.barrier(Barrier.ofTexture(cube, .ShaderRead, .CopyDest))
     commands.generateMipmaps(cube)
+    commands.barrier(Barrier.ofTexture(cube, .CopyDest, .ShaderRead))
     discard expect submitList(gpu, ref commands)
     for face in 6
     {
@@ -125,6 +131,7 @@ const SampleFragment = """
 
     // A face past the sixth, and a texture that is not renderable, fail at submission.
     commands.clear()
+    commands.declareExplicit()
     commands.beginTexturePass({cube, face: 6}, {})
     commands.endPass()
     Swag.require(failsToSubmit(gpu, ref commands))
@@ -132,6 +139,7 @@ const SampleFragment = """
     let plain = expect gpu.createTexture({width: 2, height: 2, format: .Rgba32Float, mipmaps: false}, [])
     defer gpu.destroyTexture(plain)
     commands.clear()
+    commands.declareExplicit()
     commands.beginTexturePass({plain}, {})
     commands.endPass()
     Swag.require(failsToSubmit(gpu, ref commands))
@@ -163,11 +171,14 @@ const SampleFragment = """
     func sampleRow(gpu: IDevice, pipeline: PipelineHandle, image: Descriptor, output: TextureHandle, sampler: Descriptor)->[4] f32
     {
         var commands: CommandList
+        commands.declareExplicit()
+        commands.barrier(Barrier.ofTexture(output, .ShaderRead, .ColorTarget))
         commands.beginTexturePass({output}, {})
         commands.setPipeline(pipeline)
         commands.setPushConstants(SampleConstants{image.index, sampler.index})
         commands.draw(3)
         commands.endPass()
+        commands.barrier(Barrier.ofTexture(output, .ColorTarget, .ShaderRead))
         discard expect submitList(gpu, ref commands)
         let result = expect gpu.readTexture({output})
         return [texelAt(result, 0, 0).x, texelAt(result, 1, 0).x, texelAt(result, 2, 0).x, texelAt(result, 3, 0).x]

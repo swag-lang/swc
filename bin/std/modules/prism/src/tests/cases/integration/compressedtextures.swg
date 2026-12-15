@@ -29,11 +29,14 @@ func fetchTexels(gpu: IDevice, pipeline: PipelineHandle, texture, output: Textur
     defer gpu.destroyDescriptor(entry)
 
     var commands: CommandList
+    commands.declareExplicit()
+    commands.barrier(Barrier.ofTexture(output, .ShaderRead, .ColorTarget))
     commands.beginTexturePass({output}, {})
     commands.setPipeline(pipeline)
     commands.setPushConstants(entry.index)
     commands.draw(3)
     commands.endPass()
+    commands.barrier(Barrier.ofTexture(output, .ColorTarget, .ShaderRead))
     discard expect submitList(gpu, ref commands)
     return expect gpu.readTexture({output})
 }

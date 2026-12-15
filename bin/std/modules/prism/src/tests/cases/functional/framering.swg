@@ -12,6 +12,7 @@ using Core, Core.Math
     let gpu:   IDevice = ref device
     var frames         = FrameRing.create(2)
     var empty: CommandList
+    empty.declareExplicit()
 
     func submitFrame(gpu: IDevice, frames: *FrameRing, empty: *const CommandList, queue: QueueKind)
     {

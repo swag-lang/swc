@@ -445,6 +445,7 @@ internal impl EnvironmentBaker
 
         let maxValue = options.format == .Rgba16Float ? HalfMax : Swag.F32.Max
         .commands.clear()
+        .commands.declareExplicit()
         .recordEquirect(ref .commands, equirectEntry, result.radiance, maxValue)
         .recordSpecular(ref .commands, result.radiance, result.specular, options.specularSamples)
         .recordSheen(ref .commands, result.radiance, result.sheen, options.sheenSamples)
@@ -477,9 +478,12 @@ impl EnvironmentBaker
     // through its texture table entry `equirect`, then build its other levels.
     //
     // The texture is laid out as [[Prism.EnvironmentBaker.bake]] reads its image, first row at the
-    // zenith, and rests in the `ShaderRead` state. Values above `maxValue` are clamped.
+    // zenith, and rests in the `ShaderRead` state. Values above `maxValue` are clamped. The commands
+    // state their barriers: they take `cube` from `ShaderRead`, discarding its content, and leave it
+    // there.
     mtd recordEquirect(commands: *CommandList, equirect: Descriptor, cube: CubeMap, maxValue: f32 = HalfMax)
     {
+        drawInto(commands, cube.texture)
         for face in 6
         {
             commands.beginTexturePass({cube.texture, 0, face}, {})
@@ -491,6 +495,7 @@ impl EnvironmentBaker
 
         if cube.levels > 1
         {
+            commands.barrier(Barrier.ofTexture(cube.texture, .ColorTarget, .CopyDest))
             commands.generateMipmaps(cube.texture)
         }
 
@@ -505,8 +510,12 @@ impl EnvironmentBaker
     // level twice as many as the one before: a level has a quarter of the texels of the previous
     // one, so every level costs half the one before and the whole cube less than twice level one,
     // while the rough levels, whose lobes are the widest, get the most samples.
+    //
+    // The commands state their barriers: they read `source` in `ShaderRead`, and take
+    // `destination` from `ShaderRead`, discarding its content, and leave it there.
     mtd recordSpecular(commands: *CommandList, source, destination: CubeMap, samples: u32)
     {
+        drawInto(commands, destination.texture)
         for level in destination.levels
         {
             let size      = Math.max(destination.size >> level, 1)
@@ -532,9 +541,10 @@ impl EnvironmentBaker
     // from the radiance `source`, which must hold its full mip chain.
     //
     // Level `i` of `n` of `destination` gets the sheen roughness `i / (n - 1)`. Each texel takes
-    // `samples` samples.
+    // `samples` samples. The barriers are those of [[Prism.EnvironmentBaker.recordSpecular]].
     mtd recordSheen(commands: *CommandList, source, destination: CubeMap, samples: u32)
     {
+        drawInto(commands, destination.texture)
         for level in destination.levels
         {
             let size      = Math.max(destination.size >> level, 1)
@@ -558,9 +568,11 @@ impl EnvironmentBaker
     // `destination`, a renderable 9 by 1 RGBA32 float texture.
     //
     // The pass reads the largest level of `source` no larger than `sampleSize` texels a side, every
-    // texel of it, weighted by its solid angle.
+    // texel of it, weighted by its solid angle. The barriers are those of
+    // [[Prism.EnvironmentBaker.recordSpecular]].
     mtd recordIrradiance(commands: *CommandList, source: CubeMap, destination: TextureHandle, sampleSize: u32)
     {
+        drawInto(commands, destination)
         var level = 0_u32
         while level + 1 < source.levels and (source.size >> level) > Math.max(sampleSize, 1)
         {
@@ -699,16 +711,19 @@ internal impl EnvironmentBaker
         .brdfTable = try .device.createTexture(desc, [])
         let pipeline = try .createPass(cast(string, BrdfShader), withIbl: false)
         defer .device.destroyPipeline(pipeline)
+        .commands.clear()
+        .commands.declareExplicit()
+        drawInto(ref .commands, .brdfTable)
         with .commands
         {
-            .clear()
             .beginTexturePass({me.brdfTable}, {})
             .setPipeline(pipeline)
             .setPushConstants(FilterConstants{[0, cast(s32, samples), 0, 0], {0, 0, cast(f32, size), HalfMax}, [0, 0]})
             .draw(3)
             .endPass()
-            .barrier(Barrier.ofTexture(me.brdfTable, .ColorTarget, .ShaderRead))
         }
+
+        rest(ref .commands, .brdfTable, .ColorTarget)
 
         let lists: [1] *const CommandList = [ref .commands]
         discard try .device.submit(SubmitDesc{lists: lists})
@@ -807,8 +822,17 @@ internal impl EnvironmentBaker
 
 private impl EnvironmentBaker
 {
+    // Moves `texture` from the state textures rest in to the one the passes that draw every level
+    // and face of it need, discarding its content.
+    func drawInto(commands: *CommandList, texture: TextureHandle)
+    {
+        var barrier = Barrier.ofTexture(texture, .ShaderRead, .ColorTarget)
+        barrier.discardContent = true
+        commands.barrier(barrier)
+    }
+
     // Returns `texture`, which the recorded passes left in `state`, to the state textures rest in,
-    // so that explicit command lists, such as those of the render graph, sample it as they find it.
+    // so that later command lists, such as those of the render graph, sample it as they find it.
     func rest(commands: *CommandList, texture: TextureHandle, state: ResourceState)
     {
         commands.barrier(Barrier.ofTexture(texture, state, .ShaderRead))

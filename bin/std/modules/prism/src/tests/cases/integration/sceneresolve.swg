@@ -63,8 +63,10 @@ impl EdgeScene
         Swag.require((expect .gpu.targetDesc(target)).samples == 4)
 
         var commands: CommandList
+        commands.declareExplicit()
         commands.beginPass(target, background)
         commands.endPass()
+        orderPasses(ref commands, target)
         commands.resumePass(target)
         commands.setPipeline(.pipeline)
         commands.setVertexBuffer(0, .vertices, 8)

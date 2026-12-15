@@ -360,3 +360,15 @@ pack reads and graphics pipeline creation are outside the measurement.
   4.01 ms (12-run medians in ABBA order). These timings isolate the check,
   including candidates the full pass may skip. The decision arrays and
   all three mesh outputs retained their hashes.
+
+## Stable parallel sorting of large mesh key arrays
+
+- From 131,072 keys, count each byte in independent runs of 32,768 keys
+  and compute output ranges by byte then run. Each pass preserves the
+  input order of equal digits. Extra memory is 2 KiB per run. Smaller
+  arrays retain the serial sort. Stress coverage compares to a full sort
+  on both sides of the threshold with repeated codes and reused scratch.
+- Sorting 955,206, 475,425 and 235,835 wave collapse keys took 3.57, 1.80
+  and 1.13 ms versus 6.95, 3.22 and 1.67 ms (12-run medians in ABBA
+  order). All 18 four-run comparisons improved. The three sorted-key
+  hashes and all three wave cook hashes matched.

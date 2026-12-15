@@ -915,6 +915,12 @@ internal func sortMeshKeys(keys: [..] u64, scratch: *Array!{u64})
     var source = keys
     var output = scratch.toSlice()
 
+    if keys.count >= 131072
+    {
+        parallelMeshSort(source, output)
+        return
+    }
+
     // A scatter only permutes keys, so one scan can count all four bytes.
     var counts: [4, 256] u64
     for key in source
@@ -942,6 +948,61 @@ internal func sortMeshKeys(keys: [..] u64, scratch: *Array!{u64})
             let bucket = (key >> shift) & 255
             output[offsets[bucket]] = key
             offsets[bucket] += 1
+        }
+
+        swap(ref source, ref output)
+    }
+}
+
+// Each run gets a separate range within each bucket, in input order.
+// Recount after every scatter because keys move between runs.
+private func parallelMeshSort(keys, scratch: [..] u64)
+{
+    const Run = 32768_u64
+    let count = keys.count
+    let runs  = (count + Run - 1) / Run
+    var table: Array!{u64}
+    var source = keys.buffer
+    var output = scratch.buffer
+    for digit in 4
+    {
+        let shift = 32 + digit * 8
+        table.clear()
+        table.resize(runs * 256)
+        let rows = table.storage()
+        parallel for |source, count, shift, rows| run in runs
+        {
+            let row   = rows + run * 256
+            let first = run * Run
+            for index in first until Math.min(first + Run, count)
+            {
+                row[(source[index] >> shift) & 255] += 1
+            }
+        }
+
+        var start = 0_u64
+        for bucket in 256
+        {
+            for run in runs
+            {
+                let slot = run * 256 + bucket
+                let size = rows[slot]
+                rows[slot] = start
+                start += size
+            }
+        }
+
+        parallel for |source, output, count, shift, rows| run in runs
+        {
+            let row   = rows + run * 256
+            let first = run * Run
+            for index in first until Math.min(first + Run, count)
+            {
+                let key    = source[index]
+                let bucket = (key >> shift) & 255
+                output[row[bucket]] = key
+                row[bucket] += 1
+            }
         }
 
         swap(ref source, ref output)

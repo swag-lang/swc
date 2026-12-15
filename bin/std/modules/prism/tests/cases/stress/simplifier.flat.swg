@@ -111,3 +111,26 @@ using Core, Core.Math
         Swag.require(sparse.candidates[index] == ((a << 32) | b))
     }
 }
+
+// Repeated high words span workers. Exercise the parallel threshold,
+// a partial final run and reused scratch after a larger sort.
+#[Swag.TestTag("stress")]
+#test
+{
+    const Counts: [4] u64 = [131071, 131072, 196609, 131075]
+    var scratch: Array!{u64}
+    for count in Counts
+    {
+        var keys, expected: Array!{u64}
+        for item in count
+        {
+            let code = ((item % 251) * 0xB73D_5185_u64) & 0xFFFF_FFFF
+            keys.add((code << 32) | item)
+        }
+
+        expected.add(keys.toSlice())
+        expected.sort()
+        sortMeshKeys(keys.toSlice(), ref scratch)
+        Swag.require(keys.toSlice() == expected.toSlice())
+    }
+}

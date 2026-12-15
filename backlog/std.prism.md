@@ -4780,6 +4780,15 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   Limiting depth variance subsequently lowered the three room errors to 4.35, 3.85 and
   1.72. The sealed room still has isolated bright corners. The lattice improved to 0.30,
   while the side-lit silk control moved from 2.27 to 2.34.
+    In `render-benchmark/reports/sky-visibility/report.html`, giving sky misses one
+    eighth of the weight of measured distances brought these errors to 3.54, 2.94 and
+    0.44. Under the Forge skylight with traced reflections the polished, satin and
+    matte views moved from 4.62, 4.71 and 5.29 to 3.42, 3.24 and 3.92. A thin blue
+    line remains in the sealed room and the slats look too dark. The chair moved
+    from 1.75 to 1.83, silk from 2.34 to 2.37, gallery from 4.05 to 4.08, terrace
+    from 4.70 to 4.72 and lanterns from 4.13 to 4.14. The three emissive salon views
+    were unchanged to two decimals. Subtracting half a standard deviation from all
+    depths raised the vertical strip error to 16.41 and produced dark wedges.
 - Done when: the sealed room remains dark under the exterior HDRI at the ceiling and
   along both side walls without losing indirect lighting through the open roof.
 

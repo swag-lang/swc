@@ -160,3 +160,36 @@ using Core, Core.Math
         }
     }
 }
+
+// With inconsistent winding, an edge can occur twice in the same direction.
+// Each source still needs both other corners of every incident triangle.
+// Repeated corners must disappear before building the adjacency.
+#[Swag.TestTag("stress")]
+#test
+{
+    let sphere = icosphere(6)
+    var indices: Array!{u32}
+    for triangle in sphere.indices.count / 3
+    {
+        let a = sphere.indices[triangle * 3]
+        let b = sphere.indices[triangle * 3 + 1]
+        let c = sphere.indices[triangle * 3 + 2]
+        if triangle % 2
+        {
+            indices.add([a, c, b])
+        }
+        else
+        {
+            indices.add([a, b, c])
+            indices.add([a, b, a])
+        }
+    }
+
+    var original = MeshSimplifier.create(sphere.positions.toSlice(), sphere.indices.toSlice())
+    var changed = MeshSimplifier.create(sphere.positions.toSlice(), indices.toSlice())
+    Swag.require(changed.triangles().count == sphere.indices.count and sphere.indices.count >= 65536)
+    Swag.require(original.reduce(sphere.indices.count - 6, 1))
+    Swag.require(changed.reduce(sphere.indices.count - 6, 1))
+    Swag.require(original.candidates.count == sphere.indices.count)
+    Swag.require(changed.candidates.toSlice() == original.candidates.toSlice())
+}

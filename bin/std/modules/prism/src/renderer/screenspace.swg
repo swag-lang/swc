@@ -209,8 +209,9 @@ struct ScreenAntiAliasingConstants
     reactiveOut:    u32     // Storage view of this frame's reactive mask, with `Reactive`.
     flags:          ScreenAntiAliasingFlags
     response:       f32
-    samples:        u32     // Previous count of the frames the history holds, sampled, with `HistoryValid`.
-    samplesOut:     u32     // Storage view of this frame's count.
+    samples:        u32     // Previous count of the frames the history holds and thin-feature lock, sampled, with `HistoryValid`.
+    samplesOut:     u32     // Storage view of this frame's count and lock.
+    lockDecay:      f32     // Lifetime a lock loses each frame: the inverse of the frames of the jitter sequence.
 }
 
 // What the anti-aliasing reads, as `shaders/taa.comp` reads its flags.
@@ -1024,11 +1025,12 @@ impl ScreenSpaceLighting
     // Declares the temporal anti-aliasing of `sceneColor`, a target declared with descriptors,
     // after every pass that draws it, and returns the anti-aliased image that post-processing and
     // the output read; its recorder is `.antiAliasing`. `historyValid` says whether the previous
-    // frame was drawn the same way.
-    mtd declareAntiAliasing(graph: *RenderGraph, settings: ScreenSpaceSettings, sceneColor: GraphResource, width, height: u32, historyValid: bool)->GraphResource
+    // frame was drawn the same way; `jitterPhases` is the length of the jitter sequence, which a
+    // thin-feature lock lasts.
+    mtd declareAntiAliasing(graph: *RenderGraph, settings: ScreenSpaceSettings, sceneColor: GraphResource, width, height: u32, historyValid: bool, jitterPhases: u32)->GraphResource
     {
         let history = graph.createHistory("anti-aliased scene", {width: width, height: height, format: .Rgba16Float, mipmaps: false, storage: true})
-        let samples = graph.createHistory("anti-aliasing samples", {width: width, height: height, format: .R32Float, mipmaps: false, storage: true})
+        let samples = graph.createHistory("anti-aliasing samples", {width: width, height: height, format: .Rgba16Float, mipmaps: false, storage: true})
         let valid   = historyValid and .previousDepthValid and graph.isHistoryValid(history.previous) and graph.isHistoryValid(samples.previous)
         var flags   = valid ? ScreenAntiAliasingFlags.HistoryValid : .None
         if .cut.isValid()
@@ -1063,7 +1065,8 @@ impl ScreenSpaceLighting
                                                     clipGamma: settings.antiAliasing.clipGamma,
                                                     depthTolerance: settings.temporal.depthTolerance,
                                                     flags: flags,
-                                                    response: response}
+                                                    response: response,
+                                                    lockDecay: 1.0 / cast(f32, Math.max(jitterPhases, 1))}
         .antiAliasing = ScreenDispatch.of(.antiAliasingPipeline, constants, width, height)
         .antiAliasing.bind(#offsetof(ScreenAntiAliasingConstants.color), sceneColor, .Color, 0)
         .antiAliasing.bind(#offsetof(ScreenAntiAliasingConstants.depth), .gbuffer, .Depth)

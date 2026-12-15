@@ -1063,6 +1063,26 @@ vec3 shadeEnvironment(MaterialInfo m, vec3 position, vec3 v)
     return color;
 }
 
+// Returns `bent`, the bent normal of visibility `visibility` at a surface of normal `n`, turned
+// toward `n` as far as its cone of visibility needs to stay above the surface. The cone, of
+// aperture `acos(sqrt(1 - visibility))`, lies in the hemisphere of `n` only within `asin(sqrt(1 -
+// visibility))` of it: an open surface has its bent normal along `n`. A bent normal measured at a
+// coarser resolution, or across a silhouette, leans further; its cone would then leave out the
+// grazing reflections of a convex surface, and ring its silhouette with a dark band.
+vec3 visibleBentNormal(vec3 n, vec3 bent, float visibility)
+{
+    float cosLimit = sqrt(visibility);
+    float cosBent  = dot(bent, n);
+    if (cosBent >= cosLimit)
+        return bent;
+
+    vec3  tangent = bent - n * cosBent;
+    float length2 = dot(tangent, tangent);
+    if (length2 < 1e-12)
+        return n;
+    return n * cosLimit + tangent * (inversesqrt(length2) * sqrt(1.0 - visibility));
+}
+
 // Applies to `m` the ambient occlusion the stage provides, and derives the specular occlusion
 // seen from `v`: Lagarde and de Rousiers, "Moving Frostbite to Physically Based Rendering"
 // (2014), which narrows the visible cone with roughness.
@@ -1077,11 +1097,23 @@ void applyOcclusion(inout MaterialInfo m, Surface s, vec3 v)
         // A bent normal comes with a visibility cone: the specular occlusion is the share of the
         // lobe inside it (ground-truth specular occlusion) rather than a guess from the visibility,
         // relative to the share the open hemisphere leaves, which the prefiltered light already has.
-        vec3  r    = reflect(-v, m.n);
-        float open = specularOcclusion(m.n, 1.0, r, m.alphaRoughness);
-        m.bentNormal        = normalize(ambient.xyz);
+        // The horizon search resolves directions no finer than a few tens of degrees, and a mirror
+        // lobe against its cone would turn each step of the measure into a hard edge: the lobe
+        // compared with the cone is at least as wide as that.
+        vec3  r     = reflect(-v, m.n);
+        float lobe  = max(m.alphaRoughness, 0.25);
+        float open  = specularOcclusion(m.n, 1.0, r, lobe);
         m.ambientVisibility = clamp(ambient.w, 0.0, 1.0);
-        m.specularOcclusion *= clamp(specularOcclusion(m.bentNormal, m.ambientVisibility, r, m.alphaRoughness) / max(open, 1e-4), 0.0, 1.0);
+        m.bentNormal        = visibleBentNormal(m.n, normalize(ambient.xyz), m.ambientVisibility);
+        //
+        // The cone places the hidden share of the hemisphere in a band all around its horizon. A
+        // small share hides little in any one direction, yet the band would still remove a
+        // grazing mirror reflection whole, as at the silhouette of a convex surface: until a
+        // quarter of the hemisphere is hidden, the estimate moves from the one of Lagarde, which
+        // does not place the occlusion, to the cone.
+        float cone    = clamp(specularOcclusion(m.bentNormal, m.ambientVisibility, r, lobe) / max(open, 1e-4), 0.0, 1.0);
+        float spread  = clamp(pow(nv + m.ambientVisibility, exp2(-16.0 * m.alphaRoughness - 1.0)) - 1.0 + m.ambientVisibility, 0.0, 1.0);
+        m.specularOcclusion *= mix(spread, cone, smoothstep(0.0, 0.25, 1.0 - m.ambientVisibility));
     }
     else if (ambient.w < 1.0)
     {

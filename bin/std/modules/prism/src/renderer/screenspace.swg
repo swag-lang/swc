@@ -209,6 +209,8 @@ struct ScreenAntiAliasingConstants
     reactiveOut:    u32     // Storage view of this frame's reactive mask, with `Reactive`.
     flags:          ScreenAntiAliasingFlags
     response:       f32
+    samples:        u32     // Previous count of the frames the history holds, sampled, with `HistoryValid`.
+    samplesOut:     u32     // Storage view of this frame's count.
 }
 
 // What the anti-aliasing reads, as `shaders/taa.comp` reads its flags.
@@ -1026,7 +1028,8 @@ impl ScreenSpaceLighting
     mtd declareAntiAliasing(graph: *RenderGraph, settings: ScreenSpaceSettings, sceneColor: GraphResource, width, height: u32, historyValid: bool)->GraphResource
     {
         let history = graph.createHistory("anti-aliased scene", {width: width, height: height, format: .Rgba16Float, mipmaps: false, storage: true})
-        let valid   = historyValid and .previousDepthValid and graph.isHistoryValid(history.previous)
+        let samples = graph.createHistory("anti-aliasing samples", {width: width, height: height, format: .R32Float, mipmaps: false, storage: true})
+        let valid   = historyValid and .previousDepthValid and graph.isHistoryValid(history.previous) and graph.isHistoryValid(samples.previous)
         var flags   = valid ? ScreenAntiAliasingFlags.HistoryValid : .None
         if .cut.isValid()
         {
@@ -1066,12 +1069,16 @@ impl ScreenSpaceLighting
         .antiAliasing.bind(#offsetof(ScreenAntiAliasingConstants.depth), .gbuffer, .Depth)
         .antiAliasing.bind(#offsetof(ScreenAntiAliasingConstants.motion), .gbuffer, .Color, 1)
         .antiAliasing.bind(#offsetof(ScreenAntiAliasingConstants.destination), history.current, .Storage)
+        .antiAliasing.bind(#offsetof(ScreenAntiAliasingConstants.samplesOut), samples.current, .Storage)
         let pass = graph.addPass("anti-aliasing", .Compute)
         .readGBuffer(graph, pass)
         graph.read(pass, sceneColor)
+        graph.write(pass, samples.current)
         if valid
         {
             .antiAliasing.bind(#offsetof(ScreenAntiAliasingConstants.history), history.previous, .Texture)
+            .antiAliasing.bind(#offsetof(ScreenAntiAliasingConstants.samples), samples.previous, .Texture)
+            graph.read(pass, samples.previous)
             .antiAliasing.bind(#offsetof(ScreenAntiAliasingConstants.previousDepth), .previousDepth, .Texture)
             graph.read(pass, history.previous)
             graph.read(pass, .previousDepth)

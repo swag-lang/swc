@@ -132,8 +132,9 @@ backlog entry std.prism.030. OpenGL was removed: there is no fallback.
 - Targets hold `colorCount` color images (and as many multisampled ones), each resolved by its own
   attachment; a `Color` barrier moves them all. `createTargetColorDescriptor` names one of them.
   The depth image is always sampled-capable; `createTargetDepthDescriptor` writes its view in
-  `DEPTH_READ_ONLY_OPTIMAL`, the layout of `DepthRead`, for a single-sample target created with
-  `sampledDepth`.
+  `DEPTH_READ_ONLY_OPTIMAL`, the layout of `DepthRead`, for a target created with `sampledDepth`.
+  `sampledDepthSamples` is the intersection of the framebuffer color and depth sample counts with
+  `sampledImageDepthSampleCounts`; shaders read a multisampled depth through `prismTexture2DMS`.
 - Acceleration structures (`structures.swg`): one buffer of `ACCELERATION_STRUCTURE_STORAGE` usage
   sized by `vkGetAccelerationStructureBuildSizesKHR`, and a scratch buffer of the larger of the
   build and update scratch sizes, aligned to `minAccelerationStructureScratchOffsetAlignment`.

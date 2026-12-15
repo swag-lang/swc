@@ -106,6 +106,40 @@ func checkWatertight(cooked: *const CookedClusterDag, cut: [..] const u32, verti
     }
 }
 
+// Fill one cluster with distinct vertices. Spatial ordering reverses the
+// input triangles, and the second stream must follow each remapped vertex.
+#test
+{
+    var shape: Primitive
+    for triangle in MeshPageCook.ClusterTriangles
+    {
+        let x = cast(f32, (MeshPageCook.ClusterTriangles - triangle) * 2)
+        shape.positions.add(Vector3{x, 0, 0})
+        shape.positions.add(Vector3{x + 1, 0, 0})
+        shape.positions.add(Vector3{x, 1, 0})
+        for corner in 3
+        {
+            let index = triangle * 3 + corner
+            shape.indices.add(cast(u32, index))
+            shape.colors.add(Vector4{cast(f32, index) / 1024, 0, 0, 1})
+        }
+    }
+
+    let cooked = cookClusters(ref shape)
+    Swag.require(cooked.parts.count == 1)
+    let geometry = expect geometryOf(cooked.parts[0].toSlice())
+    let view = geometry.view
+    Swag.require(view.indices.count == shape.indices.count and view.vertices.count == shape.positions.count)
+    Swag.require(view.hasColors and view.extras.count == shape.colors.count * 4)
+    for local, index in view.indices
+    {
+        let original = (MeshPageCook.ClusterTriangles - 1 - index / 3) * 3 + index % 3
+        Swag.require(local == index)
+        Swag.require(view.vertices[local].position == shape.positions[original])
+        Swag.require(view.extras[local * 4] == shape.colors[original].x)
+    }
+}
+
 // The original sphere vertices have five higher-index neighbours, exercising
 // overflow. Unreferenced copies force the sparse path without moving any edge.
 #test

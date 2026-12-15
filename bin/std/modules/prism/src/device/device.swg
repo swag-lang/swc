@@ -458,7 +458,7 @@ struct TargetDesc
         sampled:      bool                       // Whether later passes read the color images as textures.
         colorCount:   u32 = 1                    // Color images, from one to [[Prism.MaxColorImages]].
         extraFormats: [3] TextureFormat          // Storage of color images one and above.
-        sampledDepth: bool                       // Whether shaders read the depth image, a single-sample target's only.
+        sampledDepth: bool                       // Whether shaders read the depth image; with several samples, only of a count [[Prism.DeviceFeatures.sampledDepthSamples]] holds.
         resolve:      PipelineHandle             // Pipeline that resolves color image zero of a multisampled target; none for the average of its samples.
     }
 }
@@ -728,8 +728,9 @@ interface IDevice
     // Creates an offscreen color and depth target.
     //
     // Fails when `desc.colorCount` exceeds [[Prism.DeviceFeatures.maxColorImages]], with
-    // `sampledDepth` on a device without [[Prism.DeviceFeatures.sampledDepth]] or with several
-    // samples, or when `desc.resolve` names no graphics pipeline.
+    // `sampledDepth` on a device without [[Prism.DeviceFeatures.sampledDepth]] or with a sample
+    // count [[Prism.DeviceFeatures.sampledDepthSamples]] does not hold, or when `desc.resolve`
+    // names no graphics pipeline.
     mtd createTarget(desc: TargetDesc)->TargetHandle fail
 
     // Releases a target.
@@ -823,7 +824,8 @@ interface IDevice
     // table.
     //
     // Shaders read it as a float texture, in the `DepthRead` state, with a plain sampler or a
-    // comparison sampler.
+    // comparison sampler; the depth of a multisampled target in the `texture2DMS` shape, with
+    // `texelFetch(prismTexture2DMS(index), texel, sample)`.
     mtd createTargetDepthDescriptor(target: TargetHandle)->Descriptor fail
 
     // Writes one level of a texture created with `storage` into the bindless storage texture table.

@@ -2,6 +2,10 @@
 // two texels of the level below, in R and G. The first level reduces the depth of the G-buffer
 // and also stores the linear view depth of every texel, which the temporal passes of the next
 // frame compare with to find what the camera has just uncovered.
+//
+// With HZB_OCCLUSION, the first level reduces instead the depth a prepass drew, every sample of
+// a multisampled one, for the occlusion culling of instances (Prism.GpuCulling): it reads no view
+// record and writes no linear depth.
 
 layout(local_size_x = 8, local_size_y = 8) in;
 
@@ -16,7 +20,30 @@ PRISM_PUSH_CONSTANTS
     uint  levels;          // Number of levels to write.
     uvec2 sourceSize;      // Texels of what the level reduces.
     uvec2 size;            // Texels of the level built.
+    uint  samples;         // With HZB_OCCLUSION, samples of each pixel of the depth.
+    uint  samplerIndex;    // With HZB_OCCLUSION, sampler table entry the single-sampled depth is read with.
 } pc;
+
+#if defined(HZB_OCCLUSION)
+// Returns the nearest and farthest depth of the samples of pixel `texel`.
+vec2 pixelDepths(ivec2 texel)
+{
+    if (pc.samples <= 1u)
+    {
+        float depth = texelFetch(prismTexture2D(none, pc.depth, pc.samplerIndex), texel, 0).r;
+        return vec2(depth);
+    }
+
+    vec2 result = vec2(1.0, 0.0);
+    for (int i = 0; i < int(pc.samples); ++i)
+    {
+        float depth = texelFetch(prismTexture2DMS(pc.depth), texel, i).r;
+        result = vec2(min(result.x, depth), max(result.y, depth));
+    }
+
+    return result;
+}
+#endif
 
 shared vec2 tile[8][8];
 
@@ -27,6 +54,17 @@ void main()
 
     ivec2 last    = ivec2(pc.sourceSize) - 1;
     vec2  reduced = vec2(1.0, 0.0);
+#if defined(HZB_OCCLUSION)
+    if (inside && pc.level == 0u)
+    {
+        // Texels past the depth repeat its edge.
+        for (int i = 0; i < 4; ++i)
+        {
+            vec2 depths = pixelDepths(min(cell * 2 + ivec2(i & 1, i >> 1), last));
+            reduced = vec2(min(reduced.x, depths.x), max(reduced.y, depths.y));
+        }
+    }
+#else
     if (inside && pc.level == 0u)
     {
         // A gather centered between four texels reads their depths together. The clamped
@@ -44,6 +82,7 @@ void main()
                 imageStore(IMAGE_R32F(pc.linear), texel, vec4(linearDepth(view, depths[i])));
         }
     }
+#endif
     else if (inside)
     {
         for (int i = 0; i < 4; ++i)

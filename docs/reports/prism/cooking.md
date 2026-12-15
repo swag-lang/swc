@@ -209,3 +209,68 @@ pack reads and graphics pipeline creation are outside the measurement.
   59.94 ms for packing. Individual stages varied between runs. The difference
   from the previous series cannot be attributed solely to preallocation.
   All nine runs retained the original three hashes, including the 15,388,692-byte pack.
+
+## Four-way BC7 palette search
+
+- For two- and three-bit indices the encoder evaluates four palette colors
+  together. Each distance carries its index in the low three bits so equal
+  distances still select the first entry. The scalar test covers RGB, RGBA
+  and alpha alone, including constant endpoints and subset masks.
+- Seven-run medians fell from 286.37 to 274.97 ms on the 24 gallery images
+  and from 35.08 to 32.58 ms on a 512 × 512 mixed-alpha noise image.
+  Hashes stayed at `17845985279778170491` and `6860012585361413954`
+  respectively. The repeated ramp hash also matched.
+
+## Direct mode 6 packing
+
+- Pack the two fixed 64-bit words directly for BC7 mode 6. Pixel verifies
+  both parity configurations across the word boundary and the shortened
+  anchor index against explicit bytes. All four Prism BC7 hashes matched.
+- In nine-run comparisons the final code measured 261.95 versus 267.93 ms
+  on the gallery and 23.85 versus 25.55 ms on a smooth 1024 × 1024 gradient
+  (hash `9023408317051338840`). The gains are small relative to wall-time
+  variation. Separate trials of forced parity lookup, deferred projection
+  division and deriving subset means by subtraction did not improve the
+  15-run medians and were discarded.
+
+## Cluster publication buffers
+
+- Reserve capacity for the local vertex map and streams before visiting
+  indices. The remapped indices fit in a fixed array of 576 entries.
+  Publishing the 3,375 wave clusters took 10.18 ms versus 16.00 ms
+  (eight-run medians, including bounds and encoding). All mesh hashes matched.
+  A full cluster of disjoint triangles checks all 576 local indices, positions
+  and colors after reversing the input order through spatial sorting.
+
+## Gathering classic levels
+
+- Keep only source vertex IDs and local indices while remapping coarse
+  levels, then copy vertices and extra attributes directly to their final
+  aligned ranges. The median sum of the seven coarse-level encodes on the
+  waves fell from 15.16 to 8.31 ms (11 runs each, excluding simplification).
+  The same approach did not improve cluster publication, which retains its
+  existing buffers. A functional test compares the full record against
+  manually gathered streams with UVs and colors. All mesh hashes matched.
+
+## Reusing position groups
+
+- Group positions before welding attributes. When every position is unique,
+  the original indices already describe the welded mesh. Groups with seams
+  compare the source streams via local vertex IDs instead of copying streams.
+  On the waves (11 runs), classic levels measured 336.66 versus 376.76 ms
+  and hierarchy building 265.38 versus 270.01 ms. Classic timings varied
+  substantially, and the smaller hierarchy difference is inconclusive.
+- The regression case checks matching and differing UVs on duplicate
+  positions, with local and global vertex orders reversed. All three mesh
+  fingerprints remained unchanged.
+
+## Paired UV seams
+
+- For a position held by two vertices, compare their attribute bytes
+  directly. Allocate a remap only on a match and use the general hash
+  path for larger groups. The regression test covers a third vertex
+  matching the second, following a weld onto index zero.
+- In `renderer.seamcook.swg` a 401-vertex UV split on the 320,000-triangle
+  waves took 44.97 versus 56.56 ms to prepare through initial quadrics
+  (15-run medians, excluding simplification). The index hash stayed
+  `13856913390891824304`. Individual runs were noisy.

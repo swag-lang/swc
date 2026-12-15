@@ -44,6 +44,76 @@ Size the retained cell set so that its coarse data fits, including overlap durin
 On Vulkan, [[Prism.VulkanDeviceStats.retiringBytes]] reports the bytes still held by released
 resources that are awaiting GPU completion.
 
+## Predict a corridor on a large grid
+
+For a regular terrain grid, keep absolute cell coordinates separate from local render
+transforms. Choose a cell size in meters and floor the X and Z positions divided by that
+size. Apply the same conversion to the position predicted from velocity and the expected
+loading time. Use double precision or integer world coordinates before this conversion.
+
+[[Prism.WorldCell.plan]] lists nearby cells first and extends the square along the predicted
+path. For a radius of one, each straight step adds three cells and each diagonal step adds
+five. Work depends on the radius and the step limit even if the destination is far away.
+Reuse the array and recompute when the current or predicted cell changes.
+
+```swag
+var wanted: Core.Array!{Prism.WorldCell}
+let current = Prism.WorldCell{-2, 1}
+try cells.setGridOrigin(current, 128)
+let nearby = current.plan({2, 1}, ref wanted, radius: 1, ahead: 3)
+for cell, index in wanted
+{
+    let id = cell.id()
+    if not cells.contains(id)
+    {
+        // Look up this cell's placements in the engine's map before prefetching.
+        try cells.prefetchCell(cell, placements)
+    }
+
+    cells.setVisible(id, index < nearby and cells.isReady(id))
+}
+```
+
+The example reuses one placement list. In a game, store the placements for each occupied
+cell, skip empty cells, and limit new requests per frame in list order. Recheck readiness
+each frame. Compare the previous and current sets by [[Prism.WorldCell.id]] and call
+[[Prism.WorldStreaming.remove]] for departed cells after any retention period. On a
+teleport discard the old prediction and begin at the destination. Keep transforms local to their cell when using
+[[Prism.WorldStreaming.prefetchCell]]. The example uses 128-meter cells. Choose an origin
+near the player and keep it stable across ordinary cell crossings. When render coordinates
+lose precision, call [[Prism.WorldStreaming.setGridOrigin]] between frames and move the
+camera, lights and non-grid objects into the same coordinate system. A change waits for
+in-flight frames and restarts temporal effects, so avoid shifting the origin every frame.
+
+## Switch a distant proxy and its children together
+
+Give a distant region one proxy cell with a simplified mesh covering the same area as
+its children. Supply the proxy geometry and the child IDs from the engine's spatial
+index. Reserve distinct IDs for each level of the hierarchy.
+
+Show the proxy as soon as it is ready. Prefetch the children while approaching and
+call [[Prism.WorldStreaming.trySetDetail]] between frames. A pending or missing child
+leaves the proxy visible. The reverse switch keeps the children visible until the
+proxy is ready. List the entire group on each call, including children whose requests
+were cancelled. Let this operation control visibility for the group.
+
+```swag
+let proxy = 100_u64
+let children: [4] u64 = [101, 102, 103, 104]
+// The engine has registered the proxy and started prefetching the children.
+if cells.trySetDetail(proxy, children, true)
+{
+    // Keep the proxy requested for a quick return, or release it under pressure.
+    cells.remove(proxy)
+}
+```
+
+If the proxy was released, prefetch it again before switching back. Retain the
+current selection between two distance thresholds to avoid repeated changes near
+a boundary. For example, request detail below 200 meters and return to the proxy
+above 250 meters. Budget for both representations during the handoff. The switch
+takes effect in a single frame and does not cross-fade the meshes.
+
 ## Prioritize the cameras in the next frame
 
 [[Prism.Renderer.render]] and [[Prism.Renderer.renderViews]] measure the camera draws that

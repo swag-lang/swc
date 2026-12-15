@@ -190,6 +190,8 @@ internal struct ViewPasses
     clusterPass:          LightClusterPass
     depthPass:            DepthPrepass
     gbufferPass:          GBufferPass
+    secondDepthPass:      DepthPrepass     // The second phase of occlusion culling, with `depthPass`,
+    secondGBufferPass:    GBufferPass      // or with `gbufferPass` ([[GpuCulling]]).
     forwardPass:          ForwardPass
     visibilityPass:       VisibilityPass
     overlayContext:       OverlayContext
@@ -434,6 +436,7 @@ struct Renderer
     cullMeshes:                          Array!{bool}                // Whether it draws every primitive of each mesh.
     cullRevision:                        u64                         // Changes with the two lists above.
     instanceCullPipelines:               [2] PipelineHandle          // `shaders/instancecull.comp`: reset and culling, created by the first frame that culls on the GPU.
+    occlusionPyramidPipeline:            PipelineHandle              // `shaders/hzb.comp` for the occlusion culling of instances, created by the first frame that occludes.
     visibilityFrame:                     bool                        // Whether the frame draws its opaque surfaces into the visibility buffer.
     meshFrame:                           bool                        // Whether the frame draws its opaque clusters through the mesh stages.
     visibilityDraws:                     ElementArray                // What the resolve reads of each draw of the frame, by position.
@@ -894,6 +897,12 @@ impl Renderer
         {
             .device.destroyPipeline(pipeline)
         }
+
+        if .occlusionPyramidPipeline.isValid()
+        {
+            .device.destroyPipeline(.occlusionPyramidPipeline)
+        }
+
         for ref buffer in .materialBuffers
         {
             buffer.release(.device)
@@ -2411,6 +2420,8 @@ impl Renderer
         let clusterPass          = ref passes.clusterPass
         let depthPass            = ref passes.depthPass
         let gbufferPass          = ref passes.gbufferPass
+        let secondDepthPass      = ref passes.secondDepthPass
+        let secondGBufferPass    = ref passes.secondGBufferPass
         let forwardPass          = ref passes.forwardPass
         let visibilityPass       = ref passes.visibilityPass
         let overlayContext       = ref passes.overlayContext
@@ -2485,7 +2496,7 @@ impl Renderer
                                         samples: samples,
                                         format: .Rgba16Float,
                                         sampled: true,
-                                        sampledDepth: depthSlot != null and not screenSpace,
+                                        sampledDepth: (depthSlot != null or .gpuCulling.occludes) and not screenSpace,
                                         resolve: samples > 1 ? .resolvePipeline : PipelineHandle{}}
         overlayContext.sceneAttachments = {color: sceneColorDesc.format, samples: sceneColorDesc.samples}
 
@@ -2738,6 +2749,20 @@ impl Renderer
                 .write(gbufferWrite, gbuffer)
                 .splitPass(gbufferWrite, gbufferPass.itemCount())
                 recorders.add(gbufferPass)
+
+                // The instances the second phase of occlusion culling finds visible.
+                if me.declareInstanceOcclusion(graph, recorders, gbuffer, width, height, 1)
+                {
+                    deref secondGBufferPass = deref gbufferPass
+                    secondGBufferPass.second = true
+                    let second = .addPass("g-buffer, second phase")
+                    readViewTextures(graph, second, inputs.toSlice())
+                    readCulledDraws(graph, second, culled)
+                    .read(second, gbuffer)
+                    .write(second, gbuffer)
+                    .splitPass(second, secondGBufferPass.itemCount())
+                    recorders.add(secondGBufferPass)
+                }
             }
 
             // The visibility buffer, when the frame has one, holds the draw and triangle of each
@@ -2775,6 +2800,20 @@ impl Renderer
                 .write(prepass, sceneColor)
                 .splitPass(prepass, depthPass.itemCount())
                 recorders.add(depthPass)
+
+                // The instances the second phase of occlusion culling finds visible.
+                if me.declareInstanceOcclusion(graph, recorders, sceneColor, width, height, sceneColorDesc.samples)
+                {
+                    deref secondDepthPass = deref depthPass
+                    secondDepthPass.second = true
+                    let second = .addPass("depth prepass, second phase")
+                    readViewTextures(graph, second, inputs.toSlice())
+                    readCulledDraws(graph, second, culled)
+                    .read(second, sceneColor)
+                    .write(second, sceneColor)
+                    .splitPass(second, secondDepthPass.itemCount())
+                    recorders.add(secondDepthPass)
+                }
             }
 
             if depthSlot

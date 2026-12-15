@@ -151,7 +151,11 @@ impl MeshSimplifier
     // which the simplifier reads until it is dropped. Triangles whose corners share a position
     // are left out.
     func create(positions: [..] const Vector3, indices: [..] const u32)->MeshSimplifier
-        => createLocked(positions, indices, [])
+    {
+        var result = withPositions(positions)
+        result.initTriangles(indices, [])
+        return result
+    }
 
     // Returns the current triangles, three indices of source vertices each.
     mtd const triangles()->[..] const u32 => .indices.toSlice()
@@ -180,11 +184,19 @@ impl MeshSimplifier
 
 internal impl MeshSimplifier
 {
-    // Also locks every position marked by the caller, including all its attribute wedges.
-    func createLocked(positions: [..] const Vector3, indices: [..] const u32, locked: [..] const bool)->MeshSimplifier
+    // Cookers can use the canonical positions to decide whether to weld
+    // identical attributes before supplying the triangles.
+    func withPositions(positions: [..] const Vector3)->MeshSimplifier
     {
         var result = MeshSimplifier{positions: positions}
         result.groupPositions()
+        return result
+    }
+
+    // Also locks every position marked by the caller, including its attribute wedges.
+    mtd initTriangles(indices: [..] const u32, locked: [..] const bool)
+    {
+        let positions = .positions
         for triangle in indices.count / 3
         {
             let a = indices[triangle * 3]
@@ -195,36 +207,34 @@ internal impl MeshSimplifier
                 continue
             }
 
-            let ca = result.canonical[a]
-            let cb = result.canonical[b]
-            let cc = result.canonical[c]
+            let ca = .canonical[a]
+            let cb = .canonical[b]
+            let cc = .canonical[c]
             if ca != cb and cb != cc and ca != cc
             {
-                result.indices.add(a)
-                result.indices.add(b)
-                result.indices.add(c)
+                .indices.add(a)
+                .indices.add(b)
+                .indices.add(c)
             }
         }
 
-        result.lockBorders()
+        .lockBorders()
         for fixed, vertex in locked where fixed
         {
-            result.locked[result.canonical[vertex]] = true
+            .locked[.canonical[vertex]] = true
         }
 
-        result.quadrics.resize(positions.count)
-        for triangle in result.indices.count / 3
+        .quadrics.resize(positions.count)
+        for triangle in .indices.count / 3
         {
-            let a       = result.indices[triangle * 3]
-            let b       = result.indices[triangle * 3 + 1]
-            let c       = result.indices[triangle * 3 + 2]
+            let a       = .indices[triangle * 3]
+            let b       = .indices[triangle * 3 + 1]
+            let c       = .indices[triangle * 3 + 2]
             let quadric = SimplifyQuadric.of(positions[a], positions[b], positions[c])
-            result.quadrics[result.canonical[a]].add(quadric)
-            result.quadrics[result.canonical[b]].add(quadric)
-            result.quadrics[result.canonical[c]].add(quadric)
+            .quadrics[.canonical[a]].add(quadric)
+            .quadrics[.canonical[b]].add(quadric)
+            .quadrics[.canonical[c]].add(quadric)
         }
-
-        return result
     }
 }
 

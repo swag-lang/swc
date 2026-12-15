@@ -63,6 +63,7 @@ impl RenderViewState
         .levelFades.clear()
         .shadows.resetCascadeEye()
         .occlusion.reset()
+        .gpuCulling.history = false
     }
 
     mtd resetScene(device: IDevice)

@@ -247,9 +247,34 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   under load to separate. At 4,096 cubes the jobs summed 0.27–0.40 ms against 0.22–0.38 ms.
   On lavapipe, the forward and screen-space paths draw byte-identical images and the same
   visible draws with and without GPU culling, before and after moves, removals and additions.
-- Next: test the depth pyramid in a second culling phase: draw the instances visible last frame,
-  build the pyramid, then cull the rest against it and draw those found visible. The compute
-  pass tests the frustum only, so hidden instances are still rasterized in the depth prepass.
+- Outcome: with GPU culling, `RenderSettings.gpuOcclusion` (on by default) culls in two phases
+  against a depth pyramid. Each view keeps one visibility word per slot (slot generation and a
+  visible bit). The first phase draws in the depth prepass or the G-buffer pass the instances in
+  the frustum that were visible the frame before. An "occlusion depth pyramid" pass reduces that
+  depth to min and max levels (`hzb.comp` under `HZB_OCCLUSION`, reading single or multisampled
+  depth). An "instance occlusion" pass tests every slot in the frustum against it (the 8 box
+  corners, at most 2x2 texels of the level covering the box), writes the words, and fills second
+  lists that a second depth prepass or G-buffer pass draws before shading. A box crossing the near
+  plane counts as visible. The first frame, a resized or regrown slot table, `resetView` or
+  `restart`, and a frame without occlusion draw every instance in the first phase. A reused slot
+  carries a new generation, so its old word does not match. The forward path with MSAA needs
+  sampled multisampled depth (`DeviceFeatures.sampledDepthSamples`; Vulkan now allows it for the
+  counts the device reports). On lavapipe, a wall in front of 1,200 spheres of about 3,072
+  triangles (640x360, forward, mean of 10 frames, noisy) drew 1 of 1,202 instances against 1,096
+  without occlusion. The GPU frame went from 621 to 19.7 ms with 4 samples (depth prepass 254 to
+  3.5 ms; pyramid 4.6 ms, occlusion test 0.13 ms, second prepass 2.4 ms) and from 377 to
+  10.9 ms with 1 sample. An earlier run gave 1,002–1,022 against 55–69 ms with 4 samples and
+  511–530 against 15.8–16.5 ms with 1 sample. A lavapipe test (`gpuocclusion.swg`) moves a
+  camera around a wall over 12 frames, on the forward path with 4 and 1 samples and on the
+  screen-space path. Its images are byte-identical to frustum-only GPU culling and to the CPU
+  path, before and after moves, removals, additions and a restart. With history, the first phase
+  drew 13 of 173 instances in the frustum, and turning the camera brought 4 to 54 instances
+  into the second phase.
+- Next: the screen-space path with MSAA and devices without sampled depth fall back to the
+  frustum test. Occlusion tests whole instances, not primitives or clusters, and shadow views are
+  not occlusion-culled. With MSAA, the second depth prepass resolves the depth again. A camera
+  cut that the caller does not signal with `resetView` or `restart` stays correct but draws its
+  first frame mostly in the second phase. Measure on Intel Arc and with the cluster hierarchy.
 - Next: bring the remaining draws to the GPU: LOD selection and crossfades, deformed instances,
   streamed meshes and their residency demand, shadow views, and transparent meshes, whose order
   would need a GPU sort. Visible lists fill in atomic order, not slot order, so coplanar

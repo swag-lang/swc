@@ -337,3 +337,14 @@ pack reads and graphics pipeline creation are outside the measurement.
   1.99 versus 2.52 ms and 1.71 versus 1.97 ms on the first three levels
   (20-run medians per version, ABBA order). All 30 four-run comparisons
   favoured the shortcut. Candidate and mesh fingerprints matched.
+
+## Parallel emission of directed edges
+
+- Count candidates within each 1,024-vertex run as workers finish their
+  rows. Prefix sums across runs give workers disjoint ranges for emission
+  in source order. This costs eight bytes per run. A sphere with 2,048
+  unused vertices tests empty runs and the complete remapped edge order.
+- On the same three wave levels the parallel candidate stage took 1.91
+  versus 2.27 ms, 1.65 versus 1.81 ms and 1.23 versus 1.58 ms. Medians
+  cover 20 runs each in ABBA order. 29 of 30 four-run comparisons improved,
+  with matching candidate and mesh hashes.

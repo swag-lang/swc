@@ -653,8 +653,12 @@ private impl MeshSimplifier
         let targets = cast([*] u32, .edges.storage())
         let sizes   = .cursors.storage()
         let mesh    = me
-        parallel for |mesh, targets, sizes, count| run in runs
+        var offsets: Array!{u64}
+        offsets.resize(runs)
+        let starts = offsets.storage()
+        parallel for |mesh, targets, sizes, count, starts| run in runs
         {
+            var subtotal = 0_u64
             let first = run * Run
             for from in first until Math.min(first + Run, count)
             {
@@ -696,25 +700,36 @@ private impl MeshSimplifier
                 }
 
                 sizes[from] = kept
+                subtotal += kept
             }
+
+            starts[run] = subtotal
         }
 
-        // Emit in source order so equal errors retain their tie break.
+        // Assign each run a disjoint output range in source order.
+        // Equal errors must keep their original tie break.
         var total = 0_u64
-        for from in count
+        for run in runs
         {
-            total += sizes[from]
+            let size = starts[run]
+            starts[run] = total
+            total += size
         }
 
         .candidates.resize(total)
-        var at = 0_u64
-        for from in count where sizes[from]
+        let output = .candidates.storage()
+        parallel for |mesh, targets, sizes, count, starts, output| run in runs
         {
-            let row = targets + cast(u64, .firsts[from]) * 2
-            for index in sizes[from]
+            let first = run * Run
+            var at = starts[run]
+            for from in first until Math.min(first + Run, count) where sizes[from]
             {
-                .candidates[at] = (from << 32) | row[index]
-                at += 1
+                let row = targets + cast(u64, mesh.firsts[from]) * 2
+                for index in sizes[from]
+                {
+                    output[at] = (from << 32) | row[index]
+                    at += 1
+                }
             }
         }
     }

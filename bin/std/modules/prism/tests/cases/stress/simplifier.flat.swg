@@ -78,3 +78,36 @@ using Core, Core.Math
 
     Swag.require(kept > 0 and kept == mesh.keys.count)
 }
+
+// A whole run of unused vertices between two occupied ranges must emit
+// no candidates and leave the next range at the exact previous end.
+#[Swag.TestTag("stress")]
+#test
+{
+    let sphere = icosphere(6)
+    const Gap = 2048_u32
+    const Split = 8192_u32
+    var points: Array!{Vector3}
+    points.add(sphere.positions.toSlice()[0 until Split])
+    points.resize(Split + Gap)
+    points.add(sphere.positions.toSlice()[Split to])
+    var indices: Array!{u32}
+    for vertex in sphere.indices
+    {
+        indices.add(vertex < Split ? vertex : vertex + Gap)
+    }
+
+    var compact = MeshSimplifier.create(sphere.positions.toSlice(), sphere.indices.toSlice())
+    var sparse  = MeshSimplifier.create(points.toSlice(), indices.toSlice())
+    Swag.require(compact.reduce(indices.count - 6, 1))
+    Swag.require(sparse.reduce(indices.count - 6, 1))
+    Swag.require(compact.candidates.count == sparse.candidates.count)
+    for edge, index in compact.candidates
+    {
+        let from = edge >> 32
+        let onto = edge & 0xFFFF_FFFF
+        let a = from < Split ? from : from + Gap
+        let b = onto < Split ? onto : onto + Gap
+        Swag.require(sparse.candidates[index] == ((a << 32) | b))
+    }
+}

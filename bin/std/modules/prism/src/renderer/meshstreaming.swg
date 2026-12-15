@@ -223,20 +223,21 @@ internal struct MeshStreaming
     owners:          HashTable!{u64, u32}     // Streamed primitive of each held request, by request id.
     ready:           Array!{MeshDelivery}     // Deliveries not yet written.
     delivered:       Array!{Streaming.Request}
-    byPrimitive:     Array!{u32}              // Streamed primitive of each renderer primitive, `NotStreamed` for the others.
-    bytes:           u64                      // Bytes of geometry written since the upload.
-    wholeBytes:      u64                      // Bytes of the buffers of the primitives written whole, without levels.
-    levelError:      f32 = 1                  // Screen pixels a level's error may cover where it is drawn.
-    shadowError:     f32 = 1                  // Shadow texels a caster's level error may cover.
-    steps:           Array!{MeshPlanStep}     // Finer levels the plan weighs, kept between frames.
-    keys:            Array!{u64}              // `steps` by need, most needed first.
-    evicted:         u32                      // Levels dropped for the memory budget since the upload.
-    released:        u32                      // Levels dropped as finer than the screen needs since the upload.
-    residentRegions: u32                      // Clusters currently on the GPU.
-    hasClusters:     bool                     // At least one pack supplies a cluster hierarchy.
-    pageDemand:      Array!{MeshPageLoad}     // Group pages the views of the last batch refine.
-    previousPages:   Array!{MeshPageLoad}     // Group pages planned for the previous batch.
-    pageBudget:      u64                      // Bytes the classic level plan leaves for cluster pages.
+    byPrimitive:     Array!{u32}                // Streamed primitive of each renderer primitive, `NotStreamed` for the others.
+    bytes:           u64                        // Bytes of geometry written since the upload.
+    wholeBytes:      u64                        // Bytes of the buffers of the primitives written whole, without levels.
+    levelError:      f32 = 1                    // Screen pixels a level's error may cover where it is drawn.
+    shadowError:     f32 = 1                    // Shadow texels a caster's level error may cover.
+    steps:           Array!{MeshPlanStep}       // Finer levels the plan weighs, kept between frames.
+    keys:            Array!{u64}                // `steps` by need, most needed first.
+    evicted:         u32                        // Levels dropped for the memory budget since the upload.
+    released:        u32                        // Levels dropped as finer than the screen needs since the upload.
+    residentRegions: u32                        // Clusters currently on the GPU.
+    hasClusters:     bool                       // At least one pack supplies a cluster hierarchy.
+    pageDemand:      Array!{MeshPageLoad}       // Group pages the views of the last batch refine.
+    shadowPages:     Array!{MeshPageDemand}     // Group pages the shadow views of the last frame refine, for the next plan.
+    previousPages:   Array!{MeshPageLoad}       // Group pages planned for the previous batch.
+    pageBudget:      u64                        // Bytes the classic level plan leaves for cluster pages.
 }
 
 // One level finer than the coarsest of a primitive, as the memory plan weighs it.
@@ -337,6 +338,7 @@ internal impl MeshStreaming
         .byPrimitive.clear()
         .pageDemand.clear()
         .previousPages.clear()
+        .shadowPages.clear()
         .bytes           = 0
         .wholeBytes      = 0
         .hasClusters     = false
@@ -759,6 +761,21 @@ internal impl MeshStreaming
         .previousPages = #move .pageDemand
         .pageDemand    = #move previous
         .pageDemand.clear()
+
+        // The pages the shadow views of the last frame refined stream beside the camera's.
+        for demand in .shadowPages
+        {
+            let group = ref .meshes[demand.mesh].clusters.groups[demand.group]
+            if not group.wanted
+            {
+                .pageDemand.add({demand.mesh, demand.group})
+                group.wanted = true
+            }
+
+            group.priority = Math.max(group.priority, demand.priority)
+        }
+
+        .shadowPages.clear()
     }
 
     // Keep the last draws until after planning, so a fading level can survive a view change.
@@ -1319,7 +1336,9 @@ impl Renderer
     // the caster rather than the camera, and does not change as the camera turns. A caster
     // switches levels without a crossfade, and moves away from the light by the error of the
     // level it draws, so that a coarse caster does not shadow the finer surface it stands for.
-    // Zero draws the finest resident level. The default is one texel.
+    // A dense primitive with a cluster hierarchy casts instead the clusters of a cut of it within
+    // the same texels, when that cut holds fewer triangles. Zero draws the finest resident level.
+    // The default is one texel.
     mtd setMeshShadowLevelError(texels: f32)
     {
         .meshShadowError = Math.max(texels, 0)
@@ -1623,15 +1642,22 @@ internal impl Renderer
             return result
         }
 
+        let texels = shadowTexels(view)
+        let alongW = Vector3{texels.depth.x, texels.depth.y, texels.depth.z}
+        let w      = Math.max(alongW.dot(box.center) + texels.depth.w - box.extent.length() * alongW.length(), 0.0001)
+        result.texels = texels.pixels / w * result.worldScale
+        return result
+    }
+
+    // Returns the texels of shadow view `view` a world unit covers where the clip w is one, and the
+    // clip w of a world point `p` as `dot(p, depth.xyz) + depth.w`: one for an orthographic view.
+    func shadowTexels(view: *const ShadowView)->{pixels: f32, depth: Vector4}
+    {
         // With row vectors, clip x, y and w grow along the first, second and fourth columns.
         let m      = view.viewProjection.m
         let alongX = Vector3{m[0, 0], m[1, 0], m[2, 0]}.length()
         let alongY = Vector3{m[0, 1], m[1, 1], m[2, 1]}.length()
-        let alongW = Vector3{m[0, 3], m[1, 3], m[2, 3]}
-        let center = box.center.x * alongW.x + box.center.y * alongW.y + box.center.z * alongW.z + m[3, 3]
-        let w      = Math.max(center - box.extent.length() * alongW.length(), 0.0001)
-        result.texels = 0.5 * cast(f32, view.tile.size) * Math.max(alongX, alongY) / w * result.worldScale
-        return result
+        return {0.5 * cast(f32, view.tile.size) * Math.max(alongX, alongY), {m[0, 3], m[1, 3], m[2, 3], m[3, 3]}}
     }
 
     // Records that a draw or a caster of the frame drew level `level` of primitive `primitive`.

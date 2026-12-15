@@ -38,11 +38,30 @@ struct MeshClusterView
 {
     frustum:   Frustum3     // In the primitive's local space.
     transform: Matrix4x4
-    eye:       Vector3
-    pixels:    f32      // Screen pixels a unit at a distance of one covers.
-    scale:     f32      // Largest scale of `transform`.
-    error:     f32      // Pixels the error of a drawn cluster may cover; zero for the finest.
-    resident:  bool     // Whether only groups whose page is resident are refined.
+    eye:       Vector3     // Point a camera measures distances from.
+    depth:     Vector4     // For a shadow view, the distance of a point `p` is its clip w, `dot(p, depth.xyz) + depth.w`.
+    shadow:    bool        // Whether distances are measured along `depth` rather than from `eye`.
+    pixels:    f32         // Pixels or texels a unit at a distance of one covers.
+    scale:     f32         // Largest scale of `transform`.
+    error:     f32         // Pixels the error of a drawn cluster may cover; zero for the finest.
+    resident:  bool        // Whether only groups whose page is resident are refined.
+}
+
+impl MeshClusterView
+{
+    // Returns the distance from the view of the nearest point of `box`, in world space.
+    mtd const nearest(box: Bounds)->f32
+    {
+        if .shadow
+        {
+            let low  = Vector3{.depth.x * box.min.x, .depth.y * box.min.y, .depth.z * box.min.z}
+            let high = Vector3{.depth.x * box.max.x, .depth.y * box.max.y, .depth.z * box.max.z}
+            return Math.min(low.x, high.x) + Math.min(low.y, high.y) + Math.min(low.z, high.z) + .depth.w
+        }
+
+        let point = Bounds3{min: box.min, max: box.max}.closestPoint(.eye)
+        return (point - .eye).length()
+    }
 }
 
 // The cluster hierarchy of a dense primitive: groups finest first, the root last.
@@ -61,9 +80,10 @@ struct MeshClusterDag
     parents:  Array!{u32}
 }
 
-// Demand of one view for a group.
+// Demand of a shadow view for the page of a group.
 struct MeshPageDemand
 {
+    mesh:     u32
     group:    u32
     priority: f32
 }
@@ -100,9 +120,8 @@ impl MeshClusterDag
             return 0
         }
 
-        let box     = group.bounds.transformed(view.transform)
-        let nearest = Bounds3{min: box.min, max: box.max}.closestPoint(view.eye)
-        return group.error * view.pixels * view.scale / Math.max((nearest - view.eye).length(), 0.0001)
+        let nearest = view.nearest(group.bounds.transformed(view.transform))
+        return group.error * view.pixels * view.scale / Math.max(nearest, 0.0001)
     }
 
     // Fills `refine` with, for each group, the screen pixels whose error makes the cut refine it,
@@ -363,15 +382,13 @@ private impl Renderer
         .meshPageDrawLevels.add(level)
     }
 
-    // Plans the camera's draws of a dense primitive by a cut of its cluster hierarchy. When the
-    // cut the screen asks for saves enough triangles over the classic level to justify several
-    // draws, ask for the pages it refines. Draw the cut the resident pages allow: a group whose
-    // page is missing shows through its resident ancestors. The classic mesh covers the wait
-    // for the root page.
-    mtd measureMeshClusters(world: *const RenderWorld, item: DrawItem, viewProjection: Matrix4x4, meshIndex: u32, scale: f32, eye: Vector3, pixels: f32, draw: bool = false)->bool
+    // Cuts the hierarchy of streamed primitive `meshIndex`, drawn by `item`, as `view` asks,
+    // resident or not, into `.meshClusterRefine` and `.meshClusterDraws`. False when the primitive
+    // has no hierarchy to cut, or when the cut saves too few triangles over the classic level
+    // within the same error, where a local unit covers `scale` pixels, to justify several draws.
+    mtd wantedMeshClusters(item: DrawItem, meshIndex: u32, view: MeshClusterView, scale: f32)->bool
     {
-        let streaming = unwrap .meshStreaming
-        let streamed  = ref streaming.meshes[meshIndex]
+        let streamed = ref (unwrap .meshStreaming).meshes[meshIndex]
         if streamed.clusters.isEmpty() or
            not streamed.pack or
            streamed.clustersFailed or
@@ -381,49 +398,71 @@ private impl Renderer
             return false
         }
 
-        let error   = streaming.levelError
         var classic = streamed.levels.count - 1
-        while classic and (error == 0 or streamed.levels[classic].error * scale > error)
+        while classic and (view.error == 0 or streamed.levels[classic].error * scale > view.error)
         {
             classic -= 1
         }
 
         let dag           = ref streamed.clusters
-        let root          = dag.root()
         let indexLimit    = cast(u64, streamed.levels[classic].indexCount) * 2 / 3
         let fallbackBytes = streamed.levels.back().bytes
-        if dag.groups[root].bytes + fallbackBytes > .meshMemoryBudget
+        if dag.groups[dag.root()].bytes + fallbackBytes > .meshMemoryBudget
         {
             return false
         }
 
+        dag.cut(ref .meshClusterRefine, view)
+        .meshClusterDraws.clear()
+        return dag.drawn(.meshClusterRefine.toSlice(), view.frustum, ref .meshClusterDraws) <= indexLimit
+    }
+
+    // Cuts the hierarchy of streamed primitive `meshIndex` as `view` asks, refining only the groups
+    // whose page is resident, and leaves the clusters it draws in `.meshClusterDraws`. False when
+    // the root page is missing: the classic mesh covers the wait.
+    mtd residentMeshClusters(meshIndex: u32, view: MeshClusterView)->bool
+    {
+        let dag = ref (unwrap .meshStreaming).meshes[meshIndex].clusters
+        var cut = view
+        cut.resident = true
+        dag.cut(ref .meshClusterRefine, cut)
+        if .meshClusterRefine[dag.root()] == 0
+        {
+            return false
+        }
+
+        .meshClusterDraws.clear()
+        discard dag.drawn(.meshClusterRefine.toSlice(), view.frustum, ref .meshClusterDraws)
+        return true
+    }
+
+    // Plans the camera's draws of a dense primitive by a cut of its cluster hierarchy. When the
+    // cut the screen asks for saves enough triangles over the classic level, ask for the pages it
+    // refines, or, with `draw`, draw the cut the resident pages allow: a group whose page is
+    // missing shows through its resident ancestors.
+    mtd measureMeshClusters(world: *const RenderWorld, item: DrawItem, viewProjection: Matrix4x4, meshIndex: u32, scale: f32, eye: Vector3, pixels: f32, draw: bool = false)->bool
+    {
+        let streaming = unwrap .meshStreaming
         let transform = world.transforms[item.instance]
-        var view      = MeshClusterView{frustum: Frustum3.fromMatrix(transform.multiplied(viewProjection)),
+        let view      = MeshClusterView{frustum: Frustum3.fromMatrix(transform.multiplied(viewProjection)),
                                         transform: transform,
                                         eye: eye,
                                         pixels: pixels,
                                         scale: largestScale(transform),
-                                        error: error}
-
-        // The cut the screen asks for, resident or not, chooses between the paths.
-        dag.cut(ref .meshClusterRefine, view)
-        .meshClusterDraws.clear()
-        if dag.drawn(.meshClusterRefine.toSlice(), view.frustum, ref .meshClusterDraws) > indexLimit
+                                        error: streaming.levelError}
+        if not .wantedMeshClusters(item, meshIndex, view, scale)
         {
             return false
         }
 
         if draw
         {
-            view.resident = true
-            dag.cut(ref .meshClusterRefine, view)
-            if .meshClusterRefine[root] == 0
+            if not .residentMeshClusters(meshIndex, view)
             {
                 return false
             }
 
-            .meshClusterDraws.clear()
-            discard dag.drawn(.meshClusterRefine.toSlice(), view.frustum, ref .meshClusterDraws)
+            let dag = ref streaming.meshes[meshIndex].clusters
             for cluster in .meshClusterDraws
             {
                 .addMeshPageDraw(item, dag.clusters[cluster].slot)
@@ -433,6 +472,9 @@ private impl Renderer
         }
 
         // Ancestors are listed first: on a tie of priorities, they are planned first.
+        let streamed = ref streaming.meshes[meshIndex]
+        let dag      = ref streamed.clusters
+        let root     = dag.root()
         for index in dag.groups.count
         {
             let number = root - cast(u32, index)
@@ -453,6 +495,56 @@ private impl Renderer
         }
 
         return true
+    }
+
+    // Plans the casters of a dense primitive drawn by `item` in shadow view `view` by a cut of its
+    // cluster hierarchy, measured in texels of the view with the error of
+    // [[Prism.Renderer.setMeshShadowLevelError]], and leaves the clusters the resident pages allow
+    // in `.meshClusterDraws`. The pages the cut refines stream with the camera's from the next
+    // plan. False when the primitive has no hierarchy to cut, when the classic level within the
+    // same error is cheaper, or when the root page is missing: the caster draws a classic level.
+    mtd shadowMeshClusters(world: *const RenderWorld, view: *const ShadowView, item: DrawItem)->bool
+    {
+        let streaming = .meshStreaming
+        if not streaming or not streaming.hasClusters or item.primitive >= streaming.byPrimitive.count
+        {
+            return false
+        }
+
+        let meshIndex = streaming.byPrimitive[item.primitive]
+        if meshIndex == MeshStreaming.NotStreamed or world.isDeformed(item.instance)
+        {
+            return false
+        }
+
+        let transform = world.transforms[item.instance]
+        let texels    = shadowTexels(view)
+        let cut       = MeshClusterView{frustum: Frustum3.fromMatrix(transform.multiplied(view.viewProjection)),
+                                        transform: transform,
+                                        depth: texels.depth,
+                                        shadow: true,
+                                        pixels: texels.pixels,
+                                        scale: largestScale(transform),
+                                        error: .meshShadowError}
+        if not .wantedMeshClusters(item, meshIndex, cut, .shadowMeasure(world, view, item.instance, item.primitive).texels)
+        {
+            return false
+        }
+
+        // Ancestors first, as the camera lists them.
+        let streamed = ref streaming.meshes[meshIndex]
+        let root     = streamed.clusters.root()
+        for index in .meshClusterRefine.count
+        {
+            let number = root - cast(u32, index)
+            let value  = .meshClusterRefine[number]
+            if value > 0
+            {
+                streaming.shadowPages.add({meshIndex, number, Math.min(value, MeshClusterDag.RootPriority) * streamed.priority})
+            }
+        }
+
+        return .residentMeshClusters(meshIndex, cut)
     }
 
     mtd expandClusterDraws(world: *const RenderWorld, viewProjection: Matrix4x4)

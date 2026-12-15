@@ -4868,23 +4868,44 @@ private impl Renderer
                 continue
             }
 
-            let index = cast(u64, .drawItems.count)
+            // A dense primitive casts the clusters of a cut of its hierarchy where that is cheaper.
+            if not filters and .shadowMeshClusters(world, view, deref item)
+            {
+                let worldScale = largestScale(world.transforms[item.instance])
+                let dag        = ref (unwrap .meshStreaming).meshes[.meshStreaming.byPrimitive[item.primitive]].clusters
+                for cluster in .meshClusterDraws
+                {
+                    let slot = dag.clusters[cluster].slot
+                    .addShadowCaster(view, deref item, pipeline, slot, .casterOffsets ? .meshLevels[slot].error * worldScale : 0, false)
+                }
+
+                continue
+            }
+
             let level = .shadowLevel(world, view, item.instance, item.primitive)
-            .drawItems.add(deref item)
-            .drawPipelines.add(DrawPipelines{pipeline, PipelineCache.Missing, PipelineCache.Missing, level.level, 0, level.offset})
-            .shadowTriangles += (level.level == NoLevel ? gpu.indexCount : .meshLevels[level.level].indexCount) / 3
-            let key = ((cast(u64, pipeline) & PipelineMask) << PipelineShift) |
-                      ((cast(u64, item.primitive) & PrimitiveMask) << PrimitiveShift) |
-                      index
-            if filters
-            {
-                view.filterKeys.add(key)
-                view.filtered = true
-            }
-            else
-            {
-                view.keys.add(key)
-            }
+            .addShadowCaster(view, deref item, pipeline, level.level, level.offset, filters)
+        }
+    }
+
+    // Adds a caster of `item` drawing level `level`, moved by `offset` away from the light, to
+    // the draw lists of the frame and to the keys of shadow view `view`.
+    mtd addShadowCaster(view: *ShadowView, item: DrawItem, pipeline: u32, level: u32, offset: f32, filters: bool)
+    {
+        let index = cast(u64, .drawItems.count)
+        .drawItems.add(item)
+        .drawPipelines.add(DrawPipelines{pipeline, PipelineCache.Missing, PipelineCache.Missing, level, 0, offset})
+        .shadowTriangles += (level == NoLevel ? .primitives[item.primitive].indexCount : .meshLevels[level].indexCount) / 3
+        let key = ((cast(u64, pipeline) & PipelineMask) << PipelineShift) |
+                  ((cast(u64, item.primitive) & PrimitiveMask) << PrimitiveShift) |
+                  index
+        if filters
+        {
+            view.filterKeys.add(key)
+            view.filtered = true
+        }
+        else
+        {
+            view.keys.add(key)
         }
     }
 

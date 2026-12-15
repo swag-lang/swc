@@ -469,3 +469,94 @@ func checkWatertight(cooked: *const CookedClusterDag, cut: [..] const u32, verti
                      fallback.failed == 0)
     }
 }
+
+// Returns the triangles the casters of every shadow view of the last frame drew from clusters of
+// `dag`, and adds the number of the other casters to `classic`.
+func shadowClusterTriangles(renderer: *const Renderer, dag: *const MeshClusterDag, classic: *u64)->u64
+{
+    var slots: HashTable!{u32, u32}
+    for cluster in dag.clusters where cluster.slot != NoLevel
+    {
+        slots.add(cluster.slot, 1)
+    }
+
+    var result = 0_u64
+    for view in renderer.shadows.views.toSlice()[0 until renderer.shadows.viewCount]
+    {
+        for key in view.keys
+        {
+            let level = renderer.drawPipelines[key & Renderer.DrawIndexMask].level
+            if level != NoLevel and slots.tryFind(level)
+            {
+                result += renderer.meshLevels[level].indexCount / 3
+            }
+            else
+            {
+                deref classic += 1
+            }
+        }
+    }
+
+    return result
+}
+
+// The casters of a dense primitive cut its hierarchy in texels of each shadow view, and stream the
+// pages that cut refines; from afar, they draw the cheaper classic level.
+#test
+{
+    var files     = documentFiles()
+    let directory = cookDirectory()
+    defer catch Directory.delete(directory, true)
+    let path  = writeWavesDocument(ref files, 144, 0.025)
+    var scene = expect Scene.load(path.toString(), {deferMeshBuffers: true})
+    scene.lights.add(Light{kind: .Directional, intensity: 3})
+    scene.nodes.add(Node{light: 0, rotation: Quaternion.fromAxisAngle({1, 0, 0}, -Math.ConstF32.Pi / 3)})
+    scene.roots.add(cast(u32, scene.nodes.count - 1))
+    var world: RenderWorld
+    world.extract(ref scene)
+
+    var device: RecordingDevice
+    let gpu:    IDevice = ref device
+    let target = expect gpu.createTarget({width: 64, height: 64})
+    defer gpu.destroyTarget(target)
+    var renderer = expect Renderer.create(gpu, {cook: {directory: directory, racyWindow: 0}})
+    renderer.settings.screenSpace.enabled = false
+    renderer.setMeshLevelFade(0)
+    expect renderer.upload(ref scene)
+
+    let near = pageTestCamera()
+    var far  = near
+    far.distance = 100
+    drawMeshesUntil(ref renderer, ref world, far, target, func(renderer: *Renderer)->bool => (unwrap renderer.meshStreaming).hasClusters)
+    let dag     = ref (unwrap renderer.meshStreaming).meshes[0].clusters
+    var classic = 0_u64
+    Swag.require(shadowClusterTriangles(ref renderer, dag, ref classic) == 0 and classic > 0, "a far caster cut its hierarchy")
+
+    // Close to the surface, the cascades cut the hierarchy, and their pages stay resident.
+    drawMeshesUntil(ref renderer, ref world, near, target, ref cameraDrawsPage)
+    expect renderer.render(ref world, near, target, {0, 0, 0, 1})
+    classic = 0
+    let clustered = shadowClusterTriangles(ref renderer, dag, ref classic)
+    let finest    = (unwrap renderer.meshStreaming).meshes[0].levels[0].indexCount / 3
+    Console.printf("close shadow casters: % triangles in % views, % from clusters\n", renderer.shadowTriangles, renderer.shadows.viewCount, clustered)
+    Swag.require(clustered > 0, "no caster cut the hierarchy")
+    Swag.require(renderer.shadowTriangles < finest * renderer.shadows.viewCount)
+
+    // The shadow views alone keep their pages: without them the plan releases the pages they refined.
+    var refined: Array!{bool}
+    for group in dag.groups
+    {
+        refined.add(group.resident)
+    }
+
+    renderer.setMeshShadowLevelError(1e6)
+    drawMeshesUntil(ref renderer, ref world, near, target, ref cameraDrawsPage)
+    var released = false
+    for group, number in dag.groups
+    {
+        Swag.require(not group.resident or refined[number], "a page loaded without a view refining it")
+        released = released or (refined[number] and not group.resident)
+    }
+
+    Swag.require(released, "the shadow views did not hold pages of their own")
+}

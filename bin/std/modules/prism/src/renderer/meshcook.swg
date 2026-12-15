@@ -82,7 +82,7 @@ impl MeshCook
             result.addNumber("regions", 3)
         }
 
-        result.addNumber("recipe", file.recipe.identity(0))
+        result.addNumber("recipe", file.decodeIdentity(0))
         result.addNumber("vertices", file.vertexCount)
         result.addNumber("indices", file.indexCount)
         result.addParameter("bounds", Swag.makeSlice(cast([*] const u8, ref file.bounds), #sizeof(Bounds)))

@@ -4514,11 +4514,12 @@ Entries after std.prism.008 describe the modern engine that the first slice must
 
 ### std.prism.068 — Match the decorated porcelain under diffuse transmission
 
-- Next: reconstruct the diffuse transmission lobe of the Khronos teacup in Cycles using the
-  alpha channel of each packed material texture. Check the printed flowers and the saucer
-  against this reference before tuning either the backlight or the occlusion.
-- Evidence: the default Blender import omits the extension. The mean RGB difference on the
-  object changes from 35.01 to 35.29 out of 255 when separating the two hemispheres. The
+- Next: compare rear probe visibility at the rim and the decorated wall across the three
+  teacup views. Check transitions between the two finest grids.
+- Evidence: `render-benchmark/reports/porcelain/report.html` reconstructs the missing Cycles
+  lobe with both packed alpha maps and approximate Fresnel. Reducing the rear visibility
+  offset lowered object RGB mean absolute error from 34.43 to 20.80 out of 255 in the
+  three-quarter view but left a bright rim and interior patches. The experiment was reverted. The
   controlled paper panels in `render-benchmark/reports/paper/report.html` use explicit Cycles
   translucent nodes. Unreal 5.9 reports that its importer ignores the extension.
 - Done when: both renderers use the same transmission maps and the remaining difference in

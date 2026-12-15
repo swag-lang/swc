@@ -652,3 +652,60 @@ func requireOcclusionFrame(actual, reference: *const Pixel.Image)
 
     Swag.require(stable > 64 and transitioning > 32)
 }
+
+// A disk proxy replaces a resident square, survives eviction and returns with
+// identical coverage. The detailed square remains visible during the first read.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    var files = documentFiles()
+    let path = Path.combine(files.directory, "square.hlod")
+    files.names.add("square.hlod")
+    var scene = texturedSquares(1, {})
+    scene.roots.clear()
+    scene.materials[0].setTexture(.BaseColor, {})
+    scene.materials[0].baseColor = {1, 0, 0, 1}
+    var leaves: [1] HlodCell
+    leaves[0].placements.add(StreamCellPlacement{0, Matrix4x4.createIdentity()})
+    let blocks = expect scene.buildHlodLevel(leaves, 128, ratio: 1, storagePath: path.toString())
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    let gpu: IDevice = device
+    let target = expect gpu.createTarget({width: 64, height: 64})
+    defer gpu.destroyTarget(target)
+    var renderer = expect Renderer.create(gpu, {streamOnUpload: false})
+    renderer.settings.screenSpace.enabled = false
+    renderer.settings.solarSky.enabled    = false
+    renderer.settings.toneMapper          = .Clamp
+    expect renderer.upload(ref scene)
+    var world: RenderWorld
+    world.extract(ref scene)
+    var cells = expect WorldStreaming.create(ref renderer, ref world)
+    expect cells.setGridOrigin({}, 128)
+    expect cells.prefetchHlod(1, ref leaves[0])
+    cells.setVisible(1, true)
+    var camera: OrbitCamera
+    camera.fit(squareBounds(0))
+    expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
+    let reference = expect gpu.readTarget(target)
+    Swag.require(reference.pixelColor(32, 32).r > reference.pixelColor(32, 32).b)
+    for 2
+    {
+        expect cells.prefetchHlod(0, ref blocks[0])
+        Swag.require(not cells.advanceDetail(0, [1], false, 0.125))
+        Swag.require(world.instanceCount() == 1)
+        drawViewUntil(ref renderer, ref world, camera, target, Swag.U64.Max, func(renderer: *Renderer)->bool => renderer.meshStreamingStats().resident == 1)
+        Swag.require(not cells.advanceDetail(0, [1], false, 0.125))
+        expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
+        let fading = expect gpu.readTarget(target)
+        Swag.require(fading.pixels.toSlice() == reference.pixels.toSlice())
+        Swag.require(cells.advanceDetail(0, [1], false, 0.125))
+        expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
+        let coarse = expect gpu.readTarget(target)
+        Swag.require(coarse.pixels.toSlice() == reference.pixels.toSlice())
+        Swag.require(cells.trySetDetail(0, [1], true))
+        cells.remove(0)
+        expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
+        Swag.require(renderer.meshStreamingStats().residentBytes == 0)
+    }
+}

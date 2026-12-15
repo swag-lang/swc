@@ -434,3 +434,75 @@ focused suites passed 53 Prism, 18 Pixel and 51 Assets tests.
   32.39 ms (90-run medians per version, three ABBA series). The updated
   assembly won 44 of 45 four-run comparisons, and full packing won 40.
   Every pack retained hash `7563025500078820168`.
+
+## Large individual resource parts
+
+- Copy single-resource parts of 1 MiB through the u32 allocation limit in
+  256 KiB runs. Batch copies retain resource-level parallelism. The test
+  compares complete packs at the threshold, including a nonzero starting
+  offset, an empty part and a partial final run.
+- For the eight classic wave levels, adding the resource took 1.31 versus
+  1.77 ms (80-run medians per version over four ABBA series, 39 of 40
+  four-run groups faster). With finish included, medians were 21.48 versus
+  21.92 ms and just 26 of 40 groups improved. The copy gain is clearer
+  than the total. All 160 isolated level packs hashed to
+  `17650928870676258203` (producer 42, key 7, resource "mesh", kind 1).
+
+## First pack per process through 63b2c07244
+
+- Compared the pack writer and mesh page code from `994d578b0e` with
+  the updated sources, holding all other production sources fixed.
+  Each native Linux Release process ran one wave mesh stress test.
+  The order was 12 updated, 24 baseline, 12 updated, 24 baseline and
+  24 updated. The stress test packs the pages separately from classic
+  levels, so it measures the first two packing changes above.
+- For 48 processes per version the page pack median fell from 49.21 to
+  34.96 ms (29%). The interquartile range narrowed from 43.12–92.60 ms
+  to 31.35–39.05 ms. Both 24-run comparisons showed the same direction.
+  The unchanged level and hierarchy stages also varied. The combined
+  median of the three stages was 589.88 versus 595.03 ms, too close
+  relative to the variation to establish an overall speedup.
+- All 96 runs retained level hash `11569696828371942464`, hierarchy hash
+  `4591214228383587171` and pack hash `7563025500078820168`. The final
+  focused run passed 54 Assets and 53 Prism tests.
+
+## Seam edges from incident triangles
+
+- Build adjacency before finding seams. Count neighbours per actual
+  attribute vertex using the existing ring buffers, then sort only the
+  edges held by one triangle. A grid test splits every interior row and
+  checks the ordered endpoints on both sides before reducing again.
+- On the waves with a 401-vertex split, seam detection took 0.24, 0.24
+  and 0.23 ms versus 1.50, 0.81 and 0.45 ms across three levels (20-run
+  medians each, ABBA order). With alternating copies on every strip, the
+  same stages took 11.85, 7.51 and 5.27 ms versus 27.19, 14.41 and 7.35
+  ms (six-run medians). All seam offset and endpoint hashes matched.
+  The ordinary wave mesh, hierarchy and page pack hashes also matched.
+
+## Direct vertex IDs for distinct positions
+
+- Record whether grouping found any coincident positions. For distinct
+  positions, specialize the collapse pass to use vertex IDs directly,
+  without checking for seams or looking up canonical IDs. A test adds
+  an unused coincident pair to force the general path on the same two
+  spheres. Serial and parallel reductions must agree on every candidate,
+  output triangle and error at two levels.
+- Compared against forcing the general path in the same executable, the
+  320,000-triangle wave cook took 253.08 versus 291.71 ms for eight classic
+  levels and 209.46 versus 221.32 ms for the hierarchy (16-run medians
+  per version, ABBA order). The two stages combined took 462.32 versus
+  513.03 ms and improved in all eight four-run groups. Both hashes matched
+  throughout. The unmodified stress runner also matched the pack hash.
+
+## Preparing triangles with distinct positions
+
+- Specialize the index filter, border counts and quadric accumulation
+  using the same position flag as reduction. Reserve the input index
+  count before filtering. A tetrahedron test checks invalid, degenerate
+  and incomplete triangles and a caller lock in both paths.
+- From grouped positions through initial quadrics, the wave mesh took
+  20.68 versus 24.21 ms. Keeping all positions but passing only the first
+  half and quarter of the triangles took 9.12 versus 10.65 ms and 5.05
+  versus 5.90 ms (12-run medians in ABBA order). The triangle, lock and
+  quadric fingerprints matched at all three sizes. The standard wave
+  test kept its classic, hierarchy and page pack fingerprints.

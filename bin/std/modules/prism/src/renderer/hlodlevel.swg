@@ -53,10 +53,15 @@ impl Scene
     // Each source primitive is decoded and simplified at most once per call, even
     // when its placements differ across blocks.
     //
+    // With a nonempty storagePath, writes a new regional file and appends only
+    // file-backed mesh descriptors. The destination must not exist. The index
+    // budget defaults to 64 MiB, excluding geometry. Reopen it with
+    // [[Prism.Scene.loadHlodLevel]] in a later session. File errors propagate.
+    //
     // Fails with BadParameterError for empty input, repeated or misaligned origins,
     // mixed levels, levels above 30 or an exhausted mesh index range. Geometry settings
     // and errors follow [[Prism.Scene.buildHlod]]. A failure leaves the scene unchanged.
-    mtd buildHlodLevel(cells: [..] const HlodCell, cellSize: u32, ratio: f32 = 0.25, maxError: f32 = Swag.F32.Max)->Array!{HlodCell} fail
+    mtd buildHlodLevel(cells: [..] const HlodCell, cellSize: u32, ratio: f32 = 0.25, maxError: f32 = Swag.F32.Max, storagePath: string = "", maxIndexBytes: u64 = 64 * 1024 * 1024)->Array!{HlodCell} fail
     {
         if not cells.count or not cellSize or cells[0].level > 30
         {
@@ -129,6 +134,13 @@ impl Scene
         }
 
         var generated = try build.finish(me, ratio, maxError)
+        if storagePath.count
+        {
+            try writeHlodLevel(storagePath, cellSize, me, parents.toSlice(), generated.toSlice(), maxIndexBytes)
+            generated.clear()
+            return try .loadHlodLevel(storagePath, cellSize, maxIndexBytes)
+        }
+
         for ref output in generated
         {
             .meshes.add(#move output.mesh)

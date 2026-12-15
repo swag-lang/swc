@@ -139,28 +139,49 @@ impl Writer
     {
         // Sections follow their kinds in increasing order, and resources the order they were
         // added within a section.
+        // A batch of mesh clusters is already in section order. Inspect
+        // the final kinds because replacing a resource can change its kind.
         var order: Array!{u32}
-        for index in .resources.count
+        var previous = 0_u32
+        var ordered = true
+        var partCount = 0_u64
+        var stringSize = 0_u64
+        for resource in .resources
         {
-            order.add(cast(u32, index))
+            ordered = ordered and previous <= resource.kind
+            previous = resource.kind
+            partCount += resource.parts.count
+            stringSize += resource.name.count + resource.descriptor.count
         }
 
-        let resources = ref .resources
-        order.sort(func|resources|(x, y: u32)->s32
+        if not ordered
         {
-            let a = (deref resources)[x].kind
-            let b = (deref resources)[y].kind
-            return a != b ? (a < b ? -1 : 1) : x <=> y
-        })
+            order.reserve(.resources.count)
+            for index in .resources.count
+            {
+                order.add(cast(u32, index))
+            }
+
+            let resources = ref .resources
+            order.sort(func|resources|(x, y: u32)->s32
+            {
+                let a = (deref resources)[x].kind
+                let b = (deref resources)[y].kind
+                return a != b ? (a < b ? -1 : 1) : x <=> y
+            })
+        }
 
         var sections: Array!{SectionEntry}
         var entries:  Array!{ResourceEntry}
         var parts:    Array!{Range}
         var inputs:   Array!{[..] const u8}
         var strings:  Array!{u8}
-        for index in order
+        entries.reserve(.resources.count)
+        parts.reserve(partCount)
+        strings.reserve(stringSize)
+        for index in .resources.count
         {
-            let resource = ref .resources[index]
+            let resource = ref .resources[ordered ? index : order[index]]
             if sections.isEmpty() or sections.backPtr().kind != resource.kind
             {
                 sections.add({kind: resource.kind, firstResource: cast(u32, entries.count)})

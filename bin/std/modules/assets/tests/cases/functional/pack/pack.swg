@@ -525,3 +525,28 @@ func parses(bytes: [..] const u8)->bool
         Swag.require(index.descriptor(resource) == name.toSlice())
     }
 }
+
+// Resource order follows final kinds, including after a replacement moves
+// a name to a different section. Equal kinds retain insertion order.
+#test
+{
+    var writer = Streaming.Pack.Writer.create(9, 17)
+    writer.add(TextureKind, "first", [])
+    writer.add(TextureKind, "second", [])
+    writer.add(BufferKind, "third", [])
+    let sorted = writer.finish()
+    let initial = expect Streaming.Pack.Index.parse(sorted.toSlice())
+    Swag.require(initial.resourceName(0) == "first" and initial.resourceName(1) == "second")
+    Swag.require(initial.resourceName(2) == "third")
+
+    writer.add(BufferKind, "first", [])
+    let changed = writer.finish()
+    let replaced = expect Streaming.Pack.Index.parse(changed.toSlice())
+    Swag.require(replaced.resourceCount() == 3 and replaced.sectionCount() == 2)
+    Swag.require(replaced.resourceName(0) == "second" and replaced.resourceKind(0) == TextureKind)
+    Swag.require(replaced.resourceName(1) == "first" and replaced.resourceKind(1) == BufferKind)
+    Swag.require(replaced.resourceName(2) == "third")
+
+    writer.add(TextureKind, "first", [])
+    Swag.require(writer.finish().toSlice() == sorted.toSlice())
+}

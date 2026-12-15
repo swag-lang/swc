@@ -630,3 +630,15 @@ passed with the new writer. The new test checks the empty pack and 1,025
 descriptors without payloads. It uses the serialized index size because
 Index.fileSize() currently returns just the header size for any pack with
 no chunks. That separate reader behavior is unchanged.
+
+## Preparing ordered pack resources
+
+Inspect the final section kinds, skip the index sort for ordered batches
+and reserve the part, resource and string tables from their actual sizes.
+Preparing the layout 2 wave resource tables took 101 versus 163.5 us
+before compression (native Release, 50 samples per variant, all 25 ABBA
+blocks faster). The combined strings, entries and ranges hash was
+7504020348734285581 throughout. The complete pack retained hash
+9267279334525373291. All 56 Assets tests passed with both versions,
+including replacement across sections and back. The 95 focused Prism
+tests passed with the updated writer.

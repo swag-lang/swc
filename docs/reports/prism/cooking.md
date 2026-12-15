@@ -90,3 +90,11 @@ pack reads and graphics pipeline creation are outside the measurement.
   The mip hash stayed identical. Both implementations passed the same
   odd-size tests for acceptance, a large isolated error in the vector
   or scalar tail, and excessive mean error.
+
+## Planar simplification
+
+- `simplifier.flat.swg` reduces a 400 × 400 grid from 320,000 to 80,000
+  triangles. When candidate keys are already sorted, the simplifier skips
+  the sort and its scratch buffer. Median reduction time over seven runs
+  fell from 125.24 to 110.89 ms. The 240,000 output indices retained hash
+  `5197364616499257773`. The curved waves case retained all three hashes.

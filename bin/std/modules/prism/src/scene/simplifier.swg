@@ -618,6 +618,12 @@ private impl MeshSimplifier
     // edge buffer, and the even pass count leaves the result in keys.
     mtd sortKeys()
     {
+        // On planar surfaces the errors often tie across the entire pass.
+        if Slice.isSorted(.keys.toSlice())
+        {
+            return
+        }
+
         if .keys.count < 1024
         {
             Slice.sort(.keys.toSlice())

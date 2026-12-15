@@ -192,8 +192,14 @@ let regions = try catalog.buildHlodLevel(blocks.toSlice(), 128,
 The builder replaces the output geometry with file descriptors before returning.
 It can use these descriptors as input to the next level. During disk export,
 the builder reads geometry from current cache packs one block at a time.
-Allow memory for the regional index and all newly generated blocks. Older
-packs without a primitive count also stay in memory for the job. If a cached
+As soon as a new block receives its last primitive, the builder publishes it
+to the cook cache and releases its geometry if a local pack is available.
+This trades a read per new block for lower peak memory on a cold export.
+
+Allow memory for the regional index and unfinished blocks. Several blocks can
+remain open together when they share multiple sources. New geometry stays in
+memory when local publication is disabled or fails. Older packs without a
+primitive count also stay in memory for the job. If a cached
 block disappears or fails verification during export, the builder retries once
 with all meshes in memory and repairs the cache when publishing is enabled.
 

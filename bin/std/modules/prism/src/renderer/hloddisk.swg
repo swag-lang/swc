@@ -1,6 +1,6 @@
 #global public
 
-using Core, Core.Math, Assets
+using Core, Core.Math
 
 // Fixed-width records. The index is followed by one contiguous byte range per
 // primitive. Mesh numbers are relative to the start of this level, never scene IDs.
@@ -204,8 +204,6 @@ internal func writeHlodLevel(path: string, cellSize: u32, scene: *const Scene, p
         }
     }
 
-    var files: Streaming.FileSource
-    var opened = false
     var stream = try File.openWrite(temporary)
     var parts: Array!{HlodPart}
     var bytes: Array!{u8}
@@ -221,13 +219,7 @@ internal func writeHlodLevel(path: string, cellSize: u32, scene: *const Scene, p
         var mesh: *const Mesh = ref output.mesh
         if output.partCount
         {
-            if not opened
-            {
-                files = Streaming.FileSource.create({threads: 1})
-                opened = true
-            }
-
-            restored = catch HlodCook.read(ref files, output.cachePath.toString(), output.key)
+            restored = catch HlodCook.read(output.cachePath.toString(), output.key)
             {
                 return false
             }

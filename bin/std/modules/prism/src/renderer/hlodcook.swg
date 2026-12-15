@@ -76,13 +76,17 @@ impl HlodCook
             let key = try sourceKey(cache, ref scene.meshes[batch.mesh])
             for ref instance in batch.instances
             {
+                if disk
+                {
+                    outputs[instance.group].remaining += scene.meshes[batch.mesh].primitives.count
+                }
+
                 let builder = ref builders[instance.group]
                 builder.addKey("source", key)
                 builder.add("transform", Swag.makeSlice(cast([*] const u8, ref instance.transform), #sizeof(Matrix4x4)))
             }
         }
 
-        var files = Streaming.FileSource.create({threads: 1})
         for ref output, index in outputs
         {
             output.key = builders[index].finish()
@@ -107,7 +111,7 @@ impl HlodCook
                 }
             }
 
-            var mesh = catch read(ref files, found.path.toString(), output.key)
+            var mesh = catch read(found.path.toString(), output.key)
             {
                 cache.remove(cooker(), output.key)
                 continue
@@ -118,22 +122,20 @@ impl HlodCook
         }
     }
 
-    private func checkedIndex(path: string, key: Cook.Key)->Streaming.Pack.Index fail
+    private func checkIndex(index: *const Streaming.Pack.Index, key: Cook.Key) fail
     {
-        let index = try Streaming.Pack.Index.load(path)
         let resource = index.find(Resource)
         if index.producer != cooker().producer() or index.key != key.value64() or
            resource == Streaming.Pack.NoResource or index.resourceKind(resource) != cast(u32, CookedSection.Hlod)
         {
             fail Errors.InvalidFormatError{"invalid HLOD cook pack"}
         }
-
-        return index
     }
 
     private func countParts(path: string, key: Cook.Key)->u64 fail
     {
-        let index = try checkedIndex(path, key)
+        let index = try Streaming.Pack.Index.load(path)
+        try checkIndex(ref index, key)
         let resource = index.find(Resource)
         let descriptor = index.descriptor(resource)
         var count: u64
@@ -145,12 +147,30 @@ impl HlodCook
         return count <= index.resourceSize(resource) / #sizeof(HlodPart) ? count : 0
     }
 
-    func read(files: *Streaming.FileSource, path: string, key: Cook.Key)->Mesh fail
+    private func readPayload(path: string, key: Cook.Key)->Array!{u8} fail
     {
-        let index = try checkedIndex(path, key)
+        // One pack holds exactly one block. Read it synchronously in one pass
+        // and use the normal pack reader for integrity checks and decompression.
+        var stream = try File.open(path, .Open, .Read, .Read | .Delete)
+        var pack: Array!{u8}
+        pack.resize(try stream.size())
+        if not try stream.readExactAt(0, pack.toSlice())
+        {
+            fail Errors.InvalidFormatError{"truncated HLOD cook pack"}
+        }
+
+        let index = try Streaming.Pack.Index.parse(pack.toSlice())
+        try checkIndex(ref index, key)
+        var files: Streaming.MemorySource
+        files.add(path, pack.toSlice())
         var source: Streaming.Pack.Source
-        source.open(index, path, files)
-        let payload = try source.readResource(Resource)
+        source.open(index, path, ref files)
+        return try source.readResource(Resource)
+    }
+
+    func read(path: string, key: Cook.Key)->Mesh fail
+    {
+        let payload = try readPayload(path, key)
         let bytes = payload.toSlice()
         var mesh: Mesh
         var offset: u64
@@ -185,6 +205,23 @@ impl HlodCook
         }
 
         return mesh
+    }
+
+    // A shared source can finish thousands of blocks. Release each completed
+    // mesh before processing the next instance. Cache writes are best effort,
+    // so retain owned geometry when there is no local pack to read back.
+    func publishBlock(cache: *Cook.Cache, output: *HlodOutput) fail
+    {
+        try publish(cache, output)
+        output.cached = true
+        let path = cache.localPath(cooker(), output.key)
+        if path.count and File.exists(path.toString())
+        {
+            output.cachePath = path
+            output.partCount = output.mesh.primitives.count
+            output.mesh = {}
+            output.others = {}
+        }
     }
 
     func publish(cache: *Cook.Cache, output: *const HlodOutput) fail

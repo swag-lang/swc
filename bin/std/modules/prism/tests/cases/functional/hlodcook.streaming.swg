@@ -178,3 +178,38 @@ using Core, Core.Math, Assets
     let entries = expect Directory.enumerateFiles(files.directory, ".tmp")
     Swag.require(entries.isEmpty())
 }
+
+// The last source can contribute several primitives and several placements.
+// A cold disk build must publish a complete block once and drop its geometry.
+#test
+{
+    let cache = cookDirectory()
+    defer catch Directory.delete(cache, true)
+    let options = CookOptions{directory: cache}
+    var stats: Cook.CacheStats
+    var scene = texturedSquares(3, {})
+    scene.meshes[1].primitives.add(scene.meshes[2].primitives[0])
+    let placements: [3] StreamCellPlacement = [
+        {0, Matrix4x4.createIdentity()},
+        {1, Matrix4x4.createTranslation({4, 0, 0})},
+        {1, Matrix4x4.createTranslation({8, 0, 0})}]
+    var build: HlodBuild
+    expect build.addGroup(scene.meshes.count, placements)
+    expect build.addGroup(scene.meshes.count, placements[0 until 1])
+    let owned = expect build.finish(ref scene, 1, Swag.F32.Max, {directory: cache, onDemand: false}, ref stats, disk: true)
+    Swag.require(stats.misses == 2 and not stats.published)
+    Swag.require(owned[0].mesh.primitives.count == 3 and owned[1].mesh.primitives.count == 1)
+
+    let cold = expect build.finish(ref scene, 1, Swag.F32.Max, options, ref stats, disk: true)
+    Swag.require(stats.misses == 2 and stats.published == 2 and not stats.localHits)
+    for ref block, index in cold
+    {
+        Swag.require(block.mesh.primitives.isEmpty() and block.partCount == owned[index].mesh.primitives.count)
+        Swag.require(File.exists(block.cachePath.toString()))
+    }
+
+    let warm = expect scene.buildHlod(placements, ratio: 1, cook: options, cookStats: ref stats)
+    Swag.require(stats.localHits == 1 and not stats.published)
+    Swag.require(warm.primitives.count == 3 and warm.primitives[2].indices.count == 12)
+    Swag.require(warm.primitives[2].positions[4].x == 7)
+}

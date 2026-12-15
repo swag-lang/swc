@@ -2,14 +2,18 @@
 
 using Core, Core.Math
 
-// Rejected reprojections restart their sample count; accepted history saturates, and its blend
-// keeps the configured steady-state weight as a floor.
+// Rejected reprojections restart their sample count; accepted history saturates, a clipped one
+// keeps the share of its samples the clipping left, and its blend keeps the configured
+// steady-state weight as a floor.
 #test
 {
     Swag.require(temporalHistoryLength(20, false) == 1)
     Swag.require(temporalHistoryLength(1, true) == 2)
     Swag.require(temporalHistoryLength(31, true) == 32)
     Swag.require(temporalHistoryLength(32, true) == 32)
+    Swag.require(temporalHistoryLength(20, true, 4) == 6)
+    Swag.require(temporalHistoryLength(20, true, 4, 0.5) == 13.5)
+    Swag.require(temporalHistoryLength(20, true, 0.5) == 21)
     Swag.require(temporalHistoryBlend(0.1, 1, 1) == 1)
     Swag.require(temporalHistoryBlend(0.1, 4, 1) == 0.25)
     Swag.require(temporalHistoryBlend(0.1, 4, 0.5) == 0.5)

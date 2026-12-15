@@ -29,6 +29,12 @@ enum ScreenSpaceDebugView
 // Ground-truth ambient occlusion: how much of the hemisphere of each visible surface point the
 // nearby geometry hides, and the mean direction of what it leaves open.
 //
+// It is measured by a horizon search in the depth of the frame, or, with `traced`, by rays through
+// the traced scene, which also find occluders the screen does not show. The traced rays run in
+// frames that trace the scene for another pass (traced reflections, the probe volume or emissive
+// lighting); other frames keep the horizon search. Both share the temporal denoiser of the
+// screen-space signals.
+//
 // It darkens the indirect diffuse light, with the light that bounces in the occluded crevices
 // added back from the surface's color, and it occludes the indirect specular light by the cone
 // left open around the bent normal.
@@ -42,7 +48,9 @@ struct AmbientOcclusionSettings
         falloff:    f32  = 0.6      // Part of the radius over which occluders fade out, from 0 to 1.
         slices:     u32  = 2        // Directions searched per pixel and frame.
         steps:      u32  = 6        // Depth samples per side of each direction.
-        power:      f32  = 1        // Exponent of the visibility: above one darkens, one leaves it as measured.
+        power:      f32  = 1        // Exponent of the horizon search's visibility: above one darkens, one leaves it as measured.
+        traced:     bool            // Whether rays through the traced scene replace the horizon search, in frames that trace the scene.
+        rays:       u32  = 2        // Rays per pixel and frame of the traced occlusion, from 1 to 255.
     }
 }
 

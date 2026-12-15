@@ -11,9 +11,6 @@ enum CommandKind
     SetPipeline
     SetVertexBuffer
     SetIndexBuffer
-    SetUniforms
-    SetTexture
-    SetTargetTexture
     Draw
     DrawIndexed
     BeginTexturePass
@@ -52,7 +49,6 @@ struct Command
     dataSize:       u64
     clearColor:     Vector4
     clearDepth:     f32
-    sampler:        SamplerHandle
     level:          u32
     face:           u32
     keep:           bool     // Whether a pass keeps the content of its target instead of clearing it, or a build updates its structure.
@@ -77,12 +73,12 @@ struct Command
 //
 // Draws happen between [[Prism.CommandList.beginPass]], or [[Prism.CommandList.beginTexturePass]],
 // and [[Prism.CommandList.endPass]]; dispatches, copies and acceleration structure builds happen
-// outside passes. Uniform data and
-// push constants are copied when recorded, so the source may change afterwards. A list can be
-// submitted several times and recorded again after [[Prism.CommandList.clear]].
+// outside passes. Push constants are copied when recorded, so the source may change afterwards.
+// A list can be submitted several times and recorded again after [[Prism.CommandList.clear]].
 //
 // A list is tracked unless [[Prism.CommandList.declareExplicit]] was called: the device then moves
-// the resources the commands use into the states they need. An explicit list moves them itself
+// the resources the commands name into the states they need; what shaders read through the tables
+// must already be in a state they read, as a texture at rest is. An explicit list moves them itself
 // with [[Prism.CommandList.barrier]], and the device inserts nothing; see [[Prism.ResourceState]].
 //
 // One pass can span several consecutive explicit lists of one submission, so that parallel jobs
@@ -97,7 +93,7 @@ struct Command
 struct CommandList
 {
     commands:    Array!{Command}
-    data:        Array!{u8}
+    data:        Array!{u8}              // Push constants of the `SetPushConstants` commands, which give their range.
     barrierData: Array!{Barrier}         // Barriers of the `Barrier` commands, which give their range.
     viewData:    Array!{TextureView}     // Color images of the texture passes that draw into several, which give their range.
     explicit:    bool                    // Whether the recorder states every barrier.
@@ -111,8 +107,8 @@ struct CommandList
 
 impl CommandList
 {
-    // Byte alignment of each uniform block in `data`, the largest offset alignment drivers ask for.
-    internal const UniformAlignment = 256_u64
+    // Byte alignment of the push constants in `data`: that of a `vec4`, so readers copy them whole.
+    internal const PushAlignment = 16_u64
 
     // Forgets every recorded command.
     mtd clear()
@@ -239,15 +235,6 @@ impl CommandList
         .commands.add(Command{kind: .SetIndexBuffer, buffer: buffer, indexFormat: format, offset: offset})
     }
 
-    // Copies `value` into uniform block `binding` of following draws.
-    //
-    // `T` must follow the std140 layout of the shader block.
-    mtd setUniforms!{T}(binding: u32, value: T)
-    {
-        let dataOffset = .copyData(cast(*const u8, ref value), #sizeof(T))
-        .commands.add(Command{kind: .SetUniforms, slot: binding, dataOffset: dataOffset, dataSize: #sizeof(T)})
-    }
-
     // Copies `value` into the push constants of following draws and dispatches.
     //
     // `T` is at most the `pushConstantBytes` of the pipeline, and follows the std430 layout of the
@@ -256,24 +243,6 @@ impl CommandList
     {
         let dataOffset = .copyData(cast(*const u8, ref value), #sizeof(T))
         .commands.add(Command{kind: .SetPushConstants, dataOffset: dataOffset, dataSize: #sizeof(T)})
-    }
-
-    // Binds `texture` to texture unit `unit` of following draws, read through `sampler`.
-    //
-    // The zero sampler reads the texture with its default state: trilinear filtering when it has
-    // mip levels, repeat wrapping for a 2D texture and clamping for a cube.
-    mtd setTexture(unit: u32, texture: TextureHandle, sampler: SamplerHandle = {})
-    {
-        .commands.add(Command{kind: .SetTexture, slot: unit, texture: texture, sampler: sampler})
-    }
-
-    // Binds the color image of `target` to texture unit `unit` of following draws.
-    //
-    // `target` must be sampled and must not be the target of the current pass. Its texels are
-    // read with `texelFetch` or sampled with linear filtering, clamped at the edges, without mips.
-    mtd setTexture(unit: u32, target: TargetHandle)
-    {
-        .commands.add(Command{kind: .SetTargetTexture, slot: unit, target: target})
     }
 
     // Draws `vertexCount` vertices as triangles, starting at vertex `first`.
@@ -471,10 +440,10 @@ impl CommandList
 
 private impl CommandList
 {
-    // Copies `size` bytes into `data` at the next uniform alignment, and returns their offset.
+    // Copies `size` bytes into `data` at the next push constant alignment, and returns their offset.
     mtd copyData(source: *const u8, size: u64)->u64
     {
-        let dataOffset = (.data.count + UniformAlignment - 1) & ~(UniformAlignment - 1)
+        let dataOffset = (.data.count + PushAlignment - 1) & ~(PushAlignment - 1)
         .data.resize(dataOffset + size)
         Memory.copy(.data.storage() + dataOffset, source, size)
         return dataOffset

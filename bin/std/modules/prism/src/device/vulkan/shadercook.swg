@@ -15,8 +15,6 @@ struct VulkanVariantFormat
 struct VulkanPipelineState
 {
     attributes:      Array!{VertexAttribute}
-    uniformBlocks:   Array!{String}
-    samplers:        Array!{String}
     cullMode:        CullMode
     frontFace:       FrontFace
     depthTest:       bool
@@ -198,8 +196,6 @@ impl VulkanPipelineState
     mtd const matches(other: *const VulkanPipelineState)->bool
     {
         if .attributes.count != other.attributes.count or
-           .uniformBlocks.count != other.uniformBlocks.count or
-           .samplers.count != other.samplers.count or
            .variants.count != other.variants.count
         {
             return false
@@ -230,16 +226,6 @@ impl VulkanPipelineState
             {
                 return false
             }
-        }
-
-        for index in .uniformBlocks.count where .uniformBlocks[index] != other.uniformBlocks[index]
-        {
-            return false
-        }
-
-        for index in .samplers.count where .samplers[index] != other.samplers[index]
-        {
-            return false
         }
 
         for index in .variants.count
@@ -386,12 +372,7 @@ impl VulkanDevice
 
         var result: #returntype
         defer #fail .destroyPipelineNow(ref result)
-        try checkBindings(stages, ref result.legacy)
-        if result.legacy.count
-        {
-            fail Errors.BadParameterError{"a compute pipeline reads only push constants and the tables"}
-        }
-
+        try checkBindings(stages)
         result.layout  = .bindless.layout
         result.compute = true
         result.vertex  = try .createModule(words.toSlice())
@@ -518,16 +499,6 @@ impl VulkanDevice
     {
         var result: #returntype
         result.attributes.add(desc.attributes)
-        for name in desc.uniformBlocks
-        {
-            result.uniformBlocks.add(name)
-        }
-
-        for name in desc.samplers
-        {
-            result.samplers.add(name)
-        }
-
         with ref result
         {
             .cullMode        = desc.cullMode
@@ -575,19 +546,7 @@ impl VulkanDevice
     // while the device thread records and submits.
     mtd buildPipeline(state: *const VulkanPipelineState, vertex, fragment: *Array!{u32})->VulkanPipeline fail
     {
-        // Blocks and samplers get the bindings of their position in the description, in set one;
-        // fragment inputs take the locations of the vertex outputs of the same name.
-        var bindings: Array!{Vulkan.Shader.BindingAssignment}
-        for name, index in state.uniformBlocks
-        {
-            bindings.add(Vulkan.Shader.BindingAssignment{deref name, 1, cast(u32, index)})
-        }
-
-        for name, unit in state.samplers
-        {
-            bindings.add(Vulkan.Shader.BindingAssignment{deref name, 1, VulkanLegacyUnitBinding + cast(u32, unit)})
-        }
-
+        // Fragment inputs take the locations of the vertex outputs of the same name.
         let vertexOutputs = try Vulkan.Shader.Reflection.parse(vertex.toSlice())
         var locations: Array!{Vulkan.Shader.LocationAssignment}
         for output in vertexOutputs.outputs
@@ -595,15 +554,13 @@ impl VulkanDevice
             locations.add(Vulkan.Shader.LocationAssignment{output.name, output.location})
         }
 
-        try Vulkan.Shader.Remap{bindings: bindings.toSlice()}.apply(vertex.toSlice())
-        try Vulkan.Shader.Remap{bindings: bindings.toSlice(), inputs: locations.toSlice()}.apply(fragment.toSlice())
+        try Vulkan.Shader.Remap{inputs: locations.toSlice()}.apply(fragment.toSlice())
         let stages: [2] Vulkan.Shader.Reflection = [try Vulkan.Shader.Reflection.parse(vertex.toSlice()), try Vulkan.Shader.Reflection.parse(fragment.toSlice())]
 
         var result: #returntype
         defer #fail .destroyPipelineNow(ref result)
-        try checkBindings(stages, ref result.legacy)
+        try checkBindings(stages)
         result.layout = .bindless.layout
-        try .createLayout(ref result)
         result.vertex   = try .createModule(vertex.toSlice())
         result.fragment = try .createModule(fragment.toSlice())
         with ref result
@@ -794,13 +751,7 @@ impl VulkanDevice
     mtd discardPipeline(owned: *VulkanPipeline)
     {
         var garbage: VulkanGarbage
-        garbage.modules   = [owned.vertex, owned.fragment]
-        garbage.setLayout = owned.legacyLayout
-        if owned.layout != .bindless.layout
-        {
-            garbage.layout = owned.layout
-        }
-
+        garbage.modules = [owned.vertex, owned.fragment]
         if owned.pipeline != cast(VkPipeline, 0)
         {
             garbage.pipelines.add(owned.pipeline)

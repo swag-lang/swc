@@ -2,7 +2,7 @@
 
 using Core, Vulkan
 
-// Size of the host-visible chunks that stage uploads and the uniforms of legacy draws.
+// Size of the host-visible chunks that stage uploads and readbacks.
 const VulkanChunkSize = 4_u64 * 1024 * 1024
 
 // A piece of host-visible memory handed out for one submission.
@@ -159,18 +159,6 @@ struct VulkanStructure
     live:              bool
 }
 
-// A binding of the legacy descriptor set of a pipeline: a uniform block or a sampler.
-//
-// A uniform block is dynamic when the device allows it: its descriptor names the buffer and the
-// size of the block, and each draw gives its offset when it binds the set.
-struct VulkanLegacyBinding
-{
-    binding:   u32
-    uniform:   bool
-    dimension: Vulkan.Shader.ImageDimension
-    dynamic:   bool
-}
-
 // A graphics pipeline compiled for the formats of one kind of pass.
 struct VulkanVariant
 {
@@ -226,10 +214,7 @@ struct VulkanPipeline
     compute:         bool
     vertex:          VkShaderModule
     fragment:        VkShaderModule
-    layout:          VkPipelineLayout
-    legacyLayout:    VkDescriptorSetLayout           // Set one, of uniform blocks and samplers; none when unused.
-    legacy:          Array!{VulkanLegacyBinding}     // By binding.
-    dynamicCount:    u32                             // Dynamic uniform blocks of `legacy`.
+    layout:          VkPipelineLayout                // The layout every pipeline shares; none until the pipeline is built.
     pipeline:        VkPipeline                      // The compute pipeline.
     variants:        Array!{VulkanVariant}
     attributes:      Array!{VertexAttribute}
@@ -254,8 +239,7 @@ struct VulkanQueryPool
     queue:      u32     // Queue index of a pipeline statistics pool.
 }
 
-// A host-visible buffer handed out in pieces: staging for uploads, uniforms of legacy draws, and
-// readbacks.
+// A host-visible buffer handed out in pieces: staging for uploads and readbacks.
 struct VulkanChunk
 {
     buffer:     VkBuffer
@@ -263,15 +247,6 @@ struct VulkanChunk
     size:       u64
     used:       u64
     active:     bool     // Whether the next submission uses it.
-    retirement: VulkanRetirement
-}
-
-// A pool of the transient descriptor sets of legacy draws.
-struct VulkanDescriptorPool
-{
-    pool:       VkDescriptorPool
-    active:     bool
-    full:       bool
     retirement: VulkanRetirement
 }
 
@@ -288,8 +263,6 @@ struct VulkanGarbage
     sampler:      VkSampler
     pipelines:    Array!{VkPipeline}
     modules:      [2] VkShaderModule
-    layout:       VkPipelineLayout
-    setLayout:    VkDescriptorSetLayout
     queryPool:    VkQueryPool
     tableKind:    u32     // One more than the table of a released descriptor index.
     tableIndex:   u32
@@ -536,15 +509,10 @@ impl VulkanDevice
         return ref .pipelines[handle.id - 1]
     }
 
-    // Returns the sampler of `handle`, or the default sampler of a texture for the zero handle.
-    mtd sampler(handle: SamplerHandle, cube: bool)->VkSampler fail
+    // Returns the sampler of `handle`.
+    mtd sampler(handle: SamplerHandle)->VkSampler fail
     {
-        if not handle.id
-        {
-            return cube ? .clampSampler : .repeatSampler
-        }
-
-        if handle.id > .samplers.count or .samplers[handle.id - 1] == cast(VkSampler, 0)
+        if not handle.id or handle.id > .samplers.count or .samplers[handle.id - 1] == cast(VkSampler, 0)
         {
             fail Errors.BadParameterError{"the sampler handle names no sampler of this device"}
         }
@@ -773,12 +741,6 @@ impl VulkanDevice
         {
             chunk.used = 0
         }
-
-        for ref pool in .descriptorPools where not pool.active and pool.full and .isRetired(pool.retirement, false)
-        {
-            discard .vkd.vkResetDescriptorPool(.device, pool.pool, cast(VkDescriptorPoolResetFlags, 0))
-            pool.full = false
-        }
     }
 
     mtd destroyGarbage(garbage: *VulkanGarbage)
@@ -815,8 +777,6 @@ impl VulkanDevice
 
         .vkd.vkDestroyBuffer(.device, garbage.buffer, null)
         .vkd.vkDestroySampler(.device, garbage.sampler, null)
-        .vkd.vkDestroyPipelineLayout(.device, garbage.layout, null)
-        .vkd.vkDestroyDescriptorSetLayout(.device, garbage.setLayout, null)
         .vkd.vkDestroyQueryPool(.device, garbage.queryPool, null)
         for allocation in garbage.allocations where not allocation.placed
         {
@@ -1051,13 +1011,6 @@ impl VulkanDevice
         {
             chunk.active     = false
             chunk.retirement = retirement
-        }
-
-        for ref pool in .descriptorPools where pool.active
-        {
-            pool.active     = false
-            pool.full       = true
-            pool.retirement = retirement
         }
 
         return queue.submitted

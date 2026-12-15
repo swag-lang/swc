@@ -92,7 +92,7 @@ const VulkanProbeVertex   = "void main() { gl_Position = prismProbeRead(); }\n"
 const VulkanProbeFragment = "layout(location = 0) out vec4 prismProbeColor;\nvoid main() { prismProbeColor = prismProbeRead(); }\n"
 const VulkanProbeCompute  = "layout(local_size_x = 1) in;\nvoid main() { prismBuffer(prismProbeBuffers, 0).prismProbeWords[1] = uint(prismProbeRead().x); }\n"
 
-// Bytes of the null buffer behind table index zero and unbound legacy uniform blocks.
+// Bytes of the null buffer behind index zero of the buffer table.
 const VulkanNullBufferSize = 65536_u64
 
 // A buffer and its memory, before it becomes a resource.
@@ -198,114 +198,42 @@ impl VulkanDevice
         return #move cooked.words
     }
 
-    // Checks that the resources of every stage are the tables or listed legacy bindings, and
-    // collects the legacy ones once.
+    // Checks that the resources of every stage are the tables and that the push constants fit.
     //
     // The stages are read one by one, and not merged: the texture shapes alias one binding, so a
     // stage that indexes one shape declares a runtime array where the unused shape keeps the one
     // element glslang gives an unsized array, which [[Vulkan.Shader.Layout.merge]] refuses.
-    func checkBindings(stages: [..] const Vulkan.Shader.Reflection, legacy: *Array!{VulkanLegacyBinding}) fail
+    func checkBindings(stages: [..] const Vulkan.Shader.Reflection) fail
     {
         for index in stages.count
         {
-            try checkStage(ref stages[index], legacy)
+            try checkStage(ref stages[index])
         }
     }
 
-    // Checks the resources of one stage, and adds its legacy bindings.
-    func checkStage(stage: *const Vulkan.Shader.Reflection, legacy: *Array!{VulkanLegacyBinding}) fail
+    // Checks the resources of one stage.
+    func checkStage(stage: *const Vulkan.Shader.Reflection) fail
     {
         if stage.pushConstants.size and stage.pushConstants.offset + stage.pushConstants.size > MaxPushConstantBytes
         {
             fail Errors.BadParameterError{"the push constants of the pipeline exceed 128 bytes"}
         }
 
+        // An unused table keeps the one element glslang gives an unsized array.
         for binding in stage.bindings
         {
-            var known = false
-            if binding.set == 0
-            {
-                // An unused table keeps the one element glslang gives an unsized array.
-                known = binding.count <= 1 and
+            let known = binding.set == 0 and
+                        binding.count <= 1 and
                         ((binding.binding == 0 and binding.kind == .SampledImage) or
                          (binding.binding == 1 and binding.kind == .Sampler) or
                          (binding.binding == 2 and binding.kind == .StorageBuffer) or
                          (binding.binding == 3 and binding.kind == .StorageImage) or
                          (binding.binding == 4 and binding.kind == .AccelerationStructure))
-            }
-            else if binding.set == 1 and binding.count == 1
-            {
-                let uniform = binding.binding < VulkanLegacyUnitBinding
-                known = uniform ? binding.kind == .UniformBuffer : binding.kind == .CombinedImageSampler
-                var seen = false
-                for existing in deref legacy where existing.binding == binding.binding
-                {
-                    seen = true
-                }
-
-                if known and not seen
-                {
-                    legacy.add(VulkanLegacyBinding{binding.binding, uniform, uniform ? .None : binding.dimension})
-                }
-            }
-
             if not known
             {
-                fail Errors.BadParameterError{Errors.mkString(Format.toString("the shader resource '%' (set %, binding %, % of %) is neither a Prism table nor a uniform block or sampler of the pipeline description", binding.name, binding.set, binding.binding, binding.kind, binding.count))}
+                fail Errors.BadParameterError{Errors.mkString(Format.toString("the shader resource '%' (set %, binding %, % of %) is not a Prism table: shaders read push constants and the tables only", binding.name, binding.set, binding.binding, binding.kind, binding.count))}
             }
         }
-    }
-
-    // Creates the layout of a pipeline: the tables, its legacy set when it has one, and the push
-    // constants.
-    mtd createLayout(pipeline: *VulkanPipeline) fail
-    {
-        if not pipeline.legacy.count
-        {
-            return
-        }
-
-        // Dynamic offsets follow the order of the bindings: uniform blocks are dynamic, in binding
-        // order, as far as the device allows, so a draw that changes only uniform data rebinds the
-        // set with other offsets instead of writing a new one.
-        pipeline.legacy.sort(func(a, b: VulkanLegacyBinding)->s32 => cast(s32, a.binding) - cast(s32, b.binding))
-        var dynamicCount = 0_u32
-        for ref binding in pipeline.legacy where binding.uniform and dynamicCount < .limits.maxDescriptorSetUniformBuffersDynamic
-        {
-            binding.dynamic = true
-            dynamicCount    += 1
-        }
-
-        pipeline.dynamicCount = dynamicCount
-
-        var bindings: Array!{VkDescriptorSetLayoutBinding}
-        for binding in pipeline.legacy
-        {
-            with var item: VkDescriptorSetLayoutBinding
-            {
-                .binding         = binding.binding
-                .descriptorType  = binding.dynamic ? .VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC : binding.uniform ? .VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER : .VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER
-                .descriptorCount = 1
-                .stageFlags      = .VK_SHADER_STAGE_ALL_GRAPHICS
-            }
-
-            bindings.add(item)
-        }
-
-        var setInfo = VkDescriptorSetLayoutCreateInfo{bindingCount: cast(u32, bindings.count), pBindings: bindings.buffer}
-        try check(.vkd.vkCreateDescriptorSetLayout(.device, ref setInfo, null, ref pipeline.legacyLayout), "vkCreateDescriptorSetLayout")
-
-        let setLayouts: [2] VkDescriptorSetLayout = [.bindless.setLayouts[0], pipeline.legacyLayout]
-        var range = VkPushConstantRange{stageFlags: .pushStages, offset: 0, size: MaxPushConstantBytes}
-        with var info:  VkPipelineLayoutCreateInfo
-        {
-            .setLayoutCount         = 2
-            .pSetLayouts            = setLayouts.buffer
-            .pushConstantRangeCount = 1
-            .pPushConstantRanges    = ref range
-        }
-
-        try check(.vkd.vkCreatePipelineLayout(.device, ref info, null, ref pipeline.layout), "vkCreatePipelineLayout")
     }
 
     // Creates a shader module from SPIR-V words.
@@ -588,8 +516,7 @@ impl VulkanDevice
         try check(.vkd.vkAllocateDescriptorSets(.device, ref info, ref .bindlessSet), "vkAllocateDescriptorSets")
     }
 
-    // Creates the null resources behind index zero of the tables and unbound legacy bindings, and
-    // the default samplers.
+    // Creates the null resources behind index zero of the tables.
     mtd createDefaults() fail
     {
         with var imageInfo: VkImageCreateInfo
@@ -606,28 +533,15 @@ impl VulkanDevice
             .initialLayout = .VK_IMAGE_LAYOUT_UNDEFINED
         }
 
-        .null2D               = try .createImage(imageInfo, .VK_IMAGE_VIEW_TYPE_2D, .VK_IMAGE_ASPECT_COLOR_BIT)
-        imageInfo.arrayLayers = 6
-        imageInfo.flags       = .VK_IMAGE_CREATE_CUBE_COMPATIBLE_BIT
-        .nullCube             = try .createImage(imageInfo, .VK_IMAGE_VIEW_TYPE_CUBE, .VK_IMAGE_ASPECT_COLOR_BIT)
+        .null2D = try .createImage(imageInfo, .VK_IMAGE_VIEW_TYPE_2D, .VK_IMAGE_ASPECT_COLOR_BIT)
 
-        // Null textures read opaque black.
+        // The null texture reads opaque black.
         let black: [4] u8 = [0, 0, 0, 255]
         try .settleImage(ref .null2D, .CopyDest)
         try .stageImage(ref .null2D, 0, 0, black)
         try .settleImage(ref .null2D, .ShaderRead)
-        try .settleImage(ref .nullCube, .CopyDest)
-        for face in 6
-        {
-            try .stageImage(ref .nullCube, 0, cast(u32, face), black)
-        }
 
-        try .settleImage(ref .nullCube, .ShaderRead)
-
-        .nullRange = Math.min(VulkanNullBufferSize, cast(u64, .limits.maxUniformBufferRange))
-        let usage = VkBufferUsageFlagBits.VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT |
-                    .VK_BUFFER_USAGE_STORAGE_BUFFER_BIT |
-                    .VK_BUFFER_USAGE_TRANSFER_DST_BIT
+        let usage = VkBufferUsageFlagBits.VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | .VK_BUFFER_USAGE_TRANSFER_DST_BIT
         let zeros = try .createRawBuffer(VulkanNullBufferSize, usage, .Device)
         .nullBuffer     = zeros.buffer
         .nullAllocation = zeros.allocation
@@ -645,7 +559,6 @@ impl VulkanDevice
         .vkd.vkCmdPipelineBarrier2(commands, ref dependency)
 
         .repeatSampler = try .createVkSampler({})
-        .clampSampler  = try .createVkSampler({addressU: .ClampToEdge, addressV: .ClampToEdge, addressW: .ClampToEdge})
 
         for table in DescriptorTableCount
         {

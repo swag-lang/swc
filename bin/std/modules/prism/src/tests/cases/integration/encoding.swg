@@ -96,7 +96,7 @@ impl CellResources
 
 // Draws that share a pipeline, buffers and a texture, and differ only by their push constants,
 // record one bind of each and only a push per draw, even when the list repeats the shared state
-// before every draw. No descriptor set is written or bound: the texture comes from the tables.
+// before every draw: the texture comes from the tables, bound once per command buffer.
 #[Swag.TestTag("integration.renderer.vulkan")]
 #test
 {
@@ -132,8 +132,6 @@ impl CellResources
     Swag.require(after.vertexBufferBinds - before.vertexBufferBinds == 1)
     Swag.require(after.indexBufferBinds - before.indexBufferBinds == 1)
     Swag.require(after.pushConstantWrites - before.pushConstantWrites == Cells)
-    Swag.require(after.setWrites == before.setWrites)
-    Swag.require(after.setBinds == before.setBinds)
 
     // Every cell is drawn, at the offset of its own draw.
     let image = expect gpu.readTarget(target)
@@ -204,8 +202,6 @@ func steadyFrame(device: *Prism.VulkanDevice, scene: *const Prism.Scene)->Prism.
     result.pipelineBinds      = after.pipelineBinds - before.pipelineBinds
     result.vertexBufferBinds  = after.vertexBufferBinds - before.vertexBufferBinds
     result.indexBufferBinds   = after.indexBufferBinds - before.indexBufferBinds
-    result.setBinds           = after.setBinds - before.setBinds
-    result.setWrites          = after.setWrites - before.setWrites
     result.pushConstantWrites = after.pushConstantWrites - before.pushConstantWrites
     result.parallelLists      = after.parallelLists - before.parallelLists
     result.stateMismatches    = after.stateMismatches - before.stateMismatches
@@ -214,8 +210,8 @@ func steadyFrame(device: *Prism.VulkanDevice, scene: *const Prism.Scene)->Prism.
 
 // A frame of four times as many instances of one material and one mesh records the same
 // commands: each pass draws the instances of the mesh in one instanced call, which reads their
-// transforms through the frame's draw slots and the bindless tables. No descriptor set is
-// written or bound, and no pipeline or buffer is bound again.
+// transforms through the frame's draw slots and the bindless tables. No pipeline or buffer is
+// bound again.
 #[Swag.TestTag("integration.renderer.vulkan")]
 #test
 {
@@ -227,11 +223,9 @@ func steadyFrame(device: *Prism.VulkanDevice, scene: *const Prism.Scene)->Prism.
     let large = steadyFrame(device, cubeGrid(Few * 4))
     Swag.require(small.draws >= 2 and small.draws < Few)
     Swag.require(large.draws == small.draws)
-    Swag.require(large.setWrites == small.setWrites)
     Swag.require(large.pipelineBinds == small.pipelineBinds)
     Swag.require(large.vertexBufferBinds == small.vertexBufferBinds)
     Swag.require(large.indexBufferBinds == small.indexBufferBinds)
-    Swag.require(large.setBinds == small.setBinds)
     Swag.require(large.pushConstantWrites == small.pushConstantWrites)
 
     Swag.require(small.stateMismatches == 0 and large.stateMismatches == 0)
@@ -251,7 +245,7 @@ func steadyFrame(device: *Prism.VulkanDevice, scene: *const Prism.Scene)->Prism.
     device.parallelCommands = 0
     let jobs = steadyFrame(device, scene)
     Swag.require(jobs.parallelLists > 1 and jobs.stateMismatches == 0)
-    Swag.require(jobs.draws == serial.draws and jobs.setWrites == serial.setWrites)
+    Swag.require(jobs.draws == serial.draws)
     Swag.require(jobs.pushConstantWrites == serial.pushConstantWrites)
 }
 

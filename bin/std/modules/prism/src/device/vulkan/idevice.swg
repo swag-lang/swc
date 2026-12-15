@@ -462,11 +462,6 @@ impl IDevice for VulkanDevice
             fail Errors.BadParameterError{"vertex buffer slots must be below 8"}
         }
 
-        if desc.uniformBlocks.count > VulkanLegacyBlocks or desc.samplers.count > VulkanLegacyUnits
-        {
-            fail Errors.BadParameterError{"a pipeline binds at most 32 uniform blocks and 32 samplers"}
-        }
-
         var state          = try .pipelineState(desc)
         let vertexText     = try .stageText(desc.shaders.glslVertex)
         let fragmentText   = try .stageText(desc.shaders.glslFragment)
@@ -675,7 +670,7 @@ impl IDevice for VulkanDevice
             fail Errors.BadParameterError{"a sampler descriptor names no sampler"}
         }
 
-        let owned = try .sampler(sampler, false)
+        let owned = try .sampler(sampler)
         let index = try .takeIndex(.Sampler)
         .writeSampler(index, owned)
         return {.Sampler, index}
@@ -1151,13 +1146,6 @@ internal impl VulkanDevice
         {
             .vkd.vkDestroyPipeline(.device, variant.pipeline, null)
         }
-
-        if pipeline.layout != .bindless.layout
-        {
-            .vkd.vkDestroyPipelineLayout(.device, pipeline.layout, null)
-        }
-
-        .vkd.vkDestroyDescriptorSetLayout(.device, pipeline.legacyLayout, null)
     }
 }
 

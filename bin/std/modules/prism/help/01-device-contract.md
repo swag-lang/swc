@@ -55,8 +55,9 @@ in `CopyDest`.
 
 A list declared explicit with [[Prism.CommandList.declareExplicit]] moves its resources with
 [[Prism.CommandList.barrier]], and the device inserts nothing. Any other list is tracked: the
-device moves its resources from its own record of their states. Tracked lists are the adapter
-that keeps existing code running. The render graph records only explicit lists.
+device moves the resources its commands name from its own record of their states, and cannot see
+what shaders read through the tables. Tracked lists are the adapter that keeps existing code
+running. The render graph records only explicit lists.
 
 The render graph computes the barriers. Each pass declares its usage of each resource. The graph
 derives the state the pass needs and emits a [[Prism.Barrier]] when:
@@ -112,11 +113,12 @@ with [[Prism.DeviceFeatures.rayQuery]] compiles every stage as GLSL 4.60 and def
 declares the acceleration structure table, indexed with a dynamically uniform index. A shader
 written for one of these features tests its macro, or is only created when the feature is there.
 
-Passes written before the tables still list uniform blocks and samplers in
-[[Prism.PipelineDesc]] and bind them per draw with [[Prism.CommandList.setUniforms]] and
-[[Prism.CommandList.setTexture]]. Their blocks, samplers and varyings may omit bindings and
-locations: the device gives them the bindings of the description by name. This path stays until
-the passes move to push constants and the tables (std.prism.029).
+Push constants and the tables are the only way a shader reads resources: a stage that declares
+any other uniform, sampler or buffer fails pipeline creation. Varyings may omit their locations:
+the device gives each fragment input the location of the vertex output of the same name. A
+multisampled target resolved by a pipeline of its own ([[Prism.TargetDesc.resolve]]) reads its
+samples through a texture table entry the device keeps for it, whose index it pushes as
+[[Prism.ResolveConstants]].
 
 ## Buffers and uploads
 

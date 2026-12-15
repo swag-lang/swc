@@ -431,8 +431,7 @@ const MaxColorImages = 4_u32
 // color image `i`. Color image zero has `format`, and image `i` above zero has `extraFormats[i - 1]`.
 // The color images of a target move between states together: one `Color` barrier covers them all.
 //
-// A sampled target can be read by later passes as a texture, bound with
-// [[Prism.CommandList.setTexture]], or through the descriptors of
+// A sampled target can be read by later passes as a texture, through the descriptors of
 // [[Prism.IDevice.createTargetDescriptor]] and [[Prism.IDevice.createTargetColorDescriptor]]. With
 // `sampledDepth`, shaders also read its depth image, in the `DepthRead` state, through
 // [[Prism.IDevice.createTargetDepthDescriptor]]. When it has several samples per pixel, the device
@@ -546,20 +545,16 @@ struct PassRegion
 
 // Describes a pipeline state created by [[Prism.IDevice.createPipeline]].
 //
-// Slices are borrowed during the call. Uniform block `i` of `uniformBlocks` is bound at binding
-// `i` of [[Prism.CommandList.setUniforms]], and sampler `i` of `samplers` at unit `i` of
-// [[Prism.CommandList.setTexture]]. Uniform blocks use the std140 layout.
-//
-// A pipeline of the explicit binding model reads its per-draw values from push constants
+// Slices are borrowed during the call. A pipeline reads its per-draw values from push constants
 // ([[Prism.CommandList.setPushConstants]]) and its resources from the bindless tables through
-// descriptor indices those values carry.
+// descriptor indices those values carry; its shaders declare no other uniform or sampler.
 //
 // Shaders are cooked assets: a device that compiles finds their code in its cook tiers, else
 // compiles it. When no tier holds `shaders` and `fallback` names stages a tier holds, such as a
 // neutral permutation of the same pass baked with the program, the device creates the pipeline
 // from the fallback at once, cooks `shaders` off the frame, and swaps the pipeline it builds from
 // them in at a later submission, under the same handle; without a compiler the fallback stays.
-// The fallback reads the same uniform blocks, samplers and vertex inputs, or fewer of them.
+// The fallback reads the same push constants and vertex inputs, or fewer of them.
 struct PipelineDesc
 {
     public
@@ -567,8 +562,6 @@ struct PipelineDesc
         shaders:           ShaderSources                             // Shader stages.
         fallback:          ShaderSources                             // Stages drawn while those of `shaders` cook; empty to compile them at once.
         attributes:        [..] const VertexAttribute = []           // Vertex inputs.
-        uniformBlocks:     [..] const string = []                    // Uniform block names, by binding.
-        samplers:          [..] const string = []                    // Sampler names, by texture unit.
         cullMode:          CullMode          = .Back                 // Faces discarded by the rasterizer.
         frontFace:         FrontFace         = .CounterClockwise     // Winding of front faces on screen.
         depthTest:         bool              = true                  // Whether fragments are tested against the depth image.
@@ -718,7 +711,7 @@ interface IDevice
     // [[Prism.IDevice.writeTexture]] takes. Fails for a block-compressed format.
     mtd readTextureBytes(view: TextureView, bytes: *Array!{u8}) fail
 
-    // Creates a sampler state, bound beside a texture by [[Prism.CommandList.setTexture]].
+    // Creates a sampler state, which shaders read through [[Prism.IDevice.createSamplerDescriptor]].
     mtd createSampler(desc: SamplerDesc)->SamplerHandle fail
 
     // Releases a sampler state.

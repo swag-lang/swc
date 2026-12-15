@@ -363,7 +363,7 @@ Entries after std.prism.008 describe the modern engine that the first slice must
 ### std.prism.016 — Honor glTF samplers (done)
 
 - Evidence: the device contract has sampler states (`Prism.IDevice.createSampler`,
-  `Prism.SamplerDesc`, a sampler bound beside each texture by `Prism.CommandList.setTexture`),
+  `Prism.SamplerDesc`, a sampler table entry read beside each texture),
   and the importer reads every glTF sampler into `Prism.Scene.samplers` and pairs each texture
   with one. The renderer bound no sampler, so the "texture clamp" and "texture mirror" rows of
   `TextureSettingsTest` showed red crosses.
@@ -3588,10 +3588,6 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   reuses.
 - Decision on pipelines: immutable graphics and compute pipelines, with the attachment layout
   fixed in the description so they can be built ahead of time and cached (std.prism.021).
-- Decision on the existing passes: the uniform blocks and samplers that a `PipelineDesc` lists
-  stay, implemented natively as a second descriptor set written per draw, so the renderer moved
-  to Vulkan without a rewrite. Animation data already left them: joint matrices, morph weights and
-  morph offsets are storage buffers of the buffer table.
 - Decision on the lighting of the explicit backends: the contract carries what screen-space and
   probe global illumination, reflections, ray-traced shadows and temporal denoisers need, behind
   feature flags (`storageTextures`, `rayQuery`, `volumeTextures`, `arrayTextures`, `sampledDepth`,
@@ -3674,8 +3670,7 @@ Entries after std.prism.008 describe the modern engine that the first slice must
 - Remaining encoding cost: about 1 us per recorded Vulkan command on lavapipe (a push, a draw and,
   per mesh, a vertex and an index bind), on one thread: parallel translation (std.prism.014). The
   draw table uploads only the range of records that changed since the last frame; an open world
-  later builds the draw list on the GPU (std.prism.012). The renderer's pipelines no longer
-  have a set 1, so a pipeline switch writes no set.
+  later builds the draw list on the GPU (std.prism.012).
 - Outcome (renderer off the name-bound path, 2026-12-14): no pipeline of the renderer lists a
   uniform block or a sampler, and no pass calls `setUniforms` or `setTexture`. The full-screen
   passes (tone mapping, copy, sharpen, post source, composition) push their sources as table
@@ -3696,23 +3691,19 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   functional suite passes. The migration exposed a race in the Vulkan device's prepared pipelines
   (a job visible to the pool before its stages were set, and jobs deleted while still listed),
   fixed with it.
-- Remaining name-bound path: `PipelineDesc.uniformBlocks` and `samplers`,
-  `CommandList.setUniforms` and `setTexture` and the device's set-1 machinery
-  (`shadercook.swg` binding assignment, `VulkanLegacyBlocks` and `VulkanLegacyUnits`, the
-  `SetUniforms`, `SetTexture` and `SetTargetTexture` translation) now serve only tests that
-  drive the device directly with their own shaders: `integration/encoding.swg` (whose guards
-  still count set-1 writes), `shaders.swg`, `textures.swg`, `compressedtextures.swg`,
-  `drawing.swg`, `lights.swg`, and `functional/device.states.swg` and
-  `environment.swg`. The renderer keeps one use, inside the device contract: the custom resolve
-  of a multisampled target (`TargetDesc.resolve`, the tone-mapped scene resolve of
-  `shaders/sceneresolve.frag`) reads its samples as a `sampler2DMS` bound to texture unit zero,
-  which the device sets itself; reading them from the texture table needs a multisampled view in
-  the table and a change to the `TargetDesc` contract. The tests move to push constants and the
-  tables, the resolve to the table, then the machinery goes.
-- Next: write the lighting passes against this contract (std.prism.023). Migrate the device
-  tests above and the custom resolve, then remove the name-bound blocks and samplers in their own
-  commit. Stream
-  textures and meshes through `UploadRing` on the transfer queue (std.prism.024).
+- Outcome (name-bound path removed): shaders read push constants and the tables only. A target
+  with a custom resolve keeps a texture table entry of its multisampled color image zero (the
+  prelude gains `prismTexture2DMS`), and the device pushes its index as
+  `Prism.ResolveConstants` before the resolve triangle. The device tests drive their own
+  shaders through push constants and table entries; `PipelineDesc.uniformBlocks` and `samplers`,
+  `CommandList.setUniforms` and `setTexture`, the set-1 layouts, transient descriptor pools and
+  the staged copy of each list's data are gone, and a pipeline whose stages declare any other
+  resource fails to create. Tracked lists now move only the resources their commands name: they
+  cannot see what shaders read through the tables.
+- Next: write the lighting passes against this contract (std.prism.023). Make the tracked
+  submissions outside the render graph explicit (the environment baker, the picking frame of
+  `Renderer`, and the device tests that rely on tracking), then remove the tracked-list path. Stream textures and meshes through `UploadRing`
+  on the transfer queue (std.prism.024).
 - Done when: the renderer runs through this contract with push constants and the tables only,
   and the tracked-list path is gone.
 - Related: std.prism.009, std.prism.010, std.prism.012, std.prism.014, std.prism.021,

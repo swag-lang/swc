@@ -305,3 +305,57 @@ using Core, Core.Math, Assets
         Swag.require(coldBytes.toSlice() == reference.toSlice() and warmBytes.toSlice() == reference.toSlice())
     }
 }
+
+// Prepare a deferred triangle with one unused vertex, nonsequential indices
+// and a gap between UV sets. Staging must gather every attribute in lockstep.
+#test
+{
+    var files = documentFiles()
+    let source = Path.combine(files.directory, "source.hlod")
+    let direct = Path.combine(files.directory, "direct.hlod")
+    let staged = Path.combine(files.directory, "staged.hlod")
+    files.names.add("source.hlod")
+    files.names.add("direct.hlod")
+    files.names.add("staged.hlod")
+    let cache = cookDirectory()
+    defer catch Directory.delete(cache, true)
+    var scene = texturedSquares(1, {})
+    var generated: [1] HlodOutput
+    generated[0].mesh = scene.meshes[0]
+    let part = ref generated[0].mesh.primitives[0]
+    part.indices.clear()
+    let triangle: [3] u32 = [2, 0, 3]
+    part.indices.add(triangle)
+    part.texCoordSets.resize(3)
+    for index in 4
+    {
+        let value = cast(f32, index) * 0.25
+        part.texCoordSets[2].add({value, 1})
+        part.colors.add({value, 0, 1, 1})
+        part.tangents.add({1, value, 0, 1})
+        part.normals[index] = {0, value, 1}
+    }
+
+    var nodes: [1] HlodCell
+    nodes[0].level = 1
+    nodes[0].children.add(0)
+    nodes[0].placements.add(StreamCellPlacement{1, Matrix4x4.createIdentity()})
+    Swag.require(expect writeHlodLevel(source.toString(), 128, ref scene, nodes, generated, 4096))
+    discard expect scene.loadHlodLevel(source.toString(), 128)
+    var leaves: [2] HlodCell
+    for ref leaf, index in leaves
+    {
+        leaf.origin.x = cast(s32, index * 2)
+        let transform = Matrix4x4.createTranslation({cast(f32, index), 0, 0})
+        leaf.placements.add(StreamCellPlacement{1, transform})
+    }
+
+    var stats: Cook.CacheStats
+    discard expect scene.buildHlodLevel(leaves, 128, ratio: 1, storagePath: direct.toString(), cook: {enabled: false})
+    discard expect scene.buildHlodLevel(leaves, 128, ratio: 1, storagePath: staged.toString(),
+                                        cook: {directory: cache}, cookStats: ref stats)
+    Swag.require(stats.published == 2)
+    let a = expect File.readAllBytes(direct.toString())
+    let b = expect File.readAllBytes(staged.toString())
+    Swag.require(a.toSlice() == b.toSlice())
+}

@@ -198,8 +198,11 @@ This trades a read per new block for lower peak memory on a cold export.
 
 During a cached disk build, Prism processes the placements of each group of
 source primitives one block at a time. The `stagingBytes` target defaults to
-8 MiB for decoded geometry, vertex remapping and bookkeeping. A primitive
-larger than the target runs alone. Zero processes one primitive at a time.
+8 MiB for decoded geometry, vertex remapping and bookkeeping. Before grouping
+a deferred primitive, Prism releases the original indices and drops vertices
+unused by the simplified triangles. The source files and resident meshes stay
+unchanged. A primitive larger than the target runs alone. Zero processes one
+primitive at a time.
 
 If many blocks share the same set of meshes, try raising `stagingBytes` to
 fit those sources together. This can reduce peak memory by finishing each

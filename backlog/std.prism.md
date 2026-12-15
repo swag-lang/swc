@@ -262,6 +262,20 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   hierarchy the wanted cut takes 7-10 us and the resident cut with its demand 4.5-8.4 us per
   instance view (shared 4-core machine). The close shadow cascades cast 17,184 triangles,
   4,224 of them from clusters; the two far cascades keep classic levels.
+- Outcome: the clusters a GPU-cut draw needs to stream come from the GPU. For each resident view
+  that draws, the cut pass lists the clusters `MeshClusterDag.demand` lists (the children of the
+  root, then in view the clusters the wanted and resident cuts draw and the children of each
+  frontier group) and raises each to the value of its group with `atomicMax`, one word per
+  cluster of every mesh after the wanted indices. That area is copied with them to the readback
+  buffer of the frame slot; when the slot comes back, the CPU adds the clusters it finds to the
+  next plan (`MeshStreaming.cutClusters`, as shadow views add theirs), times the primitive's
+  priority, and `measureMeshDemand` skips the draws the last cut asked for. Draws the cut only
+  measures (classic level kept), deformed instances and shadow casters are still measured on the
+  CPU. On lavapipe, `clustercut.swg` compares the merged demand of the 84 resident views with the
+  CPU's over 6 residency patterns: 2,560 needed clusters, equal in set, and in value up to the
+  release preset's fused multiply-adds. `clusterdraws.swg` streams both views from the GPU's
+  demand alone and still draws images byte-identical to the CPU cluster path; 29 clusters were
+  resident at the end against 37 with the CPU's demand. Cost was not measured.
 - Next: under motion, prefetch the siblings in view of a needed cluster, or a margin around
   the frustum, and weigh retention against the budget instead of a fixed plan count. Measure
   chunk compression on resources of one cluster, compact pool chunks when merged draws split,
@@ -274,9 +288,11 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   Merge cluster draws of a page across instances and pages (one arena per primitive and
   multi-draw indirect) once the forward cluster path meets the GPU-culled draw list.
   Measure cut error and page residency under camera motion on the close chessboard view of
-  Vitrine, and the GPU cut's cost against the CPU's on a large scene and on Intel Arc. Move page
-  demand to the GPU (read back the refine values of each view instead of measuring on the CPU),
-  cut shadow casters and deformed instances there, test clusters against the depth pyramid, and
+  Vitrine, and the GPU cut's cost against the CPU's on a large scene and on Intel Arc. The GPU's
+  demand reaches the plan a few frames late, counts draws the streaming occlusion would have
+  dropped, and reads back one word per cluster of every mesh each frame; read back only the
+  meshes a view cut, and move the classic-level measure of the draws the cut only measures. Cut
+  shadow casters and deformed instances on the GPU, test clusters against the depth pyramid, and
   bound bucket capacity, which today reserves every cluster of every view for each chunk. Count
   GPU cluster draws in the frame statistics, which see only the CPU's. Measure the visibility-buffer resolve, mesh shaders where available, and compute
   rasterization for subpixel triangles against the current forward passes (std.prism.028).

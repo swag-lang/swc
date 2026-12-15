@@ -4121,7 +4121,7 @@ internal impl Renderer
             }
 
             .measureImageDemand(world, items, eye, scale, size, size / area)
-            .measureMeshDemand(world, items, frame.viewProjection, eye, scale, size, size / area)
+            .measureMeshDemand(world, items, frame.viewProjection, eye, scale, size, size / area, ref state.gpuCulling)
         }
     }
 

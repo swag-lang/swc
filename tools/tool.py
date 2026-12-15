@@ -525,6 +525,8 @@ def main(arguments=None):
         list_integrations(bin_root, windows=windows)
         return 0
     default = bin_root / (('swc.dm' if devmode else 'swc') + ('.exe' if windows else ''))
+    if not devmode and not default.is_file():
+        default = bin_root / 'published' / ('windows' if windows else 'linux') / default.name
     compiler = Path(os.environ.get('SWC_DEVMODE_COMPILER' if devmode else 'SWC_COMPILER', str(default))).absolute()
     coverage_help = tool == 'coverage' and any(flag in arguments for flag in ('-h', '--help'))
     if not compiler.is_file() and not coverage_help:

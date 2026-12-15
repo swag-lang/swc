@@ -186,20 +186,13 @@ namespace
 
     // Answers where the standard library workspace lives.
     //
-    // A standard library sitting beside the compiler wins, and `SWAG_PATH` answers only for a
-    // compiler installed without one. A compiler and its library are built together and are one
-    // thing: `collectFiles` already takes `runtime` from the compiler's own directory
-    // unconditionally, so taking `std` from anywhere else pairs one checkout's runtime with
-    // another checkout's library. That is what a second working tree hits — `SWAG_PATH` still
-    // names the first one — and it fails as an unknown symbol in a library that looks present.
-    //
-    // It is also what lets a fresh checkout run `python tools/tool.py setup`, which sets `SWAG_PATH`,
-    // before anything has been configured.
+    // Look for std and runtime in the same resource root so a checkout consistently uses its own
+    // files. SWAG_PATH still supplies std for an external compiler installed with only a runtime.
     Result resolveSwagStdWorkspaceRoot(fs::path& outRoot, TaskContext& ctx)
     {
         outRoot = FileSystem::standardLibraryWorkspaceRoot(Os::getExeFullName());
         if (outRoot.empty())
-            return FileSystem::reportInvalidFolder(ctx, "SWAG_PATH", "environment variable is not defined, and no standard library sits beside the compiler");
+            return FileSystem::reportInvalidFolder(ctx, "SWAG_PATH", "environment variable is not defined, and the compiler resource folder has no standard library");
         SWC_RESULT(FileSystem::resolveFolder(ctx, outRoot));
         return Result::Continue;
     }

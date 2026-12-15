@@ -43,7 +43,7 @@ namespace
         addFolderEntry(entries, "Documentation", resources / "help");
         addFolderEntry(entries, "Examples", resources / "examples");
         addFolderEntry(entries, "Applications", resources / "apps");
-        addInfoEntry(entries, "Library lookup", "Use std beside the compiler first, then SWAG_PATH/std");
+        addInfoEntry(entries, "Library lookup", "Use std under the resource folder first, then SWAG_PATH/std");
         Logger::printFieldGroup(ctx, "Installation", entries);
 
         std::vector<Utf8> modules;

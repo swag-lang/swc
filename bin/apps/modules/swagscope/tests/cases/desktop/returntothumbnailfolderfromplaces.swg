@@ -12,6 +12,8 @@ using Core, Gui
     let window = journey.window
     let file   = journey.copyData("png/sample.png", "Gallery/Picture.png")
     let folder = unwrap Path.directoryName(file)
+    let other  = journey.copyData("png/sample.png", "Other/Fresh.png")
+    let second = unwrap Path.directoryName(other)
     window.openExplorer(folder)
     let explorer = unwrap window.explorer
     journey.waitFor("gallery listed", func|explorer|()->bool => not explorer.load.started and explorer.shown.count == 1)
@@ -20,7 +22,7 @@ using Core, Gui
     input.shortcut(.F5, .None)
     journey.waitFor("gallery refreshed", func|explorer|()->bool => explorer.previewEpoch != 0 and not explorer.load.started)
 
-    for 2
+    for destination in [second, folder]
     {
         let crumb = explorer.address.breadcrumb
         let rect  = crumb.surfaceRect()
@@ -46,10 +48,11 @@ using Core, Gui
         Swag.require(accepted)
         journey.waitFor("Places shown", func|window|()->bool => not window.isExploring() and window.home.isLocallyVisible())
         Swag.require(crumb.mouseCapture() == null)
-        Swag.require(window.runWindowCommand(ViewerCommands.OpenPlace, [Format.toString("--path=%", folder)]))
-        journey.waitFor("gallery restored", func|explorer, folder|()->bool
+        Swag.require(window.runWindowCommand(ViewerCommands.OpenPlace, [Format.toString("--path=%", destination)]))
+        Swag.require(not explorer.scroll.isLocallyVisible() and not explorer.list.isLocallyVisible())
+        journey.waitFor("destination gallery ready", func|explorer, destination|()->bool
         {
-            return not explorer.load.started and explorer.isLocallyVisible() and Path.equals(explorer.listing.path, folder)
+            return not explorer.load.started and explorer.isLocallyVisible() and Path.equals(explorer.listing.path, destination)
         })
         Swag.require(explorer.shown.count == 1 and explorer.mode == .Medium)
     }

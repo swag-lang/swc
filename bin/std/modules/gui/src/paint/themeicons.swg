@@ -122,6 +122,7 @@ enum ThemeIcons
     Grid                  // Arrange views in a grid.
     Columns               // Arrange two views side by side.
     Rows                  // Stack two views vertically.
+    PlacePin              // Marks a location or the list of places.
 }
 
 // Extensions read as each kind of file, compared without case.

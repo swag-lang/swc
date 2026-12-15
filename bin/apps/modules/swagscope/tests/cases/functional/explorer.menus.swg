@@ -57,6 +57,12 @@ func clickAddressOverflow(host: *Testing.HeadlessHost, explorer: *Explorer)
         let window     = openMenuExplorer(ref host)
         let explorer   = unwrap window.explorer
         let breadcrumb = explorer.address.breadcrumb
+        if hidden
+        {
+            host.theme.setLight()
+            host.notify(.ThemeChanged)
+        }
+
         Swag.require(not window.sendComputeCommandStateEvent(ViewerCommands.Places).hidden)
         Swag.require(breadcrumb.overflowAlways)
 
@@ -92,8 +98,10 @@ func clickAddressOverflow(host: *Testing.HeadlessHost, explorer: *Explorer)
 
             let chooseFolder = unwrap menu.items[menu.items.count - 2]
             Swag.require(chooseFolder.id == ViewerCommands.ChooseFolder and not chooseFolder.separator)
+            Swag.require(chooseFolder.icon.isValid() and chooseFolder.icon.index == cast(s32, ThemeIcons.ExploreFolder))
             let placesItem = unwrap menu.items.back()
             Swag.require(placesItem.id == ViewerCommands.Places and placesItem.popup == null)
+            Swag.require(placesItem.icon.isValid() and placesItem.icon.index == cast(s32, ThemeIcons.PlacePin))
             let openPlace = window.sendComputeCommandStateEvent(ViewerCommands.OpenPlace)
             Swag.require(openPlace.argumentRequired and not openPlace.disabled)
             checked = true

@@ -62,6 +62,15 @@ func openCommandMenu(host: *Testing.HeadlessHost, workspace: *ViewerWorkspace, v
             Swag.require(menu.items[index]!.name.text == name and menu.items[index]!.popup != null, name)
         }
 
+        let fileMenu = menu.items[0]!.popup
+        var exploreGlyph: Icon
+        for item in fileMenu.items where item and item.id == ViewerCommands.Explore
+        {
+            exploreGlyph = item.icon
+        }
+
+        Swag.require(exploreGlyph.isValid() and exploreGlyph.index == cast(s32, ThemeIcons.ExploreFolder))
+
         // The rows start under the glyph, past the anchor gap, and the popup is centred on it.
         let metrics = menu.themeMetrics()
         let anchor  = button.surfaceRect()

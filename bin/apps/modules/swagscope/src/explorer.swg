@@ -256,6 +256,7 @@ struct Explorer
     folder:                String
     requested:             String
     requestedFolder:       String
+    listingMatchesRequest: bool = true     // The current rows belong to the requested location.
     load:                  ExplorerListingLoad
     watchTimer:            maybe *Timer
     watchRefreshAt:        u64
@@ -1128,14 +1129,13 @@ impl Explorer
     // Returns the name of the explored location, as the page title and the window title show it.
     mtd locationName()->String
     {
-        if .listing.isFileStore
+        if .listing.isFileStore and .listingMatchesRequest
         {
             return .listing.fileStorePath.count ?
                    .listing.fileStorePath[0].name : appStrings().explore_FileStore
         }
 
-        let path    = .logicalPath(.listing.path)
-        let location: String = .folder.isEmpty() ? String.from(path) : Format.toString("%/%", path, .folder)
+        let location = .locationText()
         var trimmed = location.toString()
         while trimmed.count > 1 and trimmed[trimmed.count - 1] == '/'_u8
         {
@@ -1503,7 +1503,7 @@ impl Explorer
     {
         .clearFileDrag()
         .rememberView()
-        var targetPath   = String.from(path)
+        var targetPath   = path.count ? (catch Path.absolute(path) orelse String.from(path)) : String{}
         var targetFolder = String.from(folder)
         let storeRoot    = catch findFileStoreRoot(path) orelse ""
         if storeRoot.count
@@ -1543,9 +1543,11 @@ impl Explorer
         .failure.hide()
         .generation += 1
         .suspend()
-        .pendingOpen     = Swag.U64.Max
-        .requested       = targetPath
-        .requestedFolder = targetFolder
+        .pendingOpen           = Swag.U64.Max
+        .requested             = targetPath
+        .requestedFolder       = targetFolder
+        .listingMatchesRequest = Path.equals(.requested, .listing.path) and .requestedFolder == .folder
+        .refreshListingVisibility()
         if .window.isExploring()
         {
             .window.workspace?.updateDocumentPath(.window, .sourceArchivePath(targetPath.toString()))
@@ -1557,7 +1559,7 @@ impl Explorer
             .history.push(Format.toString("%\n%", targetPath, targetFolder))
         }
 
-        .window.refreshExplorerCaption()
+        .updateBreadcrumb()
         .setStatus(appStrings().explore_Loading)
         if not .load.started
         {
@@ -1694,9 +1696,14 @@ impl Explorer
         .navigate(location[0 until split], location[split + 1 to])
     }
 
-    // Returns the explored location as one path: the folder, or the archive and the folder inside it.
+    // Returns the explored location as one path, including the destination while it loads.
     mtd locationText()->String
     {
+        if not .listingMatchesRequest
+        {
+            return String.from(.logicalPath(.requested))
+        }
+
         if .listing.isFileStore
         {
             var path = String.from(appStrings().explore_FileStore)
@@ -2019,8 +2026,9 @@ impl Explorer
     mtd updateBreadcrumb()
     {
         let breadcrumb = .address.breadcrumb
+        let changing   = not .listingMatchesRequest
         breadcrumb.clear()
-        if .listing.isFileStore
+        if .listing.isFileStore and not changing
         {
             breadcrumb.addItem(appStrings().explore_FileStore, hasArrow: .folder.count != 0, tag: Format.toString("%\n", .listing.path))
             for ref part in .listing.fileStorePath.reversed()
@@ -2036,7 +2044,9 @@ impl Explorer
         }
 
         var ancestors: Array!{String}
-        var path = .listing.path.toString()
+        let root   = changing ? .requested.toString() : .listing.path.toString()
+        let folder = changing ? "" : .folder.toString()
+        var path   = root
         while path.count
         {
             ancestors.add(path)
@@ -2054,11 +2064,11 @@ impl Explorer
         {
             let full     = ancestor.toString()
             let name     = Path.fileName(full) orelse full
-            let hasArrow = full != .listing.path or not .folder.isEmpty()
+            let hasArrow = full != root or folder.count != 0
             breadcrumb.addItem(name.count ? name : full, hasArrow: hasArrow, tag: Format.toString("%\n", full))
         }
 
-        if .listing.isArchive
+        if .listing.isArchive and not changing
         {
             var begin: u64
             for offset in .folder.length where .folder[offset] == '/'_u8
@@ -2636,6 +2646,11 @@ impl Explorer
 
     mtd fill()
     {
+        if not .listingMatchesRequest
+        {
+            return
+        }
+
         .grid.hovered = Swag.U64.Max
         .shown.clear()
         .list.clear()
@@ -2982,17 +2997,24 @@ impl Explorer
 
         // Archive details keep their compression readings in a dedicated column.
         .grid.rows = mode == .Details and .listing.isArchive
-        let rows = (mode == .Names or mode == .Details) and not .grid.rows
-        .list.show(rows)
         .list.header.show(mode == .Details)
-        .archiveHeader.show(.grid.rows)
-        .scroll.show(not rows)
+        .refreshListingVisibility()
         .applyLayout()
         .fill()
         if changed
         {
             .rememberView()
         }
+    }
+
+    // Keep a listing across refreshes of its own location. A navigation waits for its own rows.
+    private mtd refreshListingVisibility()
+    {
+        let visible = .listingMatchesRequest and not .failure.isLocallyVisible()
+        let rows    = (.mode == .Names or .mode == .Details) and not .grid.rows
+        .list.show(visible and rows)
+        .archiveHeader.show(visible and .grid.rows)
+        .scroll.show(visible and not rows)
     }
 
     mtd isThumbnailView()->bool => not .listing.isFileStore and .mode != .Names and .mode != .Details
@@ -3353,6 +3375,7 @@ impl Explorer
         if .listing.isFileStore or
            .clearingCaches or
            .load.started or
+           not .listingMatchesRequest or
            .listing.archive.isDebian() or
            (.shown.isEmpty() and .pendingOpen == Swag.U64.Max)
         {
@@ -3724,10 +3747,8 @@ impl IWnd for Explorer
             {
                 .setStatus("")
                 .failure.setReason(error)
-                .list.hide()
-                .archiveHeader.hide()
-                .scroll.hide()
                 .failure.show()
+                .refreshListingVisibility()
                 return
             }
 
@@ -3759,9 +3780,10 @@ impl IWnd for Explorer
             }
 
             .failure.hide()
-            .listing         = #move listing
+            .listing               = #move listing
+            .folder                = .requestedFolder
+            .listingMatchesRequest = true
             .listingRevision += 1
-            .folder          = .requestedFolder
             .publish(keepPreviews)
             .releasePreviews()
         }

@@ -1202,7 +1202,7 @@ impl ViewerWindow
         .commandsCaptionButton.show(not .fullScreen)
         .fullScreenCaptionButton.show(not .fullScreen)
         .informationCaptionButton.show((.isExploring() or not .currentFile.isEmpty()) and not .fullScreen)
-        let archiveFile = exploring and .explorer and .explorer.listing.isArchive
+        let archiveFile = exploring and .explorer and .explorer.listing.isArchive and .explorer.listingMatchesRequest
         let openFile    = not .isExploring() and not .currentFile.isEmpty()
         .viewerCaptionButton.show((openFile or archiveFile) and not .fullScreen)
 
@@ -2250,7 +2250,8 @@ impl ViewerWindow
 
         if .isExploring()
         {
-            let path = .explorer!.listing.path
+            let explorer = unwrap .explorer
+            let path     = explorer.listingMatchesRequest ? explorer.listing.path.toString() : explorer.requested.toString()
             surface.setTitle(Path.fileName(path) orelse path)
             return
         }
@@ -2353,10 +2354,6 @@ impl ViewerWindow
         if history
         {
             .explorer.history = deref history
-        }
-        else
-        {
-            .explorer.history.push(Format.toString("%\n", source))
         }
 
         .explorerActive = true

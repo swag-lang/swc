@@ -2,6 +2,56 @@
 
 using Core, Gui, Pixel
 
+// Opening a different place must expose its loading state before the listing task can publish.
+#test
+{
+    let firstFile  = isolatedScopeFixture("txt/comprehensive.txt", asName: "previous.txt")
+    let secondFile = isolatedScopeFixture("txt/comprehensive.txt", asName: "destination.txt")
+    defer discardIsolatedScopeFixture(firstFile)
+    defer discardIsolatedScopeFixture(secondFile)
+    let first  = unwrap Path.directoryName(firstFile)
+    let second = unwrap Path.directoryName(secondFile)
+    var destination = String.from(second)
+    #static if WINDOWS
+    {
+        destination.replace("/", "\\")
+    }
+
+    var host: Testing.HeadlessHost
+    host.setup(960, 640)
+    defer host.shutdown()
+    let window = ViewerWindow.create(ref host.surfaceWnd, createViewerPluginRegistry())
+    window.openExplorer(first)
+    let explorer = unwrap window.explorer
+    completeExplorer(ref host, explorer)
+
+    for mode in [ExplorerMode.Names, .Medium]
+    {
+        explorer.setMode(mode)
+        Swag.require(explorer.list.isLocallyVisible() or explorer.scroll.isLocallyVisible())
+        window.sendCommandEvent(ViewerCommands.Places)
+        Swag.require(window.home.isLocallyVisible())
+        Swag.require(window.runWindowCommand(ViewerCommands.OpenPlace, [Format.toString("--path=%", destination)]))
+        explorer.load.task.wait()
+        Swag.require(explorer.load.started and Path.equals(explorer.listing.path, first))
+        Swag.require(explorer.isLocallyVisible() and not window.home.isLocallyVisible())
+        Swag.require(not explorer.list.isLocallyVisible() and not explorer.scroll.isLocallyVisible(),
+                     "the previous place is visible before the destination listing publishes")
+        Swag.require(Path.equals(explorer.locationText(), second))
+        Swag.require(explorer.footLabel.text() == appStrings().explore_Loading)
+
+        explorer.setMode(mode == .Names ? .Medium : .Names)
+        Swag.require(not explorer.list.isLocallyVisible() and not explorer.scroll.isLocallyVisible())
+        Swag.require(explorer.footLabel.text() == appStrings().explore_Loading)
+        completeExplorer(ref host, explorer)
+        Swag.require(explorer.list.isLocallyVisible() or explorer.scroll.isLocallyVisible())
+        Swag.require(explorer.shown.count == 1 and Path.equals(explorer.entries[explorer.shown[0]].path, secondFile))
+
+        window.openExplorer(first)
+        completeExplorer(ref host, explorer)
+    }
+}
+
 // A completed failure belongs to the superseded request, even when its task event arrives
 // after the user has asked for another folder.
 #test

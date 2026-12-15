@@ -37,13 +37,28 @@ using Core, Assets
         pagesHash = Hash.xxHash64(part.toSlice(), pagesHash)
     }
 
+    // The last run is the only short leaf. Publication may reorder the leaves.
+    let capacity = MeshPageCook.ClusterTriangles * 3
+    var full = 0_u64
+    var partial = 0_u64
     var finest = 0_u64
     for cluster in dag.clusters where cluster.source == MeshPageCook.NoGroup
     {
+        if cluster.indexCount == capacity
+        {
+            full += 1
+        }
+        else
+        {
+            Swag.require(cluster.indexCount == shape.indices.count % capacity)
+            partial += 1
+        }
+
         finest += cluster.indexCount
     }
 
     Swag.require(finest == shape.indices.count)
+    Swag.require(full == shape.indices.count / capacity and partial == 1)
 
     // The waves use platform trigonometry. When the classic levels match the
     // reference geometry, every page must match the pre-optimization cook as well.

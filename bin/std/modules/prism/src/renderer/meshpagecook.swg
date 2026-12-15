@@ -158,26 +158,34 @@ namespace MeshPageCook
         var clusters: Array!{ClusterBuild}
         var frontier: Array!{u32}
         let order = sortTriangles(primitive, bounds)
-        for run in (order.count + ClusterTriangles - 1) / ClusterTriangles
+        let count = (order.count + ClusterTriangles - 1) / ClusterTriangles
+        clusters.resize(count)
+        frontier.resize(count)
+        let leaves = clusters.storage()
+        let ids    = frontier.storage()
+        let keys   = order.toSlice()
+        parallel for |primitive, leaves, ids, keys| run in count
         {
-            let first   = run * ClusterTriangles
-            var cluster = ClusterBuild{source: NoGroup}
+            let first = run * ClusterTriangles
+            let end   = Math.min(keys.count, first + ClusterTriangles)
+            let leaf  = ref leaves[run]
+            leaf.source = NoGroup
+            leaf.indices.reserve((end - first) * 3)
             var box: Bounds
-            for key in order.toSlice()[first until Math.min(order.count, first + ClusterTriangles)]
+            for key in keys[first until end]
             {
                 let triangle = (key & 0xFFFF_FFFF) * 3
                 for corner in 3
                 {
                     let vertex = primitive.indices[triangle + corner]
-                    cluster.indices.add(vertex)
+                    leaf.indices.add(vertex)
                     box.add(primitive.positions[vertex])
                 }
             }
 
-            cluster.center = box.center()
-            cluster.radius = box.radius()
-            frontier.add(cast(u32, clusters.count))
-            clusters.add(#move cluster)
+            leaf.center = box.center()
+            leaf.radius = box.radius()
+            ids[run] = cast(u32, run)
         }
 
         // Each pass groups the frontier, then simplifies the groups in parallel; the results are

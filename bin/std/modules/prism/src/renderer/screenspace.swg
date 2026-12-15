@@ -84,19 +84,28 @@ struct ScreenTemporalConstants
     clipGamma:           f32
 }
 
-const TemporalHistoryLimit = 32_u32
+const TemporalHistoryLimit = 32_f32
 
-// Returns the accumulated history length after a depth-valid reprojection, or a fresh sample.
-func temporalHistoryLength(previous: u32, accepted: bool)->u32
+// Returns the accumulated samples of a history after a depth-valid reprojection, or a fresh
+// sample. A history the current neighborhood clipped by `clipUnits` deviations, with the
+// strength `clipWeight`, keeps only that share of its samples: its confidence persists into the
+// next frames, which follow the new signal until they agree with it again.
+func temporalHistoryLength(previous: f32, accepted: bool, clipUnits: f32 = 1, clipWeight: f32 = 1)->f32
 {
-    return accepted ? Math.min(previous + 1, TemporalHistoryLimit) : 1
+    if not accepted
+    {
+        return 1
+    }
+
+    let persistence = clipUnits > 1 ? 1 + (1 / clipUnits - 1) * clipWeight : 1
+    return Math.min(previous * persistence + 1, TemporalHistoryLimit)
 }
 
 // Returns the current-frame weight, which falls as valid samples accumulate but never below the
 // configured steady-state weight.
-func temporalHistoryBlend(blend: f32, length: u32, confidence: f32)->f32
+func temporalHistoryBlend(blend: f32, length: f32, confidence: f32)->f32
 {
-    let samples = cast(f32, Math.max(length, 1)) * Math.clamp(confidence, 0.1, 1)
+    let samples = Math.max(length, 1) * Math.clamp(confidence, 0.1, 1)
     return Math.clamp(Math.max(blend, 1 / samples), 0, 1)
 }
 
@@ -308,8 +317,9 @@ struct ScreenOcclusionTracing
 //   signal texel stands for, which every later pass compares texels with;
 // - from the second frame, the test of a camera cut against the depth history, one workgroup,
 //   whose flag drops every history of a frame that shows other surfaces than the previous one;
-// - the ambient occlusion (GTAO), at half or full resolution, then a temporal accumulation into
-//   its history at full resolution, whose edge-aware upsample also blurs it;
+// - the ambient occlusion (GTAO, or rays through the traced scene where the settings ask for them
+//   and the frame traces it), at half or full resolution, then a temporal accumulation into its
+//   history at full resolution, whose edge-aware upsample also blurs it;
 // - the reflections: rays drawn from the GGX distribution of visible normals and traced through
 //   the hierarchical depth, a resolve at the resolution of the rays that reuses the rays of
 //   neighbors with the ratio estimator and reads the light of the previous frame at the hits, then

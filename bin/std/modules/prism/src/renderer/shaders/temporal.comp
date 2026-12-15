@@ -12,7 +12,8 @@
 // (`cut.comp`), and rectified: clamped to the box of the current
 // neighborhood (per channel), or clipped toward its mean within a few deviations (in YCoCg for
 // colors), so that it cannot keep what the scene no longer shows. The blend then keeps most of the
-// history. Occlusion stores a bent normal and visibility. Color history stores radiance times
+// history, by the samples it has accumulated: a clipped color history keeps only the share of its
+// samples the clipping left, so that its lowered confidence persists over the next frames. Occlusion stores a bent normal and visibility. Color history stores radiance times
 // coverage, so a missed ray lowers coverage without darkening the light of the rays that hit.
 
 layout(local_size_x = 8, local_size_y = 8) in;
@@ -29,7 +30,7 @@ PRISM_PUSH_CONSTANTS
     uint  previousDepth;     // Linear depth of the previous frame, sampled.
     uint  destination;       // Storage view of the current image of the history.
     uint  previousLength;    // Accepted history samples at the reprojected pixel.
-    uint  historyLengthOutput; // Storage view of the current history length.
+    uint  historyLengthOutput; // Storage view of the current history length, in samples a clipping may cut.
     uint  scale;             // Full-resolution texels per signal texel along each axis: 1 or 2.
     uvec2 signalSize;        // Texels of the signal.
     uint  hitDistance;       // Mean world-space distance to the signal's accepted hits, or zero.
@@ -42,7 +43,7 @@ PRISM_PUSH_CONSTANTS
 
 const uint HistoryValid = 1u;     // The previous image holds the last frame's result.
 const uint CutTested    = 2u;     // `cut` holds whether the frame is a camera cut, which drops the history.
-const uint MaxHistoryLength = 32u;
+const float MaxHistoryLength = 32.0;
 
 // Converts a signal to the space where its neighborhood is measured, and back.
 vec4 toSpace(vec4 value)
@@ -265,7 +266,7 @@ void main()
 #endif
     vec2  previous = previousRasterUV(view, uv, motion.xy);
     float alpha    = 1.0;
-    uint historyLength = sampled ? 1u : 0u;
+    float historyLength = sampled ? 1.0 : 0.0;
     vec4  result   = current;
     bool  cut      = (pc.flags & CutTested) != 0u && fetchTexel(pc.cut, ivec2(0), 0).x > 0.5;
     if ((pc.flags & HistoryValid) != 0u && !cut && all(greaterThanEqual(previous, vec2(0.0))) && all(lessThan(previous, vec2(1.0))))
@@ -276,12 +277,13 @@ void main()
         if (support >= 0.25 && !sampled)
         {
             result = toSpace(history);
-            historyLength = uint(max(round(previousCount), 0.0));
+            historyLength = max(previousCount, 0.0);
         }
         else if (support >= 0.25)
         {
             vec4 deviation = sqrt(max(m2 / max(momentTotal, 1e-12) - mean * mean, vec4(0.0)));
-            historyLength = min(uint(max(round(previousCount), 0.0)) + 1u, MaxHistoryLength);
+            float previousLength = max(previousCount, 0.0);
+            float persistence = 1.0;
             history = toSpace(history);
 #ifdef REFLECTIONS
             // Coverage can vanish entirely near the edge of a moving view. Clipping
@@ -302,7 +304,12 @@ void main()
                 vec3 units = abs(offsetToHistory / extent);
                 float worst = max(units.x, max(units.y, units.z));
                 if (worst > 1.0)
+                {
                     history.rgb = mix(history.rgb, (mean.rgb + offsetToHistory / worst) * history.a, clipWeight);
+                    // The confidence of a clipped history persists: it keeps only the share
+                    // of its samples the clipping left, and the next frames follow the signal.
+                    persistence = mix(1.0, 1.0 / worst, clipWeight);
+                }
             }
             else if (!colors)
             {
@@ -326,7 +333,8 @@ void main()
             float coverageChange = max(low.a - history.a, history.a - high.a);
             motionBlend = min(motionBlend, max(coverageChange, 0.0));
 #endif
-            alpha  = clamp(max(max(pc.blend, 1.0 / (float(historyLength) * confidence)), motionBlend), 0.0, 1.0);
+            historyLength = min(previousLength * persistence + 1.0, MaxHistoryLength);
+            alpha  = clamp(max(max(pc.blend, 1.0 / (historyLength * confidence)), motionBlend), 0.0, 1.0);
             result = mix(history, current, alpha);
         }
     }
@@ -335,5 +343,5 @@ void main()
     if (colors)
         result.rgb = clamp(result.rgb, vec3(0.0), vec3(65504.0));
     imageStore(IMAGE_RGBA16F(pc.destination), p, result);
-    imageStore(IMAGE_R32F(pc.historyLengthOutput), p, vec4(float(historyLength)));
+    imageStore(IMAGE_R32F(pc.historyLengthOutput), p, vec4(historyLength));
 }

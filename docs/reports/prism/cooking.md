@@ -148,3 +148,12 @@ pack reads and graphics pipeline creation are outside the measurement.
 - The stress test filters a sphere using exact constant errors, covering
   empty runs, partial runs and ties. It checks every surviving key against
   the serial candidate order.
+
+## Parallel neighbour lists
+
+- From 65,536 indices, workers collect and deduplicate targets by source
+  vertex in the idle edge buffer. The waves' median candidate construction
+  time for meshes above 50,000 positions went from 80.80 to 60.61 ms
+  (eight instrumented runs per version). The sphere test compares the full
+  list to directed edges sorted independently from the original triangles.
+  The waves and flat grid retained their reference hashes.

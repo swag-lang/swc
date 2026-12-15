@@ -49,10 +49,25 @@ using Core, Core.Math
     }
 
     Swag.require(mesh.reduce(sphere.indices.count - 6, 0))
-    Swag.require(mesh.candidates.count > 65536)
+    // A consistently wound closed sphere has each directed edge exactly once.
+    // Enumerate them from the original triangles, independently of adjacency.
+    var expected: Array!{u64}
+    for triangle in sphere.indices.count / 3
+    {
+        for corner in 3
+        {
+            let from = sphere.indices[triangle * 3 + corner]
+            let onto = sphere.indices[triangle * 3 + (corner + 1) % 3]
+            expected.add((cast(u64, from) << 32) | onto)
+        }
+    }
+
+    Slice.sort(expected.toSlice())
+    Swag.require(mesh.candidates.count == expected.count and expected.count > 65536)
     var kept = 0_u64
     for candidate, index in mesh.candidates
     {
+        Swag.require(candidate == expected[index])
         let vertex = candidate >> 32
         if vertex >= 4096 and vertex % 2 == 1
         {

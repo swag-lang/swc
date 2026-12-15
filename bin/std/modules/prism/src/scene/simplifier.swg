@@ -574,6 +574,12 @@ private impl MeshSimplifier
         }
 
         let count = .positions.count
+        if .indices.count >= 65536
+        {
+            .parallelCandidates()
+            return
+        }
+
         .candidates.clear()
         .collapse.resize(count)
         for vertex in count
@@ -610,6 +616,80 @@ private impl MeshSimplifier
 
             // Sort just this vertex's neighbours to keep the tie order of equal-cost collapses.
             Slice.sort(.candidates.toSlice()[start until .candidates.count])
+        }
+    }
+
+    // Each incident triangle contributes at most two targets. The edge
+    // buffer has room for both u32 indices in one u64 per adjacency entry.
+    mtd parallelCandidates()
+    {
+        const Run = 1024_u64
+        let count = .positions.count
+        let runs = (count + Run - 1) / Run
+        .edges.resize(.indices.count)
+        let targets = cast([*] u32, .edges.storage())
+        let sizes   = .cursors.storage()
+        let mesh    = me
+        parallel for |mesh, targets, sizes, count| run in runs
+        {
+            let first = run * Run
+            for from in first until Math.min(first + Run, count)
+            {
+                sizes[from] = 0
+                if mesh.locked[from]
+                {
+                    continue
+                }
+
+                let row = targets + cast(u64, mesh.firsts[from]) * 2
+                var end = 0_u64
+                for triangle in mesh.around(cast(u32, from))
+                {
+                    for corner in 3
+                    {
+                        let onto = mesh.indices[cast(u64, triangle) * 3 + corner]
+                        if mesh.canonical[onto] != from and mesh.canMove(cast(u32, from), onto)
+                        {
+                            row[end] = onto
+                            end += 1
+                        }
+                    }
+                }
+
+                if not end
+                {
+                    continue
+                }
+
+                Slice.sort(Swag.makeSlice(row, end))
+                var kept = 1_u32
+                for index in 1 until end where row[index] != row[kept - 1]
+                {
+                    row[kept] = row[index]
+                    kept += 1
+                }
+
+                sizes[from] = kept
+            }
+        }
+
+        // Emit in source order so equal errors retain their tie break.
+        var total = 0_u64
+        for from in count
+        {
+            total += sizes[from]
+        }
+
+        .candidates.resize(total)
+        var at = 0_u64
+        for from in count where sizes[from]
+        {
+            let row = targets + cast(u64, .firsts[from]) * 2
+            for index in sizes[from]
+            {
+                .candidates[at] = (from << 32) | row[index]
+                at += 1
+            }
         }
     }
 

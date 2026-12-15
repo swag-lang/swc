@@ -4407,11 +4407,16 @@ private impl Renderer
 
     // Returns the pipeline cache index that draws `gpu` in `pass`, compiling it on first use.
     // A `deformed` draw skins and morphs its vertices first.
-    mtd pipelineFor(gpu: *GpuPrimitive, pass: ShadingPass, mirrored: bool, deformed: bool)->u32 fail
+    mtd pipelineFor(gpu: *GpuPrimitive, pass: ShadingPass, mirrored: bool, deformed: bool, cellFade: bool = false)->u32 fail
     {
         let slot     = (cast(u64, pass) * 2 + (mirrored ? 1 : 0)) * 2 + (deformed ? 1 : 0)
         let textures = .materials[gpu.material].viewTextures
         var bits     = gpu.key | textures
+        if cellFade
+        {
+            bits |= ShaderKey.LevelFadeBit
+        }
+
         if textures & (1_u64 << cast(u32, TextureSlot.BaseColor))
         {
             bits &= ~ShaderKey.SharedTransmissionColorBit
@@ -5696,11 +5701,12 @@ private impl Renderer
             let material    = gpu.material
             let mirrored    = world.mirrored[item.instance]
             let deformed    = world.isDeformed(item.instance) and .deformation.deforms(item.primitive)
+            let cellFade    = world.cellFades[item.instance]
             let transparent = .materials[material].transparent
-            let shading     = try .pipelineFor(gpu, transparent ? .Transparent : .Opaque, mirrored, deformed)
-            let depth       = transparent ? PipelineCache.Missing : try .pipelineFor(gpu, .Depth, mirrored, deformed)
-            let gbuffer     = not transparent and screenSpace ? try .pipelineFor(gpu, .GBuffer, mirrored, deformed) : PipelineCache.Missing
-            let visibility  = not transparent and .visibilityFrame ? try .pipelineFor(gpu, .Visibility, mirrored, deformed) : PipelineCache.Missing
+            let shading     = try .pipelineFor(gpu, transparent ? .Transparent : .Opaque, mirrored, deformed, cellFade != 0)
+            let depth       = transparent ? PipelineCache.Missing : try .pipelineFor(gpu, .Depth, mirrored, deformed, cellFade != 0)
+            let gbuffer     = not transparent and screenSpace ? try .pipelineFor(gpu, .GBuffer, mirrored, deformed, cellFade != 0) : PipelineCache.Missing
+            let visibility  = not transparent and .visibilityFrame ? try .pipelineFor(gpu, .Visibility, mirrored, deformed, cellFade != 0) : PipelineCache.Missing
             if not try .materialPipelineReady(shading, ref .pipelines) or
                not try .materialPipelineReady(depth, ref .pipelines) or
                not try .materialPipelineReady(gbuffer, ref .pipelines) or
@@ -5717,7 +5723,9 @@ private impl Renderer
 
             let choice = pageLevel == NoLevel ? .cameraLevels(world, item.instance, item.primitive, advanceLevels) : LevelChoice{level: pageLevel}
             let level  = choice.level
-            let fading = choice.next != NoLevel
+            // Use one complementary screen mask per group. Nested mesh transitions
+            // keep advancing but draw only one of their levels during a cell fade.
+            let fading = choice.next != NoLevel and cellFade == 0
             .drawnTriangles  += (level == NoLevel ? gpu.indexCount : .meshLevels[level].indexCount) / 3
             .drawItems[kept] = deref item
             var key = 0_u64
@@ -5734,15 +5742,15 @@ private impl Renderer
                 .drawKeys.add(key | kept)
             }
 
-            let pick = picking ? try .pipelineFor(gpu, .Picking, mirrored, deformed) : PipelineCache.Missing
-            .drawPipelines.add(DrawPipelines{depth, shading, gbuffer, level, fading ? -choice.fade : 0, 0, pick, visibility})
+            let pick = picking ? try .pipelineFor(gpu, .Picking, mirrored, deformed, cellFade != 0) : PipelineCache.Missing
+            .drawPipelines.add(DrawPipelines{depth, shading, gbuffer, level, fading ? -choice.fade : cellFade, 0, pick, visibility})
 
             // The resolve shades the draws whose triangles it can fetch: the buffers of an
             // undeformed primitive, drawn whole. The others keep their forward shading.
             if visibility != PipelineCache.Missing and
                not deformed and
                level == NoLevel and
-               not fading and
+               not fading and cellFade == 0 and
                .visibilityStorage(gpu)
             {
                 let resolve = try .pipelineFor(gpu, .VisibilityResolve, mirrored, false)
@@ -5805,6 +5813,7 @@ private impl Renderer
             let item  = .drawItems[index]
             let gpu   = ref .primitives[item.primitive]
             if not gpu.occluder.count or
+               .drawPipelines[index].fade != 0 or
                world.isDeformed(item.instance) or
                .drawPipelines[index].level != NoLevel or
                feedback.candidates.contains(item.id())

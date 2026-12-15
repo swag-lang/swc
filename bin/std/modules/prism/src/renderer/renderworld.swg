@@ -235,6 +235,7 @@ struct RenderWorld
     boxes:             Array!{WorldBox}      // World box of each instance.
     meshes:            Array!{u32}           // Mesh each instance places, or `NoMesh`.
     mirrored:          Array!{bool}          // Whether each transform mirrors its geometry.
+    cellFades:         Array!{f32}           // Signed screen coverage for a streamed cell transition.
     generations:       Array!{u32}           // Generation of the handle naming each slot.
     freeSlots:         Array!{u32}
     liveCount:         u64
@@ -411,6 +412,7 @@ impl RenderWorld
             .boxes.add({})
             .meshes.add(mesh)
             .mirrored.add(false)
+            .cellFades.add(0)
             .localBoxes.add({})
             .deformFirst.add(0)
             .deformCapacity.add(0)
@@ -458,6 +460,7 @@ impl RenderWorld
     {
         Swag.assert(.contains(instance), "the instance was removed")
         let slot = instance.slot
+        .cellFades[slot] = 0
         .meshes[slot] = NoMesh
         .boxes[slot]  = WorldBox.from({})
         .logChange(slot)
@@ -536,6 +539,7 @@ impl RenderWorld
         .boxes.clear()
         .meshes.clear()
         .mirrored.clear()
+        .cellFades.clear()
         .generations.clear()
         .freeSlots.clear()
         .liveCount = 0
@@ -740,6 +744,7 @@ internal impl RenderWorld
         .boxes.resize(count)
         .meshes.resize(count)
         .mirrored.resize(count)
+        .cellFades.resize(count)
         .localBoxes.resize(count)
         .deformFirst.resize(count)
         .deformCapacity.resize(count)
@@ -866,7 +871,7 @@ internal impl RenderWorld
     {
         for slot in slots
         {
-            if .isDeformed(slot)
+            if .isDeformed(slot) or .cellFades[slot] != 0
             {
                 .cullSlot(planes, slot, items)
             }

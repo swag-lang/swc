@@ -65,3 +65,55 @@ using Core, Core.Math
     discard catch scene.buildHlod(singular) into rejected
     Swag.require(not rejected.isEmpty())
 }
+
+// Reversals reuse the same instances. Cancelling either side must clear the mask
+// even when a slot is reused or a second render world consumes incremental updates.
+#test
+{
+    var scene = texturedSquares(1, {})
+    scene.roots.clear()
+    scene.materials[0].setTexture(.BaseColor, {})
+    var device: RecordingDevice
+    let gpu: IDevice = ref device
+    var renderer = expect Renderer.create(gpu, {streamOnUpload: false})
+    expect renderer.upload(ref scene)
+    var world, mirror: RenderWorld
+    world.extract(ref scene)
+    var cells = expect WorldStreaming.create(ref renderer, ref world)
+    let placements: [1] StreamCellPlacement = [{0, Matrix4x4.createIdentity()}]
+    let children: [2] u64 = [1, 2]
+    expect cells.prefetch(0, placements)
+    expect cells.prefetch(1, placements)
+    Swag.require(cells.trySetDetail(0, children, false))
+    Swag.require(not cells.advanceDetail(0, children, true, 0.125))
+    expect cells.prefetch(2, placements)
+    Swag.require(not cells.advanceDetail(0, children, true, -1))
+    Swag.require(not cells.advanceDetail(0, children, true, 0))
+    Swag.require(world.instanceCount() == 1 and world.cellFades[0] == 0)
+    Swag.require(not cells.advanceDetail(0, children, true, 0.125))
+    Swag.require(world.instanceCount() == 3 and world.cellFades[0] == -0.5)
+    Swag.require(world.cellFades[1] == 0.5 and world.cellFades[2] == 0.5)
+    var handoff: WorldHandoff
+    Swag.require(handoff.publish(ref world) and handoff.receive(ref mirror) == 1)
+    Swag.require(not cells.advanceDetail(0, [2, 1], true, 0.125))
+    Swag.require(not cells.trySetDetail(1, [2], false))
+    Swag.require(not cells.advanceDetail(0, children, false, 0.0625))
+    Swag.require(handoff.publish(ref world) and handoff.receive(ref mirror) == 1)
+    Swag.require(mirror.cellFades[0] == -0.25 and mirror.cellFades[2] == 0.25)
+    Swag.require(cells.remove(1) and world.instanceCount() == 1 and world.cellFades[0] == 0)
+    expect cells.prefetch(1, placements)
+    Swag.require(cells.advanceDetail(0, children, true, 0, 0))
+    Swag.require(not cells.advanceDetail(0, children, false, 0.125))
+    Swag.require(cells.remove(0) and world.instanceCount() == 2 and world.slotCount() == 2)
+    for fade in world.cellFades
+    {
+        Swag.require(fade == 0)
+    }
+
+    expect cells.prefetch(0, placements)
+    Swag.require(not cells.advanceDetail(0, children, false, 0.125))
+    cells.clear()
+    Swag.require(world.instanceCount() == 0)
+    expect cells.prefetch(0, placements)
+    Swag.require(cells.trySetDetail(0, children, false))
+}

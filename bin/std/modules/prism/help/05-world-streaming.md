@@ -137,8 +137,24 @@ if cells.trySetDetail(proxy, children, true)
 If the proxy was released, prefetch it again before switching back. Retain the
 current selection between two distance thresholds to avoid repeated changes near
 a boundary. For example, request detail below 200 meters and return to the proxy
-above 250 meters. Budget for both representations during the handoff. The switch
-takes effect in a single frame and does not cross-fade the meshes.
+above 250 meters. Budget for both representations during the handoff. Use the instant
+switch for teleports. For continuous travel, call [[Prism.WorldStreaming.advanceDetail]]
+once per frame before rendering any views.
+
+```swag
+// Keep wantDetail unchanged inside the hysteresis band.
+let settled = cells.advanceDetail(proxy, children, wantDetail, deltaSeconds)
+```
+
+The default transition takes 0.25 seconds. Reversing direction retraces the current
+fade. Keep the child IDs in the same order and avoid simultaneous transitions that
+share a cell. A false result can indicate a pending request or an unfinished fade.
+Removing a participant restores full visibility on the other side.
+
+The camera uses complementary screen-space masks. Match proxy silhouettes and
+region boundaries to avoid exposing gaps where only one mesh covers a pixel.
+Use opaque static geometry. Shadow maps do not crossfade. During the transition
+both sides use individual draws, so limit concurrent fades to nearby regions.
 
 ## Prioritize the cameras in the next frame
 

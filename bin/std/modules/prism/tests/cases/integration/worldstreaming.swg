@@ -512,6 +512,14 @@ func requireOcclusionFrame(actual, reference: *const Pixel.Image)
 
     scene.materials[0].baseColor = {1, 0, 0, 1}
     scene.materials[1].baseColor = {0, 0, 1, 1}
+    let half = Matrix4x4.createScale({0.5, 1, 1})
+    let coarse: [1] StreamCellPlacement = [{2, Matrix4x4.createIdentity()}]
+    let left:   [1] StreamCellPlacement = [{1, half.multiplied(Matrix4x4.createTranslation({-0.5, 0, 0}))}]
+    let right:  [1] StreamCellPlacement = [{1, half.multiplied(Matrix4x4.createTranslation({0.5, 0, 0}))}]
+    let sources: [2] StreamCellPlacement = [left[0], right[0]]
+    var generated = expect scene.buildHlod(sources, ratio: 1)
+    generated.primitives[0].material = 0
+    scene.meshes.add(#move generated)
     let device = openTestDevice()
     defer closeTestDevice(device)
     let gpu: IDevice = device
@@ -528,10 +536,6 @@ func requireOcclusionFrame(actual, reference: *const Pixel.Image)
     var camera: OrbitCamera
     camera.fit(squareBounds(0))
 
-    let half = Matrix4x4.createScale({0.5, 1, 1})
-    let coarse: [1] StreamCellPlacement = [{0, Matrix4x4.createIdentity()}]
-    let left:   [1] StreamCellPlacement = [{1, half.multiplied(Matrix4x4.createTranslation({-0.5, 0, 0}))}]
-    let right:  [1] StreamCellPlacement = [{1, half.multiplied(Matrix4x4.createTranslation({0.5, 0, 0}))}]
     let children: [2] u64 = [1, 2]
     expect cells.prefetch(0, coarse)
     Swag.require(cells.trySetDetail(0, children, false))
@@ -544,7 +548,42 @@ func requireOcclusionFrame(actual, reference: *const Pixel.Image)
     Swag.require(pending.pixels.toSlice() == reference.pixels.toSlice())
 
     expect cells.prefetch(2, right)
-    Swag.require(cells.trySetDetail(0, children, true))
+    var previous = 0
+    for step in 5
+    {
+        let forward = step != 2
+        Swag.require(not cells.advanceDetail(0, children, forward, 0.0625))
+        expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
+        let frame = expect gpu.readTarget(target)
+        var blue = 0
+        var red  = 0
+        for y in 64
+        {
+            for x in 64
+            {
+                let before = reference.pixelColor(cast(s32, x), cast(s32, y))
+                if before.r > before.b
+                {
+                    let pixel = frame.pixelColor(cast(s32, x), cast(s32, y))
+                    Swag.require(pixel.r != pixel.b)
+                    if pixel.b > pixel.r
+                    {
+                        blue += 1
+                    }
+                    else
+                    {
+                        red += 1
+                    }
+                }
+            }
+        }
+
+        Swag.require(red > 0 and blue > 0)
+        Swag.require(forward ? blue > previous : blue < previous)
+        previous = blue
+    }
+
+    Swag.require(cells.advanceDetail(0, children, true, 0.0625))
     expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
     let detail = expect gpu.readTarget(target)
     var covered = 0

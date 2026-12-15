@@ -438,6 +438,44 @@ impl String
 
         let byLength = by.count
 
+        // A fixed-width match that never grows can be compacted in place. Move
+        // each unchanged span once, even for thousands of CRLF pairs in a shader.
+        if comparisonType != .UnicodeNoCase and byLength <= whatLength
+        {
+            let buffer = .storage()
+            var read, write: u64
+            while read < .length
+            {
+                let index = Utf8.indexOf(.toSlice(), what, read, comparisonType)
+                if index == Swag.U64.Max
+                {
+                    break
+                }
+
+                if write != read and index > read
+                {
+                    Memory.copyOverlapping(buffer + write, buffer + read, index - read)
+                }
+
+                write += index - read
+                if byLength
+                {
+                    Memory.copy(buffer + write, by!.buffer, byLength)
+                    write += byLength
+                }
+
+                read = index + whatLength
+            }
+
+            if write != read
+            {
+                Memory.copyOverlapping(buffer + write, buffer + read, .length - read + 1)
+                .length -= read - write
+            }
+
+            return
+        }
+
         var match = Utf8.indexOfMatch(.toSlice(), what, 0, comparisonType)
         while match.found
         {

@@ -50,8 +50,8 @@ struct MeshSimplifier
     edges:      Array!{u64}      // Edges between vertices, as `low << 32 | high`, then the edges of one triangle both ways.
     seamFirsts: Array!{u32}      // First entry of each vertex in `seamEnds`, then the count of entries.
     seamEnds:   Array!{u32}      // Vertices each vertex shares an edge of one triangle with: its seam or border neighbours.
-    ringA:      Array!{u32}
-    ringB:      Array!{u32}
+    ringA:      Array!{u32}      // Neighbours of the vertex being collapsed.
+    ringB:      Array!{u32}      // Edge counts during border detection, then membership marks for the source ring.
 }
 
 // The quadric of a set of planes, `x^T A x + 2 b.x + c`, and the sum of their weights.
@@ -276,40 +276,43 @@ private impl MeshSimplifier
         }
     }
 
-    // Locks the vertices of the edges that one triangle, or more than two, holds.
+    // Count each undirected edge at its lower endpoint. The first collapse pass
+    // uses this same adjacency. Borders and non-manifold edges lock both ends.
     mtd lockBorders()
     {
-        var edges: Array!{u64}
-        edges.reserve(.indices.count)
-        for triangle in .indices.count / 3
+        .buildAdjacency()
+        for vertex in .positions.count
         {
-            for corner in 3
+            .ringA.clear()
+            for triangle in .around(cast(u32, vertex))
             {
-                let a = .canonical[.indices[triangle * 3 + corner]]
-                let b = .canonical[.indices[triangle * 3 + (corner + 1) % 3]]
-                edges.add((cast(u64, Math.min(a, b)) << 32) | Math.max(a, b))
-            }
-        }
+                for corner in 3
+                {
+                    let other = .canonical[.indices[triangle * 3 + corner]]
+                    if other <= vertex
+                    {
+                        continue
+                    }
 
-        Slice.sort(edges.toSlice())
-        var start = 0_u64
-        while start < edges.count
-        {
-            var end = start + 1
-            while end < edges.count and edges[end] == edges[start]
-            {
-                end += 1
-            }
+                    if not .ringB[other]
+                    {
+                        .ringA.add(other)
+                    }
 
-            if end - start != 2
-            {
-                let low  = cast(u32, edges[start] & 0xFFFF_FFFF)
-                let high = cast(u32, edges[start] >> 32)
-                .locked[low]  = true
-                .locked[high] = true
+                    .ringB[other] += 1
+                }
             }
 
-            start = end
+            for other in .ringA
+            {
+                if .ringB[other] != 2
+                {
+                    .locked[vertex] = true
+                    .locked[other]  = true
+                }
+
+                .ringB[other] = 0
+            }
         }
     }
 
@@ -317,6 +320,7 @@ private impl MeshSimplifier
     mtd buildAdjacency()
     {
         let count = .positions.count
+        .ringB.resize(count)
         .firsts.clear()
         .firsts.resize(count + 1)
         for index in .indices
@@ -478,44 +482,48 @@ private impl MeshSimplifier
     // Returns the triangles around canonical vertex `vertex`.
     mtd const around(vertex: u32)->[..] const u32 => .adjacency.toSlice()[.firsts[vertex] until .firsts[vertex + 1]]
 
-    // Fills `ring` with the canonical vertices that share a triangle with canonical vertex
-    // `vertex`, each once.
-    mtd const ringOf(vertex: u32, ring: *Array!{u32})
-    {
-        ring.clear()
-        for triangle in .around(vertex)
-        {
-            for corner in 3
-            {
-                let other = .canonical[.indices[triangle * 3 + corner]]
-                if other != vertex and not ring.contains(other)
-                {
-                    ring.add(other)
-                }
-            }
-        }
-    }
-
-    // Reports whether collapsing canonical vertex `from` onto canonical vertex `onto` keeps the
-    // surface a surface: the vertices both see are exactly the far corners of the triangles of
-    // their edge.
+    // A collapse needs exactly two incident triangles and two distinct common
+    // neighbours. Mark the source ring by vertex so a wide fan takes linear time.
+    // Keep its list for the touched vertices of a successful collapse.
     mtd keepsTopology(from, onto: u32)->bool
     {
-        .ringOf(from, ref .ringA)
-        .ringOf(onto, ref .ringB)
-        var common = 0_u32
-        for vertex in .ringA where .ringB.contains(vertex)
-        {
-            common += 1
-        }
-
+        .ringA.clear()
         var shared = 0_u32
         for triangle in .around(from)
         {
-            for corner in 3 where .canonical[.indices[triangle * 3 + corner]] == onto
+            for corner in 3
             {
-                shared += 1
+                let vertex = .canonical[.indices[triangle * 3 + corner]]
+                if vertex == onto
+                {
+                    shared += 1
+                }
+
+                if vertex != from and not .ringB[vertex]
+                {
+                    .ringB[vertex] = 1
+                    .ringA.add(vertex)
+                }
             }
+        }
+
+        var common = 0_u32
+        for triangle in .around(onto)
+        {
+            for corner in 3
+            {
+                let vertex = .canonical[.indices[triangle * 3 + corner]]
+                if vertex != onto and .ringB[vertex]
+                {
+                    common += 1
+                    .ringB[vertex] = 0
+                }
+            }
+        }
+
+        for vertex in .ringA
+        {
+            .ringB[vertex] = 0
         }
 
         return shared == 2 and common == 2
@@ -560,7 +568,11 @@ private impl MeshSimplifier
     // incident to a source appears in its adjacency, including both sides of a seam.
     mtd buildCandidates()
     {
-        .buildAdjacency()
+        if .firsts.isEmpty()
+        {
+            .buildAdjacency()
+        }
+
         let count = .positions.count
         .candidates.clear()
         .collapse.resize(count)
@@ -601,6 +613,48 @@ private impl MeshSimplifier
         }
     }
 
+    // Keys already arrive in candidate order. Four stable byte passes on the
+    // error preserve that tie break. Seam construction has finished with the
+    // edge buffer, and the even pass count leaves the result in keys.
+    mtd sortKeys()
+    {
+        if .keys.count < 1024
+        {
+            Slice.sort(.keys.toSlice())
+            return
+        }
+
+        .edges.resize(.keys.count)
+        var source = .keys.toSlice()
+        var output = .edges.toSlice()
+        for digit in 4
+        {
+            let shift = 32 + digit * 8
+            var offsets: [256] u64
+            for key in source
+            {
+                offsets[(key >> shift) & 255] += 1
+            }
+
+            var start = 0_u64
+            for ref offset in offsets
+            {
+                let count = deref offset
+                deref offset = start
+                start += count
+            }
+
+            for key in source
+            {
+                let bucket = (key >> shift) & 255
+                output[offsets[bucket]] = key
+                offsets[bucket] += 1
+            }
+
+            swap(ref source, ref output)
+        }
+    }
+
     // Makes one pass of collapses that touch no common triangle, cheapest first, until the mesh
     // would reach `target` indices or the next collapse costs more than `limit`, a squared error.
     // Returns whether it collapsed anything.
@@ -626,7 +680,7 @@ private impl MeshSimplifier
             return false
         }
 
-        Slice.sort(.keys.toSlice())
+        .sortKeys()
         let count = .positions.count
         .touched.clear()
         .touched.resize(count)
@@ -707,6 +761,7 @@ private impl MeshSimplifier
         }
 
         .indices.resize(kept)
+        .firsts.clear()
         return true
     }
 }

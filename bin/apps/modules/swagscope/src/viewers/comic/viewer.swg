@@ -236,6 +236,7 @@ impl Book
 }
 
 // Shows one extracted image through the ordinary image viewer and keeps its temporary file owned.
+#[Swag.ReflectPublic]
 struct Panel
 {
     using wnd: Wnd

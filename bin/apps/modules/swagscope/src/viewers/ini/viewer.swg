@@ -3,6 +3,7 @@
 
 using Core, Gui
 
+#[Swag.ReflectPublic]
 struct Panel
 {
     using wnd: Wnd

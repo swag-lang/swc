@@ -225,7 +225,7 @@ internal impl DrawItem
 //
 // The world holds no GPU resource and no pointer into the scene, so it can be filled on one
 // thread while another renders a previous world.
-#[Swag.Opaque]
+#[Swag.Opaque, Swag.ReflectPublic]
 struct RenderWorld
 {
     // One entry per instance slot. A free slot places `NoMesh`.

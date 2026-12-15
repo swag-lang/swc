@@ -2034,6 +2034,7 @@ impl Track
 // AAC-LC mono/stereo tracks, including completed movie fragments, and classic-table Layer III
 // tracks are exposed as packetized std/audio streams. Their payload remains
 // in the MP4 file and each voice opens its own cursor, so sound and picture can stream in parallel.
+#[Swag.ReflectPublic]
 struct Decoder
 {
     internal

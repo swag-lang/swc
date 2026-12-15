@@ -4734,6 +4734,13 @@ Entries after std.prism.008 describe the modern engine that the first slice must
 - Evidence: on the same 16 m walk, the vestibule at rest after the return has a mean absolute
   RGB error against Cycles of 2.38 with automatic placement and 1.56 at a fixed meter
   (0–255, images reduced to 240 × 180). The gallery improves from 4.56 to 4.24 on the way out.
+  The separate `render-benchmark/reports/courtyard/report.html` compares three stationary
+  960 × 720 views. Widening the intermediate grid and tracking the visible receivers
+  restored indirect light along the arcades. Error fell from 7.33 to 3.41 in the court,
+  9.12 to 4.99 under the pergola and 5.27 to 5.04 inside. The distant columns still
+  lose light in the last view. On the original walk's stationary controls, the gallery
+  moved from 4.08 to 4.53 and the vestibule from 1.18 to 1.21. Terrace error fell from
+  4.72 to 4.66. Check these transitions in motion as well.
 - Done when: the return no longer brightens the vestibule compared with the initial view,
   while the gallery and the chessboard on the 20 m floor retain their indirect light.
 

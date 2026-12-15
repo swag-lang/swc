@@ -126,6 +126,29 @@ using Core, Core.Math
     Swag.require(volume.spacing[1] == 1.5 and before.cascades[14] == after.cascades[14])
 }
 
+// In a courtyard, the middle grid follows the arcade but keeps the eye inside.
+// Switching back to a compact grid must invalidate the middle grid's irradiance.
+#test
+{
+    var volume: ProbeVolume
+    volume.setLayout({})
+    let court = Bounds{min: {-25, 0, -30}, max: {25, 5, 28}}
+    let view = ProbeFocus{{0, 2, -6}, 10, 4, 6}
+    volume.adapt(view, false, court)
+    volume.follow({}, court)
+    Swag.require(volume.spacing[1] == 1.5 and volume.origins[1][2] == -12)
+    var wide, compact: GpuProbeVolume
+    volume.fillConstants(ref wide, {}, 1)
+    volume.adapt({{0, 2, -25}, 40, 4, 25}, false, court)
+    volume.follow({}, court)
+    Swag.require(volume.origins[1][2] >= -14 and volume.origins[1][2] < -12)
+    volume.adapt(view, true, court)
+    volume.fillConstants(ref compact, {}, 2)
+    Swag.require(volume.spacing[1] == 1 and wide.cascades[14] != compact.cascades[14])
+    volume.adapt(view, false, {min: {-3, 0, -30}, max: {3, 5, 28}})
+    Swag.require(volume.spacing[1] == 1)
+}
+
 // A narrow view down a deep hall must cover the far wall even with a small field of view.
 // The outer grid changes scale after a sustained move and invalidates only its own tiles.
 #test

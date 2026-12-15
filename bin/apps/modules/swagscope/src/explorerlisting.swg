@@ -12,29 +12,30 @@ func explorerTemporaryPeer(path: string)->bool
 // One immediate child of a filesystem or archive location.
 struct ExplorerEntry
 {
-    name:          String
-    path:          String
-    size:          u64
-    creationStamp: u64
-    modifiedStamp: u64
-    modified:      String
-    when:          Time.DateTime     // When it was modified, in local time; zero when unknown.
-    created:       String            // When it was created and last read, as `modified` writes its date; empty when unknown.
-    accessed:      String
-    createdWhen:   Time.DateTime     // The same moments in local time; zero when unknown.
-    accessedWhen:  Time.DateTime
-    attributes:    u64     // The `File.FileAttributes` the file system reports, as bits.
-    directory:     bool
-    archiveLink:   bool
-    albumTrack:    String     // First direct audio file when this folder is an album.
-    archiveIndex:  u64 = Swag.U64.Max
-    texture:       Texture
-    framing:       ThumbnailFraming
-    duration:      u64                    // Seconds of a time-based medium, from its thumbnail; zero for anything else.
-    children:      u64 = Swag.U64.Max     // Items a folder holds, when they were counted.
-    mosaic:        FolderMosaic           // What the picture of a folder shows of its first items.
-    fileStoreId:   Guid128                // GUID of an indexed File Store item, or null for a native item.
-    fileStoreText: String                 // Searchable metadata copied from the File Store index.
+    name:           String
+    path:           String
+    size:           u64
+    creationStamp:  u64
+    modifiedStamp:  u64
+    modified:       String
+    when:           Time.DateTime     // When it was modified, in local time; zero when unknown.
+    created:        String            // When it was created and last read, as `modified` writes its date; empty when unknown.
+    accessed:       String
+    createdWhen:    Time.DateTime     // The same moments in local time; zero when unknown.
+    accessedWhen:   Time.DateTime
+    attributes:     u64     // The `File.FileAttributes` the file system reports, as bits.
+    directory:      bool
+    archiveLink:    bool
+    albumTrack:     String     // First direct audio file when this folder is an album.
+    archiveIndex:   u64 = Swag.U64.Max
+    texture:        Texture
+    framing:        ThumbnailFraming
+    previewFailure: ThumbnailFailure
+    duration:       u64                    // Seconds of a time-based medium, from its thumbnail; zero for anything else.
+    children:       u64 = Swag.U64.Max     // Items a folder holds, when they were counted.
+    mosaic:         FolderMosaic           // What the picture of a folder shows of its first items.
+    fileStoreId:    Guid128                // GUID of an indexed File Store item, or null for a native item.
+    fileStoreText:  String                 // Searchable metadata copied from the File Store index.
 
     // What a cell of the mixed board shows of a file it has no picture of, and the facts it
     // writes under it, read beside the listing: a picture's size, a document's pages, the lines

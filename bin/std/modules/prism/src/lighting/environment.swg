@@ -84,9 +84,9 @@ struct EnvironmentRecord
 // - `irradiance`, nine spherical-harmonic coefficients of the light a Lambertian surface reflects,
 //   one per texel of a row, in an RGBA32 float texture.
 //
-// Shaders read it through [[Prism.Environment.glslSource]], with the BRDF table of the baker bound
-// beside it by [[Prism.EnvironmentBaker.bind]]. The environment borrows the device, which must
-// outlive it, and releases its textures when dropped.
+// [[Prism.EnvironmentBaker.record]] supplies the environment and BRDF table entries read by
+// [[Prism.Environment.glslSource]]. The environment borrows the device, which must outlive it,
+// and releases its textures when dropped.
 #[Swag.NoCopy]
 struct Environment
 {

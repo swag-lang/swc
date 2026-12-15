@@ -19,8 +19,8 @@ struct BreadcrumbItem
 }
 
 // The mark parting two levels of a quiet path.
-private const QuietSeparator       = "/"
-private const AncestorCommandGroup = "gui.breadcrumb.ancestor"
+private const QuietSeparator        = "/"
+private const AncestorCommandPrefix = "gui.breadcrumb.ancestor."
 
 // Displays a horizontal path whose levels can be activated or expanded into child menus.
 struct BreadcrumbCtrl
@@ -342,7 +342,9 @@ private impl BreadcrumbCtrl
         for index in 0 until .firstVisible
         {
             let item = ref .items[index]
-            menu.addItem(item.name, Format.toString("%.%", AncestorCommandGroup, index), item.icon.isValid() ? item.icon : .ancestorIcon)
+            var id   = String.from(AncestorCommandPrefix)
+            id.appendFormat("%", index)
+            menu.addItem(item.name, id, item.icon.isValid() ? item.icon : .ancestorIcon)
         }
 
         let command = .overflowCommand
@@ -360,12 +362,14 @@ private impl BreadcrumbCtrl
 
         var rect     = .overflowRect
         let selected = .showLevelMenu(menu, rect, "…", overflow: true)
-        if selected.count and selected != command
+
+        // The menu already dispatches the host's commands. Only ancestor items navigate a level.
+        if Utf8.startsWith(selected, AncestorCommandPrefix)
         {
-            let index = expect StrConv.parseU64(selected.toString()[AncestorCommandGroup.count + 1 to])
-            if index.value < .items.count
+            let index = catch StrConv.toU64(selected.toString()[AncestorCommandPrefix.count to]) { return; }
+            if index < .items.count
             {
-                .sigItemPressed.call(me, index.value)
+                .sigItemPressed.call(me, index)
             }
         }
     }

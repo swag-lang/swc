@@ -118,6 +118,7 @@ struct ViewerWindow
     explorerTransition: bool     // Keep the folder visible until the file viewer can replace it.
     explorer:           maybe *Explorer
     archivePreviews:    Viewers.Archive.PreviewPool
+    modelPreviews:      Viewers.Model.ThumbnailWorker
 
     index:                   ViewerPluginRegistry
     pluginIcons:             Array!{ViewerPluginIcons}

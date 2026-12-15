@@ -112,6 +112,32 @@ func breadcrumbPressed(_: *BreadcrumbCtrl, idx: u64)
     BreadcrumbPressedCount += 1
 }
 
+// Host actions added to the overflow are dispatched as commands without navigating a level.
+#test
+{
+    var host: Testing.HeadlessHost
+    host.setup(400, 160)
+    let path = BreadcrumbCtrl.create(ref host.root, {0, 0, 400, 34})
+    path.fitToWidth      = true
+    path.maxVisibleItems = 1
+    path.addItem("Parent")
+    path.addItem("Current", hasArrow: false)
+    path.sigFillOverflowMenu += func(_, menu)
+    {
+        menu.addItem("Host action", "host.action")
+    }
+
+    BreadcrumbPressedCount = 0
+    path.sigItemPressed    += ref breadcrumbPressed
+    path.layout()
+    host.recordCommands()
+    host.clickPopupMenuItemWhenShown("host.action")
+    host.click(path.localToSurface(path.overflowRect.center()))
+    host.pumpPostedEvents()
+    Swag.require(host.autoHandled and host.commandCount == 1 and host.lastCommand == "host.action")
+    Swag.require(BreadcrumbPressedCount == 0)
+}
+
 // A horizontally scrolled path hit-tests the visible level in content coordinates.
 #test
 {

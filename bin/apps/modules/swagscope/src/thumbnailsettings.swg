@@ -79,10 +79,20 @@ impl ThumbnailSettings
             kept.movieProviderStamp = full.movieProviderStamp
         }
 
-        // Nothing that changes the preview leaves the key as plain as no settings at all.
-        let identity = kept.encode()
+        var identity = kept.encode()
         let neutral: ThumbnailSettings
-        return identity == neutral.encode() ? String.from("") : identity
+        if identity == neutral.encode()
+        {
+            identity.clear()
+        }
+
+        // Model previews use studio lighting without the viewer's screen-space passes.
+        if Prism.Scene.canLoad(media)
+        {
+            identity += "\nprism-studio-2"
+        }
+
+        return identity
     }
 
     mtd const encode()->String

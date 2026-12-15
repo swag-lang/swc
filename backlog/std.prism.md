@@ -3700,10 +3700,16 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   the staged copy of each list's data are gone, and a pipeline whose stages declare any other
   resource fails to create. Tracked lists now move only the resources their commands name: they
   cannot see what shaders read through the tables.
+- Evidence: on Intel Arc, a 320-pixel Swag Scope preview of an opaque quad lost 288 interior
+  pixels of coverage with four samples and none with one. Both fresh and reused renderers showed
+  horizontal holes in the Khronos gallery with multisampling. Scope previews use one sample.
+  The existing `integration/sceneresolve.swg` test also reads the background red value (about
+  0.05) at a fully covered pixel where it expects 16, both before and after the texture-table
+  resolve migration.
 - Next: write the lighting passes against this contract (std.prism.023). Make the tracked
   submissions outside the render graph explicit (the environment baker, the picking frame of
   `Renderer`, and the device tests that rely on tracking), then remove the tracked-list path. Stream textures and meshes through `UploadRing`
-  on the transfer queue (std.prism.024).
+  on the transfer queue (std.prism.024). Isolate the coverage loss in `integration/sceneresolve.swg`.
 - Done when: the renderer runs through this contract with push constants and the tables only,
   and the tracked-list path is gone.
 - Related: std.prism.009, std.prism.010, std.prism.012, std.prism.014, std.prism.021,

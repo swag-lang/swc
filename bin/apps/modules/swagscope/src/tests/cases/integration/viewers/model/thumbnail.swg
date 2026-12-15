@@ -3,6 +3,95 @@
 
 using Core, Core.Math, Gui, Pixel
 
+// Every interior pixel of a solid surface is covered, including after reusing the GPU target.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    let path = Testing.tempFilePath("scope-opaque-thumbnail-", ".obj")
+    defer discard catch File.delete(path)
+    discard expect File.writeAllText(path, "v -1 -1 0\nv 1 -1 0\nv 1 1 0\nv -1 1 0\nf 1 2 3 4\n")
+    var worker: Viewers.Model.ThumbnailWorker
+    for 2
+    {
+        let image = expect worker.render(path, 320)
+        Swag.require(image.width == 320 and image.height == 320)
+        var holes = 0
+        for y in 120 until 200
+        {
+            for x in 120 until 200 where image.pixelColor(x, y).a != 255
+            {
+                holes += 1
+            }
+        }
+
+        Swag.require(holes == 0, Format.toString("% interior pixels lost coverage", holes))
+    }
+}
+
+// A cold gallery publishes several model thumbnails and keeps going past a damaged scene.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    let folder = Path.combine(Testing.tempFilePath("scope-model-gallery-", ""), "khronos")
+    expect Directory.create(folder, recurse: true)
+    defer discard catch Directory.delete(unwrap Path.directoryName(folder), recurse: true)
+
+    for name in ["avocado.glb", "scene.glb"]
+    {
+        let bytes = expect File.readAllBytes(scopeTestFixturePath(Path.combine("glb", name)))
+        expect File.writeAllBytes(Path.combine(folder, name), bytes.toSlice())
+    }
+
+    discard expect File.writeAllText(Path.combine(folder, "broken.gltf"), "{\"asset\": {\"version\": \"2.0\"}, \"scenes\": [")
+    discard expect File.writeAllText(Path.combine(folder, "triangle.obj"), "v -1 -1 0\nv 1 -1 0\nv 0 1 0\nf 1 2 3\n")
+
+    var host: Testing.HeadlessHost
+    host.setup(960, 640)
+    defer host.shutdown()
+    let window = ViewerWindow.create(ref host.surfaceWnd, createViewerPluginRegistry())
+    window.onlineMovies = false
+    window.onlineMusic  = false
+    window.openExplorer(folder)
+    let explorer = unwrap window.explorer
+    explorer.setMode(.Medium)
+    completeExplorer(ref host, explorer)
+    window.applyLayout()
+    explorer.requestPreview()
+
+    let deadline = Time.monotonicMilliseconds() + 30_000
+    while Time.monotonicMilliseconds() < deadline
+    {
+        host.pump()
+        var pending = false
+        for preview in explorer.previews where preview.started
+        {
+            pending = true
+            break
+        }
+
+        if not pending
+        {
+            break
+        }
+
+        Threading.Thread.sleep(1_ms)
+    }
+
+    Swag.require(explorer.entries.count == 4)
+    for ref entry in explorer.entries
+    {
+        Swag.require(entry.attempted, entry.name.toString())
+        if entry.name == "broken.gltf"
+        {
+            Swag.require(not entry.texture.isValid())
+        }
+        else
+        {
+            Swag.require(entry.texture.isValid() and entry.framing.contain, entry.name.toString())
+        }
+    }
+}
+
 // Explorer's dispatcher renders the placed geometry of both built-in scene formats.
 #[Swag.TestTag("integration.renderer.vulkan")]
 #test
@@ -68,8 +157,9 @@ using Core, Core.Math, Gui, Pixel
     defer discard catch File.delete(fileName)
     discard expect File.writeAllText(fileName, Format.toString(Scene, "0, 1", "", ""))
 
-    var service: ThumbnailService
-    let image = expect service.render(fileName)
+    var worker: Viewers.Model.ThumbnailWorker
+    var service = ThumbnailService{models: ref worker}
+    let image   = expect service.render(fileName)
     Swag.require(image.width == 320 and image.height == 320)
     Swag.require(ThumbnailFraming.fromImage(ref image).contain)
     var left, right: u32

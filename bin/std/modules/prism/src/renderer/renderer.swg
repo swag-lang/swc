@@ -107,6 +107,13 @@ struct CookOptions
     }
 }
 
+// Selects the workload of a [[Prism.Renderer]] at creation.
+enum RendererMode
+{
+    Standard      // General scene rendering with the configured preparation and cooking options.
+    Thumbnail     // Single-frame studio previews with on-demand pipelines and no mesh or texture cooking.
+}
+
 // Settings of a [[Prism.Renderer]], fixed when it is created.
 struct RendererOptions
 {
@@ -128,6 +135,10 @@ struct RendererOptions
         // Set to false when the engine selects the resources of active world cells with
         // [[Prism.Renderer.setMeshStreamingActive]] and [[Prism.Renderer.setImageStreamingActive]].
         streamOnUpload: bool = true
+
+        // Selects the setup and initial render settings. Thumbnail mode disables pipeline
+        // preparation, deferred material pipelines, and mesh and texture cooking.
+        mode: RendererMode = .Standard
     }
 }
 
@@ -371,16 +382,19 @@ impl Renderer
     private const SolarOptions   = EnvironmentOptions{cubeSize: 32, specularSize: 32, specularLowestSize: 4, specularSamples: 32,
                                                       irradianceSize: 16, sheenSize: 16, sheenSamples: 16}
 
-    // Creates a renderer on `device`: compiles its fixed passes and prepares the BRDF table of its
-    // environments.
+    // Creates a renderer on `device` and prepares its initial pipelines and environment BRDF table.
     //
-    // Bakes no environment: the first frame without one, set by [[Prism.Renderer.setEnvironment]],
-    // bakes the studio.
+    // [[Prism.RendererMode.Thumbnail]] starts with one sample per pixel, studio and headlight
+    // illumination, and no solar sky, shadows or screen-space lighting. The caller chooses the
+    // camera and target. The first frame uses the studio unless an environment is set with
+    // [[Prism.Renderer.setEnvironment]] or the solar sky is enabled.
     func create(device: IDevice, options: RendererOptions = {})->Renderer fail
     {
+        let thumbnail = options.mode == .Thumbnail
+
         // The fixed passes cook in parallel from now on: those below wait for their own stages,
         // and the first frame finds the others cooked.
-        if device is VulkanDevice as vulkan where options.preparePipelines
+        if device is VulkanDevice as vulkan where options.preparePipelines and not thumbnail
         {
             preparePipelines(vulkan)
         }
@@ -396,17 +410,27 @@ impl Renderer
             }
         }
 
-        let cooking = CookChoices{options.cook.textures, options.cook.meshes, options.cook.onDemand, options.cook.vulkanBc7}
-        var result  = Renderer{device: device,
-                               baker: try EnvironmentBaker.create(device, {cache: options.cook.environments ? cookCache : null}),
-                               cookCache: cookCache,
-                               cooking: cooking,
-                               streamOnUpload: options.streamOnUpload,
-                               frames: FrameRing.create(2),
-                               viewState: RenderViewState.create()}
+        let cooking = CookChoices{options.cook.textures and not thumbnail, options.cook.meshes and not thumbnail,
+                                  options.cook.onDemand, options.cook.vulkanBc7 and not thumbnail}
+        var result = Renderer{device: device,
+                              baker: try EnvironmentBaker.create(device, {cache: options.cook.environments ? cookCache : null}),
+                              cookCache: cookCache,
+                              cooking: cooking,
+                              streamOnUpload: options.streamOnUpload,
+                              frames: FrameRing.create(2),
+                              viewState: RenderViewState.create()}
         owned = true
         result.lighting = device.features().storageBuffers
-        if device is VulkanDevice as vulkan where options.deferMaterialPipelines
+        if thumbnail
+        {
+            result.settings.samples             = 1
+            result.settings.solarSky.enabled    = false
+            result.settings.shadows.enabled     = false
+            result.settings.screenSpace.enabled = false
+            result.settings.headlight           = 1
+        }
+
+        if device is VulkanDevice as vulkan where options.deferMaterialPipelines and not thumbnail
         {
             result.deferredPipelines = vulkan
         }

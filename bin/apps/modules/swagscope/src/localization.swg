@@ -210,6 +210,9 @@ struct AppStrings
     explore_FreeSpace:             string = "% free"                                  // Foot of a listing: the room left on the folder's volume.
     explore_OneSelectedSize:       string = "1 selected, %"                           // Foot of a listing: one file is chosen, and what it weighs.
     explore_FolderEmpty:           string = "empty"                                   // Inside the picture of a folder that holds nothing.
+    explore_PreviewTooLarge:       string = "too large"                               // A file exceeds a thumbnail generation budget.
+    explore_PreviewLimit:          string = "limit reached"                           // An archive cannot supply the preview within its extraction budget.
+    explore_PreviewError:          string = "error"                                   // A thumbnail could not be decoded or drawn.
     size_Byte:                     string = "byte"                                    // Unit of a size of exactly one byte.
     size_Bytes:                    string = "bytes"                                   // Unit of a size counted in bytes.
     size_Kilo:                     string = "KB"                                      // Unit of a size counted in 1024 bytes.

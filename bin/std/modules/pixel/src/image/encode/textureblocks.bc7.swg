@@ -844,6 +844,27 @@ func encodeBc7Block(pixels: [16] u32, target: [*] u8)
     writeBc7Block(best, target)
 }
 
+// Mode 6 has a fixed layout. Its parity bits straddle the word boundary,
+// and the short first index puts all remaining indices on nibble boundaries.
+private func writeMode6(block: Bc7Candidate, target: [*] u8)
+{
+    let endpoints = ref block.subsets[0]
+    var bits: [2] u64 = [64 | (cast(u64, endpoints.lowBit) << 63), cast(u64, endpoints.highBit)]
+    for channel in 4
+    {
+        let pair = endpoints.low[channel] | (endpoints.high[channel] << 7)
+        bits[0] |= cast(u64, pair) << (7 + channel * 14)
+    }
+
+    bits[1] |= cast(u64, block.indices[0]) << 1
+    for texel in 1 until 16
+    {
+        bits[1] |= cast(u64, block.indices[texel]) << (texel * 4)
+    }
+
+    Memory.copy(target, bits.buffer, #sizeof(bits))
+}
+
 // Packs a block in its mode: the mode bits, the partition or the rotation, the endpoints channel
 // by channel, the parity bits, then the indices, one bit shorter at each anchor texel.
 func writeBc7Block(block: Bc7Candidate, target: [*] u8)
@@ -887,8 +908,8 @@ func writeBc7Block(block: Bc7Candidate, target: [*] u8)
         parity    = .None
 
     case 6:
-        alphaBits = 7
-        indexBits = 4
+        writeMode6(block, target)
+        return
 
     case 7:
         subsets   = 2

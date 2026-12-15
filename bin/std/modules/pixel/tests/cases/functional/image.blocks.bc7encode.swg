@@ -328,3 +328,30 @@ func checkShortPalette!{FIRST: s32, COUNT: s32, BITS: s32}()
     checkShortPalette!{0, 4, 2}()
     checkShortPalette!{3, 1, 2}()
 }
+
+// The parity bits lie on opposite sides of the 64-bit boundary. The first
+// index has only three bits, then each index occupies one complete nibble.
+#test
+{
+    var block: TextureBlocks.Bc7Candidate
+    block.mode = 6
+    block.subsets[0].low  = [127, 1, 69, 85]
+    block.subsets[0].high = [4, 64, 16, 115]
+    block.indices = [7, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15]
+    for parity in 0_s32 until 2
+    {
+        block.subsets[0].lowBit  = parity
+        block.subsets[0].highBit = 1 - parity
+        var actual: [16] u8
+        TextureBlocks.writeBc7Block(block, actual.buffer)
+        var expected: [16] u8 = [0xC0, 0x3F, 0x21, 0, 0x2C, 0x42, 0xAA, 0x73,
+                                 0x1F, 0x32, 0x54, 0x76, 0x98, 0xBA, 0xDC, 0xFE]
+        if parity
+        {
+            expected[7] = 0xF3
+            expected[8] = 0x1E
+        }
+
+        Swag.require(actual == expected)
+    }
+}

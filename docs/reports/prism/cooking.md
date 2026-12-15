@@ -220,3 +220,15 @@ pack reads and graphics pipeline creation are outside the measurement.
   and from 35.08 to 32.58 ms on a 512 × 512 mixed-alpha noise image.
   Hashes stayed at `17845985279778170491` and `6860012585361413954`
   respectively. The repeated ramp hash also matched.
+
+## Direct mode 6 packing
+
+- Pack the two fixed 64-bit words directly for BC7 mode 6. Pixel verifies
+  both parity configurations across the word boundary and the shortened
+  anchor index against explicit bytes. All four Prism BC7 hashes matched.
+- In nine-run comparisons the final code measured 261.95 versus 267.93 ms
+  on the gallery and 23.85 versus 25.55 ms on a smooth 1024 × 1024 gradient
+  (hash `9023408317051338840`). The gains are small relative to wall-time
+  variation. Separate trials of forced parity lookup, deferred projection
+  division and deriving subset means by subtraction did not improve the
+  15-run medians and were discarded.

@@ -92,3 +92,35 @@ using Core
     Swag.require(cooked.format == .Bc7 and cooked.levels.count == 10 and not cooked.vulkanBc7)
     Console.printf("BC7 noise in % us, hash %\n", watch.elapsedMicroseconds(), hash)
 }
+
+// Smooth gradients exercise mode 6 with distinct neighbouring blocks.
+#[Swag.TestTag("stress")]
+#test
+{
+    var image = Pixel.Image.create(1024, 1024, .RGBA8)
+    for y in 1024
+    {
+        for x in 1024
+        {
+            let at = (y * 1024 + x) * 4
+            image.pixels[at]     = cast(u8, x % 256)
+            image.pixels[at + 1] = cast(u8, y % 256)
+            image.pixels[at + 2] = cast(u8, ((x + y) / 2) % 256)
+            image.pixels[at + 3] = 255
+        }
+    }
+
+    let cook = TextureCook.create(true, .Bc7, linearLight: false)
+    var watch: Time.Stopwatch
+    watch.start()
+    let cooked = expect cook.cook(image)
+    watch.stop()
+    var hash = 0_u64
+    for level in cooked.levels
+    {
+        hash = Hash.xxHash64(level.toSlice(), hash)
+    }
+
+    Swag.require(cooked.format == .Bc7 and cooked.levels.count == 11 and not cooked.vulkanBc7)
+    Console.printf("BC7 smooth in % us, hash %\n", watch.elapsedMicroseconds(), hash)
+}

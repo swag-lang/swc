@@ -109,7 +109,8 @@ remove one contribution at a time while keeping temporal anti-aliasing and the p
 `-traced-shadows true` traces the brightest sun's shadow in frames that trace the scene, with
 `-traced-shadow-rays` rays per pixel and `-traced-shadow-half true` for half resolution. The
 direct frames of `gi-run` turn screen-space lighting off; `-direct-screen-shadows true` keeps
-its shadow passes there so traced or contact shadows reach the direct score.
+its shadow passes there so traced or contact shadows reach the direct score. `-fog true` adds
+the volumetric fog to a rig's full frames, which brings back the cascades of a traced sun.
 
 For coverage beyond the terrace, keep the same lights and radius and substitute either camera
 below. The oblique view includes the storefront windows and the side street. The elevated view

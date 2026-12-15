@@ -409,6 +409,26 @@ impl LightGrid
     // Returns the GPU index of the light in slot `slot` of the world, or `Swag.U32.Max`.
     mtd const lightIndex(slot: u32)->u32 => slot < .slotIndices.count ? .slotIndices[slot] : Swag.U32.Max
 
+    // Returns the position in `directional` of the brightest directional light of the last build,
+    // the sum of its radiance channels, or `Swag.U32.Max` without a lit one.
+    mtd const brightestDirectional()->u32
+    {
+        var result     = Swag.U32.Max
+        var brightness = 0_f32
+        for light, slot in .directional
+        {
+            let words = .gpuLights[light].words
+            let sum   = cast #bit (f32, words[8]) + cast #bit (f32, words[9]) + cast #bit (f32, words[10])
+            if sum > brightness
+            {
+                result     = cast(u32, slot)
+                brightness = sum
+            }
+        }
+
+        return result
+    }
+
     // Returns the cluster slice of a point `depth` in front of the camera, as the shaders find it.
     mtd const sliceOf(depth: f32)->u32 => .sliceOf(depth, Math.log(.view.farPlane / .view.nearPlane))
 

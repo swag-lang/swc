@@ -49,9 +49,11 @@ struct ShadowSettings
 // disk projects; the shared temporal denoiser of the screen-space signals accumulates them, and
 // starts again when the light turns by more than its angular radius. The rays run in frames that
 // trace the scene for another pass (traced reflections, the probe volume or emissive lighting)
-// with screen-space lighting on and shadows enabled; other frames keep the shadow map. The
-// shadow map is still drawn: it shadows the transparent surfaces, the fog, and the edges of
-// multisampled surfaces whose pixel holds another surface.
+// with screen-space lighting on and shadows enabled; other frames keep the shadow map. The edge
+// of a multisampled surface whose pixel holds another surface takes the shadow of the neighbor
+// pixel nearest in depth. The light's cascades are drawn only for the passes that sample its
+// shadow where no visible surface stands: the transparent surfaces, which keep the cascades of
+// [[ShadowSettings]], and the volumetric fog, which takes a single cascade over the whole depth.
 //
 // Masked and blended surfaces cover the rays as they cover the traced passes' rays, and a clear
 // thin pane passes the light it transmits, averaged over its color. A surface that transmits
@@ -244,6 +246,16 @@ internal impl ShadowView
     }
 }
 
+// The cascades a frame draws for the directional light whose shadow it traces
+// ([[Prism.TracedShadowSettings]]): none when only the opaque surfaces read its shadow, which
+// the traced shadow serves, a single one when only the volumetric fog reads them too.
+internal struct TracedCascades
+{
+    slot:  u32 = Swag.U32.Max     // Position of the light among the directional lights of the grid; none by default.
+    size:  u32                    // Side of each of its cascades in texels; zero draws none.
+    count: u32                    // Most cascades it gets.
+}
+
 // One point or spot light asking for shadow views.
 internal struct ShadowRequest
 {
@@ -324,8 +336,9 @@ internal impl ShadowMaps
     }
 
     // Gives shadow views to the lights of `grid`, built from `world`, within the budget of
-    // `settings`, and writes them into the grid. `casters` bounds every shadow caster.
-    mtd plan(grid: *LightGrid, settings: ShadowSettings, casters: Bounds)
+    // `settings`, and writes them into the grid. `casters` bounds every shadow caster, and `traced`
+    // gives the cascades of the directional light whose shadow the frame traces.
+    mtd plan(grid: *LightGrid, settings: ShadowSettings, casters: Bounds, traced: TracedCascades = {})
     {
         .viewCount = 0
         .allocator.reset(.atlasSize)
@@ -343,17 +356,27 @@ internal impl ShadowMaps
             let eye        = grid.view.view.inverted().transformPoint({})
             let firstSplit = cascadeSplit(near, far, 1.0 / cascades, settings.cascadeSplit)
             .followCascadeEye(eye, sliceReach(near, firstSplit, slope))
+            var tracedSettings = settings
+            tracedSettings.cascadeSize  = traced.size
+            tracedSettings.cascadeCount = traced.count
             for light, slot in grid.directional
             {
+                let isTraced = cast(u32, slot) == traced.slot
+                if isTraced and not traced.size
+                {
+                    continue
+                }
+
                 // Plan the splits for the tiles actually available. The final
                 // tile must reach the far plane even in a crowded atlas.
-                let count = .allocator.capacity(settings.cascadeSize, cascades)
+                let lightSettings = isTraced ? tracedSettings : settings
+                let count         = .allocator.capacity(lightSettings.cascadeSize, Math.min(lightSettings.cascadeCount, cascades))
                 if count == 0
                 {
                     break
                 }
 
-                .planCascades(grid, settings, casters, cast(u32, slot), light, eye, count, near, far, slope)
+                .planCascades(grid, lightSettings, casters, cast(u32, slot), light, eye, count, near, far, slope)
             }
         }
 

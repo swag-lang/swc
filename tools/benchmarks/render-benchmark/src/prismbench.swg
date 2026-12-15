@@ -996,6 +996,7 @@ func measureRig(path, output: string, width, height, frames: u32, options: Optio
     settings.screenSpace.reflections.enabled = settings.screenSpace.reflections.enabled and options.screenReflections
     settings.screenSpace.occlusion.traced    = options.tracedOcclusion
     settings.shadows.traced                  = {enabled: options.tracedShadows, rays: options.tracedShadowRays, resolution: options.tracedShadowHalf ? .Half : .Full}
+    settings.volumetricFog.enabled           = options.fog
     if options.screenRoughness >= 0
     {
         settings.tracedReflections.screenRoughness = options.screenRoughness

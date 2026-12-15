@@ -3925,8 +3925,8 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   relative error 0.332 in the arcade (reference noise 0.084) and 0.296 in the gallery (0.108).
   Persistent confidence moved the arcade from 0.334 to 0.332 and left the gallery unchanged; 16
   frames after moving the sun from the afternoon position, the arcade went from 0.383 to 0.381.
-  Traced occlusion with 2 rays lowers indirect error to 0.331 and 0.293 and FLIP in the gallery
-  from 0.0709 to 0.0705, but costs about 100 ms per frame on lavapipe against 10-18 ms for the
+  Traced occlusion with 2 rays, each frame drawing new points of its sample sequence, lowers
+  indirect error to 0.330 and 0.293 and FLIP in the gallery from 0.0709 to 0.0705, but costs about 100 ms per frame on lavapipe against 10-18 ms for the
   horizon search, so it stays off by default. These are CPU Vulkan timings on a shared machine.
 - Rejected: a variance-guided a-trous pass (one 5x5 iteration, luminance sigma 4, variance from
   the temporal neighborhood scaled by the blend) after the temporal pass left indirect error at
@@ -3952,27 +3952,45 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   changing by over 10% between the moving frame and the settled view fell from 1.24% to
   0.019%. The same regression after a slow orbit measured 0.078%.
 - Evidence: the optional traced sun shadow (`ShadowSettings.traced`) replaces the shadow map and
-  contact shadows of the brightest directional light in frames that trace the scene. It samples the
-  sun's angular disk, lets thin panes transmit, and denoises through the shared temporal pass,
-  whose history restarts when the light turns by more than its angular radius. An analytic Vulkan
-  test checks the penumbra of a slab edge against the integrated sun disk within 0.05. On lavapipe
-  at 640x360, noon rig, 120 frames with probes, screen-space lighting and traced reflections, one
-  ray per pixel moves direct FLIP from 0.00067 to 0.00037 in the arcade, from 0.00031 to 0.00011 in
-  the gallery and from 0.0167 to 0.0136 on the floor view, where shadow-map light leaks vanish;
-  floor relative error falls from 0.0341 to 0.0325 and the afternoon gallery from 0.164 to 0.157.
-  The trace and its history cost 48-61 ms while the sun's cascades (85-92 ms) are still drawn for
-  transparents, fog and multisampled edges, so frames grow from 668 to 704 ms and it stays off by
-  default. `prismbench -traced-shadows true -direct-screen-shadows true` reproduces the scores.
+  contact shadows of the brightest directional light in frames that trace the scene. It samples
+  the sun's angular disk, lets thin panes transmit, and denoises through the shared
+  temporal pass, whose history restarts when the light turns by more than its angular radius. A
+  multisampled edge whose pixel holds another surface takes the shadow of the neighbor pixel
+  nearest in depth. The light gets no cascades unless the frame has transparent surfaces, which
+  keep the cascades of the settings, or volumetric fog, which takes one cascade over the whole
+  depth; a recording-device test checks both cases. An analytic Vulkan test checks the penumbra
+  of a slab edge against the integrated sun disk within 0.05.
+- Evidence: on lavapipe at 640x360 against 256 spp references, 120 frames with probes,
+  screen-space lighting and traced reflections, the traced shadow moves direct FLIP from the
+  shadow map's 0.00067 to 0.00034 in the noon arcade, from 0.00031 to 0 in the noon gallery and
+  from 0.0167 to 0.0135 on the floor view; floor relative error falls from 0.0341 to 0.0326 and the
+  afternoon gallery's from 0.164 to 0.157. Taking edges from the neighbor pixels instead of the
+  shadow map removed the gallery's remaining leaks (0.00011). On the floor view the trace and its
+  history cost 94-160 ms against 121-203 ms for the sun's four cascades in the same rounds, and
+  frames took 810-1273 ms against 850-1592 ms with the map, on a machine loaded by another job;
+  `prismbench -direct-screen-shadows true` reproduces the scores. With fog, one cascade costs
+  56-89 ms against 130-205 ms for four, and changes the fogged image by FLIP 0.0020 (floor) and
+  0.0002 (arcade). The traced shadow stays off by default all the same: turned on, the Sponza
+  Vulkan regression's first frame after travelling through the atrium differs from the settled
+  view by 0.0170 in mean display luminance against 0.0160 with the shadow map (limit 0.016), as
+  its single ray per pixel restarts on the uncovered surfaces. These are CPU timings: a GPU with
+  hardware ray queries may rank the trace and the map differently.
 - Rejected: tracing at half resolution cut the trace from 37 to 12 ms but raised the floor view's
   direct relative error to 0.0240, worse than the shadow map. Keeping the history when the sun
   moved left floor indirect error at 0.358 instead of 0.325 sixteen frames after the move, because
-  edge pixels whose neighborhood straddles the shadow cannot be clipped.
-- Next: skip the traced light's cascades when no transparent surface, fog or multisampled edge
-  reads them, so the traced shadow replaces the map's cost as well as its result. Carry colored
-  glass and diffuse-transmission filtering through the shadow rays. Measure traced occlusion,
-  traced shadows and the shared passes on a GPU with hardware ray queries before deciding their
-  defaults; a spatial pass should be retried only against a metric that sees the residual noise,
-  such as frame-to-frame flicker after a camera cut.
+  edge pixels whose neighborhood straddles the shadow cannot be clipped. Letting the fog fall back
+  to its screen-space march instead of drawing a cascade lit the arcade's fog through the unseen
+  roof (FLIP 0.61 against the fog with cascades). Four fog cascades of a quarter or a half of the
+  size changed the image by FLIP 0.0033 and 0.0022 on the floor but kept 81% and 90% of the
+  cascades' cost; one cascade of half the size cost 47-77 ms but doubled the change to 0.0045.
+- Next: carry colored glass and diffuse-transmission filtering through the shadow rays. Give the
+  transparent surfaces a traced shadow too (ray queries in their shading, or a trace of the
+  nearest transparent layer), so that they no longer bring back the sun's cascades. Steady the
+  traced shadow where its history restarts (more rays there, or a wider spatial support) until
+  the Sponza travel check passes with it on. Measure traced occlusion, traced shadows and the
+  shared passes on a GPU with hardware ray queries before deciding their defaults; a spatial
+  pass should be retried only against a metric that sees the residual noise, such as
+  frame-to-frame flicker after a camera cut.
 - Done when: the screen and traced signals share one denoiser, Sponza's scores are no worse than
   with the separate filters, and the passes cost less in total.
 - Related: std.prism.023, std.prism.031

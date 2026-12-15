@@ -17,6 +17,19 @@ struct Writer
     names:     HashTable!{String, u32}
 }
 
+// A named resource for [[Assets.Streaming.Pack.Writer.addBatch]]. The caller
+// keeps the parts and descriptor alive until the call returns.
+struct ResourceInput
+{
+    public
+    {
+        kind:       u32                      // Section kind.
+        name:       String                   // Unique name within the pack.
+        parts:      [..] [..] const u8 = []  // Ordered payload slices.
+        descriptor: [..] const u8 = []       // Optional bytes stored in the index.
+    }
+}
+
 #[Swag.NoDoc]
 struct WriterResource
 {
@@ -43,6 +56,32 @@ impl Writer
     // unique in a pack; adding a name again replaces its resource.
     mtd add(kind: u32, name: string, parts: [..] [..] const u8, descriptor: [..] const u8 = [])
     {
+        var resource = prepare(kind, name, parts, descriptor)
+        .storeResource(ref resource)
+    }
+
+    // Copies the resources of `inputs` in parallel and registers them in input
+    // order. As with repeated calls to [[Assets.Streaming.Pack.Writer.add]],
+    // the last occurrence of a name replaces its earlier content.
+    mtd addBatch(inputs: [..] const ResourceInput)
+    {
+        var pending: Array!{WriterResource}
+        pending.resize(inputs.count)
+        let output = pending.storage()
+        parallel for |inputs, output| index in inputs.count
+        {
+            let input = ref inputs[index]
+            output[index] = prepare(input.kind, input.name.toString(), input.parts, input.descriptor)
+        }
+
+        for ref resource in pending
+        {
+            .storeResource(resource)
+        }
+    }
+
+    private func prepare(kind: u32, name: string, parts: [..] [..] const u8, descriptor: [..] const u8)->WriterResource
+    {
         var resource = WriterResource{kind: kind, name: String.from(name)}
         resource.descriptor.add(descriptor)
         // A cluster page or mip chain already knows the size of every part.
@@ -65,14 +104,20 @@ impl Writer
             resource.bytes.add(part)
         }
 
+        return resource
+    }
+
+    private mtd storeResource(resource: *WriterResource)
+    {
+        let name = resource.name.toString()
         if let found = .names.tryFind(name)
         {
-            .resources[found.value] = #move resource
+            .resources[found.value] = #move deref resource
             return
         }
 
         .names.add(String.from(name), cast(u32, .resources.count))
-        .resources.add(#move resource)
+        .resources.add(#move deref resource)
     }
 
     // Returns the bytes of the pack file.
@@ -213,10 +258,33 @@ impl Writer
         result.reserve(chunks.count ? chunks.backPtr().fileOffset + chunks.backPtr().storedSize : indexSize)
         appendRaw(ref result, header)
         result.add(index.toSlice())
-        for chunk, i in chunks
+        if chunks.count < 32
         {
-            result.resize(chunk.fileOffset)
-            result.add(payloads[i].isEmpty() ? sources[i] : payloads[i].toSlice())
+            for chunk, i in chunks
+            {
+                result.resize(chunk.fileOffset)
+                result.add(payloads[i].isEmpty() ? sources[i] : payloads[i].toSlice())
+            }
+
+            return result
+        }
+
+        // Each worker owns a chunk and its leading alignment gap. The
+        // final chunk ends exactly at the file size without trailing padding.
+        for chunk in chunks
+        {
+            let size = chunk.fileOffset + chunk.storedSize - result.count
+            discard result.emplaceAddress(cast(u32, size))
+        }
+
+        let output = result.storage()
+        parallel for |table, encoded, sources, output, indexSize| i in chunks.count
+        {
+            let start = i ? table[i - 1].fileOffset + table[i - 1].storedSize : indexSize
+            let offset = table[i].fileOffset
+            Memory.set(output + start, 0, offset - start)
+            let bytes = encoded[i].isEmpty() ? sources[i] : encoded[i].toSlice()
+            Memory.copy(output + offset, bytes.buffer, bytes.count)
         }
 
         return result

@@ -383,6 +383,10 @@ internal impl Renderer
         if tracing and .rayScene.frame.hasTop()
         {
             .rayStructures.submitted()
+            if let vulkan = .deferredPipelines where .rayStructures.cook.save
+            {
+                catch .rayStructures.publishAccelerationCook(vulkan, ref .rayScene)
+            }
         }
 
         .frameProfiler.endFrame(.device, .graph.submissions())

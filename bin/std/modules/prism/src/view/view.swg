@@ -526,7 +526,7 @@ impl View
                 environment: .activity.cooks[cast(u32, ViewCook.Environment)],
                 meshes: .activity.cooks[cast(u32, ViewCook.Meshes)],
                 textures: .activity.cooks[cast(u32, ViewCook.Textures)],
-                pipelines: pipelines, pipelineName: pipelineName,
+                pipelines: pipelines, pipelineName: pipelineName, accelerationRestored: .activity.accelerationRestored,
                 bc1: .activity.bc1, bc5: .activity.bc5}
     }
 

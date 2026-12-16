@@ -135,17 +135,19 @@ PDF-specific evidence, investigations, and intended outcomes stay together here.
 
 - Evidence: on physical page 167 of Adobe's PDF Reference 1.0, Figure 12.4 uses mode 7
   and an embedded Type 1C glyph to limit a red image to the contours of the letter L. Okular
-  renders the letter. Scope previously painted the entire red rectangle. Mode 7 now applies
-  the combined contours of a complete horizontal text object backed by embedded fonts, from
-  `ET` until the graphics state restores its preceding clip. Unresolved, vertical and
-  unembedded glyphs retain the previous rendering. Modes 4–6 still use the filled fallback.
-  Save and reopen preserve modes 0–3. With a non-embedded standard-14 font, mode 7 followed by
-  `sh` now clips to the substitute face's outlines placed at the item's advances
-  (`synthetic-text-clip.pdf`, mean difference 2.1); a code without a substitute glyph leaves
-  the clip unresolved.
+  renders the letter. Scope previously painted the entire red rectangle. Modes 4 to 7 now apply
+  the combined contours of a complete text object backed by embedded fonts, horizontal or
+  vertical (glyphs at the run's vertical origins), from `ET` until the graphics state restores
+  its preceding clip. Modes 5 and 6 draw their stroke over the outlines like modes 1 and 2
+  (`synthetic-text-modes.pdf`). Unresolved glyphs retain the previous rendering. Save writes the
+  paint of modes 4 to 6 as modes 0 to 2 and mode 7 as invisible text, because the marks the clip
+  cut keep their resolved clip path. With a non-embedded standard-14 font, mode 7 followed by
+  `sh` clips to the substitute face's outlines placed at the item's advances
+  (`synthetic-text-clip.pdf`, mean difference 2.1); a code without a substitute glyph, and a
+  vertical run without an embedded program, leave the clip unresolved.
   [Adobe PDF Reference 1.0](https://raw.githubusercontent.com/adobe/dc-acrobat-sdk-docs/5dfd7142be9b37fdfcd3e6d223ff1aca4c1af170/docs/pdfstandards/pdfreference1.0.pdf)
-- Next: add clipping for modes 4–6, resolve vertical outlines and unresolved substitute codes, and extend stroke
-  support. Preserve text clipping in the writer, including Type3 limitations.
+- Next: resolve vertical runs of substitute faces and unresolved substitute codes, Type3
+  glyphs, and write the text clip itself (the original mode) instead of lowering it.
 - Done when: clipping modes affect subsequent paint, supported strokes retain width and color,
   and save/reopen preserves those effects or reports the unsupported case.
 

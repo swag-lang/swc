@@ -147,6 +147,7 @@ struct VulkanStructure
     scratchAllocation: VulkanAllocation
     scratchAddress:    u64
     address:           u64
+    storageSize:       u64
     level:             AccelerationLevel
     geometries:        Array!{AccelerationGeometry}
     instanceBuffer:    BufferHandle

@@ -236,3 +236,23 @@ private func requireSavedCopy(name: string, image: *const Image) fail
     requireColor(image, 150, 150, 255, 255, 0)
     expect requireSavedCopy(Name, image)
 }
+
+// Modes 4 to 6 paint their fill and stroke and then clip what follows to the glyphs: the shading
+// covers the fill and the inner half of the stroke, and the outer half stays visible.
+#test
+{
+    const Name = "synthetic-text-modes.pdf"
+    let image = expect renderFixture(Name)
+
+    // Fill and clip, stroke and clip, fill, stroke and clip: the gradient inside each word.
+    requireColor(image, 16, 36, 4, 145, 67)
+    requireColor(image, 86, 36, 22, 109, 139)
+    requireColor(image, 97, 111, 25, 104, 150)
+    requireColor(image, 95, 167, 24, 105, 148)
+
+    // The stroke around the second word, and the ground outside every word.
+    requireColor(image, 110, 97, 51, 51, 51)
+    requireColor(image, 190, 100, 235, 235, 235)
+    requireColor(image, 190, 30, 235, 235, 235)
+    expect requireSavedCopy(Name, image)
+}

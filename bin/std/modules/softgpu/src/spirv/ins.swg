@@ -173,4 +173,8 @@ enum Ins: u32
     Deriv
     // An image instruction, see imageops.swg.
     Img
+
+    // 64-bit integers, see int64.swg: `[op, sub, d, a, b, lanes, bStride]` and `[op, kind, d, p, a, b]`.
+    Int64
+    Atomic64
 }

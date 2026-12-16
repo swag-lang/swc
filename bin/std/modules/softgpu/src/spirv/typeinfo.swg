@@ -88,6 +88,7 @@ struct ResourceVar
     type:      u32                     // Pointee type of the variable.
     arrayed:   bool                    // The variable is an array of descriptors.
     writable:  bool
+    storage:   u32                     // Storage class of the variable.
 }
 
 // Stage of an entry point.
@@ -111,9 +112,85 @@ struct InterfaceLeaf
     component: u32
     builtIn:   u32 = NoValue
     isFloat:   bool
+    kind:      ComponentKind
     flat:      bool
     noPerspective: bool
     centroid:  bool
+    perSample: bool
+}
+
+// Type of the components of an interface variable.
+public enum ComponentKind
+{
+    Float     // 32-bit floating point.
+    Sint      // 32-bit signed integer.
+    Uint      // 32-bit unsigned integer.
+    Bool      // Boolean, stored as one word.
+}
+
+// An input or an output of an entry point that has a location: one scalar or vector, or one
+// column of a matrix, or one element of an array.
+//
+// A vertex shader's inputs are its vertex attributes, its outputs and a fragment shader's inputs
+// are the varyings, and a fragment shader's outputs are its color attachments. Components are
+// numbered from zero within the four of a location, so a `vec2` at component two takes `z` and `w`.
+public struct InterfaceVariable
+{
+    public
+    {
+        location:      u32               // Location of the first component.
+        component:     u32               // First component used within the location, zero to three.
+        components:    u32               // Number of components, one to four.
+        kind:          ComponentKind     // Type of the components.
+        flat:          bool              // Not interpolated: the value of the provoking vertex.
+        noPerspective: bool              // Interpolated linearly in window space, without perspective correction.
+        centroid:      bool              // Interpolated inside the covered area of the pixel.
+        perSample:     bool              // Interpolated at each sample, which makes the shader run once per sample.
+    }
+}
+
+// Kind of a descriptor that a shader reads or writes.
+public enum DescriptorKind
+{
+    UniformBuffer          // Uniform buffer block.
+    StorageBuffer          // Storage buffer block.
+    SampledImage           // Image that is sampled or fetched, without a sampler.
+    StorageImage           // Image that is read and written without a sampler.
+    Sampler                // Sampler state.
+    CombinedImageSampler   // Image and sampler bound together.
+}
+
+// Dimensionality of an image descriptor.
+public enum ImageDimension
+{
+    Dim1D       // One-dimensional image.
+    Dim2D       // Two-dimensional image.
+    Dim3D       // Three-dimensional image.
+    Cube        // Cube map.
+    Rect        // Rectangle image, without normalized coordinates.
+    Buffer      // Texel buffer.
+    SubpassData // Input attachment.
+}
+
+// A descriptor binding that an entry point uses.
+//
+// Several bindings may share the same set and binding numbers: Prism declares one array per image
+// shape on the same slot, and each is listed with its own shape.
+public struct DescriptorBinding
+{
+    public
+    {
+        set:         u32               // Descriptor set.
+        binding:     u32               // Binding number within the set.
+        count:       u32               // Number of descriptors of the array, one for a single descriptor, zero when the array is unsized.
+        kind:        DescriptorKind    // Type of the descriptor.
+        writable:    bool              // The shader may write to the resource.
+        dimension:   ImageDimension    // Shape of an image descriptor.
+        arrayed:     bool              // An image descriptor of an array of layers.
+        multisampled: bool             // An image descriptor of multisampled content.
+        depth:       bool              // An image descriptor that the shader samples with a depth comparison.
+        sampledKind: ComponentKind     // Type of the texels that an image descriptor returns.
+    }
 }
 
 // A shader entry point of a [[SoftGpu.Spirv.Module]].
@@ -127,14 +204,23 @@ public struct EntryPoint
         depthReplacing:     bool      // A fragment shader that writes `FragDepth`.
         earlyFragmentTests: bool      // The fragment shader asks for early depth and stencil tests.
         originUpperLeft:    bool      // Fragment coordinates have their origin at the upper left.
+        discards:           bool      // The shader contains a discard, kill or terminate instruction, so its depth test cannot run early.
+        writesDepth:        bool      // The shader writes `FragDepth`.
+        usesSampleMask:     bool      // The shader writes the `SampleMask` output.
+        readsFragCoord:     bool      // The shader reads `FragCoord`.
+        readsFrontFacing:   bool      // The shader reads `FrontFacing`.
+        readsPointCoord:    bool      // The shader reads `PointCoord`.
+        readsPrimitiveId:   bool      // The shader reads `PrimitiveId`.
+        readsSampleId:      bool      // The shader reads `SampleId` or `SamplePosition`, so it runs once per sample.
+        readsLayer:         bool      // The shader reads `Layer` or `ViewportIndex`.
+        inputs:      Array!{InterfaceVariable}     // Inputs, sorted by location then component.
+        outputs:     Array!{InterfaceVariable}     // Outputs, sorted by location then component.
+        descriptors: Array!{DescriptorBinding}     // Descriptors the entry point uses, in declaration order.
     }
 
     id:        u32
     function:  u32                     // Index of the entry function.
     leaves:    Array!{InterfaceLeaf}
-    discards:  bool                    // The shader contains a discard or terminate instruction.
-    writesDepth: bool
-    usesSampleMask: bool
 }
 
 // Describes a function of the decoded program.

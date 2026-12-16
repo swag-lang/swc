@@ -468,15 +468,15 @@ impl Decoder
             info.words = 1
             info.bits  = 32
         case SpvOp.TypeInt:
-            if .word(at, 2) != 32
+            if .word(at, 2) != 32 and .word(at, 2) != 64
             {
-                fail reject("unsupported SPIR-V integer width (only 32-bit integers are executed)")
+                fail reject("unsupported SPIR-V integer width (only 32-bit and 64-bit integers are executed)")
             }
 
             info.kind   = .Int
-            info.bits   = 32
+            info.bits   = .word(at, 2)
             info.signed = .word(at, 3) != 0
-            info.words  = 1
+            info.words  = info.bits / 32
         case SpvOp.TypeFloat:
             if .word(at, 2) != 32
             {
@@ -598,12 +598,17 @@ impl Decoder
         case SpvOp.ConstantFalse, SpvOp.SpecConstantFalse:
             .ids[id].constant = true
         case SpvOp.Constant, SpvOp.SpecConstant:
-            if words != 1
+            if words != 1 and words != 2
             {
-                fail reject("unsupported 64-bit constant")
+                fail reject("unsupported constant width")
             }
 
             .mod.template[slot] = .word(at, 3)
+            if words == 2
+            {
+                .mod.template[slot + 1] = .word(at, 4)
+            }
+
             .ids[id].constant   = true
             .ids[id].cv         = .word(at, 3)
         case SpvOp.ConstantComposite, SpvOp.SpecConstantComposite:
@@ -671,6 +676,7 @@ impl Decoder
             resource.set     = .decoValue(id, .DescriptorSet)
             resource.binding = .decoValue(id, .Binding)
             resource.writable = not .hasDeco(id, .NonWritable)
+            resource.storage  = storage
             var inner = pointee
             let outer = .typeOf(pointee)
             if outer.kind == .Array or outer.kind == .RuntimeArray
@@ -760,7 +766,7 @@ impl Decoder
             let cap = .word(at, 1)
             switch cap
             {
-            case 2, 3, 4, 5, 6, 9, 10, 11, 12, 22, 39, 4472, 5283, 5345:
+            case 2, 3, 4, 5, 6, 9, 10, 22, 39, 4472, 5283, 5345:
                 var message = String.from("unsupported SPIR-V capability ")
                 message += Format.toString("%", cap)
                 fail rejection(message)
@@ -832,6 +838,41 @@ impl Decoder
         default:
             try .unsupportedOp(cast(u32, opcode))
         }
+    }
+}
+
+// Returns the 64-bit integer operation of an opcode, or `Wide.Add` with `ok` unset.
+func wideOp(opcode: SpvOp, ok: *bool)->Wide
+{
+    deref ok = true
+    switch opcode
+    {
+    case SpvOp.IAdd:                 return .Add
+    case SpvOp.ISub:                 return .Sub
+    case SpvOp.IMul:                 return .Mul
+    case SpvOp.UDiv:                 return .UDiv
+    case SpvOp.SDiv:                 return .SDiv
+    case SpvOp.UMod:                 return .UMod
+    case SpvOp.SRem:                 return .SRem
+    case SpvOp.SMod:                 return .SMod
+    case SpvOp.ShiftLeftLogical:     return .Shl
+    case SpvOp.ShiftRightLogical:    return .ShrL
+    case SpvOp.ShiftRightArithmetic: return .ShrA
+    case SpvOp.IEqual:               return .IEq
+    case SpvOp.INotEqual:            return .INe
+    case SpvOp.UGreaterThan:         return .UGt
+    case SpvOp.SGreaterThan:         return .SGt
+    case SpvOp.UGreaterThanEqual:    return .UGe
+    case SpvOp.SGreaterThanEqual:    return .SGe
+    case SpvOp.ULessThan:            return .ULt
+    case SpvOp.SLessThan:            return .SLt
+    case SpvOp.ULessThanEqual:       return .ULe
+    case SpvOp.SLessThanEqual:       return .SLe
+    case SpvOp.SNegate:              return .Neg
+    case SpvOp.BitCount:             return .BitCount
+    default:
+        deref ok = false
+        return .Add
     }
 }
 
@@ -1225,11 +1266,11 @@ impl Decoder
             case .Vector:
                 if not explicit
                 {
-                    stride = 1
+                    stride = .typeOf(info.elem).words
                 }
                 else
                 {
-                    stride     = rowPending ? mStride : 4
+                    stride     = rowPending ? mStride : .typeOf(info.elem).words * 4
                     rowPending = false
                 }
 
@@ -1573,9 +1614,231 @@ impl Decoder
         }
     }
 
+    // Returns whether a type is a 64-bit integer or a vector of them.
+    mtd isWide(type: u32)->bool
+    {
+        var scalar = type
+        if .typeOf(scalar).kind == .Vector
+        {
+            scalar = .typeOf(scalar).elem
+        }
+
+        return .typeOf(scalar).kind == .Int and .typeOf(scalar).bits == 64
+    }
+
+    // Returns the number of elements of a scalar or vector type.
+    mtd elementCount(type: u32)->u32
+    {
+        return .typeOf(type).kind == .Vector ? .typeOf(type).count : 1
+    }
+
+    // Emits a 64-bit integer instruction `[op, sub, d, a, b, lanes, bStride]`.
+    mtd emitWide(sub: Wide, d, a, b, lanes, bStride: u32)
+    {
+        .op(.Int64)
+        .emit(cast(u32, sub))
+        .emit(d)
+        .emit(a)
+        .emit(b)
+        .emit(lanes)
+        .emit(bStride)
+    }
+
+    // Emits the instructions that work on 64-bit integers, and returns whether `opcode` is one.
+    mtd emitWideInstruction(at, len: u32, opcode: SpvOp)->bool fail
+    {
+        var ok = false
+        switch opcode
+        {
+        case SpvOp.UConvert, SpvOp.SConvert:
+            let res = .word(at, 2)
+            let src = .word(at, 3)
+            let lanes = .elementCount(.ids[.word(at, 1)].type)
+            let toWide   = .isWide(.ids[.word(at, 1)].type)
+            let fromWide = .isWide(.ids[src].type)
+            if toWide == fromWide
+            {
+                .emitCopy(.slotOf(res), .slotOf(src), .wordsOfValue(res))
+            }
+            else if toWide
+            {
+                .emitWide(opcode == SpvOp.UConvert ? Wide.ZeroExtend : Wide.SignExtend, .slotOf(res), .slotOf(src), .slotOf(src), lanes, 1)
+            }
+            else
+            {
+                .emitWide(Wide.Truncate, .slotOf(res), .slotOf(src), .slotOf(src), lanes, 1)
+            }
+
+            return true
+        case SpvOp.ConvertSToF, SpvOp.ConvertUToF:
+            let src = .word(at, 3)
+            if not .isWide(.ids[src].type)
+            {
+                return false
+            }
+
+            .emitWide(opcode == SpvOp.ConvertSToF ? Wide.SToF : Wide.UToF, .slotOf(.word(at, 2)), .slotOf(src), .slotOf(src),
+                      .elementCount(.ids[src].type), 1)
+            return true
+        case SpvOp.ConvertFToS, SpvOp.ConvertFToU:
+            let typeId = .word(at, 1)
+            if not .isWide(.ids[typeId].type)
+            {
+                return false
+            }
+
+            let src = .word(at, 3)
+            .emitWide(opcode == SpvOp.ConvertFToS ? Wide.FToS : Wide.FToU, .slotOf(.word(at, 2)), .slotOf(src), .slotOf(src),
+                      .elementCount(.ids[typeId].type), 1)
+            return true
+        case SpvOp.AtomicIIncrement, SpvOp.AtomicIDecrement, SpvOp.AtomicLoad, SpvOp.AtomicExchange, SpvOp.AtomicIAdd,
+             SpvOp.AtomicISub, SpvOp.AtomicSMin, SpvOp.AtomicUMin, SpvOp.AtomicSMax, SpvOp.AtomicUMax, SpvOp.AtomicAnd,
+             SpvOp.AtomicOr, SpvOp.AtomicXor, SpvOp.AtomicCompareExchange:
+            if not .isWide(.ids[.word(at, 1)].type)
+            {
+                return false
+            }
+
+            var kind = Atomic64Kind.Add
+            var value = 0_u32
+            var compare = 0_u32
+            switch opcode
+            {
+            case SpvOp.AtomicIIncrement: kind = .Inc
+            case SpvOp.AtomicIDecrement: kind = .Dec
+            case SpvOp.AtomicLoad:       kind = .Load
+            case SpvOp.AtomicExchange:   kind = .Exch
+            case SpvOp.AtomicIAdd:       kind = .Add
+            case SpvOp.AtomicISub:       kind = .Sub
+            case SpvOp.AtomicSMin:       kind = .SMin
+            case SpvOp.AtomicUMin:       kind = .UMin
+            case SpvOp.AtomicSMax:       kind = .SMax
+            case SpvOp.AtomicUMax:       kind = .UMax
+            case SpvOp.AtomicAnd:        kind = .And
+            case SpvOp.AtomicOr:         kind = .Or
+            case SpvOp.AtomicXor:        kind = .Xor
+            default:                     kind = .Cas
+            }
+
+            if opcode == SpvOp.AtomicCompareExchange
+            {
+                value   = .slotOf(.word(at, 7))
+                compare = .slotOf(.word(at, 8))
+            }
+            else if len > 6
+            {
+                value = .slotOf(.word(at, 6))
+            }
+
+            .op(.Atomic64)
+            .emit(cast(u32, kind))
+            .emit(.slotOf(.word(at, 2)))
+            .emit(.slotOf(.word(at, 3)))
+            .emit(value)
+            .emit(compare)
+            return true
+        case SpvOp.AtomicStore:
+            if not .isWide(.ids[.word(at, 4)].type)
+            {
+                return false
+            }
+
+            .op(.Atomic64)
+            .emit(cast(u32, Atomic64Kind.Store))
+            .emit(0)
+            .emit(.slotOf(.word(at, 1)))
+            .emit(.slotOf(.word(at, 4)))
+            .emit(0)
+            return true
+        case SpvOp.Select:
+            let res = .word(at, 2)
+            if not .isWide(.ids[.word(at, 1)].type)
+            {
+                return false
+            }
+
+            let cond  = .word(at, 3)
+            let lanes = .elementCount(.ids[.word(at, 1)].type)
+            let step  = .wordsOfValue(cond) == 1 and lanes > 1 ? 0_u32 : 1_u32
+            for i in lanes
+            {
+                .op(.Select)
+                .emit(.slotOf(res) + i * 2)
+                .emit(.slotOf(cond) + i * step)
+                .emit(.slotOf(.word(at, 4)) + i * 2)
+                .emit(.slotOf(.word(at, 5)) + i * 2)
+                .emit(2)
+                .emit(0)
+            }
+
+            return true
+        default:
+            break
+        }
+
+        // Binary and unary operations on 64-bit operands.
+        if len < 4 or not producesValue(cast(u32, opcode))
+        {
+            return false
+        }
+
+        let first = .word(at, 3)
+        if first >= .ids.count or .ids[first].kind != .Value or not .isWide(.ids[first].type)
+        {
+            return false
+        }
+
+        switch opcode
+        {
+        case SpvOp.BitwiseAnd, SpvOp.BitwiseOr, SpvOp.BitwiseXor, SpvOp.Not, SpvOp.Bitcast, SpvOp.CopyLogical,
+             SpvOp.CompositeConstruct, SpvOp.CompositeExtract, SpvOp.CompositeInsert, SpvOp.VectorShuffle,
+             SpvOp.CopyObject, SpvOp.Phi, SpvOp.Load, SpvOp.AccessChain, SpvOp.InBoundsAccessChain,
+             SpvOp.FunctionCall, SpvOp.ExtInst, SpvOp.VectorExtractDynamic, SpvOp.VectorInsertDynamic,
+             SpvOp.ArrayLength, SpvOp.SampledImage, SpvOp.Image:
+            return false
+        default:
+            break
+        }
+
+        let sub = wideOp(opcode, ref ok)
+        if not ok
+        {
+            var message = String.from("unsupported 64-bit integer instruction ")
+            message += spvOpName(cast(u32, opcode))
+            fail rejection(message)
+        }
+
+        let lanes = .elementCount(.ids[first].type)
+        if sub == Wide.Neg or sub == Wide.BitCount
+        {
+            .emitWide(sub, .slotOf(.word(at, 2)), .slotOf(first), .slotOf(first), lanes, 2)
+            return true
+        }
+
+        let second = .word(at, 4)
+        var bStride = 2_u32
+        if .wordsOfValue(second) == 1 and .elementCount(.ids[first].type) == 1
+        {
+            bStride = 1
+        }
+        else if not .isWide(.ids[second].type)
+        {
+            bStride = 1
+        }
+
+        .emitWide(sub, .slotOf(.word(at, 2)), .slotOf(first), .slotOf(second), lanes, bStride)
+        return true
+    }
+
     // Emits one instruction of a function body.
     mtd emitInstruction(at, len: u32, opcode: SpvOp) fail
     {
+        let wide = try .emitWideInstruction(at, len, opcode)
+        if wide
+        {
+            return
+        }
+
         let binary = binaryIns(opcode)
         if binary != Ins.Nop
         {
@@ -1886,6 +2149,24 @@ impl Decoder
                 fail reject("unsupported GLSL.std.450 instruction InterpolateAt")
             }
 
+            if len > 5 and .isWide(.ids[.word(at, 5)].type)
+            {
+                // Only the integer minimum and maximum run on 64-bit operands.
+                var sub = Wide.UMin
+                switch cast(GlslOp, glslOp)
+                {
+                case GlslOp.UMin: sub = .UMin
+                case GlslOp.UMax: sub = .UMax
+                case GlslOp.SMin: sub = .SMin
+                case GlslOp.SMax: sub = .SMax
+                default:
+                    fail reject("unsupported GLSL.std.450 instruction on 64-bit integers")
+                }
+
+                .emitWide(sub, .slotOf(.word(at, 2)), .slotOf(.word(at, 5)), .slotOf(.word(at, 6)), .elementCount(.ids[.word(at, 5)].type), 2)
+                return
+            }
+
             .op(.ExtInst)
             .emit(.slotOf(.word(at, 2)))
             .emit(glslOp)
@@ -2003,7 +2284,7 @@ impl Decoder
     }
 
     // Adds the leaves of an interface variable, one per scalar or vector.
-    mtd addLeaves(entry: *EntryPoint, type, slot: u32, output: bool, location, component, builtIn: u32, flat, noPerspective, centroid: bool)
+    mtd addLeaves(entry: *EntryPoint, type, slot: u32, output: bool, location, component, builtIn: u32, flat, noPerspective, centroid, perSample: bool)
     {
         let info = .typeOf(type)
         if builtIn != NoValue or info.kind == .Bool or info.kind == .Int or info.kind == .Float or info.kind == .Vector
@@ -2018,6 +2299,7 @@ impl Decoder
             leaf.flat          = flat
             leaf.noPerspective = noPerspective
             leaf.centroid      = centroid
+            leaf.perSample     = perSample
             var scalar = type
             if info.kind == .Vector or info.kind == .Array
             {
@@ -2028,6 +2310,7 @@ impl Decoder
                 scalar = .typeOf(scalar).elem
             }
             leaf.isFloat = .typeOf(scalar).kind == .Float
+            leaf.kind    = .componentKind(scalar)
             entry.leaves.add(leaf)
             if builtIn == cast(u32, SpvBuiltIn.FragDepth)
             {
@@ -2036,6 +2319,20 @@ impl Decoder
             if builtIn == cast(u32, SpvBuiltIn.SampleMask) and output
             {
                 entry.usesSampleMask = true
+            }
+            if not output
+            {
+                switch builtIn
+                {
+                case cast(u32, SpvBuiltIn.FragCoord):      entry.readsFragCoord = true
+                case cast(u32, SpvBuiltIn.FrontFacing):    entry.readsFrontFacing = true
+                case cast(u32, SpvBuiltIn.PointCoord):     entry.readsPointCoord = true
+                case cast(u32, SpvBuiltIn.PrimitiveId):    entry.readsPrimitiveId = true
+                case cast(u32, SpvBuiltIn.SampleId), cast(u32, SpvBuiltIn.SamplePosition): entry.readsSampleId = true
+                case cast(u32, SpvBuiltIn.Layer), cast(u32, SpvBuiltIn.ViewportIndex): entry.readsLayer = true
+                default:
+                    break
+                }
             }
             return
         }
@@ -2047,14 +2344,14 @@ impl Decoder
             for i in info.count
             {
                 .addLeaves(entry, info.elem, slot + i * elem.words, output, location + i * .locationCount(info.elem),
-                           component, NoValue, flat, noPerspective, centroid)
+                           component, NoValue, flat, noPerspective, centroid, perSample)
             }
         case .Matrix:
             let column = .typeOf(info.elem)
             for i in info.count
             {
                 .addLeaves(entry, info.elem, slot + i * column.words, output, location + i, component, NoValue,
-                           flat, noPerspective, centroid)
+                           flat, noPerspective, centroid, perSample)
             }
         case .Struct:
             var next = location
@@ -2067,12 +2364,82 @@ impl Decoder
                     at = member.location
                 }
                 .addLeaves(entry, member.type, slot + member.wordOffset, output, at,
-                           member.component, member.builtIn, flat or member.flat, noPerspective or member.noPerspective, centroid)
+                           member.component, member.builtIn, flat or member.flat, noPerspective or member.noPerspective, centroid, perSample)
                 next = at + .locationCount(member.type)
             }
         default:
             break
         }
+    }
+
+    // Returns the component kind of a scalar type.
+    mtd componentKind(scalar: u32)->ComponentKind
+    {
+        let info = .typeOf(scalar)
+        switch info.kind
+        {
+        case .Float: return .Float
+        case .Bool:  return .Bool
+        case .Int:   return info.signed ? .Sint : .Uint
+        default:     return .Float
+        }
+    }
+
+    // Describes the resource variable `index` of the module as a public descriptor binding.
+    mtd describeResource(index: u32)->DescriptorBinding
+    {
+        let res = ref .mod.resources[index]
+        var result: DescriptorBinding
+        result.set      = res.set
+        result.binding  = res.binding
+        result.count    = 1
+        result.writable = res.writable
+        if res.arrayed
+        {
+            let variable = .ids[res.id]
+            let outer    = .typeOf(.typeOf(variable.type).elem)
+            result.count = outer.kind == .RuntimeArray ? 0 : outer.count
+        }
+
+        let inner = .typeOf(res.type)
+        switch res.kind
+        {
+        case .Buffer:
+            result.kind = res.storage == cast(u32, SpvStorage.Uniform) ? DescriptorKind.UniformBuffer : DescriptorKind.StorageBuffer
+        case .Sampler:
+            result.kind = .Sampler
+        case .Image, .SampledImage:
+            var image = inner
+            if res.kind == .SampledImage
+            {
+                image = .typeOf(inner.elem)
+            }
+
+            result.kind = res.kind == .SampledImage ? DescriptorKind.CombinedImageSampler :
+                          (image.imageSampled == 2 ? DescriptorKind.StorageImage : DescriptorKind.SampledImage)
+            switch image.imageDim
+            {
+            case 0:  result.dimension = .Dim1D
+            case 1:  result.dimension = .Dim2D
+            case 2:  result.dimension = .Dim3D
+            case 3:  result.dimension = .Cube
+            case 4:  result.dimension = .Rect
+            case 5:  result.dimension = .Buffer
+            default: result.dimension = .SubpassData
+            }
+
+            result.arrayed      = image.imageArrayed != 0
+            result.multisampled = image.imageMs != 0
+            result.depth        = image.imageDepth == 1
+            if image.sampledType != NoValue
+            {
+                result.sampledKind = .componentKind(image.sampledType)
+            }
+        default:
+            break
+        }
+
+        return result
     }
 
     // Builds the entry points of the module.
@@ -2090,11 +2457,19 @@ impl Decoder
             entry.id                 = decl.function
             entry.function           = .ids[decl.function].index
             entry.discards           = .usesDiscard
+            var seenResources = false
             for id in decl.interfaceIds
             {
                 let variable = ref .ids[id]
                 if variable.kind != .Value or .typeOf(variable.type).kind != .Pointer
                 {
+                    continue
+                }
+
+                if variable.descVar != NoValue
+                {
+                    entry.descriptors.add(.describeResource(variable.descVar))
+                    seenResources = true
                     continue
                 }
                 let storage = .typeOf(variable.type).storage
@@ -2105,8 +2480,49 @@ impl Decoder
                 }
                 .addLeaves(ref entry, .typeOf(variable.type).elem, variable.ptrW1, output,
                            .decoValue(id, .Location, 0), .decoValue(id, .Component), .decoValue(id, .BuiltIn, NoValue),
-                           .hasDeco(id, .Flat), .hasDeco(id, .NoPerspective), .hasDeco(id, .Centroid))
+                           .hasDeco(id, .Flat), .hasDeco(id, .NoPerspective), .hasDeco(id, .Centroid), .hasDeco(id, .Sample))
             }
+
+            if not seenResources and .words[1] < 0x10400
+            {
+                // Before SPIR-V 1.4 the interface of an entry point lists no resources: every one is used.
+                for index in .mod.resources.count
+                {
+                    entry.descriptors.add(.describeResource(cast(u32, index)))
+                }
+            }
+
+            for ref leaf in entry.leaves where leaf.builtIn == NoValue and leaf.location != NoValue
+            {
+                var variable: InterfaceVariable
+                variable.location      = leaf.location
+                variable.component     = leaf.component
+                variable.components    = leaf.words
+                variable.kind          = leaf.kind
+                variable.flat          = leaf.flat
+                variable.noPerspective = leaf.noPerspective
+                variable.centroid      = leaf.centroid
+                variable.perSample     = leaf.perSample
+                if leaf.output
+                {
+                    entry.outputs.add(variable)
+                }
+                else
+                {
+                    entry.inputs.add(variable)
+                }
+            }
+
+            let byLocation = func|| (a: InterfaceVariable, b: InterfaceVariable)->s32
+            {
+                if a.location != b.location
+                {
+                    return a.location < b.location ? -1 : 1
+                }
+                return a.component < b.component ? -1 : (a.component > b.component ? 1 : 0)
+            }
+            entry.inputs.sort(byLocation)
+            entry.outputs.sort(byLocation)
 
             .mod.entryPoints.add(#move entry)
         }

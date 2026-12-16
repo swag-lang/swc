@@ -22,6 +22,9 @@ layout(set = 0, binding = 1) uniform sampler prismSamplers[];
 #define PRISM_BUFFER(block) layout(std430, set = 0, binding = 2) buffer block
 #define PRISM_BUFFER_INSTANCE(name) name[]
 #define prismBuffer(name, index) name[nonuniformEXT(index)]
+#define PRISM_STORAGE_TEXTURES 1
+#define PRISM_IMAGE(format, type, name) layout(set = 0, binding = 3, format) uniform type name[]
+#define prismImage(name, index) name[nonuniformEXT(index)]
 
 
 // Completes the joint poses of the frame's deformation array: each pose, the transform of a joint

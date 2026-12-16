@@ -289,6 +289,28 @@ func runQuad(name: string, values: [4] f32, loc: Swag.SourceCodeLocation = #call
     return quad
 }
 
+// Runs the fragment fixture `name` over a quad with the given bindings. Lane `l` receives
+// `words[l]` as the varying words of locations 0 and 1: the word of component `c` of location `n`
+// is `words[l][n * 4 + c]`.
+func runShading(name: string, itf: SoftGpu.Spirv.IBindings, words: [4] [8] u32, loc: Swag.SourceCodeLocation = #callerlocation)->SoftGpu.Spirv.FragmentQuad
+{
+    var module = loadModule(name, loc)
+    let entry  = unwrap module.entry("main")
+    var quad   = SoftGpu.Spirv.FragmentQuad{}
+    for l in 4
+    {
+        for i in 8
+        {
+            quad.inputs[l].varyings[i] = words[l][i]
+        }
+
+        quad.inputs[l].fragCoord = [cast(f32, l & 1) + 0.5, cast(f32, l >> 1) + 0.5, 0.5, 1.0]
+    }
+
+    module.runFragmentQuad(entry, itf, ref quad)
+    return quad
+}
+
 // Returns component `c` of location `location` of an output of a lane as a float.
 func colorF(output: *const SoftGpu.Spirv.FragmentOutputs, location, c: u32)->f32
 {

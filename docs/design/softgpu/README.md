@@ -10,8 +10,9 @@ compiled to SPIR-V by shaderc as today and executed by an interpreter written in
 Prism.Renderer / View        unchanged, sees only Prism.IDevice
 Prism.CpuDevice              src/device/cpu/ in module prism: IDevice on top of SoftGpu
 SoftGpu (module softgpu)     no dependency on Prism, only on core
-  SoftGpu.Det                reproducible math (sin, exp, pow ... , fma, half conversion)
-  SoftGpu.Image              texture storage, formats, samplers, sampling, storage-image access
+  SoftGpu.Det                reproducible math (sin, exp, pow ... , fma)
+  SoftGpu.Image              texture storage, formats, samplers, sampling, storage-image access,
+                             half-float conversion and the pack/unpack functions of GLSL
   SoftGpu.Spirv              SPIR-V parser, decoded IR and interpreter
   SoftGpu.Raster             primitive setup, rasterization, quads, early/late depth, blending
 ```
@@ -47,41 +48,49 @@ change, change this file in the same commit and say so in the commit message.
 
 Pure `func`s on `f32` (and `Vector2/3/4`-free: component-wise loops are done by the caller):
 `sin cos tan asin acos atan atan2 sinh cosh tanh asinh acosh atanh exp exp2 log log2 pow sqrt
-inverseSqrt floor ceil trunc round roundEven fract fma modf frexp ldexp`, `f32 -> half bits` with
-round-to-nearest-even (`floatToHalf`) and `halfToFloat`, `packHalf2x16 unpackHalf2x16 packUnorm4x8
-unpackUnorm4x8 packSnorm4x8 unpackSnorm4x8 packUnorm2x16 unpackUnorm2x16 packSnorm2x16
-unpackSnorm2x16`, `r11g11b10` pack/unpack, `findMsb findLsb`, integer helpers needed by
+inverseSqrt floor ceil trunc round roundEven fract fma modf frexp ldexp`, `findMsb findLsb`, integer helpers needed by
 GLSL.std.450 (`sabs ssign sclamp uclamp smin umin smax umax bitCount bitReverse`).
 Accuracy target: within 2 ulp of the correctly rounded result for the shader range, identical
 bits on every host. Document the measured maximum error per function.
 
 ### SoftGpu.Image
 
+All names live in `SoftGpu.Image` (`Image.Texture`, `Image.Sampler`, `Image.SampleRequest`, `Image.Sampling.*`).
+
 ```
-enum Format { ... }   // one member per Prism.TextureFormat (see src/device/device.swg), plus
-                      // Rgba8Snorm? no: only what Prism needs; compressed BC/ETC2/ASTC are decoded at upload
-struct Texture        // owned; created by Texture.create(desc)
-{
-    format, dimension (Texture2D, Cube, Texture3D, Array2D), width, height, depth,
-    layers (array layers; 6 per cube), levels, samples (1,2,4,8) }
-mtd Texture.upload(level, layer, bytes: [..] const u8)      // Prism byte layout of the format
-mtd Texture.readBytes(level, layer)->[..] const u8
-mtd Texture.fetchFloat(x, y, z, level, layer, sample)->Math.Vector4      // decoded, sRGB decoded for *Srgb
-mtd Texture.fetchUint(x, y, z, level, layer, sample)->[4] u32
-mtd Texture.storeFloat(...), storeUint(...)                // rounding to the format: nearest-even
-mtd Texture.generateMip / resolve(samples -> 1)            // average, in fixed order
-struct Sampler { addressU, addressV, addressW, magFilter, minFilter, mipFilter, maxAnisotropy,
-                 compare (always LessEqual), lodBias, minLod, maxLod, borderColor }
-func Sampling.sample(texture: *const Texture, sampler: *const Sampler, request: SampleRequest)->Math.Vector4
-struct SampleRequest  // coord (up to 3 floats + layer + cube direction), lod mode
-                      // {Implicit(dPdx, dPdy of the coordinates in texel space), ExplicitLod(lod),
-                      //  ExplicitGrad(dPdx, dPdy)}, optional depth reference, constant offset
-func Sampling.size(texture, level)->[4] u32 ; levels(texture) ; samples(texture) ; queryLod(...)
+enum Format           // one member per Prism.TextureFormat, same byte layout; compressed BC/ETC2/ASTC are decoded at upload
+enum Dimension        // Texture2D, Cube, Texture3D, Array2D
+struct TextureDesc    // format, dimension, width, height, depth, layers, levels (0 = full chain), samples (1, 2, 4, 8)
+struct Texture        // owned; Texture.create(desc) fail; readable width, height, depth, layers (6 for a cube), levels, samples
+mtd Texture.upload(level, layer, bytes) fail / uploadRegion / readBytes(level, layer)
+mtd Texture.fetchFloat(x, y, z: s32, level, layer, sample)->Math.Vector4   // sRGB decoded; out of range reads transparent black
+mtd Texture.fetchUint(...)->[4] u32 ; storeFloat(..., value) ; storeUint(..., value)   // rounding to the format: nearest-even
+mtd Texture.clear / clearUint / generateMip / resolve(destination)
+struct Sampler        // addressU/V/W, magFilter, minFilter, mipFilter (None, Nearest, Linear), maxAnisotropy,
+                      // compare, lodBias, minLod, maxLod, borderColor
+struct SampleRequest  // coord (Vector3 or cube direction), layer (f32), lodMode {Implicit, Explicit, Gradient},
+                      // lod, bias, dPdx, dPdy, reference, offset [3] s32, component (gather channel)
+func Sampling.sample(texture, sampler, request)->Vector4 ; gather(...) ; fetch(texture, x, y, z, level, layer, sample)
+func Sampling.size(texture, level)->[4] u32 ; levels(texture) ; samples(texture) ; queryLod(texture, sampler, request)->Vector2
+func floatToHalf halfToFloat packHalf2x16 unpackHalf2x16 packUnorm4x8 unpackUnorm4x8 packSnorm4x8 unpackSnorm4x8
+     packUnorm2x16 unpackUnorm2x16 packSnorm2x16 unpackSnorm2x16     // in SoftGpu.Image, not in Det
 ```
-Filtering, mip LOD selection (including anisotropy), cube face selection, wrap modes, sRGB
-decode and shadow compare are specified by the Vulkan 1.3 specification; every float operation
-must use only rule-1 operations. Use a fixed rounding for the 8-bit fixed-point filter weights
-(no GPU emulation of weight precision is required).
+Conventions that callers rely on:
+- `SampleRequest.dPdx`/`dPdy` are the derivatives of the NORMALIZED coordinates (the interpreter passes `dFdx(uv)`
+  as it is, never multiplied by the texture size, and the quotient of a projective coordinate); the sampler applies
+  the size.
+- A comparing sampler returns the result in `x`; the interpreter sets `Sampler.compare` for every
+  `OpImage*Dref*` instruction and clears it for the others, whatever the descriptor says.
+- `gather` returns the texels `(i0, j1) (i1, j1) (i1, j0) (i0, j0)` of one channel (`component`), or of the
+  comparison results.
+- An array layer is a float rounded to nearest even and clamped; a cube takes a direction in `coord`.
+- Fetch and storage-image coordinates are `s32`; out of range reads give zeros and writes are ignored.
+- An integer texture read through `sample` returns its integers as floats (the interpreter converts them back);
+  use `fetchUint` for exact reads.
+- `Sampling.size` returns width, height and depth (3D) or layers (array) in the third value; the fourth is zero.
+Filtering, mip LOD selection (including anisotropy), cube face selection, wrap modes, sRGB decode and shadow
+compare follow the Vulkan 1.3 specification with exact `f32` weights (no 8-bit weight emulation); every float
+operation uses only rule-1 operations and `Swag.mulAdd`.
 
 ### SoftGpu.Spirv
 
@@ -91,9 +100,10 @@ func Module.parse(words: [..] const u32)->Module fail
 struct EntryPoint { name, stage (Vertex, Fragment, Compute), localSize [3]u32, interface variables }
 interface IBindings                      // supplied by the device; resolves resources by descriptor slot
 {
-    mtd buffer(set: u32, binding: u32, index: u32)->[..] u8             // bytes of a storage/uniform buffer range
-    mtd texture(set: u32, binding: u32, index: u32)->*Texture           // sampled or storage image
-    mtd sampler(set: u32, binding: u32, index: u32)->*Sampler
+    mtd bufferBytes(set: u32, binding: u32, index: u32)->[..] u8        // bytes of a storage/uniform buffer range
+    mtd texture(set: u32, binding: u32, index: u32)->maybe *Image.Texture   // sampled or storage image; null = unbound
+    mtd level(set: u32, binding: u32, index: u32)->u32                  // mip level a storage image descriptor names
+    mtd sampler(set: u32, binding: u32, index: u32)->maybe *Image.Sampler   // null = unbound
     mtd pushConstants()->[..] const u8
 }
 struct ComputeRun / VertexRun / FragmentRun   // see below
@@ -107,8 +117,10 @@ points: `OpControlBarrier`, `OpMemoryBarrier` are no-ops once all invocations ar
 `OpDPdx/OpDPdy/OpFwidth` (and the Fine/Coarse forms) and implicit-LOD image operations need the
 four lanes of the quad at the same instruction, and `OpKill`/`OpTerminateInvocation` make a lane
 a helper that keeps executing. Memory: storage buffers are byte-addressed through
-`IBindings.buffer`; Workgroup, Private, Function, Input, Output and PushConstant are interpreter-owned.
-Atomics are plain read-modify-write (execution is sequential per workgroup).
+`IBindings.bufferBytes`; Workgroup, Private, Function, Input, Output and PushConstant are interpreter-owned.
+A null texture or sampler reads as zeros, ignores writes and reports zero sizes. Image loads, stores and size
+queries of a storage image use the mip level of `IBindings.level`; sampled images take their level from the
+instruction. Atomics are plain read-modify-write (execution is sequential per workgroup).
 Required: everything SPIR-V 1.0 to 1.6 Shader capability set the shaders use, structured control
 flow, `OpExtInst GLSL.std.450` through `SoftGpu.Det`, `OpImage*`/`OpSampledImage`, runtime arrays and
 descriptor-indexed resource arrays (`NonUniform`), `OpArrayLength`, scalar/vector/matrix/struct/array

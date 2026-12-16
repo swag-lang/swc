@@ -104,16 +104,49 @@ impl CpuDevice
     // Reads what the fragment stage of a pipeline asks of the rasterizer.
     func readFragmentTraits(pipeline: *CpuPipeline)
     {
-        let entry  = ref pipeline.fragment.entryPoints[pipeline.fragmentEntry]
-        let traits = SoftGpu.Spirv.fragmentTraits(entry)
-        pipeline.varyingCount      = Math.min(traits.varyingCount, SoftGpu.Raster.MaxVaryings)
-        pipeline.flatMask          = traits.flatMask
-        pipeline.noPerspectiveMask = traits.noPerspectiveMask
-        pipeline.centroidMask      = traits.centroidMask
-        pipeline.writesDepth       = traits.writesDepth
-        pipeline.mayDiscard        = traits.discards or traits.writesSampleMask
-        pipeline.earlyTests        = traits.earlyFragmentTests
-        pipeline.sampleShading     = traits.perSample
+        let entry = ref pipeline.fragment.entryPoints[pipeline.fragmentEntry]
+        pipeline.varyingCount      = 0
+        pipeline.flatMask          = 0
+        pipeline.noPerspectiveMask = 0
+        pipeline.centroidMask      = 0
+        pipeline.sampleShading     = false
+        for input in entry.inputs
+        {
+            if input.location >= SoftGpu.Raster.MaxVaryings
+            {
+                continue
+            }
+
+            let bit = 1_u32 << input.location
+            pipeline.varyingCount = Math.max(pipeline.varyingCount, input.location + 1)
+            if input.flat
+            {
+                pipeline.flatMask |= bit
+            }
+
+            if input.noPerspective
+            {
+                pipeline.noPerspectiveMask |= bit
+            }
+
+            if input.centroid
+            {
+                pipeline.centroidMask |= bit
+            }
+
+            if input.perSample
+            {
+                pipeline.sampleShading = true
+            }
+        }
+
+        pipeline.writesDepth = entry.writesDepth
+        pipeline.mayDiscard  = entry.discards or entry.usesSampleMask
+        pipeline.earlyTests  = entry.earlyFragmentTests
+        if entry.readsSampleId
+        {
+            pipeline.sampleShading = true
+        }
     }
 
     // Creates the record of a pipeline with the fixed-function state of `desc`.

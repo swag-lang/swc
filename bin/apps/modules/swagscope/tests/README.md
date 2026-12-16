@@ -1577,3 +1577,22 @@ reference: every leader fills its tab, the right-aligned values end at 9000 twip
 no rule for the bar stop and puts `Bar two` at 3000 twips, as it does for a left stop; the Open XML
 specification, which Scope follows, makes a bar a rule that is not a tab position.
 SHA-256 `8c9a92f948c83e1c3e9ad4b717fb3a8d074ba61b78abf8dce8fffafbcd9a834a`.
+
+## docx/tracked-changes.docx
+
+`docx/tracked-changes.docx` is a repository-authored WordprocessingML package written for Swag Scope
+tests and covered by this repository's licence; its text is original. A deterministic Python 3
+`zipfile` script emitted it: members `[Content_Types].xml`, `_rels/.rels`, `word/document.xml`,
+`word/_rels/document.xml.rels` and `word/styles.xml` (Deflate), each with the fixed timestamp
+2020-01-01 00:00:00 and mode 0644, from hand-written XML. The page is Letter with 1 inch margins and the
+default font is Liberation Serif 12 pt. Three authors (Alice Author, Bob Reviewer, Carol Checker) record 16
+changes: an insertion and a deletion in one paragraph, a `w:rPrChange`, a `w:pPrChange`, a `w:moveFrom` and
+`w:moveTo` pair, an inserted and a deleted whole paragraph (mark and content), a deleted paragraph mark that
+joins two paragraphs, a `w:tblPrChange` and a table row inserted with its content. LibreOffice 24.2 exported
+the same input to PDF with the markup shown by default: insertions underlined and deletions struck out in
+the author's colour (Alice `#C69200`, Bob `#0646A2`, Carol `#579D1C`), moved text in `#008000`, attribute
+changes bold in the author's colour, the inserted row tinted `#E1F2FA` and a change bar in the margin. It draws
+no mark for the deleted paragraph mark and none for property changes of paragraphs and tables. Scope shows the
+markup by default as well and adds numbered markers for property changes, a pilcrow for paragraph marks and a
+change list.
+SHA-256 `bc7703b114547620f96fc5cc3172c030c17c8b4d335fa2ae95bcb6067c420f63`.

@@ -188,6 +188,8 @@ internal struct StreamedMesh
     drawn:            u32                              // Finest level a draw or a caster of the last frame drew; `NoLevel` for none.
     target:           u32                              // Finest level the memory plan gives it.
     needed:           u32                              // Finest level the screen needs, or that a draw shows; those finer are released.
+    keep:             u32 = NoLevel                    // Finest level the screen needed within the last `RetainedPlans` plans: the resident levels down to it stay while the memory holds them.
+    keepAge:          u32                              // Plans since the screen last needed `keep`.
     reopen:           bool                             // Whether its pack is read again after a cook, for the levels it did not keep.
     packless:         bool                             // Whether its pack could not be found after its cook: its levels are never read again.
     proxyBound:       f32 = -1                         // Largest error, in local units, of the level the traced scene takes; negative when nothing is traced.
@@ -290,7 +292,7 @@ internal impl MeshStreaming
         return false
     }
 
-    // Plans a resident cluster stays resident after the last whose views needed it, unless the
+    // Plans a resident cluster, or a resident level of detail, stays resident after the last whose views needed it, unless the
     // memory budget needs its bytes: a view moving back and forth reads it once.
     const RetainedPlans = 120_u32
 
@@ -923,10 +925,22 @@ internal impl MeshStreaming
                 streamed.needed = Math.max(streamed.needed, Math.min(streamed.resident, coarsest))
             }
 
+            // The levels the screen needed a moment ago stay resident, so that a view stepping back
+            // and returning finds them: the finest one needed within `RetainedPlans` plans.
+            if streamed.needed <= streamed.keep or streamed.keepAge >= RetainedPlans
+            {
+                streamed.keep    = streamed.needed
+                streamed.keepAge = 0
+            }
+            else
+            {
+                streamed.keepAge += 1
+            }
+
             // Most frames can keep every requested level without ranking primitives.
             if fixed < budget and detail <= budget - fixed
             {
-                streamed.target = Math.min(proxy, streamed.needed)
+                streamed.target = Math.min(proxy, Math.min(streamed.needed, Math.max(streamed.keep, streamed.resident)))
                 for level in streamed.target until proxy
                 {
                     detail += streamed.levels[level].bytes
@@ -1395,6 +1409,8 @@ impl Renderer
                 streamed.coverage    = 0
                 streamed.seen        = false
                 streamed.drawn       = NoLevel
+                streamed.keep        = NoLevel
+                streamed.keepAge     = 0
                 streamed.stage       = .Dormant
             }
         }

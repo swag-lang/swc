@@ -174,10 +174,17 @@ func plannedMesh(bytes: [4] u64, scale: f32, resident: u32, seen: bool = true)->
     Swag.require(near.target == 1 and far.target == 2, "the plan did not evict the least needed level")
 
     // Seen from farther (level 2 is enough) and drawn at level 2: levels 0 and 1 are released
-    // whatever the budget. A draw still showing level 1 keeps it.
+    // when the budget needs them, or once the screen has not needed them for a while. A draw still showing level 1 keeps it.
+    // They stay resident for `RetainedPlans` plans after the screen needed them, then go.
     near.scale = 25
     near.drawn = 2
     streaming.plan(Swag.U64.Max)
+    Swag.require(near.target == 0, "the levels the screen needed a moment ago were released at once")
+    for MeshStreaming.RetainedPlans
+    {
+        streaming.plan(Swag.U64.Max)
+    }
+
     Swag.require(near.target == 2)
     near.drawn = 1
     streaming.plan(Swag.U64.Max)
@@ -561,7 +568,7 @@ const RigOffsets: [6] f32 = [0, 1.5, 4, 9, 20, 45]
 
     // Close first, so that the pieces hold their fine levels, then far enough to need less.
     rig.hold(3, 40)
-    rig.hold(60, 40)
+    rig.hold(60, MeshStreaming.RetainedPlans + 20)
     let before = cast(u32, rig.samples.count / rig.pieces.count) - 1
     let farBytes = rig.heldBytes()
     rig.hold(3, 40)
@@ -602,9 +609,9 @@ const RigOffsets: [6] f32 = [0, 1.5, 4, 9, 20, 45]
 
     Console.printf("far to near jump: settled after % frames, % frames of plainly coarse draws, % bytes owed\n", settled, plain, owed)
 
-    // A draw may wait for the data it needs, not for a crossfade away from a level that no longer
-    // suits: once the loads are done, a plainly coarse level is not drawn any longer.
-    let waiting = cast(u32, (owed + rig.bandwidth - 1) / rig.bandwidth) + RigLatency + 2
+    // A draw may wait for the data it needs, and the outgoing level carries the first half of the
+    // crossfade: once the loads are done, a plainly coarse level does not stay longer.
+    let waiting = cast(u32, (owed + rig.bandwidth - 1) / rig.bandwidth) + RigLatency + 2 + cast(u32, rig.fades.duration) / 2 + 1
     Swag.require(plain <= waiting, "a jump kept drawing a plainly coarse level after its loads")
 
     // The loads read the bytes the jump asks for at the loader's pace, then the last crossfade ends.

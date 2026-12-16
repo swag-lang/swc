@@ -56,6 +56,33 @@ private struct HalfCase
     Swag.require(halfToFloat(0x7BFF) == 65504)
 }
 
+// The half float decoder agrees bit for bit with the definition value = sign * significand * 2^exponent.
+#test
+{
+    for half in 0x10000_u32
+    {
+        let exponent = (half >> 10) & 0x1F
+        let mantissa = half & 0x3FF
+        if exponent == 31
+        {
+            continue
+        }
+
+        var magnitude = 0.0_f32
+        if exponent == 0
+        {
+            magnitude = cast(f32, mantissa) * cast #bit (f32, 0x33800000)
+        }
+        else
+        {
+            magnitude = cast #bit (f32, ((exponent + 112) << 23) | (mantissa << 13))
+        }
+
+        let expected = (half & 0x8000) != 0 ? cast #bit (u32, magnitude) | 0x80000000 : cast #bit (u32, magnitude)
+        Swag.require(cast #bit (u32, halfToFloat(half)) == expected)
+    }
+}
+
 #test
 {
     let halves = packHalf2x16({1, -2})

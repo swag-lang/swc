@@ -548,6 +548,16 @@ and percent bars, and the legend above the plot.
 
 - SHA-256: `eb9db278c1ca29d00f382d56485a420f8169ff5d74029747967c66db0e46fc95`
 
+`ods/chart-combos.ods` is the LibreOffice 24.2.7.2 conversion of local `xlsx/chart-combos.xlsx`
+(`soffice --headless --convert-to ods chart-combos.xlsx`), unmodified. It is covered by this
+repository's licence. Its three embedded `chart:bar` objects store the same groups as Calc's own
+combined chart types: a `chart:class="chart:line"` series among bar series, a series attached to
+`secondary-y`, `chart:stacked`, `chart:percentage` and `chart:vertical` on the plot-area style, and
+value-axis number styles. Calc draws the stacked chart's primary axis as `$4,000` at the top,
+where its empty `number:currency-symbol` carries no `$` for the shared format engine.
+
+- SHA-256: `fa52952375a491c2a469f0dcc4586959147a05eb2caf3980d31c641d64e3bf5f`
+
 `ods/number-styles.ods` is an original single-sheet ODF 1.3 spreadsheet of 50 rows. Column A holds
 a label and column B a number-styled value without any cached display text. A Python 3 zipfile
 script writes `mimetype` (stored), `META-INF/manifest.xml`, `content.xml` and `styles.xml` with

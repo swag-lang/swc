@@ -68,19 +68,21 @@ Reading and inspecting OpenDocument spreadsheets.
   address, outside its displayed value. A click on the note marker opens it and search matches the
   note text, but the saved annotation date is not read. Other drawing objects and the SVM preview
   parts are still skipped.
-  Clustered `chart:bar` objects now project their saved categories, series names, fill colors,
-  per-point fills, gap and overlap, and a frame with `table:end-cell-address` follows its end cell
-  and offsets as Calc does. The Employee Attrition Analysis dashboard keeps both column charts
-  (four and three categories, the Yes gap under Unknown) but was only inspected by model, not by
-  pixels, because the published file is not a fixture. Stacked, percentage and horizontal bars,
-  combined bar and line groups and chart types other than line and bar are still omitted.
+  Clustered, stacked, percentage and horizontal `chart:bar` objects, a `chart:line` series among
+  the bars, a series on `secondary-y` with its own number style and title, axis number styles,
+  value data labels with their saved position and a legend above or below the plot now share the
+  XLSX projection and agree with Calc 24.2 on the generated chart-combos fixture. A frame with
+  `table:end-cell-address` follows its end cell and offsets as Calc does. The Employee Attrition
+  Analysis dashboard keeps both column charts (four and three categories, the Yes gap under
+  Unknown) but was only inspected by model, not by pixels, because the published file is not a
+  fixture. Calc reads an empty `number:currency-symbol` as the locale currency (`$4,000` where
+  Scope shows `4,000`), and extends a stacked maximum of 3,350 to 4,000 where Scope stops at
+  3,500. Chart types other than line and bar are still omitted.
   [QGIS download statistics](https://github.com/qgis/QGIS/blob/12b5a43ac32e71cb4f34a543da7097d489d87f4d/doc/qgis-download-stats.ods)
   [Employee Attrition Analysis](https://github.com/shark090604/Employee-Attrition-Analysis/blob/4f65584ffd0a5222c1f2e57fb206837597180e58/Employee_Attrition_Analysis.ods).
-- Next: preserve authored subtitles, marker direction, callouts, plot layout and legend
-  placement, and translate the axis number styles (Calc shows `$3,750` labels on the monthly budget
-  column chart, Scope draws plain values and no data labels). Extend the cache projection to
-  stacked and horizontal bars and sheet-level `table:shapes` anchors. Check previews for
-  unsupported types.
+- Next: preserve authored subtitles (`chart:subtitle`), marker direction, callouts, plot layout and
+  manually placed legends, resolve an empty currency symbol and Calc's automatic axis maximum,
+  and read sheet-level `table:shapes` anchors. Check previews for unsupported types.
 - Done when: annotation dates and Calc's own note markers match, style
   and view transforms place supported drawings and charts, and omissions do not alter cell text.
 - Related: app.scope.odg.001, app.scope.xlsx.008, app.scope.viewers.009

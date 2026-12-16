@@ -148,10 +148,11 @@ func readCoefficientPrefix(reader: *BitReader, prefixes: *const CoefficientPrefi
 // Reads the coefficient events of one coded block and stores each level at the position `scan`
 // gives it, starting from scan index `first`, clause 7.4.1.
 //
-// Nearly every event is a short code, and this loop is where a textured plane spends its bits:
-// the bit position stays in a local and one 32-bit window answers both prefix tables, so an
-// event costs no call and no write to the reader. Longer codes, escapes and the last bytes of the
-// payload go through the general readers.
+// Nearly every event is a table code or an escape, and this loop is where a textured plane spends
+// its bits: the bit position stays in a local and one 64-bit window answers both prefix tables
+// and holds the longest escape whole, so an event costs no call and no write to the reader.
+// Anything else, an invalid escape and the last bytes of the payload go through the general
+// readers, which also report what is wrong.
 //
 // A level is stored as `level * step`, moved `bias` further from zero: the H.263 inverse
 // quantiser of clause 7.4.4.2 when the caller passes its step and bias, and the level itself for a
@@ -165,37 +166,113 @@ func readCoefficients!{Level}(reader: *BitReader, inter: bool, scan: [*] const u
     var at       = first
     while true
     {
-        // The table codes: this inner loop calls nothing, so its state stays in registers.
-        while bitPos + 32 <= bitEnd
+        // This inner loop calls nothing, so its state stays in registers.
+        while bitPos + 64 <= bitEnd
         {
-            let word   = cast([*] const u32, unwrap data + (bitPos >> 3))[0]
-            let window = Swag.byteSwap(word) << cast(u32, bitPos & 7)
-            let bits   = window >> 23
+            let word   = cast([*] const u64, unwrap data + (bitPos >> 3))[0]
+            let window = Swag.byteSwap(word) << (bitPos & 7)
+            let bits   = cast(u32, window >> 55)
             var code   = prefixes.short[bits]
             if not code and bits < LongCoefficientPrefixes
             {
-                code = prefixes.long[window >> 19]
+                code = prefixes.long[window >> 51]
             }
 
-            if not code
+            if code
+            {
+                bitPos += code & 15
+                at     += cast(u64, (code >> 4) & 63)
+                if at >= 64
+                {
+                    reader.bitPos = bitPos
+                    fail InvalidFormatError{"MPEG-4 block codes more coefficients than a block holds"}
+                }
+
+                // No table level reaches past the coefficient range once scaled.
+                let level = cast #bit(s32, code) >> 16
+                let sign  = level >> 31
+                levels[cast(u64, scan[at])] = cast(Level, level * step + ((bias ^ sign) - sign))
+                at += 1
+                if code & 0x400
+                {
+                    reader.bitPos = bitPos
+                    return
+                }
+
+                continue
+            }
+
+            // The three escapes of clause 7.4.1.3, by the two bits behind the escape code.
+            if cast(u32, window >> 57) != TcoefEscapeCod
             {
                 break
             }
 
-            bitPos += code & 15
-            at     += cast(u64, (code >> 4) & 63)
+            var run   = 0_u32
+            var level = 0_s32
+            var last  = 0_u32
+            if (cast(u32, window >> 55) & 3) == 3
+            {
+                // Spelled out: last, six bits of run, a marker, twelve of level, a marker.
+                let fields = cast(u32, (window << 9) >> 43)
+                level = cast #bit(s32, fields << 19) >> 20
+                if (fields & 0x2001) != 0x2001 or not level
+                {
+                    break
+                }
+
+                last   = fields >> 20
+                run    = (fields >> 14) & 63
+                bitPos += 30
+            }
+            else
+            {
+                // A table code whose level, or else whose run, is widened by the table's largest.
+                let widensRun = (cast(u32, window >> 56) & 1) != 0
+                let skip      = widensRun ? 9_u64 : 8_u64
+                let inner     = window << skip
+                let innerBits = cast(u32, inner >> 55)
+                var event     = prefixes.short[innerBits]
+                if not event and innerBits < LongCoefficientPrefixes
+                {
+                    event = prefixes.long[inner >> 51]
+                }
+
+                if not event
+                {
+                    break
+                }
+
+                last  = (event >> 10) & 1
+                run   = (event >> 4) & 63
+                level = cast #bit(s32, event) >> 16
+                let magnitude = cast(u32, Math.abs(level))
+                if widensRun
+                {
+                    run += runMax(inter, last, magnitude) + 1
+                }
+                else
+                {
+                    let widened = cast(s32, magnitude + levelMax(inter, last, run))
+                    level = level < 0 ? -widened : widened
+                }
+
+                bitPos += skip + (event & 15)
+            }
+
+            at += cast(u64, run)
             if at >= 64
             {
                 reader.bitPos = bitPos
                 fail InvalidFormatError{"MPEG-4 block codes more coefficients than a block holds"}
             }
 
-            // No table level reaches past the coefficient range once scaled.
-            let level = cast #bit(s32, code) >> 16
-            let sign  = level >> 31
-            levels[cast(u64, scan[at])] = cast(Level, level * step + ((bias ^ sign) - sign))
+            // An escape can reach past the coefficient range.
+            let sign   = level >> 31
+            let scaled = level * step + ((bias ^ sign) - sign)
+            levels[cast(u64, scan[at])] = cast(Level, Math.clamp(scaled, CoefficientFloor, CoefficientCeil))
             at += 1
-            if code & 0x400
+            if last
             {
                 reader.bitPos = bitPos
                 return

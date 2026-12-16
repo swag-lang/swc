@@ -68,7 +68,6 @@ struct Decoder
     planeSpan:      s64        // Stream time from the older anchor to this plane.
     forward:        Vector     // The running vector predictors of a bidirectional plane.
     backward:       Vector
-    blend:          [256] u8
     sampleAt:       u64     // Where in the access unit the next plane is looked for.
     planesInSample: u32
     leadingB:       u64      // Pictures that need an anchor before the current decode point.
@@ -872,12 +871,11 @@ impl Decoder
             let target = .current.lumaOrigin() + cast(u64, y) * .current.strideLuma + cast(u64, x)
             if average
             {
-                compensate!{16}(ref .blend[0], 16, anchor.luma.storage(), lumaAt, anchor.strideLuma, x, y, vectors[0], rounding, anchor.width, anchor.height)
-                blendInto!{16}(.current.luma.storage() + target, .current.strideLuma, ref .blend[0], 16)
+                compensate!{16, true}(.current.luma.storage() + target, .current.strideLuma, anchor.luma.storage(), lumaAt, anchor.strideLuma, x, y, vectors[0], rounding, anchor.width, anchor.height)
             }
             else
             {
-                compensate!{16}(.current.luma.storage() + target, .current.strideLuma, anchor.luma.storage(), lumaAt, anchor.strideLuma, x, y, vectors[0], rounding, anchor.width, anchor.height)
+                compensate!{16, false}(.current.luma.storage() + target, .current.strideLuma, anchor.luma.storage(), lumaAt, anchor.strideLuma, x, y, vectors[0], rounding, anchor.width, anchor.height)
             }
         }
         else
@@ -889,12 +887,11 @@ impl Decoder
                 let target = .current.lumaOrigin() + cast(u64, by) * .current.strideLuma + cast(u64, bx)
                 if average
                 {
-                    compensate!{8}(ref .blend[0], 8, anchor.luma.storage(), lumaAt, anchor.strideLuma, bx, by, vectors[block], rounding, anchor.width, anchor.height)
-                    blendInto!{8}(.current.luma.storage() + target, .current.strideLuma, ref .blend[0], 8)
+                    compensate!{8, true}(.current.luma.storage() + target, .current.strideLuma, anchor.luma.storage(), lumaAt, anchor.strideLuma, bx, by, vectors[block], rounding, anchor.width, anchor.height)
                 }
                 else
                 {
-                    compensate!{8}(.current.luma.storage() + target, .current.strideLuma, anchor.luma.storage(), lumaAt, anchor.strideLuma, bx, by, vectors[block], rounding, anchor.width, anchor.height)
+                    compensate!{8, false}(.current.luma.storage() + target, .current.strideLuma, anchor.luma.storage(), lumaAt, anchor.strideLuma, bx, by, vectors[block], rounding, anchor.width, anchor.height)
                 }
             }
         }
@@ -909,12 +906,11 @@ impl Decoder
             let into = plane == 0 ? .current.chromaB.storage() : .current.chromaR.storage()
             if average
             {
-                compensate!{8}(ref .blend[0], 8, from, chromaAt, anchor.strideChroma, cx, cy, chroma, rounding, anchor.width / 2, anchor.height / 2)
-                blendInto!{8}(into + target, .current.strideChroma, ref .blend[0], 8)
+                compensate!{8, true}(into + target, .current.strideChroma, from, chromaAt, anchor.strideChroma, cx, cy, chroma, rounding, anchor.width / 2, anchor.height / 2)
             }
             else
             {
-                compensate!{8}(into + target, .current.strideChroma, from, chromaAt, anchor.strideChroma, cx, cy, chroma, rounding, anchor.width / 2, anchor.height / 2)
+                compensate!{8, false}(into + target, .current.strideChroma, from, chromaAt, anchor.strideChroma, cx, cy, chroma, rounding, anchor.width / 2, anchor.height / 2)
             }
         }
     }
@@ -1130,7 +1126,7 @@ impl Decoder
         if sameVectors(state.vectors)
         {
             let target = .current.lumaOrigin() + cast(u64, y) * .current.strideLuma + cast(u64, x)
-            compensate!{16}(.current.luma.storage() + target, .current.strideLuma, .anchorNew.luma.storage(), lumaAt, .anchorNew.strideLuma, x, y, state.vectors[0], rounding, .anchorNew.width, .anchorNew.height)
+            compensate!{16, false}(.current.luma.storage() + target, .current.strideLuma, .anchorNew.luma.storage(), lumaAt, .anchorNew.strideLuma, x, y, state.vectors[0], rounding, .anchorNew.width, .anchorNew.height)
         }
         else
         {
@@ -1139,7 +1135,7 @@ impl Decoder
                 let bx     = x + cast(s32, (block & 1)) * 8
                 let by     = y + cast(s32, (block >> 1)) * 8
                 let target = .current.lumaOrigin() + cast(u64, by) * .current.strideLuma + cast(u64, bx)
-                compensate!{8}(.current.luma.storage() + target, .current.strideLuma, .anchorNew.luma.storage(), lumaAt, .anchorNew.strideLuma, bx, by, state.vectors[block], rounding, .anchorNew.width, .anchorNew.height)
+                compensate!{8, false}(.current.luma.storage() + target, .current.strideLuma, .anchorNew.luma.storage(), lumaAt, .anchorNew.strideLuma, bx, by, state.vectors[block], rounding, .anchorNew.width, .anchorNew.height)
             }
         }
 
@@ -1148,8 +1144,8 @@ impl Decoder
         let cx     = mbX * 8
         let cy     = mbY * 8
         let target = .current.chromaOrigin() + cast(u64, cy) * .current.strideChroma + cast(u64, cx)
-        compensate!{8}(.current.chromaB.storage() + target, .current.strideChroma, .anchorNew.chromaB.storage(), chromaAt, .anchorNew.strideChroma, cx, cy, chroma, rounding, .anchorNew.width / 2, .anchorNew.height / 2)
-        compensate!{8}(.current.chromaR.storage() + target, .current.strideChroma, .anchorNew.chromaR.storage(), chromaAt, .anchorNew.strideChroma, cx, cy, chroma, rounding, .anchorNew.width / 2, .anchorNew.height / 2)
+        compensate!{8, false}(.current.chromaB.storage() + target, .current.strideChroma, .anchorNew.chromaB.storage(), chromaAt, .anchorNew.strideChroma, cx, cy, chroma, rounding, .anchorNew.width / 2, .anchorNew.height / 2)
+        compensate!{8, false}(.current.chromaR.storage() + target, .current.strideChroma, .anchorNew.chromaR.storage(), chromaAt, .anchorNew.strideChroma, cx, cy, chroma, rounding, .anchorNew.width / 2, .anchorNew.height / 2)
     }
 
     // Decodes one block and writes its samples, clause 6.3.7.3.

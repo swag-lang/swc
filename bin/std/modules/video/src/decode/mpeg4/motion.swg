@@ -183,12 +183,43 @@ func sameVectors(vectors: [4] Vector)->bool
     return true
 }
 
-// Copies one square block of `Size` samples, 8 or 16, out of a reference plane, interpolating
-// where the vector points between samples, clause 7.6.2.
+// Writes one line of a prediction. With `Blend` the line is averaged, rounded up, into what the
+// destination already holds: the mean of the two references of a bidirectional block, clause
+// 7.6.7.
+#[Swag.Inline]
+private func writeLine!{Size: u64, Blend: bool}(destination: [*] u8, pixels: Math.Simd.U8x16)
+{
+    #static if Size == 16
+    {
+        #static if Blend
+        {
+            Math.Simd.store(destination, Math.Simd.average(Math.Simd.load(destination), pixels))
+        }
+        else
+        {
+            Math.Simd.store(destination, pixels)
+        }
+    }
+    else
+    {
+        #static if Blend
+        {
+            Math.Simd.storeLow8(destination, Math.Simd.average(loadPixels(destination), pixels))
+        }
+        else
+        {
+            Math.Simd.storeLow8(destination, pixels)
+        }
+    }
+}
+
+// Predicts one square block of `Size` samples, 8 or 16, from a reference plane, interpolating
+// where the vector points between samples, clause 7.6.2. The block is written outright, or with
+// `Blend` averaged into the first prediction the destination already holds.
 //
 // Rounding control shifts every average by half a level, which is what keeps a long chain of
 // predicted pictures from drifting.
-func compensate!{Size: u64}(destination: [*] u8, destinationStride: u64, source: [*] const u8, sourceOrigin, sourceStride: u64, x, y: s32, vector: Vector, rounding, planeWidth, planeHeight: u32)
+func compensate!{Size: u64, Blend: bool}(destination: [*] u8, destinationStride: u64, source: [*] const u8, sourceOrigin, sourceStride: u64, x, y: s32, vector: Vector, rounding, planeWidth, planeHeight: u32)
 {
     // A vector may point outside the picture. Clamp to where the replicated edge still
     // supplies a whole block and the extra sample needed for half-sample interpolation. A
@@ -208,11 +239,11 @@ func compensate!{Size: u64}(destination: [*] u8, destinationStride: u64, source:
         {
             #static if Size == 16
             {
-                Math.Simd.store(destination + row * destinationStride, Math.Simd.load(first + row * sourceStride))
+                writeLine!{Size, Blend}(destination + row * destinationStride, Math.Simd.load(first + row * sourceStride))
             }
             else
             {
-                cast([*] u64, destination + row * destinationStride)[0] = cast([*] const u64, first + row * sourceStride)[0]
+                writeLine!{Size, Blend}(destination + row * destinationStride, loadPixels(first + row * sourceStride))
             }
         }
 
@@ -228,12 +259,12 @@ func compensate!{Size: u64}(destination: [*] u8, destinationStride: u64, source:
             #static if Size == 16
             {
                 let pixels = interpolatePair(Math.Simd.load(line), Math.Simd.load(line + step), rounding)
-                Math.Simd.store(destination + row * destinationStride, pixels)
+                writeLine!{Size, Blend}(destination + row * destinationStride, pixels)
             }
             else
             {
                 let pixels = interpolatePair(loadPixels(line), loadPixels(line + step), rounding)
-                Math.Simd.storeLow8(destination + row * destinationStride, pixels)
+                writeLine!{Size, Blend}(destination + row * destinationStride, pixels)
             }
         }
 
@@ -242,53 +273,29 @@ func compensate!{Size: u64}(destination: [*] u8, destinationStride: u64, source:
 
     #static if Size == 16
     {
-        let bias = Math.Simd.splatWide(cast(u16, 2 - rounding))
+        // Each line is summed across once and serves the row above it and the row below.
+        let bias  = Math.Simd.splatWide(cast(u16, 2 - rounding))
+        var above = Math.Simd.widen(Math.Simd.load(first)) + Math.Simd.widen(Math.Simd.load(first + 1))
         for row in Size
         {
-            let top     = first + row * sourceStride
-            let bottom  = top + sourceStride
-            let a       = Math.Simd.widen(Math.Simd.load(top))
-            let b       = Math.Simd.widen(Math.Simd.load(top + 1))
-            let c       = Math.Simd.widen(Math.Simd.load(bottom))
-            let d       = Math.Simd.widen(Math.Simd.load(bottom + 1))
-            let samples = cast #bit(Math.Simd.S16x16, ((a + b + c + d + bias) >> 2))
-            Math.Simd.store(destination + row * destinationStride, Math.Simd.packUnsigned(samples))
+            let line    = first + (row + 1) * sourceStride
+            let below   = Math.Simd.widen(Math.Simd.load(line)) + Math.Simd.widen(Math.Simd.load(line + 1))
+            let samples = cast #bit(Math.Simd.S16x16, ((above + below + bias) >> 2))
+            writeLine!{Size, Blend}(destination + row * destinationStride, Math.Simd.packUnsigned(samples))
+            above = below
         }
     }
     else
     {
-        let bias = Math.Simd.splat(cast(u16, 2 - rounding))
+        let bias  = Math.Simd.splat(cast(u16, 2 - rounding))
+        var above = Math.Simd.widenLow(loadPixels(first)) + Math.Simd.widenLow(loadPixels(first + 1))
         for row in Size
         {
-            let top     = first + row * sourceStride
-            let bottom  = top + sourceStride
-            let a       = Math.Simd.widenLow(loadPixels(top))
-            let b       = Math.Simd.widenLow(loadPixels(top + 1))
-            let c       = Math.Simd.widenLow(loadPixels(bottom))
-            let d       = Math.Simd.widenLow(loadPixels(bottom + 1))
-            let samples = cast #bit(Math.Simd.S16x8, ((a + b + c + d + bias) >> 2))
-            Math.Simd.storeLow8(destination + row * destinationStride, Math.Simd.packUnsigned(samples, samples))
-        }
-    }
-}
-
-// Averages a second prediction of `Size` samples square into a block that already holds the
-// first.
-//
-// A bidirectional block is the mean of what its two references say, rounded up, clause 7.6.7.
-func blendInto!{Size: u64}(destination: [*] u8, destinationStride: u64, source: [*] const u8, sourceStride: u64)
-{
-    for row in Size
-    {
-        let into = destination + row * destinationStride
-        let from = source + row * sourceStride
-        #static if Size == 16
-        {
-            Math.Simd.store(into, Math.Simd.average(Math.Simd.load(into), Math.Simd.load(from)))
-        }
-        else
-        {
-            Math.Simd.storeLow8(into, Math.Simd.average(loadPixels(into), loadPixels(from)))
+            let line    = first + (row + 1) * sourceStride
+            let below   = Math.Simd.widenLow(loadPixels(line)) + Math.Simd.widenLow(loadPixels(line + 1))
+            let samples = cast #bit(Math.Simd.S16x8, ((above + below + bias) >> 2))
+            writeLine!{Size, Blend}(destination + row * destinationStride, Math.Simd.packUnsigned(samples, samples))
+            above = below
         }
     }
 }

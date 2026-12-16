@@ -249,7 +249,18 @@ lifetimes. `Video.IDecoder` and `Video.IEncoder` define the module's stream inte
   rare single level (30 samples of 280 million on the lighter MPEG-quantiser stream), which
   bounds how far the stream tolerances can tighten. `+bitexact` also makes FFmpeg repair the
   parity of intra blocks, which no default decode does, so that flag is not a reference for the
-  MPEG quantiser. Against the libavcodec loop the fixtures run at 0.71 (`ffmpeg-mpeg4-packed`), 0.73
+  MPEG quantiser. The table predates the last pass, which the host was too unsteady to time: it
+  is measured by callgrind on a 13-picture extract of the dense H.263 stream, decoded twice.
+  Reading escapes inside the block loop, summing each line of a two-axis interpolation once,
+  and averaging a bidirectional prediction as it is written took Swag from 3052 to 2650 million
+  instructions, against 2272 million for the libavcodec loop (1.17 times), with fewer
+  mispredicted branches and as many cache misses as before. What remains over libavcodec, in
+  millions of instructions: coefficients 625 against 520, prediction samples 370 against 190,
+  where each line costs 20 instructions against 13, and the two decoders level on the transform
+  and on intra blocks. Swag also takes 22.7 million first-level data cache misses against 11.4
+  and 16.2 million mispredicted branches against 10.4; the benchmark's copy of every picture
+  into caller planes accounts for a part of the misses that is not yet separated. Against the
+  libavcodec loop the fixtures run at 0.71 (`ffmpeg-mpeg4-packed`), 0.73
   (`ffmpeg-mpeg4-simple`), 0.77 (`ffmpeg-mpeg4-b-packets`), 0.85 (`ffmpeg-libxvid-packed`), 0.88
   (`ffmpeg-mpeg4-motion-4k`), 0.91 (`ffmpeg-mpeg4-bvop`) and 1.07 (`ffmpeg-mpeg4-custom-matrix`)
   times its cost, measured before the MPEG quantiser moved to pairs, after which the last two
@@ -258,8 +269,9 @@ lifetimes. `Video.IDecoder` and `Video.IEncoder` define the module's stream inte
   pre-residual prediction within one sample, but inferred residuals differ by up to 32. Block 0
   dequantized coefficients match; an independent IDCT matches Swag. FFmpeg post-IDCT samples are
   still needed to locate the gap.
-- Next: profile the dense H.263 stream against the libavcodec loop on a quiet host to place the
-  remaining tenth to quarter. Storing two reconstructed rows at a time needs
+- Next: time the last pass on a quiet host. Separate the cache misses of the benchmark's
+  picture copy from the decoder's, then look at the per-block neighbour state and at the
+  branches of the coefficient loop. Storing two reconstructed rows at a time needs
   a store of the high half of a 128-bit vector and was estimated at one percent. Measure the
   fixtures' actual error against FFmpeg and tighten the stream test tolerances to it. Capture
   FFmpeg's actual post-IDCT QPEL samples before changing motion compensation, and add a

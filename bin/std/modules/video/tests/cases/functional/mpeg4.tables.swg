@@ -171,6 +171,142 @@ func mpeg4AssertTable(name: string, lengths: [..] const u8, codes: [..] const u1
     }
 }
 
+// Appends the low `count` bits of `value` to a bit string.
+func mpeg4PutBits(bytes: [..] u8, position: *u64, value: u32, count: u32)
+{
+    for bit in count
+    {
+        if (value >> (count - 1 - bit)) & 1
+        {
+            bytes[(deref position) >> 3] |= cast(u8, 0x80 >> cast(u32, (deref position) & 7))
+        }
+
+        deref position += 1
+    }
+}
+
+// The block reader must give every escape the event clause 7.4.1.3 states, at every bit offset,
+// both where its window holds the escape whole and at the end of a payload, where the general
+// readers take over.
+#test
+{
+    func check(inter: bool, bytes: [..] const u8, offset, end: u64, run: u32, level: s32, closes: bool)
+    {
+        var scan: [64] u8
+        for index in 64_u64
+        {
+            scan[index] = cast(u8, index)
+        }
+
+        // The whole buffer leaves the window room; the shorter one stops at the last code.
+        for size in [bytes.count, (end + 7) / 8]
+        {
+            var levels: [64] s32
+            var reader = Mpeg4.BitReader.create(bytes[until size])
+            reader.bitPos = offset
+            expect Mpeg4.readCoefficients(ref reader, inter, scan.buffer, 0, levels.buffer, 1, 0)
+            Swag.require(reader.bitPos == end)
+            for index in 64_u64
+            {
+                var expected = 0_s32
+                if index == cast(u64, run)
+                {
+                    expected = level
+                }
+                else if not closes and index == cast(u64, run) + 1
+                {
+                    expected = 1
+                }
+
+                Swag.require(levels[index] == expected)
+            }
+        }
+    }
+
+    // What follows an event that does not close the block: a spelled-out level of one that does.
+    func close(bytes: [..] u8, position: *u64, closes: bool)
+    {
+        if not closes
+        {
+            mpeg4PutBits(bytes, position, (Mpeg4.TcoefEscapeCod << 2) | 3, 9)
+            mpeg4PutBits(bytes, position, (1 << 20) | (1 << 13) | (1 << 1) | 1, 21)
+        }
+    }
+
+    for table in 2_u32
+    {
+        let inter = table != 0
+        let lengths: [..] const u8  = table ? Mpeg4.TcoefInterLen : Mpeg4.TcoefIntraLen
+        let codes:   [..] const u16 = table ? Mpeg4.TcoefInterCod : Mpeg4.TcoefIntraCod
+        let runs:    [..] const u8  = table ? Mpeg4.TcoefInterRun : Mpeg4.TcoefIntraRun
+        let levels:  [..] const u16 = table ? Mpeg4.TcoefInterLevel : Mpeg4.TcoefIntraLevel
+        let lasts:   [..] const u8  = table ? Mpeg4.TcoefInterLast : Mpeg4.TcoefIntraLast
+        for offset in 8_u64
+        {
+            // The two forms that widen a table event.
+            for index in lengths.count
+            {
+                for form in 2_u32
+                {
+                    for sign in 2_u32
+                    {
+                        var bytes: [32] u8
+                        var position = offset
+                        mpeg4PutBits(bytes[until bytes.count], ref position, Mpeg4.TcoefEscapeCod, Mpeg4.TcoefEscapeLen)
+                        mpeg4PutBits(bytes[until bytes.count], ref position, form ? 2 : 0, form + 1)
+                        mpeg4PutBits(bytes[until bytes.count], ref position, (cast(u32, codes[index]) << 1) | sign, cast(u32, lengths[index]) + 1)
+
+                        let last      = cast(u32, lasts[index])
+                        var run       = cast(u32, runs[index])
+                        var magnitude = cast(u32, levels[index])
+                        if form
+                        {
+                            run += Mpeg4.runMax(inter, last, magnitude) + 1
+                        }
+                        else
+                        {
+                            magnitude += Mpeg4.levelMax(inter, last, run)
+                        }
+
+                        // A widened run may point past the block, which no block can state.
+                        if run > (last ? 63_u32 : 62_u32)
+                        {
+                            continue
+                        }
+
+                        close(bytes[until bytes.count], ref position, last != 0)
+                        check(inter, bytes[until bytes.count], offset, position, run, sign ? -cast(s32, magnitude) : cast(s32, magnitude), last != 0)
+                    }
+                }
+            }
+
+            // The form that spells the event out.
+            for last in 2_u32
+            {
+                for run in [0_u32, 1, 31, 62]
+                {
+                    for level in [-2048_s32, -2047, -1, 1, 255, 2047]
+                    {
+                        var bytes: [32] u8
+                        var position = offset
+                        mpeg4PutBits(bytes[until bytes.count], ref position, (Mpeg4.TcoefEscapeCod << 2) | 3, 9)
+                        mpeg4PutBits(bytes[until bytes.count],
+                                     ref position,
+                                     (last << 20) |
+                                     (run << 14) |
+                                     (1 << 13) |
+                                     ((cast #bit(u32, level) & 4095) << 1) |
+                                     1,
+                                     21)
+                        close(bytes[until bytes.count], ref position, last != 0)
+                        check(inter, bytes[until bytes.count], offset, position, run, level, last != 0)
+                    }
+                }
+            }
+        }
+    }
+}
+
 // Each coefficient table names 102 distinct events, and no two share a run, a level, and a last.
 #test
 {

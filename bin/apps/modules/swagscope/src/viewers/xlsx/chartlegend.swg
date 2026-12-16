@@ -5,13 +5,27 @@ using Core, Gui, Pixel
 
 impl WorksheetChart
 {
-    mtd const legendOnRight()->bool => .legend and .legendPosition != 'b'
+    // Only the column, line, area and bar painters place the legend above the plot.
+    mtd const legendOnTop()->bool => .legend and .legendPosition == 't' and .pie == .None and .scatter == .None and not .line3D
+
+    mtd const legendOnRight()->bool => .legend and .legendPosition != 'b' and not .legendOnTop()
+
+    // Number format of the labels along the value axis that a series is plotted against.
+    mtd const valueLabelFor(secondary: bool, value: f64)->String
+    {
+        if secondary and not .secondaryFormat.code.isEmpty()
+        {
+            return .secondaryFormat.format(generalNumber(value)).text
+        }
+
+        return .valueLabel(value)
+    }
 
     mtd const paintLegendEntry(painter: *Painter, font: *Font, index: u64, x, y: f32, ink: Color)
     {
         let series = ref .series[index]
         let color  = Color.fromArgb(series.color ? series.color : ChartSeriesColors[index])
-        if .columns or .horizontal or .area or .line3D
+        if (.columns or .horizontal or .area or .line3D) and not series.asLine
         {
             painter.fillRect(x, y - 4, 12, 8, color)
         }
@@ -28,7 +42,10 @@ impl WorksheetChart
         painter.drawString(x + 16, font.opticalLineTop(y), series.name, font, ink)
     }
 
-    mtd const paintBottomLegend(painter: *Painter, bounds: Math.Rectangle, font: *Font)->f32
+    mtd const paintBottomLegend(painter: *Painter, bounds: Math.Rectangle, font: *Font)->f32 => .paintLegendStrip(painter, bounds, font, false, 0)
+
+    // Paints the legend as centered rows, either from `topY` or ending at the bottom of `bounds`, and returns their height.
+    mtd const paintLegendStrip(painter: *Painter, bounds: Math.Rectangle, font: *Font, atTop: bool, topY: f32)->f32
     {
         let fullWidth = bounds.width - 16
         let rowHeight = Math.max(font.height + 5, 16)
@@ -51,7 +68,7 @@ impl WorksheetChart
 
         let shown  = Math.min(row + 1, cast(u32, Math.max(Math.floor((bounds.height * 0.35 - 8) / rowHeight), 1)))
         let height = cast(f32, shown) * rowHeight + 8
-        let start  = bounds.bottom() - height
+        let start  = atTop ? topY : bounds.bottom() - height
         painter.pushClippingRect({bounds.x + 8, start, fullWidth, height - 4})
         defer painter.popClippingRect()
         let background = Color.fromArgb(.background ? .background : 0xFFFFFFFF)

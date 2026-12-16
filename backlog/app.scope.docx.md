@@ -133,26 +133,44 @@ lives in `app.scope.viewers.003`.
 ### app.scope.docx.006 — Preserve cached DOCX field results and content-control boundaries
 
 - Evidence: header/footer rendering recognizes page-number field instructions. The body reader
-  has no corresponding field model or content-control inspection. [LibreOffice Writer fields](https://help.libreoffice.org/latest/en-US/text/swriter/guide/fields.html)
+  keeps the saved result of simple and complex fields, hides their instructions and the results of
+  nested fields inside an instruction, turns the result of a `REF`, `PAGEREF` or `NOTEREF` field with
+  the `\h` switch into a link to its bookmark, names a complex field that has no saved result and
+  draws content controls that show a placeholder in gray, as Word does. A generated probe
+  differs from LibreOffice 24.2, which recomputes `DATE`, `PAGE`, `NUMPAGES` and `PAGEREF`.
+  [LibreOffice Writer fields](https://help.libreoffice.org/latest/en-US/text/swriter/guide/fields.html)
   identify dynamic placeholders such as dates and page counts.
-- Next: load saved results and boundaries for simple and complex fields and common content
-  controls. Use a Word-authored table of contents, cross-reference and a disconnected linked field.
+- Next: compare a Word-authored table of contents, cross-reference and a disconnected linked field.
+  Expose the content control's title, tag and kind beside its boundaries, keep links that span
+  paragraphs (a table of contents is one field across many), disclose field types that need a
+  value Scope does not compute, and make an unbalanced field leave later text readable.
 - Done when: cached values remain readable, supported internal cross-references target their
-  bookmarks, absent or unsupported values are explicit and field instructions remain inert.
+  bookmarks, absent or unsupported values are explicit and field instructions remain inert, on
+  the Word-authored documents.
 - Related: app.scope.docx.001, app.scope.docx.004
 
-### app.scope.docx.008 — Honor right-to-left visual order in Word tables
+### app.scope.docx.008 — Finish right-to-left Word tables and paragraphs
 
 - Evidence: the published Hebrew index of Knesset document templates marks its first table with
   `w:bidiVisual="1"`. Writer puts the first stored column, the template codes, at the right
-  edge. Scope puts the same column at the left edge. The code `01-01` makes the column position
-  visible in both readers.
+  edge. The code `01-01` makes the column position visible.
   [Template index and guide](https://github.com/Zikithezikit/knesset-documents-templates/blob/bd7d20a802d2e2064c6cc1340ecf6c545bef39e9/%D7%AA%D7%91%D7%A0%D7%99%D7%95%D7%AA%20%D7%9E%D7%A1%D7%9E%D7%9B%D7%99%20%D7%94%D7%9B%D7%A0%D7%A1%D7%AA%20%E2%80%93%20%D7%94%D7%9B%D7%A0%D7%A1%D7%AA%20%D7%94-26/00%20%D7%90%D7%99%D7%A0%D7%93%D7%A7%D7%A1%20%D7%95%D7%9E%D7%93%D7%A8%D7%99%D7%9A%20%D7%9C%D7%AA%D7%91%D7%A0%D7%99%D7%95%D7%AA.docx).
-- Next: retain the table-level visual direction independently of paragraph direction. Lay out
-  the stored grid and its cell spans in that direction while preserving the logical cell order.
+  Scope reverses the cells of every row of a table that declares `w:bidiVisual` directly, once
+  the table is complete, and swaps the left and right borders and padding of each cell. The widths,
+  fills, spans and vertical merges stay with their cells and a generated probe matches
+  LibreOffice 24.2. A paragraph with `w:bidi` starts at the right edge: its `left` and `right`
+  alignments change places and an indent from the start is a margin on the right. The HTML
+  engine has no `direction` for tables or lines, so the first-line indent, the tab stops and the
+  numbering marker of such a paragraph, a `w:bidiVisual` that only a table style declares, the
+  table indent from the right edge and the cell spacing keep their left-to-right geometry, and
+  Hebrew and Arabic text is still laid out in logical order (`std.gui.html.007`). The real
+  index has not been compared with Writer.
+- Next: compare the Knesset index with Writer. Read `w:bidiVisual` from table styles, mirror
+  `w:tblInd`, `w:firstLine`, `w:hanging` and tab stops of `w:bidi` paragraphs, and place the
+  numbering marker at the start side.
 - Done when: the index keeps its code column at the right, its corresponding source column
   at the left, and the saved widths and row contents remain attached to the correct cells.
-- Related: app.scope.docx.004, app.scope.viewers.009
+- Related: app.scope.docx.004, app.scope.viewers.009, std.gui.html.007
 
 ### app.scope.docx.009 — Preserve complex-script runs in mixed DOCX paragraphs
 
@@ -162,22 +180,36 @@ lives in `app.scope.viewers.003`.
   using a compatible installed fallback. Scope draws missing glyphs for all three words
   while the surrounding Russian text is readable.
   [Rules for spelling Arabisms No. 2](https://github.com/IlmanEl/Tafsir-editor/blob/65d60beedd66bb448c2892ee2f004f7ea52268da/%D0%9F%D1%80%D0%B0%D0%B2%D0%B8%D0%BB%D0%B0_%D0%BF%D1%80%D0%B0%D0%B2%D0%BE%D0%BF%D0%B8%D1%81%D0%B0%D0%BD%D0%B8%D1%8F_%D0%B0%D1%80%D0%B0%D0%B1%D0%B8%D0%B7%D0%BC%D0%BE%D0%B2_%E2%84%962.docx).
-- Next: resolve the complex-script face and theme slot from `w:rFonts`, carry run direction
-  and language into the reading projection, and use a script-capable fallback when needed.
+  `Docx.RunFormat` reads only the `w:ascii`, `w:hAnsi` and their theme names of `w:rFonts`, so the
+  `w:cs` face, the `w:csTheme` slot, `w:rtl` and `w:lang w:bidi` never reach the run, and the
+  package theme reader keeps the latin fonts only. Even with the right face the words would stay
+  unreadable: the text stack neither shapes Arabic (`std.truetype.012`) nor reorders runs
+  (`std.gui.html.007`), and no probe has run on a machine whose bundled fonts cover Arabic.
+- Next: resolve the complex-script face and theme slot from `w:rFonts` (and the theme's `a:cs`
+  entries), carry run direction and language into the reading projection, and use a
+  script-capable fallback when needed, once Arabic shaping and run reordering exist.
 - Done when: all three Arabic examples are readable right-to-left within the Russian paragraph,
   with diacritics, punctuation and logical text order preserved.
 - Related: std.gui.html.007, std.truetype.012
 
-### app.scope.docx.010 — Honor explicit left tab stops in Word body paragraphs
+### app.scope.docx.010 — Honor explicit tab stops beyond the first left stop in Word body paragraphs
 
 - Evidence: page 1 of the published TGM-HET supervision protocol uses `w:tabs` and inline
   `w:tab` runs to align five form values at the same 3,119-twip left stop. Writer places all
-  five values 208 px from their labels at 96 DPI. Scope uses a fixed em space for ordinary
-  body tabs, placing the values 47–98 px from their labels depending on label width and tab count.
+  five values 208 px from their labels at 96 DPI.
   [Diploma supervision protocol](https://github.com/TGM-HET/diploma_thesis-word-template/blob/d7eb75e92780dff591268faaae0a86dd086d3fa9/templates/05_Betreuungsprotokoll.docx).
-- Next: resolve explicit left stops from paragraph geometry and advance each inline tab to the
-  next applicable stop using the current text position. Preserve the handling of right-dot leaders.
-- Done when: the values for `Jahrgang`, `Betreuer/in`, `Ort`, `Datum` and `Zeit` share the saved
-  left alignment, including the lines that advance through two stops. The document text keeps
-  its logical reading and selection order.
+  Scope gives the text before a tab the width up to the left stop the tab reaches (a stop of the
+  paragraph or its style, measured from the text margin, with `clear` stops removing inherited
+  ones), so a generated probe lines its values up at 208 px and 400 px like LibreOffice 24.2. A
+  tab without a left stop to reach keeps a fixed em space, and the width of the text before a tab
+  is not measured: a label wider than its stop pushes the later columns right, where Writer moves
+  to the next stop. The label also sits about 2 px above the text that follows it, because it is an
+  inline block. LibreOffice puts a tab past the last explicit stop on its default grid (709 twips
+  in the probe, Word uses `w:defaultTabStop`).
+- Next: advance by measured text width so that a wide label reaches the next stop, add the
+  default tab grid after the last stop and the implicit stop of a hanging indent, give center, right,
+  decimal and bar stops and their leaders the same geometry and remove the baseline offset.
+- Done when: the protocol's five values share the saved left alignment on the real document,
+  including the lines that advance through two stops, and tabs past the last stop land on the
+  default grid. The document text keeps its logical reading and selection order.
 - Related: app.scope.docx.001

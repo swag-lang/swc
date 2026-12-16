@@ -3,17 +3,20 @@
 Application integration for PDF reading and inspection. Parser, layout, and renderer work
 lives in [std.gui.pdf.md](std.gui.pdf.md).
 
-### app.scope.pdf.001 — A PDF the module cannot fully decode is shown as a failure, not as a page
+### app.scope.pdf.001 — Omitted PDF content is named in the sheet but not marked on the page
 
-- Evidence: `PdfDocument.Panel` forwards any load or render failure to `services.failed`, so one
-  unsupported construct reads as a broken file rather than as a page with a gap. Engine coverage
-  gaps live in [std.gui.pdf.md](std.gui.pdf.md).
-- Next: once std.gui.pdf.002 lets `loadPage` return a partial page with limitation records, draw
-  the decoded part and show each limitation as localized text beside the page instead of failing
-  the viewer; never execute an embedded action or offer form filling.
-- Done when: the viewer draws the part of a page that decoded, states the construct it could
-  not represent in localized text beside it rather than as a raw module error, and keeps page
-  navigation working across a page it could only partly decode.
+- Evidence: `loadPage(allowPartial: true)` keeps the readable part of a page and records each
+  omitted image, inline image, form, font, annotation appearance or stretch of content stream
+  with its cause. Scope draws the page, lists the omissions of the page in view in the
+  Information sheet as localized text, shows one notice per document, and keeps the other pages
+  reachable, including when a page cannot be read at all. Thumbnails use partial pages, while
+  page export still fails on the first omission so a saved image never silently lacks content.
+  The omission carries no page location, so nothing on the canvas shows where content is missing.
+- Next: give `Pdf.PageOmission` the placement bounds of an omitted image or form when its
+  transform is known and draw a quiet marker there, with the cause as its tooltip. Decide whether
+  export should offer saving the partial page with a visible notice.
+- Done when: the missing region of a partially decoded page is identifiable on the canvas, and
+  export either reports or labels an omission in the saved image.
 - Related: std.gui.pdf.002
 
 ### app.scope.pdf.003 — Restore historical selections and explain unresolved PDF links
@@ -62,25 +65,31 @@ lives in [std.gui.pdf.md](std.gui.pdf.md).
   effective page boxes, show their bounds and page-space coordinates on the canvas, and reset a
   temporary crop. These operations leave the PDF bytes intact.
 
-### app.scope.pdf.006 — PDF annotations, attachments, forms, layers, and signatures are hidden
+### app.scope.pdf.006 — PDF components are listed but cannot be navigated, toggled or checked
 
-- Evidence: engine tasks cover annotation appearance (std.gui.pdf.003) and optional content (std.gui.pdf.008), but the
-  viewer has no read-only inventory for annotations, embedded files, AcroForm fields, layers,
-  digital signatures, JavaScript actions, or security permissions. The viewer can export rendered
-  page ranges, but cannot list or extract raw embedded images, fonts, or attachments.
+- Evidence: Information lists the restrictions of an encrypted file, annotation counts by
+  subtype and the text of commented annotations with their page, attachments with media type,
+  size and page, form fields with kind and saved value, layers with their default state,
+  signature fields as stored, a count of JavaScript actions that are never run, and the images of
+  the page in view. **Extract Attachments** writes each embedded file under a sanitized original
+  name with its stored bytes and **Extract Page Images** writes the page's DCT and JPX streams
+  unconverted; both refuse to replace a file. On the repository's `inventory.pdf` the extracted
+  JPEG matches Poppler's `pdfimages -j` byte for byte, and `pypdf` returns the same attachment
+  bytes. Rows are text only: none links to the object's page bounds, and a layer cannot be toggled.
+  Fonts are not listed or extractable, signatures carry no cryptographic status, and the
+  inventory is read on the interface thread when the sheet first opens.
 - On physical page 4 of the Little CMS 2.20 tutorial, the ICC v2 and v4 logos are separate
-  106 × 106 JPEGs. Scope offers **Copy Region as Image** on the rendered page. Poppler's
-  `pdfimages -j` recovers objects 145 and 146 as their original 4,257 and 4,146 bytes,
-  independently matched to the PDF's `/DCTDecode` streams. The original PDF has SHA-256
-  `c3fc9abce7833450b466ab1ce7335954ec8149366d11ade882d388524920b10f`.
+  106 × 106 JPEGs. Poppler's `pdfimages -j` recovers objects 145 and 146 as their original 4,257
+  and 4,146 bytes, independently matched to the PDF's `/DCTDecode` streams. The original PDF has
+  SHA-256 `c3fc9abce7833450b466ab1ce7335954ec8149366d11ade882d388524920b10f`.
   [Little CMS tutorial](https://raw.githubusercontent.com/mm2/Little-CMS/5fc56f3e989041e2e6d31cc6110839aa888ada5b/doc/LittleCMS2.20%20tutorial.pdf)
-- Next: define a safe document-components panel and add sections as the parser exposes each object
-  family, beginning with annotations and attachments without executing actions. For embedded
-  images, start with direct JPEG streams whose page placements and native bytes are recoverable.
-- Done when: components link to page bounds or objects, attachment extraction is explicit and
-  sanitized, embedded assets retain source provenance without silent conversion, signatures report
-  cryptographic status and limits, layers can be toggled temporarily, form values are inspectable,
-  and active content never runs.
+- Next: make annotation, field and image rows reveal their page bounds on the canvas, read the
+  inventory on a worker for very large documents, let a layer be shown or hidden for the session
+  once std.gui.pdf.008 applies visibility, and add a signature status that states which checks
+  were and were not made.
+- Done when: components link to page bounds or objects, signatures report cryptographic status
+  and limits, layers can be toggled temporarily, and a document with tens of thousands of
+  annotations opens the sheet without blocking the interface.
 - Related: std.gui.pdf.003, std.gui.pdf.008, std.gui.pdf.047, std.gui.pdf.048
 
 ### app.scope.pdf.007 — Prompt for a PDF password when authorization is required

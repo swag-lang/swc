@@ -148,6 +148,31 @@ module's own writer.
 
 The files are distributed under the Apache License 2.0; see the Apache 2.0 text below.
 
+## Repository-authored PDF fixtures
+
+These files are original to this repository and covered by its licence. Each is written by a short
+Python script (standard library only) that emits objects in numeric order, a classic
+cross-reference table and a trailer, with no timestamps, so rerunning it reproduces the bytes.
+
+| Local file | Coverage | SHA-256 |
+| --- | --- | --- |
+| `partial-decode.pdf` | Two 240 × 220 pt pages. Page 1 mixes two filled rectangles and two Helvetica lines with an image using the unknown filter `/SwagUnknownDecode`, an image whose Flate stream is corrupt, and a form XObject whose Flate stream is corrupt. Page 2 holds one text line. | `b8dbec733ab542afbdb153a98520e85af178145f8ee111f641decee59d7ccfd5` |
+
+`inventory.pdf` and `inventory-encrypted.pdf` come from one script of the same kind. It uses
+Pillow only for the 16 × 16 JPEG (quality 90, no subsampling) of `inventory.pdf`, and writes the
+RC4 128-bit standard security handler (revision 3, empty user password, `/P` clearing print, modify
+and copy) of `inventory-encrypted.pdf` with its own RC4 and MD5 code. Poppler 24.02 agrees with
+the authored contents: `pdfinfo` reports `print:no copy:no change:no addNotes:yes algorithm:RC4`
+and the title of the encrypted file, `pdfimages -list` lists the four images of page 2 and
+`pdfimages -j` writes the JPEG with the same bytes the viewer extracts (SHA-256
+`310392dba7063fa2816169a20d47500769d9cedd4d6c149cc08bd3af1e2a2487`), and pypdf reads both
+attachment sets with the bytes the tests expect.
+
+| Local file | Coverage | SHA-256 |
+| --- | --- | --- |
+| `inventory.pdf` | Page 1: text, highlight, URI link, JavaScript link, file attachment and four form widget annotations (text, check box, combo box, signature with a signed value), a page `/AA` script and one optional-content group. Page 2: DCT, Flate gray, stencil mask and a form with one nested image. Catalog: `/EmbeddedFiles` and `/JavaScript` name trees, an associated file, an open-action script, three optional-content groups with `/OFF` and `/Locked`, an AcroForm. | `054abc21b746b82af0a6585ab8a8ef5a4e22f8d0737da2d369cdac76e4e8af43` |
+| `inventory-encrypted.pdf` | One page with an encrypted text annotation, an encrypted embedded file and an encrypted Info title. | `14546ae7d3f71bfba5eb421e68cf6a1647f7b16e9e31bd2b969ca15d79423221` |
+
 ## LLVM and Polly compatibility corpus
 
 These files are unmodified copies from the LLVM tree at Swag repository commit

@@ -148,6 +148,10 @@ struct PdfView
         sigZoomChanged:   SigArray!{func||(*Wnd)}             // Emitted after the effective zoom changes.
         sigRenderError:   SigArray!{func||(*Wnd, string)}     // Emitted when a page cannot be decoded or painted.
         sigScrolled:      SigArray!{func||(*Wnd)}             // Emitted after the document moved under the view.
+
+        // Emitted with the page index when a decoded page leaves out content it could not
+        // represent, or could not be read at all. [[Gui.PdfView.pageOmissions]] describes it.
+        sigPageOmitted: SigArray!{func||(*Wnd, u64)}
         sigTextExtracted: SigArray!{func||(*Wnd)}             // Emitted once the document's text has been extracted, when [[Gui.PdfView.textCoverage]] can answer.
 
         // Emitted on a click on a visible local link, with the destination page index and point
@@ -813,6 +817,11 @@ internal impl PdfView
         {
             .reportedPaintError = true
             .sigRenderError.call(me, entry.failure.toString())
+        }
+
+        if not entry.failure.isEmpty() or not entry.page.omissions.isEmpty()
+        {
+            .sigPageOmitted.call(me, entry.index)
         }
 
         // A search that revealed a hit on this page could not place it until the page arrived.
@@ -1788,8 +1797,10 @@ impl PdfView
     //
     // This is the publication counterpart to opening and decoding a PDF outside the GUI thread.
     // `reader` must contain at least one page and `page` must be page zero decoded from that
-    // reader. Decode with [[Gui.Pdf.Reader.loadPage]]'s `includeLinks` option to make local
-    // links on the prepared first page clickable. On return they own the content that previously
+    // reader, or an empty page when the host could not decode it: the view then decodes it
+    // itself and reports the failure. Decode with [[Gui.Pdf.Reader.loadPage]]'s `includeLinks`
+    // and `allowPartial` options to make local links on the prepared first page clickable and
+    // to keep what a damaged page can still show. On return they own the content that previously
     // belonged to the view, if any.
     mtd exchangeDocument(reader: *Pdf.Reader, page: *Pdf.Page)
     {
@@ -1798,7 +1809,15 @@ impl PdfView
 
         // The page the host decoded is the one the first frame needs, so it is taken as it is
         // rather than decoded a second time on the worker.
-        discard .cache.insert(0, page)
+        if page.width > 0
+        {
+            let entry = .cache.insert(0, page)
+            if not entry.page.omissions.isEmpty()
+            {
+                .sigPageOmitted.call(me, 0)
+            }
+        }
+
         .invalidate()
     }
 
@@ -1892,6 +1911,89 @@ impl PdfView
 
     // Returns the dimensions of the page the viewport shows, in PDF points.
     mtd const pageSize()->Math.Point => .hasDocument ? .pageSizes[.pageIndex] : {}
+
+    // Lists the annotations, attachments, form fields, layers, signatures, script actions and
+    // permissions of the open document, or an empty inventory when none is open.
+    //
+    // See [[Gui.Pdf.Reader.loadInventory]]: the listing is passive and decodes nothing.
+    mtd loadInventory()->Pdf.Inventory
+    {
+        var result: #returntype
+        if .hasDocument
+        {
+            result = .reader.loadInventory()
+        }
+
+        return #move result
+    }
+
+    // Lists the image XObjects the page at `index` can paint, as [[Gui.Pdf.Reader.loadPageImages]] does.
+    //
+    // An out-of-range index, or no open document, reports [[Core.Errors.BadParameterError]].
+    mtd loadPageImages(index: u64)->Array!{Pdf.PageImage} fail
+    {
+        if not .hasDocument
+        {
+            fail Errors.BadParameterError{"PDF view has no open document"}
+        }
+
+        return try .reader.loadPageImages(index)
+    }
+
+    // Returns the data of an embedded file as [[Gui.Pdf.Reader.readAttachment]] does.
+    //
+    // With no open document the call reports [[Core.Errors.BadParameterError]].
+    mtd readAttachment(attachment: Pdf.Attachment, maxBytes = Swag.U64.Max)->Array!{u8} fail
+    {
+        if not .hasDocument
+        {
+            fail Errors.BadParameterError{"PDF view has no open document"}
+        }
+
+        return try .reader.readAttachment(attachment, maxBytes)
+    }
+
+    // Returns an image's stored bytes as [[Gui.Pdf.Reader.readImageStream]] does.
+    //
+    // With no open document the call reports [[Core.Errors.BadParameterError]].
+    mtd readImageStream(image: Pdf.PageImage)->Pdf.ImageStream fail
+    {
+        if not .hasDocument
+        {
+            fail Errors.BadParameterError{"PDF view has no open document"}
+        }
+
+        return try .reader.readImageStream(image)
+    }
+
+    // Returns what the decoded page at `index` leaves out, in the order the decoder met it.
+    //
+    // A page that is not decoded yet, or that decoded completely, has no omissions. A page that
+    // could not be read at all is reported by [[Gui.PdfView.isPageUnreadable]] instead.
+    mtd pageOmissions(index: u64)->Array!{Pdf.PageOmission}
+    {
+        var result: #returntype
+        let entry = .cache.resident(index)
+        if entry
+        {
+            for omission in entry.page.omissions
+            {
+                result.add(omission)
+            }
+        }
+
+        return result
+    }
+
+    // Reports whether the page at `index` is decoded and held in memory, readable or not.
+    mtd const isPageDecoded(index: u64)->bool => .cache.isResident(index)
+
+    // Reports whether the page at `index` was decoded and could not be read at all.
+    mtd isPageUnreadable(index: u64)->bool
+    {
+        let entry = .cache.resident(index)
+        return entry != null and not entry.failure.isEmpty()
+    }
 
     // Returns the geometry of the page in view.
     //

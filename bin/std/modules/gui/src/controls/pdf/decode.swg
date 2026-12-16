@@ -2057,6 +2057,22 @@ private func resolveXObject(parser: *PdfParser, resourcesId: u32, name: string, 
     return address
 }
 
+// Raises a failed item, or records it on the page when the read keeps partial pages.
+private func omitOrRaise(parser: *PdfParser, page: *Page, kind: PageOmissionKind, name: string, outcome: *const Swag.Error) fail
+{
+    if outcome.isEmpty()
+    {
+        return
+    }
+
+    if not parser.keepPartial
+    {
+        try outcome.raise()
+    }
+
+    page.addOmission(kind, name, outcome)
+}
+
 private func appendXObject(parser: *PdfParser, page: *Page, resourcesId: u32, state: *const GraphicsState, name: string, lookup: *XObjectLookup, depth: u32, decode: PageDecode) fail
 {
     let address = resolveXObject(parser, resourcesId, name, lookup)
@@ -2204,7 +2220,15 @@ private func appendInlineImage(parser: *PdfParser, content: *PdfParser, page: *P
     // The content buffer is alive throughout the synchronous image decode.
     parser.nodes[imageId].stream = Swag.makeSlice(content.bytes.buffer + start, end - start)
     defer { parser.nodes[imageId].stream = [] }
-    var image = #move try decodeImage(parser, imageId, resourcesId, state.fillColor)
+    var imageOutcome: Swag.Error
+    var image:        #decltype(expect decodeImage(parser, imageId, resourcesId, state.fillColor))
+    catch { image = try decodeImage(parser, imageId, resourcesId, state.fillColor) } into imageOutcome
+    if not imageOutcome.isEmpty()
+    {
+        try omitOrRaise(parser, page, .InlineImage, "", ref imageOutcome)
+        return
+    }
+
     if closed and content.pos - entry <= 64 * 1024
     {
         let filter = parser.name(parser.dict(imageId, "Filter"))
@@ -3347,7 +3371,11 @@ private func interpretContent!{Replay: bool}(parser: *PdfParser, page: *Page, re
         case "Do":
             if ops.count
             {
-                try appendXObject(parser, page, resourcesId, ref state, content.name(ops[ops.count - 1].node), ref xobjects, depth, decode)
+                let name = content.name(ops[ops.count - 1].node)
+                var outcome: Swag.Error
+                catch { try appendXObject(parser, page, resourcesId, ref state, name, ref xobjects, depth, decode) } into outcome
+                let kind = resolveXObject(parser, resourcesId, name, ref xobjects).kind == .Form ? PageOmissionKind.Form : PageOmissionKind.Image
+                try omitOrRaise(parser, page, kind, name, ref outcome)
             }
 
         case "sh":
@@ -3362,7 +3390,22 @@ private func interpretContent!{Replay: bool}(parser: *PdfParser, page: *Page, re
             }
 
         case "BI":
-            try appendInlineImage(parser, ref content, page, resourcesId, ref state, ref jpeg, depth, decode)
+            // A failed decode is recorded inside; what reaches here is a header the stream
+            // cannot be resynchronized after, so the rest of the content is not read.
+            var outcome: Swag.Error
+            catch { try appendInlineImage(parser, ref content, page, resourcesId, ref state, ref jpeg, depth, decode) } into outcome
+            try omitOrRaise(parser, page, .InlineImage, "", ref outcome)
+            if not outcome.isEmpty()
+            {
+                #static if Replay
+                {
+                    instruction = commands.count
+                }
+                else
+                {
+                    content.pos = bytes.count
+                }
+            }
 
         default:
             break
@@ -3430,7 +3473,14 @@ private func decodeFonts(parser: *PdfParser, page: *Page, resourcesId: u32, deco
             var shared: FontResource = cached.value
             if shared.pendingProgramDescriptor != InvalidNode
             {
-                try loadFontProgram(parser, ref shared)
+                var programOutcome: Swag.Error
+                catch { try loadFontProgram(parser, ref shared) } into programOutcome
+                if not programOutcome.isEmpty()
+                {
+                    try omitOrRaise(parser, page, .Font, name.toString(), ref programOutcome)
+                    continue
+                }
+
                 parser.fontCache[fontId] = shared
             }
 
@@ -3439,7 +3489,15 @@ private func decodeFonts(parser: *PdfParser, page: *Page, resourcesId: u32, deco
             continue
         }
 
-        var font = #move try decodeFontResource(parser, fontId, name.toString(), decode)
+        var fontOutcome: Swag.Error
+        var font:        #decltype(expect decodeFontResource(parser, fontId, name.toString(), decode))
+        catch { font = try decodeFontResource(parser, fontId, name.toString(), decode) } into fontOutcome
+        if not fontOutcome.isEmpty()
+        {
+            try omitOrRaise(parser, page, .Font, name.toString(), ref fontOutcome)
+            continue
+        }
+
         page.hasVerticalFonts    = page.hasVerticalFonts or font.usesVerticalText()
         parser.fontCache[fontId] = font
         page.fonts.add(#move font)
@@ -3814,32 +3872,40 @@ internal func decodePage(parser: *PdfParser, source: PageSource, decode: PageDec
     let contents = parser.dict(pageId, "Contents")
     if contents != InvalidNode
     {
-        var owned:        Array!{u8}
-        var contentBytes: [..] const u8
-        if parser.nodes[contents].kind == .Array
+        var owned: Array!{u8}
+        var contentOutcome: Swag.Error
+        catch
         {
-            if not parser.tryDecodePageFlateStreams(contents, ref owned)
+            var contentBytes: [..] const u8
+            if parser.nodes[contents].kind == .Array
             {
-                for value in parser.nodes[contents].values
+                if not parser.tryDecodePageFlateStreams(contents, ref owned)
                 {
-                    var decoded: Array!{u8}
-                    let stream = try parser.decodeStreamView(value, ref decoded)
-                    owned.add(stream)
-                    owned.add('\n')
+                    for value in parser.nodes[contents].values
+                    {
+                        var decoded: Array!{u8}
+                        let stream = try parser.decodeStreamView(value, ref decoded)
+                        owned.add(stream)
+                        owned.add('\n')
+                    }
                 }
+
+                contentBytes = owned.toSlice()
+            }
+            else
+            {
+                contentBytes = try parser.decodeStreamView(contents, ref owned)
             }
 
-            contentBytes = owned.toSlice()
-        }
-        else
-        {
-            contentBytes = try parser.decodeStreamView(contents, ref owned)
-        }
-
-        try parseContent(parser, ref result, resources, contentBytes, decode, ref pageState)
+            // Marks painted before the failing operator stay on the page.
+            try parseContent(parser, ref result, resources, contentBytes, decode, ref pageState)
+        } into contentOutcome
+        try omitOrRaise(parser, ref result, .Content, "", ref contentOutcome)
     }
 
-    try appendAnnotationAppearances(parser, ref result, pageId, resources, pageCtm, decode)
+    var annotationOutcome: Swag.Error
+    catch { try appendAnnotationAppearances(parser, ref result, pageId, resources, pageCtm, decode) } into annotationOutcome
+    try omitOrRaise(parser, ref result, .Annotation, "", ref annotationOutcome)
 
     if destinations
     {
@@ -3917,7 +3983,7 @@ private func metadataString(parser: *PdfParser, dictId: u32, key: string)->Strin
     return decodeMetadataText(plain.toSlice())
 }
 
-private func decodeMetadataText(raw: [..] const u8)->String
+internal func decodeMetadataText(raw: [..] const u8)->String
 {
     if raw.count >= 2 and raw[0] == 0xFE and raw[1] == 0xFF
     {

@@ -204,19 +204,25 @@ Reading and inspecting Excel workbooks in XLSX format.
   saved links, filters and chart references can load needed sheets within cancellable budgets.
 - Related: app.scope.viewers.004, app.scope.viewers.009
 
-### app.scope.xlsx.030 — Retain both series in shared-axis column and line charts
+### app.scope.xlsx.030 — Finish combined chart groups and verify them on the published dashboard
 
-- Evidence: the Sales US dashboard's chart at H3:R13 contains a Sales column series and a Profit
-  line series with markers. Both groups reference the same category and value axes and store
-  twelve monthly points. Calc shows both series and legend entries. Scope shows the Sales bars and
-  legend entry and omits the Profit line, its markers and its legend entry.
+- Evidence: a column group with a line group on the same or on a secondary value axis, stacked and
+  percent-stacked columns, horizontal bars, data labels at saved positions and a legend above or
+  below the plot agree with Calc 24.2 on the generated `xlsx/chart-combos.xlsx`. Scope still
+  skips every other group beyond the first (an area, scatter or second column group, or a line
+  group over horizontal bars) without a notice. A column group on the secondary axis stacks with
+  the primary columns instead of keeping its own cluster. Calc starts the percent axis at steps
+  of 10 percent where Scope uses 20, and extends a 3,350 stacked maximum to $4,000 where
+  Scope and Excel stop at $3,500. Legends at the left, and at the top of pie, scatter and
+  ribbon charts, still fall back to the right. The Sales US dashboard's chart at H3:R13 (Sales
+  columns, Profit line with markers, twelve months) was not reopened after the rework.
   [Published Sales US workbook](https://github.com/ihablallo/Sales-US.Xlsx/blob/f253396373633d33ddc0939a719fce4702efeb70/Sales%20US.xlsx).
-- Next: retain the plot group and axis IDs for each series. Start with a clustered column group
-  and a line group on the same axis pair. Use a shared plot scale and category coordinates so
-  the line points align with the matching saved bars.
+- Next: reopen Sales US and compare its H3:R13 chart with Calc. Give an unsupported additional
+  group a local notice, honor `c:legendPos` left, read `c:smooth` on line series and
+  data-label number formats, and give a secondary column group its own cluster.
 - Done when: Sales US shows twelve bars, twelve Profit markers joined by a line and both legend
-  entries in the saved January–December order. The projection uses saved chart values, and an
-  unsupported additional group has a local notice.
+  entries in the saved January-December order, and every group Scope cannot draw is named beside
+  the chart.
 - Related: app.scope.xlsx.001, app.scope.xlsx.015
 
 ### app.scope.xlsx.031 — Honor authored value-axis bounds on worksheet line charts

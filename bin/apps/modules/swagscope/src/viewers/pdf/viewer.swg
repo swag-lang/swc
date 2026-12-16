@@ -41,7 +41,7 @@ private func loadThumbnail(fileName: string, maxSide: u32)->Image fail
 // Renders a page with the same pixel bound for a tile or a selection preview.
 func renderPreviewPage(reader: *Pdf.Reader, index: u64, maxSide: u32)->Image fail
 {
-    var page = try reader.loadPage(index)
+    var page = try reader.loadPage(index, allowPartial: true)
     if Swag.isCancelled()
     {
         return {}
@@ -92,6 +92,8 @@ private const MaxExportPages = 50_u64
 private const ExportPageCommand     = "scope.pdf.exportPage"
 private const ExportRangeCommand    = "scope.pdf.exportRange"
 private const ExportMetadataCommand = "scope.pdf.exportXmpPacket"
+private const ExtractAttachmentsCommand = "scope.pdf.extractAttachments"
+private const ExtractImagesCommand      = "scope.pdf.extractImages"
 
 private struct ExportOptions
 {
@@ -102,6 +104,8 @@ private struct ExportOptions
 }
 
 private struct ExportMetadataOptions { path: String }
+
+private struct ExtractOptions { path: String }
 
 struct PageRange
 {
@@ -167,7 +171,7 @@ func renderPageAtDpi(fileName: string, index: u64, dpi: u32)->Image fail
     return try page.render({scale: scale, maxDimension: 16_384, maxPixels: 64 * 1024 * 1024})
 }
 
-private func writePdfExport!{T}(target: string, bytes: *const T) fail
+internal func writePdfExport!{T}(target: string, bytes: *const T) fail
 {
     let folder    = Path.directoryName(target) orelse "."
     let temporary = Path.combine(folder, Format.toString(".swag-pdf-%.tmp", Guid128.random()))
@@ -250,7 +254,7 @@ internal func loadThumbnailBatch(fileName: string, first, end: u64)->ThumbnailBa
             break
         }
 
-        let page = catch reader.loadPage(index) orelse Pdf.Page{}
+        let page = catch reader.loadPage(index, allowPartial: true) orelse Pdf.Page{}
 
         if page.width <= 0 or page.height <= 0
         {
@@ -344,7 +348,10 @@ private func loadViewerContent(fileName: string, progress: *PdfLoadingProgress)-
     }
 
     progress.publish(.ReadingFirstPage)
-    result.page = #move try result.reader.loadPage(0, includeLinks: true)
+
+    // A first page that cannot be read leaves the view to decode and report it, so the other
+    // pages stay reachable.
+    result.page = #move catch result.reader.loadPage(0, includeLinks: true, allowPartial: true) orelse {}
 
     let metadata = result.reader.metadata()
     with result.facts
@@ -447,6 +454,9 @@ struct Panel
     pageExportDpi:    u32 = PageExportDpi
     pageExportRange:  bool
     pageExportToast:  maybe *Toast
+    omissionNoticed:  bool     // Whether the one notice about content left out of a page was shown.
+    components:       Pdf.Inventory     // The passive components the document lists, once read.
+    componentsRead:   bool
     previewTextures:  Array!{Texture}
     thumbnailStart:   u64
     using navigation: DocumentPageNavigation
@@ -981,6 +991,21 @@ private impl Panel
                                    func|view = me|(args) { view.runExportMetadata(args) },
                                    disabled: .xmpPacket.isEmpty(),
                                    argumentHelp: "Use --path with the destination XMP file.")
+
+        // The inventory is read when the sheet first asks, so the command stays offered until then.
+        let noAttachments = not .pdfView.pageCount() or (.componentsRead and .components.attachments.isEmpty())
+        entries.addArgumentCommand(ExtractAttachmentsCommand,
+                                   strings.ui_ExtractAttachments,
+                                   .Export,
+                                   func|view = me|(args) { view.runExtract(false, args) },
+                                   disabled: noAttachments,
+                                   argumentHelp: "Use --path with the destination folder; every embedded file is saved there under its own name.")
+        entries.addArgumentCommand(ExtractImagesCommand,
+                                   strings.ui_ExtractImages,
+                                   .Export,
+                                   func|view = me|(args) { view.runExtract(true, args) },
+                                   disabled: not .pdfView.pageCount(),
+                                   argumentHelp: "Use --path with the destination folder; the JPEG and JPEG 2000 images of the current page are saved there as stored.")
         entries.add(strings.ui_Back, .ChevronLeft, func|view = me|() { view.goBack() }, disabled: not .history.canGoBack(), defaultKey: {modifiers: .Alt, key: .Left}, bindId: "scope.pdf.back")
         entries.add(strings.ui_Forward, .ChevronRight, func|view = me|() { view.goForward() }, disabled: not .history.canGoForward(), defaultKey: {modifiers: .Alt, key: .Right}, bindId: "scope.pdf.forward")
 
@@ -1168,6 +1193,73 @@ private impl Panel
         let selected   = Format.toString("--range=%-%", range.first + 1, range.last + 1)
         let resolution = Format.toString("--dpi=%", dpi)
         .sendCommandEvent(ExportRangeCommand, ["--path", folderDialog.selectedPath(), selected.toString(), resolution.toString()])
+    }
+
+    internal mtd runExtract(images: bool, arguments: [..] const string)
+    {
+        if not .pdfView.pageCount()
+        {
+            return
+        }
+
+        if not arguments.count
+        {
+            .promptExtract(images)
+            return
+        }
+
+        var options: ExtractOptions
+        discard catch CommandLine.parse(ref options, arguments) { return; }
+        if options.path.isEmpty()
+        {
+            return
+        }
+
+        var failure: Swag.Error
+        var count:   u64
+        let stem = Path.fileNameWithoutExtension(.fileName) orelse .fileName.toString()
+        catch
+        {
+            if images
+            {
+                count = try saveImages(.pdfView, .pdfView.pageIndex, stem, options.path.toString())
+            }
+            else
+            {
+                count = try saveAttachments(.pdfView, .documentComponents(), options.path.toString())
+            }
+        } into failure
+        if failure.value() != null
+        {
+            .showExportNotice(texts().ui_ExtractFailed, .Failure)
+        }
+        else if count == 0
+        {
+            .showExportNotice(texts().ui_ExtractNone, .None)
+        }
+        else
+        {
+            .showExportNotice(Format.toString(texts().ui_ExtractSaved, count).toString(), .Done)
+        }
+    }
+
+    mtd promptExtract(images: bool)
+    {
+        let surface = .surface
+        if not surface
+        {
+            return
+        }
+
+        var folderOptions: FileDlgOptions
+        folderOptions.mode          = .SelectFolder
+        folderOptions.title         = texts().ui_SelectExtractFolder
+        folderOptions.initialFolder = Path.directoryName(.fileName) orelse ""
+        let folderDialog = FileDlg.create(surface, folderOptions)
+        if folderDialog.doModal() == Dialog.BtnOk
+        {
+            .sendCommandEvent(images ? ExtractImagesCommand : ExtractAttachmentsCommand, ["--path", folderDialog.selectedPath()])
+        }
     }
 
     mtd promptExportXmpPacket()
@@ -1506,9 +1598,21 @@ private impl Panel
                 view.outline?.followOpenReading()
             }
 
-            .sigRenderError += func|view = me|(_, message)
+            // A page that cannot be drawn leaves the document readable, so the viewer keeps
+            // the other pages and states the gap in the information sheet.
+            .sigRenderError += func|view = me|(_, _)
             {
-                view.services.failed(view, message)
+                view.services.informationChanged(view)
+            }
+
+            .sigPageOmitted += func|view = me|(_, _)
+            {
+                view.services.informationChanged(view)
+                if not view.omissionNoticed
+                {
+                    view.omissionNoticed = true
+                    view.showExportNotice(texts().ui_OmissionNotice, .None)
+                }
             }
         }
     }
@@ -1517,6 +1621,50 @@ private impl Panel
 // Creates the integrated PDF view.
 impl Panel
 {
+    // States what the page in view could not show, in terms a reader can act on.
+    //
+    // The decoder's own messages stay out of the sheet: each reading names the kind of content
+    // and whether this viewer lacks support for it or the file is damaged.
+    mtd describeOmissions(sheet: *InfoSheet)
+    {
+        let labels = texts()
+        let index  = .pdfView.pageIndex
+        if .pdfView.isPageUnreadable(index)
+        {
+            sheet.addSection(labels.ui_OmittedContent)
+            sheet.addReading(labels.ui_OmittedPage, labels.ui_PageUnreadable)
+            return
+        }
+
+        let omissions = .pdfView.pageOmissions(index)
+        if omissions.isEmpty()
+        {
+            return
+        }
+
+        sheet.addSection(labels.ui_OmittedContent)
+        for omission in omissions
+        {
+            var label: String
+            switch omission.kind
+            {
+            case .Image:       label = String.from(labels.ui_OmittedImage)
+            case .InlineImage: label = String.from(labels.ui_OmittedInlineImage)
+            case .Form:        label = String.from(labels.ui_OmittedForm)
+            case .Font:        label = String.from(labels.ui_OmittedFont)
+            case .Content:     label = String.from(labels.ui_OmittedPageContent)
+            case .Annotation:  label = String.from(labels.ui_OmittedAnnotations)
+            }
+
+            if not omission.name.isEmpty()
+            {
+                label = Format.toString("% %", label, omission.name)
+            }
+
+            sheet.addReading(label, omission.cause == .Unsupported ? labels.ui_OmissionUnsupported : labels.ui_OmissionDamaged)
+        }
+    }
+
     // Describes the document in the information sheet: its pages and their size, then its title,
     // author and bookmarks when it records them.
     mtd describeInformation(sheet: *InfoSheet)
@@ -1555,6 +1703,8 @@ impl Panel
             addPageBoxReading(sheet, "TrimBox", geometry.trimBox)
             addPageBoxReading(sheet, "ArtBox", geometry.artBox)
         }
+
+        .describeOmissions(sheet)
 
         data.add(.Document, group: true)
         if not .facts.title.isEmpty()
@@ -1611,6 +1761,8 @@ impl Panel
                 sheet.addReading(texts().ui_XmpPacketSize, Format.toString(texts().ui_XmpPacketBytes, .xmpPacket.count))
             }
         }
+
+        .describeComponents(sheet)
     }
 }
 
@@ -1669,7 +1821,7 @@ private func addPageBoxReading(sheet: *InfoSheet, label: string, box: Pdf.PageBo
 }
 
 // Formats the date at its authored precision and offset; unfamiliar syntax stays visible.
-private func pdfDateText(value: string)->String
+internal func pdfDateText(value: string)->String
 {
     let source = Latin1.trim(value)
     let date   = Utf8.startsWith(source, "D:") ? source[2 until] : source

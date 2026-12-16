@@ -148,6 +148,24 @@ external fonts, photographs or observations. Regenerate with Python, Pillow and 
 
 - SHA-256: `7e0284eaafa1a42f2f410f9e85c88cf31ca6a9df4d545be6fbe4188aabef269e`
 
+`pdf/partial-decode.pdf` is a repository-authored, byte-identical copy of
+`bin/std/modules/gui/tests/fixtures/pdf/partial-decode.pdf`; its construction is described in
+`bin/std/modules/gui/tests/README.md`. Its first page holds readable marks beside an unsupported
+image, a damaged image and a damaged form, and the viewer must show the page and name each omission.
+
+- SHA-256: `b8dbec733ab542afbdb153a98520e85af178145f8ee111f641decee59d7ccfd5`
+- License: same as this repository.
+
+`pdf/inventory.pdf` and `pdf/inventory-encrypted.pdf` are repository-authored, byte-identical copies
+of the files of the same name in `bin/std/modules/gui/tests/fixtures/pdf`, whose README describes
+their generation and the Poppler comparison. They give the Information sheet annotations,
+attachments, form fields, layers, a signature, script actions, page images and restricted
+permissions to list.
+
+- SHA-256: `054abc21b746b82af0a6585ab8a8ef5a4e22f8d0737da2d369cdac76e4e8af43` and
+  `14546ae7d3f71bfba5eb421e68cf6a1647f7b16e9e31bd2b969ca15d79423221`.
+- License: same as this repository.
+
 `webp/synthetic-review.webp` is a generated 33-frame, 512 × 512 animated WebP showing fictional
 watershed fields, a river and a moving sample marker. It includes synthetic EXIF metadata and uses
 no external image, font or photograph.
@@ -547,6 +565,32 @@ PDF for the geometry comparison: it sizes the unstored wrapped row to 73.6 px an
 to 32.6 px, where Excel's one-line step of the font height plus two pixels gives 80 and 35 px.
 
 - SHA-256: `0248dc479a63a8ed1bf0e527dc7927ca77715fd46b717ae6fbed96d48275cbb2`
+
+`xlsx/chart-combos.xlsx` is an original one-sheet workbook, `Combo`, of fictional monthly figures
+(A1:E7: Month, Sales, Costs, Profit and Margin for January to June) that carries three charts at
+G2, G18 and G34, each 14 x 7.5 cm. An openpyxl 3.1.5 script writes it: a clustered `BarChart`
+(Sales) plus a `LineChart` (Profit, circle markers, not smoothed) on the shared axis pair with the
+legend at the bottom; a stacked `BarChart` (Sales and Costs, `$#,##0` value axis) plus a
+`LineChart` (Margin, diamond markers, `0%` axis titled `Margin`, axis identifier 200 crossing at
+the maximum) on a secondary value axis; and a horizontal percent-stacked `BarChart` of Sales and
+Costs with value labels and the legend at the top. The core properties carry the creator `Swag
+Scope tests` and the fixed date 2026-12-16, and a second script re-zips every member in sorted
+order, Deflate, with a 2026-12-16 00:00:00 timestamp and mode 0644. It is covered by this
+repository's licence. LibreOffice 24.2.7.2 converts the same workbook to PDF for the comparison:
+it draws both groups, the right-hand `0%` axis with its title, centered labels in the stacked
+and percent bars, and the legend above the plot.
+
+- SHA-256: `eb9db278c1ca29d00f382d56485a420f8169ff5d74029747967c66db0e46fc95`
+
+`ods/chart-combos.ods` is the LibreOffice 24.2.7.2 conversion of local `xlsx/chart-combos.xlsx`
+(`soffice --headless --convert-to ods chart-combos.xlsx`), unmodified. It is covered by this
+repository's licence. Its three embedded `chart:bar` objects store the same groups as Calc's own
+combined chart types: a `chart:class="chart:line"` series among bar series, a series attached to
+`secondary-y`, `chart:stacked`, `chart:percentage` and `chart:vertical` on the plot-area style, and
+value-axis number styles. Calc draws the stacked chart's primary axis as `$4,000` at the top,
+where its empty `number:currency-symbol` carries no `$` for the shared format engine.
+
+- SHA-256: `fa52952375a491c2a469f0dcc4586959147a05eb2caf3980d31c641d64e3bf5f`
 
 `ods/number-styles.ods` is an original single-sheet ODF 1.3 spreadsheet of 50 rows. Column A holds
 a label and column B a number-styled value without any cached display text. A Python 3 zipfile
@@ -1075,6 +1119,58 @@ converted with LibreOffice 24.2 (`soffice --headless --convert-to pdf`) as the r
 | `docx/anchored-text-box.docx` | Two paragraphs that carry `wp:anchor` rectangles, each as DrawingML in an `mc:Choice` that requires `wps` with a VML `mc:Fallback` whose text box reads `FALLBACKTEXT`: a behind-text rectangle aligned to the left of the page at a paragraph offset of -175895 EMU, 600 x 96 px, 25 percent `#4472C4`, holding a table indented 4000 twips with two names and an empty paragraph, over a title of 16 pt bold text; and, 7 body lines later, an in-front rectangle at an offset of 457200 EMU from the margin, 288 x 67 px, solid `#FFC000` with a 1.5 pt `#C00000` outline, zero text insets and two paragraphs, beside a text line. Seven body lines precede and five follow. Its generation method matches `docx/table-widths.docx`, with the namespaces `mc`, `wp`, `a`, `wps`, `v` and `o` declared on `w:document` | `298fb5e05db054e714b8aa19688a90adc9469a67eef9ad0a636700e0a24f6308` |
 | `docx/table-padding.docx` | Six two-cell fixed-layout tables of 9360 twips with borders on a Letter page with one-inch margins: no margins (Writer's 108-twip default), `w:tblCellMar` of 360 left and right and 120 above and below, a table margin with a `w:tcMar` that replaces three sides of the second cell, a `w:tblCellMar` carried by the table style `PadStyle` (240 left and right, 60 above and below) with a bottom `w:tcMar` on the second cell, a table with all four margins zero, and an autofit table of 3000 and 6000 twips with 360-twip side margins. Its generation method matches `docx/table-widths.docx`, with a `w:style` of type `table` in `word/styles.xml` | `46f5076a0df8deb6f1f79e5cd902b8354c4d0d050ce717b3de0b1bb133b3a352` |
 | `docx/table-width-gaps.docx` | Thirteen single-row tables on a Letter page with one-inch margins whose `w:tcW`, `w:tblW`, layout and `w:tblGrid` disagree: percentage cells of 25, 25 and 50 percent over equal grid columns in a 100 percent table and cells of 40 and 60 percent in an auto-width table, a fixed 9360-twip table with cells of 2000 and 7360 twips over equal grid columns, a fixed auto-width table over a 6000-twip grid with 1000-twip cells, autofit auto-width tables of auto cells over equal and unequal grids, a 9360-twip table over a 6000-twip grid, a fixed table with auto cells over a 2000 and 7360-twip grid, percentage and fixed tables with an empty grid, and autofit auto-width and 9360-twip tables whose dxa cells (2000 and 7000 or 7360 twips) differ from an equal grid. Its generation method matches `docx/table-widths.docx` | `88088f6009edec77ff87303fa888599686e2fbd7c066fd9988d128fc0cf0654f` |
+
+## docx/tab-stops.docx
+
+`docx/tab-stops.docx` is a repository-authored WordprocessingML package written for Swag Scope tests
+and covered by this repository's licence; its text is original. A deterministic Python 3 `zipfile`
+script emitted it with a fixed 2020-01-01 member timestamp, Deflate compression, mode 0644 and the
+member order `[Content_Types].xml`, `_rels/.rels`, `word/_rels/document.xml.rels`,
+`word/document.xml`, `word/styles.xml`, with a `w:sectPr` of `w:pgSz` 12240 x 15840 and `w:pgMar`
+1440 on every side. `word/styles.xml` sets Liberation Sans 11 pt, 6 pt after and single spacing, and
+declares the paragraph style `Stops` with a left stop at 2000 twips. The body holds ten paragraphs of
+`w:r` text runs and `w:tab` runs: a caption; four labelled lines whose value follows one tab to a left
+stop at 3119 twips (`Jahrgang:`, `Betreuer/in:`) or two tabs to left stops at 3119 and 6000 twips
+(`Ort:`, `Datum und Zeit:`); a line with a 720-twip left indent; a line that starts with a tab; a
+line in the `Stops` style; a `Stops` line whose own `w:tab` clears 2000 and sets 4000; and a line
+whose second tab lies past the only stop. LibreOffice 24.2 rendered the same input as the
+reference: every value starts 208 px from the text margin at 96 dpi, the indented and the leading
+tab reach the same stop, and the second value of a two-stop line is at 400 px.
+SHA-256 `2000d5cbcf3d9060d589c8831fd542311fe3f9f6a07e01dcd15bd9f258515570`.
+
+## docx/bidi-table.docx
+
+`docx/bidi-table.docx` is a repository-authored WordprocessingML package written for Swag Scope tests
+and covered by this repository's licence; its text is original and Latin only. A deterministic Python 3
+`zipfile` script emitted it with a fixed 2020-01-01 member timestamp, Deflate compression, mode 0644
+and the member order of `docx/tab-stops.docx`, with the same `w:sectPr` and default styles. The body
+holds a caption and a two-row fixed-layout table of 1500, 3000 and 4860 twips with single borders and
+`w:bidiVisual` (the first cells carry fills `D9E2F3` and `FBE4D5`); the same table without
+`w:bidiVisual`; a `w:bidiVisual` table of the same grid whose first row has a two-column `w:gridSpan`
+cell and whose first column has a `w:vMerge` restart over a continuation; and three paragraphs with
+`w:bidi`: one without alignment, one with `w:jc` right and one with a `w:ind` left of 720 twips.
+LibreOffice 24.2 rendered the same input as the reference: the 4860-twip column is at the left edge of
+the first table, the spanning cell is at the right, the merged cell is the rightmost column, the
+unmarked paragraph ends at the right edge, `w:jc` right moves the second to the left edge and the
+indent of 720 twips is a margin on the right.
+SHA-256 `9019a57afe7757531c3d177ab2819860b4ee8f85133bdabb5c435a038705ef16`.
+
+## docx/fields.docx
+
+`docx/fields.docx` is a repository-authored WordprocessingML package written for Swag Scope tests and
+covered by this repository's licence; its text is original. A deterministic Python 3 `zipfile` script
+emitted it with the members, timestamp, page and default styles of `docx/tab-stops.docx`. The body
+holds thirteen paragraphs: a caption; a `w:fldSimple` `DATE` with a saved result; complex `PAGE`
+and `NUMPAGES` fields (`w:fldChar` begin, `w:instrText`, separate, result, end); an `AUTHOR` field
+with no separator and no result; a bookmarked paragraph and a `REF \h` field that points to it; a
+`w:hyperlink` to the bookmark that holds a tab and a `PAGEREF \h` field; an `INCLUDETEXT` field whose
+instruction names a file path; an `IF` field whose instruction holds a nested `PAGE` field; a
+block `w:sdt` with `w:showingPlcHdr` and a text placeholder; an inline `w:sdt` drop-down list with a
+saved value; an inline `w:sdt` with empty `w:sdtContent`; and a block `w:sdt` of the Table of Contents
+gallery. LibreOffice 24.2 rendered the same input as the reference: it recomputes `DATE`, `PAGE`,
+`NUMPAGES` and `PAGEREF`, shows the saved `REF` and `INCLUDETEXT` results, draws the placeholder as
+ordinary text and leaves the nested `IF` paragraph empty, where Scope keeps every saved result.
+SHA-256 `8b69057c0f99e5950643a88b5faef17401ae08449eccd20406860495f9345b92`.
 
 ## odt/table-columns.odt
 

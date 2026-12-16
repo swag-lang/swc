@@ -16,14 +16,13 @@ PDF-specific evidence, investigations, and intended outcomes stay together here.
 - Evidence: `Reader.open` handles supported empty-password Standard revisions 2–4 (RC4 and
   the supported AESV2 crypt filter). With those credentials it reads PDF Info strings through
   the string filter independently of the stream filter. Scope and Okular display the original
-  title, author, and dates of Adobe's RC4-protected note. Entered user passwords, revisions 5–6,
-  and reader-visible permissions remain open. A repair scan also needs to retain object numbers
+  title, author, and dates of Adobe's RC4-protected note. Entered user passwords, revisions 5–6
+  remain open; `Reader.loadInventory` already reports the permission flags. A repair scan also needs to retain object numbers
   and generations for decrypting strings and streams in files with a damaged cross-reference table.
   [Adobe XMP TechNote](https://raw.githubusercontent.com/adobe/XMP-Toolkit-SDK/7093513bd3caaad29da01db0f275d88a39d6bcc2/docs/XMP-Technote-Delete-Internal-Props.pdf)
   · [PDFium password and permission APIs](https://github.com/chromium/pdfium/blob/main/public/fpdfview.h)
 - Next: add an explicit credential input and typed required, rejected and unsupported outcomes.
-  Preserve empty-password opening, add AES-256 standard-handler coverage, and expose the document's
-  existing permission flags to the caller.
+  Preserve empty-password opening and add AES-256 standard-handler coverage.
 - Done when: authorized user-password reads verify revisions 2–6 against independent fixtures,
   existing empty-password reads open unchanged, and the same credential and permission contract
   applies to page workers and public reader operations.
@@ -31,13 +30,17 @@ PDF-specific evidence, investigations, and intended outcomes stay together here.
 
 ### std.gui.pdf.002 — Preserve the readable part of a partially supported PDF page
 
-- Evidence: `decodePage` propagates errors from individual marks. JBIG2 and JPEG 2000 have working
-  subsets, but remaining unsupported streams, color spaces and filters can still discard a page.
-  Other unsupported constructs are skipped or substituted without a limitation record.
-- Next: classify recoverable item failures and retain independently decoded marks with a diagnostic
-  tied to the source object. Keep page-level and document-level failures distinct.
-- Done when: a mixed fixture retains its readable text and vectors beside a reported omitted item,
-  the widget can expose each omission, and later pages still open.
+- Evidence: `Reader.loadPage(allowPartial: true)` records an unreadable image, inline image,
+  form, font, annotation appearance or content stream as a `PageOmission` and keeps the marks
+  decoded around it. Failures inside a content stream still end the stream at the failing
+  operator: an invalid operand or a damaged inline-image header drops everything after it.
+  Soft masks, shadings, patterns, text clips and substituted fonts are skipped without a record,
+  `loadPageText` and `renderPage` stay strict, and omissions have no page bounds.
+- Next: classify the silent skips as omissions, resume a content stream after a malformed
+  operator instead of ending it, and attach the bounds of the omitted item. Let `loadPageText`
+  return the text of the readable runs.
+- Done when: a mixed fixture retains its readable text and vectors beside every omitted
+  construct kind, search and copy read the text of such a page, and later pages still open.
 - Related: std.gui.pdf.011, std.gui.pdf.012, std.gui.pdf.014, std.gui.pdf.015, app.scope.pdf.001
 
 ### std.gui.pdf.003 — Preserve PDF annotation flags, transformed clips, and appearances
@@ -104,9 +107,10 @@ PDF-specific evidence, investigations, and intended outcomes stay together here.
   The author's PDF has SHA-256 `1ce07ae728a6ea0f39f4691a1785e89cc082b4731361effa2d672df38b3de4bd`.
   [Author's original PDF](https://raw.githubusercontent.com/agrahn/animate/0b553a67a44dedc0e8870599b57774461cdf74d3/animate.pdf)
   · [PDF.js optional-content viewer](https://github.com/mozilla/pdf.js/blob/master/web/pdf_layer_viewer.js)
-- Next: read `/BaseState`, `/ON` and `/OFF` and apply the same resolved display visibility to
-  painting and extraction for marked content and `/OC` on XObjects. Then cover usage-specific
-  rules and membership dictionaries.
+- `Reader.loadInventory` already resolves each group's default state from `/BaseState`, `/ON`
+  and `/OFF` and lists it with its lock; painting and extraction do not use it.
+- Next: apply the resolved visibility to painting and extraction for marked content and `/OC` on
+  XObjects. Then cover usage-specific rules and membership dictionaries.
 - Done when: visible groups are consistent across display, copy and search, print follows its
   authored visibility, and callers can inspect and override the group list.
 - Related: app.scope.pdf.006
@@ -394,27 +398,36 @@ PDF-specific evidence, investigations, and intended outcomes stay together here.
   justifies the remainder.
 - Related: app.scope.viewers.009.
 
-### std.gui.pdf.047 — Expose annotation and AcroForm fields as inert document data
+### std.gui.pdf.047 — Extend the inert annotation and AcroForm inventory
 
-- Evidence: the reader exposes link annotations, and `appendAnnotationAppearances` draws eligible
-  normal streams. There is no reader API for comments, markup geometry, or the `/AcroForm` field
-  hierarchy and saved values. PDF.js exposes annotations, widget values and field types.
+- Evidence: `Reader.loadInventory` lists every annotation with subtype, displayed bounds,
+  contents, author, name, date, flags and appearance presence, and every AcroForm terminal field
+  with its qualified name, kind, inherited flags, saved text or state, choices and widget page.
+  It also lists signature values as stored, JavaScript actions without their text, optional
+  content groups and the permission flags, decrypting strings of RC4 files, and runs no action.
+  Markup geometry (`/QuadPoints`, `/C`, `/IRT` replies, popups), multi-value choices, rich text,
+  radio-button groups with several widgets and the `/MK` and `/DA` presentation of a widget are
+  not read. PDF.js exposes these.
   [PDF.js annotation layer](https://github.com/mozilla/pdf.js/blob/master/src/display/annotation_layer.js).
-- Next: index annotation type, identity and page bounds, then resolve inherited form field names,
-  flags and values independently of page rendering.
-- Done when: callers can inspect comments, markup, text and choice fields, buttons and signature
-  field presence even when an appearance is missing. Actions and dynamic content stay inert.
+- Next: add markup geometry and reply relationships, multi-select values and radio groups, and
+  verify field values against Poppler on a file produced by a third-party form tool.
+- Done when: callers can inspect highlight geometry, reply threads, multi-select and radio values
+  of fixtures from independent producers, with actions and dynamic content still inert.
 - Related: std.gui.pdf.003, app.scope.pdf.006
 
-### std.gui.pdf.048 — Enumerate and read embedded PDF files on explicit request
+### std.gui.pdf.048 — Read portfolio structure and related files of PDF attachments
 
-- Evidence: `Reader` exposes bookmarks and XMP but no API for the EmbeddedFiles name tree,
-  associated files or file-attachment annotations. PDF.js enumerates both catalog and page-linked
-  attachments. [PDF.js attachment viewer](https://github.com/mozilla/pdf.js/blob/master/web/pdf_attachment_viewer.js).
-- Next: index attachment provenance and descriptive fields without decoding streams. Provide a
-  bounded read operation for an explicitly selected entry and preserve its original filename as data.
-- Done when: catalog, associated and page attachment fixtures are listed with stable identity,
-  extracted bytes match the source, and enumeration leaves the attachments inert.
+- Evidence: `Reader.loadInventory` enumerates catalog, associated-file and file-attachment
+  annotation embedded files with their authored name, description, media type, size,
+  modification date and relationship, and `Reader.readAttachment` returns the decoded bytes
+  with an optional size bound. A bounded read supports only raw or single-Flate streams. A
+  portfolio's `/Collection` schema and folder tree, related-file arrays (`/RF`), checksums and
+  per-attachment URL file specifications are not read.
+  [PDF.js attachment viewer](https://github.com/mozilla/pdf.js/blob/master/web/pdf_attachment_viewer.js).
+- Next: read the portfolio folder hierarchy and schema, verify `/CheckSum` when present, and
+  support bounded reads of other lossless filters.
+- Done when: a portfolio fixture lists its folder structure, a stored checksum is compared with
+  the extracted bytes, and bounded reads accept every lossless filter the unbounded read supports.
 - Related: app.scope.pdf.006
 
 ### std.gui.pdf.049 — Read tagged PDF structure and replacement text

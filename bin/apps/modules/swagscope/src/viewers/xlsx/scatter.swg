@@ -241,6 +241,7 @@ impl WorksheetChart
         var minY        = Swag.F64.Inf
         var maxY        = -Swag.F64.Inf
         var legendWidth = 0_f32
+        let z           = .zoom
         for ref series in .series
         {
             for y, index in series.values where index < series.xValues.count and Math.isFinite(y)
@@ -257,7 +258,7 @@ impl WorksheetChart
 
             if .legendOnRight()
             {
-                legendWidth = Math.max(legendWidth, Painter.measureStringSnapped(series.name, labelFont) + 32)
+                legendWidth = Math.max(legendWidth, Painter.measureStringSnapped(series.name, labelFont) + 32 * z)
             }
         }
 
@@ -285,12 +286,12 @@ impl WorksheetChart
             topMargin += .paintLegendStrip(painter, bounds, labelFont, true, bounds.y + (.title.isEmpty() ? 4.0_f32 : topMargin - 4))
         }
 
-        let leftMargin  = 10 + (.yAxis.skipLabels or .yAxis.hidden ? 0 : yLabelWidth) +
-                          (.yAxis.title.isEmpty() ? 0 : labelFont.height + 5)
-        let bottomMargin = 8 + (.xAxis.skipLabels or .xAxis.hidden ? 0 : labelFont.height + 5) +
-                           (.xAxis.title.isEmpty() ? 0 : labelFont.height + 5)
+        let leftMargin  = 10 * z + (.yAxis.skipLabels or .yAxis.hidden ? 0 : yLabelWidth) +
+                          (.yAxis.title.isEmpty() ? 0 : labelFont.height + 5 * z)
+        let bottomMargin = 8 * z + (.xAxis.skipLabels or .xAxis.hidden ? 0 : labelFont.height + 5 * z) +
+                           (.xAxis.title.isEmpty() ? 0 : labelFont.height + 5 * z)
         let plot = Math.Rectangle{bounds.x + leftMargin, bounds.y + topMargin,
-                                  bounds.width - leftMargin - Math.min(legendWidth, bounds.width * 0.3) - 16,
+                                  bounds.width - leftMargin - Math.min(legendWidth, bounds.width * 0.3) - 16 * z,
                                   bounds.height - topMargin - bottomMargin}
         if plot.isEmpty()
         {
@@ -311,7 +312,7 @@ impl WorksheetChart
 
         let xTicks = cast(u32, Math.min(200, Math.floor((xScale.high - xScale.low) / xScale.step + 0.000001)))
         let yTicks = cast(u32, Math.min(200, Math.floor((yScale.high - yScale.low) / yScale.step + 0.000001)))
-        let xEvery = cast(u32, Math.max(1, Math.ceil(cast(f32, xTicks) * 29 / plot.width)))
+        let xEvery = cast(u32, Math.max(1, Math.ceil(cast(f32, xTicks) * 29 * z / plot.width)))
         let yEvery = cast(u32, Math.max(1, Math.ceil(cast(f32, yTicks) * labelFont.height / plot.height)))
         for tick in 0 until xTicks + 1
         {
@@ -324,7 +325,7 @@ impl WorksheetChart
 
             if not .xAxis.hidden and not .xAxis.skipLabels and tick % xEvery == 0
             {
-                painter.drawStringCenter(x, plot.bottom() + 10, scatterLabel(ref xScale, value, ref .xAxis), labelFont, ink)
+                painter.drawStringCenter(x, plot.bottom() + 10 * z, scatterLabel(ref xScale, value, ref .xAxis), labelFont, ink)
             }
         }
 
@@ -340,13 +341,13 @@ impl WorksheetChart
             if not .yAxis.hidden and not .yAxis.skipLabels and tick % yEvery == 0
             {
                 let label = scatterLabel(ref yScale, value, ref .yAxis)
-                painter.drawString(plot.x - Painter.measureStringSnapped(label, labelFont) - 6, labelFont.opticalLineTop(y), label, labelFont, ink)
+                painter.drawString(plot.x - Painter.measureStringSnapped(label, labelFont) - 6 * z, labelFont.opticalLineTop(y), label, labelFont, ink)
             }
         }
 
         if not .xAxis.title.isEmpty()
         {
-            painter.drawStringCenter(plot.horzCenter(), bounds.bottom() - labelFont.height / 2 - 4, .xAxis.title, labelFont, ink)
+            painter.drawStringCenter(plot.horzCenter(), bounds.bottom() - labelFont.height / 2 - 4 * z, .xAxis.title, labelFont, ink)
         }
 
         if not .yAxis.title.isEmpty()
@@ -363,7 +364,7 @@ impl WorksheetChart
         {
             let color = Color.fromArgb(series.color ? series.color : ChartSeriesColors[index])
             var clip  = plot
-            clip.inflate(4)
+            clip.inflate(4 * z)
             painter.pushClippingRect(Math.Rectangle.intersect(bounds, clip))
             var previous: Math.Vector2
             var hasPrevious = false
@@ -423,8 +424,8 @@ impl WorksheetChart
 
             if .legendOnRight()
             {
-                let x = plot.right() + 12
-                let y = plot.y + plot.height * 0.5 - cast(f32, .series.count - 1) * 8 + cast(f32, index) * 16
+                let x = plot.right() + 12 * z
+                let y = plot.y + plot.height * 0.5 - cast(f32, .series.count - 1) * 8 * z + cast(f32, index) * 16 * z
                 .paintLegendEntry(painter, labelFont, index, x, y, ink)
             }
         }

@@ -44,9 +44,11 @@ Reading and inspecting OpenDocument spreadsheets.
   split on the other axis is still read as unsplit, as are XLSX `state="split"` panes. Saved zoom
   (`ZoomValue` with `ZoomType` 0, and the XLSX `zoomScale` of the normal view) scales column
   widths, row heights, cell fonts and drawing frames by the same factor, which the keyboard, the
-  wheel and `scope.xlsx.setZoom` change; the row and column headers, cell padding, shape text,
-  chart margins and legend swatches keep their size, and Calc's optimal and page-fit zoom types stay at 100
-  percent. Confirm the FY2015–2016 deficit cells and the contribution organizer on
+  wheel and `scope.xlsx.setZoom` change. The row and column headers, their font, the cell
+  padding, shape text, the cartesian, bar and scatter chart margins, ticks and legend swatches scale
+  with it too; the pie and ribbon chart painters and the chart title rules still use fixed
+  margins, and whether Calc itself scales its headers was not captured (a PDF export has no
+  headers). Calc's optimal and page-fit zoom types stay at 100 percent. Confirm the FY2015–2016 deficit cells and the contribution organizer on
   their published files.
 - Done when: supported number formats and viewport settings agree with the producer, raw stored
   values and logical addresses stay reachable, and unhandled styles are named. The contribution

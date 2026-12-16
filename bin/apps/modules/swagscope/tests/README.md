@@ -156,6 +156,16 @@ image, a damaged image and a damaged form, and the viewer must show the page and
 - SHA-256: `b8dbec733ab542afbdb153a98520e85af178145f8ee111f641decee59d7ccfd5`
 - License: same as this repository.
 
+`pdf/inventory.pdf` and `pdf/inventory-encrypted.pdf` are repository-authored, byte-identical copies
+of the files of the same name in `bin/std/modules/gui/tests/fixtures/pdf`, whose README describes
+their generation and the Poppler comparison. They give the Information sheet annotations,
+attachments, form fields, layers, a signature, script actions, page images and restricted
+permissions to list.
+
+- SHA-256: `054abc21b746b82af0a6585ab8a8ef5a4e22f8d0737da2d369cdac76e4e8af43` and
+  `14546ae7d3f71bfba5eb421e68cf6a1647f7b16e9e31bd2b969ca15d79423221`.
+- License: same as this repository.
+
 `webp/synthetic-review.webp` is a generated 33-frame, 512 × 512 animated WebP showing fictional
 watershed fields, a river and a moving sample marker. It includes synthetic EXIF metadata and uses
 no external image, font or photograph.

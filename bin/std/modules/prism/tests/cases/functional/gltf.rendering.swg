@@ -101,6 +101,20 @@ using Core, Core.Math
     }
 }
 
+// The pendant contains a closed filter. Its two faces bound a single volume.
+#test
+{
+    for name in ["pendant-ruby.glb", "pendant-blue.glb", "pendant-white.glb"]
+    {
+        let scene = expect Scene.load(testFixturePath(name))
+        requireCounts(scene, 90, 5, 5, 0, 1056)
+        Swag.require(scene.lights.count == 1 and scene.lights[0].intensity == 26)
+        let filter = ref scene.materials[4]
+        Swag.require(filter.volume.thickness == 0.04 and filter.volume.attenuationDistance == Swag.F32.Inf)
+        Swag.require(filter.ior == 1 and filter.transmission == 1 and filter.roughness == 0)
+    }
+}
+
 // The same arcades stay visible at all three stops between the vestibule and the court.
 #test
 {

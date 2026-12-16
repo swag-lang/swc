@@ -511,6 +511,23 @@ resizes the second frame to 4.7 x 3.1 in from its end cell and draws the Yes gap
 
 - SHA-256: `9d63deb2a3d794ab68cb88b3aa59d8825ce8382a663554c5b15716ab14901162`
 
+`ods/frozen-panes.ods` is an original three-sheet workbook written by LibreOffice 24.2.7.2 through
+its UNO API so that Calc itself records the view settings. A Python 3 script starts a headless
+`soffice`, creates an empty spreadsheet, renames the first sheet `Both` and adds `Rows` and
+`Free`, writes `Col 1` to `Col 12` into row 1 and the number `row * 100 + column` into rows 2 to 40
+of columns A to L on every sheet, and sets the view zoom to 130 percent. On `Both` it calls
+`freezeAtPosition(2, 3)`, scrolls to the right and selects G13. On `Rows` it calls
+`freezeAtPosition(0, 1)` and selects D6. On `Free` it calls `splitAtPosition(300, 200)` for a free
+split. Sheet `Both` is made active and the document is stored with filter `calc8`. A second
+Python 3 script rewrites the package with `zipfile`, keeping the member order, using a fixed
+2026-12-16 00:00:00 timestamp, mode 0644 and Deflate (`mimetype` stored), and replacing the
+creation and modification dates of `meta.xml` with `2026-12-16T00:00:00`. The saved
+`settings.xml` records for `Both` the split modes 2 and 2, split positions 2 and 3, `PositionRight` 5,
+`PositionBottom` 3 and cursor 6, 12; for `Rows` the modes 0 and 2 and `PositionBottom` 1; for
+`Free` the modes 1 and 1. It is covered by this repository's licence.
+
+- SHA-256: `7de20995e492de0f563108eff2d6b3aa541feb1ebfa1730728063897c0a4cc79`
+
 `docx/poi-sample.docx`, `docx/poi-pictures.docx`, `xlsx/monthly-budget.xlsx`, and `pptx/poi-sample.pptx` are
 unmodified, populated sample documents from Apache POI's test corpus at commit
 [`47dcff769bb395034dddfd59c4609659b6dbc6a4`](https://github.com/apache/poi/tree/47dcff769bb395034dddfd59c4609659b6dbc6a4/test-data).

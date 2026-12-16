@@ -30,8 +30,10 @@ Reading and inspecting OpenDocument spreadsheets.
   [Published contribution organizer](https://github.com/getupmarca-wq/contribution-tracking-spreadsheet/blob/6ae6fe4d48c884328764f051c1b23905e793e2f1/planlha%20de%20contribi%C3%A7%C3%A3o.ods).
 - Next: isolate locale-dependent number formats and condition-dependent styles beyond the
   translated subset, and add accounting fill and reserved-width styles. Retain a message-form
-  cell's paragraph spacing at its saved row height. Extend the shared workbook view to freeze/split
-  and zoom settings. Confirm the FY2015–2016 deficit cells and the contribution organizer on
+  cell's paragraph spacing at its saved row height. Extend the shared workbook view to saved zoom
+  (`ZoomValue` in `settings.xml`, 130 percent in the frozen-panes fixture, and the same gap for the
+  XLSX `zoomScale`) and to free splits, which Scope reads as an unsplit sheet; frozen splits are
+  read. Confirm the FY2015–2016 deficit cells and the contribution organizer on
   their published files.
 - Done when: supported number formats and viewport settings agree with the producer, raw stored
   values and logical addresses stay reachable, and unhandled styles are named. The contribution

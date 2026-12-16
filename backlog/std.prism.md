@@ -5126,7 +5126,16 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   hit with shadowed punctual lights reduced error from 23.80 to 13.09 on silver
   and 19.05 to 9.90 on gold. The black panel stayed at 7.66. The ceiling blue
   channel measured 66, 37 and 31 in the Vulkan test. The floor is still dark.
-  The reflected segment does not yet gather indirect irradiance at the second hit.
+- Recessed strips: `render-benchmark/reports/relay/report.html` hides two
+  emitters above the trim. Looking up the atlas at the reflected hit only
+  lowered error from 28.33 to 26.04 on silver and 26.22 to 24.45 on gold.
+  Sampling the mesh emitter there instead reached 15.73 and 14.14. Black
+  stayed at 13.86. The walls remain dark and colored patches mark the edge
+  of the ceiling. With exposed strips the silver and gold errors rose from
+  12.48 to 12.89 and 10.62 to 10.91. Check mixed lighting since the explicit
+  mesh sample replaces the entire atlas term at the reflected hit.
+  Without emitters, keeping the atlas bounce separate from direct light
+  lowered the spotlight cases from 13.09 to 10.81 and 9.90 to 8.31.
 - Done when: remove the lines without losing the tinted ceiling or lighting the sealed well.
 
 ### std.prism.077 — Round out the contact shadow under the foliage pot

@@ -56,7 +56,7 @@ using Core, Core.Math
     Swag.require(warm > 40 and cool > 40, "the probe grids miss the hidden ceiling lights")
 }
 
-// The silver panel must redirect blue light whether the strip emits or receives light.
+// The silver panel must redirect blue light from a visible strip, a spot or a cove.
 #[Swag.TestTag("integration.renderer.vulkan")]
 #test
 {
@@ -70,9 +70,10 @@ using Core, Core.Math
 
     let target = expect gpu.createTarget({width: 128, height: 96})
     defer gpu.destroyTarget(target)
-    var blue: [6] f32
+    var blue: [9] f32
     for name, index in ["arcade-glow.glb", "arcade-gold.glb", "arcade-dark.glb",
-                        "uplink-silver.glb", "uplink-gold.glb", "uplink-dark.glb"]
+                        "uplink-silver.glb", "uplink-gold.glb", "uplink-dark.glb",
+                        "relay-silver.glb", "relay-gold.glb", "relay-dark.glb"]
     {
         let scene = expect Scene.load(testFixturePath(name))
         var camera: OrbitCamera
@@ -113,6 +114,8 @@ using Core, Core.Math
     Swag.require(blue[0] > blue[1] + 10 and blue[0] > blue[2] + 10, "missing reflected strip light")
     Console.printf("uplight ceiling blue: silver %, gold %, black %\n", blue[3], blue[4], blue[5])
     Swag.require(blue[3] > blue[4] + 10 and blue[3] > blue[5] + 10, "missing reflected spotlight bounce")
+    Console.printf("recessed strip ceiling blue: silver %, gold %, black %\n", blue[6], blue[7], blue[8])
+    Swag.require(blue[6] > blue[7] + 10 and blue[6] > blue[8] + 10, "missing bounce from the recessed strip")
 }
 
 // The six centimeter panels must light the central aisle evenly.

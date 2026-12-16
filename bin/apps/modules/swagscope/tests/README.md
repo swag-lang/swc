@@ -375,6 +375,29 @@ is the reference, except that it ignores the authored title size and draws marke
 
 - SHA-256: `9669d06fb6c67b197be1731d908a47e5c0a3b30e42a93bc28943a88b22479291`
 
+`pptx/table-layout.pptx` is a generated five-slide 16:9 deck (12192000 x 6858000 EMU) for DrawingML tables.
+A deterministic Python script (python-pptx 1.0.2 plus `lxml`, blank layout, one raw `p:graphicFrame` per
+table with `a:tbl` written in pixels times 9525, fixed core properties, `ppt/tableStyles.xml` replaced by one
+custom style, zip entries sorted with `[Content_Types].xml` first and the fixed timestamp 2026-01-01, the
+thumbnail and its relationship removed) writes: slide 1, merges (`gridSpan` with `hMerge` continuation cells,
+`rowSpan` with `vMerge` cells, a two by two block, spans of three, four and two columns) in a table without a
+style; slide 2, per-cell `lnL`, `lnR`, `lnT` and `lnB` lines (widths 2 to 10 px, a dashed box, no-line cells and
+adjacent conflicting lines), direct fills, `anchor` top, centre and bottom, `marL`, `marR`, `marT` and `marB`,
+right and centred paragraphs and a row shorter than its text; slide 3, four tables of one custom style with
+whole-table, `firstRow`, `lastRow`, `firstCol`, `lastCol`, `band1H`, `band2H`, `band1V` and `band2V` regions
+and borders under the flag combinations `firstRow` + `bandRow`, + `firstCol`, `lastRow` + `lastCol` + `bandCol`
+and all six; slides 4 and 5, sixteen small tables naming built-in style GUIDs (Medium 1 to 4, Light 1 to 3, Dark
+1 and 2, Themed 1, No Style and Table Grid, plain and Accent 1 and 2) under `firstRow` + `bandRow`, then
+`firstRow` + `firstCol` + `lastRow` + `bandCol`. The content is fictional, has no external resources and is
+covered by this repository's licence. LibreOffice 24.2 headless PDF export is the reference: it honors the
+merge attributes of `a:tc`, draws a table without a style as a thin black grid, centres each line on its cell
+edge, keeps the row at least as tall as authored and grows it for taller text, applies the cell insets (0.1 in
+and 0.05 in by default) and anchor, lets a column region win over a row region and a vertical band over a
+horizontal one (`firstCol` over `firstRow`, `lastCol` over `lastRow`), and draws the built-in families with
+its own palette rules.
+
+- SHA-256: `b0530c10d490c55a720c2971478234a561fc30a05de913e07a11a6404f328ee3`
+
 `odp/text-anchor.odp` is a generated two-page 28 x 15.75 cm presentation for `draw:textarea-vertical-align`.
 A deterministic Python script (standard `zipfile`, uncompressed `mimetype` first, entries
 `content.xml`, `styles.xml` and `META-INF/manifest.xml` with the fixed timestamp 2020-01-02 03:04)
@@ -1135,8 +1158,33 @@ stop at 3119 twips (`Jahrgang:`, `Betreuer/in:`) or two tabs to left stops at 31
 line in the `Stops` style; a `Stops` line whose own `w:tab` clears 2000 and sets 4000; and a line
 whose second tab lies past the only stop. LibreOffice 24.2 rendered the same input as the
 reference: every value starts 208 px from the text margin at 96 dpi, the indented and the leading
-tab reach the same stop, and the second value of a two-stop line is at 400 px.
+tab reach the same stop, and the second value of a two-stop line is at 400 px. The past-the-stop value
+is at 283.7 px: the first value ends after the 709-twip grid line at 236.3 px.
 SHA-256 `2000d5cbcf3d9060d589c8831fd542311fe3f9f6a07e01dcd15bd9f258515570`.
+
+## docx/tab-alignment.docx
+
+`docx/tab-alignment.docx` is a repository-authored WordprocessingML package written for Swag Scope tests
+and covered by this repository's licence; its text is original. A deterministic Python 3 `zipfile`
+script emitted it with a fixed 2020-01-01 member timestamp, Deflate compression, mode 0644 and the
+member order `[Content_Types].xml`, `_rels/.rels`, `word/_rels/document.xml.rels`, `word/document.xml`,
+`word/styles.xml`, `word/settings.xml`, with the `w:sectPr` and default styles of `docx/tab-stops.docx`
+(Liberation Sans 11 pt) and a settings part whose only element is `w:defaultTabStop` of 1000 twips. The
+body holds sixteen paragraphs of `w:r` text runs and `w:tab` runs: a caption; a label wider than its only
+left stop (1440 twips) and a label wider than the first of two left stops (1440 and 5000); right stops at
+5000 twips (`Total`, `Sum`); a center stop at 4000 twips followed by a right stop at 8000; decimal stops
+at 4000 twips for `58.5`, `7731.567` and `905`; two lines of tabs without any stop and a long first
+label; a line with one left stop at 1440 twips and two tabs; a `w:ind` hanging of 1440 twips (left 1440)
+with and without a left stop at 3000; and a 720-twip indented line with one left stop at 3000 twips and
+one with stops at 1440 and 3000 twips whose label ends between the last stop and the next grid line.
+LibreOffice 24.2 rendered the same input as the reference: a label that ends past its stop sends the
+value to the next stop, then to the 1000-twip grid, which counts from the text margin whatever the
+indent and starts past the last explicit stop (333.33 px for 5000 twips and 400 px for 6000 twips at
+96 dpi, the grid line after a stop of 1440 twips is at 2000 twips); right stops end the text on the
+stop, center stops center it, a decimal stop puts the separator on it and the text of a number without
+separator ends on it; the first tab of a hanging indent stops at the indent (96 px) even when an
+explicit stop lies further.
+SHA-256 `06b6ad4480129f2b8c1adc4cf9fbb1eab296ed7f98f7b8a3d1e97ad3c6afa248`.
 
 ## docx/bidi-table.docx
 

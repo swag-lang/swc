@@ -198,17 +198,23 @@ lives in `app.scope.viewers.003`.
   `w:tab` runs to align five form values at the same 3,119-twip left stop. Writer places all
   five values 208 px from their labels at 96 DPI.
   [Diploma supervision protocol](https://github.com/TGM-HET/diploma_thesis-word-template/blob/d7eb75e92780dff591268faaae0a86dd086d3fa9/templates/05_Betreuungsprotokoll.docx).
-  Scope gives the text before a tab the width up to the left stop the tab reaches (a stop of the
-  paragraph or its style, measured from the text margin, with `clear` stops removing inherited
-  ones), so a generated probe lines its values up at 208 px and 400 px like LibreOffice 24.2. A
-  tab without a left stop to reach keeps a fixed em space, and the width of the text before a tab
-  is not measured: a label wider than its stop pushes the later columns right, where Writer moves
-  to the next stop. The label also sits about 2 px above the text that follows it, because it is an
-  inline block. LibreOffice puts a tab past the last explicit stop on its default grid (709 twips
-  in the probe, Word uses `w:defaultTabStop`).
-- Next: advance by measured text width so that a wide label reaches the next stop, add the
-  default tab grid after the last stop and the implicit stop of a hanging indent, give center, right,
-  decimal and bar stops and their leaders the same geometry and remove the baseline offset.
+  Scope keeps each tab of a paragraph as a tab character and gives the HTML engine the paragraph's ruler
+  (`-swc-tab-stops`, `-swc-tab-origin` and `tab-size`, measured from the text margin): the engine
+  measures the text before the tab, so a label wider than its stop moves the value to the next stop,
+  and it ends, centers or decimal-aligns the text after the tab on a right, center or decimal stop. A
+  tab past the last explicit stop goes to the default grid (`w:defaultTabStop` of the settings part,
+  else the 709 twips with which LibreOffice 24.2 lays out a document without one), the first tab of a
+  hanging indent stops at the indent, `clear` stops remove inherited ones, and the label and the text
+  after it share a baseline. Generated probes (`docx/tab-stops.docx`, `docx/tab-alignment.docx`) match
+  LibreOffice 24.2 within 2 px at 96 dpi, which includes a 208 px and 400 px column pair, the 1000-twip
+  grid counted from the margin past the last stop and the right, center and decimal stops. Leaders
+  other than the dotted leader of a right stop (the flex row of a table of contents line) are not
+  drawn, bar stops are ignored, a paragraph holds at most eight stops, the margin of a bidirectional
+  paragraph is not mirrored, and tabs of headings, header and footer paragraphs, notes and comments
+  still advance by a fixed em space.
+- Next: draw leaders of every kind between the tab's start and the stop in the engine, give headings,
+  list paragraphs, header and footer paragraphs and notes the same ruler, and compare the protocol
+  with Writer.
 - Done when: the protocol's five values share the saved left alignment on the real document,
   including the lines that advance through two stops, and tabs past the last stop land on the
   default grid. The document text keeps its logical reading and selection order.

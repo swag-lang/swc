@@ -63,12 +63,12 @@ using Core, Gui, Gui.Testing, Viewers
     Swag.require(Utf8.contains(document.html, "</div><hr><div class=\"docx-section\""))
 }
 
-// Split text runs, tabs, line breaks and escaped characters retain a readable order.
+// Split text runs, tab characters, line breaks and escaped characters retain a readable order.
 #test
 {
     let document = expect Docx.Document.load(scopeTestFixturePath("docx/runs.docx"))
     Swag.require(document.paragraphs == 2)
-    Swag.require(Utf8.contains(document.html, "First run &amp; second&emsp;tab<br>line"))
+    Swag.require(Utf8.contains(document.html, "First run &amp; second\ttab<br>line"))
     Swag.require(Utf8.contains(document.html, "&lt;escaped&gt;"))
 }
 

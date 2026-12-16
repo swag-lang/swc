@@ -1,5 +1,7 @@
 #global internal
 
+using Core.Math
+
 // Opens a CPU device for a functional test. The shader cache is private to the run, unless the
 // environment variable PRISM_CPU_TEST_CACHE names a directory, which keeps the cooked shaders from
 // one run to the next while developing.
@@ -18,3 +20,65 @@ func closeCpuTestDevice(device: *CpuDevice)
 {
     CpuDevice.close(device)
 }
+
+func printStats(gpu: IDevice)
+{
+    if gpu is CpuDevice as cpu
+    {
+        let stats = cpu.stats()
+        Console.println(Format.toString("compiled % found % draws % dispatches % passes % load % ms parse % ms", stats.shaderCompiles, stats.shadersFound, stats.draws, stats.dispatches, stats.passes, stats.loadMicros / 1000, stats.parseMicros / 1000))
+    }
+}
+
+// Renders `scene` from the front on black on `gpu`, three frames of which the second has a red
+// background, and prints the time of each. The first and the third are the same image.
+func renderScene(gpu: Prism.IDevice, scene: *const Prism.Scene, size: u32, frames: *Array!{Pixel.Image}) fail
+{
+    var clock: Time.Stopwatch
+    clock.start()
+    var renderer = try Prism.Renderer.create(gpu, {brdfTableSize: 64, brdfTableSamples: 128})
+    Console.println(Format.toString("create % ms", clock.elapsedMicroseconds() / 1000))
+    renderer.settings = cpuRenderSettings()
+    try renderer.upload(scene)
+    Console.println(Format.toString("upload % ms", clock.elapsedMicroseconds() / 1000))
+    var world: Prism.RenderWorld
+    world.extract(scene)
+
+    var camera: Prism.OrbitCamera
+    discard camera.fitScene(scene)
+
+    let target = try gpu.createTarget({width: size, height: size})
+    defer gpu.destroyTarget(target)
+    printStats(gpu)
+    Console.println(Format.toString("setup % ms", clock.elapsedMicroseconds() / 1000))
+    for frame in 3
+    {
+        var frameClock: Time.Stopwatch
+        frameClock.start()
+        try renderer.render(ref world, camera, target, frame == 1 ? Vector4{0.5, 0, 0, 1} : Vector4{0, 0, 0, 1})
+        frames.add(try gpu.readTarget(target))
+        Console.println(Format.toString("frame % % ms", frame, frameClock.elapsedMicroseconds() / 1000))
+        printStats(gpu)
+    }
+}
+
+
+// Returns the cheapest settings: one sample, no screen-space effect, no sky, no global illumination.
+func cpuRenderSettings()->Prism.RenderSettings
+{
+    var result: Prism.RenderSettings
+    result.samples                       = 1
+    result.toneMapper                    = .Clamp
+    result.exposure                      = {0.5}
+    result.solarSky.enabled              = false
+    result.screenSpace.enabled           = false
+    result.globalIllumination.enabled    = false
+    result.contactShadows.enabled        = false
+    result.volumetricFog.enabled         = false
+    result.autoExposure.enabled          = false
+    result.bloom.intensity               = 0
+    result.gpuOcclusion                  = false
+    result.gpuShadowCulling              = false
+    return result
+}
+

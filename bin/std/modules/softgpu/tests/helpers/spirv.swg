@@ -206,3 +206,28 @@ func requireClose(got: [..] const u32, expected: [..] const u32, rel: f32, loc: 
 
     Swag.require(mismatches == 0)
 }
+
+// Runs the fragment fixture `name` over a quad whose lane `l` receives `values[l]` as the first four
+// components of location 0, and returns the quad with its outputs.
+func runQuad(name: string, values: [4] f32, loc: Swag.SourceCodeLocation = #callerlocation)->SoftGpu.Spirv.FragmentQuad
+{
+    var module = loadModule(name, loc)
+    let entry  = unwrap module.entry("main")
+    var binds  = TestBindings{}
+    var quad   = SoftGpu.Spirv.FragmentQuad{}
+    for l in 4
+    {
+        quad.inputs[l].varyings[0] = cast #bit (u32, values[l])
+        quad.inputs[l].fragCoord   = [cast(f32, l & 1) + 0.5, cast(f32, l >> 1) + 0.5, 0.5, 1.0]
+    }
+
+    let itf: SoftGpu.Spirv.IBindings = ref binds
+    module.runFragmentQuad(entry, itf, ref quad)
+    return quad
+}
+
+// Returns component `c` of location `location` of an output of a lane as a float.
+func colorF(output: *const SoftGpu.Spirv.FragmentOutputs, location, c: u32)->f32
+{
+    return cast #bit (f32, output.colors[location * 4 + c])
+}

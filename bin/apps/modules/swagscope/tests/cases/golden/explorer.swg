@@ -62,13 +62,17 @@ internal func archiveSheetPage(host: *Testing.HeadlessHost, light: bool)->*Viewe
     window.openExplorer(Path.combine(testSourceRoot(#curlocation), "fixtures"))
     let explorer = unwrap window.explorer
     completeExplorer(ref host, explorer)
-    explorer.setStatus("")
-    explorer.failure.setReason("The filename, directory name, or volume label syntax is incorrect.")
-    explorer.list.hide()
-    explorer.scroll.hide()
-    explorer.failure.show()
+    explorer.showListingFailure("The filename, directory name, or volume label syntax is incorrect.")
+    if explorer.details.started
+    {
+        explorer.details.task.wait()
+        host.pump()
+    }
+
+    explorer.fill()
     explorer.applyLayout()
     window.applyLayout()
+    Swag.require(explorer.footLabel.text().count == 0 and not explorer.footSpace.isLocallyVisible())
 
     var image = host.renderSettled(window)
     Pixel.Testing.assertImageGolden(ref image, "explorer.failure.paper")

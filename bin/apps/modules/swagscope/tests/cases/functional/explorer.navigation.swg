@@ -9,8 +9,8 @@ using Core, Gui, Pixel
     let secondFile = isolatedScopeFixture("txt/comprehensive.txt", asName: "destination.txt")
     defer discardIsolatedScopeFixture(firstFile)
     defer discardIsolatedScopeFixture(secondFile)
-    let first  = unwrap Path.directoryName(firstFile)
-    let second = unwrap Path.directoryName(secondFile)
+    let first       = unwrap Path.directoryName(firstFile)
+    let second      = unwrap Path.directoryName(secondFile)
     var destination = String.from(second)
     #static if WINDOWS
     {
@@ -38,18 +38,58 @@ using Core, Gui, Pixel
         Swag.require(not explorer.list.isLocallyVisible() and not explorer.scroll.isLocallyVisible(),
                      "the previous place is visible before the destination listing publishes")
         Swag.require(Path.equals(explorer.locationText(), second))
-        Swag.require(explorer.footLabel.text() == appStrings().explore_Loading)
+        Swag.require(explorer.footLabel.text().count == 0)
+        let showAt = explorer.loadingWantedSince + ViewerWindow.LoadingShowDelayMicroseconds
+        explorer.updateFolderSpinner(showAt - 1)
+        Swag.require(not explorer.loadingSpinner.isLocallyVisible())
+        explorer.updateFolderSpinner(showAt)
+        Swag.require(explorer.loadingSpinner.isLocallyVisible())
+        Swag.require(explorer.loadingSpinner.position.horzCenter() == explorer.clientRect().horzCenter())
 
         explorer.setMode(mode == .Names ? .Medium : .Names)
         Swag.require(not explorer.list.isLocallyVisible() and not explorer.scroll.isLocallyVisible())
-        Swag.require(explorer.footLabel.text() == appStrings().explore_Loading)
+        Swag.require(explorer.footLabel.text().count == 0)
+        Swag.require(explorer.load.result.entries[0].lines == 0)
         completeExplorer(ref host, explorer)
         Swag.require(explorer.list.isLocallyVisible() or explorer.scroll.isLocallyVisible())
         Swag.require(explorer.shown.count == 1 and Path.equals(explorer.entries[explorer.shown[0]].path, secondFile))
 
+        let hideAt = showAt + ViewerWindow.LoadingMinVisibleMicroseconds
+        explorer.updateFolderSpinner(hideAt - 1)
+        Swag.require(explorer.loadingSpinner.isLocallyVisible())
+        explorer.updateFolderSpinner(hideAt)
+        Swag.require(not explorer.loadingSpinner.isLocallyVisible())
+
         window.openExplorer(first)
         completeExplorer(ref host, explorer)
     }
+}
+
+// Places leaves an Explorer's file preview and shows the redesigned page of folders.
+#test
+{
+    let file = isolatedScopeFixture("txt/comprehensive.txt")
+    defer discardIsolatedScopeFixture(file)
+    let folder = unwrap Path.directoryName(file)
+    var host: Testing.HeadlessHost
+    host.setup(960, 640)
+    defer host.shutdown()
+    let window = ViewerWindow.create(ref host.surfaceWnd, createViewerPluginRegistry())
+    window.openExplorer(folder)
+    let explorer = unwrap window.explorer
+    completeExplorer(ref host, explorer)
+    explorer.activate(explorer.shown[0])
+    completeQueuedViewerFile(ref host, window)
+    Swag.require(window.explorerActive and not window.isExploring())
+    window.sendCommandEvent(ViewerCommands.Places)
+    Swag.require(window.home.isLocallyVisible() and not window.explorerActive)
+    for 4 where window.home.folders.started
+    {
+        window.home.folders.task.wait()
+        host.pump()
+    }
+
+    Swag.require(window.home.places.count == 1 and Path.equals(window.home.places[0].folder, folder))
 }
 
 // A completed failure belongs to the superseded request, even when its task event arrives

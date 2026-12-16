@@ -39,21 +39,30 @@ func headerExplorer(host: *Testing.HeadlessHost, names: [..] const string, width
         Swag.require(explorer.modeMenu.icon.index == cast(s32, ThemeIcons.Options))
     }
 
-    // The button opens the options of the page: view, order, kinds and search stand on it.
-    let text = appStrings()
-    for row in [text.explore_View, text.explore_Sort, text.explore_FilterByType, text.ui_SearchOptions]
+    // At full width the sort and match controls have their own anchors.
+    let text  = appStrings()
+    let sheet = explorer.createViewOptionsSheet()
+    defer sheet.destroy()
+    sheet.refresh()
+    Swag.require(not sheet.activateRow(text.explore_Name))
+    Swag.require(not sheet.activateRow(text.ui_SearchOptions))
+    Swag.require(sheet.activateRow(text.explore_View))
+    for mode in [ExplorerMode.Names, .Details]
     {
-        let sheet = OptionSheet.View.create(explorer.modeMenu, func|explorer|(page) { explorer.describeViewOptions(page) }, owner: explorer)
-        sheet.refresh()
-        Swag.require(sheet.activateRow(row))
-        sheet.destroy()
+        let label = mode == .Names ? text.explore_Names : text.explore_Details
+        Swag.require(sheet.activateRow(label))
+        host.fireTimers()
+        Swag.require(explorer.mode == mode and sheet.depth() == 2 and not sheet.isClosed())
     }
+
+    sheet.back()
+    Swag.require(sheet.activateRow(text.explore_FilterByType))
 }
 
 // The header controls stay within the Explorer pane as it narrows, with or without a filter.
 #test
 {
-    for width in [200, 280, 380, 640, 960]
+    for width in [200, 280, 320, 380, 440, 520, 640, 960]
     {
         var host: Testing.HeadlessHost
         let window   = headerExplorer(ref host, ["alpha.txt", "beta.txt"], width)
@@ -61,32 +70,57 @@ func headerExplorer(host: *Testing.HeadlessHost, names: [..] const string, width
         explorer.setMode(.Medium)
         window.applyLayout()
 
-        let header = explorer.header.surfaceRect()
-        Swag.require(explorer.modeMenu.text().count == 0)
-        Swag.require(header.contains(explorer.modeMenu.surfaceRect()) and header.contains(explorer.searchButton.surfaceRect()))
-        Swag.require(header.contains(explorer.tools.surfaceRect()))
-        Swag.require(explorer.address.surfaceRect().right() <= explorer.tools.surfaceRect().x)
-        if explorer.sortButton.isVisible()
+        for language in [ReferenceLanguage, "fr"]
         {
-            Swag.require(header.contains(explorer.sortButton.surfaceRect()) and explorer.sortButton.text().count != 0)
-        }
+            expect host.app.setLanguage(language)
+            host.notify(.LanguageChanged)
+            for mode in [ExplorerMode.Names, .Details, .Small, .Medium, .Large]
+            {
+                explorer.setMode(mode)
+                explorer.sortBy(3, true)
+                for open in [false, true]
+                {
+                    explorer.filterOpen = open
+                    explorer.layoutTools()
+                    window.applyLayout()
 
-        explorer.filterOpen = true
-        explorer.layoutTools()
-        window.applyLayout()
-        let field = window.searchBox.surfaceRect()
-        Swag.require(field.x >= header.x and field.right() <= header.right(),
-                     Format.toString("width=%; header=% to %; field=% to %", width, header.x, header.right(), field.x, field.right()))
-        if explorer.modeMenu.isVisible()
-        {
-            let mode = explorer.modeMenu.surfaceRect()
-            Swag.require(field.right() <= mode.x or mode.right() <= field.x,
-                         Format.toString("width=%; field=%..%; mode=%..%", width, field.x, field.right(), mode.x, mode.right()))
-        }
+                    let header = explorer.header.surfaceRect()
+                    let tools  = explorer.tools.surfaceRect()
+                    Swag.require(header.contains(tools))
+                    Swag.require(explorer.address.surfaceRect().right() <= tools.x)
+                    for button in [explorer.modeMenu, explorer.sortButton, explorer.searchButton] where button.isLocallyVisible()
+                    {
+                        Swag.require(tools.contains(button.surfaceRect()))
+                    }
 
-        if window.searchOptionsButton.isLocallyVisible()
-        {
-            Swag.require(header.contains(window.searchOptionsButton.surfaceRect()))
+                    var page: OptionSheet.Page
+                    explorer.describeViewOptions(ref page)
+                    var overflow = false
+                    for ref row in page.rows where row.label.text == appStrings().explore_Modified
+                    {
+                        overflow = true
+                        Swag.require(row.icon.index == cast(s32, ThemeIcons.ChevronDown))
+                    }
+
+                    let sortVisible = explorer.sortButton.isLocallyVisible()
+                    Swag.require(overflow == (mode != .Details and not sortVisible))
+                    if sortVisible
+                    {
+                        Swag.require(explorer.sortButton.text() == appStrings().explore_Modified)
+                        Swag.require(explorer.sortButton.icon.index == cast(s32, ThemeIcons.ChevronDown))
+                    }
+
+                    if open
+                    {
+                        let field   = window.searchBox.surfaceRect()
+                        let options = window.searchOptionsButton.surfaceRect()
+                        Swag.require(window.searchOptionsButton.isLocallyVisible())
+                        Swag.require(header.contains(field) and header.contains(options))
+                        Swag.require(explorer.address.surfaceRect().right() <= field.x)
+                        Swag.require(field.right() <= options.x and options.right() <= tools.x)
+                    }
+                }
+            }
         }
     }
 }
@@ -260,7 +294,7 @@ func headerExplorer(host: *Testing.HeadlessHost, names: [..] const string, width
     Swag.require(explorer.address.surfaceRect().right() <= explorer.tools.surfaceRect().x)
 }
 
-// The sort button keeps its bounds when the sort changes and leaves in Details.
+// The sort button names the criterion, points in its direction and leaves in Details.
 #test
 {
     var host: Testing.HeadlessHost
@@ -269,11 +303,12 @@ func headerExplorer(host: *Testing.HeadlessHost, names: [..] const string, width
     explorer.setMode(.Medium)
     window.applyLayout()
     Swag.require(explorer.sortButton.isVisible())
-    Swag.require(explorer.sortButton.text() == appStrings().explore_Sort)
-    let bounds = explorer.sortButton.surfaceRect()
+    Swag.require(explorer.sortButton.text() == appStrings().explore_Name)
+    Swag.require(explorer.sortButton.icon.index == cast(s32, ThemeIcons.ChevronUp))
 
     explorer.sortBy(3, true)
-    Swag.require(explorer.sortButton.text() == appStrings().explore_Sort and explorer.sortButton.surfaceRect() == bounds)
+    Swag.require(explorer.sortButton.text() == appStrings().explore_Modified)
+    Swag.require(explorer.sortButton.icon.index == cast(s32, ThemeIcons.ChevronDown))
 
     explorer.setMode(.Details)
     window.applyLayout()

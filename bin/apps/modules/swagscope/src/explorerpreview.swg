@@ -4,6 +4,22 @@ using Core, Pixel, Gui, Video, Audio
 
 func albumAudio(file: string)->bool => Path.hasExtension(file, ".mp3") or Path.hasExtension(file, ".flac")
 
+func folderAlbumTrack(inside: [..] const File.FileInfo)->String
+{
+    var tracks = 0_u64
+    var first: String
+    for ref file in inside where not file.isDirectory() and albumAudio(file.fullName)
+    {
+        tracks += 1
+        if first.isEmpty()
+        {
+            first = file.fullName
+        }
+    }
+
+    return tracks and tracks * 2 >= inside.count ? #move first : String{}
+}
+
 func localAlbumArtwork(file: string)->String
 {
     if not albumAudio(file)
@@ -415,22 +431,12 @@ impl ExplorerPreview
             return
         }
 
-        // The listing probes only a bounded number of folders. A large library discovers the
-        // remaining albums as their tiles enter the viewport.
+        // A visible folder can discover its album before the listing details arrive.
         if .archivePath.isEmpty() and .mediaFile.isEmpty() and Directory.exists(.path)
         {
             let inside = try Directory.enumerate(.path, {})
-            var tracks = 0_u64
-            for ref entry in inside where not entry.isDirectory() and albumAudio(entry.fullName)
-            {
-                tracks += 1
-                if .mediaFile.isEmpty()
-                {
-                    .mediaFile = entry.fullName
-                }
-            }
-
-            if not tracks or tracks * 2 < inside.count
+            .mediaFile = folderAlbumTrack(inside.toSlice())
+            if .mediaFile.isEmpty()
             {
                 if .folderMosaic and not .opening
                 {

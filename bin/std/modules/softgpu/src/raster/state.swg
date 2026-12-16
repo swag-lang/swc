@@ -126,26 +126,32 @@ namespace Raster
     // class [[SoftGpu.AttachmentFormat.Uint32]] is never blended.
     struct BlendState
     {
-        enable:    bool     // Whether blending applies; when off the source color is written.
-        srcColor:  BlendFactor = .One        // Factor of the source color.
-        dstColor:  BlendFactor = .Zero       // Factor of the destination color.
-        colorOp:   BlendOp     = .Add        // Operation on the color terms.
-        srcAlpha:  BlendFactor = .One        // Factor of the source alpha.
-        dstAlpha:  BlendFactor = .Zero       // Factor of the destination alpha.
-        alphaOp:   BlendOp     = .Add        // Operation on the alpha terms.
-        writeMask: u32         = MaskAll     // Channels written, from the `Mask` constants.
+        public
+        {
+            enable:    bool     // Whether blending applies; when off the source color is written.
+            srcColor:  BlendFactor = .One        // Factor of the source color.
+            dstColor:  BlendFactor = .Zero       // Factor of the destination color.
+            colorOp:   BlendOp     = .Add        // Operation on the color terms.
+            srcAlpha:  BlendFactor = .One        // Factor of the source alpha.
+            dstAlpha:  BlendFactor = .Zero       // Factor of the destination alpha.
+            alphaOp:   BlendOp     = .Add        // Operation on the alpha terms.
+            writeMask: u32         = MaskAll     // Channels written, from the `Mask` constants.
+        }
     }
 
     // Stencil test and update of one face orientation.
     struct StencilState
     {
-        compare:     CompareOp = .Always     // Test of `reference & compareMask` against `stored & compareMask`.
-        failOp:      StencilOp = .Keep       // Update when the stencil test fails.
-        depthFailOp: StencilOp = .Keep       // Update when the stencil test passes and the depth test fails.
-        passOp:      StencilOp = .Keep       // Update when both tests pass.
-        compareMask: u32       = 255         // Bits compared.
-        writeMask:   u32       = 255         // Bits updated.
-        reference:   u32       = 0           // Reference value.
+        public
+        {
+            compare:     CompareOp = .Always     // Test of `reference & compareMask` against `stored & compareMask`.
+            failOp:      StencilOp = .Keep       // Update when the stencil test fails.
+            depthFailOp: StencilOp = .Keep       // Update when the stencil test passes and the depth test fails.
+            passOp:      StencilOp = .Keep       // Update when both tests pass.
+            compareMask: u32       = 255         // Bits compared.
+            writeMask:   u32       = 255         // Bits updated.
+            reference:   u32       = 0           // Reference value.
+        }
     }
 
     // The part of the window a draw maps clip space to.
@@ -153,21 +159,27 @@ namespace Raster
     // A zero `width` or `height` stands for the whole attachment, with the depth range 0 to 1.
     struct Viewport
     {
-        x:        f32         // Left edge in pixels.
-        y:        f32         // Top edge in pixels.
-        width:    f32         // Width in pixels.
-        height:   f32         // Height in pixels.
-        minDepth: f32         // Window depth of the near plane.
-        maxDepth: f32 = 1     // Window depth of the far plane.
+        public
+        {
+            x:        f32         // Left edge in pixels.
+            y:        f32         // Top edge in pixels.
+            width:    f32         // Width in pixels.
+            height:   f32         // Height in pixels.
+            minDepth: f32         // Window depth of the near plane.
+            maxDepth: f32 = 1     // Window depth of the far plane.
+        }
     }
 
     // A rectangle of pixels from the top left.
     struct Rect
     {
-        x:      s32     // First column.
-        y:      s32     // First row.
-        width:  u32     // Number of columns.
-        height: u32     // Number of rows.
+        public
+        {
+            x:      s32     // First column.
+            y:      s32     // First row.
+            width:  u32     // Number of columns.
+            height: u32     // Number of rows.
+        }
     }
 }
 
@@ -179,41 +191,44 @@ namespace Raster
 // the shader module.
 struct RasterState
 {
-    topology:         Raster.Topology  = .TriangleList         // Assembly of vertices into primitives.
-    primitiveRestart: bool                                     // Whether [[SoftGpu.Raster.RestartIndex]] ends a strip or fan in indexed draws.
-    cullMode:         Raster.CullMode  = .None                 // Faces discarded.
-    frontFace:        Raster.FrontFace = .CounterClockwise     // Winding of front faces.
-    clipDepth:        Raster.ClipDepth = .ZeroToOne            // Range of clip space depth.
-    depthClamp:       bool                                     // Whether the near and far planes clamp instead of clip.
-    viewport:         Raster.Viewport                          // Clip space to window mapping.
-    scissorEnable:    bool                                     // Whether `scissor` restricts the draw.
-    scissor:          Raster.Rect                              // Pixels that can be written, when `scissorEnable` is set.
-    lineWidth:        f32              = 1                     // Width in pixels of line primitives.
-    samples:          u32              = 1                     // Samples per pixel: 1, 2, 4 or 8; must match the attachments.
-    sampleShading:    bool                                     // Whether the shader runs once per sample instead of once per pixel.
-    alphaToCoverage:  bool                                     // Whether the alpha of color output zero selects covered samples.
+    public
+    {
+        topology:         Raster.Topology  = .TriangleList         // Assembly of vertices into primitives.
+        primitiveRestart: bool                                     // Whether [[SoftGpu.Raster.RestartIndex]] ends a strip or fan in indexed draws.
+        cullMode:         Raster.CullMode  = .None                 // Faces discarded.
+        frontFace:        Raster.FrontFace = .CounterClockwise     // Winding of front faces.
+        clipDepth:        Raster.ClipDepth = .ZeroToOne            // Range of clip space depth.
+        depthClamp:       bool                                     // Whether the near and far planes clamp instead of clip.
+        viewport:         Raster.Viewport                          // Clip space to window mapping.
+        scissorEnable:    bool                                     // Whether `scissor` restricts the draw.
+        scissor:          Raster.Rect                              // Pixels that can be written, when `scissorEnable` is set.
+        lineWidth:        f32              = 1                     // Width in pixels of line primitives.
+        samples:          u32              = 1                     // Samples per pixel: 1, 2, 4 or 8; must match the attachments.
+        sampleShading:    bool                                     // Whether the shader runs once per sample instead of once per pixel.
+        alphaToCoverage:  bool                                     // Whether the alpha of color output zero selects covered samples.
 
-    depthTest:      bool     // Whether fragments are tested against the depth attachment.
-    depthWrite:     bool     // Whether fragments that pass the tests write their depth.
-    depthCompare:   Raster.CompareOp = .Less     // Depth test, fragment depth on the left.
-    depthBias:      f32      // Constant bias, in units of the smallest depth step of the primitive.
-    depthBiasSlope: f32      // Factor of the largest screen space depth slope added to the bias.
-    depthBiasClamp: f32      // Largest absolute bias when not zero.
+        depthTest:      bool     // Whether fragments are tested against the depth attachment.
+        depthWrite:     bool     // Whether fragments that pass the tests write their depth.
+        depthCompare:   Raster.CompareOp = .Less     // Depth test, fragment depth on the left.
+        depthBias:      f32      // Constant bias, in units of the smallest depth step of the primitive.
+        depthBiasSlope: f32      // Factor of the largest screen space depth slope added to the bias.
+        depthBiasClamp: f32      // Largest absolute bias when not zero.
 
-    stencilTest:  bool     // Whether the stencil test and update apply.
-    stencilFront: Raster.StencilState     // Stencil state of front faces, lines and points.
-    stencilBack:  Raster.StencilState     // Stencil state of back faces.
+        stencilTest:  bool     // Whether the stencil test and update apply.
+        stencilFront: Raster.StencilState     // Stencil state of front faces, lines and points.
+        stencilBack:  Raster.StencilState     // Stencil state of back faces.
 
-    blend: [4] Raster.BlendState     // Blend equation and write mask of each color attachment.
-    blendConstants: Math.Vector4     // Constant color of the constant blend factors.
+        blend: [4] Raster.BlendState     // Blend equation and write mask of each color attachment.
+        blendConstants: Math.Vector4     // Constant color of the constant blend factors.
 
-    varyingCount:       u32      // Number of varying locations the fragment shader reads, up to [[SoftGpu.Raster.MaxVaryings]].
-    flatMask:           u32      // Bit per location: `flat`, taken unchanged from the provoking (first) vertex.
-    noPerspectiveMask:  u32      // Bit per location: `noperspective`, interpolated linearly in screen space.
-    centroidMask:       u32      // Bit per location: `centroid`, evaluated inside the primitive when the pixel is partly covered.
-    shaderWritesDepth:  bool     // Whether the shader writes the fragment depth.
-    shaderMayDiscard:   bool     // Whether the shader can discard or write a sample mask.
-    earlyFragmentTests: bool     // Whether the shader forces tests and depth writes before it runs (`early_fragment_tests`).
+        varyingCount:       u32      // Number of varying locations the fragment shader reads, up to [[SoftGpu.Raster.MaxVaryings]].
+        flatMask:           u32      // Bit per location: `flat`, taken unchanged from the provoking (first) vertex.
+        noPerspectiveMask:  u32      // Bit per location: `noperspective`, interpolated linearly in screen space.
+        centroidMask:       u32      // Bit per location: `centroid`, evaluated inside the primitive when the pixel is partly covered.
+        shaderWritesDepth:  bool     // Whether the shader writes the fragment depth.
+        shaderMayDiscard:   bool     // Whether the shader can discard or write a sample mask.
+        earlyFragmentTests: bool     // Whether the shader forces tests and depth writes before it runs (`early_fragment_tests`).
+    }
 }
 
 // The output of the vertex stage for one vertex.
@@ -223,7 +238,10 @@ struct RasterState
 // component and are only legal with a `flat` qualifier. Unused locations are ignored.
 struct VertexOutput
 {
-    position:  Math.Vector4     // Clip space position.
-    pointSize: f32 = 1          // Side of a point primitive in pixels.
-    varyings:  [Raster.MaxVaryings] Math.Vector4     // Outputs by location.
+    public
+    {
+        position:  Math.Vector4     // Clip space position.
+        pointSize: f32 = 1          // Side of a point primitive in pixels.
+        varyings:  [Raster.MaxVaryings] Math.Vector4     // Outputs by location.
+    }
 }

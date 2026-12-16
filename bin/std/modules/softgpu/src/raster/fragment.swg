@@ -11,11 +11,14 @@ using Core
 // are still valid, extrapolated from the primitive when its pixel lies outside it.
 struct FragmentLane
 {
-    active:       bool             // Whether the lane produces output; false for a helper lane.
-    fragCoord:    Math.Vector4     // `gl_FragCoord`: window x and y, depth with bias, and `1 / w` of the clip position.
-    frontFacing:  bool             // `gl_FrontFacing`.
-    sampleMaskIn: u32              // `gl_SampleMaskIn`: samples covered by the primitive that still pass the tests run before the shader.
-    varyings:     [Raster.MaxVaryings] Math.Vector4     // Interpolated values by location.
+    public
+    {
+        active:       bool             // Whether the lane produces output; false for a helper lane.
+        fragCoord:    Math.Vector4     // `gl_FragCoord`: window x and y, depth with bias, and `1 / w` of the clip position.
+        frontFacing:  bool             // `gl_FrontFacing`.
+        sampleMaskIn: u32              // `gl_SampleMaskIn`: samples covered by the primitive that still pass the tests run before the shader.
+        varyings:     [Raster.MaxVaryings] Math.Vector4     // Interpolated values by location.
+    }
 }
 
 // A 2x2 block of fragments handed to the fragment shader.
@@ -26,12 +29,15 @@ struct FragmentLane
 // lane, helper or not, carries valid values for that purpose, including its `fragCoord`.
 struct FragmentQuad
 {
-    lanes:        [4] FragmentLane     // The four pixels in lane order.
-    x:            u32     // Column of the top left pixel; even.
-    y:            u32     // Row of the top left pixel; even.
-    primitiveId:  u32     // `gl_PrimitiveID`: index of the primitive in the draw, counted from zero.
-    sampleId:     u32     // `gl_SampleID`: the sample a sample-rate invocation shades, zero otherwise.
-    varyingCount: u32     // Number of varying locations that hold values.
+    public
+    {
+        lanes:        [4] FragmentLane     // The four pixels in lane order.
+        x:            u32     // Column of the top left pixel; even.
+        y:            u32     // Row of the top left pixel; even.
+        primitiveId:  u32     // `gl_PrimitiveID`: index of the primitive in the draw, counted from zero.
+        sampleId:     u32     // `gl_SampleID`: the sample a sample-rate invocation shades, zero otherwise.
+        varyingCount: u32     // Number of varying locations that hold values.
+    }
 }
 
 impl FragmentQuad
@@ -60,12 +66,15 @@ impl FragmentQuad
 // What the fragment shader produced for one lane.
 struct FragmentLaneResult
 {
-    discarded:   bool                                      // Whether the shader discarded the fragment (`discard`, `OpKill`, `OpTerminateInvocation`).
-    writesDepth: bool                                      // Whether the shader wrote `gl_FragDepth`.
-    depth:       f32                                       // The written depth, used when `writesDepth` is set.
-    sampleMask:  u32                                       // `gl_SampleMask` output: samples that stay covered. All ones when the shader leaves it unwritten.
-    colors:      [Raster.MaxColorOutputs] Math.Vector4     // Float color outputs by location.
-    colorsUint:  [Raster.MaxColorOutputs] [4] u32          // Unsigned integer outputs by location, for attachments of class `Uint32`.
+    public
+    {
+        discarded:   bool                                      // Whether the shader discarded the fragment (`discard`, `OpKill`, `OpTerminateInvocation`).
+        writesDepth: bool                                      // Whether the shader wrote `gl_FragDepth`.
+        depth:       f32                                       // The written depth, used when `writesDepth` is set.
+        sampleMask:  u32                                       // `gl_SampleMask` output: samples that stay covered. All ones when the shader leaves it unwritten.
+        colors:      [Raster.MaxColorOutputs] Math.Vector4     // Float color outputs by location.
+        colorsUint:  [Raster.MaxColorOutputs] [4] u32          // Unsigned integer outputs by location, for attachments of class `Uint32`.
+    }
 }
 
 // The outputs of one fragment shader invocation for a quad.
@@ -74,7 +83,10 @@ struct FragmentLaneResult
 // mask and zero colors. The runner overwrites only what the shader writes.
 struct FragmentResult
 {
-    lanes: [4] FragmentLaneResult     // Outputs of each lane in lane order; helper lanes are ignored.
+    public
+    {
+        lanes: [4] FragmentLaneResult     // Outputs of each lane in lane order; helper lanes are ignored.
+    }
 }
 
 // Executes the fragment shader for a quad.

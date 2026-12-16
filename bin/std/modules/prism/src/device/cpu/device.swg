@@ -93,7 +93,7 @@ struct CpuTexture
     desc:       TextureDesc
     levels:     u32
     images:     u32     // Images of each level: six faces, the layers of an array, or one; a 3D level has `depth >> level` slices.
-    texture:    SoftGpu.Texture
+    texture:    SoftGpu.Image.Texture
 }
 
 // A target of a [[Prism.CpuDevice]]: resolved color images, multisampled ones when it has several
@@ -104,9 +104,9 @@ struct CpuTarget
     generation: u32
     slot:       u32
     desc:       TargetDesc     // With the sample count the device chose.
-    colors:     [MaxColorImages] SoftGpu.Texture
-    samples:    [MaxColorImages] SoftGpu.Texture
-    depth:      SoftGpu.Texture
+    colors:     [MaxColorImages] SoftGpu.Image.Texture
+    samples:    [MaxColorImages] SoftGpu.Image.Texture
+    depth:      SoftGpu.Image.Texture
     entry:      u32     // Texture table entry of the multisampled color image zero, for a custom resolve.
 }
 
@@ -117,7 +117,7 @@ struct CpuSampler
     generation: u32
     slot:       u32
     desc:       SamplerDesc
-    sampler:    SoftGpu.Sampler
+    sampler:    SoftGpu.Image.Sampler
 }
 
 // A heap of a [[Prism.CpuDevice]]: a size and a kind, its placed resources being allocations of
@@ -274,8 +274,8 @@ struct CpuDevice
         tableFree:  [DescriptorTableCount] Array!{u32}
         tableSizes: [DescriptorTableCount] u32
 
-        nullTexture: SoftGpu.Texture
-        nullSampler: SoftGpu.Sampler
+        nullTexture: SoftGpu.Image.Texture
+        nullSampler: SoftGpu.Image.Sampler
         nullBuffer:  Array!{u8}
 
         addresses:   Array!{CpuAddressRange}     // Fake device address ranges, by increasing address.
@@ -433,7 +433,7 @@ internal impl CpuDevice
 
         // The null texture reads opaque black.
         let black: [4] u8 = [0, 0, 0, 255]
-        .nullTexture = try SoftGpu.Texture.create({format: .Rgba8, width: 1, height: 1})
+        .nullTexture = try SoftGpu.Image.Texture.create({format: .Rgba8, width: 1, height: 1})
         try .nullTexture.upload(0, 0, black)
 
         .nullSampler = makeSampler({})

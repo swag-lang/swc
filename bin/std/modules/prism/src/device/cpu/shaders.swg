@@ -28,12 +28,22 @@ struct CpuPipeline
     attributes:      Array!{VertexAttribute}
     pushBytes:       u32
 
-    vertex:         SoftGpu.Module
-    vertexEntry:    SoftGpu.EntryPoint
-    fragment:       SoftGpu.Module
-    fragmentEntry:  SoftGpu.EntryPoint
-    compiled:       SoftGpu.Module     // The compute stage of a compute pipeline.
-    compiledEntry:  SoftGpu.EntryPoint
+    vertex:         SoftGpu.Spirv.Module
+    vertexEntry:    u32     // Index of the entry point `main` among those of the module.
+    fragment:       SoftGpu.Spirv.Module
+    fragmentEntry:  u32
+    compiled:       SoftGpu.Spirv.Module     // The compute stage of a compute pipeline.
+    compiledEntry:  u32
+
+    // What the fragment stage asks of the rasterizer.
+    varyingCount:      u32
+    flatMask:          u32
+    noPerspectiveMask: u32
+    centroidMask:      u32
+    writesDepth:       bool
+    mayDiscard:        bool
+    earlyTests:        bool
+    sampleShading:     bool
 }
 
 // Where the CPU device turns GLSL into the modules SoftGpu runs.
@@ -76,10 +86,34 @@ impl CpuDevice
     }
 
     // Parses the words of a stage into a module and finds its entry point.
-    func parseStage(words: [..] const u32, module: *SoftGpu.Module, entry: *SoftGpu.EntryPoint) fail
+    func parseStage(words: [..] const u32, module: *SoftGpu.Spirv.Module, entry: *u32) fail
     {
-        deref module = try SoftGpu.Module.parse(words)
-        deref entry  = try module.entryPoint("main")
+        deref module = try SoftGpu.Spirv.Module.parse(words)
+        for point, index in module.entryPoints
+        {
+            if point.name == "main"
+            {
+                deref entry = cast(u32, index)
+                return
+            }
+        }
+
+        fail Errors.BadParameterError{"a shader stage has no entry point named main"}
+    }
+
+    // Reads what the fragment stage of a pipeline asks of the rasterizer.
+    func readFragmentTraits(pipeline: *CpuPipeline)
+    {
+        let entry  = ref pipeline.fragment.entryPoints[pipeline.fragmentEntry]
+        let traits = SoftGpu.Spirv.fragmentTraits(entry)
+        pipeline.varyingCount      = Math.min(traits.varyingCount, SoftGpu.Raster.MaxVaryings)
+        pipeline.flatMask          = traits.flatMask
+        pipeline.noPerspectiveMask = traits.noPerspectiveMask
+        pipeline.centroidMask      = traits.centroidMask
+        pipeline.writesDepth       = traits.writesDepth
+        pipeline.mayDiscard        = traits.discards or traits.writesSampleMask
+        pipeline.earlyTests        = traits.earlyFragmentTests
+        pipeline.sampleShading     = traits.perSample
     }
 
     // Creates the record of a pipeline with the fixed-function state of `desc`.
@@ -152,6 +186,7 @@ impl CpuDevice
         defer #fail .pipelines.release(result)
         try parseStage(vertex.toSlice(), ref result.vertex, ref result.vertexEntry)
         try parseStage(fragment.toSlice(), ref result.fragment, ref result.fragmentEntry)
+        readFragmentTraits(result)
         return {.pipelines.idOf(result)}
     }
 

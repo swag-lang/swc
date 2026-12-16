@@ -16,16 +16,19 @@ const LocationWords = 128
 // fills the locations that the shader reads and leaves the others at zero.
 struct FragmentInputs
 {
-    varyings:      [LocationWords] u32     // Interpolated inputs, four words per location.
-    fragCoord:     [4] f32                 // Value of `FragCoord`: window position, depth and reciprocal of `w`.
-    pointCoord:    [2] f32                 // Value of `PointCoord`.
-    frontFacing:   bool                    // Value of `FrontFacing`.
-    helper:        bool                    // The lane covers no sample and only feeds derivatives.
-    primitiveId:   u32                     // Value of `PrimitiveId`.
-    sampleId:      u32                     // Value of `SampleId`.
-    sampleMask:    u32                     // Value of the input `SampleMask`.
-    layer:         u32                     // Value of `Layer`.
-    viewportIndex: u32                     // Value of `ViewportIndex`.
+    public
+    {
+        varyings:      [LocationWords] u32     // Interpolated inputs, four words per location.
+        fragCoord:     [4] f32                 // Value of `FragCoord`: window position, depth and reciprocal of `w`.
+        pointCoord:    [2] f32                 // Value of `PointCoord`.
+        frontFacing:   bool                    // Value of `FrontFacing`.
+        helper:        bool                    // The lane covers no sample and only feeds derivatives.
+        primitiveId:   u32                     // Value of `PrimitiveId`.
+        sampleId:      u32                     // Value of `SampleId`.
+        sampleMask:    u32                     // Value of the input `SampleMask`.
+        layer:         u32                     // Value of `Layer`.
+        viewportIndex: u32                     // Value of `ViewportIndex`.
+    }
 }
 
 // The results of one fragment shader invocation.
@@ -34,12 +37,15 @@ struct FragmentInputs
 // [[SoftGpu.Spirv.FragmentInputs.varyings]].
 struct FragmentOutputs
 {
-    colors:           [LocationWords] u32  // Outputs by location, four words per location.
-    depth:            f32                  // Value written to `FragDepth`.
-    sampleMask:       u32                  // Value written to the output `SampleMask`.
-    writesDepth:      bool                 // The shader wrote `FragDepth`.
-    writesSampleMask: bool                 // The shader wrote the output `SampleMask`.
-    discarded:        bool                 // The shader executed a discard, kill or terminate instruction.
+    public
+    {
+        colors:           [LocationWords] u32  // Outputs by location, four words per location.
+        depth:            f32                  // Value written to `FragDepth`.
+        sampleMask:       u32                  // Value written to the output `SampleMask`.
+        writesDepth:      bool                 // The shader wrote `FragDepth`.
+        writesSampleMask: bool                 // The shader wrote the output `SampleMask`.
+        discarded:        bool                 // The shader executed a discard, kill or terminate instruction.
+    }
 }
 
 // The 2 by 2 quad of fragment invocations that a fragment shader runs on.
@@ -48,8 +54,11 @@ struct FragmentOutputs
 // 0 and 1 (and 2 and 3) along x, and lanes 0 and 2 (and 1 and 3) along y.
 struct FragmentQuad
 {
-    inputs:  [4] FragmentInputs            // Inputs of each lane.
-    outputs: [4] FragmentOutputs           // Results of each lane, written by the run.
+    public
+    {
+        inputs:  [4] FragmentInputs            // Inputs of each lane.
+        outputs: [4] FragmentOutputs           // Results of each lane, written by the run.
+    }
 }
 
 // The inputs of one vertex shader invocation.
@@ -59,22 +68,28 @@ struct FragmentQuad
 // zero.
 struct VertexInputs
 {
-    attributes:    [LocationWords] u32     // Vertex inputs, four words per location.
-    vertexIndex:   u32                     // Value of `VertexIndex`.
-    instanceIndex: u32                     // Value of `InstanceIndex`.
-    baseVertex:    u32                     // Value of `BaseVertex`.
-    baseInstance:  u32                     // Value of `BaseInstance`.
-    drawIndex:     u32                     // Value of `DrawIndex`.
-    viewIndex:     u32                     // Value of `ViewIndex`.
+    public
+    {
+        attributes:    [LocationWords] u32     // Vertex inputs, four words per location.
+        vertexIndex:   u32                     // Value of `VertexIndex`.
+        instanceIndex: u32                     // Value of `InstanceIndex`.
+        baseVertex:    u32                     // Value of `BaseVertex`.
+        baseInstance:  u32                     // Value of `BaseInstance`.
+        drawIndex:     u32                     // Value of `DrawIndex`.
+        viewIndex:     u32                     // Value of `ViewIndex`.
+    }
 }
 
 // The results of one vertex shader invocation.
 struct VertexOutputs
 {
-    varyings:      [LocationWords] u32     // Outputs by location, four words per location.
-    position:      [4] f32                 // Value of `Position`, in clip space.
-    pointSize:     f32                     // Value of `PointSize`, one when unwritten.
-    clipDistance:  [8] f32                 // Values of `ClipDistance`.
-    layer:         u32                     // Value of `Layer`.
-    viewportIndex: u32                     // Value of `ViewportIndex`.
+    public
+    {
+        varyings:      [LocationWords] u32     // Outputs by location, four words per location.
+        position:      [4] f32                 // Value of `Position`, in clip space.
+        pointSize:     f32                     // Value of `PointSize`, one when unwritten.
+        clipDistance:  [8] f32                 // Values of `ClipDistance`.
+        layer:         u32                     // Value of `Layer`.
+        viewportIndex: u32                     // Value of `ViewportIndex`.
+    }
 }

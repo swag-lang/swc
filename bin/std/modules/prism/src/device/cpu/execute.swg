@@ -11,6 +11,47 @@ struct CpuVertexSlot
     stride: u32
 }
 
+// One image of one level and layer of a texture, as the rasterizer draws into it.
+//
+// The attachment reads and writes through the texture, so the conversion to the format of the
+// texels (rounding to nearest even, sRGB encoding by tables) is the one of SoftGpu.
+struct CpuAttachment
+{
+    texture: maybe *SoftGpu.Image.Texture
+    level:   u32
+    layer:   u32
+}
+
+impl SoftGpu.IAttachment for CpuAttachment
+{
+    mtd impl width()->u32   => (unwrap .texture).levelWidth(.level)
+    mtd impl height()->u32  => (unwrap .texture).levelHeight(.level)
+    mtd impl samples()->u32 => (unwrap .texture).samples
+
+    mtd impl formatClass()->SoftGpu.AttachmentFormat
+    {
+        switch (unwrap .texture).format
+        {
+        case .Rgba8, .R8:                                      return .Unorm8
+        case .Rgba8Srgb:                                       return .Srgb8
+        case .Rgb10A2:                                         return .Unorm10
+        case .Rgba16Float, .Rg16Float, .R16Float:              return .Float16
+        case .Rg11B10Float:                                    return .Packed
+        case .R32Uint, .Rg32Uint:                              return .Uint32
+        default:                                               return .Float32
+        }
+    }
+
+    mtd impl loadFloat(x, y, sample: u32)->Vector4 => (unwrap .texture).fetchFloat(cast(s32, x), cast(s32, y), 0, .level, .layer, sample)
+    mtd impl storeFloat(x, y, sample: u32, value: Vector4) { (unwrap .texture).storeFloat(cast(s32, x), cast(s32, y), 0, .level, .layer, sample, value) }
+    mtd impl loadUint(x, y, sample: u32)->[4] u32 => (unwrap .texture).fetchUint(cast(s32, x), cast(s32, y), 0, .level, .layer, sample)
+    mtd impl storeUint(x, y, sample: u32, value: [4] u32) { (unwrap .texture).storeUint(cast(s32, x), cast(s32, y), 0, .level, .layer, sample, value) }
+    mtd impl loadDepth(x, y, sample: u32)->f32 => (unwrap .texture).fetchFloat(cast(s32, x), cast(s32, y), 0, .level, .layer, sample).x
+    mtd impl storeDepth(x, y, sample: u32, value: f32) { (unwrap .texture).storeFloat(cast(s32, x), cast(s32, y), 0, .level, .layer, sample, {value, 0, 0, 0}) }
+    mtd impl loadStencil(_, _, _: u32)->u8 => 0
+    mtd impl storeStencil(_, _, _: u32, _: u8) {}
+}
+
 // The pass a command list is drawing into.
 struct CpuPass
 {
@@ -21,22 +62,76 @@ struct CpuPass
     samples:     u32
     colorCount:  u32
     region:      PassRegion     // Rectangle the viewport and the scissor cover.
-    attachments: SoftGpu.Attachments
+    colors:      [MaxColorImages] CpuAttachment
+    depth:       CpuAttachment
+    hasDepth:    bool
 }
 
 // Shades the quads of a draw with the fragment stage of a pipeline.
 struct CpuFragmentRunner
 {
-    module:   *SoftGpu.Module
-    entry:    *SoftGpu.EntryPoint
-    bindings: SoftGpu.IBindings
+    module:   *SoftGpu.Spirv.Module
+    entry:    *const SoftGpu.Spirv.EntryPoint
+    bindings: SoftGpu.Spirv.IBindings
+    quad:     SoftGpu.Spirv.FragmentQuad
+    count:    u32     // Varying locations the shader reads.
 }
 
 impl SoftGpu.IFragmentRunner for CpuFragmentRunner
 {
-    mtd impl shade(quad: *SoftGpu.FragmentQuad) fail
+    mtd impl shade(quad: *SoftGpu.FragmentQuad, result: *SoftGpu.FragmentResult)
     {
-        try .module.runFragmentQuad(.entry, .bindings, quad)
+        let count = Math.min(.count, SoftGpu.Raster.MaxVaryings)
+        for lane in 4
+        {
+            let from = ref quad.lanes[lane]
+            let into = ref .quad.inputs[lane]
+            for location in count
+            {
+                let value = from.varyings[location]
+                into.varyings[location * 4 + 0] = cast #bit (u32, value.x)
+                into.varyings[location * 4 + 1] = cast #bit (u32, value.y)
+                into.varyings[location * 4 + 2] = cast #bit (u32, value.z)
+                into.varyings[location * 4 + 3] = cast #bit (u32, value.w)
+            }
+
+            into.fragCoord[0]  = from.fragCoord.x
+            into.fragCoord[1]  = from.fragCoord.y
+            into.fragCoord[2]  = from.fragCoord.z
+            into.fragCoord[3]  = from.fragCoord.w
+            into.frontFacing   = from.frontFacing
+            into.helper        = not from.active
+            into.primitiveId   = quad.primitiveId
+            into.sampleId      = quad.sampleId
+            into.sampleMask    = from.sampleMaskIn
+        }
+
+        .module.runFragmentQuad(.entry, .bindings, ref .quad)
+
+        for lane in 4
+        {
+            let from = ref .quad.outputs[lane]
+            let into = ref result.lanes[lane]
+            into.discarded = from.discarded
+            if from.writesDepth
+            {
+                into.writesDepth = true
+                into.depth       = from.depth
+            }
+
+            if from.writesSampleMask
+            {
+                into.sampleMask = from.sampleMask
+            }
+
+            for location in SoftGpu.Raster.MaxColorOutputs
+            {
+                let first = location * 4
+                into.colorsUint[location] = [from.colors[first], from.colors[first + 1], from.colors[first + 2], from.colors[first + 3]]
+                into.colors[location]     = {cast #bit (f32, from.colors[first]), cast #bit (f32, from.colors[first + 1]),
+                                             cast #bit (f32, from.colors[first + 2]), cast #bit (f32, from.colors[first + 3])}
+            }
+        }
     }
 }
 
@@ -342,24 +437,23 @@ impl CpuEncoder
             .samples    = desc.samples
             .colorCount = desc.colorCount
             .region     = {0, 0, desc.width, desc.height}
-            .attachments.colorCount = desc.colorCount
-            .attachments.hasDepth   = true
-            .attachments.depth      = {ref target.depth, 0, 0}
+            .hasDepth   = true
+            .depth      = {ref target.depth, 0, 0}
         }
 
         for color in desc.colorCount
         {
             let image = multisampled ? ref target.samples[color] : ref target.colors[color]
-            .pass.attachments.colors[color] = {image, 0, 0}
+            .pass.colors[color] = {image, 0, 0}
             if not resumed and not command.keep
             {
-                try device.clearImage(image, desc.colorFormat(color), 0, 0, desc.width, desc.height, colorOf(command.clearColor), {})
+                try device.clearImage(image, 0, 0, desc.width, desc.height, colorOf(command.clearColor), {})
             }
         }
 
         if not resumed and (not command.keep or command.clearKeptDepth)
         {
-            try device.clearImage(ref target.depth, .Depth32Float, 0, 0, desc.width, desc.height, [command.clearDepth, 0, 0, 1], {})
+            try device.clearImage(ref target.depth, 0, 0, desc.width, desc.height, [command.clearDepth, 0, 0, 1], {})
         }
 
         device.counters.passes += 1
@@ -405,10 +499,10 @@ impl CpuEncoder
             width  = viewWidth
             height = viewHeight
             let image = CpuDevice.imageOf(texture.desc.dimension, view)
-            .pass.attachments.colors[slot] = {ref texture.texture, view.level, image}
+            .pass.colors[slot] = {ref texture.texture, view.level, image}
             if not resumed
             {
-                try device.clearImage(ref texture.texture, texture.desc.format, view.level, image, width, height, colorOf(command.clearColor), {})
+                try device.clearImage(ref texture.texture, view.level, image, width, height, colorOf(command.clearColor), {})
             }
         }
 
@@ -421,8 +515,8 @@ impl CpuEncoder
                 fail Errors.BadParameterError{"the depth image of a texture pass is single-sampled and has the size of the textures"}
             }
 
-            .pass.attachments.hasDepth = true
-            .pass.attachments.depth    = {ref target.depth, 0, 0}
+            .pass.hasDepth = true
+            .pass.depth    = {ref target.depth, 0, 0}
         }
 
         with .pass
@@ -433,7 +527,6 @@ impl CpuEncoder
             .samples    = 1
             .colorCount = cast(u32, views.count)
             .region     = {0, 0, width, height}
-            .attachments.colorCount = cast(u32, views.count)
         }
 
         device.counters.passes += 1
@@ -463,13 +556,13 @@ impl CpuEncoder
             .height  = height
             .samples = 1
             .region  = {left, top, right - left, bottom - top}
-            .attachments.hasDepth = true
-            .attachments.depth    = {ref texture.texture, view.level, image}
+            .hasDepth = true
+            .depth    = {ref texture.texture, view.level, image}
         }
 
         if index != .resumedBegin
         {
-            try device.clearImage(ref texture.texture, .Depth32Float, view.level, image, width, height, [command.clearDepth, 0, 0, 1], .pass.region)
+            try device.clearImage(ref texture.texture, view.level, image, width, height, [command.clearDepth, 0, 0, 1], .pass.region)
         }
 
         device.counters.passes += 1
@@ -518,8 +611,7 @@ impl CpuEncoder
             .samples    = 1
             .colorCount = 1
             .region     = {0, 0, target.desc.width, target.desc.height}
-            .attachments.colorCount = 1
-            .attachments.colors[0]  = {ref target.colors[0], 0, 0}
+            .colors[0]  = {ref target.colors[0], 0, 0}
         }
 
         var constants = ResolveConstants{samples: target.entry}
@@ -577,24 +669,33 @@ impl CpuEncoder
     // Returns the fixed-function state of a draw with the bound pipeline into the pass.
     mtd rasterState(pipeline: *const CpuPipeline)->SoftGpu.RasterState
     {
-        let depth    = .pass.attachments.hasDepth and pipeline.depthTest
+        let depth    = .pass.hasDepth and pipeline.depthTest
         var result: SoftGpu.RasterState
         with result
         {
             .topology        = .TriangleList
-            .cull            = pipeline.cullMode == .Back ? SoftGpu.CullFace.Back : SoftGpu.CullFace.None
+            .cullMode        = pipeline.cullMode == .Back ? SoftGpu.Raster.CullMode.Back : SoftGpu.Raster.CullMode.None
 
-            // Vulkan measures the area of a triangle with the opposite sign: windings swap.
-            .frontFace       = pipeline.frontFace == .CounterClockwise ? SoftGpu.Winding.Clockwise : SoftGpu.Winding.CounterClockwise
+            // The Vulkan device draws with the opposite winding: the windings swap.
+            .frontFace       = pipeline.frontFace == .CounterClockwise ? SoftGpu.Raster.FrontFace.Clockwise : SoftGpu.Raster.FrontFace.CounterClockwise
+            .clipDepth       = .NegativeOneToOne
             .viewport        = {cast(f32, me.pass.region.x), cast(f32, me.pass.region.y), cast(f32, me.pass.region.width), cast(f32, me.pass.region.height), 0, 1}
-            .scissor         = {me.pass.region.x, me.pass.region.y, me.pass.region.width, me.pass.region.height}
+            .scissorEnable   = true
+            .scissor         = {cast(s32, me.pass.region.x), cast(s32, me.pass.region.y), me.pass.region.width, me.pass.region.height}
             .samples         = me.pass.samples
             .alphaToCoverage = pipeline.alphaToCoverage and me.pass.samples > 1
-            .colorCount      = me.pass.colorCount
             .depthTest       = depth
             .depthWrite      = depth and pipeline.depthWrite
             .depthBias       = pipeline.depthBias
-            .slopeBias       = pipeline.slopeBias
+            .depthBiasSlope  = pipeline.slopeBias
+            .varyingCount        = pipeline.varyingCount
+            .flatMask            = pipeline.flatMask
+            .noPerspectiveMask   = pipeline.noPerspectiveMask
+            .centroidMask        = pipeline.centroidMask
+            .shaderWritesDepth   = pipeline.writesDepth
+            .shaderMayDiscard    = pipeline.mayDiscard
+            .earlyFragmentTests  = pipeline.earlyTests
+            .sampleShading       = pipeline.sampleShading and me.pass.samples > 1
         }
 
         switch pipeline.depthCompare
@@ -606,12 +707,13 @@ impl CpuEncoder
         case .Always:    result.depthCompare = .Always
         }
 
-        // Every color image blends and writes alike.
-        var blend: SoftGpu.BlendState
-        blend.writeMask = pipeline.colorWrite ? 0xF : 0
+        // Every color image blends and writes alike. Premultiplied alpha adds the source and keeps
+        // what the source does not cover.
+        var blend: SoftGpu.Raster.BlendState
+        blend.writeMask = pipeline.colorWrite ? SoftGpu.Raster.MaskAll : 0
         if pipeline.blend != .Opaque
         {
-            let destination = pipeline.blend == .Alpha ? SoftGpu.BlendFactor.OneMinusSrcAlpha : SoftGpu.BlendFactor.One
+            let destination = pipeline.blend == .Alpha ? SoftGpu.Raster.BlendFactor.OneMinusSrcAlpha : SoftGpu.Raster.BlendFactor.One
             blend.enable   = true
             blend.srcColor = .One
             blend.dstColor = destination
@@ -621,7 +723,25 @@ impl CpuEncoder
 
         for color in MaxColorImages
         {
-            result.colorBlend[color] = blend
+            result.blend[color] = blend
+        }
+
+        return result
+    }
+
+    // Returns the attachments of the pass, as the rasterizer draws into them.
+    mtd attachments()->SoftGpu.Attachments
+    {
+        var result: SoftGpu.Attachments
+        for color in .pass.colorCount
+        {
+            result.colors[color] = cast(SoftGpu.IAttachment, ref .pass.colors[color])
+        }
+
+        result.colorCount = .pass.colorCount
+        if .pass.hasDepth
+        {
+            result.depth = cast(SoftGpu.IAttachment, ref .pass.depth)
         }
 
         return result
@@ -708,9 +828,13 @@ impl CpuEncoder
             return
         }
 
-        var state    = .rasterState(.pipeline)
-        var bindings = .bindings()
-        var runner   = CpuFragmentRunner{module: ref .pipeline.fragment, entry: ref .pipeline.fragmentEntry, bindings: ref bindings}
+        var state       = .rasterState(.pipeline)
+        var bindings    = .bindings()
+        let bindingsItf = cast(SoftGpu.Spirv.IBindings, ref bindings)
+        var attachments = .attachments()
+        var runner      = CpuFragmentRunner{module: ref .pipeline.fragment, entry: ref .pipeline.fragment.entryPoints[.pipeline.fragmentEntry],
+                                            bindings: bindingsItf, count: .pipeline.varyingCount}
+        let runnerItf   = cast(SoftGpu.IFragmentRunner, ref runner)
 
         // The vertices that share an index share their shading, when the indices stay in a range
         // that a table can cover.
@@ -747,7 +871,7 @@ impl CpuEncoder
                 if slot == Swag.U32.Max
                 {
                     slot = cast(u32, vertices.count)
-                    vertices.add(try .runVertex(index, baseVertex, firstInstance + instance, ref bindings))
+                    vertices.add(try .runVertex(index, baseVertex, firstInstance + instance, bindingsItf))
                     if first.count
                     {
                         first[index - smallest] = slot
@@ -757,12 +881,12 @@ impl CpuEncoder
                 indices.add(slot)
             }
 
-            try SoftGpu.Raster.drawIndexed(ref state, vertices.toSlice(), indices.toSlice(), ref .pass.attachments, ref runner)
+            try SoftGpu.Raster.drawIndexed(ref state, vertices.toSlice(), indices.toSlice(), ref attachments, runnerItf)
         }
     }
 
     // Fetches the attributes of one vertex from the bound vertex buffers and runs the vertex stage.
-    mtd runVertex(index: u32, baseVertex: s32, instance: u32, bindings: *CpuBindings)->SoftGpu.VertexOutput fail
+    mtd runVertex(index: u32, baseVertex: s32, instance: u32, bindings: SoftGpu.Spirv.IBindings)->SoftGpu.VertexOutput fail
     {
         if not .pipeline
         {
@@ -775,7 +899,10 @@ impl CpuEncoder
             fail Errors.BadParameterError{"a draw reads a vertex before the first of its buffers"}
         }
 
-        var inputs: [CpuMaxLocations] Vector4
+        var inputs: SoftGpu.Spirv.VertexInputs
+        inputs.vertexIndex   = cast(u32, vertex)
+        inputs.instanceIndex = instance
+        inputs.baseVertex    = cast(u32, baseVertex)
         for attribute in .pipeline.attributes
         {
             let slot = .slots[attribute.slot]
@@ -801,10 +928,26 @@ impl CpuEncoder
 
             var values: [4] f32 = [0, 0, 0, 1]
             Memory.copy(values.buffer, buffer.data.storage() + at, count * 4)
-            inputs[attribute.location] = {values[0], values[1], values[2], values[3]}
+            for component in 4
+            {
+                inputs.attributes[attribute.location * 4 + component] = cast #bit (u32, values[component])
+            }
         }
 
-        return try .pipeline.vertex.runVertex(ref .pipeline.vertexEntry, bindings, inputs, cast(u32, vertex), instance)
+        var outputs: SoftGpu.Spirv.VertexOutputs
+        .pipeline.vertex.runVertex(ref .pipeline.vertex.entryPoints[.pipeline.vertexEntry], bindings, ref inputs, ref outputs)
+
+        var result: SoftGpu.VertexOutput
+        result.position  = {outputs.position[0], outputs.position[1], outputs.position[2], outputs.position[3]}
+        result.pointSize = outputs.pointSize
+        for location in SoftGpu.Raster.MaxVaryings
+        {
+            let first = location * 4
+            result.varyings[location] = {cast #bit (f32, outputs.varyings[first]), cast #bit (f32, outputs.varyings[first + 1]),
+                                         cast #bit (f32, outputs.varyings[first + 2]), cast #bit (f32, outputs.varyings[first + 3])}
+        }
+
+        return result
     }
 
     // Runs the compute stage of the bound pipeline on a grid of work groups.
@@ -823,7 +966,8 @@ impl CpuEncoder
         }
 
         var bindings = .bindings()
-        try .pipeline.compiled.runCompute(ref .pipeline.compiledEntry, ref bindings, groups)
+        let itf      = cast(SoftGpu.Spirv.IBindings, ref bindings)
+        .pipeline.compiled.runCompute(ref .pipeline.compiled.entryPoints[.pipeline.compiledEntry], itf, groups)
     }
 }
 

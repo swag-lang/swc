@@ -12,13 +12,13 @@ struct CpuShape
 
 // Where the CPU device touches the textures of SoftGpu.
 //
-// This file is the only one that calls `SoftGpu.Texture` and `SoftGpu.Sampler`: the byte layout
+// This file is the only one that calls `SoftGpu.Image.Texture` and `SoftGpu.Image.Sampler`: the byte layout
 // of a texture, its creation, its upload and read back, its clear and its resolve. The other
 // files reach the texels through the functions below.
 impl CpuDevice
 {
     // Returns the SoftGpu format of a texture format.
-    func softFormat(format: TextureFormat)->SoftGpu.Format
+    func softFormat(format: TextureFormat)->SoftGpu.Image.Format
     {
         switch format
         {
@@ -58,7 +58,7 @@ impl CpuDevice
     }
 
     // Returns the SoftGpu dimension of a texture dimension.
-    func softDimension(dimension: TextureDimension)->SoftGpu.Dimension
+    func softDimension(dimension: TextureDimension)->SoftGpu.Image.Dimension
     {
         switch dimension
         {
@@ -73,16 +73,16 @@ impl CpuDevice
     //
     // A sampler without mip levels clamps its level range just above zero, as the Vulkan device
     // does, so that it never reads a level but the first.
-    func makeSampler(desc: SamplerDesc)->SoftGpu.Sampler
+    func makeSampler(desc: SamplerDesc)->SoftGpu.Image.Sampler
     {
-        var result: SoftGpu.Sampler
+        var result: SoftGpu.Image.Sampler
         with result
         {
             .addressU      = softAddress(desc.addressU)
             .addressV      = softAddress(desc.addressV)
             .addressW      = softAddress(desc.addressW)
-            .magFilter     = desc.magFilter == .Linear ? SoftGpu.SamplerFilter.Linear : SoftGpu.SamplerFilter.Nearest
-            .minFilter     = desc.minFilter == .Linear ? SoftGpu.SamplerFilter.Linear : SoftGpu.SamplerFilter.Nearest
+            .magFilter     = desc.magFilter == .Linear ? SoftGpu.Image.FilterMode.Linear : SoftGpu.Image.FilterMode.Nearest
+            .minFilter     = desc.minFilter == .Linear ? SoftGpu.Image.FilterMode.Linear : SoftGpu.Image.FilterMode.Nearest
             .maxAnisotropy = Math.max(desc.maxAnisotropy, 1)
             .compare       = desc.compare
             .minLod        = 0
@@ -100,7 +100,7 @@ impl CpuDevice
     }
 
     // Returns the SoftGpu address mode of an address mode.
-    func softAddress(mode: AddressMode)->SoftGpu.SamplerAddress
+    func softAddress(mode: AddressMode)->SoftGpu.Image.AddressMode
     {
         switch mode
         {
@@ -204,20 +204,20 @@ impl CpuDevice
         result.desc   = desc
         result.levels = shape.levels
         result.images = shape.images
-        result.texture = try SoftGpu.Texture.create({format: softFormat(desc.format), dimension: softDimension(desc.dimension),
+        result.texture = try SoftGpu.Image.Texture.create({format: softFormat(desc.format), dimension: softDimension(desc.dimension),
                                                      width: desc.width, height: desc.height, depth: shape.slices,
                                                      layers: shape.images, levels: shape.levels, samples: 1})
         return result
     }
 
     // Writes the bytes of one image of one level of a texture.
-    mtd writeImage(texture: *SoftGpu.Texture, level, image: u32, bytes: [..] const u8) fail
+    mtd writeImage(texture: *SoftGpu.Image.Texture, level, image: u32, bytes: [..] const u8) fail
     {
         try texture.upload(level, image, bytes)
     }
 
     // Returns the bytes of sample zero of one image of one level of a texture.
-    mtd readImage(texture: *SoftGpu.Texture, level, image: u32)->[..] const u8
+    mtd readImage(texture: *SoftGpu.Image.Texture, level, image: u32)->[..] const u8
     {
         return texture.readBytes(level, image)
     }
@@ -342,29 +342,26 @@ impl CpuDevice
 
     // Clears one image of one level of a texture to `color`, or the `region` of it, zero sizes
     // reaching the edge.
-    mtd clearImage(texture: *SoftGpu.Texture, format: TextureFormat, level, image, width, height: u32, color: [4] f32, region: PassRegion) fail
+    mtd clearImage(texture: *SoftGpu.Image.Texture, level, image, width, height: u32, color: [4] f32, region: PassRegion) fail
     {
-        let size = cast(u64, format.bytesPerTexel())
-        var bytes: Array!{u8}
         let x      = Math.min(region.x, width)
         let y      = Math.min(region.y, height)
         let right  = region.width ? Math.min(x + region.width, width) : width
         let bottom = region.height ? Math.min(y + region.height, height) : height
+        let value: Vector4 = {color[0], color[1], color[2], color[3]}
         if x == 0 and y == 0 and right == width and bottom == height
         {
-            bytes.resize(size * width * height)
-            CpuTexel.fill(format, color, bytes.storage(), cast(u64, width) * height)
-        }
-        else
-        {
-            bytes.add(.readImage(texture, level, image))
-            for row in y until bottom
-            {
-                CpuTexel.fill(format, color, bytes.storage() + (cast(u64, row) * width + x) * size, right - x)
-            }
+            texture.clear(level, image, value)
+            return
         }
 
-        try .writeImage(texture, level, image, bytes.toSlice())
+        for row in y until bottom
+        {
+            for column in x until right
+            {
+                texture.storeFloat(cast(s32, column), cast(s32, row), 0, level, image, 0, value)
+            }
+        }
     }
 
     // Reads one level of a texture back: the texture, the size of the level, and its texels,
@@ -450,14 +447,14 @@ impl CpuDevice
         for index in desc.colorCount
         {
             let format = softFormat(desc.colorFormat(index))
-            result.colors[index] = try SoftGpu.Texture.create({format: format, width: desc.width, height: desc.height})
+            result.colors[index] = try SoftGpu.Image.Texture.create({format: format, width: desc.width, height: desc.height})
             if desc.samples > 1
             {
-                result.samples[index] = try SoftGpu.Texture.create({format: format, width: desc.width, height: desc.height, samples: desc.samples})
+                result.samples[index] = try SoftGpu.Image.Texture.create({format: format, width: desc.width, height: desc.height, samples: desc.samples})
             }
         }
 
-        result.depth = try SoftGpu.Texture.create({format: .Depth32Float, width: desc.width, height: desc.height, samples: desc.samples})
+        result.depth = try SoftGpu.Image.Texture.create({format: .Depth32Float, width: desc.width, height: desc.height, samples: desc.samples})
 
         // A custom resolve reads the samples through the texture table.
         if desc.resolve.isValid()

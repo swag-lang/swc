@@ -39,7 +39,7 @@ internal impl CpuDevice
 
     // Returns the texture an entry of the texture table names: the null texture for the null entry
     // and for a resource that no longer lives.
-    mtd entryTexture(index: u32)->*SoftGpu.Texture
+    mtd entryTexture(index: u32)->*SoftGpu.Image.Texture
     {
         let entry = .entry(.Texture, index)
         if not entry
@@ -47,7 +47,7 @@ internal impl CpuDevice
             return ref .nullTexture
         }
 
-        var result: maybe *SoftGpu.Texture = null
+        var result: maybe *SoftGpu.Image.Texture = null
         switch entry.source
         {
         case .Texture:
@@ -86,7 +86,7 @@ internal impl CpuDevice
     }
 
     // Returns the texture of an entry of the storage texture table, or null.
-    mtd entryStorage(index: u32)->maybe *SoftGpu.Texture
+    mtd entryStorage(index: u32)->maybe *SoftGpu.Image.Texture
     {
         let entry = .entry(.StorageTexture, index)
         if not entry or entry.source != .StorageTexture
@@ -122,7 +122,7 @@ internal impl CpuDevice
 
     // Returns the sampler an entry of the sampler table names: the null sampler for the null
     // entry and for a resource that no longer lives.
-    mtd entrySampler(index: u32)->*SoftGpu.Sampler
+    mtd entrySampler(index: u32)->*SoftGpu.Image.Sampler
     {
         let entry = .entry(.Sampler, index)
         if not entry
@@ -135,9 +135,9 @@ internal impl CpuDevice
     }
 }
 
-impl SoftGpu.IBindings for CpuBindings
+impl SoftGpu.Spirv.IBindings for CpuBindings
 {
-    mtd impl buffer(set, binding, index: u32)->[..] u8
+    mtd impl bufferBytes(set, binding, index: u32)->[..] u8
     {
         if set != CpuTableSet or binding != CpuBufferBinding
         {
@@ -147,7 +147,7 @@ impl SoftGpu.IBindings for CpuBindings
         return .device.entryBuffer(index)
     }
 
-    mtd impl texture(set, binding, index: u32)->maybe *SoftGpu.Texture
+    mtd impl texture(set, binding, index: u32)->maybe *SoftGpu.Image.Texture
     {
         if set != CpuTableSet
         {
@@ -173,7 +173,7 @@ impl SoftGpu.IBindings for CpuBindings
         return entry ? entry.index : 0
     }
 
-    mtd impl sampler(set, binding, index: u32)->maybe *SoftGpu.Sampler
+    mtd impl sampler(set, binding, index: u32)->maybe *SoftGpu.Image.Sampler
     {
         if set != CpuTableSet or binding != CpuSamplerBinding
         {

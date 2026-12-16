@@ -21,7 +21,7 @@ using Core, Core.Math
         var image  = expect renderFixture(gpu, ref renderer, target, Format.toString("%.glb", name), settings)
         var opaque = expect renderFixture(gpu, ref renderer, target, Format.toString("%.glb", name), settings, edit: .Opaque)
         Swag.require(not sameBytes(image, opaque), name)
-        Pixel.Testing.assertImageGolden(ref image, Format.toString("cpu/transparency/%", name))
+        assertGolden(ref image, Format.toString("cpu/transparency/%", name))
     }
 
     // Alpha mask, seen from the front and obliquely.
@@ -30,8 +30,8 @@ using Core, Core.Math
     var oblique = expect renderFixture(gpu, ref renderer, target, "transparency-mask.glb", settings, yawDegrees: 35, pitchDegrees: 20)
     Swag.require(not sameBytes(mask, opaque))
     Swag.require(not sameBytes(mask, oblique))
-    Pixel.Testing.assertImageGolden(ref mask, "cpu/transparency/transparency-mask")
-    Pixel.Testing.assertImageGolden(ref oblique, "cpu/transparency/transparency-mask-oblique")
+    assertGolden(ref mask, "cpu/transparency/transparency-mask")
+    assertGolden(ref oblique, "cpu/transparency/transparency-mask-oblique")
 
     // Absorption of the volumes.
     for name in ["dye-dense", "dye-honey", "dye-ocean"]
@@ -39,6 +39,6 @@ using Core, Core.Math
         var image = expect renderFixture(gpu, ref renderer, target, Format.toString("%.glb", name), settings)
         var clear = expect renderFixture(gpu, ref renderer, target, Format.toString("%.glb", name), settings, edit: .NoAbsorption)
         Swag.require(not sameBytes(image, clear), name)
-        Pixel.Testing.assertImageGolden(ref image, Format.toString("cpu/transparency/%", name))
+        assertGolden(ref image, Format.toString("cpu/transparency/%", name))
     }
 }

@@ -60,3 +60,25 @@ func sameBytes(a, b: Pixel.Image)->bool
 {
     return a.pixels.count == b.pixels.count and Memory.compare(a.pixels.storage(), b.pixels.storage(), a.pixels.count) == 0
 }
+
+// Checks `image` against the golden `name`. Goldens are recorded and compared in Release only: in
+// the other configurations the bytes are compared with the stored PNG, as the CPU device gives the
+// same image in every configuration.
+func assertGolden(image: *Pixel.Image, name: string, loc = #callerlocation)
+{
+    #static if #cfg == "release"
+    {
+        Pixel.Testing.assertImageGolden(image, name, loc: loc)
+    }
+    else
+    {
+        let path     = Path.combine(Path.combine(testSourceRoot(loc), "goldens"), Format.toString("%.png", name))
+        let expected = catch Pixel.Image.load(path.toString())
+        {
+            Swag.check(false, "the golden cannot be read", loc)
+            return
+        }
+
+        Swag.require(sameBytes(deref image, expected), name, loc)
+    }
+}

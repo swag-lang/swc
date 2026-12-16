@@ -45,6 +45,6 @@ using Core, Core.Math
             Swag.require(not sameBytes(images[i], images[j]), Format.toString("% equals %", names[i], names[j]))
         }
 
-        Pixel.Testing.assertImageGolden(ref images[i], Format.toString("cpu/materials/%", names[i]))
+        assertGolden(ref images[i], Format.toString("cpu/materials/%", names[i]))
     }
 }

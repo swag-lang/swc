@@ -3,12 +3,14 @@
 using Core, Core.Math
 
 // How a renderer of the test draws: with the screen-space passes, through the mesh stages, or
-// through the visibility buffer.
+// through the visibility buffer, with its small triangles rasterized in compute when `software`
+// is set.
 struct Variant
 {
     screenSpace: bool
     meshShaders: bool
     visibility:  bool
+    software:    bool
 }
 
 // Returns a renderer of the uploaded `scene` that streams its meshes from the packs it cooks into
@@ -26,6 +28,7 @@ func clusterOcclusionRenderer(gpu: IDevice, scene: *const Scene, directory: stri
     result.settings.gpuOcclusion        = occlusion
     result.settings.meshShaders         = variant.meshShaders
     result.settings.visibilityBuffer    = variant.visibility
+    result.settings.softwareRaster      = variant.software
     if variant.screenSpace or variant.visibility
     {
         result.settings.samples = 1
@@ -112,7 +115,9 @@ func readCutDraws(gpu: IDevice, renderer: *Renderer)->CutDraws
 // so a large coarse cluster whose rectangle reaches past the other sheet's depth stays. Once the
 // sheet moves above the other, its clusters, hidden the frame before, are drawn by the second phase
 // of the frame that uncovers them, with the same pixels again. In the forward path, the
-// screen-space path, through the mesh stages and through the visibility buffer.
+// screen-space path, through the mesh stages and through the visibility buffer, drawn by the
+// hardware or with the clusters of both lists of its buckets rasterized in compute, where the
+// frames must also match those of the hardware buffer byte for byte.
 #[Swag.TestTag("integration.renderer.vulkan")]
 #test
 {
@@ -134,15 +139,19 @@ func readCutDraws(gpu: IDevice, renderer: *Renderer)->CutDraws
     let scene  = expect Scene.load(path.toString(), {deferMeshBuffers: true})
     let camera = OrbitCamera{target: {0, 0, 0}, distance: 1.5, sceneRadius: 2, pitch: Angle.fromDegrees(75)}
 
-    let variants: [4] Variant = [{false, false, false}, {true, false, false}, {false, true, false}, {false, false, true}]
+    let variants: [5] Variant = [{false, false, false, false}, {true, false, false, false}, {false, true, false, false}, {false, false, true, false}, {false, false, true, true}]
+    let features = gpu.features()
+    var hardware, hardwareMoved: Pixel.Image
     for variant in variants
     {
-        if (variant.meshShaders and not gpu.features().meshShaders) or (variant.visibility and not gpu.features().primitiveIds)
+        if (variant.meshShaders and not features.meshShaders) or
+           (variant.visibility and not features.primitiveIds) or
+           (variant.software and not (features.fragmentInt64Atomics and features.compute))
         {
             continue
         }
 
-        let label = Format.toString("screen space %, mesh shaders %, visibility buffer %", variant.screenSpace, variant.meshShaders, variant.visibility)
+        let label = Format.toString("screen space %, mesh shaders %, visibility buffer %, software raster %", variant.screenSpace, variant.meshShaders, variant.visibility, variant.software)
         var world: RenderWorld
         world.extract(ref scene)
         let under = world.add(0, Matrix4x4.createTranslation({0, -0.3, 0}))
@@ -170,6 +179,29 @@ func readCutDraws(gpu: IDevice, renderer: *Renderer)->CutDraws
         let uncovered  = readCutDraws(gpu, ref occluding)
         Swag.require(moved.pixels.toSlice() == movedExpected.pixels.toSlice(), Format.toString("%: the clusters the move uncovers are missing", label))
         Swag.require(uncovered.second > 0, Format.toString("%: the second phase draws none of the clusters the move uncovers", label))
+
+        // The software rasterization draws the buckets' clusters, and both frames match the
+        // hardware visibility buffer's.
+        if variant.visibility and not variant.software
+        {
+            hardware      = image
+            hardwareMoved = moved
+        }
+        else if variant.software
+        {
+            var computed = 0_u64
+            for bucket in occluding.viewState.gpuCulling.buckets where bucket.software and bucket.secondSoftware
+            {
+                computed += 1
+            }
+
+            Swag.require(computed > 0 and computed == occluding.viewState.gpuCulling.buckets.count, Format.toString("%: a list of a bucket keeps the hardware", label))
+            Swag.require(livePasses(ref occluding, "visibility raster") == 1, label)
+            Swag.require(livePasses(ref occluding, "visibility raster, second phase") == 1, label)
+            Swag.require(image.pixels.toSlice() == hardware.pixels.toSlice(), Format.toString("%: the frame differs from the hardware buffer's", label))
+            Swag.require(moved.pixels.toSlice() == hardwareMoved.pixels.toSlice(), Format.toString("%: the moved frame differs from the hardware buffer's", label))
+            Console.printf("cluster occlusion: %: % of % buckets rasterized in compute\n", label, computed, occluding.viewState.gpuCulling.buckets.count)
+        }
 
         Console.printf("cluster occlusion: %: % of % clusters in view drawn with the sheet hidden, % tested; after the move % of %, % of them by the second phase\n",
                        label, kept.drawn, all.drawn, kept.tested, uncovered.drawn, movedAll.drawn, uncovered.second)

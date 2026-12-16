@@ -182,7 +182,8 @@ struct CullBucket
     meshShading:     u32 = PipelineCache.Missing     // and in the opaque forward pass,
     meshBuffers:     [3] u32                         // with the storage entries of the chunk's vertices, indices and extras for the frame.
     entry:           u32     // First identifier of its instances, or of its clusters, among those the visibility buffer names past the CPU draws ([[VisibilityPass]]).
-    software:        bool    // Whether the software rasterization draws its first list instead of the visibility pass ([[VisibilityRaster]]).
+    software:        bool    // Whether the software rasterization draws its first list instead of the visibility pass ([[VisibilityRaster]]),
+    secondSoftware:  bool    // and its second list instead of the second phase of the visibility pass.
 }
 
 // The draws a frame culls on the GPU, as its passes record them ([[FrameDraws]]).
@@ -554,8 +555,8 @@ func recordCulledDraws(renderer: *const Renderer, buckets: [..] const CullBucket
             continue
         }
 
-        // The software rasterization draws the first list of a software bucket ([[VisibilityRaster]]).
-        if pass == .Visibility and not second and bucket.software
+        // The software rasterization draws the lists of a software bucket ([[VisibilityRaster]]).
+        if pass == .Visibility and (second ? bucket.secondSoftware : bucket.software)
         {
             continue
         }

@@ -1972,17 +1972,19 @@ impl TextClip
         const ReferenceSize = 64_u32
         const GlyphLimit    = 4096_u64
         const SegmentLimit  = 65536_u64
-        if resource.usesVerticalText() or
-           item.textCodes.isEmpty() or
+        let vertical = resource.usesVerticalText()
+        if item.textCodes.isEmpty() or
            item.textCodes.count > GlyphLimit - .glyphs or
-           item.textCodes.count != item.textAdvances.count
+           item.textCodes.count != item.textAdvances.count or
+           (vertical and item.verticalOffsets.toSlice().count != item.textCodes.count)
         {
             return false
         }
 
+        // A substitute face has no vertical placement, so such a run stays unresolved.
         if resource.programBytes().count == 0
         {
-            return try .appendSubstitute(resource, item)
+            return vertical ? false : try .appendSubstitute(resource, item)
         }
 
         let face  = try TypeFace.create(resource.programKey(), resource.programBytes())
@@ -1997,8 +1999,16 @@ impl TextClip
                 return false
             }
 
-            let shape  = try face.buildGlyphOutline(glyph.index, ReferenceSize)
+            let shape = try face.buildGlyphOutline(glyph.index, ReferenceSize)
+
+            // A vertical run states the origin of each glyph, with the baseline one em below the top.
             var placed = Transform2{scale, 0, 0, scale, position, item.fontSize}
+            if vertical
+            {
+                let origin = item.verticalOffsets.toSlice()[index]
+                placed = {scale, 0, 0, scale, origin.x, item.fontSize + origin.y}
+            }
+
             placed.multiply(item.transform)
             for contour in shape.outline.toSlice()
             {
@@ -2162,8 +2172,7 @@ private func appendText(parser: *PdfParser, page: *Page, resourcesId: u32, state
         item.textClips          = renderMode >= 4
         item.hasFill            = renderMode == 0 or renderMode == 2 or renderMode == 4 or renderMode == 6
         item.hasStroke          = renderMode == 1 or renderMode == 2 or renderMode == 5 or renderMode == 6
-        item.textStrokeFallback = item.textClips or
-                                  (item.hasStroke and (vertical or not font or not font.hasStandard))
+        item.textStrokeFallback = item.hasStroke and (vertical or not font or not font.hasStandard)
         item.fontSize    = state.fontSize
         item.fillColor   = dimmed(state.fillColor, state.fillAlpha)
         item.strokeColor = dimmed(state.strokeColor, state.strokeAlpha)
@@ -2182,7 +2191,7 @@ private func appendText(parser: *PdfParser, page: *Page, resourcesId: u32, state
         if clippingRun and not textClip.incomplete
         {
             var complete: bool
-            if renderMode == 7 and font
+            if font
             {
                 catch { complete = try textClip.append(font, ref item) }
             }

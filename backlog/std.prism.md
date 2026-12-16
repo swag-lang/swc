@@ -554,7 +554,10 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   ask for their classic level within the error too. The `clusters-gpu` run then exceeds 1.05 px
   in 4 frames, the approach as on the classic path, against 12; it reads 97.0 MB against
   103.8 MB (orbit 28.7 against 43.4 MB) and holds at most 101.7 MB against 79.7 MB. The jump
-  still draws the coarse board for 3 frames and settles in 6 frames against 4.
+  still draws the coarse board for 3 frames and settles in 6 frames against 4. The same demand on
+  the CPU cluster path (tried on 0523b0cf, not kept) removed the pull-back classic frames (7 to 4
+  classic frames above 1.05 px) but raised the most resident geometry from 74.4 to 95.2 MB and
+  made the close view of the waves read its classic finest level beside its clusters.
 - Evidence (same report, 86 instances, plain upload): `gpuCulling` with and without
   `gpuOcclusion` draws images identical to the CPU path on all 48 frames, but records more draws
   (375.5 and 335.5 against 260 at the median). The second occlusion phase adds 28 instances over

@@ -5,10 +5,12 @@ using Core, Core.Math
 // Returns a renderer of the uploaded `scene` that streams its meshes from the packs it cooks into
 // `directory`, cuts the clusters of the camera and of the shadow casters on the GPU when
 // `gpuCulling` is set, on the CPU otherwise, with shadows, without the screen-space passes or the
-// environment's light, with a linear output.
-func shadowClusterRenderer(gpu: IDevice, scene: *const Scene, directory: string, gpuCulling: bool)->Renderer
+// environment's light, with a linear output, and the clusters drawn through the mesh stages
+// when `meshShaders` is set.
+func shadowClusterRenderer(gpu: IDevice, scene: *const Scene, directory: string, gpuCulling: bool, meshShaders = false)->Renderer
 {
     var result = expect Renderer.create(gpu, {cook: {directory: directory, racyWindow: 0}})
+    result.settings.meshShaders          = meshShaders
     result.settings.toneMapper           = .Clamp
     result.settings.screenSpace.enabled  = false
     result.settings.solarSky.enabled     = false
@@ -176,4 +178,81 @@ func cpuCasters(renderer: *const Renderer)->u64
     Swag.require(shaded > 0, "the shadows change no pixel: the test shows nothing")
     Console.printf("cluster shadows: % shadow buckets, % clusters drawn by the GPU's cut in the shadow views, % CPU casters against % on the CPU, % pixels shadowed, % moved by the casters' distances, the same pixels as the CPU's cut\n",
                    buckets, casters, cpuCasters(ref onGpu), cpuCasters(ref cpu), shaded, moved)
+}
+
+// The casters' clusters the GPU cuts for the shadow views, drawn through the task and mesh stages
+// from the cut's mesh task arguments, moved away from the light by the distance the cut wrote for
+// each, give the same pixels as their indexed indirect draws.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    let gpu: IDevice = device
+    if not gpu.features().indirectCount or not gpu.features().meshShaders
+    {
+        Console.printf("cluster shadows through the mesh stages: no mesh shaders or indirect counts, nothing to compare\n")
+        return
+    }
+
+    let target = expect gpu.createTarget({width: 96, height: 96})
+    defer gpu.destroyTarget(target)
+    var files     = documentFiles()
+    let directory = cookDirectory()
+    defer catch Directory.delete(directory, true)
+    let path  = writeWavesDocument(ref files, 144, 0.06)
+    let scene = expect Scene.load(path.toString(), {deferMeshBuffers: true})
+    var world: RenderWorld
+    world.extract(ref scene)
+    discard world.addLight({kind: .Directional, intensity: 2}, Matrix4x4.createLookAt({0, 0, 0}, {0.4, -1, 0.2}, {0, 1, 0}).inverted())
+    var camera: OrbitCamera
+    camera.distance    = 1.5
+    camera.sceneRadius = 2
+    camera.orbit(Angle.fromDegrees(20), Angle.fromDegrees(60))
+
+    let cuts     = func(renderer: *Renderer)->bool => renderer.viewState.gpuCulling.shadowBuckets.count > 0
+    var indexed  = shadowClusterRenderer(gpu, ref scene, directory.toString(), true)
+    let expected = drawSettledShadows(gpu, ref indexed, ref world, camera, target, cuts)
+    var meshed   = shadowClusterRenderer(gpu, ref scene, directory.toString(), true, true)
+    let image    = drawSettledShadows(gpu, ref meshed, ref world, camera, target, cuts)
+
+    let culling = ref meshed.viewState.gpuCulling
+    Swag.require(culling.shadowBuckets.count > 0, "the GPU cuts no shadow caster")
+    for bucket in culling.shadowBuckets
+    {
+        Swag.require(bucket.meshPipeline != PipelineCache.Missing, "a bucket of the casters does not take the mesh stages")
+    }
+
+    for bucket in indexed.viewState.gpuCulling.shadowBuckets
+    {
+        Swag.require(bucket.meshPipeline == PipelineCache.Missing, "a bucket of the casters takes the mesh stages without mesh shaders")
+    }
+
+    let buckets = culling.shadowBuckets.count
+    let casters = shadowClusterDraws(gpu, ref meshed)
+    Swag.require(casters > 0, "the GPU's cut draws no cluster in the shadow views")
+    Swag.require(image.pixels.toSlice() == expected.pixels.toSlice(), "the casters drawn through the mesh stages shadow other pixels than their indexed draws")
+
+    // The casters' distances from the light move pixels through the mesh stages too.
+    meshed.casterOffsets = false
+    for 2
+    {
+        expect meshed.render(ref world, camera, target, {0, 0, 0, 1})
+    }
+
+    let unmoved = expect gpu.readTarget(target)
+    var moved   = 0_u32
+    for y in 96
+    {
+        for x in 96
+        {
+            if image.pixelColor(x, y).argb != unmoved.pixelColor(x, y).argb
+            {
+                moved += 1
+            }
+        }
+    }
+
+    Swag.require(moved > 0, "the casters' distances from the light change no pixel through the mesh stages")
+    Console.printf("cluster shadows through the mesh stages: % shadow buckets, % clusters, the same pixels as the indexed draws, % moved by the casters' distances\n", buckets, casters, moved)
 }

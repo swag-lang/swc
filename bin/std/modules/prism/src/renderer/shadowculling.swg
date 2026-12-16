@@ -328,6 +328,8 @@ impl Renderer
 // pipelines: each cluster is one draw from the bucket's chunk of the page pool, whose first
 // instance is its place in the bucket's slots, after which the bucket holds the distance each
 // caster moves away from the light ([[ShadowClusterBucket]]), read when the renderer moves casters.
+// A bucket with a mesh pipeline draws through the task and mesh stages instead, one task
+// workgroup per 32 of its draws, as [[recordCutClusters]] draws the camera's.
 func recordShadowClusterDraws(renderer: *const Renderer, cut: CulledDraws, buckets: [..] const ShadowClusterBucket, commands: *CommandList, frameRecord: u32)
 {
     let pipelines = renderer.activeView.isValid() ? ref renderer.viewState.shadowPipelines : ref renderer.pipelines
@@ -339,13 +341,44 @@ func recordShadowClusterDraws(renderer: *const Renderer, cut: CulledDraws, bucke
     constants.casterOffset = 0
     for bucket in buckets
     {
+        let gpu = ref renderer.primitives[bucket.primitive]
+        if renderer.casterOffsets
+        {
+            constants.casterOffset = -cast(f32, bucket.capacity)
+        }
+
+        // Through the mesh stages, the task stage reads the count and arguments of the bucket's
+        // draws, and the mesh stage the distance of each caster after its slot.
+        if bucket.meshPipeline != PipelineCache.Missing
+        {
+            commands.setPipeline(renderer.meshPipelines.handle(bucket.meshPipeline))
+            pipeline = Swag.U32.Max
+            var push = MeshForwardConstants{forward: constants}
+            push.forward.materialIndex = gpu.material
+            push.forward.drawIndex     = bucket.position
+            push.forward.drawSlots     = 0
+            push.clusters              = [cut.entry, bucket.arguments, bucket.capacity, bucket.count]
+            push.cut                   = [bucket.meshBuffers[0], bucket.meshBuffers[1], bucket.meshBuffers[2], gpu.extraStride / cast(u32, #sizeof(f32))]
+            commands.setPushConstants(push)
+            let record = cast(u64, bucket.meshRecord) * #sizeof(u32)
+            if renderer.device.features().indirectCount
+            {
+                commands.drawMeshTasksIndirectCount(cut.buffer, record, cut.buffer, cast(u64, bucket.count) * #sizeof(u32), 1)
+            }
+            else
+            {
+                commands.drawMeshTasksIndirect(cut.buffer, record, 1)
+            }
+
+            continue
+        }
+
         if bucket.pipeline != pipeline
         {
             commands.setPipeline(pipelines.handle(bucket.pipeline))
             pipeline = bucket.pipeline
         }
 
-        let gpu   = ref renderer.primitives[bucket.primitive]
         let pages = ref renderer.clusterPages.chunks[bucket.chunk]
         commands.setVertexBuffer(0, pages.vertices, cast(u32, #sizeof(Vertex)))
         if pages.extras.isValid()
@@ -356,11 +389,6 @@ func recordShadowClusterDraws(renderer: *const Renderer, cut: CulledDraws, bucke
         commands.setIndexBuffer(pages.indices, .U32)
         constants.drawIndex     = bucket.position
         constants.materialIndex = gpu.material
-        if renderer.casterOffsets
-        {
-            constants.casterOffset = -cast(f32, bucket.capacity)
-        }
-
         commands.setPushConstants(constants)
         commands.drawIndexedIndirectCount(cut.buffer, cast(u64, bucket.arguments) * #sizeof(u32), cut.buffer, cast(u64, bucket.count) * #sizeof(u32), bucket.capacity)
     }

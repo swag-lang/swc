@@ -192,11 +192,24 @@ impl Renderer
 
     // Returns the index in `meshPipelines` of the mesh permutation of pipeline `index` of
     // `pipelines`, compiling it on first use.
-    mtd meshPipelineFor(index: u32)->u32 fail
+    mtd meshPipelineFor(index: u32)->u32 fail => try .meshPipelineOfKey(.pipelines.key(index))
+
+    // Returns the index in `meshPipelines` of the mesh permutation of the pipeline of `key`,
+    // compiling it on first use.
+    mtd meshPipelineOfKey(key: ShaderKey)->u32 fail
     {
-        let key   = .pipelines.key(index)
         let found = .meshPipelines.find(key)
         return found != PipelineCache.Missing ? found : .meshPipelines.add(key, try .compile(key, mesh: true))
+    }
+
+    // Reports whether the casters of the shadow views that the GPU cuts take the mesh stages: on a
+    // device with mesh shaders, with [[Prism.RenderSettings.meshShaders]]. Each caster of the cut
+    // draws through them in every frame where it does, so its depth never mixes the two stages.
+    mtd const meshShadowClustersFor(settings: *const RenderSettings)->bool
+    {
+        return settings.meshShaders and
+               .device.features().meshShaders and
+               .device.features().storageBuffers
     }
 
     // Writes the record of every cluster draw of the frame's opaque draws into the table of frame

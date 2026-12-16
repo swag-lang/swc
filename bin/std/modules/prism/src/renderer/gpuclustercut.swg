@@ -824,6 +824,9 @@ struct ShadowClusterBucket
     arguments: u32     // Word of their indexed arguments.
     count:     u32     // Word of the count of its draws,
     capacity:  u32     // and the most draws it holds.
+    meshRecord:   u32 = 0     // Word of the arguments of its mesh task draw.
+    meshPipeline: u32 = PipelineCache.Missing     // In `Renderer.meshPipelines`, when its clusters draw through the mesh stages,
+    meshBuffers:  [3] u32     // with the storage entries of the chunk's vertices, indices and extras for the frame.
 }
 
 // The pass that cuts the hierarchies of the frame on the GPU ([[GpuClusterCut]]), before the
@@ -1345,16 +1348,36 @@ impl Renderer
             next += 1
         }
 
+        // With mesh shaders, the casters' buckets draw through the task and mesh stages, which
+        // read the cut's draws as the camera's buckets do.
         culling.shadowBuckets.clear()
+        let shadowMeshes = .meshShadowClustersFor(ref .settings)
+        let shadowCache  = .activeView.isValid() ? ref .viewState.shadowPipelines : ref .pipelines
         for head, run in heads
         {
+            var meshPipeline = PipelineCache.Missing
+            if shadowMeshes
+            {
+                meshPipeline = try .meshPipelineOfKey(shadowCache.key(head.pipeline))
+            }
+
             for chunk in chunks
             {
                 let bucket = buckets[shadowFirst + cast(u64, run) * chunks + chunk]
                 if bucket.capacity
                 {
+                    var meshBuffers: [3] u32
+                    if meshPipeline != PipelineCache.Missing
+                    {
+                        let pages = ref .clusterPages.chunks[chunk]
+                        meshBuffers = [try .meshClusters.pageEntry(.device, slot, pages.vertices),
+                                       try .meshClusters.pageEntry(.device, slot, pages.indices),
+                                       try .meshClusters.pageEntry(.device, slot, pages.extras)]
+                    }
+
                     culling.shadowBuckets.add({view: head.shadow, primitive: head.item.primitive, pipeline: head.pipeline, chunk: chunk,
-                                               position: bucket.slots, arguments: bucket.commands, count: bucket.count, capacity: bucket.capacity})
+                                               position: bucket.slots, arguments: bucket.commands, count: bucket.count, capacity: bucket.capacity,
+                                               meshRecord: bucket.meshRecord, meshPipeline: meshPipeline, meshBuffers: meshBuffers})
                 }
             }
         }

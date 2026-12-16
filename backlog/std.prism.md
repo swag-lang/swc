@@ -472,10 +472,26 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   stayed on the CPU was not looked into). Shadows change 408 pixels of the frame against the same
   renderer without shadows, and turning the casters' distances off changes 2,494, so the
   distances the cut writes reach the image.
+- Outcome: with `meshShaders` on a device with mesh shaders, the shadow cluster buckets of the GPU
+  cut draw through the task and mesh stages: each takes the mesh permutation of its shadow
+  pipeline and one `drawMeshTasksIndirectCount` from the cut's mesh task arguments, as the
+  camera's buckets do, whether or not the camera's clusters take the mesh stages (screen-space
+  and visibility-buffer frames are not excluded, but only forward frames were tested). The mesh stage reads each caster's
+  distance from the light after its instance slot when the pushed caster offset is negative, and
+  moves the caster as `forward.vert` does. Measured on lavapipe with the validation layer
+  (`clustershadows.swg`, the scene of the indexed shadow test): the frame equals the indexed
+  shadow cluster draws byte for byte, settled, with 60 caster clusters in 4 shadow buckets, all
+  taking the mesh stages; turning the casters' distances off changes 2,494 pixels through the mesh
+  stages as through the indexed draws. Measured on lavapipe (load about 5), the same scene at
+  640x480 with camera and casters cut on the GPU, mean of 40 frames, twice: the shadow passes
+  took 11.2 and 13.5 ms indexed against 14.9 and 17.5 ms through the mesh stages (GPU 66.5 and
+  76.2 against 88.2 and 93.2 ms, the camera's clusters also taking the mesh stages in the second
+  case); 13 recorded draws a frame either way. Lavapipe runs the task and mesh stages on the CPU,
+  so these say nothing about GPU hardware.
 - Next: mesh shaders. The task stage reads no depth pyramid itself; the cut's two phases occlude
   clusters before it. The cooked clusters carry no normal cone, so there is no backface cone test.
-  Frames with screen-space lighting or a visibility buffer, deformed and crossfading draws, shadow
-  views and the G-buffer pass keep indexed draws. Measure on hardware with more clusters in view;
+  Frames with screen-space lighting or a visibility buffer, deformed and crossfading draws, the
+  CPU's shadow casters and the G-buffer pass keep indexed draws. Measure on hardware with more clusters in view;
   the larger-view run on lavapipe did not settle within the test's time and was stopped.
 - Done when: a scene of at least 50 million triangles stays interactive in Scope on a mid-range
   GPU, and the CPU frame cost does not grow with object count.

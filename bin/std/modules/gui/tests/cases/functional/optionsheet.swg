@@ -40,8 +40,7 @@ func rowCenter(sheet: *OptionSheet.View, label: string)->Math.Point
     })
 }
 
-// A choice on a page of choices applies at once, shows its check, then goes back to a first
-// page that already shows the new value, with the focus on the setting it came from.
+// Several choices apply on the same page. Returning to the parent shows the last value.
 #test
 {
     var host: Testing.HeadlessHost
@@ -55,11 +54,12 @@ func rowCenter(sheet: *OptionSheet.View, label: string)->Math.Point
         Swag.require(sheet.activateRow("English"))
         Swag.require(model.track == 1)
         Swag.require(sheet.page.rows[1].checked)
-        Swag.require(sheet.depth() == 2)
-
         host.fireTimers()
-        Swag.require(sheet.depth() == 1)
-        Swag.require(sheet.levels.back().scroll == 0)
+        Swag.require(sheet.depth() == 2 and not sheet.isClosed())
+        Swag.require(sheet.activateRow("French"))
+        Swag.require(model.track == 0 and sheet.page.rows[0].checked)
+        Swag.require(sheet.activateRow("English"))
+        host.keyPress(.Left)
         host.finishAnimations()
         Swag.require(sheet.depth() == 1)
         Swag.require(sheet.page.rows[1].value == "English")
@@ -67,41 +67,35 @@ func rowCenter(sheet: *OptionSheet.View, label: string)->Math.Point
     })
 }
 
-// Staying keeps the page of choices open; closing ends the sheet after the check was shown.
+// A caller can request a return or a dismissal after the new check is shown.
 #test
 {
     var host: Testing.HeadlessHost
     host.setup(480, 520)
 
     var model: SheetModel
-    runSheet(ref host,
-             ref model,
-             func|host = ref host, model = ref model|(sheet)
-             {
-                 Swag.require(sheet.activateRow("Speed"))
-                 host.finishAnimations()
-                 Swag.require(sheet.activateRow("2x"))
-                 Swag.require(sheet.activateRow("0.5x"))
-                 host.fireTimers()
-                 Swag.require(model.rate == 0.5)
-                 Swag.require(sheet.depth() == 2)
-                 Swag.require(sheet.page.rows[0].checked and not sheet.page.rows[3].checked)
-             },
-             afterChoice: .Stay)
+    runSheet(ref host, ref model, func|host = ref host, model = ref model|(sheet)
+    {
+        sheet.afterChoice = .Back
+        Swag.require(sheet.activateRow("Speed"))
+        host.finishAnimations()
+        Swag.require(sheet.activateRow("2x"))
+        host.fireTimers()
+        Swag.require(model.rate == 2)
+        Swag.require(sheet.depth() == 1 and not sheet.isClosed())
+    })
 
-    runSheet(ref host,
-             ref model,
-             func|host = ref host, model = ref model|(sheet)
-             {
-                 Swag.require(sheet.activateRow("Speed"))
-                 host.finishAnimations()
-                 Swag.require(sheet.activateRow("1.5x"))
-                 Swag.require(not sheet.isClosed())
-                 host.fireTimers()
-                 Swag.require(sheet.isClosed())
-                 Swag.require(model.rate == 1.5)
-             },
-             afterChoice: .Close)
+    runSheet(ref host, ref model, func|host = ref host, model = ref model|(sheet)
+    {
+        sheet.afterChoice = .Close
+        Swag.require(sheet.activateRow("Speed"))
+        host.finishAnimations()
+        Swag.require(sheet.activateRow("1.5x"))
+        Swag.require(not sheet.isClosed())
+        host.fireTimers()
+        Swag.require(sheet.isClosed())
+        Swag.require(model.rate == 1.5)
+    })
 }
 
 // A page that mixes choices with other rows stays open after a choice, whatever the policy.
@@ -111,19 +105,17 @@ func rowCenter(sheet: *OptionSheet.View, label: string)->Math.Point
     host.setup(480, 520)
 
     var model: SheetModel
-    runSheet(ref host,
-             ref model,
-             func|host = ref host, model = ref model|(sheet)
-             {
-                 Swag.require(sheet.activateRow("Subtitles"))
-                 host.finishAnimations()
-                 Swag.require(not sheet.page.isChoiceList())
-                 Swag.require(sheet.activateRow("French"))
-                 Swag.require(sheet.pendingTimer == null)
-                 Swag.require(model.subtitle == 1)
-                 Swag.require(sheet.depth() == 2)
-             },
-             afterChoice: .Close)
+    runSheet(ref host, ref model, func|host = ref host, model = ref model|(sheet)
+    {
+        sheet.afterChoice = .Close
+        Swag.require(sheet.activateRow("Subtitles"))
+        host.finishAnimations()
+        Swag.require(not sheet.page.isChoiceList())
+        Swag.require(sheet.activateRow("French"))
+        Swag.require(sheet.pendingTimer == null)
+        Swag.require(model.subtitle == 1)
+        Swag.require(sheet.depth() == 2)
+    })
 }
 
 // The keyboard walks the rows and the header around the page, opens a link with Right and
@@ -308,9 +300,8 @@ func rowCenter(sheet: *OptionSheet.View, label: string)->Math.Point
         host.click(rowCenter(sheet, "Large"))
         Swag.require(model.size == 2)
         host.fireTimers()
-        host.finishAnimations()
-        Swag.require(sheet.page.title == "Subtitles")
-        Swag.require(sheet.page.rows[sheet.findRow("Text size")].value == "Large")
+        Swag.require(sheet.depth() == 3 and sheet.page.title == "Text size")
+        Swag.require(sheet.page.rows[sheet.findRow("Large")].checked)
 
         host.click(host.surface.wnd.localToSurface(Math.Point{20, 20}))
         Swag.require(sheet.isClosed())

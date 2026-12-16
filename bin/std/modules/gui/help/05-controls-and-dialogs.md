@@ -55,10 +55,11 @@ This API builds the layout in code. Drag interaction, floating panes, and layout
 are separate capabilities.
 
 An option sheet replaces a row of drop-down buttons. Its first page names each
-setting with the value in force, and a row slides the page of its choices in;
-the header, Left, Backspace or Escape slide back. Pages are described by
-builder callbacks that read the current state, so a value the reader changed is
-already right on the page they return to:
+setting with the value in force. A row slides in the page of its choices.
+Each choice applies immediately and keeps the page open, so the reader can try
+several values. The header, Left, Backspace or Escape go back a page. An outside
+press dismisses the sheet. Page builders read the current state, so the parent
+page shows the new value when the reader returns:
 
 ```swag
 let sheet = OptionSheet.View.create(button, func|player|(page)

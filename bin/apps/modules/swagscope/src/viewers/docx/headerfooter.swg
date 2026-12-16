@@ -34,6 +34,7 @@ struct HeaderFooterReader
     flattenTables:         bool     // Reads the paragraphs of table cells in order, as a text box needs, instead of flagging a table.
     tableIndent:           s32      // Twips of the `w:tblInd` of the table being flattened.
     cellsInRow:            u32
+    defaultTabStop:        s32 = 709     // The distance between the default tab stops past the ruler, in twips.
     limited:               bool
 }
 
@@ -171,7 +172,7 @@ impl HeaderFooterReader
         }
         else if hasTabs
         {
-            css += "display:flex;justify-content:space-between;"
+            css += .paragraphFormat.tabRuler(.defaultTabStop)
         }
 
         if not css.isEmpty()
@@ -188,35 +189,9 @@ impl HeaderFooterReader
         }
         else if hasTabs
         {
-            let content        = .paragraph.toString()
-            var tabbed: String = "<span>"
-            var offset         = 0_u64
-            while offset < content.count
-            {
-                let found = Utf8.indexOf(content[offset to], HeaderTabMarker)
-                if found == Swag.U64.Max
-                {
-                    tabbed += content[offset to]
-                    tabbed += "</span>"
-                    break
-                }
-
-                let at = offset + found
-                if at > offset
-                {
-                    tabbed += content[offset until at]
-                }
-
-                tabbed += "</span><span>"
-                offset = at + HeaderTabMarker.count
-                if offset == content.count
-                {
-                    tabbed += "</span>"
-                    break
-                }
-            }
-
-            .html += tabbed
+            // The ruler of the paragraph places each tab character.
+            .paragraph.replace(HeaderTabMarker, "\t")
+            .html += .paragraph
         }
         else
         {

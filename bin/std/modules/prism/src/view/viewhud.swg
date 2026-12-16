@@ -31,6 +31,7 @@ impl View
         {
             Sync.scopedLock(ref .activity.mutex)
             .activity.logs = hud.visible and hud.log
+            .activity.showCooks()
         }
 
         .hud.setStyle(hud.style.scaled(hud.scale))
@@ -253,28 +254,17 @@ public struct ViewCookCount
 // Key of the log group of the work that prepares the scene.
 internal const PrepareGroup = "prepare"
 
-// Milliseconds within which a group that opens again continues the one that closed, with its
-// counts: work that pauses between two requests still reads as one preparation.
-internal const PrepareContinuation = 2000_u64
-
-// Milliseconds the summary of a preparation without failure stays in the log.
-internal const PrepareSummaryLifetime = 4000_u64
-
 // The log group of the work that prepares the scene, while it lasts.
 internal struct ViewPrepareGroup
 {
-    open:       bool
-    closedAt:   u64     // Monotonic milliseconds when it last closed, or zero.
-    presented:  bool    // A rendered frame can show the summaries.
-    base:       [ViewCookKinds] ViewCookCount     // Counts when its work began.
-    last:       [ViewCookKinds] ViewCookCount     // Counts when it last closed.
-    pipeline:   String
-    pipelineMs: u64
+    open: bool
+    base: [ViewCookKinds] ViewCookCount     // Counts when each row began.
+    last: [ViewCookKinds] ViewCookCount     // Counts when the log last updated.
 }
 
 internal impl ViewPrepareGroup
 {
-    // Forgets the work of the previous scene, and closes the group without a summary.
+    // Clears the previous scene's work and warnings.
     mtd reset(hud: maybe *DebugDraw.Hud)
     {
         if hud
@@ -290,115 +280,70 @@ internal impl ViewPrepareGroup
             }
         }
 
-        .open       = false
-        .closedAt   = 0
-        .presented  = false
-        .pipeline.clear()
-        .pipelineMs = 0
+        .open = false
         for index in .base.count
         {
             .base[index] = {}
             .last[index] = {}
         }
     }
-
-    // Leaves a completed line per kind so a cook that ends within one frame remains visible.
-    mtd summarize(hud: *DebugDraw.Hud, counts: [..] const ViewCookCount, fromStart = false)
-    {
-        for kind in ViewCook
-        {
-            let index  = cast(u32, kind)
-            let count  = ref counts[index]
-            let base   = ref .base[index]
-            let done   = fromStart ? count.cooked : count.cooked - Math.min(count.cooked, base.cooked)
-            let failed = fromStart ? count.failed : count.failed - Math.min(count.failed, base.failed)
-            if not done and not failed
-            {
-                continue
-            }
-
-            var label = cookName(kind)
-            var elapsed: String
-            if kind == .Pipelines and done + failed == 1 and not .pipeline.isEmpty()
-            {
-                label   = .pipeline.toString()
-                elapsed = Format.toString("  %{f1} s", cast(f32, .pipelineMs) / 1000)
-            }
-
-            let status = failed ? Format.toString("% ready, % failed", done, failed) : Format.toString("% ready", done)
-            let runs: [2] DebugDraw.HudRun = [{status, .Bold}, {elapsed}]
-            let icon = failed ? DebugDraw.HudIcon.Warning : DebugDraw.HudIcon.Ready
-            let lifetime = failed or not .presented ? DebugDraw.Hud.Forever : PrepareSummaryLifetime
-            let message = DebugDraw.HudMessage{category: label, runs: runs, icon: icon, dismissible: failed != 0}
-            hud.set(.BottomRight, cookKey(kind), message, lifetime)
-        }
-    }
 }
 
-// Shows the work since the group began: opens it at the first work, updates one row per kind of
-// work, and closes it with a summary once nothing is queued or in progress.
-internal func logViewCooks(hud: *DebugDraw.Hud, group: *ViewPrepareGroup, cooks: [..] const ViewCookCount, activePipeline: string)
+// Shows each kind while it has queued or active work. Failures leave a dismissible warning.
+internal func logViewCooks(hud: *DebugDraw.Hud, group: *ViewPrepareGroup, cooks: [..] const ViewCookCount, activePipeline, failedPipeline: string)
 {
-    let now = Time.monotonicMilliseconds()
-    if not group.open
+    var busy = false
+    for count in cooks where count.queued or count.cooking
     {
-        var started = false
-        for count, kind in cooks
-        {
-            let last = ref group.last[kind]
-            started = started or
-                      count.queued + count.cooking > 0 or
-                      count.cooked > last.cooked or
-                      count.failed > last.failed
-        }
+        busy = true
+        break
+    }
 
-        if not started
-        {
-            return
-        }
-
-        if not group.closedAt or now - group.closedAt > PrepareContinuation
-        {
-            group.base = group.last
-        }
-
-        group.open = true
+    if busy and not group.open
+    {
         hud.openGroup(PrepareGroup, "Preparation")
     }
+    else if not busy and group.open
+    {
+        hud.removeGroup(PrepareGroup)
+    }
 
-    var busy = false
+    group.open = busy
     for kind in ViewCook
     {
-        let index    = cast(u32, kind)
-        let count    = ref cooks[index]
-        let base     = ref group.base[index]
-        var progress = DebugDraw.HudProgress{done: count.cooked - Math.min(count.cooked, base.cooked),
-                                             failed: count.failed - Math.min(count.failed, base.failed),
-                                             active: count.cooking}
-        progress.total = progress.done + progress.failed + progress.active + count.queued
-        busy           = busy or count.queued + count.cooking > 0
-        if progress.total
+        let index   = cast(u32, kind)
+        let count   = ref cooks[index]
+        let last    = ref group.last[index]
+        let base    = ref group.base[index]
+        let key     = cookKey(kind)
+        if count.queued or count.cooking
         {
-            let label = kind == .Pipelines and activePipeline.count ? activePipeline : cookName(kind)
-            hud.setProgress(PrepareGroup, cookKey(kind), label, progress)
+            if not last.queued and not last.cooking
+            {
+                deref base = deref last
+            }
+
+            let label    = kind == .Pipelines and activePipeline.count ? activePipeline : cookName(kind)
+            let done     = count.cooked - Math.min(count.cooked, base.cooked)
+            let failed   = count.failed - Math.min(count.failed, base.failed)
+            let progress = DebugDraw.HudProgress{done: done, active: count.cooking, failed: failed,
+                                                 total: done + failed + count.cooking + count.queued}
+            hud.setProgress(PrepareGroup, key, label, progress)
         }
-    }
+        else if busy and (last.queued or last.cooking)
+        {
+            hud.removeProgress(PrepareGroup, key)
+        }
 
-    if busy
-    {
-        return
-    }
+        if count.failed > last.failed
+        {
+            let label = kind == .Pipelines and failedPipeline.count ? failedPipeline : cookName(kind)
+            let runs: [1] DebugDraw.HudRun = [{Format.toString("% failed", count.failed - last.failed), .Bold}]
+            hud.set(.BottomRight, key, DebugDraw.HudMessage{category: label, runs: runs, icon: .Warning, dismissible: true}, DebugDraw.Hud.Forever)
+        }
 
-    // The group leaves a summary: a passing one when all went well, one to close otherwise.
-    group.open     = false
-    group.closedAt = now
-    for count, index in cooks
-    {
-        group.last[index] = count
+        deref last = deref count
     }
-
-    hud.removeGroup(PrepareGroup)
-    group.summarize(hud, group.last)
 }
 
 // Key of the row of a preparation group that counts the cooking of `kind`.

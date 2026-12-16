@@ -13,7 +13,7 @@ using Core, Viewers
     let first = notes.lookup("1")
     let later = notes.lookup("2")
     Swag.require(first.found and not first.limited)
-    Swag.require(first.html == "<p style=\"margin:0 0 2pt;\">First &amp; foremost&emsp;note</p><p style=\"margin:0 0 2pt;\">Second paragraph<br>continued</p>")
+    Swag.require(first.html == "<p style=\"margin:0 0 2pt;tab-size:35.45pt;-swc-tab-origin:0.00pt;\">First &amp; foremost\tnote</p><p style=\"margin:0 0 2pt;\">Second paragraph<br>continued</p>")
     Swag.require(later.found and later.html == "<p style=\"margin:0 0 2pt;\">Later note</p>")
     Swag.require(not notes.lookup("3").found)
 }
@@ -125,7 +125,7 @@ using Core, Viewers
     Swag.require(Utf8.contains(document.html, "Opening <sup id=\"docx-footnote-ref-1\"><a href=\"#docx-footnote-2\">1</a></sup> middle <sup id=\"docx-footnote-ref-2\"><a href=\"#docx-footnote-1\">2</a></sup> ending <sup id=\"docx-footnote-ref-3\"><a href=\"#docx-footnote-2\">1</a></sup>again."))
     Swag.require(Utf8.contains(document.html, "<div class=\"docx-page-body\" style=\"width:100%;box-sizing:border-box;flex:1 0 auto;\"><p>Opening"), document.html)
     Swag.require(Utf8.contains(document.html, "<aside class=\"docx-footnotes\"><hr><div id=\"docx-footnote-2\"><p style=\"margin:0 0 2pt;\"><sup>1</sup>&nbsp;Second note appears first.<sup style=\"font-size:8pt;margin-left:4px;\"><a href=\"#docx-footnote-ref-1\" title=\"Return to reference 1\" aria-label=\"Return to reference 1\">&#8617;</a></sup><sup style=\"font-size:8pt;margin-left:4px;\"><a href=\"#docx-footnote-ref-3\" title=\"Return to reference 2\" aria-label=\"Return to reference 2\">&#8617;</a></sup></p></div>"), document.html)
-    Swag.require(Utf8.contains(document.html, "<div id=\"docx-footnote-1\"><p style=\"margin:0 0 2pt;\"><sup>2</sup>&nbsp;First &amp; safely &lt;escaped&gt;&emsp;text.</p><p style=\"margin:0 0 2pt;\">A second note paragraph.<sup style=\"font-size:8pt;margin-left:4px;\"><a href=\"#docx-footnote-ref-2\" title=\"Return to reference 1\" aria-label=\"Return to reference 1\">&#8617;</a></sup></p></div></aside></div>"), document.html)
+    Swag.require(Utf8.contains(document.html, "<div id=\"docx-footnote-1\"><p style=\"margin:0 0 2pt;tab-size:35.45pt;-swc-tab-origin:0.00pt;\"><sup>2</sup>&nbsp;First &amp; safely &lt;escaped&gt;\ttext.</p><p style=\"margin:0 0 2pt;\">A second note paragraph.<sup style=\"font-size:8pt;margin-left:4px;\"><a href=\"#docx-footnote-ref-2\" title=\"Return to reference 1\" aria-label=\"Return to reference 1\">&#8617;</a></sup></p></div></aside></div>"), document.html)
     Swag.require(not document.footnotesSimplified)
     Swag.require(not Utf8.contains(document.details(), "footnote placement or formatting simplified"))
 }

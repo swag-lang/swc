@@ -264,6 +264,23 @@ private impl Reader
                 .sheet.simplifiedStyles = .sheet.simplifiedStyles or itemLook.limited
                 if content or itemLook.fill != 0 or itemLook.hasBorder()
                 {
+                    var formatted = false
+                    if not .paragraphs and .cell.numeric and not .value.isEmpty()
+                    {
+                        // Calc recomputes the display text from the number style when no saved text exists.
+                        let code   = item.style < .styles.formats.count ? .styles.formats[item.style] : String{}
+                        let serial = spreadsheetSerial(.kind, .value)
+                        if not code.isEmpty() and not serial.isEmpty()
+                        {
+                            let shown = Xlsx.NumberFormat{code}.format(serial)
+                            if not shown.omitted
+                            {
+                                item.text = .sheet.storeCellString(shown.text)
+                                formatted = true
+                            }
+                        }
+                    }
+
                     let cost = item.text.count * 6 + item.formula.count + 80
                     if cost > 32 * 1024 * 1024 - .readingBytes - .sheet.readingBytes - .rowBytes
                     {
@@ -272,7 +289,7 @@ private impl Reader
 
                     .rowBytes += cost
                     .row.cells.add(item)
-                    if not .paragraphs and .cell.numeric and not .value.isEmpty()
+                    if not .paragraphs and .cell.numeric and not .value.isEmpty() and not formatted
                     {
                         .rowOmitted += 1
                     }

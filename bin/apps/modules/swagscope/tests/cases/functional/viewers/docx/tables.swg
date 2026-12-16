@@ -7,7 +7,7 @@ using Core, Gui, Viewers
 {
     let document = expect Docx.Document.load(scopeTestFixturePath("docx/table-span.docx"))
     Swag.require(document.tables == 1)
-    Swag.require(Utf8.contains(document.html, "<table><tr><td colspan=\"2\" style=\"width:288.00px;vertical-align:middle;\"><p>Spans two columns</p></td><td><p>Third column</p></td></tr>"), document.html)
+    Swag.require(Utf8.contains(document.html, "<table><tr><td colspan=\"2\" style=\"vertical-align:middle;width:286.00px;\"><p>Spans two columns</p></td><td><p>Third column</p></td></tr>"), document.html)
     Swag.require(Utf8.contains(document.html, "<tr><td><p>One</p></td><td><p>Two</p></td><td><p>Three</p></td></tr></table>"), document.html)
 }
 
@@ -83,10 +83,9 @@ using Core, Gui, Viewers
     let document = expect Docx.Document.load(path)
     let html     = document.html
     Swag.require(not document.stylesSimplified and not document.tableMergesSimplified, html)
-    Swag.require(Utf8.contains(html, "<table style=\"border-top:1.0000px solid;border-left:1.0000px solid #45B0E1;\">"), html)
-    Swag.require(Utf8.contains(html, "<td rowspan=\"2\" colspan=\"2\" style=\"width:96.00px;background-color:#DAE9F7;\">"), html)
-    Swag.require(Utf8.contains(html, "<td style=\"background-color:#CAEDFB;border-left:1.0000px solid #000000;\"><p><span style=\"font-weight:normal;font-style:normal;\">Inherited cell fill"), html)
-    Swag.require(Utf8.contains(html, "<td style=\"border-top:1.0000px solid #A1D8E7;\"><p><span style=\"font-weight:normal;font-style:normal;\">Explicit edge suppression"), html)
+    Swag.require(Utf8.contains(html, "<td rowspan=\"2\" colspan=\"2\" style=\"background-color:#DAE9F7;border-top:1.0000px solid;border-left:1.0000px solid #45B0E1;width:93.00px;\">"), html)
+    Swag.require(Utf8.contains(html, "<td style=\"background-color:#CAEDFB;border-top:1.0000px solid;border-left:1.0000px solid #000000;\"><p><span style=\"font-weight:normal;font-style:normal;\">Inherited cell fill"), html)
+    Swag.require(Utf8.contains(html, "<td style=\"border-top:1.0000px solid #A1D8E7;border-left:1.0000px solid #000000;\"><p><span style=\"font-weight:normal;font-style:normal;\">Explicit edge suppression"), html)
     Swag.require(Utf8.contains(html, "<table><tr><td><p><span style=\"font-weight:normal;font-style:normal;\">Separate plain table"), html)
 }
 
@@ -302,10 +301,10 @@ private func requireFill(html, label, fill: string)
 {
     let document = expect Docx.Document.load(scopeTestFixturePath("docx/table-row-heights.docx"))
     let html     = document.html
-    Swag.require(Utf8.contains(html, "<td style=\"min-height:53.53px;\">"), html)
-    Swag.require(Utf8.contains(html, "<td style=\"border-top:1.0000px solid;min-height:38.00px;\">"), html)
-    Swag.require(Utf8.contains(html, "<td style=\"border-top:1.0000px solid;min-height:18.00px;\">"), html)
-    Swag.require(Utf8.contains(html, "<td style=\"border-top:1.0000px solid;\">"), html)
+    Swag.require(Utf8.contains(html, "<td style=\"border-top:1.0000px solid;border-left:1.0000px solid;border-right:1.0000px solid;min-height:53.53px;\">"), html)
+    Swag.require(Utf8.contains(html, "<td style=\"border-top:1.0000px solid;border-left:1.0000px solid;border-right:1.0000px solid;min-height:38.00px;\">"), html)
+    Swag.require(Utf8.contains(html, "<td style=\"border-top:1.0000px solid;border-left:1.0000px solid;border-bottom:1.0000px solid;border-right:1.0000px solid;min-height:18.00px;\">"), html)
+    Swag.require(Utf8.contains(html, "<td style=\"border-top:1.0000px solid;border-left:1.0000px solid;border-right:1.0000px solid;\">"), html)
     Swag.require(not document.stylesSimplified)
 }
 
@@ -349,4 +348,84 @@ private func requireFill(html, label, fill: string)
         Swag.require(Utf8.contains(after, Format.toString("border-top:%;", pair.edge).toString()), Format.toString("% %", pair.after, after).toString())
         Swag.require(not Utf8.contains(cellTag(html, pair.before), "border-bottom"), pair.before)
     }
+}
+
+// A table is as wide as it says: its own width, else the columns Word saved for it. A cell's width is the
+// width of its column, so the painted borders and the cell padding come out of its content, and the last
+// column ends on the table's right edge. Percentage cells need a table with a width in pixels.
+#test
+{
+    let document = expect Docx.Document.load(scopeTestFixturePath("docx/table-widths.docx"))
+    let html     = document.html.toString()
+    Swag.require(document.tables == 8)
+    Swag.require(Utf8.contains(html, "<table style=\"width:624.00px;\">"), html)
+    Swag.require(Utf8.contains(html, "<table style=\"width:600.00px;max-width:100%;\">"), html)
+    Swag.require(Utf8.contains(html, "<table style=\"width:50.00%;\">"), html)
+    Swag.require(Utf8.contains(html, "<table style=\"width:400.00px;margin-left:48.00px;\">"), html)
+    Swag.require(Utf8.contains(html, "<table style=\"width:133.33px;max-width:100%;\">"), html)
+    Swag.require(Utf8.contains(html, "<table style=\"width:100.00%;\">"), html)
+    Swag.require(Utf8.contains(html, "<table style=\"width:266.67px;\">"), html)
+
+    // Each 3120-twip column is 208 pixels: padding of two and the borders leave the content.
+    Swag.require(Utf8.contains(cellTag(html, "W1A"), "width:204.67px;"), cellTag(html, "W1A"))
+    Swag.require(Utf8.contains(cellTag(html, "W1B"), "width:204.67px;"), cellTag(html, "W1B"))
+    Swag.require(Utf8.contains(cellTag(html, "W1C"), "width:203.33px;"), cellTag(html, "W1C"))
+    Swag.require(Utf8.contains(cellTag(html, "W2C"), "width:262.00px;"), cellTag(html, "W2C"))
+    Swag.require(Utf8.contains(cellTag(html, "W8A"), "width:196.67px;"), cellTag(html, "W8A"))
+
+    // The percentage cells of the 50 and 100 percent tables are not measured.
+    Swag.require(not Utf8.contains(cellTag(html, "W4A"), "width"), cellTag(html, "W4A"))
+    Swag.require(document.stylesSimplified)
+}
+
+// The outer edge of a table shows the border of the cell that touches it, else the table's; a double border beats
+// a single one of any width, which beats a dashed or a dotted one; an edge declared absent shows the table's
+// inside border that the cell before it inherits; and these styles are disclosed.
+#test
+{
+    let document = expect Docx.Document.load(scopeTestFixturePath("docx/table-border-precedence.docx"))
+    let html     = document.html.toString()
+    Swag.require(document.tables == 9)
+    Swag.require(document.stylesSimplified, html)
+
+    // E1: the cell's thin blue top and left replace the table's thick red edges; the bottom and right stay the table's.
+    let e1a = cellTag(html, "E1A")
+    Swag.require(Utf8.contains(e1a, "border-top:1.0000px solid #0000FF;border-left:1.0000px solid #0000FF;border-bottom:4.0000px solid #FF0000;"), e1a)
+    Swag.require(not Utf8.contains(e1a, "border-right"), e1a)
+    let e1b = cellTag(html, "E1B")
+    Swag.require(Utf8.contains(e1b, "border-top:4.0000px solid #FF0000;border-left:1.0000px solid #000000;border-bottom:4.0000px solid #FF0000;border-right:4.0000px solid #FF0000;"), e1b)
+
+    Swag.require(Utf8.contains(cellTag(html, "E2R"), "border-left:3.0000px double #FF0000;"), cellTag(html, "E2R"))
+    Swag.require(Utf8.contains(cellTag(html, "E3R"), "border-left:3.0000px double #FF0000;"), cellTag(html, "E3R"))
+    Swag.require(Utf8.contains(cellTag(html, "E4R"), "border-left:1.0000px solid #0000FF;"), cellTag(html, "E4R"))
+    Swag.require(Utf8.contains(cellTag(html, "E5R"), "border-left:1.0000px solid #0000FF;"), cellTag(html, "E5R"))
+    Swag.require(Utf8.contains(cellTag(html, "E6A"), "border-top:2.0000px dashed #FF0000;"), cellTag(html, "E6A"))
+    Swag.require(Utf8.contains(cellTag(html, "E6B"), "border-top:2.0000px dotted #FF0000;"), cellTag(html, "E6B"))
+
+    // E7 and E8: a nil outer edge hides the table's; a nil inner edge shows what the cell before inherits.
+    Swag.require(not Utf8.contains(cellTag(html, "E7L"), "border-left"), cellTag(html, "E7L"))
+    Swag.require(Utf8.contains(cellTag(html, "E7R"), "border-left:4.0000px solid #00AA00;"), cellTag(html, "E7R"))
+    Swag.require(Utf8.contains(cellTag(html, "E8R"), "border-left:4.0000px solid #00AA00;"), cellTag(html, "E8R"))
+    Swag.require(not Utf8.contains(cellTag(html, "E8R"), "border-right"), cellTag(html, "E8R"))
+
+    // E9: a cell before a vertically merged cell paints only an edge it declares, and the merged cell shows no
+    // inside border that nothing declares.
+    Swag.require(Utf8.contains(cellTag(html, "E9A2"), "border-right:2.0000px solid #FF0000;"), cellTag(html, "E9A2"))
+    Swag.require(Utf8.contains(cellTag(html, "E9B"), "border-left:2.0000px solid #FF0000;"), cellTag(html, "E9B"))
+}
+
+// The left edge of a vertically merged cell shows only a border that one of the two cells declares, and the cell after
+// a merged one meets the merged cell's right edge on every row the merge spans.
+#test
+{
+    let document = expect Docx.Document.load(scopeTestFixturePath("docx/table-merge-edges.docx"))
+    let html     = document.html.toString()
+    Swag.require(document.tables == 5)
+    for label in ["M1B", "M2B", "M3B", "M4B"]
+    {
+        Swag.require(not Utf8.contains(cellTag(html, label), "border-left"), cellTag(html, label))
+    }
+
+    Swag.require(Utf8.contains(cellTag(html, "M5C1"), "border-left:4.0000px solid #0000FF;"), cellTag(html, "M5C1"))
+    Swag.require(Utf8.contains(cellTag(html, "M5C2"), "border-left:4.0000px solid #0000FF;"), cellTag(html, "M5C2"))
 }

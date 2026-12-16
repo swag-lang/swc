@@ -58,18 +58,23 @@ lives in `app.scope.viewers.003`.
   directly colored borders in WG2. On page 3 of the WG5 report, the cost table stores explicit
   horizontal band qualifiers on six rows. Scope applies their saved `#C1E4F5` table-style fill.
   Generated probes compared with LibreOffice 24.2 show that LibreOffice treats `w:trHeight` with
-  `w:hRule="auto"` as a minimum while Scope keeps the content height; that LibreOffice does not fit
-  a fixed-layout table whose grid (14400 twips) exceeds the 9360-twip text width, but lets it run
-  past the page edge with the authored column widths; and that Scope sizes an auto-width table to
-  the full text width and adds each cell's padding and border to its `w:tcW` width, so the last
-  column of a 9360-twip grid ends about 13 px past the table's right border where Writer ends on
-  it. Borders still differ from Writer in four ways. A cell border on the table's outer edge
-  replaces the table border there, where Scope paints both. A `double` border beats a `single`
-  one of equal width and even a wider one (double 4 over single 6), and `dashed` and `dotted`
-  borders lose to a single border whatever the order; Scope reads only solid single borders and
-  discloses the rest. A `nil` cell border is absent, so a neighbour's table border shows through
-  where Scope hides it. Writer paints no right border for a cell that precedes a vertically merged
-  continuation, where Scope paints it. Striped and crossed `w:shd` patterns are painted as a
+  `w:hRule="auto"` as a minimum while Scope keeps the content height, and that LibreOffice does not
+  fit a fixed-layout table whose grid (14400 twips) exceeds the 9360-twip text width, but lets it run
+  past the page edge with the authored column widths. Scope sizes a table from `w:tblW` (dxa and
+  percentage), `w:tblInd` and, for an auto width, the saved `w:tblGrid`, and a cell's `w:tcW` is the
+  width of its column, so the last column ends on the table's right border as in Writer. A cell
+  border on the table's outer edge replaces the table border there, a `double` border beats a
+  `single` one of any width, `dashed` and `dotted` borders lose to a `single` one, a `nil` cell
+  edge gives way to the border its neighbour declares or inherits from the table, and the left
+  edge of a vertically merged cell shows no border that neither cell declares. Scope draws a
+  `double` border as one solid line and discloses it, and `dashed` and `dotted` borders as solid
+  lines in a cell with a missing side, because the HTML canvas does not draw a double line and
+  treats a missing side as a different colour. Widths still differ from Writer in four ways: a
+  percentage `w:tcW` resolves only in a table whose width is known in pixels (otherwise it is
+  disclosed and ignored), a fixed layout takes its widths from the cells rather than the grid,
+  an auto-width table of auto cells takes the saved grid where Word fits its content, and the
+  cell padding stays at one pixel where Writer uses the 108-twip `w:tblCellMar` default.
+  Striped and crossed `w:shd` patterns are painted as a
   half-coverage blend and disclosed; LibreOffice shows horizontal stripes closer to a 35 percent mix. Floating drawings,
   text boxes, shapes, charts and embedded objects still differ from Writer. A probe with a
   behind-text `wp:anchor` rectangle (25 percent `#4472C4`, two text-box paragraphs, text insets) has
@@ -89,10 +94,10 @@ lives in `app.scope.viewers.003`.
   [WG3 report](https://github.com/pkrishnakishore/pkrishnakishore.github.io/blob/eb9508432ad3e84b937bf87dd09b6dd090e03cfb/ESIC/WG3_AI_Report%204b%20Report_For%20Open%20Consultation.docx)
   [WG4 report](https://github.com/pkrishnakishore/pkrishnakishore.github.io/blob/eb9508432ad3e84b937bf87dd09b6dd090e03cfb/ESIC/WG4_Methods_Report%204b_for%20open%20consultation.docx)
   [18F team charter](https://github.com/18F/handbook/blob/c220f93896b39e9e4ab0f486a1d5bf346ac06e3e/downloads/TEMPLATE_Team_charter.docx).
-- Next: Paint the table's outer edges from the border that wins between the table and the cell
-  on that edge. Carry `double`, `dashed` and `dotted` borders with their precedence. Check autofit
-  and percentage table widths and the cell padding against the page width. Verify the team
-  charter's 41.62 pt row against the new minimum height. Start anchored drawing coverage with a
+- Next: Read `w:tblCellMar` and `w:tcMar` for the cell padding and size cells with them. Resolve
+  percentage cell widths against a percentage table. Draw `double`, `dashed` and `dotted` borders
+  on the HTML canvas and drop their disclosure. Verify the team charter's 41.62 pt row against the
+  new minimum height. Start anchored drawing coverage with a
   behind-text `wp:anchor` rectangle carrying `wps:txbx/w:txbxContent`. Honor its position, extent,
   fill opacity and text insets. Read the paragraphs of its `w:txbxContent` once, from the branch
   that carries them, so the four names appear and the title keeps its normal text flow. Identify

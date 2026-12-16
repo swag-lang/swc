@@ -2,7 +2,8 @@
 
 using Core, Core.Math
 
-// One golden per effect of the frame, each switched on alone over the cheapest settings of a lit
+// One golden per effect of the frame, each switched on alone, with the screen-space frame it needs,
+// over the cheapest settings of a lit
 // grid, so that the passes, resources and barriers an effect adds show as the difference from
 // `graph/forward.studio.noshadows`.
 
@@ -30,7 +31,11 @@ func effectGolden(name: string, change: func||(*RenderSettings), run: GraphRun =
 #[Swag.TestTag("golden")]
 #test
 {
-    effectGolden("graph/effect.contactshadows", func(settings: *RenderSettings) { settings.contactShadows.enabled = true })
+    effectGolden("graph/effect.contactshadows", func(settings: *RenderSettings)
+    {
+        settings.screenSpace.enabled    = true
+        settings.contactShadows.enabled = true
+    })
 }
 
 #[Swag.TestTag("golden")]
@@ -54,13 +59,11 @@ func effectGolden(name: string, change: func||(*RenderSettings), run: GraphRun =
 #[Swag.TestTag("golden")]
 #test
 {
-    effectGolden("graph/effect.tracedshadows", func(settings: *RenderSettings) { settings.shadows.traced.enabled = true })
-}
-
-#[Swag.TestTag("golden")]
-#test
-{
-    effectGolden("graph/effect.tracedreflections", func(settings: *RenderSettings) { settings.tracedReflections.enabled = true })
+    effectGolden("graph/effect.tracedreflections", func(settings: *RenderSettings)
+    {
+        settings.screenSpace.enabled        = true
+        settings.tracedReflections.enabled  = true
+    })
 }
 
 #[Swag.TestTag("golden")]

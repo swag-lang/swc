@@ -112,7 +112,8 @@ impl GraphDump
         return result
     }
 
-    // Returns the FNV-1a hash of `text`, which does not depend on the host.
+    // Returns the FNV-1a hash of `text`, which does not depend on the host: the product wraps.
+    #[Swag.Safety(.Overflow, false)]
     func hashOf(text: string)->u64
     {
         var result = 14695981039346656037_u64
@@ -984,7 +985,14 @@ func assertGraph(text: string, name: string, loc = #callerlocation)
             return
         }
 
-        Swag.check(expected.toString() == text, "the dump differs from its golden", loc)
+        if expected.toString() != text
+        {
+            // As the release configuration does, keep what was produced beside the golden.
+            var actual = Path.combine(testSourceRoot(loc), "goldens", name)
+            actual += ".actual.txt"
+            discard catch File.writeAllText(actual.toString(), text)
+            Swag.check(false, "the dump differs from its golden", loc)
+        }
     }
 }
 

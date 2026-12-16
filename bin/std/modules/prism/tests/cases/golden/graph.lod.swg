@@ -31,7 +31,9 @@ func lodView(camera: OrbitCamera)->MeshClusterView
             error: 1}
 }
 
-// What the plans that stream the clusters of a view read.
+// What the plans that stream the clusters of a view read. The golden leaves out bytes: the size of
+// a cooked cluster follows the program configuration (the cooker's floating-point policy), the
+// numbers of clusters do not.
 struct LodStream
 {
     bytes:    u64     // Bytes of every cluster read.
@@ -135,15 +137,15 @@ func lodStream(dag: *MeshClusterDag, view: MeshClusterView, budget: u64)->LodStr
     var dag   = lodHierarchy(shape)
     Swag.require(not dag.isEmpty())
 
-    var total = 0_u64
+    var largest = 0_u64
     for cluster in dag.clusters
     {
-        total += cluster.bytes
+        largest = Math.max(largest, cluster.bytes)
     }
 
     var text = String.from("# graph/lod.clusters\n")
     text += Format.toString("source: % triangles\n", shape.indices.count / 3)
-    text += Format.toString("hierarchy: % clusters, % groups, % bytes of clusters\n", dag.clusters.count, dag.groups.count, total)
+    text += Format.toString("hierarchy: % clusters, % groups\n", dag.clusters.count, dag.groups.count)
     text += "views of the surface seen from above (pitch 75), an error of one pixel on a 64 pixel target\n"
     let distances: [5] f32 = [0.12, 0.3, 0.8, 2, 5]
     for distance in distances
@@ -160,20 +162,19 @@ func lodStream(dag: *MeshClusterDag, view: MeshClusterView, budget: u64)->LodStr
 
         var drawn: Array!{u32}
         discard dag.drawn(wanted.toSlice(), view.frustum, ref drawn)
-        var indices, bytes = 0_u64
+        var indices = 0_u64
         for cluster in drawn
         {
             indices += dag.clusters[cluster].indexCount
-            bytes   += dag.clusters[cluster].bytes
         }
 
         text += Format.toString("distance %: ", GraphDump.fixed(distance))
-        text += Format.toString("cut draws % clusters, % triangles, % bytes; % groups refined\n", drawn.count, indices / 3, bytes, refined)
+        text += Format.toString("cut draws % clusters, % triangles; % groups refined\n", drawn.count, indices / 3, refined)
 
         let wide = lodStream(ref dag, view, Swag.U64.Max)
-        let slow = lodStream(ref dag, view, 16384)
-        text += Format.toString("  streamed at once: % plans, % clusters, % bytes", wide.steps, wide.loads, wide.bytes)
-        text += Format.toString("; 16384 bytes per plan: % plans, % clusters, % bytes, % released\n", slow.steps, slow.loads, slow.bytes, slow.releases)
+        let slow = lodStream(ref dag, view, largest)
+        text += Format.toString("  streamed at once: % plans, % clusters read", wide.steps, wide.loads)
+        text += Format.toString("; one cluster of the largest size per plan: % plans, % clusters read, % released\n", slow.steps, slow.loads, slow.releases)
     }
 
     assertGraph(text.toString(), "graph/lod.clusters")

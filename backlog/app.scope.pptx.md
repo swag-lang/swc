@@ -84,21 +84,35 @@ Reading and inspecting static PowerPoint presentations. This viewer target is ba
 
 ### app.scope.pptx.009 — Handle legacy PPTX table merges and additional style families
 
-- Evidence: legacy continuation-cell `hMerge` falls back to readable text. Scope applies
-  solid whole-table, first-row, first-column and alternating horizontal fills. Slide 2 of
-  the published object-oriented programming lecture shows both tinted blue bands in
-  Scope and Impress, starting on the first body row. Vertical bands, last-row and
-  last-column roles, and authored borders remain open. A table that names one of the built-in
-  Medium Style 2 Accent 1 to 6 GUIDs without defining it in `tableStyles.xml`, as python-pptx writes
-  for its default, takes the accent header and first column, 40% and 20% accent bands and white
-  edges that Impress 24.2 draws (within one channel level in `master-inheritance.pptx`). Impress
-  resolves such a GUID only when the package carries a `tableStyles.xml` part, so a package
-  without one stays a plain grid, as in `table.pptx`. The other built-in families (Light, Medium
-  1, 3 and 4, Dark and Themed styles) and the plain Medium Style 2 (`{073A0DAA-...}`, whose tints
-  Impress computes differently) still draw as a plain grid.
+- Evidence: merges, cell lines, insets, anchors, row heights and style regions follow Impress 24.2
+  on `table-layout.pptx`. `gridSpan`, `rowSpan`, `hMerge` and `vMerge` are read from `a:tc`;
+  `lnL`, `lnR`, `lnT` and `lnB` (width, color, dash, no line) win over a style, the thicker of two
+  touching lines wins, and a table without a style is a thin black grid. Each cell takes its insets
+  (0.1 in and 0.05 in by default) and `anchor`, a row is at least its authored height and grows for
+  taller text, and the style regions `firstRow`, `lastRow`, `firstCol`, `lastCol`, `band1H`,
+  `band2H`, `band1V` and `band2V` apply in Impress's order: a column region over a row region and a
+  vertical band over a horizontal one. A line sits entirely inside the cell that draws it where Impress
+  centres it on the edge, and a cell's line meets the next one at a single edge owner (the cell to the
+  right or below), so thick lines shift the text by half their width. Spans written as
+  `tcPr` attributes or elements (older fixtures such as `table.pptx`) and a legacy `hMerge` element
+  keep the readable fallback. A table that names one of the built-in Medium Style 2 GUIDs (Accent 1 to
+  6 and the plain `{073A0DAA-...}`) without defining it, as python-pptx writes for its default, takes
+  the accent header, first and last rows and columns, 40% and 20% bands and white edges (within one
+  or two channel levels of Impress). Impress resolves such a GUID only when the package carries a
+  `tableStyles.xml` part, so a package without one stays a plain grid. Impress also draws the other
+  families on the fixture's Office palette with these colors (header, first band, second band):
+  Medium 1 accent header with `E9ECF3` bands and accent edges, Medium 3 a black or accent header with
+  `E7E7E7` bands and no inside verticals, Medium 4 `E7E7E7` header and `CCCCCC` bands with a grid,
+  Light 1 a bold header between accent rules with `DBE5F1` bands, Light 2 a filled header with
+  an outline, Light 3 a black grid with `CCCCCC` bands (an accent header fill and outline in its accent form), Themed 1 an accent header with `B8CCE4`
+  bands, Dark 1 and 2 black headers with gray bands; a `firstCol`, `lastRow` or `bandCol` flag changes
+  these differently per family (`table-layout.pptx` slides 4 and 5). They still draw as a plain grid in
+  Scope.
   [Published lecture](https://github.com/IbrarBabar/Object-Oriented-Programming/blob/79c0155a49921fc8281863dec1315f091440f4a4/Lecture%2001.pptx).
-- Next: add a fixture that distinguishes `hMerge` from covered span forms. Recover valid legacy
-  merges and compare the remaining built-in and authored table-style families with Impress.
+- Next: add the Light, Medium 1, 3 and 4, Dark and Themed families from `table-layout.pptx` slides 4
+  and 5 (colors and edges per flag combination, accent variants), center lines on the cell edge,
+  read `a:tcPr` fills that use `lumMod` and `lumOff`, and add a case for a table whose rows carry a
+  taller authored height than their frame.
 - Done when: supported merges and table effects retain authored structure and unsupported
   variants keep readable text and are named.
 - Related: app.scope.pptx.008

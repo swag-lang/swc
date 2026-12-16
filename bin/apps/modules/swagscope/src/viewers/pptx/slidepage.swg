@@ -290,7 +290,8 @@ impl SlidePage
                         let table = try SlideTable.parse(shapeSource, theme, pageWidth, tableStyles, images)
                         if not table.html.isEmpty()
                         {
-                            shape.html           = table.html.toString()
+                            shape.html            = table.html.toString()
+                            shape.readingTextHtml = table.readingHtml.toString()
                             shape.plainText      = table.plainText.toString()
                             result.simplified    = result.simplified or table.requiresSimplified
                             result.omittedImages += table.omittedImages

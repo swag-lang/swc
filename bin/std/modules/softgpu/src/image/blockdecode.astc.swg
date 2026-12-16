@@ -690,6 +690,8 @@ func astcEndpoints(format: u32, values: [*] u32, endpoints: [*] s32)
 }
 
 // Unquantizes `count` coded endpoint values of a quantization level to eight bits.
+// The `while` form avoids a Release loop-vectorizer defect fixed in the compiler sources; restore
+// `for index in count` once the published compilers are rebuilt from them.
 #[Swag.NoInline]
 func astcUnquantColors(level, count: u32, coded: [*] u32, colors: [*] u32)
 {

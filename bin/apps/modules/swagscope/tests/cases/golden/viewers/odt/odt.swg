@@ -38,3 +38,17 @@ using Core, Gui, Viewers
     var image = host.renderSettled(window)
     assertScopeImageGolden(ref image, "viewer.odt.narrow.fr.paper")
 }
+
+// Balanced text sections of two and three columns, and a section with an authored column break, on Encre.
+#[Swag.TestTag("golden")]
+#test
+{
+    picturedViewer(scopeTestFixturePath("odt/text-sections.odt"), false, "viewer.odt.sections.encre", 1000, 560)
+}
+
+// A paragraph flows from the first column into the second past a table, on Encre.
+#[Swag.TestTag("golden")]
+#test
+{
+    picturedViewer(scopeTestFixturePath("odt/column-flow.odt"), false, "viewer.odt.column-flow.encre", 1000, 560)
+}

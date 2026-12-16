@@ -89,14 +89,20 @@ Reading and inspecting OpenDocument text documents.
   master's layout, so a Standard page, a two-column page and a Standard page again flow as
   Writer lays them out (`odt/master-pages.odt`, three pages in LibreOffice 24.2); the first
   paragraph's master also gives the page the document opens with, as in `odt/sample.odt`, whose
-  first heading switches to the narrower HTML master. A `text:section` with `style:columns`
-  and a table taller than its column do not change the flow, and a paragraph that crosses a
-  column stays whole in the first one.
+  first heading switches to the narrower HTML master. A `text:section` with `style:columns` lays
+  its paragraphs and tables out as whole blocks balanced over its columns, as Writer does
+  (`odt/text-sections.odt`: 3 and 3, 3, 3 and 1, and an authored break). A paragraph that overflows a
+  column continues in the next at a wrapped line, keeping two lines on each side (`odt/column-flow.odt`),
+  and a table adds the height of its estimated rows. The estimate wraps words with a fixed glyph
+  factor, so it can end a column a line from Writer's, a paragraph inside a balanced section is not
+  split between its columns, a table taller than its column stays whole, and a section inside a
+  column of a multi-column master page keeps one column.
   [Calc 7.2 quick reference](https://github.com/codegouvfr/documentation-libreoffice/blob/95a4c84db7db6cd27822edbfbe54089b5359156a/Memento/7.2/libo_calc_memento_7.2.odt)
   [Base 7.2 quick reference](https://github.com/codegouvfr/documentation-libreoffice/blob/95a4c84db7db6cd27822edbfbe54089b5359156a/Memento/7.2/libo_base_memento_7.2.odt).
-- Next: lay out `text:section` columns, switch master pages on a `style:next-style-name` or a
-  `text:soft-page-break` that Writer saved at a master change, and measure table rows and text
-  with the viewer's fonts instead of the estimate.
+- Next: switch master pages on a `style:next-style-name` or a `text:soft-page-break` that Writer
+  saved at a master change, split paragraphs and rows of a balanced or overflowing flow at line
+  and row boundaries, nest a section in a column, and measure table rows and text with the
+  viewer's fonts instead of the estimate.
 - Done when: documents that change columns by master page or section keep each part in its
   authored columns, and the overflow column starts at the paragraph Writer chose on the Base
   reference's first page.

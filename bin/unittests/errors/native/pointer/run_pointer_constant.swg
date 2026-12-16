@@ -17,6 +17,11 @@ const RunPointer = #run runAllocateByte()
 #main {}
 
 #[Swag.NoInline]
-func runReadPointer()->u8 => deref RunPointer     // swc-expected-error {{sema_err_constant_storage_not_static}}
+func runReadPointer(_: s32)->u8 => deref RunPointer     // swc-expected-error {{sema_err_constant_storage_not_static}}
 
-#test { Swag.require(runReadPointer() == 17) }
+// The argument is a runtime value, so the call is emitted instead of being folded away.
+#test
+{
+    var zero = 0
+    Swag.require(runReadPointer(zero) == 17)
+}

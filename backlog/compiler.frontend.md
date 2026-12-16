@@ -102,23 +102,19 @@ This file owns lexer, parser, semantic analysis, type resolution, and diagnostic
   report caused by the failed declaration in that fixture.
 - Related: compiler.query.001, compiler.query.003.
 
-### compiler.frontend.014 — Purity, and the pure calls folded with it, depend on which function body finishes first
+### compiler.frontend.014 — A caller's purity still depends on which function body finishes first
 
-- Evidence: one Release `swc` building `tools/benchmarks/codegen-benchmark/kernels/swag/fib.swg` six times
-  with `--rebuild` produced two executables: four folded `fib(42)` into `267914296` (2 ms run),
-  two kept the recursive call (1040 ms). `SemaJIT::tryRunConstCall` returns before waiting when
-  `supportsConstCallJit` fails, and an unfinished callee is not yet `Pure`. `computePurityFlag`
-  reads `isPure()` of each callee when the caller's body completes, so a caller's purity changes
-  with the order too, and `SemaInline` reads the same flag. Waiting on the callee is not a fix: a
-  `SemaWaitSymSemaCompleted` cycle, as mutual recursion with constant arguments makes, is a
-  reported error.
-- Next: use the same `fib.swg` input with DevMode `-bc release --rebuild --seed 1` and
-  `--seed 2`. The first main emits `267914296`; the second calls `Fib.fib`. Resolve local purity
-  and direct callee dependencies to a fixed point after semantic analysis, using the existing
-  write-summary finalization as a model, then fold optional calls against those final facts.
+- Evidence: `computePurityFlag` reads `isPure()` of each callee when the caller's body completes, so
+  a caller analyzed before its callee is never `Pure`, and `SemaInline` (`pureLeaf`) reads the same
+  flag. The optional fold of a call with constant arguments now waits for the callee
+  (`Sema::waitSemaCompletedOptional`), released at quiescence by `Sema::waitDoneImpl` so a
+  recursion keeps its call; `fib(42)` and a mutual recursion fold the same way for every seed.
+  Purity propagated through callees is still order dependent.
+- Next: resolve local purity and direct callee dependencies to a fixed point after semantic
+  analysis, using the existing write-summary finalization as a model, then let `SemaInline` and
+  callers read those final facts.
 - Done when: repeated builds of the same sources give identical executables across worker counts,
-  a workspace or native case pins one deterministic outcome for `fib(42)`, a pure helper chain and
-  two mutually recursive pure functions, and no valid program gains a wait-cycle error.
+  and a workspace case pins one outcome for a pure helper chain whose caller is analyzed first.
 - Related: compiler.optimization.108, compiler.optimization.110.
 
 ### compiler.frontend.015 — A native suite run once ended on a Sema error without a diagnostic

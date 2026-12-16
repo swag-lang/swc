@@ -720,6 +720,8 @@ public:
     Result completeLazyFunction(SymbolFunction& calledFn);
     Result waitSemaCompletedNoLazy(const Symbol* symbol, const SourceCodeRef& codeRef);
     Result waitSemaCompleted(const Symbol* symbol, const SourceCodeRef& codeRef);
+    Result waitSemaCompletedOptional(const Symbol* symbol, const SourceCodeRef& codeRef, bool& outReleased);
+    void   releaseOptionalWait() { optionalWaitReleased_ = true; }
     Result waitCodeGenPreSolved(const Symbol* symbol, const SourceCodeRef& codeRef);
     Result waitCodeGenCompleted(const Symbol* symbol, const SourceCodeRef& codeRef);
     Result waitDeclared(const Symbol* symbol, const SourceCodeRef& codeRef);
@@ -857,6 +859,7 @@ private:
     std::optional<std::unordered_map<const SymbolVariable*, uint32_t>> variableScopeDepths_;
     std::vector<EscapeBranchState>                                     escapeBranchStack_;
     std::vector<const Symbol*>                                         excludedWaitRetries_;
+    bool                                                               optionalWaitReleased_ = false;
 
     AstVisit visit_;
 

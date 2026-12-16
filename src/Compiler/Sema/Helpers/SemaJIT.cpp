@@ -1494,6 +1494,21 @@ Result SemaJIT::tryRunConstCall(Sema& sema, SymbolFunction& calledFn, AstNodeRef
     if (sema.isConstExprRequired() || forceEvaluation)
         SWC_RESULT(sema.waitSemaCompleted(&calledFn, sema.node(callRef).codeRef()));
 
+    // Purity is final only once the callee is analyzed. An optional fold of a call with constant
+    // arguments waits for it, so the result does not depend on which body finishes first. A wait
+    // that nothing can satisfy (a recursion) is released at quiescence and the call stays.
+    if (!forceEvaluation && !sema.isConstExprRequired() && !calledFn.isSemaCompleted() &&
+        !calledFn.attributes().hasRtFlag(RtAttributeFlagsE::ConstExpr) &&
+        !calledFn.attributes().hasMacroOrMixin() && !calledFn.isFallible() && !calledFn.isForeign() &&
+        calledFn.returnTypeRef().isValid() && resolvedArgs.size() == calledFn.parameters().size() &&
+        !hasAnyVariadicParameter(sema, calledFn) && explicitArgumentsCanFold(sema, calledFn, resolvedArgs))
+    {
+        bool released = false;
+        SWC_RESULT(sema.waitSemaCompletedOptional(&calledFn, sema.node(callRef).codeRef(), released));
+        if (released)
+            return Result::Continue;
+    }
+
     // Eligibility facts, including purity, are final after semantic completion.
     // Recheck after waiting only if the first decision used an incomplete function.
     const bool completedBeforeEligibility = calledFn.isSemaCompleted();

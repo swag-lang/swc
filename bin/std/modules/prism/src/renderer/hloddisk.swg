@@ -233,7 +233,7 @@ private func hlodDescriptors(path: string, meshCount: u32, parts: [..] const Hlo
 // after lookup, so collect all affected indices for one repair pass.
 internal func writeHlodLevel(path: string, cellSize: u32, scene: *const Scene, parents: [..] const HlodCell,
                              generated: *Array!{HlodOutput}, maxIndexBytes: u64, repair: maybe *Array!{bool} = null,
-                             descriptors: maybe *Array!{Mesh} = null)->bool fail
+                             descriptors: maybe *Array!{Mesh} = null, spool: maybe *HlodSpool = null)->bool fail
 {
     var blocks = #move deref generated
     var header = HlodHeader{nodes: parents.count, cellSize: cellSize, meshes: cast(u32, blocks.count)}
@@ -279,7 +279,17 @@ internal func writeHlodLevel(path: string, cellSize: u32, scene: *const Scene, p
         defer deref output = {}
         var restored: Mesh
         var mesh: *const Mesh = ref output.mesh
-        if output.partCount
+        if output.spoolLength
+        {
+            restored = try (unwrap spool).read(output.spoolOffset, output.spoolLength)
+            if restored.primitives.count != output.partCount
+            {
+                fail Errors.InvalidFormatError{"invalid HLOD cook pack"}
+            }
+
+            mesh = ref restored
+        }
+        else if output.partCount
         {
             restored = catch HlodCook.read(output.cachePath.toString(), output.key) orelse Mesh{}
             if restored.primitives.count != output.partCount
@@ -320,6 +330,11 @@ internal func writeHlodLevel(path: string, cellSize: u32, scene: *const Scene, p
     if repair and repair.count
     {
         return false
+    }
+
+    if spool
+    {
+        spool.reset()
     }
 
     blocks = {}

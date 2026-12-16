@@ -5060,7 +5060,7 @@ private impl Renderer
                 let gi       = ref renderer.globalIllumination
                 if settings.probeSpacing <= 0 and renderer.rayScene.uploaded
                 {
-                    gi.volume.adaptView(ref renderer.rayScene, frame.outputProjection)
+                    gi.volume.adaptView(ref renderer.rayScene, frame.outputProjection, renderer.probeSceneBounds)
                 }
 
                 let eye = uniforms.cameraPosition

@@ -38,6 +38,16 @@ internal struct HlodPart
 #assert(#sizeof(HlodNode) == 48)
 #assert(#sizeof(HlodPart) == 56)
 
+// Check each record count before multiplying it by the record size.
+internal func checkHlodIndex(nodes, parts, limit: u64) fail
+{
+    if limit < #sizeof(HlodHeader) or nodes > (limit - #sizeof(HlodHeader)) / #sizeof(HlodNode) or
+       parts > (limit - #sizeof(HlodHeader) - nodes * #sizeof(HlodNode)) / #sizeof(HlodPart)
+    {
+        fail Errors.BadParameterError{"HLOD level index exceeds the index budget"}
+    }
+}
+
 internal func hlodBytes!{T}(values: [..] const T)->[..] const u8
 {
     return Swag.makeSlice(cast([*] const u8, values.buffer), values.count * #sizeof(T))
@@ -172,11 +182,18 @@ internal impl PrimitiveFile
     }
 }
 
-// A deferred cache hit may be evicted or damaged after lookup. Return false
-// in that case so the caller can restore or rebuild before publishing.
-internal func writeHlodLevel(path: string, cellSize: u32, scene: *const Scene, parents: [..] const HlodCell, generated: [..] const HlodOutput, maxIndexBytes: u64)->bool fail
+// Cache entries can disappear or fail verification after lookup. On the
+// first attempt, collect all affected block indices for one repair pass.
+internal func writeHlodLevel(path: string, cellSize: u32, scene: *const Scene, parents: [..] const HlodCell,
+                             generated: [..] const HlodOutput, maxIndexBytes: u64, repair: maybe *Array!{bool} = null)->bool fail
 {
     var header = HlodHeader{nodes: parents.count, cellSize: cellSize, meshes: cast(u32, generated.count)}
+    for ref output in generated
+    {
+        header.parts += output.partCount ? output.partCount : output.mesh.primitives.count
+    }
+    try checkHlodIndex(header.nodes, header.parts, maxIndexBytes)
+
     var nodes: Array!{HlodNode}
     for ref parent in parents
     {
@@ -187,11 +204,6 @@ internal func writeHlodLevel(path: string, cellSize: u32, scene: *const Scene, p
         }
 
         nodes.add(node)
-    }
-
-    for ref output in generated
-    {
-        header.parts += output.partCount ? output.partCount : output.mesh.primitives.count
     }
 
     let temporary = Format.toString("%.%{X016}.tmp", path, Guid64.random().value)
@@ -208,10 +220,6 @@ internal func writeHlodLevel(path: string, cellSize: u32, scene: *const Scene, p
     var parts: Array!{HlodPart}
     var bytes: Array!{u8}
     var offset = #sizeof(HlodHeader) + header.nodes * #sizeof(HlodNode) + header.parts * #sizeof(HlodPart)
-    if offset > maxIndexBytes
-    {
-        fail Errors.BadParameterError{"HLOD level index exceeds the index budget"}
-    }
 
     for ref output, index in generated
     {
@@ -219,17 +227,26 @@ internal func writeHlodLevel(path: string, cellSize: u32, scene: *const Scene, p
         var mesh: *const Mesh = ref output.mesh
         if output.partCount
         {
-            restored = catch HlodCook.read(output.cachePath.toString(), output.key)
-            {
-                return false
-            }
-
+            restored = catch HlodCook.read(output.cachePath.toString(), output.key) orelse Mesh{}
             if restored.primitives.count != output.partCount
             {
-                return false
+                if not repair
+                {
+                    return false
+                }
+
+                repair.resize(generated.count)
+                repair[index] = true
+                continue
             }
 
             mesh = ref restored
+        }
+
+        // Continue checking later packs, but stop writing the doomed file.
+        if repair and repair.count
+        {
+            continue
         }
 
         for ref part in mesh.primitives
@@ -243,6 +260,11 @@ internal func writeHlodLevel(path: string, cellSize: u32, scene: *const Scene, p
             try stream.writeAllAt(offset, bytes.toSlice())
             offset += bytes.count
         }
+    }
+
+    if repair and repair.count
+    {
+        return false
     }
 
     header.digest = hlodDigest(header, nodes.toSlice(), parts.toSlice())

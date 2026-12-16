@@ -814,13 +814,25 @@ float diffuseTransmissionThickness(MaterialInfo m)
     return m.thickness * (scale.x + scale.y + scale.z) / 3.0;
 }
 
+// A probe can see a roof on its first update, before the whole cell has converged.
+// Apply that sky occlusion to the fallback too, fading it out over the last two
+// percent of coverage at the volume boundary. Local light still warms up normally.
+float probeSkyConfidence(float coverage)
+{
+    return smoothstep(0.0, 0.02, coverage);
+}
+
 // The probe volume supplies diffuse light and rough reflections where it covers the surface.
 // Only the share filled by the environment uses the material's baked occlusion.
 vec3 probeDiffuseLight(vec3 n, vec4 probes, float environmentVisibility)
 {
     // Full probe coverage needs none of the nine environment coefficients.
     vec3 radiance = probes.rgb / Pi;
-    return probes.a >= 1.0 ? radiance : mix(iblDiffuseLight(n) * environmentVisibility, radiance, probes.a);
+    if (probes.a >= 1.0)
+        return radiance;
+    vec3 sky = iblDiffuseLight(n) * environmentVisibility;
+    vec3 fallback = mix(sky, min(sky, radiance), probeSkyConfidence(probes.a));
+    return mix(fallback, radiance, probes.a);
 }
 
 vec3 probeFilteredLight(vec3 environment, vec3 direction, float roughBlend, vec3 reflectedIrradiance,
@@ -850,6 +862,7 @@ vec3 probeFilteredLight(vec3 environment, vec3 direction, float roughBlend, vec3
     }
     // A ray that reaches local emission replaces the probe's estimate for that part of the lobe.
     occluded -= local * nearEmissiveCoverage;
+    fallback *= mix(1.0, visible, probeSkyConfidence(coverage));
     return mix(fallback, occluded, coverage);
 }
 

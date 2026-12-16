@@ -60,7 +60,7 @@ impl HlodCook
     // Follow the same order as geometry emission. A change to one source
     // invalidates only the groups containing it.
     func restore(cache: *Cook.Cache, scene: *const Scene, batches: [..] const HlodBatch,
-                 outputs: [..] HlodOutput, ratio, maxError: f32, disk: bool) fail
+                 outputs: [..] HlodOutput, ratio, maxError: f32, disk: bool, repair: [..] const bool) fail
     {
         cache.register(cooker())
         var base = Cook.KeyBuilder.create(cooker())
@@ -98,8 +98,8 @@ impl HlodCook
 
             // The regional index precedes geometry. Count the parts without
             // expanding every block. Older packs have no descriptor and use
-            // the regular restore path.
-            if disk
+            // the regular restore path, as do blocks that failed verification.
+            if disk and (not repair.count or not repair[index])
             {
                 let count = catch countParts(found.path.toString(), output.key) orelse 0_u64
                 if count

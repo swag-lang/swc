@@ -4759,6 +4759,22 @@ Entries after std.prism.008 describe the modern engine that the first slice must
 - Evidence: on the same 16 m walk, the vestibule at rest after the return has a mean absolute
   RGB error against Cycles of 2.38 with automatic placement and 1.56 at a fixed meter
   (0–255, images reduced to 240 × 180). The gallery improves from 4.56 to 4.24 on the way out.
+  The separate `render-benchmark/reports/courtyard/report.html` compares three stationary
+  960 × 720 views. Widening the intermediate grid and tracking the visible receivers
+  restored indirect light along the arcades. Error fell from 7.33 to 3.41 in the court,
+  9.12 to 4.99 under the pergola and 5.27 to 5.04 inside. The distant columns still
+  lose light in the last view. On the original walk's stationary controls, the gallery
+  moved from 4.08 to 4.53 and the vestibule from 1.18 to 1.21. Terrace error fell from
+  4.72 to 4.66. Check these transitions in motion as well.
+  Two 401-frame round trips exposed a separate sky flash on startup. Merging
+  the first measured occlusion into the environment fallback reduced the largest
+  frame-to-frame change in mean RGB from 48.89 to 2.35 in the vestibule and 38.97
+  to 5.72 at the entrance to the court. See `render-benchmark/reports/startup/report.html`.
+  The fourth frame of the sealed light well test dropped from 102.97 to 1.29 green
+  while the settled value stayed at 0.12. Small bright patches remain where no probe
+  has reported yet. The exterior terrace's first twelve frames averaged 5.33 error
+  against Cycles, up from 5.15. After the return to the vestibule, error rose from
+  1.24 to 1.26 and the initial settled view improved from 1.14 to 1.10.
 - Done when: the return no longer brightens the vestibule compared with the initial view,
   while the gallery and the chessboard on the 20 m floor retain their indirect light.
 
@@ -4822,6 +4838,15 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   Limiting depth variance subsequently lowered the three room errors to 4.35, 3.85 and
   1.72. The sealed room still has isolated bright corners. The lattice improved to 0.30,
   while the side-lit silk control moved from 2.27 to 2.34.
+    In `render-benchmark/reports/sky-visibility/report.html`, giving sky misses one
+    eighth of the weight of measured distances brought these errors to 3.54, 2.94 and
+    0.44. Under the Forge skylight with traced reflections the polished, satin and
+    matte views moved from 4.62, 4.71 and 5.29 to 3.42, 3.24 and 3.92. A thin blue
+    line remains in the sealed room and the slats look too dark. The chair moved
+    from 1.75 to 1.83, silk from 2.34 to 2.37, gallery from 4.05 to 4.08, terrace
+    from 4.70 to 4.72 and lanterns from 4.13 to 4.14. The three emissive salon views
+    were unchanged to two decimals. Subtracting half a standard deviation from all
+    depths raised the vertical strip error to 16.41 and produced dark wedges.
 - Done when: the sealed room remains dark under the exterior HDRI at the ceiling and
   along both side walls without losing indirect lighting through the open roof.
 

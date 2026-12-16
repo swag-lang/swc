@@ -1014,13 +1014,12 @@ impl Rasterizer
                 w2 = source.b2
             }
 
-            let a = ref t.base[i]
-            let d = ref t.delta1[i]
-            let e = ref t.delta2[i]
-            lane.varyings[i].x = Swag.mulAdd(w2, e.x, Swag.mulAdd(w1, d.x, a.x))
-            lane.varyings[i].y = Swag.mulAdd(w2, e.y, Swag.mulAdd(w1, d.y, a.y))
-            lane.varyings[i].z = Swag.mulAdd(w2, e.z, Swag.mulAdd(w1, d.z, a.z))
-            lane.varyings[i].w = Swag.mulAdd(w2, e.w, Swag.mulAdd(w1, d.w, a.w))
+            // The four components advance together: one fused multiply-add per lane, as the scalar form.
+            let a = Math.Simd.load(cast([*] const f32, ref t.base[i]))
+            let d = Math.Simd.load(cast([*] const f32, ref t.delta1[i]))
+            let e = Math.Simd.load(cast([*] const f32, ref t.delta2[i]))
+            let v = Swag.mulAdd(Math.Simd.splat(w2), e, Swag.mulAdd(Math.Simd.splat(w1), d, a))
+            Math.Simd.store(cast([*] f32, ref lane.varyings[i]), v)
         }
     }
 

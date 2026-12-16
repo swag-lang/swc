@@ -260,7 +260,7 @@ impl Explorer
 
                 // Keep match options next to the query, even when its placeholder gets shorter.
                 let compact = fieldWidth < 200
-                let options = Math.min(themeDropDownButtonWidth(metrics), fieldWidth)
+                let options = Math.min(themeActionButtonSize(metrics), fieldWidth)
                 .window.searchOptionsButton.show(options > 0)
                 .window.searchOptionsButton.setPosition({fieldWidth - options, 0, options, FieldHeight})
                 let field = .window.searchBox

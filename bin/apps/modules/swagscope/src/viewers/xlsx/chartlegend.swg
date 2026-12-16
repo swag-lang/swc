@@ -10,7 +10,10 @@ impl WorksheetChart
 
     mtd const legendOnLeft()->bool => .legend and .legendPosition == 'l' and .pie == .None
 
-    mtd const legendOnRight()->bool => .legend and .legendPosition != 'b' and .legendPosition != 'l' and not .legendOnTop()
+    mtd const legendOnRight()->bool => .legend and .legendPosition != 'b' and .legendPosition != 'l' and .legendPosition != 'm' and not .legendOnTop()
+
+    // A legend the author placed by hand floats over the chart in a box of its own.
+    mtd const legendIsManual()->bool => .legend and .legendPosition == 'm' and .pie == .None and not .legendBox.isEmpty()
 
     // Number format of the labels along the value axis that a series is plotted against.
     mtd const valueLabelFor(secondary: bool, value: f64)->String
@@ -18,6 +21,11 @@ impl WorksheetChart
         if secondary and not .secondaryFormat.code.isEmpty()
         {
             return .secondaryFormat.format(generalNumber(value)).text
+        }
+
+        if secondary and .secondaryStack == .Percent
+        {
+            return NumberFormat.builtIn(9).format(generalNumber(value)).text
         }
 
         return .valueLabel(value)
@@ -43,6 +51,22 @@ impl WorksheetChart
         }
 
         painter.drawString(x + 16 * z, font.opticalLineTop(y), series.name, font, ink)
+    }
+
+    // Spreads the entries over the box the author gave the legend, one equal share each.
+    mtd const paintManualLegend(painter: *Painter, outer: Math.Rectangle, font: *Font)
+    {
+        let box   = .legendBox
+        let count = cast(f32, .series.count)
+        let z     = .zoom
+        let ink   = Color.fromArgb(0xFF3F3F3F)
+        painter.pushClippingRect(outer)
+        defer painter.popClippingRect()
+        for index in .series.count
+        {
+            let y = outer.y + (box.y + (cast(f32, index) + 0.5) * box.height / count) * z
+            .paintLegendEntry(painter, font, index, outer.x + box.x * z + 22 * z, y, ink)
+        }
     }
 
     // Paints the legend as one column at the left edge, centered on the height, and returns its width.

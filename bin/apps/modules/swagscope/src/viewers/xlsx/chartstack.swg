@@ -27,7 +27,8 @@ struct ChartStackLayout
 
 impl ChartStackLayout
 {
-    func create(series: [..] const WorksheetChartSeries, count: u64, mode: ChartStack)->ChartStackLayout
+    // Stacks the columns of one value axis: the primary group, or the group on the secondary axes.
+    func create(series: [..] const WorksheetChartSeries, count: u64, mode: ChartStack, secondary = false)->ChartStackLayout
     {
         var result: ChartStackLayout
         if mode == .None
@@ -38,7 +39,7 @@ impl ChartStackLayout
         result.percent = mode == .Percent
         result.totals.resize(count)
         result.offsets.resize(count)
-        for ref item in series where not item.asLine
+        for ref item in series where not item.asLine and item.secondary == secondary
         {
             for value, index in item.values where Math.isFinite(value)
             {

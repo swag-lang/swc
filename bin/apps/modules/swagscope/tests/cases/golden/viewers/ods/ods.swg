@@ -77,3 +77,10 @@ using Core, Gui, Viewers
     var image = host.renderSettled(window)
     assertScopeImageGolden(ref image, "viewer.ods.freesplit.encre")
 }
+
+// Calc's subtitle, hand-placed legend, spline lines and currency data labels read in Papier.
+#[Swag.TestTag("golden")]
+#test
+{
+    picturedViewer(scopeTestFixturePath("ods/chart-styles.ods"), true, "viewer.ods.chartstyles.paper", 1300, 900)
+}

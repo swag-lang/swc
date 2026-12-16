@@ -4,16 +4,23 @@ using Core.Math
 
 // Opens a CPU device for a functional test. The shader cache is private to the run, unless the
 // environment variable PRISM_CPU_TEST_CACHE names a directory, which keeps the cooked shaders from
-// one run to the next while developing.
+// one run to the next while developing. The variable PRISM_CPU_SERIAL keeps the device on the
+// calling thread, to compare a run with the threaded one.
 func openCpuTestDevice()->*CpuDevice fail
 {
-    let cache = Env.variable("PRISM_CPU_TEST_CACHE")
+    let cache  = Env.variable("PRISM_CPU_TEST_CACHE")
+    var result: *CpuDevice
     if cache.count
     {
-        return try CpuDevice.open({cacheDirectory: cache.toString()})
+        result = try CpuDevice.open({cacheDirectory: cache.toString()})
+    }
+    else
+    {
+        result = try CpuDevice.openTest()
     }
 
-    return try CpuDevice.openTest()
+    result.threads = Env.variable("PRISM_CPU_SERIAL").count == 0
+    return result
 }
 
 func closeCpuTestDevice(device: *CpuDevice)

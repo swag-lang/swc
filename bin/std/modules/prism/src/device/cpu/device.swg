@@ -289,6 +289,7 @@ struct CpuDevice
         identity:       String     // Identity the features report.
         shaderPath:     String
         shaderFeatures: String     // Device features in every shader key.
+        threads:        bool = true     // Whether draws and dispatches share their work between the threads of the pool; the pixels are the same either way.
         prelude:        String     // Version line and prelude inserted in every stage.
     }
 }

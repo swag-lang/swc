@@ -54,3 +54,36 @@ using Swag, Core
         Swag.require(binds.word(out, cast(u32, 272 + i)) == cast(u32, i))
     }
 }
+
+// Runs of consecutive ranges of groups make the writes of one run of the grid.
+#test
+{
+    var input: Array!{u32}
+    for i in 256
+    {
+        input.add(cast(u32, i * 11 + 5))
+    }
+
+    var whole = loadModule("reduce.spv")
+    let entryWhole = unwrap whole.entry("main")
+    var bindsWhole = TestBindings{}
+    discard bindsWhole.addBuffer(0, 0, 0, input.toSlice())
+    let outWhole = bindsWhole.addZeroBuffer(0, 1, 0, 528)
+    let itfWhole: SoftGpu.Spirv.IBindings = ref bindsWhole
+    whole.runCompute(entryWhole, itfWhole, [4, 1, 1])
+
+    var parts = loadModule("reduce.spv")
+    let entryParts = unwrap parts.entry("main")
+    var bindsParts = TestBindings{}
+    discard bindsParts.addBuffer(0, 0, 0, input.toSlice())
+    let outParts = bindsParts.addZeroBuffer(0, 1, 0, 528)
+    let itfParts: SoftGpu.Spirv.IBindings = ref bindsParts
+    parts.runComputeRange(entryParts, itfParts, [4, 1, 1], 0, 1)
+    parts.runComputeRange(entryParts, itfParts, [4, 1, 1], 1, 2)
+    parts.runComputeRange(entryParts, itfParts, [4, 1, 1], 3, 1)
+    parts.runComputeRange(entryParts, itfParts, [4, 1, 1], 4, 0)
+    for i in 132
+    {
+        Swag.require(bindsWhole.word(outWhole, cast(u32, i)) == bindsParts.word(outParts, cast(u32, i)))
+    }
+}

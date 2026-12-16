@@ -411,7 +411,7 @@ impl ViewerWindow
         .stopTimer(ref .fileWatchTimer)
 
         .searchBox.setText("", notify: false)
-        .showEmpty(appStrings().ui_DropTitle)
+        .showEmpty(appStrings().ui_DropTitle, forExplorer: forExplorer)
         if not forExplorer and .workspace and .isWorkspacePrimary() and not .workspace.scene()
         {
             .workspace.updateMedia()
@@ -420,7 +420,7 @@ impl ViewerWindow
 
     // Returns the window to its empty state with `message`. While a viewer is still retiring or a
     // classification is running, the request is kept in `pendingEmpty` until that work ends.
-    mtd showEmpty(message: string)
+    mtd showEmpty(message: string, forExplorer = false)
     {
         .sceneAutoPlay           = false
         .explorerTransition      = false
@@ -451,7 +451,14 @@ impl ViewerWindow
         .home.show()
         .home.refresh()
         .currentFile.clear()
-        .explorer?.releasePreviews()
+
+        // When navigating into a nested archive the next listing still needs its preview.
+        // Explorer releases unused files after it takes ownership of the new path.
+        if not forExplorer
+        {
+            .explorer?.releasePreviews()
+        }
+
         .currentFileSize.clear()
         .choices.clear()
         .activeChoiceIndex = Swag.U32.Max

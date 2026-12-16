@@ -466,8 +466,15 @@ impl SlidePage
                 shape.textColor = theme.color("tx1")
             }
 
-            let styles = shape.placeholderKind == "obj" and shape.placeholderIndex == 1 ? ref bodyParagraphStyles : null
-            shape.applyParagraphStyles(styles, pageWidth, ref theme)
+            // The shape's own list style wins over what its layout and master give the body placeholder.
+            var shapeStyles: SlideParagraphStyles
+            if shape.placeholderKind == "obj" and shape.placeholderIndex == 1
+            {
+                shapeStyles = bodyParagraphStyles
+            }
+
+            shapeStyles.merge(ref shape.paragraphStyles)
+            shape.applyParagraphStyles(ref shapeStyles, pageWidth, ref theme)
 
             if (not shape.positioned and not shape.html.isEmpty()) or
                (shape.unsupported and (shape.positioned or not shape.html.isEmpty()))
@@ -591,6 +598,34 @@ impl SlidePage
         }
 
         result.replace("</span>", "")
+
+        // Paragraph spacing is part of the canvas; the text view spaces its own paragraphs.
+        for name in ["padding-top:", "padding-bottom:", "line-height:"]
+        {
+            var at = 0_u64
+            while at < result.count
+            {
+                let source = result.toString()
+                let found  = Utf8.indexOf(source[at to], name)
+                if found == Swag.U64.Max
+                {
+                    break
+                }
+
+                let end = Utf8.indexOf(source[at + found to], ';'_rune)
+                if end == Swag.U64.Max
+                {
+                    break
+                }
+
+                var next: String
+                next += source[0 until at + found]
+                next += source[at + found + end + 1 to]
+                result = next
+                at    += found
+            }
+        }
+
         return result
     }
 
@@ -610,7 +645,7 @@ impl SlidePage
 
         var result: String = "<html><head><style>"
         result += "html,body{margin:0;padding:0;width:100vw;height:100vh;overflow:hidden}"
-        result += "p{margin:0;line-height:var(--swag-line-height,1.15)}"
+        result += Format.toString("p{margin:0;line-height:var(--swag-line-height,%{f4})}", SlideLineHeight)
         result += "</style></head>"
         result += Format.toString("<body style=\"background-color:#%;color:#000000\">", .background)
         result += .backgroundHtml.toString()
@@ -665,7 +700,7 @@ impl SlidePage
 
             if shape.lineSpacingReductionSet and shape.lineSpacingReduction
             {
-                let lineHeight = 1.15 * (1.0_f32 - cast(f32, shape.lineSpacingReduction) / 100_000)
+                let lineHeight = SlideLineHeight * (1.0_f32 - cast(f32, shape.lineSpacingReduction) / 100_000)
                 result += Format.toString("--swag-line-height:%{f4};", lineHeight)
             }
 

@@ -22,6 +22,10 @@ struct SlideTheme
 struct SlideTextStyle
 {
     colors: [9] String // DrawingML solid fill sources, one per list level, resolved on demand.
+    sizes:  [9] u32    // Hundredths of a point, or zero when the level states none.
+    before: [9] SlideSpacing
+    after:  [9] SlideSpacing
+    line:   [9] SlideSpacing
     align:  string = ""
     bold:   bool
     italic: bool
@@ -300,6 +304,7 @@ impl SlideTheme
         var level      = Swag.U32.Max
         var inDefaults = false
         var fillStart  = Swag.U64.Max
+        var spacing    = 0_u32
         while scan.next(ref token)
         {
             if token.kind == .Start
@@ -335,9 +340,29 @@ impl SlideTheme
                         .textStyleNamed(textStyle).align = drawingParagraphAlignment(token.attribute("algn") orelse "")
                     }
                 }
+                else if level != Swag.U32.Max and (token.isElement("spcBef") or token.isElement("spcAft") or token.isElement("lnSpc"))
+                {
+                    spacing = token.empty ? 0 : (token.isElement("spcBef") ? 1 : (token.isElement("spcAft") ? 2 : 3))
+                }
+                else if level != Swag.U32.Max and spacing and (token.isElement("spcPct") or token.isElement("spcPts"))
+                {
+                    let value = drawingSpacing(ref token)
+                    let style = .textStyleNamed(textStyle)
+                    switch spacing
+                    {
+                    case 1: style.before[level] = value
+                    case 2: style.after[level]  = value
+                    default: style.line[level]  = value
+                    }
+                }
                 else if level != Swag.U32.Max and token.isElement("defRPr")
                 {
                     let size = catch StrConv.toU32(token.attribute("sz") orelse "") orelse 0
+                    if size >= 100 and size <= 40000 and level < 9
+                    {
+                        .textStyleNamed(textStyle).sizes[level] = size
+                    }
+
                     if size >= 100 and size <= 40000 and level == 0
                     {
                         switch textStyle
@@ -381,6 +406,10 @@ impl SlideTheme
                 else if token.isElement("defRPr")
                 {
                     inDefaults = false
+                }
+                else if token.isElement("spcBef") or token.isElement("spcAft") or token.isElement("lnSpc")
+                {
+                    spacing = 0
                 }
                 else if drawingParagraphLevel(ref token) != Swag.U32.Max
                 {

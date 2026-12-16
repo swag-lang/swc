@@ -89,11 +89,12 @@ PDF-specific evidence, investigations, and intended outcomes stay together here.
   a rectangle fast path, and general content-stream cells (multi-color, stroked, uncolored,
   overlapping XStep/YStep, turned matrices, non-rectangular fill paths) through a replay of the
   cell per tile (`synthetic-tiling-patterns.pdf`, mean difference 11 against `pdftoppm -r 72`,
-  the rest being Poppler's one-pixel tile-grid shift and edge blending). A pattern needing more
-  than 4096 tiles in one content stream, or a very fine one, paints nothing instead of
-  degrading. Patterns fill text in mode 0 through its outlines but do not apply to strokes.
-- Next: bound very fine or large-count patterns by rendering the cell once into an image or a
-  retained form and repeating it, accept pattern strokes and text, and use
+  the rest being Poppler's one-pixel tile-grid shift and edge blending). A colored pattern needing more
+  than 4096 tiles in one content stream, or a very fine one, paints the color its cell averages
+  to (`synthetic-tiling-fine.pdf`, within 1 level of `pdftoppm -r 72` on average); an uncolored
+  fine pattern still paints nothing, which the white-and-black cell render does not explain yet. Patterns fill text in mode 0 through its outlines but do not apply to strokes.
+- Next: find why an uncolored cell renders empty in the averaging step, repeat a rasterized cell
+  instead of one flat color for mid-size patterns, accept pattern strokes and text, and use
   `tiling_patterns_variations.pdf` and independent rasters to check phase against the reference.
 - Done when: pattern fills of any tile count degrade gracefully, strokes and text accept
   patterns, and the reference cases match.

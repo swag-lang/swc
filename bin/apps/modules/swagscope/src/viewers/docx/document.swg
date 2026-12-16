@@ -357,9 +357,17 @@ impl PageLayout
     }
 }
 
+// The most tracked changes that a document lists.
+const MaxChanges = 8192
+
 struct Document
 {
-    html:                    String
+    html:                    String     // The reading projection: tracked changes drawn as markup, and listed after the text.
+    acceptedHtml:            String     // The projection with every change accepted; empty when the document has none.
+    changes:                 Array!{Change}
+    changesLimited:          bool
+    showingMarkup:           bool = true     // Whether the page draws the tracked changes; it reads the accepted text otherwise.
+    currentChange:           u64             // The change the reader last moved to, counted from 1, or 0 for none.
     headerHtml:              String
     footerHtml:              String
     pageWidth:               s32
@@ -490,11 +498,31 @@ impl Document
             result += texts().ui_FieldsSimplified
         }
 
+        if .changes.count
+        {
+            result += .changes.count == 1 ? String.from(texts().ui_OneChange) : Format.toString(texts().ui_Changes, .changes.count)
+        }
+
         return result
     }
 
     // Reads paragraphs and tables from the main document part without executing embedded content.
+    //
+    // The reading draws tracked changes as markup. A document that has some also carries the text with every change
+    // accepted, which a reader can show instead.
     func load(fileName: string)->Document fail
+    {
+        var result = try Document.loadProjection(fileName, true)
+        if result.changes.count
+        {
+            var accepted = try Document.loadProjection(fileName, false)
+            result.acceptedHtml = #move accepted.html
+        }
+
+        return #move result
+    }
+
+    private func loadProjection(fileName: string, showMarkup: bool)->Document fail
     {
         let archive   = try Archive.Zip.load(fileName)
         let parts     = Package.PartReader{fileName, ref archive, texts().err_Invalid, texts().err_TooLarge}
@@ -577,7 +605,8 @@ impl Document
                                                            texts().err_TooLarge)
         var layoutReader: Reader
         let firstLayout = try layoutReader.firstSectionLayout(source)
-        var reader      = Reader{document: Document{usePaperColors: styles.loaded, stylesSimplified: limited},
+        var reader      = Reader{showMarkup: showMarkup,
+                                 document: Document{usePaperColors: styles.loaded, stylesSimplified: limited},
                                  images: #move images, numbering: #move numbering, footnotes: #move footnotes, endnotes: #move endnotes, comments: #move comments,
                                  externalRelationships: #move externalRelationships,
                                  styles: #move styles, theme: #move theme,
@@ -642,6 +671,11 @@ impl Document
         }
 
         reader.document.html += reader.commentsHtml()
+        if showMarkup
+        {
+            reader.document.html += changesHtml(reader.document.changes.toSlice())
+        }
+
         if reader.document.html.count > 32 * 1024 * 1024
         {
             fail Errors.UnsupportedFormatError{texts().err_TooLarge}

@@ -354,3 +354,81 @@ func addBoxNode(scene: *Prism.Scene, low, high: Vector3)
     scene.nodes.add(Prism.Node{mesh: cast(u32, scene.meshes.count - 1)})
     scene.roots.add(cast(u32, scene.nodes.count - 1))
 }
+
+// Returns a turned piece, closed and consistently oriented, with smooth normals and one texture
+// coordinate set that wraps around its axis, so that its seam holds two vertices per position:
+// a base, a stem, a collar and a head, finely grooved, `segments` around the Y axis.
+func lathePrimitive(segments: u32)->Primitive
+{
+    // Radius and height of the profile, from the bottom pole to the top one.
+    let corners: [16] Vector2 = [{0, 0}, {0.95, 0}, {1.0, 0.05}, {1.0, 0.12}, {0.9, 0.18}, {0.55, 0.3}, {0.38, 0.6}, {0.3, 1.0},
+                                 {0.28, 1.3}, {0.5, 1.38}, {0.5, 1.45}, {0.3, 1.5}, {0.42, 1.7}, {0.5, 1.95}, {0.38, 2.25}, {0, 2.4}]
+    const Steps = 6_u32
+    var profile: Array!{Vector2}
+    for corner in corners.count - 1
+    {
+        for step in Steps
+        {
+            let along = cast(f32, step) / cast(f32, Steps)
+            var point = corners[corner] * (1 - along) + corners[corner + 1] * along
+            point.x  *= 1 + 0.02 * Math.sin(40 * point.y)
+            profile.add(point)
+        }
+    }
+
+    profile.add(corners[corners.count - 1])
+
+    var result: Primitive
+    var uvs:    Array!{Vector2}
+    for point in profile
+    {
+        for segment in segments + 1
+        {
+            let along = cast(f32, segment) / cast(f32, segments)
+            let angle = along * Math.ConstF32.TwoPi
+            result.positions.add({point.x * Math.cos(angle), point.y, point.x * Math.sin(angle)})
+            uvs.add({along, point.y / 2.4})
+        }
+    }
+
+    let columns = segments + 1
+    for ring in profile.count - 1
+    {
+        for segment in segments
+        {
+            let a = cast(u32, ring * columns + segment)
+            let b = a + 1
+            let c = a + columns
+            let d = c + 1
+            if ring != 0
+            {
+                result.indices.add([a, c, b])
+            }
+
+            if ring != profile.count - 2
+            {
+                result.indices.add([b, c, d])
+            }
+        }
+    }
+
+    result.normals.resize(result.positions.count)
+    for triangle in result.indices.count / 3
+    {
+        let a      = result.indices[triangle * 3]
+        let b      = result.indices[triangle * 3 + 1]
+        let c      = result.indices[triangle * 3 + 2]
+        let normal = (result.positions[b] - result.positions[a]).cross(result.positions[c] - result.positions[a])
+        result.normals[a] += normal
+        result.normals[b] += normal
+        result.normals[c] += normal
+    }
+
+    for index in result.normals.count
+    {
+        result.normals[index] = result.normals[index].normalizedOrZero()
+    }
+
+    result.texCoordSets.add(#move uvs)
+    return result
+}

@@ -36,8 +36,9 @@ internal struct LevelTransition
 // smaller share of them (`hysteresis`), so a draw near a threshold does not flicker between
 // two levels. A change starts a crossfade: both levels are drawn, each discarding the pixels
 // of the other through the same screen dither, the incoming one taking a growing share over
-// `duration`. A change back during a crossfade reverses it from where it stands; another level
-// waits until it ends. A draw no frame drew is forgotten, and starts at its level when seen
+// `duration`. A change back during a crossfade reverses it from where it stands; a finer level
+// than the one it fades toward becomes its target at once, and a coarser one waits until it ends.
+// A level whose error covers `PlainError` times the pixels allowed is left without a crossfade. A draw no frame drew is forgotten, and starts at its level when seen
 // again: its change happened off screen. A level evicted during a crossfade ends it at once.
 #[Swag.NoCopy]
 internal struct LevelFades
@@ -58,6 +59,10 @@ internal impl LevelFades
     // Longest time between two frames that a crossfade advances by, so that a hitch does not
     // skip it.
     const MaxFrameTime = 0.1_f32
+
+    // Times the pixels allowed that the error of a level may cover before a change to a finer
+    // level skips its crossfade.
+    const PlainError = 4_f32
 
     // Starts a frame: the progress of its crossfades, and the draws the previous frame did not
     // draw forgotten.
@@ -134,6 +139,20 @@ internal impl LevelFades
             t.shown    = t.target
             t.target   = wanted
             t.progress = 1 - t.progress
+        }
+        else if wanted < t.target
+        {
+            // A finer level than the one it fades toward came: the crossfade goes on toward it from
+            // where it stands, instead of ending on a level that no longer suits.
+            t.target = wanted
+        }
+
+        // A level that covers plainly more pixels than allowed does not fade out: showing it for
+        // the length of a crossfade is worse than the pop to the level that suits.
+        if t.target < t.shown and levels[t.shown].error * scale > allowed * PlainError
+        {
+            t.shown    = t.target
+            t.progress = 0
         }
 
         if t.target != t.shown

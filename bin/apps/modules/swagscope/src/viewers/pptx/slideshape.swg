@@ -21,6 +21,18 @@ struct SlideParagraphStyle
     hasMarginLeft:        bool
 }
 
+// A line is this many times its font size tall, as Impress sets Carlito, the metric twin of Calibri.
+const SlideLineHeight = 1.2_f32
+
+// One paragraph spacing value: a fraction of the font size (before and after) or of the line height
+// (line spacing), or an absolute length in points.
+struct SlideSpacing
+{
+    value:  f32
+    points: bool
+    set:    bool
+}
+
 struct SlideParagraphStyles
 {
     level0: SlideParagraphStyle
@@ -32,12 +44,36 @@ private struct SlideParagraph
     level: u32
     hasDirectBulletStyle: bool
     color: String
+    fontSize: u32 // The largest run size, or the paragraph mark's size for an empty paragraph, in hundredths of a point.
+    before:   SlideSpacing
+    after:    SlideSpacing
+    line:     SlideSpacing
 }
 
 private struct SlideParagraphTextStyle
 {
     alignment: string = ""
     color:     String
+    fontSize:  u32 // The level's default size in hundredths of a point, or zero.
+    before:    SlideSpacing
+    after:     SlideSpacing
+    line:      SlideSpacing
+}
+
+// Reads the value of a `spcPct` or `spcPts` element: the fraction of the size for a percentage, the points otherwise.
+func drawingSpacing(token: *const Package.Token)->SlideSpacing
+{
+    var result: #returntype
+    let raw = catch StrConv.toS64(token.attribute("val") orelse "") orelse -1
+    if raw < 0 or raw > 10_000_000
+    {
+        return result
+    }
+
+    result.points = token.isElement("spcPts")
+    result.value  = cast(f32, raw) / (result.points ? 100 : 100_000)
+    result.set    = true
+    return result
 }
 
 func drawingParagraphAlignment(value: string)->string
@@ -292,6 +328,7 @@ impl SlideShape
         var inParagraphDefaults   = false
         var inBulletColor         = false
         var paragraphStyleLevel   = Swag.U32.Max
+        var spacingTarget         = 0_u32 // 1 for `spcBef`, 2 for `spcAft` and 3 for `lnSpc` while one is open.
         var customGeometry        = false
         var gradientStart         = Swag.U64.Max
         var inBlipFill            = false
@@ -447,6 +484,34 @@ impl SlideShape
                         {
                             style.indent    = catch StrConv.toS64(indent) orelse 0
                             style.hasIndent = true
+                        }
+                    }
+                }
+                else if token.isElement("spcBef") or token.isElement("spcAft") or token.isElement("lnSpc")
+                {
+                    spacingTarget = token.empty ? 0 : (token.isElement("spcBef") ? 1 : (token.isElement("spcAft") ? 2 : 3))
+                }
+                else if spacingTarget and (token.isElement("spcPct") or token.isElement("spcPts"))
+                {
+                    let spacing = drawingSpacing(ref token)
+                    if inListStyle and paragraphStyleLevel < result.listTextStyles.count
+                    {
+                        let style = ref result.listTextStyles[paragraphStyleLevel]
+                        switch spacingTarget
+                        {
+                        case 1: style.before = spacing
+                        case 2: style.after  = spacing
+                        default: style.line  = spacing
+                        }
+                    }
+                    else if inParagraphProperties and inParagraph and result.paragraphs.count
+                    {
+                        let paragraph = ref result.paragraphs[result.paragraphs.count - 1]
+                        switch spacingTarget
+                        {
+                        case 1: paragraph.before = spacing
+                        case 2: paragraph.after  = spacing
+                        default: paragraph.line  = spacing
                         }
                     }
                 }
@@ -611,11 +676,29 @@ impl SlideShape
                     {
                         sizedRuns += 1
                         largestRun = Math.max(largestRun, size)
+                        if inParagraph and result.paragraphs.count
+                        {
+                            let paragraph = ref result.paragraphs[result.paragraphs.count - 1]
+                            paragraph.fontSize = Math.max(paragraph.fontSize, size)
+                        }
+                    }
+                }
+                else if inText and inParagraph and token.isElement("endParaRPr")
+                {
+                    let size = catch StrConv.toU32(token.attribute("sz") orelse "") orelse 0
+                    if size and result.paragraphs.count and not result.paragraphs[result.paragraphs.count - 1].fontSize
+                    {
+                        result.paragraphs[result.paragraphs.count - 1].fontSize = size
                     }
                 }
                 else if inText and token.isElement("defRPr")
                 {
                     let size = catch StrConv.toU32(token.attribute("sz") orelse "") orelse 0
+                    if inListStyle and size and paragraphStyleLevel < result.listTextStyles.count
+                    {
+                        result.listTextStyles[paragraphStyleLevel].fontSize = size
+                    }
+
                     if inParagraphDefaults and size
                     {
                         let style = result.paragraphStyles.forLevel(paragraphStyleLevel)
@@ -959,6 +1042,10 @@ impl SlideShape
                 else if token.isElement("pPr")
                 {
                     inParagraphProperties = false
+                }
+                else if token.isElement("spcBef") or token.isElement("spcAft") or token.isElement("lnSpc")
+                {
+                    spacingTarget = 0
                 }
                 else if token.isElement("p")
                 {
@@ -1362,6 +1449,26 @@ impl SlideShape
             {
                 current.color = style.color
             }
+
+            if not current.fontSize
+            {
+                current.fontSize = style.fontSize
+            }
+
+            if not current.before.set
+            {
+                current.before = style.before
+            }
+
+            if not current.after.set
+            {
+                current.after = style.after
+            }
+
+            if not current.line.set
+            {
+                current.line = style.line
+            }
         }
 
         if not .hasFill
@@ -1370,6 +1477,73 @@ impl SlideShape
             .fillGradient = parent.fillGradient
             .hasFill      = parent.hasFill
         }
+    }
+
+    // The CSS that spaces one paragraph: padding for the space above and below, and the line height.
+    private mtd const spacingStyle(input: *const SlideParagraph, style: maybe *const SlideParagraphStyle, index: u64, pageWidth: f32)->String
+    {
+        var result: #returntype
+        var inherited: SlideParagraphTextStyle
+        if input.level < .listTextStyles.count
+        {
+            inherited = .listTextStyles[input.level]
+        }
+
+        let before = input.before.set ? input.before : inherited.before
+        let after  = input.after.set ? input.after : inherited.after
+        let line   = input.line.set ? input.line : inherited.line
+        var size   = input.fontSize
+        if not size and input.level > 0 and inherited.fontSize
+        {
+            size = inherited.fontSize
+        }
+
+        if not size and style and input.level > 0 and style.hasFontSize
+        {
+            size = style.fontSize
+        }
+
+        if not size
+        {
+            size = .fontSize
+        }
+
+        let points = Math.clamp(cast(f32, size), 100, 40000) * cast(f32, .fontScale) / 100_000 / 100
+        func space(value: SlideSpacing, fontPoints, width: f32)->f32
+        {
+            return (value.points ? value.value : value.value * fontPoints) * 96 / 72 / width * 100
+        }
+
+        if before.set and index > 0 and (before.value > 0)
+        {
+            result += Format.toString("padding-top:%{f4}vw;", space(before, points, pageWidth))
+        }
+
+        if after.set and index + 1 < .paragraphs.count and after.value > 0
+        {
+            result += Format.toString("padding-bottom:%{f4}vw;", space(after, points, pageWidth))
+        }
+
+        if line.set
+        {
+            var multiple = line.points ? line.value / points : line.value
+            if not line.points
+            {
+                multiple *= SlideLineHeight
+            }
+
+            if .lineSpacingReductionSet and not line.points
+            {
+                multiple *= 1.0 - cast(f32, .lineSpacingReduction) / 100_000
+            }
+
+            if multiple > 0.2 and multiple < 20
+            {
+                result += Format.toString("line-height:%{f4};", multiple)
+            }
+        }
+
+        return result
     }
 
     mtd applyParagraphStyles(styles: maybe *const SlideParagraphStyles, pageWidth: f32, theme: *const SlideTheme)
@@ -1453,6 +1627,24 @@ impl SlideShape
                 }
             }
 
+            // A deeper level takes the size its list style or the master states; an empty paragraph keeps
+            // the size of its paragraph mark.
+            let levelSize = input.level < .listTextStyles.count ? .listTextStyles[input.level].fontSize : 0
+            let markSize  = source[contentStart until contentEnd] == "&nbsp;" ? input.fontSize : 0
+            if markSize or (input.level > 1 and levelSize)
+            {
+                let fontPixels = cast(f32, markSize ? markSize : levelSize) * cast(f32, .fontScale) / 100_000 / 100 * 96 / 72
+                paragraphStyle += Format.toString("font-size:%{f4}vw;", fontPixels / pageWidth * 100)
+            }
+
+            // Spacing: Impress ignores the space above the first paragraph and below the last, adds the space
+            // below one paragraph to the space above the next, and measures a percentage against the font size.
+            var spacing = .spacingStyle(input, style, paragraphIndex, pageWidth)
+            if not spacing.isEmpty()
+            {
+                paragraphStyle += spacing
+            }
+
             if paragraphStyle.isEmpty()
             {
                 html += source[start until contentStart]
@@ -1520,6 +1712,31 @@ impl SlideShape
             if .listTextStyles[level].color.isEmpty()
             {
                 .listTextStyles[level].color = color
+            }
+        }
+
+        for level in 9
+        {
+            .listTextStyles.growResize(cast(u64, level) + 1)
+            let current = ref .listTextStyles[level]
+            if not current.fontSize
+            {
+                current.fontSize = style.sizes[level]
+            }
+
+            if not current.before.set
+            {
+                current.before = style.before[level]
+            }
+
+            if not current.after.set
+            {
+                current.after = style.after[level]
+            }
+
+            if not current.line.set
+            {
+                current.line = style.line[level]
             }
         }
 

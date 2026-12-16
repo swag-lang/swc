@@ -25,6 +25,11 @@ Reading and inspecting static PowerPoint presentations. This viewer target is ba
   Constructor” and its code to the top of simplified reading. Impress places the two code panels,
   translucent highlights and grouped arrow callouts on the slide.
   [Published Java course](https://github.com/briandiazrevature/Rev-ppt/blob/6d122e009672da210f144d5826049c156a173620/Day_5.pptx).
+- Differences found against Impress 24.2 when rechecking accepted goldens: cluster-analysis slide 10 draws
+  downward triangle markers upright and slide 7's `wrap="none"` banner wraps with a stray arrow bullet where
+  Impress clips it on one line; chap2-data slide 53's "Distance Matrix" title wraps and is covered by the table in
+  Impress; a `flipV` shape's text stays upright in the golden where Impress turns it. `geometry.pptx` needs a
+  master list, layout list and content types to load in Impress (a trimmed copy matched Scope).
 - Next: isolate the remaining slide-level simplification on Revature slide 8, bake rotated and
   flipped filled shapes into polygons, then cover curved connectors and remaining presets. Preserve authored bounds and readable
   fallback for unsupported shapes.
@@ -175,16 +180,19 @@ Reading and inspecting static PowerPoint presentations. This viewer target is ba
   slides show no stray picture edges.
 - Related: app.scope.pptx.002, app.scope.pptx.013
 
-### app.scope.pptx.015 — Apply paragraph spacing and line spacing of slide text
+### app.scope.pptx.015 — Finish paragraph spacing and line spacing of slide text
 
-- Evidence: the cluster-analysis callout slide matches Impress after the rectangular callout became one
-  baked bitmap with its authored pointer and lines are measured by the runs' own size. The first
-  bullet of the same slide still ends far above Impress's second bullet: ten empty paragraphs are about
-  a quarter shorter in Swag Scope because `a:spcBef`, `a:spcAft` and `a:lnSpc` (points or percent of
-  the font size, from the paragraph, `lstStyle`, layout and master body style) are not read at all.
-  Wrapped lines of the chap2-data "Data Matrix" slide also sit tighter than Impress's.
-- Next: read the three spacing elements at each style level into the paragraph styles, emit them as
-  `margin-top`, `margin-bottom` and line height, and compare the cluster-analysis, chap2-data and
-  text-anchor slides with Impress.
-- Done when: empty paragraphs and wrapped bullets of those slides keep Impress's vertical rhythm.
+- Evidence: `a:spcBef`, `a:spcAft` and `a:lnSpc` (percent or points) now come from the paragraph, the shape's
+  `lstStyle`, the layout and the master `txStyles`, at every list level, and reach the canvas as padding and line
+  height, as Impress applies them (`paragraph-spacing.pptx`): no space above the first paragraph or below the last,
+  percentages of the font size, empty paragraphs sized by their paragraph mark or level. Lines are 1.2 times the
+  font size, the pitch Impress gives Carlito. The cluster-analysis callout, "What is not Cluster Analysis?" and
+  chap2-data "Noise" slides now keep Impress's vertical rhythm within one percent of the slide height, and a text
+  box's own `lstStyle` bullets and indents apply. `normAutofit` `fontScale` and `lnSpcReduction` were already
+  applied; the "x0.5 scale" wrap of `slide-transforms.pptx` is the wider substitute face (Inter against Carlito),
+  not autofit, since that box carries no `normAutofit`.
+- Next: put extra line space above the first line as Impress does (CSS splits it), scale `spcBef` and `spcAft`
+  with `fontScale`, apply spacing inside table cells (`paragraph-spacing.pptx` slide 5), and measure
+  `defaultTextStyle` spacing for plain text boxes. Wrapped chap2-data text still differs by face width.
+- Done when: the table cells and first-line offsets agree with Impress on `paragraph-spacing.pptx`.
 - Related: app.scope.pptx.002, app.scope.pptx.004

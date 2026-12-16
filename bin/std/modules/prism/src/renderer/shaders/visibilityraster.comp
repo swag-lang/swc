@@ -102,7 +102,7 @@ void main()
     // The visibility pass names the draw position plus one, above the face bit, then the
     // triangle. A draw the resolve does not shade takes its first chunk whatever its triangle:
     // a run of clusters drawn as one range counts its triangles past those of the draw. An
-    // instance culled on the GPU has no chunk: the resolve reads it from the visibility texture.
+    // instance culled on the GPU has no chunk: the classification reads it from the visibility texture.
     uint position = (drawn.x >> 1) - 1u;
     uint payload  = VisibilityCulled;
     if (position < push.culledIds)

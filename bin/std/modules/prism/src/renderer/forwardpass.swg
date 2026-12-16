@@ -510,6 +510,7 @@ struct ForwardPass
     screenLighting:   ScreenLightingInputs      // What the screen-space passes computed, when the frame has them.
     visibility:       GraphResource             // Visibility buffer whose resolved draws it shades last, when the frame has one.
     visibilityRaster: VisibilityRasterFrame     // Its 64-bit buffer, when the frame rasterizes in software.
+    visibilityTiles:  VisibilityTileFrame       // Its pixels, decoded and classified by permutation.
 }
 
 impl ForwardPass
@@ -573,10 +574,7 @@ impl IRenderPass for ForwardPass
         // The pixels of the visibility buffer that no draw above shaded: the last item.
         if .visibility.isValid() and end > drawn + background
         {
-            let raster = .visibilityRaster
-            let texels = raster.isValid() ? graph.bufferDescriptor(raster.texels).index : 0
-            let target = graph.textureDescriptor(.visibility).index
-            recordVisibilityResolve(renderer, commands, record, target, texels, raster.width)
+            recordVisibilityResolve(renderer, graph, commands, record, .visibilityTiles)
         }
 
         commands.endPass()

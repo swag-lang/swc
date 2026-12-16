@@ -40,9 +40,9 @@ impl VisibilityDraw
 struct VisibilityResolveConstants
 {
     forward:    ForwardConstants
-    visibility: [4] u32     // Texture of the visibility buffer, buffer table entry of its draws, permutation, CPU draws.
-    raster:     [4] u32     // 64-bit buffer (zero without software rasterization), chunks, width, first chunk of the buckets.
-    culled:     [4] u32     // Buffer table entries of the culled buffer and of the bucket of each block of identifiers, entries of the first lists, buckets.
+    visibility: [4] u32     // Buffer table entries of the decoded pixels ([[VisibilityTiles]]) and of the draws, permutation, unused.
+    tiles:      [4] u32     // Buffer table entry of the tiles of each permutation, tiles a list holds, tiles a row, unused.
+    size:       [4] u32     // Width and height of the view, two unused words.
 }
 
 #assert(#sizeof(VisibilityResolveConstants) <= 128)
@@ -207,33 +207,33 @@ impl IRenderPass for VisibilityPass
 // Shades the pixels of the visibility buffer whose draws a resolve shades, inside the forward
 // pass, over the same scene color.
 //
-// This prototype draws one full-screen triangle per resolve permutation of the frame. Each
-// keeps the pixels of its permutation's draws and rejects the others in its fragment stage, so
-// a frame of many permutations reads the whole buffer once per permutation. Binning the pixels
-// by permutation first, as Nanite classifies tiles by material, would read each pixel once.
-//
-// A software-rasterized frame names the surfaces in `texels`, its 64-bit buffer of `width` texels
-// a row ([[VisibilityRaster]]); `texels` is zero otherwise.
+// Each resolve permutation of the frame draws, with one indirect draw, the tiles the
+// classification found it in, and shades the pixels of those tiles that the classification
+// decoded for it ([[VisibilityTiles]]).
 func recordVisibilityResolve(renderer: *const Renderer,
+                             graph: *const RenderGraph,
                              commands: *CommandList,
                              frameRecord: u32,
-                             visibility: u32,
-                             texels: u32,
-                             width: u32)
+                             tiles: VisibilityTileFrame)
 {
-    let draws  = ref renderer.recordedDraws
-    let culled = ref draws.culled
+    if not tiles.isValid()
+    {
+        return
+    }
+
+    let draws = ref renderer.recordedDraws
     var constants = VisibilityResolveConstants{forward: draws.constants}
     constants.forward.frameRecord = frameRecord
-    constants.visibility          = [visibility, draws.visibilityDraws, 0, cast(u32, draws.keys.count)]
-    constants.raster              = [texels, draws.visibilityChunks, width, renderer.visibilityRaster.bucketChunk]
-    constants.culled              = [culled.entry, draws.visibilityBlocks, culled.entries, cast(u32, culled.buckets.count)]
+    constants.visibility          = [graph.bufferDescriptor(tiles.decoded).index, draws.visibilityDraws, 0, 0]
+    constants.tiles               = [graph.bufferDescriptor(tiles.lists).index, tiles.tiles, tiles.tilesPerRow, 0]
+    constants.size                = [tiles.width, tiles.height, 0, 0]
+    let arguments = graph.buffer(tiles.arguments)
     for pipeline, group in draws.visibilityGroups
     {
         constants.visibility[2] = cast(u32, group + 1)
         commands.setPipeline(renderer.pipelines.handle(pipeline))
         commands.setPushConstants(constants)
-        commands.draw(3)
+        commands.drawIndirect(arguments, cast(u64, group) * 16, 1)
     }
 }
 

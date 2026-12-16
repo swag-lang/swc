@@ -252,3 +252,14 @@ func parseFailure(words: [..] const u32)->String
 
     return String.from(Errors.message(err))
 }
+
+// Runs the compute fixture `name` over `groups` workgroups with the buffers and push constants
+// that `binds` holds, and returns the number of instructions that it executed.
+func runCompute(binds: *TestBindings, name: string, groups: [3] u32, loc: Swag.SourceCodeLocation = #callerlocation)->u64
+{
+    var module = loadModule(name, loc)
+    let entry  = unwrap module.entry("main")
+    let itf: SoftGpu.Spirv.IBindings = binds
+    module.runCompute(entry, itf, groups)
+    return module.instructionCount()
+}

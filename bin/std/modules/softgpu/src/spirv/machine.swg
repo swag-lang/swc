@@ -49,6 +49,7 @@ struct Machine
     retired:   u64                           // Instructions executed by every run so far.
     tmp:       Array!{u32}
     sink:      u32                           // Target of the stores that are dropped.
+    sink64:    [2] u32                       // Target of the 64-bit atomics that are dropped.
     quad:      bool                          // The lanes are a 2 by 2 quad: derivatives are defined.
 }
 
@@ -1509,6 +1510,13 @@ impl Machine
                 }
                 mem[code[pc + 1]] = old
                 pc += 3
+
+            case Ins.Int64:
+                execInt64(mem, code + pc)
+                pc += 7
+            case Ins.Atomic64:
+                me.execAtomic64(lane, code + pc)
+                pc += 6
 
             case Ins.ExtInst:
                 execExtInst(mod, me, lane, code + pc)

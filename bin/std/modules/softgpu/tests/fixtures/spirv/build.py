@@ -36,6 +36,7 @@ def u32(v):
 
 
 PRELUDE = """#version 450
+%(PRE)s
 layout(local_size_x = 8) in;
 layout(std430, set = 0, binding = 0) readonly buffer In { uint d[]; } inb;
 layout(std430, set = 0, binding = 1) buffer Out { uint r[]; } outb;
@@ -70,8 +71,8 @@ void main()
 CASES = []
 
 
-def case(name, nin, body, ref, inputs, extra="", tolerance=None):
-    CASES.append(dict(name=name, nin=nin, body=body, ref=ref, inputs=inputs, extra=extra, tol=tolerance))
+def case(name, nin, body, ref, inputs, extra="", tolerance=None, pre=""):
+    CASES.append(dict(name=name, nin=nin, body=body, ref=ref, inputs=inputs, extra=extra, tol=tolerance, pre=pre))
 
 
 # ---------------------------------------------------------------- float arithmetic
@@ -652,7 +653,7 @@ case("controlflow", 1, """    uint n = inU(0u);
     put(o, x); put(o, y);""", ref_cf, [[x] for x in [1, 6, 7, 27, 97, 0, 3, 12]], extra=CF_EXTRA)
 
 # ---------------------------------------------------------------- transcendental functions (reproducible math is
-# provided by SoftGpu.Det; until then they are checked against float64 within a tolerance)
+# provided by SoftGpu.Det; they are checked against float64 within a tolerance)
 TA = [0.1, 0.5, 1.0, 2.0, 3.5, 0.75, 10.0, 0.01]
 TB = [0.2, 0.9, -0.5, 1.5, 2.0, -0.25, 0.5, 4.0]
 
@@ -700,6 +701,101 @@ case("nofma", 3, """    float a = inF(0u), b = inF(1u), c = inF(2u);
      [[0x3F800800, 0x3F800800, 0xBF801000] for _ in range(LANES)])
 
 
+# ---------------------------------------------------------------- 64-bit integers
+M64 = (1 << 64) - 1
+I64A = [(0x00000001, 0x00000002), (0xFFFFFFFF, 0xFFFFFFFF), (0x89ABCDEF, 0x01234567), (0x00000000, 0x80000000),
+        (0x12345678, 0x00000000), (0xDEADBEEF, 0x0000CAFE), (0x00000003, 0xFFFFFFF0), (0xFFFFFFFE, 0x7FFFFFFF)]
+I64B = [(0x00000005, 0x00000000), (0x00000003, 0x00000000), (0x00010001, 0x00000007), (0x00000001, 0x00000001),
+        (0x00000040, 0x00000000), (0x0F0F0F0F, 0x00000100), (0x00000007, 0x00000003), (0x00000002, 0x00000000)]
+
+
+def j64(lo, hi):
+    return lo | (hi << 32)
+
+
+def sgn64(v):
+    v &= M64
+    return v - (1 << 64) if v >> 63 else v
+
+
+def words64(v):
+    v &= M64
+    return [v & 0xFFFFFFFF, v >> 32]
+
+
+def cdiv64(a, b):
+    q = abs(a) // abs(b)
+    return q if (a < 0) == (b < 0) else -q
+
+
+def ref_int64(w):
+    a, b = j64(w[0], w[1]), j64(w[2], w[3])
+    sa, sb = sgn64(a), sgn64(b)
+    o = []
+    for v in (a + b, a - b, a * b, a // b, a % b, a << (b & 63), a >> (b & 63), sa >> (b & 63), -sa,
+              cdiv64(sa, sb), sa - sb * cdiv64(sa, sb), a & b | a ^ b, ~a):
+        o += words64(v)
+    o += [int(a < b), int(a <= b), int(a > b), int(a >= b), int(a == b), int(a != b), int(sa < sb), int(sa >= sb)]
+    for v in (min(a, b), max(a, b), min(sa, sb)):
+        o += words64(v)
+    o += [a & 0xFFFFFFFF, u32(sa >> 32)]
+    o += words64(w[0])
+    o += words64(sgn64(s32(w[0])))
+    o += [fb(f32(float(a & 0xFFFFFFFFFFFF))), fb(f32(float(sa >> 20)))]
+    o += words64(int(f32(float(a & 0xFFFFFFFF)) * f32(65536.0)))
+    o += words64(sgn64(-1234))
+    o += words64(a + 1) + words64(b + 2) + words64(a * 3)
+    o += words64(a if a < b else b)
+    o += words64(b if sa < sb else a)
+    # Atomics on the last two words of the lane.
+    cell = 0
+    cell0 = cell
+    o += words64(cell0); cell = (cell + a) & M64
+    o += words64(cell);  cell = max(cell, b)
+    o += words64(cell);  cell = min(cell, a ^ b)
+    o += words64(cell);  cell ^= b
+    o += words64(cell);  cell = (a + 1) & M64
+    o += words64(cell);  cell = b if cell == ((a + 1) & M64) else cell
+    o += words64(cell)
+    o += words64(cell)   # the final value of the cell, which is also the last pair of words of the lane
+    return o
+
+
+ref_sample = ref_int64([1, 0, 1, 0])
+I64M = len(ref_sample)
+assert I64M % 2 == 0
+
+case("int64", 4, """    uint64_t a = (uint64_t(inU(1u)) << 32) | uint64_t(inU(0u));
+    uint64_t b = (uint64_t(inU(3u)) << 32) | uint64_t(inU(2u));
+    int64_t sa = int64_t(a), sb = int64_t(b);
+    put(o, a + b); put(o, a - b); put(o, a * b); put(o, a / b); put(o, a % b); put(o, a << (b & 63ul));
+    put(o, a >> (b & 63ul)); put(o, uint64_t(sa >> int(b & 63ul))); put(o, uint64_t(-sa));
+    put(o, uint64_t(sa / sb)); put(o, uint64_t(sa - sb * (sa / sb))); put(o, a & b | a ^ b); put(o, ~a);
+    put(o, a < b); put(o, a <= b); put(o, a > b); put(o, a >= b); put(o, a == b); put(o, a != b); put(o, sa < sb); put(o, sa >= sb);
+    put(o, min(a, b)); put(o, max(a, b)); put(o, uint64_t(min(sa, sb)));
+    put(o, uint(a)); put(o, uint(sa >> 32));
+    put(o, uint64_t(inU(0u))); put(o, uint64_t(int64_t(inI(0u))));
+    put(o, float(a & 0xFFFFFFFFFFFFul)); put(o, float(sa >> 20));
+    put(o, uint64_t(float(a & 0xFFFFFFFFul) * 65536.0)); put(o, uint64_t(int64_t(-1234.5)));
+    u64vec2 v = u64vec2(a, b) + u64vec2(1ul, 2ul);
+    put(o, v.x); put(o, v.y); put(o, a * 3ul);
+    put(o, (a < b) ? a : b);
+    put(o, (sa < sb) ? b : a);
+    uint64_t t0 = atomicAdd(cell, a); put(o, t0);
+    uint64_t t1 = atomicMax(cell, b); put(o, t1);
+    uint64_t t2 = atomicMin(cell, a ^ b); put(o, t2);
+    uint64_t t3 = atomicXor(cell, b); put(o, t3);
+    uint64_t t4 = atomicExchange(cell, a + 1ul); put(o, t4);
+    uint64_t t5 = atomicCompSwap(cell, a + 1ul, b); put(o, t5);
+    put(o, atomicOr(cell, 0ul));
+    put(o, atomicAnd(cell, ~0ul));""", ref_int64,
+     [[I64A[i][0], I64A[i][1], I64B[i][0], I64B[i][1]] for i in range(LANES)],
+     extra="""void put(inout uint o, uint64_t v) { put(o, uvec2(uint(v), uint(v >> 32))); }
+layout(std430, set = 0, binding = 1) buffer Out64 { uint64_t q[]; } outq;
+#define cell outq.q[gl_GlobalInvocationID.x * %du + %du]""" % (I64M // 2, I64M // 2 - 1),
+     pre="#extension GL_EXT_shader_explicit_arithmetic_types_int64 : require\n#extension GL_EXT_shader_atomic_int64 : require")
+
+
 # ---------------------------------------------------------------- driver
 def hexlist(words, per=8):
     rows = []
@@ -716,7 +812,7 @@ def main():
         outs = [[u32(x) for x in c["ref"](c["inputs"][l])] for l in range(LANES)]
         m = len(outs[0])
         assert all(len(o) == m for o in outs), name
-        src = PRELUDE % dict(K=c["nin"], M=m, BODY=c["body"], EXTRA=c["extra"])
+        src = PRELUDE % dict(K=c["nin"], M=m, BODY=c["body"], EXTRA=c["extra"], PRE=c["pre"])
         path = os.path.join(HERE, name + ".comp")
         open(path, "w").write(src)
         subprocess.check_call(["glslangValidator", "-V", "--target-env", "vulkan1.3", "-S", "comp", path, "-o",

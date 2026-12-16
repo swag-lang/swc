@@ -92,12 +92,16 @@ This file owns lexer, parser, semantic analysis, type resolution, and diagnostic
 ### compiler.frontend.007 — Suppress dependent errors while keeping independent diagnostics
 
 - Evidence: [the semantic wait checker](../src/Compiler/Sema/Helpers/SemaCycle.cpp)
-  suppresses stalled dependency reports once an error is known. Pending identifier lookups
-  still report individually. Ordinary failed aliases, initializers and function signatures
-  already leave independent errors visible.
-- Next: reduce a cascading error from generic, imported or generated declarations to a
-  fixture alongside an independent error. Suppress the dependent lookup only when it can
-  be linked to the failed declaration or publication.
+  suppresses stalled dependency reports once an error is known. Failed constants, aliases,
+  field types, return types, impl blocks, enums, generic bodies, `#static if` conditions and
+  `#ast` text with its own error leave each a single report beside an independent error
+  (`errors/sema/cascade_independent_errors.swg`). Two shapes still hide an independent unknown
+  name that follows them: a failed `using` and a failed `#ast #run`, since either could have
+  supplied the name. A module that fails to compile stops its importers from being analyzed.
+- Next: find a cascade from a generic, imported or generated declaration that reports a second
+  error. Probe an imported generic instance of a failed declaration and a generated
+  declaration whose text is valid but names a failed one. Only then decide whether a failed
+  `using` or `#ast #run` may keep hiding every later unknown name in its scope.
 - Done when: the primary and independent diagnostics remain visible, with no secondary
   report caused by the failed declaration in that fixture.
 - Related: compiler.query.001, compiler.query.003.

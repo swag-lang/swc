@@ -343,23 +343,28 @@ vec3 probeCascadeIrradiance(uint cascade, vec3 position, vec3 normal, vec2 diffu
         vec2 moments = probeSampleAtlas(atlases.y, atlases.z, (visibilityOrigin + visibilityDirection) * scale.zw).rg;
 
         vec3 toCenter = vec3(grid) * spacing + uintBitsToFloat(placement.xyz) - position;
-        float wrap = 0.5 * (dot(toCenter, normal) * inversesqrt(max(dot(toCenter, toCenter), 1e-12)) + 1.0);
+        float alongNormal = dot(toCenter, normal);
+        float facing = alongNormal * inversesqrt(max(dot(toCenter, toCenter), 1e-12));
+        float wrap = 0.5 * (facing + 1.0);
         float weight = wrap * wrap + minimumWrapWeight;
 
         // Only a receiver beyond the mean depth needs Chebyshev attenuation. Guard
         // zero variance and zero excess, which occur together at an unoccluded probe.
         float excess = max(distance * probeCascadeSpacing(cascade).y - moments.x, 0.0);
-        // At a beam edge the visibility filter mixes nearby hits with distant sky.
-        // Limit the standard deviation to 5% of a cell so this depth discontinuity
-        // cannot make a blocked receiver appear fully visible.
-        const float maxDeviation = 0.05;
+        // Keep the depth spread small at grazing angles: at a beam edge the
+        // filter mixes nearby hits with distant sky, which would let light leak.
+        // A probe looking nearly straight into the receiving surface can see a
+        // perpendicular surface in the same angular footprint. Allow the spread
+        // of those distances when the probe is well in front of the receiver.
+        float maxDeviation = mix(0.05, 0.20,
+                                 smoothstep(0.75, 0.95, facing) * smoothstep(0.35, 0.70, alongNormal / spacing));
         float variance = clamp(moments.y - moments.x * moments.x, 0.0, maxDeviation * maxDeviation);
         float bound = excess > 0.0 ? variance / (variance + excess * excess) : 1.0;
         weight *= bound * bound * bound;
         // The visibility lobe can straddle the roof at a corner. Fade probes behind
         // the receiver plane over half the default bias, keeping their coverage so
         // the environment cannot replace the blocked light.
-        weight *= smoothstep(-0.15 * spacing, 0.0, dot(toCenter, normal));
+        weight *= smoothstep(-0.15 * spacing, 0.0, alongNormal);
         float crush = min(weight * 5.0, 1.0);
         weight *= crush * crush;
 

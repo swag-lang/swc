@@ -495,6 +495,22 @@ whose ninth token exports cells as shown. It is covered by this repository's lic
 
 - SHA-256: `104e4532c6a5d33cccdd96f1c57cddfcadd6af47ec305e2e20513667d541c0e9`
 
+`ods/column-charts.ods` is an original ODF 1.3 spreadsheet of one sheet, `Dashboard`, with
+fictional crew-retention figures. A Python 3 zipfile script writes `mimetype` (stored),
+`META-INF/manifest.xml`, `content.xml`, `styles.xml`, `Object 1/content.xml` and
+`Object 2/content.xml` with a fixed 2026-12-16 00:00:00 timestamp, mode 0644 and Deflate. Twelve
+columns are 1.1 in wide and rows 1 to 3 and 5 to 8 are 0.25 in high; row 4 is 3.4 in high. Cell
+A4 holds a 5.4 x 3.1 in frame at offset 0.1 in, 0.1 in that embeds Object 1, a `chart:bar` with
+two series (`#004586` Stayed, `#ff420e` Left) over four tenure bands, an axis title on each axis,
+major grid lines, an end legend and a plain wall. Cell G4 holds a frame saved as 4 x 2 in at offset
+0.05 in, 0.1 in with `table:end-cell-address="Dashboard.K4"`, `table:end-x="0.35in"` and
+`table:end-y="3.2in"`; it embeds Object 2, a two-series chart of three categories whose Yes series
+has no cell under `Unknown`. Each chart's cached `local-table` holds the data. LibreOffice 24.2.7.2
+resizes the second frame to 4.7 x 3.1 in from its end cell and draws the Yes gap
+(`--convert-to pdf`). It is covered by this repository's licence.
+
+- SHA-256: `9d63deb2a3d794ab68cb88b3aa59d8825ce8382a663554c5b15716ab14901162`
+
 `docx/poi-sample.docx`, `docx/poi-pictures.docx`, `xlsx/monthly-budget.xlsx`, and `pptx/poi-sample.pptx` are
 unmodified, populated sample documents from Apache POI's test corpus at commit
 [`47dcff769bb395034dddfd59c4609659b6dbc6a4`](https://github.com/apache/poi/tree/47dcff769bb395034dddfd59c4609659b6dbc6a4/test-data).
@@ -955,6 +971,8 @@ converted with LibreOffice 24.2 (`soffice --headless --convert-to pdf`) as the r
 | `docx/table-border-precedence.docx` | Nine single-row or two-row tables of 9360 twips with fixed layout, `w:tblBorders` and `w:tcBorders`: cell top and left borders on a table whose outer edges are thicker, `double` against `single` in both orders, `dashed` and `dotted` against `single`, lone `dashed`, `dotted` and `double` cells, `nil` edges beside table borders on the outer and the inner edge, and a declared right edge on the two cells before a vertical merge. Its generation method matches `docx/table-widths.docx` | `46df2562eff63f1df8faecc02d611b45f568316d8f20bc38f0a76ef2b0dbf2db` |
 | `docx/table-merge-edges.docx` | Five three-column tables of two rows whose middle column is a vertical merge: a right edge declared on the cell before the continuation (12 and 24 eighth-points) against a left edge on the continuation, a `nil` left edge on the restart cell, no table borders, and a right edge on the restart cell against a left edge on the cell after the continuation. Its generation method matches `docx/table-widths.docx` | `9c5a40e5a6032d7539739bf5190317e7aa7debb7c22e35c6167c776b0239168e` |
 | `docx/table-row-heights.docx` | `w:trHeight` rows with `atLeast`, `exact` and `auto` rules and a row whose text exceeds its minimum | `efa537d53bee07fa4be9caece22c82ab4b3ae2bc44cf8f8871f7a94fbd334604` |
+| `docx/table-padding.docx` | Six two-cell fixed-layout tables of 9360 twips with borders on a Letter page with one-inch margins: no margins (Writer's 108-twip default), `w:tblCellMar` of 360 left and right and 120 above and below, a table margin with a `w:tcMar` that replaces three sides of the second cell, a `w:tblCellMar` carried by the table style `PadStyle` (240 left and right, 60 above and below) with a bottom `w:tcMar` on the second cell, a table with all four margins zero, and an autofit table of 3000 and 6000 twips with 360-twip side margins. Its generation method matches `docx/table-widths.docx`, with a `w:style` of type `table` in `word/styles.xml` | `46f5076a0df8deb6f1f79e5cd902b8354c4d0d050ce717b3de0b1bb133b3a352` |
+| `docx/table-width-gaps.docx` | Thirteen single-row tables on a Letter page with one-inch margins whose `w:tcW`, `w:tblW`, layout and `w:tblGrid` disagree: percentage cells of 25, 25 and 50 percent over equal grid columns in a 100 percent table and cells of 40 and 60 percent in an auto-width table, a fixed 9360-twip table with cells of 2000 and 7360 twips over equal grid columns, a fixed auto-width table over a 6000-twip grid with 1000-twip cells, autofit auto-width tables of auto cells over equal and unequal grids, a 9360-twip table over a 6000-twip grid, a fixed table with auto cells over a 2000 and 7360-twip grid, percentage and fixed tables with an empty grid, and autofit auto-width and 9360-twip tables whose dxa cells (2000 and 7000 or 7360 twips) differ from an equal grid. Its generation method matches `docx/table-widths.docx` | `88088f6009edec77ff87303fa888599686e2fbd7c066fd9988d128fc0cf0654f` |
 
 ## odt/table-columns.odt
 

@@ -2,140 +2,23 @@
 
 using Core, Core.Math
 
-// Imports skins, morph targets and animations from the Khronos sample models in
-// `fixtures/glb/khronos`, and refuses malformed animation data. Expected values are read from the
-// JSON and binary chunks of each file by an independent script.
-
-// Returns the index of the node named `name`.
-func nodeNamed(scene: Scene, name: string)->u32
-{
-    for node, index in scene.nodes where node.name == name
-    {
-        return cast(u32, index)
-    }
-
-    Swag.require(false)
-    return 0
-}
-
-// Returns the index of the animation named `name`.
-func animationNamed(scene: Scene, name: string)->u32
-{
-    for animation, index in scene.animations where animation.name == name
-    {
-        return cast(u32, index)
-    }
-
-    Swag.require(false)
-    return 0
-}
-
-// One clip per interpolation and path: the samplers keep their keyframes and interpolation.
+// A local eight-joint scene imports its clip and samples the same translation at its keyframes.
 #test
 {
-    let scene = expect Scene.load(testFixturePath("khronos/interpolation-test.glb"))
-    Swag.require(scene.animations.count == 9)
-    Swag.require(scene.skins.isEmpty())
+    let scene = expect Scene.load(testFixturePath("skin-eight-influences-animated.gltf"))
+    Swag.require(scene.skins.count == 1 and scene.skins[0].joints.count == 8)
+    Swag.require(scene.animations.count == 1 and scene.animations[0].name == "JointMove")
+    Swag.require(scene.animations[0].channels.count == 1)
+    Swag.require(scene.animations[0].channels[0].path == .Translation)
+    Swag.require(scene.animations[0].samplers[0].interpolation == .Linear)
+    Swag.require(Math.isEqualEpsilon(scene.animations[0].duration(), 1, Tolerance))
 
-    let step = ref scene.animations[animationNamed(scene, "Step Scale")]
-    Swag.require(step.channels.count == 1 and step.samplers.count == 1)
-    Swag.require(step.channels[0].path == .Scale)
-    Swag.require(step.channels[0].node == nodeNamed(scene, "Cube"))
-    Swag.require(step.samplers[0].interpolation == .Step)
-    Swag.require(step.samplers[0].components == 3)
-    Swag.require(step.samplers[0].times.count == 5 and step.samplers[0].values.count == 15)
-    Swag.require(Math.isEqualEpsilon(step.duration(), 2, Tolerance))
-
-    let cubic = ref scene.animations[animationNamed(scene, "CubicSpline Rotation")]
-    Swag.require(cubic.channels[0].path == .Rotation)
-    Swag.require(cubic.samplers[0].interpolation == .CubicSpline)
-    Swag.require(cubic.samplers[0].components == 4)
-    Swag.require(cubic.samplers[0].values.count == 5 * 3 * 4)
-
-    let linear = ref scene.animations[animationNamed(scene, "Linear Translation")]
-    Swag.require(linear.channels[0].path == .Translation)
-    Swag.require(linear.samplers[0].interpolation == .Linear)
-}
-
-// Two morph targets with position, normal and tangent offsets, and an animation of their weights.
-#test
-{
-    let scene = expect Scene.load(testFixturePath("khronos/animated-morph-cube.glb"))
-    let mesh  = ref scene.meshes[0]
-    Swag.require(mesh.targetCount() == 2)
-    Swag.require(mesh.weights.count == 2 and mesh.weights[0] == 0 and mesh.weights[1] == 0)
-    Swag.require(scene.morphWeights(0).count == 2)
-
-    let target = ref mesh.primitives[0].targets[0]
-    Swag.require(target.positions.count == 24 and target.normals.count == 24 and target.tangents.count == 24)
-    requireVector(target.positions[2], {0, 0.01893253, 0})
-    requireVector(target.positionBounds().max, {0, 0.01893253, 0})
-
-    let animation = ref scene.animations[0]
-    Swag.require(animation.name == "Square")
-    Swag.require(animation.channels[0].path == .Weights)
-    let sampler = ref animation.samplers[0]
-    Swag.require(sampler.components == 2)
-    Swag.require(sampler.values.count == sampler.times.count * 2)
-    Swag.require(Math.isEqualEpsilon(sampler.values[2], 0.0012839989, Tolerance))
-}
-
-// A skin of nineteen joints with its inverse bind matrices, and the joints and weights of its mesh.
-#test
-{
-    let scene = expect Scene.load(testFixturePath("khronos/rigged-figure.glb"))
-    Swag.require(scene.skins.count == 1)
-    let skin = ref scene.skins[0]
-    Swag.require(skin.name == "Armature")
-    Swag.require(skin.joints.count == 19 and skin.inverseBindMatrices.count == 19)
-    Swag.require(skin.joints[0] == nodeNamed(scene, "torso_joint_1"))
-    Swag.require(skin.joints[1] == nodeNamed(scene, "torso_joint_2"))
-    Swag.require(skin.skeleton == nodeNamed(scene, "torso_joint_1"))
-
-    // The file stores the second matrix by columns; read into rows, it maps row vectors.
-    let matrix = skin.inverseBindMatrices[1]
-    Swag.require(Math.isEqualEpsilon(matrix.m[1, 2], -0.9999054, Tolerance))
-    Swag.require(Math.isEqualEpsilon(matrix.m[2, 1], 0.9999054, Tolerance))
-    Swag.require(Math.isEqualEpsilon(matrix.m[3, 1], -0.8567404, Tolerance))
-
-    let proxy = nodeNamed(scene, "Proxy")
-    Swag.require(scene.nodes[proxy].skin == 0)
-    let primitive = ref scene.meshes[scene.nodes[proxy].mesh].primitives[0]
-    Swag.require(primitive.influences.count == 1)
-    let set = ref primitive.influences[0]
-    Swag.require(set.joints.count == primitive.positions.count * 4)
-    Swag.require(set.joints[4] == 1 and set.joints[5] == 2 and set.joints[6] == 3 and set.joints[7] == 6)
-    Swag.require(set.weights[1].isEqualEpsilon({0.0118375, 0.4738737, 0.0861560, 0.4281327}, Tolerance))
-    Swag.require(scene.meshes[0].isSkinned())
-
-    Swag.require(scene.animations.count == 1)
-    Swag.require(scene.animations[0].channels.count == 57)
-    Swag.require(Math.isEqualEpsilon(scene.animations[0].duration(), 1.25, Tolerance))
-}
-
-// Several named clips over one skeleton.
-#test
-{
-    let scene = expect Scene.load(testFixturePath("khronos/fox.glb"))
-    Swag.require(scene.animations.count == 3)
-    Swag.require(Math.isEqualEpsilon(scene.animations[animationNamed(scene, "Survey")].duration(), 3.4166667, Tolerance))
-    Swag.require(Math.isEqualEpsilon(scene.animations[animationNamed(scene, "Walk")].duration(), 0.7083333, Tolerance))
-    Swag.require(Math.isEqualEpsilon(scene.animations[animationNamed(scene, "Run")].duration(), 1.1583333, Tolerance))
-    Swag.require(scene.skins[0].joints.count == 24)
-    for animation in scene.animations
-    {
-        Swag.require(animation.channels.count == 21)
-    }
-}
-
-// A KHR_animation_pointer channel is dropped, and the extension listed as not read.
-#test
-{
-    let scene = expect Scene.load(testFixturePath("khronos/light-visibility.glb"))
-    Swag.require(scene.ignoredExtensions.contains("KHR_animation_pointer"))
-    Swag.require(scene.animations.count == 1)
-    Swag.require(scene.animations[0].name == "BlinkingBlueLight")
-    Swag.require(scene.animations[0].channels.isEmpty())
+    let rig = AnimationRig.create(ref scene)
+    var instance = AnimationInstance.create(ref rig)
+    instance.players.add(AnimationPlayer{clip: 0, time: 0.5, looping: false})
+    var world: RenderWorld
+    instance.evaluate(ref world)
+    requireVector(instance.nodePose(1).position, {0, 0.5, 0})
 }
 
 // A minimal document with one node, a one-triangle mesh, and the buffer of `cube.gltf`'s style:

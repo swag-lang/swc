@@ -1151,6 +1151,56 @@ SWC_FILESYSTEM_TEST_BEGIN(Compiler_ParserOffersExactTokenReplacements)
 }
 SWC_TEST_END()
 
+SWC_FILESYSTEM_TEST_BEGIN(Compiler_FixAppliesEditRecordsOnlyToTheMeasuredSource)
+{
+    const RecoveryTestDirectory directory;
+    const fs::path              sourcePath = directory.path() / "fix.swg";
+    const fs::path              logPath    = directory.path() / "edits.txt";
+    SWC_RESULT(CompilerTestFile::writeText(sourcePath, "#global private\nfunc f(a: bool, b: bool)->bool => a || b\n"));
+
+    const auto run = [&](const std::vector<Utf8>& args, std::string& output, uint32_t& exitCode) {
+        const Os::ProcessRunOptions options{.capturedOutput = &output, .forwardOutput = false};
+        return Os::runProcess(exitCode, Os::getExeFullName(), args, directory.path(), &options);
+    };
+    const auto readSource = [&] {
+        std::ifstream      in(sourcePath, std::ios::binary);
+        std::ostringstream text;
+        text << in.rdbuf();
+        return text.str();
+    };
+
+    std::string output;
+    uint32_t    exitCode = 0;
+    run({"sema", "--num-cores", std::to_string(Unittest::compilerWorkerCount(ctx)), "--file", Utf8(sourcePath)}, output, exitCode);
+    SWC_RESULT(CompilerTestFile::writeText(logPath, output));
+
+    // A preview writes nothing.
+    std::string fixOutput;
+    run({"fix", "--edits", Utf8(logPath), "--dry-run"}, fixOutput, exitCode);
+    if (exitCode != 0 || !readSource().contains("a || b"))
+    {
+        std::println(stderr, "[fix preview] exit={}\n{}", exitCode, fixOutput);
+        return Result::Error;
+    }
+
+    run({"fix", "--edits", Utf8(logPath)}, fixOutput, exitCode);
+    if (exitCode != 0 || !readSource().contains("a or b"))
+    {
+        std::println(stderr, "[fix apply] exit={}\n{}", exitCode, fixOutput);
+        return Result::Error;
+    }
+
+    // The file is no longer the one the records were measured on.
+    const std::string applied = readSource();
+    run({"fix", "--edits", Utf8(logPath)}, fixOutput, exitCode);
+    if (exitCode == 0 || readSource() != applied || !fixOutput.contains("changed since the compiler measured"))
+    {
+        std::println(stderr, "[fix stale] exit={}\n{}", exitCode, fixOutput);
+        return Result::Error;
+    }
+}
+SWC_TEST_END()
+
 SWC_END_NAMESPACE();
 
 #endif

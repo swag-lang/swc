@@ -1405,7 +1405,7 @@ func deformationsOf(device: RecordingDevice, submissions: [..] const RecordedSub
 // drawn one after the other use two.
 #test
 {
-    let scene = expect Scene.load(testFixturePath("khronos/fox.glb"))
+    let scene = expect Scene.load(testFixturePath("skin-eight-influences-animated.gltf"))
     let rig   = AnimationRig.create(ref scene)
     var executor: Swag.Executor
     executor.start()
@@ -1420,9 +1420,9 @@ func deformationsOf(device: RecordingDevice, submissions: [..] const RecordedSub
     expect renderer.upload(ref scene)
     var world: RenderWorld
     world.extract(ref scene)
-    var fox = AnimationInstance.create(ref rig)
-    fox.players.add(AnimationPlayer{clip: 0, time: 0.5})
-    fox.attach(ref world)
+    var instance = AnimationInstance.create(ref rig)
+    instance.players.add(AnimationPlayer{clip: 0, time: 0.5})
+    instance.attach(ref world)
     let target = expect gpu.createTarget({width: 32, height: 24})
     defer gpu.destroyTarget(target)
 

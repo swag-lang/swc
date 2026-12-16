@@ -213,7 +213,8 @@ command <outcome>: <command> <target>, <part>, <duration>
   the range was measured on, and `<text>` the replacement. It follows the `help` of its diagnostic
   and appears only for an on-disk source file, a unique repair and a span that still reads the
   misspelled name; a tie, generated, expanded or imported source gets none. Apply it only when
-  the file still hashes to the digest.
+  the file still hashes to the digest; `swc fix --edits <saved output>` does that check for every
+  record and refuses the whole run when a file changed.
 - A path is relative to the directory `swc` was launched from when the file lies under it, and
   absolute otherwise. No option changes it.
 - A located element starts with the location of its first span. Each further span, and each span

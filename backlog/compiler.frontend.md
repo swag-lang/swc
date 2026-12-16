@@ -136,8 +136,10 @@ This file owns lexer, parser, semantic analysis, type resolution, and diagnostic
   `FixItHint`](https://github.com/llvm/llvm-project/blob/main/clang/include/clang/Basic/Diagnostic.h#L78).
 - Next: offer edits for the remaining parser corrections that need removal or insertion (a stray
   `var` in a struct, a repeated modifier, a missing closing token; `addReplaceEdit` accepts only
-  a non-empty replacement of an exact span today), then add a command that previews or applies the `edit` records of a
-  run after checking each digest against the file on disk.
+  a non-empty replacement of an exact span today). `swc fix --edits <saved output>` applies the
+  `edit` records of a run after checking each file's digest, previews with `--dry-run`, and
+  refuses every file when one is stale; a query or MCP surface for the same records is open
+  (compiler.query.003).
 - Done when: selecting a suggestion repairs the diagnosed source span on the matching version,
   and a stale file is refused.
 - Related: compiler.query.003, compiler.query.004, compiler.command.002.

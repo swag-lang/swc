@@ -1297,6 +1297,9 @@ Result CommandLineParser::checkCommandLine(TaskContext& ctx) const
         !cmdLine_->cleanCache)
         return reportCommandLineError(ctx, DiagnosticId::cmd_err_clean_no_target);
 
+    if (cmdLine_->command == CommandKind::Fix && cmdLine_->editsFile.empty())
+        return reportCommandLineError(ctx, DiagnosticId::cmd_err_fix_no_edits);
+
     updateDefaultBuildCfg(*cmdLine_);
 
     return Result::Continue;

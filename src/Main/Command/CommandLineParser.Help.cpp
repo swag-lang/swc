@@ -207,6 +207,22 @@ void CommandLineParser::printHelp(const TaskContext& ctx, const Utf8& command)
         return;
     }
 
+    if (command == "fix")
+    {
+        entries.clear();
+        addInfoEntry(entries, "--edits", "The saved output of a compiler run that printed 'edit' lines");
+        addInfoEntry(entries, "Stale files", "A file whose digest differs from the record is refused, and nothing is written");
+        addInfoEntry(entries, "--dry-run", "Report the files and edits that would apply and write nothing");
+        Logger::printFieldGroup(ctx, "Applies", entries);
+
+        entries.clear();
+        addInfoEntry(entries, "Save", "swc sema --file a.swg > out.txt");
+        addInfoEntry(entries, "Preview", "swc fix --edits out.txt --dry-run");
+        addInfoEntry(entries, "Apply", "swc fix --edits out.txt");
+        Logger::printFieldGroup(ctx, "Examples", entries);
+        return;
+    }
+
     if (command == "clean")
     {
         entries.clear();

@@ -691,7 +691,6 @@ consumer. Runner option routing, failure propagation, and fixture ordering are c
 | `python3 tools/tool.py package-linux` | Stage built Capture or Scope ELF, sibling libraries, desktop entry and icon in a tar archive |
 | `benchmarks/edit-build-benchmark/run.py` | Compare compilers on clean, unchanged and one-edit `core` builds: wall time, peak memory, identity and an unchanged-compiler noise floor |
 | `std/prism/fit-ltc.py fit` / `std/prism/fit-ltc.py check` | Fit Prism's GGX table of linearly transformed cosines, or check one against brute-force integration (needs numpy and scipy); provenance in `bin/std/modules/prism/src/lighting/tables/README.md` |
-| `std/prism/convert-sponza.py` | Convert McGuire's Crytek Sponza OBJ to Prism's GLB load fixture (needs numpy and Pillow); provenance in `bin/std/modules/prism/tests/README.md` |
 
 The golden campaign discovers `golden` tags in module case sources under `tests/cases/` and skips workspaces
 that declare no golden tests; quoted tags in reference prose do not select a workspace. Its argument forwarding and failure propagation are checked by the Python runner tests.

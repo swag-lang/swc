@@ -18,6 +18,7 @@ SWC_DIAG_DEF(cmd_err_new_module_name_missing, Error, "new module is missing its 
 SWC_DIAG_DEF(cmd_err_new_unexpected_positional, Error, "command 'new' does not accept positional argument '{arg}'")
 SWC_DIAG_DEF(cmd_err_new_script_workspace, Error, "new script does not accept '--workspace'")
 SWC_DIAG_DEF(cmd_err_clean_no_target, Error, "command 'clean' needs '--workspace', '--module', or '--cache'")
+SWC_DIAG_DEF(cmd_err_fix_no_edits, Error, "command 'fix' needs '--edits'; [help] save the compiler output to a file and pass it as '--edits <file>'")
 SWC_DIAG_DEF(cmd_err_invalid_folder, Error, "cannot use folder '{path}': {because}")
 SWC_DIAG_DEF(cmd_err_invalid_file, Error, "cannot use file '{path}': {because}")
 SWC_DIAG_DEF(cmd_err_rsp_file_failed, Error, "cannot read response file '{path}': {because}")

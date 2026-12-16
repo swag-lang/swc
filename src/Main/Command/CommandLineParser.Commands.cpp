@@ -30,6 +30,7 @@ void CommandLineParser::registerCommands()
                               {"info", CommandKind::Info},
                               {"new", CommandKind::New},
                               {"clean", CommandKind::Clean},
+                              {"fix", CommandKind::Fix},
                               {"format", CommandKind::Format},
                               {"syntax", CommandKind::Syntax},
                               {"sema", CommandKind::Sema},
@@ -190,6 +191,10 @@ void CommandLineParser::registerCommands()
     add(HelpOptionGroup::Input, "clean", "--cache-days", nullptr,
         &cmdLine_->cleanCacheDays,
         "Restrict --cache to the copies no run has used for at least this many days");
+
+    add(HelpOptionGroup::Input, "fix", "--edits", nullptr,
+        &cmdLine_->editsFile,
+        "Read the 'edit' records of this saved compiler output and apply them to the files they name");
 
     add(HelpOptionGroup::Compiler, "doc", "--output-doc", nullptr,
         &cmdLine_->outputDoc,

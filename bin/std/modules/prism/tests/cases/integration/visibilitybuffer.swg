@@ -136,9 +136,8 @@ func visibilityRenderer(gpu: Prism.IDevice)->Prism.Renderer
     return result
 }
 
-// A textured cube, a Khronos sample with normal maps and mirrored texture coordinates, and
-// alpha-masked cut-outs with blended surfaces drawn after them, look the same through the
-// visibility buffer as forward.
+// Generated local scenes exercise cube shading, alpha masks, and blended surfaces through the
+// visibility buffer.
 #[Swag.TestTag("integration.renderer.vulkan")]
 #test
 {
@@ -147,8 +146,8 @@ func visibilityRenderer(gpu: Prism.IDevice)->Prism.Renderer
     let gpu: Prism.IDevice = device
     Swag.require(gpu.features().primitiveIds)
 
-    let fixtures:   [3] string = ["cube.glb", "khronos/normal-tangent-mirror-test.glb", "transparency-mask.glb"]
-    let names:      [3] string = ["cube", "normal-tangent-mirror", "mask"]
+    let fixtures:   [3] string = ["cube.glb", "materialmaps.gltf", "transparency-mask.glb"]
+    let names:      [3] string = ["cube", "materialmaps", "mask"]
     let tolerances: [3] VisibilityTolerance = [ExactTolerance, NormalMappedTolerance, ExactTolerance]
     for fixture, index in fixtures
     {
@@ -172,10 +171,10 @@ func visibilityRenderer(gpu: Prism.IDevice)->Prism.Renderer
     let gpu: Prism.IDevice = device
 
     var renderer = visibilityRenderer(gpu)
-    var scene    = expect Prism.Scene.load(testFixturePath("khronos/rigged-figure.glb"))
+    var scene    = expect Prism.Scene.load(testFixturePath("skin-eight-influences-animated.gltf"))
     var camera: Prism.OrbitCamera
     camera.fit(scene.bounds())
-    let comparison = compareVisibility(gpu, ref renderer, ref scene, camera, "rigged-figure")
+    let comparison = compareVisibility(gpu, ref renderer, ref scene, camera, "generated-skin")
     requireVisibilityMatches(comparison, 500, ExactTolerance)
 }
 

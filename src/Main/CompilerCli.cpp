@@ -57,6 +57,12 @@ ExitCode runCompilerCli(const int argc, char* argv[])
         return result;
     }
 
+    if (cmdLine.command == CommandKind::Fix)
+    {
+        result = Command::fix(startupCtx) == Result::Continue ? ExitCode::Success : ExitCode::ErrorCommand;
+        return result;
+    }
+
 #if SWC_HAS_UNITTEST
     if (cmdLine.command == CommandKind::Unittest && !cmdLine.dryRun && !cmdLine.showConfig)
     {

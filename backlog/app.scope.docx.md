@@ -73,12 +73,19 @@ lives in `app.scope.viewers.003`.
   `single` one of any width, `dashed` and `dotted` borders lose to a `single` one, a `nil` cell
   edge gives way to the border its neighbour declares or inherits from the table, and the left
   edge of a vertically merged cell shows no border that neither cell declares. Scope draws
-  `double`, `dashed` and `dotted` borders on the HTML canvas. Widths still differ from Writer in three ways: a
-  percentage `w:tcW` in a table without a grid resolves only where the table's width is known in
-  pixels (otherwise it is disclosed and ignored, where Writer shares the columns equally), the
-  pixel width of a percentage `w:tblW` is unknown until the page's section properties are read, so
-  its grid is not scaled but left to the canvas, and Writer moves some autofit tables left by their
-  left cell margin and raises every cell of a row to its largest top margin, which Scope does not.
+  `double`, `dashed` and `dotted` borders on the HTML canvas. A percentage `w:tblW` of a table in the
+  first section is a share of that section's text width, so its grid is scaled to it, and a table
+  without a grid shares its width equally between the columns of each row whatever its percentage
+  `w:tcW` says (a table without a width takes the text width), as Writer does. Every cell of a row
+  takes the largest top margin that one of its cells declares in `w:tcMar`, so the texts of the row
+  start at the same height (`docx/table-margins.docx`). Tables of later sections and nested tables
+  still leave a percentage to the canvas. Writer moves some autofit tables left by their left
+  cell margin, which Scope does not: in probes the table keeps its left edge on the text margin with
+  default margins, a `w:tblCellMar` or `w:tcMar` left margin, a `w:tblW` of 6000 or 9360 twips or a
+  fixed layout, but moves 7.2 px left with a `w:tcMar` of 300 twips above and 200 below on the first
+  cell only, with a `w:tblW` of 9360 twips whose cells (2000 and 7360 twips) differ from the grid, and
+  with `w:tblW` 9360 together with an explicit `w:tblInd` of 0. The rule that picks them is not
+  known.
   Striped and crossed `w:shd` patterns are painted as a
   half-coverage blend and disclosed; LibreOffice shows horizontal stripes closer to a 35 percent mix. Floating drawings,
   text boxes, shapes, charts and embedded objects still differ from Writer. A probe with a
@@ -106,7 +113,9 @@ lives in `app.scope.viewers.003`.
   [WG3 report](https://github.com/pkrishnakishore/pkrishnakishore.github.io/blob/eb9508432ad3e84b937bf87dd09b6dd090e03cfb/ESIC/WG3_AI_Report%204b%20Report_For%20Open%20Consultation.docx)
   [WG4 report](https://github.com/pkrishnakishore/pkrishnakishore.github.io/blob/eb9508432ad3e84b937bf87dd09b6dd090e03cfb/ESIC/WG4_Methods_Report%204b_for%20open%20consultation.docx)
   [18F team charter](https://github.com/18F/handbook/blob/c220f93896b39e9e4ab0f486a1d5bf346ac06e3e/downloads/TEMPLATE_Team_charter.docx).
-- Next: Compare the team charter's last row with Writer's 75 px. Read fractional twips in the
+- Next: Find what moves the autofit tables of the probes left (`docx/table-margins.docx` M11, the
+  `docx/table-width-gaps.docx` table G13 and an explicit `w:tblInd` with a text-width `w:tblW`) and
+  resolve percentages in later sections. Compare the team charter's last row with Writer's 75 px. Read fractional twips in the
   other measures that Word writes (`w:tcW`). Compare the WG4 cover with Writer. Extend anchored
   drawings to inline shapes, other preset geometries, `wpg` groups, `column` and `character`
   anchors, text anchors, and wrapping around the shape (`wp:wrapSquare`). Identify unsupported

@@ -594,6 +594,21 @@ its failure tone; the status words remain in body ink. Both follow the current p
   The opener has a quiet selected ground, without an extended border or independent shadow.
   Align text openers with the entries' wording when room permits; centre icon-only openers
   and option panels. Edge clearance takes priority. Glyphs keep 10 px before their wording.
+- **Openers and their arrow**: one rule says whether a button that opens a menu, a popup or a
+  sheet carries a chevron. The chevron answers one question, whether pressing the control acts or
+  opens, so it appears only where that is ambiguous.
+  - A button with words or a value that opens a menu or a sheet (a zoom reading, a sort
+    criterion, a format, a quiet link) always carries a faint chevron after its words, pointing
+    toward where the surface opens. Without it a value reads as an action.
+  - The menu part of a split command (an action and a neighbour that opens its variants) always
+    carries the chevron. It is the only sign that separates acting from choosing a variant.
+  - A button with an icon alone that opens a menu or a sheet (options, view, filters, search
+    options, play mode, overflow) never carries a chevron. The surface anchors to the button, and
+    the button keeps its quiet selected ground while the surface is open.
+  - A chevron never marks a direct action, and an icon-only opener keeps the ordinary cell of an
+    icon button, never a wider cell made for an arrow.
+  A quiet control made with `IconButton.createQuiet` has words by nature, so its `menu` choice is
+  the whole rule: true when it opens something, false when it acts.
 - **Notices**: a tinted ground of the tone, a 7 px dot in the tone, bold first phrase, no
   border, no icon tile.
 - **Tooltip**: surface (Papier: ink with paper text), corner 6, 12 px.

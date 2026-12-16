@@ -949,3 +949,48 @@ text is original and the file is covered by this repository's licence. LibreOffi
 same input as the reference: the columns measure 2, 6 and 4 cm, the minimum-height row 1.5 cm, and
 the repeated 3 x 2 cm columns stretch to the 12 cm table width.
 SHA-256 `73c425d9577acce1642ef253e09bd52e6d6bf40fce6c2aa2c9ff9f5edc6e4e42`.
+
+## odt/table-layout.odt
+
+`odt/table-layout.odt` is a repository-authored OpenDocument text package written for Swag Scope
+tests and covered by this repository's licence; its text is original. A deterministic Python 3
+`zipfile` script emitted it: members `mimetype` (stored, first), `META-INF/manifest.xml`,
+`styles.xml` and `content.xml` (Deflate), each with the fixed timestamp 2020-01-01 00:00:00 and mode
+0644. `styles.xml` declares one A4 page layout with 2 cm margins and a 10 pt default paragraph font.
+`content.xml` holds five bordered tables (0.5 pt solid black, 0.1 cm cell padding). The first is
+12 cm wide with three columns that carry only `style:rel-column-width` of `10922*`, `21845*` and
+`32768*` (a 1:2:3 split of 65535). The second is 9 cm wide with 3 cm and 6 cm columns and three
+rows: `style:row-height="0.9cm"` with `style:use-optimal-row-height="false"` (a fixed row), then
+`style:min-row-height="0.9cm"`, then an ordinary row; the first cell of the first two rows holds a
+four-line sentence. The third is 12 cm wide with 4 cm and 8 cm columns, a `table:table-header-rows`
+group with one shaded header row and 60 body rows ("Entry N" and "Detail of entry N") that run over
+two pages. The fourth uses `table:table-header-columns` (2 cm) beside `table:table-columns` (4 cm and
+6 cm), the fifth a `table:table-column-group` holding the same three columns directly; each has one
+shaded row of three cells. LibreOffice 24.2 rendered the same input as the reference: the first
+table measures 2, 4 and 6 cm and the relative shares win over a conflicting `style:column-width`
+(checked separately), the fixed row is 0.9 cm and clips its text after the second line, the minimum
+row grows to its text, the header row repeats at the top of page 2, and both column arrangements
+give 2, 4 and 6 cm. (Writer drops the columns of a `table:table-column-group` that nests
+`table:table-header-columns`, so this file does not.)
+SHA-256 `fd48ce166fff49db648e24de7ad9a00a3230d0d359d5fcb1697e4e2a88c91ea0`.
+
+## odt/frames.odt
+
+`odt/frames.odt` is a repository-authored OpenDocument text package written for Swag Scope tests and
+covered by this repository's licence; its text and picture are original. A deterministic Python 3
+`zipfile` script emitted it: members `mimetype` (stored, first), `META-INF/manifest.xml`,
+`styles.xml`, `content.xml` and `Pictures/swatch.png` (Deflate), each with the fixed timestamp
+2020-01-01 00:00:00 and mode 0644. The picture is a 120 x 80 pixel RGB PNG (zlib level 9), solid
+`#F4B183` with a 2 pixel `#7F3F10` frame. `styles.xml` declares an A4 page with 2 cm margins and a
+10 pt default font. `content.xml` has a heading line and: a paragraph that anchors a 5 x 1.2 cm
+text box ("Side note on the right") with `style:wrap="parallel"` and `style:horizontal-pos="right"`
+before five repetitions of one sentence; a paragraph that anchors a 3 x 2 cm picture frame with
+`style:wrap="parallel"` and `style:horizontal-pos="left"` before the same text; a paragraph that
+anchors an 8 x 1 cm centered text box with `style:wrap="none"`; a paragraph ending page 1 that
+anchors a 6 x 1 cm text box ("Anchored to page 2") with `text:anchor-type="page"`,
+`text:anchor-page-number="2"`, `svg:x="9cm"` and `svg:y="3cm"`; and, after a paragraph with
+`fo:break-before="page"`, two short paragraphs. The boxes use a 1 pt `#1F4E79` border, 0.15 cm
+padding and a solid `#DEEAF6` (`#FFF2CC` for the page box) fill. LibreOffice 24.2 rendered the same
+input as the reference: the sentence flows beside both floated frames, the centered box stands
+alone between paragraphs, and the page-anchored box appears on page 2, 9 cm from the page edge.
+SHA-256 `c46178a3a0eaf52d3eb92e7cf0462ceb2e8e7869cd3181130d542d6ffebafe1b`.

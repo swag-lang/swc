@@ -180,6 +180,7 @@ struct MasterPage
 {
     name:   String
     layout: String
+    next:   String     // The master page that follows a page of this one: `style:next-style-name`.
 }
 
 // Common and automatic ODF styles share bounded names and an acyclic reading projection.
@@ -194,6 +195,7 @@ struct StyleCatalog
     page:      PageGeometry     // The layout of the first master page, which gives the reading surface.
     layouts:   Array!{PageLayout}
     masters:   Array!{MasterPage}
+    first:     String           // The master page of the first page.
 }
 
 impl StyleCatalog
@@ -214,6 +216,17 @@ impl StyleCatalog
         }
 
         return result
+    }
+
+    // The master page that follows a page of `master` when Writer breaks it, or empty.
+    mtd const nextOf(master: string)->String
+    {
+        for entry in .masters where entry.name == master
+        {
+            return entry.next == entry.name ? String.from("") : entry.next
+        }
+
+        return {}
     }
 
     mtd read(source: string, automaticColors = false) fail
@@ -379,9 +392,15 @@ impl StyleCatalog
                         fail Errors.UnsupportedFormatError{Odt.texts().err_TooLarge}
                     }
 
+                    let next = token.attribute("next-style-name") orelse ""
+                    if next.count > 256
+                    {
+                        fail Errors.UnsupportedFormatError{Odt.texts().err_TooLarge}
+                    }
+
                     if name.count and layout.count
                     {
-                        .masters.add({String.from(name), String.from(layout)})
+                        .masters.add({String.from(name), String.from(layout), String.from(next)})
                     }
                 }
 
@@ -509,6 +528,7 @@ impl StyleCatalog
             }
         }
 
+        .first = String.from(first)
         let initial = .layoutOf(first)
         if initial.found
         {

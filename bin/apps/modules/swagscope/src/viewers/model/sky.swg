@@ -117,8 +117,8 @@ impl ModelView
         }
     }
 
-    // Lights the model with the sky `g_ModelMemory` kept, in the background. A sky that is gone
-    // leaves the built-in one, and the log says so once.
+    // Loads the panorama `g_ModelMemory` kept. A sky that is gone leaves the built-in one, and
+    // the log says so once.
     mtd restoreSky()
     {
         if g_ModelMemory.sky.isEmpty()
@@ -179,22 +179,29 @@ impl ModelView
 
         rememberSky(.skyPath)
         .settings.environmentBackground = true
-        .restoreSceneLighting()
+        .settings.solarSky = false
+        .gridChanged()
     }
 
     mtd resetSky() fail
     {
         g_ModelMemory.sky.clear()
+        let changed = not .skyPath.isEmpty() or not .settings.environmentBackground or .settings.solarSky
         if not .skyPath.isEmpty()
         {
             var sky = try builtInSky()
             .view!.setEnvironment(#move sky)
             .skyPath.clear()
-            .gridChanged()
         }
 
+        .settings.environmentBackground = true
+        .settings.solarSky              = false
         .skyLoadDiscard = .skyLoad.started
         .skyRestoring   = false
+        if changed
+        {
+            .gridChanged()
+        }
     }
 
     // Empties the list of recent skies. The sky that lights the model stays.
@@ -229,7 +236,11 @@ impl ModelView
     mtd describeSkyOptions(page: *OptionSheet.Page)
     {
         let strings = texts()
-        page.addChoice(strings.ui_BuiltInSky, .skyPath.isEmpty() and not .skyLoad.started, func|view = me|() { view.sendCommandEvent(ModelCommands.ResetSky) })
+        let reset   = .sendComputeCommandStateEvent(ModelCommands.ResetSky)
+        page.addChoice(strings.ui_BuiltInSky,
+                       .settings.environmentBackground and not .settings.solarSky and .skyPath.isEmpty() and not .skyLoad.started,
+                       func|view = me|() { view.sendCommandEvent(ModelCommands.ResetSky) },
+                       disabled: reset.disabled)
         let recent = ref g_ModelMemory.recentSkies
         if not recent.isEmpty()
         {

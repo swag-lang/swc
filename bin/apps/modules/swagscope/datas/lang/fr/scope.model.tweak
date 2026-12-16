@@ -5,18 +5,19 @@ ui_Identity % triangles, % maillages, % nœuds
 ui_Grid           Grille
 cmd_ShowGrid      Afficher la grille
 cmd_HideGrid      Masquer la grille
-ui_EnvironmentBackground Environnement en fond
+ui_EnvironmentBackground Ciel
 ui_Exposure       Exposition
 ui_ExposureStops  % IL
 ui_ExposureRaised +% IL
 ui_EnvironmentRotation Rotation
 ui_SolarTime      Heure solaire
-ui_Daylight       Ciel procédural
-ui_SceneLighting  Scène + ciel HDR
+ui_ProceduralSky  Procédural
+ui_TextureSky     Texture
+ui_Panorama       Panorama
 ui_SkyFiles       Panoramas HDR
 ui_SkyLoadFailed  Impossible de charger le ciel HDR
 cmd_LoadSky       Charger un ciel HDR...
-cmd_ResetSky      Rétablir le ciel HDR intégré
+cmd_ResetSky      Utiliser le ciel HDR intégré
 cmd_ForgetSkies   Oublier les ciels récents
 ui_Sky            Ciel
 ui_BuiltInSky     Couvert (intégré)
@@ -49,7 +50,7 @@ cmd_ShowWireframe Afficher le fil de fer
 cmd_HideWireframe Masquer le fil de fer
 ui_Play           Lecture
 ui_Shaded         Ombrée
-ui_NaturalLighting Éclairage naturel
+ui_NaturalLighting Éclairage normal
 ui_NeutralLighting Éclairage neutre
 ui_AmbientOcclusion Occlusion ambiante (AO)
 ui_IndirectDiffuse Éclairage diffus indirect
@@ -77,13 +78,14 @@ ui_ProbeVisibilityAtlas Atlas des distances des sondes
 ui_InstanceBvh    BVH logiciel des instances
 ui_Off            Désactivé
 ui_SwitchesOn     % actifs
-cmd_ShowEnvironmentBackground Afficher l'environnement en fond
-cmd_HideEnvironmentBackground Masquer l'environnement en fond
+cmd_ShowEnvironmentBackground Afficher le ciel
+cmd_HideEnvironmentBackground Masquer le ciel
 cmd_IncreaseExposure Augmenter l'exposition
 cmd_DecreaseExposure Diminuer l'exposition
 cmd_TurnEnvironmentLeft Tourner l'environnement vers la gauche
 cmd_TurnEnvironmentRight Tourner l'environnement vers la droite
-cmd_EnableSolarSky Activer le ciel physique
-cmd_RestoreSceneLighting Rétablir l'éclairage de la scène
+cmd_EnableSolarSky Utiliser le ciel procédural
+cmd_EnableTextureSky Utiliser un ciel texturé
+cmd_DisableSky Désactiver le ciel
 cmd_EarlierSolarTime Reculer l'heure solaire
 cmd_LaterSolarTime Avancer l'heure solaire

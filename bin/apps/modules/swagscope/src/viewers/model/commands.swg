@@ -20,6 +20,8 @@ impl ModelCommands
     const LoadSky      = "scope.model.environment.load"
     const ResetSky     = "scope.model.environment.reset"
     const ForgetSkies  = "scope.model.environment.forgetRecent"
+    const TextureSky   = "scope.model.environment.texture"
+    const DisableSky   = "scope.model.environment.off"
 
     const Parameterized = [MoveCamera, SetCamera, Animation, Diagnostic]
     const Switches: [?] ViewSwitch = [.EnvironmentBackground, .Grid, .Wireframe, .Bounds, .Normals]
@@ -194,8 +196,8 @@ func skyCommand(view: *ModelView, id: WndId)->Commands.Binding
     }
 
     return {
-        spec: {name: id, title: strings.cmd_ResetSky, description: "Restore the built-in HDR sky."},
-        disabled: not view.view or (view.skyPath.isEmpty() and not view.skyLoad.started),
+        spec: {name: id, title: strings.cmd_ResetSky, description: "Select the built-in HDR texture for the sky."},
+        disabled: not view.view or (view.settings.environmentBackground and not view.settings.solarSky and view.skyPath.isEmpty() and not view.skyLoad.started),
         invoke: func|view|(_, _, _) fail { try view.resetSky() }}
 }
 

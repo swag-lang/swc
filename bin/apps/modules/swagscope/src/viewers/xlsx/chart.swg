@@ -230,6 +230,8 @@ struct WorksheetChart
     secondaryHidden:   bool
     stack:             ChartStack
     calcScale:         bool       // Calc leaves an automatic axis a margin of 5 percent of the data span beyond the data.
+    callouts:          Array!{ChartCallout} // Lines and text frames Calc floats over the chart.
+    shiftedCategories: bool       // Calc puts the points of a line chart at the centers of their category slots, as columns sit.
     secondaryStack:    ChartStack // Stacking of a column group on the secondary axes, which clusters on its own.
     omittedKinds:      u32        // The ChartKind bits of the groups with series this chart cannot draw.
     pivot:             bool
@@ -1515,10 +1517,14 @@ impl WorksheetChart
         if not .subtitle.isEmpty() and .pie == .None and not .horizontal and outer.width >= 120 and outer.height >= 90
         {
             // The subtitle sits under the title the cartesian painter centers a little below the top.
-            let z = .zoom
             painter.pushClippingRect(outer)
-            painter.drawStringCenter(outer.horzCenter(), outer.y + Math.min(outer.height * 0.13, 36 * z) + (titleFont.height + labelFont.height) * 0.5 + 2 * z, .subtitle, labelFont, Color.fromArgb(0xFF595959))
+            painter.drawStringCenter(outer.horzCenter(), .subtitleCenter(outer, labelFont, titleFont), .subtitle, labelFont, Color.fromArgb(0xFF595959))
             painter.popClippingRect()
+        }
+
+        if not .callouts.isEmpty() and outer.width >= 120 and outer.height >= 90
+        {
+            .paintCallouts(painter, outer, labelFont)
         }
 
         if .omittedKinds and outer.width >= 120 and outer.height >= 90
@@ -1547,6 +1553,12 @@ impl WorksheetChart
         painter.pushClippingRect(outer)
         painter.drawString(outer.x + 8 * z, font.opticalLineTop(outer.y + 10 * z), text, font, Color.fromArgb(0xFF8A8A8A))
         painter.popClippingRect()
+    }
+
+    // The centre line of the subtitle the cartesian painter draws under its title.
+    private mtd const subtitleCenter(outer: Math.Rectangle, labelFont, titleFont: *Font)->f32
+    {
+        return outer.y + Math.min(outer.height * 0.13, 36 * .zoom) + Math.max((titleFont.height + labelFont.height) * 0.5 + 2 * .zoom, 36 * .zoom)
     }
 
     private mtd const paintBody(painter: *Painter, outer: Math.Rectangle, labelFont, titleFont: *Font)
@@ -1689,6 +1701,12 @@ impl WorksheetChart
         let leftMargin         = Math.max(Painter.measureStringSnapped(highText, labelFont),
                                           Painter.measureStringSnapped(lowText, labelFont)) + 18 * z + valueTitleSpace
         var topMargin     = .title.isEmpty() ? (.columns ? 32.0_f32 : 14.0_f32) * z : Math.min(bounds.height * 0.26, 73 * z)
+        if not .subtitle.isEmpty()
+        {
+            // Calc moves the plot down under the subtitle, about 26 pixels below its text.
+            topMargin = Math.max(topMargin, .subtitleCenter(bounds, labelFont, titleFont) - bounds.y + 26 * z)
+        }
+
         if .legendOnTop()
         {
             let stripY = .title.isEmpty() ? 6.0_f32 * z : Math.min(bounds.height * 0.13, 36 * z) + 16 * z
@@ -1697,7 +1715,8 @@ impl WorksheetChart
 
         let groupHeight   = labelFont.height + 5 * z
         let groupingSpace = Math.min(cast(f32, .levels) * groupHeight, bounds.height * 0.24)
-        let bottomMargin  = (.columns ? 32.0_f32 * z + groupingSpace : .area ? 32.0_f32 * z : 43.0_f32 * z) + categoryTitleSpace
+        // Calc leaves about 26 pixels under the plot for the category labels.
+        let bottomMargin  = (.calcScale ? 26.0_f32 * z + groupingSpace : .columns ? 32.0_f32 * z + groupingSpace : .area ? 32.0_f32 * z : 43.0_f32 * z) + categoryTitleSpace
         let showSecondary = .secondaryAxis and not .secondaryHidden and Math.isFinite(secondaryHigh - secondaryLow)
         var rightMargin   = 0.0_f32
         if showSecondary
@@ -1767,9 +1786,10 @@ impl WorksheetChart
         let labels     = cast(u64, Math.max(Math.floor(plot.width / (26 * z)), 1))
         let slotWidth  = plot.width / cast(f32, count)
         let labelEvery = Math.max((count + labels - 1) / labels, 1)
+        let centered   = .columns or .shiftedCategories
         for category, index in .categories where index < count and index % labelEvery == 0
         {
-            if .columns
+            if centered
             {
                 let x = plot.x + slotWidth * (cast(f32, index) + 0.5)
                 painter.drawStringCenter(x, plot.bottom() + 13 * z, category, labelFont, ink)
@@ -1851,13 +1871,19 @@ impl WorksheetChart
 
                 // A smoothed series needs the points around each segment, so every position is known beforehand.
                 var curve: Array!{Math.Vector2}
+                var moments: Array!{f64}
                 if series.smooth and series.curveVisible and not .area
                 {
                     for value, index in series.values
                     {
-                        let curveX = .columns ? plot.x + slotWidth * (cast(f32, index) + 0.5) : plot.x + plot.width * cast(f32, index) / cast(f32, intervals)
+                        let curveX = centered ? plot.x + slotWidth * (cast(f32, index) + 0.5) : plot.x + plot.width * cast(f32, index) / cast(f32, intervals)
                         let curveY = Math.isFinite(value) ? plot.y + plot.height * cast(f32, ((seriesHigh - value) / (seriesHigh - seriesLow))) : Swag.F32.NaN
                         curve.add({curveX, curveY})
+                    }
+
+                    if .calcScale
+                    {
+                        moments = naturalSplineMoments(curve.toSlice())
                     }
                 }
 
@@ -1869,7 +1895,7 @@ impl WorksheetChart
                         continue
                     }
 
-                    let pointX = .columns ? plot.x + slotWidth * (cast(f32, index) + 0.5) : plot.x + plot.width * cast(f32, index) / cast(f32, intervals)
+                    let pointX = centered ? plot.x + slotWidth * (cast(f32, index) + 0.5) : plot.x + plot.width * cast(f32, index) / cast(f32, intervals)
                     let point  = Math.Vector2{pointX, plot.y + plot.height * cast(f32, ((seriesHigh - value) / (seriesHigh - seriesLow)))}
                     if .columns and not series.asLine
                     {
@@ -1913,7 +1939,11 @@ impl WorksheetChart
 
                     if hasPrevious and series.curveVisible
                     {
-                        if series.smooth
+                        if series.smooth and .calcScale
+                        {
+                            drawSplineSegment(painter, previous, point, moments[index - 1], moments[index], color, series.curveWidth)
+                        }
+                        else if series.smooth
                         {
                             let before = index >= 2 ? chartNeighbour(curve.toSlice(), index - 2, previous) : previous
                             let after  = chartNeighbour(curve.toSlice(), index + 1, point)

@@ -379,6 +379,7 @@ struct AppStrings
     ui_PreparingHardwareProbePipeline: string = "Preparing hardware ray tracing for lighting probes…"               // Status while the GPU probe pipeline is prepared.
     ui_PreparingSoftwareProbePipeline: string = "Preparing software tracing for lighting probes…"                   // Status while the software probe pipeline is prepared.
     ui_PreparingAccelerationStructures: string = "Building ray tracing acceleration structures…"                   // Status while the renderer builds ray tracing geometry.
+    ui_RestoringAccelerationStructures: string = "Restoring ray tracing acceleration structures…"                  // Status while the renderer loads cooked ray tracing geometry.
     ui_PreparingEnvironment:           string = "Preparing the lighting environment…"                               // Status while the renderer bakes the lighting environment.
     ui_PreparingMeshes:                string = "Preparing meshes…"                                                 // Status while the renderer cooks mesh resources.
     ui_PreparingTextures:              string = "Preparing textures…"                                               // Status while the renderer cooks texture resources.

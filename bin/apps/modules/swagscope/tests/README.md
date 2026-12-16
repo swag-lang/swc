@@ -769,6 +769,29 @@ script then re-zips the package with `zipfile`, keeping the member order, with a
 
 - SHA-256: `cbd4949e1e55338647b79b5fc5c9f63539998850f39079e8f681f72712a7f0f8`
 
+`ods/scatter-charts.ods` is an original single-sheet workbook named `Points` covered by this
+repository's licence. GENERATION METHOD: a Python 3 script starts a headless LibreOffice 24.2.7.2,
+creates a spreadsheet through the UNO API, renames the first sheet `Points`, writes the headers
+`Dose`, `Response` and `Control` into row 1 and seven rows of numbers into A2:C8, and inserts three
+XY charts through `Charts.addNewByName` at fixed sheet positions: `Dose` (lines and symbols, two
+series, titles `Dose response`, `Dose (mg)` and `Response`), `Points` (symbols only) and `Curve`
+(`CurveStyle` cubic spline). The package is re-zipped with `zipfile`, keeping the member order, with
+a fixed 2026-12-16 00:00:00 timestamp, mode 0644 and Deflate (`mimetype` stored), and the
+`meta.xml` dates set to `2026-12-16T00:00:00`.
+
+- SHA-256: `895aa363aa8dd813ddd519f5cf217a35aab87743433cadf5da15be62d1f34723`
+
+`ods/chart-callouts.ods` is an original single-sheet workbook named `Releases` covered by this
+repository's licence. GENERATION METHOD: a Python 3 script starts a headless LibreOffice 24.2.7.2,
+writes `Month` and `Downloads` with seven months into A1:B8, inserts the line chart `Callout`
+titled `Release downloads` without a legend at A:B from 3.5 cm, and adds to its draw page through
+the chart document's UNO API a `TextShape` reading `1.8 released` (3.6 by 1.3 cm at 8 cm, 0.9 cm;
+red border, light yellow fill, text centered) and a `LineShape` from 7.2 cm, 1.5 cm to 8 cm, 3.2 cm
+with the `Arrow` end marker. Calc saves them after the plot area as `draw:frame` with a
+`draw:text-box` and a `draw:line`. The package is re-zipped as above.
+
+- SHA-256: `e9f27b1f1168fe73b7fff114ece34088ddf82fecdc03b33b6faf8c014a6f4865`
+
 `ods/number-locales.ods` is an original single-sheet ODF 1.3 spreadsheet named `Names` of 19 rows
 and 13 columns. A Python 3 zipfile script writes `mimetype` (stored), `META-INF/manifest.xml`,
 `content.xml` and `styles.xml` with a fixed 2026-12-16 00:00:00 timestamp, mode 0644 and Deflate.

@@ -227,7 +227,15 @@ impl Renderer
                     // For a small scene, favor construction latency over BVH traversal throughput.
                     let fastBuild = .rayScene.triangles.count <= RayTracingScene.FastBuildTriangleLimit
                     try .rayStructures.build(.device, ref .rayScene, fastBuild)
-                    catch vulkan.prepareAccelerationWarmup(.activity, fastBuild)
+                    if let cache = .cookCache where fastBuild and not .meshStreaming and scene.skins.isEmpty() and scene.animations.isEmpty()
+                    {
+                        .rayStructures.readAccelerationCook(cache, vulkan, scene, ref .rayScene, .cooking.onDemand)
+                    }
+
+                    if .rayStructures.cook.bytes.isEmpty()
+                    {
+                        catch vulkan.prepareAccelerationWarmup(.activity, fastBuild)
+                    }
                 }
                 else
                 {

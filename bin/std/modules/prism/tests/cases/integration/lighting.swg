@@ -435,6 +435,38 @@ func requireNear(actual, expected: Vector4)
     requireNear(found[0], {1, 7, 0.25, 0.25})
     requireNear(found[1], {-1, -1, -1, -1})
 
+    // Restore both levels to new addresses and trace the same triangle without building either.
+    let original: [2] AccelerationStructureHandle = [bottom, top]
+    var blobs = expect device.serializeAcceleration(original)
+    let restoredBottom = expect gpu.createAccelerationStructure({level: .Bottom, geometries: geometries})
+    defer gpu.destroyAccelerationStructure(restoredBottom)
+    let restoredTop = expect gpu.createAccelerationStructure({level: .Top, instanceBuffer: instances, maxInstances: 1, allowUpdate: true})
+    defer gpu.destroyAccelerationStructure(restoredTop)
+    let restored: [2] AccelerationStructureHandle = [restoredBottom, restoredTop]
+    let restoredAddress = gpu.accelerationStructureAddress(restoredTop)
+    Swag.require(restoredAddress != address and gpu.accelerationStructureAddress(restoredBottom) != gpu.accelerationStructureAddress(bottom))
+    let data: [2] [..] const u8 = [blobs[0].toSlice(), blobs[1].toSlice()]
+    let topData = blobs[1].toSlice()
+    let child = accelerationWord(topData, AccelerationReferences)
+    setAccelerationWord(topData, AccelerationReferences, 2)
+    var invalidReference: Swag.Error
+    catch device.deserializeAcceleration(restored, data) into invalidReference
+    Swag.require(invalidReference.value() != null)
+    setAccelerationWord(topData, AccelerationReferences, child)
+    expect device.deserializeAcceleration(restored, data)
+
+    commands.clear()
+    commands.barrier(Barrier.ofBuffer(results, .AnyRead, .ShaderWrite))
+    commands.setPipeline(trace)
+    commands.setPushConstants(RayQueryConstants{[cast(u32, restoredAddress & 0xFFFFFFFF), cast(u32, restoredAddress >> 32)], resultEntry.index})
+    commands.dispatch(1)
+    commands.barrier(Barrier.ofBuffer(results, .ShaderWrite, .CopySource))
+    commands.copyBuffer(results, 0, readback, 0, 32)
+    commands.barrier(Barrier.ofBuffer(results, .CopySource, .AnyRead))
+    found = traceHits(gpu, ref commands, readback)
+    requireNear(found[0], {1, 7, 0.25, 0.25})
+    requireNear(found[1], {-1, -1, -1, -1})
+
     // The instance moves two units away; a list updates the top level and traces again.
     place(gpu, instances, bottom, {0, 0, 2})
     commands.clear()

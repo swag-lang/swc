@@ -209,3 +209,74 @@ using Core, Gui, Gui.Testing, Viewers
     Swag.require(bars.columns and bars.series.count == 1 and bars.series[0].labels and not bars.series[0].smooth)
     Swag.require(bars.series[0].labelFormat.code.contains("#,##0") and not bars.series[0].labelFormat.code.contains("[$"))
 }
+
+// Calc's scatter charts read their shared domain, symbols, lines and spline through the xlsx scatter projection.
+#test
+{
+    let workbook = expect Ods.load(scopeTestFixturePath("ods/scatter-charts.ods"))
+    let pictures = ref workbook.sheets[0].pictures
+    Swag.require(pictures.count == 3)
+
+    let lines = ref pictures[0].chart
+    Swag.require(lines.scatter == .LinesAndMarkers and not lines.line and not lines.columns and lines.calcScale)
+    Swag.require(lines.title == "Dose response" and lines.xAxis.title == "Dose (mg)" and lines.yAxis.title == "Response")
+    Swag.require(lines.yAxis.grid and not lines.xAxis.grid and lines.legend and lines.legendOnRight())
+    Swag.require(lines.series.count == 2 and lines.series[0].name == "Response" and lines.series[1].name == "Control")
+    Swag.require(lines.series[0].xValues.count == 7 and lines.series[0].xValues[0] == 0.5 and lines.series[0].xValues[6] == 3.5)
+    Swag.require(lines.series[1].xValues.count == 7 and lines.series[1].values[6] == 4.2)
+    Swag.require(lines.series[0].curveVisible and lines.series[0].curveMarker.kind == .Square and lines.series[1].curveMarker.kind == .Diamond)
+    Swag.require(not lines.series[0].smooth)
+
+    // Symbols only: Calc saves no stroke, so the series draw no line.
+    let points = ref pictures[1].chart
+    Swag.require(points.scatter != .None and not points.series[0].curveVisible and not points.series[1].curveVisible)
+    Swag.require(not points.legend)
+
+    let curve = ref pictures[2].chart
+    Swag.require(curve.series[0].smooth and curve.series[1].smooth and curve.series[0].curveVisible)
+
+    // Calc ends an automatic axis past the data by 5 percent of its span: 7.4 ends at 8, 3.5 at 4 (not 3.5).
+    let scale = Xlsx.ScatterScale.create(ref lines.xAxis, 0.5, 3.5, true)
+    Swag.require(scale.low == 0 and scale.high == 4)
+    Swag.require(Xlsx.ScatterScale.create(ref lines.xAxis, 0, 1, true).high >= 1.2)
+    Swag.require(Xlsx.ScatterScale.create(ref lines.xAxis, 0, 1, false).high == 1)
+}
+
+// Calc's category axis puts line points at the centers of their slots, and its cubic spline is the natural spline of the values.
+#test
+{
+    let workbook = expect Ods.load(scopeTestFixturePath("ods/chart-styles.ods"))
+    let smooth   = ref workbook.sheets[0].pictures[0].chart
+    let bars     = ref workbook.sheets[0].pictures[1].chart
+    Swag.require(smooth.shiftedCategories and not bars.shiftedCategories)
+
+    // Three points at 0, 1 and 2 with a peak in the middle: the natural spline's middle moment is -1.5 times the bend.
+    let moments = Xlsx.naturalSplineMoments([Math.Vector2{0, 0}, Math.Vector2{1, 1}, Math.Vector2{2, 0}])
+    Swag.require(moments.count == 3 and moments[0] == 0 and moments[2] == 0 and Math.abs(moments[1] + 3) < 0.000001)
+
+    // A gap ends a run, and a run of two points stays straight.
+    let broken = Xlsx.naturalSplineMoments([Math.Vector2{0, 0}, Math.Vector2{1, 1}, Math.Vector2{2, Swag.F32.NaN}, Math.Vector2{3, 0}, Math.Vector2{4, 2}])
+    Swag.require(broken.count == 5 and broken[0] == 0 and broken[1] == 0 and broken[3] == 0 and broken[4] == 0)
+}
+
+// Calc saves the lines and text frames drawn over a chart after the plot area. They are read as
+// floating callouts and never change the plot.
+#test
+{
+    let workbook = expect Ods.load(scopeTestFixturePath("ods/chart-callouts.ods"))
+    let pictures = ref workbook.sheets[0].pictures
+    Swag.require(pictures.count == 1)
+
+    let chart = ref pictures[0].chart
+    Swag.require(chart.line and chart.series.count == 1 and chart.title == "Release downloads")
+    Swag.require(chart.callouts.count == 2)
+
+    let frame = ref chart.callouts[0]
+    Swag.require(not frame.line and frame.texts.count == 1 and frame.texts[0] == "1.8 released")
+    Swag.require(frame.centered and frame.middle and frame.border and frame.fill == 0xFFFFF2CC)
+    Swag.require(Math.abs(frame.box.x - 302.2) < 1 and Math.abs(frame.box.width - 136) < 1)
+
+    let arrow = ref chart.callouts[1]
+    Swag.require(arrow.line and arrow.arrow > 0 and arrow.color == 0xFFC0392B)
+    Swag.require(Math.abs(arrow.start.x - 272) < 1 and Math.abs(arrow.finish.y - 121) < 1)
+}

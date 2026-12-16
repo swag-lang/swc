@@ -412,12 +412,40 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   38.5 ms); from afar, 119.3 against 143.7 ms (prepass 33.2 against 43.6 ms, forward 73.7
   against 89.4 ms). Recorded draws were 5 per frame either way. Lavapipe runs the task and mesh
   stages on the CPU, so these say nothing about GPU hardware.
-- Next: mesh shaders. The task stage reads no depth pyramid: per-cluster occlusion in two phases
-  against `gpuOcclusion`'s pyramid is not done. The cooked clusters carry no normal cone, so there
-  is no backface cone test. Frames with screen-space lighting or a visibility buffer, deformed and
-  crossfading draws, shadow views and the G-buffer pass keep indexed draws. Measure on hardware
-  with more clusters in view; the larger-view run on lavapipe did not settle within the test's
-  time and was stopped.
+- Outcome: with `gpuCulling` and `gpuOcclusion` (on by default), the GPU cluster cut occludes
+  per cluster in two phases, in `clustercut.comp`, so the indexed and mesh-task draws of the cut
+  both get it. The cut of a view that draws keeps for the first phase the clusters in view that
+  the view's visibility bits mark visible in the frame before, and lists every cluster in view
+  for the second phase. The bits persist in one buffer, per view: the instance slot, mesh and
+  frame stamp that wrote them, then one bit per cluster; a view whose header does not name the
+  same slot and mesh in the frame before draws every cluster in view in the first phase, so the
+  history decides only how much the first phase draws. After the depth pyramid of the first phase
+  (the instances' `hzb.comp` passes), a "cluster occlusion" dispatch tests each listed cluster's
+  box, placed by the instance transform, as `instancecull.comp` tests an instance (8 projected
+  corners, never hidden when a corner reaches the near plane, a margin of one pixel around the
+  rectangle, nearest depth against the farthest of the pyramid texels). It sets the bits of the
+  visible clusters and appends those the first phase did not draw to their bucket and to the
+  bucket's second list, which the second-phase depth prepass, G-buffer pass or visibility pass
+  draws; a second-list draw names the place of the same cluster in the first list as its first
+  instance, so its slot and visibility-buffer identifier are those of the first list. Measured on
+  lavapipe with the validation layer (`clusterocclusion.swg`, 96x96, a 288-cell sheet of waves
+  over another 0.3 below it, level error 1): the images with and without occlusion are
+  byte-identical in the forward path (4 samples), the screen-space path, the mesh stages and the
+  visibility buffer; of 27 clusters in view, 18 are drawn (9 rejected). The test is conservative:
+  with 144 cells, whose coarse clusters cover 50 to 95 of the 96 pixels, 5 of 18 were rejected,
+  though the hidden sheet changed no pixel. Moving the hidden sheet above the other, the next
+  frame draws 25 of 25, 7 of them in the second phase, again byte-identical. Measured on lavapipe
+  (shared cores, load about 8.5), the same scene at 640x480, mean of 40 frames, twice: GPU 128.6
+  and 125.1 ms without occlusion against 108.0 and 112.4 ms with it (prepass 33.5 and 31.8 against
+  22.9 and 23.6 ms; forward 86.5 and 83.7 against 53.8 and 54.6 ms; with occlusion, pyramid 13.5
+  and 13.9 ms, second prepass 8.8 and 9.3 ms, cluster test 0.27 and 0.46 ms);
+  recorded draws 5 against 7 a frame. Lavapipe is a CPU implementation, so these say nothing
+  about GPU hardware. Cluster occlusion does not reach shadow views.
+- Next: mesh shaders. The task stage reads no depth pyramid itself; the cut's two phases occlude
+  clusters before it. The cooked clusters carry no normal cone, so there is no backface cone test.
+  Frames with screen-space lighting or a visibility buffer, deformed and crossfading draws, shadow
+  views and the G-buffer pass keep indexed draws. Measure on hardware with more clusters in view;
+  the larger-view run on lavapipe did not settle within the test's time and was stopped.
 - Done when: a scene of at least 50 million triangles stays interactive in Scope on a mid-range
   GPU, and the CPU frame cost does not grow with object count.
 - Evidence (lavapipe, 4 shared cores, load 10 to 14, 640x360, [report](../docs/reports/prism/lavapipe-clusters.md),

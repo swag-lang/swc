@@ -29,7 +29,7 @@ func readVectorDelta(reader: *BitReader, fcode: u32, result: *Vector)->bool
 
     for component in 2_u32
     {
-        let entry = reader.decode(MvdTree)
+        let entry = reader.decodePrefixed(MvdPrefixes, MvdTree)
         if entry < 0
         {
             return false

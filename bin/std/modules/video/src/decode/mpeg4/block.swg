@@ -193,17 +193,6 @@ const IdctDcShift     = 3_u32
 // Half a level of the column shift, expressed in row units so it rides on the first weight.
 const IdctColumnBias = (1_s32 << (IdctColumnShift - 1)) / IdctW4
 
-// What each coefficient of a row adds to the eight samples of that row.
-private const IdctRowBasis: [8, 8] s32 = [
-    [IdctW4, IdctW4, IdctW4, IdctW4, IdctW4, IdctW4, IdctW4, IdctW4],
-    [IdctW1, IdctW3, IdctW5, IdctW7, -IdctW7, -IdctW5, -IdctW3, -IdctW1],
-    [IdctW2, IdctW6, -IdctW6, -IdctW2, -IdctW2, -IdctW6, IdctW6, IdctW2],
-    [IdctW3, -IdctW7, -IdctW1, -IdctW5, IdctW5, IdctW1, IdctW7, -IdctW3],
-    [IdctW4, -IdctW4, -IdctW4, IdctW4, IdctW4, -IdctW4, -IdctW4, IdctW4],
-    [IdctW5, -IdctW1, IdctW7, IdctW3, -IdctW3, -IdctW7, IdctW1, -IdctW5],
-    [IdctW6, -IdctW2, IdctW2, -IdctW6, -IdctW6, IdctW2, -IdctW2, IdctW6],
-    [IdctW7, -IdctW5, IdctW3, -IdctW1, IdctW1, -IdctW3, IdctW5, -IdctW7]]
-
 // The row value of a row that holds a direct-current coefficient alone.
 //
 // The transform scales it by a shift rather than by the first weight, and a row result is a
@@ -224,54 +213,130 @@ func dcSample(coefficient: s32)->u8
 // The inverse transform of one block, clause 7.4.5.
 //
 // The first pass works along each row and the second down the columns, as `simple_idct` orders
-// them. Both are sums of weighted coefficients in wrapping 32-bit arithmetic, so the order of the
-// terms is free: a row adds the basis of each coefficient it holds across its eight samples at
-// once, and the column pass runs its butterfly on eight columns at once. Zero rows are common,
-// and each pass leaves out the terms they would add.
+// them, and both run the same butterfly on eight lanes at once: the first on the eight rows,
+// which needs the coefficients a column at a time, and the second on the eight columns.
 func inverseTransform(block: *const ([64] s32), output: *[64] s16)
 {
-    let zero     = Simd.splatWide(0_s32)
-    let rounding = Simd.splatWide(1_s32 << (IdctRowShift - 1))
-    let lowest   = Simd.splatWide(cast(s32, Swag.S16.Min))
-    let highest  = Simd.splatWide(cast(s32, Swag.S16.Max))
-    let basis    = cast([*] const s32, IdctRowBasis.buffer)
+    var columns: [8] Simd.S32x8
+    transpose(cast([*] const Simd.S32x8, block), columns.buffer)
+    transformColumns(columns.buffer, output)
+}
 
-    var rows: [8] Simd.S32x8
-    var active = 0_u32
-    for y in 8_u64
+// Turns the eight rows of a block of 32-bit values into its eight columns.
+//
+// Each half of a 256-bit vector shuffles on its own, so the first two steps transpose four rows
+// at a time inside each half, and the last one brings the halves of a column together.
+#[Swag.Inline]
+private func transpose(rows: [*] const Simd.S32x8, columns: [*] Simd.S32x8)
+{
+    var quads: [8] Simd.U64x4
+    for half in 2_u64
     {
-        let row  = cast([*] const s32, ref (deref block)[y * 8])
-        let mask = Simd.bitmask(Simd.loadWide(row) != zero)
-        if not mask
-        {
-            continue
-        }
-
-        active |= 1_u32 << cast(u32, y)
-        if mask == 1
-        {
-            rows[y] = Simd.splatWide(dcRowValue(row[0]))
-            continue
-        }
-
-        var sum = rounding
-        sum += Simd.splatWide(row[0]) * Simd.loadWide(basis)
-        sum += Simd.splatWide(row[1]) * Simd.loadWide(basis + 8)
-        sum += Simd.splatWide(row[2]) * Simd.loadWide(basis + 16)
-        sum += Simd.splatWide(row[3]) * Simd.loadWide(basis + 24)
-        if mask > 15
-        {
-            sum += Simd.splatWide(row[4]) * Simd.loadWide(basis + 32)
-            sum += Simd.splatWide(row[5]) * Simd.loadWide(basis + 40)
-            sum += Simd.splatWide(row[6]) * Simd.loadWide(basis + 48)
-            sum += Simd.splatWide(row[7]) * Simd.loadWide(basis + 56)
-        }
-
-        rows[y] = Math.clamp(sum >> IdctRowShift, lowest, highest)
+        let at       = half * 4
+        let lowEven  = cast #bit(Simd.U64x4, Simd.interleaveLow(cast #bit(Simd.U32x8, rows[at]), cast #bit(Simd.U32x8, rows[at + 1])))
+        let highEven = cast #bit(Simd.U64x4, Simd.interleaveHigh(cast #bit(Simd.U32x8, rows[at]), cast #bit(Simd.U32x8, rows[at + 1])))
+        let lowOdd   = cast #bit(Simd.U64x4, Simd.interleaveLow(cast #bit(Simd.U32x8, rows[at + 2]), cast #bit(Simd.U32x8, rows[at + 3])))
+        let highOdd  = cast #bit(Simd.U64x4, Simd.interleaveHigh(cast #bit(Simd.U32x8, rows[at + 2]), cast #bit(Simd.U32x8, rows[at + 3])))
+        quads[at]     = Simd.interleaveLow(lowEven, lowOdd)
+        quads[at + 1] = Simd.interleaveHigh(lowEven, lowOdd)
+        quads[at + 2] = Simd.interleaveLow(highEven, highOdd)
+        quads[at + 3] = Simd.interleaveHigh(highEven, highOdd)
     }
 
+    // Vector `k` holds column `k` in its low half and column `k + 4` in its high half, for
+    // rows 0 to 3 in the first four vectors and rows 4 to 7 in the last four.
+    for k in 4_u64
+    {
+        columns[k]     = cast #bit(Simd.S32x8, Simd.join(Simd.lowHalf(quads[k]), Simd.lowHalf(quads[k + 4])))
+        columns[k + 4] = cast #bit(Simd.S32x8, Simd.join(Simd.highHalf(quads[k]), Simd.highHalf(quads[k + 4])))
+    }
+}
+
+// The inverse transform of a block stored a column at a time: coefficient `(x, y)` at
+// `x * 8 + y`. A reader that places its coefficients this way spares the transform a gather.
+func inverseTransformTransposed(block: *const ([64] s32), output: *[64] s16)
+{
+    transformColumns(cast([*] const Simd.S32x8, block), output)
+}
+
+// The butterfly both passes share, on eight lanes. `v` holds the eight values of each lane and
+// `base` their first value already weighted and biased; `upper` says whether any of the last four
+// holds something, and zero terms are left out otherwise. `results` takes the eight results of
+// each lane, not yet shifted.
+#[Swag.Inline]
+private func butterfly(base: Simd.S32x8, v: [*] const Simd.S32x8, upper: bool, results: [*] Simd.S32x8)
+{
+    let w1 = Simd.splatWide(IdctW1)
+    let w2 = Simd.splatWide(IdctW2)
+    let w3 = Simd.splatWide(IdctW3)
+    let w5 = Simd.splatWide(IdctW5)
+    let w6 = Simd.splatWide(IdctW6)
+    let w7 = Simd.splatWide(IdctW7)
+
+    var a0 = base + v[2] * w2
+    var a1 = base + v[2] * w6
+    var a2 = base - v[2] * w6
+    var a3 = base - v[2] * w2
+    var b0 = v[1] * w1 + v[3] * w3
+    var b1 = v[1] * w3 - v[3] * w7
+    var b2 = v[1] * w5 - v[3] * w1
+    var b3 = v[1] * w7 - v[3] * w5
+    if upper
+    {
+        let middle = v[4] * Simd.splatWide(IdctW4)
+        a0 += middle + v[6] * w6
+        a1 -= middle + v[6] * w2
+        a2 += v[6] * w2 - middle
+        a3 += middle - v[6] * w6
+        b0 += v[5] * w5 + v[7] * w7
+        b1 -= v[5] * w1 + v[7] * w5
+        b2 += v[5] * w7 + v[7] * w3
+        b3 += v[5] * w3 - v[7] * w1
+    }
+
+    results[0] = a0 + b0
+    results[1] = a1 + b1
+    results[2] = a2 + b2
+    results[3] = a3 + b3
+    results[4] = a3 - b3
+    results[5] = a2 - b2
+    results[6] = a1 - b1
+    results[7] = a0 - b0
+}
+
+// Both passes over the columns of a block, each vector holding one coefficient of every row.
+private func transformColumns(columns: [*] const Simd.S32x8, output: *[64] s16)
+{
+    let zero  = Simd.splatWide(0_s32)
+    let c     = columns
+    let upper = c[4] | c[5] | c[6] | c[7]
+    let rest  = c[1] | c[2] | c[3] | upper
+
+    // A row that holds its first coefficient alone scales it by a shift, not by the first
+    // weight. The shift below leaves that value once the row shift has been taken.
+    let alone = cast #bit(Simd.U32x8, rest == zero)
+    let whole = c[0] * Simd.splatWide(IdctW4) + Simd.splatWide(1_s32 << (IdctRowShift - 1))
+    let first = Simd.select(alone, c[0] << (IdctRowShift + IdctDcShift), whole)
+    var middle: [8] Simd.S32x8
+    butterfly(first, c, Simd.anyTrue(cast #bit(Simd.U32x8, upper != zero)), middle.buffer)
+
+    // A row result is a sixteen-bit value: one outside that range saturates. Each vector is a
+    // column of the intermediate block; turn them into its rows.
+    let lowest  = Simd.splatWide(cast(s32, Swag.S16.Min))
+    let highest = Simd.splatWide(cast(s32, Swag.S16.Max))
+    for index in 8_u64
+    {
+        middle[index] = Math.clamp(middle[index] >> IdctRowShift, lowest, highest)
+    }
+
+    var rows: [8] Simd.S32x8
+    transpose(middle.buffer, rows.buffer)
+
+    // A lane of the first pass is a row: the rows that hold nothing stay zero.
+    let active = Simd.bitmask(cast #bit(Simd.U32x8, (c[0] | rest) != zero))
+    let base   = (rows[0] + Simd.splatWide(IdctColumnBias)) * Simd.splatWide(IdctW4)
+
     // Without vertical AC, every output row holds the same samples.
-    let base = (rows[0] + Simd.splatWide(IdctColumnBias)) * Simd.splatWide(IdctW4)
     if active <= 1
     {
         let samples = Simd.packSigned(base >> IdctColumnShift)
@@ -283,40 +348,10 @@ func inverseTransform(block: *const ([64] s32), output: *[64] s16)
         return
     }
 
-    let w1 = Simd.splatWide(IdctW1)
-    let w2 = Simd.splatWide(IdctW2)
-    let w3 = Simd.splatWide(IdctW3)
-    let w5 = Simd.splatWide(IdctW5)
-    let w6 = Simd.splatWide(IdctW6)
-    let w7 = Simd.splatWide(IdctW7)
-
-    var a0 = base + rows[2] * w2
-    var a1 = base + rows[2] * w6
-    var a2 = base - rows[2] * w6
-    var a3 = base - rows[2] * w2
-    var b0 = rows[1] * w1 + rows[3] * w3
-    var b1 = rows[1] * w3 - rows[3] * w7
-    var b2 = rows[1] * w5 - rows[3] * w1
-    var b3 = rows[1] * w7 - rows[3] * w5
-    if active > 15
+    var samples: [8] Simd.S32x8
+    butterfly(base, rows.buffer, active > 15, samples.buffer)
+    for y in 8_u64
     {
-        let middle = rows[4] * Simd.splatWide(IdctW4)
-        a0 += middle + rows[6] * w6
-        a1 -= middle + rows[6] * w2
-        a2 += rows[6] * w2 - middle
-        a3 += middle - rows[6] * w6
-        b0 += rows[5] * w5 + rows[7] * w7
-        b1 -= rows[5] * w1 + rows[7] * w5
-        b2 += rows[5] * w7 + rows[7] * w3
-        b3 += rows[5] * w3 - rows[7] * w1
+        Simd.store(ref (deref output)[y * 8], Simd.packSigned(samples[y] >> IdctColumnShift))
     }
-
-    Simd.store(ref (deref output)[0], Simd.packSigned((a0 + b0) >> IdctColumnShift))
-    Simd.store(ref (deref output)[8], Simd.packSigned((a1 + b1) >> IdctColumnShift))
-    Simd.store(ref (deref output)[16], Simd.packSigned((a2 + b2) >> IdctColumnShift))
-    Simd.store(ref (deref output)[24], Simd.packSigned((a3 + b3) >> IdctColumnShift))
-    Simd.store(ref (deref output)[32], Simd.packSigned((a3 - b3) >> IdctColumnShift))
-    Simd.store(ref (deref output)[40], Simd.packSigned((a2 - b2) >> IdctColumnShift))
-    Simd.store(ref (deref output)[48], Simd.packSigned((a1 - b1) >> IdctColumnShift))
-    Simd.store(ref (deref output)[56], Simd.packSigned((a0 - b0) >> IdctColumnShift))
 }

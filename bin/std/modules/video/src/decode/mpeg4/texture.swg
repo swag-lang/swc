@@ -152,61 +152,77 @@ func readCoefficientPrefix(reader: *BitReader, prefixes: *const CoefficientPrefi
 // the bit position stays in a local and one 32-bit window answers both prefix tables, so an
 // event costs no call and no write to the reader. Longer codes, escapes and the last bytes of the
 // payload go through the general readers.
-func readCoefficients(reader: *BitReader, inter: bool, scan: [*] const u8, first: u64, levels: [*] s32) fail
+//
+// A level is stored as `level * step`, moved `bias` further from zero: the H.263 inverse
+// quantiser of clause 7.4.4.2 when the caller passes its step and bias, and the level itself for a
+// step of one and no bias.
+func readCoefficients(reader: *BitReader, inter: bool, scan: [*] const u8, first: u64, levels: [*] s32, step, bias: s32) fail
 {
     let prefixes = coefficientPrefixes(inter)
     let bitEnd   = reader.bitEnd
     let data     = reader.data
     var bitPos   = reader.bitPos
     var at       = first
-    for 64_u32
+    while true
     {
-        var code = 0_u32
-        if bitPos + 32 <= bitEnd
+        // The table codes: this inner loop calls nothing, so its state stays in registers.
+        while bitPos + 32 <= bitEnd
         {
             let word   = cast([*] const u32, unwrap data + (bitPos >> 3))[0]
             let window = Swag.byteSwap(word) << cast(u32, bitPos & 7)
             let bits   = window >> 23
-            code = prefixes.short[bits]
+            var code   = prefixes.short[bits]
             if not code and bits < LongCoefficientPrefixes
             {
                 code = prefixes.long[window >> 19]
             }
-        }
 
-        var run   = cast(u64, (code >> 4) & 63)
-        var level = cast #bit(s32, code) >> 16
-        var last  = (code & 0x400) != 0
-        if code
-        {
+            if not code
+            {
+                break
+            }
+
             bitPos += code & 15
-        }
-        else
-        {
-            reader.bitPos = bitPos
-            let event = try readGeneralCoefficient(reader, inter)
-            bitPos = reader.bitPos
-            run    = cast(u64, event.run)
-            level  = event.level
-            last   = event.last
+            at     += cast(u64, (code >> 4) & 63)
+            if at >= 64
+            {
+                reader.bitPos = bitPos
+                fail InvalidFormatError{"MPEG-4 block codes more coefficients than a block holds"}
+            }
+
+            // No table level reaches past the coefficient range once scaled.
+            let level = cast #bit(s32, code) >> 16
+            let sign  = level >> 31
+            levels[cast(u64, scan[at])] = level * step + ((bias ^ sign) - sign)
+            at += 1
+            if code & 0x400
+            {
+                reader.bitPos = bitPos
+                return
+            }
         }
 
-        at += run
+        // One event the tables above do not answer, then back to them.
+        reader.bitPos = bitPos
+        let event = try readGeneralCoefficient(reader, inter)
+        bitPos = reader.bitPos
+        at     += cast(u64, event.run)
         if at >= 64
         {
-            reader.bitPos = bitPos
             fail InvalidFormatError{"MPEG-4 block codes more coefficients than a block holds"}
         }
 
-        levels[cast(u64, scan[at])] = level
+        // An escape can reach past the coefficient range. The bound holds every level an escape
+        // can state, so it changes nothing while the level stands unscaled.
+        let sign   = event.level >> 31
+        let scaled = event.level * step + ((bias ^ sign) - sign)
+        levels[cast(u64, scan[at])] = Math.clamp(scaled, CoefficientFloor, CoefficientCeil)
         at += 1
-        if last
+        if event.last
         {
-            break
+            return
         }
     }
-
-    reader.bitPos = bitPos
 }
 
 // Reads one event through the general readers. It stays out of line so the loop above keeps its

@@ -64,7 +64,7 @@ struct Decoder
     planeSpan:      s64        // Stream time from the older anchor to this plane.
     forward:        Vector     // The running vector predictors of a bidirectional plane.
     backward:       Vector
-    blend:          [64] u8
+    blend:          [256] u8
     sampleAt:       u64     // Where in the access unit the next plane is looked for.
     planesInSample: u32
     leadingB:       u64      // Pictures that need an anchor before the current decode point.
@@ -660,7 +660,7 @@ impl Decoder
     // Decodes one macroblock of a bidirectional plane, clause 6.2.6.
     //
     // A bidirectional macroblock says which of its two references it uses, or says nothing at all
-    // and takes the motion of the plane that follows it, scaled to where it sits between them.
+    // and takes the motion of the plane that follows it, lastMv to where it sits between them.
     mtd decodeBidirectionalMacroblock(reader: *BitReader, header: *const PlaneHeader, mbX, mbY: s32) fail
     {
         let mbIndex = cast(u64, mbY) * cast(u64, .layer.mbWidth) + cast(u64, mbX)
@@ -826,8 +826,11 @@ impl Decoder
             return
         }
 
+        // The scaling divides, and the four blocks of a co-located macroblock that coded one
+        // vector share its result.
         var forward:  [4] Vector
         var backward: [4] Vector
+        var lastMv:   Vector
         for block in 4_u64
         {
             var mv: Vector
@@ -836,6 +839,14 @@ impl Decoder
                 mv = source.vectors[block]
             }
 
+            if block and mv.x == lastMv.x and mv.y == lastMv.y
+            {
+                forward[block]  = forward[block - 1]
+                backward[block] = backward[block - 1]
+                continue
+            }
+
+            lastMv = mv
             forward[block].x  = cast(s32, ((trb * cast(s64, mv.x)) / trd)) + delta.x
             forward[block].y  = cast(s32, ((trb * cast(s64, mv.y)) / trd)) + delta.y
             backward[block].x = not delta.x ? cast(s32, (((trb - trd) * cast(s64, mv.x)) / trd)) : forward[block].x - mv.x
@@ -854,38 +865,54 @@ impl Decoder
         let x        = mbX * 16
         let y        = mbY * 16
 
-        for block in 4_u64
+        if sameVectors(vectors)
         {
-            let bx     = x + cast(s32, (block & 1)) * 8
-            let by     = y + cast(s32, (block >> 1)) * 8
-            let target = .current.lumaOrigin() + cast(u64, cast(s64, (cast(s64, by) * cast(s64, .current.strideLuma) + cast(s64, bx))))
+            let target = .current.lumaOrigin() + cast(u64, y) * .current.strideLuma + cast(u64, x)
             if average
             {
-                compensate(ref .blend[0], 8, anchor.luma.storage(), lumaAt, anchor.strideLuma, bx, by, vectors[block], rounding, anchor.width, anchor.height)
-                blendInto(.current.luma.storage() + target, .current.strideLuma, ref .blend[0], 8)
+                compensate!{16}(ref .blend[0], 16, anchor.luma.storage(), lumaAt, anchor.strideLuma, x, y, vectors[0], rounding, anchor.width, anchor.height)
+                blendInto!{16}(.current.luma.storage() + target, .current.strideLuma, ref .blend[0], 16)
             }
             else
             {
-                compensate(.current.luma.storage() + target, .current.strideLuma, anchor.luma.storage(), lumaAt, anchor.strideLuma, bx, by, vectors[block], rounding, anchor.width, anchor.height)
+                compensate!{16}(.current.luma.storage() + target, .current.strideLuma, anchor.luma.storage(), lumaAt, anchor.strideLuma, x, y, vectors[0], rounding, anchor.width, anchor.height)
+            }
+        }
+        else
+        {
+            for block in 4_u64
+            {
+                let bx     = x + cast(s32, (block & 1)) * 8
+                let by     = y + cast(s32, (block >> 1)) * 8
+                let target = .current.lumaOrigin() + cast(u64, by) * .current.strideLuma + cast(u64, bx)
+                if average
+                {
+                    compensate!{8}(ref .blend[0], 8, anchor.luma.storage(), lumaAt, anchor.strideLuma, bx, by, vectors[block], rounding, anchor.width, anchor.height)
+                    blendInto!{8}(.current.luma.storage() + target, .current.strideLuma, ref .blend[0], 8)
+                }
+                else
+                {
+                    compensate!{8}(.current.luma.storage() + target, .current.strideLuma, anchor.luma.storage(), lumaAt, anchor.strideLuma, bx, by, vectors[block], rounding, anchor.width, anchor.height)
+                }
             }
         }
 
         let chroma = chromaVector(vectors)
         let cx     = mbX * 8
         let cy     = mbY * 8
-        let target = .current.chromaOrigin() + cast(u64, cast(s64, (cast(s64, cy) * cast(s64, .current.strideChroma) + cast(s64, cx))))
+        let target = .current.chromaOrigin() + cast(u64, cy) * .current.strideChroma + cast(u64, cx)
         for plane in 2_u32
         {
             let from = plane == 0 ? anchor.chromaB.storage() : anchor.chromaR.storage()
             let into = plane == 0 ? .current.chromaB.storage() : .current.chromaR.storage()
             if average
             {
-                compensate(ref .blend[0], 8, from, chromaAt, anchor.strideChroma, cx, cy, chroma, rounding, anchor.width / 2, anchor.height / 2)
-                blendInto(into + target, .current.strideChroma, ref .blend[0], 8)
+                compensate!{8}(ref .blend[0], 8, from, chromaAt, anchor.strideChroma, cx, cy, chroma, rounding, anchor.width / 2, anchor.height / 2)
+                blendInto!{8}(into + target, .current.strideChroma, ref .blend[0], 8)
             }
             else
             {
-                compensate(into + target, .current.strideChroma, from, chromaAt, anchor.strideChroma, cx, cy, chroma, rounding, anchor.width / 2, anchor.height / 2)
+                compensate!{8}(into + target, .current.strideChroma, from, chromaAt, anchor.strideChroma, cx, cy, chroma, rounding, anchor.width / 2, anchor.height / 2)
             }
         }
     }
@@ -1098,21 +1125,29 @@ impl Decoder
         let x        = mbX * 16
         let y        = mbY * 16
 
-        for block in 4_u64
+        if sameVectors(state.vectors)
         {
-            let bx     = x + cast(s32, (block & 1)) * 8
-            let by     = y + cast(s32, (block >> 1)) * 8
-            let target = .current.lumaOrigin() + cast(u64, cast(s64, (cast(s64, by) * cast(s64, .current.strideLuma) + cast(s64, bx))))
-            compensate(.current.luma.storage() + target, .current.strideLuma, .anchorNew.luma.storage(), lumaAt, .anchorNew.strideLuma, bx, by, state.vectors[block], rounding, .anchorNew.width, .anchorNew.height)
+            let target = .current.lumaOrigin() + cast(u64, y) * .current.strideLuma + cast(u64, x)
+            compensate!{16}(.current.luma.storage() + target, .current.strideLuma, .anchorNew.luma.storage(), lumaAt, .anchorNew.strideLuma, x, y, state.vectors[0], rounding, .anchorNew.width, .anchorNew.height)
+        }
+        else
+        {
+            for block in 4_u64
+            {
+                let bx     = x + cast(s32, (block & 1)) * 8
+                let by     = y + cast(s32, (block >> 1)) * 8
+                let target = .current.lumaOrigin() + cast(u64, by) * .current.strideLuma + cast(u64, bx)
+                compensate!{8}(.current.luma.storage() + target, .current.strideLuma, .anchorNew.luma.storage(), lumaAt, .anchorNew.strideLuma, bx, by, state.vectors[block], rounding, .anchorNew.width, .anchorNew.height)
+            }
         }
 
         var vectors: [4] Vector = state.vectors
         let chroma = chromaVector(vectors)
         let cx     = mbX * 8
         let cy     = mbY * 8
-        let target = .current.chromaOrigin() + cast(u64, cast(s64, (cast(s64, cy) * cast(s64, .current.strideChroma) + cast(s64, cx))))
-        compensate(.current.chromaB.storage() + target, .current.strideChroma, .anchorNew.chromaB.storage(), chromaAt, .anchorNew.strideChroma, cx, cy, chroma, rounding, .anchorNew.width / 2, .anchorNew.height / 2)
-        compensate(.current.chromaR.storage() + target, .current.strideChroma, .anchorNew.chromaR.storage(), chromaAt, .anchorNew.strideChroma, cx, cy, chroma, rounding, .anchorNew.width / 2, .anchorNew.height / 2)
+        let target = .current.chromaOrigin() + cast(u64, cy) * .current.strideChroma + cast(u64, cx)
+        compensate!{8}(.current.chromaB.storage() + target, .current.strideChroma, .anchorNew.chromaB.storage(), chromaAt, .anchorNew.strideChroma, cx, cy, chroma, rounding, .anchorNew.width / 2, .anchorNew.height / 2)
+        compensate!{8}(.current.chromaR.storage() + target, .current.strideChroma, .anchorNew.chromaR.storage(), chromaAt, .anchorNew.strideChroma, cx, cy, chroma, rounding, .anchorNew.width / 2, .anchorNew.height / 2)
     }
 
     // Decodes one block and writes its samples, clause 6.3.7.3.
@@ -1226,29 +1261,7 @@ impl Decoder
         {
             let scan: [..] const u8 = not intra or not acPred ? ScanZigzag
                                       : (fromAbove ? ScanAlternateHorizontal : ScanAlternateVertical)
-            let prefixes = coefficientPrefixes(not intra)
-            var at       = separateDc ? 1_u64 : 0_u64
-            for 64_u32
-            {
-                var event: Coefficient
-                if not readCoefficientPrefix(reader, prefixes, ref event) and not (try readCoefficient(reader, not intra, ref event))
-                {
-                    fail InvalidFormatError{"MPEG-4 block states an unknown coefficient"}
-                }
-
-                at += cast(u64, event.run)
-                if at >= 64
-                {
-                    fail InvalidFormatError{"MPEG-4 block codes more coefficients than a block holds"}
-                }
-
-                levels[cast(u64, scan[at])] = event.level
-                at += 1
-                if event.last
-                {
-                    break
-                }
-            }
+            try readCoefficients(reader, not intra, scan.buffer, separateDc ? 1_u64 : 0_u64, levels.buffer)
         }
 
         if intra

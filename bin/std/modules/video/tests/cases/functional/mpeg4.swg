@@ -233,6 +233,156 @@ func mpeg4VolChromaFormatBit(bytes: [..] const u8, bodyOffset: u64)->u64
     check(94_162)
 }
 
+// One pass of the reference transform over eight values `stride` apart. The row pass rounds by
+// half its shift; the column pass carries its rounding as a bias on the first value.
+func mpeg4ReferencePass(values: [*] s32, stride: u64, shift: u32, rounding, bias: s32)
+{
+    const W1 = 22725
+    const W2 = 21407
+    const W3 = 19266
+    const W4 = 16383
+    const W5 = 12873
+    const W6 = 8867
+    const W7 = 4520
+
+    var v: [8] s32
+    for index in 8_u64
+    {
+        v[index] = values[index * stride]
+    }
+
+    let base = W4 * (v[0] + bias) + rounding
+    let a0   = base + W2 * v[2] + W4 * v[4] + W6 * v[6]
+    let a1   = base + W6 * v[2] - W4 * v[4] - W2 * v[6]
+    let a2   = base - W6 * v[2] - W4 * v[4] + W2 * v[6]
+    let a3   = base - W2 * v[2] + W4 * v[4] - W6 * v[6]
+    let b0   = W1 * v[1] + W3 * v[3] + W5 * v[5] + W7 * v[7]
+    let b1   = W3 * v[1] - W7 * v[3] - W1 * v[5] - W5 * v[7]
+    let b2   = W5 * v[1] - W1 * v[3] + W7 * v[5] + W3 * v[7]
+    let b3   = W7 * v[1] - W5 * v[3] + W3 * v[5] - W1 * v[7]
+
+    values[0 * stride] = (a0 + b0) >> shift
+    values[1 * stride] = (a1 + b1) >> shift
+    values[2 * stride] = (a2 + b2) >> shift
+    values[3 * stride] = (a3 + b3) >> shift
+    values[4 * stride] = (a3 - b3) >> shift
+    values[5 * stride] = (a2 - b2) >> shift
+    values[6 * stride] = (a1 - b1) >> shift
+    values[7 * stride] = (a0 - b0) >> shift
+}
+
+// The packed transform must equal the scalar `simple_idct` FFmpeg decodes this format with, term
+// for term: sparse rows, rows that hold only their first value, and dense blocks.
+#test
+{
+    func check(block: *[64] s32)
+    {
+        var expected: [64] s32 = deref block
+        for y in 8_u64
+        {
+            let row  = cast([*] s32, ref expected[y * 8])
+            var rest = 0_s32
+            for x in 1_u64 until 8_u64
+            {
+                rest |= row[x]
+            }
+
+            // A row of one value is scaled outright, which is not what the full sum rounds to.
+            if not rest
+            {
+                let value = row[0] << 3
+                for x in 8_u64
+                {
+                    row[x] = value
+                }
+            }
+            else
+            {
+                mpeg4ReferencePass(row, 1, 11, 1 << 10, 0)
+            }
+        }
+
+        for x in 8_u64
+        {
+            mpeg4ReferencePass(cast([*] s32, ref expected[x]), 8, 20, 0, (1 << 19) / 16383)
+        }
+
+        var samples: [64] s16
+        Mpeg4.inverseTransform(block, ref samples)
+        for index in 64_u64
+        {
+            Swag.require(cast(s32, samples[index]) == expected[index])
+        }
+    }
+
+    // A coefficient alone may take the whole coded range.
+    for index in 64_u64
+    {
+        for level in [-2048_s32, -1025, -1, 1, 1024, 1025, 2047]
+        {
+            var block: [64] s32
+            block[index] = level
+            check(ref block)
+        }
+    }
+
+    // Each block keeps `kept` in 64 of its positions on average. The magnitude leaves every
+    // intermediate of a full block inside its type, where the two transforms agree by
+    // construction: past it the reference wraps a row to sixteen bits and this one saturates.
+    func next(state: *u32)->u32
+    {
+        deref state = ((deref state) * #wrap 1_664_525_u32) + #wrap 1_013_904_223_u32
+        return (deref state) >> 8
+    }
+
+    const Magnitude = 120_u32
+    var seed = 0x1234_5678_u32
+    for kept in [1_u32, 2, 4, 8, 16, 32, 64]
+    {
+        for 200
+        {
+            var block: [64] s32
+            for index in 64_u64 where next(ref seed) % 64 < kept
+            {
+                block[index] = cast(s32, (next(ref seed) % (2 * Magnitude + 1))) - cast(s32, Magnitude)
+            }
+
+            check(ref block)
+        }
+    }
+}
+
+// Vectors that agree must give the chrominance vector the general division gives their sum.
+#test
+{
+    func expected(sum, span: s32, table: [..] const u8)->s32
+    {
+        let residue = ((sum % span) + span) % span
+        return 2 * ((sum - residue) / span) + cast(s32, table[cast(u64, residue)])
+    }
+
+    for count in 1_u64 to 4_u64
+    {
+        let table: [..] const u8 = count == 4 ? Mpeg4.ChromaRoundFourBlocks
+                                   : (count == 3 ? Mpeg4.ChromaRoundThreeBlocks
+                                      : (count == 2 ? Mpeg4.ChromaRoundTwoBlocks : Mpeg4.ChromaRoundOneBlock))
+        let span = 4 * cast(s32, count)
+        for value in -140_s32 to 140_s32
+        {
+            var vectors: [4] Mpeg4.Vector
+            for index in count
+            {
+                vectors[index].x = value
+                vectors[index].y = -value
+            }
+
+            let chroma = Mpeg4.chromaVector(vectors[until count])
+            Swag.require(chroma.x == expected(value * cast(s32, count), span, table))
+            Swag.require(chroma.y == expected(-value * cast(s32, count), span, table))
+        }
+    }
+}
+
 // Packed inverse quantization must preserve intra DC, signed truncation, clipping and mismatch.
 #test
 {

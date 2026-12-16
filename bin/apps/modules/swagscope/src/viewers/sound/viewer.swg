@@ -2460,7 +2460,6 @@ impl Panel
         with .stopButton = Viewer.createActionButton(.commands, .Stop)
         {
             .dockStyle = .Left
-            .margin.x  = 8
             .toolTip   = texts().ui_TipStop
             .enable(false)
             .sigPressed += func|view = me|(_) { view.sendCommandEvent("scope.sound.stop") }
@@ -2469,7 +2468,6 @@ impl Panel
         with .backwardButton = Viewer.createActionButton(.commands, .SeekBackward)
         {
             .dockStyle = .Left
-            .margin.x  = 8
             .toolTip   = texts().ui_TipBackward
             .enable(false)
             .sigPressed += func|view = me|(_) { view.sendCommandEvent("scope.sound.seekBackward") }
@@ -2478,7 +2476,6 @@ impl Panel
         with .forwardButton = Viewer.createActionButton(.commands, .SeekForward)
         {
             .dockStyle = .Left
-            .margin.x  = 8
             .toolTip   = texts().ui_TipForward
             .enable(false)
             .sigPressed += func|view = me|(_) { view.sendCommandEvent("scope.sound.seekForward") }

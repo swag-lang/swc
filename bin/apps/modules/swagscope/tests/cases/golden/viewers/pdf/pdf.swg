@@ -31,7 +31,7 @@ using Core, Pixel, Gui, Gui.Testing, Viewers
     standTestCommands(foot, unwrap result.commands)
 
     // The arrows float in the transport; the page reads on the line, before the export and the zoom.
-    Swag.require(result.info.position.width == view.pageLabel.position.width + Viewer.ZoomSlotWidth + themeActionButtonSize(view.themeMetrics()))
+    Swag.require(result.info.position.width == view.pageLabel.position.width + Viewer.ZoomSlotWidth + Viewer.ReadingCellSize)
     Swag.require(view.pageLabel.parent == result.info and view.pageLabel.text() == Viewer.pageReading(.Page, 0, 2))
     Swag.require(view.previousButton.position.right() <= view.nextButton.position.x)
     Swag.require(view.pageLabel.surfaceRect().right() <= view.exportPageButton.surfaceRect().x)

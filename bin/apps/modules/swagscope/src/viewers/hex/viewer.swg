@@ -1368,11 +1368,10 @@ impl Panel
             .fileName        = host.fileName()
         }
 
-        let actions = host.createActionGroup(themeActionButtonSize(result.themeMetrics()))
-        actions.dockStyle = .Right
-        actions.margin.z  = 12
+        let metrics = result.themeMetrics()
+        let actions = host.createActionGroup(3 * Viewer.ReadingCellSize + 2 * metrics.btnIcon_SpacingArrowH + 2 * metrics.action_Gap)
 
-        with result.goToButton = Viewer.createActionButton(actions, .GoTo)
+        with result.goToButton = Viewer.createReadingButton(actions, .GoTo)
         {
             .toolTip = texts().ui_GoTo
             .enable(false)
@@ -1382,7 +1381,7 @@ impl Panel
             }
         }
 
-        with result.copyBytesButton = Viewer.createActionButton(actions, .Copy)
+        with result.copyBytesButton = Viewer.createReadingButton(actions, .Copy)
         {
             .toolTip = texts().ui_CopyBytes
             .enable(false)
@@ -1392,7 +1391,7 @@ impl Panel
             }
         }
 
-        with result.copyFormatsButton = Viewer.createActionDropDown(actions, .Copy)
+        with result.copyFormatsButton = Viewer.createReadingDropDown(actions, .Copy)
         {
             .toolTip = texts().ui_CopyFormats
             .enable(false)

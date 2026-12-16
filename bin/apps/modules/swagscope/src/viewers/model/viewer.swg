@@ -674,12 +674,12 @@ impl ModelView
                 }
             }
 
-            let size = themeActionButtonSize(.themeMetrics())
-            .info       = host.createInfoGroup(3 * size)
+            let gap     = .themeMetrics().action_Gap
+            .info       = host.createInfoGroup(3 * Viewer.ReadingCellSize + 2 * gap)
             .info.owner = result
-            .createReadingCommand(ModelCommands.Recenter, size)
-            .createReadingCommand(ModelCommands.Grid, size)
-            .optionsButton = .createReadingCommand(ModelCommands.Options, size)
+            .createReadingCommand(ModelCommands.Recenter)
+            .createReadingCommand(ModelCommands.Grid)
+            .optionsButton = .createReadingCommand(ModelCommands.Options)
         }
 
         result.views.attach(debug)
@@ -1331,13 +1331,13 @@ impl ModelView
     }
 
     #[Swag.Discardable]
-    mtd createReadingCommand(id: WndId, width: f32)->*IconButton
+    mtd createReadingCommand(id: WndId)->*IconButton
     {
-        let height      = themeActionButtonSize(.themeMetrics())
-        with let button = IconButton.create(.info, {}, {0, 0, width, height}, id, flags: .IconOnly | .CenterContent)
+        let size        = Viewer.ReadingCellSize
+        with let button = IconButton.create(.info, {}, {0, 0, size, size}, id, flags: .IconOnly | .CenterContent)
         {
             .dockStyle = .Left
-            .maxSize.y = height
+            .maxSize.y = size
         }
 
         return button

@@ -65,8 +65,8 @@ func assertScopeImageGolden(image: *const Pixel.Image, name: string)
 func assertViewerInfoButton(button: *IconButton, width = Viewer.ZoomButtonWidth)
 {
     Swag.require(button.position.width == width)
-    Swag.require(button.margin.x >= Viewer.ZoomButtonInset)
-    Swag.require(button.margin.z == Viewer.ZoomButtonInset)
+    Swag.require(button.margin.x == button.themeMetrics().action_Gap)
+    Swag.require(button.margin.z == 0)
 }
 
 // The foot of a viewer test, as the window builds it: a band the commands stand on, and the line

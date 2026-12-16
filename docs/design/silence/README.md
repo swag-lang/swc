@@ -133,6 +133,8 @@ checked in both.
 | Icon | 16 logical, outline, 1.4 stroke, round caps, in a dock too |
 | Dialog status glyph | 24 logical |
 | Dock cell | 30 |
+| Icon cell on the line of readings | 32, glyph 16 |
+| Gap between two neighboring icon actions | 4 (`action_Gap`, `wnd_CaptionActionGap`) |
 | Spacing | 4 · 8 · 12 · 16 · 20 · 24 · 32 · 48 |
 | Reading column | ~900 for code, ~640 for prose |
 
@@ -200,6 +202,16 @@ duplicating screenshots.
   "Commands" in the current language. It remains visible at every window width and opens an
   anchored popup; it does not require a second caption band. Applications without this menu may
   keep a named lens entrance in the existing strip.
+- **One gap between icons.** Wherever icon actions stand in a row — the top strip, the line of
+  readings at the foot of a document, a viewer's floating bar of commands — two neighboring cells
+  are `action_Gap` (4) apart, never more and never less, and a row ends flush against the edge it
+  belongs to. The line of readings keeps 32 cells with 16 glyphs, the same for every viewer, the
+  zoom included: it parts from the cell before it by the same gap, and two rows that meet on the
+  line are parted by it as well, not by the 16 that parts two groups of words. A viewer does not
+  choose any of these: the host spaces the cells of every row it hosts each time the row is laid
+  out (`Viewer.spaceIconRow`), and a test checks every viewer against the measure. A new row of
+  icons is built from the shared factories (`Viewer.createReadingButton`,
+  `Viewer.createActionButton`) and carries no margin of its own.
 - The window buttons are faint glyphs at the top right, lighter than the application actions:
   a 12 px glyph, where an action carries a 16 px glyph in Soft. A 1 px rule in
   Line, 16 px tall, stands in the middle of a 24 px gap between the last action and the window

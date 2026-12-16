@@ -1543,7 +1543,7 @@ private impl Panel
             return Swag.U64.Max
         }
 
-        with .exportPageButton = Viewer.createActionButton(.info, .SaveAs)
+        with .exportPageButton = Viewer.createReadingButton(.info, .SaveAs)
         {
             .dockStyle = .Left
             .toolTip   = texts().ui_ExportPageShort
@@ -1559,7 +1559,6 @@ private impl Panel
         {
             .dockStyle       = .Right
             .preferredSize.x = Viewer.ZoomButtonWidth
-            .margin          = {Viewer.ZoomButtonInset, 0, Viewer.ZoomButtonInset, 0}
             .sigPressed      += func|view = me|(_) { view.sendCommandEvent("scope.pdf.zoomMenu") }
         }
     }
@@ -1886,7 +1885,7 @@ func createViewer(host: Viewer.Host)
 {
     let services = host.services()
     let metrics  = host.contentParent().themeMetrics()
-    let info     = host.createInfoGroup(Viewer.PageReadoutWidth + Viewer.ZoomSlotWidth + themeActionButtonSize(metrics))
+    let info     = host.createInfoGroup(Viewer.PageReadoutWidth + Viewer.ZoomSlotWidth + Viewer.ReadingCellSize)
     let commands = host.createCommandGroup(Viewer.pageArrowsWidth(metrics))
     let view     = Panel.create(host.contentParent(), info, commands, host.fileName(), services)
     host.attachView(view)

@@ -1160,8 +1160,8 @@ impl Panel
         .frameSteps.previousButton.show(paged and steps)
         .frameSteps.nextButton.show(paged and steps)
         .frameLabel.show(counter)
-        .playButton.margin.x = compact ? 0 : 10
         .playButton.show(animated and room >= action)
+        Viewer.spaceIconRow(.actions)
         let free = room - (steps ? 2 * action : 0) - (counter ? Viewer.PageReadoutWidth : 0) -
                    (animated ? action + .playButton.margin.x : 0) - 12
         .timeline.resize(compact ? Math.clamp(free, 0, 128) : 128, .timeline.position.height, computeLayout: false)
@@ -1883,7 +1883,6 @@ private impl Panel
         with .transformButton = Viewer.createActionMenuButton(.actions, .Redo)
         {
             .dockStyle = .Left
-            .margin.x  = 8
             .toolTip   = texts().ui_TipTransform
             .sigPressed += func|view = me|(_) { view.sendCommandEvent("scope.image.transform") }
         }
@@ -1891,7 +1890,6 @@ private impl Panel
         with .playModeButton = Viewer.PlaybackButton.create(.actions, me, playback, showSlideDuration: true)
         {
             .dockStyle = .Left
-            .margin.x  = 8
         }
     }
 
@@ -1901,7 +1899,6 @@ private impl Panel
         with .playButton = Viewer.createActionButton(.actions, .Pause)
         {
             .dockStyle = .Left
-            .margin.x  = 10
             .toolTip   = texts().ui_TipPlay
             .hide()
             .sigPressed += func|view = me|(_) { view.sendCommandEvent("scope.image.playPause") }
@@ -1984,7 +1981,6 @@ private impl Panel
     mtd createZoomControl()
     {
         .zoomLabel            = Viewer.createZoomButton(.info, "scope.image.zoom", texts().ui_ZoomMenu)
-        .zoomLabel.margin     = {6, 0, 6, 0}
         .zoomLabel.sigPressed += func|view = me|(_) { view.sendCommandEvent("scope.image.zoomMenu") }
     }
 

@@ -225,6 +225,12 @@ impl ViewerInfoGroup
 
 impl IWnd for ViewerInfoGroup
 {
+    // The cells of the line of readings keep the gap of the chart, whatever the viewer set.
+    mtd impl onLayout()
+    {
+        Viewer.spaceIconRow(me, tight: true)
+    }
+
     mtd impl measureContent(available: Math.Point)->Math.Point
     {
         var result:     #returntype
@@ -260,14 +266,45 @@ impl IWnd for ViewerInfoGroup
     }
 }
 
+// A row of icons a viewer adds to the line of readings or to its floating bar.
+//
+// The host spaces its cells each time it is laid out, so every viewer's icons keep the one gap of the
+// chart. See [[Viewer.spaceIconRow]].
+struct ViewerIconGroup
+{
+    using wnd: Wnd
+    inLine:    bool     // Standing on the line of readings, whose row is as wide as its content.
+}
+
+impl IWnd for ViewerIconGroup
+{
+    mtd impl onLayout()
+    {
+        Viewer.spaceIconRow(me, tight: .inLine)
+    }
+
+    // On the line of readings the row takes what its cells need; a floating bar is as wide as its
+    // author made it.
+    mtd impl measureContent(available: Math.Point)->Math.Point
+    {
+        if .inLine
+        {
+            return Viewer.measureIconRow(me, available)
+        }
+
+        return .wnd.IWnd.measureContent(available)
+    }
+}
+
 private impl ViewerPluginHost
 {
-    mtd createGroup(parent: *Wnd, width: f32)->*Wnd
+    mtd createGroup(parent: *Wnd, width: f32, inLine = false)->*Wnd
     {
-        with let result = Wnd.create!{Wnd}(parent, Math.Rectangle{0, 0, width, 36})
+        with let result = Wnd.create!{ViewerIconGroup}(parent, Math.Rectangle{0, 0, width, 36})
         {
             .backgroundStyle = .Transparent
             .preferredSize.x = width
+            .inLine          = inLine
         }
 
         return result
@@ -305,7 +342,7 @@ impl Viewer.Host for ViewerPluginHost
     mtd impl createActionGroup(width: f32)->*Wnd
     {
         Swag.assert(.session.actions == null)
-        .session.actions = .createGroup(.actionParent, width)
+        .session.actions = .createGroup(.actionParent, width, inLine: true)
         return .session.actions
     }
 

@@ -328,19 +328,25 @@ impl BottomVeil
             .volumeSlider.setPosition(Math.Rectangle{right, lineY - .volumeSlider.position.height * 0.5, VolumeWidth, .volumeSlider.position.height})
         }
 
-        right -= gap * 0.5
+        // The icon cells keep the gap of the chart between them, like every row of icons.
+        let iconGap = .themeMetrics().action_Gap
+        if .volumeSlider.isLocallyVisible()
+        {
+            right -= gap * 0.5
+        }
+
         if .muteButton.isLocallyVisible()
         {
             right -= glyph
             .muteButton.setPosition(Math.Rectangle{right, lineY - glyph * 0.5, glyph, glyph})
-            right -= gap
+            right -= iconGap
         }
 
         if .tracksButton.isLocallyVisible()
         {
             right -= glyph
             .tracksButton.setPosition(Math.Rectangle{right, lineY - glyph * 0.5, glyph, glyph})
-            right -= gap * 0.5
+            right -= iconGap
         }
 
         right -= glyph

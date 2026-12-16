@@ -10,11 +10,11 @@ const MaxZoom  = 300_u32
 const ZoomStep = 25_u32
 
 // The zoom button of an information group: its width, the air inside it on each side of its
-// words, the inset on each side, and the slot the button and its insets take in the group.
-const ZoomButtonWidth = 52.0
-const ZoomButtonInset = 6.0
+// words, and the slot it takes in the group with the gap that parts it from the cell before it.
+// The button stands flush against the end of the line, like the last cell of any row.
+const ZoomButtonWidth   = 52.0
 const ZoomButtonPadding = 4.0
-const ZoomSlotWidth   = ZoomButtonWidth + 2 * ZoomButtonInset
+const ZoomSlotWidth     = ZoomButtonWidth + 4.0
 
 // Returns the label of a zoom level, as the information bar shows it.
 func zoomText(percent: u32)->String => Format.toString("% %", percent, "%")
@@ -43,7 +43,7 @@ func configureZoomButton(button: *IconButton, toolTip: string, percent = 100_u32
     with button
     {
         .dockStyle   = .Right
-        .margin      = {ZoomButtonInset, 0, ZoomButtonInset, 0}
+        .margin      = {button.themeMetrics().action_Gap, 0, 0, 0}
         .padding     = {ZoomButtonPadding, .themeMetrics().btnIcon_Padding, ZoomButtonPadding, .themeMetrics().btnIcon_Padding}
         .focusPolicy = .Tab
         .wndFlags    |= .ActivatesOnKey | .FocusRing

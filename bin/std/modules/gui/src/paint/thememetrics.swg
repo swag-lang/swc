@@ -88,6 +88,7 @@ struct ThemeMetrics
         wnd_TopSizingBorderSize:   f32 = 7       // Reach of the resizing border along the top edge, capped by the side reach.
 
         action_IconSize: f32 = 20     // Side of a primary action glyph in an application or viewer bar.
+        action_Gap:      f32 = 4      // Air between two neighboring icon actions of a bar or a line of readings: the rhythm of the top strip.
 
         tabBar_FlatHeight:   f32 = 40     // Height of a flat tab bar.
         tabBar_RoundHeight:  f32 = 32     // Height of a round tab bar: a segment group.

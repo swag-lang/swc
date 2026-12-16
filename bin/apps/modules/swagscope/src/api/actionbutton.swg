@@ -42,8 +42,44 @@ func createOptionsButton(parent: *Wnd)->*IconButton
     return result
 }
 
-// Width the options button of the line of readings takes beside the zoom.
-const InfoOptionsWidth = 32.0
+// Width the options button of the line of readings takes beside the zoom: a reading cell.
+const InfoOptionsWidth = ReadingCellSize
+
+// Creates a button of the line of readings: a quiet cell of [[ReadingCellSize]] holding a glyph of the
+// row size. The line of readings keeps its icons smaller than a command bar does.
+func createReadingButton(parent: *Wnd, icon: ThemeIcons, flags = IconButtonFlags.None)->*IconButton
+{
+    let metrics = parent.themeMetrics()
+    with let result = IconButton.create(parent,
+                                        parent.theme().icon(icon, themeRowIconSize(metrics)),
+                                        Math.Rectangle{0, 0, ReadingCellSize, ReadingCellSize},
+                                        flags: flags | .CenterContent)
+    {
+        .dockStyle = .Left
+        .maxSize.y = ReadingCellSize
+        .setForm(.Rectangle)
+    }
+
+    return result
+}
+
+// Creates the menu part of a split command on the line of readings: the glyph and the arrow that says
+// it opens variants.
+func createReadingDropDown(parent: *Wnd, icon: ThemeIcons)->*IconButton
+{
+    let metrics = parent.themeMetrics()
+    with let result = IconButton.create(parent,
+                                        parent.theme().icon(icon, themeRowIconSize(metrics)),
+                                        Math.Rectangle{0, 0, ReadingCellSize + 2 * metrics.btnIcon_SpacingArrowH, ReadingCellSize},
+                                        flags: .CenterContent)
+    {
+        .dockStyle = .Left
+        .maxSize.y = ReadingCellSize
+        .setForm(.Rectangle)
+    }
+
+    return result
+}
 
 // Creates the options button of a viewer whose options are its only command, on the line of
 // readings at the foot of the document, before the zoom.
@@ -54,15 +90,9 @@ const InfoOptionsWidth = 32.0
 // options among them, in its command group.
 func createInfoOptionsButton(info: *Wnd)->*IconButton
 {
-    let metrics     = info.themeMetrics()
-    with let result = IconButton.create(info,
-                                        info.theme().icon(.Settings, themeRowIconSize(metrics)),
-                                        Math.Rectangle{0, 0, InfoOptionsWidth, 32},
-                                        flags: .CenterContent)
+    with let result = createReadingButton(info, .Settings)
     {
-        .dockStyle = .Left
-        .toolTip   = appStrings().ui_Options
-        .setForm(.Rectangle)
+        .toolTip = appStrings().ui_Options
     }
 
     return result

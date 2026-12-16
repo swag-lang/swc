@@ -197,6 +197,15 @@ impl IWnd for ViewerReadingLine
     }
 }
 
+// Reports whether two neighboring contributions of the line are rows of buttons that meet: then
+// they are `action_Gap` apart like the cells inside a row, not a group apart.
+func joinsIconRow(left, right: *Wnd)->bool
+{
+    let leftEdge  = Viewer.outerChild(left, trailing: true)
+    let rightEdge = Viewer.outerChild(right, trailing: false)
+    return leftEdge and rightEdge and Viewer.isRowButton(leftEdge) and Viewer.isRowButton(rightEdge)
+}
+
 impl ViewerReadingLine
 {
     // Height of the line, and the air between two of its groups.
@@ -283,6 +292,11 @@ impl ViewerReadingLine
         let client  = .clientRect()
         let viewers = .contributions()
 
+        for one in viewers where one is ViewerIconGroup or one is ViewerInfoGroup
+        {
+            Viewer.spaceIconRow(one, tight: true)
+        }
+
         let named   = .caption and .caption.parent == me and .caption.isLocallyVisible()
         let spacing = named and client.width < 8 * ViewerWorkspace.ViewTitleHeight ? GroupSpacing * 0.5 : GroupSpacing
         var right   = client.right()
@@ -309,7 +323,7 @@ impl ViewerReadingLine
             one.applyLayout()
             if width
             {
-                right = Math.max(client.x + reserved, right - spacing)
+                right = Math.max(client.x + reserved, right - ((i > 0 and joinsIconRow(viewers[i - 1], one)) ? .themeMetrics().action_Gap : spacing))
             }
         }
 

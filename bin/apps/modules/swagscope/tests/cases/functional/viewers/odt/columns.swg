@@ -58,3 +58,21 @@ using Core, Gui, Viewers
 {
     picturedViewer(scopeTestFixturePath("odt/columns.odt"), true, "viewer.odt.columns.paper", 1000, 780)
 }
+
+// Each paragraph that names a master page starts a page with that master's layout: the columns
+// of the second layout apply to its page only, and the page after it is a single column again.
+#test
+{
+    let document = expect Odt.Document.load(scopeTestFixturePath("odt/master-pages.odt"))
+    let html     = document.html
+    let opening  = Utf8.indexOf(html, "Single column opening")
+    let flex     = Utf8.indexOf(html, "display:flex;")
+    let second   = Utf8.indexOf(html, "Pair second column")
+    let closing  = Utf8.indexOf(html, "Single column closing")
+    Swag.require(opening < flex and flex < Utf8.indexOf(html, "Pair first column"))
+    Swag.require(Utf8.indexOf(html, "<hr>") < flex and Utf8.indexOf(html, "<hr>") != Swag.U64.Max)
+    Swag.require(Utf8.indexOf(html, "display:flex;", flex + 1) == Swag.U64.Max)
+    Swag.require(Utf8.contains(html, "width:50.000%;"))
+    Swag.require(Utf8.indexOf(html, "<hr>", second) < closing and second < closing)
+    Swag.require(not Utf8.contains(document.details(), "simplified"), document.details())
+}

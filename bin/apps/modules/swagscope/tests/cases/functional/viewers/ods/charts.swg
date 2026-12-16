@@ -25,7 +25,7 @@ using Core, Gui, Gui.Testing, Viewers
           <style name="series" family="chart"><chart-properties symbol-type="named-symbol" symbol-name="diamond"/>
             <graphic-properties stroke-color="#004586" stroke-width="3pt"/></style>
         </automatic-styles><body><chart><chart class="chart:line">
-          <title><p>Download totals</p></title><legend legend-position="end"/><plot-area>
+          <title><p>Download totals</p></title><legend legend-position="start"/><plot-area>
             <axis dimension="x"><title><p>Month</p></title></axis>
             <axis dimension="y"><title><p>Count</p></title><grid/></axis><series style-name="series"/>
           </plot-area><table>
@@ -65,7 +65,7 @@ using Core, Gui, Gui.Testing, Viewers
     Swag.require((unwrap sheet.cellAt({2, 1})).text == "Before\nAfter")
     let picture = ref sheet.pictures[0]
     let chart   = ref picture.chart
-    Swag.require(chart.line and chart.legend and chart.gridLines and chart.series.count == 1)
+    Swag.require(chart.line and chart.legend and chart.legendOnLeft() and chart.gridLines and chart.series.count == 1)
     Swag.require(chart.title == "Download totals" and
                  chart.categoryTitle == "Month" and
                  chart.valueTitle == "Count")

@@ -5,10 +5,12 @@ using Core, Gui, Pixel
 
 impl WorksheetChart
 {
-    // Only the column, line, area and bar painters place the legend above the plot.
-    mtd const legendOnTop()->bool => .legend and .legendPosition == 't' and .pie == .None and .scatter == .None and not .line3D
+    // A pie places its own legend, so only the other painters ask where it goes.
+    mtd const legendOnTop()->bool => .legend and .legendPosition == 't' and .pie == .None
 
-    mtd const legendOnRight()->bool => .legend and .legendPosition != 'b' and not .legendOnTop()
+    mtd const legendOnLeft()->bool => .legend and .legendPosition == 'l' and .pie == .None
+
+    mtd const legendOnRight()->bool => .legend and .legendPosition != 'b' and .legendPosition != 'l' and not .legendOnTop()
 
     // Number format of the labels along the value axis that a series is plotted against.
     mtd const valueLabelFor(secondary: bool, value: f64)->String
@@ -40,6 +42,30 @@ impl WorksheetChart
         }
 
         painter.drawString(x + 16, font.opticalLineTop(y), series.name, font, ink)
+    }
+
+    // Paints the legend as one column at the left edge, centered on the height, and returns its width.
+    mtd const paintLeftLegend(painter: *Painter, bounds: Math.Rectangle, font: *Font)->f32
+    {
+        var width = 0_f32
+        for ref series in .series
+        {
+            width = Math.max(width, Painter.measureStringSnapped(series.name, font) + 32)
+        }
+
+        width = Math.min(width, bounds.width * 0.3)
+        let background = Color.fromArgb(.background ? .background : 0xFFFFFFFF)
+        let brightness = cast(u32, background.r) * 299 + cast(u32, background.g) * 587 + cast(u32, background.b) * 114
+        let ink        = Color.fromArgb(brightness < 100_000 ? 0xFFF0F0F0_u32 : 0xFF3F3F3F_u32)
+        painter.pushClippingRect({bounds.x, bounds.y, width, bounds.height})
+        defer painter.popClippingRect()
+        let top = bounds.vertCenter() - cast(f32, .series.count - 1) * 8
+        for index in .series.count
+        {
+            .paintLegendEntry(painter, font, index, bounds.x + 10, top + cast(f32, index) * 16, ink)
+        }
+
+        return width + 8
     }
 
     mtd const paintBottomLegend(painter: *Painter, bounds: Math.Rectangle, font: *Font)->f32 => .paintLegendStrip(painter, bounds, font, false, 0)

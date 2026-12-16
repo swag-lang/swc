@@ -166,6 +166,21 @@ impl PageGeometry
     }
 }
 
+// One `style:page-layout`: its geometry, columns and background.
+struct PageLayout
+{
+    name:  String
+    page:  PageGeometry
+    color: String
+}
+
+// One `style:master-page` and the layout it names.
+struct MasterPage
+{
+    name:   String
+    layout: String
+}
+
 // Common and automatic ODF styles share bounded names and an acyclic reading projection.
 struct StyleCatalog
 {
@@ -175,11 +190,31 @@ struct StyleCatalog
     defaults:  [StyleFamily.count] Properties
     lists:     HashTable!{String, bool}
     pageColor: String
-    page:      PageGeometry
+    page:      PageGeometry     // The layout of the first master page, which gives the reading surface.
+    layouts:   Array!{PageLayout}
+    masters:   Array!{MasterPage}
 }
 
 impl StyleCatalog
 {
+    // The geometry of the layout that a master page names, and whether the master and its layout exist.
+    mtd const layoutOf(master: string)->{ page: PageGeometry, color: String, found: bool }
+    {
+        var result: #returntype
+        for entry in .masters where entry.name == master
+        {
+            for layout in .layouts where layout.name == entry.layout
+            {
+                result.page  = layout.page
+                result.color = layout.color
+                result.found = true
+                return result
+            }
+        }
+
+        return result
+    }
+
     mtd read(source: string, automaticColors = false) fail
     {
         var scan = Package.Scanner.create(source)
@@ -216,7 +251,10 @@ impl StyleCatalog
         var inStyle     = false
         var isDefault   = false
         var listName: String
-        var firstLayout = false
+        var building:   PageGeometry
+        var layoutName: String
+        var layoutColor: String
+        var inLayout    = false
         while scan.next(ref token)
         {
             if token.kind == .Start
@@ -227,6 +265,13 @@ impl StyleCatalog
                     current.name   = token.attribute("name") orelse ""
                     current.parent = token.attribute("parent-style-name") orelse ""
                     current.family = familyOf(token.attribute("family") orelse "")
+                    let master = token.attribute("master-page-name") orelse ""
+                    if master.count > 256
+                    {
+                        fail Errors.UnsupportedFormatError{Odt.texts().err_TooLarge}
+                    }
+
+                    current.properties.masterPage = master
                     if current.name.count > 256 or current.parent.count > 256
                     {
                         fail Errors.UnsupportedFormatError{Odt.texts().err_TooLarge}
@@ -278,60 +323,84 @@ impl StyleCatalog
                 }
                 else if token.isElement("page-layout-properties")
                 {
-                    if .page.valid
+                    if building.valid
                     {
-                        .page.limited = true
+                        building.limited = true
                     }
                     else
                     {
                         let width = Odf.points(token.attribute("page-width") orelse "")
                         if width.valid and width.value > 0
                         {
-                            .page.width = width.value
+                            building.width = width.value
                             let height = Odf.points(token.attribute("page-height") orelse "")
-                            .page.height = height.valid and height.value > 0 ? height.value : 0
-                            .page.valid = true
-                            firstLayout = true
-                            .page.readMargin(ref token, "margin-top", .Top)
-                            .page.readMargin(ref token, "margin-bottom", .Bottom)
-                            .page.readMargin(ref token, "margin-left", .Left)
-                            .page.readMargin(ref token, "margin-right", .Right)
+                            building.height = height.valid and height.value > 0 ? height.value : 0
+                            building.valid = true
+                            building.readMargin(ref token, "margin-top", .Top)
+                            building.readMargin(ref token, "margin-bottom", .Bottom)
+                            building.readMargin(ref token, "margin-left", .Left)
+                            building.readMargin(ref token, "margin-right", .Right)
 
-                            if .page.width <= .page.left + .page.right or .page.width > 1584
+                            if building.width <= building.left + building.right or building.width > 1584
                             {
-                                .page.limited = true
+                                building.limited = true
                             }
                         }
                         else if token.attribute("page-width") != null
                         {
-                            .page.limited = true
+                            building.limited = true
                         }
                     }
 
                     let color = rgb(token.attribute("background-color") orelse "")
                     if not color.isEmpty()
                     {
-                        .pageColor = color
+                        layoutColor = color
+                    }
+                }
+                else if token.isElement("page-layout")
+                {
+                    building    = {}
+                    layoutName  = token.attribute("name") orelse ""
+                    layoutColor = {}
+                    inLayout    = not token.empty
+                    if layoutName.count > 256
+                    {
+                        fail Errors.UnsupportedFormatError{Odt.texts().err_TooLarge}
+                    }
+                }
+                else if token.isElement("master-page")
+                {
+                    let name   = token.attribute("name") orelse ""
+                    let layout = token.attribute("page-layout-name") orelse ""
+                    if name.count > 256 or layout.count > 256 or .masters.count >= 1024
+                    {
+                        fail Errors.UnsupportedFormatError{Odt.texts().err_TooLarge}
+                    }
+
+                    if name.count and layout.count
+                    {
+                        .masters.add({String.from(name), String.from(layout)})
                     }
                 }
 
-                if token.isElement("columns") and firstLayout
+                if token.isElement("columns")
                 {
                     let count = catch StrConv.toU32(token.attribute("column-count") orelse "1") orelse 1
                     let gap   = Odf.points(token.attribute("column-gap") orelse "0")
-                    .page.columns = Math.clamp(count, 1, 16)
-                    .page.gap     = gap.valid ? gap.value : 0
+                    building.columns = Math.clamp(count, 1, 16)
+                    building.gap     = gap.valid ? gap.value : 0
                 }
-                else if token.isElement("column") and firstLayout and .page.declared < .page.columns
+                else if token.isElement("column") and building.declared < building.columns
                 {
                     let share = Odf.relativeShare(token.attribute("rel-width") orelse "")
                     let start = Odf.points(token.attribute("start-indent") orelse "0")
                     let end   = Odf.points(token.attribute("end-indent") orelse "0")
-                    let index = .page.declared
-                    .page.shares[index] = share
-                    .page.starts[index] = start.valid ? Math.max(start.value, 0) : 0
-                    .page.ends[index]   = end.valid ? Math.max(end.value, 0) : 0
-                    .page.declared      += 1
+                    let index = building.declared
+                    building.shares[index] = share
+                    building.starts[index] = start.valid ? Math.max(start.value, 0) : 0
+                    building.ends[index]   = end.valid ? Math.max(end.value, 0) : 0
+                    building.declared      += 1
                 }
 
                 if token.isElement("list-style")
@@ -376,9 +445,15 @@ impl StyleCatalog
                     inStyle = false
                 }
 
-                if token.isElement("page-layout")
+                if token.isElement("page-layout") and inLayout
                 {
-                    firstLayout = false
+                    inLayout = false
+                    if .layouts.count >= 1024
+                    {
+                        fail Errors.UnsupportedFormatError{Odt.texts().err_TooLarge}
+                    }
+
+                    .layouts.add({layoutName, building, layoutColor})
                 }
 
                 if token.isElement("list-style")
@@ -396,6 +471,36 @@ impl StyleCatalog
         if scan.damaged
         {
             fail Errors.InvalidFormatError{Odt.texts().err_Invalid}
+        }
+
+        // The first page is the master page named Standard, else the first one declared. A document without master
+        // pages takes the first layout.
+        var first = ""
+        for entry in .masters where first.count == 0 or entry.name == "Standard"
+        {
+            first = entry.name.toString()
+            if entry.name == "Standard"
+            {
+                break
+            }
+        }
+
+        let initial = .layoutOf(first)
+        if initial.found
+        {
+            .page      = initial.page
+            .pageColor = initial.color
+        }
+        else if .layouts.count
+        {
+            .page      = .layouts[0].page
+            .pageColor = .layouts[0].color
+        }
+        else if building.valid or building.limited or layoutColor.count
+        {
+            // Page properties outside a named layout still describe the page.
+            .page      = building
+            .pageColor = layoutColor
         }
     }
 

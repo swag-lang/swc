@@ -2086,6 +2086,18 @@ namespace
             const auto it = floats.find(reg.packed);
             return it != floats.end() && it->second.kind == FloatKind::Lane;
         };
+        // A register holds one value at a time: a definition replaces whatever the body said about
+        // the register before. The two-address operations redefine their destination, so an
+        // integer that was a loop invariant until `acc += lane` must not stay one, or its later
+        // uses would read the stale invariant instead of the lane.
+        const auto defineInt = [&](MicroReg reg, IntInfo info) {
+            floats.erase(reg.packed);
+            ints[reg.packed] = info;
+        };
+        const auto defineLane = [&](MicroReg reg, FloatInfo info) {
+            ints.erase(reg.packed);
+            floats[reg.packed] = info;
+        };
         // A register the loop carries from one iteration to the next: `acc op= lane` (add, and,
         // or, xor), possibly through a temporary copied from and back into the register. An
         // opted-in floating-point sum can also change the order of its additions. Lanes
@@ -2313,7 +2325,7 @@ namespace
             IntInfo info;
             info.kind        = IntKind::Invariant;
             info.root        = fresh;
-            ints[dst.packed] = info;
+            defineInt(dst, info);
             return true;
         };
 
@@ -2353,14 +2365,14 @@ namespace
                 FloatInfo info;
                 info.kind          = FloatKind::Invariant;
                 info.root          = fresh;
-                floats[dst.packed] = info;
+                defineLane(dst, info);
             }
             else
             {
                 IntInfo info;
                 info.kind        = IntKind::Invariant;
                 info.root        = fresh;
-                ints[dst.packed] = info;
+                defineInt(dst, info);
             }
             return true;
         };
@@ -2537,7 +2549,7 @@ namespace
                         FloatInfo result;
                         result.kind                = FloatKind::Lane;
                         result.lane                = statement.lane;
-                        floats[destination.packed] = result;
+                        defineLane(destination, result);
                     }
                     selectEnd = position + 1;
                     break;
@@ -2550,7 +2562,7 @@ namespace
                     IntInfo info;
                     info.root               = ops[0].reg;
                     info.reloc              = static_cast<int32_t>(position);
-                    ints[ops[0].reg.packed] = info;
+                    defineInt(ops[0].reg, info);
                     relocRegs.push_back(ops[0].reg);
                     relocOrdinals.push_back(static_cast<int32_t>(position));
                     break;
@@ -2603,7 +2615,7 @@ namespace
                         if (!ops[1].reg.isVirtualFloat() || !setBits(ops[2].opBits) || !floatInfo(ops[1].reg, source) || floats.contains(ops[0].reg.packed))
                             return false;
                         clearedFloats.erase(ops[0].reg.packed);
-                        floats[ops[0].reg.packed] = source;
+                        defineLane(ops[0].reg, source);
                         break;
                     }
                     if (ops[0].reg.isVirtualInt() && isLane(ops[1].reg))
@@ -2613,7 +2625,7 @@ namespace
                         const MicroOpBits copyBits = bits != MicroOpBits::Zero && getNumBits(ops[2].opBits) > getNumBits(bits) ? bits : ops[2].opBits;
                         if (ops[0].reg == counter || ints.contains(ops[0].reg.packed) || !setBits(copyBits))
                             return false;
-                        floats[ops[0].reg.packed] = floats.find(ops[1].reg.packed)->second;
+                        defineLane(ops[0].reg, floats.find(ops[1].reg.packed)->second);
                         break;
                     }
                     IntInfo    source;
@@ -2633,7 +2645,7 @@ namespace
                     // A 64-bit copy keeps everything; a 32-bit one only of values that stay 32-bit meaningful.
                     if (ops[2].opBits == MicroOpBits::B32 && source.kind != IntKind::Counter)
                         return false;
-                    ints[ops[0].reg.packed] = source;
+                    defineInt(ops[0].reg, source);
                     break;
                 }
                 case MicroInstrOpcode::LoadSignedExtRegReg:
@@ -2659,7 +2671,7 @@ namespace
                     }
                     else
                         return false;
-                    ints[ops[0].reg.packed] = info;
+                    defineInt(ops[0].reg, info);
                     break;
                 }
                 case MicroInstrOpcode::OpBinaryRegReg:
@@ -2702,7 +2714,7 @@ namespace
                         FloatInfo result;
                         result.kind               = FloatKind::Lane;
                         result.lane               = statement.lane;
-                        floats[ops[0].reg.packed] = result;
+                        defineLane(ops[0].reg, result);
                         break;
                     }
                     if (ops[0].reg.isVirtualInt())
@@ -2727,7 +2739,7 @@ namespace
                             info.root = rhs.root;
                         else
                             return false;
-                        ints[ops[0].reg.packed] = info;
+                        defineInt(ops[0].reg, info);
                         break;
                     }
                     if (isFloatReduction(ops[0].reg, ops[1].reg, ops[3].microOp))
@@ -2764,7 +2776,7 @@ namespace
                     FloatInfo result;
                     result.kind               = FloatKind::Lane;
                     result.lane               = statement.lane;
-                    floats[ops[0].reg.packed] = result;
+                    defineLane(ops[0].reg, result);
                     break;
                 }
                 case MicroInstrOpcode::OpBinaryRegRegReg:
@@ -2802,7 +2814,7 @@ namespace
                     FloatInfo result;
                     result.kind               = FloatKind::Lane;
                     result.lane               = statement.lane;
-                    floats[ops[0].reg.packed] = result;
+                    defineLane(ops[0].reg, result);
                     break;
                 }
                 case MicroInstrOpcode::OpBinaryRegMem:
@@ -2869,7 +2881,7 @@ namespace
                     FloatInfo result;
                     result.kind               = FloatKind::Lane;
                     result.lane               = statement.lane;
-                    floats[ops[0].reg.packed] = result;
+                    defineLane(ops[0].reg, result);
                     break;
                 }
                 case MicroInstrOpcode::OpBinaryRegImm:
@@ -2930,7 +2942,7 @@ namespace
                         FloatInfo result;
                         result.kind               = FloatKind::Lane;
                         result.lane               = statement.lane;
-                        floats[ops[0].reg.packed] = result;
+                        defineLane(ops[0].reg, result);
                         break;
                     }
                     IntInfo lhs;
@@ -2971,7 +2983,7 @@ namespace
                     info.kind                 = FloatKind::Constant;
                     info.root                 = ops[0].reg;
                     info.ordinal              = static_cast<int32_t>(position);
-                    floats[ops[0].reg.packed] = info;
+                    defineLane(ops[0].reg, info);
                     break;
                 }
                 case MicroInstrOpcode::LoadAddrAmcRegMem:
@@ -2987,7 +2999,7 @@ namespace
                             return false;
                         IntInfo triple;
                         triple.kind             = IntKind::Triple;
-                        ints[ops[0].reg.packed] = triple;
+                        defineInt(ops[0].reg, triple);
                         break;
                     }
                     if (base.kind != IntKind::Invariant)
@@ -3010,7 +3022,7 @@ namespace
                     info.lin                = index.kind == IntKind::LinIndex ? index.root : MicroReg::invalid();
                     info.scale              = ops[5].valueU64;
                     info.disp               = static_cast<int64_t>(ops[6].valueU64);
-                    ints[ops[0].reg.packed] = info;
+                    defineInt(ops[0].reg, info);
                     break;
                 }
                 case MicroInstrOpcode::LoadZeroExtRegMem:
@@ -3045,7 +3057,7 @@ namespace
                     FloatInfo result;
                     result.kind               = FloatKind::Lane;
                     result.lane               = statement.lane;
-                    floats[ops[0].reg.packed] = result;
+                    defineLane(ops[0].reg, result);
                     break;
                 }
                 case MicroInstrOpcode::LoadRegMem:
@@ -3102,7 +3114,7 @@ namespace
                             forwarded.kind                 = FloatKind::Lane;
                             forwarded.lane                 = statements[stored].lhs.index;
                             lanes[forwarded.lane].lastUsed = position;
-                            floats[ops[0].reg.packed]      = forwarded;
+                            defineLane(ops[0].reg, forwarded);
                             break;
                         }
                     }
@@ -3115,7 +3127,7 @@ namespace
                     FloatInfo result;
                     result.kind               = FloatKind::Lane;
                     result.lane               = statement.lane;
-                    floats[ops[0].reg.packed] = result;
+                    defineLane(ops[0].reg, result);
                     break;
                 }
                 case MicroInstrOpcode::LoadAmcMemReg:

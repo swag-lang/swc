@@ -26,8 +26,14 @@ Reading and inspecting Excel workbooks in XLSX format.
   column, stored and missing row heights and wrapped text, Calc 24.2 and Scope agree on the
   merges, the frozen rows and columns and the hidden ranges. Rows without a stored height now fit
   their wrapped or enlarged text at the font height plus two pixels per line (80 px for four
-  Calibri 11 lines, 35 px for a 20 pt cell), where Calc gives 73.6 and 32.6 px. Calc's wrapped
-  line breaks and per-line step were not compared glyph by glyph.
+  Calibri 11 lines, 35 px for a 20 pt cell), where Calc gives 73.6 and 32.6 px. Excel is the
+  authority for XLSX row fitting and wrapping because the workbook is Excel's own format; Calc
+  is the authority for ODS, whose rows always carry the height Calc saved. Calc 24.2 with Carlito
+  steps each added wrapped line by 12.9 px at 8 pt, 14.9 px at 10 pt, 17.9 px at 11 pt, 22.9 px at
+  14 pt and 32.8 px at 20 pt, from a first line of 17.1, 17.1, 19.9, 24.9 and 34.8 px (an optimal
+  height never goes below 17.1 px, Liberation Sans 10 pt and DejaVu Sans 10 pt included). Calc's
+  wrapped line breaks were not compared glyph by glyph, because the fixture runs have no system
+  fonts and Scope draws the Carlito and Liberation substitutes from its own test faces.
 - Next: extend accounting layout to fill patterns without a leading literal (`_-* ... "-"??_-`
   currently drops its leading and trailing reserves) and to `?` placeholders beside digits, and pad
   `# ??/16` fractions as Calc does. Add digit advances for more Normal families (Cambria,

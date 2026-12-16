@@ -672,6 +672,34 @@ case("trans", 2, """    float a = inF(0u), b = inF(1u);
      ref_trans, [[fb(TA[i]), fb(0.0 if False else [0.2, 0.9, -0.5, 0.5, 0.75, -0.25, 0.5, 0.1][i])] for i in range(LANES)], tolerance=3.0e-5)
 
 
+# ---------------------------------------------------------------- no fused multiply-add
+# a * b rounds to 1 + 2^-11 and c is its negation: a fused multiply-add would leave 2^-24 behind.
+E = bf(0x3F800800)
+
+
+def ref_nofma(w):
+    a, b, c = bf(w[0]), bf(w[1]), bf(w[2])
+    out = [fb(vdot([a, c], [b, f32(1)]))]
+    out += [fb(f32(f32(a * f32(1)) * f32(1)) * f32(1))] if False else []
+    out.append(fb(f32(f32(a * f32(-1)) - f32(c * b))))                 # cross style a*d - c*b
+    out += [fb(x) for x in matvec([[a, f32(0)], [c, f32(0)]], [b, f32(1)])]
+    out.append(fb(f32(f32(a * b) + c)))
+    out.append(fb(f32(f32(a * f32(f32(1) - f32(0))) + f32(c * f32(0)))))  # mix(a, c, 0)
+    t = min(max(f32(b - f32(0)), f32(0)), f32(1))
+    out.append(fb(f32(f32(t * t) * f32(f32(3) - f32(f32(2) * t)))))        # smoothstep style
+    return out
+
+
+case("nofma", 3, """    float a = inF(0u), b = inF(1u), c = inF(2u);
+    put(o, dot(vec2(a, c), vec2(b, 1.0)));
+    put(o, cross(vec3(a, c, 0.0), vec3(b, -1.0, 0.0)).z);
+    put(o, mat2(a, 0.0, c, 0.0) * vec2(b, 1.0));
+    put(o, a * b + c);
+    put(o, mix(a, c, 0.0));
+    put(o, smoothstep(0.0, 1.0, b));""", ref_nofma,
+     [[0x3F800800, 0x3F800800, 0xBF801000] for _ in range(LANES)])
+
+
 # ---------------------------------------------------------------- driver
 def hexlist(words, per=8):
     rows = []

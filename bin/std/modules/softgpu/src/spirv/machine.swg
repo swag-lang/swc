@@ -46,6 +46,7 @@ struct Machine
     cacheGen:  u64
     pushBase:  maybe [*] u8
     pushSize:  u64
+    retired:   u64                           // Instructions executed by every run so far.
     tmp:       Array!{u32}
     sink:      u32                           // Target of the stores that are dropped.
     quad:      bool                          // The lanes are a 2 by 2 quad: derivatives are defined.
@@ -441,9 +442,12 @@ impl Machine
         let memf  = asF32(mem)
         let mems  = asS32(mem)
         var pc    = lane.pc
+        var steps = 0_u64
+        defer .retired += steps
 
         while true
         {
+            steps += 1
             switch cast(Ins, code[pc])
             {
             case Ins.Nop:

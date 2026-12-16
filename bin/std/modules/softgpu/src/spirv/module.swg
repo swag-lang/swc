@@ -184,6 +184,12 @@ impl Machine
 
 public impl Module
 {
+    // Returns the number of instructions that every run of this module has executed so far.
+    //
+    // It counts decoded instructions, which are close to the SPIR-V instructions of the shader.
+    // The speed of the interpreter is this number divided by the time spent running.
+    mtd const instructionCount()->u64 => .machine.retired
+
     // Runs a compute entry point over a grid of workgroups.
     //
     // The groups run one after the other, x varying fastest, then y, then z. The invocations of a

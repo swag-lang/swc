@@ -138,6 +138,17 @@ struct Decoder
     usesDepth:   bool
 }
 
+// The text of the last rejection. An error carries a view of its message, so a message that is
+// built at run time lives here until the next rejection replaces it.
+var g_rejection: String
+
+// Keeps `message` alive past the function that built it and returns the error that rejects a module.
+func rejection(message: String)->SpirvError
+{
+    g_rejection = message
+    return SpirvError{g_rejection.toString()}
+}
+
 // Builds the error that rejects a module.
 func reject(message: string)->SpirvError
 {
@@ -305,7 +316,7 @@ impl Decoder
     {
         var message = String.from("unsupported SPIR-V opcode ")
         message += spvOpName(opcode)
-        fail SpirvError{message.toString()}
+        fail rejection(message)
     }
 
     // Decodes the whole module.
@@ -698,7 +709,7 @@ impl Decoder
         default:
             var message = String.from("unsupported storage class ")
             message += Format.toString("%", storage)
-            fail SpirvError{message.toString()}
+            fail rejection(message)
         }
 
         .ids[id].ptrW0 = w0
@@ -752,7 +763,7 @@ impl Decoder
             case 2, 3, 4, 5, 6, 9, 10, 11, 12, 22, 39, 4472, 5283, 5345:
                 var message = String.from("unsupported SPIR-V capability ")
                 message += Format.toString("%", cap)
-                fail SpirvError{message.toString()}
+                fail rejection(message)
             default:
                 break
             }
@@ -775,7 +786,7 @@ impl Decoder
             default:
                 var message = String.from("unsupported execution model ")
                 message += Format.toString("%", model)
-                fail SpirvError{message.toString()}
+                fail rejection(message)
             }
 
             decl.function = .word(at, 2)

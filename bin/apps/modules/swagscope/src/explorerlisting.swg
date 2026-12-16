@@ -82,9 +82,7 @@ impl ExplorerEntry
         .size == other.size and
         .modifiedStamp == other.modifiedStamp and
         .creationStamp == other.creationStamp and
-        .attributes == other.attributes and
-        .children == other.children and
-        .albumTrack == other.albumTrack
+        .attributes == other.attributes
 
     // Writes the read-only, hidden, system, archive, compressed, encrypted, link and availability
     // attributes the file system reports.
@@ -809,52 +807,6 @@ impl ExplorerListing
                 }
 
                 result.entries.add(#move entry)
-            }
-
-            // What a cell shows of a file is read for a bounded number of them.
-            var probed = 0_u64
-            for ref entry in result.entries where not entry.directory and probed < 256
-            {
-                if Swag.isCancelled()
-                {
-                    break
-                }
-
-                if probeEntry(entry)
-                {
-                    probed += 1
-                }
-            }
-
-            // A folder says how many items it holds; past a few dozen folders, counting them all
-            // would keep a slow share waiting, and the count is left out.
-            var counted = 0_u64
-            for ref entry in result.entries where entry.directory and counted < 64
-            {
-                counted += 1
-                let inside = catch Directory.enumerate(entry.path, {}) orelse {}
-                entry.children = inside.count
-                var tracks = 0_u64
-                var first: String
-                for ref file in inside where not file.isDirectory() and albumAudio(file.fullName)
-                {
-                    tracks += 1
-                    if first.isEmpty()
-                    {
-                        first = file.fullName
-                    }
-                }
-
-                if tracks and tracks * 2 >= inside.count
-                {
-                    entry.albumTrack = #move first
-                    let tags = SoundTags.read(entry.albumTrack)
-                    entry.music = localMusicSummary(ref tags)
-                    if entry.music.title.isEmpty()
-                    {
-                        entry.music.title = entry.name
-                    }
-                }
             }
         }
         else

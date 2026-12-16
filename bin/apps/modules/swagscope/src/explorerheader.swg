@@ -132,6 +132,10 @@ impl Explorer
         .foot.position.height   = FootHeight
         .foot.margin.w          = ViewerReadingLine.BottomInset
         .applyLayout()
+        let side   = metrics.spinner_Size
+        let center = (.header.position.bottom() + .foot.position.y) * 0.5
+        .loadingSpinner.setPosition({.clientRect().horzCenter() - side * 0.5, center - side * 0.5, side, side}, computeLayout: false)
+
         .refreshNavigation()
 
         let line  = unwrap .tools.parent
@@ -145,6 +149,11 @@ impl Explorer
         .extractAll.show(.listing.isArchive)
         .modeMenu.show()
         .sortButton.show(exploring and .mode != .Details)
+        let texts     = appStrings()
+        let direction = .descending ? texts.cmd_SortDescending : texts.cmd_SortAscending
+        .sortButton.setIcon(.sortDirectionIcon())
+        .sortButton.toolTip = Format.toString("% · %", sortCommandName(.sortColumn), direction)
+        .sortButton.setQuietText(.sortLabel())
         .searchButton.show()
         .paneButton.show(.window.workspace?.canToggleExplorerPane(.window) orelse false)
         .paneButton.setChecked(.window.workspace?.explorerPaneOpen(.window) orelse false)
@@ -152,14 +161,13 @@ impl Explorer
         .modeMenu.setIcon(modeIcon)
         .tools.spacing = 4
 
-        // The sort anchor and archive action leave as the path or an open filter need room. The
-        // View glyph remains until the narrowest tier.
+        // Move archive extraction into View first, then the sort control if its label cannot fit.
         let wanted       = CrumbMinimum + (open ? 180.0 : 0.0)
         var toolsWidth   = 0.0
         let fieldMinimum = ViewerWindow.SearchFieldWidth * .deviceScale()
         for tier in 4
         {
-            let square  = tier == 3
+            let square  = tier >= 2
             let padding = square ? Math.max((ControlSize - modeIcon.sizeX) * 0.5, 0) : metrics.btnIcon_Padding
             .modeMenu.padding.x = padding
             .modeMenu.padding.z = padding
@@ -167,12 +175,12 @@ impl Explorer
             .modeMenu.setQuietText("")
             if tier >= 1
             {
-                .sortButton.hide()
+                .extractAll.hide()
             }
 
-            if tier >= 2
+            if tier >= 3
             {
-                .extractAll.hide()
+                .sortButton.hide()
             }
 
             toolsWidth = Math.ceil(.tools.itf.measureContent({}).x)
@@ -201,8 +209,7 @@ impl Explorer
         .tools.computeLayout()
         var right = .tools.position.x - HeaderGap
 
-        // An open field is worth more than the history buttons, and at the last extreme more than
-        // the View button: it takes their room before it gives up its own.
+        // An open field takes room from history, then from its opener and View.
         var room = right - HeaderGap - navigationWidth(navCount)
         while open and room < fieldMinimum and navCount > 0
         {
@@ -210,14 +217,14 @@ impl Explorer
             room     = right - HeaderGap - navigationWidth(navCount)
         }
 
-        if open and room < fieldMinimum
+        for button in [.searchButton, .modeMenu] where open and room < fieldMinimum
         {
-            .modeMenu.hide()
+            button.hide()
             toolsWidth = Math.ceil(.tools.itf.measureContent({}).x)
             .tools.setPosition({Math.max(space - toolsWidth, 0), top, toolsWidth, ControlSize})
             .tools.computeLayout()
-            right = .tools.position.x - HeaderGap
-            room  = right - HeaderGap
+            right = toolsWidth > 0 ? .tools.position.x - HeaderGap : space
+            room  = right
         }
 
         // The navigation of the cell keeps its place at the start of the line.
@@ -251,13 +258,13 @@ impl Explorer
                 .window.searchCloseButton.hide()
                 .window.searchNavigation.hide()
 
-                // A field too narrow for the match options leaves them to the view options.
+                // Keep match options next to the query, even when its placeholder gets shorter.
                 let compact = fieldWidth < 200
-                let options = compact ? 0.0 : themeDropDownButtonWidth(metrics)
-                .window.searchOptionsButton.show(not compact)
+                let options = Math.min(themeDropDownButtonWidth(metrics), fieldWidth)
+                .window.searchOptionsButton.show(options > 0)
                 .window.searchOptionsButton.setPosition({fieldWidth - options, 0, options, FieldHeight})
                 let field = .window.searchBox
-                field.setPosition({0, 0, Math.max(fieldWidth - (compact ? 0.0 : options + ViewerWindow.SearchGroupSpacing), 0), FieldHeight})
+                field.setPosition({0, 0, Math.max(fieldWidth - options - ViewerWindow.SearchGroupSpacing, 0), FieldHeight})
                 let full        = appStrings().ui_FilterFiles
                 let font        = field.font().regular orelse .theme().createDefaultFont(metrics.defaultFontSize)
                 let textWidth   = Painter.measureStringSnapped(full, font, deviceScale: .deviceScale())
@@ -286,6 +293,49 @@ impl Explorer
         .address.refreshPath()
         .address.show()
         .layoutFoot()
+    }
+
+    // Give quick listings no progress mark and keep a shown mark up for the minimum reading time.
+    mtd updateFolderSpinner(now: u64)
+    {
+        let visible = .isLocallyVisible()
+        let waiting = visible and .load.started and not .listingMatchesRequest
+        if waiting and not .loadingWantedSince
+        {
+            .loadingWantedSince = now
+        }
+        else if not waiting
+        {
+            .loadingWantedSince = 0
+        }
+
+        if waiting and
+           not .loadingShownSince and
+           now >= .loadingWantedSince + ViewerWindow.LoadingShowDelayMicroseconds
+        {
+            .loadingShownSince = now
+        }
+
+        let shown = visible and
+                    .loadingShownSince != 0 and
+                    (waiting or now < .loadingShownSince + ViewerWindow.LoadingMinVisibleMicroseconds)
+        .loadingSpinner.show(shown)
+        if not shown
+        {
+            .loadingShownSince = 0
+        }
+
+        if waiting or shown
+        {
+            if not .loadingTimer
+            {
+                .loadingTimer = .addTimer(ViewerWindow.LoadingPollInterval)
+            }
+        }
+        else
+        {
+            .stopTimer(ref .loadingTimer)
+        }
     }
 
     mtd refreshPinnedFolderButton()
@@ -483,6 +533,17 @@ impl Explorer
     {
         if .foot == null
         {
+            return
+        }
+
+        if .failure != null and .failure.isLocallyVisible()
+        {
+            .footLabel.setText("")
+            .footLabel.toolTip = ""
+            .footSpace.hide()
+            .openLink.hide()
+            .compareLink.hide()
+            .layoutFoot()
             return
         }
 

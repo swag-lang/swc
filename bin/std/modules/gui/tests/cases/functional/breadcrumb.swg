@@ -135,6 +135,14 @@ func breadcrumbPressed(_: *BreadcrumbCtrl, idx: u64)
     host.pumpPostedEvents()
     Swag.require(host.autoHandled and host.commandCount == 1 and host.lastCommand == "host.action")
     Swag.require(BreadcrumbPressedCount == 0)
+
+    // Reopening at the same spot can make the next press arrive as a double click.
+    let overflow = path.localToSurface(path.overflowRect.center())
+    host.clickPopupMenuItemWhenShown("host.action")
+    host.doubleClick(overflow)
+    host.mouseUp(overflow)
+    host.pumpPostedEvents()
+    Swag.require(host.autoHandled and host.commandCount == 2 and BreadcrumbPressedCount == 0)
 }
 
 // A horizontally scrolled path hit-tests the visible level in content coordinates.

@@ -199,15 +199,24 @@ internal func showBoard(host: *Testing.HeadlessHost, window: *ViewerWindow, pare
 
     var listing = expect ExplorerListing.load(root)
     Swag.require(listing.entries.count == 2)
-    for ref entry in listing.entries
-    {
-        Swag.require(entry.directory and not entry.albumTrack.isEmpty() and entry.music.title == entry.name)
-    }
-
     var host: Testing.HeadlessHost
     let window   = boardWindow(ref host, false, films: false)
     let explorer = unwrap window.explorer
     explorer.entries = #move listing.entries
+    for ref entry in explorer.entries
+    {
+        Swag.require(entry.directory and entry.albumTrack.isEmpty())
+    }
+
+    explorer.details.start(explorer)
+    explorer.details.task.wait()
+    host.pump()
+    Swag.require(not explorer.details.started)
+    for ref entry in explorer.entries
+    {
+        Swag.require(not entry.albumTrack.isEmpty() and entry.music.title == entry.name)
+    }
+
     showBoard(ref host, window, "Music", "Albums")
     Swag.require(explorer.grid.board == .Covers)
     Swag.require(Utf8.startsWith(explorer.status.text(), Format.toString(appStrings().explore_Albums, 2)))

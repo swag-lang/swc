@@ -140,7 +140,6 @@ explore_AlbumArtist Artiste de l’album
 explore_FirstRelease Première sortie
 explore_Source Source
 explore_FileTags Métadonnées du fichier
-explore_Loading Lecture du dossier…
 explore_ReadFailed Le dossier n’a pas pu être lu.
 explore_Empty Aucun fichier à afficher
 explore_OneItem 1 élément
@@ -326,7 +325,6 @@ explore_PinFolder Épingler ce dossier
 explore_UnpinFolder Désépingler ce dossier
 explore_PinnedFolderLimit Swag Scope peut épingler % dossiers au maximum.
 home_RemovePinnedFolder Désépingler ce dossier
-explore_Sort Trier les fichiers
 explore_ListingOptions Options du dossier
 explore_View Vue
 explore_Organization Organiser les vignettes

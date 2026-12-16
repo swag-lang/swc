@@ -129,7 +129,6 @@ struct AppStrings
     explore_DateYesterday:         string = "Yesterday · %"                   // Time of a file changed the day before.
     explore_DateWeekdays:          string = "Sun;Mon;Tue;Wed;Thu;Fri;Sat"     // Short day names of the past week, Sunday first.
     explore_FilterByType:          string = "Filter by Type"                  // Tooltip of the file-kind menu in the explorer.
-    explore_Sort:                  string = "Sort Files"
     explore_ListingOptions:        string = "Folder options"
     explore_View:                  string = "Choose View"            // Tooltip of the view choice in the window title bar.
     explore_Organization:          string = "Arrange Thumbnails"     // Tooltip of the thumbnail arrangement choice.
@@ -197,7 +196,6 @@ struct AppStrings
     explore_FirstRelease:          string = "First release"
     explore_Source:                string = "Source"
     explore_FileTags:              string = "File tags"
-    explore_Loading:               string = "Reading folder…"                         // Exploration control or status.
     explore_ReadFailed:            string = "The folder could not be read."           // Heading above a folder-listing error.
     explore_Empty:                 string = "No files to show"                        // Exploration control or status.
     explore_NoMatches:             string = "No files match this filter."             // Empty filtered folder.

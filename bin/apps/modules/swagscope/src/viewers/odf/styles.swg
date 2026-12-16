@@ -42,6 +42,8 @@ struct PageGeometry
     bottom:  f64
     left:    f64
     right:   f64
+    columns: u32 = 1     // Text columns of the first page layout.
+    gap:     f64         // The space between two of them.
     valid:   bool
     limited: bool
 }
@@ -141,9 +143,10 @@ impl StyleCatalog
 
         scan = Package.Scanner.create(source)
         var current:  NamedStyle
-        var inStyle   = false
-        var isDefault = false
+        var inStyle     = false
+        var isDefault   = false
         var listName: String
+        var firstLayout = false
         while scan.next(ref token)
         {
             if token.kind == .Start
@@ -194,6 +197,10 @@ impl StyleCatalog
                     {
                         current.properties.readCell(ref token)
                     }
+                    else if token.isElement("graphic-properties") and current.family == .Graphic
+                    {
+                        current.properties.readGraphic(ref token)
+                    }
                     else if token.isElement("map")
                     {
                         current.properties.limited = true
@@ -212,6 +219,7 @@ impl StyleCatalog
                         {
                             .page.width = width.value
                             .page.valid = true
+                            firstLayout = true
                             .page.readMargin(ref token, "margin-top", .Top)
                             .page.readMargin(ref token, "margin-bottom", .Bottom)
                             .page.readMargin(ref token, "margin-left", .Left)
@@ -233,6 +241,14 @@ impl StyleCatalog
                     {
                         .pageColor = color
                     }
+                }
+
+                if token.isElement("columns") and firstLayout
+                {
+                    let count = catch StrConv.toU32(token.attribute("column-count") orelse "1") orelse 1
+                    let gap   = Odf.points(token.attribute("column-gap") orelse "0")
+                    .page.columns = Math.clamp(count, 1, 16)
+                    .page.gap     = gap.valid ? gap.value : 0
                 }
 
                 if token.isElement("list-style")
@@ -275,6 +291,11 @@ impl StyleCatalog
                     }
 
                     inStyle = false
+                }
+
+                if token.isElement("page-layout")
+                {
+                    firstLayout = false
                 }
 
                 if token.isElement("list-style")

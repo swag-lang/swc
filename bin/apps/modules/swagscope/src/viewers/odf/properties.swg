@@ -6,11 +6,17 @@ using Core
 // ODF properties adapt to the existing reading typography and point-based paragraph model.
 struct Properties
 {
-    run:       Docx.RunFormat
-    paragraph: Docx.ParagraphFormat
-    cellCss:   String
-    scale:     f64 = 1
-    limited:   bool
+    run:         Docx.RunFormat
+    paragraph:   Docx.ParagraphFormat
+    cellCss:     String
+    scale:       f64 = 1
+    relWidth:    f64        // The share of the table a column owns, from `style:rel-column-width`.
+    exact:       bool       // A row height the content cannot exceed.
+    columnBreak: bool       // The paragraph starts a new column.
+    wrap:        String     // How text flows around a frame: `style:wrap`.
+    placement:   String     // Where a frame sits horizontally: `style:horizontal-pos`.
+    placeFrom:   String     // What its offset measures from: `style:horizontal-rel`.
+    limited:     bool
 }
 
 impl Properties
@@ -41,6 +47,7 @@ impl Properties
             .limited = true
         }
 
+        .overlayFrame(other)
         if not other.cellCss.isEmpty()
         {
             .cellCss += other.cellCss
@@ -52,6 +59,16 @@ impl Properties
         }
 
         .limited = .limited or other.limited or .run.limited or .paragraph.limited
+    }
+
+    private mtd overlayFrame(other: *const Properties)
+    {
+        .relWidth    = other.relWidth > 0 ? other.relWidth : .relWidth
+        .exact       = .exact or other.exact
+        .columnBreak = .columnBreak or other.columnBreak
+        .wrap        = other.wrap.isEmpty() ? .wrap : other.wrap
+        .placement   = other.placement.isEmpty() ? .placement : other.placement
+        .placeFrom   = other.placeFrom.isEmpty() ? .placeFrom : other.placeFrom
     }
 
     mtd readText(token: *const Package.Token, fonts: *const HashTable!{String, String}, automaticColors: bool)
@@ -277,10 +294,12 @@ impl Properties
         if let value = token.attribute("break-before")
         {
             .paragraph.pageBefore = value == "page" ? .On : .Off
+            .columnBreak = value == "column"
         }
     }
 
-    // A column style carries the authored column width for the table's column hints.
+    // A column style carries its authored width and its share of the table. Writer lays the
+    // columns out by the share when both exist, so the share wins in the reading projection.
     mtd readColumn(token: *const Package.Token)
     {
         let numbers: Globalization.NumberFormatInfo
@@ -290,38 +309,52 @@ impl Properties
             if width.valid and width.value > 0
             {
                 .cellCss += Format.toString("width:%pt;", numbers.format(width.value, 3))
-                return
             }
         }
 
-        if token.attribute("rel-column-width") != null
+        if let value = token.attribute("rel-column-width")
         {
-            .limited = true
-        }
-    }
-
-    // A row style carries a height the row's content can exceed. The border box counts the
-    // cell padding and rules that the authored height includes.
-    mtd readRow(token: *const Package.Token)
-    {
-        let numbers: Globalization.NumberFormatInfo
-        var value = token.attribute("min-row-height") orelse ""
-        if not value.count
-        {
-            value = token.attribute("row-height") orelse ""
-        }
-
-        if value.count
-        {
-            let height = points(value)
-            if height.valid and height.value > 0
+            let share = Utf8.endsWith(value, "*") ? catch StrConv.toF64(value[until value.count - 1]) orelse 0 : 0.0_f64
+            if Math.isFinite(share) and share > 0 and share <= 1_000_000
             {
-                .cellCss += Format.toString("box-sizing:border-box;min-height:%pt;", numbers.format(height.value, 3))
+                .relWidth = share
             }
             else
             {
                 .limited = true
             }
+        }
+    }
+
+    // A minimum row height can be exceeded by the row's content. A fixed height clips it. The
+    // border box counts the cell padding and rules that the authored height includes.
+    mtd readRow(token: *const Package.Token)
+    {
+        let numbers: Globalization.NumberFormatInfo
+        let minimum = token.attribute("min-row-height") orelse ""
+        let fixed   = token.attribute("row-height") orelse ""
+        let value   = minimum.count ? minimum : fixed
+        if not value.count
+        {
+            return
+        }
+
+        let height = points(value)
+        if not height.valid or height.value <= 0
+        {
+            .limited = true
+            return
+        }
+
+        // Writer saves an exact row as `row-height`. An optimal row grows to fit its content.
+        .exact = not minimum.count and token.attribute("use-optimal-row-height") != "true"
+        if .exact
+        {
+            .cellCss += Format.toString("box-sizing:border-box;height:%pt;overflow:hidden;", numbers.format(height.value, 3))
+        }
+        else
+        {
+            .cellCss += Format.toString("box-sizing:border-box;min-height:%pt;", numbers.format(height.value, 3))
         }
     }
 
@@ -462,6 +495,40 @@ impl Properties
             else
             {
                 .limited = true
+            }
+        }
+    }
+
+    // A frame style carries the box look of the frame and how its anchor lets text flow.
+    mtd readGraphic(token: *const Package.Token)
+    {
+        let numbers: Globalization.NumberFormatInfo
+        .readCell(token)
+        .wrap      = token.attribute("wrap") orelse ""
+        .placement = token.attribute("horizontal-pos") orelse ""
+        .placeFrom = token.attribute("horizontal-rel") orelse ""
+        if token.attribute("fill") == "solid"
+        {
+            let color = rgb(token.attribute("fill-color") orelse "")
+            if not color.isEmpty()
+            {
+                .cellCss += Format.toString("background-color:#%;", color)
+            }
+        }
+
+        for name in ["margin-top", "margin-bottom", "margin-left", "margin-right"]
+        {
+            if let value = token.attribute(name)
+            {
+                let margin = points(value)
+                if margin.valid and margin.value >= 0
+                {
+                    .cellCss += Format.toString("%:%pt;", name, numbers.format(margin.value, 3))
+                }
+                else
+                {
+                    .limited = true
+                }
             }
         }
     }

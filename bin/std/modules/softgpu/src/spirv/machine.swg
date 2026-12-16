@@ -442,6 +442,7 @@ impl Machine
         let mem   = lane.mem.storage()
         let memf  = asF32(mem)
         let mems  = asS32(mem)
+        let memCount = lane.mem.count
         var pc    = lane.pc
         var steps = 0_u64
         defer .retired += steps
@@ -458,7 +459,22 @@ impl Machine
                 mem[code[pc + 1]] = mem[code[pc + 2]]
                 pc += 3
             case Ins.Copy:
-                Memory.copy(mem + code[pc + 1], mem + code[pc + 2], code[pc + 3] * 4)
+                let d = code[pc + 1]
+                let a = code[pc + 2]
+                let n = code[pc + 3]
+                if n == 3
+                {
+                    let x = mem[a]
+                    let y = mem[a + 1]
+                    let z = mem[a + 2]
+                    mem[d]     = x
+                    mem[d + 1] = y
+                    mem[d + 2] = z
+                }
+                else
+                {
+                    Memory.copy(mem + d, mem + a, n * 4)
+                }
                 pc += 4
 
             case Ins.IAdd:
@@ -629,9 +645,17 @@ impl Machine
                 let d = code[pc + 1]
                 let a = code[pc + 2]
                 let b = code[pc + 3]
-                for i in code[pc + 4]
+                let n = code[pc + 4]
+                if n == 1
                 {
-                    memf[d + i] = memf[a + i] * memf[b + i]
+                    memf[d] = memf[a] * memf[b]
+                }
+                else
+                {
+                    for i in n
+                    {
+                        memf[d + i] = memf[a + i] * memf[b + i]
+                    }
                 }
                 pc += 5
             case Ins.FDiv:
@@ -1302,10 +1326,27 @@ impl Machine
                 pc += 6
 
             case Ins.LoadW:
-                let p = code[pc + 2]
+                let p  = code[pc + 2]
                 let w0 = mem[p]
                 let w1 = mem[p + 1]
-                me.loadValue(mod, lane, w0, w1, code[pc + 3], NoValue, 0, mem + code[pc + 1])
+                let words = code[pc + 3]
+                if w0 == SpaceLocal and w1 + words <= memCount
+                {
+                    // The common case: a value of the invocation memory.
+                    let d = code[pc + 1]
+                    if words == 1
+                    {
+                        mem[d] = mem[w1]
+                    }
+                    else
+                    {
+                        Memory.copy(mem + d, mem + w1, words * 4)
+                    }
+                }
+                else
+                {
+                    me.loadValue(mod, lane, w0, w1, words, NoValue, 0, mem + code[pc + 1])
+                }
                 pc += 4
             case Ins.LoadB:
                 let p = code[pc + 2]

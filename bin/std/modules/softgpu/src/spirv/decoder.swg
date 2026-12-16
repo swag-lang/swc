@@ -50,7 +50,10 @@ struct IdInfo
     phi:        bool                   // A phi or a parameter: its words change at block entry or call.
     uses:       u32                    // Number of mentions of the value in its block.
     retarget:   bool                   // The value is only stored to a variable, which its instruction writes directly.
-    defPos:     u32 = NoValue          // Code position of the instruction that defines the value, when it can write elsewhere.
+    defPos:     u32 = NoValue          // Code position of the instructions that define the value, when they can write elsewhere.
+    defEnd:     u32
+    defAt:      u32                    // Word position of the SPIR-V instruction that defines the value.
+    defCopies:  bool                   // The definition is a run of copies, otherwise one instruction that writes its first operand.
 }
 
 // An instruction of a function body that may write memory that a variable designates.
@@ -61,6 +64,7 @@ struct Hazard
     write:  bool
     read:   bool
     call:   bool                       // A function call, which touches what it can reach.
+    direct: bool                       // The write of a value that computes into the variable, after it reads its operands.
 }
 
 // A store that a value can perform by itself: the instruction that computes the value writes
@@ -1481,10 +1485,10 @@ impl Decoder
         else if ptr.ptrStatic and (ptr.ptrW0 & 15) == SpaceLocal
         {
             let value = ref .ids[valueId]
-            if value.retarget and value.defPos != NoValue and value.fnStamp == .curFunction
+            if value.retarget and value.defPos != NoValue and value.fnStamp == .curFunction and .retargetDefinition(valueId, ptr.ptrW1, words)
             {
-                // The instruction that computed the value writes the variable itself.
-                .mod.code[value.defPos + 1] = ptr.ptrW1
+                // The instructions that computed the value write the variable themselves.
+                return
             }
             else
             {
@@ -1498,6 +1502,84 @@ impl Decoder
             .emit(src)
             .emit(words)
         }
+    }
+
+    // Makes the instructions that define a value write `words` words at `dst` instead of its own
+    // slot, and returns whether it can: nothing that they read may be overwritten before it is read.
+    mtd retargetDefinition(valueId, dst, words: u32)->bool
+    {
+        let value = ref .ids[valueId]
+        let code  = .mod.code.storage()
+        if not value.defCopies
+        {
+            // One instruction. It may read the words that it writes when it handles them one at a
+            // time, from the same position.
+            let opcode = cast(SpvOp, .words[value.defAt] & 0xFFFF)
+            let len    = .words[value.defAt] >> 16
+            let binary = binaryIns(opcode)
+            let unary  = unaryIns(opcode)
+            var elementwise = 0_u32
+            if binary >= Ins.IAdd and binary <= Ins.FUnordered
+            {
+                elementwise = 2
+            }
+            else if unary >= Ins.SNeg and unary <= Ins.SignBit
+            {
+                elementwise = 1
+            }
+            else if opcode == SpvOp.VectorTimesScalar or opcode == SpvOp.MatrixTimesScalar
+            {
+                elementwise = 1
+            }
+
+            for i in 3 until len
+            {
+                let w = .words[value.defAt + i]
+                if w >= .ids.count or .ids[w].kind != .Value or .ids[w].slot == NoValue or .typeOf(.ids[w].type).words == 0
+                {
+                    continue
+                }
+
+                let first = .ids[w].slot
+                let count = .typeOf(.ids[w].type).words
+                if first < dst + words and dst < first + count
+                {
+                    if i - 3 >= elementwise or first != dst or count != words
+                    {
+                        return false
+                    }
+                }
+            }
+
+            code[value.defPos + 1] = dst
+            return true
+        }
+
+        // Copies: a source that overlaps the destination must be the word it is copied to.
+        let slot = .ids[valueId].slot
+        var at   = value.defPos
+        while at < value.defEnd
+        {
+            let isOne = code[at] == cast(u32, Ins.Copy1)
+            let n     = isOne ? 1 : code[at + 3]
+            let d     = code[at + 1] - slot + dst
+            let src   = code[at + 2]
+            if src < dst + words and dst < src + n and src != d
+            {
+                return false
+            }
+
+            at += isOne ? 3 : 4
+        }
+
+        at = value.defPos
+        while at < value.defEnd
+        {
+            code[at + 1] = code[at + 1] - slot + dst
+            at += code[at] == cast(u32, Ins.Copy1) ? 3 : 4
+        }
+
+        return true
     }
 
     // Walks literal indices of a composite and returns the word offset and the type reached.
@@ -1685,9 +1767,23 @@ impl Decoder
             }
             let start = cast(u32, .mod.code.count)
             try .emitInstruction(pos, len, opcode)
-            if producesValue(cast(u32, opcode)) and .mod.code.count > start and writesDestinationFirst(cast(Ins, .mod.code[start]))
+            if producesValue(cast(u32, opcode)) and .mod.code.count > start
             {
-                .ids[.word(pos, 2)].defPos = start
+                let first = cast(Ins, .mod.code[start])
+                let defined = ref .ids[.word(pos, 2)]
+                if writesDestinationFirst(first)
+                {
+                    defined.defPos    = start
+                    defined.defAt     = pos
+                    defined.defCopies = false
+                }
+                else if first == Ins.Copy1 or first == Ins.Copy
+                {
+                    defined.defPos    = start
+                    defined.defEnd    = cast(u32, .mod.code.count)
+                    defined.defAt     = pos
+                    defined.defCopies = true
+                }
             }
             if opcode != SpvOp.Label
             {
@@ -1803,15 +1899,15 @@ impl Decoder
             case SpvOp.AccessChain, SpvOp.InBoundsAccessChain, SpvOp.CopyObject:
                 .ids[.word(pos, 2)].base = .ids[.word(pos, 3)].base
             case SpvOp.Load:
-                .hazards.add({ord, .ids[.word(pos, 3)].base, false, true, false})
+                .hazards.add({ord, .ids[.word(pos, 3)].base, false, true, false, false})
             case SpvOp.Store:
-                .hazards.add({ord, .ids[.word(pos, 1)].base, true, false, false})
+                .hazards.add({ord, .ids[.word(pos, 1)].base, true, false, false, false})
                 .stores.add({.word(pos, 2), ord, .ids[.word(pos, 1)].base})
             case SpvOp.CopyMemory:
-                .hazards.add({ord, .ids[.word(pos, 1)].base, true, false, false})
-                .hazards.add({ord, .ids[.word(pos, 2)].base, false, true, false})
+                .hazards.add({ord, .ids[.word(pos, 1)].base, true, false, false, false})
+                .hazards.add({ord, .ids[.word(pos, 2)].base, false, true, false, false})
             case SpvOp.FunctionCall:
-                .hazards.add({ord, NoValue, true, true, true})
+                .hazards.add({ord, NoValue, true, true, true, false})
                 for i in 4 until len
                 {
                     let base = .ids[.word(pos, i)].base
@@ -1824,12 +1920,12 @@ impl Decoder
                 let glslOp = .word(pos, 4)
                 if glslOp == cast(u32, GlslOp.Modf) or glslOp == cast(u32, GlslOp.Frexp)
                 {
-                    .hazards.add({ord, NoValue, true, true, false})
+                    .hazards.add({ord, NoValue, true, true, false, false})
                 }
             default:
                 if opcode >= cast(u32, SpvOp.AtomicLoad) and opcode <= cast(u32, SpvOp.AtomicXor)
                 {
-                    .hazards.add({ord, NoValue, true, true, false})
+                    .hazards.add({ord, NoValue, true, true, false, false})
                 }
             }
 
@@ -1887,7 +1983,7 @@ impl Decoder
             {
                 id.retarget = true
                 .spans.add({id.validOrd, site.ord, variable})
-                .hazards.add({id.validOrd, variable, true, false, false})
+                .hazards.add({id.validOrd, variable, true, false, false, true})
             }
         }
     }
@@ -1914,6 +2010,11 @@ impl Decoder
         {
             if h.ord <= from or h.ord > id.lastUse or not h.write
             {
+                continue
+            }
+            if h.direct and h.ord == id.lastUse and h.target == variable
+            {
+                // The instruction reads the words before it writes them: checked when it is retargeted.
                 continue
             }
             if h.call
@@ -2629,7 +2730,15 @@ impl Decoder
             .emit(.slotOf(.word(at, 1)))
             .emit(.wordsOfValue(.word(at, 1)))
         case SpvOp.Branch:
-            .emitBranch(.word(at, 1))
+            // A branch to the block that follows only needs the moves of its edge.
+            let target = .word(at, 1)
+            let next   = at + len
+            if (.words[next] & 0xFFFF) == cast(u32, SpvOp.Label) and .word(next, 1) == target and .edge(target) == 0
+            {
+                break
+            }
+
+            .emitBranch(target)
         case SpvOp.BranchConditional:
             .op(.BrCond)
             .emit(.slotOf(.word(at, 1)))

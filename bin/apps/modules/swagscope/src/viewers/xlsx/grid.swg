@@ -9,10 +9,19 @@ private const ScrollSpan  = 4_194_304.0_f32
 
 // Paints only the visible portion of an authored worksheet, independently of its row address span.
 // The origin of one scrolled axis pair, kept while a pane borrows the grid's origin.
-private struct PaneOrigin
+struct PaneOrigin
 {
     x: f32
     y: f64
+}
+
+// What the pointer is over in the pane that holds it.
+struct PointerAreas
+{
+    validation: bool
+    filter:     bool
+    note:       bool
+    shape:      u64 = Swag.U64.Max
 }
 
 struct Grid
@@ -32,6 +41,7 @@ struct Grid
     topOriginY:           f64                     // Origin of the panes above a free split bar; `originY` serves the bottom panes.
     activeRight:          bool                    = true
     activeBottom:         bool                    = true
+    cursorShown:          bool                    = true // False while a pane that does not hold the cursor paints.
     selected:             Address
     selectionAnchor:      Address
     selection:            MergedCells
@@ -324,6 +334,29 @@ impl Grid
         }
     }
 
+    // Calc draws its cursor, and the validation button that hangs on it, in the active pane only.
+    mtd paneIsActive(right, bottom: bool)->bool
+    {
+        return (right == .activeRight or .splitX() <= 0) and (bottom == .activeBottom or .splitY() <= 0)
+    }
+
+    // Tests a client point against the buttons, markers and shapes of the pane that holds it. The
+    // pane lays its cells out from its own origin, shifted behind the bars before it.
+    mtd areasAt(local: Math.Point, found: bool, address: Address)->PointerAreas
+    {
+        var result: #returntype
+        let pane  = .paneAt(local)
+        let saved = .enterPane(pane.right, pane.bottom)
+        defer .leavePane(pane.right, pane.bottom, saved)
+
+        let inner = Math.Point{local.x - (pane.right ? .splitX() : 0), local.y - (pane.bottom ? .splitY() : 0)}
+        result.validation = .paneIsActive(pane.right, pane.bottom) and .validationButtonRect(.dataRect()).contains(inner)
+        result.filter     = found and .filterButtonRect(address).contains(inner)
+        result.note       = found and .noteMarkerAt(inner, address)
+        result.shape      = .pictures.shapeLinkAt(me, inner)
+        return result
+    }
+
     // The pane under a client point.
     mtd paneAt(point: Math.Point)->{right: bool, bottom: bool}
     {
@@ -334,11 +367,12 @@ impl Grid
     }
 
     // Moves the origin of one pane by wheel steps and keeps it inside the sheet.
+    // An axis without a bar may keep rows or columns frozen, which the scrolled body starts after.
     mtd scrollPane(right, bottom: bool, dx: f32, dy: f64)
     {
         let saved = .enterPane(right, bottom)
-        .originX = Math.clamp(.originX + dx, 0, Math.max(.totalWidth() - .paneWidth(right), 0))
-        .originY = Math.clamp(.originY + dy, 0, Math.max(.totalHeight() - .paneHeight(bottom), 0))
+        .originX = Math.clamp(.originX + dx, .frozenWidth(), Math.max(.totalWidth() - .paneWidth(right) + .frozenWidth(), .frozenWidth()))
+        .originY = Math.clamp(.originY + dy, .frozenOffset(), Math.max(.totalHeight() - .paneHeight(bottom) + .frozenOffset(), .frozenOffset()))
         .leavePane(right, bottom, saved)
     }
 
@@ -1735,12 +1769,14 @@ impl Grid
             for right in [false, true] where .hasPane(right, bottom)
             {
                 let saved = .enterPane(right, bottom)
+                .cursorShown = .paneIsActive(right, bottom)
                 painter.pushClippingRect(.paneClip(right, bottom))
                 painter.pushTransform()
                 painter.translateTransform(right ? .splitX() : 0, bottom ? .splitY() : 0)
                 .paintSheet(painter, client)
                 painter.popTransform()
                 painter.popClippingRect()
+                .cursorShown = true
                 .leavePane(right, bottom, saved)
             }
         }
@@ -1875,7 +1911,7 @@ impl Grid
             }
         }
 
-        if .hasSelection and not .hasRectangle()
+        if .cursorShown and .hasSelection and not .hasRectangle()
         {
             let range = .mergedRange(.selected)
             let rect  = .cellRect(range.first, range.last)
@@ -1959,7 +1995,7 @@ impl Grid
                 painter.popClippingRect()
             }
 
-            if .hasSelection and not .hasRectangle() and .selected.row < sheet.frozenRows
+            if .cursorShown and .hasSelection and not .hasRectangle() and .selected.row < sheet.frozenRows
             {
                 let range = .mergedRange(.selected)
                 painter.drawRect(.cellRect(range.first, range.last), colors.arc, 2)
@@ -2027,7 +2063,7 @@ impl Grid
                 row = next
             }
 
-            if .hasSelection and not .hasRectangle() and .frozenColumn(.selected.column)
+            if .cursorShown and .hasSelection and not .hasRectangle() and .frozenColumn(.selected.column)
             {
                 let range = .mergedRange(.selected)
                 painter.drawRect(.cellRect(range.first, range.last), colors.arc, 2)
@@ -2053,7 +2089,11 @@ impl Grid
 
         .pictures.paint(me, painter, data)
         .paintFilterHeaders(painter, data)
-        .paintValidationButton(painter, data)
+        if .cursorShown
+        {
+            .paintValidationButton(painter, data)
+        }
+
         if not sheet.notes.isEmpty()
         {
             .paintNotes(painter, data)
@@ -2184,6 +2224,12 @@ impl IWnd for Grid
 
         let local = .surfaceToLocal(evt.surfacePos)
         let hit   = .hasHeaders() ? .addressAt(local) : {address: Address{}, found: false}
+        var areas: PointerAreas
+        if .hasHeaders()
+        {
+            areas = .areasAt(local, hit.found, hit.address)
+        }
+
         if evt.kind == .Pressed and evt.button == .Left and .hasFreeSplit() and hit.found
         {
             // The pane that was pressed takes the keyboard, so the keys scroll it.
@@ -2203,13 +2249,13 @@ impl IWnd for Grid
                 return
             }
 
-            if hit.found and .filterButtonRect(hit.address).contains(local)
+            if areas.filter
             {
                 .editHeaderFilter(hit.address)
                 return
             }
 
-            .pressedShapeLink = .pictures.shapeLinkAt(me, local)
+            .pressedShapeLink = areas.shape
             if .pressedShapeLink != Swag.U64.Max
             {
                 .setFocus()
@@ -2218,7 +2264,7 @@ impl IWnd for Grid
             }
 
             // The marker opens the note on release, as the hyperlink does for a control-click.
-            if hit.found and .noteMarkerAt(local, hit.address)
+            if areas.note
             {
                 .selectAddress(hit.address, reveal: false)
                 .pressedNote = hit.address
@@ -2264,7 +2310,7 @@ impl IWnd for Grid
                 .releaseMouse()
             }
 
-            if pressed == .pictures.shapeLinkAt(me, local)
+            if pressed == areas.shape
             {
                 let target = .sheet!.pictures[pressed].shape.link.toString()
                 .sigDocumentLink.call(me, target, false)
@@ -2278,7 +2324,7 @@ impl IWnd for Grid
                 .releaseMouse()
             }
 
-            if hit.found and hit.address == pressed and .noteMarkerAt(local, pressed)
+            if hit.address == pressed and areas.note
             {
                 .showSelectedNote()
             }
@@ -2314,7 +2360,7 @@ impl IWnd for Grid
                 return
             }
 
-            let filterHot = hit.found and .filterButtonRect(hit.address).contains(local)
+            let filterHot = areas.filter
             if filterHot != .filterHot or (filterHot and (hit.address.column != .hovered.column or hit.address.row != .hovered.row))
             {
                 .filterHot = filterHot
@@ -2455,7 +2501,7 @@ impl IWnd for Grid
             {
                 let bottom = .activeBottom or .splitY() <= 0
                 let saved  = .enterPane(.activeRight or .splitX() <= 0, bottom)
-                .originY = Math.clamp(.originY + direction * Math.max(.paneHeight(bottom), 1), 0, Math.max(.totalHeight() - .paneHeight(bottom), 0))
+                .originY = Math.clamp(.originY + direction * Math.max(.paneHeight(bottom) - .frozenOffset(), 1), .frozenOffset(), Math.max(.totalHeight() - .paneHeight(bottom) + .frozenOffset(), .frozenOffset()))
                 .selectAddress({.rowAt(.originY), .selected.column}, reveal: false)
                 .leavePane(.activeRight or .splitX() <= 0, bottom, saved)
                 .syncScroll()

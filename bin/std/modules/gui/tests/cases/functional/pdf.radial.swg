@@ -61,20 +61,39 @@ using Core, Core.Math, Pixel, Pdf
     Swag.require(image.pixelColor(92, 50).argb == Argb.White)
 }
 
-// A circular brush cannot represent non-concentric circles, a clipped radius, or an anisotropic CTM.
+// A circular brush cannot represent non-concentric circles, a shrinking radius, or an anisotropic CTM.
 #test
 {
     const Shifted  = "<< /ShadingType 3 /ColorSpace /DeviceGray /Coords [50 50 0 60 50 50] /Extend [true true] /Function << /FunctionType 2 /Domain [0 1] /N 1 >> >>"
-    const Clipped  = "<< /ShadingType 3 /ColorSpace /DeviceGray /Coords [50 50 0 50 50 50] /Extend [true false] /Function << /FunctionType 2 /Domain [0 1] /N 1 >> >>"
     const Valid    = "<< /ShadingType 3 /ColorSpace /DeviceGray /Coords [50 50 0 50 50 50] /Extend [true true] /Function << /FunctionType 2 /Domain [0 1] /N 1 >> >>"
     const Reversed = "<< /ShadingType 3 /ColorSpace /DeviceGray /Coords [50 50 50 50 50 5] /Extend [true true] /Function << /FunctionType 2 /Domain [0 1] /N 1 >> >>"
-    const Content  = "/Shifted sh /Clipped sh /Reversed sh q 2 0 0 1 0 0 cm /Valid sh Q"
+    const Content  = "/Shifted sh /Reversed sh q 2 0 0 1 0 0 cm /Valid sh Q"
     var extra: Array!{u8}
     addObject(ref extra, 5, Shifted)
-    addObject(ref extra, 6, Clipped)
     addObject(ref extra, 7, Valid)
     addObject(ref extra, 8, Reversed)
-    let bytes    = singlePagePdf("/Shading << /Shifted 5 0 R /Clipped 6 0 R /Valid 7 0 R /Reversed 8 0 R >>", cast([..] const u8, Content), extra.toSlice())
+    let bytes    = singlePagePdf("/Shading << /Shifted 5 0 R /Valid 7 0 R /Reversed 8 0 R >>", cast([..] const u8, Content), extra.toSlice())
     let document = expect Document.decode(bytes.toSlice())
     Swag.require(not document.pages[0].items.count)
+}
+
+// A radial shading that stops at its outer circle is a disc, and one that starts at an inner circle
+// is a ring, so the corners and the hollow keep the ground.
+#test
+{
+    const Disc    = "<< /ShadingType 3 /ColorSpace /DeviceGray /Coords [50 50 0 50 50 40] /Extend [true false] /Function << /FunctionType 2 /Domain [0 1] /N 1 >> >>"
+    const Ring    = "<< /ShadingType 3 /ColorSpace /DeviceGray /Coords [50 50 10 50 50 40] /Extend [false false] /Function << /FunctionType 2 /Domain [0 1] /N 1 >> >>"
+    var extra: Array!{u8}
+    addObject(ref extra, 5, Disc)
+    addObject(ref extra, 6, Ring)
+    for name, index in ["/Disc sh", "/Ring sh"]
+    {
+        let bytes    = singlePagePdf("/Shading << /Disc 5 0 R /Ring 6 0 R >>", cast([..] const u8, name), extra.toSlice())
+        let document = expect Document.decode(bytes.toSlice())
+        Swag.require(document.pages[0].items.count == 1)
+        let image = expect document.editPage(0).render()
+        Swag.require(image.pixelColor(2, 2).argb == Argb.White)
+        Swag.require(index == 0 ? image.pixelColor(50, 50).r < 8 : image.pixelColor(50, 50).argb == Argb.White)
+        Swag.require(image.pixelColor(50, 20).r > 40 and image.pixelColor(50, 20).r < 240)
+    }
 }

@@ -279,6 +279,20 @@ private func readStitchedShadingFunction(parser: *PdfParser, node: u32, channels
     return #move result
 }
 
+// Adds a circle of four cubic curves, running clockwise on the page or the other way.
+private func addShadingCircle(path: *LinePath, center: Vector2, radius: f32, clockwise: bool)
+{
+    const Handle = 0.5522847498_f32
+    let reach = radius * Handle
+    let side  = clockwise ? 1.0_f32 : -1.0_f32
+    path.start(center.x, center.y - radius)
+    path.bezierTo(center.x + side * radius, center.y, center.x + side * reach, center.y - radius, center.x + side * radius, center.y - reach)
+    path.bezierTo(center.x, center.y + radius, center.x + side * radius, center.y + reach, center.x + side * reach, center.y + radius)
+    path.bezierTo(center.x - side * radius, center.y, center.x - side * reach, center.y + radius, center.x - side * radius, center.y + reach)
+    path.bezierTo(center.x, center.y - radius, center.x - side * radius, center.y - reach, center.x - side * reach, center.y - radius)
+    path.close()
+}
+
 private struct ShadingPoint
 {
     x, y: f64
@@ -514,9 +528,10 @@ internal func readGradientShadingNode(parser: *PdfParser, resources: u32, shadin
         }
     }
 
-    // A clamped radial brush needs both endpoints extended. The unpainted portions of
-    // non-extended radial shadings require a different clip than their bounding box.
-    if radial and not (extend[0] and extend[1])
+    // A radial shading that is not extended at an end leaves the area beyond its outer circle, or
+    // inside its inner one, unpainted: the mark is then the ring, which a bounding box would cut.
+    let ring = radial and (not extend[1] or (not extend[0] and coords[2] > 0))
+    if ring and parser.dictRaw(shading, "BBox") != InvalidNode
     {
         return {}
     }
@@ -625,12 +640,12 @@ internal func readGradientShadingNode(parser: *PdfParser, resources: u32, shadin
     polygon.points[3] = {cast(f64, clip.x), cast(f64, clip.bottom())}
     polygon.count     = 4
     let origin = nx * startX + ny * startY
-    if not extend[0]
+    if not radial and not extend[0]
     {
         clipShadingPolygon(ref polygon, nx, ny, -origin)
     }
 
-    if not extend[1]
+    if not radial and not extend[1]
     {
         clipShadingPolygon(ref polygon, -nx, -ny, 1 + origin)
     }
@@ -658,22 +673,58 @@ internal func readGradientShadingNode(parser: *PdfParser, resources: u32, shadin
     }
 
     var result: #returntype
-    let path = result.path.newPath()
-    for point, index in polygon.points[until polygon.count]
+    if ring
     {
-        let x = cast(f32, point.x)
-        let y = cast(f32, point.y)
-        if not index
+        // The outer circle is clockwise like the page rectangle, so an inner circle drawn the other
+        // way cuts a hole in either under the nonzero rule.
+        let scale = cast(f32, Math.abs(m11))
+        if not extend[1]
         {
-            path.start(x, y)
+            addShadingCircle(result.path.newPath(), first, cast(f32, coords[3]) * scale, true)
         }
         else
         {
-            path.lineTo(x, y)
+            let path = result.path.newPath()
+            for point, index in polygon.points[until polygon.count]
+            {
+                if not index
+                {
+                    path.start(cast(f32, point.x), cast(f32, point.y))
+                }
+                else
+                {
+                    path.lineTo(cast(f32, point.x), cast(f32, point.y))
+                }
+            }
+
+            path.close()
+        }
+
+        if not extend[0] and coords[2] > 0
+        {
+            addShadingCircle(result.path.newPath(), first, cast(f32, coords[2]) * scale, false)
         }
     }
+    else
+    {
+        let path = result.path.newPath()
+        for point, index in polygon.points[until polygon.count]
+        {
+            let x = cast(f32, point.x)
+            let y = cast(f32, point.y)
+            if not index
+            {
+                path.start(x, y)
+            }
+            else
+            {
+                path.lineTo(x, y)
+            }
+        }
 
-    path.close()
+        path.close()
+    }
+
     if stitch.pieces.count
     {
         addStitchedShadingStops(ref brush, ref stitch, domain[0], domain[1])

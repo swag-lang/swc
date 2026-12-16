@@ -211,3 +211,28 @@ private func requireSavedCopy(name: string, image: *const Image) fail
     requireColor(image, 120, 145, 0, 230, 255)
     expect requireSavedCopy(Name, image)
 }
+
+// Text filled with a shading or tiling pattern paints the pattern through its glyphs, and a radial
+// shading that is not extended leaves the ground outside its outer circle and inside its inner one.
+#test
+{
+    const Name = "synthetic-pattern-text.pdf"
+    let image = expect renderFixture(Name)
+
+    // The axial pattern across the word, and the checker cell in the glyphs of the second word.
+    requireColor(image, 82, 62, 153, 0, 102)
+    requireColor(image, 145, 53, 64, 0, 191)
+    requireColor(image, 100, 37, 128, 0, 128)
+    requireColor(image, 64, 118, 0, 128, 0)
+    requireColor(image, 69, 81, 255, 128, 0)
+    requireColor(image, 5, 5, 230, 230, 230)
+
+    // Ring, disc and hole: the corners and the hollow show the ground, the rest the gradient.
+    requireColor(image, 1, 143, 230, 230, 230)
+    requireColor(image, 35, 170, 230, 230, 230)
+    requireColor(image, 35, 150, 83, 186, 0)
+    requireColor(image, 100, 170, 0, 153, 0)
+    requireColor(image, 170, 170, 230, 230, 230)
+    requireColor(image, 150, 150, 255, 255, 0)
+    expect requireSavedCopy(Name, image)
+}

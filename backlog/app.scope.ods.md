@@ -37,11 +37,17 @@ Reading and inspecting OpenDocument spreadsheets.
   cell's paragraph spacing at its saved row height. Free splits are read (the `Free` sheet of
   `ods/frozen-panes.ods`: bars at 300 and 200 pixels, one origin per pane) and the shared grid
   paints four panes, scrolls the one under the pointer and keeps the keys in the active pane.
-  Still missing there: Calc's cursor appears in the active pane only (Scope draws it in every
-  pane that shows the cell), and the filter button, note marker and validation button hit
-  areas use the bottom-right pane's origin. The bars are drawn as 2 px rules; Calc's own bar
-  was not captured because a PDF export has no view. A free split on one axis next to a frozen
-  split on the other axis is still read as unsplit, as are XLSX `state="split"` panes. Saved zoom
+  The cursor and the validation button hang on the active pane only, while the filter button,
+  note marker, validation button and shape link are hit where the pane under the pointer draws
+  them. A free split may sit beside a frozen split on the other axis (`ods/mixed-splits.ods`;
+  Calc's UNO API cannot produce that mix, so its settings were patched by hand, and Calc loads and
+  saves them again), and an XLSX `state="split"` pane reads as a free split
+  (`xlsx/split-panes.xlsx`): its twips divide by 15 into pixels, the sheet view's top left cell
+  starts the panes before a bar and the pane's own cell the bottom-right one. Calc scales the same
+  twips by about 0.97 horizontally, and whether Excel measures a bar from the header edge or the
+  first cell was not captured. The bars are drawn as 2 px rules; Calc's own bar was not captured
+  because a PDF export has no view, nor was whether Calc paints a selected range in every pane
+  (Scope does). Saved zoom
   (`ZoomValue` with `ZoomType` 0, and the XLSX `zoomScale` of the normal view) scales column
   widths, row heights, cell fonts and drawing frames by the same factor, which the keyboard, the
   wheel and `scope.xlsx.setZoom` change. The row and column headers, their font, the cell

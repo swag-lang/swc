@@ -1,6 +1,7 @@
 #global private
 
 using Core, Gui, Viewers
+using Viewers.Model
 
 // Inspect the live catalog in each built-in reader, including commands provided by its plugin.
 #test
@@ -18,7 +19,8 @@ using Core, Gui, Viewers
         defer expect host.app.setLanguage(ReferenceLanguage)
         Swag.require(window.currentView != null or window.isExploring(), file)
         Swag.require(window.pluginIcon(plugin).isValid(), plugin.key)
-        if plugin.key == "model"
+        // The camera commands belong to the 3D view, which a host without a Vulkan device cannot create.
+        if plugin.key == "model" and window.currentView is ModelView
         {
             for id in [Prism.ViewCommands.Camera.name, Prism.ViewCommands.MoveCamera.name]
             {

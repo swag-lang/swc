@@ -116,9 +116,9 @@ using Swag, Core, Pixel
     Swag.require(document.stripInset() == strip - 1)
 
     // A button set in the strip is a control: it keeps its clicks, and the strip around it drags.
-    let share = PushButton.create(ref host.root, "Share", {100, 10, 80, 32})
-    Swag.require(not host.surfaceWnd.hitTestCaption({140, 26}))
-    Swag.require(host.surfaceWnd.hitTestCaption({240, 26}))
+    let share = PushButton.create(ref host.root, "Share", {100, 4, 80, 32})
+    Swag.require(not host.surfaceWnd.hitTestCaption({140, 20}))
+    Swag.require(host.surfaceWnd.hitTestCaption({240, 20}))
 
     // A band laid below the strip has nothing to keep clear of.
     let band = Wnd.create!{Wnd}(ref host.root, {0, strip, 478, 40})

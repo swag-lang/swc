@@ -22,6 +22,12 @@ Reading and inspecting Excel workbooks in XLSX format.
   where Scope follows Excel: `h:mm:ss` rounds 64903.68 s up to 18:01:44 where Calc truncates to
   18:01:43, `General` keeps 1.2345E-05 where Calc writes 0.000012345, and `0` shows -0 for -0.4
   where Calc shows 0. Calc also pads `?.??` and `# ??/16` with spaces that Scope omits.
+- Evidence: on a generated fixture of merged ranges, frozen panes at B3, a hidden row and
+  column, stored and missing row heights and wrapped text, Calc 24.2 and Scope agree on the
+  merges, the frozen rows and columns and the hidden ranges. Rows without a stored height now fit
+  their wrapped or enlarged text at the font height plus two pixels per line (80 px for four
+  Calibri 11 lines, 35 px for a 20 pt cell), where Calc gives 73.6 and 32.6 px. Calc's wrapped
+  line breaks and per-line step were not compared glyph by glyph.
 - Next: extend accounting layout to fill patterns without a leading literal (`_-* ... "-"??_-`
   currently drops its leading and trailing reserves) and to `?` placeholders beside digits, and pad
   `# ??/16` fractions as Calc does. Add digit advances for more Normal families (Cambria,

@@ -299,7 +299,7 @@ using Core, Gui, Viewers
         """
     let body       = """
         <draw:rect svg:x="1cm" svg:y="1cm" svg:width="56.65cm" svg:height="2cm"><text:p>Wide drawing</text:p></draw:rect>
-        <draw:g draw:transform="translate(57cm 0cm)"><draw:rect svg:x="0.4cm" svg:y="5cm" svg:width="2cm" svg:height="1cm"><text:p>Right edge</text:p></draw:rect></draw:g>
+        <draw:g><draw:rect svg:x="57.4cm" svg:y="5cm" svg:width="2cm" svg:height="1cm"><text:p>Right edge</text:p></draw:rect></draw:g>
         <draw:line draw:style-name="Pen" svg:x1="57cm" svg:y1="9cm" svg:x2="59.25cm" svg:y2="10cm"/>
         """
     let attributes = "draw:master-page-name=\"Poster\""
@@ -655,21 +655,22 @@ using Core, Gui, Viewers
     Swag.require(advancedPaintPage.simplified and
                  advancedPaintPage.shapes.count == 1 and
                  advancedPaintPage.shapes[0].unsupported)
+
+    // Impress 24.2 ignores `draw:transform` on a group, which Draw never writes, so a child keeps its own coordinates.
     Swag.require(not groupPage.simplified and
                  groupPage.shapes.count == 1 and
                  groupPage.shapes[0].positioned and
                  not groupPage.shapes[0].unsupported and
-                 groupPage.shapes[0].bounds.x > 45 and
-                 groupPage.shapes[0].bounds.y > 45)
+                 Math.isEqualEpsilon(groupPage.shapes[0].bounds.x, 1 * 96.0_f32 / 2.54, 0.01) and
+                 Math.isEqualEpsilon(groupPage.shapes[0].bounds.y, 1 * 96.0_f32 / 2.54, 0.01))
     Swag.require(Utf8.contains(groupPage.readingHtml(), "Grouped label"))
     Swag.require(not nestedGroupDrawing.slides[0].simplified and
                  nestedGroupDrawing.slides[0].shapes[0].positioned and
-                 nestedGroupDrawing.slides[0].shapes[0].bounds.x > 145 and
-                 nestedGroupDrawing.slides[0].shapes[0].bounds.y > 180)
-    Swag.require(rotatedGroupDrawing.slides[0].simplified and
-                 not rotatedGroupDrawing.slides[0].shapes[0].positioned and
-                 rotatedGroupDrawing.slides[0].shapes[0].unsupported and
-                 Utf8.contains(rotatedGroupDrawing.slides[0].readingHtml(), "Rotated group label"))
+                 Math.isEqualEpsilon(nestedGroupDrawing.slides[0].shapes[0].bounds.x, 1 * 96.0_f32 / 2.54, 0.01) and
+                 Math.isEqualEpsilon(nestedGroupDrawing.slides[0].shapes[0].bounds.y, 1 * 96.0_f32 / 2.54, 0.01))
+    Swag.require(not rotatedGroupDrawing.slides[0].simplified and
+                 rotatedGroupDrawing.slides[0].shapes[0].positioned and
+                 rotatedGroupDrawing.slides[0].shapes[0].rotation == 0)
     Swag.require(boundedGroupDrawing.slides[0].simplified and
                  not boundedGroupDrawing.slides[0].shapes[0].positioned and
                  boundedGroupDrawing.slides[0].shapes[0].unsupported and

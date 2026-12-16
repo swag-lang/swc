@@ -28,7 +28,7 @@ using Core, Gui, Pixel, Viewers
     Swag.require(not page.simplified and page.shapes.count == 1)
     let shape = ref page.shapes[0]
     Swag.require(shape.picture and shape.positioned and not shape.unsupported)
-    Swag.require(shape.bounds == Math.Rectangle{192, 48, 96, 48} and shape.pathPadding == 4)
+    Swag.require(shape.bounds == Math.Rectangle{96, 48, 96, 48} and shape.pathPadding == 4)
     Swag.require(Utf8.contains(shape.html, "alt=\"Île-de-France &amp; voisins\""))
 
     const Prefix = "data:image/svg+xml;base64,"

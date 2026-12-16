@@ -159,7 +159,7 @@ impl Explorer
         .paneButton.setChecked(.window.workspace?.explorerPaneOpen(.window) orelse false)
         let modeIcon = .theme().icon(.Options, themeRowIconSize(metrics))
         .modeMenu.setIcon(modeIcon)
-        .tools.spacing = 4
+        .tools.spacing = ControlGap
 
         // Move archive extraction into View first, then the sort control if its label cannot fit.
         let wanted       = CrumbMinimum + (open ? 180.0 : 0.0)
@@ -235,10 +235,10 @@ impl Explorer
         for button in [.backButton, .forwardButton, .upButton] where button.isLocallyVisible()
         {
             button.setPosition({x, top, ControlSize, ControlSize})
-            x += ControlSize + 4
+            x += ControlSize + ControlGap
         }
 
-        let leftEdge   = navCount != 0 ? x - 4 + HeaderGap : 0.0
+        let leftEdge   = navCount != 0 ? x - ControlGap + HeaderGap : 0.0
         var fieldWidth = 0.0
         if open
         {
@@ -367,7 +367,7 @@ impl Explorer
     }
 
     // Returns the width the first `count` buttons of the navigation take.
-    private func navigationWidth(count: u64)->f32 => count != 0 ? cast(f32, count) * Explorer.ControlSize + cast(f32, count - 1) * 4 : 0
+    private func navigationWidth(count: u64)->f32 => count != 0 ? cast(f32, count) * Explorer.ControlSize + cast(f32, count - 1) * Explorer.ControlGap : 0
 
     // Enables the navigation of the cell as far as its own history goes.
     mtd refreshNavigation()

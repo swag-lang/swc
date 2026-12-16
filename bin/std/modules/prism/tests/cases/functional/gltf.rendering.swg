@@ -115,6 +115,23 @@ using Core, Core.Math
     }
 }
 
+// Two colored panes overlap completely in both orders, then only in the center.
+#test
+{
+    for name in ["duo-amber.glb", "duo-blue.glb", "duo-split.glb"]
+    {
+        let scene = expect Scene.load(testFixturePath(name))
+        requireCounts(scene, 117, 8, 8, 0, 1380)
+        Swag.require(scene.cameras.count == 1 and scene.lights.count == 1)
+        for i in 6 until 8
+        {
+            let pane = ref scene.materials[i]
+            Swag.require(pane.ior == 1 and pane.transmission == 1 and pane.volume.thickness == 1)
+            Swag.require(pane.volume.attenuationDistance == 0.08)
+        }
+    }
+}
+
 // The roof filter is a unit box scaled to 8 or 24 cm along the light path.
 #test
 {

@@ -236,15 +236,15 @@ impl Rasterizer
         let ndcX = vertex.position.x * invW
         let ndcY = vertex.position.y * invW
         let ndcZ = vertex.position.z * invW
-        let winX = .vpX + (ndcX * 0.5 + 0.5) * .vpW
-        let winY = .vpY + (ndcY * 0.5 + 0.5) * .vpH
+        let winX = Swag.mulAdd(ndcX * 0.5 + 0.5, .vpW, .vpX)
+        let winY = Swag.mulAdd(ndcY * 0.5 + 0.5, .vpH, .vpY)
         var unit = ndcZ
         if .state.clipDepth == .NegativeOneToOne
         {
             unit = ndcZ * 0.5 + 0.5
         }
 
-        var depth = .minDepth + unit * (.maxDepth - .minDepth)
+        var depth = Swag.mulAdd(unit, .maxDepth - .minDepth, .minDepth)
         if .state.depthClamp
         {
             let low  = .minDepth < .maxDepth ? .minDepth : .maxDepth
@@ -252,9 +252,10 @@ impl Rasterizer
             depth = depth < low ? low : (depth > high ? high : depth)
         }
 
-        // The comparisons are false for a NaN and for any magnitude the fixed point cannot hold.
+        // Reject what the fixed point cannot hold: a NaN, an infinity or a huge magnitude. The test
+        // reads the exponent bits so that no floating-point assumption of the build can remove it.
         let limit = 1.0e6
-        if not (winX > -limit and winX < limit and winY > -limit and winY < limit and depth == depth)
+        if not (isFinite(winX) and isFinite(winY) and isFinite(depth) and winX > -limit and winX < limit and winY > -limit and winY < limit)
         {
             return false
         }
@@ -270,13 +271,14 @@ impl Rasterizer
     // Draws the vertices as `topology` primitives; `indices` selects them when `indexed` is set.
     mtd run(vertices: [..] const VertexOutput, indices: [..] const u32, indexed: bool) fail
     {
-        let count = indexed ? indices.count : vertices.count
+        let count   = indexed ? indices.count : vertices.count
+        let restart = indexed and .state.primitiveRestart
         if indexed
         {
             for i in indices.count
             {
                 let index = indices[i]
-                if index != Raster.RestartIndex and index >= vertices.count
+                if not (restart and index == Raster.RestartIndex) and index >= vertices.count
                 {
                     fail Errors.BadParameterError{"an index passes the end of the vertices"}
                 }
@@ -284,8 +286,7 @@ impl Rasterizer
         }
 
         // Runs of indices between restart values assemble independently.
-        let restart = indexed and .state.primitiveRestart
-        var start   = 0_u64
+        var start = 0_u64
         while start <= count
         {
             var stop = start
@@ -515,7 +516,7 @@ impl Rasterizer
         let y1 = cast(f32, wb.y) * (1.0 / 256.0)
         let dx = x1 - x0
         let dy = y1 - y0
-        let length = Math.sqrt(dx * dx + dy * dy)
+        let length = Math.sqrt(Swag.mulAdd(dx, dx, dy * dy))
         if not (length > 0)
         {
             return
@@ -671,8 +672,8 @@ impl Rasterizer
         if state.depthBiasSlope != 0
         {
             let scale = 256.0 / t.rawF
-            let dx = (t.dz1 * cast(f32, -t.ey[1]) + t.dz2 * cast(f32, -t.ey[2])) * scale
-            let dy = (t.dz1 * cast(f32, t.ex[1]) + t.dz2 * cast(f32, t.ex[2])) * scale
+            let dx = Swag.mulAdd(t.dz1, cast(f32, -t.ey[1]), t.dz2 * cast(f32, -t.ey[2])) * scale
+            let dy = Swag.mulAdd(t.dz1, cast(f32, t.ex[1]), t.dz2 * cast(f32, t.ex[2])) * scale
             let ax = dx < 0 ? -dx : dx
             let ay = dy < 0 ? -dy : dy
             slope  = ax > ay ? ax : ay
@@ -694,7 +695,7 @@ impl Rasterizer
             unit = bitsFloat(1)
         }
 
-        var bias = slope * state.depthBiasSlope + unit * state.depthBias
+        var bias = Swag.mulAdd(slope, state.depthBiasSlope, unit * state.depthBias)
         if state.depthBiasClamp != 0
         {
             let limit = state.depthBiasClamp < 0 ? -state.depthBiasClamp : state.depthBiasClamp
@@ -821,7 +822,7 @@ impl Rasterizer
         w.b2 = b2
         let n1 = b1 * t.invW[1]
         let n2 = b2 * t.invW[2]
-        w.invW = b0 * t.invW[0] + n1 + n2
+        w.invW = Swag.mulAdd(b2, t.invW[2], Swag.mulAdd(b0, t.invW[0], n1))
         if w.invW > 0
         {
             w.p1 = n1 / w.invW
@@ -840,7 +841,7 @@ impl Rasterizer
     // Returns the window depth, with bias, for the screen space weights `b1` and `b2`.
     mtd depthFrom(b1, b2: f32)->f32
     {
-        var depth = .tri.z0 + b1 * .tri.dz1 + b2 * .tri.dz2 + .tri.depthBias
+        var depth = Swag.mulAdd(b2, .tri.dz2, Swag.mulAdd(b1, .tri.dz1, .tri.z0)) + .tri.depthBias
         if .state.depthClamp
         {
             let low  = .minDepth < .maxDepth ? .minDepth : .maxDepth
@@ -897,10 +898,10 @@ impl Rasterizer
             let a = ref t.base[i]
             let d = ref t.delta1[i]
             let e = ref t.delta2[i]
-            lane.varyings[i].x = a.x + w1 * d.x + w2 * e.x
-            lane.varyings[i].y = a.y + w1 * d.y + w2 * e.y
-            lane.varyings[i].z = a.z + w1 * d.z + w2 * e.z
-            lane.varyings[i].w = a.w + w1 * d.w + w2 * e.w
+            lane.varyings[i].x = Swag.mulAdd(w2, e.x, Swag.mulAdd(w1, d.x, a.x))
+            lane.varyings[i].y = Swag.mulAdd(w2, e.y, Swag.mulAdd(w1, d.y, a.y))
+            lane.varyings[i].z = Swag.mulAdd(w2, e.z, Swag.mulAdd(w1, d.z, a.z))
+            lane.varyings[i].w = Swag.mulAdd(w2, e.w, Swag.mulAdd(w1, d.w, a.w))
         }
     }
 
@@ -908,7 +909,7 @@ impl Rasterizer
     // `round(alpha * samples)` samples, with halves rounded up.
     func alphaMask(alpha: f32, samples: u32)->u32
     {
-        let count = cast(u32, saturate(alpha) * cast(f32, samples) + 0.5)
+        let count = cast(u32, Swag.mulAdd(saturate(alpha), cast(f32, samples), 0.5))
         return count >= 32 ? 0xFFFFFFFF : (1_u32 << count) - 1
     }
 

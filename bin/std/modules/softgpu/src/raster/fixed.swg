@@ -27,6 +27,10 @@ func bitsFloat(value: u32)->f32
     return bits.f
 }
 
+// Returns whether `value` is neither a NaN nor an infinity, by its exponent bits.
+#[Swag.Inline]
+func isFinite(value: f32)->bool => (floatBits(value) & 0x7F800000) != 0x7F800000
+
 // Rounds `value` to the nearest integer, ties to even. The magnitude must be below 2^62.
 //
 // Only comparisons and exact subtractions are used, so no rounding mode of the host matters.

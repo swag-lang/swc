@@ -338,13 +338,14 @@ func blendFactor(factor: Raster.BlendFactor, src, dst, constants: Math.Vector4, 
 
 // Combines one source and one destination term.
 #[Swag.Inline]
-func blendTerm(op: Raster.BlendOp, source, destination, sourceTerm, destinationTerm: f32)->f32
+func blendTerm(op: Raster.BlendOp, source, destination, sourceFactor, destinationFactor: f32)->f32
 {
+    // Each product rounds on its own before the sum, as the contract requires.
     switch op
     {
-    case .Add:             return sourceTerm + destinationTerm
-    case .Subtract:        return sourceTerm - destinationTerm
-    case .ReverseSubtract: return destinationTerm - sourceTerm
+    case .Add:             return Swag.mulAdd(source, sourceFactor, destination * destinationFactor)
+    case .Subtract:        return Swag.mulAdd(source, sourceFactor, -(destination * destinationFactor))
+    case .ReverseSubtract: return Swag.mulAdd(destination, destinationFactor, -(source * sourceFactor))
     case .Min:             return source < destination ? source : destination
     default:               return source > destination ? source : destination
     }
@@ -362,9 +363,9 @@ func blendColor(blend: *const Raster.BlendState, src, dst, constants: Math.Vecto
     let da = blendFactor(blend.dstAlpha, src, dst, constants, true)
 
     var result: Math.Vector4
-    result.x = blendTerm(blend.colorOp, src.x, dst.x, src.x * sf.x, dst.x * df.x)
-    result.y = blendTerm(blend.colorOp, src.y, dst.y, src.y * sf.y, dst.y * df.y)
-    result.z = blendTerm(blend.colorOp, src.z, dst.z, src.z * sf.z, dst.z * df.z)
-    result.w = blendTerm(blend.alphaOp, src.w, dst.w, src.w * sa.w, dst.w * da.w)
+    result.x = blendTerm(blend.colorOp, src.x, dst.x, sf.x, df.x)
+    result.y = blendTerm(blend.colorOp, src.y, dst.y, sf.y, df.y)
+    result.z = blendTerm(blend.colorOp, src.z, dst.z, sf.z, df.z)
+    result.w = blendTerm(blend.alphaOp, src.w, dst.w, sa.w, da.w)
     return result
 }

@@ -38,6 +38,50 @@ struct IdInfo
     mStride:    u32                    // Matrix stride of the explicit layout reached by a pointer.
     mRow:       bool                   // Row-major matrix of the explicit layout reached by a pointer.
     index:      u32 = NoValue          // Function index, or code position of a label.
+    isConst:    bool                   // The words of the value are constants of the template.
+    base:       u32 = NoValue          // Variable that a pointer designates, or `NoValue` when unknown.
+    varEscaped: bool                   // The address of a variable is passed to a function.
+    aliasVar:   u32 = NoValue          // Variable whose words a forwarded value reads, `NoValue` for a plain value.
+    validOrd:   u32                    // Position from which a forwarded value equals the words it reads.
+    fnStamp:    u32 = NoValue          // Function whose body defines the value.
+    defBlock:   u32                    // Block that defines the value.
+    lastUse:    u32                    // Position of the last instruction that mentions the value.
+    escapes:    bool                   // The value is mentioned outside its block or by a phi.
+    phi:        bool                   // A phi or a parameter: its words change at block entry or call.
+    uses:       u32                    // Number of mentions of the value in its block.
+    retarget:   bool                   // The value is only stored to a variable, which its instruction writes directly.
+    defPos:     u32 = NoValue          // Code position of the instructions that define the value, when they can write elsewhere.
+    defEnd:     u32
+    defAt:      u32                    // Word position of the SPIR-V instruction that defines the value.
+    defCopies:  bool                   // The definition is a run of copies, otherwise one instruction that writes its first operand.
+}
+
+// An instruction of a function body that may write memory that a variable designates.
+struct Hazard
+{
+    ord:    u32
+    target: u32                        // Variable touched, or `NoValue` when unknown.
+    write:  bool
+    read:   bool
+    call:   bool                       // A function call, which touches what it can reach.
+    direct: bool                       // The write of a value that computes into the variable, after it reads its operands.
+}
+
+// A store that a value can perform by itself: the instruction that computes the value writes
+// the variable directly.
+struct StoreSite
+{
+    value:    u32
+    ord:      u32
+    variable: u32
+}
+
+// The positions of a value that computes into a variable, from its definition to its store.
+struct Span
+{
+    first:    u32
+    last:     u32
+    variable: u32
 }
 
 // A decoration of an id or of a member of a struct.
@@ -126,6 +170,9 @@ struct Decoder
     glslSet:     u32 = NoValue
     entries:     Array!{EntryDecl}
     functionAt:  Array!{u32}           // Word offset of each OpFunction.
+    hazards:     Array!{Hazard}
+    stores:      Array!{StoreSite}
+    spans:       Array!{Span}
     phis:        Array!{PhiInfo}
     phiOps:      Array!{u32}
     patches:     Array!{Patch}
@@ -133,6 +180,7 @@ struct Decoder
     mergeStack:  Array!{u32}
     curLabel:    u32
     curFunction: u32
+    curOrd:      u32                   // Position of the instruction being emitted in its function.
     sharedTop:   u32
     usesDiscard: bool
     usesDepth:   bool
@@ -164,6 +212,12 @@ const SpacePush   = 3_u32     // Bytes of the push constants.
 const SpaceDesc   = 4_u32     // A descriptor: `index` selects the resource variable, the offset the array element.
 
 // Returns whether a storage class uses the explicit byte layout.
+// Returns whether a storage class is memory of the invocation alone.
+func isLocalStorage(storage: u32)->bool
+{
+    return storage == cast(u32, SpvStorage.Function) or storage == cast(u32, SpvStorage.Private) or storage == cast(u32, SpvStorage.Output)
+}
+
 func isExplicit(storage: u32)->bool
 {
     return storage == cast(u32, SpvStorage.Uniform) or
@@ -211,6 +265,11 @@ impl Decoder
     mtd op(value: Ins)
     {
         .mod.code.add(cast(u32, value))
+        if value == Ins.StoreW or value == Ins.StoreB or value == Ins.StoreX or value == Ins.CopyMem or value == Ins.Atomic64
+            or (value >= Ins.AtomicAdd and value <= Ins.AtomicDec)
+        {
+            .mod.sideEffects = true
+        }
     }
 
     // Returns the decoration `kind` of `id`, or `fallback`.
@@ -589,6 +648,7 @@ impl Decoder
         .ids[id].kind = .Value
         .ids[id].type = type
         .ids[id].slot = slot
+        .ids[id].isConst = true
         switch opcode
         {
         case SpvOp.ConstantTrue, SpvOp.SpecConstantTrue:
@@ -647,6 +707,7 @@ impl Decoder
         .ids[id].type = ptrType
         .ids[id].slot = pslot
         .ids[id].ptrStatic = true
+        .ids[id].base      = id
 
         var w0 = 0_u32
         var w1 = 0_u32
@@ -926,6 +987,25 @@ func producesValue(opcode: u32)->bool
         return true
     }
     return false
+}
+
+// Returns whether an instruction writes its result at its first operand, from words that are
+// not the result, so that its destination can be changed to another variable.
+func writesDestinationFirst(ins: Ins)->bool
+{
+    if ins >= Ins.IAdd and ins <= Ins.SignBit
+    {
+        return true
+    }
+    if ins >= Ins.AnyOf and ins <= Ins.AllOf
+    {
+        return true
+    }
+    if ins >= Ins.Select and ins <= Ins.InsertDyn
+    {
+        return true
+    }
+    return ins == Ins.LoadB or ins == Ins.LoadD or ins == Ins.LoadX or ins == Ins.ExtInst
 }
 
 // Returns the binary operation that an opcode maps to, or `Ins.Nop`.
@@ -1373,7 +1453,10 @@ impl Decoder
         }
         else if ptr.ptrStatic and (ptr.ptrW0 & 15) == SpaceLocal
         {
-            .emitCopy(dst, ptr.ptrW1, words)
+            if not .forwardLoad(resId, ptr.base, ptr.ptrW1)
+            {
+                .emitCopy(dst, ptr.ptrW1, words)
+            }
         }
         else
         {
@@ -1412,15 +1495,108 @@ impl Decoder
         }
         else if ptr.ptrStatic and (ptr.ptrW0 & 15) == SpaceLocal
         {
-            .emitCopy(ptr.ptrW1, src, words)
+            let value = ref .ids[valueId]
+            if value.retarget and value.defPos != NoValue and value.fnStamp == .curFunction and .retargetDefinition(valueId, ptr.ptrW1, words)
+            {
+                // The instructions that computed the value write the variable themselves.
+                return
+            }
+            else
+            {
+                .emitCopy(ptr.ptrW1, src, words)
+            }
         }
         else
         {
+            // A store to memory that only this invocation sees is not a side effect for the others.
+            let effects = .mod.sideEffects
             .op(.StoreW)
             .emit(ptr.slot)
             .emit(src)
             .emit(words)
+            if isLocalStorage(ptrType.storage)
+            {
+                .mod.sideEffects = effects
+            }
         }
+    }
+
+    // Makes the instructions that define a value write `words` words at `dst` instead of its own
+    // slot, and returns whether it can: nothing that they read may be overwritten before it is read.
+    mtd retargetDefinition(valueId, dst, words: u32)->bool
+    {
+        let value = ref .ids[valueId]
+        let code  = .mod.code.storage()
+        if not value.defCopies
+        {
+            // One instruction. It may read the words that it writes when it handles them one at a
+            // time, from the same position.
+            let opcode = cast(SpvOp, .words[value.defAt] & 0xFFFF)
+            let len    = .words[value.defAt] >> 16
+            let binary = binaryIns(opcode)
+            let unary  = unaryIns(opcode)
+            var elementwise = 0_u32
+            if binary >= Ins.IAdd and binary <= Ins.FUnordered
+            {
+                elementwise = 2
+            }
+            else if unary >= Ins.SNeg and unary <= Ins.SignBit
+            {
+                elementwise = 1
+            }
+            else if opcode == SpvOp.VectorTimesScalar or opcode == SpvOp.MatrixTimesScalar
+            {
+                elementwise = 1
+            }
+
+            for i in 3 until len
+            {
+                let w = .words[value.defAt + i]
+                if w >= .ids.count or .ids[w].kind != .Value or .ids[w].slot == NoValue or .typeOf(.ids[w].type).words == 0
+                {
+                    continue
+                }
+
+                let first = .ids[w].slot
+                let count = .typeOf(.ids[w].type).words
+                if first < dst + words and dst < first + count
+                {
+                    if i - 3 >= elementwise or first != dst or count != words
+                    {
+                        return false
+                    }
+                }
+            }
+
+            code[value.defPos + 1] = dst
+            return true
+        }
+
+        // Copies: a source that overlaps the destination must be the word it is copied to.
+        let slot = .ids[valueId].slot
+        var at   = value.defPos
+        while at < value.defEnd
+        {
+            let isOne = code[at] == cast(u32, Ins.Copy1)
+            let n     = isOne ? 1 : code[at + 3]
+            let d     = code[at + 1] - slot + dst
+            let src   = code[at + 2]
+            if src < dst + words and dst < src + n and src != d
+            {
+                return false
+            }
+
+            at += isOne ? 3 : 4
+        }
+
+        at = value.defPos
+        while at < value.defEnd
+        {
+            code[at + 1] = code[at + 1] - slot + dst
+            at += code[at] == cast(u32, Ins.Copy1) ? 3 : 4
+        }
+
+        return true
     }
 
     // Walks literal indices of a composite and returns the word offset and the type reached.
@@ -1590,6 +1766,8 @@ impl Decoder
     mtd emitFunction(at, index: u32) fail
     {
         .curFunction = index
+        .analyzeFunction(at, index)
+        .curOrd = 0
         .mod.functions[index].entryPc = cast(u32, .mod.code.count)
         .mergeStack.clear()
         .patches.clear()
@@ -1604,7 +1782,30 @@ impl Decoder
             {
                 break
             }
+            let start = cast(u32, .mod.code.count)
             try .emitInstruction(pos, len, opcode)
+            if producesValue(cast(u32, opcode)) and .mod.code.count > start
+            {
+                let first = cast(Ins, .mod.code[start])
+                let defined = ref .ids[.word(pos, 2)]
+                if writesDestinationFirst(first)
+                {
+                    defined.defPos    = start
+                    defined.defAt     = pos
+                    defined.defCopies = false
+                }
+                else if first == Ins.Copy1 or first == Ins.Copy
+                {
+                    defined.defPos    = start
+                    defined.defEnd    = cast(u32, .mod.code.count)
+                    defined.defAt     = pos
+                    defined.defCopies = true
+                }
+            }
+            if opcode != SpvOp.Label
+            {
+                .curOrd += 1
+            }
             pos += len
         }
 
@@ -1612,6 +1813,301 @@ impl Decoder
         {
             .mod.code[patch.at] = .ids[patch.label].index
         }
+    }
+
+    // Records how the values of a function are used, so that a value that only copies words of
+    // memory can read them in place instead of copying them.
+    //
+    // A position counts the instructions of the function. A value is forwardable when every
+    // mention of it is in its own block, and the words that it reads are not written between its
+    // definition and its last mention.
+    mtd analyzeFunction(at, index: u32)
+    {
+        .hazards.clear()
+        .stores.clear()
+
+        // Define the values first: a phi may mention a value that comes later.
+        var pos   = at + (.words[at] >> 16)
+        var block = 0_u32
+        var ord   = 0_u32
+        while true
+        {
+            let first  = .words[pos]
+            let len    = first >> 16
+            let opcode = first & 0xFFFF
+            if opcode == cast(u32, SpvOp.FunctionEnd)
+            {
+                break
+            }
+
+            if opcode == cast(u32, SpvOp.Label)
+            {
+                block += 1
+            }
+            else
+            {
+                if producesValue(opcode)
+                {
+                    let id = ref .ids[.word(pos, 2)]
+                    id.fnStamp   = index
+                    id.defBlock  = block
+                    id.lastUse   = ord
+                    id.uses      = 0
+                    id.retarget  = false
+                    id.defPos    = NoValue
+                    id.phi       = opcode == cast(u32, SpvOp.Phi) or opcode == cast(u32, SpvOp.FunctionParameter)
+                    id.escapes   = id.phi
+                    id.aliasVar  = NoValue
+                    id.validOrd  = ord
+                    id.base      = NoValue
+                }
+
+                ord += 1
+            }
+
+            pos += len
+        }
+
+        // Find the mentions, the pointers that reach each variable and the writes.
+        pos   = at + (.words[at] >> 16)
+        block = 0
+        ord   = 0
+        while true
+        {
+            let first  = .words[pos]
+            let len    = first >> 16
+            let opcode = first & 0xFFFF
+            if opcode == cast(u32, SpvOp.FunctionEnd)
+            {
+                break
+            }
+
+            if opcode == cast(u32, SpvOp.Label)
+            {
+                block += 1
+                pos += len
+                continue
+            }
+
+            let firstOperand = producesValue(opcode) ? 3 : 1
+            for i in firstOperand until len
+            {
+                let w = .words[pos + i]
+                if w < .ids.count and .ids[w].fnStamp == index
+                {
+                    let id = ref .ids[w]
+                    if id.defBlock != block or opcode == cast(u32, SpvOp.Phi)
+                    {
+                        id.escapes = true
+                    }
+                    else
+                    {
+                        id.uses += 1
+                        if ord > id.lastUse
+                        {
+                            id.lastUse = ord
+                        }
+                    }
+                }
+            }
+
+            switch cast(SpvOp, opcode)
+            {
+            case SpvOp.AccessChain, SpvOp.InBoundsAccessChain, SpvOp.CopyObject:
+                .ids[.word(pos, 2)].base = .ids[.word(pos, 3)].base
+            case SpvOp.Load:
+                .hazards.add({ord, .ids[.word(pos, 3)].base, false, true, false, false})
+            case SpvOp.Store:
+                .hazards.add({ord, .ids[.word(pos, 1)].base, true, false, false, false})
+                .stores.add({.word(pos, 2), ord, .ids[.word(pos, 1)].base})
+            case SpvOp.CopyMemory:
+                .hazards.add({ord, .ids[.word(pos, 1)].base, true, false, false, false})
+                .hazards.add({ord, .ids[.word(pos, 2)].base, false, true, false, false})
+            case SpvOp.FunctionCall:
+                .hazards.add({ord, NoValue, true, true, true, false})
+                for i in 4 until len
+                {
+                    let base = .ids[.word(pos, i)].base
+                    if base != NoValue
+                    {
+                        .ids[base].varEscaped = true
+                    }
+                }
+            case SpvOp.ExtInst:
+                let glslOp = .word(pos, 4)
+                if glslOp == cast(u32, GlslOp.Modf) or glslOp == cast(u32, GlslOp.Frexp)
+                {
+                    .hazards.add({ord, NoValue, true, true, false, false})
+                }
+            default:
+                if opcode >= cast(u32, SpvOp.AtomicLoad) and opcode <= cast(u32, SpvOp.AtomicXor)
+                {
+                    .hazards.add({ord, NoValue, true, true, false, false})
+                }
+            }
+
+            ord += 1
+            pos += len
+        }
+
+        // A value that is only stored to a variable can compute into it, when nothing touches the
+        // variable between the two.
+        .spans.clear()
+        for site in .stores
+        {
+            let id = ref .ids[site.value]
+            if id.fnStamp != index or id.escapes or id.uses != 1
+            {
+                continue
+            }
+
+            let variable = site.variable
+            if variable == NoValue
+            {
+                continue
+            }
+
+            var free = true
+            for h in .hazards
+            {
+                if h.ord <= id.validOrd or h.ord >= site.ord
+                {
+                    continue
+                }
+                if not (h.read or h.write)
+                {
+                    continue
+                }
+                if h.call ? not .isPrivateTo(variable) : (h.target == NoValue or h.target == variable)
+                {
+                    free = false
+                    break
+                }
+            }
+
+            if free
+            {
+                for span in .spans
+                {
+                    if span.variable == variable and id.validOrd < span.last and span.first < site.ord
+                    {
+                        free = false
+                    }
+                }
+            }
+
+            if free
+            {
+                id.retarget = true
+                .spans.add({id.validOrd, site.ord, variable})
+                .hazards.add({id.validOrd, variable, true, false, false, true})
+            }
+        }
+    }
+
+    // Returns whether a value can read the words of memory in place of holding a copy of them.
+    //
+    // `variable` is the variable whose words are read, or `NoValue` for words that never change.
+    // They must keep their value until the last mention of the value, from position `from`.
+    mtd canForward(value, variable, from: u32)->bool
+    {
+        let id = ref .ids[value]
+        if id.fnStamp != .curFunction or id.escapes
+        {
+            return false
+        }
+
+        if variable == NoValue
+        {
+            return true
+        }
+
+        let local = .isPrivateTo(variable)
+        for h in .hazards
+        {
+            if h.ord <= from or h.ord > id.lastUse or not h.write
+            {
+                continue
+            }
+            if h.direct and h.ord == id.lastUse and h.target == variable
+            {
+                // The instruction reads the words before it writes them: checked when it is retargeted.
+                continue
+            }
+            if h.call
+            {
+                if not local
+                {
+                    return false
+                }
+            }
+            else if h.target == NoValue or h.target == variable
+            {
+                return false
+            }
+        }
+
+        return true
+    }
+
+    // Returns whether only the instructions of the function itself can reach a variable.
+    mtd isPrivateTo(variable: u32)->bool
+    {
+        return .typeOf(.ids[variable].type).storage == cast(u32, SpvStorage.Function) and not .ids[variable].varEscaped
+    }
+
+    // Makes `value` read the words of a variable at `slot` instead of copying them, and returns whether it can.
+    mtd forwardLoad(value, variable, slot: u32)->bool
+    {
+        if variable == NoValue or not .canForward(value, variable, .ids[value].validOrd)
+        {
+            return false
+        }
+
+        .applyForward(value, variable, .ids[value].validOrd, slot)
+        return true
+    }
+
+    // Makes `value` read `offset` words into the words of `source` instead of copying them, and returns whether it can.
+    mtd forwardValue(value, source, offset: u32)->bool
+    {
+        let src = ref .ids[source]
+        var variable = NoValue
+        var from     = .ids[value].validOrd
+        if src.fnStamp == .curFunction
+        {
+            if src.phi
+            {
+                return false
+            }
+
+            if src.aliasVar != NoValue
+            {
+                if src.defBlock != .ids[value].defBlock
+                {
+                    return false
+                }
+
+                variable = src.aliasVar
+                from     = src.validOrd
+            }
+        }
+
+        if not .canForward(value, variable, from)
+        {
+            return false
+        }
+
+        .applyForward(value, variable, from, src.slot + offset)
+        return true
+    }
+
+    mtd applyForward(value, variable, from, slot: u32)
+    {
+        let id = ref .ids[value]
+        id.slot     = slot
+        id.aliasVar = variable
+        id.validOrd = from
     }
 
     // Returns whether a type is a 64-bit integer or a vector of them.
@@ -1896,6 +2392,7 @@ impl Decoder
             let dstPtr = .ids[.word(at, 1)]
             let srcPtr = .ids[.word(at, 2)]
             let pointee = .typeOf(dstPtr.type).elem
+            let effects = .mod.sideEffects
             .op(.CopyMem)
             .emit(dstPtr.slot)
             .emit(srcPtr.slot)
@@ -1904,6 +2401,10 @@ impl Decoder
             .emit(srcPtr.mStride | (srcPtr.mRow ? 0x8000_0000 : 0))
             .emit(isExplicit(.typeOf(dstPtr.type).storage) ? 1 : 0)
             .emit(isExplicit(.typeOf(srcPtr.type).storage) ? 1 : 0)
+            if isLocalStorage(.typeOf(dstPtr.type).storage)
+            {
+                .mod.sideEffects = effects
+            }
         case SpvOp.AccessChain, SpvOp.InBoundsAccessChain:
             try .emitChain(at, len)
         case SpvOp.CopyObject:
@@ -1921,7 +2422,7 @@ impl Decoder
                 dst.mStride   = src.mStride
                 dst.mRow      = src.mRow
             }
-            else
+            else if not .forwardValue(res, .word(at, 3), 0)
             {
                 .emitCopy(.slotOf(res), src.slot, .wordsOfValue(res))
             }
@@ -1937,19 +2438,42 @@ impl Decoder
         case SpvOp.CompositeConstruct:
             let res    = .word(at, 2)
             var offset = 0_u32
+            var all    = true
+            for i in len - 3
+            {
+                all = all and .ids[.word(at, 3 + i)].isConst
+            }
+
             for i in len - 3
             {
                 let part  = .word(at, 3 + i)
                 let count = .wordsOfValue(part)
-                .emitCopy(.slotOf(res) + offset, .slotOf(part), count)
+                if all
+                {
+                    // Every part is a constant: the result is one, and starts with its value.
+                    for k in count
+                    {
+                        .mod.template[.slotOf(res) + offset + k] = .mod.template[.slotOf(part) + k]
+                    }
+                }
+                else
+                {
+                    .emitCopy(.slotOf(res) + offset, .slotOf(part), count)
+                }
+
                 offset += count
             }
+
+            .ids[res].isConst = all
         case SpvOp.CompositeExtract:
             let res  = .word(at, 2)
             let src  = .word(at, 3)
             var offset = 0_u32
             discard .compositeOffset(.ids[src].type, at, 4, len, ref offset)
-            .emitCopy(.slotOf(res), .slotOf(src) + offset, .wordsOfValue(res))
+            if not .forwardValue(res, src, offset)
+            {
+                .emitCopy(.slotOf(res), .slotOf(src) + offset, .wordsOfValue(res))
+            }
         case SpvOp.CompositeInsert:
             let res       = .word(at, 2)
             let object    = .word(at, 3)
@@ -1964,6 +2488,23 @@ impl Decoder
             let second = .word(at, 4)
             let count1 = .wordsOfValue(first)
             let total  = len - 5
+
+            // One run of one source is the source itself.
+            let sel0 = .word(at, 5)
+            if sel0 != NoValue
+            {
+                var whole = true
+                for k in total
+                {
+                    whole = whole and .word(at, 5 + k) == sel0 + k and (sel0 < count1) == (sel0 + k < count1)
+                }
+
+                if whole and (sel0 < count1 ? .forwardValue(res, first, sel0) : .forwardValue(res, second, sel0 - count1))
+                {
+                    return
+                }
+            }
+
             var i = 0_u32
             while i < total
             {
@@ -2188,6 +2729,11 @@ impl Decoder
              SpvOp.ImageSampleProjDrefImplicitLod, SpvOp.ImageSampleProjDrefExplicitLod, SpvOp.ImageFetch,
              SpvOp.ImageGather, SpvOp.ImageDrefGather, SpvOp.ImageRead, SpvOp.ImageWrite, SpvOp.ImageQuerySizeLod,
              SpvOp.ImageQuerySize, SpvOp.ImageQueryLod, SpvOp.ImageQueryLevels, SpvOp.ImageQuerySamples:
+            if opcode == SpvOp.ImageWrite
+            {
+                .mod.sideEffects = true
+            }
+
             try .emitImage(at, len, opcode)
         case SpvOp.FunctionCall:
             let callee = .ids[.word(at, 3)].index
@@ -2211,7 +2757,15 @@ impl Decoder
             .emit(.slotOf(.word(at, 1)))
             .emit(.wordsOfValue(.word(at, 1)))
         case SpvOp.Branch:
-            .emitBranch(.word(at, 1))
+            // A branch to the block that follows only needs the moves of its edge.
+            let target = .word(at, 1)
+            let next   = at + len
+            if (.words[next] & 0xFFFF) == cast(u32, SpvOp.Label) and .word(next, 1) == target and .edge(target) == 0
+            {
+                break
+            }
+
+            .emitBranch(target)
         case SpvOp.BranchConditional:
             .op(.BrCond)
             .emit(.slotOf(.word(at, 1)))

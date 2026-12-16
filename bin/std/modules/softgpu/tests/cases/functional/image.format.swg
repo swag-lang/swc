@@ -128,3 +128,12 @@ private func requireStore(format: Image.Format, value: Math.Vector4, expected: [
     let value = texture.fetchFloat(0, 0, 0, 0, 0, 0)
     Swag.require(value.x == 1 and value.y == 512.0 / 1023 and value.z == 0 and value.w == 1)
 }
+
+// The 8-bit unsigned normalized table holds exactly the quotient `code / 255`.
+#test
+{
+    for code in 256_u32
+    {
+        Swag.require(cast #bit (u32, unorm8ToFloat(code)) == cast #bit (u32, cast(f32, code) / 255))
+    }
+}

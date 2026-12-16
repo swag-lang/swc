@@ -416,6 +416,24 @@ fill whole over its frame, ignoring `fillRect` and `srcRect`.
 
 - SHA-256: `9ec5ff80345ef8a95e428a589ab8f91c6d15f7f0f3f44eabe04aba39fb0eaa6f`
 
+## pptx/paragraph-spacing.pptx
+
+`pptx/paragraph-spacing.pptx` is a generated six-slide 16:9 deck (12192000 x 6858000 EMU) for DrawingML
+paragraph spacing. A deterministic Python script (python-pptx 1.0.2 and `lxml`, fixed core properties, zip
+entries sorted with `[Content_Types].xml` first and the fixed timestamp 2026-01-01, the thumbnail removed)
+writes: slide 1, plain text boxes with `spcBef` and `spcAft` in points and in percent of the font size; slide 2,
+`lnSpc` as 100, 150 and 70 percent and as 36, 18 and 24 points over wrapped text, plus empty paragraphs with
+their own line spacing, space above and size; slide 3, a `lstStyle` with `lnSpc`, `spcBef`, `spcAft` and bullets
+on two levels, mixed run sizes and a 200 percent line over runs of 12 and 24 pt; slide 4, `normAutofit` with
+`fontScale` and `lnSpcReduction`; slide 5, a table whose cells carry spacing; slide 6, the python-pptx default
+layout's body placeholder inheriting the master body style with an empty paragraph and two levels. The content
+is generated, original, has no external resources and is covered by this repository's licence. LibreOffice 24.2
+headless PDF export is the reference: it ignores the space above the first paragraph, adds the space below
+one paragraph to the space above the next, measures a percentage of space against the font size, sets a line
+at 1.2 times the font size of Carlito and puts extra line space above the first line.
+
+- SHA-256: `a26dbca0022779b8d0ce4f87b8308e97c24d2fa7a41004be37c30704d76c6c3a`
+
 `odp/text-anchor.odp` is a generated two-page 28 x 15.75 cm presentation for `draw:textarea-vertical-align`.
 A deterministic Python script (standard `zipfile`, uncompressed `mimetype` first, entries
 `content.xml`, `styles.xml` and `META-INF/manifest.xml` with the fixed timestamp 2020-01-02 03:04)

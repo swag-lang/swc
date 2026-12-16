@@ -140,10 +140,10 @@ impl Format
         {
         case .Rgba8:
             return {
-                cast(f32, texel[0]) / 255,
-                cast(f32, texel[1]) / 255,
-                cast(f32, texel[2]) / 255,
-                cast(f32, texel[3]) / 255,
+                unorm8ToFloat(cast(u32, texel[0])),
+                unorm8ToFloat(cast(u32, texel[1])),
+                unorm8ToFloat(cast(u32, texel[2])),
+                unorm8ToFloat(cast(u32, texel[3])),
             }
 
         case .Rgba8Srgb:
@@ -151,7 +151,7 @@ impl Format
                 srgbToLinear(cast(u32, texel[0])),
                 srgbToLinear(cast(u32, texel[1])),
                 srgbToLinear(cast(u32, texel[2])),
-                cast(f32, texel[3]) / 255,
+                unorm8ToFloat(cast(u32, texel[3])),
             }
 
         case .Rgba16Float:
@@ -177,7 +177,7 @@ impl Format
             return {cast #bit (f32, readU32(texel)), 0, 0, 1}
 
         case .R8:
-            return {cast(f32, texel[0]) / 255, 0, 0, 1}
+            return {unorm8ToFloat(cast(u32, texel[0])), 0, 0, 1}
 
         case .R16Float:
             return {halfToFloat(readU16(texel)), 0, 0, 1}

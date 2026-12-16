@@ -17,6 +17,7 @@ public struct Module
     moves:       Array!{u32}
     template:    Array!{u32}
     sharedWords: u32
+    sideEffects: bool                          // Some instruction writes memory that other invocations can see.
     types:       Array!{TypeInfo}
     members:     Array!{MemberInfo}
     resources:   Array!{ResourceVar}
@@ -76,6 +77,11 @@ impl Machine
         let code = mod.code.storage()
         while true
         {
+            if .lockstep and .together()
+            {
+                discard .exec(mod, bindings, 0, 4)
+            }
+
             for i in .laneCount
             {
                 let lane = ref .lanes[i]
@@ -83,7 +89,7 @@ impl Machine
                 {
                     continue
                 }
-                discard .exec(mod, bindings, lane)
+                discard .exec(mod, bindings, i, 1)
             }
 
             var best = NoValue

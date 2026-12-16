@@ -9,10 +9,11 @@ const MinZoom  = 50_u32
 const MaxZoom  = 300_u32
 const ZoomStep = 25_u32
 
-// The zoom button of an information group: its width, the inset on each side, and the slot
-// both take in the group.
-const ZoomButtonWidth = 46.0
+// The zoom button of an information group: its width, the air inside it on each side of its
+// words, the inset on each side, and the slot the button and its insets take in the group.
+const ZoomButtonWidth = 52.0
 const ZoomButtonInset = 6.0
+const ZoomButtonPadding = 4.0
 const ZoomSlotWidth   = ZoomButtonWidth + 2 * ZoomButtonInset
 
 // Returns the label of a zoom level, as the information bar shows it.
@@ -43,7 +44,7 @@ func configureZoomButton(button: *IconButton, toolTip: string, percent = 100_u32
     {
         .dockStyle   = .Right
         .margin      = {ZoomButtonInset, 0, ZoomButtonInset, 0}
-        .padding     = .themeMetrics().btnIcon_Padding
+        .padding     = {ZoomButtonPadding, .themeMetrics().btnIcon_Padding, ZoomButtonPadding, .themeMetrics().btnIcon_Padding}
         .focusPolicy = .Tab
         .wndFlags    |= .ActivatesOnKey | .FocusRing
         .toolTip     = toolTip

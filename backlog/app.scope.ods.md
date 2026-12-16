@@ -78,13 +78,11 @@ Reading and inspecting OpenDocument spreadsheets.
   `table:end-cell-address` follows its end cell and offsets as Calc does. The Employee Attrition
   Analysis dashboard keeps both column charts (four and three categories, the Yes gap under
   Unknown) but was only inspected by model, not by pixels, because the published file is not a
-  fixture. Calc reads an empty `number:currency-symbol` as the locale currency (`$4,000` where
-  Scope shows `4,000`), and extends a stacked maximum of 3,350 to 4,000 where Scope stops at
-  3,500. Chart types other than line and bar are still omitted.
+  fixture. Calc extends a stacked maximum of 3,350 to 4,000 where Scope stops at 3,500. Chart types other than line and bar are still omitted.
   [QGIS download statistics](https://github.com/qgis/QGIS/blob/12b5a43ac32e71cb4f34a543da7097d489d87f4d/doc/qgis-download-stats.ods)
   [Employee Attrition Analysis](https://github.com/shark090604/Employee-Attrition-Analysis/blob/4f65584ffd0a5222c1f2e57fb206837597180e58/Employee_Attrition_Analysis.ods).
 - Next: preserve authored subtitles (`chart:subtitle`), marker direction, callouts, plot layout and
-  manually placed legends, resolve an empty currency symbol and Calc's automatic axis maximum,
+  manually placed legends, match Calc's automatic axis maximum,
   and read sheet-level `table:shapes` anchors. Check previews for unsupported types.
 - Done when: annotation dates and Calc's own note markers match, style
   and view transforms place supported drawings and charts, and omissions do not alter cell text.

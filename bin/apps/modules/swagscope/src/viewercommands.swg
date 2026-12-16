@@ -1776,6 +1776,7 @@ impl ViewerWindow
         // The home is the page of the places: leaving the file or the folder shows it.
         case ViewerCommands.Places:
             discard .endPdfPresentation()
+            .explorerActive = false
             .closeFile()
 
         case ViewerCommands.ReturnToExplorer:

@@ -134,13 +134,20 @@ func testSourceRoot(loc: Swag.SourceCodeLocation = #callerlocation)->String
 // Loads and decodes the SPIR-V fixture `name`.
 func loadModule(name: string, loc: Swag.SourceCodeLocation = #callerlocation)->SoftGpu.Spirv.Module
 {
+    let words = loadWords(name, loc)
+    return expect SoftGpu.Spirv.Module.parse(words.toSlice())
+}
+
+// Loads the words of the SPIR-V fixture `name`, which may name a subfolder of the fixtures.
+func loadWords(name: string, loc: Swag.SourceCodeLocation = #callerlocation)->Array!{u32}
+{
     let path  = Path.combine(Path.combine(Path.combine(testSourceRoot(loc), "fixtures"), "spirv"), name)
     let bytes = expect File.readAllBytes(path)
     Swag.require(bytes.count % 4 == 0)
     var words: Array!{u32}
     words.resize(bytes.count / 4)
     Memory.copy(words.storage(), bytes.storage(), bytes.count)
-    return expect SoftGpu.Spirv.Module.parse(words.toSlice())
+    return words
 }
 
 // Runs the compute fixture `name` with one input buffer at binding 0 and one zeroed output buffer
@@ -230,4 +237,18 @@ func runQuad(name: string, values: [4] f32, loc: Swag.SourceCodeLocation = #call
 func colorF(output: *const SoftGpu.Spirv.FragmentOutputs, location, c: u32)->f32
 {
     return cast #bit (f32, output.colors[location * 4 + c])
+}
+
+// Decodes `words` and returns the message of the error that rejects them, empty when they decode.
+func parseFailure(words: [..] const u32)->String
+{
+    var outcome: Swag.Error
+    discard catch SoftGpu.Spirv.Module.parse(words) into outcome
+    let err = outcome.value()
+    if err == null
+    {
+        return String.from("")
+    }
+
+    return String.from(Errors.message(err))
 }

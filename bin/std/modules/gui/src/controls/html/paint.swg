@@ -931,7 +931,7 @@ impl HtmlPainter
             .paintSelectionHit(item, alpha, x, y)
             .paintSearchHit(item, alpha, x, y)
 
-            if item.kind == .Space
+            if item.kind == .Space or item.kind == .Tab
             {
                 .paintDecorationLines(item, style, alpha, x, y)
                 continue

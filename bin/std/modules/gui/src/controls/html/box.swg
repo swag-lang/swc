@@ -23,6 +23,7 @@ enum HtmlInlineKind
 {
     Text
     Space
+    Tab
     Break
     Atomic
     OpenInline

@@ -630,6 +630,8 @@ impl HeadlessHost
 
     // Arms the auto UI driver to activate the row worded `label` of the option sheet as soon as it is shown.
     //
+    // A row that is not on the page on screen is looked for on the outer pages, going back to them.
+    //
     // `step` is the direction of a stepper row. Chain more rows with
     // [[Gui.Testing.HeadlessHost.thenActivateOptionRow]]; the sheet closes after the last one.
     mtd activateOptionRowWhenShown(label: string, step: s32 = 0, maxFrames: u32 = 60)
@@ -1255,6 +1257,15 @@ impl HeadlessHost
         }
 
         .finishAnimations()
+
+        // A choice leaves the sheet on its page of choices: a row of an outer page is reached the way
+        // a reader reaches it, by going back.
+        while sheet.findRow(label) == Swag.U32.Max and sheet.levels.count > 1
+        {
+            sheet.back()
+            .finishAnimations()
+        }
+
         if not sheet.activateRow(label, step)
         {
             return false

@@ -409,7 +409,7 @@ impl Styles
         var result     = .geometry(name, "table-cell").look
         let properties = .typography.lookup(name, .Cell)
         var run: Docx.RunFormat
-        run.size = 22
+        run.size = 20 // Calc's built-in size for a style that never states one.
         properties.applyRun(ref run)
         result.font.size      = cast(f32, run.size) / 2
         result.font.bold      = run.bold == .On

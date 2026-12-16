@@ -193,3 +193,18 @@ using Core, Gui, Viewers
     let cell     = unwrap workbook.sheets[0].cellAt({0, 0})
     Swag.require(cell.text == "Station one\nCall sign\n\nTail\nwrapped", cell.text)
 }
+
+// A style without a stated size uses Calc's 10 pt, and an inherited column fill stays sparse over a million blank rows.
+#test
+{
+    let styles = """<styles><style name="Black" family="table-cell"><table-cell-properties background-color="#000000"/></style></styles>"""
+    let body   = """<table:table table:name="Organizer"><table:table-column table:default-cell-style-name="Black"/><table:table-column table:number-columns-repeated="1023"/><table:table-row><table:table-cell/><table:table-cell office:value-type="string"><text:p>Names</text:p></table:table-cell></table:table-row><table:table-row table:number-rows-repeated="1048575"><table:table-cell table:number-columns-repeated="1024"/></table:table-row></table:table>"""
+    let path   = odsTestPackage(body, styles)
+    defer discard catch File.delete(path)
+    let workbook = expect Ods.load(path)
+    let sheet    = ref workbook.sheets[0]
+    Swag.require(sheet.cells == 1 and sheet.rows.count == 1)
+    Swag.require(workbook.styles.look(sheet.styleAt({500000, 0})).fill == 0xFF000000)
+    Swag.require(workbook.styles.look(sheet.styleAt({0, 1})).font.size == 10)
+    Swag.require(workbook.styles.look((unwrap sheet.cellAt({0, 1})).style).font.size == 10)
+}

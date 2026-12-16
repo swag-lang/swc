@@ -158,7 +158,7 @@ func dynamicSettings(targetMs: f32)->ResolutionSettings
 {
     var device: RecordingDevice
     let gpu:    IDevice = ref device
-    var renderer        = expect Renderer.create(gpu)
+    var renderer        = expect Renderer.create(gpu, {quality: .Reference})
     Swag.require(renderer.renderScale() == 1)
     let full = renderer.renderSize(640, 360)
     Swag.require(full.width == 640 and full.height == 360)
@@ -194,7 +194,7 @@ func dynamicSettings(targetMs: f32)->ResolutionSettings
     var device: RecordingDevice
     device.featureSet.storageTextures = false
     let gpu: IDevice = ref device
-    var renderer     = expect Renderer.create(gpu)
+    var renderer     = expect Renderer.create(gpu, {quality: .Reference})
     renderer.settings.resolution.maxScale = 0.5
     let size = renderer.renderSize(64, 48)
     Swag.require(renderer.renderScale() == 1 and size.width == 64 and size.height == 48)
@@ -208,7 +208,7 @@ func dynamicSettings(targetMs: f32)->ResolutionSettings
 {
     var device: RecordingDevice
     let gpu:    IDevice = ref device
-    var renderer        = expect Renderer.create(gpu)
+    var renderer        = expect Renderer.create(gpu, {quality: .Reference})
     renderer.settings.screenSpace.enabled = true
     renderer.settings.screenSpace.antiAliasing.enabled = true
     renderer.settings.resolution = {maxScale: 0.5, minScale: 0.25, sharpness: 0.5}
@@ -242,7 +242,7 @@ func dynamicSettings(targetMs: f32)->ResolutionSettings
 {
     var device: RecordingDevice
     let gpu:    IDevice = ref device
-    var renderer        = expect Renderer.create(gpu)
+    var renderer        = expect Renderer.create(gpu, {quality: .Reference})
     renderer.settings.screenSpace.enabled = true
     renderer.settings.resolution = {maxScale: 1, minScale: 0.25}
     renderer.setRenderScale(0.5)
@@ -273,7 +273,7 @@ func dynamicSettings(targetMs: f32)->ResolutionSettings
     {
         var device: RecordingDevice
         let gpu:    IDevice = ref device
-        var renderer        = expect Renderer.create(gpu)
+        var renderer        = expect Renderer.create(gpu, {quality: .Reference})
         renderer.settings.screenSpace.enabled = variant == 1
         renderer.settings.screenSpace.antiAliasing.enabled = variant == 1
         renderer.settings.resolution = {maxScale: 0.5, minScale: 0.25, upscaling: .Spatial}
@@ -295,7 +295,7 @@ func dynamicSettings(targetMs: f32)->ResolutionSettings
 {
     var device: RecordingDevice
     let gpu:    IDevice = ref device
-    var renderer        = expect Renderer.create(gpu)
+    var renderer        = expect Renderer.create(gpu, {quality: .Reference})
     renderer.settings.screenSpace.enabled = true
     renderer.settings.resolution = {maxScale: 0.5, minScale: 0.25}
     let scene = screenCube()
@@ -327,7 +327,7 @@ func dynamicSettings(targetMs: f32)->ResolutionSettings
 {
     var device: RecordingDevice
     let gpu:    IDevice = ref device
-    var renderer        = expect Renderer.create(gpu)
+    var renderer        = expect Renderer.create(gpu, {quality: .Reference})
     renderer.settings.screenSpace.enabled = true
     renderer.settings.resolution = {maxScale: 0.5, minScale: 0.25}
     renderScreenSpace(ref device, ref renderer, 1, 64, 48)

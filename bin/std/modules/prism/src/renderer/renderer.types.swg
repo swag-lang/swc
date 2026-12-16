@@ -123,6 +123,11 @@ struct RendererOptions
     public
     {
         cook: CookOptions     // What the renderer cooks, and where it keeps it.
+
+        // The level the renderer's [[Prism.Renderer.settings]] start from ([[Prism.RenderSettings.setQuality]]).
+        // A thumbnail renderer always starts from `Reference`. Tests that compare frames ask for
+        // `Reference` too: its frames depend on the scene and the camera alone.
+        quality: RenderQuality = .High
         // Builds material shaders and graphics pipelines off the render thread on Vulkan.
         //
         // While a material's pipelines are pending, frames omit its affected draws and continue.

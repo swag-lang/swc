@@ -97,8 +97,7 @@ func whiteFurnace()->Pixel.Image
     defer closeTestDevice(device)
     let gpu: Prism.IDevice = device
 
-    var renderer = expect Prism.Renderer.create(gpu)
-    renderer.settings.screenSpace.enabled = false
+    var renderer = expect Prism.Renderer.create(gpu, {quality: .Reference})
     renderer.settings.solarSky.enabled    = false
     renderer.settings.toneMapper          = .Clamp
     renderer.settings.exposure            = {0.5}
@@ -152,7 +151,6 @@ func whiteFurnace()->Pixel.Image
         for roughness in smooth
         {
             metal.materials[0].roughness = roughness
-            renderer.settings.screenSpace.enabled = false
             let mirror = (expect drawn(gpu, ref renderer, ref metal)).pixelColor(32, 32)
             renderer.settings.screenSpace.enabled = true
             let occlusion = (expect drawn(gpu, ref renderer, ref metal)).pixelColor(32, 32)
@@ -172,8 +170,7 @@ func whiteFurnace()->Pixel.Image
     defer closeTestDevice(device)
     let gpu: Prism.IDevice = device
 
-    var renderer = expect Prism.Renderer.create(gpu)
-    renderer.settings.screenSpace.enabled = false
+    var renderer = expect Prism.Renderer.create(gpu, {quality: .Reference})
     renderer.settings.toneMapper = .Clamp
     var opaque    = square(Prism.Material{unlit: true})
     let reference = (expect drawn(gpu, ref renderer, ref opaque)).pixelColor(32, 32)
@@ -211,8 +208,7 @@ func whiteFurnace()->Pixel.Image
     defer closeTestDevice(device)
     let gpu: Prism.IDevice = device
 
-    var renderer = expect Prism.Renderer.create(gpu)
-    renderer.settings.screenSpace.enabled = false
+    var renderer = expect Prism.Renderer.create(gpu, {quality: .Reference})
     renderer.settings.toneMapper = .Clamp
 
     var blended = square(Prism.Material{baseColor: {1, 1, 1, 0.5}, unlit: true, alphaMode: .Blend})
@@ -232,8 +228,7 @@ func whiteFurnace()->Pixel.Image
     defer closeTestDevice(device)
     let gpu: Prism.IDevice = device
 
-    var renderer = expect Prism.Renderer.create(gpu)
-    renderer.settings.screenSpace.enabled = false
+    var renderer = expect Prism.Renderer.create(gpu, {quality: .Reference})
     renderer.settings.toneMapper = .Clamp
 
     var scene = square(Prism.Material{unlit: true})
@@ -263,8 +258,7 @@ func whiteFurnace()->Pixel.Image
     defer closeTestDevice(device)
     let gpu: Prism.IDevice = device
 
-    var renderer = expect Prism.Renderer.create(gpu)
-    renderer.settings.screenSpace.enabled = false
+    var renderer = expect Prism.Renderer.create(gpu, {quality: .Reference})
     renderer.settings.toneMapper = .Clamp
 
     var scene = square(Prism.Material{baseColor: {1, 1, 0, 1}, unlit: true})
@@ -332,8 +326,7 @@ func fold(flat: bool)->Prism.Scene
     defer closeTestDevice(device)
     let gpu: Prism.IDevice = device
 
-    var renderer = expect Prism.Renderer.create(gpu)
-    renderer.settings.screenSpace.enabled = false
+    var renderer = expect Prism.Renderer.create(gpu, {quality: .Reference})
     renderer.settings.solarSky.enabled    = false
     renderer.settings.headlight           = 0.5
 
@@ -358,8 +351,7 @@ func fold(flat: bool)->Prism.Scene
     let device = openTestDevice()
     defer closeTestDevice(device)
     let gpu: Prism.IDevice = device
-    var renderer = expect Prism.Renderer.create(gpu)
-    renderer.settings.screenSpace.enabled  = false
+    var renderer = expect Prism.Renderer.create(gpu, {quality: .Reference})
     renderer.settings.headlight            = 2
     renderer.settings.environmentIntensity = 0
     renderer.settings.solarSky.enabled     = false
@@ -396,8 +388,7 @@ func fold(flat: bool)->Prism.Scene
     let device = openTestDevice()
     defer closeTestDevice(device)
     let gpu: Prism.IDevice = device
-    var renderer = expect Prism.Renderer.create(gpu)
-    renderer.settings.screenSpace.enabled  = false
+    var renderer = expect Prism.Renderer.create(gpu, {quality: .Reference})
     renderer.settings.headlight            = 0.2
     renderer.settings.environmentIntensity = 0
     renderer.settings.solarSky.enabled     = false
@@ -437,8 +428,7 @@ func fold(flat: bool)->Prism.Scene
     let device = openTestDevice()
     defer closeTestDevice(device)
     let gpu: Prism.IDevice = device
-    var renderer = expect Prism.Renderer.create(gpu)
-    renderer.settings.screenSpace.enabled  = false
+    var renderer = expect Prism.Renderer.create(gpu, {quality: .Reference})
     renderer.settings.headlight            = 1
     renderer.settings.environmentIntensity = 0
     renderer.settings.solarSky.enabled     = false
@@ -472,8 +462,7 @@ func fold(flat: bool)->Prism.Scene
     let device = openTestDevice()
     defer closeTestDevice(device)
     let gpu: Prism.IDevice = device
-    var renderer = expect Prism.Renderer.create(gpu)
-    renderer.settings.screenSpace.enabled  = false
+    var renderer = expect Prism.Renderer.create(gpu, {quality: .Reference})
     renderer.settings.environmentIntensity = 0
     renderer.settings.solarSky.enabled     = false
     renderer.settings.toneMapper           = .Clamp

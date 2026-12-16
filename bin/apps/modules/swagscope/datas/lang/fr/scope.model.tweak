@@ -71,6 +71,7 @@ ui_QualityLow     Basse
 ui_QualityMedium  Moyenne
 ui_QualityHigh    Élevée
 ui_QualityUltraHigh Ultra élevée
+ui_QualityReference Référence
 ui_ProbeState     État des sondes
 ui_ProbeLight     Éclairage des sondes
 ui_ProbeIrradianceAtlas Atlas d’irradiance des sondes

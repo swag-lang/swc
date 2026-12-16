@@ -36,8 +36,7 @@ func redCube()->Prism.Scene
     let gpu: Prism.IDevice = device
 
     var scene    = redCube()
-    var renderer = expect Prism.Renderer.create(gpu)
-    renderer.settings.screenSpace.enabled = false
+    var renderer = expect Prism.Renderer.create(gpu, {quality: .Reference})
     expect renderer.upload(ref scene)
     var world: Prism.RenderWorld
     world.extract(ref scene)
@@ -84,8 +83,7 @@ func redCube()->Prism.Scene
 // Draws `scene` from the front into a fresh renderer and returns the color at the image center.
 func frontColor(gpu: Prism.IDevice, scene: *const Prism.Scene)->Pixel.Color fail
 {
-    var renderer = try Prism.Renderer.create(gpu)
-    renderer.settings.screenSpace.enabled = false
+    var renderer = try Prism.Renderer.create(gpu, {quality: .Reference})
     try renderer.upload(scene)
     var world: Prism.RenderWorld
     world.extract(scene)
@@ -156,8 +154,8 @@ func distance(a, b: Pixel.Color)->s32
     camera.fit(scene.bounds())
     let target = expect gpu.createTarget({width: 97, height: 73})
     defer gpu.destroyTarget(target)
-    var renderer = expect Renderer.create(gpu)
-    for quality in [RenderQuality.UltraHigh, .Low, .Medium, .High]
+    var renderer = expect Renderer.create(gpu, {quality: .Reference})
+    for quality in [RenderQuality.UltraHigh, .Low, .Medium, .High, .Reference]
     {
         renderer.settings.setQuality(quality)
         expect renderer.upload(ref scene)

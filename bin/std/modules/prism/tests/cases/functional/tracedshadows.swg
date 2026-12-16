@@ -59,7 +59,7 @@ func renderSunlitFloor(device: *RecordingDevice, renderer: *Renderer, pane: bool
 // for their reflections, without contact shadows.
 func tracedSunRenderer(gpu: IDevice)->Renderer
 {
-    var renderer = expect Renderer.create(gpu)
+    var renderer = expect Renderer.create(gpu, {quality: .Reference})
     renderer.settings.screenSpace.enabled       = true
     renderer.settings.tracedReflections.enabled = true
     renderer.settings.contactShadows.enabled    = false
@@ -106,6 +106,7 @@ func tracedSunRenderer(gpu: IDevice)->Renderer
 
     var fog = tracedSunRenderer(gpu)
     fog.settings.volumetricFog.enabled = true
+    fog.settings.volumetricFog.density = 0.025
     renderSunlitFloor(ref device, ref fog, false, false)
     Swag.require(sunPasses(ref fog, "traced shadow") == 1)
     Swag.require(sunPasses(ref fog, "shadow") != 0, "the fog reads the sun's cascades")

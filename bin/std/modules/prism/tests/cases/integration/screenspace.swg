@@ -164,7 +164,7 @@ func checkDepthPyramid(gpu: Prism.IDevice, graph: *const RenderGraph)
     addBoxes(ref scene, boxes, 0)
 
     // The depth pyramid is read after the frame, so its memory must not hold later transients.
-    var renderer = expect Prism.Renderer.create(gpu)
+    var renderer = expect Prism.Renderer.create(gpu, {quality: .Reference})
     renderer.settings.screenSpace.enabled = true
     renderer.settings.aliasTransients     = false
     expect renderer.upload(ref scene)
@@ -261,7 +261,7 @@ func checkCornerOcclusion(gpu: Prism.IDevice, probes: bool)
     var corner, open: [2] f32
     for enabled in 2
     {
-        var renderer = expect Prism.Renderer.create(gpu)
+        var renderer = expect Prism.Renderer.create(gpu, {quality: .Reference})
         renderer.settings.solarSky.enabled    = false
         renderer.settings.screenSpace.enabled = enabled == 1
         if probes
@@ -320,7 +320,7 @@ func checkCornerOcclusion(gpu: Prism.IDevice, probes: bool)
     camera.pitch       = Angle.fromDegrees(30)
     camera.sceneRadius = 5
 
-    var renderer = expect Prism.Renderer.create(gpu)
+    var renderer = expect Prism.Renderer.create(gpu, {quality: .Reference})
     renderer.settings.solarSky.enabled                 = false
     renderer.settings.globalIllumination.enabled       = false
     renderer.settings.screenSpace.enabled              = true
@@ -368,7 +368,7 @@ func checkCornerOcclusion(gpu: Prism.IDevice, probes: bool)
     let strip: [1] ScreenTestBox = [{{-0.006, 1, 2.49}, {0.006, 1.5, 2.5}}]
     addBoxes(ref scene, strip, 2)
 
-    var renderer = expect Prism.Renderer.create(gpu)
+    var renderer = expect Prism.Renderer.create(gpu, {quality: .Reference})
     renderer.settings.screenSpace.enabled = true
     expect renderer.upload(ref scene)
     renderer.settings.screenSpace.debugView = .Reflections
@@ -452,7 +452,7 @@ func checkCornerOcclusion(gpu: Prism.IDevice, probes: bool)
     scene.nodes.add(Prism.Node{mesh: 1, translation: {0, 0.85, 0}})
     scene.roots.add(1)
 
-    var renderer = expect Prism.Renderer.create(gpu)
+    var renderer = expect Prism.Renderer.create(gpu, {quality: .Reference})
     renderer.settings.screenSpace.enabled   = true
     renderer.settings.screenSpace.reflections.resolution = .Full
     renderer.settings.screenSpace.debugView = .Reflections
@@ -522,7 +522,7 @@ func checkCornerOcclusion(gpu: Prism.IDevice, probes: bool)
     addBoxes(ref scene, floor, 0)
     addBoxes(ref scene, cube, 0)
 
-    var renderer = expect Prism.Renderer.create(gpu)
+    var renderer = expect Prism.Renderer.create(gpu, {quality: .Reference})
     renderer.settings.screenSpace.enabled = true
     expect renderer.upload(ref scene)
     renderer.settings.screenSpace.debugView   = .MotionVectors
@@ -571,7 +571,7 @@ func checkCornerOcclusion(gpu: Prism.IDevice, probes: bool)
     let boxes: [1] ScreenTestBox = [{{-1, -0.2, -1}, {1, 0, 1}}]
     addBoxes(ref scene, boxes, 0)
 
-    var renderer = expect Prism.Renderer.create(gpu)
+    var renderer = expect Prism.Renderer.create(gpu, {quality: .Reference})
     renderer.settings.screenSpace.enabled    = true
     renderer.settings.contactShadows.enabled = true
     expect renderer.upload(ref scene)
@@ -643,7 +643,7 @@ func checkCornerOcclusion(gpu: Prism.IDevice, probes: bool)
     var best:  [15] f64
     for enabled in 2
     {
-        var renderer = expect Prism.Renderer.create(gpu)
+        var renderer = expect Prism.Renderer.create(gpu, {quality: .Reference})
         renderer.settings.screenSpace.enabled         = enabled == 1
         renderer.settings.screenSpace.diffuse.enabled = true
         expect renderer.upload(ref scene)
@@ -692,7 +692,7 @@ func checkCornerOcclusion(gpu: Prism.IDevice, probes: bool)
 // anti-aliasing as `antiAliasing` says.
 func antiAliasingRenderer(gpu: Prism.IDevice, scene: *Prism.Scene, antiAliasing: bool, samples: u32 = 1)->Prism.Renderer
 {
-    var result = expect Prism.Renderer.create(gpu)
+    var result = expect Prism.Renderer.create(gpu, {quality: .Reference})
     with ref result.settings
     {
         .samples = samples

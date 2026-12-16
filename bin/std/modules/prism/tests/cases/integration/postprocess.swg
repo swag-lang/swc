@@ -119,8 +119,7 @@ func showPainted(gpu: IDevice, renderer: *Renderer, graph: *RenderGraph, display
     defer closeTestDevice(device)
     let gpu: IDevice = device
 
-    var renderer = expect Renderer.create(gpu)
-    renderer.settings.screenSpace.enabled = false
+    var renderer = expect Renderer.create(gpu, {quality: .Reference})
     let display = expect gpu.createTarget({width: 64, height: 64})
     defer gpu.destroyTarget(display)
     var graph: RenderGraph
@@ -184,8 +183,7 @@ func showPainted(gpu: IDevice, renderer: *Renderer, graph: *RenderGraph, display
     defer closeTestDevice(device)
     let gpu: IDevice = device
 
-    var renderer = expect Renderer.create(gpu)
-    renderer.settings.screenSpace.enabled = false
+    var renderer = expect Renderer.create(gpu, {quality: .Reference})
 
     // A 65x65 exposure source gives a full tile and clipped centers on both edges.
     const Size = 131
@@ -324,7 +322,7 @@ func showPainted(gpu: IDevice, renderer: *Renderer, graph: *RenderGraph, display
     let device = openTestDevice()
     defer closeTestDevice(device)
     let gpu: IDevice = device
-    var renderer     = expect Renderer.create(gpu)
+    var renderer     = expect Renderer.create(gpu, {quality: .Reference})
     let display      = expect gpu.createTarget({width: 67, height: 67})
     defer gpu.destroyTarget(display)
     var graph: RenderGraph

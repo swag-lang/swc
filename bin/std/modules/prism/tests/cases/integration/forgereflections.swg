@@ -31,7 +31,7 @@ using Core, Core.Math
     var wall: [2] f32
     for traced in 2
     {
-        var renderer = expect Renderer.create(gpu)
+        var renderer = expect Renderer.create(gpu, {quality: .Reference})
         with ref renderer.settings
         {
             .samples                    = 1

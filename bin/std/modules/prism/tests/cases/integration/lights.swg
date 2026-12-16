@@ -101,8 +101,7 @@ func overhead(target: Vector3)->OrbitCamera
 // image, `size` pixels square.
 func renderLinear(gpu: IDevice, scene: *const Scene, camera: OrbitCamera, shadows: bool = true, size: u32 = LitSize, maps = ShadowSettings{})->Pixel.Image fail
 {
-    var renderer = try Renderer.create(gpu)
-    renderer.settings.screenSpace.enabled  = false
+    var renderer = try Renderer.create(gpu, {quality: .Reference})
     renderer.settings.toneMapper           = .Clamp
     renderer.settings.environmentIntensity = 0
     renderer.settings.solarSky.enabled     = false
@@ -408,9 +407,8 @@ func whiteRough(n, v, l: Vector3, illuminance: f32)->f32
     var world: RenderWorld
     world.extract(ref scene)
 
-    var renderer = expect Renderer.create(gpu)
+    var renderer = expect Renderer.create(gpu, {quality: .Reference})
     renderer.retainShadowAtlas             = true
-    renderer.settings.screenSpace.enabled  = false
     renderer.settings.environmentIntensity = 0
     renderer.settings.solarSky.enabled     = false
     with ref renderer.settings.shadows
@@ -691,8 +689,7 @@ func penumbraWidth(image: Pixel.Image, viewProjection: Matrix4x4, inside, outsid
     var world: RenderWorld
     world.extract(ref scene)
 
-    var renderer = expect Renderer.create(gpu)
-    renderer.settings.screenSpace.enabled  = false
+    var renderer = expect Renderer.create(gpu, {quality: .Reference})
     renderer.settings.solarSky.enabled     = false
     renderer.settings.toneMapper           = .Clamp
     renderer.settings.environmentIntensity = 0
@@ -760,8 +757,7 @@ func penumbraWidth(image: Pixel.Image, viewProjection: Matrix4x4, inside, outsid
     var world: RenderWorld
     world.extract(ref scene)
 
-    var renderer = expect Renderer.create(gpu)
-    renderer.settings.screenSpace.enabled  = false
+    var renderer = expect Renderer.create(gpu, {quality: .Reference})
     renderer.settings.solarSky.enabled     = false
     renderer.settings.toneMapper           = .Clamp
     renderer.settings.environmentIntensity = 0
@@ -1038,8 +1034,7 @@ func penumbraWidth(image: Pixel.Image, viewProjection: Matrix4x4, inside, outsid
     clip.channels.add(AnimationChannel{node: 1, path: .Translation, sampler: 0})
     scene.animations.add(#move clip)
 
-    var renderer = expect Renderer.create(gpu)
-    renderer.settings.screenSpace.enabled  = false
+    var renderer = expect Renderer.create(gpu, {quality: .Reference})
     renderer.settings.toneMapper           = .Clamp
     renderer.settings.environmentIntensity = 0
     renderer.settings.solarSky.enabled     = false
@@ -1121,7 +1116,7 @@ func penumbraWidth(image: Pixel.Image, viewProjection: Matrix4x4, inside, outsid
     // A second plate projects across the ray, but the ray passes underneath it.
     // Its actual shadow falls 10 cm to the right of the plate, beyond the sample.
     scene.meshes[0].primitives.add(square(0.024, 0.05, {1.09, 0, 0.09}))
-    var renderer = expect Renderer.create(gpu)
+    var renderer = expect Renderer.create(gpu, {quality: .Reference})
     renderer.settings.samples                         = 1
     renderer.settings.shadows.enabled                 = false
     renderer.settings.environmentIntensity            = 0

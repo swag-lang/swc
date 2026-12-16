@@ -166,10 +166,11 @@ impl ScreenSpaceLighting
     // visible depth of each cell column, the lit cells of the frustum volume in front of it,
     // blended with their reprojected history, their front-to-back integration, and its blend
     // over the opaque scene in `sceneColor`, seen through `camera`. Returns the integrated volume,
-    // which transparent surfaces read at their own depth, invalid when the fog is off.
+    // which transparent surfaces read at their own depth, invalid when the fog is off or the world holds
+    // no medium for it ([[Prism.VolumetricFogSettings.hasMedium]]).
     mtd declareVolumetricFog(device: IDevice, graph: *RenderGraph, camera: *const CameraFrame, sceneColor: GraphResource, gbuffer: GraphResource, settings: VolumetricFogSettings, lighting: FogLighting, world: *const RenderWorld, historyValid: bool, recorders: *Array!{IRenderPass})->IntegratedFog fail
     {
-        if not settings.enabled or not gbuffer.isValid() or not .fogComposePipeline.isValid()
+        if not settings.hasMedium(world.fogVolumeCount()) or not gbuffer.isValid() or not .fogComposePipeline.isValid()
         {
             .fogClock.reset()
             return {}

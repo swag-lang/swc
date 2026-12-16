@@ -7,7 +7,7 @@ using Core, Core.Math
 {
     var device: RecordingDevice
     let gpu:    IDevice = ref device
-    var renderer        = expect Renderer.create(gpu, {cook: {enabled: false}})
+    var renderer        = expect Renderer.create(gpu, {quality: .Reference, cook: {enabled: false}})
     var scene           = screenCube()
     scene.lights.add(Light{kind: .Directional, intensity: 3})
     scene.nodes.add(Node{light: 0})
@@ -110,7 +110,7 @@ using Core, Core.Math
 
     var device: RecordingDevice
     let gpu:    IDevice = ref device
-    var renderer        = expect Renderer.create(gpu, {cook: {directory: directory, racyWindow: 0}})
+    var renderer        = expect Renderer.create(gpu, {quality: .Reference, cook: {directory: directory, racyWindow: 0}})
     renderer.setMeshLevelFade(0)
     expect renderer.upload(ref scene)
 
@@ -178,7 +178,7 @@ using Core, Core.Math
 
     var device: RecordingDevice
     let gpu:    IDevice = ref device
-    var renderer        = expect Renderer.create(gpu, {cook: {enabled: false}})
+    var renderer        = expect Renderer.create(gpu, {quality: .Reference, cook: {enabled: false}})
     expect renderer.upload(ref scene)
     let near = expect gpu.createTarget({width: 256, height: 256})
     let far  = expect gpu.createTarget({width: 16, height: 16})
@@ -235,7 +235,7 @@ using Core, Core.Math
 {
     var device: RecordingDevice
     let gpu:    IDevice = ref device
-    var renderer        = expect Renderer.create(gpu, {cook: {enabled: false}})
+    var renderer        = expect Renderer.create(gpu, {quality: .Reference, cook: {enabled: false}})
     var world:  RenderWorld
     let display         = expect gpu.createTarget({width: 80, height: 16})
     defer gpu.destroyTarget(display)
@@ -305,7 +305,7 @@ impl IRenderOverlay for SlotOverlay
 {
     var device: RecordingDevice
     let gpu:    IDevice = ref device
-    var renderer        = expect Renderer.create(gpu, {cook: {enabled: false}})
+    var renderer        = expect Renderer.create(gpu, {quality: .Reference, cook: {enabled: false}})
     var world:  RenderWorld
     let first           = expect gpu.createTarget({width: 16, height: 16})
     let second          = expect gpu.createTarget({width: 16, height: 16})
@@ -364,7 +364,7 @@ impl IRenderOverlay for SlotOverlay
 
     var device: RecordingDevice
     let gpu:    IDevice = ref device
-    var renderer        = expect Renderer.create(gpu, {cook: {enabled: false}})
+    var renderer        = expect Renderer.create(gpu, {quality: .Reference, cook: {enabled: false}})
     renderer.deviceThread = ref executor
     var scene = screenCube()
     scene.lights.add(Light{kind: .Directional, intensity: 3})
@@ -387,8 +387,8 @@ impl IRenderOverlay for SlotOverlay
     var side = main
     side.orbit(Angle.fromDegrees(75), Angle.fromDegrees(10))
     var settings: RenderSettings
-    settings.samples             = 1
-    settings.screenSpace.enabled = false
+    settings.setQuality(.Reference)
+    settings.samples = 1
     let views: [2] RenderView = [
         {view: renderer.createView(), camera: main, target: first,  settings: settings},
         {view: renderer.createView(), camera: side, target: second, settings: settings}]

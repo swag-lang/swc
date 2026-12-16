@@ -132,7 +132,6 @@ func visibilityRenderer(gpu: Prism.IDevice)->Prism.Renderer
 {
     var result = studioRenderer(gpu)
     result.settings.samples = 1
-    result.settings.screenSpace.enabled = false
     return result
 }
 

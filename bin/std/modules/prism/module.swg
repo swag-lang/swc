@@ -17,9 +17,18 @@ Use [[Prism.Renderer.renderViews]] to draw the same world from several cameras i
 Each view has its own render settings and histories. Sampled outputs can feed another
 view or share one display through [[Prism.Renderer.composeViews]].
 
-[[Prism.RenderSettings.setQuality]] sets the frame-time budget for volumetric fog as well as
-the screen-space effects and shadows. The public [[Prism.VolumetricFogSettings]] can then tune
-the height profile, detail, scattering directionality and history blend for a scene.
+A renderer and a view start at the `High` level of [[Prism.RenderSettings.setQuality]]. Each level
+turns on every technique its frame-time budget allows, and a technique that the scene or the
+device has no use for costs nothing: volumetric fog runs only where a medium exists, a
+[[Prism.VolumetricFogSettings.density]] or a [[Prism.FogVolume]]; emissive lighting traces only
+where a surface emits; the traced passes and the GPU culling run only on a device that supports
+them. The public [[Prism.VolumetricFogSettings]] can tune the height profile, detail, scattering
+directionality and history blend for a scene.
+
+The `Reference` level is the one that is about what a frame shows rather than what it costs: it
+keeps only the direct light, with no history and no clock, so that a frame depends on the scene
+and the camera alone. Tests, goldens and captures that compare frames ask for it with
+`Prism.Renderer.create(device, {quality: .Reference})` or `settings.setQuality(.Reference)`.
 
 ## Show a glTF scene
 

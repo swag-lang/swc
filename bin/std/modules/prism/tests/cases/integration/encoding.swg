@@ -180,8 +180,7 @@ func cubeGrid(count: u32, meshes: u32 = 1)->Prism.Scene
 func steadyFrame(device: *Prism.VulkanDevice, scene: *const Prism.Scene)->Prism.VulkanDeviceStats
 {
     let gpu: Prism.IDevice = device
-    var renderer = expect Prism.Renderer.create(gpu)
-    renderer.settings.screenSpace.enabled = false
+    var renderer = expect Prism.Renderer.create(gpu, {quality: .Reference})
     renderer.settings.balanceLists        = false
     expect renderer.upload(scene)
     var world: Prism.RenderWorld
@@ -460,7 +459,7 @@ func splitFrame(device: *Prism.VulkanDevice, scene: *const Prism.Scene, drawsPer
 {
     let gpu: Prism.IDevice = device
     device.parallelCommands = 0
-    var renderer = expect Prism.Renderer.create(gpu)
+    var renderer = expect Prism.Renderer.create(gpu, {quality: .Reference})
     renderer.profiler().setPipelineStatistics(true)
     renderer.settings.background   = .Environment
     renderer.settings.drawsPerList = drawsPerList
@@ -530,7 +529,7 @@ func splitFrame(device: *Prism.VulkanDevice, scene: *const Prism.Scene, drawsPer
 func transientFrame(device: *Prism.VulkanDevice, scene: *const Prism.Scene, aliasing: bool, screenSpace: bool = true)->{memory: Prism.TransientMemoryStats, stats: Prism.VulkanDeviceStats, allocations: u64, poolCreations: u64, image: Pixel.Image}
 {
     let gpu: Prism.IDevice = device
-    var renderer = expect Prism.Renderer.create(gpu)
+    var renderer = expect Prism.Renderer.create(gpu, {quality: .Reference})
     renderer.settings.background          = .Environment
     renderer.settings.aliasTransients     = aliasing
     renderer.settings.screenSpace.enabled = screenSpace

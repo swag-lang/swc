@@ -59,7 +59,8 @@ impl Exposure
 // The frame is blurred by a chain of halvings and widening upsamples (Jimenez 2014, the bloom of
 // Call of Duty: Advanced Warfare), every level of which keeps the average of its source, and the
 // result replaces `intensity` of the frame: energy moves from bright pixels to their surroundings
-// and none is added. Off by default, as in the reference glTF renderers.
+// and none is added. Zero in `Reference`, as in the reference glTF renderers; every other level
+// sets a subtle 0.025.
 struct BloomSettings
 {
     public
@@ -104,8 +105,8 @@ struct VolumetricFogSettings
 {
     public
     {
-        enabled:       bool                        // Whether the renderer integrates the medium.
-        density:       f32     = 0.025             // Extinction per world unit at `baseHeight`.
+        enabled:       bool                        // Whether the renderer integrates the medium; a frame pays for it only where a medium exists: a `density` above zero, or a fog volume in the world.
+        density:       f32                         // Extinction per world unit at `baseHeight`; zero leaves the medium to the world's fog volumes.
         baseHeight:    f32                         // World-space height where the density is `density`.
         heightFalloff: f32     = 0.08              // Density decay above `baseHeight`; zero keeps it uniform.
         albedo:        f32     = 0.9               // Share of the extinction that scatters light rather than absorbing it, from 0 to 1.
@@ -124,6 +125,14 @@ struct VolumetricFogSettings
     }
 }
 
+impl VolumetricFogSettings
+{
+    // Returns whether a frame has anything to integrate: the fog is enabled, and the height
+    // profile holds a density or the world holds `volumes` fog volumes. A fog that is enabled
+    // without a medium costs nothing.
+    mtd const hasMedium(volumes: u64)->bool => .enabled and (.density > 0 or volumes != 0)
+}
+
 // Exposure metered from the frame itself, as the eye or a camera adapts to the light of a scene.
 //
 // A center- and highlight-weighted histogram of the luminance of the frame, from 2^-16 to 2^16
@@ -133,8 +142,8 @@ struct VolumetricFogSettings
 // The average is mapped to the exposure that [[Prism.Exposure.fromEv100]] gives for its EV100,
 // clamped and compensated, then approached at `adaptationSpeed`. The manual
 // [[Prism.RenderSettings.exposure]] still scales radiance before it is stored, so it should stay
-// within a few stops of the result. Off by default: frames of a still scene do not depend on the
-// frames before them.
+// within a few stops of the result. Every level but `Reference` meters it: the frames of a still
+// scene then depend on the frames before them.
 struct AutoExposure
 {
     public
@@ -189,7 +198,7 @@ struct ResolutionSettings
         maxPixels: u32       = 2560 * 1440     // Most pixels the scene renders, whatever the target's size; zero for no limit: the quality level sets it.
         maxScale:  f32       = 1               // Largest share of the target's width and height the scene renders at, from 0.25 to 1.
         minScale:  f32       = 0.5             // Share of the largest render size's width and height dynamic resolution may lower it to, from 0 to 1.
-        dynamic:   bool                        // Whether the render scale follows the frame time; off by default, so that frames do not depend on timing.
+        dynamic:   bool                        // Whether the render scale follows the frame time; no level turns it on, so that frames do not depend on timing.
         targetMs:  f32       = 16.6            // Frame time, in milliseconds, that dynamic resolution aims for.
         upscaling: Upscaling = .Temporal       // How a frame rendered below the target's size is brought up to it.
         sharpness: f32                         // Strength of the contrast-adaptive sharpening of the upscaled or anti-aliased frame, from 0 (off) to 1.
@@ -227,18 +236,24 @@ impl ResolutionSettings
     }
 }
 
-// A preset that trades frame time for image quality.
+// A preset that trades frame time for image quality, or that renders the same image every time.
 //
 // [[Prism.RenderSettings.setQuality]] applies the preset to the largest render size, in pixels,
 // which the upscaler brings to the target's size ([[Prism.ResolutionSettings]]), to multisampling,
 // screen-space effects, volumetric scattering, temporal anti-aliasing and shadow budgets. The
 // device may clamp unsupported sample counts.
+//
+// A level turns a technique on whenever its budget allows it; whether the technique then costs
+// anything follows the scene and the device. Fog runs only where a medium exists, emissive
+// lighting only where a surface emits, traced passes only where the device traces rays.
+// `Reference` is the one preset that is about what a frame shows rather than what it costs.
 enum RenderQuality
 {
     Low           // At most 960 by 540 pixels, single-sampled, without contact shadows, screen-space AO or reflections.
     Medium        // At most 1280 by 720 pixels, reduced screen-space and shadow work at half resolution.
-    High          // At most 1920 by 1080 pixels, full standard quality.
+    High          // At most 1920 by 1080 pixels, full standard quality, with traced reflections.
     UltraHigh     // At most 2560 by 1440 pixels, more samples, full-resolution screen-space effects and larger shadow budgets.
+    Reference     // Four samples at the target's size, up to 2560 by 1440 pixels, with the direct lighting only: no effect keeps a history, nothing reads the clock, so a frame depends on the scene and the camera alone. For tests, goldens and captures.
 }
 
 // What a frame shows where no surface is drawn.
@@ -328,14 +343,33 @@ impl RenderSettings
     // The preset sets the largest render size, in pixels, and the share of it dynamic resolution
     // may lower it to, without turning dynamic resolution on, and the sharpening of the upscaled
     // frame. A target smaller than the largest render size renders at its own size.
-    // All presets enable probe and screen-space diffuse global illumination, subtle bloom at 0.025
-    // and metered exposure; all but Low enable contact shadows. Every preset enables volumetric scattering and
-    // selects a ray-march resolution and sample budget appropriate to its frame-time target.
+    //
+    // Every level but `Reference` enables every technique that a scene or a device can make free
+    // when it has no use for it: probe and screen-space diffuse global illumination, subtle bloom
+    // at 0.025, metered exposure, volumetric scattering (which runs only where a medium exists,
+    // [[Prism.VolumetricFogSettings.density]] or a [[Prism.FogVolume]]), emissive lighting (which
+    // traces only where a surface emits) and the GPU culling and light clusters (which run only
+    // on a device with compute and indirect draws). All but `Low` enable contact shadows,
+    // all but `Low` and `Medium` anti-aliasing and traced reflections, and each selects a
+    // ray-march resolution and sample budget appropriate to its frame-time target.
+    // `Reference` turns every effect that keeps a history, reads the clock or takes a different
+    // path on the GPU off, so that a frame depends on the scene and the camera alone.
+    // Four things belong to no level, and `Reference` turns them off: dynamic resolution, which
+    // follows the clock; the traced sun shadow ([[Prism.TracedShadowSettings]]), whose single ray
+    // per pixel is not yet steady enough; and the experimental `visibilityBuffer`,
+    // `softwareRaster` and `meshShaders`, which no GPU measurement has shown to win. A caller that
+    // wants one sets it after the preset.
     // Use this before uploading the scene so the renderer can build its traced geometry.
     // Callers may override individual fields afterwards when a scene needs a different tradeoff.
     // Devices clamp multisampling to a supported count.
     mtd setQuality(quality: RenderQuality)
     {
+        if quality == .Reference
+        {
+            .setReference()
+            return
+        }
+
         let low      = quality == .Low
         let advanced = quality == .High or quality == .UltraHigh
         let ultra    = quality == .UltraHigh
@@ -345,6 +379,9 @@ impl RenderSettings
         .resolution.sharpness = 0.25
         .bloom.intensity      = 0.025
         .autoExposure.enabled = true
+        .emissiveLights       = true
+        .gpuLightClusters     = true
+        .gpuCulling           = true
 
         .globalIllumination.enabled      = true
         .globalIllumination.raysPerProbe = 64
@@ -367,7 +404,12 @@ impl RenderSettings
         .contactShadows.enabled             = not low
         .contactShadows.resolution          = ultra ? .Full : .Half
 
-        // Volumetric fog stays off unless the caller enables it: the presets set only its budgets.
+        // The rays that light the glossy surfaces the screen-space reflections miss.
+        .tracedReflections.enabled    = advanced
+        .tracedReflections.resolution = ultra ? .Full : .Half
+
+        // Fog costs nothing without a medium: a density, or a fog volume in the world.
+        .volumetricFog.enabled       = true
         .volumetricFog.temporalBlend = ultra ? 0.04 : 0.08
         .volumetricFog.noiseStrength = low ? 0 : 0.35
         .shadows.enabled             = not low
@@ -430,6 +472,77 @@ impl RenderSettings
             .volumetricFog.localShadows         = true
             .shadows.localViews                 = 96
             .shadows.maxPenumbra                = 24
+
+        case .Reference:
+            break
         }
+    }
+
+    // Sets the `Reference` preset: the budgets of the structs' own defaults, with every history,
+    // clock and GPU-only path off, whatever the previous preset set.
+    private mtd setReference()
+    {
+        var base: RenderSettings
+
+        .samples                          = base.samples
+        .resolution.maxPixels             = base.resolution.maxPixels
+        .resolution.maxScale              = base.resolution.maxScale
+        .resolution.minScale              = base.resolution.minScale
+        .resolution.sharpness             = 0
+        .resolution.dynamic               = false
+        .bloom.intensity                  = 0
+        .autoExposure.enabled             = false
+        .emissiveLights                   = false
+        .gpuLightClusters                 = false
+        .gpuCulling                       = false
+        .visibilityBuffer                 = false
+        .softwareRaster                   = false
+        .meshShaders                      = false
+
+        // No pass keeps a history: the screen-space lighting, with the upscaler, the temporal
+        // anti-aliasing and the diffuse light that depend on it, goes with the probes and the rays.
+        .screenSpace.enabled                = false
+        .screenSpace.temporal.blend         = base.screenSpace.temporal.blend
+        .screenSpace.diffuse.enabled        = false
+        .screenSpace.diffuse.resolution     = base.screenSpace.diffuse.resolution
+        .screenSpace.diffuse.iterations     = base.screenSpace.diffuse.iterations
+        .screenSpace.diffuse.samples        = base.screenSpace.diffuse.samples
+        .screenSpace.antiAliasing.enabled   = false
+        .screenSpace.antiAliasing.clipGamma = base.screenSpace.antiAliasing.clipGamma
+        .screenSpace.occlusion.enabled      = base.screenSpace.occlusion.enabled
+        .screenSpace.occlusion.resolution   = base.screenSpace.occlusion.resolution
+        .screenSpace.occlusion.slices       = base.screenSpace.occlusion.slices
+        .screenSpace.occlusion.steps        = base.screenSpace.occlusion.steps
+        .screenSpace.reflections.enabled    = base.screenSpace.reflections.enabled
+        .screenSpace.reflections.resolution = base.screenSpace.reflections.resolution
+        .screenSpace.reflections.iterations = base.screenSpace.reflections.iterations
+        .screenSpace.reflections.samples    = base.screenSpace.reflections.samples
+        .globalIllumination.enabled         = false
+        .globalIllumination.raysPerProbe    = base.globalIllumination.raysPerProbe
+        .globalIllumination.rayBudget       = base.globalIllumination.rayBudget
+        .tracedReflections.enabled          = false
+        .tracedReflections.resolution       = base.tracedReflections.resolution
+        .shadows.traced.enabled             = false
+
+        // The direct light: the shadow budgets and the contact shadows of the structs' defaults.
+        .contactShadows.enabled             = base.contactShadows.enabled
+        .contactShadows.resolution          = base.contactShadows.resolution
+        .contactShadows.samples             = base.contactShadows.samples
+        .volumetricFog.enabled              = false
+        .volumetricFog.temporalBlend        = base.volumetricFog.temporalBlend
+        .volumetricFog.noiseStrength        = base.volumetricFog.noiseStrength
+        .volumetricFog.tileSize             = base.volumetricFog.tileSize
+        .volumetricFog.slices               = base.volumetricFog.slices
+        .volumetricFog.localLights          = base.volumetricFog.localLights
+        .volumetricFog.localShadows         = base.volumetricFog.localShadows
+        .shadows.enabled                    = base.shadows.enabled
+        .shadows.softShadows                = base.shadows.softShadows
+        .shadows.atlasSize                  = base.shadows.atlasSize
+        .shadows.cascadeCount               = base.shadows.cascadeCount
+        .shadows.cascadeSize                = base.shadows.cascadeSize
+        .shadows.localMaxSize               = base.shadows.localMaxSize
+        .shadows.localMinSize               = base.shadows.localMinSize
+        .shadows.localViews                 = base.shadows.localViews
+        .shadows.maxPenumbra                = base.shadows.maxPenumbra
     }
 }

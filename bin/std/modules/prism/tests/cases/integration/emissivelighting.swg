@@ -114,8 +114,7 @@ func panelReference(camera: OrbitCamera, size, block: s32)->Array!{f64}
     world.extract(ref scene)
 
     let reference = panelReference(camera, Size, Block)
-    var renderer  = expect Renderer.create(gpu)
-    renderer.settings.screenSpace.enabled = false
+    var renderer  = expect Renderer.create(gpu, {quality: .Reference})
     with ref renderer.settings
     {
         .solarSky.enabled     = false
@@ -179,8 +178,7 @@ func panelReference(camera: OrbitCamera, size, block: s32)->Array!{f64}
     var scene = panelScene()
     var world: RenderWorld
     world.extract(ref scene)
-    var renderer = expect Renderer.create(gpu)
-    renderer.settings.screenSpace.enabled = false
+    var renderer = expect Renderer.create(gpu, {quality: .Reference})
     renderer.settings.samples = 1
     expect renderer.upload(ref scene)
     expect renderer.render(ref world, camera, display, {0, 0, 0, 1})

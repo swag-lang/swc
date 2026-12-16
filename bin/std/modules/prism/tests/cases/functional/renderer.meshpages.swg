@@ -708,8 +708,7 @@ func streamClusters(dag: *MeshClusterDag, view: MeshClusterView, budget: u64, ru
     {
         var far = near
         far.distance = 100
-        var renderer = expect Renderer.create(gpu, {cook: {directory: directory, racyWindow: 0}})
-        renderer.settings.screenSpace.enabled = false
+        var renderer = expect Renderer.create(gpu, {quality: .Reference, cook: {directory: directory, racyWindow: 0}})
         renderer.settings.shadows.enabled     = false
         renderer.setMeshLevelFade(0)
         expect renderer.upload(ref scene)
@@ -936,8 +935,7 @@ func streamClusters(dag: *MeshClusterDag, view: MeshClusterView, budget: u64, ru
     discard expect File.writeAllBytes(damagedPath.toString(), bytes.toSlice())
     scope
     {
-        var renderer = expect Renderer.create(gpu, {cook: {directory: directory, racyWindow: 0}})
-        renderer.settings.screenSpace.enabled = false
+        var renderer = expect Renderer.create(gpu, {quality: .Reference, cook: {directory: directory, racyWindow: 0}})
         renderer.settings.shadows.enabled     = false
         renderer.setMeshLevelFade(0)
         expect renderer.upload(ref scene)
@@ -999,8 +997,7 @@ func shadowClusterTriangles(renderer: *const Renderer, dag: *const MeshClusterDa
     let gpu:    IDevice = ref device
     let target = expect gpu.createTarget({width: 64, height: 64})
     defer gpu.destroyTarget(target)
-    var renderer = expect Renderer.create(gpu, {cook: {directory: directory, racyWindow: 0}})
-    renderer.settings.screenSpace.enabled = false
+    var renderer = expect Renderer.create(gpu, {quality: .Reference, cook: {directory: directory, racyWindow: 0}})
     renderer.setMeshLevelFade(0)
     expect renderer.upload(ref scene)
     (unwrap renderer.meshStreaming).retention = 0

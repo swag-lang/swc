@@ -8,9 +8,8 @@ using Core, Core.Math
 // shadows, with a linear output.
 func clusterRenderer(gpu: IDevice, scene: *const Scene, directory: string, gpuCulling: bool, levelError: f32, visibility = false)->Renderer
 {
-    var result = expect Renderer.create(gpu, {cook: {directory: directory, racyWindow: 0}})
+    var result = expect Renderer.create(gpu, {quality: .Reference, cook: {directory: directory, racyWindow: 0}})
     result.settings.toneMapper          = .Clamp
-    result.settings.screenSpace.enabled = false
     result.settings.solarSky.enabled    = false
     result.settings.shadows.enabled     = false
     result.settings.gpuCulling          = gpuCulling

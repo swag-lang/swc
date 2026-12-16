@@ -256,7 +256,7 @@ func rewriteFile(path: string, change: func||(*Array!{u8}))
     var images: [2] Pixel.Image
     for index in 2
     {
-        var renderer = expect Renderer.create(gpu, {cook: {directory: directory}})
+        var renderer = expect Renderer.create(gpu, {quality: .Reference, cook: {directory: directory}})
         renderer.settings.solarSky.enabled = false
         Swag.require(renderer.environments.count == 0)
         var world: RenderWorld

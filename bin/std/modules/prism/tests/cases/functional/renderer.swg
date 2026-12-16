@@ -155,7 +155,7 @@ func render(device: *RecordingDevice, renderer: *Renderer, scene: *const Scene)
 {
     var device: RecordingDevice
     let gpu:    IDevice = ref device
-    var renderer        = expect Renderer.create(gpu, {cook: {enabled: false}})
+    var renderer        = expect Renderer.create(gpu, {quality: .Reference, cook: {enabled: false}})
     renderer.settings.neutralLighting = true
     let target = expect gpu.createTarget({width: 16, height: 16})
     defer gpu.destroyTarget(target)
@@ -225,7 +225,6 @@ func render(device: *RecordingDevice, renderer: *Renderer, scene: *const Scene)
 
     var device: RecordingDevice
     var renderer = studioRenderer(ref device)
-    renderer.settings.screenSpace.enabled = false
     render(ref device, ref renderer, ref scene)
 
     let draws = recordedDraws(device)
@@ -305,8 +304,7 @@ func render(device: *RecordingDevice, renderer: *Renderer, scene: *const Scene)
     place(ref scene, triangle(0))
 
     var device: RecordingDevice
-    var renderer = expect Renderer.create(ref device)
-    renderer.settings.screenSpace.enabled = false
+    var renderer = expect Renderer.create(ref device, {quality: .Reference})
     render(ref device, ref renderer, ref scene)
 
     let draws = recordedDraws(device)
@@ -334,8 +332,7 @@ func render(device: *RecordingDevice, renderer: *Renderer, scene: *const Scene)
     scene.nodes[3].scale = {-1, -1, 1}
 
     var device: RecordingDevice
-    var renderer = expect Renderer.create(ref device)
-    renderer.settings.screenSpace.enabled = false
+    var renderer = expect Renderer.create(ref device, {quality: .Reference})
     render(ref device, ref renderer, ref scene)
 
     let draws = recordedDraws(device)
@@ -383,8 +380,7 @@ func render(device: *RecordingDevice, renderer: *Renderer, scene: *const Scene)
     place(ref scene, #move degenerate)
 
     var device: RecordingDevice
-    var renderer = expect Renderer.create(ref device)
-    renderer.settings.screenSpace.enabled = false
+    var renderer = expect Renderer.create(ref device, {quality: .Reference})
     render(ref device, ref renderer, ref scene)
 
     // Draws are sorted by pipeline, and a primitive without normals has its own: take them back
@@ -422,7 +418,6 @@ func render(device: *RecordingDevice, renderer: *Renderer, scene: *const Scene)
 {
     var device: RecordingDevice
     var renderer = studioRenderer(ref device)
-    renderer.settings.screenSpace.enabled = false
 
     // Measured frames would add a query pool per frame in flight.
     renderer.profiler().setEnabled(false)
@@ -474,7 +469,6 @@ func render(device: *RecordingDevice, renderer: *Renderer, scene: *const Scene)
 {
     var device: RecordingDevice
     var renderer = studioRenderer(ref device)
-    renderer.settings.screenSpace.enabled = false
 
     var scene: Scene
     place(ref scene, triangle(NoMaterial))
@@ -515,7 +509,6 @@ func render(device: *RecordingDevice, renderer: *Renderer, scene: *const Scene)
     var device: RecordingDevice
     let gpu:    IDevice = ref device
     var renderer        = studioRenderer(gpu)
-    renderer.settings.screenSpace.enabled = false
     let target = expect gpu.createTarget({width: 8, height: 8})
     defer gpu.destroyTarget(target)
     var camera: OrbitCamera
@@ -545,8 +538,7 @@ func render(device: *RecordingDevice, renderer: *Renderer, scene: *const Scene)
     place(ref scene, triangle(NoMaterial))
 
     var device: RecordingDevice
-    var renderer = expect Renderer.create(ref device)
-    renderer.settings.screenSpace.enabled = false
+    var renderer = expect Renderer.create(ref device, {quality: .Reference})
     renderer.settings.exposure   = Exposure.fromEv100(2)
     renderer.settings.toneMapper = .Aces
     render(ref device, ref renderer, ref scene)
@@ -575,8 +567,7 @@ func render(device: *RecordingDevice, renderer: *Renderer, scene: *const Scene)
     place(ref scene, triangle(2))
 
     var device: RecordingDevice
-    var renderer = expect Renderer.create(ref device)
-    renderer.settings.screenSpace.enabled = false
+    var renderer = expect Renderer.create(ref device, {quality: .Reference})
     render(ref device, ref renderer, ref scene)
 
     // Prepass, forward, transparent, and output.
@@ -643,8 +634,7 @@ func passTarget(pass: RecordedSubmission)->TargetHandle
     place(ref scene, triangle(NoMaterial))
 
     var device: RecordingDevice
-    var renderer = expect Renderer.create(ref device)
-    renderer.settings.screenSpace.enabled = false
+    var renderer = expect Renderer.create(ref device, {quality: .Reference})
     render(ref device, ref renderer, ref scene)
 
     let passes  = device.framePasses()
@@ -691,8 +681,7 @@ func passTarget(pass: RecordedSubmission)->TargetHandle
     scene.nodes[1].translation = {0, 0, -1}
 
     var device: RecordingDevice
-    var renderer = expect Renderer.create(ref device)
-    renderer.settings.screenSpace.enabled = false
+    var renderer = expect Renderer.create(ref device, {quality: .Reference})
     render(ref device, ref renderer, ref scene)
 
     var camera: OrbitCamera
@@ -727,7 +716,6 @@ func passTarget(pass: RecordedSubmission)->TargetHandle
 
     var device: RecordingDevice
     var renderer = studioRenderer(ref device)
-    renderer.settings.screenSpace.enabled = false
     render(ref device, ref renderer, ref scene)
 
     func requireSorted(keys: [..] const u64)
@@ -782,8 +770,7 @@ func countOf(commands: Array!{Command}, kind: CommandKind)->u32
     scene.nodes[0].translation = {0, 0, -1}
 
     var device: RecordingDevice
-    var renderer = expect Renderer.create(ref device)
-    renderer.settings.screenSpace.enabled = false
+    var renderer = expect Renderer.create(ref device, {quality: .Reference})
     render(ref device, ref renderer, ref scene)
 
     // Prepass, forward, copy, transparent, and output.
@@ -815,8 +802,7 @@ func countOf(commands: Array!{Command}, kind: CommandKind)->u32
     scene.materials[1].transmission = 1
     var blitting: RecordingDevice
     blitting.featureSet.storageTextures = false
-    var blitted = expect Renderer.create(ref blitting)
-    blitted.settings.screenSpace.enabled = false
+    var blitted = expect Renderer.create(ref blitting, {quality: .Reference})
     render(ref blitting, ref blitted, ref scene)
     let blits = blitting.framePasses()[2].commands
     Swag.require(countOf(blits, .Dispatch) == 0 and countOf(blits, .GenerateMipmaps) == 1)
@@ -835,8 +821,7 @@ func countOf(commands: Array!{Command}, kind: CommandKind)->u32
     place(ref scene, triangle(2))
 
     var device: RecordingDevice
-    var renderer = expect Renderer.create(ref device)
-    renderer.settings.screenSpace.enabled = false
+    var renderer = expect Renderer.create(ref device, {quality: .Reference})
     render(ref device, ref renderer, ref scene)
 
     // The second frame takes the second frame slot, with its own timestamp queries.
@@ -877,8 +862,7 @@ func countOf(commands: Array!{Command}, kind: CommandKind)->u32
     scene.roots.add(cast(u32, scene.nodes.count - 1))
 
     var device: RecordingDevice
-    var renderer = expect Renderer.create(ref device)
-    renderer.settings.screenSpace.enabled = false
+    var renderer = expect Renderer.create(ref device, {quality: .Reference})
     renderer.settings.solarSky.enabled    = false
     renderer.settings.shadows.enabled     = false
 
@@ -913,7 +897,7 @@ func countOf(commands: Array!{Command}, kind: CommandKind)->u32
     place(ref scene, triangle(NoMaterial))
 
     var device: RecordingDevice
-    var studio = expect Renderer.create(ref device)
+    var studio = expect Renderer.create(ref device, {quality: .Reference})
     studio.settings.solarSky.enabled = false
     Swag.require(studio.environment == null and studio.environments.count == 0)
     render(ref device, ref studio, ref scene)
@@ -921,7 +905,7 @@ func countOf(commands: Array!{Command}, kind: CommandKind)->u32
     render(ref device, ref studio, ref scene)
     Swag.require(studio.environments.count == 1)
 
-    var lit = expect Renderer.create(ref device)
+    var lit = expect Renderer.create(ref device, {quality: .Reference})
     lit.settings.solarSky.enabled = false
     expect lit.setEnvironment(Pixel.Image.create(8, 4, .RGBF32), {cubeSize: 16, specularSize: 16, sheenSize: 16})
     let set = lit.environment
@@ -967,9 +951,8 @@ struct JobThread
 func renderFrames(scene: *const Scene, deviceThread: maybe *Swag.Executor, device: *RecordingDevice, jobs: *Array!{JobThread})
 {
     let gpu: IDevice = device
-    var renderer     = expect Renderer.create(gpu, {cook: {enabled: false}})
+    var renderer     = expect Renderer.create(gpu, {quality: .Reference, cook: {enabled: false}})
     renderer.deviceThread = deviceThread
-    renderer.settings.screenSpace.enabled = false
     renderer.profiler().setEnabled(true)
     expect renderer.upload(scene)
     var world: RenderWorld
@@ -1074,9 +1057,8 @@ func renderFrames(scene: *const Scene, deviceThread: maybe *Swag.Executor, devic
     executor.start()
     defer executor.close()
 
-    var renderer = expect Renderer.create(gpu, {cook: {enabled: false}})
+    var renderer = expect Renderer.create(gpu, {quality: .Reference, cook: {enabled: false}})
     renderer.deviceThread = ref executor
-    renderer.settings.screenSpace.enabled = false
     expect renderer.upload(ref scene)
     var world: RenderWorld
     world.extract(ref scene)
@@ -1127,9 +1109,8 @@ func renderFrames(scene: *const Scene, deviceThread: maybe *Swag.Executor, devic
     defer executor.close()
 
     let gpu: IDevice = ref device
-    var renderer = expect Renderer.create(gpu, {cook: {enabled: false}})
+    var renderer = expect Renderer.create(gpu, {quality: .Reference, cook: {enabled: false}})
     renderer.deviceThread = ref executor
-    renderer.settings.screenSpace.enabled = false
     renderer.profiler().setEnabled(true)
     expect renderer.upload(ref scene)
     var source: RenderWorld
@@ -1281,9 +1262,8 @@ func tablesOf(device: RecordingDevice, submissions: [..] const RecordedSubmissio
 
     var device: RecordingDevice
     let gpu: IDevice = ref device
-    var renderer = expect Renderer.create(gpu, {cook: {enabled: false}})
+    var renderer = expect Renderer.create(gpu, {quality: .Reference, cook: {enabled: false}})
     renderer.deviceThread = ref executor
-    renderer.settings.screenSpace.enabled = false
     expect renderer.upload(ref scene)
     var world: RenderWorld
     world.extract(ref scene)
@@ -1351,9 +1331,8 @@ func tablesOf(device: RecordingDevice, submissions: [..] const RecordedSubmissio
 
     var device: RecordingDevice
     let gpu: IDevice = ref device
-    var renderer = expect Renderer.create(gpu, {cook: {enabled: false}})
+    var renderer = expect Renderer.create(gpu, {quality: .Reference, cook: {enabled: false}})
     renderer.deviceThread = ref executor
-    renderer.settings.screenSpace.enabled = false
     expect renderer.upload(ref scene)
     var world: RenderWorld
     world.extract(ref scene)
@@ -1413,9 +1392,8 @@ func deformationsOf(device: RecordingDevice, submissions: [..] const RecordedSub
 
     var device: RecordingDevice
     let gpu: IDevice = ref device
-    var renderer = expect Renderer.create(gpu, {cook: {enabled: false}})
+    var renderer = expect Renderer.create(gpu, {quality: .Reference, cook: {enabled: false}})
     renderer.deviceThread = ref executor
-    renderer.settings.screenSpace.enabled = false
     renderer.settings.solarSky.enabled    = false
     expect renderer.upload(ref scene)
     var world: RenderWorld
@@ -1485,9 +1463,8 @@ func deformationsOf(device: RecordingDevice, submissions: [..] const RecordedSub
 
     var device: RecordingDevice
     let gpu: IDevice = ref device
-    var renderer = expect Renderer.create(gpu, {cook: {enabled: false}})
+    var renderer = expect Renderer.create(gpu, {quality: .Reference, cook: {enabled: false}})
     renderer.deviceThread = ref executor
-    renderer.settings.screenSpace.enabled = false
     renderer.settings.solarSky.enabled    = false
     expect renderer.upload(ref scene)
     var world: RenderWorld
@@ -1518,8 +1495,7 @@ func deformationsOf(device: RecordingDevice, submissions: [..] const RecordedSub
     device.holdQueues = true
     let gpu: IDevice = ref device
 
-    var renderer = expect Renderer.create(gpu, {cook: {enabled: false}})
-    renderer.settings.screenSpace.enabled = false
+    var renderer = expect Renderer.create(gpu, {quality: .Reference, cook: {enabled: false}})
     expect renderer.upload(ref scene)
     var world: RenderWorld
     world.extract(ref scene)
@@ -1576,9 +1552,8 @@ func deformationsOf(device: RecordingDevice, submissions: [..] const RecordedSub
     probe.wait()
 
     let gpu: IDevice = ref pinned
-    var renderer     = expect Renderer.create(gpu, {cook: {enabled: false}})
+    var renderer     = expect Renderer.create(gpu, {quality: .Reference, cook: {enabled: false}})
     renderer.deviceThread = ref executor
-    renderer.settings.screenSpace.enabled = false
     renderer.profiler().setEnabled(true)
     expect renderer.upload(ref scene)
     var world: RenderWorld

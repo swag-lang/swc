@@ -316,7 +316,8 @@ builds the acceleration structures when it uploads the scene. The full rig captu
 emissive lighting when requested, and the direct rig capture excludes its contribution.
 
 For a quality sweep, repeat the same command with `-quality Low`, `-quality Medium`,
-`-quality High` and `-quality UltraHigh`. The preset applies after the individual quality options
+`-quality High` and `-quality UltraHigh`; `-quality Reference` renders the direct light with no
+history. The benchmark starts from `Reference`, so `Custom` keeps the individual options as before. The preset applies after the individual quality options
 and controls the render budgets, including probe rays, shadows and screen-space work. Omit
 `-quality` (or use `-quality Custom`) to keep the individual options as written. Keep the camera,
 resolution, lighting and frame count fixed when comparing times; compare each preset's image with

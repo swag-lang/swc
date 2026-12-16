@@ -46,9 +46,8 @@ func requireSameFrame(a, b: Pixel.Image)
     let device = openTestDevice()
     defer closeTestDevice(device)
     let gpu: Prism.IDevice = device
-    var renderer = expect Prism.Renderer.create(gpu)
+    var renderer = expect Prism.Renderer.create(gpu, {quality: .Reference})
     renderer.settings.toneMapper = .Clamp
-    renderer.settings.screenSpace.enabled = false
     renderer.setMeshUploadBudget(1)
     let target = expect gpu.createTarget({width: 64, height: 64})
     defer gpu.destroyTarget(target)
@@ -138,9 +137,8 @@ func requireSameFrame(a, b: Pixel.Image)
         far.distance    *= 200
         far.sceneRadius *= 200
 
-        var reference = expect Prism.Renderer.create(gpu)
+        var reference = expect Prism.Renderer.create(gpu, {quality: .Reference})
         reference.settings.toneMapper = .Clamp
-        reference.settings.screenSpace.enabled = false
         expect reference.upload(ref plain)
         let expected = drawFrames(gpu, ref reference, ref plain, near, target, 2)
 
@@ -148,9 +146,8 @@ func requireSameFrame(a, b: Pixel.Image)
         world.extract(ref deferred)
         for run in 2
         {
-            var renderer = expect Prism.Renderer.create(gpu, {cook: {directory: directory, racyWindow: 0}})
+            var renderer = expect Prism.Renderer.create(gpu, {quality: .Reference, cook: {directory: directory, racyWindow: 0}})
             renderer.settings.toneMapper = .Clamp
-            renderer.settings.screenSpace.enabled = false
 
             // A level that arrives would otherwise fade in over the compared frames.
             renderer.setMeshLevelFade(0)
@@ -183,9 +180,8 @@ func samePixel(a, b: Pixel.Image, x, y: s32)->bool
 // screen-space passes, with a linear output.
 func streamingRenderer(gpu: Prism.IDevice, scene: *const Prism.Scene, directory: string)->Prism.Renderer
 {
-    var result = expect Prism.Renderer.create(gpu, {cook: {directory: directory, racyWindow: 0}})
+    var result = expect Prism.Renderer.create(gpu, {quality: .Reference, cook: {directory: directory, racyWindow: 0}})
     result.settings.toneMapper          = .Clamp
-    result.settings.screenSpace.enabled = false
     result.settings.solarSky.enabled    = false
     result.settings.solarSky.enabled    = false
     expect result.upload(scene)

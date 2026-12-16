@@ -299,7 +299,7 @@ func ndcOf(transform: Matrix4x4, point: Vector3)->Vector3 => transform.transform
 {
     var device: RecordingDevice
     let gpu:    IDevice = ref device
-    var renderer        = expect Renderer.create(gpu)
+    var renderer        = expect Renderer.create(gpu, {quality: .Reference})
     renderer.settings.screenSpace.enabled = true
     renderScreenSpace(ref device, ref renderer, 1, 32, 24)
 
@@ -374,7 +374,7 @@ func ndcOf(transform: Matrix4x4, point: Vector3)->Vector3 => transform.transform
     {
         var device: RecordingDevice
         let gpu:    IDevice = ref device
-        var renderer        = expect Renderer.create(gpu)
+        var renderer        = expect Renderer.create(gpu, {quality: .Reference})
         renderer.settings.screenSpace.enabled = true
         renderer.settings.samples = samples
         renderScreenSpace(ref device, ref renderer, 1, 32, 24)
@@ -398,7 +398,7 @@ func ndcOf(transform: Matrix4x4, point: Vector3)->Vector3 => transform.transform
     {
         var device: RecordingDevice
         let gpu:    IDevice = ref device
-        var renderer        = expect Renderer.create(gpu)
+        var renderer        = expect Renderer.create(gpu, {quality: .Reference})
         renderer.settings.screenSpace.enabled = true
         renderer.settings.screenSpace.antiAliasing.enabled = true
         renderer.settings.samples = samples
@@ -432,7 +432,7 @@ func ndcOf(transform: Matrix4x4, point: Vector3)->Vector3 => transform.transform
     {
         var device: RecordingDevice
         let gpu:    IDevice = ref device
-        var renderer        = expect Renderer.create(gpu)
+        var renderer        = expect Renderer.create(gpu, {quality: .Reference})
         renderer.settings.screenSpace.enabled = true
         renderer.settings.screenSpace.antiAliasing.enabled = true
         let upscaling = variant >= 3
@@ -515,7 +515,7 @@ func ndcOf(transform: Matrix4x4, point: Vector3)->Vector3 => transform.transform
         }
 
         let gpu: IDevice = ref device
-        var renderer     = expect Renderer.create(gpu)
+        var renderer     = expect Renderer.create(gpu, {quality: .Reference})
         renderer.settings.screenSpace.enabled = variant == 1
         renderScreenSpace(ref device, ref renderer, 2, 32, 24)
         Swag.require(livePasses(ref renderer, "g-buffer") == 0)
@@ -531,7 +531,7 @@ func ndcOf(transform: Matrix4x4, point: Vector3)->Vector3 => transform.transform
 {
     var device: RecordingDevice
     let gpu:    IDevice = ref device
-    var renderer        = expect Renderer.create(gpu)
+    var renderer        = expect Renderer.create(gpu, {quality: .Reference})
     renderer.settings.screenSpace.enabled = true
     renderScreenSpace(ref device, ref renderer, 2, 32, 24)
     Swag.require(livePasses(ref renderer, "reflection trace") == 1)
@@ -550,7 +550,7 @@ func ndcOf(transform: Matrix4x4, point: Vector3)->Vector3 => transform.transform
 {
     var device: RecordingDevice
     let gpu:    IDevice = ref device
-    var renderer        = expect Renderer.create(gpu)
+    var renderer        = expect Renderer.create(gpu, {quality: .Reference})
     renderer.settings.screenSpace.enabled = true
     renderer.settings.screenSpace.antiAliasing.enabled = true
     renderer.settings.screenSpace.reflections.enabled  = false

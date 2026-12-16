@@ -31,8 +31,7 @@ using Core, Core.Math
     let gpu:    IDevice = ref device
     let target = expect gpu.createTarget({width: 16, height: 16})
     defer gpu.destroyTarget(target)
-    var renderer = expect Renderer.create(gpu, {streamOnUpload: false, cook: {enabled: false}})
-    renderer.settings.screenSpace.enabled = false
+    var renderer = expect Renderer.create(gpu, {quality: .Reference, streamOnUpload: false, cook: {enabled: false}})
     renderer.setMeshMemoryBudget(MeshBudget)
     renderer.setImageMemoryBudget(TailBytes)
     expect renderer.upload(ref scene)
@@ -136,7 +135,7 @@ using Core, Core.Math
     scene.materials[0].setTexture(.BaseColor, {})
     var device: RecordingDevice
     let gpu: IDevice = ref device
-    var renderer = expect Renderer.create(gpu, {streamOnUpload: false})
+    var renderer = expect Renderer.create(gpu, {quality: .Reference, streamOnUpload: false})
     expect renderer.upload(ref scene)
     var world: RenderWorld
     world.extract(ref scene)
@@ -202,7 +201,7 @@ using Core, Core.Math
     scene.materials[0].setTexture(.BaseColor, {})
     var device: RecordingDevice
     let gpu: IDevice = ref device
-    var renderer = expect Renderer.create(gpu, {streamOnUpload: false})
+    var renderer = expect Renderer.create(gpu, {quality: .Reference, streamOnUpload: false})
     expect renderer.upload(ref scene)
     var world: RenderWorld
     world.extract(ref scene)

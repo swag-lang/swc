@@ -115,7 +115,7 @@ func requireTexel(actual: [4] f32, expected: Vector4)
     let device = openTestDevice()
     defer closeTestDevice(device)
     var scene    = EdgeScene.create(device)
-    var renderer = expect Renderer.create(scene.gpu)
+    var renderer = expect Renderer.create(scene.gpu, {quality: .Reference})
     defer scene.release()
 
     let dark   = Vector4{0.05, 0.04, 0.03, 1}
@@ -158,7 +158,7 @@ func requireTexel(actual: [4] f32, expected: Vector4)
     let device = openTestDevice()
     defer closeTestDevice(device)
     var scene    = EdgeScene.create(device)
-    var renderer = expect Renderer.create(scene.gpu)
+    var renderer = expect Renderer.create(scene.gpu, {quality: .Reference})
     defer scene.release()
 
     let bright = Vector4{16, 6, 1, 1}

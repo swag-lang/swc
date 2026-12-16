@@ -71,7 +71,7 @@ struct View
     startupFailed:    bool             // Terminal failure before the view could process requests.
     scene:            maybe *Scene     // Scene waiting to be uploaded, owned.
     wanted:           FrameRequest
-    settings:         RenderSettings     // Settings of following requests.
+    settings:         RenderSettings = HighQualitySettings     // Settings of following requests, those of `High` until [[Prism.View.setRenderSettings]].
     uploaded:         RenderSettings     // Settings the shown scene was uploaded with.
     sceneUploaded:    bool     // Whether a scene was taken for upload.
     overlays:         Array!{IRenderOverlay}

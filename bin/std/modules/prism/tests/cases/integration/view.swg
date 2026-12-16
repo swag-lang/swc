@@ -19,12 +19,12 @@ func triangleScene()->Prism.Scene
     return result
 }
 
-// Returns the settings of the views of these tests, which compare frames: without the
-// screen-space passes, whose histories make each frame depend on the ones before.
+// Returns the settings of the views of these tests, which compare frames: the reference level,
+// whose frames do not depend on the ones before.
 func frameEqualitySettings()->Prism.RenderSettings
 {
     var result: #returntype
-    result.screenSpace.enabled = false
+    result.setQuality(.Reference)
     return result
 }
 
@@ -259,7 +259,7 @@ func differentPixels(a, b: Pixel.Image)->u32
     let gpu: IDevice = device
 
     var scene    = triangleScene()
-    var renderer = expect Renderer.create(gpu)
+    var renderer = expect Renderer.create(gpu, {quality: .Reference})
     expect renderer.upload(ref scene)
     var world: RenderWorld
     world.extract(ref scene)

@@ -92,7 +92,6 @@ func drawModes(gpu: Prism.IDevice, scene: *Prism.Scene, camera: Prism.OrbitCamer
 {
     var renderer = studioRenderer(gpu)
     renderer.settings.samples = 1
-    renderer.settings.screenSpace.enabled = false
     renderer.settings.gpuCulling = gpuCulling
     renderer.profiler().setPipelineStatistics(gpu.features().pipelineStatistics)
     expect renderer.upload(scene)

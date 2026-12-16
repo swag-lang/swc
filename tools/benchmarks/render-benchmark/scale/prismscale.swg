@@ -70,7 +70,7 @@ func measure(scene: *const Scene, frames, characters, lights: u32) fail
     defer closeDevice(gpu)
     let target = try gpu.createTarget({width: 1280, height: 720})
     defer gpu.destroyTarget(target)
-    var renderer = try Renderer.create(gpu)
+    var renderer = try Renderer.create(gpu, {quality: .Reference})
     renderer.settings.screenSpace.enabled  = false
     renderer.settings.shadows.enabled      = false
     renderer.settings.environmentIntensity = 0

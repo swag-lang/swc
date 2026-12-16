@@ -231,8 +231,7 @@ func instanceOf(block: *const DebugDraw.Block, index: u32)->DebugDraw.Instance
 
     var device: RecordingDevice
     let gpu:    IDevice = ref device
-    var renderer        = expect Renderer.create(gpu)
-    renderer.settings.screenSpace.enabled = false
+    var renderer        = expect Renderer.create(gpu, {quality: .Reference})
     expect renderer.upload(ref scene)
     var world: RenderWorld
     world.extract(ref scene)
@@ -398,8 +397,7 @@ func floorMesh(side: u32)->{positions: Array!{Vector3}, indices: Array!{u32}}
 
     var device: RecordingDevice
     let gpu:    IDevice = ref device
-    var renderer        = expect Renderer.create(gpu)
-    renderer.settings.screenSpace.enabled = false
+    var renderer        = expect Renderer.create(gpu, {quality: .Reference})
     expect renderer.upload(ref scene)
     var world: RenderWorld
     world.extract(ref scene)

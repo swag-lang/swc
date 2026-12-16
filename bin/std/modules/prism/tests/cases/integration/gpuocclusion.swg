@@ -71,7 +71,7 @@ func differentPixels(a, b: Pixel.Image)->u32
 // when `screenSpace` is set.
 func occlusionRenderer(gpu: Prism.IDevice, scene: *Prism.Scene, gpuCulling, occlusion, screenSpace: bool, samples: u32)->Prism.Renderer
 {
-    var result = expect Prism.Renderer.create(gpu)
+    var result = expect Prism.Renderer.create(gpu, {quality: .Reference})
     result.settings.screenSpace.enabled  = screenSpace
     result.settings.shadows.enabled      = false
     result.settings.exposure             = {0.5}

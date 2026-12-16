@@ -8,7 +8,7 @@ using Core, Core.Math
 {
     var device: RecordingDevice
     let gpu:    IDevice = ref device
-    var renderer        = expect Renderer.create(gpu, {cook: {enabled: false}})
+    var renderer        = expect Renderer.create(gpu, {quality: .Reference, cook: {enabled: false}})
     renderer.settings.neutralLighting = true
     let target = expect gpu.createTarget({width: 16, height: 16})
     defer gpu.destroyTarget(target)
@@ -83,7 +83,7 @@ using Core, Core.Math
 {
     var device: RecordingDevice
     let gpu:    IDevice = ref device
-    var renderer        = expect Renderer.create(gpu, {cook: {enabled: false}})
+    var renderer        = expect Renderer.create(gpu, {quality: .Reference, cook: {enabled: false}})
     renderer.settings.neutralLighting = true
     let target = expect gpu.createTarget({width: 16, height: 16})
     defer gpu.destroyTarget(target)

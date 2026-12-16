@@ -68,6 +68,7 @@ struct Texts
     ui_QualityMedium:              string = "Medium"
     ui_QualityHigh:                string = "High"
     ui_QualityUltraHigh:           string = "Ultra High"
+    ui_QualityReference:           string = "Reference"
     ui_ProbeState:                 string = "Probe State"
     ui_ProbeLight:                 string = "Probe Lighting"
     ui_ProbeIrradianceAtlas:       string = "Probe Irradiance Atlas"

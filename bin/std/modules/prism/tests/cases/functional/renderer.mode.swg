@@ -1,6 +1,6 @@
 #global private
 
-// Choosing the thumbnail workload leaves the standard renderer defaults available to viewers.
+// Choosing the thumbnail workload leaves the standard renderer defaults, those of `High`, available to viewers.
 #test
 {
     var device: RecordingDevice

@@ -124,7 +124,7 @@ func ddsDocument(dds: [..] const u8, slot: string)->String
     let bc3      = ddsChain(0x35545844, 16, 8, 16, ref blocks)
     let color    = expect Scene.decode(ddsDocument(bc3.toSlice(), #raw """"pbrMetallicRoughness": {"baseColorTexture": {"index": 0}}"""), "", options: {textureCompression: .Bc7})
     var device: RecordingDevice
-    var renderer = expect Renderer.create(ref device)
+    var renderer = expect Renderer.create(ref device, {quality: .Reference})
     var before   = device.textures.count
     expect renderer.upload(color)
     Swag.require(device.textures[before].desc.format == .Bc3Srgb and device.textures[before].desc.levels == 5)
@@ -158,7 +158,7 @@ func ddsDocument(dds: [..] const u8, slot: string)->String
                  Slice.equals(kept.blocks.toSlice(), blocks.toSlice()))
 
     var device: RecordingDevice
-    var renderer = expect Renderer.create(ref device)
+    var renderer = expect Renderer.create(ref device, {quality: .Reference})
     var before   = device.textures.count
     expect renderer.upload(color)
     Swag.require(device.textures[before].desc.format == .Rgba8Srgb)

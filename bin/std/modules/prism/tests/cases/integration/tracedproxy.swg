@@ -36,8 +36,7 @@ func writeRoomDocument(files: *DocumentFiles)->String
 // of `counts` probes `spacing` apart updates every probe each frame, with the scene uploaded.
 func probeRenderer(gpu: Prism.IDevice, scene: *const Prism.Scene, directory: string, counts: [3] u32, spacing: f32, environment: f32 = 0, proxyError: f32 = 0.5)->Prism.Renderer
 {
-    var result = expect Prism.Renderer.create(gpu, {cook: {directory: directory, racyWindow: 0}})
-    result.settings.screenSpace.enabled  = false
+    var result = expect Prism.Renderer.create(gpu, {quality: .Reference, cook: {directory: directory, racyWindow: 0}})
     result.settings.toneMapper = .Clamp
     result.settings.environmentIntensity = environment
     result.setMeshLevelFade(0)
@@ -209,7 +208,7 @@ func meanGreen(image: Pixel.Image, size: u32)->f32
     // instances carrying its error when `offsets`, and returns the frame and that error.
     func groundFrame(gpu: Prism.IDevice, scene: *const Prism.Scene, world: *const Prism.RenderWorld, camera: Prism.OrbitCamera, target: Prism.TargetHandle, directory: string, proxyError: f32, offsets: bool)->{image: Pixel.Image, error: f32}
     {
-        var renderer = expect Prism.Renderer.create(gpu, {cook: {directory: directory, racyWindow: 0}})
+        var renderer = expect Prism.Renderer.create(gpu, {quality: .Reference, cook: {directory: directory, racyWindow: 0}})
         renderer.settings.toneMapper                = .Clamp
         renderer.settings.environmentIntensity      = 0.3
         renderer.settings.solarSky.enabled          = false

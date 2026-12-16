@@ -185,9 +185,8 @@ func drawMeshes(gpu: IDevice, target: TargetHandle, pipeline: PipelineHandle, co
 // cluster draws through the mesh stages when `meshShaders` is set.
 func clusterRenderer(gpu: IDevice, scene: *const Scene, directory: string, meshShaders: bool)->Renderer
 {
-    var result = expect Renderer.create(gpu, {cook: {directory: directory, racyWindow: 0}})
+    var result = expect Renderer.create(gpu, {quality: .Reference, cook: {directory: directory, racyWindow: 0}})
     result.settings.toneMapper          = .Clamp
-    result.settings.screenSpace.enabled = false
     result.settings.solarSky.enabled    = false
     result.settings.shadows.enabled     = false
     result.settings.meshShaders         = meshShaders
@@ -282,9 +281,8 @@ func clusterFrame(device: *VulkanDevice, renderer: *Renderer, world: *const Rend
 // `levelError`, drawn through the mesh stages when `meshShaders` is set.
 func cutRenderer(gpu: IDevice, scene: *const Scene, directory: string, meshShaders: bool, levelError: f32)->Renderer
 {
-    var result = expect Renderer.create(gpu, {cook: {directory: directory, racyWindow: 0}})
+    var result = expect Renderer.create(gpu, {quality: .Reference, cook: {directory: directory, racyWindow: 0}})
     result.settings.toneMapper          = .Clamp
-    result.settings.screenSpace.enabled = false
     result.settings.solarSky.enabled    = false
     result.settings.shadows.enabled     = false
     result.settings.gpuCulling          = true

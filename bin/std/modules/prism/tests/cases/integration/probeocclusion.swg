@@ -116,7 +116,7 @@ func corridorLinear(image: Pixel.Image, at: {x: s32, y: s32})->f32
     scene.nodes.add(Node{mesh: 0})
     scene.roots.add(0)
 
-    var renderer = expect Renderer.create(gpu)
+    var renderer = expect Renderer.create(gpu, {quality: .Reference})
     renderer.settings.globalIllumination.enabled   = true
     renderer.settings.globalIllumination.cascades  = 1
     renderer.settings.globalIllumination.rayBudget = 128
@@ -394,7 +394,7 @@ func unpackFilteredAmbient(packed: f32)->Vector4
         skyTexels[channel] = 0.5
     }
 
-    var renderer = expect Renderer.create(gpu)
+    var renderer = expect Renderer.create(gpu, {quality: .Reference})
     renderer.settings.samples          = 1
     renderer.settings.toneMapper       = .Clamp
     renderer.settings.solarSky.enabled = false
@@ -509,7 +509,7 @@ func unpackFilteredAmbient(packed: f32)->Vector4
         }
 
         world.extract(ref scene)
-        var renderer = expect Renderer.create(gpu)
+        var renderer = expect Renderer.create(gpu, {quality: .Reference})
         renderer.settings.samples    = 1
         renderer.settings.toneMapper = .Clamp
         renderer.settings.environmentIntensity = 0
@@ -617,7 +617,7 @@ func unpackFilteredAmbient(packed: f32)->Vector4
             scene.materials.add(floor)
         }
 
-        var renderer = try Renderer.create(gpu)
+        var renderer = try Renderer.create(gpu, {quality: .Reference})
         renderer.settings.toneMapper = .Clamp
         renderer.settings.environmentIntensity = 0
         with ref renderer.settings.globalIllumination
@@ -733,7 +733,7 @@ func unpackFilteredAmbient(packed: f32)->Vector4
             scene.meshes[0].primitives.add(corridorQuad({0, 2.1, 0}, {0, 0, 3.2}, {0.6, 0, 0}, material))
         }
 
-        var renderer = try Renderer.create(gpu)
+        var renderer = try Renderer.create(gpu, {quality: .Reference})
         renderer.settings.toneMapper = .Clamp
         renderer.settings.environmentIntensity = 0
         // Isolate probe transmission for the shell pair. The raster filter

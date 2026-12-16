@@ -33,7 +33,7 @@ using Core, Core.Math
     let original = world.instanceOf(0)
     var device: RecordingDevice
     let gpu: IDevice = ref device
-    var renderer = expect Renderer.create(gpu, {streamOnUpload: false, cook: {enabled: false}})
+    var renderer = expect Renderer.create(gpu, {quality: .Reference, streamOnUpload: false, cook: {enabled: false}})
     expect renderer.upload(ref scene)
     var cells = expect WorldStreaming.create(ref renderer, ref world)
     expect cells.setGridOrigin({}, 128)

@@ -8,8 +8,7 @@ using Core, Core.Math
 #test
 {
     var device: RecordingDevice
-    var renderer = expect Renderer.create(ref device)
-    renderer.settings.screenSpace.enabled = false
+    var renderer = expect Renderer.create(ref device, {quality: .Reference})
     renderer.settings.solarSky.enabled    = false
 
     let scene = expect Scene.load(testFixturePath("skin-eight-influences-animated.gltf"))
@@ -84,8 +83,7 @@ using Core, Core.Math
 {
     var device: RecordingDevice
     let gpu:    IDevice = ref device
-    var renderer        = expect Renderer.create(gpu)
-    renderer.settings.screenSpace.enabled = false
+    var renderer        = expect Renderer.create(gpu, {quality: .Reference})
     renderer.settings.solarSky.enabled    = false
     var staticScene = texturedSquare({})
     staticScene.materials[0].setTexture(.BaseColor, {})
@@ -193,8 +191,7 @@ using Core, Core.Math
 #test
 {
     var device: RecordingDevice
-    var renderer = expect Renderer.create(ref device)
-    renderer.settings.screenSpace.enabled = false
+    var renderer = expect Renderer.create(ref device, {quality: .Reference})
     renderer.settings.solarSky.enabled    = false
     let scene     = expect Scene.load(testFixturePath("skin-eight-influences.gltf"))
     let primitive = ref scene.meshes[0].primitives[0]
@@ -289,8 +286,7 @@ using Core, Core.Math
 #test
 {
     var device: RecordingDevice
-    var renderer = expect Renderer.create(ref device)
-    renderer.settings.screenSpace.enabled = false
+    var renderer = expect Renderer.create(ref device, {quality: .Reference})
     renderer.settings.solarSky.enabled    = false
     let scene = expect Scene.load(testFixturePath("skin-eight-influences-animated.gltf"))
     expect renderer.upload(ref scene)
@@ -368,8 +364,7 @@ using Core, Core.Math
 {
     var device: RecordingDevice
     device.featureSet.compute = false
-    var renderer = expect Renderer.create(ref device)
-    renderer.settings.screenSpace.enabled = false
+    var renderer = expect Renderer.create(ref device, {quality: .Reference})
     renderer.settings.solarSky.enabled    = false
     let scene = expect Scene.load(testFixturePath("skin-eight-influences-animated.gltf"))
     expect renderer.upload(ref scene)

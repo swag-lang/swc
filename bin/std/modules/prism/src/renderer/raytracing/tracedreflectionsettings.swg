@@ -15,14 +15,14 @@ using Core
 // They read the G-buffer of the screen-space lighting, so they run in frames that run it
 // ([[Prism.ScreenSpaceSettings.enabled]]) over a scene uploaded for tracing. Rays use hardware
 // queries when available and walk the scene's BVH in compute otherwise.
-// Off by default, like the other techniques: their history makes each frame
-// depend on the frames before it.
+// `High` and `UltraHigh` enable them: their history makes each frame depend on the frames
+// before it, so `Reference` does not.
 struct TracedReflectionSettings
 {
     public
     {
         #[AppliesOnLoad, Gui.Properties.Description("Applies when a scene is next loaded.")]
-        enabled:         bool          // Whether frames trace them, where the device can; off by default.
+        enabled:         bool          // Whether frames trace them, where the device can; set by `High` and `UltraHigh`.
         resolution:      ScreenSpaceResolution = .Half     // Resolution of the traced rays and of their resolve; the accumulation upsamples it.
         maxRoughness:    f32 = 1       // Roughest perceptual roughness that traces rays; rougher surfaces keep the fallback.
         screenRoughness: f32 = 0.4     // Roughest perceptual roughness whose reflections keep the screen-space hits.

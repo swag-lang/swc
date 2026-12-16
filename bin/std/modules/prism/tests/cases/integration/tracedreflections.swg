@@ -179,7 +179,7 @@ func glossyFloorCamera()->Prism.OrbitCamera
 // when `traced`, and returns the image of the last.
 func renderGlossyFloor(gpu: Prism.IDevice, scene: *Prism.Scene, traced: bool, frames: u32)->Pixel.Image
 {
-    var renderer = expect Prism.Renderer.create(gpu)
+    var renderer = expect Prism.Renderer.create(gpu, {quality: .Reference})
     renderer.settings.screenSpace.enabled       = true
     renderer.settings.tracedReflections.enabled = traced
     renderer.settings.environmentIntensity      = 0.1
@@ -352,7 +352,7 @@ func renderGlossyFloor(gpu: Prism.IDevice, scene: *Prism.Scene, traced: bool, fr
     var radiance: [2] f32
     for distance, index in [3_f32, 24_f32]
     {
-        var renderer = expect Renderer.create(gpu)
+        var renderer = expect Renderer.create(gpu, {quality: .Reference})
         renderer.settings.screenSpace.enabled             = true
         renderer.settings.screenSpace.reflections.enabled = false
         renderer.settings.tracedReflections.enabled       = true
@@ -414,7 +414,7 @@ func renderGlossyFloor(gpu: Prism.IDevice, scene: *Prism.Scene, traced: bool, fr
             deref texel = {1, 1, 1}
         }
 
-        var renderer = expect Renderer.create(gpu)
+        var renderer = expect Renderer.create(gpu, {quality: .Reference})
         renderer.settings.toneMapper = .Clamp
         renderer.settings.screenSpace.enabled             = mirror
         renderer.settings.screenSpace.reflections.enabled = false
@@ -462,7 +462,7 @@ func renderGlossyFloor(gpu: Prism.IDevice, scene: *Prism.Scene, traced: bool, fr
     var gpuMs: [2] f64
     for traced in 2
     {
-        var renderer = expect Prism.Renderer.create(gpu)
+        var renderer = expect Prism.Renderer.create(gpu, {quality: .Reference})
         renderer.settings.screenSpace.enabled       = true
         renderer.settings.tracedReflections.enabled = traced == 1
         expect renderer.upload(ref scene)

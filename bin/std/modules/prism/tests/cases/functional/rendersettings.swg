@@ -12,8 +12,97 @@
         Swag.require(settings.screenSpace.occlusion.enabled == (quality != .Low))
         Swag.require(settings.bloom.intensity == 0.025 and settings.autoExposure.enabled)
         Swag.require(settings.contactShadows.enabled == (quality != .Low))
-        Swag.require(not settings.volumetricFog.enabled)
+        Swag.require(settings.volumetricFog.enabled)
     }
+}
+
+// Every level enables each technique that a scene or a device can make free, and only the budgets
+// differ: nothing is left off for the sake of the cost of a feature that has nothing to draw.
+// The four things no level sets, and the traced reflections of the two top levels, are explicit.
+#test
+{
+    for quality in [RenderQuality.Low, .Medium, .High, .UltraHigh]
+    {
+        var settings: RenderSettings
+        settings.setQuality(quality)
+        let advanced = quality == .High or quality == .UltraHigh
+        Swag.require(settings.volumetricFog.enabled and settings.volumetricFog.density == 0, "fog is enabled, and the world supplies the medium")
+        Swag.require(settings.emissiveLights)
+        Swag.require(settings.gpuLightClusters and settings.gpuCulling)
+        Swag.require(settings.tracedReflections.enabled == advanced)
+        Swag.require((settings.tracedReflections.resolution == .Full) == (quality == .UltraHigh))
+        Swag.require(settings.screenSpace.antiAliasing.enabled == advanced)
+        Swag.require(not settings.resolution.dynamic, "no level follows the clock")
+        Swag.require(not settings.shadows.traced.enabled, "no level traces the sun shadow")
+        Swag.require(not settings.visibilityBuffer and not settings.softwareRaster and not settings.meshShaders)
+    }
+}
+
+// The reference level shows the direct light of the scene and the camera alone: nothing keeps a
+// history, nothing reads the clock, nothing takes a path the CPU does not.
+#test
+{
+    var settings: RenderSettings
+    settings.setQuality(.Reference)
+    requireReferenceSettings(settings)
+    Swag.require(settings.shadows.enabled and settings.contactShadows.enabled, "the direct light keeps its shadows")
+}
+
+// It holds whatever the level, and the other settings, were before it.
+#test
+{
+    for previous in [RenderQuality.Low, .Medium, .High, .UltraHigh, .Reference]
+    {
+        var settings: RenderSettings
+        settings.resolution.dynamic            = true
+        settings.shadows.traced.enabled        = true
+        settings.visibilityBuffer              = true
+        settings.softwareRaster                = true
+        settings.meshShaders                   = true
+        settings.screenSpace.diffuse.enabled   = true
+        settings.setQuality(previous)
+        settings.setQuality(.Reference)
+        requireReferenceSettings(settings)
+
+        var fresh: RenderSettings
+        fresh.setQuality(.Reference)
+        Swag.require(settings.samples == fresh.samples)
+        Swag.require(settings.resolution.maxPixels == fresh.resolution.maxPixels)
+        Swag.require(settings.shadows.localViews == fresh.shadows.localViews and settings.shadows.atlasSize == fresh.shadows.atlasSize)
+        Swag.require(settings.screenSpace.reflections.iterations == fresh.screenSpace.reflections.iterations)
+        Swag.require(settings.globalIllumination.rayBudget == fresh.globalIllumination.rayBudget)
+        Swag.require(settings.volumetricFog.slices == fresh.volumetricFog.slices)
+    }
+}
+
+// Reference leaves the exposure and the background to the caller, as every level does, and the
+// lighting choices of the scene: the sky, the headlight, the tone mapper.
+#test
+{
+    var settings: RenderSettings
+    settings.exposure.scale     = 3
+    settings.headlight          = 2
+    settings.solarSky.hour      = 9
+    settings.toneMapper         = .Agx
+    settings.background         = .Environment
+    settings.setQuality(.Reference)
+    Swag.require(settings.exposure.scale == 3 and settings.headlight == 2 and settings.solarSky.hour == 9)
+    Swag.require(settings.toneMapper == .Agx and settings.background == .Environment)
+}
+
+// The fog costs a frame only where there is a medium to integrate: a density above zero, or a fog
+// volume of the world.
+#test
+{
+    var fog: VolumetricFogSettings
+    Swag.require(not fog.hasMedium(0) and not fog.hasMedium(3), "a disabled fog has no medium")
+    fog.enabled = true
+    Swag.require(not fog.hasMedium(0), "an enabled fog with no density and no volume has none")
+    Swag.require(fog.hasMedium(1))
+    fog.density = 0.02
+    Swag.require(fog.hasMedium(0) and fog.hasMedium(2))
+    fog.enabled = false
+    Swag.require(not fog.hasMedium(2))
 }
 
 // Every transition has the same budgets as a fresh preset, including the values
@@ -25,7 +114,8 @@
     let fogTiles  = [16_u32, 16, 16, 8]
     let fogSlices = [32_u32, 48, 64, 128]
     let fogLights = [0_u32, 4, 8, 16]
-    for previous in presets
+    let previousLevels = [RenderQuality.Low, .Medium, .High, .UltraHigh, .Reference]
+    for previous in previousLevels
     {
         for quality, index in presets
         {
@@ -35,7 +125,7 @@
             settings.setQuality(quality)
             let screen  = settings.screenSpace
             let samples = 1_u32 << cast(u32, index)
-            Swag.require(settings.resolution.dynamic)
+            Swag.require(settings.resolution.dynamic == (previous != .Reference), "only Reference turns dynamic resolution off")
             Swag.require(settings.resolution.maxPixels == widths[index] * widths[index] / 16 * 9)
             Swag.require(settings.samples == samples and screen.diffuse.samples == samples)
             Swag.require(settings.globalIllumination.rayBudget == 16384 * samples)
@@ -46,7 +136,7 @@
             Swag.require((settings.contactShadows.resolution == .Full) == (quality == .UltraHigh))
             Swag.require(settings.shadows.enabled == (quality != .Low))
             Swag.require(settings.shadows.softShadows == (index >= 2))
-            Swag.require(not settings.volumetricFog.enabled)
+            Swag.require(settings.volumetricFog.enabled)
             Swag.require(settings.volumetricFog.tileSize == fogTiles[index])
             Swag.require(settings.volumetricFog.slices == fogSlices[index])
             Swag.require(settings.volumetricFog.localLights == fogLights[index])
@@ -64,7 +154,7 @@
     {
         var device: RecordingDevice
         let gpu:    IDevice = ref device
-        var renderer        = expect Renderer.create(gpu)
+        var renderer        = expect Renderer.create(gpu, {quality: .Reference})
         renderer.settings.setQuality(quality)
         renderScreenSpace(ref device, ref renderer, 2, 64, 48)
         let advanced = quality == .High or quality == .UltraHigh
@@ -82,4 +172,84 @@
         Swag.require(livePasses(ref renderer, "temporal upscale") == 1)
         Swag.require(livePasses(ref renderer, "sharpen") == 1)
     }
+}
+
+// A level's fog is enabled yet absent from the frame until the world holds a medium: a density in
+// the settings, or a fog volume.
+#test
+{
+    for quality in [RenderQuality.Low, .Medium, .High, .UltraHigh]
+    {
+        var device: RecordingDevice
+        let gpu:    IDevice = ref device
+        var renderer        = expect Renderer.create(gpu, {quality: quality})
+        Swag.require(renderer.settings.volumetricFog.enabled)
+        renderScreenSpace(ref device, ref renderer, 1, 64, 48)
+        Swag.require(livePasses(ref renderer, "volumetric fog column depth") == 0, "no medium, no fog")
+        Swag.require(livePasses(ref renderer, "volumetric fog composite") == 0)
+
+        renderer.settings.volumetricFog.density = 0.02
+        renderScreenSpace(ref device, ref renderer, 1, 64, 48)
+        Swag.require(livePasses(ref renderer, "volumetric fog column depth") == 1, "a density is a medium")
+        Swag.require(livePasses(ref renderer, "volumetric fog composite") == 1)
+    }
+}
+
+// A fog volume of the world is a medium too, and the same enabled settings draw it.
+#test
+{
+    var device: RecordingDevice
+    let gpu:    IDevice = ref device
+    var renderer        = expect Renderer.create(gpu, {quality: .Medium})
+    let scene           = screenCube()
+    expect renderer.upload(ref scene)
+    var world: RenderWorld
+    world.extract(ref scene)
+    var camera: OrbitCamera
+    camera.fit(scene.bounds())
+    let target = expect gpu.createTarget({width: 64, height: 48})
+    defer gpu.destroyTarget(target)
+
+    expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
+    Swag.require(livePasses(ref renderer, "volumetric fog column depth") == 0)
+
+    discard world.addFogVolume(FogVolume{density: 0.2}, Matrix4x4.createIdentity())
+    expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
+    Swag.require(livePasses(ref renderer, "volumetric fog column depth") == 1)
+}
+
+// A renderer starts at `High`; a renderer made for comparing frames, and a thumbnail one, start at
+// `Reference`.
+#test
+{
+    var device: RecordingDevice
+    let gpu:    IDevice = ref device
+    var standard        = expect Renderer.create(gpu)
+    var expected: RenderSettings
+    expected.setQuality(.High)
+    Swag.require(standard.settings.globalIllumination.enabled == expected.globalIllumination.enabled)
+    Swag.require(standard.settings.tracedReflections.enabled and standard.settings.volumetricFog.enabled)
+    Swag.require(standard.settings.samples == expected.samples and standard.settings.bloom.intensity == expected.bloom.intensity)
+
+    var reference = expect Renderer.create(gpu, {quality: .Reference})
+    requireReferenceSettings(reference.settings)
+
+    var thumbnail = expect Renderer.create(gpu, {mode: .Thumbnail})
+    requireReferenceSettings(thumbnail.settings)
+    Swag.require(thumbnail.settings.samples == 1 and thumbnail.settings.headlight == 1)
+}
+
+// Stops the test where `settings` keep a history, read the clock or take a GPU-only path, which
+// a reference frame does not.
+func requireReferenceSettings(settings: RenderSettings)
+{
+    Swag.require(not settings.screenSpace.enabled and not settings.screenSpace.diffuse.enabled)
+    Swag.require(not settings.screenSpace.antiAliasing.enabled)
+    Swag.require(not settings.globalIllumination.enabled)
+    Swag.require(not settings.tracedReflections.enabled and not settings.shadows.traced.enabled)
+    Swag.require(not settings.autoExposure.enabled and settings.bloom.intensity == 0)
+    Swag.require(not settings.resolution.dynamic and settings.resolution.sharpness == 0)
+    Swag.require(not settings.volumetricFog.enabled and not settings.emissiveLights)
+    Swag.require(not settings.gpuLightClusters and not settings.gpuCulling)
+    Swag.require(not settings.visibilityBuffer and not settings.softwareRaster and not settings.meshShaders)
 }

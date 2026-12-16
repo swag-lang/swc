@@ -10,7 +10,7 @@ using Core, Core.Math
     let device = openTestDevice()
     defer closeTestDevice(device)
     let gpu: IDevice = device
-    var renderer     = expect Renderer.create(gpu)
+    var renderer     = expect Renderer.create(gpu, {quality: .Reference})
     renderer.settings.neutralLighting     = true
     renderer.settings.resolution.maxScale = 0.5
     renderer.settings.shadows.enabled     = false

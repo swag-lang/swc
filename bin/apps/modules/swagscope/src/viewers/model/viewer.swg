@@ -459,6 +459,7 @@ private func qualityLabel(quality: Prism.RenderQuality)->string
     case .Medium:    return strings.ui_QualityMedium
     case .High:      return strings.ui_QualityHigh
     case .UltraHigh: return strings.ui_QualityUltraHigh
+    case .Reference: return strings.ui_QualityReference
     }
 }
 

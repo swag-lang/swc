@@ -19,7 +19,7 @@ struct Variant
 // single-sampled where the variant's occlusion needs it.
 func clusterOcclusionRenderer(gpu: IDevice, scene: *const Scene, directory: string, occlusion: bool, variant: Variant)->Renderer
 {
-    var result = expect Renderer.create(gpu, {cook: {directory: directory, racyWindow: 0}})
+    var result = expect Renderer.create(gpu, {quality: .Reference, cook: {directory: directory, racyWindow: 0}})
     result.settings.toneMapper          = .Clamp
     result.settings.screenSpace.enabled = variant.screenSpace
     result.settings.solarSky.enabled    = false

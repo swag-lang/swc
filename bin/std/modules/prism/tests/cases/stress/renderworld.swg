@@ -41,7 +41,7 @@ func instanceGrid()->Scene
     var scene           = instanceGrid()
     var device: RecordingDevice
     let gpu:    IDevice = ref device
-    var renderer        = expect Renderer.create(gpu, {cook: {enabled: false}})
+    var renderer        = expect Renderer.create(gpu, {quality: .Reference, cook: {enabled: false}})
     expect renderer.upload(ref scene)
 
     // The fastest of a few extractions, on a shared machine.

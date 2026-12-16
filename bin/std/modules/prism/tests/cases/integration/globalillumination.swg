@@ -90,8 +90,7 @@ func giCamera(target: Vector3 = {}, distance: f32 = 5)->OrbitCamera
 // `spacing` apart updates every probe each frame.
 func giRenderer(gpu: IDevice, counts: [3] u32, spacing: f32)->Renderer fail
 {
-    var result = try Renderer.create(gpu)
-    result.settings.screenSpace.enabled  = false
+    var result = try Renderer.create(gpu, {quality: .Reference})
     result.settings.toneMapper           = .Clamp
     result.settings.environmentIntensity = 0
     result.settings.solarSky.enabled     = false

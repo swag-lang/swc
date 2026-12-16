@@ -137,8 +137,7 @@ func edgePosition(row: Array!{f32})->f32
 // environment of radiance `sky`, so that what the slab reflects stays flat across the image.
 func refractionRenderer(gpu: Prism.IDevice, exposure: f32 = 0.5, sky: f32 = 0.25)->Prism.Renderer fail
 {
-    var result = try Prism.Renderer.create(gpu)
-    result.settings.screenSpace.enabled = false
+    var result = try Prism.Renderer.create(gpu, {quality: .Reference})
     result.settings.solarSky.enabled    = false
     result.settings.toneMapper          = .Clamp
     result.settings.exposure            = {exposure}

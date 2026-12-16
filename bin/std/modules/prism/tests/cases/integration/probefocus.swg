@@ -33,9 +33,8 @@ using Core, Core.Math
     var world: RenderWorld
     world.extract(ref scene)
 
-    var renderer = expect Renderer.create(gpu)
+    var renderer = expect Renderer.create(gpu, {quality: .Reference})
     renderer.settings.emissiveLights = false
-    renderer.settings.screenSpace.enabled = false
     renderer.settings.tracedReflections.enabled = false
     with ref renderer.settings.globalIllumination
     {

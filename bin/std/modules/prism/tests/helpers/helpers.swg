@@ -27,7 +27,7 @@ func testSourceRoot(loc: Swag.SourceCodeLocation = #callerlocation)->String
 // bake, so that what a test counts after its creation comes from the frames and the scene alone.
 func studioRenderer(device: Prism.IDevice)->Prism.Renderer
 {
-    var result = expect Prism.Renderer.create(device)
+    var result = expect Prism.Renderer.create(device, {quality: .Reference})
     expect result.setEnvironment(Prism.Environment.studioImage(), Prism.Renderer.StudioOptions)
     return result
 }

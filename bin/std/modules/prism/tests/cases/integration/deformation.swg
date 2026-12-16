@@ -32,8 +32,7 @@ func offsetCube()->Prism.Scene
 // Renders `scene` from a fixed camera looking at the offset cube.
 func renderFixed(gpu: Prism.IDevice, scene: *const Prism.Scene)->Pixel.Image fail
 {
-    var renderer = try Prism.Renderer.create(gpu)
-    renderer.settings.screenSpace.enabled = false
+    var renderer = try Prism.Renderer.create(gpu, {quality: .Reference})
     try renderer.upload(scene)
     var world: Prism.RenderWorld
     world.extract(scene)
@@ -171,8 +170,7 @@ func compare(a, b: Pixel.Image)->{difference: s32, covered: u32}
 
     let scene    = expect Prism.Scene.load(testFixturePath("skin-eight-influences-animated.gltf"))
     let rig      = Prism.AnimationRig.create(ref scene)
-    var renderer = expect Prism.Renderer.create(gpu)
-    renderer.settings.screenSpace.enabled = false
+    var renderer = expect Prism.Renderer.create(gpu, {quality: .Reference})
     expect renderer.upload(ref scene)
     var world: Prism.RenderWorld
     world.extract(ref scene)
@@ -250,8 +248,7 @@ func expectedPalettes(renderer: *const Prism.Renderer, world: *const Prism.Rende
 
     let scene    = expect Prism.Scene.load(testFixturePath("skin-eight-influences-animated.gltf"))
     let rig      = Prism.AnimationRig.create(ref scene)
-    var renderer = expect Prism.Renderer.create(gpu)
-    renderer.settings.screenSpace.enabled = false
+    var renderer = expect Prism.Renderer.create(gpu, {quality: .Reference})
     expect renderer.upload(ref scene)
     Swag.require(renderer.deformation.palettePipeline.isValid())
 
@@ -338,7 +335,7 @@ func expectedPalettes(renderer: *const Prism.Renderer, world: *const Prism.Rende
 
     let scene    = expect Prism.Scene.load(testFixturePath("skin-eight-influences-animated.gltf"))
     let rig      = Prism.AnimationRig.create(ref scene)
-    var renderer = expect Prism.Renderer.create(gpu)
+    var renderer = expect Prism.Renderer.create(gpu, {quality: .Reference})
     renderer.settings.neutralLighting = true
     renderer.settings.shadows.enabled = false
     expect renderer.upload(ref scene)

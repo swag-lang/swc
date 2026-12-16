@@ -46,8 +46,7 @@ func twoCubes()->Prism.Scene
 func renderOnce(device: *RecordingDevice, scene: *const Prism.Scene, background: Vector4)
 {
     let gpu: Prism.IDevice = device
-    var renderer = expect Prism.Renderer.create(gpu)
-    renderer.settings.screenSpace.enabled = false
+    var renderer = expect Prism.Renderer.create(gpu, {quality: .Reference})
     expect renderer.upload(scene)
     var world: Prism.RenderWorld
     world.extract(scene)

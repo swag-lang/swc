@@ -344,8 +344,7 @@ func randomLights(noise: *TestNoise, count: u32, compact: bool)->RenderWorld
     var images: [2, 2] Pixel.Image
     for onGpu in 2
     {
-        var renderer = expect Renderer.create(gpu)
-        renderer.settings.screenSpace.enabled  = false
+        var renderer = expect Renderer.create(gpu, {quality: .Reference})
         renderer.settings.solarSky.enabled     = false
         renderer.settings.environmentIntensity = 0
         renderer.settings.gpuLightClusters     = onGpu == 1

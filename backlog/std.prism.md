@@ -1748,12 +1748,10 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   the device has compute, storage textures, storage buffers, sampled depth and two color images; the
   frame graph is unchanged elsewhere.
 - Decision: the screen-space passes are on by default (`ScreenSpaceSettings.enabled`, occlusion and
-  reflections; diffuse light stays opt-in), decided 2026-12-12 once every test that compares frames
-  or exact pass lists sets the setting itself (56 renderer creations in the functional, integration
-  and stress suites, and the View tests through `frameEqualitySettings`), and the functional (252)
-  and Vulkan integration (76) suites passed with the default on. A program or test that compares
-  frames turns them off: the histories make each frame depend on the ones before it. The render
-  benchmark sets the setting from its options, so its direct and GI baselines are unchanged.
+  reflections), and every level of `setQuality` enables the diffuse light too. A program or test
+  that compares frames asks for `RenderQuality.Reference` (`RendererOptions.quality`, or
+  `RenderSettings.setQuality`): the histories make each frame depend on the ones before it. The
+  render benchmark starts from `Reference`, so its direct and GI baselines are unchanged.
 - Decision: temporal anti-aliasing (`ScreenSpaceSettings.antiAliasing`, `AntiAliasingSettings`, off
   by default) resolves the Halton jitter of the projection, which it turns on: a compute pass
   (`shaders/taa.comp`) after the transparent pass and the lit scene copy, before post-processing,
@@ -1884,8 +1882,8 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   With master's anti-aliasing the resolved bars keep 0.378 still and 0.376 moving (99 %): reading
   the current frame at the unjittered position costs a little of the still contrast and makes the
   motion cost nothing, so the decision stands.
-- Decision: anti-aliasing stays off by default, and four samples per pixel stay the default
-  (2026-12-12), judged on the `sponza` fixture with probes and screen (`gi-run --frames 120`, `-gi`
+- Decision: temporal anti-aliasing belongs to `High` and `UltraHigh` only, and `Reference` keeps four
+  samples per pixel without it (2026-12-12), judged on the `sponza` fixture with probes and screen (`gi-run --frames 120`, `-gi`
   and `-screen-space`, 640x360 against the cached 256-sample reference, lavapipe, a machine at a
   load of 12 to 16), four samples against one sample with anti-aliasing (`prismbench -samples 1
   -anti-aliasing true`):
@@ -2375,11 +2373,10 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   | afternoon | arcade | 0.027 to 0.026 | 0.831 to 0.837 | 0.53 to 0.48 | 0.615 to 0.558 | 0.96 to 0.88 | 1187 to 1015 |
   | lamp | atrium | 0.060 to 0.059 | 0.866 to 0.869 | 0.14 to 0.14 | 0.433 to 0.415 | 0.84 to 0.90 | 1381 to 1465 |
 
-- Decision: traced reflections stay off by default for now, and turn on by default together with
-  the probe volume where ray queries exist. The numbers allow it: no scored view is worse, and the
-  three passes cost a quarter of what they did. But the hits' further bounces are the probes',
-  which are off by default too, and the setting makes every upload build the traced scene; on its
-  own, without the probes, the traced lobes would fall back to the environment and are not judged.
+- Decision: traced reflections turn on with the probe volume, at `High` and `UltraHigh` through
+  `RenderSettings.setQuality`, where the device can trace. The numbers allow it: no scored view is
+  worse, and the three passes cost a quarter of what they did. The hits' further bounces are the
+  probes', which every level enables, so the upload already builds the traced scene.
 - Decision: the probes a frame updates are scheduled on the GPU. A schedule pass of one workgroup
   (`lighting/shaders/probeschedule.comp`, before the trace) lists them in a buffer by three sweeps
   over every probe in turn, within the ray budget: the fresh probes (entered the volume, or woke up
@@ -4432,7 +4429,7 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   frames took 810-1273 ms against 850-1592 ms with the map, on a machine loaded by another job;
   `prismbench -direct-screen-shadows true` reproduces the scores. With fog, one cascade costs
   56-89 ms against 130-205 ms for four, and changes the fogged image by FLIP 0.0020 (floor) and
-  0.0002 (arcade). The traced shadow stays off by default all the same: turned on, the Sponza
+  0.0002 (arcade). The traced shadow stays in no quality level all the same: turned on, the Sponza
   Vulkan regression's first frame after travelling through the atrium differs from the settled
   view by 0.0170 in mean display luminance against 0.0160 with the shadow map (limit 0.016), as
   its single ray per pixel restarts on the uncovered surfaces. These are CPU timings: a GPU with
@@ -5293,3 +5290,24 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   lighting in its place. Check coplanar sheets sharing a transform.
 - Done when: both covers glow with their transmitted tint while the floor keeps
   its color, the opaque boxes stay black and the room stays dark with lights off.
+
+### std.prism.082 — Finish the quality levels: techniques that no level enables yet
+
+- Evidence: every level of `RenderSettings.setQuality` enables what a scene or a device can make
+  free (fog only where a medium exists, emissive lighting only where a surface emits, the GPU
+  culling and light clusters only on a device with compute), `High` and `UltraHigh` add temporal
+  anti-aliasing and traced reflections, and `RenderQuality.Reference` turns every history, clock
+  and GPU-only path off for tests and captures. Five things still belong to no level. The traced
+  sun shadow (std.prism.038) restarts its single ray per pixel on uncovered surfaces, 0.0170
+  against the 0.016 limit of the Sponza regression. Dynamic resolution follows the clock, so a
+  level that enabled it would make frames depend on the machine. `visibilityBuffer`,
+  `softwareRaster` and `meshShaders` have lavapipe timings only. Two costs of an enabled fog
+  without a medium remain: the fog pipelines are prepared when the setting is enabled
+  (`ScreenSpaceLighting.prepareEffects`), and `fogShadows` plans a single shadow cascade for it
+  when the traced sun shadow is on, because neither reads the world's fog volumes. The G-buffer is
+  drawn for fog when the screen-space passes are off, for the same reason.
+- Next: make `prepareEffects` and the fog shadow planning wait for the first frame that holds a
+  medium, then measure the traced sun shadow and the three experimental modes on a GPU with
+  hardware ray queries and mesh shaders, and give each the level where it wins.
+- Done when: every technique is enabled by the levels where it wins on a GPU, or removed.
+- Related: std.prism.012, std.prism.023, std.prism.028, std.prism.038

@@ -63,7 +63,7 @@ func renderTracedCube(device: *RecordingDevice, renderer: *Renderer, frames: u32
 {
     var device: RecordingDevice
     let gpu:    IDevice = ref device
-    var renderer        = expect Renderer.create(gpu)
+    var renderer        = expect Renderer.create(gpu, {quality: .Reference})
     renderer.settings.screenSpace.enabled       = true
     renderer.settings.tracedReflections.enabled = true
     renderTracedCube(ref device, ref renderer, 1)
@@ -116,7 +116,7 @@ func renderTracedCube(device: *RecordingDevice, renderer: *Renderer, frames: u32
 {
     var device: RecordingDevice
     let gpu:    IDevice = ref device
-    var renderer        = expect Renderer.create(gpu)
+    var renderer        = expect Renderer.create(gpu, {quality: .Reference})
     renderer.settings.screenSpace.enabled       = true
     renderer.settings.tracedReflections.enabled = true
     renderTracedCube(ref device, ref renderer, 1)
@@ -152,7 +152,7 @@ func renderTracedCube(device: *RecordingDevice, renderer: *Renderer, frames: u32
 {
     var device: RecordingDevice
     let gpu:    IDevice = ref device
-    var renderer        = expect Renderer.create(gpu)
+    var renderer        = expect Renderer.create(gpu, {quality: .Reference})
     renderer.settings.screenSpace.enabled        = true
     renderer.settings.tracedReflections.enabled  = true
     renderer.settings.globalIllumination.enabled = true
@@ -193,8 +193,7 @@ func renderTracedCube(device: *RecordingDevice, renderer: *Renderer, frames: u32
     var device: RecordingDevice
     device.featureSet.rayQuery = false
     let gpu: IDevice = ref device
-    var renderer     = expect Renderer.create(gpu)
-    renderer.settings.screenSpace.enabled        = false
+    var renderer     = expect Renderer.create(gpu, {quality: .Reference})
     renderer.settings.globalIllumination.enabled = true
     renderer.settings.globalIllumination.useRadianceCache = true
     renderTracedCube(ref device, ref renderer, 1)
@@ -214,7 +213,7 @@ func renderTracedCube(device: *RecordingDevice, renderer: *Renderer, frames: u32
     {
         var device: RecordingDevice
         let gpu:    IDevice = ref device
-        var renderer        = expect Renderer.create(gpu)
+        var renderer        = expect Renderer.create(gpu, {quality: .Reference})
         renderer.settings.screenSpace.enabled          = true
         renderer.settings.tracedReflections.enabled    = true
         renderer.settings.tracedReflections.resolution = variant == 1 ? .Full : .Half
@@ -252,7 +251,7 @@ func renderTracedCube(device: *RecordingDevice, renderer: *Renderer, frames: u32
     var device: RecordingDevice
     device.featureSet.rayQuery = false
     let gpu: IDevice = ref device
-    var renderer     = expect Renderer.create(gpu)
+    var renderer     = expect Renderer.create(gpu, {quality: .Reference})
     renderer.settings.screenSpace.enabled       = true
     renderer.settings.tracedReflections.enabled = true
     renderTracedCube(ref device, ref renderer, 1)
@@ -282,7 +281,7 @@ func renderTracedCube(device: *RecordingDevice, renderer: *Renderer, frames: u32
         }
 
         let gpu: IDevice = ref device
-        var renderer     = expect Renderer.create(gpu)
+        var renderer     = expect Renderer.create(gpu, {quality: .Reference})
         renderer.settings.screenSpace.enabled       = variant != 1
         renderer.settings.tracedReflections.enabled = variant != 0
         renderTracedCube(ref device, ref renderer, 2)

@@ -36,9 +36,8 @@ func profiledCube()->Prism.Scene
     Swag.require(gpu.features().timestamps)
 
     let scene    = profiledCube()
-    var renderer = expect Prism.Renderer.create(gpu)
+    var renderer = expect Prism.Renderer.create(gpu, {quality: .Reference})
     renderer.profiler().setPipelineStatistics(true)
-    renderer.settings.screenSpace.enabled = false
     expect renderer.upload(ref scene)
     var world: Prism.RenderWorld
     world.extract(ref scene)

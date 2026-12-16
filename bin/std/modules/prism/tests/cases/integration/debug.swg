@@ -14,8 +14,7 @@ const DebugSize = 64_u32
     let device = openTestDevice()
     defer closeTestDevice(device)
     let gpu: IDevice = device
-    var renderer     = expect Renderer.create(gpu)
-    renderer.settings.screenSpace.enabled = false
+    var renderer     = expect Renderer.create(gpu, {quality: .Reference})
     renderer.settings.toneMapper = .Clamp
     var scene = outOfView()
     expect renderer.upload(ref scene)
@@ -155,7 +154,7 @@ func gridOcclusionScene()->Scene
     let gpu: IDevice = device
 
     var scene    = gridOcclusionScene()
-    var renderer = expect Renderer.create(gpu)
+    var renderer = expect Renderer.create(gpu, {quality: .Reference})
     renderer.settings.toneMapper = .Clamp
     expect renderer.upload(ref scene)
     var world: RenderWorld
@@ -252,8 +251,7 @@ func gridOcclusionScene()->Scene
     defer closeTestDevice(device)
     let gpu: IDevice = device
     var scene        = outOfView()
-    var renderer     = expect Renderer.create(gpu)
-    renderer.settings.screenSpace.enabled = false
+    var renderer     = expect Renderer.create(gpu, {quality: .Reference})
     renderer.settings.toneMapper = .Clamp
     expect renderer.upload(ref scene)
     var world: RenderWorld
@@ -305,8 +303,7 @@ func gridOcclusionScene()->Scene
     let gpu: IDevice = device
 
     var scene    = outOfView()
-    var renderer = expect Renderer.create(gpu)
-    renderer.settings.screenSpace.enabled = false
+    var renderer = expect Renderer.create(gpu, {quality: .Reference})
     renderer.settings.toneMapper = .Clamp
     expect renderer.upload(ref scene)
     var world: RenderWorld
@@ -367,8 +364,7 @@ func gridOcclusionScene()->Scene
     let gpu: IDevice = device
 
     var scene    = outOfView()
-    var renderer = expect Renderer.create(gpu)
-    renderer.settings.screenSpace.enabled = false
+    var renderer = expect Renderer.create(gpu, {quality: .Reference})
     renderer.settings.toneMapper = .Clamp
     expect renderer.upload(ref scene)
     var world: RenderWorld
@@ -420,8 +416,7 @@ func gridOcclusionScene()->Scene
     let gpu: IDevice = device
 
     var scene    = outOfView()
-    var renderer = expect Renderer.create(gpu)
-    renderer.settings.screenSpace.enabled = false
+    var renderer = expect Renderer.create(gpu, {quality: .Reference})
     renderer.settings.toneMapper = .Clamp
     expect renderer.upload(ref scene)
     var world: RenderWorld
@@ -490,8 +485,7 @@ func gridOcclusionScene()->Scene
     let gpu: IDevice = device
 
     var scene    = outOfView()
-    var renderer = expect Renderer.create(gpu)
-    renderer.settings.screenSpace.enabled = false
+    var renderer = expect Renderer.create(gpu, {quality: .Reference})
     renderer.settings.toneMapper = .Clamp
     expect renderer.upload(ref scene)
     var world: RenderWorld
@@ -558,8 +552,7 @@ func gridOcclusionScene()->Scene
     let gpu: IDevice = device
 
     var scene    = outOfView()
-    var renderer = expect Renderer.create(gpu)
-    renderer.settings.screenSpace.enabled = false
+    var renderer = expect Renderer.create(gpu, {quality: .Reference})
     renderer.settings.toneMapper = .Clamp
     expect renderer.upload(ref scene)
     var world: RenderWorld

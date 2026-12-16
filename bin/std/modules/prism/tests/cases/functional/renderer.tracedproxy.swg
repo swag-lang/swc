@@ -101,7 +101,7 @@ func sphereStreams(levels: u32)->{streams: GeometryStreams, indices: Array!{u32}
     var scene           = expect Scene.load(path.toString(), {deferMeshBuffers: true})
     var device: RecordingDevice
     let gpu:    IDevice = ref device
-    var renderer        = expect Renderer.create(ref device)
+    var renderer        = expect Renderer.create(ref device, {quality: .Reference})
     renderer.settings.globalIllumination.enabled = true
     expect renderer.upload(ref scene)
     let traced = ref renderer.rayScene
@@ -221,7 +221,7 @@ func sphereStreams(levels: u32)->{streams: GeometryStreams, indices: Array!{u32}
     let scene           = expect Scene.load(path.toString(), {deferMeshBuffers: true})
     var device: RecordingDevice
     let gpu:    IDevice = ref device
-    var renderer        = expect Renderer.create(gpu, {streamOnUpload: false})
+    var renderer        = expect Renderer.create(gpu, {quality: .Reference, streamOnUpload: false})
     renderer.settings.emissiveLights = true
     expect renderer.upload(ref scene)
     let traced   = ref renderer.rayScene
@@ -282,8 +282,7 @@ func sphereStreams(levels: u32)->{streams: GeometryStreams, indices: Array!{u32}
     camera.sceneRadius = 2000
 
     const Spacing = 0.2_f32
-    var renderer = expect Renderer.create(ref device, {cook: {directory: directory, racyWindow: 0}})
-    renderer.settings.screenSpace.enabled             = false
+    var renderer = expect Renderer.create(ref device, {quality: .Reference, cook: {directory: directory, racyWindow: 0}})
     renderer.settings.globalIllumination.enabled      = true
     renderer.settings.globalIllumination.probeSpacing = Spacing
     renderer.setMeshLevelFade(0)
@@ -332,8 +331,7 @@ func sphereStreams(levels: u32)->{streams: GeometryStreams, indices: Array!{u32}
                  "the traced scene followed the camera")
 
     // No traced scene: no proxy, no fixed cost beyond the coarsest levels.
-    var plain = expect Renderer.create(ref device, {cook: {directory: directory, racyWindow: 0}})
-    plain.settings.screenSpace.enabled = false
+    var plain = expect Renderer.create(ref device, {quality: .Reference, cook: {directory: directory, racyWindow: 0}})
     expect plain.upload(ref scene)
     drawMeshesUntil(ref plain, ref world, camera, target, func(renderer: *Renderer)->bool => renderer.meshStreamingStats().resident == 2)
     Swag.require(not plain.rayScene.uploaded and

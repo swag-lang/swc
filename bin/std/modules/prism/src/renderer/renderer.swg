@@ -245,12 +245,12 @@ impl Renderer
                               viewState: RenderViewState.create()}
         owned = true
         result.lighting = device.features().storageBuffers
+        result.settings.setQuality(thumbnail ? RenderQuality.Reference : options.quality)
         if thumbnail
         {
             result.settings.samples             = 1
             result.settings.solarSky.enabled    = false
             result.settings.shadows.enabled     = false
-            result.settings.screenSpace.enabled = false
             result.settings.headlight           = 1
         }
 

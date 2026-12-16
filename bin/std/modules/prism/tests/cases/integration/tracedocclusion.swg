@@ -60,7 +60,7 @@ func occlusionAt(image: Pixel.Image, camera: Prism.OrbitCamera, point: Vector3, 
     addBoxNode(ref scene, {-6, Height, -6}, {6, Height + 0.1, 0})
 
     // The occlusion traces the scene in frames that trace it for the reflections.
-    var renderer = expect Prism.Renderer.create(gpu)
+    var renderer = expect Prism.Renderer.create(gpu, {quality: .Reference})
     renderer.settings.screenSpace.enabled             = true
     renderer.settings.screenSpace.occlusion.traced    = true
     renderer.settings.screenSpace.occlusion.resolution = .Full

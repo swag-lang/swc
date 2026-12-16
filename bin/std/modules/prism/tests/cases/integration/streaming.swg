@@ -65,7 +65,7 @@ func requireSameFrame(a, b: Pixel.Image)
     let path = writeLevelsFile()
     defer catch File.delete(path.toString())
 
-    var renderer = expect Prism.Renderer.create(gpu)
+    var renderer = expect Prism.Renderer.create(gpu, {quality: .Reference})
     renderer.settings.toneMapper = .Clamp
     renderer.setImageUploadBudget(1)
     let target = expect gpu.createTarget({width: 64, height: 64})
@@ -115,7 +115,7 @@ func requireSameFrame(a, b: Pixel.Image)
     let path = writeLevelsFile()
     defer catch File.delete(path.toString())
 
-    var renderer = expect Prism.Renderer.create(gpu)
+    var renderer = expect Prism.Renderer.create(gpu, {quality: .Reference})
     renderer.settings.toneMapper = .Clamp
     renderer.setImageUploadBudget(1)
     let target = expect gpu.createTarget({width: 64, height: 64})
@@ -185,7 +185,7 @@ func requireLevels(gpu: Prism.IDevice, renderer: *Prism.Renderer, image, first, 
         catch File.delete(second.toString())
     }
 
-    var renderer = expect Prism.Renderer.create(gpu)
+    var renderer = expect Prism.Renderer.create(gpu, {quality: .Reference})
     renderer.settings.toneMapper = .Clamp
     let budget = 2 * 87_380_u64 + 262_144 + 4096
     renderer.setImageMemoryBudget(budget)
@@ -277,7 +277,7 @@ func streamedSquare(path: string)->Prism.Scene
     var packKey:  Cook.Key
     scope
     {
-        var renderer = expect Prism.Renderer.create(gpu, {cook: {directory: directory, racyWindow: 0}})
+        var renderer = expect Prism.Renderer.create(gpu, {quality: .Reference, cook: {directory: directory, racyWindow: 0}})
         var scene    = streamedSquare(path)
         expect renderer.upload(ref scene)
         cold     = drawUntil(gpu, ref renderer, ref scene, target, func(stats: Prism.ImageStreamingStats)->bool => stats.complete == 1)
@@ -300,7 +300,7 @@ func streamedSquare(path: string)->Prism.Scene
     // The second renderer streams the pack: the tail (levels 2 to 8), then levels 1 and 0.
     scope
     {
-        var renderer = expect Prism.Renderer.create(gpu, {cook: {directory: directory, racyWindow: 0}})
+        var renderer = expect Prism.Renderer.create(gpu, {quality: .Reference, cook: {directory: directory, racyWindow: 0}})
         renderer.setImageUploadBudget(1)
         var scene = streamedSquare(path)
         expect renderer.upload(ref scene)
@@ -332,7 +332,7 @@ func streamedSquare(path: string)->Prism.Scene
     var bytes = expect File.readAllBytes(packPath.toString())
     bytes[index.chunk(0).fileOffset + 10] ^= 0x20
     discard expect File.writeAllBytes(packPath.toString(), bytes.toSlice())
-    var renderer = expect Prism.Renderer.create(gpu, {cook: {directory: directory, racyWindow: 0}})
+    var renderer = expect Prism.Renderer.create(gpu, {quality: .Reference, cook: {directory: directory, racyWindow: 0}})
     var damaged  = streamedSquare(path)
     expect renderer.upload(ref damaged)
     renderer.setImageUploadBudget(64 * 1024 * 1024)
@@ -358,7 +358,7 @@ func streamedSquare(path: string)->Prism.Scene
 
     scope
     {
-        var renderer = expect Renderer.create(gpu, {cook: {directory: directory, racyWindow: 0, vulkanBc7: true}})
+        var renderer = expect Renderer.create(gpu, {quality: .Reference, cook: {directory: directory, racyWindow: 0, vulkanBc7: true}})
         expect renderer.upload(ref scene)
         renderer.imageStreaming!.vulkanBc7!.validation = true
         cold = drawUntil(gpu, ref renderer, ref scene, target, func(stats: ImageStreamingStats)->bool => stats.complete == 1)
@@ -370,7 +370,7 @@ func streamedSquare(path: string)->Prism.Scene
         Swag.require(renderer.imageStreaming!.vulkanBc7!.device!.stats().validationMessages == 0)
     }
 
-    var renderer = expect Renderer.create(gpu, {cook: {directory: directory, racyWindow: 0, vulkanBc7: true}})
+    var renderer = expect Renderer.create(gpu, {quality: .Reference, cook: {directory: directory, racyWindow: 0, vulkanBc7: true}})
     expect renderer.upload(ref scene)
     let warm = drawUntil(gpu, ref renderer, ref scene, target, func(stats: ImageStreamingStats)->bool => stats.complete == 1)
     Swag.require(streamed(ref renderer, 0).pack != null)

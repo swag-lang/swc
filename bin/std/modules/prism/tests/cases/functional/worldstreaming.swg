@@ -15,8 +15,7 @@ using Core, Core.Math
     let original        = world.instanceOf(0)
     var device: RecordingDevice
     let gpu:    IDevice = ref device
-    var renderer        = expect Renderer.create(gpu, {streamOnUpload: false})
-    renderer.settings.screenSpace.enabled = false
+    var renderer        = expect Renderer.create(gpu, {quality: .Reference, streamOnUpload: false})
     renderer.settings.emissiveLights      = true
     expect renderer.upload(ref scene)
     var cells = expect WorldStreaming.create(ref renderer, ref world)
@@ -101,8 +100,7 @@ using Core, Core.Math
     let gpu:    IDevice = ref device
     var world:  RenderWorld
     world.extract(ref scene)
-    var renderer = expect Renderer.create(gpu, {streamOnUpload: false, cook: {directory: cache, racyWindow: 0}})
-    renderer.settings.screenSpace.enabled = false
+    var renderer = expect Renderer.create(gpu, {quality: .Reference, streamOnUpload: false, cook: {directory: cache, racyWindow: 0}})
     renderer.settings.emissiveLights      = true
     expect renderer.upload(ref scene)
     let images = unwrap renderer.imageStreaming
@@ -184,7 +182,7 @@ using Core, Core.Math
     scene.roots.clear()
     var device: RecordingDevice
     let gpu:    IDevice = ref device
-    var renderer        = expect Renderer.create(gpu, {streamOnUpload: false})
+    var renderer        = expect Renderer.create(gpu, {quality: .Reference, streamOnUpload: false})
     renderer.settings.emissiveLights = true
     expect renderer.upload(ref scene)
     var world: RenderWorld
@@ -264,7 +262,7 @@ using Core, Core.Math
     scene.roots.clear()
     var device: RecordingDevice
     let gpu: IDevice = ref device
-    var renderer = expect Renderer.create(gpu, {streamOnUpload: false})
+    var renderer = expect Renderer.create(gpu, {quality: .Reference, streamOnUpload: false})
     expect renderer.upload(ref scene)
     var world: RenderWorld
     world.extract(ref scene)
@@ -323,7 +321,7 @@ using Core, Core.Math
     scene.materials[1].setTexture(.BaseColor, {})
     var device: RecordingDevice
     let gpu: IDevice = ref device
-    var renderer = expect Renderer.create(gpu, {streamOnUpload: false})
+    var renderer = expect Renderer.create(gpu, {quality: .Reference, streamOnUpload: false})
     expect renderer.upload(ref scene)
     var world: RenderWorld
     world.extract(ref scene)

@@ -203,7 +203,7 @@ using Core, Core.Math
     var device: RecordingDevice
     device.featureSet.rayQuery = false
     let gpu: IDevice = ref device
-    var renderer     = expect Renderer.create(gpu, {cook: {enabled: false}})
+    var renderer     = expect Renderer.create(gpu, {quality: .Reference, cook: {enabled: false}})
     renderer.settings.solarSky.enabled = false
     let settings = RenderSettings{globalIllumination: {enabled: true}}
     expect renderer.upload(ref scene, [settings])

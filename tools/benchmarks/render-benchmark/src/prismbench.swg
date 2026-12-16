@@ -8,6 +8,7 @@ enum BenchmarkQuality
     Medium
     High
     UltraHigh
+    Reference
 }
 
 // Camera, lighting and clear color of a measure, given as options after the positional arguments.
@@ -107,6 +108,7 @@ func applyQuality(settings: *Prism.RenderSettings, quality: BenchmarkQuality)
     case .Medium:    settings.setQuality(.Medium)
     case .High:      settings.setQuality(.High)
     case .UltraHigh: settings.setQuality(.UltraHigh)
+    case .Reference: settings.setQuality(.Reference)
     }
 }
 
@@ -518,7 +520,7 @@ func measureLoading(path, output: string, width, height: u32, options: Options, 
     let target = try device.createTarget({width: width, height: height})
     defer device.destroyTarget(target)
     let deviceOpened = watch.elapsedMicroseconds()
-    var renderer     = try Prism.Renderer.create(device, {cook: cookOptionsOf(options)})
+    var renderer     = try Prism.Renderer.create(device, {cook: cookOptionsOf(options), quality: .Reference})
     renderer.settings = renderSettings(options)
     renderer.profiler().setPipelineStatistics(options.pipelineStatistics)
     renderer.settings.tracedReflections.enabled = options.tracedReflections or options.probeRayQueries
@@ -975,7 +977,7 @@ func measureRig(path, output: string, width, height, frames: u32, options: Optio
     defer Prism.closeDevice(device)
     let target = try device.createTarget({width: width, height: height})
     defer device.destroyTarget(target)
-    var renderer = try Prism.Renderer.create(device, {cook: cookOptionsOf(options)})
+    var renderer = try Prism.Renderer.create(device, {cook: cookOptionsOf(options), quality: .Reference})
     renderer.profiler().setPipelineStatistics(options.pipelineStatistics)
     try renderer.setEnvironment(constantSky({options.sky[0], options.sky[1], options.sky[2]}))
 

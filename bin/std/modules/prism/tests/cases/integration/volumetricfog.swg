@@ -18,7 +18,7 @@ using Core, Core.Math
     var scene = screenCube()
     var world: RenderWorld
     world.extract(ref scene)
-    var renderer = expect Renderer.create(gpu)
+    var renderer = expect Renderer.create(gpu, {quality: .Reference})
     renderer.settings.setQuality(.Low)
     renderer.settings.screenSpace.diffuse.enabled = false
     renderer.settings.headlight = 30000
@@ -90,7 +90,7 @@ func foggyLamp()->Scene
 // center of the odd-sized image.
 func foggyGlow(gpu: IDevice, scene: *const Scene, localLights, slices: u32)->f32 fail
 {
-    var renderer = try Renderer.create(gpu)
+    var renderer = try Renderer.create(gpu, {quality: .Reference})
     renderer.settings.setQuality(.High)
     renderer.settings.screenSpace.diffuse.enabled = false
     renderer.settings.toneMapper = .Clamp
@@ -192,7 +192,7 @@ func foggyPane()->Scene
     }
 
     let scene    = foggyPane()
-    var renderer = expect Renderer.create(gpu)
+    var renderer = expect Renderer.create(gpu, {quality: .Reference})
     renderer.settings.setQuality(.Low)
     renderer.settings.screenSpace.diffuse.enabled = false
     renderer.settings.autoExposure.enabled        = false
@@ -228,7 +228,7 @@ func foggyPane()->Scene
 // to `horizon`, and returns the green code of a sky pixel.
 func foggySky(gpu: IDevice, scene: *const Scene, horizon: f32)->u8 fail
 {
-    var renderer = try Renderer.create(gpu)
+    var renderer = try Renderer.create(gpu, {quality: .Reference})
     renderer.settings.setQuality(.Medium)
     renderer.settings.screenSpace.diffuse.enabled = false
     renderer.settings.autoExposure.enabled        = false
@@ -282,7 +282,7 @@ func foggySky(gpu: IDevice, scene: *const Scene, horizon: f32)->u8 fail
 // center of the 64 by 48 image.
 func foggySphere(gpu: IDevice, scene: *const Scene, volumes: u32)->f32 fail
 {
-    var renderer = try Renderer.create(gpu)
+    var renderer = try Renderer.create(gpu, {quality: .Reference})
     renderer.settings.setQuality(.High)
     renderer.settings.screenSpace.diffuse.enabled = false
     renderer.settings.toneMapper = .Clamp
@@ -359,7 +359,7 @@ func sunnyGround()->Scene
 // the red code at the center of the image.
 func layeredGround(gpu: IDevice, scene: *const Scene, dims: bool)->u8 fail
 {
-    var renderer = try Renderer.create(gpu)
+    var renderer = try Renderer.create(gpu, {quality: .Reference})
     renderer.settings.setQuality(.Medium)
     renderer.settings.screenSpace.diffuse.enabled = false
     renderer.settings.autoExposure.enabled        = false

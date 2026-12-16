@@ -31,7 +31,7 @@ using Core, Core.Math
     let target = expect gpu.createTarget({width: 32, height: 32})
     defer gpu.destroyTarget(target)
 
-    var renderer = expect Renderer.create(gpu)
+    var renderer = expect Renderer.create(gpu, {quality: .Reference})
     with ref renderer.settings
     {
         .globalIllumination.enabled       = true

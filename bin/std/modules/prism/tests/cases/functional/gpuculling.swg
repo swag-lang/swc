@@ -75,7 +75,7 @@ func requireCullMirror(device: *RecordingDevice, table: *const DrawTable, world:
 {
     var device: RecordingDevice
     let gpu:    IDevice = ref device
-    var renderer        = expect Renderer.create(gpu, {cook: {enabled: false}})
+    var renderer        = expect Renderer.create(gpu, {quality: .Reference, cook: {enabled: false}})
     renderer.settings.neutralLighting = true
     renderer.settings.gpuCulling      = true
     let target = expect gpu.createTarget({width: 16, height: 16})
@@ -128,7 +128,7 @@ func requireCullMirror(device: *RecordingDevice, table: *const DrawTable, world:
 {
     var device: RecordingDevice
     let gpu:    IDevice = ref device
-    var renderer        = expect Renderer.create(gpu, {cook: {enabled: false}})
+    var renderer        = expect Renderer.create(gpu, {quality: .Reference, cook: {enabled: false}})
     renderer.settings.neutralLighting = true
     renderer.settings.gpuCulling      = true
     let target = expect gpu.createTarget({width: 16, height: 16})
@@ -209,7 +209,7 @@ func requireCullMirror(device: *RecordingDevice, table: *const DrawTable, world:
 {
     var device: RecordingDevice
     let gpu:    IDevice = ref device
-    var renderer        = expect Renderer.create(gpu, {cook: {enabled: false}})
+    var renderer        = expect Renderer.create(gpu, {quality: .Reference, cook: {enabled: false}})
     renderer.settings.screenSpace.enabled = true
     let target = expect gpu.createTarget({width: 32, height: 24})
     defer gpu.destroyTarget(target)
@@ -291,7 +291,7 @@ func requireCullMirror(device: *RecordingDevice, table: *const DrawTable, world:
 {
     var device: RecordingDevice
     let gpu:    IDevice = ref device
-    var renderer        = expect Renderer.create(gpu, {cook: {enabled: false}})
+    var renderer        = expect Renderer.create(gpu, {quality: .Reference, cook: {enabled: false}})
     renderer.settings.neutralLighting = true
     renderer.settings.gpuCulling      = true
     renderer.settings.samples         = 1
@@ -392,7 +392,6 @@ func shadowDraws(device: *const RecordingDevice, first: u64)->{direct: u32, indi
 // spot light, without instances.
 func prepareShadowCulling(renderer: *Renderer, world: *RenderWorld, scene: *const Scene)
 {
-    renderer.settings.screenSpace.enabled = false
     renderer.settings.gpuCulling          = true
     renderer.settings.gpuOcclusion        = false
     expect renderer.upload(scene)
@@ -413,7 +412,7 @@ func prepareShadowCulling(renderer: *Renderer, world: *RenderWorld, scene: *cons
     var scene = screenCube()
     scene.nodes.clear()
     scene.roots.clear()
-    var renderer = expect Renderer.create(gpu, {cook: {enabled: false}})
+    var renderer = expect Renderer.create(gpu, {quality: .Reference, cook: {enabled: false}})
     var world: RenderWorld
     prepareShadowCulling(ref renderer, ref world, ref scene)
     let target = expect gpu.createTarget({width: 16, height: 16})
@@ -501,7 +500,7 @@ func prepareShadowCulling(renderer: *Renderer, world: *RenderWorld, scene: *cons
     scene.meshes.add(#move pair.meshes[0])
     scene.materials.add(Material{baseColor: {0.2, 0.4, 0.8, 0.5}, alphaMode: .Blend})
 
-    var renderer = expect Renderer.create(gpu, {cook: {enabled: false}})
+    var renderer = expect Renderer.create(gpu, {quality: .Reference, cook: {enabled: false}})
     var world: RenderWorld
     prepareShadowCulling(ref renderer, ref world, ref scene)
     let target = expect gpu.createTarget({width: 16, height: 16})

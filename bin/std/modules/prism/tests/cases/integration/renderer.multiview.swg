@@ -10,7 +10,7 @@ using Core.Math
     let device = openTestDevice()
     defer closeTestDevice(device)
     let gpu: IDevice = device
-    var renderer     = expect Renderer.create(gpu)
+    var renderer     = expect Renderer.create(gpu, {quality: .Reference})
 
     var scene = texturedSquares(2, {})
     scene.materials[0] = lambertian({}, {1, 1, 1})

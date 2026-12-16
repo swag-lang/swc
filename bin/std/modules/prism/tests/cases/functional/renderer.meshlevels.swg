@@ -96,8 +96,7 @@ func streamedMesh(renderer: *Renderer, index: u32)->*StreamedMesh => ref (unwrap
     var levelCount    = 0_u32
     scope
     {
-        var renderer = expect Renderer.create(ref device, {cook: {directory: directory, racyWindow: 0}})
-        renderer.settings.screenSpace.enabled = false
+        var renderer = expect Renderer.create(ref device, {quality: .Reference, cook: {directory: directory, racyWindow: 0}})
         renderer.setMeshLevelFade(0)
         expect renderer.upload(ref scene)
         drawMeshesUntil(ref renderer, ref world, far, target, func(renderer: *Renderer)->bool => renderer.meshStreamingStats().resident == 1)
@@ -120,8 +119,7 @@ func streamedMesh(renderer: *Renderer, index: u32)->*StreamedMesh => ref (unwrap
         Swag.require(renderer.meshStreamingStats().drawnTriangles == fullTriangles)
     }
 
-    var renderer = expect Renderer.create(ref device, {cook: {directory: directory, racyWindow: 0}})
-    renderer.settings.screenSpace.enabled = false
+    var renderer = expect Renderer.create(ref device, {quality: .Reference, cook: {directory: directory, racyWindow: 0}})
     renderer.setMeshLevelFade(0)
     expect renderer.upload(ref scene)
     drawMeshesUntil(ref renderer, ref world, far, target, func(renderer: *Renderer)->bool => renderer.meshStreamingStats().resident == 1)
@@ -168,8 +166,7 @@ func streamedMesh(renderer: *Renderer, index: u32)->*StreamedMesh => ref (unwrap
     let target = expect gpu.createTarget({width: 64, height: 64})
     defer gpu.destroyTarget(target)
 
-    var renderer = expect Renderer.create(ref device)
-    renderer.settings.screenSpace.enabled = false
+    var renderer = expect Renderer.create(ref device, {quality: .Reference})
     expect renderer.upload(ref scene)
 
     // The camera looks at the first sphere along -Z; the second is far to its side.
@@ -208,7 +205,7 @@ func streamedMesh(renderer: *Renderer, index: u32)->*StreamedMesh => ref (unwrap
     let gpu:    IDevice = ref device
     let target = expect gpu.createTarget({width: 64, height: 64})
     defer gpu.destroyTarget(target)
-    var renderer = expect Renderer.create(gpu, {cook: {enabled: false}})
+    var renderer = expect Renderer.create(gpu, {quality: .Reference, cook: {enabled: false}})
     renderer.settings.neutralLighting = true
     renderer.setMeshUploadBudget(1)
     expect renderer.upload(ref scene)

@@ -359,7 +359,6 @@ using Core, Core.Math
     var device: RecordingDevice
     let gpu:    IDevice = ref device
     var renderer        = studioRenderer(gpu)
-    renderer.settings.screenSpace.enabled = false
     expect renderer.upload(ref scene)
     var world: RenderWorld
     world.extract(ref scene)

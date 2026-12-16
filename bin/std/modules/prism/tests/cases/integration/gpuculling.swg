@@ -128,7 +128,7 @@ func cpuCulled(renderer: *const Prism.Renderer)->Array!{u64}
 // and drawing its opaque surfaces through the visibility buffer when `visibility` is set.
 func cullingRenderer(gpu: Prism.IDevice, scene: *Prism.Scene, screenSpace, gpuCulling: bool, visibility = false)->Prism.Renderer
 {
-    var result = expect Prism.Renderer.create(gpu)
+    var result = expect Prism.Renderer.create(gpu, {quality: .Reference})
     result.settings.screenSpace.enabled  = screenSpace
     result.settings.shadows.enabled      = false
     result.settings.exposure             = {0.5}

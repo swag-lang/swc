@@ -10,8 +10,7 @@ using Core
     defer closeTestDevice(device)
     let gpu: Prism.IDevice = device
 
-    var renderer = expect Prism.Renderer.create(gpu)
-    renderer.settings.screenSpace.enabled  = false
+    var renderer = expect Prism.Renderer.create(gpu, {quality: .Reference})
     renderer.settings.shadows.enabled      = false
     renderer.settings.exposure             = {0.5}
     renderer.settings.environmentIntensity = 0

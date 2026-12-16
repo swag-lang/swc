@@ -109,7 +109,7 @@ func requireMirror(mirror, source: *const RenderWorld)
 
     var device: RecordingDevice
     let gpu:    IDevice = ref device
-    var renderer        = expect Renderer.create(gpu, {cook: {enabled: false}})
+    var renderer        = expect Renderer.create(gpu, {quality: .Reference, cook: {enabled: false}})
     expect renderer.upload(ref scene)
 
     let moved = source.instanceOf(5)
@@ -220,7 +220,7 @@ func changeWorld(thread: *const Threading.Thread)
     var scene           = rowScene(512)
     var device: RecordingDevice
     let gpu:    IDevice = ref device
-    var renderer        = expect Renderer.create(gpu, {cook: {enabled: false}})
+    var renderer        = expect Renderer.create(gpu, {quality: .Reference, cook: {enabled: false}})
     expect renderer.upload(ref scene)
     var applied, held: u64
     for Runs

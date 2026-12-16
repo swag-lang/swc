@@ -49,14 +49,13 @@ using Core, Core.Math
         Swag.require(camera.fitScene(ref scene, 0))
         var world: RenderWorld
         world.extract(ref scene)
-        var renderer = expect Renderer.create(gpu)
+        var renderer = expect Renderer.create(gpu, {quality: .Reference})
         with ref renderer.settings
         {
             .samples                    = 1
             .toneMapper                 = .Clamp
             .headlight                  = 0
             .solarSky.enabled           = false
-            .screenSpace.enabled        = false
             .globalIllumination.enabled = true
         }
 
@@ -139,14 +138,13 @@ using Core, Core.Math
         Swag.require(camera.fitScene(ref scene, 0))
         var world: RenderWorld
         world.extract(ref scene)
-        var renderer = expect Renderer.create(gpu)
+        var renderer = expect Renderer.create(gpu, {quality: .Reference})
         with ref renderer.settings
         {
             .globalIllumination.enabled = true
             .environmentIntensity       = 0
             .headlight                  = 0
             .solarSky.enabled           = false
-            .screenSpace.enabled        = false
             .toneMapper                 = .Clamp
             .samples                    = 1
         }

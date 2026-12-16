@@ -75,7 +75,7 @@ using Core, Core.Math
     scene.materials[0].setTexture(.BaseColor, {})
     var device: RecordingDevice
     let gpu: IDevice = ref device
-    var renderer = expect Renderer.create(gpu, {streamOnUpload: false})
+    var renderer = expect Renderer.create(gpu, {quality: .Reference, streamOnUpload: false})
     expect renderer.upload(ref scene)
     var world, mirror: RenderWorld
     world.extract(ref scene)
@@ -153,7 +153,7 @@ using Core, Core.Math
 
     var device: RecordingDevice
     let gpu: IDevice = ref device
-    var renderer = expect Renderer.create(gpu, {streamOnUpload: false})
+    var renderer = expect Renderer.create(gpu, {quality: .Reference, streamOnUpload: false})
     expect renderer.upload(ref scene)
     var world: RenderWorld
     world.extract(ref scene)
@@ -262,7 +262,7 @@ using Core, Core.Math
     defer catch Directory.delete(cache, true)
     var device: RecordingDevice
     let gpu: IDevice = ref device
-    var renderer = expect Renderer.create(gpu, {streamOnUpload: false, cook: {directory: cache, racyWindow: 0}})
+    var renderer = expect Renderer.create(gpu, {quality: .Reference, streamOnUpload: false, cook: {directory: cache, racyWindow: 0}})
     expect renderer.upload(ref scene)
     var world: RenderWorld
     world.extract(ref scene)
@@ -369,7 +369,7 @@ using Core, Core.Math
     let original = world.instanceOf(0)
     var device: RecordingDevice
     let gpu: IDevice = ref device
-    var renderer = expect Renderer.create(gpu, {streamOnUpload: false})
+    var renderer = expect Renderer.create(gpu, {quality: .Reference, streamOnUpload: false})
     expect renderer.upload(ref scene)
     var cells = expect WorldStreaming.create(ref renderer, ref world)
     var wrongGrid: Swag.Error
@@ -525,7 +525,7 @@ using Core, Core.Math
     let original = world.instanceOf(0)
     var device: RecordingDevice
     let gpu: IDevice = ref device
-    var renderer = expect Renderer.create(gpu, {streamOnUpload: false, cook: {enabled: false}})
+    var renderer = expect Renderer.create(gpu, {quality: .Reference, streamOnUpload: false, cook: {enabled: false}})
     expect renderer.upload(ref scene)
     var cells = expect WorldStreaming.create(ref renderer, ref world)
     expect cells.setGridOrigin({}, 128)
@@ -596,7 +596,7 @@ using Core, Core.Math
         world.extract(ref scene)
         var device: RecordingDevice
         let gpu: IDevice = ref device
-        var renderer = expect Renderer.create(gpu, {streamOnUpload: false, cook: {enabled: false}})
+        var renderer = expect Renderer.create(gpu, {quality: .Reference, streamOnUpload: false, cook: {enabled: false}})
         expect renderer.upload(ref scene)
         var cells = expect WorldStreaming.create(ref renderer, ref world)
         expect cells.setGridOrigin({}, 128)
@@ -644,7 +644,7 @@ using Core, Core.Math
     let original = world.instanceOf(0)
     var device: RecordingDevice
     let gpu: IDevice = ref device
-    var renderer = expect Renderer.create(gpu, {streamOnUpload: false, cook: {enabled: false}})
+    var renderer = expect Renderer.create(gpu, {quality: .Reference, streamOnUpload: false, cook: {enabled: false}})
     renderer.settings.emissiveLights = true
     expect renderer.upload(ref scene)
     var cells = expect WorldStreaming.create(ref renderer, ref world)

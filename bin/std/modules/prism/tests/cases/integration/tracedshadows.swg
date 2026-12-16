@@ -61,7 +61,7 @@ func groundSample(image: Pixel.Image, viewProjection: Matrix4x4, point: Vector3)
 // too coarse to draw it; without, nothing casts it.
 func renderSlab(gpu: Prism.IDevice, scene: *const Prism.Scene, camera: Prism.OrbitCamera, shadowed: bool)->Pixel.Image fail
 {
-    var renderer = try Prism.Renderer.create(gpu)
+    var renderer = try Prism.Renderer.create(gpu, {quality: .Reference})
     renderer.settings.toneMapper                      = .Clamp
     renderer.settings.environmentIntensity            = 0
     renderer.settings.solarSky.enabled                = false

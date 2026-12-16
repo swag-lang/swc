@@ -32,7 +32,7 @@ func requireOcclusionFrame(actual, reference: *const Pixel.Image)
     let side         = expect gpu.createTarget({width: 64, height: 64})
     defer gpu.destroyTarget(front)
     defer gpu.destroyTarget(side)
-    var renderer = expect Renderer.create(gpu, {streamOnUpload: false, cook: {enabled: false}})
+    var renderer = expect Renderer.create(gpu, {quality: .Reference, streamOnUpload: false, cook: {enabled: false}})
     var scene    = texturedSquares(3, {})
     for ref material in scene.materials
     {
@@ -303,8 +303,7 @@ func requireOcclusionFrame(actual, reference: *const Pixel.Image)
     let gpu: IDevice = device
     let target       = expect gpu.createTarget({width: 32, height: 32})
     defer gpu.destroyTarget(target)
-    var renderer = expect Renderer.create(gpu, {streamOnUpload: false})
-    renderer.settings.screenSpace.enabled = false
+    var renderer = expect Renderer.create(gpu, {quality: .Reference, streamOnUpload: false})
     renderer.settings.solarSky.enabled    = false
     renderer.settings.toneMapper          = .Clamp
     let scene: Scene = {}
@@ -424,8 +423,7 @@ func requireOcclusionFrame(actual, reference: *const Pixel.Image)
     let gpu: IDevice = device
     let target       = expect gpu.createTarget({width: 32, height: 32})
     defer gpu.destroyTarget(target)
-    var renderer = expect Renderer.create(gpu, {streamOnUpload: false, cook: {enabled: false}})
-    renderer.settings.screenSpace.enabled = false
+    var renderer = expect Renderer.create(gpu, {quality: .Reference, streamOnUpload: false, cook: {enabled: false}})
     renderer.settings.solarSky.enabled    = false
     expect renderer.upload(ref scene)
     var world: RenderWorld
@@ -470,8 +468,7 @@ func requireOcclusionFrame(actual, reference: *const Pixel.Image)
     let gpu: IDevice = device
     let target = expect gpu.createTarget({width: 32, height: 32})
     defer gpu.destroyTarget(target)
-    var renderer = expect Renderer.create(gpu, {streamOnUpload: false})
-    renderer.settings.screenSpace.enabled = false
+    var renderer = expect Renderer.create(gpu, {quality: .Reference, streamOnUpload: false})
     renderer.settings.solarSky.enabled    = false
     renderer.settings.toneMapper          = .Clamp
     expect renderer.upload(ref scene)
@@ -532,10 +529,9 @@ func requireOcclusionFrame(actual, reference: *const Pixel.Image)
     let gpu: IDevice = device
     let target = expect gpu.createTarget({width: 64, height: 64})
     defer gpu.destroyTarget(target)
-    var renderer = expect Renderer.create(gpu, {streamOnUpload: false})
+    var renderer = expect Renderer.create(gpu, {quality: .Reference, streamOnUpload: false})
     renderer.settings.gpuCulling          = true
     renderer.settings.gpuOcclusion        = false
-    renderer.settings.screenSpace.enabled = false
     renderer.settings.solarSky.enabled    = false
     renderer.settings.toneMapper          = .Clamp
     expect renderer.upload(ref scene)
@@ -683,8 +679,7 @@ func requireOcclusionFrame(actual, reference: *const Pixel.Image)
     let gpu: IDevice = device
     let target = expect gpu.createTarget({width: 64, height: 64})
     defer gpu.destroyTarget(target)
-    var renderer = expect Renderer.create(gpu, {streamOnUpload: false})
-    renderer.settings.screenSpace.enabled = false
+    var renderer = expect Renderer.create(gpu, {quality: .Reference, streamOnUpload: false})
     renderer.settings.solarSky.enabled    = false
     renderer.settings.toneMapper          = .Clamp
     expect renderer.upload(ref scene)

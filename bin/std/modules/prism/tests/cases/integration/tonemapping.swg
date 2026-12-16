@@ -108,8 +108,7 @@ impl IRenderPass for FillPass
     defer closeTestDevice(device)
     let gpu: IDevice = device
 
-    var renderer = expect Renderer.create(gpu)
-    renderer.settings.screenSpace.enabled = false
+    var renderer = expect Renderer.create(gpu, {quality: .Reference})
     let display = expect gpu.createTarget({width: 4, height: 4})
     defer gpu.destroyTarget(display)
     var graph: RenderGraph
@@ -197,7 +196,7 @@ impl IRenderPass for FillPass
     }
 
     let readback: ITargetTexelReadback = device
-    var renderer = expect Renderer.create(gpu)
+    var renderer = expect Renderer.create(gpu, {quality: .Reference})
     let display  = expect gpu.createTarget({width: 4, height: 4, format: .Rgba32Float})
     defer gpu.destroyTarget(display)
     var graph: RenderGraph

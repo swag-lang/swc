@@ -9,10 +9,9 @@ using Core, Core.Math
 // when `meshShaders` is set.
 func shadowClusterRenderer(gpu: IDevice, scene: *const Scene, directory: string, gpuCulling: bool, meshShaders = false)->Renderer
 {
-    var result = expect Renderer.create(gpu, {cook: {directory: directory, racyWindow: 0}})
+    var result = expect Renderer.create(gpu, {quality: .Reference, cook: {directory: directory, racyWindow: 0}})
     result.settings.meshShaders          = meshShaders
     result.settings.toneMapper           = .Clamp
-    result.settings.screenSpace.enabled  = false
     result.settings.solarSky.enabled     = false
     result.settings.shadows.enabled      = true
     result.settings.environmentIntensity = 0

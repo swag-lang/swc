@@ -136,7 +136,7 @@ const LevelBytes = 262_144_u64
     // The cold path writes two independent packs. The warm path reads both formats from them.
     for pass in 2
     {
-        var renderer = expect Renderer.create(gpu, {cook: {directory: directory, racyWindow: 0}})
+        var renderer = expect Renderer.create(gpu, {quality: .Reference, cook: {directory: directory, racyWindow: 0}})
         expect renderer.upload(ref scene)
         drawViewUntil(ref renderer, ref world, camera, target, Swag.U64.Max, func(r: *Renderer)->bool => r.imageStreamingStats().drawable == 2)
         Swag.require(streamed(ref renderer, 0).format == .Bc4)
@@ -261,7 +261,7 @@ const LevelBytes = 262_144_u64
     const Normal = cast(u32, TextureSlot.Normal)
     for pass in 2
     {
-        var renderer = expect Renderer.create(gpu, {cook: {directory: directory, racyWindow: 0}})
+        var renderer = expect Renderer.create(gpu, {quality: .Reference, cook: {directory: directory, racyWindow: 0}})
         expect renderer.upload(ref scene)
         drawViewUntil(ref renderer, ref world, camera, target, Swag.U64.Max, func(r: *Renderer)->bool => r.imageStreamingStats().complete == 6)
         for format, index in Expected
@@ -357,7 +357,7 @@ const LevelBytes = 262_144_u64
 
     scope
     {
-        var renderer = expect Renderer.create(gpu, {cook: {directory: directory, racyWindow: 0, vulkanBc7: true}})
+        var renderer = expect Renderer.create(gpu, {quality: .Reference, cook: {directory: directory, racyWindow: 0, vulkanBc7: true}})
         expect renderer.upload(ref scene)
         renderer.imageStreaming!.vulkanBc7!.opened = true
         drawViewUntil(ref renderer, ref world, camera, target, Swag.U64.Max, func(r: *Renderer)->bool => r.imageStreamingStats().complete == 1)
@@ -369,7 +369,7 @@ const LevelBytes = 262_144_u64
         Swag.require(not File.exists(cache.localPath(TextureCook.cooker(), texture.cook.key)))
     }
 
-    var renderer = expect Renderer.create(gpu, {cook: {directory: directory, racyWindow: 0}})
+    var renderer = expect Renderer.create(gpu, {quality: .Reference, cook: {directory: directory, racyWindow: 0}})
     expect renderer.upload(ref scene)
     drawViewUntil(ref renderer, ref world, camera, target, Swag.U64.Max, func(r: *Renderer)->bool => r.imageStreamingStats().drawable == 1)
     let texture = streamed(ref renderer, 0)
@@ -426,8 +426,7 @@ const LevelBytes = 262_144_u64
 
     var device: RecordingDevice
     let gpu:    IDevice = ref device
-    var renderer        = expect Renderer.create(ref device)
-    renderer.settings.screenSpace.enabled = false
+    var renderer        = expect Renderer.create(ref device, {quality: .Reference})
     expect renderer.upload(ref scene)
     var world: RenderWorld
     world.extract(ref scene)
@@ -482,8 +481,7 @@ const LevelBytes = 262_144_u64
 
     var device: RecordingDevice
     let gpu:    IDevice = ref device
-    var renderer        = expect Renderer.create(ref device)
-    renderer.settings.screenSpace.enabled = false
+    var renderer        = expect Renderer.create(ref device, {quality: .Reference})
     renderer.settings.emissiveLights      = true
     let budget = 2 * TailBytes + LevelBytes + 4096
     renderer.setImageMemoryBudget(budget)
@@ -563,7 +561,7 @@ const LevelBytes = 262_144_u64
     scene.materials[1].setTexture(.Normal, {texture: 1})
 
     var device: RecordingDevice
-    var renderer = expect Renderer.create(ref device)
+    var renderer = expect Renderer.create(ref device, {quality: .Reference})
     renderer.settings.emissiveLights = true
     renderer.setImageMemoryBudget(4 * TailBytes)
     renderer.setImageUploadBudget(2 * (TailBytes + #sizeof(StreamedLevels)))

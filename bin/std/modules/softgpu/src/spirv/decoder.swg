@@ -1880,9 +1880,15 @@ impl Decoder
                 fail reject("unsupported extended instruction set")
             }
 
+            let glslOp = .word(at, 4)
+            if glslOp >= cast(u32, GlslOp.InterpolateAtCentroid) and glslOp <= cast(u32, GlslOp.InterpolateAtOffset)
+            {
+                fail reject("unsupported GLSL.std.450 instruction InterpolateAt")
+            }
+
             .op(.ExtInst)
             .emit(.slotOf(.word(at, 2)))
-            .emit(.word(at, 4))
+            .emit(glslOp)
             .emit(.wordsOfValue(.word(at, 2)))
             .emit(len - 5)
             for i in len - 5

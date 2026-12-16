@@ -171,7 +171,7 @@ impl VisibilityRaster
     private const TailFragmentSource = #include("shaders/visibilitytail.frag")
     private const DepthSource        = #include("shaders/visibilitydepth.frag")
     const DrawsSource                = #include("shaders/visibilitydraws.glsl")
-    private const FullScreenSource   = #include("shaders/fullscreen.vert")
+    private const FullScreenSource   = #include("../shaders/fullscreen.vert")
 
     // Returns `body` after the version line and `extensions`, then the declarations of the draws.
     func source(body: string, extensions: string = "")->String

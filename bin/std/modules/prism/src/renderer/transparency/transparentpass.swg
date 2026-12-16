@@ -77,7 +77,7 @@ struct TransmissionRefreshConstants
 // level of detail that grows with its roughness, as the glTF Sample Viewer does. The copy fills
 // the samples no surface covers with the background, so glass in front of nothing shows the
 // background; then each level is built from the one above by a compute dispatch that averages
-// exactly the area each texel covers (`shaders/downsample.comp`). The copy has the size of the
+// exactly the area each texel covers (`renderer/shaders/downsample.comp`). The copy has the size of the
 // view, whose levels are rarely half the size of the one above: the linear blits of
 // `generateMipmaps` read a fixed two by two neighborhood and skip texels there, which darkened
 // or brightened the coarse levels the roughest surfaces read. Without storage textures the

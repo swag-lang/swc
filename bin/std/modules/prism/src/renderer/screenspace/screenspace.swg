@@ -19,7 +19,7 @@ struct ScreenView
     samplers:               [4] u32       // Nearest and linear clamped samplers, in the sampler table.
 }
 
-// Push constants of `shaders/hzb.comp`.
+// Push constants of `renderer/visibility/shaders/hzb.comp`.
 struct HzbConstants
 {
     view:        u32
@@ -425,7 +425,7 @@ impl ScreenSpaceLighting
     const ReflectanceFormat = TextureFormat.Rgba8Srgb
 
     private const CommonSource    = #include("shaders/screenspace.glsl")
-    private const HzbSource       = #include("shaders/hzb.comp")
+    private const HzbSource       = #include("../visibility/shaders/hzb.comp")
     private const GtaoSource      = #include("shaders/gtao.comp")
     private const TemporalSource  = #include("shaders/temporal.comp")
     private const OcclusionTraceSource = #include("shaders/tracedocclusion.comp")
@@ -437,7 +437,7 @@ impl ScreenSpaceLighting
     private const TraceSource     = #include("shaders/trace.comp")
     private const ResolveSource   = #include("shaders/resolve.comp")
     private const ProbeGlueSource = #include("shaders/screenprobes.glsl")
-    private const ProbesSource    = #include("../lighting/shaders/probes.glsl")
+    private const ProbesSource    = #include("../../lighting/shaders/probes.glsl")
     private const DebugSource     = #include("shaders/debugview.frag")
     private const DepthCopySource = #include("shaders/depthcopy.frag")
 

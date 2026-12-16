@@ -20,7 +20,7 @@ Some redistributions are documented closer to the files they cover:
 - `std/modules/gui/src/theme/THIRDPARTY.md`: GUI theme fonts.
 - `std/modules/gui/tests/README.md`: sourced HTML and font fixtures; the headless host uses the GUI theme face.
 - `std/modules/pixel/tests/README.md`: SVG Web Platform Tests fixtures; the Bungee color font beside its `txt/bungee-color-regular-license.txt`.
-- `std/modules/prism/src/debug/fonts/THIRDPARTY.md`: the font of Prism debug text.
+- `std/modules/prism/src/debug/draw/fonts/THIRDPARTY.md`: the font of Prism debug text.
 - `std/modules/prism/tests/README.md`: 3D scene fixtures.
 - `std/modules/truetype/tests/README.md`: real-world font parser fixtures.
 - `std/modules/video/tests/README.md`: video test fixtures.
@@ -173,10 +173,10 @@ transcoder, distributed under the Apache License, Version 2.0, whose text is in
 - Copyright: Copyright 2016 The Draco Authors.
 - Origin: <https://github.com/google/draco>
 - Used by: the Draco mesh decoder (bitstream 2.2: rANS entropy coding, sequential and edgebreaker
-  connectivity, attribute decoders and prediction schemes) in `std/modules/prism/src/codec/draco/`.
+  connectivity, attribute decoders and prediction schemes) in `std/modules/prism/src/import/gltf/draco/`.
 
 The decoder is a port of the Draco decoder, distributed under the Apache License, Version 2.0,
-whose text is in `std/modules/prism/src/codec/draco/APACHE-LICENSE.txt`.
+whose text is in `std/modules/prism/src/import/gltf/draco/APACHE-LICENSE.txt`.
 
 ## MikkTSpace
 
@@ -184,7 +184,7 @@ whose text is in `std/modules/prism/src/codec/draco/APACHE-LICENSE.txt`.
 - Copyright: Copyright (C) 2011 by Morten S. Mikkelsen
 - Origin: <https://github.com/mmikk/MikkTSpace>
 - Used by: tangent generation for primitives without tangents in
-  `std/modules/prism/src/scene/mikktspace.swg`.
+  `std/modules/prism/src/scene/geometry/mikktspace.swg`.
 
 ## MPEG-4 Part 2 normative tables
 

@@ -2,7 +2,7 @@
 
 using Core, Core.Math
 
-// The constants of a forward pass, as `shaders/prelude.glsl` reads them.
+// The constants of a forward pass, as `renderer/shaders/prelude.glsl` reads them.
 //
 // A pass writes one into the graph's records as it records ([[RenderGraph.writeRecord]]) and
 // pushes its buffer table entry with every draw ([[ForwardConstants.frameRecord]]), so the shaders
@@ -188,7 +188,7 @@ struct ForwardConstants
 #assert(#sizeof(ForwardConstants) % 16 == 0)
 
 // The push constants of a deformed forward draw: its forward constants, then those of its
-// deformation, as `shaders/forward.deformed.vert` reads them.
+// deformation, as `renderer/world/shaders/forward.deformed.vert` reads them.
 struct DeformedConstants
 {
     forward: ForwardConstants
@@ -495,7 +495,7 @@ impl IRenderPass for DepthPrepass
 // coverage. Its items are the draws, then the environment behind them when the settings ask for
 // it, so a pass of many draws splits into parts recorded in parallel.
 //
-// The surface is evaluated by the functions of `shaders/material.glsl`, which take the
+// The surface is evaluated by the functions of `renderer/shaders/material.glsl`, which take the
 // interpolated surface attributes and return radiance and do not depend on the pass: the
 // transparent pass calls them too, and a future visibility-buffer resolve will. Lighting is the
 // prefiltered environment, which the frame record of the pass names with the light data, the

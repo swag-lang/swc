@@ -1474,3 +1474,39 @@ alphabet; and "Tail paragraph 1" to "8". LibreOffice 24.2 put the intro, the tab
 lines of the long paragraph in the first column and continued that paragraph at the top of the second
 column, followed by the eight tail paragraphs.
 SHA-256 `fc4e8b97c4fd1b96ff1005992103e79a769ee4bff37b4bb1d2120ebf39a81e8d`.
+
+## odt/next-masters.odt
+
+`odt/next-masters.odt` is a repository-authored OpenDocument text package written for Swag Scope
+tests and covered by this repository's licence; its text is original. A deterministic Python 3
+`zipfile` script emitted it: members `mimetype` (stored, first), `META-INF/manifest.xml`,
+`styles.xml` and `content.xml` (Deflate), each with the fixed timestamp 2020-01-01 00:00:00 and mode
+0644. `styles.xml` declares a 12 pt Liberation Serif default font, a master page Standard (21 x 14
+cm, margins 1 cm and 4 cm at the sides, one column) and a master page First (21 x 14 cm, 1 cm
+margins, two columns separated by 1 cm) with `style:next-style-name="Standard"`. `content.xml`
+holds 70 one-line paragraphs "Line 01" to "Line 70"; "Line 11" has a style with
+`style:master-page-name="First"` and "Line 59" starts with a `text:soft-page-break`, as Writer
+saves it. LibreOffice 24.2 rendered three pages: lines 1 to 10 on Standard, lines 11 to 34 and 35 to
+58 in the two columns of First, and lines 59 to 70 on Standard again, which First's next master
+gives with no authored break.
+SHA-256 `bece05d407f4a71642d0685f66c6e6c5aede6f7b56b48f3a58b8219075fac4c5`.
+
+## odt/frame-offsets.odt
+
+`odt/frame-offsets.odt` is a repository-authored OpenDocument text package written for Swag Scope
+tests and covered by this repository's licence; its text is original. A deterministic Python 3
+`zipfile` script emitted it: members `mimetype` (stored, first), `META-INF/manifest.xml`,
+`styles.xml` and `content.xml` (Deflate), each with the fixed timestamp 2020-01-01 00:00:00 and mode
+0644. `styles.xml` declares an A4 page with 2 cm margins and a 12 pt Liberation Serif default font.
+`content.xml` holds, in order: "Frame offsets", whose paragraph anchors a 5 x 1 cm text box ("Run on
+page") with `text:anchor-type="page"`, `style:wrap="run-through"`, `svg:x="9cm"` and `svg:y="12cm"`
+from the page; a paragraph with a 5 x 1.2 cm text box ("Side note offset down", `style:wrap="parallel"`,
+`style:horizontal-pos="right"`, `svg:y="1cm"` from the paragraph) before five repetitions of one
+sentence; a paragraph "Character anchor" with a 4 x 0.8 cm run-through text box ("Run at character",
+`text:anchor-type="char"`, `style:horizontal-rel="char"`, `svg:x="3cm"`, `svg:y="0.4cm"` from the
+paragraph); and "Filler line 01" to "30". The boxes use a 1 pt `#1F4E79` border, 0.1 cm padding and a
+solid fill. LibreOffice 24.2 rendered the same input as the reference: two full-width lines above
+the side note before the text flows beside it, the character box 3 cm after the start of
+"Character anchor " on the same line, and the page box 9 cm from the left edge and 12 cm from the
+top of the page.
+SHA-256 `87740065127d088ff754bea3c41004e48013c1c0f90d12fee20909d1318e7d80`.

@@ -134,3 +134,39 @@ func nextBox(html: string, from: u64)->u64 => Utf8.indexOf(html, "flex:none;", f
     Swag.require(cut != Swag.U64.Max and second < cut and cut < Utf8.indexOf(html, "Tail paragraph 1"))
     Swag.require(Utf8.indexOf(html, "Tail paragraph 8") != Swag.U64.Max)
 }
+
+// The page after a saved soft page break takes the master page that follows the one it ends: the
+// two-column page of `First` is followed by single-column text (`odt/next-masters.odt`).
+#test
+{
+    let document = expect Odt.Document.load(scopeTestFixturePath("odt/next-masters.odt"))
+    let html     = document.html
+    let flex     = Utf8.indexOf(html, "display:flex;")
+    let first    = nextBox(html, flex)
+    let second   = nextBox(html, first + 1)
+    let rule     = Utf8.indexOf(html, "<hr>")
+    Swag.require(Utf8.indexOf(html, "Line 10") < rule and rule < flex and flex < Utf8.indexOf(html, "Line 11"))
+    Swag.require(Utf8.indexOf(html, "Line 34") < second and second < Utf8.indexOf(html, "Line 35"))
+    Swag.require(Utf8.indexOf(html, "Line 58") < Utf8.indexOf(html, "<hr>", flex) and Utf8.indexOf(html, "<hr>", flex) < Utf8.indexOf(html, "Line 59"))
+    Swag.require(Utf8.indexOf(html, "display:flex;", Utf8.indexOf(html, "Line 59")) == Swag.U64.Max)
+}
+
+// A frame that runs through the text covers it at the offset from the page that its file records,
+// from the character it is anchored to, and a wrapped frame that starts below the top of its
+// paragraph lets the lines above it run the full width (`odt/frame-offsets.odt`).
+#test
+{
+    let document = expect Odt.Document.load(scopeTestFixturePath("odt/frame-offsets.odt"))
+    let html     = document.html
+    let page     = Utf8.indexOf(html, "position:absolute;left:198.425pt;top:283.465pt;")
+    let char     = Utf8.indexOf(html, "top:11.339pt;")
+    Swag.require(page != Swag.U64.Max)
+    Swag.require(page < Utf8.indexOf(html, "Run on page") and Utf8.indexOf(html, "Run on page") < Utf8.indexOf(html, "Frame offsets"))
+    Swag.require(char != Swag.U64.Max and char < Utf8.indexOf(html, "Run at character"))
+    Swag.require(Utf8.indexOf(html, "Run at character") < Utf8.indexOf(html, "Character anchor"))
+
+    // The side note floats ahead of the rest of its paragraph, after two full lines.
+    let note = Utf8.indexOf(html, "Side note offset down")
+    let cut  = Utf8.indexOf(html, "text-indent:0;")
+    Swag.require(cut != Swag.U64.Max and Utf8.indexOf(html, "The words of this paragraph") < cut and note < cut)
+}

@@ -78,6 +78,21 @@ vec3 probeSkyRadiance(vec3 position, vec3 geometric, vec3 normal, uint sourceShe
     return sky * probeLightVisibility(origin, direction, ProbeMissDistance, sourceSheet);
 }
 
+// A polished conductor redirects the sky instead of scattering it diffusely.
+// Keep the first hit for probe visibility and trace only the reflected segment.
+vec3 probeReflectedSky(TraceSurface s, vec3 incident)
+{
+    vec3 direction = reflect(incident, s.normal);
+    if (dot(direction, s.geometric) <= 0.0)
+        return vec3(0.0);
+    vec3 sky = traceEnvironmentRadiance(direction);
+    if (all(equal(sky, vec3(0.0))))
+        return sky;
+    vec3 origin = traceOffset(s.position, s.geometric, direction);
+    vec3 fresnel = traceFresnel(s.baseColor, dot(-incident, s.normal));
+    return fresnel * sky * probeLightVisibility(origin, direction, ProbeMissDistance, TraceNone);
+}
+
 void main()
 {
     uvec4 rays   = probeRays();
@@ -162,6 +177,13 @@ void main()
             emission = s.emission;
             vec4 thin = s.diffuseTransmission;
             vec3 reflectance = s.baseColor * mix(1.0 - thin.a, s.roughness, s.metallic);
+            // The broad metallic approximation already accounts for the roughness
+            // fraction. Fade the remaining mirror lobe as its angular spread grows.
+            if (s.metallic > 0.0 && s.roughness < 0.3 && traceFrame.environment.x > 0.0)
+            {
+                float polish = (1.0 - s.roughness) * (1.0 - smoothstep(0.1, 0.3, s.roughness));
+                emission += s.metallic * polish * probeReflectedSky(s, direction);
+            }
             vec3 transmittance = thin.rgb * thin.a * (1.0 - s.metallic);
             vec3 outgoing = reflectance * indirect / TracePi;
             if (any(greaterThan(transmittance, vec3(0.0))))

@@ -4957,5 +4957,20 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   stayed at 4.59. The ceiling remains too dark near the side walls. In the separate
   `render-benchmark/reports/studio/report.html` daylight controls the errors are 1.59,
   1.21 and 0.61 as the window narrows. With the slit, the mean is still 0.73 versus 0.32.
+  Linear interpolation during local-light bounces improved the panel from 14.04 to
+  10.17 but raised the partition error from 5.04 to 9.26. Keep the existing interpolation.
 - Done when: ceiling bounce improves without adding a direct shadow on the floor,
   increasing the light behind the partition or washing out the daylight controls.
+
+### std.prism.076 — Remove the bright edge above the inclined reflector
+
+- Next: check the ceiling seam in the dark control first. Separate probe visibility
+  at the wall junction from screen-space reflections on the ceiling and the mirror.
+- Evidence: `render-benchmark/reports/periscope/report.html` compares a 45-degree
+  reflector under a skylight. One shadow ray toward the reflected sky at polished
+  metallic hits lowered mean RGB error against Cycles from 12.82 to 7.23 on silver
+  and 11.39 to 6.43 on copper. The polished forge improved from 6.79 to 5.78.
+  The black panel, satin and matte controls were byte-identical across the change.
+  The reflected segment only gathers the environment. The mirror image still shows
+  bands and the bright lines at both sides of the ceiling persist in the black control.
+- Done when: remove the lines without losing the tinted ceiling or lighting the sealed well.

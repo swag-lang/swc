@@ -37,9 +37,9 @@ using Core, Core.Math
         return sum / (128 * 96)
     }
 
-    var means: [2] f32
+    var means: [4] f32
     var startup = 0_f32
-    for name, index in ["light-well-blackout.glb", "light-well-oculus.glb"]
+    for name, index in ["light-well-blackout.glb", "light-well-oculus.glb", "periscope-black.glb", "periscope-silver.glb"]
     {
         let scene = expect Scene.load(testFixturePath(name))
         var camera: OrbitCamera
@@ -69,10 +69,29 @@ using Core, Core.Math
             }
         }
 
-        means[index] = meanGreen(expect gpu.readTarget(target))
+        let image = expect gpu.readTarget(target)
+        if index < 2
+        {
+            means[index] = meanGreen(image)
+        }
+        else
+        {
+            // Sample only the matte ceiling above the reflector, outside the mirror itself.
+            for y in 8_u32 until 20
+            {
+                for x in 44_u32 until 84
+                {
+                    means[index] += cast(f32, image.pixelColor(x, y).g)
+                }
+            }
+
+            means[index] /= 12 * 40
+        }
     }
 
     Console.printf("light well: startup %, sealed %, open %\n", startup, means[0], means[1])
     Swag.require(startup < means[1] * 0.5, "the sky lights the sealed room while probes warm up")
     Swag.require(means[1] > 10 and means[0] < means[1] * 0.05)
+    Console.printf("ceiling above the reflector: black %, silver %\n", means[2], means[3])
+    Swag.require(means[3] > means[2] + 8, "polished metal must redirect skylight onto the ceiling")
 }

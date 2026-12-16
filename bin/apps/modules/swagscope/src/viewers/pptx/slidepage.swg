@@ -595,6 +595,12 @@ impl SlidePage
         result += cast(string, .themeBackgroundHtml.toSlice())
         for shape in .shapes where shape.positioned
         {
+            if shape.pathStroke
+            {
+                result += shape.connectorHtml(width, height)
+                continue
+            }
+
             var bounds = shape.bounds
             if shape.pathPadding
             {
@@ -628,6 +634,11 @@ impl SlidePage
             if shape.textBold
             {
                 result += "font-weight:700;"
+            }
+
+            if shape.textItalic
+            {
+                result += "font-style:italic;"
             }
 
             if shape.lineSpacingReductionSet and shape.lineSpacingReduction
@@ -805,7 +816,7 @@ impl SlidePage
                 result += "display:flex;flex-direction:column;justify-content:flex-end;"
             }
 
-            if rotation or shape.flipHorizontal or shape.flipVertical
+            if not shape.connector and (rotation or shape.flipHorizontal or shape.flipVertical)
             {
                 var transform: String
                 if rotation
@@ -929,9 +940,11 @@ impl SlidePage
                     html.replace("font-size:2.7778vw", "font-size:2.0000vw")
                 }
 
-                if shape.flipHorizontal and not shape.connector and not shape.plainText.isEmpty()
+                if shape.flipHorizontal != shape.flipVertical and not shape.connector and not shape.plainText.isEmpty()
                 {
-                    // A horizontal flip mirrors the outline only; the text keeps its reading direction.
+                    // One flip mirrors the outline only. Impress keeps the text unmirrored after a horizontal
+                    // flip and turns it upside down after a vertical one, so the text is mirrored back
+                    // horizontally in both cases; both flips together are already that half turn.
                     result += Format.toString("<div style=\"transform:scaleX(-1)\">%</div>", html)
                 }
                 else

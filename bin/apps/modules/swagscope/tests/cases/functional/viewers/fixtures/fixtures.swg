@@ -24,7 +24,7 @@ private struct Fixture
 // Every canonical format fixture and named variant selects its intended reading surface.
 #test
 {
-    const Cases: [224] Fixture = [
+    const Cases: [225] Fixture = [
         Fixture{"txt/sample.txt", "text"},
         Fixture{"txt/field-notes.txt", "text"},
         Fixture{"cpp/code-example.cpp", "code"},
@@ -194,6 +194,7 @@ private struct Fixture
         Fixture{"ods/sample.ods", "ods"},
         Fixture{"ods/manifest-only.ods", "ods"},
         Fixture{"ods/number-formats.ods", "ods"},
+        Fixture{"ods/number-styles.ods", "ods"},
         Fixture{"ods/navigation.ods", "ods"},
         Fixture{"ods/monthly-budget.ods", "ods"},
         Fixture{"odp/sample.odp", "odp"},

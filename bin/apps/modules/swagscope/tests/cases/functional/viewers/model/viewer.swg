@@ -40,6 +40,8 @@ func showModelFrame(host: *Testing.HeadlessHost, window: *ViewerWindow, view: *V
 #[Swag.TestTag("integration.renderer.vulkan")]
 #test
 {
+    let memory = g_ModelMemory
+    defer g_ModelMemory = memory
     var host: Testing.HeadlessHost
     let path   = scopeTestFixturePath("glb/scene.glb")
     let window = openFramedViewerWindow(ref host, path, false)
@@ -217,19 +219,21 @@ func showModelFrame(host: *Testing.HeadlessHost, window: *ViewerWindow, view: *V
     view.optionsButton.setFocus()
     Swag.require(view.flyVelocity.lengthSquared() == 0)
 
-    // The next model opens with the settings the reader left, and a reset returns them all.
+    // The next model opens with the lighting the reader left. A renderer reset keeps it.
     Swag.require(view.settings.solarSky and view.settings.environmentBackground and
                  view.settings.solarMinute == 18 * 60 and
                  view.settings.gridVisible)
     let fresh = openTestViewer(viewerPlugin(), ref host.root, path)
     let other = assume cast(*ModelView, fresh.view)
     Swag.require(other.settings.solarSky and other.settings.environmentBackground and other.settings.solarMinute == 18 * 60)
-    Swag.require(other.settings.exposureStops == 0 and
+    Swag.require(other.settings.exposureStops == view.settings.exposureStops and
                  other.prism.quality == .High and
                  other.settings.gridVisible)
+    other.prism.globalIllumination.probeSpacing = 1
     other.resetOptions()
-    Swag.require(other.settings.solarMinute == 12 * 60 and not other.settings.gridVisible)
-    Swag.require(g_ModelMemory.settings.solarMinute == 12 * 60 and not g_ModelMemory.settings.gridVisible)
+    Swag.require(other.prism.globalIllumination.probeSpacing == 0)
+    Swag.require(other.settings.solarMinute == 18 * 60 and other.settings.gridVisible)
+    Swag.require(g_ModelMemory.settings.solarMinute == 18 * 60 and g_ModelMemory.settings.gridVisible)
 }
 
 // A file that is not a scene fails in the background, and the viewer keeps the reason.

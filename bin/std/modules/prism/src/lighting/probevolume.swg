@@ -325,29 +325,33 @@ internal impl ProbeVolume
     #[Swag.Discardable]
     mtd follow(eye: Vector3, bounds: Bounds = {})->u32
     {
-        var result        = 0_u32
-        let bounded       = not bounds.isEmpty()
-        let low:  [3] f32 = [bounds.min.x, bounds.min.y, bounds.min.z]
-        let high: [3] f32 = [bounds.max.x, bounds.max.y, bounds.max.z]
+        var result               = 0_u32
+        let bounded              = not bounds.isEmpty()
+        let low:         [3] f32 = [bounds.min.x, bounds.min.y, bounds.min.z]
+        let high:        [3] f32 = [bounds.max.x, bounds.max.y, bounds.max.z]
+        let receiver:    [3] f32 = [.focus.center.x, .focus.center.y, .focus.center.z]
+        let far                  = .focus.center + .focus.farOffset
+        let farReceiver: [3] f32 = [far.x, far.y, far.z]
         for cascade in .cascadeCount
         {
-            let spacing        = .spacing[cascade]
-            var target = .focus.width > 0 and cascade == 0 ? .focus.center : eye
+            let spacing = .spacing[cascade]
+            var target  = .focus.width > 0 and cascade == 0 ? .focus.center : eye
             if .outerLevel and cascade + 1 == .cascadeCount and .focus.width > 0
             {
                 target = (eye + .focus.center) * 0.5
             }
 
             let point: [3] f32 = [target.x, target.y, target.z]
-            let receiver: [3] f32 = [.focus.center.x, .focus.center.y, .focus.center.z]
             for axis in 3
             {
                 var focus = bounded ? Math.clamp(point[axis], low[axis], high[axis]) : point[axis]
                 if cascade == 1 and .wideGrid and .focus.width > 0
                 {
-                    // Track the receivers while retaining interpolation cells around the eye.
+                    // Shift toward distant receivers if they would fall outside
+                    // the grid centered at the median. Keep cells around the eye.
                     let reach = cast(f32, Math.max(.counts[axis] / 2, 2) - 2) * spacing
-                    focus = Math.clamp(receiver[axis], focus - reach, focus + reach)
+                    let receiverCenter = Math.clamp(receiver[axis], farReceiver[axis] - reach, farReceiver[axis] + reach)
+                    focus = Math.clamp(receiverCenter, focus - reach, focus + reach)
                 }
 
                 let center = focus / spacing

@@ -36,3 +36,8 @@ cook stress cases.
 The remaining scene families under `glb/` are the small authored scenes loaded by Prism's
 probe-lighting and reflection integration tests. They cover light wells, panes, reflectors,
 concealed emitters, and emissive panels; all are generated for this repository.
+
+`glb/courtyard-porch.glb` is the original procedural courtyard from the Prism comparison
+archive, also distributed in FileSamples under `scene3d/Prism/Courtyard`. It contains only
+boxes with constant materials and uses the repository license. The Vulkan probe test moves
+the authored camera sideways into the arcade and checks indirect skylight on the far wall.

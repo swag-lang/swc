@@ -47,7 +47,7 @@ using Core, Gui, Viewers
 {
     let workbook = expect Ods.load(scopeTestFixturePath("ods/number-formats.ods"))
     Swag.require(workbook.sheets.count == 2 and workbook.cells > 40)
-    Swag.require(workbook.omittedFormats == 30)
+    Swag.require(workbook.omittedFormats == 0)
 
     let sheet = ref workbook.sheets[0]
     Swag.require(sheet.name == "Season summary" and sheet.rowCount == 7)
@@ -56,16 +56,16 @@ using Core, Gui, Viewers
     let titleStyle = workbook.styles.look(title.style)
     Swag.require(titleStyle.font.bold and titleStyle.fill == 0xFF216A56)
 
-    // Currency, percentage, date and elapsed-time cells have no cached text, so raw values remain.
-    Swag.require((unwrap sheet.cellAt({2, 1})).text == "2026-05-18")
+    // Currency, percentage, date and elapsed-time cells have no cached text, so the number styles supply it as Calc does.
+    Swag.require((unwrap sheet.cellAt({2, 1})).text == "18 May 2026")
     Swag.require((unwrap sheet.cellAt({2, 2})).text == "12")
     Swag.require((unwrap sheet.cellAt({2, 3})).text == "38.25")
-    Swag.require((unwrap sheet.cellAt({2, 4})).text == "0.125")
-    Swag.require((unwrap sheet.cellAt({2, 5})).text == "1250.5")
-    Swag.require((unwrap sheet.cellAt({2, 6})).text == "PT02H45M00S")
-    Swag.require((unwrap sheet.cellAt({3, 5})).text == "-45.5")
-    Swag.require((unwrap sheet.cellAt({6, 4})).text == "-0.225")
-    Swag.require((unwrap sheet.cellAt({4, 5})).text == "0")
+    Swag.require((unwrap sheet.cellAt({2, 4})).text == "12.5%")
+    Swag.require((unwrap sheet.cellAt({2, 5})).text == "€1,250.50")
+    Swag.require((unwrap sheet.cellAt({2, 6})).text == "2:45")
+    Swag.require((unwrap sheet.cellAt({3, 5})).text == "(€45.50)")
+    Swag.require((unwrap sheet.cellAt({6, 4})).text == "(22.5%)")
+    Swag.require((unwrap sheet.cellAt({4, 5})).text == "-")
 }
 
 // Saved formatted paragraphs win over raw numbers; missing cached formulas stay explicit.
@@ -192,4 +192,31 @@ using Core, Gui, Viewers
     let workbook = expect Ods.load(path)
     let cell     = unwrap workbook.sheets[0].cellAt({0, 0})
     Swag.require(cell.text == "Station one\nCall sign\n\nTail\nwrapped", cell.text)
+}
+
+// A style without a stated size uses Calc's 10 pt, and an inherited column fill stays sparse over a million blank rows.
+#test
+{
+    let styles = """<styles><style name="Black" family="table-cell"><table-cell-properties background-color="#000000"/></style></styles>"""
+    let body   = """<table:table table:name="Organizer"><table:table-column table:default-cell-style-name="Black"/><table:table-column table:number-columns-repeated="1023"/><table:table-row><table:table-cell/><table:table-cell office:value-type="string"><text:p>Names</text:p></table:table-cell></table:table-row><table:table-row table:number-rows-repeated="1048575"><table:table-cell table:number-columns-repeated="1024"/></table:table-row></table:table>"""
+    let path   = odsTestPackage(body, styles)
+    defer discard catch File.delete(path)
+    let workbook = expect Ods.load(path)
+    let sheet    = ref workbook.sheets[0]
+    Swag.require(sheet.cells == 1 and sheet.rows.count == 1)
+    Swag.require(workbook.styles.look(sheet.styleAt({500000, 0})).fill == 0xFF000000)
+    Swag.require(workbook.styles.look(sheet.styleAt({0, 1})).font.size == 10)
+    Swag.require(workbook.styles.look((unwrap sheet.cellAt({0, 1})).style).font.size == 10)
+}
+
+// A cursor saved in the blank tail below the last populated row is kept, and a distant one is ignored.
+#test
+{
+    let body     = """<table:table table:name="Revenue"><table:table-row table:number-rows-repeated="3"><table:table-cell><text:p>Total</text:p></table:table-cell></table:table-row></table:table><table:table table:name="Far"><table:table-row><table:table-cell><text:p>Total</text:p></table:table-cell></table:table-row></table:table>"""
+    let settings = """<settings><config-item-map-indexed name="Views"><config-item-map-entry><config-item-map-named name="Tables"><config-item-map-entry name="Revenue"><config-item name="CursorPositionX">3</config-item><config-item name="CursorPositionY">32</config-item></config-item-map-entry><config-item-map-entry name="Far"><config-item name="CursorPositionX">3</config-item><config-item name="CursorPositionY">5000</config-item></config-item-map-entry></config-item-map-named></config-item-map-entry></config-item-map-indexed></settings>"""
+    let path     = odsTestPackage(body, settings: settings)
+    defer discard catch File.delete(path)
+    let workbook = expect Ods.load(path)
+    Swag.require(workbook.sheets[0].savedView.selection.active == Xlsx.Address{32, 3} and workbook.sheets[0].rowCount == 33)
+    Swag.require(workbook.sheets[1].savedView.selection.active == Xlsx.UnsetWorksheetAddress and workbook.sheets[1].rowCount == 1)
 }

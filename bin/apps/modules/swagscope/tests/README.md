@@ -280,6 +280,27 @@ ellipses, custom shapes and frames rotated with `draw:transform`. LibreOffice 24
 reference pages. SHA-256 `4950d8bb07125b17d286f7a48fd187573435bf71f73f3354d3af081d8b98bbef`. The
 content is fictional, has no external resources and is covered by this repository's licence.
 
+`pptx/slide-transforms.pptx` is a generated three-slide 16:9 deck (12192000 x 6858000 EMU) for
+connector, flip and group-scale geometry. A deterministic Python script (python-pptx 1.0.2 plus
+`lxml`, blank layout, raw DrawingML appended to each slide's shape tree, fixed core properties,
+zip entries sorted with the fixed timestamp 2026-01-01 and the thumbnail and its relationship
+removed) writes every coordinate in pixels times 9525. Slide 1 holds fourteen connectors with a 3 px
+`C2542D` stroke and triangle ends: `bentConnector2` (plain, `flipH`, `flipV` with a head),
+`bentConnector3` (`adj1` 25000, `flipV`, `flipH` and `flipV` with both ends, `adj1` 150000),
+`bentConnector4` (plain, `adj1` 20000 and `adj2` 80000 with `flipH`), `bentConnector5` (plain,
+`adj1` -30000, `adj2` 40000 and `adj3` 130000), and a `bentConnector3` turned by `rot` 5400000, by
+16200000 with `flipH`, and a `bentConnector2` turned by 10800000. Slide 2 holds filled boxes with
+centered white text under no flip, `flipH`, `flipV`, both flips, a 30 degree turn with `flipV` and
+with `flipH`, and an italic run. Slide 3 holds groups of two boxes (14 pt text, 3 px `1F3A5F` outline)
+at scale 2 and 0.5, a `flipH` group and a `flipV` group at scale 2, an unscaled group, and a scale 2
+group of an elbow and a straight connector. The content is fictional, has no external resources and is
+covered by this repository's licence. LibreOffice 24.2 headless PDF export is the reference: it
+draws `bentConnector3` exactly as the preset path in every flip and turn, reroutes the other
+presets by its own algorithm, keeps text at its authored size inside a scaled group, leaves text
+unmirrored after `flipH` and turns it upside down after `flipV`.
+
+- SHA-256: `cab89a1164f60dce1fd2ca37035c84f322b848dc436a831e2e41d3a2ef7fb3d7`
+
 ## Arabic font fixtures
 
 `ttf/arabic.ttf` and `ttc/arabic.ttc` were subset using FontTools 4.61.1. The input faces are the
@@ -427,6 +448,21 @@ removes the 30 cached display strings from numeric, date and time cells while re
 raw values, styles and data-style declarations. It is covered by this repository's licence.
 
 - SHA-256: `2e958dc52c2dfdb551b6b5a31f1a6a4e0af2827c4b49a078c4abb63d70931b46`
+
+`ods/number-styles.ods` is an original single-sheet ODF 1.3 spreadsheet of 50 rows. Column A holds
+a label and column B a number-styled value without any cached display text. A Python 3 zipfile
+script writes `mimetype` (stored), `META-INF/manifest.xml`, `content.xml` and `styles.xml` with
+fixed 2026-01-01 timestamps and mode 0644. `content.xml` declares, as automatic styles, number
+styles for fixed decimals, grouping, minimum integer digits, prefix and suffix text, display
+factors, percentages, scientific notation, fractions (free and fixed denominators), four
+currencies, ISO and textual dates with weekday names, 12 and 24 hour times, fractional seconds,
+elapsed hours and minutes (`truncate-on-overflow="false"`), a Boolean style, and two
+`style:map` conditional styles. Each cell references its style through a `style:data-style-name`
+cell style. The expected texts in `ods/numberstyles.swg` come from LibreOffice 24.2.7.2
+`--convert-to 'csv:Text - txt - csv (StarCalc):44,34,76,1,,1033,false,true,true,false,false,-1'`,
+whose ninth token exports cells as shown. It is covered by this repository's licence.
+
+- SHA-256: `104e4532c6a5d33cccdd96f1c57cddfcadd6af47ec305e2e20513667d541c0e9`
 
 `docx/poi-sample.docx`, `docx/poi-pictures.docx`, `xlsx/monthly-budget.xlsx`, and `pptx/poi-sample.pptx` are
 unmodified, populated sample documents from Apache POI's test corpus at commit

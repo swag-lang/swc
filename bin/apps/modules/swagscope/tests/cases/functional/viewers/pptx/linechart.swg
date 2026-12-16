@@ -15,13 +15,13 @@ using Core, Gui, Gui.Testing, Pixel, Viewers
     Swag.require(Utf8.contains(page.canvasHtml(deck.width, deck.height), "data:image/png;base64,"))
 }
 
-// Smoothed line interpolation remains on the viewer's simplified fallback.
+// Smoothed lines render as curves and keep their exact text values.
 #test
 {
     let deck = expect Pptx.Presentation.load(scopeTestFixturePath("pptx/smooth-line-chart.pptx"))
-    Swag.require(deck.slides[0].simplified)
+    Swag.require(not deck.slides[0].simplified)
     Swag.require(Utf8.contains(deck.slides[0].readingHtml(), "Quarterly trend"))
-    Swag.require(not Utf8.contains(deck.slides[0].canvasHtml(deck.width, deck.height), "data:image/png;base64,"))
+    Swag.require(Utf8.contains(deck.slides[0].canvasHtml(deck.width, deck.height), "data:image/png;base64,"))
 }
 
 // Standard cached area series render with their values retained for text reading.
@@ -34,11 +34,11 @@ using Core, Gui, Gui.Testing, Pixel, Viewers
     Swag.require(Utf8.contains(page.canvasHtml(deck.width, deck.height), "data:image/png;base64,"))
 }
 
-// Stacked area charts stay on the explicit simplified fallback.
+// Stacked area charts render their cumulative series and keep every value for text reading.
 #test
 {
     let deck = expect Pptx.Presentation.load(scopeTestFixturePath("pptx/stacked-area-chart.pptx"))
-    Swag.require(deck.slides[0].simplified)
+    Swag.require(not deck.slides[0].simplified)
     Swag.require(Utf8.contains(deck.slides[0].readingHtml(), "Quarterly trend"))
-    Swag.require(not Utf8.contains(deck.slides[0].canvasHtml(deck.width, deck.height), "data:image/png;base64,"))
+    Swag.require(Utf8.contains(deck.slides[0].canvasHtml(deck.width, deck.height), "data:image/png;base64,"))
 }

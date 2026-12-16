@@ -333,6 +333,30 @@ explicit `noFill` outline win over the shape style's `fillRef` and `lnRef`.
 
 - SHA-256: `de7481af4d52e39dd7bafad8a8fbd2098fda58a714d920c8e1b444f3967adeec`
 
+`pptx/chart-families.pptx` is a generated eight-slide 16:9 deck (12192000 x 6858000 EMU) for the chart families.
+A deterministic Python script (python-pptx 1.0.2 `add_chart` on the Blank layout, one graphic frame of
+10363200 x 5486400 EMU at 914400, 685800 per slide, then the embedded workbooks, the thumbnail and the
+`externalData` relationships removed so only cached values remain, fixed core properties, zip entries sorted
+with `[Content_Types].xml` first and the fixed timestamp 2026-01-01) writes: a clustered column chart with data
+labels and number formats, a stacked column chart in theme colors, a horizontal clustered bar chart with
+negative values, a horizontal stacked bar chart, a line chart with markers and a fixed scale, a marker-only
+XY scatter chart, a doughnut chart with percent labels and a pie chart with value labels. The content is
+fictional, has no external resources and is covered by this repository's licence. LibreOffice 24.2 headless
+PDF export is the reference for the plot area, the title and legend bands, the 1, 2 and 5 axis steps with
+headroom, the bar widths and the label positions.
+
+- SHA-256: `c00cb69e9abd26b89b417bc5b1efbcf9b42b8560372abd7381acab35d87b5a9c`
+
+`pptx/chart-variants.pptx` is a generated seven-slide deck made with the same script settings as
+`pptx/chart-families.pptx`: a percent-stacked column chart with centered labels, a smoothed line chart without
+markers, legend or category axis, a standard area chart, a stacked area chart with a top legend, a horizontal
+bar chart with a reversed category axis, inside-end labels and a left legend, a smoothed XY scatter chart with
+fixed axes, and a ten-category column chart with a currency number format and long category labels. The
+content is fictional, has no external resources and is covered by this repository's licence. LibreOffice 24.2
+is the reference, except that it ignores the authored title size and draws marker-only series in a light blue.
+
+- SHA-256: `9669d06fb6c67b197be1731d908a47e5c0a3b30e42a93bc28943a88b22479291`
+
 `odp/text-anchor.odp` is a generated two-page 28 x 15.75 cm presentation for `draw:textarea-vertical-align`.
 A deterministic Python script (standard `zipfile`, uncompressed `mimetype` first, entries
 `content.xml`, `styles.xml` and `META-INF/manifest.xml` with the fixed timestamp 2020-01-02 03:04)

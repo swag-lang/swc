@@ -103,11 +103,11 @@ Reading and inspecting static PowerPoint presentations. This viewer target is ba
   variants keep readable text and are named.
 - Related: app.scope.pptx.008
 
-### app.scope.pptx.010 — Render remaining chart families and authored colors
+### app.scope.pptx.010 — Render combo charts, per-point labels and workbook-backed data
 
-- Evidence: cached bar, column, line, standard area, and positive single-series pie charts render. Direct RGB series colors are preserved for cached bar, column, line, and area series. Scatter, combo, stacked/smoothed chart variants, workbook-backed data, theme-based chart colors, and point-level formatting remain unsupported or simplified.
-- Next: add a common cached scatter family and preserve theme-based chart colors with bounded fixtures and visual tests.
-- Done when: the next common chart family and its authored colors render with bounded parsing, while unsupported chart forms retain readable values and are reported as simplified.
+- Evidence: cached column, horizontal bar, stacked and percent-stacked, line (smoothed), standard and stacked area, XY scatter, pie and doughnut charts render with authored or theme series colors, axes with 1/2/5 steps, gridlines, number formats, legends, titles and data labels, rasterized to an image with an exact value table in reading view. Layout follows LibreOffice 24.2 measurements (`chart-families.pptx`, `chart-variants.pptx`). Mixed families (bar plus line, secondary axes), radar, stock, bubble, surface, 3D and of-pie charts, multi-series doughnuts, and non-positive pie values stay simplified.
+- Next: add combo charts with a secondary value axis, per-point data labels (`c:dLbl`), rotated axis titles, trendlines and error bars, and series that exist only in the embedded workbook. Impress ignores the authored title run size and shrinks data labels, so those two are not copied.
+- Done when: combo charts and per-point labels render with bounded parsing, while unsupported chart forms retain readable values and are reported as simplified.
 - Related: app.scope.pptx.008
 
 ### app.scope.pptx.011 — Preserve authored slide identities, sections and hidden slides

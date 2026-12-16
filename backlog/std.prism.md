@@ -472,11 +472,50 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   stayed on the CPU was not looked into). Shadows change 408 pixels of the frame against the same
   renderer without shadows, and turning the casters' distances off changes 2,494, so the
   distances the cut writes reach the image.
+- Outcome: with `meshShaders` on a device with mesh shaders, the shadow cluster buckets of the GPU
+  cut draw through the task and mesh stages: each takes the mesh permutation of its shadow
+  pipeline and one `drawMeshTasksIndirectCount` from the cut's mesh task arguments, as the
+  camera's buckets do, whether or not the camera's clusters take the mesh stages (screen-space
+  and visibility-buffer frames are not excluded, but only forward frames were tested). The mesh stage reads each caster's
+  distance from the light after its instance slot when the pushed caster offset is negative, and
+  moves the caster as `forward.vert` does. Measured on lavapipe with the validation layer
+  (`clustershadows.swg`, the scene of the indexed shadow test): the frame equals the indexed
+  shadow cluster draws byte for byte, settled, with 60 caster clusters in 4 shadow buckets, all
+  taking the mesh stages; turning the casters' distances off changes 2,494 pixels through the mesh
+  stages as through the indexed draws. Measured on lavapipe (load about 5), the same scene at
+  640x480 with camera and casters cut on the GPU, mean of 40 frames, twice: the shadow passes
+  took 11.2 and 13.5 ms indexed against 14.9 and 17.5 ms through the mesh stages (GPU 66.5 and
+  76.2 against 88.2 and 93.2 ms, the camera's clusters also taking the mesh stages in the second
+  case); 13 recorded draws a frame either way. Lavapipe runs the task and mesh stages on the CPU,
+  so these say nothing about GPU hardware.
 - Next: mesh shaders. The task stage reads no depth pyramid itself; the cut's two phases occlude
   clusters before it. The cooked clusters carry no normal cone, so there is no backface cone test.
-  Frames with screen-space lighting or a visibility buffer, deformed and crossfading draws, shadow
-  views and the G-buffer pass keep indexed draws. Measure on hardware with more clusters in view;
+  Frames with screen-space lighting or a visibility buffer, deformed and crossfading draws, the
+  CPU's shadow casters and the G-buffer pass keep indexed draws. Measure on hardware with more clusters in view;
   the larger-view run on lavapipe did not settle within the test's time and was stopped.
+- Next: measure the classic-level draws on the GPU cut too. In a frame that cuts on the GPU, the
+  CPU still runs `measureMeshDemand` for every streamed camera draw that is not in
+  `GpuCulling.demanding`: the views the gate gave the classic level (`Measure` in
+  `queueClusterCut`) and the views of primitives whose pipelines are not ready (demoted to
+  `Measure` in `prepareClusterDraws`). For them it computes `screenMeasure` (coverage and the
+  level scale) and `measureMeshClusters` (the wanted cut against the classic limit), then raises
+  either `streamed.scale` or `streaming.clusterDemand`. Skipping them needs four pieces, not
+  started because they exceed about an hour. (1) A level scale per streamed mesh: the cut
+  computes the `screenMeasure` scale of each `Measure` view (box nearest point of
+  `primitiveBoxes[primitive]` under the instance transform, the same radius and distance
+  formula) and merges it with `atomicMax` on the float bits into one word per mesh, read back
+  with the demand words; the CPU raises `streamed.scale` from it in place of the measure.
+  (2) Cluster demand of `Measure` views: the CPU adds it only when the wanted indices are within
+  the limit, a test made after the whole view is counted, so the shader cannot fold it into the
+  per-cluster `atomicMax` demand the `Resident` views write. Either a second pass after the
+  counts writes demand for the views under their limit, or the cut keeps the demand per view and
+  the CPU merges the views that pass. (3) Coverage stays on the CPU (`screenMeasure` also feeds
+  `streamed.coverage` and `seen`), so the CPU keeps a cheaper measure that skips only the scale and the
+  cluster cut. (4) Timing: the readback arrives frames after the cut, while the CPU measure acts
+  in the same frame, so equality with the CPU measure can only hold once settled. Done when
+  `clusterdraws.swg` and `meshstreaming.swg` gain a case where classic-level and pipeline-pending
+  draws settle on the same `streamed.scale`, resident levels and cluster demand as the CPU
+  measure, and `measureMeshDemand` runs `measureMeshClusters` for no draw of a GPU-cut frame.
 - Done when: a scene of at least 50 million triangles stays interactive in Scope on a mid-range
   GPU, and the CPU frame cost does not grow with object count.
 - Evidence (lavapipe, 4 shared cores, load 10 to 14, 640x360, [report](../docs/reports/prism/lavapipe-clusters.md),
@@ -5056,8 +5095,8 @@ Entries after std.prism.008 describe the modern engine that the first slice must
 
 ### std.prism.078 — Check the brightness of light transmitted through tinted glazing
 
-- Next: compare the linear transmittance of an isolated sheet with its glTF base
-  color before tone mapping. Check the Cycles material conversion independently.
+- Next: check the corners of the filter shadow under the pendant, where direct
+  and indirect light meet. Test multiple raster casters at distinct depths.
 - Evidence: `render-benchmark/reports/canopy/report.html` compares the same sky through
   two sheets with unit IOR. Probe rays previously applied only the nearest tint. Keeping
   two layers reduced RGB mean absolute error from 29.11 to 15.44 with amber first and
@@ -5066,5 +5105,17 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   under amber alone. The room remains darker and more saturated than Cycles. The Lumen
   import shows no tint on the floor. Probe rays still ignore layers beyond the second
   and treat one clear volume instance as one layer, including its exit.
-- Done when: explain the linear color difference and preserve the order-independent
-  floor tint without brightening surfaces behind opaque walls.
+- Calibration: in Blender 5.3.1 an isolated Principled interface with unit IOR and
+  a white world returned 0.291548 in linear blue for a glTF input of 0.085. It takes
+  the square root of the tint. Squaring the input for single sheets restored 0.085
+  and the two-pane product (0.06, 0.6003, 0.0816) in both orders. The calibrated
+  Cycles board in `render-benchmark/reports/canopy-linear/report.html` retains the
+  same Prism captures. Their errors are 4.86 and 4.71. The original board is intact.
+- Direct light: `render-benchmark/reports/pendant/report.html` compares a 26 cd bulb
+  behind a clear volume. Using both interface losses in the raster shadow filter
+  lowered the ruby error from 16.54 to 7.40 and blue from 14.21 to 7.59. The white
+  control was byte-identical. For this closed, unit-IOR filter Cycles uses a straight
+  transparent shader with a square root per face. The raster map still retains only
+  the nearest filtering surface and approximates the angle at the exit by the entry.
+- Done when: preserve the order-independent floor tint for two raster filters
+  without brightening surfaces behind opaque walls or tinting receivers in front.

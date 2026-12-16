@@ -736,6 +736,13 @@ func unpackFilteredAmbient(packed: f32)->Vector4
         var renderer = try Renderer.create(gpu)
         renderer.settings.toneMapper = .Clamp
         renderer.settings.environmentIntensity = 0
+        // Isolate probe transmission for the shell pair. The raster filter
+        // would otherwise tint the direct light in the clear case alone.
+        if thickness > 0
+        {
+            renderer.settings.shadows.enabled = false
+        }
+
         with ref renderer.settings.globalIllumination
         {
             .enabled      = true

@@ -70,15 +70,15 @@ func near(value, expected: f32, tolerance: f32 = 0.05)->bool => Math.abs(value -
     Swag.require(near(page.shapes[6].bounds.x, 235.53, 0.1) and near(page.shapes[6].bounds.y, 380.54, 0.1))
 }
 
-// Straight connectors with flips and arrowheads draw; elbow connectors stay simplified.
+// Straight and elbow connectors with flips and arrowheads draw instead of simplifying the slide.
 #test
 {
     let deck = expect Pptx.Presentation.load(scopeTestFixturePath("pptx/master-inheritance.pptx"))
     let page = ref deck.slides[4]
-    Swag.require(page.simplified)
+    Swag.require(not page.simplified)
     Swag.require(page.shapes[1].connector and page.shapes[1].positioned and not page.shapes[1].unsupported and page.shapes[1].lineTail)
     Swag.require(page.shapes[2].connector and page.shapes[2].connectorReverse and not page.shapes[2].unsupported)
-    Swag.require(page.shapes[3].unsupported)
+    Swag.require(page.shapes[3].bentConnector == 3 and page.shapes[3].positioned and not page.shapes[3].unsupported)
     Swag.require(page.shapes[4].connector and not page.shapes[4].unsupported)
 }
 

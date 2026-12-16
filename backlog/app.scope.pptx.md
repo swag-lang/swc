@@ -4,23 +4,24 @@ Reading and inspecting static PowerPoint presentations. This viewer target is ba
 
 ### app.scope.pptx.002 — Complete PPTX group transforms and remaining slide geometry
 
-- Evidence: groups apply translation, independent axis scales and rotation about the group
-  centre; unflipped nested groups compose, and a non-uniform scale is refused only when it would
-  skew a rotated child. Straight connectors (`line`, `straightConnector1`, flips and arrowheads)
-  draw. Filled, unstroked custom polygons with one closed numeric contour use their authored path.
-  Flipped groups, elbow and curved connectors (`bentConnector*`), curves, named guides, stroked and
-  multiple contours, unsupported graphic frames and SmartArt remain simplified. LibreOffice 24.2
-  keeps text at its authored point size inside a scaled group, while Scope still multiplies font
-  size and stroke width by the group scale between 0.01 and 100; no real deck has settled which is
-  right, and the generated `master-inheritance.pptx` group slide shows both. On slide 8 of
+- Evidence: groups apply flips, translation, independent axis scales and rotation about the group
+  centre; unflipped and flipped nested groups compose, and a non-uniform scale is refused only when
+  it would skew a rotated child. Text and strokes keep their authored size inside a scaled group,
+  as LibreOffice 24.2 draws them (`slide-transforms.pptx`). Straight connectors (`line`,
+  `straightConnector1`, flips, rotation, group rotation and arrowheads) and elbow connectors
+  (`bentConnector2` to `bentConnector5` with `adj1` to `adj3`, flips and rotation) draw from their
+  preset polyline. Impress 24.2 routes `bentConnector3` identically but reroutes the other
+  presets with its own algorithm when they are not glued, so Scope follows the preset path.
+  Dashed elbow connectors, curved connectors (`curvedConnector*`), curves, named guides, stroked and
+  multiple contours, unsupported graphic frames and SmartArt remain simplified. Filled, unstroked
+  custom polygons with one closed numeric contour use their authored path. On slide 8 of
   Revature's Java course, filtering empty paragraphs from inherited artwork brings “Default
   Constructor” and its code to the top of simplified reading. Impress places the two code panels,
   translucent highlights and grouped arrow callouts on the slide.
   [Published Java course](https://github.com/briandiazrevature/Rev-ppt/blob/6d122e009672da210f144d5826049c156a173620/Day_5.pptx).
-- Next: draw elbow connectors from their adjustment values, isolate the remaining slide-level
-  simplification on Revature slide 8, decide the group font-scaling rule against that deck, then
-  cover flipped groups and remaining presets. Preserve authored bounds and readable fallback for
-  unsupported shapes.
+- Next: isolate the remaining slide-level simplification on Revature slide 8, then cover dashed
+  elbow connectors, curved connectors and remaining presets. Preserve authored bounds and readable
+  fallback for unsupported shapes.
 - Done when: common grouped drawings and connectors preserve authored placement and appearance,
   and unsupported geometry stays readable and is identified.
 - Related: app.scope.pptx.008
@@ -32,9 +33,9 @@ Reading and inspecting static PowerPoint presentations. This viewer target is ba
   is `#898989` in Scope against `#8B8B8B` in Impress, which applies a plain 2.2 power curve rather
   than the sRGB one. The generated `master-inheritance.pptx` matches Impress 24.2 within three
   channel levels for title, subtitle, bullet and theme fills. The layout's italic subtitle
-  (`i="1"` in a list style), text direction and arbitrary theme-font faces remain incomplete; a
-  horizontally flipped shape keeps its text unmirrored but a vertically flipped one still
-  mirrors it. The lecture title and subtitle take their alignment and ink from the correct slide
+  (`i="1"` in a list style), text direction and arbitrary theme-font faces remain incomplete. A
+  horizontally flipped shape keeps its text unmirrored and a vertically flipped one turns it
+  upside down, as Impress 24.2 does. The lecture title and subtitle take their alignment and ink from the correct slide
   layout level. On slide 1, the right edge of `CS217` matches Impress within one pixel at a
   1194 px canvas width, but Scope places that line 109 px higher.
   [Published lecture](https://github.com/IbrarBabar/Object-Oriented-Programming/blob/79c0155a49921fc8281863dec1315f091440f4a4/Lecture%2001.pptx).

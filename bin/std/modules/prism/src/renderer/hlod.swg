@@ -570,7 +570,7 @@ internal impl HlodBuild
         {
             for ref output in outputs where not output.cached
             {
-                try HlodCook.publish(cache, output)
+                discard try HlodCook.publish(cache, output)
             }
         }
 

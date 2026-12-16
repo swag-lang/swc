@@ -20,12 +20,77 @@ enum TableRowBand
     Even
 }
 
+// Conditional table-style regions, from the highest precedence to the lowest.
+enum TableCondition
+{
+    FirstRow
+    FirstColumn
+    Band1Horz
+    Band2Horz
+    Band1Vert
+    Band2Vert
+}
+
+// The `w:tblLook` switches that decide which conditional regions of a table style apply.
+struct TableLook
+{
+    firstRow:    bool
+    firstColumn: bool
+    noHBand:     bool
+    noVBand:     bool
+}
+
+// Where one cell sits in its table, as the conditional regions of its style see it.
+struct TableCellPosition
+{
+    header:      bool
+    firstColumn: bool
+    rowBand:     TableRowBand
+    columnBand:  TableRowBand
+}
+
+impl TableCellPosition
+{
+    mtd const isActive(condition: u64)->bool
+    {
+        if condition == cast(u64, TableCondition.FirstRow)
+        {
+            return .header
+        }
+
+        if condition == cast(u64, TableCondition.FirstColumn)
+        {
+            return .firstColumn
+        }
+
+        if condition == cast(u64, TableCondition.Band1Horz)
+        {
+            return .rowBand == .Odd
+        }
+
+        if condition == cast(u64, TableCondition.Band2Horz)
+        {
+            return .rowBand == .Even
+        }
+
+        if condition == cast(u64, TableCondition.Band1Vert)
+        {
+            return .columnBand == .Odd
+        }
+
+        return .columnBand == .Even
+    }
+}
+
 struct TablePaint
 {
-    fill:      String
-    edges:     [TableEdge.count] String
-    bandFills: [TableRowBand.count] String
-    limited:   bool
+    fill:          String
+    edges:         [TableEdge.count] String
+    fills:         [TableCondition.count] String
+    runs:          [TableCondition.count] RunFormat
+    rowBandSize:   u32
+    columnBandSize: u32
+    limited:       bool
 }
 
 private const TableEdgeNames: [TableEdge.count] string = ["top", "left", "bottom", "right", "insideH", "insideV"]
@@ -44,9 +109,24 @@ impl TablePaint
             .edges[index] = edge
         }
 
-        for fill, index in other.bandFills where fill.count
+        for fill, index in other.fills where fill.count
         {
-            .bandFills[index] = fill
+            .fills[index] = fill
+        }
+
+        for index in TableCondition.count
+        {
+            .runs[index].overlay(ref other.runs[index])
+        }
+
+        if other.rowBandSize
+        {
+            .rowBandSize = other.rowBandSize
+        }
+
+        if other.columnBandSize
+        {
+            .columnBandSize = other.columnBandSize
         }
 
         .limited = .limited or other.limited
@@ -63,13 +143,73 @@ impl TablePaint
         return css
     }
 
-    mtd const appendCellCss(css: *String, cell: *const TablePaint, innerRow, innerColumn: bool, band: TableRowBand)
+    // The band a row or column falls in once the header row and first column are set apart.
+    // Word counts bands in groups of `size` rows or columns, starting with the first band.
+    mtd const inferBand(index, size: u64)->TableRowBand
     {
-        let bandFill = .bandFills[cast(u64, band)]
-        let fill     = cell.fill.count ? cell.fill : (bandFill.count ? bandFill : .fill)
+        return (index / Math.max(size, 1)) % 2 == 0 ? TableRowBand.Odd : TableRowBand.Even
+    }
+
+    mtd const cellPosition(look: TableLook, row, column: u64, rowBand: TableRowBand, rowQualified: bool)->TableCellPosition
+    {
+        var result: #returntype
+        result.header      = look.firstRow and row == 0
+        result.firstColumn = look.firstColumn and column == 0
+        if not result.header and not look.noHBand
+        {
+            result.rowBand = rowQualified ? rowBand : .inferBand(row - (look.firstRow ? 1_u64 : 0_u64), .rowBandSize)
+        }
+
+        if not result.firstColumn and not look.noVBand
+        {
+            result.columnBand = .inferBand(column - (look.firstColumn ? 1_u64 : 0_u64), .columnBandSize)
+        }
+
+        return result
+    }
+
+    // The character formatting the active conditional regions give a cell's text, lowest precedence first.
+    mtd const cellRun(position: TableCellPosition)->RunFormat
+    {
+        var result: #returntype
+        for offset in TableCondition.count
+        {
+            let index = TableCondition.count - 1 - offset
+            let on    = position.isActive(index)
+            if on
+            {
+                result.overlay(ref .runs[index])
+            }
+        }
+
+        return result
+    }
+
+    mtd const appendCellCss(css: *String, cell: *const TablePaint, innerRow, innerColumn: bool, position: TableCellPosition)
+    {
+        var fill = cell.fill
+        if not fill.count
+        {
+            for index in TableCondition.count where position.isActive(index) and .fills[index].count
+            {
+                fill = .fills[index]
+                break
+            }
+        }
+
+        if not fill.count
+        {
+            fill = .fill
+        }
+
         if fill.count and fill != "none"
         {
             deref css += Format.toString("background-color:#%;", fill)
+            if isDarkFill(fill)
+            {
+                // Automatic text turns light on a dark fill, as Word and Writer do.
+                deref css += "color:#FFFFFF;"
+            }
         }
 
         for name, index in TableEdgeNames[until 4]
@@ -96,6 +236,37 @@ impl TablePaint
     }
 }
 
+// The per-mille weight of the pattern colour in a `w:shd` pattern; stripes and crosses
+// average to half coverage.
+func shadingCoverage(kind: string)->{ weight: u32, exact: bool }
+{
+    if kind == "solid"
+    {
+        return {1000, true}
+    }
+
+    if Utf8.startsWith(kind, "pct")
+    {
+        let percent = catch StrConv.toU32(kind[3 until kind.count]) orelse 101
+        if percent <= 100
+        {
+            // Word's twelve-, thirty-seven-, sixty-two- and eighty-seven-percent patterns are half steps.
+            let half = percent == 12 or percent == 37 or percent == 62 or percent == 87
+            return {percent * 10 + (half ? 5 : 0), true}
+        }
+    }
+
+    return {500, false}
+}
+
+func mixShadingChannel(pattern, background: string, offset: u64, weight: u32)->u32
+{
+    let front = catch StrConv.toU32(Format.toString("0x%", pattern[offset until offset + 2])) orelse 0
+    let back  = catch StrConv.toU32(Format.toString("0x%", background[offset until offset + 2])) orelse 0
+    return (front * weight + back * (1000 - weight) + 500) / 1000
+}
+
+// A pattern shading is the pattern colour at the pattern's coverage over the fill colour.
 func readTableFill(token: *const Package.Token)->{ color: String, limited: bool }
 {
     let kind = token.attribute("val") orelse "clear"
@@ -105,18 +276,55 @@ func readTableFill(token: *const Package.Token)->{ color: String, limited: bool 
         return {String.from(fill), false}
     }
 
+    let color = token.attribute("color") orelse "auto"
+    if kind != "clear" and kind != "nil" and kind != "none" and
+       (color == "auto" or Package.isRgbHex(color)) and
+       (fill == "auto" or Package.isRgbHex(fill))
+    {
+        let coverage   = shadingCoverage(kind)
+        let pattern    = color == "auto" ? "000000" : color
+        let background = fill == "auto" ? "FFFFFF" : fill
+        let mixed      = Format.toString("%{X02}%{X02}%{X02}",
+                                         mixShadingChannel(pattern, background, 0, coverage.weight),
+                                         mixShadingChannel(pattern, background, 2, coverage.weight),
+                                         mixShadingChannel(pattern, background, 4, coverage.weight))
+        return {mixed, not coverage.exact}
+    }
+
     return {String.from("none"), kind != "nil" and (kind != "clear" or fill != "auto" or token.attribute("themeFill") != null)}
 }
 
-func suppressHorizontalBands(token: *const Package.Token)->bool
+// Dark fills carry light automatic text.
+func isDarkFill(fill: string)->bool
 {
-    if let flag = token.attribute("noHBand")
+    if not Package.isRgbHex(fill)
     {
-        return flag == "1" or flag == "true" or flag == "on"
+        return false
+    }
+
+    let red   = catch StrConv.toU32(Format.toString("0x%", fill[0 until 2])) orelse 255
+    let green = catch StrConv.toU32(Format.toString("0x%", fill[2 until 4])) orelse 255
+    let blue  = catch StrConv.toU32(Format.toString("0x%", fill[4 until 6])) orelse 255
+    return (red * 299 + green * 587 + blue * 114) / 1000 < 160
+}
+
+func readTableLook(token: *const Package.Token)->TableLook
+{
+    func flag(token: *const Package.Token, bits: u32, name: string, mask: u32)->bool
+    {
+        if let value = token.attribute(name)
+        {
+            return value == "1" or value == "true" or value == "on"
+        }
+
+        return (bits & mask) != 0
     }
 
     let bits = catch StrConv.toU32(Format.toString("0x%", token.attribute("val") orelse "0")) orelse 0
-    return (bits & 0x0200) != 0
+    return {flag(token, bits, "firstRow", 0x0020),
+            flag(token, bits, "firstColumn", 0x0080),
+            flag(token, bits, "noHBand", 0x0200),
+            flag(token, bits, "noVBand", 0x0400)}
 }
 
 func readTableRowBand(token: *const Package.Token)->TableRowBand

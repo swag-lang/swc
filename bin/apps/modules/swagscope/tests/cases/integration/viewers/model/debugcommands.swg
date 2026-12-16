@@ -144,7 +144,6 @@ func runModelLensRow(host: *Testing.HeadlessHost, view: *Viewers.Model.ModelView
 
         deref driven = true
         let labels = Viewers.Model.texts()
-        sheet.afterChoice = .Stay
         Swag.require(sheet.activateRow(labels.ui_Light))
         Swag.require(sheet.activateRow(labels.ui_ProceduralSky) and sheet.page.rows[4].checked)
         Swag.require(sheet.page.rows[6].value.text == "12:00")

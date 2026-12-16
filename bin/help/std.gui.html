@@ -2356,7 +2356,7 @@ dock.<span class="SFct">addTab</span>(<span class="SStr">"inspector"</span>, <sp
 dock.<span class="SFct">hidePane</span>(<span class="SStr">"outline"</span>)
 dock.<span class="SFct">showPane</span>(<span class="SStr">"outline"</span>)</span></div>
 <p>This API builds the layout in code. Drag interaction, floating panes, and layout persistence are separate capabilities.</p>
-<p>An option sheet replaces a row of drop-down buttons. Its first page names each setting with the value in force, and a row slides the page of its choices in; the header, Left, Backspace or Escape slide back. Pages are described by builder callbacks that read the current state, so a value the reader changed is already right on the page they return to:</p>
+<p>An option sheet replaces a row of drop-down buttons. Its first page names each setting with the value in force. A row slides in the page of its choices. Each choice applies immediately and keeps the page open, so the reader can try several values. The header, Left, Backspace or Escape go back a page. An outside press dismisses the sheet. Page builders read the current state, so the parent page shows the new value when the reader returns:</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">let</span> sheet = <span class="SCst"><a href="#namespace_Gui_OptionSheet">OptionSheet</a></span>.<span class="SCst">View</span>.<span class="SFct">create</span>(button, <span class="SKwd">func</span>|player|(page)
 {
     page.<span class="SFct">addLink</span>(<span class="SStr">"Speed"</span>, player.<span class="SFct">rateText</span>(), <span class="SKwd">func</span>|player|(rates)
@@ -18755,10 +18755,10 @@ mainWnd.<span class="SFct">registerKeyShortcut</span>(.<span class="SCst">Contro
 </tbody>
 </table>
 <section class="api-symbol">
-<div class="api-item api-item-struct"><span id="Gui_OptionSheet_View" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">OptionSheet.View</span> <a class="api-item-permalink" href="#Gui_OptionSheet_View" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui/src/controls/optionsheet/view.swg#L51">src</a></div>
+<div class="api-item api-item-struct"><span id="Gui_OptionSheet_View" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">OptionSheet.View</span> <a class="api-item-permalink" href="#Gui_OptionSheet_View" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui/src/controls/optionsheet/view.swg#L52">src</a></div>
 <p>Lists settings with their current values, and slides to the choices of the one the reader picks.</p>
 <p>A sheet replaces a row of drop-down buttons with one entry point. Its first page names each setting with the value in force; activating a row slides the page of its choices in from the trailing side, and the header of that page, Left, Backspace or Escape slide back to where the reader came from. The height of the sheet follows the page it shows.</p>
-<p>Pages are described by <a href="#Gui_OptionSheet_Builder">Gui.OptionSheet.Builder</a> callbacks rather than stored: the sheet asks for a page each time it shows it, so a value changed by one row is already right on the page the reader returns to. A row applies its change at once, and the application keeps painting behind the sheet, so the reader sees each choice take effect.</p>
+<p>Pages are described by <a href="#Gui_OptionSheet_Builder">Gui.OptionSheet.Builder</a> callbacks rather than stored: the sheet asks for a page each time it shows it, so a value changed by one row is already right on the page the reader returns to. A setting applies at once and keeps its page open by default. The application keeps painting behind the sheet, so the reader can try several values before leaving the page or pressing outside the sheet to dismiss it.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">let</span> sheet = <span class="SCst"><a href="#namespace_Gui_OptionSheet">OptionSheet</a></span>.<span class="SCst">View</span>.<span class="SFct">create</span>(button, <span class="SKwd">func</span>|player|(page)
 {
     page.<span class="SFct">addLink</span>(<span class="SStr">"Speed"</span>, player.<span class="SFct">speedText</span>(), <span class="SKwd">func</span>|player|(speeds)
@@ -22099,7 +22099,7 @@ document.sigLinkActivated += <span class="SKwd">func</span>(view, url)
 <section class="api-symbol">
 <div class="api-item api-item-enum"><span id="Gui_OptionSheet_AfterChoice" class="api-item-title"><span class="api-item-title-kind">enum</span> <span class="api-item-title-strong">OptionSheet.AfterChoice</span> <a class="api-item-permalink" href="#Gui_OptionSheet_AfterChoice" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui/src/controls/optionsheet/view.swg#L18">src</a></div>
 <p>Selects what choosing a value does on a page that holds nothing but choices.</p>
-<p>A page that mixes choices with other rows always stays open, so several settings of one group can be adjusted in turn.</p>
+<p>The default is <a href="#Gui_OptionSheet_AfterChoice_Stay">Gui.OptionSheet.AfterChoice.Stay</a>. A page that mixes choices with other rows always stays open, so several settings of one group can be adjusted in turn.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">enum</span> <span class="SCst">AfterChoice</span></span></div>
 </section>
 <h3>Cases</h3>
@@ -30735,7 +30735,7 @@ btnPush_Hot      $btnPush_Normal</span></div>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">undo</span>()</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Gui_OptionSheet_View_activateRow" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">View.activateRow</span> <a class="api-item-permalink" href="#Gui_OptionSheet_View_activateRow" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui/src/controls/optionsheet/view.swg#L454">src</a></div>
+<div class="api-item api-item-func"><span id="Gui_OptionSheet_View_activateRow" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">View.activateRow</span> <a class="api-item-permalink" href="#Gui_OptionSheet_View_activateRow" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui/src/controls/optionsheet/view.swg#L455">src</a></div>
 <p>Activates the row worded <span class="code-inline">label</span> as a click would, and reports whether it was found.</p>
 <p>For a stepper, <span class="code-inline">step</span> gives the direction; it is ignored by the other rows.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">activateRow</span>(label: <span class="STpe">string</span>, step: <span class="STpe">s32</span> = <span class="SNum">0</span>)-&gt;<span class="STpe">bool</span></span></div>
@@ -30786,7 +30786,7 @@ btnPush_Hot      $btnPush_Normal</span></div>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">addSource</span>(prefix: <span class="SCst"><a href="#Gui_Lens_Prefix">Prefix</a></span>, provide: <span class="SCst"><a href="#Gui_Lens_Provider">Provider</a></span>)</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Gui_OptionSheet_View_back" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">View.back</span> <a class="api-item-permalink" href="#Gui_OptionSheet_View_back" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui/src/controls/optionsheet/view.swg#L423">src</a></div>
+<div class="api-item api-item-func"><span id="Gui_OptionSheet_View_back" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">View.back</span> <a class="api-item-permalink" href="#Gui_OptionSheet_View_back" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui/src/controls/optionsheet/view.swg#L424">src</a></div>
 <p>Returns to the previous page, or closes the sheet from its first page.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">back</span>()</span></div>
 </section>
@@ -30821,7 +30821,7 @@ btnPush_Hot      $btnPush_Normal</span></div>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">close</span>()</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Gui_OptionSheet_View_close" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">View.close</span> <a class="api-item-permalink" href="#Gui_OptionSheet_View_close" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui/src/controls/optionsheet/view.swg#L392">src</a></div>
+<div class="api-item api-item-func"><span id="Gui_OptionSheet_View_close" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">View.close</span> <a class="api-item-permalink" href="#Gui_OptionSheet_View_close" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui/src/controls/optionsheet/view.swg#L393">src</a></div>
 <p>Closes the sheet and ends its modal loop.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">close</span>()</span></div>
 </section>
@@ -30851,7 +30851,7 @@ btnPush_Hot      $btnPush_Normal</span></div>
 <span class="SKwd">func</span> <span class="SFct">create</span>(contentParent: *<span class="SCst"><a href="#Gui_Wnd">Wnd</a></span>, documentStyle: <span class="SCst"><a href="#Gui_Markdown_Style">Style</a></span> = {})-&gt;*<span class="SCst"><a href="#Gui_Markdown_View">View</a></span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Gui_OptionSheet_View_create" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">View.create</span> <a class="api-item-permalink" href="#Gui_OptionSheet_View_create" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui/src/controls/optionsheet/view.swg#L340">src</a></div>
+<div class="api-item api-item-func"><span id="Gui_OptionSheet_View_create" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">View.create</span> <a class="api-item-permalink" href="#Gui_OptionSheet_View_create" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui/src/controls/optionsheet/view.swg#L341">src</a></div>
 <p>Creates a hidden sheet whose first page <span class="code-inline">build</span> fills.</p>
 <p>The sheet joins the presentation layer of <span class="code-inline">parent</span>, above any chrome drawn over the content. <span class="code-inline">owner</span>, or <span class="code-inline">parent</span> when omitted, routes its commands.</p>
 <div class="code-block"><span class="SCde"><span class="SAtr">#[</span><span class="SNsp">Swag</span>.<span class="SAtr"><a href="swag.runtime.html#Swag_Discardable">Discardable</a>]</span>
@@ -30876,12 +30876,12 @@ btnPush_Hot      $btnPush_Normal</span></div>
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">createText</span>(contentParent: *<span class="SCst"><a href="#Gui_Wnd">Wnd</a></span>, source: <span class="STpe">string</span>, documentStyle: <span class="SCst"><a href="#Gui_Markdown_Style">Style</a></span> = {}, fenceHighlighter: <span class="SKwd">maybe</span> <span class="SCst"><a href="#Gui_Markdown_FenceHighlighter">FenceHighlighter</a></span> = <span class="SKwd">null</span>)-&gt;*<span class="SCst"><a href="#Gui_Markdown_View">View</a></span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Gui_OptionSheet_View_depth" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">View.depth</span> <a class="api-item-permalink" href="#Gui_OptionSheet_View_depth" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui/src/controls/optionsheet/view.swg#L402">src</a></div>
+<div class="api-item api-item-func"><span id="Gui_OptionSheet_View_depth" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">View.depth</span> <a class="api-item-permalink" href="#Gui_OptionSheet_View_depth" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui/src/controls/optionsheet/view.swg#L403">src</a></div>
 <p>Returns how many pages deep the sheet is; the first page is depth one.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">depth</span>()-&gt;<span class="STpe">u64</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Gui_OptionSheet_View_doModal" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">View.doModal</span> <a class="api-item-permalink" href="#Gui_OptionSheet_View_doModal" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui/src/controls/optionsheet/view.swg#L361">src</a></div>
+<div class="api-item api-item-func"><span id="Gui_OptionSheet_View_doModal" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">View.doModal</span> <a class="api-item-permalink" href="#Gui_OptionSheet_View_doModal" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui/src/controls/optionsheet/view.swg#L362">src</a></div>
 <p>Runs the sheet anchored to <span class="code-inline">button</span> until the reader closes it.</p>
 <p>With <a href="#Gui_OptionSheet_Placement_Anchored">Gui.OptionSheet.Placement.Anchored</a>, the sheet is centred on its button with a clear gap and window clearance, as for <a href="#Gui_MenuCtrl_doModal">Gui.MenuCtrl.doModal</a>. It opens above the button when its marker is <a href="#Gui_IconButtonArrowPosition_RightUpward">Gui.IconButtonArrowPosition.RightUpward</a> or when it sits in the lower half of the window, and below it otherwise. When <span class="code-inline">autoDestroy</span> is true, the sheet destroys itself once closed.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">doModal</span>(button: *<span class="SCst"><a href="#Gui_IconButton">IconButton</a></span>, autoDestroy = <span class="SKwd">false</span>)</span></div>
@@ -30890,7 +30890,7 @@ btnPush_Hot      $btnPush_Normal</span></div>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">doModal</span>(surfacePos: <span class="SCst"><a href="std.core.html#namespace_Core_Math">Math</a></span>.<span class="SCst"><a href="std.core.html#Core_Math_Point">Point</a></span>, autoDestroy = <span class="SKwd">false</span>)</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Gui_OptionSheet_View_findRow" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">View.findRow</span> <a class="api-item-permalink" href="#Gui_OptionSheet_View_findRow" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui/src/controls/optionsheet/view.swg#L441">src</a></div>
+<div class="api-item api-item-func"><span id="Gui_OptionSheet_View_findRow" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">View.findRow</span> <a class="api-item-permalink" href="#Gui_OptionSheet_View_findRow" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui/src/controls/optionsheet/view.swg#L442">src</a></div>
 <p>Returns the index of the row worded <span class="code-inline">label</span> on the page on screen, or <span class="code-inline">Swag.U32.Max</span>.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">findRow</span>(label: <span class="STpe">string</span>)-&gt;<span class="STpe">u32</span></span></div>
 </section>
@@ -30911,7 +30911,7 @@ btnPush_Hot      $btnPush_Normal</span></div>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">hasUnloadedSource</span>()-&gt;<span class="STpe">bool</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Gui_OptionSheet_View_isClosed" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">View.isClosed</span> <a class="api-item-permalink" href="#Gui_OptionSheet_View_isClosed" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui/src/controls/optionsheet/view.swg#L399">src</a></div>
+<div class="api-item api-item-func"><span id="Gui_OptionSheet_View_isClosed" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">View.isClosed</span> <a class="api-item-permalink" href="#Gui_OptionSheet_View_isClosed" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui/src/controls/optionsheet/view.swg#L400">src</a></div>
 <p>Reports whether the modal loop of the sheet has ended.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">isClosed</span>()-&gt;<span class="STpe">bool</span></span></div>
 </section>
@@ -30959,7 +30959,7 @@ btnPush_Hot      $btnPush_Normal</span></div>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">openCommandMenu</span>(button: *<span class="SCst"><a href="#Gui_IconButton">IconButton</a></span>)</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Gui_OptionSheet_View_openLink" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">View.openLink</span> <a class="api-item-permalink" href="#Gui_OptionSheet_View_openLink" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui/src/controls/optionsheet/view.swg#L416">src</a></div>
+<div class="api-item api-item-func"><span id="Gui_OptionSheet_View_openLink" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">View.openLink</span> <a class="api-item-permalink" href="#Gui_OptionSheet_View_openLink" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui/src/controls/optionsheet/view.swg#L417">src</a></div>
 <p>Opens the page of the link at <span class="code-inline">row</span> on the page on screen, as if the reader activated it.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">openLink</span>(row: <span class="STpe">u32</span>)</span></div>
 </section>
@@ -30986,7 +30986,7 @@ btnPush_Hot      $btnPush_Normal</span></div>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">refresh</span>()</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Gui_OptionSheet_View_refresh" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">View.refresh</span> <a class="api-item-permalink" href="#Gui_OptionSheet_View_refresh" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui/src/controls/optionsheet/view.swg#L408">src</a></div>
+<div class="api-item api-item-func"><span id="Gui_OptionSheet_View_refresh" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">View.refresh</span> <a class="api-item-permalink" href="#Gui_OptionSheet_View_refresh" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui/src/controls/optionsheet/view.swg#L409">src</a></div>
 <p>Asks the builder of the page on screen to describe it again.</p>
 <p>Call it when something other than the sheet changed what the page shows. The focus stays on the same row when the page still has it.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">refresh</span>()</span></div>

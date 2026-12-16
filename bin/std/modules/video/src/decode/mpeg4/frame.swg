@@ -15,19 +15,6 @@ using Core, Core.Errors
 // compensation never has to test a coordinate.
 const FramePadding = 32_u32
 
-// The distance between two rows of a plane `samples` wide, in bytes.
-//
-// It is an odd number of cache lines. A block read for motion compensation takes a few bytes
-// from each of nine or seventeen rows, and under a stride that is a power of two, which a
-// picture 1920 wide gives its chrominance, those rows share so few cache sets that they evict
-// one another.
-func planeStride(samples: u32)->u64
-{
-    const Line = 64_u64
-    let lines = (cast(u64, (samples + 2 * FramePadding)) + Line - 1) / Line
-    return (lines | 1) * Line
-}
-
 // One decoded picture: 4:2:0 planes with replicated edges.
 #[Swag.NoCopy]
 struct Frame
@@ -49,8 +36,8 @@ impl Frame
     // Sizes the planes for one layer geometry, keeping what is already the right size.
     mtd prepare(codedWidth, codedHeight, visibleWidth, visibleHeight: u32)
     {
-        let strideLuma   = planeStride(codedWidth)
-        let strideChroma = planeStride(codedWidth / 2)
+        let strideLuma   = spreadStride(cast(u64, (codedWidth + 2 * FramePadding)))
+        let strideChroma = spreadStride(cast(u64, (codedWidth / 2 + 2 * FramePadding)))
         let rowsLuma     = cast(u64, (codedHeight + 2 * FramePadding))
         let rowsChroma   = cast(u64, (codedHeight / 2 + 2 * FramePadding))
 

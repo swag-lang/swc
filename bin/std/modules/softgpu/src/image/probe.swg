@@ -130,6 +130,17 @@ impl Probe
     // Reads the texel at integer coordinates of a level, after the address modes.
     mtd const tap(level: u32, i, j, k: s32)->Math.Vector4
     {
+        let slot = .texture.slotOf(level, .volume ? 0 : .layer)
+        if slot and not .volume
+        {
+            // Every address mode maps an index inside the image to itself.
+            let image = slot
+            if i >= 0 and j >= 0 and cast(u32, i) < image.width and cast(u32, j) < image.height
+            {
+                return .compared(.texture.texelOf(image, cast(u32, i), cast(u32, j), 0, 0))
+            }
+        }
+
         let width  = cast(s32, .texture.levelWidth(level))
         let height = cast(s32, .texture.levelHeight(level))
         let x      = resolveIndex(.sampler.addressU, i, width)
@@ -231,6 +242,25 @@ impl Probe
 
     private mtd const bilinear(level: u32, i0, j0, k: s32, ax, ay: f32)->Math.Vector4
     {
+        if not .volume
+        {
+            // All four texels inside the image: read them without the address modes.
+            let slot = .texture.slotOf(level, .layer)
+            if slot
+            {
+                let image = slot
+                if i0 >= 0 and j0 >= 0 and cast(u32, i0) + 1 < image.width and cast(u32, j0) + 1 < image.height
+                {
+                    let x = cast(u32, i0)
+                    let y = cast(u32, j0)
+                    let t = .texture
+                    let top    = mix4(.compared(t.texelOf(image, x, y, 0, 0)), .compared(t.texelOf(image, x + 1, y, 0, 0)), ax)
+                    let bottom = mix4(.compared(t.texelOf(image, x, y + 1, 0, 0)), .compared(t.texelOf(image, x + 1, y + 1, 0, 0)), ax)
+                    return mix4(top, bottom, ay)
+                }
+            }
+        }
+
         let top    = mix4(.tap(level, i0, j0, k), .tap(level, i0 + 1, j0, k), ax)
         let bottom = mix4(.tap(level, i0, j0 + 1, k), .tap(level, i0 + 1, j0 + 1, k), ax)
         return mix4(top, bottom, ay)

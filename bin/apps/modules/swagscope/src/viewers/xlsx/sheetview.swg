@@ -15,6 +15,22 @@ struct SavedWorksheetSelection
 const MinSheetZoom = 10_u32
 const MaxSheetZoom = 400_u32
 
+// A free split (Calc's split mode 1) scrolls each side of its bars on its own origin. The bars sit
+// at fixed pixel distances from the data area; a distance of zero leaves that axis unsplit.
+// The left and top origins belong to the panes before a bar, the right and bottom origins to
+// the panes after it. Without a bar on an axis, its right (or bottom) origin is the only one.
+struct FreeSplit
+{
+    x:            f32
+    y:            f32
+    leftColumn:   u32
+    rightColumn:  u32
+    topRow:       u32
+    bottomRow:    u32
+    activeRight:  bool = true
+    activeBottom: bool = true
+}
+
 struct SavedWorksheetView
 {
     topLeft:   Address = UnsetWorksheetAddress

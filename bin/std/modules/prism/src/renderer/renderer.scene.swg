@@ -174,6 +174,7 @@ impl Renderer
         }
 
         var hardware   = false
+        var probesUsed  = false
         var proxyBound = -1_f32
         .probeSceneBounds = {}
         .probeRayQueries  = false
@@ -183,6 +184,7 @@ impl Renderer
             {
                 let settings     = index == viewSettings.count ? .settings : viewSettings[index]
                 let usesProbes   = settings.globalIllumination.enabled and probesSupported
+                probesUsed = probesUsed or usesProbes
                 let blendShadows = blended and
                                    usesProbes and
                                    settings.screenSpace.enabled and
@@ -218,7 +220,24 @@ impl Renderer
             try .rayScene.upload(.device, scene, me)
             if hardware and RayTracingScene.isSupported(.device)
             {
-                try .rayStructures.build(.device, ref .rayScene)
+                if let vulkan = .deferredPipelines where .interactiveAccelerationWarmup and vulkan.warmAcceleration and vulkan.shaders().canCompile()
+                {
+                    // This Intel driver spends much longer compiling the fast-trace builder.
+                    // For a small scene, favor construction latency over BVH traversal throughput.
+                    let fastBuild = .rayScene.triangles.count <= RayTracingScene.FastBuildTriangleLimit
+                    try .rayStructures.build(.device, ref .rayScene, fastBuild)
+                    catch vulkan.prepareAccelerationWarmup(.activity, fastBuild)
+                }
+                else
+                {
+                    try .rayStructures.build(.device, ref .rayScene)
+                }
+            }
+
+            if let vulkan = .deferredPipelines where probesUsed
+            {
+                let rayQueries = .probeRayQueries and .rayStructures.isBuilt() and vulkan.accelerationReady()
+                GlobalIllumination.prepareTracePipeline(vulkan, ref .rayScene, rayQueries)
             }
         }
 

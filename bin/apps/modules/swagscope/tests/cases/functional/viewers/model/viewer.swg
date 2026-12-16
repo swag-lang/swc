@@ -46,6 +46,7 @@ func showModelFrame(host: *Testing.HeadlessHost, window: *ViewerWindow, view: *V
     let path   = scopeTestFixturePath("glb/scene.glb")
     let window = openFramedViewerWindow(ref host, path, false)
     Swag.require(window.choices[window.activeChoiceIndex].key == "model")
+    let loadingProgress = unwrap window.instances[window.activeChoiceIndex].readLoadingProgress
 
     let view = assume cast(*ModelView, window.currentView)
     Swag.require(window.readingLine.isLocallyVisible())
@@ -72,6 +73,7 @@ func showModelFrame(host: *Testing.HeadlessHost, window: *ViewerWindow, view: *V
     // The frame-rate reading is available once the renderer measured its first frame.
     view.view!.setHud({style: {veil: {0.25, 0.07, 0.4, 1}}})
     let image = showModelFrame(ref host, window, view, frames: view.framesShown + 2)
+    Swag.require(loadingProgress().phase == .Opening)
     let rect  = view.surfaceRect()
     Swag.require(view.view.takePickingFrame(view.displayedFrame).size().width == 0)
     let background = view.pickPresentedFrame(0, 0)

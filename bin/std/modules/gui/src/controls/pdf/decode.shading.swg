@@ -200,6 +200,85 @@ private func addLinearShadingStops(brush: *Brush, source: *const LinearShadingFu
     brush.addGradientStop(1, linearShadingColor(source, last))
 }
 
+// A stitching function (FunctionType 3) over linear pieces: `bounds` splits `domain` into
+// `pieces.count` intervals and `encode` holds the input range each piece sees.
+internal struct ShadingStitch
+{
+    domain: [2] f64
+    bounds: Array!{f64}
+    encode: Array!{f64}
+    pieces: Array!{LinearShadingFunction}
+}
+
+private const MaxStitchPieces = 256_u64
+
+// Reads a stitching function whose pieces are all linear functions in `channels` components.
+private func readStitchedShadingFunction(parser: *PdfParser, node: u32, channels: u64)->ShadingStitch
+{
+    if parser.integer(parser.dict(node, "FunctionType"), -1) != 3
+    {
+        return {}
+    }
+
+    var result: #returntype
+    if not shadingNumbers(parser, parser.dict(node, "Domain"), result.domain) or result.domain[0] >= result.domain[1]
+    {
+        return {}
+    }
+
+    let functions = parser.dict(node, "Functions")
+    if functions == InvalidNode or parser.nodes[functions].kind != .Array
+    {
+        return {}
+    }
+
+    let count = parser.nodes[functions].values.count
+    if not count or count > MaxStitchPieces
+    {
+        return {}
+    }
+
+    var bounds: Array!{f64}
+    bounds.resize(count - 1)
+    if count > 1 and not shadingNumbers(parser, parser.dict(node, "Bounds"), bounds.toSlice())
+    {
+        return {}
+    }
+
+    var encode: Array!{f64}
+    encode.resize(count * 2)
+    if not shadingNumbers(parser, parser.dict(node, "Encode"), encode.toSlice())
+    {
+        return {}
+    }
+
+    var previous = result.domain[0]
+    for value in bounds
+    {
+        if value < previous or value > result.domain[1]
+        {
+            return {}
+        }
+
+        previous = value
+    }
+
+    for index in count
+    {
+        let piece = readLinearShadingFunction(parser, parser.resolve(parser.nodes[functions].values[index]), channels)
+        if not piece.channels
+        {
+            return {}
+        }
+
+        result.pieces.add(piece)
+    }
+
+    result.bounds = #move bounds
+    result.encode = #move encode
+    return #move result
+}
+
 private struct ShadingPoint
 {
     x, y: f64
@@ -266,6 +345,55 @@ private func clipShadingPolygon(polygon: *ShadingPolygon, nx, ny, offset: f64)
     deref polygon = clipped
 }
 
+// Adds the stops of a stitching function over the function inputs `first` to `last`.
+private func addStitchedShadingStops(brush: *Brush, stitch: *const ShadingStitch, first, last: f64)
+{
+    let span = last - first
+    if span <= 0
+    {
+        return
+    }
+
+    for index in stitch.pieces.count
+    {
+        let low   = index ? stitch.bounds[index - 1] : stitch.domain[0]
+        let high  = index + 1 < stitch.pieces.count ? stitch.bounds[index] : stitch.domain[1]
+        let since =  Math.max(low, first)
+        let upper = Math.min(high, last)
+        if upper <= since
+        {
+            continue
+        }
+
+        // The piece reads its own input range, which can run backwards.
+        let start = stitch.encode[index * 2]
+        let end   = stitch.encode[index * 2 + 1]
+        let scale = high > low ? (end - start) / (high - low) : 0.0
+        let inA   = start + (since - low) * scale
+        let inB   = start + (upper - low) * scale
+        let at0   = (since - first) / span
+        let at1   = (upper - first) / span
+
+        var part: Brush
+        addLinearShadingStops(ref part, ref stitch.pieces[index], Math.min(inA, inB), Math.max(inA, inB))
+        if inA <= inB
+        {
+            for stop in part.gradientStops
+            {
+                brush.addGradientStop(cast(f32, at0 + stop.offset * (at1 - at0)), stop.color)
+            }
+        }
+        else
+        {
+            for n in reversed(part.gradientStops.count)
+            {
+                let stop = part.gradientStops[n]
+                brush.addGradientStop(cast(f32, at0 + (1 - stop.offset) * (at1 - at0)), stop.color)
+            }
+        }
+    }
+}
+
 // The brush owns display stops. The PDF values preserve the same continuous function on save.
 internal struct AxialShading
 {
@@ -280,6 +408,7 @@ internal struct AxialShading
     hasBBox:   bool
     antialias: bool
     source:    LinearShadingFunction
+    stitch:    ShadingStitch   // Pieces of a stitching function, whose first piece is `source`.
 }
 
 internal struct AxialShadingMark
@@ -290,12 +419,22 @@ internal struct AxialShadingMark
 
 internal func readGradientShading(parser: *PdfParser, resources: u32, name: string, ctm: Transform2, pageSize: Point, clip: Rectangle)->AxialShadingMark
 {
-    if clip.isEmpty() or not name.count
+    if not name.count
     {
         return {}
     }
 
-    let shading = parser.dict(parser.dict(resources, "Shading"), name)
+    return readGradientShadingNode(parser, resources, parser.dict(parser.dict(resources, "Shading"), name), ctm, pageSize, clip)
+}
+
+// Reads the shading dictionary `shading`, from a resource or from a shading pattern.
+internal func readGradientShadingNode(parser: *PdfParser, resources: u32, shading: u32, ctm: Transform2, pageSize: Point, clip: Rectangle)->AxialShadingMark
+{
+    if clip.isEmpty() or shading == InvalidNode
+    {
+        return {}
+    }
+
     let kind    = parser.integer(parser.dict(shading, "ShadingType"), -1)
     let radial  = kind == 3
     if kind != 2 and not radial
@@ -382,10 +521,17 @@ internal func readGradientShading(parser: *PdfParser, resources: u32, name: stri
         return {}
     }
 
-    let source = readLinearShadingFunction(parser, parser.dict(shading, "Function"), channels)
+    var source = readLinearShadingFunction(parser, parser.dict(shading, "Function"), channels)
+    var stitch: ShadingStitch
     if not source.channels
     {
-        return {}
+        stitch = readStitchedShadingFunction(parser, parser.dict(shading, "Function"), channels)
+        if not stitch.pieces.count or domain[0] >= domain[1] or domain[0] < stitch.domain[0] or domain[1] > stitch.domain[1]
+        {
+            return {}
+        }
+
+        source = stitch.pieces[0]
     }
 
     let transform   = Transform2{ctm.m11, -ctm.m12, ctm.m21, -ctm.m22, ctm.tx, pageSize.y - ctm.ty}
@@ -520,7 +666,15 @@ internal func readGradientShading(parser: *PdfParser, resources: u32, name: stri
     }
 
     path.close()
-    addLinearShadingStops(ref brush, ref source, domain[0], domain[1])
+    if stitch.pieces.count
+    {
+        addStitchedShadingStops(ref brush, ref stitch, domain[0], domain[1])
+    }
+    else
+    {
+        addLinearShadingStops(ref brush, ref source, domain[0], domain[1])
+    }
+
     result.shading.brush     = #move brush
     result.shading.isRadial  = radial
     result.shading.ctm       = ctm
@@ -532,5 +686,6 @@ internal func readGradientShading(parser: *PdfParser, resources: u32, name: stri
     result.shading.hasBBox   = bbox != InvalidNode
     result.shading.antialias = parser.boolean(parser.dict(shading, "AntiAlias"))
     result.shading.source    = source
+    result.shading.stitch    = #move stitch
     return #move result
 }

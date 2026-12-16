@@ -567,6 +567,10 @@ file to the next without any viewer knowing the folder. Reject malformed content
 with the exact decoder reason before attaching a view; the application presents every plugin
 failure on the same error surface and owns cleanup of all contributed windows.
 
+While the loading card is needed, the host polls `LifecycleApi.readLoadingProgress` on the GUI
+thread. Return the active phase and an optional percentage, or supply localized `LoadingProgress.detail`
+for a viewer-specific step. The host displays that reading below the loading label.
+
 Playback controls belong to the viewer's command group. The image viewer creates a
 `Viewer.PlaybackButton` there with `host.services().playback`; it shows the mode in force and
 opens an option sheet with the play mode and the time per picture. The video viewer adds the same

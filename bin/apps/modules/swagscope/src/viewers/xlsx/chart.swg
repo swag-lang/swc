@@ -154,6 +154,7 @@ struct WorksheetChart
     reverseValues:     bool
     valueAxisTop:      bool
     transparent:       bool
+    zoom:              f32 = 1 // The sheet's view scale, which spaces the margins, ticks and legend swatches.
     background:        u32
     frame:             u32 = 0xFFD9D9D9
     frameWidth:        f32 = 1
@@ -1402,6 +1403,7 @@ impl WorksheetChart
 
         let border = Color.fromArgb(0xFFD9D9D9)
         let ink    = Color.fromArgb(0xFF3F3F3F)
+        let z      = .zoom
         painter.pushClippingRect(bounds)
         defer painter.popClippingRect()
         if not .transparent
@@ -1446,7 +1448,7 @@ impl WorksheetChart
 
         if not .horizontal and not .title.isEmpty()
         {
-            painter.drawStringCenter(bounds.x + (bounds.width - titleShift) * 0.5, bounds.y + Math.min(bounds.height * 0.13, 36), .title, titleFont, ink)
+            painter.drawStringCenter(bounds.x + (bounds.width - titleShift) * 0.5, bounds.y + Math.min(bounds.height * 0.13, 36 * z), .title, titleFont, ink)
         }
 
         var minimum          = 0.0_f64
@@ -1474,7 +1476,7 @@ impl WorksheetChart
 
             if .legendOnRight()
             {
-                legendWidth = Math.max(legendWidth, Painter.measureStringSnapped(series.name, labelFont) + 32)
+                legendWidth = Math.max(legendWidth, Painter.measureStringSnapped(series.name, labelFont) + 32 * z)
             }
         }
 
@@ -1512,31 +1514,31 @@ impl WorksheetChart
 
         let highText           = .valueLabel(high)
         let lowText            = .valueLabel(low)
-        let valueTitleSpace    = .valueTitle.isEmpty() ? 0 : labelFont.height + 8
-        let categoryTitleSpace = .categoryTitle.isEmpty() ? 0 : labelFont.height + 7
+        let valueTitleSpace    = .valueTitle.isEmpty() ? 0 : labelFont.height + 8 * z
+        let categoryTitleSpace = .categoryTitle.isEmpty() ? 0 : labelFont.height + 7 * z
         let leftMargin         = Math.max(Painter.measureStringSnapped(highText, labelFont),
-                                          Painter.measureStringSnapped(lowText, labelFont)) + 18 + valueTitleSpace
-        var topMargin     = .title.isEmpty() ? (.columns ? 32.0_f32 : 14.0_f32) : Math.min(bounds.height * 0.26, 73)
+                                          Painter.measureStringSnapped(lowText, labelFont)) + 18 * z + valueTitleSpace
+        var topMargin     = .title.isEmpty() ? (.columns ? 32.0_f32 : 14.0_f32) * z : Math.min(bounds.height * 0.26, 73 * z)
         if .legendOnTop()
         {
-            let stripY = .title.isEmpty() ? 6.0_f32 : Math.min(bounds.height * 0.13, 36) + 16
+            let stripY = .title.isEmpty() ? 6.0_f32 * z : Math.min(bounds.height * 0.13, 36 * z) + 16 * z
             topMargin = Math.max(topMargin, stripY + .paintLegendStrip(painter, bounds, labelFont, true, bounds.y + stripY))
         }
 
-        let groupHeight   = labelFont.height + 5
+        let groupHeight   = labelFont.height + 5 * z
         let groupingSpace = Math.min(cast(f32, .levels) * groupHeight, bounds.height * 0.24)
-        let bottomMargin  = (.columns ? 32.0_f32 + groupingSpace : .area ? 32.0_f32 : 43.0_f32) + categoryTitleSpace
+        let bottomMargin  = (.columns ? 32.0_f32 * z + groupingSpace : .area ? 32.0_f32 * z : 43.0_f32 * z) + categoryTitleSpace
         let showSecondary = .secondaryAxis and not .secondaryHidden and Math.isFinite(secondaryHigh - secondaryLow)
         var rightMargin   = 0.0_f32
         if showSecondary
         {
             let labelSpace = Math.max(Painter.measureStringSnapped(.valueLabelFor(true, secondaryHigh), labelFont),
                                       Painter.measureStringSnapped(.valueLabelFor(true, secondaryLow), labelFont))
-            rightMargin = labelSpace + 14 + (.secondaryTitle.isEmpty() ? 0 : labelFont.height + 8)
+            rightMargin = labelSpace + 14 * z + (.secondaryTitle.isEmpty() ? 0 : labelFont.height + 8 * z)
         }
 
         let plot          = Math.Rectangle{bounds.x + leftMargin, bounds.y + topMargin,
-                                           bounds.width - leftMargin - rightMargin - Math.min(legendWidth, bounds.width * 0.3) - 16,
+                                           bounds.width - leftMargin - rightMargin - Math.min(legendWidth, bounds.width * 0.3) - 16 * z,
                                            bounds.height - topMargin - bottomMargin}
         if plot.isEmpty()
         {
@@ -1566,12 +1568,12 @@ impl WorksheetChart
 
             if .columns
             {
-                painter.drawLine(plot.x - 4, y, plot.x, y, axis)
+                painter.drawLine(plot.x - 4 * z, y, plot.x, y, axis)
             }
 
             let label = .valueLabel(value)
             let width = Painter.measureStringSnapped(label, labelFont)
-            painter.drawString(plot.x - width - 8, labelFont.opticalLineTop(y), label, labelFont, ink)
+            painter.drawString(plot.x - width - 8 * z, labelFont.opticalLineTop(y), label, labelFont, ink)
         }
 
         if showSecondary
@@ -1580,19 +1582,19 @@ impl WorksheetChart
             for tick in 0 until divisions + 1
             {
                 let y = plot.y + plot.height * cast(f32, tick) / cast(f32, divisions)
-                painter.drawLine(plot.right(), y, plot.right() + 4, y, axis)
-                painter.drawString(plot.right() + 8, labelFont.opticalLineTop(y), .valueLabelFor(true, secondaryHigh - cast(f64, tick) * secondaryStep), labelFont, ink)
+                painter.drawLine(plot.right(), y, plot.right() + 4 * z, y, axis)
+                painter.drawString(plot.right() + 8 * z, labelFont.opticalLineTop(y), .valueLabelFor(true, secondaryHigh - cast(f64, tick) * secondaryStep), labelFont, ink)
             }
 
             painter.drawLine(plot.right(), plot.y, plot.right(), plot.bottom(), axis)
             if not .secondaryTitle.isEmpty()
             {
-                .paintVerticalAxisTitle(painter, {plot.right() + rightMargin - labelFont.height * 0.5 - 2, plot.vertCenter()}, .secondaryTitle, labelFont, ink)
+                .paintVerticalAxisTitle(painter, {plot.right() + rightMargin - labelFont.height * 0.5 - 2 * z, plot.vertCenter()}, .secondaryTitle, labelFont, ink)
             }
         }
 
         let intervals  = Math.max(count - 1, 1)
-        let labels     = cast(u64, Math.max(Math.floor(plot.width / 26), 1))
+        let labels     = cast(u64, Math.max(Math.floor(plot.width / (26 * z)), 1))
         let slotWidth  = plot.width / cast(f32, count)
         let labelEvery = Math.max((count + labels - 1) / labels, 1)
         for category, index in .categories where index < count and index % labelEvery == 0
@@ -1600,19 +1602,19 @@ impl WorksheetChart
             if .columns
             {
                 let x = plot.x + slotWidth * (cast(f32, index) + 0.5)
-                painter.drawStringCenter(x, plot.bottom() + 13, category, labelFont, ink)
+                painter.drawStringCenter(x, plot.bottom() + 13 * z, category, labelFont, ink)
                 continue
             }
 
             let x         = plot.x + plot.width * cast(f32, index) / cast(f32, intervals)
             let labelSlot = plot.width / cast(f32, intervals) * cast(f32, labelEvery)
-            if .area or Painter.measureStringSnapped(category, labelFont) + 8 <= labelSlot
+            if .area or Painter.measureStringSnapped(category, labelFont) + 8 * z <= labelSlot
             {
-                painter.drawStringCenter(x, plot.bottom() + 13, category, labelFont, ink)
+                painter.drawStringCenter(x, plot.bottom() + 13 * z, category, labelFont, ink)
                 continue
             }
 
-            let center = Math.Vector2{x - 7, plot.bottom() + 18}
+            let center = Math.Vector2{x - 7 * z, plot.bottom() + 18 * z}
             let pivot  = painter.transform().transformPoint(center)
             painter.pushTransform()
             painter.rotateTransform(Math.Angle.fromDegrees(-45), pivot.x, pivot.y)
@@ -1715,18 +1717,18 @@ impl WorksheetChart
                         {
                             // A stacked segment is labelled at its center, a clustered bar above its end.
                             let place  = series.labelPlace ? series.labelPlace : stacked ? 'c'_u8 : 'o'_u8
-                            var labelY = top + (value < 0 ? 11 : -11)
+                            var labelY = top + (value < 0 ? 11 * z : -11 * z)
                             if place == 'c'_u8
                             {
                                 labelY = (top + baseline) * 0.5
                             }
                             else if place == 'i'_u8
                             {
-                                labelY = top + (value < 0 ? -11 : 11)
+                                labelY = top + (value < 0 ? -11 * z : 11 * z)
                             }
                             else if place == 'b'_u8
                             {
-                                labelY = baseline + (value < 0 ? 11 : -11)
+                                labelY = baseline + (value < 0 ? 11 * z : -11 * z)
                             }
 
                             painter.drawStringCenter(x + barWidth * 0.5, labelY, .seriesLabel(series, value, true), labelFont, ink)
@@ -1752,7 +1754,7 @@ impl WorksheetChart
                     drawChartMarker(painter, series.curveMarker, point, color)
                     if series.labels
                     {
-                        painter.drawStringCenter(point.x, point.y - 11, .seriesLabel(series, value, false), labelFont, ink)
+                        painter.drawStringCenter(point.x, point.y - 11 * z, .seriesLabel(series, value, false), labelFont, ink)
                     }
 
                     previous    = point
@@ -1761,8 +1763,8 @@ impl WorksheetChart
 
                 if .legendOnRight()
                 {
-                    let x = plot.right() + rightMargin + 12
-                    let y = plot.y + plot.height * 0.5 + cast(f32, seriesIndex) * 16
+                    let x = plot.right() + rightMargin + 12 * z
+                    let y = plot.y + plot.height * 0.5 + cast(f32, seriesIndex) * 16 * z
                     .paintLegendEntry(painter, labelFont, seriesIndex, x, y, ink)
                 }
             }
@@ -1853,27 +1855,28 @@ impl WorksheetChart
     {
         let ink  = Color.fromArgb(0xFF3F3F3F)
         let rule = Color.fromArgb(0xFFD9D9D9)
+        let z    = .zoom
         var categoryWidth = 0_f32
         for category, index in .categories where index < count
         {
             categoryWidth = Math.max(categoryWidth, Painter.measureStringSnapped(category, labelFont))
         }
 
-        let categoryTitleSpace = .categoryTitle.isEmpty() ? 0 : labelFont.height + 8
-        let valueTitleSpace    = .valueTitle.isEmpty() ? 0 : labelFont.height + 7
-        let leftMargin         = Math.min(categoryWidth + 18, bounds.width * 0.4) + categoryTitleSpace
+        let categoryTitleSpace = .categoryTitle.isEmpty() ? 0 : labelFont.height + 8 * z
+        let valueTitleSpace    = .valueTitle.isEmpty() ? 0 : labelFont.height + 7 * z
+        let leftMargin         = Math.min(categoryWidth + 18 * z, bounds.width * 0.4) + categoryTitleSpace
         let titleSpace         = .paintWrappedTitle(painter, bounds, titleFont, ink, titleShift)
-        let tickSpace          = labelFont.height + 13
+        let tickSpace          = labelFont.height + 13 * z
         var legendSpace        = 0.0_f32
         if .legendOnTop()
         {
-            legendSpace = .paintLegendStrip(painter, bounds, labelFont, true, bounds.y + (.title.isEmpty() ? 4.0_f32 : titleSpace - 4))
+            legendSpace = .paintLegendStrip(painter, bounds, labelFont, true, bounds.y + (.title.isEmpty() ? 4.0_f32 * z : titleSpace - 4 * z))
         }
 
         let topMargin          = titleSpace + legendSpace + (.valueAxisTop ? tickSpace + valueTitleSpace : 0)
-        let bottomMargin       = .valueAxisTop ? 12.0_f32 : tickSpace + valueTitleSpace + 4
+        let bottomMargin       = .valueAxisTop ? 12.0_f32 * z : tickSpace + valueTitleSpace + 4 * z
         let plot               = Math.Rectangle{bounds.x + leftMargin, bounds.y + topMargin,
-                                                bounds.width - leftMargin - Math.min(legendWidth, bounds.width * 0.3) - 16,
+                                                bounds.width - leftMargin - Math.min(legendWidth, bounds.width * 0.3) - 16 * z,
                                                 bounds.height - topMargin - bottomMargin}
         if plot.isEmpty()
         {
@@ -1886,7 +1889,7 @@ impl WorksheetChart
         }
 
         let divisions = cast(u32, Math.max(Math.min(24.0, Math.round((high - low) / step)), 1.0))
-        let labelY    = .valueAxisTop ? plot.y - 12 : plot.bottom() + 13
+        let labelY    = .valueAxisTop ? plot.y - 12 * z : plot.bottom() + 13 * z
         for tick in 0 until divisions + 1
         {
             let ratio = cast(f32, tick) / cast(f32, divisions)
@@ -1918,7 +1921,7 @@ impl WorksheetChart
             let row   = .reverseCategories ? index : count - index - 1
             let y     = plot.y + (cast(f32, row) + 0.5) * slot
             let width = Painter.measureStringSnapped(category, labelFont)
-            painter.drawString(plot.x - width - 8, labelFont.opticalLineTop(y), category, labelFont, ink)
+            painter.drawString(plot.x - width - 8 * z, labelFont.opticalLineTop(y), category, labelFont, ink)
         }
 
         painter.popClippingRect()
@@ -1953,7 +1956,7 @@ impl WorksheetChart
                     let label  = .seriesLabel(series, value, true)
                     let width  = Painter.measureStringSnapped(label, labelFont)
                     let place  = series.labelPlace ? series.labelPlace : .stack != .None ? 'c'_u8 : 'o'_u8
-                    var labelX = x >= baseline ? x + 3 : x - width - 3
+                    var labelX = x >= baseline ? x + 3 * z : x - width - 3 * z
                     if place == 'c'_u8
                     {
                         labelX = (x + baseline - width) * 0.5

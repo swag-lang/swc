@@ -40,7 +40,7 @@ private const SubstituteSans:  [4] string = ["Arial", "Segoe UI", "DejaVu Sans",
 private const SubstituteMono:  [4] string = ["Courier New", "Consolas", "DejaVu Sans Mono", "Liberation Mono"]
 
 // Returns the face standing in for a font whose program cannot be drawn.
-private func substituteTypeface(fallbackFontFile: string, resource: maybe *const FontResource)->*TypeFace fail
+internal func substituteTypeface(fallbackFontFile: string, resource: maybe *const FontResource)->*TypeFace fail
 {
     if fallbackFontFile.count
     {
@@ -896,36 +896,150 @@ private func writeClipRegion(painter: *Painter, page: *Page, index: u32, pageToS
     painter.endClippingRegion()
 }
 
+// Returns the placement of an axis-aligned image widened to the device pixels it touches.
+//
+// The span runs from the pixel holding the first edge to the one after the pixel holding the last,
+// so an edge that falls on a pixel boundary still covers the pixel beyond it. A turned image keeps
+// its placement.
+private func snapToDevicePixels(placement: Transform2, scale: f32)->Transform2
+{
+    if placement.m12 != 0 or placement.m21 != 0 or not placement.m11 or not placement.m22 or not scale
+    {
+        return placement
+    }
+
+    let x0 = Math.min(placement.tx, placement.tx + placement.m11) * scale
+    let x1 = Math.max(placement.tx, placement.tx + placement.m11) * scale
+    let y0 = Math.min(placement.ty, placement.ty + placement.m22) * scale
+    let y1 = Math.max(placement.ty, placement.ty + placement.m22) * scale
+    let left   = Math.floor(x0)
+    let top    = Math.floor(y0)
+    let width  = Math.floor(x1) + 1 - left
+    let height = Math.floor(y1) + 1 - top
+    if not Math.isFinite(width) or not Math.isFinite(height)
+    {
+        return placement
+    }
+
+    var result = placement
+    result.m11 = placement.m11 < 0 ? -width / scale : width / scale
+    result.m22 = placement.m22 < 0 ? -height / scale : height / scale
+    result.tx  = (placement.m11 < 0 ? left + width : left) / scale
+    result.ty  = (placement.m22 < 0 ? top + height : top) / scale
+    return result
+}
+
+// Paints a small, enlarged, axis-aligned image texel by texel as device-pixel rectangles.
+//
+// The reference rasterizer replicates each source pixel over `floor(n * size / count)` onward, so
+// the extra pixel of an uneven ratio lands on the last texels. Sampling a texture cannot place it
+// there, which is why a small image is painted as the rectangles themselves. Returns false when
+// the image is turned, mirrored or too large for that, and leaves the painter's transform changed.
+private func drawReplicatedImage(painter: *Painter, item: *const Item, snapped: Transform2, scale: f32)->bool
+{
+    const MaxTexels = 65_536_u64
+    let image = unwrap item.imageValue()
+    if snapped.m12 != 0 or
+       snapped.m21 != 0 or
+       snapped.m11 <= 0 or
+       snapped.m22 <= 0 or
+       cast(u64, image.width) * cast(u64, image.height) > MaxTexels
+    {
+        return false
+    }
+
+    let width  = Math.round(snapped.m11 * scale)
+    let height = Math.round(snapped.m22 * scale)
+    let tint   = item.fillColor
+    painter.setTransform(Transform2.Identity)
+    for y in image.height
+    {
+        let top    = Math.floor(cast(f32, y) * height / cast(f32, image.height))
+        let bottom = Math.floor(cast(f32, y + 1) * height / cast(f32, image.height))
+        for x in image.width
+        {
+            let left  = Math.floor(cast(f32, x) * width / cast(f32, image.width))
+            let right = Math.floor(cast(f32, x + 1) * width / cast(f32, image.width))
+            let texel = image.pixelColor(x, y)
+            let color = Color.fromArgb(cast(u8, cast(u32, texel.a) * cast(u32, tint.a) / 255),
+                                       cast(u8, cast(u32, texel.r) * cast(u32, tint.r) / 255),
+                                       cast(u8, cast(u32, texel.g) * cast(u32, tint.g) / 255),
+                                       cast(u8, cast(u32, texel.b) * cast(u32, tint.b) / 255))
+            painter.fillRect(snapped.tx + left / scale, snapped.ty + top / scale, (right - left) / scale, (bottom - top) / scale, color)
+        }
+    }
+
+    return true
+}
+
+// Returns the device size an upright image shrinks to, or zero when it is not reduced.
+//
+// The size is the one [[snapToDevicePixels]] gives the image's placement, and only an image that
+// gets smaller along both sides is averaged: a mixed case keeps its smooth sampling.
+private func reducedImageSize(item: *const Item, image: *const Image, region: Math.Rectangle, scale: f32)->{width, height: s32}
+{
+    var result: #returntype
+    if image.pixelFormat != .RGB8 and
+       image.pixelFormat != .BGR8 and
+       image.pixelFormat != .Gray8 and
+       image.pixelFormat != .RGBA8 and
+       image.pixelFormat != .BGRA8
+    {
+        return result
+    }
+
+    var placed = item.transform
+    placed.multiply(Transform2.createTranslation(-region.x, -region.y))
+    if placed.m12 != 0 or placed.m21 != 0 or placed.m11 <= 0 or placed.m22 <= 0
+    {
+        return result
+    }
+
+    let snapped = snapToDevicePixels(placed, scale)
+    let width   = Math.round(snapped.m11 * scale)
+    let height  = Math.round(snapped.m22 * scale)
+    if Math.isFinite(width) and Math.isFinite(height) and width >= 1 and height >= 1 and width < image.width and height < image.height
+    {
+        result.width  = cast(s32, width)
+        result.height = cast(s32, height)
+    }
+
+    return result
+}
+
+// Tells whether an image is drawn by replicating its pixels, as a reference rasterizer does.
+//
+// An image grown to four times its width or height is not smoothed unless it asks to be, and a
+// stencil mask is replicated at any enlargement. The sizes are the rounded-up device lengths of
+// the image's two sides, so a turned image is judged by its sides rather than its bounding box.
 private func permitsPointMagnification(item: *const Item, transform: Transform2, scale: f32)->bool
 {
     if not item.image.permitsPointMagnification() or
        item.blend != .Alpha or
-       item.hasMask or
-       item.fillColor.argb != Argb.White or
-       transform.m12 != 0 or
-       transform.m21 != 0 or
-       transform.m11 <= 0 or
-       transform.m22 <= 0
+       item.hasMask
     {
         return false
     }
 
     let image  = unwrap item.imageValue()
-    let width  = Math.floor(transform.m11 * scale)
-    let height = Math.floor(transform.m22 * scale)
+    let width  = Math.ceil(Math.sqrt(transform.m11 * transform.m11 + transform.m12 * transform.m12) * scale)
+    let height = Math.ceil(Math.sqrt(transform.m21 * transform.m21 + transform.m22 * transform.m22) * scale)
     if not Math.isFinite(width) or
        not Math.isFinite(height) or
        width > 16_777_216.0 or
        height > 16_777_216.0 or
-       width <= image.width or
-       height <= image.height
+       width < 1 or
+       height < 1
     {
         return false
     }
 
-    // Using lower bounds for the integer destination dimensions keeps the smooth
-    // path for ambiguous subpixel placements close to the threshold.
-    return cast(u64, height) / 8 >= cast(u64, image.width) * cast(u64, image.height) / cast(u64, width)
+    if item.image.isStencil()
+    {
+        return width > image.width and height > image.height
+    }
+
+    return width >= image.width * 4.0 or height >= image.height * 4.0
 }
 
 internal alias PageTextureSource = func||(item: *const Item, slot: u64)->Texture
@@ -1269,14 +1383,44 @@ internal func drawPageItems(painter: *Painter, page: *Page, pageToSurface: Trans
                 let point = scanClips and permitsPointMagnification(item, placed, devicePerPoint)
                 if point
                 {
+                    // A replicated image covers whole device pixels, from the pixel holding its
+                    // first edge through the one holding its last, like the reference rasterizer.
+                    let snapped = snapToDevicePixels(placed, devicePerPoint)
+                    if drawReplicatedImage(painter, item, snapped, devicePerPoint)
+                    {
+                        painter.setTransform(placed)
+                        break
+                    }
+
+                    if snapped != placed
+                    {
+                        painter.setTransform(snapped)
+                    }
+
                     painter.setInterpolationMode(.Pixel)
+                    painter.drawTexture(0, 0, 1, 1, texture, item.fillColor)
+                    painter.setInterpolationMode(.Linear)
+                    if snapped != placed
+                    {
+                        painter.setTransform(placed)
+                    }
+
+                    break
+                }
+
+                if scanClips
+                {
+                    let snapped = snapToDevicePixels(placed, devicePerPoint)
+                    if snapped != placed
+                    {
+                        painter.setTransform(snapped)
+                        painter.drawTexture(0, 0, 1, 1, texture, item.fillColor)
+                        painter.setTransform(placed)
+                        break
+                    }
                 }
 
                 painter.drawTexture(0, 0, 1, 1, texture, item.fillColor)
-                if point
-                {
-                    painter.setInterpolationMode(.Linear)
-                }
 
                 break
             }
@@ -1383,6 +1527,10 @@ internal func renderPageRaster(page: *Page, options: RenderOptions, bounds: Rast
     coverage.inflate(2 / options.scale)
     var textures: Array!{Texture}
     textures.reserve(page.items.count)
+
+    // The reduced copies stay in place until the painter has rendered them.
+    var reduced: Array!{Image}
+    reduced.reserve(page.items.count)
     for item in page.items
     {
         // A soft mask coverage is already stated over a page-space rectangle; an image states
@@ -1421,7 +1569,19 @@ internal func renderPageRaster(page: *Page, options: RenderOptions, bounds: Rast
             continue
         }
 
-        let pixels = item.kind == .Image ? (unwrap item.imageValue()) : ref item.maskImage
+        var pixels = item.kind == .Image ? (unwrap item.imageValue()) : ref item.maskImage
+        if item.kind == .Image and not paintAlpha
+        {
+            // An image reduced to a smaller size shows the average of the pixels each device pixel
+            // covers, as a reference rasterizer's box filter does, instead of the few it samples.
+            let size = reducedImageSize(item, pixels, region, options.scale)
+            if size.width
+            {
+                reduced.add(pixels.resized(size.width, size.height, .Area))
+                pixels = ref reduced[reduced.count - 1]
+            }
+        }
+
         textures.add(cpu.addBorrowedImage(pixels))
     }
 

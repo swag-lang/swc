@@ -65,7 +65,7 @@ using Core, Gui, Viewers
     window.updateLoadingIndicator()
     expireViewerLoadingDelay(window)
     Swag.require(overlay() and report().phase == .IndexingDocument and report().percent == -1)
-    Swag.require(window.loadingOverlay.label.text() == appStrings().ui_IndexingDocument)
+    Swag.require(window.loadingOverlay.detail.text() == "Reading document structure")
 
     window.openFile(scopeTestFixturePath("md/sample.md"), remember: false)
     host.fireTimer(window.startupTimer)

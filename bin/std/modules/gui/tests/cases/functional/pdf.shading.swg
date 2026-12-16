@@ -148,3 +148,88 @@ private func shadingDocument(definition, content: string)->Document
     let rendered = expect saved.editPage(0).render()
     Swag.require(Hash.Crc32.compute(rendered.pixels.toSlice()) == Hash.Crc32.compute(image.pixels.toSlice()))
 }
+
+// A stitching function joins its linear pieces at the bounds, reads a backwards Encode from its far
+// end, and keeps the hard step between pieces that do not meet.
+#test
+{
+    const Definition = """
+        << /ShadingType 2 /ColorSpace /DeviceRGB /Coords [0 0 200 0] /Extend [true true]
+           /Function << /FunctionType 3 /Domain [0 1] /Bounds [0.5] /Encode [0 1 1 0]
+                       /Functions [<< /FunctionType 2 /Domain [0 1] /C0 [1 0 0] /C1 [0 0 1] /N 1 >>
+                                   << /FunctionType 2 /Domain [0 1] /C0 [0 0 1] /C1 [1 1 0] /N 1 >>] >> >>
+        """
+    let document = shadingDocument(Definition, "/A sh")
+    let page     = document.editPage(0)
+    Swag.require(page.items.count == 1 and page.items[0].hasAxialShading)
+    let image = expect page.render()
+    let start = image.pixelColor(1, 50)
+    let first = image.pixelColor(50, 50)
+    Swag.require(start.r > 245 and start.b < 10)
+    Swag.require(first.r >= 123 and first.r <= 132 and first.g == 0 and first.b >= 123 and first.b <= 132)
+    let before = image.pixelColor(98, 50)
+    let after  = image.pixelColor(102, 50)
+    Swag.require(before.b > 240 and before.r < 15 and after.r > 240 and after.g > 240 and after.b < 15)
+
+    // The second piece runs from yellow back to blue.
+    let second = image.pixelColor(150, 50)
+    Swag.require(second.r >= 123 and second.r <= 132 and second.g >= 123 and second.g <= 132 and second.b >= 123 and second.b <= 132)
+    Swag.require(image.pixelColor(198, 50).b > 240)
+
+    let saved    = expect Document.decode((expect document.encode()).toSlice())
+    let rendered = expect saved.editPage(0).render()
+    Swag.require(Hash.Crc32.compute(rendered.pixels.toSlice()) == Hash.Crc32.compute(image.pixels.toSlice()))
+}
+
+// A stitching function that leaves its domain, or whose bounds run backwards, paints nothing.
+#test
+{
+    const Pieces = "/Functions [<< /FunctionType 2 /Domain [0 1] /C0 [1 0 0] /C1 [0 0 1] /N 1 >> << /FunctionType 2 /Domain [0 1] /C0 [0 0 1] /C1 [1 1 0] /N 1 >>]"
+    var extra: Array!{u8}
+    addObject(ref extra, 5, Format.toString("<< /ShadingType 2 /ColorSpace /DeviceRGB /Coords [0 0 200 0] /Domain [0 2] /Function << /FunctionType 3 /Domain [0 1] /Bounds [0.5] /Encode [0 1 0 1] % >> >>", Pieces).toString())
+    addObject(ref extra, 6, Format.toString("<< /ShadingType 2 /ColorSpace /DeviceRGB /Coords [0 0 200 0] /Function << /FunctionType 3 /Domain [0 1] /Bounds [1.5] /Encode [0 1 0 1] % >> >>", Pieces).toString())
+    let bytes    = singlePagePdf("/Shading << /A 5 0 R /B 6 0 R >>", cast([..] const u8, "/A sh /B sh"), extra.toSlice())
+    let document = expect Document.decode(bytes.toSlice())
+    Swag.require(document.pages[0].items.count == 0)
+}
+
+// A shading pattern selected by `scn` paints its shading through the filled path, under the
+// pattern matrix rather than the current one, and its stitched colors survive a save.
+#test
+{
+    const Resources = """
+        /Pattern << /Axial 5 0 R /Moved 6 0 R >>
+        """
+    const Content   = """
+        /Pattern cs /Axial scn 10 10 80 30 re f
+        q 2 0 0 2 0 0 cm /Pattern cs /Moved scn 60 30 m 90 30 l 75 45 l f Q
+        """
+    const Function  = "/Function << /FunctionType 3 /Domain [0 1] /Bounds [0.5] /Encode [0 1 0 1] /Functions [<< /FunctionType 2 /Domain [0 1] /C0 [1 0 0] /C1 [0 0 1] /N 1 >> << /FunctionType 2 /Domain [0 1] /C0 [0 0 1] /C1 [0 1 0] /N 1 >>] >>"
+    var extra: Array!{u8}
+    addObject(ref extra, 5, Format.toString("<< /PatternType 2 /Shading << /ShadingType 2 /ColorSpace /DeviceRGB /Coords [10 0 90 0] % /Extend [true true] >> >>", Function).toString())
+    addObject(ref extra, 6, Format.toString("<< /PatternType 2 /Matrix [1 0 0 1 100 0] /Shading << /ShadingType 2 /ColorSpace /DeviceRGB /Coords [0 0 0 100] % >> >>", Function).toString())
+    let bytes    = singlePagePdf(Resources, cast([..] const u8, Content), extra.toSlice())
+    let document = expect Document.decode(bytes.toSlice())
+    let page     = document.editPage(0)
+    Swag.require(page.items.count == 2 and page.items[0].hasAxialShading and page.items[1].hasAxialShading)
+    let image = expect page.render()
+
+    // The rectangle runs red to blue to green across its width and ends with its path.
+    let left = image.pixelColor(12, 75)
+    let mid  = image.pixelColor(50, 75)
+    let end  = image.pixelColor(88, 75)
+    Swag.require(left.r > 220 and left.g == 0 and left.b < 40)
+    Swag.require(mid.b > 235 and mid.r < 20 and mid.g < 20)
+    Swag.require(end.g > 200 and end.r < 40)
+    Swag.require(image.pixelColor(50, 55).argb == Argb.White and image.pixelColor(95, 75).argb == Argb.White)
+
+    // The cm doubles the triangle but not the pattern, whose gradient climbs the page: 70 points up
+    // it is 0.4 of the way from blue to green. Nothing is painted outside the triangle.
+    let tip = image.pixelColor(150, 30)
+    Swag.require(tip.r < 10 and tip.g >= 95 and tip.g <= 110 and tip.b >= 145 and tip.b <= 160)
+    Swag.require(image.pixelColor(150, 50).argb == Argb.White and image.pixelColor(121, 36).argb == Argb.White)
+
+    let saved    = expect Document.decode((expect document.encode()).toSlice())
+    let rendered = expect saved.editPage(0).render()
+    Swag.require(Hash.Crc32.compute(rendered.pixels.toSlice()) == Hash.Crc32.compute(image.pixels.toSlice()))
+}

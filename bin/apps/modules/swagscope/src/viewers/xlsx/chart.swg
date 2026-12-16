@@ -1491,7 +1491,8 @@ impl WorksheetChart
             return
         }
 
-        let step = chartTickStep(span)
+        // Calc and Excel label a percent-stacked axis every 10 percent.
+        let step = .stack == .Percent and span <= 1 ? 0.1 : chartTickStep(span)
         let low  = Math.floor(minimum / step) * step
         let high = Math.max(low + step, Math.ceil(maximum / step) * step)
         if not Math.isFinite(high - low)

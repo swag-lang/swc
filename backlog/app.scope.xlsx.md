@@ -211,9 +211,8 @@ Reading and inspecting Excel workbooks in XLSX format.
   below the plot agree with Calc 24.2 on the generated `xlsx/chart-combos.xlsx`. Scope still
   skips every other group beyond the first (an area, scatter or second column group, or a line
   group over horizontal bars) without a notice. A column group on the secondary axis stacks with
-  the primary columns instead of keeping its own cluster. Calc starts the percent axis at steps
-  of 10 percent where Scope uses 20, and extends a 3,350 stacked maximum to $4,000 where
-  Scope and Excel stop at $3,500. A left or top legend, `c:smooth` on line and scatter series
+  the primary columns instead of keeping its own cluster. Calc extends a 3,350 stacked maximum to
+  $4,000 where Scope and Excel stop at $3,500. A left or top legend, `c:smooth` on line and scatter series
   (an Excel Bezier curve, where Calc draws a cubic spline that overshoots more) and series-level
   or group-level data-label formats agree with Calc on the generated `xlsx/chart-legends.xlsx`;
   a manually placed legend (`c:layout`) is not read. The Sales US dashboard's chart at H3:R13 (Sales

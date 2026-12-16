@@ -1,0 +1,34 @@
+#version 450
+
+layout(local_size_x = 8) in;
+layout(std430, set = 0, binding = 0) readonly buffer In { uint d[]; } inb;
+layout(std430, set = 0, binding = 1) buffer Out { uint r[]; } outb;
+#define IN(k) inb.d[gl_GlobalInvocationID.x * 6u + (k)]
+#define inF(k) uintBitsToFloat(IN(k))
+#define inU(k) IN(k)
+#define inI(k) int(IN(k))
+void put(inout uint o, float v) { outb.r[gl_GlobalInvocationID.x * 31u + o] = floatBitsToUint(v); o++; }
+void put(inout uint o, uint v) { outb.r[gl_GlobalInvocationID.x * 31u + o] = v; o++; }
+void put(inout uint o, int v) { outb.r[gl_GlobalInvocationID.x * 31u + o] = uint(v); o++; }
+void put(inout uint o, bool v) { outb.r[gl_GlobalInvocationID.x * 31u + o] = v ? 1u : 0u; o++; }
+void put(inout uint o, vec2 v) { put(o, v.x); put(o, v.y); }
+void put(inout uint o, vec3 v) { put(o, v.x); put(o, v.y); put(o, v.z); }
+void put(inout uint o, vec4 v) { put(o, v.x); put(o, v.y); put(o, v.z); put(o, v.w); }
+void put(inout uint o, ivec2 v) { put(o, v.x); put(o, v.y); }
+void put(inout uint o, ivec3 v) { put(o, v.x); put(o, v.y); put(o, v.z); }
+void put(inout uint o, ivec4 v) { put(o, v.x); put(o, v.y); put(o, v.z); put(o, v.w); }
+void put(inout uint o, uvec2 v) { put(o, v.x); put(o, v.y); }
+void put(inout uint o, uvec3 v) { put(o, v.x); put(o, v.y); put(o, v.z); }
+void put(inout uint o, uvec4 v) { put(o, v.x); put(o, v.y); put(o, v.z); put(o, v.w); }
+void put(inout uint o, mat2 m) { put(o, m[0]); put(o, m[1]); }
+void put(inout uint o, mat3 m) { put(o, m[0]); put(o, m[1]); put(o, m[2]); }
+void put(inout uint o, mat4 m) { put(o, m[0]); put(o, m[1]); put(o, m[2]); put(o, m[3]); }
+
+void main()
+{
+    uint o = 0u;
+    vec3 a = vec3(inF(0u), inF(1u), inF(2u)), b = vec3(inF(3u), inF(4u), inF(5u));
+    put(o, dot(a, b)); put(o, cross(a, b)); put(o, length(a)); put(o, normalize(a)); put(o, distance(a, b));
+    put(o, reflect(a, b)); put(o, faceforward(a, b, a)); put(o, refract(a, b, 0.5)); put(o, a + b); put(o, a * 2.0);
+    put(o, a.zxy.xy); put(o, vec2(a.xx)); put(o, b.zz); put(o, a.y);
+}

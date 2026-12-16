@@ -1,0 +1,43 @@
+# graph/forward.studio.noshadows
+graph: 2 resources, 3 passes (3 live, 0 dropped)
+  transient: 1 resources, 1 placed, 49152 bytes alone, peak 49152, taken 49152
+resources
+  scene color target 64x64 Rgba16Float s1 sampled, transient
+  display target 64x64 Rgba8 s1, imported
+passes
+  pass 0 "depth prepass" Graphics, queue Graphics, split 10
+    uses scene color:ColorTarget
+    pass into scene color, clear 0.0000,0.0000,0.0000,0.0000, depth 1.0000
+    draws 2 (indexed 2), instances 10, triangles 110
+    push constants 2, bytes 96, sizes 48
+    P1: 2 draws, 110 triangles
+    barriers 2
+      scene color ShaderRead->ColorTarget stages Vertex | Fragment->All discard
+      scene color depth DepthWrite->DepthWrite discard
+  pass 1 "forward" Graphics, queue Graphics, split 10
+    uses scene color:Sampled, scene color:ColorTarget
+    pass into scene color, keep color, keep depth
+    draws 2 (indexed 2), instances 10, triangles 110
+    push constants 2, bytes 96, sizes 48
+    P2: 1 draws, 108 triangles
+    P3: 1 draws, 2 triangles
+    barriers 2
+      scene color ColorTarget->ColorTarget
+      scene color depth DepthWrite->DepthWrite
+  pass 2 "output" Graphics, queue Graphics
+    uses scene color:Sampled, display:ColorTarget
+    pass into display, clear 0.0000,0.0000,0.0000,1.0000, depth 1.0000
+    draws 1 (indexed 0), instances 1, triangles 1
+    push constants 1, bytes 92, sizes 92
+    P4: 1 draws, 1 triangles
+    barriers 3
+      scene color ColorTarget->ShaderRead stages All->Vertex | Fragment
+      display ColorTarget->ColorTarget
+      display depth DepthWrite->DepthWrite
+pipelines
+  P1: graphics, cull Back, front CounterClockwise, depth test Less+write, blend Opaque, bias 0.0000/0.0000, color off, a2c off, target Rgba8x1+depth
+  P2: graphics, cull Back, front CounterClockwise, depth test Equal, blend Opaque, bias 0.0000/0.0000, color write, a2c off, target Rgba8x1+depth
+  P3: graphics, cull Back, front CounterClockwise, depth test Equal, blend Opaque, bias 0.0000/0.0000, color write, a2c off, target Rgba8x1+depth
+  P4: graphics, cull None, front CounterClockwise, depth off, blend Opaque, bias 0.0000/0.0000, color write, a2c off, target Rgba8x1+depth
+totals: 3 live passes, 5 draws, 221 triangles, 0 dispatches
+  queries: 6 timestamps, 3 resets (a pass has two timestamps and one reset unless listed)

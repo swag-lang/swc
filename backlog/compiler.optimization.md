@@ -1098,3 +1098,29 @@ SIMD work is owned by the compiler, platform, or consuming module according to t
   addresses before widening the retry. Existing wider attempts were placement-sensitive.
 - Done when. A broader case can pass the same correctness, code-size and CPU controls,
   or measurements identify where the local fallback should remain the default.
+
+### compiler.optimization.165 — Fix the Release miscompile of an indexed table store in a `for` loop
+
+- Evidence: in `bin/std/modules/softgpu/src/image/blockdecode.astc.swg`, `astcUnquantColors`
+  used `for index in count { colors[index] = AstcColorUnquant[offset + coded[index]] }` with `coded`
+  and `colors` as `[*] u32`. It stored nothing in Release and worked in DevMode and in a
+  standalone test; the same loop written with `while` and a manual counter is correct. Replacing the
+  `while` in that function by the `for` loop makes `image.compressed.astc` fail with
+  `wrong == 0` under
+  `swc test --workspace bin/std --workspace-module softgpu --test-file image.compressed.astc --build-cfg release`.
+- Next: reduce it to a standalone program with a `[*] u32` table lookup in a `for ... in count`
+  loop, find the Release pass that drops the store with `--print-micro`, and fix it.
+- Done when: the `for` form passes in Release and the reduced program is a compiler regression test.
+
+### compiler.optimization.166 — Let a module control Release floating-point contraction and NaN assumptions
+
+- Evidence: the Release preset fuses `a * b + c` and `c - a * b` into a fused multiply-add,
+  including the two-statement form, and assumes no NaN and no infinity, so `x != x` can fold away.
+  Setting `cfg.backend.math.*` in `module.swg` is overridden by `-bc release`. `softgpu`
+  keeps determinism only through `Swag.mulAdd`, bit-level NaN tests and a guard test
+  (`det.compiler.swg`); one missed product-plus-sum changes a rendered pixel.
+- Next: decide whether a module may pin the floating-point policy it needs, and document the
+  Release defaults in the language reference.
+- Done when: a module can build with unfused arithmetic or the reference states exactly what
+  Release does.
+- Related: std.softgpu.007

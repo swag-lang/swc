@@ -116,17 +116,16 @@ Entries after std.prism.008 describe the modern engine that the first slice must
 - Done when: every scene of the benchmark ladder whose extensions have decoders imports.
 - Related: std.prism.013, std.prism.024, std.prism.025, std.pixel.image.082, app.scope.model.001, app.scope.model.005
 
-### std.prism.008 — Render deterministically without a GPU for tests
+### std.prism.008 — Prove the deterministic CPU render on Windows
 
-- Evidence: repository headless tests and goldens use the CPU renderer of `std/pixel`, so a
-  `prism` golden cannot depend on a graphics driver. The OpenGL integration tests already run on
-  a sandbox without a GPU through Mesa's software rasterizer behind EGL, but its output is not
-  guaranteed to match across Mesa versions or Windows drivers.
-- Next: decide between a CPU backend of `Prism.IDevice`, consistent with `Pixel.RenderCpu`, and a
-  Vulkan software driver once std.prism.010 exists. Record the choice and its precision limits.
-- Done when: a headless golden renders an imported sample to the same image on every test
-  machine.
-- Related: std.prism.010
+- Evidence: `Prism.CpuDevice` renders through `std/softgpu` and the CPU goldens under
+  `bin/std/modules/prism/tests/goldens` pass in Release on Linux. No Windows run exists, and the
+  recorded images and hashes come from Linux only.
+- Next: run `python tools/tool.py coverage --configuration release --suite goldens --workspace std --module prism`
+  and the `softgpu` determinism tests on Windows (std.softgpu.001), and record every pixel that
+  differs.
+- Done when: the Prism golden pass is green on both hosts without a tolerance.
+- Related: std.softgpu.001, std.prism.010, std.prism.082
 
 ### std.prism.010 — Share the Vulkan frames of Prism with the OpenGL GUI (done)
 
@@ -5116,8 +5115,8 @@ Entries after std.prism.008 describe the modern engine that the first slice must
 
 ### std.prism.074 — Recover scene intersections with hardware reflections on Intel Arc
 
-- Next: check the bottom and top level build inputs, their synchronization and the
-  descriptor read by the query. Compare a single triangle and the instanced Forge room.
+- Next: compare the corrected hardware and software paths on the three Forge fixtures.
+  Recheck on driver 101.8860 before removing its device exclusion.
 - Evidence: `render-benchmark/reports/forge/report.html` compares the same 48 frames
   with traced reflections enabled. On Intel Arc the hardware path lights the interior
   as though the walls were missing. Forcing opaque hits, all mask bits and a 1000 m
@@ -5127,16 +5126,17 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   for satin and 71.64 to 5.29 for matte. With traced reflections off the original
   errors were 7.85, 6.78 and 4.98. The software experiment still shows bright seams
   under the roof and noise on satin.
-- Workaround: on Windows with Intel 8086:7D55 and driver 101.8860, even the isolated
-  triangle test left both output vectors at zero, including the miss sentinel. The
-  query-free shader wrote its controls. Disable queries on that exact combination.
-  The hardware test takes its unsupported branch here until the driver changes.
-  Traced reflections now walk the software BVH where queries are unavailable, including
-  film coverage and glass exits. The default still leaves traced reflections off.
+- On Intel 8086:7D55 with driver 101.9261, `SHADER_STORAGE_WRITE` left the triangle
+  readback one submission behind. With `SHADER_WRITE` the readback saw the current
+  result, exposing a second failure. A standalone Vulkan query hit with the same
+  top level at array slot zero and missed at slot one. Prism's traced passes now
+  use the top-level device address, which passes the triangle and update test.
+  Driver 101.8860 still takes the software path until verified. The low-level
+  acceleration-structure descriptor array still needs coverage across array slots.
+- The software BVH covers film coverage and glass exits when ray queries are unavailable.
   `render-benchmark/reports/forge-arc/report.html` reproduces the software results on
   the shipping path. At 960 × 720, GPU medians were 14.83, 16.37 and 13.02 ms versus
-  7.87, 8.31 and 8.02 ms with screen-space reflections alone. The driver issue remains
-  open. Test the triangle again on a newer driver before broadening any workaround.
+  7.87, 8.31 and 8.02 ms with screen-space reflections alone.
 - Done when: hardware traversal preserves the room shadows and reflected panels on
   all three fixtures and agrees with software on the first hit of controlled rays.
 
@@ -5342,3 +5342,109 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   hardware ray queries and mesh shaders, and give each the level where it wins.
 - Done when: every technique is enabled by the levels where it wins on a GPU, or removed.
 - Related: std.prism.012, std.prism.023, std.prism.028, std.prism.038
+
+### std.prism.083 — Cook the CPU-device shaders so a golden needs no shaderc
+
+- Evidence: `Prism.CpuDevice` compiles GLSL to SPIR-V through `Vulkan.Shader.Compiler`, which loads
+  `libshaderc.so.1` or `shaderc_shared.dll`. A host without it cannot run any CPU golden or
+  CPU-device functional test, and the test runner does not probe for it.
+- Next: read baked SPIR-V from the existing `bakedShaders` tier (`SWAG_PRISM_SHADERS`) for the
+  permutations the goldens draw, check the baked set into the test tree or generate it in a stage
+  before the golden pass, and tag every test that still needs the compiler `needs.shaderc`
+  (repo.tooling.015).
+- Done when: the Prism golden pass passes on a host with neither shaderc nor the Vulkan SDK.
+- Related: std.prism.008, repo.tooling.015
+
+### std.prism.084 — Fit the Prism CPU goldens to the repository golden layout
+
+- Evidence: `pixel`, `gui` and the applications name goldens `topic.variant.png` or `.txt` in one
+  flat `tests/goldens` folder and keep one `cases/golden/<topic>.swg` per topic. The Prism goldens
+  use `cpu/<family>/<name>.png`, `graph/<name>.txt`, test files named both `cpu.<family>.swg` and
+  `cpu<family>.swg`, and five near-identical helpers (`cpugolden.<family>.swg`). One helper keeps a
+  `#static if #cfg == "release"` branch although a golden test never runs outside Release.
+- Next: choose flat dotted names or document the folders as the module convention, name the test
+  files one way, merge the helpers into one `GoldenRig` over `renderScene`, remove the
+  configuration branch, and describe the golden tests, the reduced BRDF table (std.prism.091) and
+  the first-frame cost in `bin/std/modules/prism/tests/README.md` and `tools/README.md`.
+- Done when: a reader finds a Prism golden by the same rule as a `gui` golden and the module has
+  one golden helper.
+- Related: std.prism.085, std.prism.091
+
+### std.prism.085 — Keep the CPU-device functional tests valid and cheap in DevMode
+
+- Evidence: `cpudevice.draw`, `cpudevice.render`, `cpudevice.resources` and `cpudevice.targets`
+  carry no tag, so the default `functional` pass runs them in DevMode, where they were never run.
+  `cpudevice.render` bakes the studio environment and renders frames through the interpreter, which
+  costs seconds in Release.
+- Next: run them with `-bc devmode`, measure, keep the cheap behavioral cases in `functional`, and
+  tag renders that only prove a golden `golden` or `stress`.
+- Done when: the `functional` pass of `prism` stays within its current duration and passes in
+  DevMode.
+- Related: std.prism.084
+
+### std.prism.086 — Take the CPU-versus-Vulkan oracle out of the default passes
+
+- Evidence: `cpuoracle.swg` and `cpugi.oracle.swg` carry `integration.renderer.vulkan`, which the
+  default integration selection runs, and `cpuexplore.swg` (`integration.renderer.cpu`) writes
+  scratch PNGs into `tests/goldens/scratch` inside the module tree. A comparison tool should not
+  leave files in the sources.
+- Next: assert the comparison with `Pixel.Testing.assertRenderersAgree`-style tolerance, or
+  write the scratch output outside the tree, and register one capability tag in the integration
+  campaign.
+- Done when: the integration pass leaves the working tree clean and the oracle has a named campaign.
+- Related: std.prism.084
+
+### std.prism.087 — Add the Prism goldens the first set does not cover
+
+- Evidence: no image golden turns on `visibilityBuffer` or `softwareRaster`, and the graph golden
+  for `softwareRaster` records one barrier violation. Ray queries and mesh shaders are not
+  reported by the CPU device, so traced shadows and reflections draw nothing. The Draco fixture
+  exists only as a raw `.drc` without a glTF that references it. There is no golden of HLOD page
+  residency, no animation graph dump, and local-light shadows inside volumetric fog are untested.
+  `shade-black` renders entirely black.
+- Next: add the missing text and image goldens that the CPU device can draw, build a glTF that
+  references the Draco stream, and decide per item whether it waits for std.softgpu.002.
+- Done when: every renderer feature that the CPU device reports has an image or graph golden.
+- Related: std.softgpu.002, std.prism.089
+
+### std.prism.088 — Isolate renderer history between scenes
+
+- Evidence: a `Renderer` keeps probe state and the temporal screen-space and fog histories when
+  another scene is uploaded, so a second image on the same renderer differs from the same image on
+  a new one. The goldens that depend on history therefore create a renderer per image, and the
+  first frame of each renderer bakes the studio environment.
+- Next: decide between a documented reset of the histories on upload and a public reset call, and
+  add a test that renders scene A then scene B and equals B on a fresh renderer.
+- Done when: one renderer renders any sequence of scenes with the output of a fresh renderer.
+- Related: std.prism.091
+
+### std.prism.089 — Align the graph state of the visibility-raster dispatch buffer
+
+- Evidence: with `softwareRaster` and `gpuCulling`, the pass in `visibility/visibilityraster.swg`
+  records an in-pass barrier to `IndirectArgument` while the graph still holds the buffer as
+  `ShaderWrite`, so the first discard barrier of the next frame starts from a wrong state. The
+  recording device reports it and `goldens/graph/visibility.softwareraster.txt` keeps the line
+  `violations 1`.
+- Next: declare the state transition to the graph, or drop the in-pass barrier.
+- Done when: the golden reports no violation.
+
+### std.prism.090 — Make cooked mesh pages independent of the program configuration
+
+- Evidence: `MeshPageCook` pack and cluster byte sizes differ between a Release and a DevMode
+  build (3,801,896 against 3,802,040 total) while cluster counts and residency steps match.
+  The cooker's floating-point results depend on the program configuration, and the cook cache key
+  may not.
+- Next: find the expressions whose result depends on fused multiply-add (`Swag.mulAdd`) and decide
+  whether the cook output must be identical or the key must include the configuration.
+- Done when: both configurations cook identical bytes, or a cache cannot mix them.
+- Related: compiler.optimization.166, std.softgpu.007
+
+### std.prism.091 — Cover the production BRDF table and studio environment with a golden
+
+- Evidence: the CPU goldens use `RendererOptions.brdfTableSize 64` with 128 samples because the
+  default 256 by 256 table with 512 samples takes about a minute on the CPU device, and the studio
+  environment bake dominates every first frame. The goldens therefore do not cover the shipped table.
+- Next: cook the default BRDF table and the studio environment once, load them as fixtures, or
+  speed the passes up (std.softgpu.006), and add one golden at the default size.
+- Done when: a golden renders with the default BRDF table.
+- Related: std.softgpu.006, std.prism.088

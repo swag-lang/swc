@@ -336,7 +336,7 @@ impl RayTracingScene
             let bottom = .bottoms[placement.primitive]
 
             // traceHardware in raytrace.glsl uses bit 0 for rigid instances and bit 1 for the rest pose.
-            let mask = bottom.isValid() ? (scene.ordered[index].deforming ? 2_u32 : 1_u32) : 0
+            let mask = bottom.isValid() ? (scene.ordered[index].deforming() ? 2_u32 : 1_u32) : 0
             var instance: AccelerationInstance
             instance.transform       = placement.transform
             instance.customIndexMask = cast(u32, index) | (mask << 24)

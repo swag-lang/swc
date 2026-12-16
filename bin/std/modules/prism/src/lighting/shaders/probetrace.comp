@@ -115,6 +115,54 @@ vec3 probeReflectedLight(TraceSurface s, vec3 incident)
     return fresnel * sky * probeLightVisibility(origin, direction, ProbeMissDistance, TraceNone);
 }
 
+// The low bit marks deformation. The remaining bits name the first light plus one.
+uint probeEmitter(TraceHit hit)
+{
+    uint first = floatBitsToUint(traceInstance(hit.instance * 7u + 6u).w) >> 1u;
+    return first == 0u ? TraceNone : first - 1u + traceTriangleRecord(hit.triangle).w;
+}
+
+// Balance sampling a light by power with sampling the sphere uniformly. Express
+// both sample densities per steradian, including the number of draws of each.
+vec2 probeDensities(uint light, vec3 direction, float distance, uvec4 rays)
+{
+    vec3 a = traceEmissiveVertex(light, 0u);
+    vec3 normal = cross(traceEmissiveVertex(light, 1u) - a, traceEmissiveVertex(light, 2u) - a);
+    float projected = -0.5 * dot(normal, direction);
+    if ((floatBitsToUint(traceEmissive(light * 5u + 2u).w) & TraceMaterialDoubleSided) != 0u)
+        projected = abs(projected);
+    float density = projected > 0.0 ? traceAliasProbability(lightTables.y, light) * distance * distance / projected : 0.0;
+    return vec2(float(rays.x - rays.y) / (4.0 * TracePi), float(rays.y) * density);
+}
+
+// Use the fixed lanes for light draws. Confirm the sampled triangle
+// through the same visibility and alpha tests as a spherical probe ray.
+uvec4 probeSampleEmitter(vec3 origin, uint probe, uint ray, uvec4 rays)
+{
+    TraceRandom random = traceRandom(uvec2(probe, ray), rays.w, 1u);
+    vec3 weights;
+    uint light = traceChooseEmissive(random, weights);
+    if ((floatBitsToUint(traceEmissive(light * 5u + 2u).w) & TraceMaterialUnlit) != 0u)
+        return uvec4(0u);
+    vec3 delta = traceEmissiveVertex(light, 0u) * weights.x + traceEmissiveVertex(light, 1u) * weights.y
+               + traceEmissiveVertex(light, 2u) * weights.z - origin;
+    float distance = length(delta);
+    if (distance <= 1e-6)
+        return uvec4(0u);
+    vec3 direction = delta / distance;
+    vec2 density = probeDensities(light, direction, distance, rays);
+    if (density.y <= 0.0)
+        return uvec4(0u);
+    float reach = distance * 1.001;
+    traceBeginThinGlass(reach);
+    TraceHit hit = traceClosest(origin, direction, reach);
+    traceThroughGlass = false;
+    if (hit.instance == TraceNone || probeEmitter(hit) != light)
+        return uvec4(0u);
+    vec3 flux = traceEmissiveRadiance(light, weights) * traceThinGlassTransmission(hit.t, direction) / (density.x + density.y);
+    return uvec4(max(packSnorm2x16(probeOctEncode(direction)), 1u), floatBitsToUint(flux));
+}
+
 void main()
 {
     uvec4 rays   = probeRays();
@@ -128,11 +176,18 @@ void main()
     uint  probe = probeOfSlot(slot);
     ivec3 grid  = probeGridOf(probe);
     bool fixedRay  = ray < rays.y;
-    bool placing   = fixedRay && !probePlacementCurrent(probe, grid);
-    if (fixedRay && !placing && probePushCache == 0u)
-        return;
-
     vec3     origin    = probePosition(probe, grid);
+    bool placing = fixedRay && !probePlacementCurrent(probe, grid);
+    bool sampleLights = !fixedOnly && traceFrame.counts.x != 0u;
+    uint base = (probeRayBase(slot) + ray) * 2u;
+    if (fixedRay)
+    {
+        uvec4 sampleData = sampleLights ? probeSampleEmitter(origin, probe, ray, rays) : uvec4(0u);
+        prismBuffer(probeBuffers, probePushRays).texels[base + 1u] = sampleData;
+        if (!placing && probePushCache == 0u)
+            return;
+    }
+
     vec3     direction = probeRayDirection(probe, ray);
     // A trace starting exactly on a wall skips the wall at t=0. Extend the placement ray
     // behind its origin so it also finds an intersection at the probe itself.
@@ -180,9 +235,7 @@ void main()
         }
         else
         {
-            // Emissive surfaces light the probes that see them through their emission, and from
-            // there every surface the probes light: sampling them again at the hit would count
-            // their light twice. Where there is no probe lighting, a shadow ray estimates visible
+            // Where there is no probe lighting, a shadow ray estimates visible
             // sky. A cache hit supplies a local bounce gathered by another probe ray.
             TraceRandom random = traceRandom(uvec2(probe, ray), rays.w, 0u);
             vec3 cached;
@@ -197,6 +250,15 @@ void main()
                     indirect += probeSkyRadiance(s.position, s.geometric, s.normal, TraceNone, random) * TracePi * (1.0 - probes.a);
             }
             emission = s.emission;
+            if (sampleLights && !fixedRay && any(greaterThan(emission, vec3(0.0))))
+            {
+                uint light = probeEmitter(hit);
+                if (light != TraceNone)
+                {
+                    vec2 density = probeDensities(light, direction, hit.t, rays);
+                    emission *= density.x / (density.x + density.y);
+                }
+            }
             vec4 thin = s.diffuseTransmission;
             vec3 reflectance = s.baseColor * mix(1.0 - thin.a, s.roughness, s.metallic);
             // The broad metallic approximation already accounts for the roughness
@@ -225,10 +287,12 @@ void main()
 
     // The offset of a hit on a proxy level of detail goes beside the result, for the distance
     // maps alone: relocation and classification see the proxy where it is.
-    float offset = hit.instance == TraceNone ? 0.0 : traceInstanceOffset(hit.instance);
-    uint  base   = (probeRayBase(slot) + ray) * 2u;
+    float offset = fixedRay || hit.instance == TraceNone ? 0.0 : traceInstanceOffset(hit.instance);
     result.rgb *= pane;
     emission *= pane;
     prismBuffer(probeBuffers, probePushRays).texels[base]      = floatBitsToUint(result);
-    prismBuffer(probeBuffers, probePushRays).texels[base + 1u] = floatBitsToUint(vec4(offset, emission));
+    // Only a contact needs the second texel for relocation. Its zero offset
+    // also tells the irradiance pass to ignore the normal as a light sample.
+    if (!fixedRay || (placing && result.w == 0.0))
+        prismBuffer(probeBuffers, probePushRays).texels[base + 1u] = floatBitsToUint(vec4(offset, emission));
 }

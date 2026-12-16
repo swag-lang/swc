@@ -5153,3 +5153,21 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   the nearest filtering surface and approximates the angle at the exit by the entry.
 - Done when: preserve the order-independent floor tint for two raster filters
   without brightening surfaces behind opaque walls or tinting receivers in front.
+
+### std.prism.079 — Preserve small emitter shadows on the floor of the sculpture hall
+
+- Next: separate local visibility at the receiver from the probe estimate. Check
+  whether fewer power samples keep the aisle even and the cold start stable.
+- Evidence: `render-benchmark/reports/hall/report.html` compares four panels at
+  constant exposed flux. Combining power-weighted triangle samples with uniform
+  probe rays lowered mean RGB error against Cycles from 7.31 to 6.02 at 96 cm,
+  8.71 to 6.28 at 24 cm and 19.14 to 6.21 at 6 cm. In the central aisle of the
+  6 cm image the green channel changed from 23.91 ± 18.28 to 60.37 ± 3.36
+  against 61.14 ± 3.83 in Cycles. The pedestal shadows are still too soft.
+  Median probe trace time on the Arc went from 0.93 to 1.75 ms in the two
+  captures. Recheck under identical load before attributing the entire change.
+- Controls: the three skylight errors held at 7.23, 6.43 and 4.26. The hidden
+  cove rose from 14.84 to 15.11, silver arcade from 11.97 to 12.48 and gold
+  from 10.40 to 10.62. Ribbons improved from 14.63 to 14.27.
+- Done when: keep the even aisle under 6 cm lights while recovering the sharp
+  shadow below each base without losing the softer penumbra at 96 cm.

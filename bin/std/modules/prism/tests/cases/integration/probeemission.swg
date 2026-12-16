@@ -111,3 +111,59 @@ using Core, Core.Math
     Console.printf("arcade ceiling blue: silver %, gold %, black %\n", blue[0], blue[1], blue[2])
     Swag.require(blue[0] > blue[1] + 10 and blue[0] > blue[2] + 10, "missing reflected strip light")
 }
+
+// The six centimeter panels must light the central aisle evenly.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    let gpu: IDevice = device
+    if not GlobalIllumination.isSupported(gpu)
+    {
+        return
+    }
+
+    let scene = expect Scene.load(testFixturePath("hall-pin.glb"))
+    var camera: OrbitCamera
+    Swag.require(camera.fitScene(ref scene, 0))
+    var world: RenderWorld
+    world.extract(ref scene)
+    let target = expect gpu.createTarget({width: 128, height: 96})
+    defer gpu.destroyTarget(target)
+    var renderer = expect Renderer.create(gpu)
+    with ref renderer.settings
+    {
+        .globalIllumination.enabled = true
+        .environmentIntensity       = 0
+        .headlight                  = 0
+        .solarSky.enabled           = false
+        .screenSpace.enabled        = false
+        .toneMapper                 = .Clamp
+        .samples                    = 1
+    }
+
+    expect renderer.upload(ref scene)
+    for 48
+    {
+        expect renderer.render(ref world, camera, target, {})
+    }
+
+    let image = expect gpu.readTarget(target)
+    var sum, squares: f32
+    for y in 72_u32 until 90_u32
+    {
+        for x in 52_u32 until 76_u32
+        {
+            let green = cast(f32, image.pixelColor(x, y).g)
+            sum += green
+            squares += green * green
+        }
+    }
+
+    let mean = sum / (18 * 24)
+    let variance = squares / (18 * 24) - mean * mean
+    Console.printf("six centimeter panels: green %, variance %\n", mean, variance)
+    Swag.require(mean > 40 and mean < 90, "small emitters lost energy or were counted twice")
+    Swag.require(variance < 120, "isolated bright patches remain on the floor")
+}

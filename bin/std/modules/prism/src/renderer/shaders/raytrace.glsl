@@ -177,7 +177,7 @@ float tracePlacementIdentity(uint instance, bool backFace)
     // A double-sided placement has independent histories on either side.
     uint side = backFace ? 0x00800000u : 0u;
     float identity = float(max(1u, key & 0x007fffffu) | side);
-    return info.w == 0u ? identity : -identity;
+    return (info.w & 1u) == 0u ? identity : -identity;
 }
 
 // A stream of uniform numbers in [0, 1).
@@ -524,7 +524,7 @@ bool traceInstanceTriangles(uint instance, vec3 worldOrigin, vec3 worldDirection
 #ifdef PROBE_TRACES
     // The persistent volume uses rigid occluders. The screen-space passes see the animated
     // surface, while tracing its bind geometry here would leave a second, invisible occluder.
-    if (info.w != 0u)
+    if ((info.w & 1u) != 0u)
         return false;
 #endif
     vec4 w0 = traceInstance(instance * 7u + 3u);

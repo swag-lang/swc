@@ -158,7 +158,7 @@ private impl FocusRay
             {
                 let instance  = ref scene.ordered[item]
                 let primitive = scene.primitives[instance.primitive]
-                if instance.deforming or not primitive.triangleCount or
+                if instance.deforming() or not primitive.triangleCount or
                    scene.materials[primitive.material].flags & (RayScene.BlendedFlag | RayScene.ClosedGlassFlag)
                 {
                     continue

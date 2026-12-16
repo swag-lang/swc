@@ -49,7 +49,10 @@ private struct TablePaintState
     reader:        TablePaintReader
     resolved:      TablePaint
     tagCloseAt:    u64
-    rows:          u64
+    rows:          u64      // Rows opened in the current HTML table, which a page break restarts.
+    rowIndex:      u64      // Rows opened since the table began.
+    rowCellIndex:  u64
+    ordinal:       u64
     rowProperties: u32
     rowBand:       TableRowBand
     rowQualified:  bool
@@ -98,6 +101,7 @@ internal struct Reader
     cellWidthSet:              bool
     cellAlignmentSet:          bool
     cellColumn:                u8
+    cellIndex:                 u64
     cellColumnSpan:            u8
     cellTagOffset:             u64
     cellVerticalMerge:         u8
@@ -106,6 +110,8 @@ internal struct Reader
     pendingTableFootnoteCount: u64
     tableRowColumns:           [8]u8
     tablePaint:                [8] TablePaintState
+    tableShapes:               Array!{TableShape}
+    tablesSeen:                u64
     cellPaint:                 TablePaintReader
     cellRuns:                  [8] RunFormat
     skipMergedCell:            bool
@@ -390,6 +396,8 @@ private impl Reader
         }
 
         table.rows         += 1
+        table.rowIndex     += 1
+        table.rowCellIndex = 0
         table.rowBand      = .None
         table.rowQualified = false
         table.rowHeight    = 0
@@ -499,7 +507,26 @@ private impl Reader
         if .tableDepth and .tableDepth <= 8
         {
             let table = ref .tablePaint[.tableDepth - 1]
-            let position = table.resolved.cellPosition(table.look, table.rows - 1, .cellColumn, table.rowBand, table.rowQualified)
+            var rows  = 0_u64
+            var cells = 0_u64
+            if table.ordinal < .tableShapes.count
+            {
+                let shape = ref .tableShapes[table.ordinal]
+                rows = shape.rowCells.count
+                if table.rowIndex and table.rowIndex <= rows
+                {
+                    cells = shape.rowCells[table.rowIndex - 1]
+                }
+            }
+
+            let position = table.resolved.cellPosition(table.look,
+                                                       table.rowIndex - 1,
+                                                       rows,
+                                                       .cellColumn,
+                                                       .cellIndex,
+                                                       cells,
+                                                       table.rowBand,
+                                                       table.rowQualified)
             .cellRuns[.tableDepth - 1] = table.resolved.cellRun(position)
             table.resolved.appendCellCss(ref .cellStyle,
                                          ref .cellPaint.paint,
@@ -2091,8 +2118,10 @@ private impl Reader
             .tableDepth += 1
             if .tableDepth <= 8
             {
-                .tablePaint[.tableDepth - 1] = {tagCloseAt: .sectionHtml.count - 1}
+                .tablePaint[.tableDepth - 1] = {tagCloseAt: .sectionHtml.count - 1, ordinal: .tablesSeen}
             }
+
+            .tablesSeen += 1
         }
         else if token.isElement("tblPr") and .tableDepth and .tableDepth <= 8
         {
@@ -2172,6 +2201,13 @@ private impl Reader
             .cellTagOpen       = true
             .cellTagOffset     = .sectionHtml.count - 3
             .cellColumn        = .tableDepth and .tableDepth <= 8 ? .tableRowColumns[.tableDepth - 1] : 63
+            .cellIndex         = 0
+            if .tableDepth and .tableDepth <= 8
+            {
+                .cellIndex = .tablePaint[.tableDepth - 1].rowCellIndex
+                .tablePaint[.tableDepth - 1].rowCellIndex += 1
+            }
+
             .cellColumnSpan    = 1
             .cellVerticalMerge = 0
             .inCellProperties  = false

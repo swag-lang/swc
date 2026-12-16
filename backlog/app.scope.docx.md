@@ -49,11 +49,12 @@ lives in `app.scope.viewers.003`.
   from direct properties or unconditional table styles. Rows without a `w:cnfStyle` qualifier take
   the header, first-column and horizontal and vertical band regions of their table style from
   `w:tblLook` and `w:tblStyleRowBandSize`, with the region fills and bold, italic and colour
-  character formatting. The ESIC reports use an inherited `TableGrid` in WG1 and directly colored
+  character formatting. Last-row, last-column and corner regions follow the same switches and
+  take Writer's precedence (corners, then the header and footer rows, then the first and last
+  columns, then the bands); the last row and column leave the bands. The ESIC reports use an inherited `TableGrid` in WG1 and directly colored
   borders in WG2. On page 3 of the WG5 report, the cost table stores explicit horizontal band
   qualifiers on six rows. Scope applies their saved `#C1E4F5` table-style fill. Generated probes
-  compared with LibreOffice 24.2 show that last-row, last-column and corner regions are not applied
-  and are disclosed as simplified; that LibreOffice treats `w:trHeight` with `w:hRule="auto"` as a
+  compared with LibreOffice 24.2 show that LibreOffice treats `w:trHeight` with `w:hRule="auto"` as a
   minimum while Scope keeps the content height; that LibreOffice does not fit a fixed-layout table
   whose grid (14400 twips) exceeds the 9360-twip text width, but lets it run past the page edge
   with the authored column widths; and that wider borders win where two cells share an edge (a
@@ -76,8 +77,7 @@ lives in `app.scope.viewers.003`.
   [WG3 report](https://github.com/pkrishnakishore/pkrishnakishore.github.io/blob/eb9508432ad3e84b937bf87dd09b6dd090e03cfb/ESIC/WG3_AI_Report%204b%20Report_For%20Open%20Consultation.docx)
   [WG4 report](https://github.com/pkrishnakishore/pkrishnakishore.github.io/blob/eb9508432ad3e84b937bf87dd09b6dd090e03cfb/ESIC/WG4_Methods_Report%204b_for%20open%20consultation.docx)
   [18F team charter](https://github.com/18F/handbook/blob/c220f93896b39e9e4ab0f486a1d5bf346ac06e3e/downloads/TEMPLATE_Team_charter.docx).
-- Next: apply last-row, last-column and corner regions, which need the row and cell count before
-  a cell is written. Match shared-border precedence (the wider edge wins). Check autofit and
+- Next: Match shared-border precedence (the wider edge wins). Check autofit and
   percentage table widths against the page width. Verify the team charter's 41.62 pt row against
   the new minimum height. Start anchored drawing coverage with a behind-text `wp:anchor` rectangle
   carrying `wps:txbx/w:txbxContent`. Honor its position, extent, fill opacity and text insets. Select one `mc:AlternateContent`

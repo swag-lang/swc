@@ -58,3 +58,10 @@ using Core, Gui, Pixel, Viewers
 {
     picturedViewer(scopeTestFixturePath("docx/internet-governance.docx"), true, "viewer.docx.internet-governance.paper", 960, 760)
 }
+
+// Table-style regions for the header and footer rows, the first and last columns and the corners show on paper.
+#[Swag.TestTag("golden")]
+#test
+{
+    picturedViewer(scopeTestFixturePath("docx/table-style-regions.docx"), true, "viewer.docx.table-regions.paper", 960, 760)
+}

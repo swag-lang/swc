@@ -155,8 +155,130 @@ using Core, Gui, Viewers
     Swag.require(Utf8.contains(html, Format.toString("<td style=\"background-color:#D9E2F3;\">%R0C0", run).toString()), html)
     Swag.require(Utf8.contains(html, Format.toString("<td style=\"background-color:#F8CBAD;border-top:1.0000px solid #808080;\">%R1C0", run).toString()), html)
 
-    // The last-row region is not applied and the notice says so.
-    Swag.require(document.stylesSimplified)
+    // The last row takes its region fill and leaves the bands.
+    Swag.require(Utf8.contains(html, "<td style=\"background-color:#FFE699;border-top:1.0000px solid #808080;\">"), html)
+    Swag.require(Utf8.contains(html, "<b>R5C2</b>"), html)
+    Swag.require(not document.stylesSimplified)
+}
+
+// The opening tag of the table cell that holds a label.
+private func cellTag(html, label: string)->string
+{
+    // The closing tag keeps a colour such as C00000 from matching the label C00.
+    let at = Utf8.indexOf(html, Format.toString("%</", label).toString())
+    Swag.require(at < html.count, label)
+    var start = at
+    while start > 0 and not Utf8.startsWith(html[start until html.count], "<td")
+    {
+        start -= 1
+    }
+
+    return html[start until Utf8.indexOf(html, '>'_rune, start) + 1]
+}
+
+// A cell carries the fill of the region it sits in, or none.
+private func requireFill(html, label, fill: string)
+{
+    let tag = cellTag(html, label)
+    if fill.count
+    {
+        Swag.require(Utf8.contains(tag, Format.toString("background-color:#%;", fill).toString()), Format.toString("% %", label, tag).toString())
+    }
+    else
+    {
+        Swag.require(not Utf8.contains(tag, "background-color"), Format.toString("% %", label, tag).toString())
+    }
+}
+
+// The last row, the last column and the corner regions of a table style follow the table look.
+// Corners win over the header and footer rows, which win over the first and last columns, which win over the bands.
+#test
+{
+    let document = expect Docx.Document.load(scopeTestFixturePath("docx/table-style-regions.docx"))
+    let html     = document.html.toString()
+    Swag.require(document.tables == 13)
+    Swag.require(not document.stylesSimplified, html)
+
+    // A: every switch is on.
+    requireFill(html, "A00", "FF99CC")
+    requireFill(html, "A01", "F4B183")
+    requireFill(html, "A02", "F4B183")
+    requireFill(html, "A03", "66FFFF")
+    requireFill(html, "A10", "9DC3E6")
+    requireFill(html, "A11", "")
+    requireFill(html, "A13", "FFE699")
+    requireFill(html, "A23", "FFE699")
+    requireFill(html, "A30", "FF9900")
+    requireFill(html, "A31", "A9D18E")
+    requireFill(html, "A32", "A9D18E")
+    requireFill(html, "A33", "BFBFBF")
+
+    // The text of a corner keeps the weight of its row and the colour of its column.
+    Swag.require(Utf8.contains(html, "<b>A00</b>"), html)
+    Swag.require(Utf8.contains(html, "<b>A33</b>"), html)
+    Swag.require(not Utf8.contains(html, "<b>A11</b>"), html)
+    Swag.require(Utf8.contains(html, "<span style=\"color:#C00000;font-style:normal;\"><b>A03</b>"), html)
+    Swag.require(Utf8.contains(html, "<span style=\"color:#C00000;font-style:normal;\"><b>A33</b>"), html)
+
+    // B: a corner needs both of its regions to be on.
+    requireFill(html, "B00", "")
+    requireFill(html, "B03", "FFE699")
+    requireFill(html, "B30", "A9D18E")
+    requireFill(html, "B33", "BFBFBF")
+
+    // C and D: the header row is the first row, and a single cell is the corner.
+    requireFill(html, "C00", "FF99CC")
+    requireFill(html, "C01", "F4B183")
+    requireFill(html, "C03", "66FFFF")
+    requireFill(html, "D00", "FF99CC")
+
+    // E: the last column is the last cell of each row, whatever its span.
+    requireFill(html, "E03", "66FFFF")
+    requireFill(html, "E12", "FFE699")
+    requireFill(html, "E22", "FFE699")
+    requireFill(html, "E30", "FF9900")
+    requireFill(html, "E33", "BFBFBF")
+
+    // F: a row qualifier does not enable a region that the look leaves off.
+    requireFill(html, "F10", "")
+    requireFill(html, "F11", "")
+
+    // G: the last column alone.
+    requireFill(html, "G00", "")
+    requireFill(html, "G03", "FFE699")
+    requireFill(html, "G33", "FFE699")
+
+    // H: without corner regions the rows win over the columns.
+    requireFill(html, "H00", "F4B183")
+    requireFill(html, "H02", "F4B183")
+    requireFill(html, "H10", "9DC3E6")
+    requireFill(html, "H11", "")
+    requireFill(html, "H12", "FFE699")
+    requireFill(html, "H20", "A9D18E")
+    requireFill(html, "H22", "A9D18E")
+
+    // I and J: a single row is not a last row, but its first and last cells are columns.
+    requireFill(html, "I00", "")
+    requireFill(html, "I01", "")
+    requireFill(html, "J00", "9DC3E6")
+    requireFill(html, "J01", "")
+    requireFill(html, "J02", "FFE699")
+
+    // K to M: the last row and the last column leave the bands, which count from the header.
+    requireFill(html, "K00", "")
+    requireFill(html, "K10", "CCE0F5")
+    requireFill(html, "K20", "")
+    requireFill(html, "K30", "CCE0F5")
+    requireFill(html, "K50", "")
+    Swag.require(Utf8.contains(html, "<b>K50</b>"), html)
+    requireFill(html, "L00", "CCE0F5")
+    requireFill(html, "L20", "CCE0F5")
+    requireFill(html, "L40", "")
+    Swag.require(Utf8.contains(html, "<b>L40</b>"), html)
+    requireFill(html, "M00", "F5CCE0")
+    requireFill(html, "M01", "")
+    requireFill(html, "M02", "F5CCE0")
+    requireFill(html, "M04", "")
 }
 
 // Pattern shading blends its pattern colour into the fill at the pattern's coverage; stripes

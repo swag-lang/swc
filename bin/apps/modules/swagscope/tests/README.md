@@ -869,8 +869,8 @@ SHA-256 `9af3188f2adaabd12eccb41fbb4fb6ad400831cbd2a761723580ea6d8e804910`.
 
 ## Generated DOCX table-fidelity fixtures
 
-`docx/table-style-banding.docx`, `docx/table-shading-patterns.docx` and `docx/table-row-heights.docx`
-are repository-authored WordprocessingML packages written for Swag Scope tests. A deterministic
+`docx/table-style-banding.docx`, `docx/table-shading-patterns.docx`, `docx/table-row-heights.docx`
+and `docx/table-style-regions.docx` are repository-authored WordprocessingML packages written for Swag Scope tests. A deterministic
 Python 3 `zipfile` script emitted each package with a fixed 2020-01-01 member timestamp, Deflate
 compression and the member order `[Content_Types].xml`, `_rels/.rels`, `word/_rels/document.xml.rels`,
 `word/document.xml`, `word/styles.xml`. Their labels and table contents are original and carry no
@@ -881,6 +881,7 @@ converted with LibreOffice 24.2 (`soffice --headless --convert-to pdf`) as the r
 | --- | --- | --- |
 | `docx/table-style-banding.docx` | Table style with first-row, last-row, first-column and both band regions; two tables whose rows carry no `w:cnfStyle`, one with header and first-column switches and one with bands only | `5cbfc6ad8e46a0637ebb65537d1f2d12a791697267ed67f0937d74e4dbc9d4a6` |
 | `docx/table-shading-patterns.docx` | `w:shd` patterns `clear`, `solid`, `pct5` through `pct75` and stripes over a coloured and an automatic fill | `1c691992b3a989bc218cf53e1b439fb1832e4792d5a01090b494a718b9918c36` |
+| `docx/table-style-regions.docx` | Thirteen 9360-twip tables over three table styles: `Regions` defines first and last row, first and last column and the four corner cells with distinct fills, bold rows and a coloured last column; `NoCorners` omits the corners; `Bands` has a bold last row and horizontal and vertical band fills. The tables vary the `w:tblLook` switches, the row and cell counts (a single row, a single cell, a spanned last cell, a short row), row qualifiers that must not enable a region, and bands beside the last row and column | `761a0eff1bf837405c6c3b58d986018defbd61b85467c42c63e34073ef8fe51e` |
 | `docx/table-row-heights.docx` | `w:trHeight` rows with `atLeast`, `exact` and `auto` rules and a row whose text exceeds its minimum | `efa537d53bee07fa4be9caece22c82ab4b3ae2bc44cf8f8871f7a94fbd334604` |
 
 ## odt/table-columns.odt

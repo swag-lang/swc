@@ -23,8 +23,14 @@ enum TableRowBand
 // Conditional table-style regions, from the highest precedence to the lowest.
 enum TableCondition
 {
+    NwCell
+    NeCell
+    SwCell
+    SeCell
     FirstRow
+    LastRow
     FirstColumn
+    LastColumn
     Band1Horz
     Band2Horz
     Band1Vert
@@ -35,7 +41,9 @@ enum TableCondition
 struct TableLook
 {
     firstRow:    bool
+    lastRow:     bool
     firstColumn: bool
+    lastColumn:  bool
     noHBand:     bool
     noVBand:     bool
 }
@@ -43,26 +51,15 @@ struct TableLook
 // Where one cell sits in its table, as the conditional regions of its style see it.
 struct TableCellPosition
 {
-    header:      bool
-    firstColumn: bool
-    rowBand:     TableRowBand
-    columnBand:  TableRowBand
+    active:     [TableCondition.count] bool
+    rowBand:    TableRowBand
+    columnBand: TableRowBand
 }
 
 impl TableCellPosition
 {
     mtd const isActive(condition: u64)->bool
     {
-        if condition == cast(u64, TableCondition.FirstRow)
-        {
-            return .header
-        }
-
-        if condition == cast(u64, TableCondition.FirstColumn)
-        {
-            return .firstColumn
-        }
-
         if condition == cast(u64, TableCondition.Band1Horz)
         {
             return .rowBand == .Odd
@@ -78,8 +75,61 @@ impl TableCellPosition
             return .columnBand == .Odd
         }
 
-        return .columnBand == .Even
+        if condition == cast(u64, TableCondition.Band2Vert)
+        {
+            return .columnBand == .Even
+        }
+
+        return .active[condition]
     }
+}
+
+// How many rows a table holds and how many cells each of them holds. The last row, the last
+// column and the corners of a style region depend on these counts, so they are taken from a
+// pass over the document before any table is read.
+struct TableShape
+{
+    rowCells: Array!{u32}
+}
+
+// The shapes of every table of a document body, in the order their `w:tbl` elements open.
+func scanTableShapes(source: string)->Array!{TableShape}
+{
+    var result: Array!{TableShape}
+    var open:   Array!{u64}
+    var scan  = Package.Scanner.create(source)
+    var token: Package.Token
+    while scan.next(ref token)
+    {
+        if token.kind == .Start and token.isElement("tbl")
+        {
+            if not token.empty
+            {
+                open.add(result.count)
+            }
+
+            var shape: TableShape
+            result.add(#move shape)
+        }
+        else if token.kind == .Start and open.count and token.isElement("tr")
+        {
+            result[open.back()].rowCells.add(0)
+        }
+        else if token.kind == .Start and open.count and token.isElement("tc")
+        {
+            let rows = ref result[open.back()].rowCells
+            if rows.count
+            {
+                rows[rows.count - 1] += 1
+            }
+        }
+        else if token.kind == .End and open.count and token.isElement("tbl")
+        {
+            open.removeBack()
+        }
+    }
+
+    return #move result
 }
 
 struct TablePaint
@@ -150,17 +200,30 @@ impl TablePaint
         return (index / Math.max(size, 1)) % 2 == 0 ? TableRowBand.Odd : TableRowBand.Even
     }
 
-    mtd const cellPosition(look: TableLook, row, column: u64, rowBand: TableRowBand, rowQualified: bool)->TableCellPosition
+    // `rows` and `cells` are the row count of the table and the cell count of the cell's row; `cell` is the
+    // cell's index in its row.
+    mtd const cellPosition(look: TableLook, row, rows, column, cell, cells: u64, rowBand: TableRowBand, rowQualified: bool)->TableCellPosition
     {
         var result: #returntype
-        result.header      = look.firstRow and row == 0
-        result.firstColumn = look.firstColumn and column == 0
-        if not result.header and not look.noHBand
+        let header      = look.firstRow and row == 0
+        let footer      = look.lastRow and row > 0 and row + 1 == rows
+        let firstColumn = look.firstColumn and column == 0
+        let lastColumn  = look.lastColumn and cell > 0 and cell + 1 == cells
+
+        result.active[cast(u64, TableCondition.FirstRow)]    = header
+        result.active[cast(u64, TableCondition.LastRow)]     = footer
+        result.active[cast(u64, TableCondition.FirstColumn)] = firstColumn
+        result.active[cast(u64, TableCondition.LastColumn)]  = lastColumn
+        result.active[cast(u64, TableCondition.NwCell)]      = header and firstColumn
+        result.active[cast(u64, TableCondition.NeCell)]      = header and lastColumn
+        result.active[cast(u64, TableCondition.SwCell)]      = footer and firstColumn
+        result.active[cast(u64, TableCondition.SeCell)]      = footer and lastColumn
+        if not header and not footer and not look.noHBand
         {
             result.rowBand = rowQualified ? rowBand : .inferBand(row - (look.firstRow ? 1_u64 : 0_u64), .rowBandSize)
         }
 
-        if not result.firstColumn and not look.noVBand
+        if not firstColumn and not lastColumn and not look.noVBand
         {
             result.columnBand = .inferBand(column - (look.firstColumn ? 1_u64 : 0_u64), .columnBandSize)
         }
@@ -322,7 +385,9 @@ func readTableLook(token: *const Package.Token)->TableLook
 
     let bits = catch StrConv.toU32(Format.toString("0x%", token.attribute("val") orelse "0")) orelse 0
     return {flag(token, bits, "firstRow", 0x0020),
+            flag(token, bits, "lastRow", 0x0040),
             flag(token, bits, "firstColumn", 0x0080),
+            flag(token, bits, "lastColumn", 0x0100),
             flag(token, bits, "noHBand", 0x0200),
             flag(token, bits, "noVBand", 0x0400)}
 }

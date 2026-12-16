@@ -70,3 +70,17 @@ using Core, Gui, Viewers
     var image = host.renderSettled(window)
     assertScopeImageGolden(ref image, "viewer.odp.hatch.paper")
 }
+
+// Dashed, dotted and dash-dot lines, arrow and square markers, and translucent fill and stroke keep
+// their authored treatment in Papier.
+#[Swag.TestTag("golden")]
+#test
+{
+    var host: Testing.HeadlessHost
+    let window = framedViewerWindow(ref host, scopeTestFixturePath("odp/drawing-paint.odp"), true, 1100, 700)
+    let panel  = assume cast(*Pptx.Panel, window.currentView)
+    panel.showSlide(3)
+    window.applyLayout()
+    var image = host.renderSettled(window)
+    assertScopeImageGolden(ref image, "viewer.odp.lines.paper")
+}

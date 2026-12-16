@@ -1100,10 +1100,10 @@ impl HtmlComputedStyle
                 continue
             }
 
-            let parsed = .length(text, context)
-            if parsed.matched and parsed.length.kind == .Pixels and not sawWidth
+            let parsed = .borderLength(text, context)
+            if parsed.matched and not sawWidth
             {
-                edge.width = parsed.length.value
+                edge.width = parsed.width
                 sawWidth   = true
                 continue
             }
@@ -1117,12 +1117,27 @@ impl HtmlComputedStyle
         }
     }
 
-    private mtd borderWidth(value: string, edge: *HtmlBorderEdge, context: *HtmlDeclarationContext)
+    // A border width in pixels. Viewport units resolve against the viewport the style is computed for.
+    private mtd borderLength(value: string, context: *HtmlDeclarationContext)->{ width: f32, matched: bool }
     {
         let parsed = .length(value, context)
-        if parsed.matched and parsed.length.kind == .Pixels
+        if parsed.matched and
+           (parsed.length.kind == .Pixels or
+            parsed.length.kind == .ViewportWidth or
+            parsed.length.kind == .ViewportHeight)
         {
-            edge.width = parsed.length.value
+            return {parsed.length.resolve(context.pool, context.length), true}
+        }
+
+        return {0, false}
+    }
+
+    private mtd borderWidth(value: string, edge: *HtmlBorderEdge, context: *HtmlDeclarationContext)
+    {
+        let parsed = .borderLength(value, context)
+        if parsed.matched
+        {
+            edge.width = parsed.width
         }
     }
 

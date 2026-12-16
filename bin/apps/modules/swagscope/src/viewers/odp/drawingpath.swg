@@ -3,13 +3,13 @@
 
 using Core
 
-private struct DrawPathReader
+struct DrawPathReader
 {
     source: string = ""
     offset: u64
 }
 
-private impl DrawPathReader
+impl DrawPathReader
 {
     mtd skipSeparators()
     {

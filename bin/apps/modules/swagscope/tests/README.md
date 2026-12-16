@@ -313,7 +313,9 @@ opaque fill and a 40 percent opaque stroke. Page 5 holds a plain group and a gro
 `draw:transform="translate(12cm 2cm)"`. The content is fictional, has no external resources and is
 covered by this repository's licence. LibreOffice 24.2 headless PDF export is the reference: it
 draws square and rectangular gradients with the start color at the edge, hatches page backgrounds
-without their backdrop color, and ignores `draw:transform` on a group.
+without their backdrop color, ignores `draw:transform` on a group, draws dashes with butt ends from
+the start of the line (also for the round style), puts a marker's top center on the line end, and
+centers a stroke on the outline of its shape.
 
 - SHA-256: `35490a663310280ab14603db6721443ee70dcf378a01fe03ad0b7a914d8e31a9`
 

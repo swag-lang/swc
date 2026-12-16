@@ -143,9 +143,39 @@ struct Paint
     hatchName:      String
     bitmap:         BitmapFill
     lineEnabled:    Docx.FormatSwitch
+    lineDashed:     Docx.FormatSwitch
     roundedJoin:    Docx.FormatSwitch
     pathRule:       String
+    dashName:       String
+    markerStart:    String
+    markerEnd:      String
+    markerWidth:    [2] f32 = [-1, -1]
+    markerCentered: [2] Docx.FormatSwitch
+    fillAlpha:      f32     = 1
+    lineAlpha:      f32     = 1
     limited:        bool
+}
+
+// Reads an opacity written as a percentage or a fraction, or its complement for a transparency.
+// Returns a negative value when the text is not one.
+private func opacity(value: string, transparency: bool)->f32
+{
+    var text    = Latin1.trim(value)
+    var percent = false
+    if text.count > 1 and text[text.count - 1] == '%'_u8
+    {
+        text    = text[until text.count - 1]
+        percent = true
+    }
+
+    let number = catch StrConv.toF64(text) orelse -1.0_f64
+    let scaled = percent ? number / 100 : number
+    if not Math.isFinite(scaled) or scaled < 0 or scaled > 1
+    {
+        return -1
+    }
+
+    return cast(f32, transparency ? 1 - scaled : scaled)
 }
 
 private impl Paint
@@ -231,9 +261,52 @@ private impl Paint
             .lineEnabled = other.lineEnabled
         }
 
+        if other.lineDashed != .Inherit
+        {
+            .lineDashed = other.lineDashed
+        }
+
         if other.roundedJoin != .Inherit
         {
             .roundedJoin = other.roundedJoin
+        }
+
+        if other.dashName.count
+        {
+            .dashName = other.dashName
+        }
+
+        if other.markerStart.count
+        {
+            .markerStart = other.markerStart
+        }
+
+        if other.markerEnd.count
+        {
+            .markerEnd = other.markerEnd
+        }
+
+        for end in 2
+        {
+            if other.markerWidth[end] >= 0
+            {
+                .markerWidth[end] = other.markerWidth[end]
+            }
+
+            if other.markerCentered[end] != .Inherit
+            {
+                .markerCentered[end] = other.markerCentered[end]
+            }
+        }
+
+        if other.mask & 0x80
+        {
+            .fillAlpha = other.fillAlpha
+        }
+
+        if other.mask & 0x100
+        {
+            .lineAlpha = other.lineAlpha
         }
 
         if other.pathRule.count
@@ -247,22 +320,45 @@ private impl Paint
 
     mtd read(token: *const Package.Token, drawingPage: bool)
     {
-        for name in ["marker-start", "marker-end"]
+        if let value = token.attribute("marker-start")
+        {
+            .markerStart = String.from(value)
+        }
+
+        if let value = token.attribute("marker-end")
+        {
+            .markerEnd = String.from(value)
+        }
+
+        for name, end in ["marker-start-width", "marker-end-width"]
         {
             if let value = token.attribute(name)
             {
-                if value != "none"
+                let size = Odf.points(value)
+                if size.valid and size.value >= 0 and size.value <= 144
+                {
+                    .markerWidth[end] = cast(f32, size.value * 4 / 3)
+                }
+                else
                 {
                     .limited = true
                 }
             }
         }
 
+        for name, end in ["marker-start-center", "marker-end-center"]
+        {
+            if let value = token.attribute(name)
+            {
+                .markerCentered[end] = value == "true" or value == "1" ? .On : .Off
+            }
+        }
+
         for name in ["stroke-dash", "stroke-dash-name"]
         {
-            if token.attribute(name) != null
+            if let value = token.attribute(name)
             {
-                .limited = true
+                .dashName = String.from(value)
             }
         }
 
@@ -307,24 +403,24 @@ private impl Paint
             }
         }
 
-        for name in ["opacity", "fill-opacity", "stroke-opacity"]
+        for name in ["opacity", "fill-opacity", "stroke-opacity", "transparency", "fill-transparency", "stroke-transparency"]
         {
             if let value = token.attribute(name)
             {
-                if value != "100%" and value != "1"
+                let alpha = opacity(value, transparency: Utf8.contains(name, "transparency"))
+                if alpha < 0
                 {
                     .limited = true
                 }
-            }
-        }
-
-        for name in ["transparency", "fill-transparency", "stroke-transparency"]
-        {
-            if let value = token.attribute(name)
-            {
-                if value != "0%" and value != "0"
+                else if Utf8.contains(name, "stroke")
                 {
-                    .limited = true
+                    .mask      |= 0x100
+                    .lineAlpha = alpha
+                }
+                else
+                {
+                    .mask      |= 0x80
+                    .fillAlpha = alpha
                 }
             }
         }
@@ -476,9 +572,10 @@ private impl Paint
             {
                 .lineEnabled = .Off
             }
-            else if value == "solid"
+            else if value == "solid" or value == "dash"
             {
                 .lineEnabled = .On
+                .lineDashed  = value == "dash" ? .On : .Off
             }
             else
             {
@@ -596,6 +693,8 @@ struct Styles
     bitmaps:    HashTable!{String, String}
     gradients:  HashTable!{String, Gradient}
     hatches:    HashTable!{String, Hatch}
+    dashes:     HashTable!{String, StrokeDash}
+    markers:    HashTable!{String, LineMarker}
 }
 
 private func key(name, family: string)->String => Format.toString("%:%", family, name)
@@ -667,6 +766,14 @@ impl Styles
                 else if token.isElement("hatch") and (token.attribute("name") orelse "").count
                 {
                     .hatches.add(String.from(token.attribute("name") orelse ""), Hatch.read(ref token))
+                }
+                else if token.isElement("stroke-dash") and (token.attribute("name") orelse "").count
+                {
+                    .dashes.add(String.from(token.attribute("name") orelse ""), StrokeDash.read(ref token))
+                }
+                else if token.isElement("marker") and (token.attribute("name") orelse "").count
+                {
+                    .markers.add(String.from(token.attribute("name") orelse ""), LineMarker.read(ref token))
                 }
                 else if token.isElement("background-image")
                 {
@@ -805,6 +912,8 @@ impl Styles
                .bitmaps.count > 4096 or
                .gradients.count > 4096 or
                .hatches.count > 4096 or
+               .dashes.count > 4096 or
+               .markers.count > 4096 or
                .masters.count > 200 or
                .layouts.count > 200
             {
@@ -908,6 +1017,17 @@ impl Styles
         if let entry = .hatches.tryFind(String.from(name))
         {
             return entry.value.css(solid, pageWidth)
+        }
+
+        return {}
+    }
+
+    // The mark and gap lengths of a named dash for a stroke of `lineWidth`, or nothing when it is undefined.
+    mtd const dashPattern(name: string, lineWidth: f32)->Array!{f32}
+    {
+        if let entry = .dashes.tryFind(String.from(name))
+        {
+            return entry.value.pattern(lineWidth)
         }
 
         return {}

@@ -5185,3 +5185,20 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   with probes alone. Probe-only shadows are still soft.
 - Done when: keep the even aisle under 6 cm lights while recovering the sharp
   shadow below each base without losing the softer penumbra at 96 cm.
+
+### std.prism.080 — Recover soft light on the foreground pedestals under spot lights
+
+- Next: compare indirect light at the front and back faces of the plinths.
+  Check the second bounce off the ceiling before adjusting the visibility bias.
+- Evidence: `render-benchmark/reports/exhibit/report.html` compares three
+  cone and incidence angles at 26 cd. The two meter grids in a compact room
+  could place probes on the same lattice. Using a 1.5 m middle pitch while
+  the first stays at 1 m recovered the ceiling bounce. Mean RGB error against
+  Cycles fell from 18.76 to 12.93 for wide spots, 3.34 to 2.92 for narrow
+  spots and 12.57 to 7.41 at grazing incidence. The foreground stays dark.
+- Controls: the three inclined skylight reflectors improved by 1.15 to 1.19
+  and the closed light well from 0.43 to 0.23. The colonnade rose from 2.94
+  to 3.14 and the three workshop lamps from 4.59, 14.04 and 5.04 to 4.65,
+  14.48 and 5.35. The middle pitch returns to 1 m after a sustained close-up.
+- Done when: preserve the colored ceiling while recovering the front of the
+  exhibits and avoid brightening the closed light well.

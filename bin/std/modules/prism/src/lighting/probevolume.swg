@@ -237,10 +237,13 @@ internal impl ProbeVolume
             if not hasEmitters and .baseSpacing == 1 and not bounds.isEmpty() and .counts[0] > 4 and .counts[2] > 4
             {
                 let size = bounds.size()
-                // Keep the finer camera grid over flat terrain and in narrow corridors.
-                .wideGrid = size.y > .baseSpacing and
-                            size.x > cast(f32, .counts[0] - 4) * .baseSpacing and
-                            size.z > cast(f32, .counts[2] - 4) * .baseSpacing
+                // In a compact room both meter grids can land on the same
+                // surfaces and lose the same probes. Separate them until the
+                // view tightens. Keep the finer grid over flat terrain and in corridors.
+                let wideX = size.x > cast(f32, .counts[0] - 4) * .baseSpacing
+                let wideZ = size.z > cast(f32, .counts[2] - 4) * .baseSpacing
+                let duplicate = not wideX and not wideZ and .level == 0
+                .wideGrid = size.y > .baseSpacing and ((wideX and wideZ) or duplicate)
                 if .wideGrid
                 {
                     .spacing[1] = 1.5 * .baseSpacing

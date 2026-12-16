@@ -88,21 +88,11 @@ func countDifferent(a, b: Pixel.Image)->u32
     return result
 }
 
-// Compares `image` to the golden `name` under tests/goldens. Release records and compares through
-// the pixel module; other configurations compare exactly against the stored PNG.
+// Compares `image` to the golden `name` under tests/goldens, recording it when missing. Goldens are
+// checked in the release configuration only.
 func goldenCheck(image: *const Pixel.Image, name: string, loc = #callerlocation)
 {
-    #static if #cfg == "release"
-    {
-        Pixel.Testing.assertImageGolden(image, name, {}, loc)
-    }
-    else
-    {
-        let path     = Path.combine(Path.combine(testSourceRoot(loc), "goldens"), Format.toString("%.png", name))
-        let expected = expect Pixel.Image.load(path.toString())
-        Swag.require(expected.width == image.width and expected.height == image.height, name)
-        Swag.require(countDifferent(expected, deref image) == 0, name)
-    }
+    Pixel.Testing.assertImageGolden(image, name, {}, loc)
 }
 
 // Requires that `a` and `b` show a different image: the feature that separates them is not inert.

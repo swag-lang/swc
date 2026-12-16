@@ -168,16 +168,24 @@ lives in `app.scope.viewers.003`.
   with diacritics, punctuation and logical text order preserved.
 - Related: std.gui.html.007, std.truetype.012
 
-### app.scope.docx.010 — Honor explicit left tab stops in Word body paragraphs
+### app.scope.docx.010 — Honor explicit tab stops beyond the first left stop in Word body paragraphs
 
 - Evidence: page 1 of the published TGM-HET supervision protocol uses `w:tabs` and inline
   `w:tab` runs to align five form values at the same 3,119-twip left stop. Writer places all
-  five values 208 px from their labels at 96 DPI. Scope uses a fixed em space for ordinary
-  body tabs, placing the values 47–98 px from their labels depending on label width and tab count.
+  five values 208 px from their labels at 96 DPI.
   [Diploma supervision protocol](https://github.com/TGM-HET/diploma_thesis-word-template/blob/d7eb75e92780dff591268faaae0a86dd086d3fa9/templates/05_Betreuungsprotokoll.docx).
-- Next: resolve explicit left stops from paragraph geometry and advance each inline tab to the
-  next applicable stop using the current text position. Preserve the handling of right-dot leaders.
-- Done when: the values for `Jahrgang`, `Betreuer/in`, `Ort`, `Datum` and `Zeit` share the saved
-  left alignment, including the lines that advance through two stops. The document text keeps
-  its logical reading and selection order.
+  Scope gives the text before a tab the width up to the left stop the tab reaches (a stop of the
+  paragraph or its style, measured from the text margin, with `clear` stops removing inherited
+  ones), so a generated probe lines its values up at 208 px and 400 px like LibreOffice 24.2. A
+  tab without a left stop to reach keeps a fixed em space, and the width of the text before a tab
+  is not measured: a label wider than its stop pushes the later columns right, where Writer moves
+  to the next stop. The label also sits about 2 px above the text that follows it, because it is an
+  inline block. LibreOffice puts a tab past the last explicit stop on its default grid (709 twips
+  in the probe, Word uses `w:defaultTabStop`).
+- Next: advance by measured text width so that a wide label reaches the next stop, add the
+  default tab grid after the last stop and the implicit stop of a hanging indent, give center, right,
+  decimal and bar stops and their leaders the same geometry and remove the baseline offset.
+- Done when: the protocol's five values share the saved left alignment on the real document,
+  including the lines that advance through two stops, and tabs past the last stop land on the
+  default grid. The document text keeps its logical reading and selection order.
 - Related: app.scope.docx.001

@@ -2295,6 +2295,45 @@ private impl Reader
         }
     }
 
+    // Gives each tab that reaches an explicit left stop the width from where its segment starts to that stop.
+    // A segment that is wider than its stop pushes the following ones, where Word moves on to the next stop.
+    // Tabs past the last left stop keep the fixed em space.
+    mtd tabbedContent(content: string)->String
+    {
+        var result:  #returntype
+        let numbers: Globalization.NumberFormatInfo
+        var position = .paragraphFormat.left + .paragraphFormat.first
+        var at       = 0_u64
+        var chained  = true
+        while true
+        {
+            let offset = Utf8.indexOf(content[at to], ParagraphTabMarker)
+            if offset == Swag.U64.Max
+            {
+                result += content[at to]
+                break
+            }
+
+            let segment = content[at until at + offset]
+            at          += offset + ParagraphTabMarker.count
+            let stop    = chained ? .paragraphFormat.leftStopAfter(position) : -1
+            if stop < 0
+            {
+                chained =  false
+                result  += segment
+                result  += "&emsp;"
+                continue
+            }
+
+            result   += Format.toString("<span style=\"display:inline-block;text-indent:0;min-width:%pt;\">", numbers.format(cast(f64, stop - position) / 20, 2))
+            result   += segment
+            result   += "</span>"
+            position =  stop
+        }
+
+        return result
+    }
+
     mtd appendParagraphFragment(tag: string, css: String, content: string)
     {
         let firstTab = Utf8.indexOf(content, ParagraphTabMarker)
@@ -2375,6 +2414,11 @@ private impl Reader
         }
 
         var plainContent = String.from(content)
+        if tag == "p" and firstTab != Swag.U64.Max and .paragraphFormat.tabCount
+        {
+            plainContent = .tabbedContent(content)
+        }
+
         plainContent.replace(ParagraphTabMarker, tag == "p" ? "&emsp;" : " ")
         .sectionHtml += "<"
         .sectionHtml += tag

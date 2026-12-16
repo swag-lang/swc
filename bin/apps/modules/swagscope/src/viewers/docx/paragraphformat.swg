@@ -128,6 +128,36 @@ impl ParagraphFormat
         }
     }
 
+    // The twips position of the stop that the next tab reaches from `after`, or -1 when that stop is not a left stop.
+    // A `clear` stop stays in the list so that it removes the stop an outer style declares.
+    mtd const leftStopAfter(after: s32)->s32
+    {
+        var best = -1
+        for index in .tabCount
+        {
+            let position = .tabs[index].position
+            if position > after and .tabs[index].alignment != "clear" and (best < 0 or position < best)
+            {
+                best = position
+            }
+        }
+
+        if best < 0
+        {
+            return -1
+        }
+
+        for index in .tabCount
+        {
+            if .tabs[index].position == best
+            {
+                return .tabs[index].alignment == "left" ? best : -1
+            }
+        }
+
+        return -1
+    }
+
     mtd const hasDotLeader()->bool
     {
         for index in .tabCount
@@ -386,7 +416,7 @@ impl ParagraphFormat
             {
                 .limited = true
             }
-            else if alignment != "clear"
+            else
             {
                 var stop = TabStop{position, alignment == "num" ? String.from("decimal") : alignment, leader}
                 .setTabStop(ref stop)

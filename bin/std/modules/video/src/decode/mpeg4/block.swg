@@ -50,127 +50,6 @@ func dcScaler(isLuma: bool, quant: u32)->u32
     return quant - 6
 }
 
-// Turns the quantised levels of one block back into transform coefficients.
-//
-// The layer chooses between the two methods the format defines. The H.263 one scales every
-// coefficient by the same step; the MPEG one weights each by its own position, and then repairs
-// the parity of the block so that the transform cannot drift, clause 7.4.4.5.
-//
-// An `intra` block keeps its direct-current coefficient as it is: that value was read through its
-// own code and already reconstructed, so it must not be scaled again.
-func dequantise(block: *[64] s32, layer: *const Layer, quant: u32, intra: bool)
-{
-    if not layer.quantType
-    {
-        // The H.263 method, clause 7.4.4.2. Preserve the intra DC outside the AC scaling.
-        let dc    = (deref block)[0]
-        let step  = Simd.splatWide(cast(s32, quant) * 2)
-        let bias  = Simd.splatWide(cast(s32, quant) - (quant & 1 ? 0 : 1))
-        let zero  = Simd.splatWide(0_s32)
-        let lower = Simd.splatWide(CoefficientFloor)
-        let upper = Simd.splatWide(CoefficientCeil)
-        for row in 8_u64
-        {
-            let levels    = Simd.loadWide(ref (deref block)[row * 8])
-            let sign      = levels >> 31_u32
-            let magnitude = Math.abs(levels) * step + bias
-            let scaled    = ((magnitude ^ sign) - sign) & cast #bit(Simd.S32x8, levels != zero)
-            Simd.store(ref (deref block)[row * 8], Math.clamp(scaled, lower, upper))
-        }
-
-        if intra
-        {
-            (deref block)[0] = dc
-        }
-
-        return
-    }
-
-    // For the ordinary five-bit quantizer the weighted intermediate fits in signed 32 bits.
-    if quant <= 31
-    {
-        dequantiseWeighted(block, layer, quant, intra)
-        return
-    }
-
-    // The MPEG method, clause 7.4.4.1: every position carries its own weight.
-    let weights: [..] const u8 = intra ? layer.intraMatrix : layer.interMatrix
-    var sum = 0_s32
-    for index in 64_u64
-    {
-        var value = 0_s32
-        if intra and not index
-        {
-            value = (deref block)[0]
-        }
-        else
-        {
-            let level = (deref block)[index]
-            if level
-            {
-                let weight = cast(s32, weights[index])
-                if intra
-                {
-                    value = (level * weight * cast(s32, quant) * 2) / 16
-                }
-                else
-                {
-                    value = ((2 * level + (level < 0 ? -1 : 1)) * weight * cast(s32, quant)) / 16
-                }
-            }
-        }
-
-        value = Math.clamp(value, CoefficientFloor, CoefficientCeil)
-        (deref block)[index] = value
-        sum   += value
-    }
-
-    // Clause 7.4.4.5 repairs the parity of the block. Every decoder in the field applies it to
-    // predicted blocks only, and a stream encoded against one of those reconstructs wrongly if
-    // an intra block is repaired as well.
-    if not intra and not (sum & 1)
-    {
-        (deref block)[63] ^= 1
-    }
-}
-
-// Divide the weighted magnitude before restoring its sign to round toward zero.
-private func dequantiseWeighted(block: *[64] s32, layer: *const Layer, quant: u32, intra: bool)
-{
-    let weights: [..] const u8 = intra ? layer.intraMatrix : layer.interMatrix
-    let dc    = (deref block)[0]
-    let step  = Simd.splatWide(cast(s32, quant))
-    let bias  = Simd.splatWide(intra ? 0_s32 : 1_s32)
-    let zero  = Simd.splatWide(0_s32)
-    let lower = Simd.splatWide(CoefficientFloor)
-    let upper = Simd.splatWide(CoefficientCeil)
-    var parity:  Simd.U32x8
-    for row in 8_u64
-    {
-        let offset  = row * 8
-        let bytes   = cast #bit(Simd.U8x16, Simd.splat(cast([*] const u64, weights.buffer + offset)[0]))
-        let weight  = cast #bit(Simd.S32x8, Simd.widen(Simd.widenLow(bytes)))
-        let levels  = Simd.loadWide(ref (deref block)[offset])
-        let sign    = levels >> 31_u32
-        let product = ((Math.abs(levels) * 2 + bias) * weight * step) >> 4_u32
-        let scaled  = ((product ^ sign) - sign) & cast #bit(Simd.S32x8, levels != zero)
-        let result  = Math.clamp(scaled, lower, upper)
-
-        // The low bit of an XOR matches the low bit of the sum.
-        parity ^= cast #bit(Simd.U32x8, result)
-        Simd.store(ref (deref block)[offset], result)
-    }
-
-    if intra
-    {
-        (deref block)[0] = Math.clamp(dc, CoefficientFloor, CoefficientCeil)
-    }
-    else if not (Simd.bitwiseXor(parity) & 1)
-    {
-        (deref block)[63] ^= 1
-    }
-}
-
 // The H.263 method of clause 7.4.4.2 for an intra block stored in pairs, which keeps its
 // direct-current coefficient as it is.
 //
@@ -198,38 +77,48 @@ func dequantisePaired(block: *[64] s16, quant: u32)
     (deref block)[0] = dc
 }
 
-// Spreads a block stored in pairs into rows of 32-bit coefficients, the form the weighted
-// quantiser takes.
-func unpair(block: *const ([64] s16), rows: *[64] s32)
+// The MPEG method of clause 7.4.4.1 for a block stored in pairs, with `weights` laid out the
+// same way. An `intra` block keeps its direct-current coefficient as it is; a predicted one has
+// its parity repaired, clause 7.4.4.5, which every decoder in the field leaves out of intra
+// blocks, so a stream encoded against one of those reconstructs wrongly if they are repaired too.
+//
+// The weight times a five-bit quantiser fits sixteen bits, and the product with a magnitude is
+// taken in two halves: any bit in the high one already passes the coefficient range.
+func dequantiseWeightedPaired(block: *[64] s16, weights: *const ([64] u16), quant: u32, intra: bool)
 {
-    var columns: [8] Simd.S32x8
-    for k in 4_u64
+    let dc    = (deref block)[0]
+    let step  = Simd.splatWide(cast(u16, quant))
+    let odd   = Simd.splatWide(intra ? 0_u16 : 1_u16)
+    let twice = intra ? 0_u32 : 1_u32
+    let shift = intra ? 3_u32 : 4_u32
+    let bound = Simd.splatWide(cast(u16, -CoefficientFloor))
+    let upper = Simd.splatWide(cast(s16, CoefficientCeil))
+    let none  = Simd.splatWide(0_u16)
+    let zero  = Simd.splatWide(0_s16)
+    var parity: Simd.U16x16
+    for part in 4_u64
     {
-        let pair = cast #bit(Simd.S32x8, Simd.loadWide(ref (deref block)[k * 16]))
-        columns[k]     = (pair << 16_u32) >> 16_u32
-        columns[k + 4] = pair >> 16_u32
+        let levels    = Simd.loadWide(ref (deref block)[part * 16])
+        let sign      = levels >> 15_u32
+        let magnitude = (cast #bit(Simd.U16x16, Math.abs(levels)) << twice) + odd
+        let scale     = Simd.loadWide(ref (deref weights)[part * 16]) * step
+        let passed    = cast #bit(Simd.U16x16, Simd.mulHigh(magnitude, scale) != none)
+        let value     = cast #bit(Simd.S16x16, Math.min(((magnitude * scale) >> shift) | passed, bound))
+        let scaled    = ((value ^ sign) - sign) & cast #bit(Simd.S16x16, levels != zero)
+        let result    = Math.min(scaled, upper)
+
+        // The low bit of an XOR matches the low bit of the sum.
+        parity ^= cast #bit(Simd.U16x16, result)
+        Simd.store(ref (deref block)[part * 16], result)
     }
 
-    // Each half of a 256-bit vector shuffles on its own, so the first two steps transpose four
-    // columns at a time inside each half, and the last one brings the halves of a row together.
-    var quads: [8] Simd.U64x4
-    for half in 2_u64
+    if intra
     {
-        let at       = half * 4
-        let lowEven  = cast #bit(Simd.U64x4, Simd.interleaveLow(cast #bit(Simd.U32x8, columns[at]), cast #bit(Simd.U32x8, columns[at + 1])))
-        let highEven = cast #bit(Simd.U64x4, Simd.interleaveHigh(cast #bit(Simd.U32x8, columns[at]), cast #bit(Simd.U32x8, columns[at + 1])))
-        let lowOdd   = cast #bit(Simd.U64x4, Simd.interleaveLow(cast #bit(Simd.U32x8, columns[at + 2]), cast #bit(Simd.U32x8, columns[at + 3])))
-        let highOdd  = cast #bit(Simd.U64x4, Simd.interleaveHigh(cast #bit(Simd.U32x8, columns[at + 2]), cast #bit(Simd.U32x8, columns[at + 3])))
-        quads[at]     = Simd.interleaveLow(lowEven, lowOdd)
-        quads[at + 1] = Simd.interleaveHigh(lowEven, lowOdd)
-        quads[at + 2] = Simd.interleaveLow(highEven, highOdd)
-        quads[at + 3] = Simd.interleaveHigh(highEven, highOdd)
+        (deref block)[0] = dc
     }
-
-    for y in 4_u64
+    else if not (Simd.bitwiseXor(parity) & 1)
     {
-        Simd.store(ref (deref rows)[y * 8], cast #bit(Simd.S32x8, Simd.join(Simd.lowHalf(quads[y]), Simd.lowHalf(quads[y + 4]))))
-        Simd.store(ref (deref rows)[(y + 4) * 8], cast #bit(Simd.S32x8, Simd.join(Simd.highHalf(quads[y]), Simd.highHalf(quads[y + 4]))))
+        (deref block)[63] ^= 1
     }
 }
 
@@ -280,15 +169,7 @@ func dcSample(coefficient: s32)->u8
 // eight values of a lane as four pairs, `k` with `k + 4`, and one multiply-add of a pair by two
 // weights gives the exact 32-bit sum the scalar transform forms.
 //
-// A coefficient outside sixteen bits saturates on the way in. No valid stream states one.
-func inverseTransform(block: *const ([64] s32), output: *[64] s16)
-{
-    var pairs: [4] Simd.S16x16
-    pairUp(cast([*] const Simd.S32x8, block), pairs.buffer)
-    transformPairs(pairs.buffer, output)
-}
-
-// The inverse transform of a block a reader placed through `ScanZigzagPaired`, already in the
+// The block is one a reader placed through `ScanZigzagPaired` or its siblings, already in the
 // pairs the first pass takes.
 func inverseTransformPaired(block: *const ([64] s16), output: *[64] s16)
 {

@@ -225,6 +225,8 @@ struct Layer
     bitsPerPixel:       u32  = 8
     intraMatrix:        [64] u8
     interMatrix:        [64] u8
+    intraPairs:         [64] u16     // The same weights where a block stored in pairs holds them.
+    interPairs:         [64] u16
     interlaced:         bool
     obmcDisabled:       bool = true
     spriteEnable:       u32
@@ -245,6 +247,19 @@ impl Layer
         {
             .intraMatrix[index] = DefaultIntraMatrix[index]
             .interMatrix[index] = DefaultInterMatrix[index]
+        }
+
+        .pairMatrices()
+    }
+
+    // Lays both matrices out the way the inverse quantiser of a paired block reads them.
+    mtd pairMatrices()
+    {
+        for index in 64_u64
+        {
+            let at = pairedPosition(index & 7, index / 8)
+            .intraPairs[at] = cast(u16, .intraMatrix[index])
+            .interPairs[at] = cast(u16, .interMatrix[index])
         }
     }
 
@@ -399,6 +414,8 @@ impl Layer
             {
                 .readMatrix(reader, ref .interMatrix)
             }
+
+            .pairMatrices()
         }
 
         .quarterSample = .versionId != 1 and reader.bit() != 0

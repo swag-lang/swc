@@ -231,36 +231,35 @@ lifetimes. `Video.IDecoder` and `Video.IEncoder` define the module's stream inte
 - Evidence: `tools/benchmarks/video-benchmark` measures four noisy 1080p I/P/B streams, one
   thread, in milliseconds per picture, against FFmpeg 6.1 twice: the `ffmpeg` command, and a bare
   libavcodec loop that sends packets held in memory and discards the frames. The command spends
-  0.5 to 1 ms per picture outside the decoder, so the loop is the stricter reference.
+  0.3 to 1 ms per picture outside the decoder, so the loop is the stricter reference.
 
   | Stream | Swag | libavcodec loop | `ffmpeg` command |
   | --- | --- | --- | --- |
-  | H.263 quantiser, dense | 8.35 | 6.64 (1.26) | 7.54 (1.11) |
-  | H.263 quantiser, lighter | 2.38 | 1.96 (1.21) | 2.73 (0.87) |
-  | MPEG quantiser, dense | 8.80 | 6.72 (1.31) | 7.74 (1.14) |
-  | MPEG quantiser, lighter | 3.10 | 2.33 (1.33) | 2.94 (1.05) |
+  | H.263 quantiser, dense | 6.65 | 5.83 (1.14) | 6.77 (0.98) |
+  | H.263 quantiser, lighter | 2.44 | 2.09 (1.17) | 2.41 (1.01) |
+  | MPEG quantiser, dense | 7.03 | 6.99 (1.01) | 7.40 (0.95) |
+  | MPEG quantiser, lighter | 2.65 | 2.45 (1.08) | 2.76 (0.96) |
 
-  Timings on the measuring host moved by ten percent between passes; each figure is the lowest of
-  eight interleaved passes. The H.263 streams decode sample-exact against
+  Each figure is the lowest of eight interleaved passes, and the host still moved by ten percent
+  between series: other series put the H.263 streams at 1.09 to 1.26 times the loop. The MPEG
+  quantiser now scales intra and predicted blocks in the 16-bit pairs, which took 12.6 percent
+  of the instructions off such a stream. The H.263 streams decode sample-exact against
   `ffmpeg -flags +bitexact -idct simple`, and the MPEG-quantiser streams against
   `ffmpeg -cpuflags 0 -idct simple`. FFmpeg's x86 transform differs from its portable one by a
   rare single level (30 samples of 280 million on the lighter MPEG-quantiser stream), which
   bounds how far the stream tolerances can tighten. `+bitexact` also makes FFmpeg repair the
   parity of intra blocks, which no default decode does, so that flag is not a reference for the
-  MPEG quantiser. An intra block of an MPEG-quantiser stream spreads its paired levels back into
-  32-bit rows for the weighted pass; that detour costs 1.9 percent more instructions on such a
-  stream than reading 32-bit rows directly did, and its predicted blocks still take the 32-bit
-  path. Against the libavcodec loop the fixtures run at 0.71 (`ffmpeg-mpeg4-packed`), 0.73
+  MPEG quantiser. Against the libavcodec loop the fixtures run at 0.71 (`ffmpeg-mpeg4-packed`), 0.73
   (`ffmpeg-mpeg4-simple`), 0.77 (`ffmpeg-mpeg4-b-packets`), 0.85 (`ffmpeg-libxvid-packed`), 0.88
   (`ffmpeg-mpeg4-motion-4k`), 0.91 (`ffmpeg-mpeg4-bvop`) and 1.07 (`ffmpeg-mpeg4-custom-matrix`)
-  times its cost; the two 32 by 32 fixtures run at a quarter of it, where fixed cost per picture
+  times its cost, measured before the MPEG quantiser moved to pairs, after which the last two
+  run at 0.75 and 0.97; the two 32 by 32 fixtures run at a quarter of it, where fixed cost per picture
   dominates. On the first QPEL P picture, macroblock `(0,2)` matches motion vectors and
   pre-residual prediction within one sample, but inferred residuals differ by up to 32. Block 0
   dequantized coefficients match; an independent IDCT matches Swag. FFmpeg post-IDCT samples are
   still needed to locate the gap.
-- Next: give the MPEG quantiser a weighted pass on the 16-bit pairs, for intra and predicted
-  blocks, so neither leaves the transform's layout. Profile the dense H.263 stream against the
-  libavcodec loop to place the remaining quarter. Storing two reconstructed rows at a time needs
+- Next: profile the dense H.263 stream against the libavcodec loop on a quiet host to place the
+  remaining tenth to quarter. Storing two reconstructed rows at a time needs
   a store of the high half of a 128-bit vector and was estimated at one percent. Measure the
   fixtures' actual error against FFmpeg and tighten the stream test tolerances to it. Capture
   FFmpeg's actual post-IDCT QPEL samples before changing motion compensation, and add a

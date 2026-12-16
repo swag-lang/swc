@@ -1302,18 +1302,16 @@ impl Decoder
         var samples: [64] s16
         if .layer.quantType
         {
-            var rows: [64] s32
-            unpair(ref levels, ref rows)
-            rows[0] = state.dc
-            dequantise(ref rows, ref .layer, .quant, true)
-            inverseTransform(ref rows, ref samples)
+            levels[0] = cast(s16, Math.clamp(state.dc, CoefficientFloor, CoefficientCeil))
+            dequantiseWeightedPaired(ref levels, ref .layer.intraPairs, .quant, true)
         }
         else
         {
             levels[0] = cast(s16, Math.clamp(state.dc, cast(s32, Swag.S16.Min), cast(s32, Swag.S16.Max)))
             dequantisePaired(ref levels, .quant)
-            inverseTransformPaired(ref levels, ref samples)
         }
+
+        inverseTransformPaired(ref levels, ref samples)
 
         .writeBlock(mbX, mbY, block, ref samples, true)
     }
@@ -1333,21 +1331,21 @@ impl Decoder
             return
         }
 
+        // The H.263 method scales each level as it is read; the MPEG one needs the whole block.
         var samples: [64] s16
+        var levels:  [64] s16
         if .layer.quantType
         {
-            var levels: [64] s32
-            try readCoefficients(reader, true, ScanZigzag.buffer, 0, levels.buffer, 1, 0)
-            dequantise(ref levels, ref .layer, .quant, false)
-            inverseTransform(ref levels, ref samples)
+            try readCoefficients(reader, true, ScanZigzagPaired.buffer, 0, levels.buffer, 1, 0)
+            dequantiseWeightedPaired(ref levels, ref .layer.interPairs, .quant, false)
         }
         else
         {
-            var levels: [64] s16
             let quant = cast(s32, .quant)
             try readCoefficients(reader, true, ScanZigzagPaired.buffer, 0, levels.buffer, quant * 2, quant - (quant & 1 ? 0 : 1))
-            inverseTransformPaired(ref levels, ref samples)
         }
+
+        inverseTransformPaired(ref levels, ref samples)
 
         .writeBlock(mbX, mbY, block, ref samples, false)
     }

@@ -63,7 +63,7 @@ using Core, Pixel, Gui, Gui.Testing, Viewers
     window.revealViewerBar()
     Swag.require(not window.viewerBar.isLocallyVisible())
     let options = assume cast(*IconButton, actions.children[0])
-    Swag.require(options.arrowPosition == .RightUpward)
+    Swag.require(options.arrowPosition == .None)
 }
 
 internal func markdownFixturePath()->String       => scopeTestFixturePath("md/comprehensive.md")

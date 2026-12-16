@@ -1,0 +1,34 @@
+#global private
+
+using Core, Core.Math
+
+// Renders the glTF cube with the screen-space effects, the bloom and the automatic exposure on, which
+// run compute passes beside the draws, once with the device on the calling thread and once with
+// its draws and dispatches shared between threads: every frame has the same bytes.
+#test
+{
+    var scene = expect Prism.Scene.load(testFixturePath("cube.glb"))
+    var settings = cpuRenderSettings()
+    settings.screenSpace.enabled   = true
+    settings.autoExposure.enabled  = true
+    settings.bloom.intensity       = 0.5
+
+    var single: Array!{Pixel.Image}
+    var shared: Array!{Pixel.Image}
+    for mode in 2
+    {
+        let device = expect CpuDevice.openTest()
+        defer CpuDevice.close(device)
+        Swag.require(device.threads, "a device shares its work between threads unless it is told not to")
+        device.threads = mode == 1
+        let gpu: IDevice = device
+        expect renderScene(gpu, ref scene, 96, mode == 1 ? ref shared : ref single, ref settings, 2)
+    }
+
+    Swag.require(single.count == shared.count)
+    for frame in single.count
+    {
+        Swag.require(single[frame].pixels.count == shared[frame].pixels.count)
+        Swag.require(Memory.compare(single[frame].pixels.storage(), shared[frame].pixels.storage(), single[frame].pixels.count) == 0, "the frames differ when the device shares its work between threads")
+    }
+}

@@ -715,9 +715,12 @@ the screen to its work.
     on the Arc selection ground between the breadcrumb and the View button. Pressing a chip or
     its cross lifts that filter. A narrow cell squeezes the chips, then drops them, before it
     squeezes the path further.
-  - **View.** The sliders button opens one sheet whose rows lead to **View** (the listing mode),
-    **Sort** (one criterion and a switch for descending order), **Filter by type** and the search
-    options in every mode. Archives offer **Extract All**. Thumbnail views offer **Captions** and
+  - **Sort.** In views without column headers, the sort button names the current criterion and
+    shows its direction with a chevron. If both cannot fit, they move together into the View sheet.
+    In Details the column headers carry the sort.
+  - **View.** The sliders button opens a sheet for the listing mode and **Filter by type**.
+    Settings apply as they are chosen and the sheet stays open for further changes. A press
+    outside dismisses it. Archives offer **Extract All**. Thumbnail views offer **Captions** and
     **Organization** (automatic, grid, covers or posters). Film and music thumbnails also offer
     **Artwork** (online or local pictures). In Details, **Columns** chooses, fits and resets the
     columns. **Refresh** stays at the foot.
@@ -725,6 +728,8 @@ the screen to its work.
     items and their total size, then what is chosen ("1 selected", "3 selected, 24 MB"), or
     "N of M items" while a filter is in force. With several files chosen, **Open** and
     **Compare** stand as links at its end. The foot carries no key reminder.
+  - **Loading.** The listing shows the centered Swag spinner after 200 ms of waiting. Once it
+    appears, it stays for at least 500 ms. File details can continue to arrive after the listing.
 - The cell takes the shape of what the folder holds, as a media player would show it:
   - **A mixed folder**: one even grid of 4:3 cells on the raised ground. Each cell shows what its
     file is: a picture its picture, a PDF its first page on a paper card, code a few lines in

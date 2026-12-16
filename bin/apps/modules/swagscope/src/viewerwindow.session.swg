@@ -448,8 +448,16 @@ impl ViewerWindow
         .stopLoadingIndicator()
 
         .home.setMessage(message == appStrings().ui_DropTitle ? "" : message)
-        .home.show()
-        .home.refresh()
+        if .explorerActive
+        {
+            .home.hide()
+        }
+        else
+        {
+            .home.show()
+            .home.refresh()
+        }
+
         .currentFile.clear()
 
         // When navigating into a nested archive the next listing still needs its preview.
@@ -477,7 +485,6 @@ impl ViewerWindow
         if .explorerActive
         {
             let explorer = unwrap .explorer
-            .home.hide()
             .searchBox.setText(explorer.filter.text(), notify: false)
             explorer.setShown(true)
             if not explorer.requested.isEmpty()
@@ -722,7 +729,8 @@ impl ViewerWindow
 
         if .explorerTransition
         {
-            .clearFocusIn([.explorer])
+            let explorer: maybe *Wnd = .explorer
+            .clearFocusIn([explorer])
             .explorer?.setShown(false)
             .explorerTransition = false
             .refreshExplorerCaption()

@@ -171,7 +171,7 @@ func selectParentInFolderPicker(host: *Testing.HeadlessHost, explorer: *Explorer
 #test
 {
     var host: Testing.HeadlessHost
-    let window   = openMenuExplorer(ref host)
+    let window = openMenuExplorer(ref host)
     defer host.shutdown()
     let explorer = unwrap window.explorer
     window.showSearch()
@@ -333,7 +333,7 @@ func selectParentInFolderPicker(host: *Testing.HeadlessHost, explorer: *Explorer
 // the sheet's own rows.
 func chooseInViewSheet(explorer: *Explorer, rows: [..] const string)
 {
-    let sheet = OptionSheet.View.create(explorer.modeMenu, func|explorer|(page) { explorer.describeViewOptions(page) }, owner: explorer)
+    let sheet = explorer.createViewOptionsSheet()
     sheet.refresh()
     for row in rows
     {
@@ -347,6 +347,45 @@ func chooseInViewSheet(explorer: *Explorer, rows: [..] const string)
 func requireSortOrder(explorer: *Explorer, column: u32, descending: bool)
 {
     Swag.require(explorer.sortColumn == column and explorer.descending == descending)
+}
+
+// Try two view modes during one opening, then dismiss the sheet with an outside press.
+#test
+{
+    var host: Testing.HeadlessHost
+    let window = openMenuExplorer(ref host)
+    defer host.shutdown()
+    let explorer = unwrap window.explorer
+    var tried: bool
+    host.app.sigFrame += func|host = ref host, explorer, ref tried|(_)
+    {
+        if tried
+        {
+            return
+        }
+
+        if explorer.mouseCapture() is OptionSheet.View as sheet
+        {
+            tried = true
+            let texts = appStrings()
+            Swag.require(sheet.activateRow(texts.explore_View))
+            Swag.require(sheet.activateRow(texts.explore_Details))
+            host.fireTimers()
+            Swag.require(explorer.mode == .Details and sheet.depth() == 2 and not sheet.isClosed())
+            Swag.require(sheet.activateRow(texts.explore_Names))
+            host.fireTimers()
+            Swag.require(explorer.mode == .Names and sheet.depth() == 2 and not sheet.isClosed())
+
+            var outside = Math.Point{4, explorer.surfaceRect().bottom() - 4}
+            host.surface.surfaceToScreen(ref outside)
+            host.click(outside)
+            Swag.require(sheet.isClosed())
+        }
+    }
+
+    explorer.showModeMenu()
+    host.app.sigFrame.clear()
+    Swag.require(tried and explorer.mouseCapture() == null)
 }
 
 // The sort sheet uses radio choices for the criterion and one switch for the direction.
@@ -368,8 +407,10 @@ func requireSortOrder(explorer: *Explorer, column: u32, descending: bool)
 
     Swag.require(page.rows[4].kind == .Toggle and not page.rows[4].checked)
 
-    chooseInViewSheet(explorer, [appStrings().explore_Sort, appStrings().cmd_SortDescending])
-    waitMenuExplorer(ref host, window)
+    let sheet = OptionSheet.View.create(explorer.sortButton, func|explorer|(choices) { explorer.describeSortOptions(choices) }, owner: explorer)
+    defer sheet.destroy()
+    sheet.refresh()
+    Swag.require(sheet.activateRow(appStrings().cmd_SortDescending))
     requireSortOrder(explorer, 0, true)
     Swag.require(window.sendComputeCommandStateEvent(ViewerCommands.SortDescending).checked)
     var files: Array!{String}
@@ -384,12 +425,10 @@ func requireSortOrder(explorer: *Explorer, column: u32, descending: bool)
         Swag.require(Text.compareNames(files[index - 1], files[index]) >= 0)
     }
 
-    chooseInViewSheet(explorer, [appStrings().explore_Sort, sortCommandName(2)])
-    waitMenuExplorer(ref host, window)
+    Swag.require(sheet.activateRow(sortCommandName(2)))
     requireSortOrder(explorer, 2, true)
 
-    chooseInViewSheet(explorer, [appStrings().explore_Sort, appStrings().cmd_SortDescending])
-    waitMenuExplorer(ref host, window)
+    Swag.require(sheet.activateRow(appStrings().cmd_SortDescending))
     requireSortOrder(explorer, 2, false)
 }
 

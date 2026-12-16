@@ -447,7 +447,7 @@ impl IWnd for BreadcrumbCtrl
         // button. Opening the chevron popup on press would start its modal loop while the
         // button is still down, and the release would dismiss it immediately.
         let empty = nh == Swag.U64.Max and not overflow and .clientRect().contains(pos - .scrollPos)
-        if evt.kind == .Pressed and evt.button == .Left
+        if (evt.kind == .Pressed or evt.kind == .DoubleClick) and evt.button == .Left
         {
             if nh != Swag.U64.Max or empty or overflow
             {

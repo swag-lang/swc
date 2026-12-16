@@ -52,8 +52,10 @@ private struct TablePaintState
     rows:          u64
     rowProperties: u32
     rowBand:       TableRowBand
+    rowQualified:  bool
+    rowHeight:     u32      // Twips of the authored minimum height.
+    look:          TableLook
     inProperties:  bool
-    disableHorizontalBands: bool
     ready:         bool
 }
 
@@ -105,6 +107,7 @@ internal struct Reader
     tableRowColumns:           [8]u8
     tablePaint:                [8] TablePaintState
     cellPaint:                 TablePaintReader
+    cellRuns:                  [8] RunFormat
     skipMergedCell:            bool
     activeMergeRows:           [63]u64
     nextMergeRows:             [63]u64
@@ -386,8 +389,10 @@ private impl Reader
             table.ready = true
         }
 
-        table.rows    += 1
-        table.rowBand = .None
+        table.rows         += 1
+        table.rowBand      = .None
+        table.rowQualified = false
+        table.rowHeight    = 0
     }
 
     mtd reopenStyledTable()
@@ -494,11 +499,19 @@ private impl Reader
         if .tableDepth and .tableDepth <= 8
         {
             let table = ref .tablePaint[.tableDepth - 1]
+            let position = table.resolved.cellPosition(table.look, table.rows - 1, .cellColumn, table.rowBand, table.rowQualified)
+            .cellRuns[.tableDepth - 1] = table.resolved.cellRun(position)
             table.resolved.appendCellCss(ref .cellStyle,
                                          ref .cellPaint.paint,
                                          table.rows > 1,
                                          .cellColumn > 0,
-                                         table.disableHorizontalBands ? .None : table.rowBand)
+                                         position)
+            if table.rowHeight
+            {
+                let numbers: Globalization.NumberFormatInfo
+                // The reading canvas gives every cell a one-pixel padding inside its content box.
+                .cellStyle += Format.toString("min-height:%px;", numbers.format(Math.max(cast(f64, table.rowHeight) / 15 - 2, 0), 2))
+            }
             .document.stylesSimplified = .document.stylesSimplified or .cellPaint.paint.limited
         }
 
@@ -1201,6 +1214,11 @@ private impl Reader
 
         .paragraphFormat = .styles.defaultParagraph
         .baseRun         = .styles.defaultRun
+        if .tableDepth and .tableDepth <= 8
+        {
+            .baseRun.applyStyle(ref .cellRuns[.tableDepth - 1])
+        }
+
         if .styles.loaded
         {
             if .baseRun.bold == .Inherit
@@ -2098,7 +2116,7 @@ private impl Reader
             }
             else if token.isElement("tblLook")
             {
-                table.disableHorizontalBands = suppressHorizontalBands(token)
+                table.look = readTableLook(token)
             }
             else
             {
@@ -2114,7 +2132,20 @@ private impl Reader
                 .tableDepth <= 8 and
                 .tablePaint[.tableDepth - 1].rowProperties == 1
         {
-            .tablePaint[.tableDepth - 1].rowBand = readTableRowBand(token)
+            .tablePaint[.tableDepth - 1].rowBand      = readTableRowBand(token)
+            .tablePaint[.tableDepth - 1].rowQualified = true
+        }
+        else if token.isElement("trHeight") and
+                .tableDepth and
+                .tableDepth <= 8 and
+                .tablePaint[.tableDepth - 1].rowProperties == 1
+        {
+            // A row of this height is a minimum that its content can exceed; an exact row is shown whole.
+            let twips = catch StrConv.toU32(token.attribute("val") orelse "") orelse 0
+            if twips > 0 and twips <= 43200 and (token.attribute("hRule") orelse "atLeast") != "auto"
+            {
+                .tablePaint[.tableDepth - 1].rowHeight = twips
+            }
         }
         else if token.isElement("tr")
         {
@@ -2148,6 +2179,11 @@ private impl Reader
             .cellAlignmentSet  = false
             .cellStyle.clear()
             .cellPaint = {}
+            if .tableDepth and .tableDepth <= 8
+            {
+                .cellRuns[.tableDepth - 1] = {}
+            }
+
             if token.empty
             {
                 .closeCellTag()

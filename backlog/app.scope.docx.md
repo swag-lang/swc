@@ -45,12 +45,25 @@ lives in `app.scope.viewers.003`.
 ### app.scope.docx.004 — Complex DOCX tables and drawings lose structure
 
 - Evidence: Scope preserves nested tables, horizontal and vertical spans, authored widths, vertical
-  alignment, plain cell fills and solid borders from direct properties or unconditional table styles.
-  The ESIC reports use an inherited `TableGrid` in WG1 and directly colored borders in WG2. Wide
-  table fitting, competing shared edges, patterned shading, floating drawings, text boxes, shapes,
-  charts and embedded objects still differ from Writer. On page 3 of the WG5 report, the cost table
-  stores explicit horizontal band qualifiers on six rows. Scope applies their saved `#C1E4F5`
-  table-style fill. Inferred banding and the remaining conditional style effects are still open.
+  alignment, plain and pattern-blended cell fills, authored `w:trHeight` minimums and solid borders
+  from direct properties or unconditional table styles. Rows without a `w:cnfStyle` qualifier take
+  the header, first-column and horizontal and vertical band regions of their table style from
+  `w:tblLook` and `w:tblStyleRowBandSize`, with the region fills and bold, italic and colour
+  character formatting. The ESIC reports use an inherited `TableGrid` in WG1 and directly colored
+  borders in WG2. On page 3 of the WG5 report, the cost table stores explicit horizontal band
+  qualifiers on six rows. Scope applies their saved `#C1E4F5` table-style fill. Generated probes
+  compared with LibreOffice 24.2 show that last-row, last-column and corner regions are not applied
+  and are disclosed as simplified; that LibreOffice treats `w:trHeight` with `w:hRule="auto"` as a
+  minimum while Scope keeps the content height; that LibreOffice does not fit a fixed-layout table
+  whose grid (14400 twips) exceeds the 9360-twip text width, but lets it run past the page edge
+  with the authored column widths; and that wider borders win where two cells share an edge (a
+  24-eighth-point red right edge beats a 4-eighth-point blue left edge, and a thick top edge beats
+  a thin bottom edge). Striped and crossed `w:shd` patterns are painted as a half-coverage blend
+  and disclosed; LibreOffice shows horizontal stripes closer to a 35 percent mix. Floating drawings,
+  text boxes, shapes, charts and embedded objects still differ from Writer. A probe with a
+  behind-text `wp:anchor` rectangle (25 percent `#4472C4`, two text-box paragraphs, text insets) has
+  LibreOffice drawing the translucent rectangle at the paragraph origin, with both names over the
+  normal body text flow.
   On page 1 of the WG3 and WG4 reports, Writer shows a translucent anchored rectangle behind the
   title with four organization names. Scope shows two image notices and omits the fill and names in
   both reports. Each rectangle is authored as DrawingML with a VML fallback for the same object.
@@ -63,15 +76,15 @@ lives in `app.scope.viewers.003`.
   [WG3 report](https://github.com/pkrishnakishore/pkrishnakishore.github.io/blob/eb9508432ad3e84b937bf87dd09b6dd090e03cfb/ESIC/WG3_AI_Report%204b%20Report_For%20Open%20Consultation.docx)
   [WG4 report](https://github.com/pkrishnakishore/pkrishnakishore.github.io/blob/eb9508432ad3e84b937bf87dd09b6dd090e03cfb/ESIC/WG4_Methods_Report%204b_for%20open%20consultation.docx)
   [18F team charter](https://github.com/18F/handbook/blob/c220f93896b39e9e4ab0f486a1d5bf346ac06e3e/downloads/TEMPLATE_Team_charter.docx).
-- Next: infer conditions for tables that omit row qualifiers and match shared-border precedence,
-  conditional typography and vertical bands. Compare fitted wide tables. Apply bounded
-  `w:trHeight` minimums, including the team charter’s fractional twip value. Start anchored drawing
-  coverage with a behind-text `wp:anchor` rectangle carrying `wps:txbx/w:txbxContent`.
-  Honor its position, extent, fill opacity and text insets. Select one `mc:AlternateContent`
+- Next: apply last-row, last-column and corner regions, which need the row and cell count before
+  a cell is written. Match shared-border precedence (the wider edge wins). Check autofit and
+  percentage table widths against the page width. Verify the team charter's 41.62 pt row against
+  the new minimum height. Start anchored drawing coverage with a behind-text `wp:anchor` rectangle
+  carrying `wps:txbx/w:txbxContent`. Honor its position, extent, fill opacity and text insets. Select one `mc:AlternateContent`
   branch so the four names appear once and the title keeps its normal text flow. Identify
   unsupported shapes, charts and embedded objects at their authored locations.
-- Done when: supported tables retain row/cell order, spans, widths, alignment and paint. A row
-  with an authored minimum is at least that high and can still grow with its content. Supported
+- Done when: supported tables retain row/cell order, spans, widths, alignment and paint, including
+  the last row and column regions of their style. Shared edges follow border precedence. Supported
   inline and anchored drawings remain at their authored text locations, and unsupported structures
   have a visible local notice. Both report covers show a single translucent rectangle behind
   the title, all four organization names once and no omission notice for that rectangle.

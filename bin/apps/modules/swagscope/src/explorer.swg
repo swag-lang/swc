@@ -257,8 +257,13 @@ struct Explorer
     folder:                String
     requested:             String
     requestedFolder:       String
-    listingMatchesRequest: bool = true     // The current rows belong to the requested location.
+    listingMatchesRequest: bool                  = true     // The current rows belong to the requested location.
     load:                  ExplorerListingLoad
+    details:               ExplorerListingDetails
+    late loadingSpinner:   *Spinner
+    loadingTimer:          maybe *Timer
+    loadingWantedSince:    u64
+    loadingShownSince:     u64
     watchTimer:            maybe *Timer
     watchRefreshAt:        u64
     watchReload:           bool
@@ -351,6 +356,13 @@ impl Explorer
             .dockStyle       = .Center
             .backgroundStyle = .View
             .window          = window
+        }
+
+        with result.loadingSpinner = Spinner.create(result)
+        {
+            .backgroundStyle = .Transparent
+            .wndFlags        |= .TopMost | .Disabled
+            .hide()
         }
 
         result.createHeader()
@@ -685,13 +697,12 @@ impl Explorer
             .hide()
         }
 
-        // The tiles have no column header, so they open their sort options from the toolbar.
+        // Views without column headers open their sort options from the toolbar.
         with .sortButton = IconButton.createQuiet(.tools, menu: false)
         {
             .layoutSpec.alignY = .Center
             .resize(0, ControlSize)
-            .toolTip = appStrings().explore_Sort
-            .setQuietText(appStrings().explore_Sort)
+            .setTextPosition(.Left)
             .sigPressed += func|view = me|(_) { view.showSortMenu() }
             .hide()
         }
@@ -755,8 +766,14 @@ impl Explorer
     // Shows the listing presentation and its thumbnail options in one compact sheet.
     mtd showModeMenu()
     {
+        .createViewOptionsSheet().doModal(.modeMenu, autoDestroy: true)
+    }
+
+    mtd createViewOptionsSheet()->*OptionSheet.View
+    {
         let sheet = OptionSheet.View.create(.modeMenu, func|view = me|(page) { view.describeViewOptions(page) }, owner: me)
-        sheet.doModal(.modeMenu, autoDestroy: true)
+        sheet.afterChoice = .Stay
+        return sheet
     }
 
     // Chooses the entry at `row` alone and brings it into view, whatever the listing shows.
@@ -806,16 +823,22 @@ impl Explorer
                        icon: .theme().icon(.ChevronDown, themeRowIconSize(.themeMetrics())))
     }
 
+    mtd sortLabel()->string => explorerColumnTitle(ExplorerColumnValues[.sortColumn])
+
+    mtd sortDirectionIcon()->Icon => .theme().icon(.descending ? .ChevronDown : .ChevronUp, .themeMetrics().chevron_Size)
+
     mtd describeViewOptions(page: *OptionSheet.Page)
     {
         let text = appStrings()
         let size = themeRowIconSize(.themeMetrics())
         page.addCommandLink(text.explore_View, ViewerCommands.Modes, .window, .window.explorerModeIcon(.mode))
 
-        const TextOptions = [ViewerCommands.MatchCase, ViewerCommands.WholeWord, ViewerCommands.RegularExpression]
-        page.addLink(text.explore_Sort, sortCommandName(.sortColumn), func|view = me|(choices) { view.describeSortOptions(choices) }, icon: .theme().icon(.Sort, size))
+        if .mode != .Details and not .sortButton.isLocallyVisible()
+        {
+            page.addLink(.sortLabel(), "", func|view = me|(choices) { view.describeSortOptions(choices) }, icon: .sortDirectionIcon())
+        }
+
         page.addCommandLink(text.explore_FilterByType, ViewerCommands.KindFilters, .window, .theme().icon(.Filter, size))
-        page.addCommandLink(text.ui_SearchOptions, TextOptions, .window, .theme().icon(.Search, size))
         if .listing.isArchive and not .listing.archive.isDebian()
         {
             page.addCommand(ViewerCommands.ExtractAll, .window)
@@ -1057,7 +1080,16 @@ impl Explorer
             return
         }
 
-        let explorer = me
+        .sortPublishedEntries()
+        .updateSortIndicators()
+        .fill()
+    }
+
+    private mtd sortPublishedEntries()
+    {
+        let explorer   = me
+        let column     = .sortColumn
+        let descending = .descending
         .sortOrder.resize(.entries.count)
         for position in .sortOrder.count
         {
@@ -1068,9 +1100,6 @@ impl Explorer
         {
             return explorer.entries[first].compareForSort(ref explorer.entries[second], column, descending)
         })
-        .updateSortIndicators()
-        .layoutTools()
-        .fill()
     }
 
     private mtd updateSortIndicators()
@@ -1096,9 +1125,7 @@ impl Explorer
     mtd refreshQuietMenus()
     {
         let text = appStrings()
-        .modeMenu.toolTip   = text.explore_View
-        .sortButton.toolTip = text.explore_Sort
-        .sortButton.setQuietText(text.explore_Sort)
+        .modeMenu.toolTip     = text.explore_View
         .searchButton.toolTip = text.ui_FilterFiles
         .paneButton.toolTip   = text.scene_ExplorerPane
         .extractAll.setQuietText(text.cmd_ExtractAll)
@@ -1137,7 +1164,7 @@ impl Explorer
         }
 
         let location = .locationText()
-        var trimmed = location.toString()
+        var trimmed  = location.toString()
         while trimmed.count > 1 and trimmed[trimmed.count - 1] == '/'_u8
         {
             trimmed = trimmed[0 until trimmed.count - 1]
@@ -1179,6 +1206,7 @@ impl Explorer
             .hide(keepActivities: true)
         }
 
+        .updateFolderSpinner(Time.monotonicMicroseconds())
         .window.registerKeyShortcut(.None, .F5, visible ? ViewerCommands.Refresh : ViewerCommands.Reload)
         .updateWatchTimer()
         .showMediaInfo()
@@ -1205,6 +1233,15 @@ impl Explorer
 
         .layoutTools()
         .window.refreshTitle()
+    }
+
+    mtd showListingFailure(error: string)
+    {
+        .failure.setReason(error)
+        .failure.show()
+        .refreshListingVisibility()
+        .setStatus("")
+        .updateFolderSpinner(Time.monotonicMicroseconds())
     }
 
     mtd refreshMediaOptions()
@@ -1561,11 +1598,13 @@ impl Explorer
         }
 
         .updateBreadcrumb()
-        .setStatus(appStrings().explore_Loading)
+        .setStatus("")
         if not .load.started
         {
             .startListing()
         }
+
+        .updateFolderSpinner(Time.monotonicMicroseconds())
     }
 
     mtd rememberView()
@@ -1680,9 +1719,23 @@ impl Explorer
 
     private mtd startListing()
     {
+        .details.task.cancel()
         .watchRefreshAt = 0
         .watchReload    = false
         .load.start(.requested, .requestedFolder, .sortColumn, .descending, me, ref .window.archivePreviews)
+    }
+
+    private mtd requestListingDetails()
+    {
+        if not .load.started and
+           not .details.started and
+           .listingMatchesRequest and
+           not .listing.isArchive and
+           not .listing.isFileStore and
+           .entries.count
+        {
+            .details.start(me)
+        }
     }
 
     private mtd visit(location: string)
@@ -2318,9 +2371,7 @@ impl Explorer
             let old = ref .entries[found.value]
             if entry.creationStamp != old.creationStamp or
                entry.modifiedStamp != old.modifiedStamp or
-               entry.size != old.size or
-               entry.albumTrack != old.albumTrack or
-               entry.children != old.children
+               entry.size != old.size
             {
                 continue
             }
@@ -2330,6 +2381,8 @@ impl Explorer
             entry.framing        = #move old.framing
             entry.previewFailure = old.previewFailure
             entry.mosaic         = #move old.mosaic
+            entry.children       = old.children
+            entry.albumTrack     = #move old.albumTrack
             entry.duration       = old.duration
             entry.movie          = #move old.movie
             entry.music          = #move old.music
@@ -2645,11 +2698,21 @@ impl Explorer
         return .filter.text().count or .hasKindFilter() ? texts.explore_NoMatches : texts.explore_Empty
     }
 
-    mtd fill()
+    mtd fill(preserveListSelection = false)
     {
-        if not .listingMatchesRequest
+        if not .listingMatchesRequest or .failure.isLocallyVisible()
         {
             return
+        }
+
+        let listPosition = .list.scrollWnd.scrollPosition()
+        var chosen: HashTable!{u64, bool}
+        if preserveListSelection and .list.isLocallyVisible()
+        {
+            for index, row in .shown where .list.isLineSelected(cast(u32, row))
+            {
+                chosen.add(index, true)
+            }
         }
 
         .grid.hovered = Swag.U64.Max
@@ -2803,11 +2866,21 @@ impl Explorer
         }
 
         .list.setVirtualCount(cast(u32, .shown.count))
-        for index, row in .shown where index == .selected
+        for index, row in .shown where index == .selected and (not preserveListSelection or chosen.tryFind(index))
         {
             .list.setFocusedIndex(cast(u32, row), ensureVisible: false)
             .list.selectLine(cast(u32, row))
             break
+        }
+
+        if preserveListSelection and .list.isLocallyVisible()
+        {
+            for index, row in .shown where index != .selected and chosen.tryFind(index)
+            {
+                .list.selectLine(cast(u32, row))
+            }
+
+            .list.scrollWnd.setScrollPos(listPosition.x, listPosition.y)
         }
 
         .grid.refreshLayout()
@@ -3664,6 +3737,12 @@ impl IWnd for Explorer
 
     mtd impl onTimerEvent(evt: *TimerEvent)
     {
+        if evt.timer == .loadingTimer
+        {
+            .updateFolderSpinner(Time.monotonicMicroseconds())
+            return
+        }
+
         if evt.timer != .watchTimer
         {
             evt.accepted = false
@@ -3746,10 +3825,7 @@ impl IWnd for Explorer
             .updateWatchTimer()
             if not error.isEmpty()
             {
-                .setStatus("")
-                .failure.setReason(error)
-                .failure.show()
-                .refreshListingVisibility()
+                .showListingFailure(error)
                 return
             }
 
@@ -3765,6 +3841,7 @@ impl IWnd for Explorer
                 .retainOpenWrites(ref listing)
                 if .matchesWatchedListing(listing.entries.toSlice())
                 {
+                    .requestListingDetails()
                     .requestPreview()
                     return
                 }
@@ -3784,9 +3861,29 @@ impl IWnd for Explorer
             .listing               = #move listing
             .folder                = .requestedFolder
             .listingMatchesRequest = true
-            .listingRevision += 1
+            .listingRevision       += 1
             .publish(keepPreviews)
+            .updateFolderSpinner(Time.monotonicMicroseconds())
+            .requestListingDetails()
             .releasePreviews()
+        }
+        else if .details.claim(evt)
+        {
+            let superseded = .details.revision != .listingRevision or .details.task.isCancelled()
+            if .details.finish(me)
+            {
+                if .sortColumn == 8 or .sortColumn == 9
+                {
+                    .sortPublishedEntries()
+                }
+
+                .fill(preserveListSelection: true)
+            }
+
+            if superseded
+            {
+                .requestListingDetails()
+            }
         }
         else
         {
@@ -3963,7 +4060,9 @@ impl IWnd for Explorer
         // A listing or an extraction still running would report its end to a window and an
         // application that are going away: both are waited for here, the listing told to stop.
         .load.task.cancel()
+        .details.task.cancel()
         .load.wait()
+        .details.wait()
         .extraction.wait()
 
         for preview in .previews

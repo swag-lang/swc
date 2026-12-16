@@ -90,7 +90,7 @@ using Core, Gui, Viewers
     Swag.require(Utf8.contains(html, "<table><tr><td><p><span style=\"font-weight:normal;font-style:normal;\">Separate plain table"), html)
 }
 
-// Saved row qualifiers select horizontal band fills; direct cell paint and disabled bands win.
+// Saved row qualifiers select horizontal band fills, including an explicit absence of one; direct cell paint and disabled bands win.
 #test
 {
     const Source = """
@@ -103,7 +103,7 @@ using Core, Gui, Viewers
               <w:tc><w:tcPr><w:shd w:val="nil"/></w:tcPr><w:p><w:r><w:t>Direct no fill</w:t></w:r></w:p></w:tc></w:tr>
             <w:tr><w:trPr><w:cnfStyle w:val="000000010000"/></w:trPr>
               <w:tc><w:p><w:r><w:t>Even</w:t></w:r></w:p></w:tc></w:tr>
-            <w:tr><w:tc><w:p><w:r><w:t>Plain</w:t></w:r></w:p></w:tc></w:tr>
+            <w:tr><w:trPr><w:cnfStyle w:val="000000000000"/></w:trPr><w:tc><w:p><w:r><w:t>Plain</w:t></w:r></w:p></w:tc></w:tr>
           </w:tbl>
           <w:tbl><w:tblPr><w:tblStyle w:val="Child"/><w:tblLook w:val="0200"/></w:tblPr>
             <w:tr><w:trPr><w:cnfStyle w:oddHBand="1"/></w:trPr>
@@ -134,4 +134,55 @@ using Core, Gui, Viewers
         let unpainted = Format.toString("<td><p><span style=\"font-weight:normal;font-style:normal;\">%", label)
         Swag.require(Utf8.contains(html, unpainted.toString()), html)
     }
+}
+
+// Rows without a qualifier take their conditional region from the table look. The header row
+// and first column win over the bands, which count from the first row after the header.
+#test
+{
+    let document = expect Docx.Document.load(scopeTestFixturePath("docx/table-style-banding.docx"))
+    let html     = document.html
+    let run      = "<p style=\"margin-bottom:0.00pt;\"><span style=\"font-size:11.0pt;font-family:'Liberation Sans';font-weight:normal;font-style:normal;\">"
+    Swag.require(document.tables == 2)
+    Swag.require(Utf8.contains(html, "<td style=\"background-color:#1F3864;color:#FFFFFF;\">"), html)
+    Swag.require(Utf8.contains(html, "<b>R0C1</b>"), html)
+    Swag.require(Utf8.contains(html, Format.toString("<td style=\"background-color:#C6E0B4;border-top:1.0000px solid #808080;\">%R1C0", run).toString()), html)
+    Swag.require(Utf8.contains(html, Format.toString("<td style=\"background-color:#D9E2F3;border-top:1.0000px solid #808080;\">%R1C1", run).toString()), html)
+    Swag.require(Utf8.contains(html, Format.toString("<td style=\"background-color:#F8CBAD;border-top:1.0000px solid #808080;\">%R2C1", run).toString()), html)
+    Swag.require(Utf8.contains(html, Format.toString("<td style=\"background-color:#D9E2F3;border-top:1.0000px solid #808080;\">%R3C2", run).toString()), html)
+
+    // Without header or first-column switches the first body row starts the first band.
+    Swag.require(Utf8.contains(html, Format.toString("<td style=\"background-color:#D9E2F3;\">%R0C0", run).toString()), html)
+    Swag.require(Utf8.contains(html, Format.toString("<td style=\"background-color:#F8CBAD;border-top:1.0000px solid #808080;\">%R1C0", run).toString()), html)
+
+    // The last-row region is not applied and the notice says so.
+    Swag.require(document.stylesSimplified)
+}
+
+// Pattern shading blends its pattern colour into the fill at the pattern's coverage; stripes
+// approximate half coverage and disclose it. Automatic text turns light on a dark result.
+#test
+{
+    let document = expect Docx.Document.load(scopeTestFixturePath("docx/table-shading-patterns.docx"))
+    let html     = document.html
+    Swag.require(Utf8.contains(html, "<td style=\"background-color:#FF0000;color:#FFFFFF;"), html)
+    Swag.require(Utf8.contains(html, "<td style=\"background-color:#000000;color:#FFFFFF;"), html)
+    Swag.require(Utf8.contains(html, "<td style=\"background-color:#FFBF00;"), html)
+    Swag.require(Utf8.contains(html, "<td style=\"background-color:#BFBFBF;"), html)
+    Swag.require(not Utf8.contains(html, "<td style=\"background-color:#BFBFBF;color:#FFFFFF;"), html)
+    Swag.require(Utf8.contains(html, "<td style=\"background-color:#808080;color:#FFFFFF;"), html)
+    Swag.require(Utf8.contains(html, "<td style=\"background-color:#FF8000;"), html)
+    Swag.require(document.stylesSimplified)
+}
+
+// A row height is a minimum the content can exceed; a row whose rule is automatic keeps its content height.
+#test
+{
+    let document = expect Docx.Document.load(scopeTestFixturePath("docx/table-row-heights.docx"))
+    let html     = document.html
+    Swag.require(Utf8.contains(html, "<td style=\"min-height:53.53px;\">"), html)
+    Swag.require(Utf8.contains(html, "<td style=\"border-top:1.0000px solid;min-height:38.00px;\">"), html)
+    Swag.require(Utf8.contains(html, "<td style=\"border-top:1.0000px solid;min-height:18.00px;\">"), html)
+    Swag.require(Utf8.contains(html, "<td style=\"border-top:1.0000px solid;\">"), html)
+    Swag.require(not document.stylesSimplified)
 }

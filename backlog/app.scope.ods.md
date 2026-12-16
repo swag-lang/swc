@@ -8,8 +8,12 @@ Reading and inspecting OpenDocument spreadsheets.
   date, time and conditional styles are translated to the XLSX format engine and match Calc 24.2
   on a 49-row generated workbook except where Scope follows Excel (`-0.004` as `0.00` keeps its
   sign; `?/??` fractions are not space padded). Fill characters and reserved widths in accounting
-  styles, eras, quarters, week numbers, embedded text and languages other than English, French
-  and German with textual names still keep the raw value and count as omitted. Repeated empty
+  styles, eras, quarters, week numbers, embedded text and languages other than English, French,
+  German, Spanish, Italian, Portuguese and Dutch with textual names still keep the raw value and
+  count as omitted. Calc writes the quarter, week and era of 1 March 2026 as `T1 1er trimestre 9
+  d.C.` in Spanish and `T1 1o trimestre 9 dC` in Italian: the quarter ordinal and the era
+  abbreviation depend on the language and the week number on its week rule, so those styles need
+  per-language tables. Repeated empty
   rows without paint stay sparse, blank cells that repeat a column or row default are painted from
   that default instead of stored, and inherited rows, columns and merges survive. The shared grid
   uses saved per-sheet cursors, including one in the blank tail below the last populated row,
@@ -30,8 +34,10 @@ Reading and inspecting OpenDocument spreadsheets.
   [Published contribution organizer](https://github.com/getupmarca-wq/contribution-tracking-spreadsheet/blob/6ae6fe4d48c884328764f051c1b23905e793e2f1/planlha%20de%20contribi%C3%A7%C3%A3o.ods).
 - Next: isolate locale-dependent number formats and condition-dependent styles beyond the
   translated subset, and add accounting fill and reserved-width styles. Retain a message-form
-  cell's paragraph spacing at its saved row height. Extend the shared workbook view to freeze/split
-  and zoom settings. Confirm the FY2015–2016 deficit cells and the contribution organizer on
+  cell's paragraph spacing at its saved row height. Extend the shared workbook view to saved zoom
+  (`ZoomValue` in `settings.xml`, 130 percent in the frozen-panes fixture, and the same gap for the
+  XLSX `zoomScale`) and to free splits, which Scope reads as an unsplit sheet; frozen splits are
+  read. Confirm the FY2015–2016 deficit cells and the contribution organizer on
   their published files.
 - Done when: supported number formats and viewport settings agree with the producer, raw stored
   values and logical addresses stay reachable, and unhandled styles are named. The contribution
@@ -59,19 +65,22 @@ Reading and inspecting OpenDocument spreadsheets.
   per chart, saved labels and empty category slots. Scope uses the start cell and saved extent.
   Calc’s two frames are about 30 px taller at 96 dpi and include subtitles, manually placed
   legends and callouts. Scope keeps each cell annotation's author and paragraphs as a worksheet note beside the cell
-  address, outside its displayed value, and still skips other drawing objects and the SVM preview
-  parts.
-  On the Employee Attrition Analysis dashboard, Calc renders two clustered column charts
-  anchored at A4 and F4, with eight and five visible bars respectively. Scope retains the
-  three dashboard totals and omits both charts. Their `chart:bar` objects have saved local
-  category and series caches. The overtime chart keeps a missing Yes value under Unknown.
+  address, outside its displayed value. A click on the note marker opens it and search matches the
+  note text, but the saved annotation date is not read. Other drawing objects and the SVM preview
+  parts are still skipped.
+  Clustered `chart:bar` objects now project their saved categories, series names, fill colors,
+  per-point fills, gap and overlap, and a frame with `table:end-cell-address` follows its end cell
+  and offsets as Calc does. The Employee Attrition Analysis dashboard keeps both column charts
+  (four and three categories, the Yes gap under Unknown) but was only inspected by model, not by
+  pixels, because the published file is not a fixture. Stacked, percentage and horizontal bars,
+  combined bar and line groups and chart types other than line and bar are still omitted.
   [QGIS download statistics](https://github.com/qgis/QGIS/blob/12b5a43ac32e71cb4f34a543da7097d489d87f4d/doc/qgis-download-stats.ods)
   [Employee Attrition Analysis](https://github.com/shark090604/Employee-Attrition-Analysis/blob/4f65584ffd0a5222c1f2e57fb206837597180e58/Employee_Attrition_Analysis.ods).
-- Next: apply end-cell anchors and preserve authored subtitles, marker direction, callouts,
-  plot layout and legend placement. Extend the cache projection to clustered column charts and resolve their saved
-  categories, series names, colors and missing values. Check previews for unsupported types.
-- Done when: annotation dates, search inclusion and Calc's own note markers match, style
+- Next: preserve authored subtitles, marker direction, callouts, plot layout and legend
+  placement, and translate the axis number styles (Calc shows `$3,750` labels on the monthly budget
+  column chart, Scope draws plain values and no data labels). Extend the cache projection to
+  stacked and horizontal bars and sheet-level `table:shapes` anchors. Check previews for
+  unsupported types.
+- Done when: annotation dates and Calc's own note markers match, style
   and view transforms place supported drawings and charts, and omissions do not alter cell text.
-  The two dashboard charts keep their anchors, labels, separate No and Yes series, and the gap at
-  Unknown without recalculating the workbook.
 - Related: app.scope.odg.001, app.scope.xlsx.008, app.scope.viewers.009

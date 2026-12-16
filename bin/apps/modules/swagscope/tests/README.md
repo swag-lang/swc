@@ -313,7 +313,9 @@ opaque fill and a 40 percent opaque stroke. Page 5 holds a plain group and a gro
 `draw:transform="translate(12cm 2cm)"`. The content is fictional, has no external resources and is
 covered by this repository's licence. LibreOffice 24.2 headless PDF export is the reference: it
 draws square and rectangular gradients with the start color at the edge, hatches page backgrounds
-without their backdrop color, and ignores `draw:transform` on a group.
+without their backdrop color, ignores `draw:transform` on a group, draws dashes with butt ends from
+the start of the line (also for the round style), puts a marker's top center on the line end, and
+centers a stroke on the outline of its shape.
 
 - SHA-256: `35490a663310280ab14603db6721443ee70dcf378a01fe03ad0b7a914d8e31a9`
 
@@ -492,6 +494,55 @@ cell style. The expected texts in `ods/numberstyles.swg` come from LibreOffice 2
 whose ninth token exports cells as shown. It is covered by this repository's licence.
 
 - SHA-256: `104e4532c6a5d33cccdd96f1c57cddfcadd6af47ec305e2e20513667d541c0e9`
+
+`ods/column-charts.ods` is an original ODF 1.3 spreadsheet of one sheet, `Dashboard`, with
+fictional crew-retention figures. A Python 3 zipfile script writes `mimetype` (stored),
+`META-INF/manifest.xml`, `content.xml`, `styles.xml`, `Object 1/content.xml` and
+`Object 2/content.xml` with a fixed 2026-12-16 00:00:00 timestamp, mode 0644 and Deflate. Twelve
+columns are 1.1 in wide and rows 1 to 3 and 5 to 8 are 0.25 in high; row 4 is 3.4 in high. Cell
+A4 holds a 5.4 x 3.1 in frame at offset 0.1 in, 0.1 in that embeds Object 1, a `chart:bar` with
+two series (`#004586` Stayed, `#ff420e` Left) over four tenure bands, an axis title on each axis,
+major grid lines, an end legend and a plain wall. Cell G4 holds a frame saved as 4 x 2 in at offset
+0.05 in, 0.1 in with `table:end-cell-address="Dashboard.K4"`, `table:end-x="0.35in"` and
+`table:end-y="3.2in"`; it embeds Object 2, a two-series chart of three categories whose Yes series
+has no cell under `Unknown`. Each chart's cached `local-table` holds the data. LibreOffice 24.2.7.2
+resizes the second frame to 4.7 x 3.1 in from its end cell and draws the Yes gap
+(`--convert-to pdf`). It is covered by this repository's licence.
+
+- SHA-256: `9d63deb2a3d794ab68cb88b3aa59d8825ce8382a663554c5b15716ab14901162`
+
+`ods/frozen-panes.ods` is an original three-sheet workbook written by LibreOffice 24.2.7.2 through
+its UNO API so that Calc itself records the view settings. A Python 3 script starts a headless
+`soffice`, creates an empty spreadsheet, renames the first sheet `Both` and adds `Rows` and
+`Free`, writes `Col 1` to `Col 12` into row 1 and the number `row * 100 + column` into rows 2 to 40
+of columns A to L on every sheet, and sets the view zoom to 130 percent. On `Both` it calls
+`freezeAtPosition(2, 3)`, scrolls to the right and selects G13. On `Rows` it calls
+`freezeAtPosition(0, 1)` and selects D6. On `Free` it calls `splitAtPosition(300, 200)` for a free
+split. Sheet `Both` is made active and the document is stored with filter `calc8`. A second
+Python 3 script rewrites the package with `zipfile`, keeping the member order, using a fixed
+2026-12-16 00:00:00 timestamp, mode 0644 and Deflate (`mimetype` stored), and replacing the
+creation and modification dates of `meta.xml` with `2026-12-16T00:00:00`. The saved
+`settings.xml` records for `Both` the split modes 2 and 2, split positions 2 and 3, `PositionRight` 5,
+`PositionBottom` 3 and cursor 6, 12; for `Rows` the modes 0 and 2 and `PositionBottom` 1; for
+`Free` the modes 1 and 1. It is covered by this repository's licence.
+
+- SHA-256: `7de20995e492de0f563108eff2d6b3aa541feb1ebfa1730728063897c0a4cc79`
+
+`ods/number-locales.ods` is an original single-sheet ODF 1.3 spreadsheet named `Names` of 19 rows
+and 13 columns. A Python 3 zipfile script writes `mimetype` (stored), `META-INF/manifest.xml`,
+`content.xml` and `styles.xml` with a fixed 2026-12-16 00:00:00 timestamp, mode 0644 and Deflate.
+Column A holds the date serial number; the rows are the seven days from Sunday 2026-03-01 and the
+first day of each month of 2026. Columns B to M hold the same serial under twelve date styles, three
+for each of `number:language` es, it, pt and nl (with the countries ES, IT, PT and NL): the
+abbreviated weekday, day, abbreviated textual month and year; the full weekday, day, full textual
+month and year; and a quarter, long quarter, week-of-year and era style. The expected texts in
+`ods/numberstyles.swg` are the corresponding cells of LibreOffice 24.2.7.2
+`--convert-to 'csv:Text - txt - csv (StarCalc):44,34,76,1,,1033,false,true,true,false,false,-1'`.
+The quarter columns are only recorded to show that Scope leaves them unformatted: Calc writes
+`T1 1er trimestre 9 d.C.` for Spanish and `T1 1o trimestre 9 dC` for Italian. It is covered by this
+repository's licence.
+
+- SHA-256: `96d3a363e0017ff4a4355ed61b2434962dd697e49d7291a52a1d06eadbe0fdfd`
 
 `docx/poi-sample.docx`, `docx/poi-pictures.docx`, `xlsx/monthly-budget.xlsx`, and `pptx/poi-sample.pptx` are
 unmodified, populated sample documents from Apache POI's test corpus at commit
@@ -953,6 +1004,9 @@ converted with LibreOffice 24.2 (`soffice --headless --convert-to pdf`) as the r
 | `docx/table-border-precedence.docx` | Nine single-row or two-row tables of 9360 twips with fixed layout, `w:tblBorders` and `w:tcBorders`: cell top and left borders on a table whose outer edges are thicker, `double` against `single` in both orders, `dashed` and `dotted` against `single`, lone `dashed`, `dotted` and `double` cells, `nil` edges beside table borders on the outer and the inner edge, and a declared right edge on the two cells before a vertical merge. Its generation method matches `docx/table-widths.docx` | `46df2562eff63f1df8faecc02d611b45f568316d8f20bc38f0a76ef2b0dbf2db` |
 | `docx/table-merge-edges.docx` | Five three-column tables of two rows whose middle column is a vertical merge: a right edge declared on the cell before the continuation (12 and 24 eighth-points) against a left edge on the continuation, a `nil` left edge on the restart cell, no table borders, and a right edge on the restart cell against a left edge on the cell after the continuation. Its generation method matches `docx/table-widths.docx` | `9c5a40e5a6032d7539739bf5190317e7aa7debb7c22e35c6167c776b0239168e` |
 | `docx/table-row-heights.docx` | `w:trHeight` rows with `atLeast`, `exact` and `auto` rules and a row whose text exceeds its minimum | `efa537d53bee07fa4be9caece22c82ab4b3ae2bc44cf8f8871f7a94fbd334604` |
+| `docx/anchored-text-box.docx` | Two paragraphs that carry `wp:anchor` rectangles, each as DrawingML in an `mc:Choice` that requires `wps` with a VML `mc:Fallback` whose text box reads `FALLBACKTEXT`: a behind-text rectangle aligned to the left of the page at a paragraph offset of -175895 EMU, 600 x 96 px, 25 percent `#4472C4`, holding a table indented 4000 twips with two names and an empty paragraph, over a title of 16 pt bold text; and, 7 body lines later, an in-front rectangle at an offset of 457200 EMU from the margin, 288 x 67 px, solid `#FFC000` with a 1.5 pt `#C00000` outline, zero text insets and two paragraphs, beside a text line. Seven body lines precede and five follow. Its generation method matches `docx/table-widths.docx`, with the namespaces `mc`, `wp`, `a`, `wps`, `v` and `o` declared on `w:document` | `298fb5e05db054e714b8aa19688a90adc9469a67eef9ad0a636700e0a24f6308` |
+| `docx/table-padding.docx` | Six two-cell fixed-layout tables of 9360 twips with borders on a Letter page with one-inch margins: no margins (Writer's 108-twip default), `w:tblCellMar` of 360 left and right and 120 above and below, a table margin with a `w:tcMar` that replaces three sides of the second cell, a `w:tblCellMar` carried by the table style `PadStyle` (240 left and right, 60 above and below) with a bottom `w:tcMar` on the second cell, a table with all four margins zero, and an autofit table of 3000 and 6000 twips with 360-twip side margins. Its generation method matches `docx/table-widths.docx`, with a `w:style` of type `table` in `word/styles.xml` | `46f5076a0df8deb6f1f79e5cd902b8354c4d0d050ce717b3de0b1bb133b3a352` |
+| `docx/table-width-gaps.docx` | Thirteen single-row tables on a Letter page with one-inch margins whose `w:tcW`, `w:tblW`, layout and `w:tblGrid` disagree: percentage cells of 25, 25 and 50 percent over equal grid columns in a 100 percent table and cells of 40 and 60 percent in an auto-width table, a fixed 9360-twip table with cells of 2000 and 7360 twips over equal grid columns, a fixed auto-width table over a 6000-twip grid with 1000-twip cells, autofit auto-width tables of auto cells over equal and unequal grids, a 9360-twip table over a 6000-twip grid, a fixed table with auto cells over a 2000 and 7360-twip grid, percentage and fixed tables with an empty grid, and autofit auto-width and 9360-twip tables whose dxa cells (2000 and 7000 or 7360 twips) differ from an equal grid. Its generation method matches `docx/table-widths.docx` | `88088f6009edec77ff87303fa888599686e2fbd7c066fd9988d128fc0cf0654f` |
 
 ## odt/table-columns.odt
 

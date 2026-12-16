@@ -546,6 +546,7 @@ impl Document
                                  commentsLimited: commentsReadError.value() != null or commentsParseError.value() != null}
         reader.sectionLayout = firstLayout
         reader.tableShapes   = scanTableShapes(source)
+        reader.sourceText    = source
         while scan.next(ref token)
         {
             reader.readBodyToken(ref token)
@@ -693,10 +694,12 @@ impl Document
             reader.document.sectionElements.add(#move elements)
         }
 
+        // Writer pads a cell by 108 twips (7.2 px) left and right unless a margin says otherwise.
         var bodyStyle: String
+        html += reader.document.usePaperColors ? "<head><style>p,h1,h2,h3,h4,h5,h6{margin:0;font-size:inherit;font-weight:normal}td{padding:0 7.2px}</style></head>" :
+                                                 "<head><style>td{padding:0 7.2px}</style></head>"
         if reader.document.usePaperColors
         {
-            html += "<head><style>p,h1,h2,h3,h4,h5,h6{margin:0;font-size:inherit;font-weight:normal}</style></head>"
             let background = reader.document.paperColor.isEmpty() ? String.from("FFFFFF") : reader.document.paperColor
             let rgb        = catch StrConv.toU32(Format.toString("0x%", background)) orelse 0xFFFFFF_u32
             let luma       = ((rgb >> 16) & 255) * 299 + ((rgb >> 8) & 255) * 587 + (rgb & 255) * 114

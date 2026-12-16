@@ -30,7 +30,8 @@ Reading and inspecting OpenDocument Drawings.
   a different master size as simplified. Solid fills, strokes, linear, axial, radial and ellipsoid
   gradients, square and rectangular gradients and hatches, including hatch page backgrounds,
   work as stepped polygons because HtmlView has no radial or repeating gradient, while bitmap
-  backgrounds, captions, advanced line styles and shadows remain limited.
+  backgrounds, captions, round caps, shadows and dashes on rounded or polygonal outlines remain
+  limited. Dashes, markers and opacity on lines, boxes and ellipses share the Impress path.
 - Next: bind each page's width/height to its master layout and add an ODG/FODG pair with mixed
   page sizes, bitmap background, inherited bitmap fill, dash, join and cap.
 - Done when: fit, thumbnails and export use the selected page's dimensions; inherited fills,

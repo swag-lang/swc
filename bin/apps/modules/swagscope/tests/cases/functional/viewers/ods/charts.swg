@@ -100,3 +100,40 @@ using Core, Gui, Gui.Testing, Viewers
 
     Swag.require(painted > 100)
 }
+
+// Clustered column charts keep their saved categories, colors and gaps, and an end cell sizes the frame.
+#test
+{
+    var host: HeadlessHost
+    let window = framedViewerWindow(ref host, scopeTestFixturePath("ods/column-charts.ods"), true, width: 1200, height: 700)
+    let panel  = assume cast(*Xlsx.Panel, window.currentView)
+    let grid   = unwrap panel.grid
+    let sheet  = unwrap grid.sheet
+    Swag.require(sheet.pictures.count == 2)
+
+    let first = ref sheet.pictures[0].chart
+    Swag.require(first.columns and not first.line and first.legend and first.gridLines)
+    Swag.require(first.title == "Tenure band vs departures" and
+                 first.categoryTitle == "Tenure band" and
+                 first.valueTitle == "Crew count")
+    Swag.require(first.categories.count == 4 and first.categories[3] == "10+ years")
+    Swag.require(first.series.count == 2 and
+                 first.series[0].name == "Stayed" and
+                 first.series[0].color == 0xFF004586 and
+                 first.series[1].name == "Left" and
+                 first.series[1].color == 0xFFFF420E)
+    Swag.require(first.series[0].values[0] == 210 and first.series[1].values[3] == 21)
+    Swag.require(first.gapWidth == 100 and first.overlap == 0)
+
+    // The Yes series has no saved value under Unknown, which leaves a gap.
+    let second = ref sheet.pictures[1].chart
+    Swag.require(second.categories.count == 3 and second.categories[2] == "Unknown")
+    Swag.require(second.series[0].values[2] == 60 and not Math.isFinite(second.series[1].values[2]))
+
+    // The saved 4 x 2 inch extent is stale: the frame ends 0.35 inch into K4 and 3.2 inches into row 4.
+    let bounds = sheet.pictures[1].bounds(grid)
+    let start  = sheet.pictures[0].bounds(grid)
+    Swag.require(Math.abs(bounds.width - 451.2) < 2 and Math.abs(bounds.height - 297.6) < 0.01)
+    Swag.require(Math.abs(start.width - 518.4) < 0.01 and Math.abs(start.height - 297.6) < 0.01)
+    Swag.require(bounds.x > start.right() and Math.abs(bounds.y - start.y) < 0.01 + 4.8)
+}

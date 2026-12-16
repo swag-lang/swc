@@ -556,8 +556,8 @@ private impl Reader
                         if not picture.chart.series.isEmpty() and bytes <= 32 * 1024 * 1024 - .readingBytes - .sheet.readingBytes - .rowBytes
                         {
                             .sheet.readingBytes += bytes
+                            .chartColumns = Math.max(.chartColumns, .columnIndex + 1, picture.lastColumn() + 1)
                             .sheet.pictures.add(#move picture)
-                            .chartColumns = Math.max(.chartColumns, .columnIndex + 1)
                             .rowHasChart  = true
                         }
 

@@ -233,3 +233,25 @@ using Core, Gui, Viewers
     Swag.require(sheet.notes[0].author == "Ada" and sheet.notes[0].text == "Check the total\nagainst the ledger")
     Swag.require((unwrap sheet.cellAt({0, 1})).text == "Total")
 }
+
+// Calc's frozen splits keep their rows and columns fixed and the scrolled origin of the lower pane.
+#test
+{
+    let workbook = expect Ods.load(scopeTestFixturePath("ods/frozen-panes.ods"))
+    Swag.require(workbook.sheets.count == 3 and workbook.activeSheet == 0)
+
+    // Two columns and three rows are frozen, and the lower-right pane starts at F4 with G13 selected.
+    let both = ref workbook.sheets[0]
+    Swag.require(both.name == "Both" and both.frozenColumns == 2 and both.frozenRows == 3)
+    Swag.require(both.savedView.topLeft == Xlsx.Address{3, 5} and both.savedView.selection.active == Xlsx.Address{12, 6})
+
+    // Only the first row is frozen; the unsplit columns start at the left edge.
+    let rows = ref workbook.sheets[1]
+    Swag.require(rows.name == "Rows" and rows.frozenColumns == 0 and rows.frozenRows == 1)
+    Swag.require(rows.savedView.topLeft == Xlsx.Address{1, 0} and rows.savedView.selection.active == Xlsx.Address{5, 3})
+
+    // A free split stays an ordinary scrolled sheet.
+    let free = ref workbook.sheets[2]
+    Swag.require(free.name == "Free" and free.frozenColumns == 0 and free.frozenRows == 0)
+    Swag.require(free.savedView.topLeft == Xlsx.UnsetWorksheetAddress)
+}

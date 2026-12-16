@@ -416,7 +416,7 @@ private impl Panel
         return true
     }
 
-    // Search displayed values in workbook and row order. The cursor holds a sheet index and
+    // Search displayed values and cell notes in workbook and row order. The cursor holds a sheet index and
     // an index into its sparse rows so each timer tick can yield without rescanning a sheet.
     mtd collectCellMatches(query: string, options: Viewer.SearchOptions, progress: *u64, matches: *Array!{Viewer.SearchMatch})->bool
     {
@@ -434,8 +434,32 @@ private impl Panel
             let sheet = ref .workbook.sheets[sheetIndex]
             if .showHidden or not sheet.hidden
             {
-                while rowIndex < sheet.rows.count
+                // Notes follow the rows of their sheet in saved order.
+                while rowIndex < sheet.rows.count + sheet.notes.count
                 {
+                    if rowIndex >= sheet.rows.count
+                    {
+                        let note = ref sheet.notes[rowIndex - sheet.rows.count]
+                        rowIndex += 1
+                        remaining -= 1
+                        let cell = sheet.cellAt(note.address)
+                        if .addressIsShown(sheet, note.address) and
+                           not (cell and matcher.isMatch(cell.text)) and
+                           matcher.isMatch(note.text)
+                        {
+                            let address = (cast(u64, note.address.row) << 32) | note.address.column
+                            matches.add(Viewer.SearchMatch{sheetIndex, address, 0, note.text.count})
+                        }
+
+                        if remaining <= 0
+                        {
+                            deref progress = (sheetIndex << 32) | rowIndex
+                            return false
+                        }
+
+                        continue
+                    }
+
                     let row = ref sheet.rows[rowIndex]
                     rowIndex += 1
                     if (.showHiddenRanges or (not row.hidden and row.height > 0)) and sheet.acceptsFilteredRow(row.index, row)
@@ -473,6 +497,29 @@ private impl Panel
         return true
     }
 
+    // Tells whether the grid lets a reader reach the cell: its row passes any filter and neither
+    // its row nor its column is hidden, unless hidden ranges are shown.
+    mtd const addressIsShown(sheet: *const Sheet, address: Address)->bool
+    {
+        let index = sheet.findRow(address.row)
+        if index < sheet.rows.count and sheet.rows[index].index == address.row
+        {
+            let row = ref sheet.rows[index]
+            if not sheet.acceptsFilteredRow(row.index, row) or (not .showHiddenRanges and (row.hidden or row.height <= 0))
+            {
+                return false
+            }
+        }
+
+        if address.column >= sheet.columns.count
+        {
+            return true
+        }
+
+        let column = sheet.columns[address.column]
+        return .showHiddenRanges or not (column.hidden or column.width <= 0)
+    }
+
     mtd revealCellMatch(match: Viewer.SearchMatch)->bool
     {
         if match.major >= .workbook.sheets.count
@@ -482,15 +529,9 @@ private impl Panel
 
         let address  = Address{cast(u32, match.minor >> 32), cast(u32, match.minor & 0xFFFF_FFFF)}
         let sheet    = ref .workbook.sheets[match.major]
-        let rowIndex = sheet.findRow(address.row)
-        if (sheet.hidden and not .showHidden) or not sheet.cellAt(address)
-        {
-            return false
-        }
-
-        let row    = ref sheet.rows[rowIndex]
-        let column = sheet.columns[address.column]
-        if not sheet.acceptsFilteredRow(row.index, row) or (not .showHiddenRanges and (row.hidden or row.height <= 0 or column.hidden or column.width <= 0))
+        if (sheet.hidden and not .showHidden) or
+           (not sheet.cellAt(address) and not sheet.noteAt(address)) or
+           not .addressIsShown(sheet, address)
         {
             return false
         }

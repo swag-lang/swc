@@ -2,16 +2,6 @@
 
 using Core, Gui, Gui.Testing, Viewers
 
-func completeWorksheetFind(host: *Testing.HeadlessHost, window: *ViewerWindow)
-{
-    for 64 where window.searchTimer
-    {
-        host.fireTimer(window.searchTimer)
-    }
-
-    Swag.require(window.searchTimer == null)
-}
-
 // Find moves through the formatted cells of the workbook and keeps the search box focused.
 #test
 {

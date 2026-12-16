@@ -100,3 +100,24 @@ func near(value, expected: f32, tolerance: f32 = 0.05)->bool => Math.abs(value -
     Swag.require(not upright.simplified and upright.shapes[0].bounds == Math.Rectangle{0, 0, 100, 50})
     Swag.require(skewed.simplified and Utf8.contains(skewed.readingHtml(), "Skewed"))
 }
+
+// The title layout's italic list style reaches the subtitle placeholder.
+#test
+{
+    let deck   = expect Pptx.Presentation.load(scopeTestFixturePath("pptx/master-inheritance.pptx"))
+    let page   = ref deck.slides[0]
+    Swag.require(page.shapes[2].textItalic and not page.shapes[1].textItalic)
+    let canvas = page.canvasHtml(deck.width, deck.height)
+    Swag.require(Utf8.contains(canvas, "font-style:italic;"))
+}
+
+// A table naming the built-in Medium Style 2 Accent 1 without defining it takes the accent header,
+// the 40% and 20% bands and the white edges that Impress 24.2 draws.
+#test
+{
+    let deck   = expect Pptx.Presentation.load(scopeTestFixturePath("pptx/master-inheritance.pptx"))
+    let canvas = deck.slides[4].canvasHtml(deck.width, deck.height)
+    Swag.require(Utf8.contains(canvas, "border-color:#FFFFFF;background-color:#2F6FB0;color:#FFFFFF;font-weight:bold;"))
+    Swag.require(Utf8.contains(canvas, "background-color:#CDD5E4;color:#1B1B1B;"))
+    Swag.require(Utf8.contains(canvas, "background-color:#E8EBF2;color:#1B1B1B;"))
+}

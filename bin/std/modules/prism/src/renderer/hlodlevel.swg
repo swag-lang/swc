@@ -196,6 +196,14 @@ impl Scene
                 }
             }
 
+            // Publication ends the retry window. Release instance batches before
+            // growing the scene and reserve large additions in one allocation.
+            build = {}
+            if descriptors.count > .meshes.capacity
+            {
+                .meshes.reserve(.meshes.count + descriptors.count)
+            }
+
             // The parents already carry scene-relative mesh indices. Attach
             // the published ranges without reading and expanding the grid again.
             for ref mesh in descriptors

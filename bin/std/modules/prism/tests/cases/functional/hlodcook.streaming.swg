@@ -640,7 +640,9 @@ func checkStagedHlodAttributes(indices: [..] const u32)
             for ref output, index in outputs
             {
                 Swag.require(output.mesh.primitives.isEmpty() and output.partCount == 1 and output.spoolLength > 0)
-                let mesh = expect spool.read(output.spoolOffset, output.spoolLength)
+                var scratch: Array!{u8}
+                let payload = expect spool.payload(output.spoolOffset, output.spoolLength, ref scratch)
+                let mesh = expect HlodCook.decode(payload)
                 let point = mesh.primitives[0].positions[0]
                 Swag.require(point.x == cast(f32, index) - 1 and point.y == (pass ? -5 : -1))
             }
@@ -649,4 +651,50 @@ func checkStagedHlodAttributes(indices: [..] const u32)
 
     let leftovers = expect Directory.enumerateFiles(files.directory, ".tmp")
     Swag.require(leftovers.isEmpty())
+}
+
+// Direct transfer must check the geometry even when the block is never
+// decoded into a mesh. Reject a broken digest and an out-of-range index
+// with a matching digest, including when the first primitive was valid.
+#test
+{
+    var files = documentFiles()
+    let path = Path.combine(files.directory, "invalid-range.hlod")
+    files.names.add("invalid-range.hlod")
+    var scene = texturedSquares(2, {})
+    var nodes: [1] HlodCell
+    nodes[0].level = 1
+    nodes[0].children.add(0)
+    nodes[0].placements.add(StreamCellPlacement{2, Matrix4x4.createIdentity()})
+    for refresh in 2
+    {
+        var spool = HlodSpool{destination: path.toString(), limit: 4096}
+        var blocks: Array!{HlodOutput}
+        blocks.resize(1)
+        blocks[0].mesh = scene.meshes[0]
+        blocks[0].mesh.primitives.add(scene.meshes[1].primitives[0])
+        expect spool.store(ref blocks[0])
+        blocks[0].partCount = 2
+        blocks[0].mesh = {}
+
+        var cursor: u64
+        var entry: HlodPart
+        discard expect HlodCook.nextPart(spool.pending.toSlice(), ref cursor, ref entry)
+        let header = cursor
+        let geometry = expect HlodCook.nextPart(spool.pending.toSlice(), ref cursor, ref entry)
+        if not refresh
+        {
+            spool.pending[header + #sizeof(HlodPart)] ^= 1
+        }
+        else
+        {
+            Memory.copy(spool.pending.storage() + (cursor - #sizeof(u32)), ref entry.vertices, #sizeof(u32))
+            entry.digest = Hash.xxHash64(geometry)
+            Memory.copy(spool.pending.storage() + header, ref entry, #sizeof(HlodPart))
+        }
+
+        var failed: Swag.Error
+        discard catch writeHlodLevel(path.toString(), 128, ref scene, nodes, ref blocks, 4096, spool: ref spool) into failed
+        Swag.require(not failed.isEmpty() and not File.exists(path.toString()))
+    }
 }

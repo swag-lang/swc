@@ -53,22 +53,21 @@ impl HlodSpool
         .pending = {}
     }
 
-    mtd read(offset, length: u64)->Mesh fail
+    mtd payload(offset, length: u64, scratch: *Array!{u8})->[..] const u8 fail
     {
         if offset >= .written
         {
             let start = offset - .written
-            return try HlodCook.decode(.pending.toSlice()[start until start + length])
+            return .pending.toSlice()[start until start + length]
         }
 
-        var payload: Array!{u8}
-        payload.resize(length)
-        if not try .file.readExactAt(offset, payload.toSlice())
+        scratch.resize(length)
+        if not try .file.readExactAt(offset, scratch.toSlice())
         {
             fail Errors.InvalidFormatError{"truncated HLOD cook pack"}
         }
 
-        return try HlodCook.decode(payload.toSlice())
+        return scratch.toSlice()
     }
 }
 
@@ -221,7 +220,7 @@ impl HlodCook
         return count <= index.resourceSize(resource) / #sizeof(HlodPart) ? count : 0
     }
 
-    private func readPayload(path: string, key: Cook.Key)->Array!{u8} fail
+    func readPayload(path: string, key: Cook.Key)->Array!{u8} fail
     {
         // One pack holds exactly one block. Read it synchronously in one pass
         // and use the normal pack reader for integrity checks and decompression.
@@ -248,33 +247,43 @@ impl HlodCook
         return try decode(payload.toSlice())
     }
 
+    // Cook packs and temporary blocks have the same interleaved headers
+    // and geometry. Borrow one range at a time from the caller's payload.
+    func nextPart(bytes: [..] const u8, offset: *u64, entry: *HlodPart)->[..] const u8 fail
+    {
+        if bytes.count - deref offset < #sizeof(HlodPart)
+        {
+            fail Errors.InvalidFormatError{"incomplete cooked HLOD part"}
+        }
+
+        Memory.copy(entry, bytes.buffer + deref offset, #sizeof(HlodPart))
+        deref offset += #sizeof(HlodPart)
+        let start = deref offset
+        let size = hlodSize(entry.flags, entry.vertices, entry.indices)
+        if size > bytes.count - start or not entry.vertices or not entry.indices or
+           entry.sets > 29 or ((entry.flags >> 3) >> entry.sets) or entry.indices % 3
+        {
+            fail Errors.InvalidFormatError{"invalid cooked HLOD layout"}
+        }
+
+        deref offset += size
+        return bytes[start until start + size]
+    }
+
     func decode(bytes: [..] const u8)->Mesh fail
     {
         var mesh: Mesh
         var offset: u64
         while offset < bytes.count
         {
-            if bytes.count - offset < #sizeof(HlodPart)
-            {
-                fail Errors.InvalidFormatError{"incomplete cooked HLOD part"}
-            }
-
             var entry: HlodPart
-            Memory.copy(ref entry, bytes.buffer + offset, #sizeof(HlodPart))
-            offset += #sizeof(HlodPart)
-            let size = hlodSize(entry.flags, entry.vertices, entry.indices)
-            if size > bytes.count - offset or entry.sets > 29 or ((entry.flags >> 3) >> entry.sets) or entry.indices % 3
-            {
-                fail Errors.InvalidFormatError{"invalid cooked HLOD layout"}
-            }
-
+            let geometry = try nextPart(bytes, ref offset, ref entry)
             let file = PrimitiveFile{vertexCount: entry.vertices, indexCount: entry.indices,
                                      hlod: true, hlodFlags: entry.flags, hlodSets: entry.sets, hlodDigest: entry.digest}
-            var ranges: [1] [..] const u8 = [bytes[offset until offset + size]]
+            var ranges: [1] [..] const u8 = [geometry]
             var part = try file.decodeHlod(ranges)
             part.material = entry.material
             mesh.primitives.add(#move part)
-            offset += size
         }
 
         if mesh.primitives.isEmpty()

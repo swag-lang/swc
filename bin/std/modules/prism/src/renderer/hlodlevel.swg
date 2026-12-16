@@ -84,36 +84,45 @@ impl Scene
         let level = cells[0].level
         let width = 1_u32 << level
         let mask  = width - 1
-        var seen: HashSet!{u64}
         var groups: HashTable!{u64, u64}
         var parents: Array!{HlodCell}
         for ref cell, index in cells
         {
             let x = cast #bit (u32, cell.origin.x)
             let z = cast #bit (u32, cell.origin.z)
-            if cell.level != level or not cell.placements.count or ((x | z) & mask) or seen.contains(cell.origin.id())
+            if cell.level != level or not cell.placements.count or ((x | z) & mask)
             {
                 fail Errors.BadParameterError{"invalid or duplicate HLOD cell"}
             }
 
-            discard seen.add(cell.origin.id())
             let origin = WorldCell{cast #bit (s32, x & ~width), cast #bit (s32, z & ~width)}
             let key = origin.id()
-            if not groups.contains(key)
+            if let found = groups.tryFind(key)
             {
-                if storagePath.count
+                // Aligned siblings have only four possible origins. Check the
+                // existing children instead of indexing every leaf a second time.
+                let parent = ref parents[found.value]
+                for child in parent.children where cells[child].origin.id() == cell.origin.id()
                 {
-                    try checkHlodIndex(parents.count + 1, 1, maxIndexBytes)
+                    fail Errors.BadParameterError{"invalid or duplicate HLOD cell"}
                 }
 
-                groups.add(key, parents.count)
-                parents.add(HlodCell{origin, level + 1})
+                parent.children.add(index)
+                continue
             }
 
-            let group = unwrap groups.tryFind(key)
-            parents[group.value].children.add(index)
+            if storagePath.count
+            {
+                try checkHlodIndex(parents.count + 1, 1, maxIndexBytes)
+            }
+
+            groups.add(key, parents.count)
+            var parent = HlodCell{origin, level + 1}
+            parent.children.add(index)
+            parents.add(#move parent)
         }
 
+        groups = {}
         // Keep only a representative parent index per layout. Reconstruct its
         // local transforms on a hash hit to verify equality without retaining a
         // second copy of the entire level. Collisions can only miss a reuse.
@@ -160,24 +169,34 @@ impl Scene
         var generated = try build.finish(me, ratio, maxError, cook, cookStats, storagePath.count != 0, stagingBytes)
         if storagePath.count
         {
+            var descriptors: Array!{Mesh}
             var repair: Array!{bool}
-            if not try writeHlodLevel(storagePath, cellSize, me, parents.toSlice(), generated.toSlice(), maxIndexBytes, ref repair)
+            if not try writeHlodLevel(storagePath, cellSize, me, parents.toSlice(), generated.toSlice(),
+                                      maxIndexBytes, ref repair, ref descriptors)
             {
                 // Recheck failed blocks through the normal cooker. Keep healthy
                 // blocks deferred and use the same staging budget for rebuilds.
                 generated.clear()
                 generated = try build.finish(me, ratio, maxError, cook, cookStats, true, stagingBytes, repair.toSlice())
-                if not try writeHlodLevel(storagePath, cellSize, me, parents.toSlice(), generated.toSlice(), maxIndexBytes)
+                if not try writeHlodLevel(storagePath, cellSize, me, parents.toSlice(), generated.toSlice(),
+                                          maxIndexBytes, descriptors: ref descriptors)
                 {
                     // Continued eviction must not prevent a standalone export.
                     generated.clear()
                     generated = try build.finish(me, ratio, maxError, cook, cookStats)
-                    discard try writeHlodLevel(storagePath, cellSize, me, parents.toSlice(), generated.toSlice(), maxIndexBytes)
+                    discard try writeHlodLevel(storagePath, cellSize, me, parents.toSlice(), generated.toSlice(),
+                                               maxIndexBytes, descriptors: ref descriptors)
                 }
             }
 
-            generated.clear()
-            return try .loadHlodLevel(storagePath, cellSize, maxIndexBytes)
+            // The parents already carry scene-relative mesh indices. Attach
+            // the published ranges without reading and expanding the grid again.
+            for ref mesh in descriptors
+            {
+                .meshes.add(#move deref mesh)
+            }
+
+            return parents
         }
 
         for ref output in generated

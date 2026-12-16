@@ -4,10 +4,13 @@ Reading and inspecting Excel workbooks in XLSX format.
 
 ### app.scope.xlsx.001 — Complete XLSX grid and chart fidelity
 
-- Evidence: at 100%, a stored width of 28 with Calibri measures about 196 px in Scope and
-  228 px in Calc. At 11 pt, Liberation Sans gives about 224/221 px and DejaVu Sans about
-  280/253 px. Compare the Normal font metrics and substitutions against Excel or another OOXML
-  reference before changing the conversion.
+- Evidence: Scope converts a stored width to pixels with the integer digit advance Excel measures
+  for the Normal font (7 px for Calibri 11, 8 px for Arial 11, Verdana 10 or Segoe UI 11). Calc
+  24.2 multiplies the same stored width by the fractional digit advance of the installed face
+  instead: for a stored width of 20 it gives 148 px for Calibri 11 and Arial 10 (7.4), 163 px
+  for Arial 11 (8.1), 172 px for Verdana 10 (8.6), 187 px for DejaVu Sans 11 (9.3) and 189 px
+  for Calibri 14 (9.5), so Calc columns are 3-6% wider than Excel's pixel grid. Scope has no
+  digit table for other families and falls back to a point-size estimate.
 - Evidence: D4:D6 retain their saved amounts and separate the currency symbol from the amount,
   following the leading space fill in custom format 44. Scope’s columns remain 81 px wide while
   Calc uses about 86 px. [Microsoft course workbook](https://github.com/microsoft/Data-Science-For-Beginners/blob/d3470eec12ded1616a7c662ec3825fc7818813f1/2-Working-With-Data/06-non-relational/CocaColaCo.xlsx).
@@ -15,20 +18,21 @@ Reading and inspecting Excel workbooks in XLSX format.
   after Scope resolves Calibri to Carlito. Scope wraps before `visualization`; Calc wraps before
   `pages`. The bitmap logo and black area remain visible in both readers.
   [Microsoft Power BI workbook, obviEnce ©](https://github.com/microsoft/powerbi-desktop-samples/blob/5b70f4219e748558394ecec59ba08c8fdd05e964/powerbi-service-samples/IT%20Spend%20Analysis%20Sample-no-PV.xlsx).
-- Evidence: the Credit Card Repayment Model stores zero in I13:I14. Its accounting format 44
-  places a dollar symbol at the left and a dash with two reserved digit positions at the right.
-  Calc displays that layout, while Scope draws `0` at the right in each cell. Both viewers
-  retain the green conditional fill and format the positive amount immediately above.
-  [Credit Card Repayment Model](https://github.com/armstrong-ian/debt-repayment-optimizer/blob/d2db75ee1c1532d0a25acda9d01450615d357654/CreditCard_Repayment_Model.xlsx).
-- Next: extend accounting layout to other fill patterns and the zero section’s `?` placeholders.
-  Verify Normal-font width conversion and wrapped line metrics at saved widths and heights. Check
+- Evidence: on 80 generated format cases, Calc 24.2 and Scope agree on displayed text except
+  where Scope follows Excel: `h:mm:ss` rounds 64903.68 s up to 18:01:44 where Calc truncates to
+  18:01:43, `General` keeps 1.2345E-05 where Calc writes 0.000012345, and `0` shows -0 for -0.4
+  where Calc shows 0. Calc also pads `?.??` and `# ??/16` with spaces that Scope omits.
+- Next: extend accounting layout to fill patterns without a leading literal (`_-* ... "-"??_-`
+  currently drops its leading and trailing reserves) and to `?` placeholders beside digits, and pad
+  `# ??/16` fractions as Calc does. Add digit advances for more Normal families (Cambria,
+  Georgia, Trebuchet) or measure the substitute face. Verify wrapped line metrics at saved widths
+  and heights. Check
   more workbook locales, stacked upright cell text and remaining chart bounds, legend positions,
   overlays and value axes.
 - Done when: accounting symbols and amounts preserve their authored placement, wrapped labels fit
   at the demonstrated saved sizes, tests establish locale and width conversions, upright text and
   chart cases retain authored placement, and unsupported constructs are named without evaluating
-  formulas or sacrificing bounded sheet rendering. The saved zero cells I13:I14 display the
-  authored currency symbol and dash with the reserved spacing.
+  formulas or sacrificing bounded sheet rendering.
 - Related: app.scope.table.001, app.scope.table.003, app.scope.viewers.009
 
 ### app.scope.xlsx.002 — Extend XLSX conditional formatting coverage

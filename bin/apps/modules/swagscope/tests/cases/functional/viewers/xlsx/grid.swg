@@ -16,6 +16,33 @@ using Core, Gui, Gui.Testing, Viewers
     Swag.require(Utf8.contains(sheet.readingHtml(true), "Private adjustment") and Utf8.contains(sheet.readingHtml(true), "Internal note"))
 }
 
+// The Normal font's digit advance converts stored character widths to pixels as Excel does.
+#test
+{
+    struct Case {family: string; size: string; narrow: f32; wide: f32}
+    let cases = [
+        Case{"Calibri", "11", 70, 196},
+        Case{"Calibri", "14", 90, 252},
+        Case{"Arial", "10", 70, 196},
+        Case{"Arial", "11", 80, 224},
+        Case{"Liberation Sans", "11", 80, 224},
+        Case{"Verdana", "10", 80, 224},
+        Case{"Times New Roman", "12", 80, 224},
+        Case{"Courier New", "10", 80, 224},
+        Case{"Segoe UI", "9", 70, 196},
+        Case{"Tahoma", "8", 60, 168}]
+    for test in cases
+    {
+        let styles = Format.toString("<fonts count=\"1\"><font><sz val=\"%\"/><name val=\"%\"/></font></fonts><cellXfs count=\"11\">", test.size, test.family)
+        let cols   = "<worksheet xmlns=\"http://schemas.openxmlformats.org/spreadsheetml/2006/main\"><cols><col min=\"1\" max=\"1\" width=\"10\" customWidth=\"1\"/><col min=\"2\" max=\"2\" width=\"28\" customWidth=\"1\"/></cols><sheetData><row r=\"1\"><c r=\"A1\" t=\"inlineStr\"><is><t>x</t></is></c><c r=\"B1\" t=\"inlineStr\"><is><t>y</t></is></c></row></sheetData></worksheet>"
+        let path   = formattedWorkbookVariant("xl/styles/book.xml", "<cellXfs count=\"11\">", styles, otherPart: "xl/worksheets/one.xml", otherText: cols)
+        defer discard catch File.delete(path)
+        let workbook = expect Xlsx.Workbook.load(path)
+        let sheet    = ref workbook.sheets[0]
+        Swag.require(sheet.columns[0].width == test.narrow and sheet.columns[1].width == test.wide)
+    }
+}
+
 // Thousands of reversed merge declarations remain selectable, including an earlier vertical span.
 #test
 {

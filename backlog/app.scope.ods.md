@@ -35,7 +35,11 @@ Reading and inspecting OpenDocument spreadsheets.
 - Next: isolate locale-dependent number formats and condition-dependent styles beyond the
   translated subset, and add accounting fill and reserved-width styles. Retain a message-form
   cell's paragraph spacing at its saved row height. Extend the shared workbook view to free
-  splits, which Scope reads as an unsplit sheet; frozen splits are read. Saved zoom
+  splits, which Scope reads as an unsplit sheet; frozen splits are read. A free split needs one
+  scroll origin per pane, which the shared grid does not have (it keeps a single origin plus
+  frozen rows and columns): the `Free` sheet of `ods/frozen-panes.ods` stores modes 1 and 1,
+  split positions 300 and 200 in pixels, and separate origins for the four panes
+  (`PositionLeft` 0, `PositionRight` 2, `PositionTop` 0, `PositionBottom` 8). Saved zoom
   (`ZoomValue` with `ZoomType` 0, and the XLSX `zoomScale` of the normal view) scales column
   widths, row heights, cell fonts and drawing frames by the same factor, which the keyboard, the
   wheel and `scope.xlsx.setZoom` change; the row and column headers, cell padding, shape text,

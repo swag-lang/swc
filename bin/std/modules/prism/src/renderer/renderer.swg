@@ -4510,7 +4510,7 @@ private impl Renderer
                                (material.metallic < 1 or material.texture(.MetallicRoughness).isPresent())
         result.filtersLight = (material.alphaMode == .Blend and material.baseColor.w > 0) or
                               thinTransmission or
-                              RayScene.isThinGlass(material)
+                              RayScene.isThinGlass(material) or RayScene.isClearShell(material)
         return result
     }
 

@@ -519,6 +519,19 @@ impl RayScene
                not material.texture(.Transmission).isPresent()
     }
 
+    // Both shadow maps and probe rays can filter light through a clear shell
+    // along the incident direction. Absorbing volumes need an exit distance.
+    func isClearShell(material: Material)->bool
+    {
+        return not material.unlit and
+               material.volume.thickness > 0 and
+               material.volume.attenuationDistance == Swag.F32.Inf and
+               material.transmission == 1 and
+               material.alphaMode == .Opaque and
+               (material.metallic < 1 or material.texture(.MetallicRoughness).isPresent()) and
+               not material.texture(.Transmission).isPresent()
+    }
+
     // An update takes the staged proxies once they hold this many triangles, or once the oldest
     // waited this many frames (std.prism.024, stage 9).
     const BatchTriangles = 65536_u64
@@ -1386,14 +1399,7 @@ private impl RayScene
                 result.flags |= ThinGlassFlag
             }
 
-            // Probes approximate a clear shell along the incident ray. Absorbing volumes
-            // need an exit distance and cannot use this approximation.
-            if material.volume.thickness > 0 and
-               material.volume.attenuationDistance == Swag.F32.Inf and
-               material.transmission == 1 and
-               material.alphaMode == .Opaque and
-               (material.metallic < 1 or material.texture(.MetallicRoughness).isPresent()) and
-               not material.texture(.Transmission).isPresent()
+            if isClearShell(material)
             {
                 result.flags |= ProbeGlassFlag
             }

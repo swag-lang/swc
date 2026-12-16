@@ -115,6 +115,20 @@ using Core, Core.Math
     }
 }
 
+// The panels redirect the two hidden strips into an otherwise unlit gallery.
+#test
+{
+    for name, index in ["arcade-glow.glb", "arcade-gold.glb", "arcade-dark.glb"]
+    {
+        let scene = expect Scene.load(testFixturePath(name))
+        requireCounts(scene, 99, 8, 8, 0, 1176)
+        Swag.require(scene.cameras.count == 1 and scene.lights.count == 0)
+        Swag.require(scene.materials[5].metallic == (index == 2 ? 0 : 1))
+        Swag.require(scene.materials[5].roughness == 0.06)
+        Swag.require(scene.materials[6].emissiveStrength == 5 and scene.materials[7].emissiveStrength == 5)
+    }
+}
+
 // The same arcades stay visible at all three stops between the vestibule and the court.
 #test
 {

@@ -46,41 +46,65 @@ private func groupTranslation(transform: string)->{x: f32, y: f32, valid: bool}
     return {cast(f32, x.value * 4 / 3), cast(f32, y.value * 4 / 3), true}
 }
 
-private func placeQuarterTurn(transform: string, shape: *Pptx.SlideShape)->bool
+// Draw writes `rotate(angle) translate(x y)`: the shape turns counter-clockwise about the page origin
+// and then moves by the translation, so a shape without `x` and `y` turns about its own top-left
+// corner. The canvas turns clockwise about the box's center.
+private func placeTransform(transform: string, shape: *Pptx.SlideShape)->bool
 {
-    if transform.count > 256 or not Utf8.startsWith(transform, "rotate")
+    if transform.count > 256
     {
         return false
     }
 
-    let arguments = Latin1.trim(transform[6 to])
-    let close     = Utf8.indexOf(arguments, ')'_rune)
-    if not Utf8.startsWith(arguments, "(") or close == Swag.U64.Max
+    var rest  = Latin1.trim(transform)
+    var angle = 0.0_f64
+    if Utf8.startsWith(rest, "rotate")
     {
-        return false
+        let arguments = Latin1.trim(rest[6 to])
+        let close     = Utf8.indexOf(arguments, ')'_rune)
+        if not Utf8.startsWith(arguments, "(") or close == Swag.U64.Max
+        {
+            return false
+        }
+
+        angle = catch StrConv.toF64(Latin1.trim(arguments[1 until close])) { return false; }
+        if not Math.isFinite(angle) or Math.abs(angle) > 4 * Math.ConstF64.TwoPi
+        {
+            return false
+        }
+
+        rest = Latin1.trim(arguments[close + 1 to])
     }
 
-    let angle = catch StrConv.toF64(Latin1.trim(arguments[1 until close])) { return false; }
-    if not Math.isFinite(angle) or Math.abs(Math.abs(angle) - Math.ConstF64.Pi / 2) > 0.000001
+    var move: {x: f32, y: f32, valid: bool} = {0, 0, true}
+    if rest.count
     {
-        return false
+        move = groupTranslation(rest)
+        if not move.valid
+        {
+            return false
+        }
     }
 
-    let move = groupTranslation(Latin1.trim(arguments[close + 1 to]))
-    if not move.valid
-    {
-        return false
-    }
-
-    // Draw rotates around the authored origin. The canvas rotates around the frame's center.
-    let direction  = angle > 0 ? 1.0_f32 : -1.0_f32
+    // Authored `x` and `y` place the box before the turn, so the turn also swings that offset.
     let halfWidth  = shape.bounds.width / 2
     let halfHeight = shape.bounds.height / 2
-    shape.bounds.x = move.x + direction * halfHeight - halfWidth
-    shape.bounds.y = move.y - direction * halfWidth - halfHeight
-    shape.rotation = -90 * direction
+    let centerX    = shape.bounds.x + halfWidth
+    let centerY    = shape.bounds.y + halfHeight
+    let sine       = cast(f32, Math.sin(angle))
+    let cosine     = cast(f32, Math.cos(angle))
+    shape.bounds.x = move.x + centerX * cosine + centerY * sine - halfWidth
+    shape.bounds.y = move.y - centerX * sine + centerY * cosine - halfHeight
+    shape.rotation = cast(f32, -angle * 180 / Math.ConstF64.Pi)
+    if Math.abs(shape.rotation) < 0.0001
+    {
+        shape.rotation = 0
+    }
+
     return true
 }
+
+private func isQuarterTurn(rotation: f32)->bool => Math.abs(Math.abs(rotation) - 90) < 0.0001
 
 private func polygonClipPath(pointsText, viewBoxText: string)->String
 {
@@ -344,10 +368,9 @@ private impl Reader
         if let transform = root.attribute("draw:transform") orelse root.attribute("transform")
         {
             if not result.positioned or
-               not root.isElement("frame") or
-               root.attribute("x") != null or
-               root.attribute("y") != null or
-               not placeQuarterTurn(transform, ref result)
+               root.isElement("line") or
+               root.isElement("connector") or
+               not placeTransform(transform, ref result)
             {
                 result.positioned  = false
                 result.unsupported = true
@@ -375,21 +398,38 @@ private impl Reader
         base.color = "000000"
         let graphic = .styles.typography.lookup(drawStyle, .Graphic)
         graphic.applyRun(ref base)
+        var alignment: String = graphic.paragraph.alignment
         if presentationStyle.count
         {
             let other = .styles.paint(presentationStyle, "presentation")
             paint.overlay(ref other)
             let properties = .styles.typography.lookup(presentationStyle, .Presentation)
             properties.applyRun(ref base)
+            if properties.paragraph.alignment.count
+            {
+                alignment = properties.paragraph.alignment
+            }
         }
 
         let textStyle = .styles.typography.lookup(root.attribute("text-style-name") orelse "", .Paragraph)
         textStyle.applyRun(ref base)
+        if textStyle.paragraph.alignment.count
+        {
+            alignment = textStyle.paragraph.alignment
+        }
         result.fontSize  = base.size * 50
         result.textColor = base.color
         result.fill      = paint.fillEnabled == .Off ? String{} : paint.fill
         result.line      = paint.lineEnabled == .Off ? String{} : paint.line
         result.lineWidth = paint.lineWidth
+        if paint.fillEnabled == .On and (paint.fillGradient or paint.fillHatch)
+        {
+            result.fillGradient = paint.fillGradient ?
+                                  .styles.gradientCss(paint.gradientName.toString()) :
+                                  .styles.hatchCss(paint.hatchName.toString(), paint.hatchSolid ? paint.fill.toString() : "", .width)
+            result.unsupported = result.unsupported or result.fillGradient.isEmpty()
+        }
+
         result.inset     = {paint.inset[0], paint.inset[1], paint.inset[2], paint.inset[3]}
         result.centered  = paint.centered == .On
         result.bottomed  = paint.bottomed == .On
@@ -618,7 +658,7 @@ private impl Reader
             result.textColor = automatic
         }
 
-        let text = try readText(source, ref .styles.typography, base, .width, automaticColor: automatic, slideNumber: .slideNumber, decimalNumbering: .decimalNumbering)
+        let text = try readText(source, ref .styles.typography, base, .width, automaticColor: automatic, slideNumber: .slideNumber, decimalNumbering: .decimalNumbering, alignment: alignment.toString())
         result.html        = text.html
         result.plainText   = text.plain
         result.unsupported = result.unsupported or text.limited
@@ -863,10 +903,10 @@ private impl Reader
             }
         }
 
-        if result.rotation and not .renderQuarterTurnText(ref result, plainText)
+        // Quarter-turn text frames become a rotated image so vertical labels keep their layout.
+        if root.isElement("frame") and isQuarterTurn(result.rotation)
         {
-            result.positioned  = false
-            result.unsupported = true
+            discard .renderQuarterTurnText(ref result, plainText)
         }
 
         result.omissionOnly = result.unsupported and result.html == texts().ui_ObjectOmitted
@@ -891,6 +931,19 @@ private impl Reader
         if paint.fill.count
         {
             page.background = paint.fill
+        }
+
+        if paint.fillGradient
+        {
+            let css = .styles.gradientCss(paint.gradientName.toString())
+            if css.isEmpty()
+            {
+                page.simplified = true
+                return
+            }
+
+            page.backgroundHtml = Format.toString("<div style=\"position:absolute;left:0;top:0;width:100vw;height:100vh;background:%;pointer-events:none\"></div>", css)
+            return
         }
 
         if not paint.fillBitmap

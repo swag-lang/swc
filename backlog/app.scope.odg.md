@@ -6,15 +6,19 @@ Reading and inspecting OpenDocument Drawings.
 
 - Evidence: unbounded groups with absolute child bounds and nested translations work. The ODG
   Atlas map of France uses absolute linear contours, solid fills and strokes. Bézier curves,
-  arcs and relative commands fall outside this path subset. Bounded groups, rotated or scaled
-  shapes and curved or multi-segment connectors can fall back to simplified reading.
+  arcs and relative commands fall outside this path subset. Rectangles, ellipses, custom shapes
+  and frames carrying `draw:transform` with a rotation and a translation land where LibreOffice
+  24.2 draws them (rotation about the page origin, then the translation). Bounded groups with
+  skew, rotated lines and connectors, and curved or multi-segment connectors can fall back to
+  simplified reading. Scope also applies a `draw:transform` translation on `draw:g`, while
+  Impress 24.2 ignored it for a generated group, so an authentic file must settle the rule.
   [Published ODG Atlas map](https://github.com/gaborjager/odg-atlas/blob/89b185e49abed4d087ebf3884d12917c60bfcce5/output/regions-france.odg) · [LibreOffice Draw glue points](https://help.libreoffice.org/latest/en-US/text/simpress/guide/gluepoints.html)
   The GRASS GIS project-structure diagram keeps its four vertical labels in the fitted canvas
   and preserves their words in the copyable text view. Its open, multi-segment paths still need
   authored stroke geometry.
   [Published GRASS GIS drawing](https://github.com/OSGeo/grass/blob/918b69a1a3197b61ecf280b5d109b0466ee8f7b7/doc/help_project_structure.odg).
 - Next: retain Bézier curves, arcs and open polylines. Compare grouped ODG and FODG drawings for
-  transform order, rotation beyond quarter-turn text frames and connector endpoints. Keep paint
+  group transform order, rotated lines and connector endpoints. Keep paint
   effects and layer inspection with their respective entries.
 - Done when: nested and transformed geometry lands at its authored bounds, connectors use their
   attachment points, and unsupported transforms preserve readable labels and localized notices.
@@ -23,10 +27,11 @@ Reading and inspecting OpenDocument Drawings.
 ### app.scope.odg.002 — Preserve per-page canvas, backgrounds and vector paint
 
 - Evidence: the shared fitted panel uses a single presentation size; Draw marks a later page with
-  a different master size as simplified. Solid fills and strokes work, while bitmap backgrounds,
-  gradients, captions, advanced line styles and shadows remain limited.
+  a different master size as simplified. Solid fills, strokes, linear, axial, radial and ellipsoid
+  gradients and hatches work, while bitmap backgrounds, square and rectangular gradients,
+  hatch page backgrounds, captions, advanced line styles and shadows remain limited.
 - Next: bind each page's width/height to its master layout and add an ODG/FODG pair with mixed
-  page sizes, bitmap background, inherited gradient, dash, join and cap.
+  page sizes, bitmap background, inherited square gradient, dash, join and cap.
 - Done when: fit, thumbnails and export use the selected page's dimensions; inherited fills,
   strokes and background remain recognizable, and unsupported treatments have local labels.
 - Related: app.scope.odg.001, app.scope.odp.003

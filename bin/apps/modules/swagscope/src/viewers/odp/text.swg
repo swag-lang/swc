@@ -17,7 +17,7 @@ struct Text
     limited:       bool
 }
 
-func readText(source: string, styles: *const Odf.StyleCatalog, base: Docx.RunFormat, width: f32, readerStyle = false, automaticColor: string = "000000", slideNumber = 0_u64, decimalNumbering = true)->Text fail
+func readText(source: string, styles: *const Odf.StyleCatalog, base: Docx.RunFormat, width: f32, readerStyle = false, automaticColor: string = "000000", slideNumber = 0_u64, decimalNumbering = true, alignment: string = "")->Text fail
 {
     var result: Text
     var scan        = Package.Scanner.create(source)
@@ -101,6 +101,10 @@ func readText(source: string, styles: *const Odf.StyleCatalog, base: Docx.RunFor
                     if not properties.paragraph.alignment.isEmpty()
                     {
                         result.html += Format.toString(" style=\"text-align:%\"", properties.paragraph.alignment)
+                    }
+                    else if alignment.count
+                    {
+                        result.html += Format.toString(" style=\"text-align:%\"", alignment)
                     }
 
                     result.html += ">"

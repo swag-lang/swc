@@ -267,9 +267,18 @@ cover inherited placeholders without geometry, master bullets, theme colors with
 `tint`, `shade` and `alpha`, a gradient, rotated and flipped shapes, a dashed outline, groups with
 non-uniform scale, nesting and rotation, straight and elbow connectors, a table and autofit text.
 The content is fictional, has no external resources and is covered by this repository's licence.
+
 LibreOffice 24.2 headless PDF export is the reference for the positions and colors the tests assert.
 
 - SHA-256: `9ef77c481292325ad333f3dbc40748eb46d4415fa20c41e6c268bffb16dd4dbc`
+
+`odp/master-inheritance.odp` is a generated six-page presentation for Impress master, style and
+drawing inheritance. A deterministic Python script (`zipfile`, fixed timestamps, no thumbnail)
+writes a master page with presentation styles, centred titles, linear, axial, radial and ellipsoid
+gradients, hatches in single, double and triple form, a gradient page background, and rectangles,
+ellipses, custom shapes and frames rotated with `draw:transform`. LibreOffice 24.2 rendered the
+reference pages. SHA-256 `4950d8bb07125b17d286f7a48fd187573435bf71f73f3354d3af081d8b98bbef`. The
+content is fictional, has no external resources and is covered by this repository's licence.
 
 ## Arabic font fixtures
 

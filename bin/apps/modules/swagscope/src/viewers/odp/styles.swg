@@ -136,6 +136,11 @@ struct Paint
     showPageNumber: Docx.FormatSwitch
     fillEnabled:    Docx.FormatSwitch
     fillBitmap:     bool
+    fillGradient:   bool
+    fillHatch:      bool
+    hatchSolid:     bool
+    gradientName:   String
+    hatchName:      String
     bitmap:         BitmapFill
     lineEnabled:    Docx.FormatSwitch
     roundedJoin:    Docx.FormatSwitch
@@ -199,8 +204,25 @@ private impl Paint
 
         if other.fillEnabled != .Inherit
         {
-            .fillEnabled = other.fillEnabled
-            .fillBitmap  = other.fillBitmap
+            .fillEnabled  = other.fillEnabled
+            .fillBitmap   = other.fillBitmap
+            .fillGradient = other.fillGradient
+            .fillHatch    = other.fillHatch
+        }
+
+        if other.gradientName.count
+        {
+            .gradientName = other.gradientName
+        }
+
+        if other.hatchName.count
+        {
+            .hatchName = other.hatchName
+        }
+
+        if other.mask & 0x80000000
+        {
+            .hatchSolid = other.hatchSolid
         }
 
         .bitmap.overlay(ref other.bitmap)
@@ -393,8 +415,17 @@ private impl Paint
             }
             else if value == "solid" or (drawingPage and value == "bitmap")
             {
-                .fillEnabled = .On
-                .fillBitmap  = value == "bitmap"
+                .fillEnabled  = .On
+                .fillBitmap   = value == "bitmap"
+                .fillGradient = false
+                .fillHatch    = false
+            }
+            else if value == "gradient" or (value == "hatch" and not drawingPage)
+            {
+                .fillEnabled  = .On
+                .fillBitmap   = false
+                .fillGradient = value == "gradient"
+                .fillHatch    = value == "hatch"
             }
             else
             {
@@ -411,6 +442,22 @@ private impl Paint
         if let value = token.attribute("svg:fill-rule")
         {
             .pathRule = value
+        }
+
+        if let value = token.attribute("fill-gradient-name")
+        {
+            .gradientName = String.from(value)
+        }
+
+        if let value = token.attribute("fill-hatch-name")
+        {
+            .hatchName = String.from(value)
+        }
+
+        if let value = token.attribute("fill-hatch-solid")
+        {
+            .mask       |= 0x80000000
+            .hatchSolid = value == "true" or value == "1"
         }
 
         if let value = token.attribute("fill-color")
@@ -547,6 +594,8 @@ struct Styles
     masters:    HashTable!{String, Master}
     layers:     HashTable!{String, Layer}
     bitmaps:    HashTable!{String, String}
+    gradients:  HashTable!{String, Gradient}
+    hatches:    HashTable!{String, Hatch}
 }
 
 private func key(name, family: string)->String => Format.toString("%:%", family, name)
@@ -610,6 +659,14 @@ impl Styles
                             .bitmaps.add(String.from(name), String.from(path))
                         }
                     }
+                }
+                else if token.isElement("gradient") and (token.attribute("name") orelse "").count
+                {
+                    .gradients.add(String.from(token.attribute("name") orelse ""), Gradient.read(ref token))
+                }
+                else if token.isElement("hatch") and (token.attribute("name") orelse "").count
+                {
+                    .hatches.add(String.from(token.attribute("name") orelse ""), Hatch.read(ref token))
                 }
                 else if token.isElement("background-image")
                 {
@@ -746,6 +803,8 @@ impl Styles
 
             if .paints.count > 4096 or
                .bitmaps.count > 4096 or
+               .gradients.count > 4096 or
+               .hatches.count > 4096 or
                .masters.count > 200 or
                .layouts.count > 200
             {
@@ -808,6 +867,28 @@ impl Styles
         }
 
         return result
+    }
+
+    // The CSS for a named gradient, or an empty string when it is undefined or has no CSS form.
+    mtd const gradientCss(name: string)->String
+    {
+        if let entry = .gradients.tryFind(String.from(name))
+        {
+            return entry.value.css()
+        }
+
+        return {}
+    }
+
+    // The CSS for a named hatch over `solid` (a color or empty), or an empty string.
+    mtd const hatchCss(name, solid: string, pageWidth: f32)->String
+    {
+        if let entry = .hatches.tryFind(String.from(name))
+        {
+            return entry.value.css(solid, pageWidth)
+        }
+
+        return {}
     }
 
     mtd const layer(name: string)->Layer

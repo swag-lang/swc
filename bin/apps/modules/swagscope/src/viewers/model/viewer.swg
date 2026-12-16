@@ -729,6 +729,7 @@ impl ModelView
             case "Probe trace (hardware)": return {phase: .PreparingShaders, detail: String.from(wording.ui_PreparingHardwareProbePipeline)}
             case "Probe trace (software)": return {phase: .PreparingShaders, detail: String.from(wording.ui_PreparingSoftwareProbePipeline)}
             case "Ray tracing acceleration structures": return {phase: .PreparingShaders, detail: String.from(wording.ui_PreparingAccelerationStructures)}
+            case "Restore ray tracing acceleration structures": return {phase: .PreparingShaders, detail: String.from(wording.ui_RestoringAccelerationStructures)}
             default:
                 if name.count
                 {

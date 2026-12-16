@@ -698,3 +698,42 @@ func checkStagedHlodAttributes(indices: [..] const u32)
         Swag.require(not failed.isEmpty() and not File.exists(path.toString()))
     }
 }
+
+// The local cache can reject a write after the disk cooker has released
+// the mesh. Both single-block and staged exports must still be complete.
+#test
+{
+    var files = documentFiles()
+    let blocked = Path.combine(files.directory, "not-a-directory")
+    files.names.add("not-a-directory")
+    discard expect File.writeAllText(blocked, "occupied")
+    var leaves: [2] HlodCell
+    leaves[1].origin = {2, 0}
+    leaves[0].placements.add(StreamCellPlacement{0, Matrix4x4.createIdentity()})
+    leaves[0].placements.add(StreamCellPlacement{1, Matrix4x4.createIdentity()})
+    leaves[1].placements.add(StreamCellPlacement{1, Matrix4x4.createIdentity()})
+
+    let names: [3] string = ["single.hlod", "staged.hlod", "buffered.hlod"]
+    let references: [3] string = ["single-reference.hlod", "staged-reference.hlod", "buffered-reference.hlod"]
+    for name, index in names
+    {
+        var scene = texturedSquares(2, {})
+        let cells = leaves[0 until (index ? 2 : 1)]
+        let reference = references[index]
+        files.names.add(name)
+        files.names.add(reference)
+        let path = Path.combine(files.directory, name)
+        let other = Path.combine(files.directory, reference)
+        var stats: Cook.CacheStats
+        discard expect scene.buildHlodLevel(cells, 128, ratio: 1, storagePath: path.toString(),
+                                             cook: {directory: blocked}, cookStats: ref stats, stagingBytes: index == 2 ? 4096 : 0)
+        Swag.require(stats.misses == cells.count and not stats.published)
+        discard expect scene.buildHlodLevel(cells, 128, ratio: 1, storagePath: other.toString(), cook: {enabled: false})
+        let a = expect File.readAllBytes(path.toString())
+        let b = expect File.readAllBytes(other.toString())
+        Swag.require(a.toSlice() == b.toSlice())
+    }
+
+    let leftovers = expect Directory.enumerateFiles(files.directory, ".tmp")
+    Swag.require(leftovers.isEmpty())
+}

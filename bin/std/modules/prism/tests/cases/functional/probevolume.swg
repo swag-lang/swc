@@ -207,6 +207,31 @@ using Core, Core.Math
     Swag.require(volume.spacing[1] == 1)
 }
 
+// The exhibit fills both meter grids until the camera approaches a relief.
+#test
+{
+    var volume: ProbeVolume
+    volume.setLayout({})
+    let bounds = Bounds{min: {-5, -0.2, -5.5}, max: {5, 4.24, 5.5}}
+    let room = ProbeFocus{{0, 2, -3}, 10, 4, 7}
+    let detail = ProbeFocus{{0, 2, -3}, 3, 2, 1}
+    volume.adapt(room, false, bounds)
+    volume.follow({0, 1.45, 4.2}, bounds)
+    var wide, close: GpuProbeVolume
+    volume.fillConstants(ref wide, {}, 1)
+    Swag.require(volume.spacing[0] == 1 and volume.spacing[1] == 1.5)
+    for 5
+    {
+        volume.adapt(detail, false, bounds)
+        Swag.require(volume.spacing[1] == 1.5)
+    }
+
+    volume.adapt(detail, false, bounds)
+    volume.fillConstants(ref close, {}, 7)
+    Swag.require(volume.spacing[0] == 0.5 and volume.spacing[1] == 1)
+    Swag.require(close.cascades[14] != wide.cascades[14] and close.cascades[22] == wide.cascades[22])
+}
+
 // A narrow view down a deep hall must cover the far wall even with a small field of view.
 // The outer grid changes scale after a sustained move and invalidates only its own tiles.
 #test

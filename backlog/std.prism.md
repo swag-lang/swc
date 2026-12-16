@@ -5166,8 +5166,8 @@ Entries after std.prism.008 describe the modern engine that the first slice must
 
 ### std.prism.079 — Preserve small emitter shadows on the floor of the sculpture hall
 
-- Next: separate local visibility at the receiver from the probe estimate. Check
-  whether fewer power samples keep the aisle even and the cold start stable.
+- Next: reduce variance near the hidden strips with direct mesh lighting on.
+  Check receivers outside the opaque pass, including transparent surfaces.
 - Evidence: `render-benchmark/reports/hall/report.html` compares four panels at
   constant exposed flux. Combining power-weighted triangle samples with uniform
   probe rays lowered mean RGB error against Cycles from 7.31 to 6.02 at 96 cm,
@@ -5179,5 +5179,33 @@ Entries after std.prism.008 describe the modern engine that the first slice must
 - Controls: the three skylight errors held at 7.23, 6.43 and 4.26. The hidden
   cove rose from 14.84 to 15.11, silver arcade from 11.97 to 12.48 and gold
   from 10.40 to 10.62. Ribbons improved from 14.63 to 14.27.
+- Sampling: two runs on the 6 cm fixture took 1.50 and 1.48 ms for probe
+  tracing. With 16 stratified samples this fell to 1.38 ms but the green
+  deviation rose from 3.36 to 3.77. Kept the 32 draws.
+- Direct mesh lighting: `render-benchmark/reports/hall-direct/report.html`
+  uses the optional ReSTIR pass in both columns. Its direct contribution
+  was also present in the probes. Sampling the first bounce at the probe hit
+  lowered the hall errors from 12.91 to 3.36 at 6 cm, 13.49 to 3.41 at 24 cm
+  and 13.91 to 3.29 at 96 cm. Silver arcade and ribbons improved to 9.38
+  and 12.22. The cove rose from 11.34 to 13.46 with isolated bright patches.
+  The mode remains opt-in at 17.7–19.8 ms GPU for the hall versus about 7 ms
+  with probes alone. Probe-only shadows are still soft.
 - Done when: keep the even aisle under 6 cm lights while recovering the sharp
   shadow below each base without losing the softer penumbra at 96 cm.
+
+### std.prism.080 — Recover soft light on the foreground pedestals under spot lights
+
+- Next: compare indirect light at the front and back faces of the plinths.
+  Check the second bounce off the ceiling before adjusting the visibility bias.
+- Evidence: `render-benchmark/reports/exhibit/report.html` compares three
+  cone and incidence angles at 26 cd. The two meter grids in a compact room
+  could place probes on the same lattice. Using a 1.5 m middle pitch while
+  the first stays at 1 m recovered the ceiling bounce. Mean RGB error against
+  Cycles fell from 18.76 to 12.93 for wide spots, 3.34 to 2.92 for narrow
+  spots and 12.57 to 7.41 at grazing incidence. The foreground stays dark.
+- Controls: the three inclined skylight reflectors improved by 1.15 to 1.19
+  and the closed light well from 0.43 to 0.23. The colonnade rose from 2.94
+  to 3.14 and the three workshop lamps from 4.59, 14.04 and 5.04 to 4.65,
+  14.48 and 5.35. The middle pitch returns to 1 m after a sustained close-up.
+- Done when: preserve the colored ceiling while recovering the front of the
+  exhibits and avoid brightening the closed light well.

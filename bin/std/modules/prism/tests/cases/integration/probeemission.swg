@@ -131,39 +131,50 @@ using Core, Core.Math
     world.extract(ref scene)
     let target = expect gpu.createTarget({width: 128, height: 96})
     defer gpu.destroyTarget(target)
-    var renderer = expect Renderer.create(gpu)
-    with ref renderer.settings
+    for directMesh in [false, true]
     {
-        .globalIllumination.enabled = true
-        .environmentIntensity       = 0
-        .headlight                  = 0
-        .solarSky.enabled           = false
-        .screenSpace.enabled        = false
-        .toneMapper                 = .Clamp
-        .samples                    = 1
-    }
-
-    expect renderer.upload(ref scene)
-    for 48
-    {
-        expect renderer.render(ref world, camera, target, {})
-    }
-
-    let image = expect gpu.readTarget(target)
-    var sum, squares: f32
-    for y in 72_u32 until 90_u32
-    {
-        for x in 52_u32 until 76_u32
+        var renderer = expect Renderer.create(gpu)
+        with ref renderer.settings
         {
-            let green = cast(f32, image.pixelColor(x, y).g)
-            sum += green
-            squares += green * green
+            .emissiveLights             = directMesh
+            .globalIllumination.enabled = true
+            .environmentIntensity       = 0
+            .headlight                  = 0
+            .solarSky.enabled           = false
+            .screenSpace.enabled        = false
+            .toneMapper                 = .Clamp
+            .samples                    = 1
+        }
+
+        expect renderer.upload(ref scene)
+        for 48
+        {
+            expect renderer.render(ref world, camera, target, {})
+        }
+
+        let image = expect gpu.readTarget(target)
+        var sum, squares: f32
+        for y in 72_u32 until 90_u32
+        {
+            for x in 52_u32 until 76_u32
+            {
+                let green = cast(f32, image.pixelColor(x, y).g)
+                sum += green
+                squares += green * green
+            }
+        }
+
+        let mean = sum / (18 * 24)
+        let variance = squares / (18 * 24) - mean * mean
+        Console.printf("six centimeter panels: direct %, green %, variance %\n", directMesh, mean, variance)
+        if directMesh
+        {
+            Swag.require(mean > 50 and mean < 100, "direct mesh light and its bounce should each reach the aisle once")
+        }
+        else
+        {
+            Swag.require(mean > 40 and mean < 90, "small emitters lost energy or were counted twice")
+            Swag.require(variance < 120, "isolated bright patches remain on the floor")
         }
     }
-
-    let mean = sum / (18 * 24)
-    let variance = squares / (18 * 24) - mean * mean
-    Console.printf("six centimeter panels: green %, variance %\n", mean, variance)
-    Swag.require(mean > 40 and mean < 90, "small emitters lost energy or were counted twice")
-    Swag.require(variance < 120, "isolated bright patches remain on the floor")
 }

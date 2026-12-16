@@ -33,6 +33,26 @@ impl HlodSpool
     {
         let start = .pending.count
         try HlodCook.encode(ref output.mesh, ref .pending)
+        try .finishStore(output, start)
+    }
+
+    mtd storePayload(output: *HlodOutput, payload: *Array!{u8}) fail
+    {
+        let start = .pending.count
+        if start
+        {
+            .pending.add(payload.toSlice())
+        }
+        else
+        {
+            .pending = #move deref payload
+        }
+
+        try .finishStore(output, start)
+    }
+
+    private mtd finishStore(output: *HlodOutput, start: u64) fail
+    {
         output.spoolOffset = .written + start
         output.spoolLength = .pending.count - start
 
@@ -232,10 +252,15 @@ impl HlodCook
             fail Errors.InvalidFormatError{"truncated HLOD cook pack"}
         }
 
-        let index = try Streaming.Pack.Index.parse(pack.toSlice())
+        return try unpack(path, key, pack.toSlice())
+    }
+
+    private func unpack(path: string, key: Cook.Key, pack: [..] const u8)->Array!{u8} fail
+    {
+        let index = try Streaming.Pack.Index.parse(pack)
         try checkIndex(ref index, key)
         var files: Streaming.MemorySource
-        files.add(path, pack.toSlice())
+        files.add(path, pack)
         var source: Streaming.Pack.Source
         source.open(index, path, ref files)
         return try source.readResource(Resource)
@@ -298,29 +323,42 @@ impl HlodCook
     // disabled or failed and this export has a temporary stream available.
     mtd finishBlock(output: *HlodOutput) fail
     {
+        let count = output.mesh.primitives.count
+        output.cached = true
         if .onDemand
         {
             let cache = unwrap .cache
-            try publish(cache, output)
+            var pack = try publish(cache, output, consume: true)
             let path = cache.localPath(cooker(), output.key)
             if path.count and File.exists(path.toString())
             {
                 output.cachePath = path
             }
-        }
-
-        output.cached = true
-        if not output.cachePath.count
-        {
-            if not .spool
+            else
             {
-                return
-            }
+                // A local write can fail or be evicted immediately. Recover
+                // the exact bytes sent to the cache without recooking.
+                var bytes = try unpack(Resource, output.key, pack.toSlice())
+                pack = {}
+                if not .spool
+                {
+                    output.mesh = try decode(bytes.toSlice())
+                    return
+                }
 
+                try .spool.storePayload(output, ref bytes)
+            }
+        }
+        else if .spool
+        {
             try .spool.store(output)
         }
+        else
+        {
+            return
+        }
 
-        output.partCount = output.mesh.primitives.count
+        output.partCount = count
         output.mesh = {}
         output.others = {}
     }
@@ -338,22 +376,30 @@ impl HlodCook
         }
     }
 
-    private func addBlock(writer: *Streaming.Pack.Writer, mesh: *const Mesh) fail
+    private func addBlock(writer: *Streaming.Pack.Writer, mesh: *Mesh, consume: bool) fail
     {
         var payload: Array!{u8}
-        try encode(mesh, ref payload)
-        var parts: [1] [..] const u8 = [payload.toSlice()]
         let count = mesh.primitives.count
+        try encode(mesh, ref payload)
+        // Disk exports only need the encoded bytes from this point on.
+        // Release vertex buffers before the pack writer copies its input.
+        if consume
+        {
+            deref mesh = {}
+        }
+
+        var parts: [1] [..] const u8 = [payload.toSlice()]
         let descriptor = Swag.makeSlice(cast([*] const u8, ref count), #sizeof(u64))
         writer.add(cast(u32, CookedSection.Hlod), Resource, parts, descriptor)
     }
 
-    func publish(cache: *Cook.Cache, output: *const HlodOutput) fail
+    func publish(cache: *Cook.Cache, output: *HlodOutput, consume: bool = false)->Array!{u8} fail
     {
         var writer = Streaming.Pack.Writer.create(cooker().producer(), output.key.value64())
         // The writer owns its copy. Drop the staging buffer before compression.
-        try addBlock(ref writer, ref output.mesh)
-        let pack = writer.finish()
+        try addBlock(ref writer, ref output.mesh, consume)
+        var pack = writer.finish()
         cache.publish(cooker(), output.key, pack.toSlice())
+        return #move pack
     }
 }

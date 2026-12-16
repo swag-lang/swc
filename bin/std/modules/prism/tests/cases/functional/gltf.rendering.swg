@@ -195,6 +195,19 @@ using Core, Core.Math
     }
 }
 
+// The inclined panels see only the diffuse ceiling lit by the uplights.
+#test
+{
+    for name, index in ["uplink-silver.glb", "uplink-gold.glb", "uplink-dark.glb"]
+    {
+        let scene = expect Scene.load(testFixturePath(name))
+        requireCounts(scene, 109, 8, 8, 0, 1176)
+        Swag.require(scene.cameras.count == 1 and scene.lights.count == 10)
+        Swag.require(scene.materials[5].metallic == (index == 2 ? 0 : 1))
+        Swag.require(scene.materials[5].roughness == 0.06)
+    }
+}
+
 // The panels redirect the two hidden strips into an otherwise unlit gallery.
 #test
 {

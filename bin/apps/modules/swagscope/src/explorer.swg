@@ -336,7 +336,7 @@ impl Explorer
     // under the listing is one quiet line, the row the reading line of a viewer cell is.
     const HeaderHeight = 36.0
     const ControlSize  = 26.0
-    const ControlGap   = 2.0      // Air between two controls of the header line.
+    const ControlGap   = 4.0      // Air between two controls of the header line: `action_Gap`, the one gap of the chart.
     const FieldHeight  = 28.0
     const FootHeight   = ViewerReadingLine.Height
     const HeaderGap    = 8.0      // Air between two groups of the header line.

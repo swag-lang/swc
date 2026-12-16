@@ -1568,12 +1568,13 @@ impl ViewerWindow
             .searchResults.arrangeProjection(.searchBar.surfaceRect().bottom())
         }
 
-        var right = compact ? innerWidth : innerWidth - height - SearchGroupSpacing
+        let iconGap = metrics.action_Gap
+        var right   = compact ? innerWidth : innerWidth - height - iconGap
         .searchCloseButton.setPosition({x: innerWidth - height, y: 0, width: height, height: height}, computeLayout: false)
         if .searchOptionsButton.isLocallyVisible()
         {
             let options = themeActionButtonSize(metrics)
-            right -= options + SearchGroupSpacing
+            right -= options + (compact ? SearchGroupSpacing : iconGap)
             .searchOptionsButton.setPosition({right, rowY, options, height}, computeLayout: false)
         }
 
@@ -1581,16 +1582,16 @@ impl ViewerWindow
         {
             let count = Math.max(SearchCountWidth,
                                  Painter.measureString(.searchCountLabel.text(), unwrap .searchCountLabel.font().regular).width + SearchGroupSpacing)
-            let cancelWidth = .searchCancelButton.isLocallyVisible() ? height + SearchGroupSpacing : 0
-            let navigation  = count + 2 * height + cancelWidth
+            let cancelWidth = .searchCancelButton.isLocallyVisible() ? height + iconGap : 0
+            let navigation  = count + 2 * height + iconGap + cancelWidth
             right -= navigation + SearchGroupSpacing
             .searchNavigation.setPosition({right, rowY, navigation, height}, computeLayout: false)
             .searchCountLabel.setPosition({0, 0, count, height}, computeLayout: false)
             .searchPrevious.setPosition({x: count, y: 0, width: height, height: height}, computeLayout: false)
-            .searchNext.setPosition({x: count + height, y: 0, width: height, height: height}, computeLayout: false)
+            .searchNext.setPosition({x: count + height + iconGap, y: 0, width: height, height: height}, computeLayout: false)
             if .searchCancelButton.isLocallyVisible()
             {
-                .searchCancelButton.setPosition({x: count + 2 * height + SearchGroupSpacing,
+                .searchCancelButton.setPosition({x: count + 2 * height + 2 * iconGap,
                                                  y: 0,
                                                  width: height,
                                                  height: height},

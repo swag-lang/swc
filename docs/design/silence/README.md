@@ -205,7 +205,7 @@ duplicating screenshots.
 - **One gap between icons.** Wherever icon actions stand in a row — the top strip, the line of
   readings at the foot of a document, a viewer's floating bar of commands — two neighboring cells
   are `action_Gap` (4) apart, never more and never less, and a row ends flush against the edge it
-  belongs to. The line of readings keeps 32 cells with 16 glyphs, the same for every viewer, the
+  belongs to. The Explorer's header line and the search bar follow it too. The line of readings keeps 32 cells with 16 glyphs, the same for every viewer, the
   zoom included: it parts from the cell before it by the same gap, and two rows that meet on the
   line are parted by it as well, not by the 16 that parts two groups of words. A viewer does not
   choose any of these: the host spaces the cells of every row it hosts each time the row is laid

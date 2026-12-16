@@ -205,4 +205,5 @@ func checkIconRows(file: string)
     defer host.shutdown()
     let metrics = host.theme.metrics
     Swag.require(metrics.action_Gap == metrics.wnd_CaptionActionGap)
+    Swag.require(Explorer.ControlGap == metrics.action_Gap)
 }

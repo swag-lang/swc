@@ -189,10 +189,12 @@ impl Scene
                 if not try writeHlodLevel(storagePath, cellSize, me, parents.toSlice(), ref generated,
                                           maxIndexBytes, descriptors: ref descriptors, spool: ref spool)
                 {
-                    // Continued eviction must not prevent a standalone export.
-                    generated = try build.finish(me, ratio, maxError, cook, cookStats)
+                    // Snapshot each hit and rebuilt block before another eviction.
+                    spool.reset()
+                    spool.standalone = true
+                    generated = try build.finish(me, ratio, maxError, cook, cookStats, true, stagingBytes, spool: ref spool)
                     discard try writeHlodLevel(storagePath, cellSize, me, parents.toSlice(), ref generated,
-                                               maxIndexBytes, descriptors: ref descriptors)
+                                               maxIndexBytes, descriptors: ref descriptors, spool: ref spool)
                 }
             }
 

@@ -1,6 +1,6 @@
 using Core, Core.Math, Assets
 
-// A single temporary stream for finished blocks without a local cook pack.
+// A single temporary stream for finished blocks that cannot rely on a local pack.
 // The regional index fixes the final offsets only after all counts are known.
 #[Swag.NoCopy]
 struct HlodSpool
@@ -10,6 +10,7 @@ struct HlodSpool
     written:     u64
     limit:       u64
     pending:     Array!{u8}
+    standalone:  bool  // The last retry must survive further cache eviction.
 }
 
 impl HlodSpool
@@ -152,9 +153,10 @@ impl HlodCook
 
     // Follow the same order as geometry emission. A change to one source
     // invalidates only the groups containing it.
-    func restore(cache: *Cook.Cache, scene: *const Scene, batches: [..] const HlodBatch,
+    mtd restore(scene: *const Scene, batches: [..] const HlodBatch,
                  outputs: [..] HlodOutput, ratio, maxError: f32, disk: bool, repair: [..] const bool) fail
     {
+        let cache = unwrap .cache
         cache.register(cooker())
         var base = Cook.KeyBuilder.create(cooker())
         let build = buildIdentity()
@@ -192,7 +194,7 @@ impl HlodCook
             // The regional index precedes geometry. Count the parts without
             // expanding every block. Older packs have no descriptor and use
             // the regular restore path, as do blocks that failed verification.
-            if disk and (not repair.count or not repair[index])
+            if disk and not (.spool and .spool.standalone) and (not repair.count or not repair[index])
             {
                 let count = catch countParts(found.path.toString(), output.key) orelse 0_u64
                 if count
@@ -204,13 +206,28 @@ impl HlodCook
                 }
             }
 
-            var mesh = catch read(found.path.toString(), output.key)
+            if .spool
             {
-                cache.remove(cooker(), output.key)
-                continue
+                // Validate before staging so damaged hits become ordinary
+                // misses. Temporary file errors must propagate to the caller.
+                var bytes: Array!{u8}
+                output.partCount = catch readChecked(found.path.toString(), output.key, ref bytes)
+                {
+                    cache.remove(cooker(), output.key)
+                    continue
+                }
+
+                try .spool.storePayload(output, ref bytes)
+            }
+            else
+            {
+                output.mesh = catch read(found.path.toString(), output.key)
+                {
+                    cache.remove(cooker(), output.key)
+                    continue
+                }
             }
 
-            output.mesh = #move mesh
             output.cached = true
         }
     }
@@ -295,6 +312,43 @@ impl HlodCook
         return bytes[start until start + size]
     }
 
+    func checkedPart(payload: [..] const u8, cursor: *u64, entry: *HlodPart)->[..] const u8 fail
+    {
+        let geometry = try nextPart(payload, cursor, entry)
+        if Hash.xxHash64(geometry) != entry.digest
+        {
+            fail Errors.InvalidFormatError{"invalid HLOD primitive payload"}
+        }
+
+        let start = geometry.count - cast(u64, entry.indices) * #sizeof(u32)
+        let indices = Swag.makeSlice(cast([*] const u32, geometry.buffer + start), entry.indices)
+        for index in indices where index >= entry.vertices
+        {
+            fail Errors.InvalidFormatError{"HLOD index exceeds its vertex range"}
+        }
+
+        return geometry
+    }
+
+    private func readChecked(path: string, key: Cook.Key, bytes: *Array!{u8})->u64 fail
+    {
+        deref bytes = try readPayload(path, key)
+        if not bytes.count
+        {
+            fail Errors.InvalidFormatError{"empty HLOD cook pack"}
+        }
+
+        var cursor, count: u64
+        while cursor < bytes.count
+        {
+            var entry: HlodPart
+            discard try checkedPart(bytes.toSlice(), ref cursor, ref entry)
+            count += 1
+        }
+
+        return count
+    }
+
     func decode(bytes: [..] const u8)->Mesh fail
     {
         var mesh: Mesh
@@ -319,13 +373,17 @@ impl HlodCook
         return mesh
     }
 
-    // Prefer the normal cache. Only stage a block when publication is
-    // disabled or failed and this export has a temporary stream available.
+    // Publish normally even on the final retry. Only defer the read when
+    // the regional export can still recover from another eviction.
     mtd finishBlock(output: *HlodOutput) fail
     {
         let count = output.mesh.primitives.count
         output.cached = true
-        if .onDemand
+        if .onDemand and .spool and .spool.standalone
+        {
+            discard try publish(unwrap .cache, output, consume: true, snapshot: .spool)
+        }
+        else if .onDemand
         {
             let cache = unwrap .cache
             var pack = try publish(cache, output, consume: true)
@@ -336,8 +394,7 @@ impl HlodCook
             }
             else
             {
-                // A local write can fail or be evicted immediately. Recover
-                // the exact bytes sent to the cache without recooking.
+                // Keep the exact bytes sent to the cache without recooking.
                 var bytes = try unpack(Resource, output.key, pack.toSlice())
                 pack = {}
                 if not .spool
@@ -376,28 +433,33 @@ impl HlodCook
         }
     }
 
-    private func addBlock(writer: *Streaming.Pack.Writer, mesh: *Mesh, consume: bool) fail
+    private func addBlock(writer: *Streaming.Pack.Writer, output: *HlodOutput, consume: bool, snapshot: maybe *HlodSpool) fail
     {
         var payload: Array!{u8}
-        let count = mesh.primitives.count
-        try encode(mesh, ref payload)
+        let count = output.mesh.primitives.count
+        try encode(ref output.mesh, ref payload)
         // Disk exports only need the encoded bytes from this point on.
         // Release vertex buffers before the pack writer copies its input.
         if consume
         {
-            deref mesh = {}
+            output.mesh = {}
         }
 
         var parts: [1] [..] const u8 = [payload.toSlice()]
         let descriptor = Swag.makeSlice(cast([*] const u8, ref count), #sizeof(u64))
         writer.add(cast(u32, CookedSection.Hlod), Resource, parts, descriptor)
+        if snapshot
+        {
+            try snapshot.storePayload(output, ref payload)
+        }
     }
 
-    func publish(cache: *Cook.Cache, output: *HlodOutput, consume: bool = false)->Array!{u8} fail
+    func publish(cache: *Cook.Cache, output: *HlodOutput, consume: bool = false,
+                 snapshot: maybe *HlodSpool = null)->Array!{u8} fail
     {
         var writer = Streaming.Pack.Writer.create(cooker().producer(), output.key.value64())
         // The writer owns its copy. Drop the staging buffer before compression.
-        try addBlock(ref writer, ref output.mesh, consume)
+        try addBlock(ref writer, output, consume, snapshot)
         var pack = writer.finish()
         cache.publish(cooker(), output.key, pack.toSlice())
         return #move pack

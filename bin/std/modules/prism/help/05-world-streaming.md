@@ -231,15 +231,17 @@ whichever is smaller. Zero writes each block immediately.
 Allow space for the last block added to the buffer and for one temporary file
 beside the destination. That file can grow to the size of the uncompressed
 blocks without local packs. Prism reads them in regional order and removes
-the temporary file on success or failure. When reading older packs without
-a primitive count, allow memory for the restored meshes until the regional
-file starts writing.
+the temporary file on success or failure. Multi-mesh exports also stage
+older packs without a primitive count as each mesh is restored.
 
 If a block disappears or fails verification during export, Prism checks the
 remaining packs and discards the partial file. It retries through the cook
 cache, keeping healthy blocks on disk and rebuilding missing geometry with
 the same staging target. If another deferred read fails during this retry,
-Prism makes one final attempt with all meshes in memory.
+Prism makes one final attempt using the same staging target. It still reads
+and publishes through the cook cache but stages every completed block, so
+the regional writer no longer needs the packs to remain in the cache.
+Allow temporary disk space for the entire uncompressed level in this case.
 
 Each distinct mesh is stored once, with one contiguous range per primitive.
 The file contains the grid nodes, child indices, bounds and static geometry.

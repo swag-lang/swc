@@ -781,3 +781,80 @@ func checkStagedHlodAttributes(indices: [..] const u32)
     let leftovers = expect Directory.enumerateFiles(files.directory, ".tmp")
     Swag.require(leftovers.isEmpty())
 }
+
+// A second eviction forces an independent final pass. Keep using the cook
+// cache, but remove every pack before writing the region to prove that both
+// hits and rebuilt blocks were staged.
+#test
+{
+    var files = documentFiles()
+    let path = Path.combine(files.directory, "evicted.hlod")
+    files.names.add("evicted.hlod")
+    let cache = cookDirectory()
+    defer catch Directory.delete(cache, true)
+    let options = CookOptions{directory: cache}
+    var stats: Cook.CacheStats
+    var scene = texturedSquares(1, {})
+    var build: HlodBuild
+    var parents: [3] HlodCell
+    for ref parent, index in parents
+    {
+        let transform = Matrix4x4.createTranslation({cast(f32, index * 4), 0, 0})
+        let placements: [1] StreamCellPlacement = [{0, transform}]
+        expect build.addGroup(scene.meshes.count, placements)
+        parent.origin.x = cast(s32, index * 2)
+        parent.level = 1
+        parent.children.add(index)
+        parent.placements.add(StreamCellPlacement{cast(u32, index + 1), Matrix4x4.createIdentity()})
+    }
+
+    scope
+    {
+        var spool = HlodSpool{destination: path.toString(), limit: 400}
+        var repair: Array!{bool}
+        for pass in 2
+        {
+            spool.reset()
+            var planned = expect build.finish(ref scene, 1, Swag.F32.Max, options, ref stats,
+                                              true, 400, repair.toSlice(), ref spool)
+            expect File.delete(planned[pass].cachePath.toString())
+            repair.clear()
+            Swag.require(not expect writeHlodLevel(path.toString(), 128, ref scene, parents, ref planned,
+                                                   4096, ref repair, spool: ref spool))
+            Swag.require(repair.count == 3 and repair[pass] and not File.exists(path.toString()))
+        }
+
+        // Of the two remaining hits, one has a readable index but bad data.
+        let packs = expect Directory.enumerateFiles(cache, ".swagpack")
+        Swag.require(packs.count == 2)
+        let damaged = packs[0].fullName
+        let table = expect Streaming.Pack.Index.load(damaged)
+        var bytes = expect File.readAllBytes(damaged)
+        bytes[table.chunk(0).fileOffset] ^= 1
+        discard expect File.writeAllBytes(damaged, bytes.toSlice())
+
+        spool.reset()
+        spool.standalone = true
+        var blocks = expect build.finish(ref scene, 1, Swag.F32.Max, options, ref stats, true, 400, spool: ref spool)
+        Swag.require(stats.localHits == 2 and stats.misses == 1 and stats.published == 2 and stats.damaged == 1)
+        Swag.require(spool.written > 0 and spool.pending.count > 0)
+        for ref block in blocks
+        {
+            Swag.require(block.mesh.primitives.isEmpty() and not block.cachePath.count)
+            Swag.require(block.partCount == 1 and block.spoolLength > 0)
+        }
+
+        expect Directory.delete(cache, true)
+        Swag.require(expect writeHlodLevel(path.toString(), 128, ref scene, parents, ref blocks, 4096, spool: ref spool))
+    }
+
+    let leftovers = expect Directory.enumerateFiles(files.directory, ".tmp")
+    Swag.require(leftovers.isEmpty())
+    let loaded = expect scene.loadHlodLevel(path.toString(), 128)
+    Swag.require(loaded.count == 3)
+    for ref block, index in loaded
+    {
+        let proxy = expect scene.buildHlod(block.placements.toSlice(), ratio: 1, cook: {enabled: false})
+        Swag.require(proxy.primitives[0].positions[0].x == cast(f32, index * 4) - 1)
+    }
+}

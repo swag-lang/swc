@@ -516,10 +516,10 @@ private func chartLabelPlace(value: string)->u8
 {
     switch value
     {
-    case "ctr":    return 'c'
-    case "inEnd":  return 'i'
-    case "inBase": return 'b'
-    case "outEnd": return 'o'
+    case "ctr":    return 'c'_u8
+    case "inEnd":  return 'i'_u8
+    case "inBase": return 'b'_u8
+    case "outEnd": return 'o'_u8
     default:       return 0
     }
 }
@@ -916,9 +916,9 @@ impl WorksheetChart
                         result.line   = true
                         result.line3D = token.isElement("line3DChart")
                     }
-                    else if not token.empty and result.columns and token.isElement("lineChart")
+                    else if not token.empty and (result.columns or (result.line and not result.line3D)) and token.isElement("lineChart")
                     {
-                        // A line group over a column group keeps its own series and may use the secondary axis.
+                        // A line group over a column group, or beside another line group, keeps its own series and may use the secondary axis.
                         line      = true
                         comboLine = true
                     }
@@ -1709,10 +1709,11 @@ impl WorksheetChart
         }
     }
 
-    // Data labels show the stored value; a percent-stacked chart still labels values, not shares.
+    // Data labels show the stored value; a percent-stacked chart still labels values, not shares,
+    // and its axis format is the percentage scale of the axis, not the format of the values.
     private mtd const dataLabel(value: f64)->String
     {
-        if .stack == .Percent and .axisFormat.code.isEmpty()
+        if .stack == .Percent
         {
             return generalNumber(value)
         }

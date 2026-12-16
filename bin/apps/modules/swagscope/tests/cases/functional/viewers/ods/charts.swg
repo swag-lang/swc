@@ -137,3 +137,38 @@ using Core, Gui, Gui.Testing, Viewers
     Swag.require(Math.abs(start.width - 518.4) < 0.01 and Math.abs(start.height - 297.6) < 0.01)
     Swag.require(bounds.x > start.right() and Math.abs(bounds.y - start.y) < 0.01 + 4.8)
 }
+
+// Calc's combined column and line groups, secondary axis, stacked and horizontal bars follow the xlsx projection.
+#test
+{
+    let workbook = expect Ods.load(scopeTestFixturePath("ods/chart-combos.ods"))
+    let pictures = ref workbook.sheets[0].pictures
+    Swag.require(pictures.count == 3)
+
+    let shared = ref pictures[0].chart
+    Swag.require(shared.columns and not shared.line and not shared.secondaryAxis and shared.legendPosition == 'b')
+    Swag.require(shared.series.count == 2 and shared.series[0].name == "Sales" and not shared.series[0].asLine)
+    Swag.require(shared.series[1].name == "Profit" and shared.series[1].asLine and shared.series[1].values[2] == -50)
+
+    // The Margin line belongs to the secondary value axis, which has its own title and percent format.
+    let stacked = ref pictures[1].chart
+    Swag.require(stacked.columns and stacked.stack == .Values and stacked.secondaryAxis)
+    Swag.require(stacked.series.count == 3 and not stacked.series[1].secondary)
+    Swag.require(stacked.series[2].name == "Margin" and stacked.series[2].asLine and stacked.series[2].secondary)
+    Swag.require(stacked.secondaryTitle == "Margin" and stacked.secondaryFormat.format("0.25").text == "25%")
+    Swag.require(stacked.axisFormat.code.count and stacked.valueTitle.isEmpty())
+
+    let share = ref pictures[2].chart
+    Swag.require(share.horizontal and not share.columns and share.stack == .Percent and share.legendPosition == 't')
+    Swag.require(share.series.count == 2 and share.series[0].labels and share.series[1].labels)
+}
+
+// An axis number style and the saved data labels reach the chart, so the budget columns read as $3,750.
+#test
+{
+    let workbook = expect Ods.load(scopeTestFixturePath("ods/monthly-budget.ods"))
+    let chart    = ref workbook.sheets[0].pictures[0].chart
+    Swag.require(chart.columns and chart.series.count == 1 and chart.series[0].labels)
+    Swag.require(chart.valueLabel(3750).toString() == "$3,750")
+    Swag.require(chart.series[0].labelPlace == 'o'_u8)
+}

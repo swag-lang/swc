@@ -31,9 +31,9 @@ using Core, Core.Math, Gui, Pixel
 #[Swag.TestTag("integration.renderer.vulkan")]
 #test
 {
-    let folder = Path.combine(Testing.tempFilePath("scope-model-gallery-", ""), "khronos")
-    expect Directory.create(folder, recurse: true)
-    defer discard catch Directory.delete(unwrap Path.directoryName(folder), recurse: true)
+    let folder = Testing.tempFilePath("scope-model-gallery-", "")
+    expect Directory.create(folder)
+    defer discard catch Directory.delete(folder, recurse: true)
 
     expect File.writeAllText(Path.combine(folder, "00-broken.gltf"), "{")
     expect File.writeAllText(Path.combine(folder, "zz-triangle.obj"), "v -1 -1 0\nv 1 -1 0\nv 0 1 0\nf 1 2 3\n")
@@ -50,7 +50,7 @@ using Core, Core.Math, Gui, Pixel
     explorer.setMode(.Names)
     completeExplorer(ref host, explorer)
     const ModelCount = 1
-    Swag.require(explorer.entries.count == ModelCount + 2)
+    Swag.require(explorer.entries.count == ModelCount + 1)
     for ref entry in explorer.entries
     {
         let key = expect ThumbnailCache.key(entry.path, settings: ThumbnailSettings.cacheIdentity("", entry.path))

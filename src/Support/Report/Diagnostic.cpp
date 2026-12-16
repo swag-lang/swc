@@ -272,7 +272,19 @@ void Diagnostic::addDidYouMeanNote(const std::optional<Utf8>& suggestion)
 
 void Diagnostic::addReplaceEdit(const std::string_view expected, const Utf8& text)
 {
-    if (elements_.empty() || text.empty() || expected.empty())
+    if (!text.empty())
+        addEdit(expected, text, false);
+}
+
+// Removes the exact span and the blanks after it, so the neighbours do not end up spaced twice.
+void Diagnostic::addRemoveEdit(const std::string_view expected)
+{
+    addEdit(expected, Utf8{}, true);
+}
+
+void Diagnostic::addEdit(const std::string_view expected, const Utf8& text, const bool swallowBlanks)
+{
+    if (elements_.empty() || expected.empty())
         return;
 
     const DiagnosticElement& primary = *elements_.front();
@@ -298,7 +310,14 @@ void Diagnostic::addReplaceEdit(const std::string_view expected, const Utf8& tex
     if (source.substr(span.offset, span.len) != expected)
         return;
 
-    edits_.push_back({.srcView = &srcView, .offset = span.offset, .len = span.len, .text = text});
+    uint32_t len = span.len;
+    if (swallowBlanks)
+    {
+        while (static_cast<size_t>(span.offset) + len < source.size() && (source[span.offset + len] == ' ' || source[span.offset + len] == '\t'))
+            len++;
+    }
+
+    edits_.push_back({.srcView = &srcView, .offset = span.offset, .len = len, .text = text});
 }
 
 void Diagnostic::addArgument(std::string_view name, std::string_view arg)

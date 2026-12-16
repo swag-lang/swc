@@ -1121,7 +1121,8 @@ impl ViewerWorkspace
         document.closeInformation()
         document.closeFile()
         document.stopTimer(ref document.startupTimer)
-        document.hide()
+        // The primary window becomes the home again and still owns its activities.
+        document.hide(keepActivities: document == .primary)
         .retiring.add(document)
         if not .retireTimer
         {
@@ -1291,7 +1292,15 @@ impl ViewerWorkspace
             .primary.continueStartup()
         }
 
-        .primary.show(primaryShown)
+        if primaryShown
+        {
+            .primary.show()
+        }
+        else
+        {
+            .primary.hide(keepActivities: true)
+        }
+
         if .vacancy
         {
             .vacancy.setPosition(.gridPaneRect(unwrap scene, .vacantCell))

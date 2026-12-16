@@ -1129,6 +1129,8 @@ SWC_FILESYSTEM_TEST_BEGIN(Compiler_ParserOffersExactTokenReplacements)
         {"andand.swg", "#global private\nfunc f(a: bool, b: bool)->bool => a && b\n", "&&", "and"},
         {"oror.swg", "#global private\nfunc f(a: bool, b: bool)->bool => a || b\n", "||", "or"},
         {"mtd.swg", "#global private\ninterface I { func foo(self) }\n", "func", "mtd"},
+        {"var.swg", "#global private\nstruct S { var x: s32 }\n", "var ", ""},
+        {"dup.swg", "#global private\npublic public func f() {}\n", "public ", ""},
     };
 
     for (const Case& test : cases)
@@ -1140,7 +1142,7 @@ SWC_FILESYSTEM_TEST_BEGIN(Compiler_ParserOffersExactTokenReplacements)
         uint32_t                    exitCode = 0;
         const Os::ProcessRunOptions options{.capturedOutput = &output, .forwardOutput = false};
         const auto                  result = Os::runProcess(exitCode, Os::getExeFullName(), args, directory.path(), &options);
-        const size_t                begin    = test.source.find(test.token);
+        const size_t                begin    = test.source.rfind(test.token);
         const Utf8                  expected = std::format(": edit: replace bytes {}-{} of source ", begin, begin + test.token.size());
         if (result != Os::ProcessRunResult::Ok || !output.contains(expected) || !output.contains(std::format("with '{}'", test.replacement)))
         {

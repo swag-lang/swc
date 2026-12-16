@@ -60,7 +60,8 @@ AstNodeRef Parser::parseAggregateAccessModifier()
     }
     else if (tokReadOnly.isValid() && aggregateReadOnlyRef_.isValid())
     {
-        const Diagnostic diag = reportError(DiagnosticId::parser_err_duplicated_modifier, tokReadOnly);
+        Diagnostic diag = reportError(DiagnosticId::parser_err_duplicated_modifier, tokReadOnly);
+        diag.addRemoveEdit(ast_->srcView().tokenString(tokReadOnly));
         diag.last().addSpan(ast_->srcView().tokenCodeRange(*ctx_, aggregateReadOnlyRef_), DiagnosticId::parser_note_other_def, DiagnosticSeverity::Note);
         diag.report(*ctx_);
     }
@@ -80,7 +81,9 @@ AstNodeRef Parser::parseAggregateAccessModifier()
                 const bool         repeatsReadOnly = is(TokenId::KwdReadOnly) && tokReadOnly.isValid();
                 const DiagnosticId diagId          = id() == modifierId || repeatsReadOnly ? DiagnosticId::parser_err_duplicated_modifier : DiagnosticId::parser_err_duplicate_modifier;
 
-                const Diagnostic diag = reportError(diagId, ref());
+                Diagnostic diag = reportError(diagId, ref());
+                if (diagId == DiagnosticId::parser_err_duplicated_modifier)
+                    diag.addRemoveEdit(ast_->srcView().tokenString(ref()));
                 diag.last().addSpan(ast_->srcView().tokenCodeRange(*ctx_, tokModifier), DiagnosticId::parser_note_other_def, DiagnosticSeverity::Note);
                 diag.report(*ctx_);
             }

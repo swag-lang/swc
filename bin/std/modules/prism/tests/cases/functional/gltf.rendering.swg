@@ -208,6 +208,18 @@ using Core, Core.Math
     }
 }
 
+// Four luminous boxes have a single sheet between the panel and the room.
+#test
+{
+    for name, index in ["shade-warm.glb", "shade-cool.glb", "shade-black.glb"]
+    {
+        let scene = expect Scene.load(testFixturePath(name))
+        requireCounts(scene, 114, 8, 8, 0, 1316)
+        Swag.require(scene.cameras.count == 1 and scene.lights.count == 0)
+        Swag.require(scene.materials[7].diffuseTransmission.factor == (index == 2 ? 0.0 : 0.86))
+    }
+}
+
 // Two recessed strips illuminate the coves above the reflectors.
 #test
 {

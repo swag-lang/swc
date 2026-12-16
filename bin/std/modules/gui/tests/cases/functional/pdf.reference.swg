@@ -1,0 +1,145 @@
+using Core, Pixel, Pdf
+
+// The expected colors are what poppler's `pdftoppm -r 72` paints at the same pixels, within the
+// small differences of antialiasing and gradient rounding.
+private func requireColor(image: *const Image, x, y: s32, r, g, b: u8, tolerance = 6_s32)
+{
+    let pixel = image.pixelColor(x, y)
+    let off   = Math.max(Math.abs(cast(s32, pixel.r) - cast(s32, r)), Math.abs(cast(s32, pixel.g) - cast(s32, g)), Math.abs(cast(s32, pixel.b) - cast(s32, b)))
+    Swag.require(off <= tolerance, Format.toString("pixel (%, %) is (%, %, %), expected (%, %, %)", x, y, pixel.r, pixel.g, pixel.b, r, g, b).toString())
+}
+
+private func renderFixture(name: string)->Image fail
+{
+    let path   = guiTestFixturePath(name)
+    var reader = try Reader.open(path.toString())
+    return try reader.renderPage(0)
+}
+
+// A saved copy paints what the original paints.
+private func requireSavedCopy(name: string, image: *const Image) fail
+{
+    let path     = guiTestFixturePath(name)
+    let bytes    = try File.readAllBytes(path.toString())
+    let document = #move try Document.decode(bytes.toSlice())
+    let written  = try document.encode()
+    let saved    = #move try Document.decode(written.toSlice())
+    let again    = try saved.editPage(0).render()
+    Swag.require(image.width == again.width and image.height == again.height)
+    var far = 0
+    for y in image.height
+    {
+        for x in image.width
+        {
+            let a = image.pixelColor(cast(s32, x), cast(s32, y))
+            let b = again.pixelColor(cast(s32, x), cast(s32, y))
+            let off = Math.max(Math.abs(cast(s32, a.r) - cast(s32, b.r)), Math.abs(cast(s32, a.g) - cast(s32, b.g)), Math.abs(cast(s32, a.b) - cast(s32, b.b)))
+            if off > 8
+            {
+                far += 1
+            }
+        }
+    }
+
+    Swag.require(far <= 40, Format.toString("% pixels differ after saving", far).toString())
+}
+
+// Shading patterns selected by `scn` paint their shading through the filled path, and a stitching
+// function joins its pieces, in `sh` as well as in a pattern.
+#test
+{
+    const Name = "synthetic-shading-patterns.pdf"
+    let image = expect renderFixture(Name)
+
+    // Axial pattern in a rectangle, then a pattern moved by its matrix into a triangle.
+    requireColor(image, 12, 50, 249, 0, 6)
+    requireColor(image, 50, 50, 128, 0, 128)
+    requireColor(image, 88, 50, 6, 0, 249)
+    requireColor(image, 145, 30, 191, 191, 64)
+    requireColor(image, 145, 80, 32, 32, 223)
+    requireColor(image, 5, 50, 255, 255, 255)
+    requireColor(image, 95, 50, 255, 255, 255)
+
+    // The stitched `sh` strip: red to blue to yellow, then a reversed piece to green.
+    requireColor(image, 20, 100, 208, 0, 47)
+    requireColor(image, 60, 100, 19, 0, 236)
+    requireColor(image, 100, 100, 127, 127, 128)
+    requireColor(image, 150, 100, 66, 161, 0)
+    requireColor(image, 185, 100, 231, 243, 0)
+
+    // The curved path filled with the stitched pattern, and the radial one over its square.
+    requireColor(image, 30, 180, 161, 0, 94)
+    requireColor(image, 100, 180, 255, 255, 255)
+    requireColor(image, 190, 190, 255, 255, 255)
+    requireColor(image, 150, 170, 127, 127, 128, 10)
+    expect requireSavedCopy(Name, image)
+}
+
+// Tiling cells of several fills, strokes, a turned matrix and a non-rectangular fill path.
+#test
+{
+    const Name = "synthetic-tiling-patterns.pdf"
+    let image = expect renderFixture(Name)
+
+    // The four-color cell: PDF y runs up, so the cell's lower row is the lower pair of colors.
+    requireColor(image, 15, 15, 0, 153, 0, 0)
+    requireColor(image, 25, 15, 255, 0, 0, 0)
+    requireColor(image, 15, 25, 0, 0, 255, 0)
+    requireColor(image, 25, 25, 255, 204, 0, 0)
+
+    // The stroked cell inherits the tint chosen with `scn` and leaves the rest of its cell.
+    requireColor(image, 126, 74, 26, 128, 26, 0)
+
+    // The diamond cell fills the triangle only.
+    requireColor(image, 155, 170, 229, 128, 0, 3)
+    requireColor(image, 115, 20, 255, 255, 255, 0)
+    expect requireSavedCopy(Name, image)
+}
+
+// Mode 7 text in a standard font that is not embedded still clips what follows to its letters.
+#test
+{
+    const Name = "synthetic-text-clip.pdf"
+    let image = expect renderFixture(Name)
+
+    // The gradient shows inside the letter C and not in its counter or anywhere outside the word.
+    requireColor(image, 15, 51, 232, 0, 25, 40)
+    requireColor(image, 20, 51, 255, 255, 255, 0)
+    requireColor(image, 150, 51, 255, 255, 255, 0)
+    requireColor(image, 100, 160, 255, 255, 255, 0)
+
+    // Second word: only the strips over the letters are painted, in the color each strip has.
+    requireColor(image, 21, 115, 0, 0, 0, 0)
+    requireColor(image, 21, 129, 0, 153, 0, 40)
+    requireColor(image, 150, 115, 255, 255, 255, 0)
+    requireColor(image, 150, 129, 255, 255, 255, 0)
+
+    // The text after the clip, in the same font, is drawn unclipped.
+    requireColor(image, 14, 176, 0, 0, 0, 0)
+    expect requireSavedCopy(Name, image)
+}
+
+// Images that are masked, keyed, stencils or turned are replicated once they grow fourfold, and
+// the replicated blocks sit on the device pixels the reference rasterizer chooses.
+#test
+{
+    const Name = "synthetic-image-sampling.pdf"
+    let image = expect renderFixture(Name)
+
+    // Soft-masked and color-keyed images, with their transparent texels showing the ground.
+    requireColor(image, 30, 12, 120, 200, 160, 1)
+    requireColor(image, 45, 30, 180, 150, 160, 1)
+    requireColor(image, 20, 48, 60, 50, 160, 1)
+    requireColor(image, 100, 30, 180, 150, 160, 1)
+    requireColor(image, 95, 48, 120, 50, 40, 1)
+    requireColor(image, 80, 12, 230, 230, 230, 2)
+
+    // The stencil: blue blocks where the mask paints, the ground between them.
+    requireColor(image, 146, 12, 229, 229, 229, 2)
+    requireColor(image, 155, 12, 0, 77, 204, 2)
+
+    // The plain upscaled image beside the smaller smooth cases.
+    requireColor(image, 12, 80, 60, 200, 40, 1)
+    requireColor(image, 40, 100, 180, 100, 40, 1)
+    expect requireSavedCopy(Name, image)
+}

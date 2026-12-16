@@ -91,6 +91,7 @@ private struct ImageResource
     allocator:          maybe Swag.IAllocator
     references:         s32 = 1
     pointMagnification: bool
+    stencil:            bool
     image:              Image
     encoded:            EncodedImageStream
 }
@@ -109,7 +110,7 @@ impl ImageReference
         return create(#move image, #move encoded)
     }
 
-    func create(image: #move Image, encoded: #move EncodedImageStream, pointMagnification = false)->ImageReference
+    func create(image: #move Image, encoded: #move EncodedImageStream, pointMagnification = false, stencil = false)->ImageReference
     {
         let allocator = Swag.getContext().allocator
         let resource  = Memory.new!{ImageResource}(allocator)
@@ -117,6 +118,7 @@ impl ImageReference
         resource.image     = #move image
         resource.encoded   = #move encoded
         resource.pointMagnification = pointMagnification
+        resource.stencil            = stencil
         var result: #returntype
         result.resource = resource
         return result
@@ -147,6 +149,9 @@ impl ImageReference
 
     mtd const permitsPointMagnification()->bool => .resource and .resource.pointMagnification
 
+    // Tells whether the image is a stencil mask, whose coverage is replicated whenever it grows.
+    mtd const isStencil()->bool => .resource and .resource.stencil
+
     // Applying a page-specific mask edits a private image.
     mtd edit()->*Image
     {
@@ -159,6 +164,7 @@ impl ImageReference
 
         .resource.encoded = {}
         .resource.pointMagnification = false
+        .resource.stencil            = false
         return ref .resource.image
     }
 }

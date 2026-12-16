@@ -99,7 +99,8 @@ struct TableCellShape
 
 struct TableRowShape
 {
-    cells: Array!{TableCellShape}
+    cells:     Array!{TableCellShape}
+    topMargin: s32     // The largest top margin in twips that a cell of the row declares itself.
 }
 
 // How many rows a table holds and how its cells sit in them. The last row, the last column and the corners
@@ -169,6 +170,7 @@ func scanTableShapes(source: string)->Array!{TableShape}
 {
     var result: Array!{TableShape}
     var open:   Array!{u64}
+    var inCellMargins = false
     var scan  = Package.Scanner.create(source)
     var token: Package.Token
     while scan.next(ref token)
@@ -201,6 +203,24 @@ func scanTableShapes(source: string)->Array!{TableShape}
                 }
 
                 cells.add({column: column, span: 1})
+            }
+        }
+        else if token.kind == .Start and open.count and token.isElement("tcMar")
+        {
+            inCellMargins = not token.empty
+        }
+        else if token.kind == .End and token.isElement("tcMar")
+        {
+            inCellMargins = false
+        }
+        else if token.kind == .Start and open.count and inCellMargins and token.isElement("top")
+        {
+            // Writer gives every cell of a row the largest top margin that one of its cells declares.
+            let rows = ref result[open.back()].rows
+            let size = catch StrConv.toS32(token.attribute("w") orelse "") orelse 0
+            if rows.count and (token.attribute("type") orelse "dxa") == "dxa" and size > 0 and size <= 43200
+            {
+                rows[rows.count - 1].topMargin = Math.max(rows[rows.count - 1].topMargin, size)
             }
         }
         else if token.kind == .Start and open.count and (token.isElement("gridSpan") or token.isElement("vMerge"))

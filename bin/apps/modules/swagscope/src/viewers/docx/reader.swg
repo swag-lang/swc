@@ -924,6 +924,8 @@ private impl Reader
             var lastRow     = false
             var lastCell    = false
             var merged      = false
+            var rowTop      = 0_s32
+            var rowColumns  = 0_u64
             if table.ordinal < .tableShapes.count
             {
                 let shape = ref .tableShapes[table.ordinal]
@@ -931,7 +933,12 @@ private impl Reader
                 if table.rowIndex and table.rowIndex <= rows
                 {
                     let row = ref shape.rows[table.rowIndex - 1]
-                    cells = row.cells.count
+                    cells  = row.cells.count
+                    rowTop = row.topMargin
+                    for shape in row.cells
+                    {
+                        rowColumns += shape.span
+                    }
                     if .cellIndex < cells
                     {
                         deferRight  = row.cells[.cellIndex].deferRight
@@ -970,14 +977,16 @@ private impl Reader
                                     table.resolved.cellPadding(ref .cellPaint.paint, 1),
                                     table.resolved.cellPadding(ref .cellPaint.paint, 2),
                                     table.resolved.cellPadding(ref .cellPaint.paint, 3)]
+            // Every cell of a row takes the largest top margin that one of its cells declares, as in Writer.
+            let top  = Math.max(padding[0], cast(f32, rowTop) / 15)
             let padX = cast(f64, padding[1] + padding[3])
-            let padY = cast(f64, padding[0] + padding[2])
+            let padY = cast(f64, top + padding[2])
             let numbers: Globalization.NumberFormatInfo
-            if padding[0] != 0 or padding[1] != 7.2_f32 or padding[2] != 0 or padding[3] != 7.2_f32
+            if top != 0 or padding[1] != 7.2_f32 or padding[2] != 0 or padding[3] != 7.2_f32
             {
                 // The document's stylesheet carries Writer's default; only another padding is written on the cell.
                 .cellStyle += Format.toString("padding:%px %px %px %px;",
-                                              numbers.format(cast(f64, padding[0]), 2),
+                                              numbers.format(cast(f64, top), 2),
                                               numbers.format(cast(f64, padding[3]), 2),
                                               numbers.format(cast(f64, padding[2]), 2),
                                               numbers.format(cast(f64, padding[1]), 2))
@@ -991,8 +1000,10 @@ private impl Reader
                 cellPx = cast(f64, .cellWidthTwips) / 15
                 if .cellWidthPct
                 {
-                    // A percentage is a share of the table's width, which is only known once the table has a width in pixels.
-                    cellPx = table.widthPx * cast(f64, .cellWidthPct) / 5000
+                    // Writer ignores the percentages of a table without a grid and shares its width equally between
+                    // the columns of the row. A table without a width of its own takes the width of the text.
+                    let basis = table.widthPx > 0 ? table.widthPx : (table.widthSet ? 0.0 : .textWidthPx())
+                    cellPx = rowColumns ? basis * cast(f64, .cellColumnSpan) / cast(f64, rowColumns) : 0.0
                     if not cellPx
                     {
                         .document.stylesSimplified = true
@@ -1053,6 +1064,20 @@ private impl Reader
         {
             .tableRowColumns[.tableDepth - 1] += .cellColumnSpan
         }
+    }
+
+    // The width of the text area of the first section in pixels, which is known before the body is read.
+    // Zero tells that it is not: the section is a later one, whose page is only read where it ends.
+    mtd const textWidthPx()->f64
+    {
+        if .sectionIndex != 0 or .sectionLayout.width <= 0
+        {
+            return 0
+        }
+
+        let left  = .sectionLayout.marginMask & 8 ? .sectionLayout.marginLeft : 1440
+        let right = .sectionLayout.marginMask & 2 ? .sectionLayout.marginRight : 1440
+        return cast(f64, Math.max(.sectionLayout.width - left - right, 0)) / 15
     }
 
     mtd flushSection() => .flushSectionWithFootnotes(.pageFootnoteIds.count - .pageFootnoteCursor)
@@ -3078,6 +3103,12 @@ private impl Reader
                 }
                 else if kind == "pct" and width > 0 and width <= 50000
                 {
+                    // A table of the first section in the body is a share of its text width.
+                    if .tableDepth == 1
+                    {
+                        table.widthPx = .textWidthPx() * cast(f64, width) / 5000
+                    }
+
                     var percent = numbers.format(cast(f64, width) / 50, 2)
                     percent         += "%"
                     table.widthCss  += Format.toString("width:%;", percent)

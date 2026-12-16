@@ -1203,6 +1203,23 @@ separator ends on it; the first tab of a hanging indent stops at the indent (96 
 explicit stop lies further.
 SHA-256 `06b6ad4480129f2b8c1adc4cf9fbb1eab296ed7f98f7b8a3d1e97ad3c6afa248`.
 
+## docx/table-margins.docx
+
+`docx/table-margins.docx` is a repository-authored WordprocessingML package written for Swag Scope tests
+and covered by this repository's licence; its text is original. A deterministic Python 3 `zipfile`
+script emitted it with the members, timestamp, page and default styles of `docx/tab-stops.docx`. The
+body holds a caption and eleven captioned tables with single 1 pt borders and `w:tblGrid` columns of
+3000 twips: autofit tables without a width, with `w:tblInd` 0 and 360, a fixed layout, a `w:tblCellMar`
+left of 300 twips and right of 100, a first cell with a `w:tcMar` left of 250, a `w:tblW` of 6000 dxa,
+a fixed 6000-twip table with `w:tblInd` 0 and a 100 percent `w:tblW`; a three-cell row whose cells have a
+`w:tcMar` top of 0, 300 and 100 twips above a row without margins; and a first cell with a `w:tcMar`
+top of 300 twips and bottom of 200. LibreOffice 24.2 rendered the same input as the reference: the first
+text of every table starts 8 px from the text margin (24 px beyond a `w:tblInd` of 360, 20.8 px with a
+300-twip margin), the three cells of the margin row start at the same height, 20 px below where a
+row without margins starts, the next row keeps the normal height, and the last table is the only one
+that moves 8 px left of the text margin.
+SHA-256 `ba5a21e22ff1db612d9a8d07bec81261d76730e9bdcf95ff713fb9840f527e05`.
+
 ## docx/bidi-table.docx
 
 `docx/bidi-table.docx` is a repository-authored WordprocessingML package written for Swag Scope tests

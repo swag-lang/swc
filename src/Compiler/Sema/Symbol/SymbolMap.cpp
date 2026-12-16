@@ -597,13 +597,13 @@ Symbol* SymbolMap::addSingleSymbolOrError(Sema& sema, Symbol* symbol)
 
     if (insertedSym != symbol)
     {
-        symbol->setIgnored(ctx);
+        SemaError::ignoreFailedSymbol(sema, *symbol);
         SemaError::raiseAlreadyDefined(sema, symbol, insertedSym);
     }
     else if (symbol->nextHomonym())
     {
         Symbol* duplicateSymbol = symbol->nextHomonym();
-        duplicateSymbol->setIgnored(ctx);
+        SemaError::ignoreFailedSymbol(sema, *duplicateSymbol);
         SemaError::raiseAlreadyDefined(sema, duplicateSymbol, symbol);
     }
 

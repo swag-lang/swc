@@ -93,6 +93,11 @@ namespace SemaError
     Result raiseDerefOperandType(Sema& sema, AstNodeRef atNodeRef, AstNodeRef nodeValueRef, TypeRef targetTypeRef);
 
     Result raiseAlreadyDefined(Sema& sema, const Symbol* symbol, const Symbol* otherSymbol);
+
+    // Ignores a symbol whose failure is about to be reported. Jobs waiting on it fail as soon as
+    // it is ignored, before the diagnostic has finished building: publish that an error exists first,
+    // or such a job is taken for one that failed without a diagnostic.
+    void ignoreFailedSymbol(Sema& sema, Symbol& symbol);
     Result raiseGhosting(Sema& sema, const Symbol* symbol, const Symbol* otherSymbol);
     Result raiseAmbiguousSymbol(Sema& sema, AstNodeRef atNodeRef, std::span<const Symbol*> symbols);
 

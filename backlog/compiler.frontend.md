@@ -92,12 +92,16 @@ This file owns lexer, parser, semantic analysis, type resolution, and diagnostic
 ### compiler.frontend.007 — Suppress dependent errors while keeping independent diagnostics
 
 - Evidence: [the semantic wait checker](../src/Compiler/Sema/Helpers/SemaCycle.cpp)
-  suppresses stalled dependency reports once an error is known. Pending identifier lookups
-  still report individually. Ordinary failed aliases, initializers and function signatures
-  already leave independent errors visible.
-- Next: reduce a cascading error from generic, imported or generated declarations to a
-  fixture alongside an independent error. Suppress the dependent lookup only when it can
-  be linked to the failed declaration or publication.
+  suppresses stalled dependency reports once an error is known. Failed constants, aliases,
+  field types, return types, impl blocks, enums, generic bodies, `#static if` conditions and
+  `#ast` text with its own error leave each a single report beside an independent error
+  (`errors/sema/cascade_independent_errors.swg`). Two shapes still hide an independent unknown
+  name that follows them: a failed `using` and a failed `#ast #run`, since either could have
+  supplied the name. A module that fails to compile stops its importers from being analyzed.
+- Next: find a cascade from a generic, imported or generated declaration that reports a second
+  error. Probe an imported generic instance of a failed declaration and a generated
+  declaration whose text is valid but names a failed one. Only then decide whether a failed
+  `using` or `#ast #run` may keep hiding every later unknown name in its scope.
 - Done when: the primary and independent diagnostics remain visible, with no secondary
   report caused by the failed declaration in that fixture.
 - Related: compiler.query.001, compiler.query.003.
@@ -105,20 +109,19 @@ This file owns lexer, parser, semantic analysis, type resolution, and diagnostic
 ### compiler.frontend.015 — A native suite run once ended on a Sema error without a diagnostic
 
 - Evidence: a Linux Release `swc` running `tools/linux-tests.py native --build-cfg devmode
-  --execution native` stopped once in semantic analysis with
+  --execution native` stopped three times in semantic analysis with
   `cmd_err_job_failed_silently` ("job 'Sema' returned an error without a diagnostic"), after
-  1227 files and no test. Four complete reruns of the stage and twelve direct reruns of its
-  command (`--num-cores 0`, 4 vCPU) passed, with that compiler and its predecessor.
-  A second Linux Release `swc` hit it the same way after 1239 files; two complete reruns of
-  the stage passed.
-  A third Release run of the native stage hit it once; twenty direct reruns of the same
-  command passed. The report now carries the node where the Sema job stopped.
-  Twelve direct reruns with the Linux DevMode compiler and DevMode program configuration each
-  passed all 4385 tests in isolated output and work directories.
-- Next: keep the failing DevMode or Release run and reduce the error from the node reported by
-  the stopped Sema job.
-- Done when: the silent error is reduced to a cause and a reproducer, and fixed; or the job
-  reports its origin and a long loop shows no failure.
+  more than 1200 files and no test; every direct rerun, with the DevMode compiler too, passed.
+  A job fails silently when a symbol it waits on is ignored (`shouldAbortWait`) and no error
+  is recorded yet. `SemaError::ignoreFailedSymbol` now records the error before it ignores
+  the duplicate in `addSingleSymbolOrError` and in the overload duplicate check, as
+  `ignoreCurrentFunctionOnError` already did. No run reproduced the report, so this window is
+  the suspected cause, not a proven one. The report carries the node where the Sema job stopped.
+- Next: when the report reappears, read its node. Look for another place that ignores a symbol
+  (`setIgnored`) before the diagnostic that explains it is reported, or that returns
+  `Result::Error` on an ignored dependency with no error recorded.
+- Done when: the silent error is reduced to a cause and a reproducer, and fixed; or a long loop of
+  the native stage shows no failure.
 
 ### compiler.frontend.017 — Attach precise source replacements to actionable diagnostics
 

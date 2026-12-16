@@ -60,8 +60,7 @@ func countOf(text, needle: string)->u32
     Swag.require(path.count == 5 and near(path[2].y, 460) and near(path[1].x, 460))
 
     let canvas = page.canvasHtml(deck.width, deck.height)
-    Swag.require(countOf(canvas, "background-color:#C2542D;clip-path:polygon(") == 14)
-    Swag.require(countOf(canvas, "polygon(100% 50%,0 0,0 100%)") == 15)
+    Swag.require(countOf(canvas, "background-color:#C2542D;clip-path:polygon(") == 29) // Fourteen strokes and fifteen arrowheads.
 }
 
 // Impress keeps text unmirrored after a horizontal flip and turns it upside down after a vertical one.

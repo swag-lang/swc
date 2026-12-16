@@ -53,7 +53,7 @@ struct TracedMaterial
     opacityTexture:   u32
     opacitySampler:   u32
     ior:              f32         // Index of refraction of the dielectric.
-    transmission:     Vector4     // Diffuse transmission color and factor.
+    transmission:     Vector4     // Diffuse tint and factor, or the shell attenuation color and thickness over attenuation distance.
     transmissionMaps: [4] u32     // Factor texture and sampler, then color texture and sampler.
     mappings:         [7] TextureMapping
     volumeAbsorption: Vector4     // Attenuation color and distance in world units, zero distance for none.
@@ -524,13 +524,15 @@ impl RayScene
                not material.texture(.Transmission).isPresent()
     }
 
-    // Both shadow maps and probe rays can filter light through a clear shell
-    // along the incident direction. Absorbing volumes need an exit distance.
+    // Both shadow maps and probe rays filter along the incident direction.
+    // Smooth absorbing shells use the authored thickness in mesh units.
     func isClearShell(material: Material)->bool
     {
         return not material.unlit and
                material.volume.thickness > 0 and
-               material.volume.attenuationDistance == Swag.F32.Inf and
+               (material.volume.attenuationDistance == Swag.F32.Inf or
+                (material.volume.attenuationDistance > 0 and material.roughness == 0 and material.dispersion == 0 and
+                 not material.texture(.Thickness).isPresent())) and
                material.transmission == 1 and
                material.alphaMode == .Opaque and
                (material.metallic < 1 or material.texture(.MetallicRoughness).isPresent()) and
@@ -1408,6 +1410,11 @@ private impl RayScene
             if isClearShell(material)
             {
                 result.flags |= ProbeGlassFlag
+                if material.volume.attenuationDistance < Swag.F32.Inf
+                {
+                    let tint = material.volume.attenuationColor
+                    result.transmission = {tint.x, tint.y, tint.z, material.volume.thickness / material.volume.attenuationDistance}
+                }
             }
 
             if material.volume.thickness > 0 and

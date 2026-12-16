@@ -273,6 +273,7 @@ void main()
     float f0 = (ior - 1.0) / (ior + 1.0);
     float fresnel = ior != 1.0 ? fresnelSchlick(f0 * f0, 1.0, cosine) * clamp(matDielectric.y, 0.0, 1.0) : 0.0;
     float transmission = 1.0 - fresnel;
+    vec3 tint = clamp(evaluateBaseColor(s).rgb, 0.0, 1.0);
     if (matVolume.x > 0.0)
     {
         // The nearest face represents both interfaces of a clear shell, as in probe traces.
@@ -280,8 +281,15 @@ void main()
         if (MATERIAL_RECORD.maps[SlotMetallicRoughness].x != 0u)
             metallic *= materialTexture(metallicRoughnessMap, materialTexCoord(s, SlotMetallicRoughness)).b;
         transmission *= (1.0 - fresnel) * (1.0 - clamp(metallic, 0.0, 1.0));
+        if (matVolume.y > 0.0 && lightLength2 > 0.0)
+        {
+            vec3 light = toLight * inversesqrt(lightLength2);
+            vec3 normal = faceforward(normalize(s.normal), -light, s.normal);
+            vec3 path = volumeTransmissionRay(normal, light, matVolume.x, max(ior, 1.0));
+            tint = applyVolumeAttenuation(tint, length(path), matAttenuationColor.rgb, matVolume.y);
+        }
     }
-    vec3 absorption = 1.0 - clamp(evaluateBaseColor(s).rgb, 0.0, 1.0) * transmission;
+    vec3 absorption = 1.0 - tint * transmission;
     if (all(equal(absorption, vec3(0.0))))
         discard;
 #else

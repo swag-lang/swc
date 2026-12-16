@@ -5154,6 +5154,15 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   control was byte-identical. For this closed, unit-IOR filter Cycles uses a straight
   transparent shader with a square root per face. The raster map still retains only
   the nearest filtering surface and approximates the angle at the exit by the entry.
+- Absorbing glass: `render-benchmark/reports/dyes/report.html` compares the
+  same roof at 8 and 24 cm. Using the mesh-space ray length to scale Beer-Lambert
+  absorption in the shadow filter and probes lowered mean RGB error from
+  27.57 to 3.34 for amber, 23.25 to 3.24 for blue and 26.50 to 2.91 for
+  thick amber. The Cycles reference uses transparent boundaries at unit IOR
+  and volume absorption from the authored attenuation distance and color.
+  The estimate assumes constant thickness and parallel faces. Check curved
+  exits and overlapping panes separately. The unglazed slat controls are in
+  `render-benchmark/reports/sunroom/report.html`.
 - Done when: preserve the order-independent floor tint for two raster filters
   without brightening surfaces behind opaque walls or tinting receivers in front.
 

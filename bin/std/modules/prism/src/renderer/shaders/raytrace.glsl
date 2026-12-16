@@ -990,7 +990,19 @@ vec3 traceThinSheetTransmission(TraceHit sheet, vec3 direction)
 #ifdef PROBE_TRACES
     // Account for both interfaces of the shell and the dielectric fraction at this texel.
     if ((traceMaterialFlags(glass.material) & TraceProbeGlass) != 0u)
+    {
         transmission *= (1.0 - fresnel) * (1.0 - glass.metallic);
+        vec4 filterData = traceMaterial(glass.material * TraceMaterialStride + 6u);
+        if (filterData.w > 0.0)
+        {
+            // Convert the refracted unit ray to mesh units, as in volumeTransmissionRay.
+            vec3 normal = faceforward(glass.normal, direction, glass.normal);
+            vec3 path = refract(direction, normal, 1.0 / max(ior, 1.0));
+            uint base = sheet.instance * 7u + 3u;
+            vec3 local = traceTransformDirection(traceInstance(base), traceInstance(base + 1u), traceInstance(base + 2u), path);
+            glass.baseColor *= pow(filterData.rgb, vec3(filterData.w / max(length(local), 1e-8)));
+        }
+    }
 #endif
     return clamp(glass.baseColor, 0.0, 1.0) * transmission;
 }

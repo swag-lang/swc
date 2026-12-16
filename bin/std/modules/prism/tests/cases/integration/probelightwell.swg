@@ -115,3 +115,57 @@ using Core, Core.Math
         Swag.require(floor[2].r > sample.r + 10, "both clear panes must filter the sky")
     }
 }
+
+// The direct beam and the bounce on the wall both pass through the scaled volume.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    let gpu: IDevice = device
+    if not GlobalIllumination.isSupported(gpu)
+    {
+        return
+    }
+
+    let target = expect gpu.createTarget({width: 128, height: 96})
+    defer gpu.destroyTarget(target)
+    var floor, wall: [3] Pixel.Color
+    for name, index in ["dye-honey.glb", "dye-ocean.glb", "dye-dense.glb"]
+    {
+        let scene = expect Scene.load(testFixturePath(name))
+        var camera: OrbitCamera
+        Swag.require(camera.fitScene(ref scene, 0))
+        var world: RenderWorld
+        world.extract(ref scene)
+        var renderer = expect Renderer.create(gpu)
+        with ref renderer.settings
+        {
+            .globalIllumination.enabled = true
+            .environmentIntensity       = 0
+            .headlight                  = 0
+            .solarSky.enabled           = false
+            .screenSpace.enabled        = false
+            .toneMapper                 = .Clamp
+            .samples                    = 1
+        }
+
+        expect renderer.upload(ref scene)
+        for 48
+        {
+            expect renderer.render(ref world, camera, target, {})
+        }
+
+        let image = expect gpu.readTarget(target)
+        floor[index] = image.pixelColor(91, 86)
+        wall[index]  = image.pixelColor(117, 45)
+        let a = floor[index]
+        let b = wall[index]
+        Console.printf("absorbing skylight: floor % % %, wall % % %\n", a.r, a.g, a.b, b.r, b.g, b.b)
+    }
+
+    Swag.require(floor[0].r > floor[0].b + 60 and floor[1].b > floor[1].r + 60)
+    Swag.require(wall[0].r > wall[0].b + 10 and wall[1].b > wall[1].r + 10)
+    Swag.require(floor[2].g + 30 < floor[0].g and wall[2].g + 5 < wall[0].g,
+                 "tripling the pane thickness should deepen the amber tint")
+}

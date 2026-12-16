@@ -130,8 +130,9 @@ using Core, Core.Math
 
     let target = expect gpu.createTarget({width: 128, height: 96})
     defer gpu.destroyTarget(target)
-    var floor, wall: [3] Pixel.Color
-    for name, index in ["dye-honey.glb", "dye-ocean.glb", "dye-dense.glb"]
+    var floor, wall: [6] Pixel.Color
+    let panes = ["dye-honey.glb", "dye-ocean.glb", "dye-dense.glb", "duo-amber.glb", "duo-blue.glb", "duo-split.glb"]
+    for name, index in panes
     {
         let scene = expect Scene.load(testFixturePath(name))
         var camera: OrbitCamera
@@ -162,10 +163,25 @@ using Core, Core.Math
         let a = floor[index]
         let b = wall[index]
         Console.printf("absorbing skylight: floor % % %, wall % % %\n", a.r, a.g, a.b, b.r, b.g, b.b)
+        if index == 5
+        {
+            // The amber filter alone, their intersection, then the blue filter alone.
+            let overlap = image.pixelColor(116, 86)
+            let blue    = image.pixelColor(125, 86)
+            Swag.require(a.r > a.b + 60 and blue.b > blue.r + 60)
+            Swag.require(overlap.g > overlap.r + 50 and overlap.g > overlap.b + 50)
+        }
     }
 
     Swag.require(floor[0].r > floor[0].b + 60 and floor[1].b > floor[1].r + 60)
     Swag.require(wall[0].r > wall[0].b + 10 and wall[1].b > wall[1].r + 10)
     Swag.require(floor[2].g + 30 < floor[0].g and wall[2].g + 5 < wall[0].g,
                  "tripling the pane thickness should deepen the amber tint")
+    for i in 3 until 5
+    {
+        Swag.require(floor[i].g > floor[i].r + 50 and floor[i].g > floor[i].b + 50,
+                     "both filters must tint the floor in either order")
+    }
+
+    Swag.require(Math.abs(cast(s32, floor[3].g) - floor[4].g) <= 3)
 }

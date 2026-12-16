@@ -58,7 +58,7 @@ internal struct GpuLight
     words: [24] u32
 }
 
-// One shadow view as the shaders read it: seven texels of four words.
+// One shadow view as the shaders read it: eight texels of four words.
 //
 // The first four texels are the columns of the transform from world space to the atlas, texture
 // coordinates in X and Y and depth in Z, all from zero to one. The fifth holds the rectangle of the
@@ -66,11 +66,11 @@ internal struct GpuLight
 // size of a texel in world units (at distance one for a perspective view), whether the view is a
 // perspective, and how many texels the normal offset moves a receiver. The seventh turns a depth
 // `d` of the atlas back into a distance from the light along the view axis: `1 / (x d + y)` for
-// a perspective view, `x d + y` for an orthographic one. Its last two words index the thin
-// shadow texture and its sampler when the view contains a diffuse transmitter.
+// a perspective view, `x d + y` for an orthographic one. Its last two words index the first
+// shadow filter and sampler. The eighth texel starts with the optional second filter.
 internal struct GpuShadowView
 {
-    words: [28] u32
+    words: [32] u32
 }
 
 #assert(#sizeof(GpuLight) == LightGrid.LightTexels * 16)
@@ -239,7 +239,7 @@ impl LightGrid
 
     // Texels of one light and of one shadow view in the light data.
     internal const LightTexels      = 6_u32
-    internal const ShadowViewTexels = 7_u32
+    internal const ShadowViewTexels = 8_u32
 
     // Words of one light bound among the inputs of the GPU build, and the tiles of a light that
     // misses the screen in a slice.

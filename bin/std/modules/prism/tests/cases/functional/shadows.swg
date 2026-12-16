@@ -51,7 +51,7 @@ func cascadesOf(maps: *ShadowMaps, grid: *LightGrid, world: *RenderWorld, view: 
 func originTexel(grid: *const LightGrid, index: u32)->Vector2
 {
     let words = grid.shadowViews[index].words
-    func at(words: [28] u32, index: u32)->f32 => cast #bit (f32, words[index])
+    func at(words: [LightGrid.ShadowViewTexels * 4] u32, index: u32)->f32 => cast #bit (f32, words[index])
     return {at(words, 12) / at(words, 15) * 4096, at(words, 13) / at(words, 15) * 4096}
 }
 

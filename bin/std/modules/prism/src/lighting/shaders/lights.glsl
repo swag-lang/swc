@@ -765,7 +765,7 @@ vec3 lightShadowView(uint view, vec3 worldPosition, vec3 normal, mat2x3 footprin
                       float directionalTexel, out float coverage)
 {
     coverage = 0.0;
-    uint base   = lightSections().y + view * 7u;
+    uint base   = lightSections().y + view * 8u;
     mat4 toView = mat4(uintBitsToFloat(lightTexel(base)),
                        uintBitsToFloat(lightTexel(base + 1u)),
                        uintBitsToFloat(lightTexel(base + 2u)),
@@ -801,7 +801,13 @@ vec3 lightShadowView(uint view, vec3 worldPosition, vec3 normal, mat2x3 footprin
     float lit = lightOpaqueVisibility(p, rect, params, toDepth, toView, normal, footprint, lightRadius, perspective);
 #ifdef PRISM_FILTERED_SHADOWS
     if (lit > 0.0 && depthRecord.z != 0u)
-        return lit * lightFilter(depthRecord.zw, p, rect);
+    {
+        vec3 filtered = lit * lightFilter(depthRecord.zw, p, rect);
+        uint second = lightTexel(base + 7u).x;
+        if (second != 0u)
+            filtered *= lightFilter(uvec2(second, depthRecord.w), p, rect);
+        return filtered;
+    }
 #endif
     return vec3(lit);
 }
@@ -845,7 +851,7 @@ vec3 lightCasterVisibility(SceneLight light, vec3 worldPosition, vec3 normal, ma
         vec4 splits = uintBitsToFloat(lightTexel(8u + light.directionalSlot));
         if (viewDepth > splits[light.shadowViewCount - 1u])
             return vec3(1.0);
-        uint first = lightSections().y + light.shadowView * 7u;
+        uint first = lightSections().y + light.shadowView * 8u;
         float directionalTexel = uintBitsToFloat(lightTexel(first + 5u).x);
         vec3 visibility = vec3(0.0);
         float remaining = 1.0;

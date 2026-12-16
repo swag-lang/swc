@@ -2576,7 +2576,7 @@ impl Renderer
         let filterPasses = ref passes.filterPasses
         if .thinShadows
         {
-            filterPasses.reserve(shadowPasses.count)
+            filterPasses.reserve(2 * shadowPasses.count)
         }
 
         let filterTargets = ref passes.filterTargets
@@ -2651,16 +2651,33 @@ impl Renderer
                 for index in shadowViews where me.shadows.views[index].filtered
                 {
                     let view   = ref me.shadows.views[index]
-                    let filter = .importTarget("shadow transmission", view.filterTarget, .ShaderRead)
-                    filterTargets.add(filter)
-                    if not view.retained
+                    var previous: GraphResource
+                    let layers = view.secondEntry.isValid() ? 2 : 1
+                    for layer in layers
                     {
+                        let target = layer == 0 ? view.filterTarget : view.secondFilter
+                        let filter = .importTarget("shadow transmission", target, .ShaderRead)
+                        filterTargets.add(filter)
+                        if view.retained
+                        {
+                            continue
+                        }
+
                         var lightFrame = frame
                         lightFrame.viewProjection        = view.viewProjection
                         lightFrame.inverseViewProjection = view.viewProjection.inverted()
+                        // The filter pass uses the spare pair for the layer to peel.
+                        lightFrame.emissiveLighting[2] = layer == 0 ? 0 : view.filterEntry.index
+                        lightFrame.emissiveLighting[3] = me.clampEntry.index
                         let pass = .addPass("shadow transmission")
                         readViewTextures(graph, pass, inputs.toSlice())
+                        if layer != 0
+                        {
+                            .read(pass, previous)
+                        }
+
                         .write(pass, filter)
+                        previous = filter
                         .splitPass(pass, cast(u32, view.filterKeys.count))
                         filterPasses.add(ShadowFilterPass{me, world, view.filterKeys.toSlice(), view.filterSlots, lightFrame, filter})
                         recorders.add(filterPasses.backPtr())
@@ -5154,6 +5171,7 @@ private impl Renderer
 
                 .lightGrid.shadowViews[index].words[26] = shadow.filterEntry.index
                 .lightGrid.shadowViews[index].words[27] = .clampEntry.index
+                .lightGrid.shadowViews[index].words[28] = shadow.secondEntry.isValid() ? shadow.secondEntry.index : 0
             }
         }
 

@@ -308,6 +308,20 @@ void main()
     // Store absorption and its weighted reverse depth. A clear texel contributes zero to
     // both, so bilinear filtering preserves the depth of a sheet at its silhouette.
     float reverseDepth = max(1.0 - gl_FragCoord.z - fwidth(gl_FragCoord.z) - 2e-6, 0.0);
+    if (emissiveLighting.z != 0u)
+    {
+#if defined(MATERIAL_TRANSMISSION) && !defined(ALPHA_BLEND)
+        // A shell's front face already includes its exit interface.
+        if (matVolume.x > 0.0 && dot(s.normal, toLight) < 0.0)
+            discard;
+#endif
+        // Peel in the same weighted reverse depth as the first pass. The
+        // tolerance covers rounding both absorption and depth to half floats.
+        vec4 first = texelFetch(prismTexture2D(none, emissiveLighting.z, emissiveLighting.w), ivec2(gl_FragCoord.xy), 0);
+        float weight = dot(first.rgb, vec3(1.0 / 3.0));
+        if (first.a <= reverseDepth * weight * 1.002)
+            discard;
+    }
     fragment = vec4(absorption, dot(absorption, vec3(1.0 / 3.0)) * reverseDepth);
 #elif defined(PASS_PICKING)
 #if defined(ALPHA_MASK)

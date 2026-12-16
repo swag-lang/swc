@@ -5173,6 +5173,14 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   The estimate assumes constant thickness and parallel faces. Check curved
   exits and overlapping panes separately. The unglazed slat controls are in
   `render-benchmark/reports/sunroom/report.html`.
+- Overlap: `render-benchmark/reports/duo/report.html` compares two absorbing
+  panes and a partial overlap. A second depth pass for views with multiple
+  filter draws reduced error from 11.52 to 2.28 with amber below blue, from
+  11.87 to 2.29 in the opposite order and from 4.86 to 3.43 for the partial
+  overlap. The Vulkan test reads (40, 132, 35) in both orders. The two
+  nearest filters each compare their depth to the receiver. A single draw
+  still stores one layer, and nearly coincident faces can merge within the
+  half-float tolerance. Check thin gaps at grazing angles and curved exits.
 - Done when: preserve the order-independent floor tint for two raster filters
   without brightening surfaces behind opaque walls or tinting receivers in front.
 

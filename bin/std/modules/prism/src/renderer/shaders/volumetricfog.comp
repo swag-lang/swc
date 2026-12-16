@@ -436,7 +436,7 @@ float screenVisibility(ScreenView view, vec3 position, float depth, vec3 towardL
 // comparison of the atlas depths, or -1 when the view does not cover the point.
 float shadowViewVisibility(ScreenView view, uint shadowView, vec3 position)
 {
-    uint base = lightTexel(3u).y + shadowView * 7u;
+    uint base = lightTexel(3u).y + shadowView * 8u;
     mat4 toView = mat4(uintBitsToFloat(lightTexel(base)),
                        uintBitsToFloat(lightTexel(base + 1u)),
                        uintBitsToFloat(lightTexel(base + 2u)),

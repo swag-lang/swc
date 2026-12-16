@@ -192,6 +192,8 @@ internal struct ShadowView
     items:          Array!{DrawItem}     // Casters kept by culling, kept between frames.
     filterTarget:   TargetHandle         // RGB absorption and its depth at the nearest thin caster.
     filterEntry:    Descriptor
+    secondFilter:   TargetHandle         // Allocated only for views with multiple filtering draws.
+    secondEntry:    Descriptor
     filterSize:     u32
     filtered:       bool     // Kept with the cached projection across frames.
     filterKeys:     Array!{u64}
@@ -213,6 +215,10 @@ internal impl ShadowView
 
     mtd releaseFilter(device: IDevice)
     {
+        device.destroyDescriptor(.secondEntry)
+        device.destroyTarget(.secondFilter)
+        .secondEntry  = {}
+        .secondFilter = {}
         device.destroyDescriptor(.filterEntry)
         device.destroyTarget(.filterTarget)
         .filterEntry  = {}
@@ -225,7 +231,8 @@ internal impl ShadowView
     {
         // The tint varies at textile scale. Keep the opaque depth atlas at full resolution.
         let size = Math.min(.tile.size, FilterLimit)
-        if .filterEntry.isValid() and .filterSize == size
+        let layered = .filterKeys.count > 1
+        if .filterEntry.isValid() and .filterSize == size and .secondEntry.isValid() == layered
         {
             return
         }
@@ -239,6 +246,12 @@ internal impl ShadowView
         // throughout frames that reuse the same light projection.
         var commands: CommandList
         commands.barrier(Barrier.ofTarget(.filterTarget, .Color, .ColorTarget, .ShaderRead))
+        if layered
+        {
+            .secondFilter = try device.createTarget({width: size, height: size, samples: 1, format: .Rgba16Float, sampled: true})
+            .secondEntry  = try device.createTargetDescriptor(.secondFilter)
+            commands.barrier(Barrier.ofTarget(.secondFilter, .Color, .ColorTarget, .ShaderRead))
+        }
         let lists: [1] *const CommandList = [ref commands]
         discard try device.submit(SubmitDesc{lists: lists})
         .filterSize = size

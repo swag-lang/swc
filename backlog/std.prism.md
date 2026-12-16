@@ -5116,8 +5116,8 @@ Entries after std.prism.008 describe the modern engine that the first slice must
 
 ### std.prism.074 — Recover scene intersections with hardware reflections on Intel Arc
 
-- Next: check the bottom and top level build inputs, their synchronization and the
-  descriptor read by the query. Compare a single triangle and the instanced Forge room.
+- Next: compare the corrected hardware and software paths on the three Forge fixtures.
+  Recheck on driver 101.8860 before removing its device exclusion.
 - Evidence: `render-benchmark/reports/forge/report.html` compares the same 48 frames
   with traced reflections enabled. On Intel Arc the hardware path lights the interior
   as though the walls were missing. Forcing opaque hits, all mask bits and a 1000 m
@@ -5127,16 +5127,17 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   for satin and 71.64 to 5.29 for matte. With traced reflections off the original
   errors were 7.85, 6.78 and 4.98. The software experiment still shows bright seams
   under the roof and noise on satin.
-- Workaround: on Windows with Intel 8086:7D55 and driver 101.8860, even the isolated
-  triangle test left both output vectors at zero, including the miss sentinel. The
-  query-free shader wrote its controls. Disable queries on that exact combination.
-  The hardware test takes its unsupported branch here until the driver changes.
-  Traced reflections now walk the software BVH where queries are unavailable, including
-  film coverage and glass exits. The default still leaves traced reflections off.
+- On Intel 8086:7D55 with driver 101.9261, `SHADER_STORAGE_WRITE` left the triangle
+  readback one submission behind. With `SHADER_WRITE` the readback saw the current
+  result, exposing a second failure. A standalone Vulkan query hit with the same
+  top level at array slot zero and missed at slot one. Prism's traced passes now
+  use the top-level device address, which passes the triangle and update test.
+  Driver 101.8860 still takes the software path until verified. The low-level
+  acceleration-structure descriptor array still needs coverage across array slots.
+- The software BVH covers film coverage and glass exits when ray queries are unavailable.
   `render-benchmark/reports/forge-arc/report.html` reproduces the software results on
   the shipping path. At 960 × 720, GPU medians were 14.83, 16.37 and 13.02 ms versus
-  7.87, 8.31 and 8.02 ms with screen-space reflections alone. The driver issue remains
-  open. Test the triangle again on a newer driver before broadening any workaround.
+  7.87, 8.31 and 8.02 ms with screen-space reflections alone.
 - Done when: hardware traversal preserves the room shadows and reflected panels on
   all three fixtures and agrees with software on the first hit of controlled rays.
 

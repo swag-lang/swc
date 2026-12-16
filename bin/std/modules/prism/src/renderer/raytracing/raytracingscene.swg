@@ -44,7 +44,7 @@ struct RayTracingScene
     instanceRevision: u64     // Instance table these placements represent.
     instanceBuffer:   BufferHandle             // An AccelerationInstance per placement.
     top:              AccelerationStructureHandle
-    topEntry:         Descriptor     // The top level in the acceleration structure table.
+    topAddress:       u64            // Device address of the top level.
     capacity:         u32            // Instances the top level and its buffer hold.
     rebuild:          bool           // Whether the next frame builds the top level.
     bottomsPass:      RayTracingScenePass
@@ -97,8 +97,8 @@ impl RayTracingScene
     // Reports whether the bottom levels exist.
     mtd const isBuilt()->bool => .positions.isValid()
 
-    // Returns the table entry of the top level of the frame, zero when the frame places nothing.
-    mtd const frameTop()->u32 => .placements.count and .topEntry.isValid() ? .topEntry.index : 0
+    // Returns the address of the top level of the frame, zero when the frame places nothing.
+    mtd const frameTopAddress()->u64 => .placements.count ? .topAddress : 0
 
     // Destroys every structure and buffer.
     mtd release(device: IDevice)
@@ -325,7 +325,7 @@ impl RayTracingScene
 
             .instanceBuffer = try device.createBuffer(BufferDesc{size: cast(u64, capacity) * #sizeof(AccelerationInstance), usage: .AccelerationInput}, [])
             .top            = try device.createAccelerationStructure({level: .Top, instanceBuffer: .instanceBuffer, maxInstances: capacity, preferFastBuild: true})
-            .topEntry       = try device.createAccelerationStructureDescriptor(.top)
+            .topAddress     = device.accelerationStructureAddress(.top)
             .capacity       = capacity
         }
 
@@ -381,7 +381,7 @@ impl RayTracingScene
             recorders.add(ref .bottomsPass)
         }
 
-        if .frameTop() == 0
+        if .frameTopAddress() == 0
         {
             return {}
         }
@@ -416,11 +416,6 @@ impl RayTracingScene
     // Destroys the top level and the buffer of its instances.
     mtd releaseTop(device: IDevice)
     {
-        if .topEntry.isValid()
-        {
-            device.destroyDescriptor(.topEntry)
-        }
-
         if .top.isValid()
         {
             device.destroyAccelerationStructure(.top)
@@ -428,7 +423,7 @@ impl RayTracingScene
 
         device.destroyBuffer(.instanceBuffer)
         .top            = {}
-        .topEntry       = {}
+        .topAddress     = 0
         .instanceBuffer = {}
         .capacity       = 0
         .rebuild        = false

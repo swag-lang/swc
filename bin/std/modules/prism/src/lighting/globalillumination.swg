@@ -408,7 +408,7 @@ impl GlobalIllumination
     // Prepares the probe trace and stamps the last edit of its geometry or incident light.
     mtd prepareTrace(device: IDevice, scene: *const RayScene, rayQueries: bool, directMesh: bool = false) fail
     {
-        .traceRayQuery = rayQueries and scene.frame.structures[0] != 0
+        .traceRayQuery = rayQueries and scene.frame.hasTop()
         let pipeline = .traceRayQuery ? ref .rayQueryTrace : ref .pipelines[cast(u32, ProbeStage.Trace)]
         if not pipeline.isValid()
         {
@@ -475,12 +475,12 @@ impl GlobalIllumination
         recorders.add(ref .passes[cast(u32, ProbeStage.Schedule)])
 
         .trace = trace
-        let traced = graph.addPass("probe trace", .Compute)
+        let traced = graph.addPass(.traceRayQuery ? "probe trace (hardware)" : "probe trace", .Compute)
         graph.read(traced, result.irradiance)
         graph.read(traced, result.visibility)
         graph.write(traced, result.data)
         useSchedule(graph, traced, schedule)
-        if top.isValid()
+        if .traceRayQuery and top.isValid()
         {
             graph.read(traced, top)
         }

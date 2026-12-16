@@ -104,8 +104,9 @@ internal func sceneProbeSpacing(settings: GlobalIlluminationSettings, bounds: Bo
 //
 // A probe is named by its index: the probes of cascade zero first, each cascade X fastest, then Y,
 // then Z, in storage order. Storage order wraps around the world grid: the probe at world grid
-// coordinate `g` of a cascade is stored at `g` modulo the counts, so a probe keeps its slot and its
-// maps while the cascade scrolls, and only the probes entering the volume start again.
+// coordinate `g` of a cascade is stored at `g` modulo the atlas counts. An automatic layout
+// reserves extra slots so probes can keep their irradiance when they leave the active grid
+// during a pan. The scheduler traces only the active grid.
 //
 // Each probe stores two octahedral maps with a one-texel border: its irradiance, 8 by 8 texels,
 // and the mean and mean square of the distance to the nearest surface, 16 by 16 texels. Probe `i`
@@ -113,7 +114,8 @@ internal func sceneProbeSpacing(settings: GlobalIlluminationSettings, bounds: Bo
 // one row of tiles per plane of constant Z, cascade after cascade.
 internal struct ProbeVolume
 {
-    counts:       [3] u32     // Probes of each cascade along X, Y and Z.
+    counts:        [3] u32    // Active probes of each cascade along X, Y and Z.
+    storageCounts: [3] u32    // Atlas slots, including room for probes that leave the active grid.
     cascadeCount: u32
     raysPerProbe: u32
     rayBudget:    u32             // Rays a frame traces at most.
@@ -175,17 +177,26 @@ internal impl ProbeVolume
 
     // Sets the layout of `settings`, clamped to its limits, and forgets the placement of every
     // cascade, so the next [[Prism.ProbeVolume.follow]] places them from scratch.
-    mtd setLayout(settings: GlobalIlluminationSettings)
+    mtd setLayout(settings: GlobalIlluminationSettings, automatic: bool = false)
     {
         let wanted = sanitized(settings)
         .counts       = wanted.probeCounts
+        .storageCounts = .counts
+        // Bound the extra atlas allocation to the stock grid size. Keep a window of
+        // horizontal travel on either side of the active cells and two vertical layers.
+        if automatic and .counts[0] <= 16 and .counts[1] <= 8 and .counts[2] <= 16
+        {
+            .storageCounts[0] *= 2
+            .storageCounts[1] += 2
+            .storageCounts[2] *= 2
+        }
         .cascadeCount = wanted.cascades
         .raysPerProbe = wanted.raysPerProbe
         .rayBudget    = wanted.rayBudget
         .frame        = 0
         .placed       = false
         .focus        = {}
-        .automatic    = false
+        .automatic    = automatic
         .baseSpacing  = wanted.probeSpacing
         .level        = 0
         .pendingLevel = 0
@@ -390,6 +401,9 @@ internal impl ProbeVolume
     // Returns the probes of every cascade.
     mtd const probeCount()->u32 => .probesPerCascade() * .cascadeCount
 
+    // Returns the atlas slots across all cascades, including probes outside the active grids.
+    mtd const storageCount()->u32 => .storageCounts[0] * .storageCounts[1] * .storageCounts[2] * .cascadeCount
+
     // Returns the cascade of probe `index`.
     mtd const cascadeOf(index: u32)->u32 => index / .probesPerCascade()
 
@@ -452,7 +466,7 @@ internal impl ProbeVolume
     // Returns the tiles across and down each atlas.
     mtd const atlasTiles()->{ columns: u32, rows: u32 }
     {
-        return {.counts[0] * .counts[1], .counts[2] * .cascadeCount}
+        return {.storageCounts[0] * .storageCounts[1], .storageCounts[2] * .cascadeCount}
     }
 
     // Returns the atlas allocation. Below the bordered irradiance maps, one unfiltered
@@ -468,7 +482,7 @@ internal impl ProbeVolume
     // of `texels` texels plus their border.
     mtd const tileOrigin(index: u32, texels: u32)->{ x: u32, y: u32 }
     {
-        let columns = .counts[0] * .counts[1]
+        let columns = .storageCounts[0] * .storageCounts[1]
         return {(index % columns) * (texels + 2) + 1, (index / columns) * (texels + 2) + 1}
     }
 
@@ -533,6 +547,8 @@ internal impl ProbeVolume
         let irradiance = .atlasSize(IrradianceTexels)
         let visibility = .atlasSize(VisibilityTexels)
         result.counts     = [.counts[0], .counts[1], .counts[2], .cascadeCount]
+        let slots = .storageCounts[0] * .storageCounts[1] * .storageCounts[2]
+        result.storage    = [.storageCounts[0], .storageCounts[1], .storageCounts[2], slots]
         result.rays       = [.raysPerProbe, FixedRays, .rayBudget, frame]
         result.atlasScale = [1.0 / irradiance.width, 1.0 / irradiance.height, 1.0 / visibility.width, 1.0 / visibility.height]
         result.params     = [Math.clamp(settings.hysteresis, 0, 0.9999), settings.bias, settings.intensity, 0]
@@ -611,9 +627,10 @@ internal struct GpuProbeVolume
     rotation:   [12] f32     // Rows of the rotation of the rays, three words and one unused each.
     cascades:   [32] u32     // Per cascade: grid coordinate of its first probe, then spacing and its inverse.
     schedule:   [4] u32      // Schedule descriptor, last occluder edit, direct mesh lighting pass active, sheet cache active.
+    storage:    [4] u32      // Atlas slots along X, Y, Z, then slots per cascade.
 }
 
-#assert(#sizeof(GpuProbeVolume) == 17 * 16)
+#assert(#sizeof(GpuProbeVolume) == 18 * 16)
 
 // The state of one probe, as the relocation pass decides it.
 internal enum ProbeState

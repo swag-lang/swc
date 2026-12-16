@@ -890,7 +890,7 @@ func fillProbes(gpu: IDevice, renderer: *Renderer, state: ProbeState, updates: u
 func probeWords(gpu: IDevice, renderer: *Renderer)->Array!{u32}
 {
     let gi     = ref renderer.globalIllumination
-    let floats = readFloats(gpu, gi.data, 0, cast(u64, gi.volume.probeCount()) * 12)
+    let floats = readFloats(gpu, gi.data, 0, cast(u64, gi.volume.storageCount()) * 12)
     var result: #returntype
     for value in floats
     {
@@ -898,6 +898,65 @@ func probeWords(gpu: IDevice, renderer: *Renderer)->Array!{u32}
     }
 
     return result
+}
+
+// A probe in the reserved atlas space keeps its lighting across a short reversal.
+// Geometry edits discard this parked history before a later return can sample it.
+#[Swag.TestTag("integration.renderer.vulkan.proberesidency")]
+#test
+{
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    let gpu: IDevice = device
+    let scene = redWallYard()
+    var world: RenderWorld
+    world.extract(ref scene)
+    var renderer = expect giRenderer(gpu, [8, 8, 8], 0)
+    expect renderer.upload(ref scene)
+    let target = expect gpu.createTarget({width: GiSize, height: GiSize})
+    defer gpu.destroyTarget(target)
+
+    let start = giCamera({-4, 0, 0}, 5)
+    for 6
+    {
+        expect renderer.render(ref world, start, target, {0, 0, 0, 1})
+    }
+
+    let volume = renderer.globalIllumination.volume
+    let origin = volume.origins[0][0]
+    // The second row still returns if the grid settles a cell off its start.
+    let row    = origin + 1
+    let key    = cast #bit (u32, row) ^ (volume.level << 24)
+    let before = probeWords(gpu, ref renderer)
+    var slot = Swag.U32.Max
+    for index in volume.storageCount()
+    {
+        let word = index * 12
+        if before[word + 4] == key and before[word + 7] >= 2
+        {
+            slot = word
+            break
+        }
+    }
+
+    Swag.require(slot != Swag.U32.Max, "the leading row contains no converged probes")
+    var away = start
+    away.target.x += 4 * volume.spacing[0]
+    expect renderer.render(ref world, away, target, {0, 0, 0, 1})
+    Swag.require(renderer.globalIllumination.volume.origins[0][0] > row)
+    let parked = probeWords(gpu, ref renderer)
+    Swag.require(parked[slot + 4] == key and parked[slot + 7] == before[slot + 7])
+
+    expect renderer.render(ref world, start, target, {0, 0, 0, 1})
+    Swag.require(renderer.globalIllumination.volume.origins[0][0] <= row)
+    let returned = probeWords(gpu, ref renderer)
+    Swag.require(returned[slot + 4] == key and returned[slot + 7] > parked[slot + 7])
+
+    expect renderer.render(ref world, away, target, {0, 0, 0, 1})
+    world.setTransform(world.instanceOf(0), Matrix4x4.createTranslation({0, 0.3, 0}))
+    expect renderer.render(ref world, away, target, {0, 0, 0, 1})
+    let edited = probeWords(gpu, ref renderer)
+    Swag.require(edited[slot + 3] == cast(u32, ProbeState.Fresh), "a geometry edit kept an out-of-view probe alive")
 }
 
 // A probe in empty space reuses its placement across frames. Raising the floor to within

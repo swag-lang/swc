@@ -42,14 +42,14 @@ void main()
     }
 
     uint vertex = uint(gl_VertexIndex);
-    uint probe  = vertex / ProbeDebugVertices;
     uint corner = vertex % 6u;
     uint cell   = (vertex % ProbeDebugVertices) / 6u;
 
     // A probe that gives no light at its place draws nothing, nor one of a coarse cascade at the
     // place of a probe of the finer one: its triangles have no area.
+    ivec3 grid;
+    uint  probe   = probeActiveIndex(vertex / ProbeDebugVertices, grid);
     uint  cascade = probe / probesPerCascade();
-    ivec3 grid    = probeGridOf(probe);
     bool  hidden  = cascade > 0u && probeInCascade(cascade - 1u, grid * 2);
     bool current  = probeIsCurrent(probe, grid);
     bool hasTile  = current && probeState(probe) != ProbeStatePending;

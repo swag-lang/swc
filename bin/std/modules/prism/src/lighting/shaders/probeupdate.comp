@@ -234,9 +234,9 @@ void main()
     // the environment on a miss, is whole from the first update. Average that term with a plain
     // mean, apart from the bounces: their bootstrap weighting would count its noise several
     // times over, and propagating later bounces cannot amplify a rare emissive hit.
-    uvec4 counts = probeCounts();
+    uvec4 counts = probeStorage();
     uint tileRow = probe / (counts.x * counts.y);
-    uvec2 historyPixel = uvec2(origin.x, counts.z * counts.w * (TEXELS + 2u) + tileRow * TEXELS) + texel;
+    uvec2 historyPixel = uvec2(origin.x, counts.z * probeCounts().w * (TEXELS + 2u) + tileRow * TEXELS) + texel;
     vec4 history = updates > 1u ? LOAD(historyPixel) : vec4(0.0);
     settled = weight > 1e-6 ? settled * (ProbePi / weight) + direct : history.rgb;
     vec3 indirect = mix(max(value.rgb - settled, vec3(0.0)), max(previous.rgb - history.rgb, vec3(0.0)), hysteresis);

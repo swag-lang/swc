@@ -93,14 +93,8 @@ internal impl Renderer
         {
             var settings  = .settings.globalIllumination
             let automatic = settings.probeSpacing <= 0
-            if .globalIllumination.active and .globalIllumination.volume.automatic != automatic
-            {
-                .globalIllumination.release(.device)
-            }
-
             settings.probeSpacing = sceneProbeSpacing(settings, .probeSceneBounds)
-            try .globalIllumination.prepare(.device, settings)
-            .globalIllumination.volume.automatic = automatic
+            try .globalIllumination.prepare(.device, settings, automatic)
             .globalIllumination.active = true
         }
         else if .globalIllumination.active

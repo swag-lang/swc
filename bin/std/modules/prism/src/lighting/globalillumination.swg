@@ -244,9 +244,10 @@ impl GlobalIllumination
     // Creates the resources of the layout of `settings` on `device`, unless they exist for it.
     //
     // Every probe starts fresh: zero maps and zero data, so it gives no light until it updates.
-    mtd prepare(device: IDevice, settings: GlobalIlluminationSettings) fail
+    mtd prepare(device: IDevice, settings: GlobalIlluminationSettings, automatic: bool) fail
     {
         if .data.isValid() and
+           .volume.automatic == automatic and
            .cache.buffer.isValid() == settings.useRadianceCache and
            not .volume.needsLayout(settings)
         {
@@ -255,7 +256,25 @@ impl GlobalIllumination
 
         .release(device)
         defer #fail .release(device)
-        .volume.setLayout(settings)
+        .volume.setLayout(settings, automatic)
+
+        if .volume.storageCount() > .volume.probeCount()
+        {
+            switch device
+            {
+            case VulkanDevice as vulkan:
+                let limit      = vulkan.limits.maxImageDimension2D
+                let irradiance = .volume.atlasSize(ProbeVolume.IrradianceTexels)
+                let visibility = .volume.atlasSize(ProbeVolume.VisibilityTexels)
+                let bytes      = cast(u64, irradiance.width) * irradiance.height * 8 +
+                                 cast(u64, visibility.width) * visibility.height * 4 +
+                                 cast(u64, .volume.storageCount()) * 48
+                if visibility.width > limit or visibility.height > limit or bytes > vulkan.memory.available()
+                {
+                    .volume.storageCounts = .volume.counts
+                }
+            }
+        }
 
         let irradiance = .volume.atlasSize(ProbeVolume.IrradianceTexels)
         let visibility = .volume.atlasSize(ProbeVolume.VisibilityTexels)
@@ -273,7 +292,7 @@ impl GlobalIllumination
         // The data and the schedule start at zero: device memory is uninitialized and could hold
         // a valid-looking old probe, or cursors beyond the probes.
         // Eight frames of transmitted light, two texels per cell (probes.glsl).
-        let dataSize = probes * 48 + 8 * 1024 * 32
+        let dataSize = cast(u64, .volume.storageCount()) * 48 + 8 * 1024 * 32
         if zeros.count < dataSize
         {
             zeros.resize(dataSize)

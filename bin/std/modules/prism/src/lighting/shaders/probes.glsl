@@ -12,6 +12,7 @@
 //     5..7    rows of the rotation of the random rays of this frame
 //     8 + 2c  cascade c: world grid coordinate of its first probe; then spacing, one over spacing
 //     16      schedule buffer (descriptor), last occluder edit, direct mesh lighting, sheet cache
+//     17      atlas slots along X, Y, Z, then slots per cascade
 //
 // The probe data holds three texels per probe: the relocation offset and the state; the world
 // grid coordinate the probe was last traced at and the number of updates since it became active
@@ -51,6 +52,7 @@ const float ProbePi               = 3.14159265358979;
 
 // Volume constants.
 uvec4 probeCounts()       { return probeVolumeTexel(0u); }
+uvec4 probeStorage()      { return probeVolumeTexel(17u); }
 uvec4 probeRays()         { return probeVolumeTexel(1u); }
 uvec4 probeAtlases()      { return probeVolumeTexel(2u); }
 vec4  probeAtlasScale()   { return uintBitsToFloat(probeVolumeTexel(3u)); }
@@ -60,15 +62,12 @@ vec2  probeCascadeSpacing(uint cascade) { return uintBitsToFloat(probeVolumeTexe
 
 uint probesPerCascade()
 {
-    uvec4 counts = probeCounts();
-    return counts.x * counts.y * counts.z;
+    return probeStorage().w;
 }
 
-// Returns the storage coordinate of probe `index` in its cascade.
-uvec3 probeStorageOf(uint index)
+// Unflattens the index of a cell in a grid of the given dimensions.
+uvec3 probeCoordinate(uint local, uvec3 counts)
 {
-    uvec3 counts = probeCounts().xyz;
-    uint  local  = index % probesPerCascade();
     return uvec3(local % counts.x, (local / counts.x) % counts.y, local / (counts.x * counts.y));
 }
 
@@ -83,17 +82,28 @@ ivec3 probeWrap(ivec3 value, ivec3 count)
 ivec3 probeGridOf(uint index)
 {
     uint  cascade = index / probesPerCascade();
-    ivec3 counts  = ivec3(probeCounts().xyz);
+    uvec3 counts  = probeStorage().xyz;
     ivec3 origin  = probeCascadeOrigin(cascade);
-    return origin + probeWrap(ivec3(probeStorageOf(index)) - origin, counts);
+    return origin + probeWrap(ivec3(probeCoordinate(index % probesPerCascade(), counts)) - origin, ivec3(counts));
 }
 
 // Returns the probe of `cascade` at world grid coordinate `grid`, which the cascade holds.
 uint probeIndexAt(uint cascade, ivec3 grid)
 {
-    uvec3 counts  = probeCounts().xyz;
+    uvec3 counts  = probeStorage().xyz;
     uvec3 storage = uvec3(probeWrap(grid, ivec3(counts)));
     return cascade * probesPerCascade() + storage.x + counts.x * (storage.y + counts.y * storage.z);
+}
+
+// Maps an entry in the active, scrolled grid to the larger atlas ring.
+uint probeActiveIndex(uint index, out ivec3 grid)
+{
+    uvec3 counts = probeCounts().xyz;
+    uint activePerCascade = counts.x * counts.y * counts.z;
+    uint cascade = index / activePerCascade;
+    ivec3 origin = probeCascadeOrigin(cascade);
+    grid = origin + probeWrap(ivec3(probeCoordinate(index % activePerCascade, counts)) - origin, ivec3(counts));
+    return activePerCascade == probesPerCascade() ? index : probeIndexAt(cascade, grid);
 }
 
 // Reports whether `cascade` holds the probe at world grid coordinate `grid`.
@@ -259,7 +269,7 @@ vec3 probeRayDirection(uint probe, uint ray)
 // Returns the first interior texel of the tile of probe `index` in an atlas of maps `texels` across.
 uvec2 probeTileOrigin(uint index, uint texels)
 {
-    uvec3 counts  = probeCounts().xyz;
+    uvec3 counts  = probeStorage().xyz;
     uint  columns = counts.x * counts.y;
     return uvec2(index % columns, index / columns) * (texels + 2u) + 1u;
 }
@@ -288,9 +298,10 @@ vec3 probeCascadeIrradiance(uint cascade, vec3 position, vec3 normal, vec2 diffu
     ivec3 base   = ivec3(floor(cell));
     vec3  alpha  = cell - vec3(base);
     ivec3 counts = ivec3(probeCounts().xyz);
+    ivec3 storageCounts = ivec3(probeStorage().xyz);
     ivec3 origin = probeCascadeOrigin(cascade);
-    ivec3 firstTile = probeWrap(base, counts);
-    uint columns = uint(counts.x * counts.y);
+    ivec3 firstTile = probeWrap(base, storageCounts);
+    uint columns = uint(storageCounts.x * storageCounts.y);
     vec3 sum = vec3(0.0);
     specular = vec3(0.0);
     // Square-root interpolation hides the grid in the displayed image. Repeating it
@@ -302,6 +313,7 @@ vec3 probeCascadeIrradiance(uint cascade, vec3 position, vec3 normal, vec2 diffu
 #endif
     float weightSum = 0.0;
     float eligible = 0.0;
+    bool warmHandoff = cascade + 1u < probeCounts().w && probesPerCascade() != uint(counts.x * counts.y * counts.z);
     coverage = 0.0;
     for (uint corner = 0u; corner < 8u; corner++)
     {
@@ -319,8 +331,8 @@ vec3 probeCascadeIrradiance(uint cascade, vec3 position, vec3 normal, vec2 diffu
         // The neighboring probes are consecutive on each toroidal axis. Wrap the first
         // corner once, then derive atlas and data addresses from the same tile coordinates.
         ivec3 storage = firstTile + offset;
-        storage = mix(storage, ivec3(0), equal(storage, counts));
-        uvec2 tile = uvec2(storage.x + counts.x * storage.y, storage.z + int(cascade) * counts.z);
+        storage = mix(storage, ivec3(0), equal(storage, storageCounts));
+        uvec2 tile = uvec2(storage.x + storageCounts.x * storage.y, storage.z + int(cascade) * storageCounts.z);
         uint index = tile.y * columns + tile.x;
         uvec4 update = probeDataTexel(index * ProbeDataTexels + 1u);
         uvec4 placement = probeDataTexel(index * ProbeDataTexels);
@@ -368,9 +380,9 @@ vec3 probeCascadeIrradiance(uint cascade, vec3 position, vec3 normal, vec2 diffu
         float crush = min(weight * 5.0, 1.0);
         weight *= crush * crush;
 
-        // A newly scrolled tile contributes gradually instead of replacing its coarser
-        // neighbor as soon as its first sample is available.
-        float warmup = min(float(update.w) / 2.0, 1.0);
+        // Returning probes already hold their history. Blend genuinely new tiles
+        // over several updates where a coarser cascade can supply the missing light.
+        float warmup = warmHandoff ? smoothstep(0.0, 6.0, float(update.w)) : min(float(update.w) / 2.0, 1.0);
         float covered = influence * warmup;
         coverage += covered;
         weight *= covered;

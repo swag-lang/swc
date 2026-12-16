@@ -140,6 +140,15 @@ void main()
         uint edit  = uint(probeParams().w);
         blend.w = updates <= 1u || blend.x < edit ? 1u : blend.w + 1u;
         blend.y = updates > 1u ? frame - blend.x : 0u;
+        uvec4 counts = probeCounts();
+        uint activePerCascade = counts.x * counts.y * counts.z;
+        if (probesPerCascade() != activePerCascade && blend.x >= max(probeVolumeTexel(16u).y, uint(probeParams().w)))
+        {
+            // In an unchanged scene, time spent out of view must not make one new ray
+            // batch outweigh the history of a returning probe.
+            uint sweepPeriod = 1u + (activePerCascade * counts.w * rays.x - 1u) / rays.z;
+            blend.y = min(blend.y, sweepPeriod);
+        }
         blend.x = frame;
     }
     else

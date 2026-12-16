@@ -4906,9 +4906,11 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   `courtyard-porch.glb` 5.98 m along -X over 36 frames with Scope's overcast sky and High
   preset. At 854 × 560 the image at the stop differs from the same pose 108 frames later by
   22.54 mean RGB codes with auto exposure, 2.81 with fixed exposure, and 2.78 with fixed
-  exposure and screen-space effects off. The remaining local fluctuations affect the wall
-  and floor near the camera. Log the fine cascade's pitch and the newly scrolled probe rows
-  at the stop with exposure fixed to separate scale changes from probe convergence.
+  exposure and screen-space effects off. A Scope MCP round trip between X = -5.98 and +5.98
+  at eye Y = 1.45, Z = -2.5 reproduces the local fluctuations at fixed exposure. The pitches
+  stay at 0.5, 1.5 and 4 m. Holding the three origins while continuing to update the probes
+  reduces the first-frame error at the return. Check larger moves that exceed the history
+  retained outside the active grids, and moves that actually change the pitch.
 - Next: decide whether a still view may change pitch. The options are rescaling only while the
   view moves, a wider dead band toward coarser pitches, or a crossfade of the near cascade.
 - Next: settle that band, as a filtered near visibility for smooth reflections or a visibility
@@ -5043,6 +5045,14 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   nearly normal to it. The limit at grazing angles and the default bias stay the same.
   In a matched Scope GPU capture, the share of near-black pixels in the seam goes from
   81% to 5%. The sealed-room and beam-edge controls retain their probe shadows.
+- Evidence: at 1317 × 629, import the unmodified Courtyard GLB into Unreal 5.9 and use
+  Scope's overcast sky with fixed exposure in both engines. Compare from eye X = ±5.98,
+  Y = 1.45, Z = -2.5, down -Z at a vertical field of view of 58 degrees. Lumen gives the
+  floor a smoother gradient under the columns in both its hardware and software modes.
+  Disabling Prism's screen-space occlusion removes part of the ceiling halo. With all
+  screen effects off, the floor and the foot of the back wall still show local darkening
+  absent from Lumen's capture with its GI screen traces off. Raising probe bias from
+  0.30 to 0.45 creates a new dark patch at the near bench and cannot serve as a fix.
 - Evidence: `render-benchmark/reports/light-well/report.html` compares the same room under
   three roofs. Fading probes behind the receiver reduced full-image RGB mean absolute
   error against Cycles from 9.42 to 5.08 with an opening, 9.00 to 4.69 with slats and

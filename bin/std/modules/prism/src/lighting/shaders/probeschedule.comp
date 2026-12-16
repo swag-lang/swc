@@ -27,9 +27,8 @@ shared uint sharedHasItems;
 
 // Returns the sweep that lists probe `probe`, and in `fixedOnly` whether it traces its fixed rays
 // only.
-uint probeSweep(uint probe, out bool fixedOnly)
+uint probeSweep(uint probe, ivec3 grid, out bool fixedOnly)
 {
-    ivec3 grid = probeGridOf(probe);
     fixedOnly = false;
     if (!probeIsCurrent(probe, grid))
         return 0u;
@@ -55,6 +54,24 @@ void main()
     uvec4 counts = probeCounts();
     uint  probes = counts.x * counts.y * counts.z * counts.w;
     uint  local  = gl_LocalInvocationIndex;
+    uint  slots  = probesPerCascade() * counts.w;
+    uint  edit   = max(probeVolumeTexel(16u).y, uint(probeParams().w));
+    if (slots != probes && rays.w == edit)
+    {
+        // The active probes can respond to the edit on their next update. Cached
+        // probes outside the grid will receive no updates until they are needed.
+        for (uint slot = local; slot < slots; slot += ProbeScheduleGroup)
+        {
+            uint cascade = slot / probesPerCascade();
+            ivec3 grid = probeGridOf(slot);
+            if (probeState(slot) != ProbeStateFresh &&
+                (!probeInCascade(cascade, grid) || !probeIsCurrent(slot, grid)))
+                prismBuffer(probeBuffers, probePushData).texels[slot * ProbeDataTexels] = uvec4(0u);
+        }
+        memoryBarrierBuffer();
+        barrier();
+    }
+
     if (probeVolumeTexel(16u).w != 0u)
     {
         for (uint i = local; i < SheetCells; i += ProbeScheduleGroup)
@@ -88,9 +105,15 @@ void main()
             if (probe >= probes)
                 probe -= probes;
             uint item = 0u;
+            uint slot = 0u;
             bool fixedOnly = false;
-            if (rank < probes && probeSweep(probe, fixedOnly) == sweep)
-                item = fixedOnly ? 0x10000u : 1u;
+            if (rank < probes)
+            {
+                ivec3 grid;
+                slot = probeActiveIndex(probe, grid);
+                if (probeSweep(slot, grid, fixedOnly) == sweep)
+                    item = fixedOnly ? 0x10000u : 1u;
+            }
 
             // Fold two binary scan steps into each round. The halves alternate so one
             // barrier separates writing a round's counts from reading them in the next.
@@ -125,7 +148,7 @@ void main()
             if (item != 0u && cost <= left)
             {
                 uint entry = fixedOnly ? probes - sharedFixed - fixedCount : sharedFull + full - 1u;
-                prismBuffer(probeBuffers, probeScheduleBuffer()).texels[ProbeScheduleHeader + entry / 4u][entry % 4u] = probe;
+                prismBuffer(probeBuffers, probeScheduleBuffer()).texels[ProbeScheduleHeader + entry / 4u][entry % 4u] = slot;
             }
             else if (item != 0u && cost - (fixedOnly ? rays.y : rays.x) <= left)
             {

@@ -1,0 +1,81 @@
+# graph/effect.autoexposure
+graph: 6 resources, 6 passes (6 live, 0 dropped)
+  transient: 3 resources, 3 placed, 57600 bytes alone, peak 57600, taken 57600
+resources
+  scene color target 64x64 Rgba16Float s1 sampled, transient
+  display target 64x64 Rgba8 s1, imported
+  exposure buffer 16 bytes Storage | CopySource, imported
+  post source texture 32x32 Rgba16Float renderable, transient
+  exposure histogram buffer 256 bytes Storage | CopySource, imported
+  local exposure buffer 256 bytes Storage, transient
+passes
+  pass 0 "depth prepass" Graphics, queue Graphics, split 10
+    uses scene color:ColorTarget
+    pass into scene color, clear 0.0000,0.0000,0.0000,0.0000, depth 1.0000
+    draws 2 (indexed 2), instances 10, triangles 110
+    push constants 2, bytes 96, sizes 48
+    P1: 2 draws, 110 triangles
+    barriers 2
+      scene color ShaderRead->ColorTarget stages Vertex | Fragment->All discard
+      scene color depth DepthWrite->DepthWrite discard
+  pass 1 "forward" Graphics, queue Graphics, split 10
+    uses scene color:Sampled, scene color:ColorTarget
+    pass into scene color, keep color, keep depth
+    draws 2 (indexed 2), instances 10, triangles 110
+    push constants 2, bytes 96, sizes 48
+    P2: 1 draws, 108 triangles
+    P3: 1 draws, 2 triangles
+    barriers 2
+      scene color ColorTarget->ColorTarget
+      scene color depth DepthWrite->DepthWrite
+  pass 2 "post source" Graphics, queue Graphics
+    uses scene color:Sampled, post source:ColorTarget
+    texture pass into post source, images 1, level 0, clear 0.0000,0.0000,0.0000,0.0000
+    draws 1 (indexed 0), instances 1, triangles 1
+    push constants 1, bytes 8, sizes 8
+    P4: 1 draws, 1 triangles
+    barriers 2
+      scene color ColorTarget->ShaderRead stages All->Vertex | Fragment
+      post source ShaderRead->ColorTarget stages Compute->All discard
+  pass 3 "exposure" Compute, queue Graphics
+    uses post source:Sampled, exposure histogram:StorageWrite, exposure:StorageWrite
+    dispatches 2 (groups 5), indirect dispatches 0
+    push constants 2, bytes 112, sizes 48,64
+    P5: 1 dispatches
+    P6: 1 dispatches
+    barriers 5
+      post source ColorTarget->ShaderRead stages All->Compute
+      exposure histogram AnyRead->ShaderWrite stages All->Compute
+      exposure AnyRead->ShaderWrite stages All->Compute
+      exposure histogram ShaderWrite->ShaderWrite stages Compute->Compute
+      exposure histogram ShaderWrite->AnyRead stages Compute->All
+  pass 4 "local exposure" Compute, queue Graphics
+    uses post source:Sampled, local exposure:StorageWrite
+    dispatches 1 (groups 1), indirect dispatches 0
+    push constants 1, bytes 48, sizes 48
+    P7: 1 dispatches
+    barriers 1
+      local exposure ShaderRead->ShaderWrite stages Vertex | Fragment->Compute discard
+  pass 5 "output" Graphics, queue Graphics
+    uses scene color:Sampled, exposure:StorageRead, local exposure:StorageRead, display:ColorTarget
+    pass into display, clear 0.0000,0.0000,0.0000,1.0000, depth 1.0000
+    draws 1 (indexed 0), instances 1, triangles 1
+    push constants 1, bytes 92, sizes 92
+    P8: 1 draws, 1 triangles
+    barriers 5
+      exposure ShaderWrite->ShaderRead stages Compute->Vertex | Fragment
+      local exposure ShaderWrite->ShaderRead stages Compute->Vertex | Fragment
+      display ColorTarget->ColorTarget
+      display depth DepthWrite->DepthWrite
+      exposure ShaderRead->AnyRead stages Vertex | Fragment->All
+pipelines
+  P1: graphics, cull Back, front CounterClockwise, depth test Less+write, blend Opaque, bias 0.0000/0.0000, color off, a2c off, target Rgba8x1+depth
+  P2: graphics, cull Back, front CounterClockwise, depth test Equal, blend Opaque, bias 0.0000/0.0000, color write, a2c off, target Rgba8x1+depth
+  P3: graphics, cull Back, front CounterClockwise, depth test Equal, blend Opaque, bias 0.0000/0.0000, color write, a2c off, target Rgba8x1+depth
+  P4: graphics, cull None, front CounterClockwise, depth off, blend Opaque, bias 0.0000/0.0000, color write, a2c off, target Rgba16Floatx1+depth s1
+  P5: compute
+  P6: compute
+  P7: compute
+  P8: graphics, cull None, front CounterClockwise, depth off, blend Opaque, bias 0.0000/0.0000, color write, a2c off, target Rgba8x1+depth
+totals: 6 live passes, 6 draws, 222 triangles, 3 dispatches
+  queries: 12 timestamps, 6 resets (a pass has two timestamps and one reset unless listed)

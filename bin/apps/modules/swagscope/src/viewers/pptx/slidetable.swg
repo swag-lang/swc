@@ -12,9 +12,34 @@ private const TableOutputLimit = 32 * 1024 * 1024_u64
 struct SlideTable
 {
     html:               String
+    readingHtml:        String // The same table without canvas-relative lengths, for the text view.
     plainText:          String
     requiresSimplified: bool
     omittedImages:      u64
+}
+
+// One side of a cell, or one interior edge of a table style, in slide pixels.
+private struct SlideTableBorder
+{
+    set:        bool   // The source authored this edge, even as no line.
+    none:       bool
+    fromRegion: bool   // A style region, not the whole table, supplied it.
+    width:      f32
+    color:      String
+    dash:       String
+}
+
+// Left, right, top, bottom, interior horizontal and interior vertical edges.
+private const BorderLeft   = 0_u64
+private const BorderRight  = 1_u64
+private const BorderTop    = 2_u64
+private const BorderBottom = 3_u64
+private const BorderInsideH = 4_u64
+private const BorderInsideV = 5_u64
+
+private struct SlideTableBorders
+{
+    edges: [6] SlideTableBorder
 }
 
 private struct SlideTableStyleRegion
@@ -23,19 +48,174 @@ private struct SlideTableStyleRegion
     ink:     String
     bold:    bool
     hasBold: bool
+    borders: SlideTableBorders
+}
+
+private func borderSide(token: *const Package.Token)->u64
+{
+    if token.isElement("left") or token.isElement("lnL")
+    {
+        return BorderLeft
+    }
+
+    if token.isElement("right") or token.isElement("lnR")
+    {
+        return BorderRight
+    }
+
+    if token.isElement("top") or token.isElement("lnT")
+    {
+        return BorderTop
+    }
+
+    if token.isElement("bottom") or token.isElement("lnB")
+    {
+        return BorderBottom
+    }
+
+    if token.isElement("insideH")
+    {
+        return BorderInsideH
+    }
+
+    if token.isElement("insideV")
+    {
+        return BorderInsideV
+    }
+
+    return Swag.U64.Max
+}
+
+// Reads the border elements of a cell (`lnL`, `lnR`, `lnT`, `lnB`) or of a table style region
+// (`left` to `insideV`). A line without a color draws nothing, as in Impress.
+private func readBorders(source: string, theme: *const SlideTheme)->SlideTableBorders
+{
+    var result: #returntype
+    var scan       = Package.Scanner.create(source)
+    var token:  Package.Token
+    var side       = Swag.U64.Max
+    var colorStart = Swag.U64.Max
+    func width(edge: *SlideTableBorder, token: *const Package.Token)
+    {
+        if let value = token.attribute("w")
+        {
+            let emu = catch StrConv.toU64(value) orelse 12700
+            edge.width = cast(f32, Math.min(emu, 20_000_000)) / 9525
+            if not emu
+            {
+                edge.none = true
+            }
+        }
+    }
+
+    while scan.next(ref token)
+    {
+        if token.kind == .Start
+        {
+            let index = borderSide(ref token)
+            if index != Swag.U64.Max
+            {
+                side = index
+                result.edges[index].set   = true
+                result.edges[index].width = 12700.0_f32 / 9525
+                width(ref result.edges[index], ref token)
+                if token.empty
+                {
+                    result.edges[index].none = true
+                    side = Swag.U64.Max
+                }
+            }
+            else if side != Swag.U64.Max
+            {
+                if token.isElement("ln")
+                {
+                    width(ref result.edges[side], ref token)
+                }
+                else if token.isElement("noFill")
+                {
+                    result.edges[side].none = true
+                }
+                else if token.isElement("prstDash")
+                {
+                    result.edges[side].dash = String.from(token.attribute("val") orelse "")
+                }
+                else if (token.isElement("solidFill") or token.isElement("lnRef")) and not token.empty
+                {
+                    colorStart = scan.offset
+                    if token.isElement("lnRef")
+                    {
+                        result.edges[side].width = 1
+                    }
+                }
+            }
+        }
+        else if token.kind == .End and side != Swag.U64.Max
+        {
+            if (token.isElement("solidFill") or token.isElement("lnRef")) and colorStart != Swag.U64.Max
+            {
+                result.edges[side].color = theme.transformedColor(source[colorStart until scan.offset], linearTintShade: true)
+                colorStart = Swag.U64.Max
+            }
+            else if borderSide(ref token) == side
+            {
+                side = Swag.U64.Max
+            }
+        }
+    }
+
+    return result
+}
+
+// The first font size written on a run or paragraph end of a cell, in points times 100.
+private func firstFontSize(source: string)->u32
+{
+    var scan      = Package.Scanner.create(source)
+    var token: Package.Token
+    while scan.next(ref token)
+    {
+        if token.kind == .Start and (token.isElement("rPr") or token.isElement("endParaRPr"))
+        {
+            let size = catch StrConv.toU32(token.attribute("sz") orelse "") orelse 0
+            if size
+            {
+                return size
+            }
+        }
+    }
+
+    return 0
+}
+
+private struct SlideTableCell
+{
+    row:         u64
+    column:      u64
+    rowSpan:     u64
+    columnSpan:  u64
+    body:        String
+    fill:        String
+    borders:     SlideTableBorders
+    insets:      [4] f32 // Left, right, top and bottom padding in slide pixels.
+    anchor:      String
+    fontSize:    u32     // Points times 100 of the first run, or zero for the shape default.
 }
 
 private struct SlideTableStyle
 {
     whole:           SlideTableStyleRegion
     firstRow:        SlideTableStyleRegion
+    lastRow:         SlideTableStyleRegion
     firstColumn:     SlideTableStyleRegion
+    lastColumn:      SlideTableStyleRegion
     bands:           [2] SlideTableStyleRegion
-    border:          String // The color of every cell edge a built-in style draws.
+    verticalBands:   [2] SlideTableStyleRegion
     defined:         bool   // The document's style list defines the table's style.
     firstRowEnabled: bool
+    lastRowEnabled:  bool
     firstColEnabled: bool
+    lastColEnabled:  bool
     bandRowEnabled:  bool
+    bandColEnabled:  bool
 }
 
 private impl SlideTableStyle
@@ -52,6 +232,7 @@ private impl SlideTableStyle
         var inCell    = false
         var inFill    = false
         var fillStart = Swag.U64.Max
+        var edgeStart = Swag.U64.Max
         while scan.next(ref token)
         {
             if token.kind == .Start
@@ -80,9 +261,17 @@ private impl SlideTableStyle
                     {
                         region = ref .firstRow
                     }
+                    else if token.isElement("lastRow")
+                    {
+                        region = ref .lastRow
+                    }
                     else if token.isElement("firstCol")
                     {
                         region = ref .firstColumn
+                    }
+                    else if token.isElement("lastCol")
+                    {
+                        region = ref .lastColumn
                     }
                     else if token.isElement("band1H")
                     {
@@ -91,6 +280,14 @@ private impl SlideTableStyle
                     else if token.isElement("band2H")
                     {
                         region = ref .bands[1]
+                    }
+                    else if token.isElement("band1V")
+                    {
+                        region = ref .verticalBands[0]
+                    }
+                    else if token.isElement("band2V")
+                    {
+                        region = ref .verticalBands[1]
                     }
                 }
                 else if region and depth == 2
@@ -109,6 +306,10 @@ private impl SlideTableStyle
                     if inCell
                     {
                         inFill = token.isElement("fill") and not token.empty
+                        if token.isElement("tcBdr") and not token.empty
+                        {
+                            edgeStart = scan.offset
+                        }
                     }
                     else if inText and (token.isElement("schemeClr") or token.isElement("srgbClr"))
                     {
@@ -138,6 +339,11 @@ private impl SlideTableStyle
                 else if depth == 3
                 {
                     inFill = false
+                    if region and edgeStart != Swag.U64.Max
+                    {
+                        region.borders = readBorders(source[edgeStart until scan.offset], theme)
+                        edgeStart      = Swag.U64.Max
+                    }
                 }
                 else if depth == 2
                 {
@@ -159,10 +365,10 @@ private impl SlideTableStyle
     // Supplies the Medium Style 2 accent family that PowerPoint and python-pptx name by GUID without
     // writing it to `tableStyles.xml`: an accent header and first column, bands in 40% and
     // 20% tints of the accent, and white cell edges.
-    mtd applyBuiltIn(id: string, theme: *const SlideTheme)
+    mtd applyBuiltIn(id: string, theme: *const SlideTheme)->bool
     {
-        let accents = ["{5C22544A-7EE6-4342-B048-85BDC9FD1C3A}", "{21E4AEA4-8DFA-4A89-87EB-49C32662AFE0}", "{F5AB1C69-6EDB-4FF4-983F-18BD219EF322}", "{00A15C55-8517-42AA-B614-E9B94910E393}", "{7DF18680-E054-41AD-8BC1-D1AEF772440D}", "{93296810-A885-4BE3-A3E7-6D5BEEA58F35}"]
-        let names   = ["accent1", "accent2", "accent3", "accent4", "accent5", "accent6"]
+        let accents = ["{5C22544A-7EE6-4342-B048-85BDC9FD1C3A}", "{21E4AEA4-8DFA-4A89-87EB-49C32662AFE0}", "{F5AB1C69-6EDB-4FF4-983F-18BD219EF322}", "{00A15C55-8517-42AA-B614-E9B94910E393}", "{7DF18680-E054-41AD-8BC1-D1AEF772440D}", "{93296810-A885-4BE3-A3E7-6D5BEEA58F35}", "{073A0DAA-6AF3-43AB-8588-CEC1D06C72B9}"]
+        let names   = ["accent1", "accent2", "accent3", "accent4", "accent5", "accent6", "dk1"]
         var scheme: string = ""
         for guid, index in accents where guid == id
         {
@@ -171,51 +377,152 @@ private impl SlideTableStyle
 
         if not scheme.count
         {
-            return
+            return false
         }
 
         let accent = theme.color(scheme)
         let white  = theme.color("lt1")
         if not Package.isRgbHex(accent) or not Package.isRgbHex(white)
         {
-            return
+            return false
         }
 
         .whole.fill       = theme.transformedColor(Format.toString("<a:schemeClr val=\"%\"><a:tint val=\"20000\"/></a:schemeClr>", scheme), linearTintShade: true)
         .whole.ink        = theme.color("dk1")
         .bands[0].fill    = theme.transformedColor(Format.toString("<a:schemeClr val=\"%\"><a:tint val=\"40000\"/></a:schemeClr>", scheme), linearTintShade: true)
+        .bands[1].fill    = .whole.fill
+        .verticalBands[0] = .bands[0]
+        .verticalBands[1] = .bands[1]
         .firstRow.fill    = accent
         .firstRow.ink     = white
         .firstRow.bold    = true
         .firstRow.hasBold = true
         .firstColumn      = .firstRow
-        .border           = white
+        .lastRow          = .firstRow
+        .lastColumn       = .firstRow
+        for ref edge in .whole.borders.edges
+        {
+            edge.set   = true
+            edge.width = 12700.0_f32 / 9525
+            edge.color = String.from(white)
+        }
+
+        return true
     }
 
-    mtd const appendCell(output: *String, row, column: u64, directFill: string = "")
+    // Impress draws a table that has no style as a thin black grid.
+    mtd applyPlain()
     {
-        if not .border.isEmpty()
+        for ref edge in .whole.borders.edges
         {
-            deref output += Format.toString("border-color:#%;", .border)
+            edge.set   = true
+            edge.width = 1
+            edge.color = "000000"
+        }
+    }
+
+    // The region at `index` when it covers one cell, with the lowest precedence first. Impress lets
+    // a column region win over a row region, and a vertical band over a horizontal one.
+    mtd const regionAt(index, row, column, rows, columns: u64)->maybe *const SlideTableStyleRegion
+    {
+        let body    = cast(u64, .firstRowEnabled)
+        let bodyCol = cast(u64, .firstColEnabled)
+        switch index
+        {
+        case 0:
+            return ref .whole
+        case 1:
+            if .bandRowEnabled and row >= body and not (.lastRowEnabled and row + 1 == rows)
+            {
+                return ref .bands[(row - body) % 2]
+            }
+        case 2:
+            if .bandColEnabled and column >= bodyCol and not (.lastColEnabled and column + 1 == columns)
+            {
+                return ref .verticalBands[(column - bodyCol) % 2]
+            }
+        case 3:
+            if .firstRowEnabled and row == 0
+            {
+                return ref .firstRow
+            }
+        case 4:
+            if .lastRowEnabled and row + 1 == rows
+            {
+                return ref .lastRow
+            }
+        case 5:
+            if .firstColEnabled and column == 0
+            {
+                return ref .firstColumn
+            }
+        default:
+            if .lastColEnabled and column + 1 == columns
+            {
+                return ref .lastColumn
+            }
         }
 
-        let body = cast(u64, .firstRowEnabled)
-        var band: maybe *const SlideTableStyleRegion
-        if .bandRowEnabled and row >= body
+        return null
+    }
+
+    // The edge a style asks for on one side of a cell: the whole table supplies outer and interior
+    // lines, and a region replaces them on its own cells.
+    mtd const border(row, column, rowSpan, columnSpan, rows, columns, side: u64)->SlideTableBorder
+    {
+        let horizontal = side == BorderLeft or side == BorderRight
+        var outer = false
+        switch side
         {
-            band = ref .bands[(row - body) % 2]
+        case BorderLeft:
+            outer = column == 0
+        case BorderRight:
+            outer = column + columnSpan >= columns
+        case BorderTop:
+            outer = row == 0
+        default:
+            outer = row + rowSpan >= rows
         }
 
-        let regions: [4] maybe *const SlideTableStyleRegion = [
-            ref .whole,
-            band,
-            .firstColEnabled and column == 0 ? ref .firstColumn : null,
-            .firstRowEnabled and row == 0 ? ref .firstRow : null]
+        let inside = horizontal ? BorderInsideV : BorderInsideH
+        var result = .whole.borders.edges[outer ? side : inside]
+        for index in 1 until 7
+        {
+            let region = .regionAt(index, row, column, rows, columns)
+            if not region
+            {
+                continue
+            }
+
+            if region.borders.edges[side].set
+            {
+                result            = region.borders.edges[side]
+                result.fromRegion = true
+            }
+            else if not outer and region.borders.edges[inside].set
+            {
+                result            = region.borders.edges[inside]
+                result.fromRegion = true
+            }
+        }
+
+        return result
+    }
+
+    // Paint of one cell. A direct fill wins over every region.
+    mtd const appendPaint(output: *String, row, column, rows, columns: u64, directFill: string)
+    {
         var fill: string = ""
         var ink:  string = ""
         var bold         = false
-        for region in regions where region
+        for index in 0 until 7
         {
+            let region = .regionAt(index, row, column, rows, columns)
+            if not region
+            {
+                continue
+            }
+
             if not region.fill.isEmpty()
             {
                 fill = region.fill.toString()
@@ -254,6 +561,230 @@ private impl SlideTableStyle
     }
 }
 
+// The line that two touching cells share. An authored line wins over the style, a thicker one over
+// a thinner one, and the later cell on a tie.
+private func resolveEdge(cells: *const Array!{SlideTableCell}, grid: *const Array!{u32}, style: *const SlideTableStyle, rows, columns, index, side: u64)->SlideTableBorder
+{
+    let cell   = ref cells[index]
+    var other  = Swag.U32.Max
+    switch side
+    {
+    case BorderLeft:
+        if cell.column
+        {
+            other = grid[cell.row * columns + cell.column - 1]
+        }
+    case BorderRight:
+        if cell.column + cell.columnSpan < columns
+        {
+            other = grid[cell.row * columns + cell.column + cell.columnSpan]
+        }
+    case BorderTop:
+        if cell.row
+        {
+            other = grid[(cell.row - 1) * columns + cell.column]
+        }
+    default:
+        if cell.row + cell.rowSpan < rows
+        {
+            other = grid[(cell.row + cell.rowSpan) * columns + cell.column]
+        }
+    }
+
+    let opposite = side ^ 1
+    let own      = cell.borders.edges[side]
+    var neighbor: SlideTableBorder
+    if other != Swag.U32.Max and other != cast(u32, index)
+    {
+        neighbor = cells[other].borders.edges[opposite]
+    }
+
+    if own.set and neighbor.set
+    {
+        let later = side == BorderRight or side == BorderBottom
+        let ownWidth = own.none ? 0.0_f32 : own.width
+        let otherWidth = neighbor.none ? 0.0_f32 : neighbor.width
+        if ownWidth > otherWidth or (ownWidth == otherWidth and not later)
+        {
+            return own
+        }
+
+        return neighbor
+    }
+
+    if own.set
+    {
+        return own
+    }
+
+    if neighbor.set
+    {
+        return neighbor
+    }
+
+    var result = style.border(cell.row, cell.column, cell.rowSpan, cell.columnSpan, rows, columns, side)
+    if other != Swag.U32.Max and other != cast(u32, index) and not result.fromRegion
+    {
+        let across = ref cells[other]
+        let edge   = style.border(across.row, across.column, across.rowSpan, across.columnSpan, rows, columns, opposite)
+        if edge.fromRegion
+        {
+            result = edge
+        }
+    }
+
+    return result
+}
+
+private func appendBorder(output: *String, name: string, edge: *const SlideTableBorder, pageWidth: f32)
+{
+    if not edge.set or edge.none or edge.color.isEmpty() or edge.width <= 0
+    {
+        deref output += Format.toString("border-%:0;", name)
+        return
+    }
+
+    var kind = "solid"
+    let dash = edge.dash.toString()
+    if dash == "dot" or dash == "sysDot"
+    {
+        kind = "dotted"
+    }
+    else if dash.count and dash != "solid"
+    {
+        kind = "dashed"
+    }
+
+    if edge.width < 1.5 or pageWidth <= 0
+    {
+        deref output += Format.toString("border-%:1px % #%;", name, kind, edge.color)
+    }
+    else
+    {
+        deref output += Format.toString("border-%:%{f4}vw % #%;", name, edge.width / pageWidth * 100, kind, edge.color)
+    }
+}
+
+// Writes each row's cells, giving a shared line to the cell on its right or below it.
+private func renderCells(result: *String, rowOpen: *const Array!{String}, rowHeights: *const Array!{u64}, cells: *const Array!{SlideTableCell}, style: *const SlideTableStyle, columnCount: u64, pageWidth: f32)
+{
+    let rows    = rowOpen.count
+    var columns = columnCount
+    for cell in cells
+    {
+        columns = Math.max(columns, cell.column + cell.columnSpan)
+    }
+
+    var grid: Array!{u32}
+    grid.resize(rows * columns)
+    for index in 0 until grid.count
+    {
+        grid[index] = Swag.U32.Max
+    }
+
+    for cell, index in cells
+    {
+        for r in 0 until cell.rowSpan where cell.row + r < rows
+        {
+            for c in 0 until cell.columnSpan where cell.column + c < columns
+            {
+                grid[(cell.row + r) * columns + cell.column + c] = cast(u32, index)
+            }
+        }
+    }
+
+    var next = 0_u64
+    for row in 0 until rows
+    {
+        deref result += rowOpen[row]
+        while next < cells.count and cells[next].row == row
+        {
+            let cell  = ref cells[next]
+            deref result += "<td"
+            if cell.columnSpan > 1
+            {
+                deref result += Format.toString(" colspan=\"%\"", cell.columnSpan)
+            }
+
+            if cell.rowSpan > 1
+            {
+                deref result += Format.toString(" rowspan=\"%\"", cell.rowSpan)
+            }
+
+            deref result += " style=\"overflow:hidden;overflow-wrap:anywhere;"
+            if cell.column == 0
+            {
+                let edge = resolveEdge(cells, ref grid, style, rows, columns, next, BorderLeft)
+                appendBorder(result, "left", ref edge, pageWidth)
+            }
+            else
+            {
+                deref result += "border-left:0;"
+            }
+
+            if cell.row == 0
+            {
+                let edge = resolveEdge(cells, ref grid, style, rows, columns, next, BorderTop)
+                appendBorder(result, "top", ref edge, pageWidth)
+            }
+            else
+            {
+                deref result += "border-top:0;"
+            }
+
+            let right  = resolveEdge(cells, ref grid, style, rows, columns, next, BorderRight)
+            appendBorder(result, "right", ref right, pageWidth)
+            let bottom = resolveEdge(cells, ref grid, style, rows, columns, next, BorderBottom)
+            appendBorder(result, "bottom", ref bottom, pageWidth)
+            if pageWidth <= 0
+            {
+                deref result += "padding:4px 8px;"
+            }
+            else
+            {
+                // A row is at least as tall as authored; a taller text grows it.
+                var emu = 0_u64
+                for offset in 0 until cell.rowSpan where cell.row + offset < rowHeights.count
+                {
+                    emu += rowHeights[cell.row + offset]
+                }
+
+                deref result += Format.toString("box-sizing:border-box;min-height:%{f4}vw;", cast(f32, emu) / 9525 / pageWidth * 100)
+                deref result += Format.toString("padding:%{f4}vw %{f4}vw %{f4}vw %{f4}vw;",
+                                                cell.insets[2] / pageWidth * 100,
+                                                cell.insets[1] / pageWidth * 100,
+                                                cell.insets[3] / pageWidth * 100,
+                                                cell.insets[0] / pageWidth * 100)
+                if cell.fontSize
+                {
+                    deref result += Format.toString("font-size:%{f4}vw;", cast(f32, Math.clamp(cell.fontSize, 100_u32, 40000)) / 100 * 96 / 72 / pageWidth * 100)
+                }
+            }
+
+            if cell.anchor.toString() == "ctr"
+            {
+                deref result += "vertical-align:middle;"
+            }
+            else if cell.anchor.toString() == "b"
+            {
+                deref result += "vertical-align:bottom;"
+            }
+            else
+            {
+                deref result += "vertical-align:top;"
+            }
+
+            style.appendPaint(result, cell.row, cell.column, rows, columns, cell.fill.toString())
+            deref result += "\">"
+            deref result += cell.body
+            deref result += "</td>"
+            next += 1
+        }
+
+        deref result += "</tr>"
+    }
+}
+
 impl SlideTable
 {
     func parse(source: string, theme: *const SlideTheme, pageWidth: f32, styleSource: string = "", images: maybe *Package.ImageCatalog = null)->SlideTable fail
@@ -285,6 +816,12 @@ impl SlideTable
         var totalAuthoredColumnWidth = 0_u64
         var frameWidth               = 0_u64
         var coveredRows:          Array!{u64}
+        var cells:                Array!{SlideTableCell}
+        var rowOpen:              Array!{String}
+        var tableHead:            String
+        var cellHorizontalMerge      = false
+        var cellInsets:           [4] f32
+        var cellAnchor:           String
         for TableColumnLimit
         {
             coveredRows.add(0)
@@ -322,6 +859,9 @@ impl SlideTable
                 selectedStyle.firstRowEnabled = heightToken.attribute("firstRow") == "1" or heightToken.attribute("firstRow") == "true"
                 selectedStyle.firstColEnabled = heightToken.attribute("firstCol") == "1" or heightToken.attribute("firstCol") == "true"
                 selectedStyle.bandRowEnabled  = heightToken.attribute("bandRow") == "1" or heightToken.attribute("bandRow") == "true"
+                selectedStyle.lastRowEnabled  = heightToken.attribute("lastRow") == "1" or heightToken.attribute("lastRow") == "true"
+                selectedStyle.lastColEnabled  = heightToken.attribute("lastCol") == "1" or heightToken.attribute("lastCol") == "true"
+                selectedStyle.bandColEnabled  = heightToken.attribute("bandCol") == "1" or heightToken.attribute("bandCol") == "true"
             }
             else if inHeightTable and heightToken.kind == .Start and heightToken.isElement("tableStyleId")
             {
@@ -390,9 +930,15 @@ impl SlideTable
         }
 
         // Impress resolves a built-in GUID only when the package carries a style list part.
+        var knownStyle = selectedStyle.defined
         if not tableStyleId.isEmpty() and styleSource.count and not selectedStyle.defined
         {
-            selectedStyle.applyBuiltIn(tableStyleId, theme)
+            knownStyle = selectedStyle.applyBuiltIn(tableStyleId, theme)
+        }
+
+        if not knownStyle
+        {
+            selectedStyle.applyPlain()
         }
 
         func cellFill(source: string, theme: *const SlideTheme)->String fail
@@ -403,6 +949,7 @@ impl SlideTable
             var inProperties = false
             var inFill       = false
             var inColor      = false
+            var level        = 0
             while cellScan.next(ref cellToken)
             {
                 if cellToken.kind == .Start
@@ -410,8 +957,12 @@ impl SlideTable
                     if cellToken.isElement("tcPr")
                     {
                         inProperties = not cellToken.empty
+                        level        = 1
+                        continue
                     }
-                    else if inProperties and cellToken.isElement("solidFill")
+
+                    // Borders hold fills of their own: only a direct child of the cell properties paints the cell.
+                    if inProperties and cellToken.isElement("solidFill") and level == 1
                     {
                         inFill = not cellToken.empty
                     }
@@ -430,14 +981,20 @@ impl SlideTable
                     {
                         result = theme.transformColorElement(result, ref cellToken)
                     }
+
+                    if inProperties and not cellToken.empty
+                    {
+                        level += 1
+                    }
                 }
-                else if cellToken.kind == .End
+                else if cellToken.kind == .End and inProperties
                 {
-                    if cellToken.isElement("tcPr")
+                    level -= 1
+                    if level == 0
                     {
                         inProperties = false
                     }
-                    else if cellToken.isElement("solidFill")
+                    else if level == 1 and cellToken.isElement("solidFill")
                     {
                         inFill = false
                     }
@@ -516,19 +1073,19 @@ impl SlideTable
                 {
                     sawTable    = true
                     inTable     = not token.empty
-                    result.html = "<table style=\"width:100%;height:100%;border-collapse:collapse;table-layout:fixed\">"
+                    tableHead   = "<table style=\"width:100%;border-collapse:collapse;table-layout:fixed\">"
                     if authoredColumnWidths.count and totalAuthoredColumnWidth
                     {
-                        result.html += "<colgroup>"
+                        tableHead += "<colgroup>"
                         for index in 0 until authoredColumnWidths.count
                         {
-                            result.html += Format.toString("<col style=\"width:%{f4}%%\">", cast(f32, authoredColumnWidths[index]) / totalAuthoredColumnWidth * 100)
+                            tableHead += Format.toString("<col style=\"width:%{f4}%%\">", cast(f32, authoredColumnWidths[index]) / totalAuthoredColumnWidth * 100)
                         }
 
-                        result.html += "</colgroup>"
+                        tableHead += "</colgroup>"
                     }
 
-                    result.html += "<tbody>"
+                    tableHead += "<tbody>"
                 }
                 else if inTable and token.isElement("tr")
                 {
@@ -547,7 +1104,7 @@ impl SlideTable
                     }
 
                     let rowHeight = rowHeights[rowCount]
-                    result.html += Format.toString("<tr style=\"height:%{f4}%%\">", cast(f32, rowHeight) / totalRowHeight * 100)
+                    rowOpen.add(Format.toString("<tr style=\"height:%{f4}%%\">", cast(f32, rowHeight) / totalRowHeight * 100))
                 }
                 else if inTable and token.isElement("gridCol")
                 {
@@ -577,33 +1134,78 @@ impl SlideTable
                     cellColumnSpan           = 1
                     cellRowSpan              = 1
                     cellVerticalContinue     = false
+                    cellHorizontalMerge      = false
                     inferredVerticalContinue = false
                     cellStartColumn          = nextColumn
-                    if rowCells > 1
+                    cellInsets[0]            = 91440.0_f32 / 9525
+                    cellInsets[1]            = 91440.0_f32 / 9525
+                    cellInsets[2]            = 45720.0_f32 / 9525
+                    cellInsets[3]            = 45720.0_f32 / 9525
+                    cellAnchor.clear()
+
+                    // The merge attributes belong to the cell itself.
+                    let cellGridSpan = catch StrConv.toU64(token.attribute("gridSpan") orelse "") orelse 1
+                    let cellSpan     = catch StrConv.toU64(token.attribute("rowSpan") orelse "") orelse 1
+                    if cellGridSpan > 1 and cellGridSpan <= TableColumnLimit
+                    {
+                        cellColumnSpan = cellGridSpan
+                    }
+                    else if cellGridSpan != 1
+                    {
+                        result.requiresSimplified = true
+                    }
+
+                    if cellSpan > 1 and cellSpan <= TableRowLimit
+                    {
+                        cellRowSpan = cellSpan
+                    }
+                    else if cellSpan != 1
+                    {
+                        result.requiresSimplified = true
+                    }
+
+                    let cellVMerge = token.attribute("vMerge")
+                    let cellHMerge = token.attribute("hMerge")
+                    if cellVMerge != null and (cellVMerge orelse "") != "0" and (cellVMerge orelse "") != "false" and (cellVMerge orelse "") != "off"
+                    {
+                        cellVerticalContinue = true
+                    }
+
+                    if cellHMerge != null and (cellHMerge orelse "") != "0" and (cellHMerge orelse "") != "false" and (cellHMerge orelse "") != "off"
+                    {
+                        cellHorizontalMerge = true
+                    }
+
+                    if rowCells > 1 and not cellHorizontalMerge
                     {
                         result.plainText += "\t"
                     }
 
-                    if token.empty
-                    {
-                        nextColumn += 1
-                        if nextColumn > rowColumns
-                        {
-                            rowColumns = nextColumn
-                        }
-
-                        result.html += "<td style=\"border:1px solid #808080;padding:0;overflow:hidden;overflow-wrap:anywhere;"
-                        selectedStyle.appendCell(ref result.html, rowCount, cellStartColumn)
-                        result.html += "\"></td>"
-                    }
-                    else
-                    {
-                        cellStart = scan.offset
-                    }
+                    cellStart = scan.offset
                 }
                 else if inTable and token.isElement("tcPr")
                 {
                     inCellProperties = not token.empty
+                    func inset(token: *const Package.Token, name: string, fallback: f32)->f32
+                    {
+                        if let value = token.attribute(name)
+                        {
+                            let emu = catch StrConv.toU64(value) orelse 0
+                            return cast(f32, Math.min(emu, 20_000_000)) / 9525
+                        }
+
+                        return fallback
+                    }
+
+                    cellInsets[0] = inset(ref token, "marL", cellInsets[0])
+                    cellInsets[1] = inset(ref token, "marR", cellInsets[1])
+                    cellInsets[2] = inset(ref token, "marT", cellInsets[2])
+                    cellInsets[3] = inset(ref token, "marB", cellInsets[3])
+                    if let anchor = token.attribute("anchor")
+                    {
+                        cellAnchor = String.from(anchor)
+                    }
+
                     let gridSpan        = catch StrConv.toU64(token.attribute("gridSpan") orelse "") orelse 1
                     let rowSpan         = catch StrConv.toU64(token.attribute("rowSpan") orelse "") orelse 1
                     let verticalMerge   = token.attribute("vMerge")
@@ -686,14 +1288,20 @@ impl SlideTable
                     result.requiresSimplified = true
                 }
             }
-            else if token.kind == .End
+
+            if token.kind == .End or (token.kind == .Start and token.empty and token.isElement("tc"))
             {
                 if token.isElement("tcPr")
                 {
                     inCellProperties = false
                 }
 
-                if token.isElement("tc") and cellStart != Swag.U64.Max
+                if token.isElement("tc") and cellStart != Swag.U64.Max and cellHorizontalMerge and not cellVerticalContinue
+                {
+                    // The span that starts the merge already covers this cell.
+                    cellStart = Swag.U64.Max
+                }
+                else if token.isElement("tc") and cellStart != Swag.U64.Max
                 {
                     let cellSource = source[cellStart until scan.offset]
                     var fallbackImages: Package.ImageCatalog
@@ -776,9 +1384,14 @@ impl SlideTable
                         if not inferredVerticalContinue and coveredRows[cellStartColumn] == 0
                         {
                             result.requiresSimplified = true
-                            result.html += "<td style=\"border:1px solid #808080;padding:0;overflow:hidden;overflow-wrap:anywhere;\">"
-                            result.html += image.isEmpty() ? cellText.html.toString() : image
-                            result.html += "</td>"
+                            var stray: SlideTableCell
+                            stray.row        = rowCount
+                            stray.column     = cellStartColumn
+                            stray.rowSpan    = 1
+                            stray.columnSpan = 1
+                            stray.body       = image.isEmpty() ? cellText.html.toString() : image
+                            stray.insets     = cellInsets
+                            cells.add(stray)
                         }
                     }
                     else
@@ -799,35 +1412,31 @@ impl SlideTable
                             coverageColumn += 1
                         }
 
-                        result.html += "<td"
-                        if cellColumnSpan > 1
-                        {
-                            result.html += Format.toString(" colspan=\"%\"", cellColumnSpan)
-                        }
-
-                        if cellRowSpan > 1
-                        {
-                            result.html += Format.toString(" rowspan=\"%\"", cellRowSpan)
-                        }
-
-                        result.html += " style=\"border:1px solid #808080;padding:0;overflow:hidden;overflow-wrap:anywhere;"
-                        selectedStyle.appendCell(ref result.html, rowCount, cellStartColumn, fill)
-                        result.html += "\">"
+                        var record: SlideTableCell
+                        record.row        = rowCount
+                        record.column     = cellStartColumn
+                        record.rowSpan    = cellRowSpan
+                        record.columnSpan = cellColumnSpan
+                        record.fill       = fill
+                        record.borders    = readBorders(cellSource, theme)
+                        record.insets     = cellInsets
+                        record.anchor     = cellAnchor
+                        record.fontSize   = firstFontSize(cellSource)
                         if image.isEmpty()
                         {
-                            result.html += cellText.html.toString()
+                            record.body = cellText.html
                         }
                         else if cellPlainText.isEmpty()
                         {
-                            result.html += image
+                            record.body = image
                         }
                         else
                         {
-                            result.html += cellText.html.toString()
-                            result.html += image
+                            record.body = cellText.html
+                            record.body += image
                         }
 
-                        result.html += "</td>"
+                        cells.add(record)
                     }
 
                     result.plainText += cellPlainText
@@ -841,7 +1450,6 @@ impl SlideTable
                 }
                 else if token.isElement("tr") and rowStart != Swag.U64.Max
                 {
-                    result.html += "</tr>"
                     if columnWidths.count and rowColumns != columnWidths.count
                     {
                         result.requiresSimplified = true
@@ -863,12 +1471,11 @@ impl SlideTable
                 }
                 else if token.isElement("tbl")
                 {
-                    inTable     = false
-                    result.html += "</tbody></table>"
+                    inTable = false
                 }
             }
 
-            if scan.offset > TableOutputLimit or result.html.count > TableOutputLimit
+            if scan.offset > TableOutputLimit
             {
                 fail Errors.OverflowError{texts().err_TooLarge}
             }
@@ -898,6 +1505,17 @@ impl SlideTable
         if rowCount == 0
         {
             return {}
+        }
+
+        result.html = tableHead
+        renderCells(ref result.html, ref rowOpen, ref rowHeights, ref cells, ref selectedStyle, columnWidths.count, pageWidth)
+        result.html += "</tbody></table>"
+        result.readingHtml = tableHead
+        renderCells(ref result.readingHtml, ref rowOpen, ref rowHeights, ref cells, ref selectedStyle, columnWidths.count, 0)
+        result.readingHtml += "</tbody></table>"
+        if result.html.count > TableOutputLimit
+        {
+            fail Errors.OverflowError{texts().err_TooLarge}
         }
 
         return result

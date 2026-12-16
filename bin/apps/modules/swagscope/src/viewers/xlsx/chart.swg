@@ -36,6 +36,8 @@ struct WorksheetChartSeries
     asLine:         bool
     secondary:      bool
     labelPlace:     u8
+    labelFormat:    NumberFormat
+    smooth:         bool
 }
 
 private enum ChartTitleRole
@@ -509,6 +511,8 @@ private struct ChartReferences
     explosion:      u32
     pieLabels:      PieLabels
     labelPlace:     u8
+    labelFormat:    String
+    smooth:         bool
 }
 
 // Reduces a saved data label position to the one a bar can honor: center, inside end, inside base or outside end.
@@ -626,6 +630,19 @@ private func readChartSeries(scan: *Package.Scanner, theme: *const Package.Offic
         {
             result.labels = (token.attribute("val") orelse "1") != "0"
         }
+        else if token.isElement("smooth")
+        {
+            let value = token.attribute("val") orelse "1"
+            result.smooth = value != "0" and value != "false"
+        }
+        else if not pie and token.isElement("numFmt")
+        {
+            let linked = token.attribute("sourceLinked") orelse "0"
+            if linked != "1" and linked != "true"
+            {
+                result.labelFormat = token.attribute("formatCode") orelse ""
+            }
+        }
         else if token.isElement("dLblPos")
         {
             result.labelPlace = chartLabelPlace(token.attribute("val") orelse "")
@@ -712,7 +729,8 @@ impl WorksheetChart
 
     private mtd appendSeries(references: *ChartReferences, sheets: [..] const Sheet, sheetIndex: u64, theme: *const Package.OfficeTheme, asLine: bool)
     {
-        var entry      = WorksheetChartSeries{labels: references.labels, asLine: asLine, labelPlace: references.labelPlace}
+        var entry      = WorksheetChartSeries{labels: references.labels, asLine: asLine, labelPlace: references.labelPlace, smooth: references.smooth}
+        entry.labelFormat.code = references.labelFormat
         let themeIndex = references.themeIndex == Swag.U64.Max ? .series.count : references.themeIndex
         entry.pointColors = #move references.pointColors
         if .pie != .None
@@ -893,6 +911,7 @@ impl WorksheetChart
         var secondaryAxis      = false
         var groupLabels        = false
         var groupPlace         = 0_u8
+        var groupFormat:         String
         var groupStart         = 0_u64
         var axes:      ChartAxisIds
         while scan.next(ref token)
@@ -1112,6 +1131,11 @@ impl WorksheetChart
                 {
                     groupPlace = chartLabelPlace(token.attribute("val") orelse "")
                 }
+                else if (bar or comboLine) and not valueAxis and not categoryAxis and token.isElement("numFmt")
+                {
+                    let linked = token.attribute("sourceLinked") orelse "0"
+                    groupFormat = linked == "1" or linked == "true" ? "" : token.attribute("formatCode") orelse ""
+                }
                 else if token.isElement("valAx")
                 {
                     if result.scatter != .None and not token.empty
@@ -1213,10 +1237,16 @@ impl WorksheetChart
                         {
                             result.series[index].labelPlace = groupPlace
                         }
+
+                        if result.series[index].labelFormat.code.isEmpty()
+                        {
+                            result.series[index].labelFormat.code = groupFormat
+                        }
                     }
 
                     groupLabels = false
                     groupPlace  = 0
+                    groupFormat.clear()
                 }
 
                 if token.isElement("lineChart") or token.isElement("line3DChart")
@@ -1394,21 +1424,29 @@ impl WorksheetChart
             bounds.height -= .paintBottomLegend(painter, bounds, labelFont)
         }
 
+        var titleShift = 0.0_f32
+        if .legendOnLeft() and not .series.isEmpty()
+        {
+            titleShift    = .paintLeftLegend(painter, bounds, labelFont)
+            bounds.x     += titleShift
+            bounds.width -= titleShift
+        }
+
         if .line3D
         {
-            .paintRibbonChart(painter, bounds, labelFont, titleFont)
+            .paintRibbonChart(painter, bounds, labelFont, titleFont, titleShift)
             return
         }
 
         if .scatter != .None
         {
-            .paintScatter(painter, bounds, labelFont, titleFont)
+            .paintScatter(painter, bounds, labelFont, titleFont, titleShift)
             return
         }
 
         if not .horizontal and not .title.isEmpty()
         {
-            painter.drawStringCenter(bounds.x + bounds.width * 0.5, bounds.y + Math.min(bounds.height * 0.13, 36), .title, titleFont, ink)
+            painter.drawStringCenter(bounds.x + (bounds.width - titleShift) * 0.5, bounds.y + Math.min(bounds.height * 0.13, 36), .title, titleFont, ink)
         }
 
         var minimum          = 0.0_f64
@@ -1453,7 +1491,8 @@ impl WorksheetChart
             return
         }
 
-        let step = chartTickStep(span)
+        // Calc and Excel label a percent-stacked axis every 10 percent.
+        let step = .stack == .Percent and span <= 1 ? 0.1 : chartTickStep(span)
         let low  = Math.floor(minimum / step) * step
         let high = Math.max(low + step, Math.ceil(maximum / step) * step)
         if not Math.isFinite(high - low)
@@ -1467,7 +1506,7 @@ impl WorksheetChart
         let secondaryHigh = Math.max(secondaryLow + secondaryStep, Math.ceil(secondaryMaximum / secondaryStep) * secondaryStep)
         if .horizontal
         {
-            .paintHorizontalBars(painter, bounds, labelFont, titleFont, count, low, high, step, legendWidth, ref stack)
+            .paintHorizontalBars(painter, bounds, labelFont, titleFont, count, low, high, step, legendWidth, ref stack, titleShift)
             return
         }
 
@@ -1634,6 +1673,18 @@ impl WorksheetChart
                     barIndex += 1
                 }
 
+                // A smoothed series needs the points around each segment, so every position is known beforehand.
+                var curve: Array!{Math.Vector2}
+                if series.smooth and series.curveVisible and not .area
+                {
+                    for value, index in series.values
+                    {
+                        let curveX = .columns ? plot.x + slotWidth * (cast(f32, index) + 0.5) : plot.x + plot.width * cast(f32, index) / cast(f32, intervals)
+                        let curveY = Math.isFinite(value) ? plot.y + plot.height * cast(f32, ((seriesHigh - value) / (seriesHigh - seriesLow))) : Swag.F32.NaN
+                        curve.add({curveX, curveY})
+                    }
+                }
+
                 for value, index in series.values where not .area
                 {
                     if not Math.isFinite(value)
@@ -1678,7 +1729,7 @@ impl WorksheetChart
                                 labelY = baseline + (value < 0 ? 11 : -11)
                             }
 
-                            painter.drawStringCenter(x + barWidth * 0.5, labelY, .dataLabel(value), labelFont, ink)
+                            painter.drawStringCenter(x + barWidth * 0.5, labelY, .seriesLabel(series, value, true), labelFont, ink)
                         }
 
                         continue
@@ -1686,13 +1737,22 @@ impl WorksheetChart
 
                     if hasPrevious and series.curveVisible
                     {
-                        painter.drawLine(previous.x, previous.y, point.x, point.y, color, series.curveWidth)
+                        if series.smooth
+                        {
+                            let before = index >= 2 ? chartNeighbour(curve.toSlice(), index - 2, previous) : previous
+                            let after  = chartNeighbour(curve.toSlice(), index + 1, point)
+                            drawSmoothSegment(painter, before, previous, point, after, color, series.curveWidth)
+                        }
+                        else
+                        {
+                            painter.drawLine(previous.x, previous.y, point.x, point.y, color, series.curveWidth)
+                        }
                     }
 
                     drawChartMarker(painter, series.curveMarker, point, color)
                     if series.labels
                     {
-                        painter.drawStringCenter(point.x, point.y - 11, .valueLabelFor(series.secondary, value), labelFont, ink)
+                        painter.drawStringCenter(point.x, point.y - 11, .seriesLabel(series, value, false), labelFont, ink)
                     }
 
                     previous    = point
@@ -1711,6 +1771,17 @@ impl WorksheetChart
 
     // Data labels show the stored value; a percent-stacked chart still labels values, not shares,
     // and its axis format is the percentage scale of the axis, not the format of the values.
+    // A format saved with the series wins over the axis format.
+    mtd const seriesLabel(series: *const WorksheetChartSeries, value: f64, bar: bool)->String
+    {
+        if not series.labelFormat.code.isEmpty()
+        {
+            return series.labelFormat.format(generalNumber(value)).text
+        }
+
+        return bar ? .dataLabel(value) : .valueLabelFor(series.secondary, value)
+    }
+
     private mtd const dataLabel(value: f64)->String
     {
         if .stack == .Percent
@@ -1751,8 +1822,12 @@ impl WorksheetChart
         }
     }
 
-    mtd const paintWrappedTitle(painter: *Painter, bounds: Math.Rectangle, font: *Font, ink: Color)->f32
+    // Centers the title over the chart, whose left `shift` was given to a legend column.
+    mtd const paintWrappedTitle(painter: *Painter, area: Math.Rectangle, font: *Font, ink: Color, shift: f32 = 0)->f32
     {
+        var bounds = area
+        bounds.x     -= shift
+        bounds.width += shift
         if .title.isEmpty()
         {
             return 10
@@ -1774,7 +1849,7 @@ impl WorksheetChart
         return height + 10
     }
 
-    private mtd const paintHorizontalBars(painter: *Painter, bounds: Math.Rectangle, labelFont, titleFont: *Font, count: u64, low, high, step: f64, legendWidth: f32, stack: *ChartStackLayout)
+    private mtd const paintHorizontalBars(painter: *Painter, bounds: Math.Rectangle, labelFont, titleFont: *Font, count: u64, low, high, step: f64, legendWidth: f32, stack: *ChartStackLayout, titleShift: f32)
     {
         let ink  = Color.fromArgb(0xFF3F3F3F)
         let rule = Color.fromArgb(0xFFD9D9D9)
@@ -1787,7 +1862,7 @@ impl WorksheetChart
         let categoryTitleSpace = .categoryTitle.isEmpty() ? 0 : labelFont.height + 8
         let valueTitleSpace    = .valueTitle.isEmpty() ? 0 : labelFont.height + 7
         let leftMargin         = Math.min(categoryWidth + 18, bounds.width * 0.4) + categoryTitleSpace
-        let titleSpace         = .paintWrappedTitle(painter, bounds, titleFont, ink)
+        let titleSpace         = .paintWrappedTitle(painter, bounds, titleFont, ink, titleShift)
         let tickSpace          = labelFont.height + 13
         var legendSpace        = 0.0_f32
         if .legendOnTop()
@@ -1875,7 +1950,7 @@ impl WorksheetChart
 
                 if series.labels
                 {
-                    let label  = .dataLabel(value)
+                    let label  = .seriesLabel(series, value, true)
                     let width  = Painter.measureStringSnapped(label, labelFont)
                     let place  = series.labelPlace ? series.labelPlace : .stack != .None ? 'c'_u8 : 'o'_u8
                     var labelX = x >= baseline ? x + 3 : x - width - 3

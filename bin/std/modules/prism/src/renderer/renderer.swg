@@ -238,7 +238,7 @@ impl Renderer
         let cooking = CookChoices{options.cook.textures and not thumbnail, options.cook.meshes and not thumbnail,
                                   options.cook.onDemand, options.cook.vulkanBc7 and not thumbnail}
         var result = Renderer{device: device,
-                              baker: try EnvironmentBaker.create(device, {cache: options.cook.environments ? cookCache : null}),
+                              baker: try EnvironmentBaker.create(device, bakerOptions(options, cookCache)),
                               cookCache: cookCache,
                               cooking: cooking,
                               streamOnUpload: options.streamOnUpload,
@@ -292,6 +292,24 @@ impl Renderer
         }
 
         result.release()
+        return result
+    }
+
+    // Returns the options of the environment baker of a renderer created with `options`.
+    internal func bakerOptions(options: RendererOptions, cache: maybe *Cook.Cache)->EnvironmentBakerOptions
+    {
+        var result: EnvironmentBakerOptions
+        result.cache = options.cook.environments ? cache : null
+        if options.brdfTableSize
+        {
+            result.brdfTableSize = options.brdfTableSize
+        }
+
+        if options.brdfTableSamples
+        {
+            result.brdfTableSamples = options.brdfTableSamples
+        }
+
         return result
     }
 

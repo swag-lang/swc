@@ -352,6 +352,81 @@ SWC_TEST_BEGIN(LoopUnroll_IndexedStreamVectorizesAndKeepsScalarLoop)
 }
 SWC_TEST_END()
 
+// `for index in count { colors[index] = Table[offset + coded[index]] }`: the loop copies the
+// invariant `offset` into a temporary, adds the packed lane `coded[index]` to it, and uses the sum
+// as the index of a table lookup. The temporary stops being an invariant at the add, so the lookup
+// is a gather that cannot be packed: the loop must stay scalar. Control 1 stores the sum itself,
+// `colors[index] = offset + coded[index]`, which does pack.
+SWC_TEST_BEGIN(LoopUnroll_LaneRedefinedFromInvariantIsNotAnInvariantAddress)
+{
+    constexpr MicroReg coded   = MicroReg::virtualIntReg(1);
+    constexpr MicroReg colors  = MicroReg::virtualIntReg(2);
+    constexpr MicroReg count   = MicroReg::virtualIntReg(3);
+    constexpr MicroReg table   = MicroReg::virtualIntReg(4);
+    constexpr MicroReg offset  = MicroReg::virtualIntReg(5);
+    constexpr MicroReg index   = MicroReg::virtualIntReg(6);
+    constexpr MicroReg widened = MicroReg::virtualIntReg(7);
+    constexpr MicroReg sum     = MicroReg::virtualIntReg(8);
+    constexpr MicroReg address = MicroReg::virtualIntReg(9);
+    constexpr MicroReg value   = MicroReg::virtualIntReg(10);
+
+    for (uint32_t control = 0; control < 2; ++control)
+    {
+        MicroBuilder             builder(ctx);
+        Runtime::BuildCfgBackend config{};
+        config.vectorize = true;
+        builder.setBackendBuildCfg(config);
+
+        const auto& conv   = CallConv::get(CallConvKind::Swag);
+        const auto  header = builder.createLabel();
+        const auto  exit   = builder.createLabel();
+        builder.emitLoadRegReg(coded, conv.intArgRegs[0], MicroOpBits::B64);
+        builder.emitLoadRegReg(colors, conv.intArgRegs[1], MicroOpBits::B64);
+        builder.emitLoadRegReg(count, conv.intArgRegs[2], MicroOpBits::B64);
+        builder.emitLoadRegReg(table, conv.intArgRegs[3], MicroOpBits::B64);
+        builder.emitLoadRegReg(offset, conv.intArgRegs[4], MicroOpBits::B32);
+        builder.emitLoadRegImm(index, ApInt(0, 64), MicroOpBits::B64);
+        builder.emitCmpRegImm(count, ApInt(0, 64), MicroOpBits::B64);
+        builder.emitJumpToLabel(MicroCond::Equal, MicroOpBits::B32, exit);
+        builder.placeLabel(header);
+        builder.emitLoadZeroExtendRegReg(widened, index, MicroOpBits::B64, MicroOpBits::B32);
+        builder.emitLoadRegReg(sum, offset, MicroOpBits::B64);
+        builder.emitOpBinaryRegAmcMem(sum, coded, widened, 4, 0, MicroOp::Add, MicroOpBits::B32);
+        if (control == 0)
+        {
+            builder.emitLoadAddressAmcRegMem(address, MicroOpBits::B64, table, sum, 4, 0, MicroOpBits::B64);
+            builder.emitLoadRegMem(value, address, 0, MicroOpBits::B32);
+            builder.emitLoadAmcMemReg(colors, widened, 4, 0, MicroOpBits::B64, value, MicroOpBits::B32);
+        }
+        else
+            builder.emitLoadAmcMemReg(colors, widened, 4, 0, MicroOpBits::B64, sum, MicroOpBits::B32);
+        builder.emitOpBinaryRegImm(index, ApInt(1, 64), MicroOp::Add, MicroOpBits::B64);
+        builder.emitCmpRegReg(index, count, MicroOpBits::B64);
+        builder.emitJumpToLabel(MicroCond::Below, MicroOpBits::B32, header);
+        builder.placeLabel(exit);
+        builder.emitRet();
+
+        SWC_RESULT(Backend::Unittest::runMicroPass<MicroLoopUnrollPass>(builder));
+
+        uint32_t packedAccesses = 0;
+        for (const MicroInstr& inst : builder.instructions().view())
+        {
+            const auto* ops = inst.ops(builder.operands());
+            if (inst.op == MicroInstrOpcode::LoadAmcMemReg && ops[4].opBits == MicroOpBits::B256)
+                ++packedAccesses;
+        }
+
+        // The gather keeps its scalar loop and the one store it had; the plain sum packs.
+        if (control == 0 && (packedAccesses != 0 || Backend::Unittest::countOpcode(builder, MicroInstrOpcode::JumpCond) != 2 ||
+                             Backend::Unittest::countOpcode(builder, MicroInstrOpcode::LoadAmcMemReg) != 1))
+            return Result::Error;
+        if (control == 1 && packedAccesses == 0)
+            return Result::Error;
+    }
+    return Result::Continue;
+}
+SWC_TEST_END()
+
 // `d[j] = a[j] * b[j] + c[j]` has no fixed instruction shape the stream pattern knows, yet every
 // access walks the counter with a unit stride, so the loop gains packed groups in front of the
 // original loop. The packed loops differ from the scalar loop only in width: the vector path

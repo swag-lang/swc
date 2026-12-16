@@ -116,3 +116,14 @@ being compiled by it.
 - Done when: both hosts emit the same schema with exact commands, durations, outcome and log
   paths for attempted stages, and a partial run identifies every remaining stage.
 - Related: compiler.command.test.001, platform.portability.001
+
+### repo.tooling.015 — Probe shaderc for the tests that compile shaders
+
+- Evidence: `tools/linux-tests.py` skips tests tagged `needs.<capability>` for the capabilities it
+  probes (for example IPv6), and the Prism CPU device tests need `libshaderc.so.1` or
+  `shaderc_shared.dll`. A host without it fails them instead of skipping them, and the Windows
+  launcher has no probe.
+- Next: add a `shaderc` probe on both hosts, tag the tests that compile shaders `needs.shaderc`,
+  and print the same skip line.
+- Done when: a host without shaderc reports those tests skipped and every other test passes.
+- Related: std.prism.083

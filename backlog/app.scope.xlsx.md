@@ -211,15 +211,15 @@ Reading and inspecting Excel workbooks in XLSX format.
   below the plot agree with Calc 24.2 on the generated `xlsx/chart-combos.xlsx`. Scope still
   skips every other group beyond the first (an area, scatter or second column group, or a line
   group over horizontal bars) without a notice. A column group on the secondary axis stacks with
-  the primary columns instead of keeping its own cluster. Calc starts the percent axis at steps
-  of 10 percent where Scope uses 20, and extends a 3,350 stacked maximum to $4,000 where
-  Scope and Excel stop at $3,500. Legends at the left, and at the top of pie, scatter and
-  ribbon charts, still fall back to the right. The Sales US dashboard's chart at H3:R13 (Sales
+  the primary columns instead of keeping its own cluster. Calc extends a 3,350 stacked maximum to
+  $4,000 where Scope and Excel stop at $3,500. A left or top legend, `c:smooth` on line and scatter series
+  (an Excel Bezier curve, where Calc draws a cubic spline that overshoots more) and series-level
+  or group-level data-label formats agree with Calc on the generated `xlsx/chart-legends.xlsx`;
+  a manually placed legend (`c:layout`) is not read. The Sales US dashboard's chart at H3:R13 (Sales
   columns, Profit line with markers, twelve months) was not reopened after the rework.
   [Published Sales US workbook](https://github.com/ihablallo/Sales-US.Xlsx/blob/f253396373633d33ddc0939a719fce4702efeb70/Sales%20US.xlsx).
 - Next: reopen Sales US and compare its H3:R13 chart with Calc. Give an unsupported additional
-  group a local notice, honor `c:legendPos` left, read `c:smooth` on line series and
-  data-label number formats, and give a secondary column group its own cluster.
+  group a local notice and give a secondary column group its own cluster.
 - Done when: Sales US shows twelve bars, twelve Profit markers joined by a line and both legend
   entries in the saved January-December order, and every group Scope cannot draw is named beside
   the chart.

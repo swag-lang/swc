@@ -117,7 +117,8 @@ func near(value, expected: f32, tolerance: f32 = 0.05)->bool => Math.abs(value -
 {
     let deck   = expect Pptx.Presentation.load(scopeTestFixturePath("pptx/master-inheritance.pptx"))
     let canvas = deck.slides[4].canvasHtml(deck.width, deck.height)
-    Swag.require(Utf8.contains(canvas, "border-color:#FFFFFF;background-color:#2F6FB0;color:#FFFFFF;font-weight:bold;"))
+    Swag.require(Utf8.contains(canvas, "solid #FFFFFF;"))
+    Swag.require(Utf8.contains(canvas, "background-color:#2F6FB0;color:#FFFFFF;font-weight:bold;"))
     Swag.require(Utf8.contains(canvas, "background-color:#CDD5E4;color:#1B1B1B;"))
     Swag.require(Utf8.contains(canvas, "background-color:#E8EBF2;color:#1B1B1B;"))
 }

@@ -2,45 +2,114 @@
 
 using Core, Gui, Gui.Testing, Viewers
 
-// A tab that reaches an explicit left stop gives the text before it the width up to that stop, so values align
-// whatever the width of their labels. A stop from the style or past an indent applies and a cleared stop does not.
+// Searches continue forward from the last match, so checks follow the document order.
+// Loads a fixture into a view wide enough for its page and returns the host that owns it.
+func tabView(host: *Testing.HeadlessHost, fileName: string)->*HtmlView
+{
+    let document = expect Docx.Document.load(scopeTestFixturePath(fileName))
+    host.setup(1000, 1400)
+    let view = HtmlView.createText(ref host.root, document.html)
+    view.resize(1000, 1400)
+    view.applyLayout()
+    return view
+}
+
+func boundsOf(view: *HtmlView, text: string)->Math.Rectangle
+{
+    Swag.require(view.findText(text), text)
+    var result: #returntype
+    Swag.require(view.searchMatchRect(ref result), text)
+    return result
+}
+
+// The text margin of the page body: every stop is measured from there.
+func marginOf(view: *HtmlView, firstText: string)->f32 => boundsOf(view, firstText).x
+
+func near(value, expected: f32, tolerance = 2.0_f32)->bool => Math.abs(value - expected) <= tolerance
+
+// A tab that reaches an explicit left stop puts the text after it at that stop, whatever the width of the label.
+// A stop from the style or past an indent applies, a cleared stop does not, and a tab past the last stop goes to
+// the next position of the default grid (709 twips, 35.45 pt, without a settings part).
 #test
 {
-    let document = expect Docx.Document.load(scopeTestFixturePath("docx/tab-stops.docx"))
-    var html     = String.from(document.html)
-    html.replace("style=\"font-size:11.0pt;font-family:'Liberation Sans';font-weight:normal;font-style:normal;\"", "class=\"r\"")
+    var host: Testing.HeadlessHost
+    let view   = tabView(ref host, "docx/tab-stops.docx")
+    let margin = marginOf(view, "TABCAPTION")
+    Swag.require(near(boundsOf(view, "TAB1A").x - margin, 207.93))
+    Swag.require(near(boundsOf(view, "TAB1B").x - margin, 207.93))
 
-    // A segment is the runs before a tab, which end with the run that holds the tab itself.
-    func segment(width, label: string)->String
-    {
-        return Format.toString("<span style=\"display:inline-block;text-indent:0;min-width:%pt;\"><span class=\"r\">%</span><span class=\"r\"></span></span>",
-                               width,
-                               label)
-    }
-
-    func has(page, text: String)->bool => Utf8.contains(page.toString(), text.toString())
-
-    Swag.require(has(html, Format.toString("%<span class=\"r\">TAB1A</span>", segment("155.95", "Jahrgang:"))), html)
-    Swag.require(has(html, Format.toString("%<span class=\"r\">TAB1B</span>", segment("155.95", "Betreuer/in:"))), html)
-
-    // Two stops: the second value starts where the second stop is, counted from the first one.
-    var ort = segment("155.95", "Ort:")
-    ort     += segment("144.05", "TAB1C")
-    ort     += "<span class=\"r\">TAB1D</span>"
-    Swag.require(has(html, ort), html)
-    var datum = segment("155.95", "Datum und Zeit:")
-    datum     += segment("144.05", "TAB1E")
-    datum     += "<span class=\"r\">TAB1F</span>"
-    Swag.require(has(html, datum), html)
+    // Two stops: the second value starts at the second stop, 6000 twips from the margin.
+    Swag.require(near(boundsOf(view, "TAB1C").x - margin, 207.93))
+    Swag.require(near(boundsOf(view, "TAB1D").x - margin, 400))
+    Swag.require(near(boundsOf(view, "TAB1F").x - margin, 400))
 
     // The stop is measured from the text margin, not the paragraph indent, and a leading tab has an empty segment.
-    Swag.require(has(html, Format.toString("%<span class=\"r\">TAB2A</span>", segment("119.95", "Indented 720:"))), html)
-    Swag.require(Utf8.contains(html.toString(), "min-width:155.95pt;\"><span class=\"r\"></span></span><span class=\"r\">TAB3A"), html)
+    Swag.require(near(boundsOf(view, "TAB2A").x - margin, 207.93))
+    Swag.require(near(boundsOf(view, "TAB3A").x - margin, 207.93))
 
     // A stop of the paragraph style applies, and a `clear` stop replaces it.
-    Swag.require(has(html, Format.toString("%<span class=\"r\">TAB4A</span>", segment("100.00", "Style stop:"))), html)
-    Swag.require(has(html, Format.toString("%<span class=\"r\">TAB4B</span>", segment("200.00", "Cleared:"))), html)
+    Swag.require(near(boundsOf(view, "TAB4A").x - margin, 133.33))
+    Swag.require(near(boundsOf(view, "TAB4B").x - margin, 266.67))
 
-    // Past the last explicit stop a tab keeps the fixed space.
-    Swag.require(Utf8.contains(html.toString(), "TAB5A</span><span class=\"r\"></span>&emsp;<span class=\"r\">TAB5B"), html)
+    // Past the last explicit stop the default grid takes over: TAB5A ends past 5 x 709 twips, so TAB5B takes the sixth.
+    Swag.require(near(boundsOf(view, "TAB5A").x - margin, 207.93))
+    Swag.require(near(boundsOf(view, "TAB5B").x - margin, 283.6))
+}
+
+// A label wider than its stop moves the value to the next stop, then the default grid (1000 twips in the settings
+// part) takes over past the last stop. Hanging indents stop at the indent, and the grid counts from the margin.
+#test
+{
+    var host: Testing.HeadlessHost
+    let view   = tabView(ref host, "docx/tab-alignment.docx")
+    let margin = marginOf(view, "TABALIGN")
+
+    // The label ends past the 1440-twip stop, so the value goes to the grid at 5000 twips (333.33 px) as Writer does.
+    Swag.require(near(boundsOf(view, "WIDE1A").x - margin, 333.33))
+    Swag.require(near(boundsOf(view, "WIDE2A").x - margin, 333.33))
+    Swag.require(near(boundsOf(view, "WIDE2B").x - margin, 400))
+
+    // Without a stop the grid runs from the margin; with one, it starts past the last stop: E2 is at 1440 twips,
+    // PAST on the next grid line.
+    Swag.require(near(boundsOf(view, "D2").x - margin, 66.67))
+    Swag.require(near(boundsOf(view, "D3").x - margin, 133.33))
+    Swag.require(near(boundsOf(view, "D4").x - margin, 200))
+    Swag.require(near(boundsOf(view, "D5").x - margin, 133.33))
+    Swag.require(near(boundsOf(view, "E2").x - margin, 96))
+    Swag.require(near(boundsOf(view, "PAST").x - margin, 133.33))
+
+    // The first tab of a hanging indent stops at the indent, even before a later explicit stop.
+    Swag.require(near(boundsOf(view, "Hanging text").x - margin, 96))
+    Swag.require(near(boundsOf(view, "Hanging with").x - margin, 96))
+
+    // The grid counts from the margin, not from the 720-twip indent.
+    Swag.require(near(boundsOf(view, "IND1").x - margin, 200))
+    Swag.require(near(boundsOf(view, "IND2").x - margin, 266.67))
+    Swag.require(near(boundsOf(view, "IND3").x - margin, 333.33))
+}
+
+// Right and center stops end and center the text after the tab on the stop, a decimal stop puts the separator on it.
+#test
+{
+    var host: Testing.HeadlessHost
+    let view   = tabView(ref host, "docx/tab-alignment.docx")
+    let margin = marginOf(view, "TABALIGN")
+    Swag.require(near(boundsOf(view, "1234.50").right() - margin, 333.33))
+    Swag.require(near(boundsOf(view, "9.5").right() - margin, 333.33))
+    Swag.require(near(boundsOf(view, "MID").horzCenter() - margin, 266.67))
+    Swag.require(near(boundsOf(view, "END").right() - margin, 533.33))
+    Swag.require(near(boundsOf(view, "58").right() - margin, 266.67))
+    Swag.require(near(boundsOf(view, "7731").right() - margin, 266.67))
+    Swag.require(near(boundsOf(view, "905").right() - margin, 266.67))
+}
+
+// The label and the text after the tab share a baseline: a label is not an inline block any more.
+#test
+{
+    var host: Testing.HeadlessHost
+    let view  = tabView(ref host, "docx/tab-stops.docx")
+    let label = boundsOf(view, "Jahrgang:")
+    let value = boundsOf(view, "TAB1A")
+    Swag.require(Math.abs(label.bottom() - value.bottom()) < 0.5)
+    Swag.require(Math.abs(label.y - value.y) < 0.5)
 }

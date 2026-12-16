@@ -590,3 +590,37 @@ using Core, Gui, Gui.Testing, Viewers
     Swag.require(height(0) == 40 and height(1) == 20 and height(2) == 0 and height(4) == 80 and height(10) == 12)
     Swag.require(height(5) == 80 and height(11) == 35 and height(7) == 20)
 }
+
+// Columns scrolled under the frozen band never show through it: the band paints the same pixels
+// wherever the sheet is scrolled.
+#test
+{
+    var host: HeadlessHost
+    let window = framedViewerWindow(ref host, scopeTestFixturePath("ods/frozen-panes.ods"), true, 900, 600)
+    let panel  = assume cast(*Xlsx.Panel, window.currentView)
+    let grid   = unwrap panel.grid
+    let sheet  = unwrap grid.sheet
+    Swag.require(sheet.frozenColumns == 2 and sheet.frozenRows == 3 and grid.originX > grid.frozenWidth())
+
+    let scrolled = host.render(window)
+    let band     = grid.localToSurface(Math.Point{0, 0})
+    let width    = cast(s32, grid.frozenWidth() + grid.headerWidth()) - 2
+    let height   = cast(s32, grid.clientRect().height)
+
+    grid.originX = grid.frozenWidth()
+    grid.invalidate()
+    let origin = host.render(window)
+    Swag.require(grid.originX == grid.frozenWidth())
+    var same = true
+    for y in 0 until height
+    {
+        for x in 0 until width
+        {
+            let px = cast(s32, band.x) + x
+            let py = cast(s32, band.y) + y
+            same = same and scrolled.pixelColor(px, py) == origin.pixelColor(px, py)
+        }
+    }
+
+    Swag.require(same)
+}

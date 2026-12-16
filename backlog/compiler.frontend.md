@@ -102,21 +102,6 @@ This file owns lexer, parser, semantic analysis, type resolution, and diagnostic
   report caused by the failed declaration in that fixture.
 - Related: compiler.query.001, compiler.query.003.
 
-### compiler.frontend.014 — A caller's purity still depends on which function body finishes first
-
-- Evidence: `computePurityFlag` reads `isPure()` of each callee when the caller's body completes, so
-  a caller analyzed before its callee is never `Pure`, and `SemaInline` (`pureLeaf`) reads the same
-  flag. The optional fold of a call with constant arguments now waits for the callee
-  (`Sema::waitSemaCompletedOptional`), released at quiescence by `Sema::waitDoneImpl` so a
-  recursion keeps its call; `fib(42)` and a mutual recursion fold the same way for every seed.
-  Purity propagated through callees is still order dependent.
-- Next: resolve local purity and direct callee dependencies to a fixed point after semantic
-  analysis, using the existing write-summary finalization as a model, then let `SemaInline` and
-  callers read those final facts.
-- Done when: repeated builds of the same sources give identical executables across worker counts,
-  and a workspace case pins one outcome for a pure helper chain whose caller is analyzed first.
-- Related: compiler.optimization.108, compiler.optimization.110.
-
 ### compiler.frontend.015 — A native suite run once ended on a Sema error without a diagnostic
 
 - Evidence: a Linux Release `swc` running `tools/linux-tests.py native --build-cfg devmode

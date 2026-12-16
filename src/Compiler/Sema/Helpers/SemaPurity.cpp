@@ -123,7 +123,18 @@ namespace
         return isWritableLocalVariable(fn, leftView.sym());
     }
 
-    bool isPureCall(Sema& sema, const SymbolFunction& fn, AstNodeRef callRef)
+    using PurityCallees = std::vector<const SymbolFunction*>;
+
+    // A callee's own purity is not read here: it depends on which bodies are finished. The
+    // body only records it, and 'SemaPurity::waitCallPurity' settles the closure once the
+    // functions it reaches are analyzed.
+    void notePurityCallee(PurityCallees& callees, const SymbolFunction& callee)
+    {
+        if (std::ranges::find(callees, &callee) == callees.end())
+            callees.push_back(&callee);
+    }
+
+    bool isPureCall(Sema& sema, const SymbolFunction& fn, AstNodeRef callRef, PurityCallees& callees)
     {
         const SemaNodeView callView = sema.viewSymbol(callRef);
         if (!callView.hasSymbol())
@@ -140,10 +151,11 @@ namespace
         if (calledFn.isForeign())
             return false;
 
-        return calledFn.isPure();
+        notePurityCallee(callees, calledFn);
+        return true;
     }
 
-    bool isPureHiddenCall(const SymbolFunction& fn, const SymbolFunction* calledFn)
+    bool isPureHiddenCall(const SymbolFunction& fn, const SymbolFunction* calledFn, PurityCallees& callees)
     {
         if (!calledFn)
             return true;
@@ -152,36 +164,37 @@ namespace
         if (calledFn->isForeign())
             return false;
 
-        return calledFn->isPure();
+        notePurityCallee(callees, *calledFn);
+        return true;
     }
 
     template<typename T>
-    bool isPureHiddenSpecOpPayload(Sema& sema, const SymbolFunction& fn, AstNodeRef nodeRef)
+    bool isPureHiddenSpecOpPayload(Sema& sema, const SymbolFunction& fn, AstNodeRef nodeRef, PurityCallees& callees)
     {
         const auto* payload = sema.semaPayload<T>(nodeRef);
         if (!payload)
             return true;
 
-        return isPureHiddenCall(fn, payload->calledFn);
+        return isPureHiddenCall(fn, payload->calledFn, callees);
     }
 
-    bool isPureHiddenSpecOpCalls(Sema& sema, const SymbolFunction& fn, AstNodeRef nodeRef, const AstNode& node)
+    bool isPureHiddenSpecOpCalls(Sema& sema, const SymbolFunction& fn, AstNodeRef nodeRef, const AstNode& node, PurityCallees& callees)
     {
         switch (node.id())
         {
             case AstNodeId::AssignStmt:
-                return isPureHiddenSpecOpPayload<AssignSpecOpPayload>(sema, fn, nodeRef);
+                return isPureHiddenSpecOpPayload<AssignSpecOpPayload>(sema, fn, nodeRef, callees);
 
             case AstNodeId::SingleVarDecl:
             case AstNodeId::MultiVarDecl:
-                return isPureHiddenSpecOpPayload<VarInitSpecOpPayload>(sema, fn, nodeRef);
+                return isPureHiddenSpecOpPayload<VarInitSpecOpPayload>(sema, fn, nodeRef, callees);
 
             default:
                 return true;
         }
     }
 
-    bool isPureFunctionBody(Sema& sema, const SymbolFunction& fn, AstNodeRef rootRef, uint32_t& budget)
+    bool isPureFunctionBody(Sema& sema, const SymbolFunction& fn, AstNodeRef rootRef, uint32_t& budget, PurityCallees& callees)
     {
         if (rootRef.isInvalid())
             return false;
@@ -208,7 +221,7 @@ namespace
                 return false;
 
             const AstNode& node = sema.node(currentRef);
-            if (!isPureHiddenSpecOpCalls(sema, fn, currentRef, node))
+            if (!isPureHiddenSpecOpCalls(sema, fn, currentRef, node, callees))
                 return false;
             if (node.is(AstNodeId::Identifier) && !isPureVariableRead(sema, fn, currentRef))
                 return false;
@@ -264,7 +277,7 @@ namespace
 
             if (node.is(AstNodeId::CallExpr) || node.is(AstNodeId::IntrinsicCallExpr))
             {
-                if (!isPureCall(sema, fn, currentRef))
+                if (!isPureCall(sema, fn, currentRef, callees))
                     return false;
             }
 
@@ -1666,6 +1679,7 @@ namespace SemaPurity
     void computePurityFlag(Sema& sema, SymbolFunction& sym)
     {
         sym.setPure(false);
+        sym.setPurityCallees({});
 
         const AstFunctionDecl* decl = nullptr;
         if (!resolveFunctionDeclInCurrentAst(sema, sym, decl))
@@ -1675,11 +1689,71 @@ namespace SemaPurity
         if (bodyRef.isInvalid())
             return;
 
-        uint32_t budget = K_PURITY_BUDGET;
-        if (!isPureFunctionBody(sema, sym, bodyRef, budget))
+        uint32_t      budget = K_PURITY_BUDGET;
+        PurityCallees callees;
+        if (!isPureFunctionBody(sema, sym, bodyRef, budget, callees))
             return;
 
         sym.setPure(true);
+        sym.setPurityCallees(std::move(callees));
+    }
+
+    Result waitCallPurity(Sema& sema, SymbolFunction& root, const SourceCodeRef& codeRef, bool& outPure, bool& outReleased)
+    {
+        outPure     = false;
+        outReleased = false;
+
+        using Closure = SymbolFunction::PurityClosure;
+        if (root.purityClosure() != Closure::Unknown)
+        {
+            outPure = root.purityClosure() == Closure::Pure;
+            return Result::Continue;
+        }
+
+        // Every function the root reaches must be analyzed and locally pure. A cycle among them
+        // is pure when each member is, so a function already visited is not walked again.
+        std::vector<SymbolFunction*> visited;
+        std::vector<SymbolFunction*> pending;
+        visited.push_back(&root);
+        pending.push_back(&root);
+        while (!pending.empty())
+        {
+            SymbolFunction* function = pending.back();
+            pending.pop_back();
+
+            bool released = false;
+            SWC_RESULT(sema.waitSemaCompletedOptional(function, codeRef, released));
+            if (released)
+            {
+                outReleased = true;
+                return Result::Continue;
+            }
+
+            if (!function->isPure())
+            {
+                // The facts of a completed body are final: the root is impure for good.
+                root.setPurityClosure(Closure::Impure);
+                return Result::Continue;
+            }
+
+            if (function->purityClosure() == Closure::Pure)
+                continue;
+
+            for (const SymbolFunction* callee : function->purityCallees())
+            {
+                auto* mutableCallee = const_cast<SymbolFunction*>(callee);
+                if (std::ranges::find(visited, mutableCallee) != visited.end())
+                    continue;
+                visited.push_back(mutableCallee);
+                pending.push_back(mutableCallee);
+            }
+        }
+
+        for (SymbolFunction* function : visited)
+            function->setPurityClosure(Closure::Pure);
+
+        outPure = true;
+        return Result::Continue;
     }
 }
 

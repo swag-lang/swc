@@ -37,9 +37,15 @@ func foldIsOdd(n: s64)->bool
 func foldTwice(n: s64)->s64 => n * 2
 func foldChain(n: s64)->s64 => foldTwice(foldTwice(n)) + 1
 
+// The caller is analyzed before its callees: its purity must not depend on that order.
+func foldOuter(n: s64)->s64 => foldMiddle(n) + 1
+func foldMiddle(n: s64)->s64 => foldInner(n) * 2
+func foldInner(n: s64)->s64 => n + 3
+
 #test
 {
     Swag.require(foldFib(20) == 6765)
     Swag.require(foldIsEven(10) and not foldIsOdd(10))
     Swag.require(foldChain(5) == 21)
+    Swag.require(foldOuter(2) == 11)
 }

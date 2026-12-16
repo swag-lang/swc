@@ -62,17 +62,20 @@ PDF-specific evidence, investigations, and intended outcomes stay together here.
 
 ### std.gui.pdf.005 — Extend PDF shading functions, radial geometry, and soft masks
 
-- Evidence: direct shadings cover Type 2 and Type 3 stitching functions of Type 2 pieces (with
-  Encode reversal and hard steps), and `/PatternType 2` patterns selected by `scn` paint their
+- Evidence: direct shadings cover Type 2 functions, Type 3 stitchings of Type 2 pieces (with
+  Encode reversal and hard steps), and sampled (Type 0), PostScript calculator (Type 4) and nested
+  stitching functions, which are approximated by up to 256 linear pieces split where a straight
+  line leaves the curve by a 256th (`synthetic-shading-functions.pdf`, within 6 levels of
+  `pdftoppm -r 72`; a saved copy writes the pieces, not the original function), and `/PatternType 2` patterns selected by `scn` paint their
   shading through filled paths (`synthetic-shading-patterns.pdf`, mean pixel difference 1.8
   against `pdftoppm -r 72`). Concentric radial shadings use the gradient brush for axis-aligned
   uniform transforms and two extended endpoints; a hard radial stitch step is aliased where
   Poppler is not. Graphics-mask groups may flatten to image alpha on save, as on
   `perf_transparency_soft_masks.pdf`. A shading pattern under a soft mask paints nothing.
   Shading patterns are not applied to text fills or to strokes.
-- Next: evaluate sampled (Type 0) and PostScript functions and stitching of stitching, add
-  nonconcentric and unextended radial shadings, antialias hard stitch steps, and paint shading
-  patterns for text and strokes and under soft masks.
+- Next: add nonconcentric and unextended radial shadings, antialias hard stitch steps, paint
+  shading patterns for text and strokes and under soft masks, and keep multi-input functions
+  and the original function objects on save.
 - Done when: supported axial and radial cases honor clips and masks, shading patterns fill and
   stroke paths and text, and the reader reports unsupported shadings by item.
 - Related: std.gui.pdf.006, std.gui.pdf.022

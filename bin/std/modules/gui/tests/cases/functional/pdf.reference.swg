@@ -176,3 +176,38 @@ private func requireSavedCopy(name: string, image: *const Image) fail
     requireColor(image, 100, 160, 217, 217, 217, 1)
     expect requireSavedCopy(Name, image)
 }
+
+// Sampled (Type 0) and PostScript calculator (Type 4) functions, and a stitching of stitchings,
+// give the colors of the reference, including the hard step of a conditional calculator.
+#test
+{
+    const Name = "synthetic-shading-functions.pdf"
+    let image = expect renderFixture(Name)
+
+    // The five-sample red, yellow, green, cyan, blue ramp.
+    requireColor(image, 30, 25, 255, 114, 0)
+    requireColor(image, 70, 25, 168, 255, 0)
+    requireColor(image, 110, 25, 0, 255, 58)
+    requireColor(image, 150, 25, 0, 225, 255)
+    requireColor(image, 185, 25, 0, 27, 255)
+
+    // The calculator's step: blue below one half and red above, with no blending between.
+    requireColor(image, 40, 65, 0, 0, 255)
+    requireColor(image, 95, 65, 0, 0, 255)
+    requireColor(image, 104, 65, 255, 0, 0)
+    requireColor(image, 150, 65, 255, 0, 0)
+
+    // The calculator's smooth curves.
+    requireColor(image, 30, 105, 253, 29, 226)
+    requireColor(image, 60, 105, 82, 71, 184)
+    requireColor(image, 140, 105, 168, 184, 70)
+    requireColor(image, 180, 105, 48, 241, 14)
+
+    // The stitching whose second piece is itself a stitching, then a reversed sampled function.
+    requireColor(image, 30, 145, 140, 0, 115)
+    requireColor(image, 80, 145, 143, 143, 112)
+    requireColor(image, 98, 145, 245, 245, 10)
+    requireColor(image, 102, 145, 0, 26, 255)
+    requireColor(image, 120, 145, 0, 230, 255)
+    expect requireSavedCopy(Name, image)
+}

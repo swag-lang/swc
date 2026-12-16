@@ -525,7 +525,15 @@ internal func readGradientShadingNode(parser: *PdfParser, resources: u32, shadin
     var stitch: ShadingStitch
     if not source.channels
     {
-        stitch = readStitchedShadingFunction(parser, parser.dict(shading, "Function"), channels)
+        let function = parser.dict(shading, "Function")
+        stitch = readStitchedShadingFunction(parser, function, channels)
+        if not stitch.pieces.count
+        {
+            // Sampled and calculator functions, and stitchings of any function, follow linear pieces.
+            let general = ShadingFunction.read(parser, function, channels)
+            stitch = general.approximate(channels, domain[0], domain[1])
+        }
+
         if not stitch.pieces.count or domain[0] >= domain[1] or domain[0] < stitch.domain[0] or domain[1] > stitch.domain[1]
         {
             return {}

@@ -2464,7 +2464,7 @@ impl Renderer
 
         if .visibilityFrame
         {
-            try .writeVisibilityDraws()
+            try .writeVisibilityDraws(screenSpace)
         }
 
         let declaring = profiler.beginJob("declare passes")
@@ -2863,9 +2863,16 @@ impl Renderer
                 {
                     deref secondVisibilityPass = deref visibilityPass
                     secondVisibilityPass.second = true
+                    secondVisibilityPass.tail   = try me.declareVisibilitySecondRaster(graph, recorders, ref passes.visibilityRaster, culled, raster)
                     let second = .addPass("visibility, second phase")
                     readViewTextures(graph, second, inputs.toSlice())
                     readCulledDraws(graph, second, culled)
+                    if secondVisibilityPass.tail.isValid()
+                    {
+                        .use(second, secondVisibilityPass.tail, .IndirectArgument)
+                        .read(second, secondVisibilityPass.tail)
+                    }
+
                     .read(second, visibility)
                     .write(second, visibility)
                     .splitPass(second, secondVisibilityPass.itemCount())

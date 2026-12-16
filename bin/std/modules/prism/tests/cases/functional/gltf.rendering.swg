@@ -38,6 +38,21 @@ using Core, Core.Math
     }
 }
 
+// The studio changes only the side window. Keep the workbenches and framing fixed.
+#test
+{
+    let openings = [5_f32, 2_f32, 0.45_f32]
+    for name, index in ["studio-open.glb", "studio-shutters.glb", "studio-slit.glb"]
+    {
+        let scene = expect Scene.load(testFixturePath(name))
+        requireCounts(scene, 48, 6, 6, 0, 564)
+        Swag.require(scene.nodes[7].scale.z == openings[index])
+        var camera: OrbitCamera
+        Swag.require(camera.fitScene(ref scene, 0))
+        requireVector(camera.position(), {0, 1.45, 5.45})
+    }
+}
+
 // The same arcades stay visible at all three stops between the vestibule and the court.
 #test
 {

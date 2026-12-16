@@ -72,6 +72,8 @@ struct Merger
     state:      RasterState
     colors:     [4] maybe IAttachment
     classes:    [4] AttachmentFormat
+    normalized: [4] bool                // Whether the color is clamped to zero to one before blending.
+    constants:  [4] Math.Vector4        // The blend constants as each color attachment sees them.
     colorCount: u32
     depth:      maybe IAttachment
     hasDepth:   bool
@@ -93,6 +95,18 @@ impl Merger
             let color = unwrap attachments.colors[i]
             .colors[i]  = color
             .classes[i] = color.formatClass()
+            let normalized = .classes[i] == .Unorm8 or .classes[i] == .Unorm10 or .classes[i] == .Srgb8
+            var constants  = state.blendConstants
+            if normalized
+            {
+                constants.x = saturate(constants.x)
+                constants.y = saturate(constants.y)
+                constants.z = saturate(constants.z)
+                constants.w = saturate(constants.w)
+            }
+
+            .normalized[i] = normalized
+            .constants[i]  = constants
         }
     }
 
@@ -228,21 +242,31 @@ impl Merger
     // Blends a float output with the stored color of each covered sample and stores it.
     mtd writeFloat(index, x, y, mask: u32, blend: *const Raster.BlendState, value: Math.Vector4)
     {
-        let normalized = .classes[index] == .Unorm8 or .classes[index] == .Unorm10 or .classes[index] == .Srgb8
-        var source     = value
-        var constants  = .state.blendConstants
-        if normalized
+        var source = value
+        if .normalized[index]
         {
-            source.x    = saturate(source.x)
-            source.y    = saturate(source.y)
-            source.z    = saturate(source.z)
-            source.w    = saturate(source.w)
-            constants.x = saturate(constants.x)
-            constants.y = saturate(constants.y)
-            constants.z = saturate(constants.z)
-            constants.w = saturate(constants.w)
+            source.x = saturate(source.x)
+            source.y = saturate(source.y)
+            source.z = saturate(source.z)
+            source.w = saturate(source.w)
         }
 
+        // Opaque write of every channel: the stored color is the source.
+        let target = unwrap .colors[index]
+        if not blend.enable and blend.writeMask == Raster.MaskAll
+        {
+            for s in .samples
+            {
+                if mask & (1_u32 << s)
+                {
+                    target.storeFloat(x, y, s, source)
+                }
+            }
+
+            return
+        }
+
+        let constants        = .constants[index]
         let needsDestination = blend.enable or blend.writeMask != Raster.MaskAll
         for s in .samples
         {
@@ -254,7 +278,7 @@ impl Merger
             var destination: Math.Vector4
             if needsDestination
             {
-                destination = .colors[index]!.loadFloat(x, y, s)
+                destination = target.loadFloat(x, y, s)
             }
 
             var result = source
@@ -287,7 +311,7 @@ impl Merger
                 }
             }
 
-            .colors[index]!.storeFloat(x, y, s, result)
+            target.storeFloat(x, y, s, result)
         }
     }
 }

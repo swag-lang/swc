@@ -43,7 +43,7 @@ func createOptionsButton(parent: *Wnd)->*IconButton
 }
 
 // Width the options button of the line of readings takes beside the zoom.
-const InfoOptionsWidth = 48.0
+const InfoOptionsWidth = 32.0
 
 // Creates the options button of a viewer whose options are its only command, on the line of
 // readings at the foot of the document, before the zoom.

@@ -2019,19 +2019,13 @@ impl IWnd for Grid
                 }
             }
 
-            if sheet.frozenColumns
-            {
-                .paintFills(painter, 0, visibleFrozenRows - 1, 0, Math.min(sheet.frozenColumns, lastColumn + 1) - 1)
-            }
-
-            .paintFills(painter, 0, visibleFrozenRows - 1, Math.max(firstColumn, sheet.frozenColumns), lastColumn)
-            if sheet.frozenColumns
-            {
-                .paintBorders(painter, 0, visibleFrozenRows - 1, 0, Math.min(sheet.frozenColumns, lastColumn + 1) - 1)
-            }
-
-            .paintBorders(painter, 0, visibleFrozenRows - 1, Math.max(firstColumn, sheet.frozenColumns), lastColumn)
-
+            // The scrolling columns of the frozen rows stay right of the frozen band, and the
+            // frozen columns are painted last inside it, so no scrolled cell shows through.
+            let bandHeight  = bottom - HeaderHeight
+            let firstScroll = Math.max(firstColumn, sheet.frozenColumns)
+            painter.pushClippingRect({HeaderWidth + .frozenWidth(), HeaderHeight, Math.max(data.width - .frozenWidth(), 0), bandHeight})
+            .paintFills(painter, 0, visibleFrozenRows - 1, firstScroll, lastColumn)
+            .paintBorders(painter, 0, visibleFrozenRows - 1, firstScroll, lastColumn)
             for row in 0 until visibleFrozenRows
             {
                 let index = sheet.findRow(row)
@@ -2039,12 +2033,35 @@ impl IWnd for Grid
                 {
                     let cells = ref sheet.rows[index].cells
                     for ref cell, position in deref cells where cell.merge == Swag.U32.Max and
-                                                                (cell.column < sheet.frozenColumns or cell.column >= firstColumn) and
+                                                                cell.column >= firstScroll and
                                                                 cell.column <= lastColumn
                     {
                         .drawCell(painter, .cellRect({row, cell.column}, {row, cell.column}), cell, row: ref sheet.rows[index], position: position)
                     }
                 }
+            }
+
+            painter.popClippingRect()
+            if sheet.frozenColumns
+            {
+                // A border on the split line keeps its half inside the scrolling pane.
+                painter.pushClippingRect({HeaderWidth, HeaderHeight, .frozenWidth() + 1, bandHeight})
+                .paintFills(painter, 0, visibleFrozenRows - 1, 0, Math.min(sheet.frozenColumns, lastColumn + 1) - 1)
+                .paintBorders(painter, 0, visibleFrozenRows - 1, 0, Math.min(sheet.frozenColumns, lastColumn + 1) - 1)
+                for row in 0 until visibleFrozenRows
+                {
+                    let index = sheet.findRow(row)
+                    if index < sheet.rows.count and sheet.rows[index].index == row
+                    {
+                        let cells = ref sheet.rows[index].cells
+                        for ref cell, position in deref cells where cell.merge == Swag.U32.Max and cell.column < sheet.frozenColumns
+                        {
+                            .drawCell(painter, .cellRect({row, cell.column}, {row, cell.column}), cell, row: ref sheet.rows[index], position: position)
+                        }
+                    }
+                }
+
+                painter.popClippingRect()
             }
 
             if .hasSelection and not .hasRectangle() and .selected.row < sheet.frozenRows
@@ -2151,7 +2168,7 @@ impl IWnd for Grid
 
         painter.fillRect(0, 0, client.width, HeaderHeight, colors.view_Bk)
         painter.fillRect(0, HeaderHeight, HeaderWidth, client.height - HeaderHeight, colors.view_Bk)
-        painter.pushClippingRect({HeaderWidth, 0, Math.max(client.width - HeaderWidth, 0), HeaderHeight})
+        painter.pushClippingRect({HeaderWidth + .frozenWidth(), 0, Math.max(client.width - HeaderWidth - .frozenWidth(), 0), HeaderHeight})
         for column in firstColumn until lastColumn + 1
         {
             let rect = .cellRect({0, column}, {0, column})
@@ -2186,7 +2203,8 @@ impl IWnd for Grid
             painter.popClippingRect()
         }
 
-        painter.pushClippingRect({0, HeaderHeight, HeaderWidth, Math.max(client.height - HeaderHeight, 0)})
+        let frozenTop = cast(f32, .frozenOffset())
+        painter.pushClippingRect({0, HeaderHeight + frozenTop, HeaderWidth, Math.max(client.height - HeaderHeight - frozenTop, 0)})
         row = firstRow
         while row <= lastRow
         {

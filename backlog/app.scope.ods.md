@@ -40,9 +40,7 @@ Reading and inspecting OpenDocument spreadsheets.
   widths, row heights, cell fonts and drawing frames by the same factor, which the keyboard, the
   wheel and `scope.xlsx.setZoom` change; the row and column headers, cell padding, shape text,
   chart margins and legend swatches keep their size, and Calc's optimal and page-fit zoom types stay at 100
-  percent. In the frozen-panes fixture, whose saved view scrolls past two frozen columns, the
-  columns scrolled under the frozen band show through it at every zoom: `Col 3` draws over `Col 2`.
-  Confirm the FY2015–2016 deficit cells and the contribution organizer on
+  percent. Confirm the FY2015–2016 deficit cells and the contribution organizer on
   their published files.
 - Done when: supported number formats and viewport settings agree with the producer, raw stored
   values and logical addresses stay reachable, and unhandled styles are named. The contribution

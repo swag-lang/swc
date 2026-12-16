@@ -115,6 +115,24 @@ using Core, Core.Math
     }
 }
 
+// Three track lights illuminate the same reliefs from wide, narrow and grazing angles.
+#test
+{
+    let angles = [0.72_f32, 0.26, 0.55]
+    for name, index in ["exhibit-wide.glb", "exhibit-tight.glb", "exhibit-grazing.glb"]
+    {
+        let scene = expect Scene.load(testFixturePath(name))
+        requireCounts(scene, 91, 6, 6, 0, 1044)
+        Swag.require(scene.cameras.count == 1 and scene.lights.count == 3)
+        for i in 3
+        {
+            let light = ref scene.lights[i]
+            Swag.require(light.kind == .Spot and light.intensity == 26)
+            Swag.require(Math.isEqualEpsilon(light.outerConeAngle.radians, angles[index], 0.00001))
+        }
+    }
+}
+
 // The exposed area shrinks at constant flux, including the four edges of each panel.
 #test
 {

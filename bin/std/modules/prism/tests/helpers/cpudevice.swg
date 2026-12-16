@@ -32,13 +32,13 @@ func printStats(gpu: IDevice)
 
 // Renders `scene` from the front on black on `gpu`, three frames of which the second has a red
 // background, and prints the time of each. The first and the third are the same image.
-func renderScene(gpu: Prism.IDevice, scene: *const Prism.Scene, size: u32, frames: *Array!{Pixel.Image}) fail
+func renderScene(gpu: Prism.IDevice, scene: *const Prism.Scene, size: u32, frames: *Array!{Pixel.Image}, settings: maybe *const Prism.RenderSettings = null, frameCount: u32 = 3) fail
 {
     var clock: Time.Stopwatch
     clock.start()
     var renderer = try Prism.Renderer.create(gpu, {brdfTableSize: 64, brdfTableSamples: 128})
     Console.println(Format.toString("create % ms", clock.elapsedMicroseconds() / 1000))
-    renderer.settings = cpuRenderSettings()
+    renderer.settings = settings ? deref settings : cpuRenderSettings()
     try renderer.upload(scene)
     Console.println(Format.toString("upload % ms", clock.elapsedMicroseconds() / 1000))
     var world: Prism.RenderWorld
@@ -51,7 +51,7 @@ func renderScene(gpu: Prism.IDevice, scene: *const Prism.Scene, size: u32, frame
     defer gpu.destroyTarget(target)
     printStats(gpu)
     Console.println(Format.toString("setup % ms", clock.elapsedMicroseconds() / 1000))
-    for frame in 3
+    for frame in frameCount
     {
         var frameClock: Time.Stopwatch
         frameClock.start()

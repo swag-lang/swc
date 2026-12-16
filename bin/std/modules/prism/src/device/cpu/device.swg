@@ -452,6 +452,8 @@ internal impl CpuDevice
             .name                  = "SoftGpu CPU"
             .identity              = me.identity
             .compute               = true
+            .fragmentInt64Atomics  = true
+            .primitiveIds          = true
             .storageBuffers        = true
             .maxStorageBufferBytes = cast(u64, Swag.U32.Max)
             .indirect              = true

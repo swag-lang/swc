@@ -55,6 +55,8 @@ struct Machine
     sink:      u32                           // Target of the stores that are dropped.
     sink64:    [2] u32                       // Target of the 64-bit atomics that are dropped.
     quad:      bool                          // The lanes are a 2 by 2 quad: derivatives are defined.
+    // `exec` keeps these as addresses because the published compilers miscompile a local
+    // `[4] [*] u32`. Make it that local again once the published compilers are rebuilt.
     groupMem:  [4] u64                       // Invocation memory of the lanes that run together.
     lockstep:  bool                          // The four lanes of the quad may run an instruction together.
 }

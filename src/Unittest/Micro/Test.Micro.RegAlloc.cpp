@@ -422,7 +422,12 @@ namespace
     // Keep many words live around a computed dispatch. The arms use different
     // subsets, so a value in a spill home at the jump can want a register at
     // some of its labels and retain the home at others.
-    Result verifyDenseSwitchAllocation(TaskContext& ctx, const CallConvKind kind, const uint32_t wordCount, const uint32_t caseCount, const bool usesIntervals)
+    //
+    // A nonzero `frameBytes` gives the function a frame, and the third arm returns on the
+    // spot, so its frame release precedes the arms listed after it in the code. Those arms
+    // are reached only through the jump table and run with the frame still allocated: their
+    // spill accesses must land above the frame.
+    Result verifyDenseSwitchAllocation(TaskContext& ctx, const CallConvKind kind, const uint32_t wordCount, const uint32_t caseCount, const bool usesIntervals, const uint32_t frameBytes = 0)
     {
         MicroBuilder builder(ctx);
         builder.setBackendBuildCfg({.optimLevel = Runtime::BuildCfgBackendOptimLevel::O2});
@@ -448,6 +453,8 @@ namespace
         const auto jump = [&](const MicroCond cond, const MicroLabelRef target) {
             builder.emitJumpToLabel(cond, dword, target);
         };
+        if (frameBytes)
+            builder.emitOpBinaryRegImm(conv.stackPointer, immediate(frameBytes), MicroOp::Subtract, word);
         const auto seed = reg(), code = reg(), scratch = reg(), turns = reg();
         copy(seed, conv.intArgRegs[3]);
         copy(code, conv.intArgRegs[0]);
@@ -491,6 +498,14 @@ namespace
             const uint32_t a = i * 3 % wordCount;
             const uint32_t b = (a + 1 + i / wordCount) % wordCount;
             const uint32_t c = (a + 3 + i / wordCount) % wordCount;
+            if (frameBytes && i == 2)
+            {
+                bin(words[a], words[b], MicroOp::Add);
+                copy(conv.intReturn, words[a]);
+                builder.emitOpBinaryRegImm(conv.stackPointer, immediate(frameBytes), MicroOp::Add, word);
+                builder.emitRet();
+                continue;
+            }
             if (i % 4 == 0)
             {
                 const auto tmp = reg();
@@ -551,6 +566,8 @@ namespace
         builder.emitLoadAmcRegMem(extra, word, scratch, seed, 8, 0, word);
         bin(checksum, extra, MicroOp::Xor);
         copy(conv.intReturn, checksum);
+        if (frameBytes)
+            builder.emitOpBinaryRegImm(conv.stackPointer, immediate(frameBytes), MicroOp::Add, word);
         builder.emitRet();
 
         MicroRegisterAllocationPass registerAllocation;
@@ -563,6 +580,34 @@ namespace
         SWC_RESULT(verifyCallConvConformity(builder, conv));
         if (pass.intervalAllocated != usesIntervals || Backend::Unittest::countOpcode(builder, MicroInstrOpcode::JumpReg) != 1)
             return Result::Error;
+
+        // The function owns no local: every stack access is a spill slot, and the spill slots
+        // sit above the frame the function allocated itself.
+        if (frameBytes)
+        {
+            const MicroOperandStorage& operands = builder.operands();
+            uint32_t                   accesses = 0;
+            for (const auto& inst : builder.instructions().view())
+            {
+                const MicroInstrOperand* ops = inst.ops(operands);
+                if (inst.op == MicroInstrOpcode::LoadRegMem && ops[1].reg == conv.stackPointer)
+                {
+                    ++accesses;
+                    if (ops[3].valueU64 < frameBytes)
+                        return Result::Error;
+                }
+                else if (inst.op == MicroInstrOpcode::LoadMemReg && ops[0].reg == conv.stackPointer)
+                {
+                    ++accesses;
+                    if (ops[3].valueU64 < frameBytes)
+                        return Result::Error;
+                }
+            }
+
+            if (!accesses)
+                return Result::Error;
+        }
+
         return Result::Continue;
     }
 
@@ -2238,6 +2283,21 @@ SWC_TEST_BEGIN(RegAlloc_DenseSwitchKeepsConflictingValuesInTheirHomes)
     SWC_RESULT(verifyDenseSwitchAllocation(ctx, systemV, 13, 46, false));
     SWC_RESULT(verifyDenseSwitchAllocation(ctx, systemV, 11, 31, false));
     SWC_RESULT(verifyDenseSwitchAllocation(ctx, CallConvKind::WindowsX64, 12, 46, false));
+}
+SWC_TEST_END()
+
+// An arm that returns releases the frame in the middle of the code. The arms listed after it
+// are reached only through the jump table, so the stack depth they run at comes from the paths
+// that lead to them, not from the instruction before them. The allocator read it from the
+// listing, took the frame for released, and placed their spill accesses at the bottom of the
+// frame, over the function's own locals.
+SWC_TEST_BEGIN(RegAlloc_DenseSwitchArmAfterReturnSpillsAboveTheFrame)
+{
+    constexpr auto systemV = CallConvKind::SystemVAMD64;
+    SWC_RESULT(verifyDenseSwitchAllocation(ctx, systemV, 10, 46, true, 0x100));
+    SWC_RESULT(verifyDenseSwitchAllocation(ctx, systemV, 11, 46, false, 0x100));
+    SWC_RESULT(verifyDenseSwitchAllocation(ctx, systemV, 13, 46, false, 0x100));
+    SWC_RESULT(verifyDenseSwitchAllocation(ctx, CallConvKind::WindowsX64, 12, 46, false, 0x100));
 }
 SWC_TEST_END()
 

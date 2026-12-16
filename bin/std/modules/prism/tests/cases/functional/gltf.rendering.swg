@@ -139,6 +139,21 @@ using Core, Core.Math
     }
 }
 
+// The dish and lid use separate film maps. Keep the three comparison views with the original.
+#test
+{
+    let scene = expect Scene.load(testFixturePath("rendering/olive-dish.glb"), {deferImageFiles: true})
+    requireCounts(scene, 9, 4, 4, 11, 24448)
+    Swag.require(scene.cameras.count == 4)
+    for index in [0, 2]
+    {
+        let material = ref scene.materials[index]
+        Swag.require(material.transmission == 1 and material.iridescence.factor == 1)
+        Swag.require(material.iridescence.thicknessMinimum == 500 and material.iridescence.thicknessMaximum == 550)
+        Swag.require(material.texture(.IridescenceThickness).isPresent())
+    }
+}
+
 // All views and material controls must resolve the same external porcelain buffer.
 #test
 {

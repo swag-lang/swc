@@ -224,21 +224,30 @@ impl HlodCook
         }
     }
 
-    func publish(cache: *Cook.Cache, output: *const HlodOutput) fail
+    // Encode directly after each header slot. Appending geometry can move
+    // the allocation, so keep only the offset until the digest is available.
+    private func addBlock(writer: *Streaming.Pack.Writer, mesh: *const Mesh) fail
     {
-        var payload, bytes: Array!{u8}
-        for ref part in output.mesh.primitives
+        var payload: Array!{u8}
+        for ref part in mesh.primitives
         {
-            let entry = try encodeHlodPart(part, 0, ref bytes)
-            payload.add(Swag.makeSlice(cast([*] const u8, ref entry), #sizeof(HlodPart)))
-            payload.add(bytes.toSlice())
+            let offset = payload.count
+            payload.resize(offset + #sizeof(HlodPart))
+            let entry = try appendHlodPart(part, 0, ref payload)
+            Memory.copy(payload.storage() + offset, ref entry, #sizeof(HlodPart))
         }
 
-        var writer = Streaming.Pack.Writer.create(cooker().producer(), output.key.value64())
         var parts: [1] [..] const u8 = [payload.toSlice()]
-        let count = output.mesh.primitives.count
+        let count = mesh.primitives.count
         let descriptor = Swag.makeSlice(cast([*] const u8, ref count), #sizeof(u64))
         writer.add(cast(u32, CookedSection.Hlod), Resource, parts, descriptor)
+    }
+
+    func publish(cache: *Cook.Cache, output: *const HlodOutput) fail
+    {
+        var writer = Streaming.Pack.Writer.create(cooker().producer(), output.key.value64())
+        // The writer owns its copy. Drop the staging buffer before compression.
+        try addBlock(ref writer, ref output.mesh)
         let pack = writer.finish()
         cache.publish(cooker(), output.key, pack.toSlice())
     }

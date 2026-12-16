@@ -475,14 +475,27 @@ internal impl HlodBuild
         }
 
         let cache = session.cache
+        session.onDemand = cache and cook.onDemand
+        session.spool = disk and .groups > 1 ? spool : null
         if cache
         {
             try HlodCook.restore(cache, scene, .batches.toSlice(), outputs.toSlice(), ratio, maxError, disk, repair)
         }
+        else if session.spool
+        {
+            // Without the cache key pass, count contributions here so the
+            // last primitive can release its block to the temporary stream.
+            for ref batch in .batches
+            {
+                let count = scene.meshes[batch.mesh].primitives.count
+                for ref instance in batch.instances
+                {
+                    outputs[instance.group].remaining += count
+                }
+            }
+        }
 
-        session.onDemand = cook.onDemand
-        session.spool = .groups > 1 ? spool : null
-        let diskCook: maybe *HlodCook = disk and cache and (cook.onDemand or session.spool) ? ref session : null
+        let diskCook: maybe *HlodCook = disk and (session.onDemand or session.spool) ? ref session : null
         var pending: Array!{HlodPrepared}
         var pendingBytes: u64
         for ref batch in .batches

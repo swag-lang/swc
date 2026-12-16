@@ -63,8 +63,8 @@ impl Scene
     // index size before cooking and the actual size before writing. Reopen with
     // [[Prism.Scene.loadHlodLevel]] in a later session. File errors propagate.
     //
-    // For disk exports with an open cook cache, `stagingBytes` targets the memory
-    // used to group source primitives (8 MiB by default). Zero processes one
+    // For disk exports, `stagingBytes` targets the memory used to group source
+    // primitives (8 MiB by default), even with caching disabled. Zero processes one
     // primitive at a time. A larger primitive runs alone. The target excludes
     // unfinished output meshes, temporary work and the regional index.
     // When several meshes are generated, finished blocks without local packs

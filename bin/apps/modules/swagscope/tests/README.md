@@ -465,6 +465,19 @@ raw values, styles and data-style declarations. It is covered by this repository
 
 - SHA-256: `2e958dc52c2dfdb551b6b5a31f1a6a4e0af2827c4b49a078c4abb63d70931b46`
 
+`xlsx/row-fitting.xlsx` is an original one-sheet workbook of 12 rows that isolates merged cells,
+frozen panes, hidden rows and columns, stored and missing row heights and wrapped text. An
+openpyxl 3.1.5 script sets the column widths A 12, B 20, D 15 (hidden), E 30 and F 4.5, merges
+`A1:C1`, `E2:E4` and `B8:C9`, hides row 3, stores heights of 30 pt (row 1), 60 pt (row 5), and
+9 pt (row 11), leaves rows 6 and 12 without a height, wraps `B5`, `B6` and `B8`, uses a 20 pt
+font in `B12`, and freezes panes at `B3`. The core properties carry the fixed date 2026-01-01
+and a second script re-zips every member in sorted order with a 2026-01-01 timestamp. It is
+covered by this repository's licence. LibreOffice 24.2.7.2 converts the same workbook to ODS and
+PDF for the geometry comparison: it sizes the unstored wrapped row to 73.6 px and the 20 pt row
+to 32.6 px, where Excel's one-line step of the font height plus two pixels gives 80 and 35 px.
+
+- SHA-256: `0248dc479a63a8ed1bf0e527dc7927ca77715fd46b717ae6fbed96d48275cbb2`
+
 `ods/number-styles.ods` is an original single-sheet ODF 1.3 spreadsheet of 50 rows. Column A holds
 a label and column B a number-styled value without any cached display text. A Python 3 zipfile
 script writes `mimetype` (stored), `META-INF/manifest.xml`, `content.xml` and `styles.xml` with
@@ -922,7 +935,8 @@ SHA-256 `9af3188f2adaabd12eccb41fbb4fb6ad400831cbd2a761723580ea6d8e804910`.
 ## Generated DOCX table-fidelity fixtures
 
 `docx/table-style-banding.docx`, `docx/table-shading-patterns.docx`, `docx/table-row-heights.docx`,
-`docx/table-style-regions.docx` and `docx/table-shared-borders.docx` are repository-authored WordprocessingML packages written for Swag Scope tests. A deterministic
+`docx/table-style-regions.docx`, `docx/table-shared-borders.docx`, `docx/table-widths.docx`,
+`docx/table-border-precedence.docx` and `docx/table-merge-edges.docx` are repository-authored WordprocessingML packages written for Swag Scope tests. A deterministic
 Python 3 `zipfile` script emitted each package with a fixed 2020-01-01 member timestamp, Deflate
 compression and the member order `[Content_Types].xml`, `_rels/.rels`, `word/_rels/document.xml.rels`,
 `word/document.xml`, `word/styles.xml`. Their labels and table contents are original and carry no
@@ -935,6 +949,9 @@ converted with LibreOffice 24.2 (`soffice --headless --convert-to pdf`) as the r
 | `docx/table-shading-patterns.docx` | `w:shd` patterns `clear`, `solid`, `pct5` through `pct75` and stripes over a coloured and an automatic fill | `1c691992b3a989bc218cf53e1b439fb1832e4792d5a01090b494a718b9918c36` |
 | `docx/table-style-regions.docx` | Thirteen 9360-twip tables over three table styles: `Regions` defines first and last row, first and last column and the four corner cells with distinct fills, bold rows and a coloured last column; `NoCorners` omits the corners; `Bands` has a bold last row and horizontal and vertical band fills. The tables vary the `w:tblLook` switches, the row and cell counts (a single row, a single cell, a spanned last cell, a short row), row qualifiers that must not enable a region, and bands beside the last row and column | `761a0eff1bf837405c6c3b58d986018defbd61b85467c42c63e34073ef8fe51e` |
 | `docx/table-shared-borders.docx` | Fourteen fixed-layout two-cell or two-row tables of 9360 twips whose adjacent cells declare single `w:tcBorders` edges of different and equal widths and colours (24, 12 and 4 eighth-points), a `nil` edge on either side, and a `w:tblBorders` `insideV` or `insideH` edge that is wider or narrower than the cell edges | `a39179c9977dd01291ca5b2af77ad2ed11090b3be6435023275cb5a0cfe8485e` |
+| `docx/table-widths.docx` | Eight single-row tables of one to three cells with `w:tblBorders`, on a Letter page with one-inch margins (9360 twips of text): fixed 9360 dxa, autofit with an auto width and `w:tcW` totalling 9000, autofit 9360 dxa, autofit 50 percent and 100 percent with percentage cells, fixed 6000 dxa with a 720-twip `w:tblInd`, an auto-width table of auto cells over a 1000-twip grid, and a fixed 4000 dxa table over a 6000-twip grid. Its generation method matches the packages above plus a `w:sectPr` of `w:pgSz` 12240 x 15840 and `w:pgMar` 1440 on every side; each table follows a one-line caption paragraph | `3c3752e8a8a704d64c08dcf2654297669d8b77281d520b0c497aca3a8186f12c` |
+| `docx/table-border-precedence.docx` | Nine single-row or two-row tables of 9360 twips with fixed layout, `w:tblBorders` and `w:tcBorders`: cell top and left borders on a table whose outer edges are thicker, `double` against `single` in both orders, `dashed` and `dotted` against `single`, lone `dashed`, `dotted` and `double` cells, `nil` edges beside table borders on the outer and the inner edge, and a declared right edge on the two cells before a vertical merge. Its generation method matches `docx/table-widths.docx` | `46df2562eff63f1df8faecc02d611b45f568316d8f20bc38f0a76ef2b0dbf2db` |
+| `docx/table-merge-edges.docx` | Five three-column tables of two rows whose middle column is a vertical merge: a right edge declared on the cell before the continuation (12 and 24 eighth-points) against a left edge on the continuation, a `nil` left edge on the restart cell, no table borders, and a right edge on the restart cell against a left edge on the cell after the continuation. Its generation method matches `docx/table-widths.docx` | `9c5a40e5a6032d7539739bf5190317e7aa7debb7c22e35c6167c776b0239168e` |
 | `docx/table-row-heights.docx` | `w:trHeight` rows with `atLeast`, `exact` and `auto` rules and a row whose text exceeds its minimum | `efa537d53bee07fa4be9caece22c82ab4b3ae2bc44cf8f8871f7a94fbd334604` |
 
 ## odt/table-columns.odt
@@ -948,3 +965,48 @@ text is original and the file is covered by this repository's licence. LibreOffi
 same input as the reference: the columns measure 2, 6 and 4 cm, the minimum-height row 1.5 cm, and
 the repeated 3 x 2 cm columns stretch to the 12 cm table width.
 SHA-256 `73c425d9577acce1642ef253e09bd52e6d6bf40fce6c2aa2c9ff9f5edc6e4e42`.
+
+## odt/table-layout.odt
+
+`odt/table-layout.odt` is a repository-authored OpenDocument text package written for Swag Scope
+tests and covered by this repository's licence; its text is original. A deterministic Python 3
+`zipfile` script emitted it: members `mimetype` (stored, first), `META-INF/manifest.xml`,
+`styles.xml` and `content.xml` (Deflate), each with the fixed timestamp 2020-01-01 00:00:00 and mode
+0644. `styles.xml` declares one A4 page layout with 2 cm margins and a 10 pt default paragraph font.
+`content.xml` holds five bordered tables (0.5 pt solid black, 0.1 cm cell padding). The first is
+12 cm wide with three columns that carry only `style:rel-column-width` of `10922*`, `21845*` and
+`32768*` (a 1:2:3 split of 65535). The second is 9 cm wide with 3 cm and 6 cm columns and three
+rows: `style:row-height="0.9cm"` with `style:use-optimal-row-height="false"` (a fixed row), then
+`style:min-row-height="0.9cm"`, then an ordinary row; the first cell of the first two rows holds a
+four-line sentence. The third is 12 cm wide with 4 cm and 8 cm columns, a `table:table-header-rows`
+group with one shaded header row and 60 body rows ("Entry N" and "Detail of entry N") that run over
+two pages. The fourth uses `table:table-header-columns` (2 cm) beside `table:table-columns` (4 cm and
+6 cm), the fifth a `table:table-column-group` holding the same three columns directly; each has one
+shaded row of three cells. LibreOffice 24.2 rendered the same input as the reference: the first
+table measures 2, 4 and 6 cm and the relative shares win over a conflicting `style:column-width`
+(checked separately), the fixed row is 0.9 cm and clips its text after the second line, the minimum
+row grows to its text, the header row repeats at the top of page 2, and both column arrangements
+give 2, 4 and 6 cm. (Writer drops the columns of a `table:table-column-group` that nests
+`table:table-header-columns`, so this file does not.)
+SHA-256 `fd48ce166fff49db648e24de7ad9a00a3230d0d359d5fcb1697e4e2a88c91ea0`.
+
+## odt/frames.odt
+
+`odt/frames.odt` is a repository-authored OpenDocument text package written for Swag Scope tests and
+covered by this repository's licence; its text and picture are original. A deterministic Python 3
+`zipfile` script emitted it: members `mimetype` (stored, first), `META-INF/manifest.xml`,
+`styles.xml`, `content.xml` and `Pictures/swatch.png` (Deflate), each with the fixed timestamp
+2020-01-01 00:00:00 and mode 0644. The picture is a 120 x 80 pixel RGB PNG (zlib level 9), solid
+`#F4B183` with a 2 pixel `#7F3F10` frame. `styles.xml` declares an A4 page with 2 cm margins and a
+10 pt default font. `content.xml` has a heading line and: a paragraph that anchors a 5 x 1.2 cm
+text box ("Side note on the right") with `style:wrap="parallel"` and `style:horizontal-pos="right"`
+before five repetitions of one sentence; a paragraph that anchors a 3 x 2 cm picture frame with
+`style:wrap="parallel"` and `style:horizontal-pos="left"` before the same text; a paragraph that
+anchors an 8 x 1 cm centered text box with `style:wrap="none"`; a paragraph ending page 1 that
+anchors a 6 x 1 cm text box ("Anchored to page 2") with `text:anchor-type="page"`,
+`text:anchor-page-number="2"`, `svg:x="9cm"` and `svg:y="3cm"`; and, after a paragraph with
+`fo:break-before="page"`, two short paragraphs. The boxes use a 1 pt `#1F4E79` border, 0.15 cm
+padding and a solid `#DEEAF6` (`#FFF2CC` for the page box) fill. LibreOffice 24.2 rendered the same
+input as the reference: the sentence flows beside both floated frames, the centered box stands
+alone between paragraphs, and the page-anchored box appears on page 2, 9 cm from the page edge.
+SHA-256 `c46178a3a0eaf52d3eb92e7cf0462ceb2e8e7869cd3181130d542d6ffebafe1b`.

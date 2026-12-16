@@ -268,7 +268,7 @@ impl IWnd for SurfaceWnd
 
         if icon.isValid()
         {
-            leadingButtonX += icon.sizeX + metrics.wnd_CaptionMarginTitle
+            leadingButtonX += icon.sizeX + metrics.wnd_CaptionIconGap
         }
 
         for button in .leadingCaptionButtons where isShownCaptionButton(button)
@@ -374,7 +374,7 @@ impl SurfaceWnd
         if icon.isValid()
         {
             icon.paint(painter, leading, strip.vertCenter() - icon.sizeY * 0.5, colors.wnd_CaptionMark)
-            leading += icon.sizeX + metrics.wnd_CaptionMarginTitle
+            leading += icon.sizeX + metrics.wnd_CaptionIconGap
         }
 
         if .controlsRuleX > 0
@@ -461,7 +461,7 @@ impl SurfaceWnd
 
         if icon.isValid()
         {
-            leading += icon.sizeX + metrics.wnd_CaptionMarginTitle
+            leading += icon.sizeX + metrics.wnd_CaptionIconGap
         }
 
         for button in .leadingCaptionButtons where isShownCaptionButton(button)

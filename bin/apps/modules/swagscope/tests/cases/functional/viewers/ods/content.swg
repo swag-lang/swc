@@ -129,14 +129,14 @@ using Core, Gui, Viewers
     Swag.require((unwrap sheet.cellAt({999999, 0})).text == "At a million")
 }
 
-// Comments and active or drawing content do not leak into saved cell text.
+// Comments are kept as notes and do not leak into saved cell text.
 #test
 {
     let path = odsTestPackage("""<table:table table:name="Quiet"><table:table-row><table:table-cell><text:p>Before<office:annotation><text:p>Private annotation</text:p></office:annotation>After</text:p></table:table-cell></table:table-row></table:table>""")
     defer discard catch File.delete(path)
     let workbook = expect Ods.load(path)
     Swag.require((unwrap workbook.sheets[0].cellAt({0, 0})).text == "BeforeAfter")
-    Swag.require(workbook.sheets[0].simplifiedStyles)
+    Swag.require(workbook.sheets[0].notes.count == 1 and workbook.sheets[0].notes[0].text == "Private annotation")
 }
 
 // Broken structures, overlapping merges and encrypted packages fail instead of shifting cell addresses.
@@ -219,4 +219,17 @@ using Core, Gui, Viewers
     let workbook = expect Ods.load(path)
     Swag.require(workbook.sheets[0].savedView.selection.active == Xlsx.Address{32, 3} and workbook.sheets[0].rowCount == 33)
     Swag.require(workbook.sheets[1].savedView.selection.active == Xlsx.UnsetWorksheetAddress and workbook.sheets[1].rowCount == 1)
+}
+
+// A cell annotation keeps its author and paragraphs beside the cell address, never in the cell's text.
+#test
+{
+    let body = """<table:table table:name="Notes"><table:table-row><table:table-cell><text:p>Plain</text:p></table:table-cell><table:table-cell office:value-type="string"><office:annotation><dc:creator>Ada</dc:creator><dc:date>2026-05-18T10:00:00</dc:date><text:p>Check the total</text:p><text:p>against the ledger</text:p></office:annotation><text:p>Total</text:p></table:table-cell></table:table-row></table:table>"""
+    let path = odsTestPackage(body)
+    defer discard catch File.delete(path)
+    let workbook = expect Ods.load(path)
+    let sheet    = ref workbook.sheets[0]
+    Swag.require(sheet.notes.count == 1 and sheet.notes[0].address == Xlsx.Address{0, 1})
+    Swag.require(sheet.notes[0].author == "Ada" and sheet.notes[0].text == "Check the total\nagainst the ledger")
+    Swag.require((unwrap sheet.cellAt({0, 1})).text == "Total")
 }

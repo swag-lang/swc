@@ -274,6 +274,10 @@ impl Sheet
                 {
                     row.height = try dimension(height, 409.5) * 4 / 3
                 }
+                else
+                {
+                    row.autoHeight = true
+                }
 
                 row.hidden = token.attribute("hidden") == "1" or token.attribute("hidden") == "true"
                 if row.hidden and .wasHiddenBySavedFilter(row)

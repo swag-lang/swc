@@ -47,6 +47,7 @@ private struct Reader
     value:            String
     kind:             String
     paragraphs:       u32
+    paragraphStart:   u64
     inParagraph:      bool
     covered:          bool
     inheritColumns:   bool
@@ -568,8 +569,9 @@ private impl Reader
                                         .cellText += "\n"
                                     }
 
-                                    .paragraphs  += 1
-                                    .inParagraph = true
+                                    .paragraphs     += 1
+                                    .inParagraph    = true
+                                    .paragraphStart = .cellText.count
                                 }
                                 else if token.isElement("line-break")
                                 {
@@ -598,7 +600,18 @@ private impl Reader
                     skip == Swag.U64.Max and
                     (not .thumbnail or .cellText.count < Xlsx.ThumbnailLabelRunes * 4)
             {
-                .cellText += token.text
+                // A carriage return that opens a later paragraph duplicates the paragraph break.
+                var text = token.text
+                if .paragraphs > 1 and .cellText.count == .paragraphStart and text.count and text[0] == '\r'_u8
+                {
+                    text = text[1 to]
+                    if text.count and text[0] == '\n'_u8
+                    {
+                        text = text[1 to]
+                    }
+                }
+
+                .cellText += text
             }
 
             if .cellText.count > 1024 * 1024

@@ -68,7 +68,7 @@ private func validHlodBounds(box: Bounds)->bool
            box.min.x <= box.max.x and box.min.y <= box.max.y and box.min.z <= box.max.z
 }
 
-internal func encodeHlodPart(part: *const Primitive, mesh: u32, bytes: *Array!{u8})->HlodPart fail
+internal func appendHlodPart(part: *const Primitive, mesh: u32, bytes: *Array!{u8})->HlodPart fail
 {
     if part.indices.count > Swag.U32.Max
     {
@@ -83,7 +83,7 @@ internal func encodeHlodPart(part: *const Primitive, mesh: u32, bytes: *Array!{u
         fail Errors.BadParameterError{"invalid HLOD bounds"}
     }
 
-    bytes.clear()
+    let start = bytes.count
     bytes.add(hlodBytes(part.positions.toSlice()))
     if part.normals.count
     {
@@ -110,7 +110,7 @@ internal func encodeHlodPart(part: *const Primitive, mesh: u32, bytes: *Array!{u
     }
 
     bytes.add(hlodBytes(part.indices.toSlice()))
-    entry.digest = Hash.xxHash64(bytes.toSlice())
+    entry.digest = Hash.xxHash64(bytes.toSlice()[start until bytes.count])
     return entry
 }
 
@@ -256,7 +256,8 @@ internal func writeHlodLevel(path: string, cellSize: u32, scene: *const Scene, p
                 fail Errors.BadParameterError{"missing HLOD material"}
             }
 
-            parts.add(try encodeHlodPart(part, cast(u32, index), ref bytes))
+            bytes.clear()
+            parts.add(try appendHlodPart(part, cast(u32, index), ref bytes))
             try stream.writeAllAt(offset, bytes.toSlice())
             offset += bytes.count
         }

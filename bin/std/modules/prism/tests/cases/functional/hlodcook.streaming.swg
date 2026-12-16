@@ -465,3 +465,23 @@ using Core, Core.Math, Assets
     discard expect scene.buildHlodLevel(leaves, 128, ratio: 1, maxIndexBytes: 0, cook: options)
     Swag.require(scene.meshes.count == 4 and scene.meshes[3].primitives.count == 2)
 }
+
+// A block appends geometry after each header. Earlier records must survive
+// buffer growth and must not contribute to the next primitive's digest.
+#test
+{
+    var scene = texturedSquares(2, {})
+    scene.meshes[0].primitives[0].texCoordSets.clear()
+    let first = ref scene.meshes[0].primitives[0]
+    let second = ref scene.meshes[1].primitives[0]
+    var combined, standalone: Array!{u8}
+    let a = expect appendHlodPart(first, 0, ref combined)
+    let split = combined.count
+    let b = expect appendHlodPart(second, 0, ref combined)
+    let single = expect appendHlodPart(second, 0, ref standalone)
+    Swag.require(split == hlodSize(a.flags, a.vertices, a.indices) and split < standalone.count)
+    Swag.require(combined.count == split + standalone.count)
+    Swag.require(Hash.xxHash64(combined.toSlice()[0 until split]) == a.digest)
+    Swag.require(combined.toSlice()[split until combined.count] == standalone.toSlice())
+    Swag.require(b.digest == single.digest and b.digest == Hash.xxHash64(standalone.toSlice()))
+}

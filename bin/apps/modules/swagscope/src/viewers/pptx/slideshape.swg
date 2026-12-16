@@ -153,6 +153,8 @@ struct SlideShape
     textColor:               String
     textBold:                bool
     textBoldSet:             bool
+    textItalic:              bool
+    textItalicSet:           bool
     fill:                    String
     fillGradient:            String // A CSS background gradient that replaces the solid `fill`.
     hasFill:                 bool
@@ -498,6 +500,13 @@ impl SlideShape
                         let bold = token.attribute("b") orelse ""
                         result.textBold    = bold == "1" or bold == "true" or bold == "on"
                         result.textBoldSet = true
+                    }
+
+                    if inListStyle and paragraphStyleLevel == 0 and token.attribute("i") != null
+                    {
+                        let italic = token.attribute("i") orelse ""
+                        result.textItalic    = italic == "1" or italic == "true" or italic == "on"
+                        result.textItalicSet = true
                     }
 
                     inTextDefaults = not token.empty
@@ -1170,6 +1179,12 @@ impl SlideShape
             .textBoldSet = true
         }
 
+        if not .textItalicSet and parent.textItalicSet
+        {
+            .textItalic    = parent.textItalic
+            .textItalicSet = true
+        }
+
         .listTextStyles.growResize(parent.listTextStyles.count)
         for ref style, level in parent.listTextStyles
         {
@@ -1357,6 +1372,11 @@ impl SlideShape
         if not .textBoldSet and style.bold
         {
             .textBold = true
+        }
+
+        if not .textItalicSet and style.italic
+        {
+            .textItalic = true
         }
 
         if .textColor.isEmpty() and not .listTextStyles.isEmpty()

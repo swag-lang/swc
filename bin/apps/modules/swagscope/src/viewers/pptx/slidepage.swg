@@ -636,6 +636,11 @@ impl SlidePage
                 result += "font-weight:700;"
             }
 
+            if shape.textItalic
+            {
+                result += "font-style:italic;"
+            }
+
             if shape.lineSpacingReductionSet and shape.lineSpacingReduction
             {
                 let lineHeight = 1.15 * (1.0_f32 - cast(f32, shape.lineSpacingReduction) / 100_000)

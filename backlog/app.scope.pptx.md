@@ -32,8 +32,9 @@ Reading and inspecting static PowerPoint presentations. This viewer target is ba
   per-level color, and DrawingML tint and shade interpolate in linear RGB. The Apache POI subtitle
   is `#898989` in Scope against `#8B8B8B` in Impress, which applies a plain 2.2 power curve rather
   than the sRGB one. The generated `master-inheritance.pptx` matches Impress 24.2 within three
-  channel levels for title, subtitle, bullet and theme fills. The layout's italic subtitle
-  (`i="1"` in a list style), text direction and arbitrary theme-font faces remain incomplete. A
+  channel levels for title, subtitle, bullet and theme fills, and the layout's italic subtitle
+  (`i="1"` in a list style) now reaches the slide. Text direction and arbitrary theme-font faces
+  remain incomplete. A
   horizontally flipped shape keeps its text unmirrored and a vertically flipped one turns it
   upside down, as Impress 24.2 does. The lecture title and subtitle take their alignment and ink from the correct slide
   layout level. On slide 1, the right edge of `CS217` matches Impress within one pixel at a
@@ -78,12 +79,17 @@ Reading and inspecting static PowerPoint presentations. This viewer target is ba
   solid whole-table, first-row, first-column and alternating horizontal fills. Slide 2 of
   the published object-oriented programming lecture shows both tinted blue bands in
   Scope and Impress, starting on the first body row. Vertical bands, last-row and
-  last-column roles, and authored borders remain open. A table that names a built-in style GUID
-  without defining it in `tableStyles.xml`, as python-pptx writes for the default Medium Style 2
-  Accent 1, draws a plain grid in Scope where Impress 24.2 fills the header and bands.
+  last-column roles, and authored borders remain open. A table that names one of the built-in
+  Medium Style 2 Accent 1 to 6 GUIDs without defining it in `tableStyles.xml`, as python-pptx writes
+  for its default, takes the accent header and first column, 40% and 20% accent bands and white
+  edges that Impress 24.2 draws (within one channel level in `master-inheritance.pptx`). Impress
+  resolves such a GUID only when the package carries a `tableStyles.xml` part, so a package
+  without one stays a plain grid, as in `table.pptx`. The other built-in families (Light, Medium
+  1, 3 and 4, Dark and Themed styles) and the plain Medium Style 2 (`{073A0DAA-...}`, whose tints
+  Impress computes differently) still draw as a plain grid.
   [Published lecture](https://github.com/IbrarBabar/Object-Oriented-Programming/blob/79c0155a49921fc8281863dec1315f091440f4a4/Lecture%2001.pptx).
 - Next: add a fixture that distinguishes `hMerge` from covered span forms. Recover valid legacy
-  merges and compare additional authored table-style families with Impress.
+  merges and compare the remaining built-in and authored table-style families with Impress.
 - Done when: supported merges and table effects retain authored structure and unsupported
   variants keep readable text and are named.
 - Related: app.scope.pptx.008

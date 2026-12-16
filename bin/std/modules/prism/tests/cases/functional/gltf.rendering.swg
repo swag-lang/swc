@@ -115,6 +115,18 @@ using Core, Core.Math
     }
 }
 
+// Twelve roof slats vary the daylight reaching the gallery floor.
+#test
+{
+    for name in ["sun-court.glb", "sun-louver.glb", "sun-blind.glb"]
+    {
+        let scene = expect Scene.load(testFixturePath(name))
+        requireCounts(scene, 122, 6, 6, 0, 1440)
+        Swag.require(scene.cameras.count == 1 and scene.lights.count == 1)
+        Swag.require(scene.lights[0].kind == .Directional and scene.lights[0].intensity == 4)
+    }
+}
+
 // Three track lights illuminate the same reliefs from wide, narrow and grazing angles.
 #test
 {

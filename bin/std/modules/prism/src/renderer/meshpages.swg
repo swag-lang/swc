@@ -275,13 +275,20 @@ impl MeshClusterDag
     // Adds to `output` the clusters that a view whose wanted cut is `wanted` and whose resident cut
     // is `resident` needs, the children of the root first and those of each group before those of
     // the groups below it: every child of the root, so that the view, or the next one anywhere on
-    // the primitive, always has a cut to draw; then, inside `frustum`, the clusters the wanted
-    // cut draws; those the resident cut draws, which stand in for them while they load; and every
-    // child of each group the wanted cut refines and the resident one does not yet, below groups
-    // it does refine, so that the resident cut refines one level further as they arrive. Once the
-    // wanted clusters are resident, the two cuts agree and the view needs only what it draws and
-    // the root: children refined further or out of view are never read.
-    mtd const demand(wanted, resident: [..] const f32, frustum: Frustum3, output: *Array!{u32})
+    // the primitive, always has a cut to draw; then the clusters the wanted cut draws; those the
+    // resident cut draws, which stand in for them while they load; and every child of each group
+    // the wanted cut refines and the resident one does not yet, at every depth at once, so that
+    // the levels a region newly in view needs load together rather than one per round trip. Their
+    // value, the largest of the groups below, reads the coarser ones first. Once the wanted
+    // clusters are resident, the two cuts agree and the view needs only what it draws and the
+    // root: children refined further are never read.
+    //
+    // A group the cut refines needs all of its children, in view or not. The resident cut keeps a
+    // group refined only while each of its children in view is resident, so one child that the
+    // moving view reaches before it loads would send the whole region below that group back to
+    // its coarser products. The cut refines only groups in view, so the children out of view form
+    // one ring around it.
+    mtd const demand(wanted, resident: [..] const f32, output: *Array!{u32})
     {
         let root = .root()
         for index in .groups.count
@@ -292,12 +299,7 @@ impl MeshClusterDag
                 continue
             }
 
-            var next = resident[number] == 0
-            for parent in .parentsOf(number) where resident[parent] == 0
-            {
-                next = false
-            }
-
+            let next = resident[number] == 0
             let group = .groups[number]
             for child in group.firstChild until group.firstChild + group.childCount
             {
@@ -305,7 +307,7 @@ impl MeshClusterDag
                 let source        = cluster.source
                 let drawsWanted   = source == MeshPageCook.NoGroup or wanted[source] == 0
                 let drawsResident = resident[number] != 0 and (source == MeshPageCook.NoGroup or resident[source] == 0)
-                if number == root or ((next or drawsWanted or drawsResident) and frustum.intersects({min: cluster.bounds.min, max: cluster.bounds.max}))
+                if number == root or next or drawsWanted or drawsResident
                 {
                     output.add(cast(u32, child))
                 }
@@ -544,7 +546,7 @@ private impl Renderer
         .meshClusterResident.add(.meshClusterRefine.toSlice())
         dag.keepResident(ref .meshClusterResident, frustum)
         .meshClusterDemand.clear()
-        dag.demand(.meshClusterRefine.toSlice(), .meshClusterResident.toSlice(), frustum, ref .meshClusterDemand)
+        dag.demand(.meshClusterRefine.toSlice(), .meshClusterResident.toSlice(), ref .meshClusterDemand)
     }
 
     // Plans the camera's draws of a dense primitive by a cut of its cluster hierarchy. When the

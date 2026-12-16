@@ -178,7 +178,7 @@ const ExactMath = not #run Swag.compiler().getBuildCfg()!.backend.math.fma
             residentCut.add(wantedCut.toSlice())
             dag.keepResident(ref residentCut, view.frustum)
             needed.clear()
-            dag.demand(wantedCut.toSlice(), residentCut.toSlice(), view.frustum, ref needed)
+            dag.demand(wantedCut.toSlice(), residentCut.toSlice(), ref needed)
             for cluster in needed
             {
                 demand[cluster] = Math.max(demand[cluster], Math.min(wantedCut[dag.clusters[cluster].group], MeshClusterDag.RootPriority))

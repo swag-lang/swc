@@ -292,6 +292,43 @@ of the requests. A jump after the path starts with most clusters retained: it re
 yet refined still show 4.4 px). Because of retention, this jump is not comparable with the one
 measured at bd8a177b.
 
+## After demand of every child of a refined group
+
+Instrumenting the orbit at 8ea6f5cc showed that the loader was not the limit: almost every
+missing cluster the frame demanded was already requested, and was ready in the loader by the end
+of the frame. Two rules of `MeshClusterDag.demand` caused the error. First, it listed only the
+children in view of a refined group. The resident cut keeps a group refined only while each of
+its children in view is resident, so a child the orbit brought into view before it loaded sent
+the whole region below that group back to its coarser products (one missing child of a group
+just below the root drew 96 px). Second, it listed the children of a group the resident cut did
+not refine yet only below groups it did refine, so a region newly in view refined one level per
+round trip (all 8 children of a group missing, 84 to 171 px).
+
+Demand now lists every child of each group the wanted cut refines, in view or not, and the
+children of every group the wanted cut refines and the resident one does not, at all depths at
+once. The GPU demand in `clustercut.comp` follows the same rule. Growing each cluster's box by
+half its size on each side instead of the first rule left 28 frames above 1.05 px (worst
+122 px) on the orbit alone; the second rule alone left 27 (worst 111 px). One run on the merged
+tree (same compiler binary):
+
+| Path total | Clusters at 8ea6f5cc | Clusters, every child demanded |
+| --- | ---: | ---: |
+| Bytes read over 48 frames | 74.3 MB | 80.3 MB |
+| Bytes read in the orbit (frames 12–35) | 13.4 MB | 14.9 MB |
+| Loads / evictions | 1,561 / 0 clusters | 2,551 / 0 clusters |
+| Frames with drawn error above 1.05 px | 32 | 15 |
+| Worst drawn error | 197 px | 9.0 px (frame 29) |
+| Median camera triangles in the orbit | 262,671 | 277,046 |
+| Median recorded draws in the orbit | 627.5 | 603 |
+| Most resident geometry | 61.6 MB | 74.4 MB |
+
+Ten of the 15 frames are cluster frames above 1.05 px, the worst 9.0 px; the others are classic
+draws not yet refined. The settled views are unchanged (292,949 triangles and 0.998 px at the
+close view), with 83.2 MB resident at the close view: the children out of view of refined
+groups stay resident. The jump after the path reads 5.2 + 20.7 MB and is within 1 px from its
+first frame, as at 8ea6f5cc. In the functional test of the waves, a cold close view now reads
+the 829,304 bytes of the pages of its refined groups (104,408 bytes before) and keeps 454,136.
+
 ## Findings
 
 - The cut does what it is meant to do once settled. At the close chessboard view it draws 45%
@@ -305,9 +342,11 @@ measured at bd8a177b.
 - At bd8a177b, the drawn error during motion rose to 11 to 103 px in 25 of 48 frames: the
   frame draws the resident parents while the children load. The classic path is within 1 px in
   all but 4 frames, but its worst frame (504 px) is worse.
-- With per-cluster residency the motion error is worse: 32 of 48 frames above 1.05 px, up to
-  197 px, while clusters arrive at fewer than 90 a frame. Explain the arrival rate before the
-  GPU cut work relies on it.
+- With per-cluster residency the motion error was worse: 32 of 48 frames above 1.05 px, up to
+  197 px. The cause was the demand, not the arrival rate: a refined group missing one child in
+  view drops its whole region, and a region newly in view refined one level per round trip.
+  Demanding every child of a refined group, at all depths at once, brings it to 15 frames and
+  9.0 px, for 8% more bytes read and 21% more resident geometry at the peak.
 - Clusters raise recorded draws about 2.5 times (about 656 against 265 in the orbit), one draw
   per cluster run. This is the case for the multi-draw and GPU cut work in std.prism.012.
 - The chessboard's root page is 5.0 MB, and its classic chain has only 3 levels. A large flat

@@ -277,8 +277,17 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   release preset's fused multiply-adds. `clusterdraws.swg` streams both views from the GPU's
   demand alone and still draws images byte-identical to the CPU cluster path; 29 clusters were
   resident at the end against 37 with the CPU's demand. Cost was not measured.
-- Next: under motion, prefetch the siblings in view of a needed cluster, or a margin around
-  the frustum, and weigh retention against the budget instead of a fixed plan count. Measure
+- Outcome: `MeshClusterDag.demand`, and the GPU demand in `clustercut.comp` with it, lists every
+  child of each group the wanted cut refines, in view or not, and the children of every group
+  the wanted cut refines and the resident one does not, at all depths at once. On the Vitrine
+  path (lavapipe, `vitrinemeasure.swg`) the drawn error exceeds 1.05 px in 15 of 48 frames,
+  worst 9.0 px, against 32 frames and 197 px at 8ea6f5cc; the path reads 80.3 MB against
+  74.3 MB (orbit 14.9 against 13.4 MB) and holds at most 74.4 MB of geometry against 61.6 MB.
+  A cold close view of the waves reads the pages of its refined groups, 829,304 bytes, against
+  104,408. `renderer.meshpages.swg` requires the resident cut of each new view of a sliding
+  camera to keep every group both views refine before the plan reads anything.
+- Next: weigh retention against the budget instead of a fixed plan count, and keep the children
+  out of view of a refined group only within reach of the camera's motion. Measure
   chunk compression on resources of one cluster, compact pool chunks when merged draws split,
   and time the fixpoint loop of the GPU cut on large scenes. Try a tighter grouping, such as a
   graph partition that keeps the products of one group together. Groups of 4 clusters were tried: the 41,472-triangle waves
@@ -483,7 +492,8 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   draws rise from 265 to about 656. A far-to-close jump settles in 4 frames against 3, within
   1 px from the second frame. After per-cluster residency with retention (8ea6f5cc) the same
   path reads 74.3 MB with no eviction, settled views are unchanged, but the drawn error exceeds
-  1.05 px in 32 frames (worst 197 px) while clusters arrive at fewer than 90 a frame.
+  1.05 px in 32 frames (worst 197 px) while clusters arrive at fewer than 90 a frame. With every
+  child of a refined group demanded it exceeds 1.05 px in 15 frames (worst 9.0 px).
 - Evidence (same report, 86 instances, plain upload): `gpuCulling` with and without
   `gpuOcclusion` draws images identical to the CPU path on all 48 frames, but records more draws
   (375.5 and 335.5 against 260 at the median). The second occlusion phase adds 28 instances over

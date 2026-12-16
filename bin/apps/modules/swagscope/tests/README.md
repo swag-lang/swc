@@ -524,6 +524,22 @@ to 32.6 px, where Excel's one-line step of the font height plus two pixels gives
 
 - SHA-256: `0248dc479a63a8ed1bf0e527dc7927ca77715fd46b717ae6fbed96d48275cbb2`
 
+`xlsx/chart-combos.xlsx` is an original one-sheet workbook, `Combo`, of fictional monthly figures
+(A1:E7: Month, Sales, Costs, Profit and Margin for January to June) that carries three charts at
+G2, G18 and G34, each 14 x 7.5 cm. An openpyxl 3.1.5 script writes it: a clustered `BarChart`
+(Sales) plus a `LineChart` (Profit, circle markers, not smoothed) on the shared axis pair with the
+legend at the bottom; a stacked `BarChart` (Sales and Costs, `$#,##0` value axis) plus a
+`LineChart` (Margin, diamond markers, `0%` axis titled `Margin`, axis identifier 200 crossing at
+the maximum) on a secondary value axis; and a horizontal percent-stacked `BarChart` of Sales and
+Costs with value labels and the legend at the top. The core properties carry the creator `Swag
+Scope tests` and the fixed date 2026-12-16, and a second script re-zips every member in sorted
+order, Deflate, with a 2026-12-16 00:00:00 timestamp and mode 0644. It is covered by this
+repository's licence. LibreOffice 24.2.7.2 converts the same workbook to PDF for the comparison:
+it draws both groups, the right-hand `0%` axis with its title, centered labels in the stacked
+and percent bars, and the legend above the plot.
+
+- SHA-256: `eb9db278c1ca29d00f382d56485a420f8169ff5d74029747967c66db0e46fc95`
+
 `ods/number-styles.ods` is an original single-sheet ODF 1.3 spreadsheet of 50 rows. Column A holds
 a label and column B a number-styled value without any cached display text. A Python 3 zipfile
 script writes `mimetype` (stored), `META-INF/manifest.xml`, `content.xml` and `styles.xml` with

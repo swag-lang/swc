@@ -38,7 +38,7 @@ impl ChartStackLayout
         result.percent = mode == .Percent
         result.totals.resize(count)
         result.offsets.resize(count)
-        for ref item in series
+        for ref item in series where not item.asLine
         {
             for value, index in item.values where Math.isFinite(value)
             {

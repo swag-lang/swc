@@ -1386,3 +1386,35 @@ holds 20 lines in its first column, the text then overflows without any saved br
 second column that starts with "Flow 37", and the page-anchored frame sits at the top of that
 column.
 SHA-256 `0b9b3e66d5a1cfcf3ed2f5f97f5960f8635c0a1bc5e049ff5aee516fd1d491a6`.
+
+## odt/text-sections.odt
+
+`odt/text-sections.odt` is a repository-authored OpenDocument text package written for Swag Scope
+tests and covered by this repository's licence; its text is original. A deterministic Python 3
+`zipfile` script emitted it: members `mimetype` (stored, first), `META-INF/manifest.xml`,
+`styles.xml` and `content.xml` (Deflate), each with the fixed timestamp 2020-01-01 00:00:00 and mode
+0644. `styles.xml` declares one 21 x 29.7 cm page layout with 2 cm margins and a 12 pt Liberation
+Serif default font. `content.xml` declares section styles of two columns (1 cm gap) and three
+columns (0.5 cm gap) in `style:section-properties`, and holds "Before the sections"; a two-column
+`text:section` of six paragraphs "Two-column line 01" to "06"; "Between the sections"; a
+three-column section of seven paragraphs "Three-column line 01" to "07"; "Between again"; a
+two-column section of five paragraphs "Broken line 01" to "05" whose third has
+`fo:break-before="column"`; and "After the sections". LibreOffice 24.2 balanced the first section as
+3 and 3 lines, the second as 3, 3 and 1, started the second column of the third at its break (2 and 3
+lines) and continued the text after each section below its tallest column.
+SHA-256 `3cfa2fcf34b942caa5a69aea9c3aeb104a5a561eec0493af8cf616fa1201a14c`.
+
+## odt/column-flow.odt
+
+`odt/column-flow.odt` is a repository-authored OpenDocument text package written for Swag Scope
+tests and covered by this repository's licence; its text is original. A deterministic Python 3
+`zipfile` script emitted it: members `mimetype` (stored, first), `META-INF/manifest.xml`,
+`styles.xml` and `content.xml` (Deflate), each with the fixed timestamp 2020-01-01 00:00:00 and mode
+0644. `styles.xml` declares one 21 x 10 cm page layout with 1 cm margins, two columns separated by
+1 cm and a 12 pt Liberation Serif default font. `content.xml` holds "Intro paragraph"; a table 8.5
+cm wide of two 4.25 cm columns and three rows with 0.5 pt borders and 0.1 cm padding whose cells
+hold NATO phonetic words (one to twelve of them); a paragraph of 60 consecutive words of the same
+alphabet; and "Tail paragraph 1" to "8". LibreOffice 24.2 put the intro, the table and the first five
+lines of the long paragraph in the first column and continued that paragraph at the top of the second
+column, followed by the eight tail paragraphs.
+SHA-256 `fc4e8b97c4fd1b96ff1005992103e79a769ee4bff37b4bb1d2120ebf39a81e8d`.

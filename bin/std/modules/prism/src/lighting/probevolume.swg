@@ -603,7 +603,7 @@ internal struct GpuProbeVolume
     params:     [4] f32      // Hysteresis per frame, bias over spacing, intensity, frame of the last lighting edit.
     rotation:   [12] f32     // Rows of the rotation of the rays, three words and one unused each.
     cascades:   [32] u32     // Per cascade: grid coordinate of its first probe, then spacing and its inverse.
-    schedule:   [4] u32      // Schedule descriptor and frame of the last edit to probe occluders.
+    schedule:   [4] u32      // Schedule descriptor, last occluder edit, direct mesh lighting pass active.
 }
 
 #assert(#sizeof(GpuProbeVolume) == 17 * 16)

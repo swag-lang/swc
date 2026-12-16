@@ -380,7 +380,7 @@ impl GlobalIllumination
     }
 
     // Prepares the probe trace and stamps the last edit of its geometry or incident light.
-    mtd prepareTrace(device: IDevice, scene: *const RayScene, rayQueries: bool) fail
+    mtd prepareTrace(device: IDevice, scene: *const RayScene, rayQueries: bool, directMesh: bool = false) fail
     {
         .traceRayQuery = rayQueries and scene.frame.structures[0] != 0
         let pipeline = .traceRayQuery ? ref .rayQueryTrace : ref .pipelines[cast(u32, ProbeStage.Trace)]
@@ -408,7 +408,8 @@ impl GlobalIllumination
         }
 
         .constants.schedule[1] = .placementFrame
-        let hash = Hash.xxHash64(geometry, Hash.xxHash64(environment, Hash.xxHash64(worldToEnvironment, Hash.xxHash64(lights))))
+        .constants.schedule[2] = cast(u32, directMesh)
+        let hash = Hash.xxHash64(geometry, Hash.xxHash64(environment, Hash.xxHash64(worldToEnvironment, Hash.xxHash64(lights, cast(u64, directMesh)))))
         if .lightingKnown and hash != .lightingHash
         {
             .lightingFrame = .volume.frame

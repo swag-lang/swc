@@ -124,7 +124,7 @@ uint probeEmitter(TraceHit hit)
 
 // Balance sampling a light by power with sampling the sphere uniformly. Express
 // both sample densities per steradian, including the number of draws of each.
-vec2 probeDensities(uint light, vec3 direction, float distance, uvec4 rays)
+vec2 probeDensities(uint light, vec3 direction, float distance, uvec2 draws)
 {
     vec3 a = traceEmissiveVertex(light, 0u);
     vec3 normal = cross(traceEmissiveVertex(light, 1u) - a, traceEmissiveVertex(light, 2u) - a);
@@ -132,35 +132,56 @@ vec2 probeDensities(uint light, vec3 direction, float distance, uvec4 rays)
     if ((floatBitsToUint(traceEmissive(light * 5u + 2u).w) & TraceMaterialDoubleSided) != 0u)
         projected = abs(projected);
     float density = projected > 0.0 ? traceAliasProbability(lightTables.y, light) * distance * distance / projected : 0.0;
-    return vec2(float(rays.x - rays.y) / (4.0 * TracePi), float(rays.y) * density);
+    return vec2(float(draws.x) / (4.0 * TracePi), float(draws.y) * density);
 }
 
-// Use the fixed lanes for light draws. Confirm the sampled triangle
-// through the same visibility and alpha tests as a spherical probe ray.
-uvec4 probeSampleEmitter(vec3 origin, uint probe, uint ray, uvec4 rays)
+// Confirm the sampled triangle with the same visibility and alpha tests as a
+// spherical ray. At a surface offset the start toward the sampled side.
+vec3 probeMeshSample(vec3 origin, vec3 geometric, uvec2 draws, inout TraceRandom random, out vec3 direction)
 {
-    TraceRandom random = traceRandom(uvec2(probe, ray), rays.w, 1u);
+    direction = vec3(0.0);
     vec3 weights;
     uint light = traceChooseEmissive(random, weights);
     if ((floatBitsToUint(traceEmissive(light * 5u + 2u).w) & TraceMaterialUnlit) != 0u)
-        return uvec4(0u);
-    vec3 delta = traceEmissiveVertex(light, 0u) * weights.x + traceEmissiveVertex(light, 1u) * weights.y
-               + traceEmissiveVertex(light, 2u) * weights.z - origin;
+        return vec3(0.0);
+    vec3 point = traceEmissiveVertex(light, 0u) * weights.x + traceEmissiveVertex(light, 1u) * weights.y
+               + traceEmissiveVertex(light, 2u) * weights.z;
+    vec3 start = traceOffset(origin, geometric, point - origin);
+    vec3 delta = point - start;
     float distance = length(delta);
     if (distance <= 1e-6)
-        return uvec4(0u);
-    vec3 direction = delta / distance;
-    vec2 density = probeDensities(light, direction, distance, rays);
+        return vec3(0.0);
+    direction = delta / distance;
+    vec2 density = probeDensities(light, direction, distance, draws);
     if (density.y <= 0.0)
-        return uvec4(0u);
+        return vec3(0.0);
     float reach = distance * 1.001;
     traceBeginThinGlass(reach);
-    TraceHit hit = traceClosest(origin, direction, reach);
+    TraceHit hit = traceClosest(start, direction, reach);
     traceThroughGlass = false;
     if (hit.instance == TraceNone || probeEmitter(hit) != light)
+        return vec3(0.0);
+    return traceEmissiveRadiance(light, weights) * traceThinGlassTransmission(hit.t, direction) / (density.x + density.y);
+}
+
+uvec4 probeSampleEmitter(vec3 origin, uint probe, uint ray, uvec4 rays)
+{
+    TraceRandom random = traceRandom(uvec2(probe, ray), rays.w, 1u);
+    vec3 direction;
+    vec3 flux = probeMeshSample(origin, vec3(0.0), uvec2(rays.x - rays.y, rays.y), random, direction);
+    if (all(equal(flux, vec3(0.0))))
         return uvec4(0u);
-    vec3 flux = traceEmissiveRadiance(light, weights) * traceThinGlassTransmission(hit.t, direction) / (density.x + density.y);
     return uvec4(max(packSnorm2x16(probeOctEncode(direction)), 1u), floatBitsToUint(flux));
+}
+
+// ReSTIR supplies direct mesh light to the receiver. Sample it at the probe
+// hit for the first bounce. The volume supplies the remaining bounces.
+vec3 probeMeshBounce(TraceSurface s, vec3 reflectance, vec3 transmittance, inout TraceRandom random)
+{
+    vec3 direction;
+    vec3 flux = probeMeshSample(s.position, s.geometric, uvec2(0u, 1u), random, direction);
+    float cosine = dot(direction, s.normal);
+    return (cosine >= 0.0 ? reflectance : transmittance) * flux * (abs(cosine) / TracePi);
 }
 
 void main()
@@ -178,7 +199,8 @@ void main()
     bool fixedRay  = ray < rays.y;
     vec3     origin    = probePosition(probe, grid);
     bool placing = fixedRay && !probePlacementCurrent(probe, grid);
-    bool sampleLights = !fixedOnly && traceFrame.counts.x != 0u;
+    bool directMesh = probeVolumeTexel(16u).z != 0u && traceFrame.counts.x != 0u;
+    bool sampleLights = !fixedOnly && !directMesh && traceFrame.counts.x != 0u;
     uint base = (probeRayBase(slot) + ray) * 2u;
     if (fixedRay)
     {
@@ -249,13 +271,13 @@ void main()
                 if (probes.a < 1.0)
                     indirect += probeSkyRadiance(s.position, s.geometric, s.normal, TraceNone, random) * TracePi * (1.0 - probes.a);
             }
-            emission = s.emission;
+            emission = directMesh ? vec3(0.0) : s.emission;
             if (sampleLights && !fixedRay && any(greaterThan(emission, vec3(0.0))))
             {
                 uint light = probeEmitter(hit);
                 if (light != TraceNone)
                 {
-                    vec2 density = probeDensities(light, direction, hit.t, rays);
+                    vec2 density = probeDensities(light, direction, hit.t, uvec2(rays.x - rays.y, rays.y));
                     emission *= density.x / (density.x + density.y);
                 }
             }
@@ -269,6 +291,8 @@ void main()
                 emission += s.metallic * polish * probeReflectedLight(s, direction);
             }
             vec3 transmittance = thin.rgb * thin.a * (1.0 - s.metallic);
+            if (directMesh)
+                emission += probeMeshBounce(s, reflectance, transmittance, random);
             vec3 outgoing = reflectance * indirect / TracePi;
             if (any(greaterThan(transmittance, vec3(0.0))))
             {

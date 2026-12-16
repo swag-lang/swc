@@ -189,9 +189,11 @@ let regions = try catalog.buildHlodLevel(blocks.toSlice(), 128,
     storagePath: "north-regions.hlod")
 ```
 
-The builder replaces the output geometry with file descriptors before returning.
-It can use these descriptors as input to the next level. During disk export,
-the builder reads geometry from current cache packs one block at a time.
+The builder returns the parent nodes it grouped during generation. It records
+the geometry ranges as it writes the file and attaches them to the catalog
+after publication. You can build the next level without reopening the index.
+
+During export, Prism reads geometry from current cache packs one block at a time.
 As soon as a new block receives its last primitive, the builder publishes it
 to the cook cache and releases its geometry if a local pack is available.
 This trades a read per new block for lower peak memory on a cold export.

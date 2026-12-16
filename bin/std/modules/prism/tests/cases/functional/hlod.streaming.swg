@@ -393,3 +393,69 @@ using Core, Core.Math
     expect renderer.render(ref world, camera, target, {})
     Swag.require(renderer.meshStreamingStats().residentBytes == 0 and renderer.imageStreamingStats().resident == 0)
 }
+
+// Four aligned siblings occupy a complete negative quadrant. A repeated
+// origin must still fail when unrelated cells separate the two occurrences.
+#test
+{
+    var scene = texturedSquares(1, {})
+    let origins: [6] WorldCell = [{-1, -1}, {2, 0}, {-2, -2}, {-1, -2}, {-2, -1}, {-1, -1}]
+    var leaves: [6] HlodCell
+    for ref leaf, index in leaves
+    {
+        leaf.origin = origins[index]
+        leaf.placements.add(StreamCellPlacement{0, Matrix4x4.createIdentity()})
+    }
+
+    var duplicate: Swag.Error
+    discard catch scene.buildHlodLevel(leaves, 128, ratio: 1, cook: {enabled: false}) into duplicate
+    Swag.require(not duplicate.isEmpty() and scene.meshes.count == 1)
+    let parents = expect scene.buildHlodLevel(leaves[0 until 5], 128, ratio: 1, cook: {enabled: false})
+    let expected: [4] u64 = [0, 2, 3, 4]
+    Swag.require(parents.count == 2 and parents[0].children.toSlice() == expected)
+}
+
+// A fresh export and an independent reopen must give the same nodes and
+// geometry ranges, including shared layouts and multi-material meshes.
+#test
+{
+    var files = documentFiles()
+    let path = Path.combine(files.directory, "descriptors.hlod")
+    files.names.add("descriptors.hlod")
+    let cache = cookDirectory()
+    defer catch Directory.delete(cache, true)
+    var scene = texturedSquares(2, {})
+    var leaves: [4] HlodCell
+    let origins: [4] WorldCell = [{-1, -1}, {2, 0}, {-2, -2}, {6, 0}]
+    for ref leaf, index in leaves
+    {
+        leaf.origin = origins[index]
+        leaf.placements.add(StreamCellPlacement{cast(u32, index == 2 ? 1 : 0), Matrix4x4.createIdentity()})
+    }
+
+    let built = expect scene.buildHlodLevel(leaves, 128, ratio: 1, storagePath: path.toString(), cook: {directory: cache})
+    var other = texturedSquares(2, {})
+    let opened = expect other.loadHlodLevel(path.toString(), 128)
+    Swag.require(built.count == 3 and opened.count == built.count)
+    Swag.require(scene.meshes.count == 4 and other.meshes.count == scene.meshes.count)
+    Swag.require(built[1].placements[0].mesh == built[2].placements[0].mesh)
+    for ref node, index in built
+    {
+        let copy = ref opened[index]
+        Swag.require(node.level == copy.level and node.origin.id() == copy.origin.id())
+        Swag.require(node.children.toSlice() == copy.children.toSlice())
+        let mesh = node.placements[0].mesh
+        Swag.require(mesh == copy.placements[0].mesh)
+        let parts = ref scene.meshes[mesh].primitives
+        Swag.require(parts.count == other.meshes[mesh].primitives.count)
+        for ref part, number in parts
+        {
+            let loaded = ref other.meshes[mesh].primitives[number]
+            Swag.require(part.positions.isEmpty() and part.material == loaded.material)
+            Swag.require(part.deferred.hlodDigest == loaded.deferred.hlodDigest)
+            let range = ref part.deferred.ranges[0]
+            let reopened = ref loaded.deferred.ranges[0]
+            Swag.require(range.path.toString() == path.toString() and range.offset == reopened.offset and range.size == reopened.size)
+        }
+    }
+}

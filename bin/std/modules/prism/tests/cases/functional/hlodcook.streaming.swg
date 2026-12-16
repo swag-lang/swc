@@ -258,6 +258,20 @@ using Core, Core.Math, Assets
     let directBytes = expect File.readAllBytes(reference.toString())
     let stagedBytes = expect File.readAllBytes(staged.toString())
     Swag.require(directBytes.toSlice() == stagedBytes.toSlice())
+
+    // Force several partial flushes with deferred sources. Moving the tail
+    // must preserve the source order and the keys used by a larger budget.
+    let small = cookDirectory()
+    defer catch Directory.delete(small, true)
+    let split = Path.combine(files.directory, "split.hlod")
+    files.names.add("split.hlod")
+    discard expect scene.buildHlodLevel(leaves, 128, ratio: 0.5, storagePath: split.toString(),
+                                        cook: {directory: small}, cookStats: ref stats, stagingBytes: 16384)
+    Swag.require(stats.published == leaves.count)
+    let splitBytes = expect File.readAllBytes(split.toString())
+    Swag.require(directBytes.toSlice() == splitBytes.toSlice())
+    discard expect scene.buildHlodLevel(leaves, 128, ratio: 0.5, cook: {directory: small}, cookStats: ref stats)
+    Swag.require(stats.localHits == leaves.count and not stats.misses)
 }
 
 // Changing the source budget changes only scheduling. Flush one primitive,
@@ -277,7 +291,7 @@ using Core, Core.Math, Assets
     }
 
     var reference: Array!{u8}
-    let budgets: [4] u64 = [0, 1, 4096, 8 * 1024 * 1024]
+    let budgets: [5] u64 = [0, 1, 4096, 16384, 8 * 1024 * 1024]
     for budget in budgets
     {
         var files = documentFiles()
@@ -306,9 +320,8 @@ using Core, Core.Math, Assets
     }
 }
 
-// Prepare a deferred triangle with one unused vertex, nonsequential indices
-// and a gap between UV sets. Staging must gather every attribute in lockstep.
-#test
+// Staging must gather every attribute in lockstep, including sparse UV sets.
+func checkStagedHlodAttributes(indices: [..] const u32)
 {
     var files = documentFiles()
     let source = Path.combine(files.directory, "source.hlod")
@@ -324,8 +337,7 @@ using Core, Core.Math, Assets
     generated[0].mesh = scene.meshes[0]
     let part = ref generated[0].mesh.primitives[0]
     part.indices.clear()
-    let triangle: [3] u32 = [2, 0, 3]
-    part.indices.add(triangle)
+    part.indices.add(indices)
     part.texCoordSets.resize(3)
     for index in 4
     {
@@ -358,6 +370,23 @@ using Core, Core.Math, Assets
     let a = expect File.readAllBytes(direct.toString())
     let b = expect File.readAllBytes(staged.toString())
     Swag.require(a.toSlice() == b.toSlice())
+}
+
+// The unused vertex is discarded along with its attributes.
+#test
+{
+    let triangle: [3] u32 = [2, 0, 3]
+    checkStagedHlodAttributes(triangle)
+}
+
+// Both full permutations and identity order can release the remap before
+// the two blocks are emitted. Output must still match direct generation.
+#test
+{
+    let permuted: [6] u32 = [2, 0, 3, 0, 2, 1]
+    let ordered:  [6] u32 = [0, 1, 2, 0, 2, 3]
+    checkStagedHlodAttributes(permuted)
+    checkStagedHlodAttributes(ordered)
 }
 
 // A damaged payload and a simultaneous eviction must not expand the other

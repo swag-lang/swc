@@ -1562,36 +1562,9 @@ bool MicroRegisterAllocationPass::applyIntervalAllocation(IntervalWalkResult& re
     // Stack depth per instruction, propagated over the CFG (mid-body rsp
     // deltas are call-argument staging; a connector's spill offset must use
     // the depth at its insertion point).
-    std::vector<int64_t> depthAt(instructionCount_, std::numeric_limits<int64_t>::min());
-    {
-        std::vector<uint32_t> worklist;
-        depthAt[0] = 0;
-        worklist.push_back(0);
-        while (!worklist.empty())
-        {
-            const uint32_t idx = worklist.back();
-            worklist.pop_back();
-            int64_t depth = depthAt[idx];
-
-            const MicroInstr* inst = instructions_->ptr(controlFlowGraph_->instructionRefs()[idx]);
-            if (!inst)
-                return false;
-            applyStackPointerDelta(depth, *inst);
-            for (const uint32_t succ : controlFlowGraph_->successors(idx))
-            {
-                SWC_ASSERT(succ < instructionCount_);
-                if (depthAt[succ] == std::numeric_limits<int64_t>::min())
-                {
-                    depthAt[succ] = depth;
-                    worklist.push_back(succ);
-                }
-                else if (depthAt[succ] != depth)
-                {
-                    return false; // stack depth disagrees at a join
-                }
-            }
-        }
-    }
+    std::vector<int64_t> depthAt;
+    if (!computeStackDepthAt(depthAt))
+        return false; // a bad instruction, or stack depth disagrees at a join
 
     // One planned insertion: a connector before an instruction. A connector
     // carrying a trampJump belongs to that conditional jump's taken-edge

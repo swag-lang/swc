@@ -148,6 +148,16 @@ module's own writer.
 
 The files are distributed under the Apache License 2.0; see the Apache 2.0 text below.
 
+## Repository-authored PDF fixtures
+
+These files are original to this repository and covered by its licence. Each is written by a short
+Python script (standard library only) that emits objects in numeric order, a classic
+cross-reference table and a trailer, with no timestamps, so rerunning it reproduces the bytes.
+
+| Local file | Coverage | SHA-256 |
+| --- | --- | --- |
+| `partial-decode.pdf` | Two 240 × 220 pt pages. Page 1 mixes two filled rectangles and two Helvetica lines with an image using the unknown filter `/SwagUnknownDecode`, an image whose Flate stream is corrupt, and a form XObject whose Flate stream is corrupt. Page 2 holds one text line. | `b8dbec733ab542afbdb153a98520e85af178145f8ee111f641decee59d7ccfd5` |
+
 ## LLVM and Polly compatibility corpus
 
 These files are unmodified copies from the LLVM tree at Swag repository commit

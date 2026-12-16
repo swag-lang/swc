@@ -100,3 +100,10 @@ using Core, Gui, Pixel, Viewers
 {
     picturedViewer(scopeTestFixturePath("docx/anchored-text-box.docx"), false, "viewer.docx.anchored-text-box.encre", 960, 700)
 }
+
+// Explicit left tab stops line up the values of labelled lines, across one and two stops, in Papier.
+#[Swag.TestTag("golden")]
+#test
+{
+    picturedViewer(scopeTestFixturePath("docx/tab-stops.docx"), true, "viewer.docx.tab-stops.paper", 960, 560)
+}

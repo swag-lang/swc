@@ -1,0 +1,64 @@
+#global private
+
+using Core, Pixel, Gui, Gui.Testing, Viewers
+
+// A PDF whose first page holds an unsupported image, a damaged image and a damaged form still
+// opens: the readable marks and the next page stay, and the Information sheet names each
+// omission with its cause instead of the viewer reporting a failed file.
+#test
+{
+    var host: HeadlessHost
+    host.setup(640, 450)
+    var session = openTestViewer(PdfDocument.viewerPlugin(), ref host.root, scopeTestFixturePath("pdf/partial-decode.pdf"))
+    let view    = assume cast(*PdfDocument.Panel, session.view)
+    completeViewerBackgroundLoad(ref host, ref view.load)
+    view.resize(640, 420)
+    view.applyLayout()
+
+    let pdf = view.pdfView
+    Swag.require(pdf.pageCount() == 2)
+    for 4000
+    {
+        discard host.render()
+        host.fireTimers()
+        if pdf.isPageDecoded(0)
+        {
+            break
+        }
+
+        Threading.Thread.sleep(1_ms)
+    }
+
+    Swag.require(pdf.isPageDecoded(0) and not pdf.isPageUnreadable(0))
+    let omissions = pdf.pageOmissions(0)
+    Swag.require(omissions.count == 3)
+
+    let sheet = InfoSheet.create(ref host.root)
+    view.describeInformation(sheet)
+    let text = sheet.text()
+    let tags = PdfDocument.texts()
+    Swag.require(Utf8.contains(text, tags.ui_OmittedContent), text)
+    Swag.require(Utf8.contains(text, "Image ImBad\nNot supported by this viewer"), text)
+    Swag.require(Utf8.contains(text, "Image ImDamaged\nDamaged or unreadable"), text)
+    Swag.require(Utf8.contains(text, "Form FmDamaged\nDamaged or unreadable"), text)
+    Swag.require(not Utf8.contains(text, "SwagUnknownDecode"), text)
+
+    // Turning to the complete page reports no gap.
+    pdf.showPage(1)
+    for 4000
+    {
+        discard host.render()
+        host.fireTimers()
+        if pdf.isPageDecoded(1)
+        {
+            break
+        }
+
+        Threading.Thread.sleep(1_ms)
+    }
+
+    Swag.require(pdf.pageIndex == 1 and pdf.pageOmissions(1).isEmpty())
+    let second = InfoSheet.create(ref host.root)
+    view.describeInformation(second)
+    Swag.require(not Utf8.contains(second.text(), tags.ui_OmittedContent))
+}

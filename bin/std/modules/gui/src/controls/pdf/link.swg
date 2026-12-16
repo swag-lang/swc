@@ -29,6 +29,36 @@ struct PageLink
     }
 }
 
+// Names the kind of page content a decoder could not represent.
+enum PageOmissionKind
+{
+    Image           // An image XObject that could not be decoded.
+    InlineImage     // An inline image that could not be decoded.
+    Form            // A form XObject whose content could not be read.
+    Font            // A font resource that could not be loaded; its text is absent.
+    Content         // The page content stream, from the point it stopped being readable.
+    Annotation      // An annotation appearance that could not be painted.
+}
+
+// Tells whether an omitted construct is unsupported or damaged.
+enum PageOmissionCause
+{
+    Unsupported     // The construct is valid but this reader has no decoder for it.
+    Damaged         // The construct is malformed or its data cannot be read.
+}
+
+// Describes one construct a partially decoded page does not show.
+struct PageOmission
+{
+    public
+    {
+        kind:    PageOmissionKind      // Which construct was omitted.
+        cause:   PageOmissionCause     // Whether the reader lacks support or the file is damaged.
+        name:    String                // Resource name of the omitted image, form or font, empty when it has none.
+        message: String                // Technical reason reported by the decoder, in English, for diagnostics.
+    }
+}
+
 internal func validLinkBounds(rect: Math.Rectangle)->bool
 {
     return rect.width > 0 and

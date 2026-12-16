@@ -65,3 +65,15 @@ ui_TextLayerUnreadable % pages illisibles
 ui_TextLayerOneUnreadable 1 page illisible
 ui_Back      Retour dans le document
 ui_Forward   Avancer dans le document
+ui_OmissionNotice Une partie de ce document ne peut pas être affichée. La fiche d'informations indique ce qui a été omis.
+ui_OmittedContent Contenu non affiché
+ui_OmittedPage Page
+ui_PageUnreadable Cette page n'a pas pu être lue
+ui_OmittedImage Image
+ui_OmittedInlineImage Image en ligne
+ui_OmittedForm Formulaire graphique
+ui_OmittedFont Police (son texte est absent)
+ui_OmittedPageContent Reste de la page
+ui_OmittedAnnotations Apparence d'annotation
+ui_OmissionUnsupported Non pris en charge par ce lecteur
+ui_OmissionDamaged Endommagé ou illisible

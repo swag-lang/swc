@@ -31,13 +31,17 @@ PDF-specific evidence, investigations, and intended outcomes stay together here.
 
 ### std.gui.pdf.002 — Preserve the readable part of a partially supported PDF page
 
-- Evidence: `decodePage` propagates errors from individual marks. JBIG2 and JPEG 2000 have working
-  subsets, but remaining unsupported streams, color spaces and filters can still discard a page.
-  Other unsupported constructs are skipped or substituted without a limitation record.
-- Next: classify recoverable item failures and retain independently decoded marks with a diagnostic
-  tied to the source object. Keep page-level and document-level failures distinct.
-- Done when: a mixed fixture retains its readable text and vectors beside a reported omitted item,
-  the widget can expose each omission, and later pages still open.
+- Evidence: `Reader.loadPage(allowPartial: true)` records an unreadable image, inline image,
+  form, font, annotation appearance or content stream as a `PageOmission` and keeps the marks
+  decoded around it. Failures inside a content stream still end the stream at the failing
+  operator: an invalid operand or a damaged inline-image header drops everything after it.
+  Soft masks, shadings, patterns, text clips and substituted fonts are skipped without a record,
+  `loadPageText` and `renderPage` stay strict, and omissions have no page bounds.
+- Next: classify the silent skips as omissions, resume a content stream after a malformed
+  operator instead of ending it, and attach the bounds of the omitted item. Let `loadPageText`
+  return the text of the readable runs.
+- Done when: a mixed fixture retains its readable text and vectors beside every omitted
+  construct kind, search and copy read the text of such a page, and later pages still open.
 - Related: std.gui.pdf.011, std.gui.pdf.012, std.gui.pdf.014, std.gui.pdf.015, app.scope.pdf.001
 
 ### std.gui.pdf.003 — Preserve PDF annotation flags, transformed clips, and appearances

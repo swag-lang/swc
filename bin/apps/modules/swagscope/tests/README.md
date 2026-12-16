@@ -148,6 +148,14 @@ external fonts, photographs or observations. Regenerate with Python, Pillow and 
 
 - SHA-256: `7e0284eaafa1a42f2f410f9e85c88cf31ca6a9df4d545be6fbe4188aabef269e`
 
+`pdf/partial-decode.pdf` is a repository-authored, byte-identical copy of
+`bin/std/modules/gui/tests/fixtures/pdf/partial-decode.pdf`; its construction is described in
+`bin/std/modules/gui/tests/README.md`. Its first page holds readable marks beside an unsupported
+image, a damaged image and a damaged form, and the viewer must show the page and name each omission.
+
+- SHA-256: `b8dbec733ab542afbdb153a98520e85af178145f8ee111f641decee59d7ccfd5`
+- License: same as this repository.
+
 `webp/synthetic-review.webp` is a generated 33-frame, 512 × 512 animated WebP showing fictional
 watershed fields, a river and a moving sample marker. It includes synthetic EXIF metadata and uses
 no external image, font or photograph.
@@ -1067,6 +1075,24 @@ converted with LibreOffice 24.2 (`soffice --headless --convert-to pdf`) as the r
 | `docx/anchored-text-box.docx` | Two paragraphs that carry `wp:anchor` rectangles, each as DrawingML in an `mc:Choice` that requires `wps` with a VML `mc:Fallback` whose text box reads `FALLBACKTEXT`: a behind-text rectangle aligned to the left of the page at a paragraph offset of -175895 EMU, 600 x 96 px, 25 percent `#4472C4`, holding a table indented 4000 twips with two names and an empty paragraph, over a title of 16 pt bold text; and, 7 body lines later, an in-front rectangle at an offset of 457200 EMU from the margin, 288 x 67 px, solid `#FFC000` with a 1.5 pt `#C00000` outline, zero text insets and two paragraphs, beside a text line. Seven body lines precede and five follow. Its generation method matches `docx/table-widths.docx`, with the namespaces `mc`, `wp`, `a`, `wps`, `v` and `o` declared on `w:document` | `298fb5e05db054e714b8aa19688a90adc9469a67eef9ad0a636700e0a24f6308` |
 | `docx/table-padding.docx` | Six two-cell fixed-layout tables of 9360 twips with borders on a Letter page with one-inch margins: no margins (Writer's 108-twip default), `w:tblCellMar` of 360 left and right and 120 above and below, a table margin with a `w:tcMar` that replaces three sides of the second cell, a `w:tblCellMar` carried by the table style `PadStyle` (240 left and right, 60 above and below) with a bottom `w:tcMar` on the second cell, a table with all four margins zero, and an autofit table of 3000 and 6000 twips with 360-twip side margins. Its generation method matches `docx/table-widths.docx`, with a `w:style` of type `table` in `word/styles.xml` | `46f5076a0df8deb6f1f79e5cd902b8354c4d0d050ce717b3de0b1bb133b3a352` |
 | `docx/table-width-gaps.docx` | Thirteen single-row tables on a Letter page with one-inch margins whose `w:tcW`, `w:tblW`, layout and `w:tblGrid` disagree: percentage cells of 25, 25 and 50 percent over equal grid columns in a 100 percent table and cells of 40 and 60 percent in an auto-width table, a fixed 9360-twip table with cells of 2000 and 7360 twips over equal grid columns, a fixed auto-width table over a 6000-twip grid with 1000-twip cells, autofit auto-width tables of auto cells over equal and unequal grids, a 9360-twip table over a 6000-twip grid, a fixed table with auto cells over a 2000 and 7360-twip grid, percentage and fixed tables with an empty grid, and autofit auto-width and 9360-twip tables whose dxa cells (2000 and 7000 or 7360 twips) differ from an equal grid. Its generation method matches `docx/table-widths.docx` | `88088f6009edec77ff87303fa888599686e2fbd7c066fd9988d128fc0cf0654f` |
+
+## docx/tab-stops.docx
+
+`docx/tab-stops.docx` is a repository-authored WordprocessingML package written for Swag Scope tests
+and covered by this repository's licence; its text is original. A deterministic Python 3 `zipfile`
+script emitted it with a fixed 2020-01-01 member timestamp, Deflate compression, mode 0644 and the
+member order `[Content_Types].xml`, `_rels/.rels`, `word/_rels/document.xml.rels`,
+`word/document.xml`, `word/styles.xml`, with a `w:sectPr` of `w:pgSz` 12240 x 15840 and `w:pgMar`
+1440 on every side. `word/styles.xml` sets Liberation Sans 11 pt, 6 pt after and single spacing, and
+declares the paragraph style `Stops` with a left stop at 2000 twips. The body holds ten paragraphs of
+`w:r` text runs and `w:tab` runs: a caption; four labelled lines whose value follows one tab to a left
+stop at 3119 twips (`Jahrgang:`, `Betreuer/in:`) or two tabs to left stops at 3119 and 6000 twips
+(`Ort:`, `Datum und Zeit:`); a line with a 720-twip left indent; a line that starts with a tab; a
+line in the `Stops` style; a `Stops` line whose own `w:tab` clears 2000 and sets 4000; and a line
+whose second tab lies past the only stop. LibreOffice 24.2 rendered the same input as the
+reference: every value starts 208 px from the text margin at 96 dpi, the indented and the leading
+tab reach the same stop, and the second value of a two-stop line is at 400 px.
+SHA-256 `2000d5cbcf3d9060d589c8831fd542311fe3f9f6a07e01dcd15bd9f258515570`.
 
 ## odt/table-columns.odt
 

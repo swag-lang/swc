@@ -276,22 +276,24 @@ func recordMeshClusters(renderer: *const Renderer, keys: [..] const u64, first: 
 // The task stage reads the count of the bucket's draws, then the triangles and first index of each
 // from its indexed arguments and its instance from its slots; the mesh stage fetches its
 // triangles from the storage entries of the bucket's chunk of the page pool. The cut has already
-// tested each cluster against the frustum.
-func recordCutClusters(renderer: *const Renderer, bucket: CullBucket, constants: ForwardConstants, commands: *CommandList)
+// tested each cluster against the frustum. With `second`, it draws the second list of the bucket,
+// which the second phase of occlusion fills.
+func recordCutClusters(renderer: *const Renderer, bucket: CullBucket, constants: ForwardConstants, commands: *CommandList, second = false)
 {
     let draws = ref renderer.recordedDraws
     let gpu   = ref renderer.primitives[bucket.primitive]
     var push  = MeshForwardConstants{forward: constants}
     push.forward.materialIndex = gpu.material
-    push.forward.drawIndex     = bucket.position
+    let count = second ? bucket.secondCount : bucket.count
+    push.forward.drawIndex     = second ? bucket.secondPosition : bucket.position
     push.forward.drawSlots     = 0
-    push.clusters              = [draws.culled.entry, bucket.arguments, bucket.capacity, bucket.count]
+    push.clusters              = [draws.culled.entry, second ? bucket.secondArguments : bucket.arguments, bucket.capacity, count]
     push.cut                   = [bucket.meshBuffers[0], bucket.meshBuffers[1], bucket.meshBuffers[2], gpu.extraStride / cast(u32, #sizeof(f32))]
     commands.setPushConstants(push)
-    let record = cast(u64, bucket.meshRecord) * #sizeof(u32)
+    let record = cast(u64, second ? bucket.secondMeshRecord : bucket.meshRecord) * #sizeof(u32)
     if renderer.device.features().indirectCount
     {
-        commands.drawMeshTasksIndirectCount(draws.culled.buffer, record, draws.culled.buffer, cast(u64, bucket.count) * #sizeof(u32), 1)
+        commands.drawMeshTasksIndirectCount(draws.culled.buffer, record, draws.culled.buffer, cast(u64, count) * #sizeof(u32), 1)
     }
     else
     {

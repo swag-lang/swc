@@ -22,7 +22,7 @@ using Core, Viewers
     Swag.require(not page.simplified and page.shapes.count == 1)
     Swag.require(page.shapes[0].bounds == Math.Rectangle{120, 220, 80, 40})
     Swag.require(Utf8.contains(page.canvasHtml(960, 720), "left:12.5000%"))
-    Swag.require(Utf8.contains(page.shapes[0].html, "font-size:5.0000vw"))
+    Swag.require(Utf8.contains(page.shapes[0].html, "font-size:2.5000vw"))
     Swag.require(Utf8.contains(page.readingHtml(), "Grouped label"))
 }
 
@@ -51,13 +51,11 @@ using Core, Viewers
     // A quarter turn about the group center (200, 50) moves the child's center from (150, 50) to (200, 0).
     Swag.require(not turned.simplified and turned.shapes[0].rotation == 90)
     Swag.require(Math.abs(turned.shapes[0].bounds.x - 150) < 0.01 and Math.abs(turned.shapes[0].bounds.y + 50) < 0.01)
-    Swag.require(flipped.simplified and not nested.simplified)
+    Swag.require(not flipped.simplified and not nested.simplified)
     Swag.require(Utf8.contains(flipped.readingHtml(), "Flipped text stays readable"))
     Swag.require(nested.shapes.count == 1 and nested.shapes[0].bounds == Math.Rectangle{0, 0, 100, 100})
     Swag.require(Utf8.contains(flipped.readingHtml(), "Flipped text stays readable"))
-    let fallback = flipped.canvasHtml(960, 720)
-    Swag.require(Utf8.contains(fallback, "Flipped text stays readable"))
-    Swag.require(not Utf8.contains(fallback, "position:absolute"))
+    Swag.require(flipped.shapes[0].flipHorizontal)
 }
 
 #test

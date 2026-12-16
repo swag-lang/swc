@@ -31,6 +31,8 @@ private struct SlideTableStyle
     firstRow:        SlideTableStyleRegion
     firstColumn:     SlideTableStyleRegion
     bands:           [2] SlideTableStyleRegion
+    border:          String // The color of every cell edge a built-in style draws.
+    defined:         bool   // The document's style list defines the table's style.
     firstRowEnabled: bool
     firstColEnabled: bool
     bandRowEnabled:  bool
@@ -60,7 +62,8 @@ private impl SlideTableStyle
                        token.attribute("styleId") == id and
                        not token.empty
                     {
-                        depth = 1
+                        depth     = 1
+                        .defined = true
                     }
 
                     continue
@@ -153,8 +156,49 @@ private impl SlideTableStyle
         }
     }
 
+    // Supplies the Medium Style 2 accent family that PowerPoint and python-pptx name by GUID without
+    // writing it to `tableStyles.xml`: an accent header and first column, bands in 40% and
+    // 20% tints of the accent, and white cell edges.
+    mtd applyBuiltIn(id: string, theme: *const SlideTheme)
+    {
+        let accents = ["{5C22544A-7EE6-4342-B048-85BDC9FD1C3A}", "{21E4AEA4-8DFA-4A89-87EB-49C32662AFE0}", "{F5AB1C69-6EDB-4FF4-983F-18BD219EF322}", "{00A15C55-8517-42AA-B614-E9B94910E393}", "{7DF18680-E054-41AD-8BC1-D1AEF772440D}", "{93296810-A885-4BE3-A3E7-6D5BEEA58F35}"]
+        let names   = ["accent1", "accent2", "accent3", "accent4", "accent5", "accent6"]
+        var scheme: string = ""
+        for guid, index in accents where guid == id
+        {
+            scheme = names[index]
+        }
+
+        if not scheme.count
+        {
+            return
+        }
+
+        let accent = theme.color(scheme)
+        let white  = theme.color("lt1")
+        if not Package.isRgbHex(accent) or not Package.isRgbHex(white)
+        {
+            return
+        }
+
+        .whole.fill       = theme.transformedColor(Format.toString("<a:schemeClr val=\"%\"><a:tint val=\"20000\"/></a:schemeClr>", scheme), linearTintShade: true)
+        .whole.ink        = theme.color("dk1")
+        .bands[0].fill    = theme.transformedColor(Format.toString("<a:schemeClr val=\"%\"><a:tint val=\"40000\"/></a:schemeClr>", scheme), linearTintShade: true)
+        .firstRow.fill    = accent
+        .firstRow.ink     = white
+        .firstRow.bold    = true
+        .firstRow.hasBold = true
+        .firstColumn      = .firstRow
+        .border           = white
+    }
+
     mtd const appendCell(output: *String, row, column: u64, directFill: string = "")
     {
+        if not .border.isEmpty()
+        {
+            deref output += Format.toString("border-color:#%;", .border)
+        }
+
         let body = cast(u64, .firstRowEnabled)
         var band: maybe *const SlideTableStyleRegion
         if .bandRowEnabled and row >= body
@@ -343,6 +387,12 @@ impl SlideTable
         if not tableStyleId.isEmpty() and styleSource.count
         {
             try selectedStyle.read(styleSource, tableStyleId, theme)
+        }
+
+        // Impress resolves a built-in GUID only when the package carries a style list part.
+        if not tableStyleId.isEmpty() and styleSource.count and not selectedStyle.defined
+        {
+            selectedStyle.applyBuiltIn(tableStyleId, theme)
         }
 
         func cellFill(source: string, theme: *const SlideTheme)->String fail

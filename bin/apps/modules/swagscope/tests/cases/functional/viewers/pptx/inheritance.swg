@@ -70,15 +70,15 @@ func near(value, expected: f32, tolerance: f32 = 0.05)->bool => Math.abs(value -
     Swag.require(near(page.shapes[6].bounds.x, 235.53, 0.1) and near(page.shapes[6].bounds.y, 380.54, 0.1))
 }
 
-// Straight connectors with flips and arrowheads draw; elbow connectors stay simplified.
+// Straight and elbow connectors with flips and arrowheads draw instead of simplifying the slide.
 #test
 {
     let deck = expect Pptx.Presentation.load(scopeTestFixturePath("pptx/master-inheritance.pptx"))
     let page = ref deck.slides[4]
-    Swag.require(page.simplified)
+    Swag.require(not page.simplified)
     Swag.require(page.shapes[1].connector and page.shapes[1].positioned and not page.shapes[1].unsupported and page.shapes[1].lineTail)
     Swag.require(page.shapes[2].connector and page.shapes[2].connectorReverse and not page.shapes[2].unsupported)
-    Swag.require(page.shapes[3].unsupported)
+    Swag.require(page.shapes[3].bentConnector == 3 and page.shapes[3].positioned and not page.shapes[3].unsupported)
     Swag.require(page.shapes[4].connector and not page.shapes[4].unsupported)
 }
 
@@ -99,4 +99,25 @@ func near(value, expected: f32, tolerance: f32 = 0.05)->bool => Math.abs(value -
         """, ref theme, ref images)
     Swag.require(not upright.simplified and upright.shapes[0].bounds == Math.Rectangle{0, 0, 100, 50})
     Swag.require(skewed.simplified and Utf8.contains(skewed.readingHtml(), "Skewed"))
+}
+
+// The title layout's italic list style reaches the subtitle placeholder.
+#test
+{
+    let deck   = expect Pptx.Presentation.load(scopeTestFixturePath("pptx/master-inheritance.pptx"))
+    let page   = ref deck.slides[0]
+    Swag.require(page.shapes[2].textItalic and not page.shapes[1].textItalic)
+    let canvas = page.canvasHtml(deck.width, deck.height)
+    Swag.require(Utf8.contains(canvas, "font-style:italic;"))
+}
+
+// A table naming the built-in Medium Style 2 Accent 1 without defining it takes the accent header,
+// the 40% and 20% bands and the white edges that Impress 24.2 draws.
+#test
+{
+    let deck   = expect Pptx.Presentation.load(scopeTestFixturePath("pptx/master-inheritance.pptx"))
+    let canvas = deck.slides[4].canvasHtml(deck.width, deck.height)
+    Swag.require(Utf8.contains(canvas, "border-color:#FFFFFF;background-color:#2F6FB0;color:#FFFFFF;font-weight:bold;"))
+    Swag.require(Utf8.contains(canvas, "background-color:#CDD5E4;color:#1B1B1B;"))
+    Swag.require(Utf8.contains(canvas, "background-color:#E8EBF2;color:#1B1B1B;"))
 }

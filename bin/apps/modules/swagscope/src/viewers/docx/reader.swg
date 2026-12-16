@@ -58,11 +58,17 @@ private struct TablePaintState
     rowQualified:  bool
     rowHeight:     u32      // Twips of the authored minimum height.
     look:          TableLook
+    widthCss:      String   // The `w:tblW` and `w:tblInd` of the table as style declarations.
+    widthSet:      bool
+    widthPx:       f64      // The width the table is known to have in pixels, which percentage cells resolve against.
+    gridTwips:     u64      // The sum of the `w:gridCol` widths.
+    gridDone:      bool
     inProperties:  bool
     ready:         bool
     rightCarry:    TableEdgeCarry
     aboveCarry:    [63] TableEdgeCarry
     nextCarry:     [63] TableEdgeCarry
+    mergeCarry:    [63] TableEdgeCarry   // The edge a vertically merged cell hands to the cell after it, per column.
 }
 
 // A paragraph and its formatted runs are assembled before their HTML tags are chosen.
@@ -102,6 +108,8 @@ internal struct Reader
     inCellProperties:          bool
     cellTagOpen:               bool
     cellWidthSet:              bool
+    cellWidthTwips:            u32
+    cellWidthPct:              u32
     cellAlignmentSet:          bool
     cellColumn:                u8
     cellIndex:                 u64
@@ -508,10 +516,18 @@ private impl Reader
 
             table.resolved.overlay(ref table.reader.paint)
             .document.stylesSimplified = .document.stylesSimplified or table.resolved.limited
-            let css = table.resolved.tableCss()
-            if css.count
+            // A table without a width of its own is as wide as the columns Word saved for it, up to its container.
+            if not table.widthSet and table.gridTwips
             {
-                .sectionHtml.insert(table.tagCloseAt, Format.toString(" style=\"%\"", css))
+                let numbers: Globalization.NumberFormatInfo
+                table.widthPx  = cast(f64, table.gridTwips) / 15
+                table.widthCss += Format.toString("width:%px;", numbers.format(table.widthPx, 2))
+                table.widthCss += "max-width:100%;"
+            }
+
+            if table.widthCss.count
+            {
+                .sectionHtml.insert(table.tagCloseAt, Format.toString(" style=\"%\"", table.widthCss))
             }
 
             table.ready = true
@@ -535,8 +551,7 @@ private impl Reader
     mtd reopenStyledTable()
     {
         let table = ref .tablePaint[0]
-        let css   = table.resolved.tableCss()
-        .sectionHtml += css.count ? Format.toString("<table style=\"%\">", css) : String.from("<table>")
+        .sectionHtml += table.widthCss.count ? Format.toString("<table style=\"%\">", table.widthCss) : String.from("<table>")
         table.rows   = 0
     }
 
@@ -549,6 +564,13 @@ private impl Reader
 
         if .cellVerticalMerge == 2
         {
+            if .tableDepth and .tableDepth <= 8
+            {
+                // The cell after a continued cell shares its edge with the merged cell above, not with the cell before.
+                let last = cast(u64, .cellColumn) + cast(u64, .cellColumnSpan) - 1
+                .tablePaint[.tableDepth - 1].rightCarry = last < 63 ? .tablePaint[.tableDepth - 1].mergeCarry[last] : TableEdgeCarry{}
+            }
+
             let firstColumn = cast(u32, .cellColumn)
             let columnEnd   = firstColumn + cast(u32, .cellColumnSpan)
             if .tableDepth == 1 and
@@ -640,6 +662,9 @@ private impl Reader
             var cells       = 0_u64
             var deferRight  = false
             var deferBottom = false
+            var lastRow     = false
+            var lastCell    = false
+            var merged      = false
             if table.ordinal < .tableShapes.count
             {
                 let shape = ref .tableShapes[table.ordinal]
@@ -652,6 +677,9 @@ private impl Reader
                     {
                         deferRight  = row.cells[.cellIndex].deferRight
                         deferBottom = row.cells[.cellIndex].deferBottom
+                        lastRow     = row.cells[.cellIndex].lastRow
+                        lastCell    = row.cells[.cellIndex].lastCell
+                        merged      = row.cells[.cellIndex].merged
                     }
                 }
             }
@@ -674,8 +702,36 @@ private impl Reader
                                                      table.rightCarry,
                                                      above,
                                                      deferRight,
-                                                     deferBottom)
+                                                     deferBottom,
+                                                     lastRow,
+                                                     lastCell,
+                                                     merged)
+            var cellPx = cast(f64, .cellWidthTwips) / 15
+            if .cellWidthPct
+            {
+                // A percentage is a share of the table's width, which is only known once the table has a width in pixels.
+                cellPx = table.widthPx * cast(f64, .cellWidthPct) / 5000
+                if not cellPx
+                {
+                    .document.stylesSimplified = true
+                }
+            }
+
+            if cellPx > 0
+            {
+                // The reading canvas adds a one-pixel padding and the painted borders to a cell's width.
+                let numbers: Globalization.NumberFormatInfo
+                .cellStyle += Format.toString("width:%px;", numbers.format(Math.max(cellPx - 2 - cast(f64, edges.borderX), 0), 2))
+            }
+
             table.rightCarry = edges.right
+            if .cellVerticalMerge == 1
+            {
+                for column in .cellColumn until Math.min(cast(u64, .cellColumn) + cast(u64, .cellColumnSpan), 63)
+                {
+                    table.mergeCarry[column] = edges.right
+                }
+            }
             if deferBottom
             {
                 table.nextCarry[.cellColumn] = edges.bottom
@@ -688,6 +744,19 @@ private impl Reader
                 .cellStyle += Format.toString("min-height:%px;", numbers.format(Math.max(cast(f64, table.rowHeight) / 15 - 2, 0), 2))
             }
             .document.stylesSimplified = .document.stylesSimplified or .cellPaint.paint.limited
+        }
+        else if .cellWidthTwips or .cellWidthPct
+        {
+            // Without a table to measure it, a percentage is left to the canvas.
+            let numbers: Globalization.NumberFormatInfo
+            if .cellWidthPct
+            {
+                .document.stylesSimplified = true
+            }
+            else
+            {
+                .cellStyle += Format.toString("width:%px;", numbers.format(cast(f64, .cellWidthTwips) / 15, 2))
+            }
         }
 
         if not .cellStyle.isEmpty()
@@ -2295,9 +2364,55 @@ private impl Reader
             {
                 table.look = readTableLook(token)
             }
+            else if token.isElement("tblW")
+            {
+                let width = catch StrConv.toS32(token.attribute("w") orelse "") orelse 0
+                let kind  = token.attribute("type") orelse "dxa"
+                let numbers: Globalization.NumberFormatInfo
+                if kind == "dxa" and width > 0 and width <= 432000
+                {
+                    table.widthPx  = cast(f64, width) / 15
+                    table.widthCss += Format.toString("width:%px;", numbers.format(table.widthPx, 2))
+                    table.widthSet = true
+                }
+                else if kind == "pct" and width > 0 and width <= 50000
+                {
+                    var percent = numbers.format(cast(f64, width) / 50, 2)
+                    percent         += "%"
+                    table.widthCss  += Format.toString("width:%;", percent)
+                    table.widthSet  = true
+                }
+                else if kind != "auto" and kind != "nil"
+                {
+                    .document.stylesSimplified = true
+                }
+            }
+            else if token.isElement("tblInd")
+            {
+                let width = catch StrConv.toS32(token.attribute("w") orelse "") orelse 0
+                let kind  = token.attribute("type") orelse "dxa"
+                if kind == "dxa" and width != 0 and width >= -43200 and width <= 43200
+                {
+                    let numbers: Globalization.NumberFormatInfo
+                    table.widthCss += Format.toString("margin-left:%px;", numbers.format(cast(f64, width) / 15, 2))
+                }
+            }
             else
             {
                 discard table.reader.start(token, "tblBorders")
+            }
+        }
+        else if token.isElement("tblGridChange") and .tableDepth and .tableDepth <= 8
+        {
+            // The saved previous grid is a revision, not the grid in force.
+            .tablePaint[.tableDepth - 1].gridDone = true
+        }
+        else if token.isElement("gridCol") and .tableDepth and .tableDepth <= 8 and not .tablePaint[.tableDepth - 1].gridDone
+        {
+            let width = catch StrConv.toU32(token.attribute("w") orelse "") orelse 0
+            if width <= 432000
+            {
+                .tablePaint[.tableDepth - 1].gridTwips += width
             }
         }
         else if token.isElement("trPr") and not token.empty and .tableDepth and .tableDepth <= 8
@@ -2318,8 +2433,10 @@ private impl Reader
                 .tablePaint[.tableDepth - 1].rowProperties == 1
         {
             // A row of this height is a minimum that its content can exceed; an exact row is shown whole.
-            let twips = catch StrConv.toU32(token.attribute("val") orelse "") orelse 0
-            if twips > 0 and twips <= 43200 and (token.attribute("hRule") orelse "atLeast") != "auto"
+            // Word writes fractional twips, such as 832.3828125 for a height in points.
+            let measure = catch StrConv.toF64(token.attribute("val") orelse "") orelse 0.0
+            let twips   = measure > 0 and measure <= 43200 ? cast(u32, Math.round(measure)) : 0_u32
+            if twips > 0 and (token.attribute("hRule") orelse "atLeast") != "auto"
             {
                 .tablePaint[.tableDepth - 1].rowHeight = twips
             }
@@ -2360,6 +2477,8 @@ private impl Reader
             .cellVerticalMerge = 0
             .inCellProperties  = false
             .cellWidthSet      = false
+            .cellWidthTwips    = 0
+            .cellWidthPct      = 0
             .cellAlignmentSet  = false
             .cellStyle.clear()
             .cellPaint = {}
@@ -2424,16 +2543,12 @@ private impl Reader
             }
             else if kind == "dxa" and width > 0 and width <= 43200
             {
-                let numbers: Globalization.NumberFormatInfo
-                .cellStyle    += Format.toString("width:%px;", numbers.format(cast(f64, width) / 15, 2))
-                .cellWidthSet = true
+                .cellWidthTwips = cast(u32, width)
+                .cellWidthSet   = true
             }
             else if kind == "pct" and width > 0 and width <= 10000
             {
-                let numbers: Globalization.NumberFormatInfo
-                var percent = numbers.format(cast(f64, width) / 50, 2)
-                percent       += "%"
-                .cellStyle    += Format.toString("width:%;", percent)
+                .cellWidthPct = cast(u32, width)
                 .cellWidthSet = true
             }
             else if kind != "auto"

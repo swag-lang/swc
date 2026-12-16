@@ -24,6 +24,7 @@ struct SlideTextStyle
     colors: [9] String // DrawingML solid fill sources, one per list level, resolved on demand.
     align:  string = ""
     bold:   bool
+    italic: bool
 }
 
 impl SlideTheme
@@ -351,6 +352,12 @@ impl SlideTheme
                     {
                         let bold = token.attribute("b") orelse ""
                         .textStyleNamed(textStyle).bold = bold == "1" or bold == "true" or bold == "on"
+                    }
+
+                    if level == 0 and token.attribute("i") != null
+                    {
+                        let italic = token.attribute("i") orelse ""
+                        .textStyleNamed(textStyle).italic = italic == "1" or italic == "true" or italic == "on"
                     }
 
                     inDefaults = not token.empty

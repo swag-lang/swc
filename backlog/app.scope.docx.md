@@ -141,18 +141,28 @@ lives in `app.scope.viewers.003`.
   bookmarks, absent or unsupported values are explicit and field instructions remain inert.
 - Related: app.scope.docx.001, app.scope.docx.004
 
-### app.scope.docx.008 — Honor right-to-left visual order in Word tables
+### app.scope.docx.008 — Finish right-to-left Word tables and paragraphs
 
 - Evidence: the published Hebrew index of Knesset document templates marks its first table with
   `w:bidiVisual="1"`. Writer puts the first stored column, the template codes, at the right
-  edge. Scope puts the same column at the left edge. The code `01-01` makes the column position
-  visible in both readers.
+  edge. The code `01-01` makes the column position visible.
   [Template index and guide](https://github.com/Zikithezikit/knesset-documents-templates/blob/bd7d20a802d2e2064c6cc1340ecf6c545bef39e9/%D7%AA%D7%91%D7%A0%D7%99%D7%95%D7%AA%20%D7%9E%D7%A1%D7%9E%D7%9B%D7%99%20%D7%94%D7%9B%D7%A0%D7%A1%D7%AA%20%E2%80%93%20%D7%94%D7%9B%D7%A0%D7%A1%D7%AA%20%D7%94-26/00%20%D7%90%D7%99%D7%A0%D7%93%D7%A7%D7%A1%20%D7%95%D7%9E%D7%93%D7%A8%D7%99%D7%9A%20%D7%9C%D7%AA%D7%91%D7%A0%D7%99%D7%95%D7%AA.docx).
-- Next: retain the table-level visual direction independently of paragraph direction. Lay out
-  the stored grid and its cell spans in that direction while preserving the logical cell order.
+  Scope reverses the cells of every row of a table that declares `w:bidiVisual` directly, once
+  the table is complete, and swaps the left and right borders and padding of each cell. The widths,
+  fills, spans and vertical merges stay with their cells and a generated probe matches
+  LibreOffice 24.2. A paragraph with `w:bidi` starts at the right edge: its `left` and `right`
+  alignments change places and an indent from the start is a margin on the right. The HTML
+  engine has no `direction` for tables or lines, so the first-line indent, the tab stops and the
+  numbering marker of such a paragraph, a `w:bidiVisual` that only a table style declares, the
+  table indent from the right edge and the cell spacing keep their left-to-right geometry, and
+  Hebrew and Arabic text is still laid out in logical order (`std.gui.html.007`). The real
+  index has not been compared with Writer.
+- Next: compare the Knesset index with Writer. Read `w:bidiVisual` from table styles, mirror
+  `w:tblInd`, `w:firstLine`, `w:hanging` and tab stops of `w:bidi` paragraphs, and place the
+  numbering marker at the start side.
 - Done when: the index keeps its code column at the right, its corresponding source column
   at the left, and the saved widths and row contents remain attached to the correct cells.
-- Related: app.scope.docx.004, app.scope.viewers.009
+- Related: app.scope.docx.004, app.scope.viewers.009, std.gui.html.007
 
 ### app.scope.docx.009 — Preserve complex-script runs in mixed DOCX paragraphs
 

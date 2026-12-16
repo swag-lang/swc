@@ -49,6 +49,8 @@ private struct TablePaintState
     reader:        TablePaintReader
     resolved:      TablePaint
     tagCloseAt:    u64
+    mirrorFrom:    u64      // Where the table starts in the section HTML that is still open.
+    bidi:          bool     // `w:bidiVisual`: the first stored column is the rightmost.
     rows:          u64      // Rows opened in the current HTML table, which a page break restarts.
     rowIndex:      u64      // Rows opened since the table began.
     rowCellIndex:  u64
@@ -624,6 +626,116 @@ private impl Reader
         let table = ref .tablePaint[0]
         .sectionHtml += table.widthCss.count ? Format.toString("<table style=\"%\">", table.widthCss) : String.from("<table>")
         table.rows   = 0
+        table.mirrorFrom = 0
+    }
+
+    // The left and right sides of a cell, its borders and its padding, change places when its table is mirrored.
+    mtd mirroredCell(cell: string)->String
+    {
+        var result = String.from(cell)
+        let close  = Utf8.indexOf(cell, ">")
+        if close == Swag.U64.Max
+        {
+            return result
+        }
+
+        var tag = String.from(cell[0 until close])
+        tag.replace("border-left:", "border-@@:")
+        tag.replace("border-right:", "border-left:")
+        tag.replace("border-@@:", "border-right:")
+        let at = Utf8.indexOf(tag, "padding:")
+        if at != Swag.U64.Max
+        {
+            let valuesAt  = at + 8
+            let valuesEnd = valuesAt + Utf8.indexOf(tag[valuesAt to], ";")
+            let values    = tag[valuesAt until valuesEnd]
+            let first     = Utf8.indexOf(values, " ")
+            let second    = first == Swag.U64.Max ? Swag.U64.Max : first + 1 + Utf8.indexOf(values[first + 1 to], " ")
+            let third     = second == Swag.U64.Max ? Swag.U64.Max : second + 1 + Utf8.indexOf(values[second + 1 to], " ")
+            if third != Swag.U64.Max
+            {
+                var swapped = String.from(tag[0 until valuesAt])
+                swapped     += values[0 until first]
+                swapped     += " "
+                swapped     += values[third + 1 to]
+                swapped     += " "
+                swapped     += values[second + 1 until third]
+                swapped     += " "
+                swapped     += values[first + 1 until second]
+                swapped     += tag[valuesEnd to]
+                tag         = swapped
+            }
+        }
+
+        result = tag
+        result += cell[close to]
+        return result
+    }
+
+    // Writer mirrors a right-to-left table: the cells of every row keep their widths and spans but run from the
+    // right edge. The HTML table lays its cells out from the left, so each row of the table is written reversed.
+    mtd mirrorTable(from: u64)
+    {
+        let html      = .sectionHtml.toString()
+        var result    = String.from(html[0 until from])
+        var cells:    Array!{u64}
+        var tables    = 0
+        var rowBody   = 0_u64
+        var cellStart = 0_u64
+        var copied    = from
+        var at        = from
+        while at < html.count
+        {
+            if html[at] != '<'_u8
+            {
+                at += 1
+                continue
+            }
+
+            let rest = html[at to]
+            if Utf8.startsWith(rest, "<table")
+            {
+                tables += 1
+            }
+            else if Utf8.startsWith(rest, "</table>")
+            {
+                tables -= 1
+            }
+            else if tables == 1
+            {
+                if Utf8.startsWith(rest, "<tr>")
+                {
+                    rowBody = at + 4
+                    cells.clear()
+                }
+                else if Utf8.startsWith(rest, "<td")
+                {
+                    cellStart = at
+                }
+                else if Utf8.startsWith(rest, "</td>")
+                {
+                    cells.add(cellStart)
+                    cells.add(at + 5)
+                }
+                else if Utf8.startsWith(rest, "</tr>") and cells.count and cells[0] == rowBody and cells[cells.count - 1] == at
+                {
+                    result += html[copied until rowBody]
+                    var index = cells.count
+                    while index
+                    {
+                        index  -= 2
+                        result += .mirroredCell(html[cells[index] until cells[index + 1]])
+                    }
+
+                    copied = at
+                }
+            }
+
+            at += 1
+        }
+
+        result      += html[copied to]
+        .sectionHtml = result
     }
 
     mtd closeCellTag()
@@ -2805,7 +2917,7 @@ private impl Reader
             .tableDepth += 1
             if .tableDepth <= 8
             {
-                .tablePaint[.tableDepth - 1] = {tagCloseAt: .sectionHtml.count - 1, ordinal: .tablesSeen}
+                .tablePaint[.tableDepth - 1] = {tagCloseAt: .sectionHtml.count - 1, mirrorFrom: .sectionHtml.count - 7, ordinal: .tablesSeen}
             }
 
             .tablesSeen += 1
@@ -2856,6 +2968,11 @@ private impl Reader
                 {
                     .document.stylesSimplified = true
                 }
+            }
+            else if token.isElement("bidiVisual")
+            {
+                let state = token.attribute("val") orelse "1"
+                table.bidi = state != "0" and state != "false" and state != "off"
             }
             else if token.isElement("tblInd")
             {
@@ -3343,6 +3460,11 @@ private impl Reader
             if .tableDepth == 1 and .pendingTablePageBreak
             {
                 .sectionHtml += "</table>"
+                if .tablePaint[0].bidi
+                {
+                    .mirrorTable(.tablePaint[0].mirrorFrom)
+                }
+
                 .flushSectionWithFootnotes(.pendingTableFootnoteCount - .pageFootnoteCursor)
                 .document.html += "<hr>"
                 .reopenStyledTable()
@@ -3353,6 +3475,11 @@ private impl Reader
         else if token.isElement("tbl")
         {
             .sectionHtml += "</table>"
+            if .tableDepth and .tableDepth <= 8 and .tablePaint[.tableDepth - 1].bidi
+            {
+                .mirrorTable(.tablePaint[.tableDepth - 1].mirrorFrom)
+            }
+
             if .tableDepth
             {
                 .tableDepth -= 1

@@ -408,6 +408,17 @@ path. The jump to the close view still draws the coarse board for 3 frames (4,65
 settles in 6 frames against 4. The CPU path of the same run is unchanged: 15 frames above
 1.05 px, worst 9.0 px.
 
+The same demand was tried once on the CPU cluster path, on 0523b0cf: every draw of a dense
+primitive asked for its classic level within the error, whether its cut drew clusters or not.
+The pull-back frames 38 to 40 no longer drew classic levels above 1.05 px: the CPU path's classic
+frames above it fell from 7 to 4, those of the approach. Its frames above 1.05 px fell from 15 to
+14, but frame 29 drew 68.8 px of cluster error against 9.0 px, a frame where a new instance
+arrives and whose error already varied between runs on this path. The path read 86.2 MB against
+89.2 MB (19.8 against 15.0 MB in the orbit), and the most resident geometry rose from 74.4 to
+95.2 MB, 94.1 MB at the settled close view against 83.3 MB. In the functional test of the waves,
+the close view then also reads the classic finest level and exceeds its 829,304-byte bound. The
+change was not kept: it holds a classic level and the clusters that replace it at once.
+
 ## Findings
 
 - The cut does what it is meant to do once settled. At the close chessboard view it draws 45%

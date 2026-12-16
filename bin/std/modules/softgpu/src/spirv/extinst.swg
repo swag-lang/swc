@@ -13,34 +13,18 @@ func reverseBits(value: u32)->u32
     return (v >> 16) | (v << 16)
 }
 
-// Rounds to the nearest integer, halfway cases to the even one.
-func roundEven(x: f32)->f32
-{
-    if Swag.abs(x) >= 8388608.0 or x != x
-    {
-        return x
-    }
-    let f = Swag.floor(x)
-    let d = x - f
-    if d < 0.5
-    {
-        return f
-    }
-    if d > 0.5
-    {
-        return f + 1.0
-    }
-    return Swag.floor(f * 0.5) * 2.0 == f ? f : f + 1.0
-}
+// Returns `a * b + c` with the product rounded first. Release fuses a plain `a * b + c`.
+#[Swag.Inline]
+func mad(a, b, c: f32)->f32 => Swag.mulAdd(a, b, c)
 
 // Returns the smaller operand, the other one when one is NaN.
 func nanMin(a, b: f32)->f32
 {
-    if a != a
+    if Det.isNaN(a)
     {
         return b
     }
-    if b != b
+    if Det.isNaN(b)
     {
         return a
     }
@@ -50,78 +34,39 @@ func nanMin(a, b: f32)->f32
 // Returns the larger operand, the other one when one is NaN.
 func nanMax(a, b: f32)->f32
 {
-    if a != a
+    if Det.isNaN(a)
     {
         return b
     }
-    if b != b
+    if Det.isNaN(b)
     {
         return a
     }
     return a < b ? b : a
 }
 
-// Splits a float into a mantissa in [0.5, 1) and a power of two.
-func frexpParts(x: f32, exponent: *s32)->f32
-{
-    let bits = cast #bit (u32, x)
-    let e    = cast(s32, (bits >> 23) & 0xFF)
-    if x == 0.0 or e == 255
-    {
-        deref exponent = 0
-        return x
-    }
-
-    if e == 0
-    {
-        // Subnormal: scale into the normal range first.
-        let scaled = x * 16777216.0
-        let sbits  = cast #bit (u32, scaled)
-        let se     = cast(s32, (sbits >> 23) & 0xFF)
-        deref exponent = se - 126 - 24
-        return cast #bit (f32, (sbits & 0x807F_FFFF) | (126 << 23))
-    }
-
-    deref exponent = e - 126
-    return cast #bit (f32, (bits & 0x807F_FFFF) | (126 << 23))
-}
-
-// Multiplies a float by a power of two, rounding once.
-func ldexpValue(x: f32, exponent: s32)->f32
-{
-    let e = Math.clamp(exponent, -1100, 1100)
-    let scale = cast #bit (f64, cast(u64, e + 1023) << 52)
-    if e + 1023 <= 0 or e + 1023 >= 2047
-    {
-        // Out of the binary64 exponent range: the result is zero or infinite anyway.
-        return e > 0 ? x * Swag.F32.Inf : x * 0.0
-    }
-
-    return cast(f32, cast(f64, x) * scale)
-}
-
 // Converts a float to a signed normalized integer of `bits` bits, as a word.
 func packSnorm(x: f32, scale: f32)->u32
 {
     var v = x
-    if v != v
+    if Det.isNaN(v)
     {
         v = 0.0
     }
     v = Math.clamp(v, -1.0, 1.0)
-    return cast #bit (u32, cast(s32, roundEven(v * scale)))
+    return cast #bit (u32, cast(s32, Det.roundEven(v * scale)))
 }
 
 // Converts a float to an unsigned normalized integer.
 func packUnorm(x: f32, scale: f32)->u32
 {
     var v = x
-    if v != v
+    if Det.isNaN(v)
     {
         v = 0.0
     }
     v = Math.clamp(v, 0.0, 1.0)
-    return cast(u32, roundEven(v * scale))
+    return cast(u32, Det.roundEven(v * scale))
 }
 
 // Executes an extended instruction of the GLSL.std.450 set.
@@ -144,17 +89,17 @@ func execExtInst(mod: *const Module, m: *Machine, lane: *Lane, rec: [*] u32)
     case GlslOp.Round:
         for i in n
         {
-            f[d + i] = Swag.round(f[a + i])
+            f[d + i] = Det.round(f[a + i])
         }
     case GlslOp.RoundEven:
         for i in n
         {
-            f[d + i] = roundEven(f[a + i])
+            f[d + i] = Det.roundEven(f[a + i])
         }
     case GlslOp.Trunc:
         for i in n
         {
-            f[d + i] = Swag.trunc(f[a + i])
+            f[d + i] = Det.trunc(f[a + i])
         }
     case GlslOp.FAbs:
         for i in n
@@ -179,17 +124,17 @@ func execExtInst(mod: *const Module, m: *Machine, lane: *Lane, rec: [*] u32)
     case GlslOp.Floor:
         for i in n
         {
-            f[d + i] = Swag.floor(f[a + i])
+            f[d + i] = Det.floor(f[a + i])
         }
     case GlslOp.Ceil:
         for i in n
         {
-            f[d + i] = Swag.ceil(f[a + i])
+            f[d + i] = Det.ceil(f[a + i])
         }
     case GlslOp.Fract:
         for i in n
         {
-            f[d + i] = f[a + i] - Swag.floor(f[a + i])
+            f[d + i] = Det.fract(f[a + i])
         }
     case GlslOp.Radians:
         for i in n
@@ -204,102 +149,102 @@ func execExtInst(mod: *const Module, m: *Machine, lane: *Lane, rec: [*] u32)
     case GlslOp.Sin:
         for i in n
         {
-            f[d + i] = detSin(f[a + i])
+            f[d + i] = Det.sin(f[a + i])
         }
     case GlslOp.Cos:
         for i in n
         {
-            f[d + i] = detCos(f[a + i])
+            f[d + i] = Det.cos(f[a + i])
         }
     case GlslOp.Tan:
         for i in n
         {
-            f[d + i] = detTan(f[a + i])
+            f[d + i] = Det.tan(f[a + i])
         }
     case GlslOp.Asin:
         for i in n
         {
-            f[d + i] = detAsin(f[a + i])
+            f[d + i] = Det.asin(f[a + i])
         }
     case GlslOp.Acos:
         for i in n
         {
-            f[d + i] = detAcos(f[a + i])
+            f[d + i] = Det.acos(f[a + i])
         }
     case GlslOp.Atan:
         for i in n
         {
-            f[d + i] = detAtan(f[a + i])
+            f[d + i] = Det.atan(f[a + i])
         }
     case GlslOp.Sinh:
         for i in n
         {
-            f[d + i] = detSinh(f[a + i])
+            f[d + i] = Det.sinh(f[a + i])
         }
     case GlslOp.Cosh:
         for i in n
         {
-            f[d + i] = detCosh(f[a + i])
+            f[d + i] = Det.cosh(f[a + i])
         }
     case GlslOp.Tanh:
         for i in n
         {
-            f[d + i] = detTanh(f[a + i])
+            f[d + i] = Det.tanh(f[a + i])
         }
     case GlslOp.Asinh:
         for i in n
         {
-            f[d + i] = detAsinh(f[a + i])
+            f[d + i] = Det.asinh(f[a + i])
         }
     case GlslOp.Acosh:
         for i in n
         {
-            f[d + i] = detAcosh(f[a + i])
+            f[d + i] = Det.acosh(f[a + i])
         }
     case GlslOp.Atanh:
         for i in n
         {
-            f[d + i] = detAtanh(f[a + i])
+            f[d + i] = Det.atanh(f[a + i])
         }
     case GlslOp.Atan2:
         for i in n
         {
-            f[d + i] = detAtan2(f[a + i], f[b + i])
+            f[d + i] = Det.atan2(f[a + i], f[b + i])
         }
     case GlslOp.Pow:
         for i in n
         {
-            f[d + i] = detPow(f[a + i], f[b + i])
+            f[d + i] = Det.pow(f[a + i], f[b + i])
         }
     case GlslOp.Exp:
         for i in n
         {
-            f[d + i] = detExp(f[a + i])
+            f[d + i] = Det.exp(f[a + i])
         }
     case GlslOp.Log:
         for i in n
         {
-            f[d + i] = detLog(f[a + i])
+            f[d + i] = Det.log(f[a + i])
         }
     case GlslOp.Exp2:
         for i in n
         {
-            f[d + i] = detExp2(f[a + i])
+            f[d + i] = Det.exp2(f[a + i])
         }
     case GlslOp.Log2:
         for i in n
         {
-            f[d + i] = detLog2(f[a + i])
+            f[d + i] = Det.log2(f[a + i])
         }
     case GlslOp.Sqrt:
         for i in n
         {
-            f[d + i] = Swag.sqrt(f[a + i])
+            f[d + i] = Det.sqrt(f[a + i])
         }
     case GlslOp.InverseSqrt:
         for i in n
         {
-            f[d + i] = 1.0 / Swag.sqrt(f[a + i])
+            f[d + i] = Det.inverseSqrt(f[a + i])
         }
     case GlslOp.Determinant:
         let w = rec[6]
@@ -313,7 +258,7 @@ func execExtInst(mod: *const Module, m: *Machine, lane: *Lane, rec: [*] u32)
         }
         else
         {
-            f[d] = f[a] * f[a + 3] - f[a + 2] * f[a + 1]
+            f[d] = mad(f[a], f[a + 3], -(f[a + 2] * f[a + 1]))
         }
     case GlslOp.MatrixInverse:
         let w = rec[6]
@@ -327,7 +272,7 @@ func execExtInst(mod: *const Module, m: *Machine, lane: *Lane, rec: [*] u32)
         }
         else
         {
-            let det = f[a] * f[a + 3] - f[a + 2] * f[a + 1]
+            let det = mad(f[a], f[a + 3], -(f[a + 2] * f[a + 1]))
             let inv = 1.0 / det
             let m00 = f[a]
             let m10 = f[a + 1]
@@ -344,10 +289,9 @@ func execExtInst(mod: *const Module, m: *Machine, lane: *Lane, rec: [*] u32)
         let tmpf = asF32(tmp)
         for i in n
         {
-            let x     = f[a + i]
-            let whole = Swag.trunc(x)
-            tmpf[i]   = whole
-            f[d + i]  = x - whole
+            let r = Det.modf(f[a + i])
+            tmpf[i]  = r.whole
+            f[d + i] = r.fraction
         }
 
         m.storeValue(mod, lane, mem[b], mem[b + 1], n, NoValue, 0, tmp)
@@ -355,25 +299,25 @@ func execExtInst(mod: *const Module, m: *Machine, lane: *Lane, rec: [*] u32)
         let tmp = m.tmp.storage()
         for i in n
         {
-            var e = 0_s32
-            f[d + i] = frexpParts(f[a + i], ref e)
-            tmp[i]   = cast #bit (u32, e)
+            let r = Det.frexp(f[a + i])
+            f[d + i] = r.significand
+            tmp[i]   = cast #bit (u32, r.exponent)
         }
 
         m.storeValue(mod, lane, mem[b], mem[b + 1], n, NoValue, 0, tmp)
     case GlslOp.ModfStruct:
         for i in n / 2
         {
-            let whole = Swag.trunc(f[a + i])
-            f[d + n / 2 + i] = whole
-            f[d + i]         = f[a + i] - whole
+            let r = Det.modf(f[a + i])
+            f[d + n / 2 + i] = r.whole
+            f[d + i]         = r.fraction
         }
     case GlslOp.FrexpStruct:
         for i in n / 2
         {
-            var e = 0_s32
-            f[d + i] = frexpParts(f[a + i], ref e)
-            s[d + n / 2 + i] = e
+            let r = Det.frexp(f[a + i])
+            f[d + i] = r.significand
+            s[d + n / 2 + i] = r.exponent
         }
     case GlslOp.FMin:
         for i in n
@@ -441,10 +385,10 @@ func execExtInst(mod: *const Module, m: *Machine, lane: *Lane, rec: [*] u32)
     case GlslOp.FMix:
         for i in n
         {
+            // x * (1 - a) + y * a, each product rounded before the sum.
             let one = 1.0 - f[c + i]
-            let p   = f[a + i] * one
             let q   = f[b + i] * f[c + i]
-            f[d + i] = p + q
+            f[d + i] = mad(f[a + i], one, q)
         }
     case GlslOp.Step:
         for i in n
@@ -456,18 +400,18 @@ func execExtInst(mod: *const Module, m: *Machine, lane: *Lane, rec: [*] u32)
         {
             let q = (f[c + i] - f[a + i]) / (f[b + i] - f[a + i])
             let t = q < 0.0 ? 0.0 : (q > 1.0 ? 1.0 : q)
-            let u = 3.0 - 2.0 * t
+            let u = mad(-2.0, t, 3.0)
             f[d + i] = t * t * u
         }
     case GlslOp.Fma:
         for i in n
         {
-            f[d + i] = detFma(f[a + i], f[b + i], f[c + i])
+            f[d + i] = Det.fma(f[a + i], f[b + i], f[c + i])
         }
     case GlslOp.Ldexp:
         for i in n
         {
-            f[d + i] = ldexpValue(f[a + i], s[b + i])
+            f[d + i] = Det.ldexp(f[a + i], s[b + i])
         }
     case GlslOp.PackSnorm4x8:
         mem[d] = (packSnorm(f[a], 127.0) & 0xFF) | ((packSnorm(f[a + 1], 127.0) & 0xFF) << 8) |
@@ -510,9 +454,9 @@ func execExtInst(mod: *const Module, m: *Machine, lane: *Lane, rec: [*] u32)
         var sum = f[a] * f[a]
         for i in 1 until w
         {
-            sum = sum + f[a + i] * f[a + i]
+            sum = mad(f[a + i], f[a + i], sum)
         }
-        f[d] = Swag.sqrt(sum)
+        f[d] = Det.sqrt(sum)
     case GlslOp.Distance:
         let w = rec[6]
         var diff = f[a] - f[b]
@@ -520,14 +464,14 @@ func execExtInst(mod: *const Module, m: *Machine, lane: *Lane, rec: [*] u32)
         for i in 1 until w
         {
             diff = f[a + i] - f[b + i]
-            sum  = sum + diff * diff
+            sum  = mad(diff, diff, sum)
         }
 
-        f[d] = Swag.sqrt(sum)
+        f[d] = Det.sqrt(sum)
     case GlslOp.Cross:
-        let x = f[a + 1] * f[b + 2] - f[a + 2] * f[b + 1]
-        let y = f[a + 2] * f[b]     - f[a]     * f[b + 2]
-        let z = f[a]     * f[b + 1] - f[a + 1] * f[b]
+        let x = mad(f[a + 1], f[b + 2], -(f[a + 2] * f[b + 1]))
+        let y = mad(f[a + 2], f[b], -(f[a] * f[b + 2]))
+        let z = mad(f[a], f[b + 1], -(f[a + 1] * f[b]))
         f[d]     = x
         f[d + 1] = y
         f[d + 2] = z
@@ -535,9 +479,9 @@ func execExtInst(mod: *const Module, m: *Machine, lane: *Lane, rec: [*] u32)
         var sum = f[a] * f[a]
         for i in 1 until n
         {
-            sum = sum + f[a + i] * f[a + i]
+            sum = mad(f[a + i], f[a + i], sum)
         }
-        let len = Swag.sqrt(sum)
+        let len = Det.sqrt(sum)
         for i in n
         {
             f[d + i] = f[a + i] / len
@@ -546,7 +490,7 @@ func execExtInst(mod: *const Module, m: *Machine, lane: *Lane, rec: [*] u32)
         var dot = f[b] * f[c]
         for i in 1 until n
         {
-            dot = dot + f[b + i] * f[c + i]
+            dot = mad(f[b + i], f[c + i], dot)
         }
         for i in n
         {
@@ -556,21 +500,21 @@ func execExtInst(mod: *const Module, m: *Machine, lane: *Lane, rec: [*] u32)
         var dot = f[b] * f[a]
         for i in 1 until n
         {
-            dot = dot + f[b + i] * f[a + i]
+            dot = mad(f[b + i], f[a + i], dot)
         }
         let t = 2.0 * dot
         for i in n
         {
-            f[d + i] = f[a + i] - t * f[b + i]
+            f[d + i] = mad(-t, f[b + i], f[a + i])
         }
     case GlslOp.Refract:
         let eta = f[c]
         var dot = f[b] * f[a]
         for i in 1 until n
         {
-            dot = dot + f[b + i] * f[a + i]
+            dot = mad(f[b + i], f[a + i], dot)
         }
-        let k = 1.0 - eta * eta * (1.0 - dot * dot)
+        let k = mad(-(eta * eta), mad(-dot, dot, 1.0), 1.0)
         if k < 0.0
         {
             for i in n
@@ -580,10 +524,10 @@ func execExtInst(mod: *const Module, m: *Machine, lane: *Lane, rec: [*] u32)
         }
         else
         {
-            let t = eta * dot + Swag.sqrt(k)
+            let t = mad(eta, dot, Det.sqrt(k))
             for i in n
             {
-                f[d + i] = eta * f[a + i] - t * f[b + i]
+                f[d + i] = mad(eta, f[a + i], -(t * f[b + i]))
             }
         }
     case GlslOp.FindILsb:
@@ -608,50 +552,64 @@ func execExtInst(mod: *const Module, m: *Machine, lane: *Lane, rec: [*] u32)
     }
 }
 
+// Returns `a * b - c * d`, each product rounded before the subtraction.
+#[Swag.Inline]
+func diff2(a, b, c, d: f32)->f32 => Swag.mulAdd(a, b, -(c * d))
+
+// Returns `a * x - b * y + c * z`, evaluated left to right with each product rounded first.
+#[Swag.Inline]
+func tri(a, x, b, y, c, z: f32)->f32 => Swag.mulAdd(c, z, Swag.mulAdd(-b, y, a * x))
+
 // Returns the determinant of a 3 by 3 matrix stored by columns.
 func determinant3(m: [*] f32)->f32
 {
-    let c0 = m[4] * m[8] - m[7] * m[5]
-    let c1 = m[7] * m[2] - m[1] * m[8]
-    let c2 = m[1] * m[5] - m[4] * m[2]
-    return m[0] * c0 + m[3] * c1 + m[6] * c2
+    let c0 = diff2(m[4], m[8], m[7], m[5])
+    let c1 = diff2(m[7], m[2], m[1], m[8])
+    let c2 = diff2(m[1], m[5], m[4], m[2])
+    return mad(m[6], c2, mad(m[3], c1, m[0] * c0))
 }
 
 // Returns the determinant of a 4 by 4 matrix stored by columns.
 func determinant4(m: [*] f32)->f32
 {
-    let s0 = m[0] * m[5] - m[4] * m[1]
-    let s1 = m[0] * m[6] - m[4] * m[2]
-    let s2 = m[0] * m[7] - m[4] * m[3]
-    let s3 = m[1] * m[6] - m[5] * m[2]
-    let s4 = m[1] * m[7] - m[5] * m[3]
-    let s5 = m[2] * m[7] - m[6] * m[3]
-    let c5 = m[10] * m[15] - m[14] * m[11]
-    let c4 = m[9] * m[15] - m[13] * m[11]
-    let c3 = m[9] * m[14] - m[13] * m[10]
-    let c2 = m[8] * m[15] - m[12] * m[11]
-    let c1 = m[8] * m[14] - m[12] * m[10]
-    let c0 = m[8] * m[13] - m[12] * m[9]
-    return s0 * c5 - s1 * c4 + s2 * c3 + s3 * c2 - s4 * c1 + s5 * c0
+    let s0 = diff2(m[0], m[5], m[4], m[1])
+    let s1 = diff2(m[0], m[6], m[4], m[2])
+    let s2 = diff2(m[0], m[7], m[4], m[3])
+    let s3 = diff2(m[1], m[6], m[5], m[2])
+    let s4 = diff2(m[1], m[7], m[5], m[3])
+    let s5 = diff2(m[2], m[7], m[6], m[3])
+    let c5 = diff2(m[10], m[15], m[14], m[11])
+    let c4 = diff2(m[9], m[15], m[13], m[11])
+    let c3 = diff2(m[9], m[14], m[13], m[10])
+    let c2 = diff2(m[8], m[15], m[12], m[11])
+    let c1 = diff2(m[8], m[14], m[12], m[10])
+    let c0 = diff2(m[8], m[13], m[12], m[9])
+    var acc = s0 * c5
+    acc = mad(-s1, c4, acc)
+    acc = mad(s2, c3, acc)
+    acc = mad(s3, c2, acc)
+    acc = mad(-s4, c1, acc)
+    acc = mad(s5, c0, acc)
+    return acc
 }
 
 // Writes the inverse of a 3 by 3 matrix stored by columns.
 func inverse3(out, m: [*] f32)
 {
-    let c00 = m[4] * m[8] - m[7] * m[5]
-    let c01 = m[7] * m[2] - m[1] * m[8]
-    let c02 = m[1] * m[5] - m[4] * m[2]
-    let det = m[0] * c00 + m[3] * c01 + m[6] * c02
+    let c00 = diff2(m[4], m[8], m[7], m[5])
+    let c01 = diff2(m[7], m[2], m[1], m[8])
+    let c02 = diff2(m[1], m[5], m[4], m[2])
+    let det = mad(m[6], c02, mad(m[3], c01, m[0] * c00))
     let inv = 1.0 / det
     let r0 = c00 * inv
     let r1 = c01 * inv
     let r2 = c02 * inv
-    let r3 = (m[6] * m[5] - m[3] * m[8]) * inv
-    let r4 = (m[0] * m[8] - m[6] * m[2]) * inv
-    let r5 = (m[3] * m[2] - m[0] * m[5]) * inv
-    let r6 = (m[3] * m[7] - m[6] * m[4]) * inv
-    let r7 = (m[6] * m[1] - m[0] * m[7]) * inv
-    let r8 = (m[0] * m[4] - m[3] * m[1]) * inv
+    let r3 = diff2(m[6], m[5], m[3], m[8]) * inv
+    let r4 = diff2(m[0], m[8], m[6], m[2]) * inv
+    let r5 = diff2(m[3], m[2], m[0], m[5]) * inv
+    let r6 = diff2(m[3], m[7], m[6], m[4]) * inv
+    let r7 = diff2(m[6], m[1], m[0], m[7]) * inv
+    let r8 = diff2(m[0], m[4], m[3], m[1]) * inv
     out[0] = r0
     out[1] = r1
     out[2] = r2
@@ -666,46 +624,47 @@ func inverse3(out, m: [*] f32)
 // Writes the inverse of a 4 by 4 matrix stored by columns.
 func inverse4(out, m: [*] f32)
 {
-    let a2323 = m[10] * m[15] - m[14] * m[11]
-    let a1323 = m[6]  * m[15] - m[14] * m[7]
-    let a1223 = m[6]  * m[11] - m[10] * m[7]
-    let a0323 = m[2]  * m[15] - m[14] * m[3]
-    let a0223 = m[2]  * m[11] - m[10] * m[3]
-    let a0123 = m[2]  * m[7]  - m[6]  * m[3]
-    let a2313 = m[9]  * m[15] - m[13] * m[11]
-    let a1313 = m[5]  * m[15] - m[13] * m[7]
-    let a1213 = m[5]  * m[11] - m[9]  * m[7]
-    let a2312 = m[9]  * m[14] - m[13] * m[10]
-    let a1312 = m[5]  * m[14] - m[13] * m[6]
-    let a1212 = m[5]  * m[10] - m[9]  * m[6]
-    let a0313 = m[1]  * m[15] - m[13] * m[3]
-    let a0213 = m[1]  * m[11] - m[9]  * m[3]
-    let a0312 = m[1]  * m[14] - m[13] * m[2]
-    let a0212 = m[1]  * m[10] - m[9]  * m[2]
-    let a0113 = m[1]  * m[7]  - m[5]  * m[3]
-    let a0112 = m[1]  * m[6]  - m[5]  * m[2]
+    let a2323 = diff2(m[10], m[15], m[14], m[11])
+    let a1323 = diff2(m[6], m[15], m[14], m[7])
+    let a1223 = diff2(m[6], m[11], m[10], m[7])
+    let a0323 = diff2(m[2], m[15], m[14], m[3])
+    let a0223 = diff2(m[2], m[11], m[10], m[3])
+    let a0123 = diff2(m[2], m[7], m[6], m[3])
+    let a2313 = diff2(m[9], m[15], m[13], m[11])
+    let a1313 = diff2(m[5], m[15], m[13], m[7])
+    let a1213 = diff2(m[5], m[11], m[9], m[7])
+    let a2312 = diff2(m[9], m[14], m[13], m[10])
+    let a1312 = diff2(m[5], m[14], m[13], m[6])
+    let a1212 = diff2(m[5], m[10], m[9], m[6])
+    let a0313 = diff2(m[1], m[15], m[13], m[3])
+    let a0213 = diff2(m[1], m[11], m[9], m[3])
+    let a0312 = diff2(m[1], m[14], m[13], m[2])
+    let a0212 = diff2(m[1], m[10], m[9], m[2])
+    let a0113 = diff2(m[1], m[7], m[5], m[3])
+    let a0112 = diff2(m[1], m[6], m[5], m[2])
 
-    let det = m[0] * (m[5] * a2323 - m[9] * a1323 + m[13] * a1223) -
-              m[4] * (m[1] * a2323 - m[9] * a0323 + m[13] * a0223) +
-              m[8] * (m[1] * a1323 - m[5] * a0323 + m[13] * a0123) -
-              m[12] * (m[1] * a1223 - m[5] * a0223 + m[9] * a0123)
+    let t0 = tri(m[5], a2323, m[9], a1323, m[13], a1223)
+    let t1 = tri(m[1], a2323, m[9], a0323, m[13], a0223)
+    let t2 = tri(m[1], a1323, m[5], a0323, m[13], a0123)
+    let t3 = tri(m[1], a1223, m[5], a0223, m[9], a0123)
+    let det = mad(-m[12], t3, mad(m[8], t2, mad(-m[4], t1, m[0] * t0)))
     let inv = 1.0 / det
-    let r00 = (m[5] * a2323 - m[9] * a1323 + m[13] * a1223) * inv
-    let r01 = -(m[1] * a2323 - m[9] * a0323 + m[13] * a0223) * inv
-    let r02 = (m[1] * a1323 - m[5] * a0323 + m[13] * a0123) * inv
-    let r03 = -(m[1] * a1223 - m[5] * a0223 + m[9] * a0123) * inv
-    let r10 = -(m[4] * a2323 - m[8] * a1323 + m[12] * a1223) * inv
-    let r11 = (m[0] * a2323 - m[8] * a0323 + m[12] * a0223) * inv
-    let r12 = -(m[0] * a1323 - m[4] * a0323 + m[12] * a0123) * inv
-    let r13 = (m[0] * a1223 - m[4] * a0223 + m[8] * a0123) * inv
-    let r20 = (m[4] * a2313 - m[8] * a1313 + m[12] * a1213) * inv
-    let r21 = -(m[0] * a2313 - m[8] * a0313 + m[12] * a0213) * inv
-    let r22 = (m[0] * a1313 - m[4] * a0313 + m[12] * a0113) * inv
-    let r23 = -(m[0] * a1213 - m[4] * a0213 + m[8] * a0113) * inv
-    let r30 = -(m[4] * a2312 - m[8] * a1312 + m[12] * a1212) * inv
-    let r31 = (m[0] * a2312 - m[8] * a0312 + m[12] * a0212) * inv
-    let r32 = -(m[0] * a1312 - m[4] * a0312 + m[12] * a0112) * inv
-    let r33 = (m[0] * a1212 - m[4] * a0212 + m[8] * a0112) * inv
+    let r00 = t0 * inv
+    let r01 = -t1 * inv
+    let r02 = t2 * inv
+    let r03 = -t3 * inv
+    let r10 = -tri(m[4], a2323, m[8], a1323, m[12], a1223) * inv
+    let r11 = tri(m[0], a2323, m[8], a0323, m[12], a0223) * inv
+    let r12 = -tri(m[0], a1323, m[4], a0323, m[12], a0123) * inv
+    let r13 = tri(m[0], a1223, m[4], a0223, m[8], a0123) * inv
+    let r20 = tri(m[4], a2313, m[8], a1313, m[12], a1213) * inv
+    let r21 = -tri(m[0], a2313, m[8], a0313, m[12], a0213) * inv
+    let r22 = tri(m[0], a1313, m[4], a0313, m[12], a0113) * inv
+    let r23 = -tri(m[0], a1213, m[4], a0213, m[8], a0113) * inv
+    let r30 = -tri(m[4], a2312, m[8], a1312, m[12], a1212) * inv
+    let r31 = tri(m[0], a2312, m[8], a0312, m[12], a0212) * inv
+    let r32 = -tri(m[0], a1312, m[4], a0312, m[12], a0112) * inv
+    let r33 = tri(m[0], a1212, m[4], a0212, m[8], a0112) * inv
     out[0]  = r00
     out[1]  = r01
     out[2]  = r02

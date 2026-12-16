@@ -49,6 +49,7 @@ struct Machine
     retired:   u64                           // Instructions executed by every run so far.
     tmp:       Array!{u32}
     sink:      u32                           // Target of the stores that are dropped.
+    sink64:    [2] u32                       // Target of the 64-bit atomics that are dropped.
     quad:      bool                          // The lanes are a 2 by 2 quad: derivatives are defined.
 }
 
@@ -650,9 +651,8 @@ impl Machine
                 {
                     let x = memf[a + i]
                     let y = memf[b + i]
-                    let q = Swag.trunc(x / y)
-                    let p = y * q
-                    memf[d + i] = x - p
+                    let q = Det.trunc(x / y)
+                    memf[d + i] = Swag.mulAdd(-y, q, x)
                 }
 
                 pc += 5
@@ -664,9 +664,8 @@ impl Machine
                 {
                     let x = memf[a + i]
                     let y = memf[b + i]
-                    let q = Swag.floor(x / y)
-                    let p = y * q
-                    memf[d + i] = x - p
+                    let q = Det.floor(x / y)
+                    memf[d + i] = Swag.mulAdd(-y, q, x)
                 }
 
                 pc += 5
@@ -778,7 +777,7 @@ impl Machine
                 {
                     let x = memf[a + i]
                     let y = memf[b + i]
-                    mem[d + i] = (x < y or x > y) ? 1 : 0
+                    mem[d + i] = (not (Det.isNaN(x) or Det.isNaN(y)) and x != y) ? 1 : 0
                 }
 
                 pc += 5
@@ -826,7 +825,7 @@ impl Machine
                 {
                     let x = memf[a + i]
                     let y = memf[b + i]
-                    mem[d + i] = (x == y or x != x or y != y) ? 1 : 0
+                    mem[d + i] = (x == y or Det.isNaN(x) or Det.isNaN(y)) ? 1 : 0
                 }
 
                 pc += 5
@@ -836,7 +835,7 @@ impl Machine
                 let b = code[pc + 3]
                 for i in code[pc + 4]
                 {
-                    mem[d + i] = memf[a + i] != memf[b + i] ? 1 : 0
+                    mem[d + i] = (memf[a + i] != memf[b + i] or Det.isNaN(memf[a + i]) or Det.isNaN(memf[b + i])) ? 1 : 0
                 }
                 pc += 5
             case Ins.FULt:
@@ -845,7 +844,7 @@ impl Machine
                 let b = code[pc + 3]
                 for i in code[pc + 4]
                 {
-                    mem[d + i] = not (memf[a + i] >= memf[b + i]) ? 1 : 0
+                    mem[d + i] = (memf[a + i] < memf[b + i] or Det.isNaN(memf[a + i]) or Det.isNaN(memf[b + i])) ? 1 : 0
                 }
                 pc += 5
             case Ins.FUGt:
@@ -854,7 +853,7 @@ impl Machine
                 let b = code[pc + 3]
                 for i in code[pc + 4]
                 {
-                    mem[d + i] = not (memf[a + i] <= memf[b + i]) ? 1 : 0
+                    mem[d + i] = (memf[a + i] > memf[b + i] or Det.isNaN(memf[a + i]) or Det.isNaN(memf[b + i])) ? 1 : 0
                 }
                 pc += 5
             case Ins.FULe:
@@ -863,7 +862,7 @@ impl Machine
                 let b = code[pc + 3]
                 for i in code[pc + 4]
                 {
-                    mem[d + i] = not (memf[a + i] > memf[b + i]) ? 1 : 0
+                    mem[d + i] = (memf[a + i] <= memf[b + i] or Det.isNaN(memf[a + i]) or Det.isNaN(memf[b + i])) ? 1 : 0
                 }
                 pc += 5
             case Ins.FUGe:
@@ -872,7 +871,7 @@ impl Machine
                 let b = code[pc + 3]
                 for i in code[pc + 4]
                 {
-                    mem[d + i] = not (memf[a + i] < memf[b + i]) ? 1 : 0
+                    mem[d + i] = (memf[a + i] >= memf[b + i] or Det.isNaN(memf[a + i]) or Det.isNaN(memf[b + i])) ? 1 : 0
                 }
                 pc += 5
             case Ins.FOrdered:
@@ -881,7 +880,7 @@ impl Machine
                 let b = code[pc + 3]
                 for i in code[pc + 4]
                 {
-                    mem[d + i] = (memf[a + i] == memf[a + i] and memf[b + i] == memf[b + i]) ? 1 : 0
+                    mem[d + i] = not (Det.isNaN(memf[a + i]) or Det.isNaN(memf[b + i])) ? 1 : 0
                 }
                 pc += 5
             case Ins.FUnordered:
@@ -890,7 +889,7 @@ impl Machine
                 let b = code[pc + 3]
                 for i in code[pc + 4]
                 {
-                    mem[d + i] = (memf[a + i] != memf[a + i] or memf[b + i] != memf[b + i]) ? 1 : 0
+                    mem[d + i] = (Det.isNaN(memf[a + i]) or Det.isNaN(memf[b + i])) ? 1 : 0
                 }
                 pc += 5
 
@@ -994,7 +993,7 @@ impl Machine
                     {
                         r = -2147483648
                     }
-                    else if f == f
+                    else if not Det.isNaN(f)
                     {
                         r = cast(s32, f)
                     }
@@ -1044,7 +1043,7 @@ impl Machine
                 let a = code[pc + 2]
                 for i in code[pc + 3]
                 {
-                    mem[d + i] = memf[a + i] != memf[a + i] ? 1 : 0
+                    mem[d + i] = Det.isNaN(memf[a + i]) ? 1 : 0
                 }
                 pc += 4
             case Ins.IsInf:
@@ -1197,7 +1196,7 @@ impl Machine
                     var sum = memf[v] * memf[m + c * rows]
                     for r in 1 until rows
                     {
-                        sum = sum + memf[v + r] * memf[m + c * rows + r]
+                        sum = Swag.mulAdd(memf[v + r], memf[m + c * rows + r], sum)
                     }
                     memf[d + c] = sum
                 }
@@ -1214,7 +1213,7 @@ impl Machine
                     var sum = memf[m + r] * memf[v]
                     for c in 1 until cols
                     {
-                        sum = sum + memf[m + c * rows + r] * memf[v + c]
+                        sum = Swag.mulAdd(memf[m + c * rows + r], memf[v + c], sum)
                     }
                     memf[d + r] = sum
                 }
@@ -1234,7 +1233,7 @@ impl Machine
                         var sum = memf[a + r] * memf[b + c * aCols]
                         for k in 1 until aCols
                         {
-                            sum = sum + memf[a + k * aRows + r] * memf[b + c * aCols + k]
+                            sum = Swag.mulAdd(memf[a + k * aRows + r], memf[b + c * aCols + k], sum)
                         }
                         memf[d + c * aRows + r] = sum
                     }
@@ -1278,7 +1277,7 @@ impl Machine
                 var sum = memf[a] * memf[b]
                 for i in 1 until n
                 {
-                    sum = sum + memf[a + i] * memf[b + i]
+                    sum = Swag.mulAdd(memf[a + i], memf[b + i], sum)
                 }
                 memf[d] = sum
                 pc += 5
@@ -1511,6 +1510,13 @@ impl Machine
                 }
                 mem[code[pc + 1]] = old
                 pc += 3
+
+            case Ins.Int64:
+                execInt64(mem, code + pc)
+                pc += 7
+            case Ins.Atomic64:
+                me.execAtomic64(lane, code + pc)
+                pc += 6
 
             case Ins.ExtInst:
                 execExtInst(mod, me, lane, code + pc)

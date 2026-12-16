@@ -126,6 +126,30 @@ using Core, Core.Math
     Swag.require(volume.spacing[1] == 1.5 and before.cascades[14] == after.cascades[14])
 }
 
+// In a close-up the camera grid bridges the gap to the fine grid. Change both
+// pitches together once the wider view has persisted through the dead band.
+#test
+{
+    var volume: ProbeVolume
+    volume.setLayout({probeSpacing: 0.5})
+    volume.adapt({{0, 0, -2}, 2, 0.75, 2})
+    Swag.require(volume.spacing[0] == 0.125 and volume.spacing[1] == 0.5)
+    volume.follow({})
+    var close, wide: GpuProbeVolume
+    volume.fillConstants(ref close, {}, 1)
+    let room = ProbeFocus{{0, 0, -3}, 4, 1.5, 3}
+    for 5
+    {
+        volume.adapt(room)
+        Swag.require(volume.spacing[0] == 0.125 and volume.spacing[1] == 0.5)
+    }
+
+    volume.adapt(room)
+    volume.fillConstants(ref wide, {}, 7)
+    Swag.require(volume.spacing[0] == 0.25 and volume.spacing[1] == 1)
+    Swag.require(close.cascades[14] != wide.cascades[14] and close.cascades[22] == wide.cascades[22])
+}
+
 // In a courtyard, the middle grid follows the arcade but keeps the eye inside.
 // Switching back to a compact grid must invalidate the middle grid's irradiance.
 #test

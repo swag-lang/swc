@@ -313,6 +313,20 @@ impl Hud
         }
     }
 
+    // Removes one row of an open group without disturbing its other rows.
+    internal mtd removeProgress(group, row: string)
+    {
+        Sync.scopedLock(ref .mutex)
+        if let open = .group(group)
+        {
+            for entry, index in open.rows where entry.key == row
+            {
+                open.rows.removeAtOrdered(index)
+                return
+            }
+        }
+    }
+
     // Closes the group `key` and leaves `summary` on the log line of the same key for `lifetime`
     // milliseconds. A zero lifetime leaves no summary.
     mtd closeGroup(key: string, summary: HudMessage, lifetime = Lifetime)

@@ -121,6 +121,7 @@ struct Renderer
     streamingProxyBound:                 f32  = -1
     probeSceneBounds:                    Bounds
     probeRayQueries:                     bool
+    prepareHardwareProbes:               bool     // The first software frame precedes native probe pipeline preparation.
     defaultEntry:                        Descriptor                    // Sampler table entry of `defaultSampler`.
     materialBuffers:                     [2] ElementArray              // `materialTable` on the GPU, read by the forward shaders, by table slot.
     materialsDirty:                      [2] DirtyRecords              // Records of `materialTable` that each of `materialBuffers` does not hold yet.

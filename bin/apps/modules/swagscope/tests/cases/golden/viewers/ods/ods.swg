@@ -38,3 +38,10 @@ using Core, Gui, Viewers
     var image = host.renderSettled(window)
     assertScopeImageGolden(ref image, "viewer.ods.reading.fr.paper")
 }
+
+// Clustered column charts anchored by cell keep their saved series colors and the gap at Unknown.
+#[Swag.TestTag("golden")]
+#test
+{
+    picturedViewer(scopeTestFixturePath("ods/column-charts.ods"), true, "viewer.ods.columncharts.paper", 1300, 640)
+}

@@ -493,6 +493,22 @@ whose ninth token exports cells as shown. It is covered by this repository's lic
 
 - SHA-256: `104e4532c6a5d33cccdd96f1c57cddfcadd6af47ec305e2e20513667d541c0e9`
 
+`ods/column-charts.ods` is an original ODF 1.3 spreadsheet of one sheet, `Dashboard`, with
+fictional crew-retention figures. A Python 3 zipfile script writes `mimetype` (stored),
+`META-INF/manifest.xml`, `content.xml`, `styles.xml`, `Object 1/content.xml` and
+`Object 2/content.xml` with a fixed 2026-12-16 00:00:00 timestamp, mode 0644 and Deflate. Twelve
+columns are 1.1 in wide and rows 1 to 3 and 5 to 8 are 0.25 in high; row 4 is 3.4 in high. Cell
+A4 holds a 5.4 x 3.1 in frame at offset 0.1 in, 0.1 in that embeds Object 1, a `chart:bar` with
+two series (`#004586` Stayed, `#ff420e` Left) over four tenure bands, an axis title on each axis,
+major grid lines, an end legend and a plain wall. Cell G4 holds a frame saved as 4 x 2 in at offset
+0.05 in, 0.1 in with `table:end-cell-address="Dashboard.K4"`, `table:end-x="0.35in"` and
+`table:end-y="3.2in"`; it embeds Object 2, a two-series chart of three categories whose Yes series
+has no cell under `Unknown`. Each chart's cached `local-table` holds the data. LibreOffice 24.2.7.2
+resizes the second frame to 4.7 x 3.1 in from its end cell and draws the Yes gap
+(`--convert-to pdf`). It is covered by this repository's licence.
+
+- SHA-256: `9d63deb2a3d794ab68cb88b3aa59d8825ce8382a663554c5b15716ab14901162`
+
 `docx/poi-sample.docx`, `docx/poi-pictures.docx`, `xlsx/monthly-budget.xlsx`, and `pptx/poi-sample.pptx` are
 unmodified, populated sample documents from Apache POI's test corpus at commit
 [`47dcff769bb395034dddfd59c4609659b6dbc6a4`](https://github.com/apache/poi/tree/47dcff769bb395034dddfd59c4609659b6dbc6a4/test-data).

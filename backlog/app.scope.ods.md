@@ -61,17 +61,19 @@ Reading and inspecting OpenDocument spreadsheets.
   legends and callouts. Scope keeps each cell annotation's author and paragraphs as a worksheet note beside the cell
   address, outside its displayed value, and still skips other drawing objects and the SVM preview
   parts.
-  On the Employee Attrition Analysis dashboard, Calc renders two clustered column charts
-  anchored at A4 and F4, with eight and five visible bars respectively. Scope retains the
-  three dashboard totals and omits both charts. Their `chart:bar` objects have saved local
-  category and series caches. The overtime chart keeps a missing Yes value under Unknown.
+  Clustered `chart:bar` objects now project their saved categories, series names, fill colors,
+  per-point fills, gap and overlap, and a frame with `table:end-cell-address` follows its end cell
+  and offsets as Calc does. The Employee Attrition Analysis dashboard keeps both column charts
+  (four and three categories, the Yes gap under Unknown) but was only inspected by model, not by
+  pixels, because the published file is not a fixture. Stacked, percentage and horizontal bars,
+  combined bar and line groups and chart types other than line and bar are still omitted.
   [QGIS download statistics](https://github.com/qgis/QGIS/blob/12b5a43ac32e71cb4f34a543da7097d489d87f4d/doc/qgis-download-stats.ods)
   [Employee Attrition Analysis](https://github.com/shark090604/Employee-Attrition-Analysis/blob/4f65584ffd0a5222c1f2e57fb206837597180e58/Employee_Attrition_Analysis.ods).
-- Next: apply end-cell anchors and preserve authored subtitles, marker direction, callouts,
-  plot layout and legend placement. Extend the cache projection to clustered column charts and resolve their saved
-  categories, series names, colors and missing values. Check previews for unsupported types.
+- Next: preserve authored subtitles, marker direction, callouts, plot layout and legend
+  placement, and translate the axis number styles (Calc shows `$3,750` labels on the monthly budget
+  column chart, Scope draws plain values and no data labels). Extend the cache projection to
+  stacked and horizontal bars and sheet-level `table:shapes` anchors. Check previews for
+  unsupported types.
 - Done when: annotation dates, search inclusion and Calc's own note markers match, style
   and view transforms place supported drawings and charts, and omissions do not alter cell text.
-  The two dashboard charts keep their anchors, labels, separate No and Yes series, and the gap at
-  Unknown without recalculating the workbook.
 - Related: app.scope.odg.001, app.scope.xlsx.008, app.scope.viewers.009

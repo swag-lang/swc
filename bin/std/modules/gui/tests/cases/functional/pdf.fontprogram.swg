@@ -199,11 +199,19 @@ private func reportPage(name: string, pageIndex: u64)->ProgramReport
     Swag.require(image.pixelColor(150, 84).g == 255)
     Swag.require(image.pixelColor(8, 192) == Color.fromRgb(0, 0, 255))
 
-    // A missing outline must not clip the image to the supported glyphs of the same object.
-    let partialText = Format.toString("% /F1 28 Tf (A) Tj %", Text, Paint)
-    let partial     = singlePagePdf(Resources, cast([..] const u8, partialText.toString()), objects.toSlice(), "[0 0 104 100]")
+    // A missing outline must not clip the image to the supported glyphs of the same object. A code
+    // no face can spell leaves the clip unresolved, while the substitute for a standard font is
+    // enough to clip to its letters.
+    addObject(ref objects, 10, "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding << /Type /Encoding /Differences [1 /swgnosuchglyph] >> >>")
+    const Missing   = "/Font << /F0 5 0 R /F1 9 0 R /F2 10 0 R >> /XObject << /Im 8 0 R >>"
+    let partialText = Format.toString("% /F2 28 Tf (\\001) Tj %", Text, Paint)
+    let partial     = singlePagePdf(Missing, cast([..] const u8, partialText.toString()), objects.toSlice(), "[0 0 104 100]")
     let fallback    = expect Document.decode(partial.toSlice())
     Swag.require(onlyItem(fallback.pages[0], .Image).clipPath == InvalidClipPath)
+    let standardText = Format.toString("% /F1 28 Tf (A) Tj %", Text, Paint)
+    let standard     = singlePagePdf(Resources, cast([..] const u8, standardText.toString()), objects.toSlice(), "[0 0 104 100]")
+    let substituted  = expect Document.decode(standard.toSlice())
+    Swag.require(onlyItem(substituted.pages[0], .Image).clipPath != InvalidClipPath)
 }
 
 // Saving decoded CID text retains its character mapping, outlines and advances.

@@ -856,6 +856,23 @@ private func appendShadingNumbers(result: *ConcatBuffer, values: [..] const f64)
     }
 }
 
+private func appendLinearShadingFunction(definition: *ConcatBuffer, source: *const LinearShadingFunction)
+{
+    definition.addBytes(" << /FunctionType 2 /N 1 /Domain [")
+    appendShadingNumbers(definition, source.domain)
+    definition.addBytes("] /C0 [")
+    appendShadingNumbers(definition, source.start[until source.channels])
+    definition.addBytes("] /C1 [")
+    appendShadingNumbers(definition, source.last[until source.channels])
+    if source.hasRange
+    {
+        definition.addBytes("] /Range [")
+        appendShadingNumbers(definition, source.range[until source.channels * 2])
+    }
+
+    definition.addBytes("] >>")
+}
+
 private func appendAxialMark(result: *String, page: *const Page, item: *const Item) fail
 {
     if item.hasMask
@@ -2877,19 +2894,29 @@ private impl Writer
                 definition.addBytes(" /AntiAlias true")
             }
 
-            definition.addBytes(" /Function << /FunctionType 2 /N 1 /Domain [")
-            appendShadingNumbers(ref definition, source.domain)
-            definition.addBytes("] /C0 [")
-            appendShadingNumbers(ref definition, source.start[until source.channels])
-            definition.addBytes("] /C1 [")
-            appendShadingNumbers(ref definition, source.last[until source.channels])
-            if source.hasRange
+            definition.addBytes(" /Function")
+            if shading.stitch.pieces.count
             {
-                definition.addBytes("] /Range [")
-                appendShadingNumbers(ref definition, source.range[until source.channels * 2])
+                definition.addBytes(" << /FunctionType 3 /Domain [")
+                appendShadingNumbers(ref definition, shading.stitch.domain)
+                definition.addBytes("] /Functions [")
+                for piece in shading.stitch.pieces
+                {
+                    appendLinearShadingFunction(ref definition, piece)
+                }
+
+                definition.addBytes("] /Bounds [")
+                appendShadingNumbers(ref definition, shading.stitch.bounds.toSlice())
+                definition.addBytes("] /Encode [")
+                appendShadingNumbers(ref definition, shading.stitch.encode.toSlice())
+                definition.addBytes("] >>")
+            }
+            else
+            {
+                appendLinearShadingFunction(ref definition, source)
             }
 
-            definition.addBytes("] >> >>")
+            definition.addBytes(" >>")
             .append(definition.toString())
         }
 

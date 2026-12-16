@@ -128,6 +128,27 @@ def main():
         expected.append(bgra[:, [2, 1, 0, 3]].copy())
     text['Etc2Rgba'] = emit('Etc2RgbaBlocks', blocks, expected, 16)
 
+    # BC6H: reference decoder, four blocks per defined mode and one per reserved mode.
+    import bc6h_reference
+    rng6 = np.random.default_rng(6)
+    for name, signed in (('Bc6hU', False), ('Bc6hS', True)):
+        flat = []
+        for mode in range(32):
+            count = 4 if bc6h_reference.MODES[mode][2] else 1
+            for _ in range(count):
+                b = bytearray(rng6.integers(0, 256, 16, dtype=np.uint8))
+                if mode < 2:
+                    b[0] = (b[0] & ~3) | mode
+                else:
+                    b[0] = (b[0] & ~0x1F) | mode
+                texels = bc6h_reference.decode(bytes(b), signed)
+                flat += list(b)
+                for i in range(16):
+                    px = texels[i] + [0x3C00] if texels else [0, 0, 0, 0]
+                    for h in px:
+                        flat += [h & 255, h >> 8]
+        text[name] = f'const {name}Blocks: [{len(flat)}] u8 = [\n{swag_array(flat)}\n]\n'
+
     for name, content in text.items():
         (out / f'blocks.{name.lower()}.txt').write_text(content)
 

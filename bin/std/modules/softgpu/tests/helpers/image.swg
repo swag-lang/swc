@@ -91,3 +91,36 @@ func requireBlocks(format: Image.Format, blockBytes: u32, cases: [..] const u8)
 
     Swag.require(wrong == 0)
 }
+
+// Decodes known-answer BC6H blocks. `cases` holds, for each case, the 16 bytes of a block followed by
+// the expected 16 RGBA texels, each channel as the 16-bit pattern of a half-float, little-endian.
+func requireHalfBlocks(format: Image.Format, cases: [..] const u8)
+{
+    let stride  = 16 + 128
+    var texture = makeTexture2D(format, 4, 4)
+    var wrong   = 0
+    for index in cases.count / stride
+    {
+        let start = index * stride
+        expect texture.upload(0, 0, cases[start to start + 15])
+        for texel in 16
+        {
+            let value   = texture.fetchFloat(cast(s32, texel & 3), cast(s32, texel >> 2), 0, 0, 0, 0)
+            let offset  = start + 16 + cast(u64, texel) * 8
+            let channel = [value.x, value.y, value.z, value.w]
+            for c in 4
+            {
+                let low  = cast(u32, cases[offset + cast(u64, c) * 2])
+                let high = cast(u32, cases[offset + cast(u64, c) * 2 + 1])
+                let expected = halfToFloat(low | (high << 8))
+                if bitsOf(channel[c]) != bitsOf(expected)
+                {
+                    Console.printf("block % texel % channel % got % expected %\n", index, texel, c, channel[c], expected)
+                    wrong += 1
+                }
+            }
+        }
+    }
+
+    Swag.require(wrong == 0)
+}

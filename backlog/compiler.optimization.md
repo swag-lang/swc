@@ -1124,3 +1124,15 @@ SIMD work is owned by the compiler, platform, or consuming module according to t
 - Done when: a module can build with unfused arithmetic or the reference states exactly what
   Release does.
 - Related: std.softgpu.007
+
+### compiler.optimization.167 — Fix the Release crash of a large function holding a local array of pointers
+
+- Evidence: the SPIR-V interpreter `Machine.exec` in `bin/std/modules/softgpu/src/spirv/machine.swg`
+  held a local `[4] [*] u32` array next to many scalar locals. In Release (`-O1` and `-O2`) it raised
+  a hardware exception during the JIT call or read address 45, with `cnt` and `lead` clobbered at a
+  return; `-O 0` and DevMode passed. Storing the four addresses as `u64` in a `Machine` field and
+  converting them back to pointers removed the failure. A `[4] [*] u32` field on the struct also
+  broke definite initialization of `var result: #returntype`.
+- Next: reduce it to a standalone function with a local pointer array and many live locals, find the
+  pass that spills or clobbers the stack slot with `--print-micro`, and fix it.
+- Done when: the pointer-array form passes in Release and the reduced program is a compiler regression test.

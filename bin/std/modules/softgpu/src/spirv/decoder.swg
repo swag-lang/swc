@@ -212,6 +212,12 @@ const SpacePush   = 3_u32     // Bytes of the push constants.
 const SpaceDesc   = 4_u32     // A descriptor: `index` selects the resource variable, the offset the array element.
 
 // Returns whether a storage class uses the explicit byte layout.
+// Returns whether a storage class is memory of the invocation alone.
+func isLocalStorage(storage: u32)->bool
+{
+    return storage == cast(u32, SpvStorage.Function) or storage == cast(u32, SpvStorage.Private) or storage == cast(u32, SpvStorage.Output)
+}
+
 func isExplicit(storage: u32)->bool
 {
     return storage == cast(u32, SpvStorage.Uniform) or
@@ -259,6 +265,11 @@ impl Decoder
     mtd op(value: Ins)
     {
         .mod.code.add(cast(u32, value))
+        if value == Ins.StoreW or value == Ins.StoreB or value == Ins.StoreX or value == Ins.CopyMem or value == Ins.Atomic64
+            or (value >= Ins.AtomicAdd and value <= Ins.AtomicDec)
+        {
+            .mod.sideEffects = true
+        }
     }
 
     // Returns the decoration `kind` of `id`, or `fallback`.
@@ -1497,10 +1508,16 @@ impl Decoder
         }
         else
         {
+            // A store to memory that only this invocation sees is not a side effect for the others.
+            let effects = .mod.sideEffects
             .op(.StoreW)
             .emit(ptr.slot)
             .emit(src)
             .emit(words)
+            if isLocalStorage(ptrType.storage)
+            {
+                .mod.sideEffects = effects
+            }
         }
     }
 
@@ -2375,6 +2392,7 @@ impl Decoder
             let dstPtr = .ids[.word(at, 1)]
             let srcPtr = .ids[.word(at, 2)]
             let pointee = .typeOf(dstPtr.type).elem
+            let effects = .mod.sideEffects
             .op(.CopyMem)
             .emit(dstPtr.slot)
             .emit(srcPtr.slot)
@@ -2383,6 +2401,10 @@ impl Decoder
             .emit(srcPtr.mStride | (srcPtr.mRow ? 0x8000_0000 : 0))
             .emit(isExplicit(.typeOf(dstPtr.type).storage) ? 1 : 0)
             .emit(isExplicit(.typeOf(srcPtr.type).storage) ? 1 : 0)
+            if isLocalStorage(.typeOf(dstPtr.type).storage)
+            {
+                .mod.sideEffects = effects
+            }
         case SpvOp.AccessChain, SpvOp.InBoundsAccessChain:
             try .emitChain(at, len)
         case SpvOp.CopyObject:
@@ -2707,6 +2729,11 @@ impl Decoder
              SpvOp.ImageSampleProjDrefImplicitLod, SpvOp.ImageSampleProjDrefExplicitLod, SpvOp.ImageFetch,
              SpvOp.ImageGather, SpvOp.ImageDrefGather, SpvOp.ImageRead, SpvOp.ImageWrite, SpvOp.ImageQuerySizeLod,
              SpvOp.ImageQuerySize, SpvOp.ImageQueryLod, SpvOp.ImageQueryLevels, SpvOp.ImageQuerySamples:
+            if opcode == SpvOp.ImageWrite
+            {
+                .mod.sideEffects = true
+            }
+
             try .emitImage(at, len, opcode)
         case SpvOp.FunctionCall:
             let callee = .ids[.word(at, 3)].index

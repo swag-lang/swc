@@ -765,13 +765,28 @@ void Parser::enhanceReportError(Diagnostic& diag, DiagnosticId id, TokenRef tknR
         tryEnhanceUnexpectedToken(diag, tknRef);
     else if (id == DiagnosticId::parser_err_cstyle_logical_op)
     {
-        if (ast_->srcView().token(tknRef).id == TokenId::SymAmpersandAmpersand)
+        std::string_view op;
+        const TokenId    tokId = ast_->srcView().token(tknRef).id;
+        if (tokId == TokenId::SymAmpersandAmpersand)
+        {
             diag.addArgument(Diagnostic::ARG_VALUE, "and");
-        else if (ast_->srcView().token(tknRef).id == TokenId::SymPipePipe)
+            op = "&&";
+        }
+        else if (tokId == TokenId::SymPipePipe)
+        {
             diag.addArgument(Diagnostic::ARG_VALUE, "or");
-        else if (ast_->srcView().token(tknRef).id == TokenId::SymBang)
+            op = "||";
+        }
+        else if (tokId == TokenId::SymBang)
+        {
             diag.addArgument(Diagnostic::ARG_VALUE, "not");
+            op = "!";
+        }
+        if (!op.empty())
+            diag.addReplaceEdit(op, tokId == TokenId::SymBang ? "not " : tokId == TokenId::SymPipePipe ? "or" : "and");
     }
+    else if (id == DiagnosticId::parser_err_interface_method_must_use_mtd)
+        diag.addReplaceEdit("func", "mtd");
 }
 
 void Parser::finishReportError(Diagnostic& diag, TokenRef tknRef)

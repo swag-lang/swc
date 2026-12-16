@@ -130,11 +130,13 @@ This file owns lexer, parser, semantic analysis, type resolution, and diagnostic
 
 - Evidence: a diagnostic now carries `DiagnosticEdit` (view, physical byte range, replacement) and
   prints it as an `edit` record with a digest of the source it was measured on. A uniquely
-  resolved misspelled name (an unknown name, an unknown member) offers one; a tie between names
+  resolved misspelled name (an unknown name, an unknown member) and the exact parser
+  corrections (`&&`/`||`/`!` for `and`/`or`/`not`, `func` for `mtd` in an interface) offer one; a tie between names
   and generated, expanded or imported source offer none. [Clang attaches bounded edits through
   `FixItHint`](https://github.com/llvm/llvm-project/blob/main/clang/include/clang/Basic/Diagnostic.h#L78).
-- Next: offer edits for the unambiguous parser corrections (`func` for `mtd` in an interface,
-  a missing closing token), then add a command that previews or applies the `edit` records of a
+- Next: offer edits for the remaining parser corrections that need removal or insertion (a stray
+  `var` in a struct, a repeated modifier, a missing closing token; `addReplaceEdit` accepts only
+  a non-empty replacement of an exact span today), then add a command that previews or applies the `edit` records of a
   run after checking each digest against the file on disk.
 - Done when: selecting a suggestion repairs the diagnosed source span on the matching version,
   and a stale file is refused.

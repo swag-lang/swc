@@ -1114,6 +1114,43 @@ SWC_FILESYSTEM_TEST_BEGIN(Compiler_DiagnosticOffersReplacementOnlyForUniqueOnDis
 }
 SWC_TEST_END()
 
+SWC_FILESYSTEM_TEST_BEGIN(Compiler_ParserOffersExactTokenReplacements)
+{
+    const RecoveryTestDirectory directory;
+    struct Case
+    {
+        std::string_view name;
+        std::string_view source;
+        std::string_view token;
+        std::string_view replacement;
+    };
+
+    const Case cases[] = {
+        {"andand.swg", "#global private\nfunc f(a: bool, b: bool)->bool => a && b\n", "&&", "and"},
+        {"oror.swg", "#global private\nfunc f(a: bool, b: bool)->bool => a || b\n", "||", "or"},
+        {"mtd.swg", "#global private\ninterface I { func foo(self) }\n", "func", "mtd"},
+    };
+
+    for (const Case& test : cases)
+    {
+        const fs::path sourcePath = directory.path() / std::string(test.name);
+        SWC_RESULT(CompilerTestFile::writeText(sourcePath, std::string(test.source)));
+        const std::vector<Utf8>     args = {"sema", "--num-cores", std::to_string(Unittest::compilerWorkerCount(ctx)), "--file", Utf8(sourcePath)};
+        std::string                 output;
+        uint32_t                    exitCode = 0;
+        const Os::ProcessRunOptions options{.capturedOutput = &output, .forwardOutput = false};
+        const auto                  result = Os::runProcess(exitCode, Os::getExeFullName(), args, directory.path(), &options);
+        const size_t                begin    = test.source.find(test.token);
+        const Utf8                  expected = std::format(": edit: replace bytes {}-{} of source ", begin, begin + test.token.size());
+        if (result != Os::ProcessRunResult::Ok || !output.contains(expected) || !output.contains(std::format("with '{}'", test.replacement)))
+        {
+            std::println(stderr, "[parser edit {}] result={}, exit={}\n{}", test.name, static_cast<uint32_t>(result), exitCode, output);
+            return Result::Error;
+        }
+    }
+}
+SWC_TEST_END()
+
 SWC_END_NAMESPACE();
 
 #endif

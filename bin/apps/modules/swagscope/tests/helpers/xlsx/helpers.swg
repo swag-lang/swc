@@ -43,3 +43,15 @@ func formattedWorkbookVariant(part: string, before, after: string, replacePart =
     discard expect File.writeAllBytes(path, buildZipEntries(entries.toSlice()).toSlice())
     return path
 }
+
+// Fires the timer of a workbook search until it completes.
+func completeWorksheetFind(host: *Testing.HeadlessHost, window: *ViewerWindow)
+{
+    for 64 where window.searchTimer
+    {
+        host.fireTimer(window.searchTimer)
+    }
+
+    Swag.require(window.searchTimer == null)
+}
+

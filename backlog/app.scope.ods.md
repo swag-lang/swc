@@ -59,8 +59,9 @@ Reading and inspecting OpenDocument spreadsheets.
   per chart, saved labels and empty category slots. Scope uses the start cell and saved extent.
   Calc’s two frames are about 30 px taller at 96 dpi and include subtitles, manually placed
   legends and callouts. Scope keeps each cell annotation's author and paragraphs as a worksheet note beside the cell
-  address, outside its displayed value, and still skips other drawing objects and the SVM preview
-  parts.
+  address, outside its displayed value. A click on the note marker opens it and search matches the
+  note text, but the saved annotation date is not read. Other drawing objects and the SVM preview
+  parts are still skipped.
   Clustered `chart:bar` objects now project their saved categories, series names, fill colors,
   per-point fills, gap and overlap, and a frame with `table:end-cell-address` follows its end cell
   and offsets as Calc does. The Employee Attrition Analysis dashboard keeps both column charts
@@ -74,6 +75,6 @@ Reading and inspecting OpenDocument spreadsheets.
   column chart, Scope draws plain values and no data labels). Extend the cache projection to
   stacked and horizontal bars and sheet-level `table:shapes` anchors. Check previews for
   unsupported types.
-- Done when: annotation dates, search inclusion and Calc's own note markers match, style
+- Done when: annotation dates and Calc's own note markers match, style
   and view transforms place supported drawings and charts, and omissions do not alter cell text.
 - Related: app.scope.odg.001, app.scope.xlsx.008, app.scope.viewers.009

@@ -34,6 +34,7 @@ struct Grid
     validationPressed:    bool
     pressedShapeLink:     u64                     = Swag.U64.Max
     pressedCellLink:      Address                 = UnsetWorksheetAddress
+    pressedNote:          Address                 = UnsetWorksheetAddress
     validationSheets:     [..] const Sheet        = []
     validationPopup:      maybe *PopupListCtrl
     hovered:              Address     // Cell under the pointer while `hovering`, which the tooltip shows.
@@ -1574,6 +1575,16 @@ impl IWnd for Grid
                 return
             }
 
+            // The marker opens the note on release, as the hyperlink does for a control-click.
+            if hit.found and .noteMarkerAt(local, hit.address)
+            {
+                .selectAddress(hit.address, reveal: false)
+                .pressedNote = hit.address
+                .setFocus()
+                .captureMouse()
+                return
+            }
+
             if hit.found and evt.modifiers.has(.Control) and .sheet!.hyperlinkAt(hit.address)
             {
                 .pressedCellLink = hit.address
@@ -1615,6 +1626,19 @@ impl IWnd for Grid
             {
                 let target = .sheet!.pictures[pressed].shape.link.toString()
                 .sigDocumentLink.call(me, target, false)
+            }
+
+        case .Released where evt.button == .Left and .pressedNote != UnsetWorksheetAddress:
+            let pressed = .pressedNote
+            .pressedNote = UnsetWorksheetAddress
+            if .mouseCapture() == me
+            {
+                .releaseMouse()
+            }
+
+            if hit.found and hit.address == pressed and .noteMarkerAt(local, pressed)
+            {
+                .showSelectedNote()
             }
 
         case .Released where evt.button == .Left and .pressedCellLink != UnsetWorksheetAddress:

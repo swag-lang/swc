@@ -172,3 +172,40 @@ using Core, Gui, Gui.Testing, Viewers
     Swag.require(chart.valueLabel(3750).toString() == "$3,750")
     Swag.require(chart.series[0].labelPlace == 'o'_u8)
 }
+
+// Calc keeps a margin of 5 percent of the data span beyond an automatic axis end, which Excel's own workbooks do not get here.
+#test
+{
+    let bounds = Xlsx.chartAutoBounds(0, 3350, 500, true)
+    Swag.require(bounds.low == 0 and bounds.high == 4000)
+    Swag.require(Xlsx.chartAutoBounds(0, 3350, 500, false).high == 3500)
+    let mixed = Xlsx.chartAutoBounds(-50, 2100, 500, true)
+    Swag.require(mixed.low == -500 and mixed.high == 2500)
+    Swag.require(Xlsx.chartAutoBounds(0, 2000, 500, true).high == 2500)
+
+    let workbook = expect Ods.load(scopeTestFixturePath("ods/chart-combos.ods"))
+    let xlsx     = expect Xlsx.Workbook.load(scopeTestFixturePath("xlsx/chart-combos.xlsx"))
+    Swag.require(workbook.sheets[0].pictures[1].chart.calcScale and not xlsx.sheets[0].pictures[1].chart.calcScale)
+}
+
+// Calc's subtitle, hand-placed legend, cubic-spline interpolation and data-label number style are read with the chart.
+#test
+{
+    let workbook = expect Ods.load(scopeTestFixturePath("ods/chart-styles.ods"))
+    let pictures = ref workbook.sheets[0].pictures
+    Swag.require(pictures.count == 2)
+
+    let smooth = ref pictures[0].chart
+    Swag.require(smooth.line and smooth.title == "Smooth sales" and smooth.subtitle == "Fictional monthly figures")
+    Swag.require(smooth.series.count == 2 and smooth.series[0].smooth and smooth.series[1].smooth)
+
+    // The legend box is the one Calc saved (8.68 cm, 0.9 cm, 2.8 x 1.5 cm at 96 dpi) and reserves no room beside the plot.
+    Swag.require(smooth.legend and smooth.legendPosition == 'm' and smooth.legendIsManual() and not smooth.legendOnRight())
+    Swag.require(Math.abs(smooth.legendBox.x - 328.06) < 0.1 and Math.abs(smooth.legendBox.y - 34.02) < 0.1)
+    Swag.require(Math.abs(smooth.legendBox.width - 105.83) < 0.1 and Math.abs(smooth.legendBox.height - 56.69) < 0.1)
+
+    // The label format is the labels' own style, not the source's: Calc shows $1,200.
+    let bars = ref pictures[1].chart
+    Swag.require(bars.columns and bars.series.count == 1 and bars.series[0].labels and not bars.series[0].smooth)
+    Swag.require(bars.series[0].labelFormat.code.contains("#,##0") and not bars.series[0].labelFormat.code.contains("[$"))
+}

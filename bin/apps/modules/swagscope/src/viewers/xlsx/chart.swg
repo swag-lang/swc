@@ -205,6 +205,8 @@ struct WorksheetChart
     levels:            u32
     legend:            bool
     legendPosition:    u8  = 'r'
+    legendBox:         Math.Rectangle // The box of a legend placed by hand (position `m`), in unzoomed pixels from the chart's corner.
+    subtitle:          String
     gridLines:         bool
     columns:           bool
     horizontal:        bool
@@ -227,6 +229,7 @@ struct WorksheetChart
     secondaryAxis:     bool
     secondaryHidden:   bool
     stack:             ChartStack
+    calcScale:         bool       // Calc leaves an automatic axis a margin of 5 percent of the data span beyond the data.
     secondaryStack:    ChartStack // Stacking of a column group on the secondary axes, which clusters on its own.
     omittedKinds:      u32        // The ChartKind bits of the groups with series this chart cannot draw.
     pivot:             bool
@@ -1504,6 +1507,20 @@ impl WorksheetChart
     mtd const paint(painter: *Painter, outer: Math.Rectangle, labelFont, titleFont: *Font)
     {
         .paintBody(painter, outer, labelFont, titleFont)
+        if .legendIsManual() and outer.width >= 120 and outer.height >= 90
+        {
+            .paintManualLegend(painter, outer, labelFont)
+        }
+
+        if not .subtitle.isEmpty() and .pie == .None and not .horizontal and outer.width >= 120 and outer.height >= 90
+        {
+            // The subtitle sits under the title the cartesian painter centers a little below the top.
+            let z = .zoom
+            painter.pushClippingRect(outer)
+            painter.drawStringCenter(outer.horzCenter(), outer.y + Math.min(outer.height * 0.13, 36 * z) + (titleFont.height + labelFont.height) * 0.5 + 2 * z, .subtitle, labelFont, Color.fromArgb(0xFF595959))
+            painter.popClippingRect()
+        }
+
         if .omittedKinds and outer.width >= 120 and outer.height >= 90
         {
             .paintOmission(painter, outer, labelFont)
@@ -1640,19 +1657,25 @@ impl WorksheetChart
             return
         }
 
+        // Calc keeps a margin between the data and an automatic axis end: the 3,350 total of a stacked
+        // chart ends its axis at 4,000, where an exact major unit adds one more.
+        let margin = .calcScale and .stack != .Percent
+
         // Calc and Excel label a percent-stacked axis every 10 percent.
         let step = .stack == .Percent and span <= 1 ? 0.1 : chartTickStep(span)
-        let low  = Math.floor(minimum / step) * step
-        let high = Math.max(low + step, Math.ceil(maximum / step) * step)
+        let primary = chartAutoBounds(minimum, maximum, step, margin)
+        let low     = primary.low
+        let high    = primary.high
         if not Math.isFinite(high - low)
         {
             return
         }
 
         // Series on the secondary value axis share the categories and keep a scale of their own.
-        let secondaryStep = .secondaryStack == .Percent and secondaryMaximum - secondaryMinimum <= 1 ? 0.1 : chartTickStep(secondaryMaximum - secondaryMinimum)
-        let secondaryLow  = Math.floor(secondaryMinimum / secondaryStep) * secondaryStep
-        let secondaryHigh = Math.max(secondaryLow + secondaryStep, Math.ceil(secondaryMaximum / secondaryStep) * secondaryStep)
+        let secondaryStep   = .secondaryStack == .Percent and secondaryMaximum - secondaryMinimum <= 1 ? 0.1 : chartTickStep(secondaryMaximum - secondaryMinimum)
+        let secondaryBounds = chartAutoBounds(secondaryMinimum, secondaryMaximum, secondaryStep, .calcScale and .secondaryStack != .Percent)
+        let secondaryLow    = secondaryBounds.low
+        let secondaryHigh   = secondaryBounds.high
         if .horizontal
         {
             .paintHorizontalBars(painter, bounds, labelFont, titleFont, count, low, high, step, legendWidth, ref stack, titleShift)
@@ -2133,6 +2156,30 @@ impl WorksheetChart
             }
         }
     }
+}
+
+// The ends of an automatic value axis: the major units around the data, plus, when `margin`
+// is set, room for 5 percent of the data span beyond an end the data does not already clear.
+func chartAutoBounds(minimum, maximum, step: f64, margin: bool)->{low: f64, high: f64}
+{
+    var result: #returntype
+    result.low  = Math.floor(minimum / step) * step
+    result.high = Math.max(result.low + step, Math.ceil(maximum / step) * step)
+    if margin
+    {
+        let room = 0.05 * (maximum - minimum)
+        if maximum > 0
+        {
+            result.high = Math.max(result.high, Math.ceil((maximum + room) / step) * step)
+        }
+
+        if minimum < 0
+        {
+            result.low = Math.min(result.low, Math.floor((minimum - room) / step) * step)
+        }
+    }
+
+    return result
 }
 
 func chartTickStep(span: f64)->f64

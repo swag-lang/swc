@@ -673,6 +673,26 @@ comparison: it draws the rules as Scope does, including the between rule, underl
 
 - SHA-256: `c547f9db3b0e9532581ca2f505007d0abdb8473707522a657cde5583a8cf3cb4`
 
+`ods/chart-styles.ods` is an original one-sheet spreadsheet, `Styles`, of fictional monthly figures
+(A1:C7: Month, Sales and Costs for January to June) with two embedded charts at E2 and E18, each
+14 x 7.5 cm. An openpyxl 3.1.5 script writes an `xlsx` source (a `LineChart` of Sales with circle
+markers and Costs, both `c:smooth`, titled `Smooth sales`, with a manual legend layout; and a
+`BarChart` of Sales titled `Labelled sales` whose data labels show only the value in the number
+format `$#,##0` with `sourceLinked="0"`), and LibreOffice 24.2.7.2 converts it
+(`soffice --headless --convert-to ods`). A Python 3 script then edits `Object 1/content.xml`: it
+adds an automatic style `ch2s` (10 pt, `#595959`) and, after `chart:title`, the element
+`<chart:subtitle svg:x="4.7cm" svg:y="1.15cm" chart:style-name="ch2s"><text:p>Fictional monthly
+figures</text:p></chart:subtitle>` (the converter writes no subtitle), and re-zips every member in
+the original order with a 2026-12-16 00:00:00 timestamp, mode 0644, Deflate (`mimetype` stored).
+It is covered by this repository's licence. Calc reads the converted package and draws the
+subtitle under the title, the legend inside the chart at the saved box (`style:legend-expansion`
+custom, 8.68 cm, 0.9 cm, 2.8 x 1.5 cm) with its entries spread over the box, the line series as
+cubic splines (`chart:interpolation="cubic-spline"` on the plot-area style), and `$1,200` data
+labels from the series style's own currency number style (`chart:link-data-style-to-source`
+false).
+
+- SHA-256: `296e48ead4859ff203bbd1bc9f91f6ad456a0e1ade3effb6f2d89604279aee25`
+
 `ods/chart-combos.ods` is the LibreOffice 24.2.7.2 conversion of local `xlsx/chart-combos.xlsx`
 (`soffice --headless --convert-to ods chart-combos.xlsx`), unmodified. It is covered by this
 repository's licence. Its three embedded `chart:bar` objects store the same groups as Calc's own

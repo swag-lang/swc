@@ -1,0 +1,56 @@
+#global namespace SoftGpuTests
+
+using Swag, Core
+
+// A workgroup reduction: shared memory, barriers and atomics run in a deterministic order.
+#test
+{
+    var input: Array!{u32}
+    for i in 256
+    {
+        input.add(cast(u32, i * 7 + 3))
+    }
+
+    var module = loadModule("reduce.spv")
+    let entry  = unwrap module.entry("main")
+    Swag.require(entry.localSize[0] == 64)
+    var binds = TestBindings{}
+    discard binds.addBuffer(0, 0, 0, input.toSlice())
+    let out = binds.addZeroBuffer(0, 1, 0, 528)
+    let itf: SoftGpu.Spirv.IBindings = ref binds
+    module.runCompute(entry, itf, [4, 1, 1])
+
+    var total  = 0_u32
+    var maxSum = 0_u32
+    var minSum = Swag.U32.Max
+    var xorAll = 0_u32
+    for g in 4
+    {
+        var sum = 0_u32
+        for l in 64
+        {
+            sum += input[g * 64 + l]
+        }
+
+        Swag.require(binds.word(out, cast(u32, g)) == sum)
+        total  += sum
+        maxSum = Math.max(maxSum, sum)
+        minSum = Math.min(minSum, sum | 1)
+        xorAll ^= sum
+    }
+
+    Swag.require(binds.word(out, 4) == total)
+    Swag.require(binds.word(out, 5) == maxSum)
+    Swag.require(binds.word(out, 6) == 0)     // The buffer starts at zero, so the minimum stays zero.
+    Swag.require(binds.word(out, 7) == 0xF)
+    Swag.require(binds.word(out, 8) == xorAll)
+    Swag.require(binds.word(out, 9) == 3)
+    Swag.require(binds.word(out, 10) == 100)
+    Swag.require(binds.word(out, 11) == 0)
+    Swag.require(binds.word(out, 12) == 256)
+    for i in 256
+    {
+        Swag.require(binds.word(out, cast(u32, 16 + i)) == cast(u32, i % 64))
+        Swag.require(binds.word(out, cast(u32, 272 + i)) == cast(u32, i))
+    }
+}

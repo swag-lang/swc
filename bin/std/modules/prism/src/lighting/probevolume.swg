@@ -218,7 +218,9 @@ internal impl ProbeVolume
         if .focus.width > 0 and .geometry == scene.revision and .placements == scene.instanceRevision and
            Memory.compare(ref .projection, ref projection, #sizeof(Matrix4x4)) == 0
         {
-            .adapt(.focus, not scene.lightWeights.isEmpty(), bounds)
+            // A copy: `adapt` stores its focus into `.focus`, which a borrow of it would alias.
+            let focus = .focus
+            .adapt(focus, not scene.lightWeights.isEmpty(), bounds)
             return
         }
 

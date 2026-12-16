@@ -1,0 +1,99 @@
+# graph/effect.gi
+graph: 7 resources, 8 passes (8 live, 0 dropped)
+  transient: 1 resources, 1 placed, 49152 bytes alone, peak 49152, taken 49152
+resources
+  scene color target 64x64 Rgba16Float s1 sampled, transient
+  display target 64x64 Rgba8 s1, imported
+  probe irradiance texture 1280x864 Rgba16Float levels 1 storage, imported
+  probe distances texture 2304x864 Rg16Float levels 1 storage, imported
+  probe data buffer 557056 bytes Storage | CopySource, imported
+  probe rays buffer 4194304 bytes Storage, imported
+  probe schedule buffer 24672 bytes Storage | Indirect | CopySource, imported
+passes
+  pass 0 "probe schedule" Compute, queue Graphics
+    uses probe data:StorageWrite, probe schedule:StorageWrite
+    dispatches 1 (groups 1), indirect dispatches 0
+    push constants 1, bytes 20, sizes 20
+    P1: 1 dispatches
+    barriers 2
+      probe data AnyRead->ShaderWrite stages All->Compute
+      probe schedule AnyRead->ShaderWrite stages All->Compute
+  pass 1 "probe trace" Compute, queue Graphics
+    uses probe irradiance:Sampled, probe distances:Sampled, probe data:StorageWrite, probe schedule:StorageRead, probe schedule:IndirectArgument, probe rays:StorageWrite
+    dispatches 0 (groups 0), indirect dispatches 2
+    push constants 2, bytes 160, sizes 80
+    P2: 2 dispatches
+    barriers 3
+      probe data ShaderWrite->ShaderWrite stages Compute->Compute
+      probe schedule ShaderWrite->AnyRead stages Compute->All
+      probe rays AnyRead->ShaderWrite stages All->Compute
+  pass 2 "probe relocation" Compute, queue Graphics
+    uses probe rays:StorageRead, probe schedule:StorageRead, probe schedule:IndirectArgument, probe data:StorageWrite
+    dispatches 0 (groups 0), indirect dispatches 1
+    push constants 1, bytes 20, sizes 20
+    P3: 1 dispatches
+    barriers 2
+      probe rays ShaderWrite->ShaderRead stages Compute->Compute
+      probe data ShaderWrite->ShaderWrite stages Compute->Compute
+  pass 3 "probe irradiance" Compute, queue Graphics
+    uses probe rays:StorageRead, probe schedule:StorageRead, probe schedule:IndirectArgument, probe data:StorageWrite, probe irradiance:StorageWrite
+    dispatches 0 (groups 0), indirect dispatches 1
+    push constants 1, bytes 20, sizes 20
+    P4: 1 dispatches
+    barriers 2
+      probe data ShaderWrite->ShaderWrite stages Compute->Compute
+      probe irradiance ShaderRead->ShaderWrite stages All->Compute
+  pass 4 "probe distances" Compute, queue Graphics
+    uses probe rays:StorageRead, probe data:StorageRead, probe schedule:StorageRead, probe schedule:IndirectArgument, probe distances:StorageWrite
+    dispatches 0 (groups 0), indirect dispatches 1
+    push constants 1, bytes 20, sizes 20
+    P5: 1 dispatches
+    barriers 3
+      probe data ShaderWrite->ShaderRead stages Compute->Compute
+      probe distances ShaderRead->ShaderWrite stages All->Compute
+      probe rays ShaderRead->AnyRead stages Compute->All
+  pass 5 "depth prepass" Graphics, queue Graphics, split 10
+    uses scene color:ColorTarget
+    pass into scene color, clear 0.0000,0.0000,0.0000,0.0000, depth 1.0000
+    draws 2 (indexed 2), instances 10, triangles 110
+    push constants 2, bytes 96, sizes 48
+    P6: 2 draws, 110 triangles
+    barriers 2
+      scene color ShaderRead->ColorTarget stages Vertex | Fragment->All discard
+      scene color depth DepthWrite->DepthWrite discard
+  pass 6 "forward" Graphics, queue Graphics, split 10
+    uses scene color:Sampled, probe irradiance:Sampled, probe distances:Sampled, probe data:StorageRead, scene color:ColorTarget
+    pass into scene color, keep color, keep depth
+    draws 2 (indexed 2), instances 10, triangles 110
+    push constants 2, bytes 96, sizes 48
+    P7: 1 draws, 2 triangles
+    P8: 1 draws, 108 triangles
+    barriers 6
+      scene color ColorTarget->ColorTarget
+      scene color depth DepthWrite->DepthWrite
+      probe irradiance ShaderWrite->ShaderRead stages Compute->Vertex | Fragment
+      probe distances ShaderWrite->ShaderRead stages Compute->Vertex | Fragment
+      probe data ShaderRead->ShaderRead stages Compute->Vertex | Fragment
+      probe data ShaderRead->AnyRead stages Vertex | Fragment | Compute->All
+  pass 7 "output" Graphics, queue Graphics
+    uses scene color:Sampled, display:ColorTarget
+    pass into display, clear 0.0000,0.0000,0.0000,1.0000, depth 1.0000
+    draws 1 (indexed 0), instances 1, triangles 1
+    push constants 1, bytes 92, sizes 92
+    P9: 1 draws, 1 triangles
+    barriers 3
+      scene color ColorTarget->ShaderRead stages All->Vertex | Fragment
+      display ColorTarget->ColorTarget
+      display depth DepthWrite->DepthWrite
+pipelines
+  P1: compute
+  P2: compute
+  P3: compute
+  P4: compute
+  P5: compute
+  P6: graphics, cull Back, front CounterClockwise, depth test Less+write, blend Opaque, bias 0.0000/0.0000, color off, a2c off, target Rgba8x1+depth
+  P7: graphics, cull Back, front CounterClockwise, depth test Equal, blend Opaque, bias 0.0000/0.0000, color write, a2c off, target Rgba8x1+depth
+  P8: graphics, cull Back, front CounterClockwise, depth test Equal, blend Opaque, bias 0.0000/0.0000, color write, a2c off, target Rgba8x1+depth
+  P9: graphics, cull None, front CounterClockwise, depth off, blend Opaque, bias 0.0000/0.0000, color write, a2c off, target Rgba8x1+depth
+totals: 8 live passes, 5 draws, 221 triangles, 6 dispatches
+  queries: 16 timestamps, 8 resets (a pass has two timestamps and one reset unless listed)

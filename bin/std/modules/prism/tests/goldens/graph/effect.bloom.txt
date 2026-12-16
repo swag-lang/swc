@@ -1,0 +1,73 @@
+# graph/effect.bloom
+graph: 4 resources, 5 passes (5 live, 0 dropped)
+  transient: 3 resources, 3 placed, 79360 bytes alone, peak 79360, taken 79360
+resources
+  scene color target 64x64 Rgba16Float s1 sampled, transient
+  display target 64x64 Rgba8 s1, imported
+  post source texture 32x32 Rgba16Float renderable, transient
+  bloom chain buffer 21840 bytes Storage | CopySource, transient
+passes
+  pass 0 "depth prepass" Graphics, queue Graphics, split 10
+    uses scene color:ColorTarget
+    pass into scene color, clear 0.0000,0.0000,0.0000,0.0000, depth 1.0000
+    draws 2 (indexed 2), instances 10, triangles 110
+    push constants 2, bytes 96, sizes 48
+    P1: 2 draws, 110 triangles
+    barriers 2
+      scene color ShaderRead->ColorTarget stages Vertex | Fragment->All discard
+      scene color depth DepthWrite->DepthWrite discard
+  pass 1 "forward" Graphics, queue Graphics, split 10
+    uses scene color:Sampled, scene color:ColorTarget
+    pass into scene color, keep color, keep depth
+    draws 2 (indexed 2), instances 10, triangles 110
+    push constants 2, bytes 96, sizes 48
+    P2: 1 draws, 108 triangles
+    P3: 1 draws, 2 triangles
+    barriers 2
+      scene color ColorTarget->ColorTarget
+      scene color depth DepthWrite->DepthWrite
+  pass 2 "post source" Graphics, queue Graphics
+    uses scene color:Sampled, post source:ColorTarget
+    texture pass into post source, images 1, level 0, clear 0.0000,0.0000,0.0000,0.0000
+    draws 1 (indexed 0), instances 1, triangles 1
+    push constants 1, bytes 8, sizes 8
+    P4: 1 draws, 1 triangles
+    barriers 2
+      scene color ColorTarget->ShaderRead stages All->Vertex | Fragment
+      post source ShaderRead->ColorTarget stages Compute->All discard
+  pass 3 "bloom" Compute, queue Graphics
+    uses post source:Sampled, bloom chain:StorageWrite
+    dispatches 10 (groups 31), indirect dispatches 0
+    push constants 10, bytes 480, sizes 48
+    P5: 10 dispatches
+    barriers 11
+      post source ColorTarget->ShaderRead stages All->Compute
+      bloom chain ShaderRead->ShaderWrite stages Vertex | Fragment->Compute discard
+      bloom chain ShaderWrite->ShaderWrite stages Compute->Compute
+      bloom chain ShaderWrite->ShaderWrite stages Compute->Compute
+      bloom chain ShaderWrite->ShaderWrite stages Compute->Compute
+      bloom chain ShaderWrite->ShaderWrite stages Compute->Compute
+      bloom chain ShaderWrite->ShaderWrite stages Compute->Compute
+      bloom chain ShaderWrite->ShaderWrite stages Compute->Compute
+      bloom chain ShaderWrite->ShaderWrite stages Compute->Compute
+      bloom chain ShaderWrite->ShaderWrite stages Compute->Compute
+      bloom chain ShaderWrite->ShaderWrite stages Compute->Compute
+  pass 4 "output" Graphics, queue Graphics
+    uses scene color:Sampled, bloom chain:StorageRead, display:ColorTarget
+    pass into display, clear 0.0000,0.0000,0.0000,1.0000, depth 1.0000
+    draws 1 (indexed 0), instances 1, triangles 1
+    push constants 1, bytes 92, sizes 92
+    P6: 1 draws, 1 triangles
+    barriers 3
+      bloom chain ShaderWrite->ShaderRead stages Compute->Vertex | Fragment
+      display ColorTarget->ColorTarget
+      display depth DepthWrite->DepthWrite
+pipelines
+  P1: graphics, cull Back, front CounterClockwise, depth test Less+write, blend Opaque, bias 0.0000/0.0000, color off, a2c off, target Rgba8x1+depth
+  P2: graphics, cull Back, front CounterClockwise, depth test Equal, blend Opaque, bias 0.0000/0.0000, color write, a2c off, target Rgba8x1+depth
+  P3: graphics, cull Back, front CounterClockwise, depth test Equal, blend Opaque, bias 0.0000/0.0000, color write, a2c off, target Rgba8x1+depth
+  P4: graphics, cull None, front CounterClockwise, depth off, blend Opaque, bias 0.0000/0.0000, color write, a2c off, target Rgba16Floatx1+depth s1
+  P5: compute
+  P6: graphics, cull None, front CounterClockwise, depth off, blend Opaque, bias 0.0000/0.0000, color write, a2c off, target Rgba8x1+depth
+totals: 5 live passes, 6 draws, 222 triangles, 10 dispatches
+  queries: 10 timestamps, 5 resets (a pass has two timestamps and one reset unless listed)

@@ -1,0 +1,64 @@
+# graph/forward.cube
+graph: 2 resources, 3 passes (3 live, 0 dropped)
+  transient: 1 resources, 1 placed, 49152 bytes alone, peak 49152, taken 49152
+resources
+  scene color target 64x64 Rgba16Float s1 sampled, transient
+  display target 64x64 Rgba8 s1, imported
+passes
+  pass 0 "depth prepass" Graphics, queue Graphics, split 1
+    uses scene color:ColorTarget
+    pass into scene color, clear 0.0000,0.0000,0.0000,0.0000, depth 1.0000
+    draws 1 (indexed 1), instances 1, triangles 12
+    push constants 1, bytes 48, sizes 48
+    P1: 1 draws, 12 triangles
+    barriers 2
+      scene color ShaderRead->ColorTarget stages Vertex | Fragment->All discard
+      scene color depth DepthWrite->DepthWrite discard
+  pass 1 "forward" Graphics, queue Graphics, split 1
+    uses scene color:Sampled, scene color:ColorTarget
+    pass into scene color, keep color, keep depth
+    draws 1 (indexed 1), instances 1, triangles 12
+    push constants 1, bytes 48, sizes 48
+    P2: 1 draws, 12 triangles
+    barriers 2
+      scene color ColorTarget->ColorTarget
+      scene color depth DepthWrite->DepthWrite
+  pass 2 "output" Graphics, queue Graphics
+    uses scene color:Sampled, display:ColorTarget
+    pass into display, clear 0.0000,0.0000,0.0000,1.0000, depth 1.0000
+    draws 1 (indexed 0), instances 1, triangles 1
+    push constants 1, bytes 92, sizes 92
+    P3: 1 draws, 1 triangles
+    barriers 3
+      scene color ColorTarget->ShaderRead stages All->Vertex | Fragment
+      display ColorTarget->ColorTarget
+      display depth DepthWrite->DepthWrite
+pipelines
+  P1: graphics, cull None, front CounterClockwise, depth test Less+write, blend Opaque, bias 0.0000/0.0000, color off, a2c off, target Rgba8x1+depth
+  P2: graphics, cull None, front CounterClockwise, depth test Equal, blend Opaque, bias 0.0000/0.0000, color write, a2c off, target Rgba8x1+depth
+  P3: graphics, cull None, front CounterClockwise, depth off, blend Opaque, bias 0.0000/0.0000, color write, a2c off, target Rgba8x1+depth
+totals: 3 live passes, 3 draws, 25 triangles, 0 dispatches
+  queries: 6 timestamps, 3 resets (a pass has two timestamps and one reset unless listed)
+device
+  textures 8
+    1x Depth32Float 1x1 levels 1
+    1x Rgba16Float 128x128 Cube levels 6 renderable
+    1x Rgba16Float 128x128 Cube levels 8 renderable
+    1x Rgba16Float 256x256 levels 1 renderable
+    1x Rgba16Float 64x64 Cube levels 5 renderable
+    1x Rgba32Float 64x64 levels 1
+    1x Rgba32Float 9x1 levels 1 renderable
+    1x Rgba8Srgb 2x2 levels 2
+  targets 2
+    1x Rgba16Float 64x64 s1 sampled
+    1x Rgba8 64x64 s1
+  buffers 9
+    1x Device 1152 bytes Vertex | Storage
+    1x Device 128 bytes Storage
+    1x Device 144 bytes Index | Storage
+    1x Device 1984 bytes Storage
+    1x Upload 12288 bytes Storage
+    2x Upload 4096 bytes Storage
+    2x Upload 41840 bytes Storage | CopySource
+  pipelines 12, samplers 8, query pools 2, heaps 1, acceleration structures 0
+  descriptors: 9 textures, 8 samplers, 18 buffers, 0 storage textures

@@ -1,0 +1,81 @@
+#version 450
+
+layout(local_size_x = 8) in;
+layout(std430, set = 0, binding = 0) readonly buffer In { uint d[]; } inb;
+layout(std430, set = 0, binding = 1) buffer Out { uint r[]; } outb;
+#define IN(k) inb.d[gl_GlobalInvocationID.x * 1u + (k)]
+#define inF(k) uintBitsToFloat(IN(k))
+#define inU(k) IN(k)
+#define inI(k) int(IN(k))
+void put(inout uint o, float v) { outb.r[gl_GlobalInvocationID.x * 13u + o] = floatBitsToUint(v); o++; }
+void put(inout uint o, uint v) { outb.r[gl_GlobalInvocationID.x * 13u + o] = v; o++; }
+void put(inout uint o, int v) { outb.r[gl_GlobalInvocationID.x * 13u + o] = uint(v); o++; }
+void put(inout uint o, bool v) { outb.r[gl_GlobalInvocationID.x * 13u + o] = v ? 1u : 0u; o++; }
+void put(inout uint o, vec2 v) { put(o, v.x); put(o, v.y); }
+void put(inout uint o, vec3 v) { put(o, v.x); put(o, v.y); put(o, v.z); }
+void put(inout uint o, vec4 v) { put(o, v.x); put(o, v.y); put(o, v.z); put(o, v.w); }
+void put(inout uint o, ivec2 v) { put(o, v.x); put(o, v.y); }
+void put(inout uint o, ivec3 v) { put(o, v.x); put(o, v.y); put(o, v.z); }
+void put(inout uint o, ivec4 v) { put(o, v.x); put(o, v.y); put(o, v.z); put(o, v.w); }
+void put(inout uint o, uvec2 v) { put(o, v.x); put(o, v.y); }
+void put(inout uint o, uvec3 v) { put(o, v.x); put(o, v.y); put(o, v.z); }
+void put(inout uint o, uvec4 v) { put(o, v.x); put(o, v.y); put(o, v.z); put(o, v.w); }
+void put(inout uint o, mat2 m) { put(o, m[0]); put(o, m[1]); }
+void put(inout uint o, mat3 m) { put(o, m[0]); put(o, m[1]); put(o, m[2]); }
+void put(inout uint o, mat4 m) { put(o, m[0]); put(o, m[1]); put(o, m[2]); put(o, m[3]); }
+
+uint collatz(uint n) { uint s = 0u; while (n != 1u && s < 500u) { n = (n & 1u) != 0u ? 3u * n + 1u : n >> 1u; s++; } return s; }
+int nested(int n)
+{
+    int t = 0;
+    for (int i = 0; i < n; i++)
+    {
+        for (int j = 0; j <= i; j++)
+        {
+            if (((i ^ j) & 1) == 1) continue;
+            if (i * j > 30) break;
+            t += i * j;
+        }
+    }
+    return t;
+}
+int sw(int x)
+{
+    switch (x & 7)
+    {
+    case 0: return 10;
+    case 1:
+    case 2: x += 5; break;
+    case 3: x *= 2;
+    case 4: x -= 1; break;
+    default: x = -x;
+    }
+    return x;
+}
+float early(float a)
+{
+    if (a < 0.0) return -1.0;
+    for (int i = 0; i < 10; i++) { a *= 1.5; if (a > 20.0) return a; }
+    return 0.0;
+}
+void swapIO(inout int a, inout int b, out int s) { int t = a; a = b; b = t; s = a + b; }
+uint gcd(uint a, uint b) { while (b != 0u) { uint t = a % b; a = b; b = t; } return a; }
+int dowhile(int n) { int c = 0; do { c += n; n -= 3; } while (n > 0); return c; }
+bool tick(inout int c, bool v) { c++; return v; }
+
+void main()
+{
+    uint o = 0u;
+    uint n = inU(0u);
+    put(o, collatz(n)); put(o, nested(int(n))); put(o, sw(int(n))); put(o, early(float(n) - 3.0));
+    int p = int(n), q = 7, s;
+    swapIO(p, q, s);
+    put(o, p); put(o, q); put(o, s);
+    put(o, gcd(n * 12u, n + 18u)); put(o, dowhile(int(n)));
+    int c = 0;
+    bool r = (tick(c, n > 1u) && tick(c, n > 5u)) || tick(c, false);
+    put(o, r); put(o, c);
+    int x = int(n), y = 3;
+    for (int i = 0; i < 5; i++) { int t = x; x = y; y = t + i; }
+    put(o, x); put(o, y);
+}

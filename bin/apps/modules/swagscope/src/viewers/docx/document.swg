@@ -20,6 +20,43 @@ struct SectionPageElements
     sourceSections: [PageElementSlot.count] u64
 }
 
+// The default tab stop of the settings part in twips, else the 709 twips with which Writer lays out a document without one.
+private func defaultTabStop(path: string, parts: *const Package.PartReader)->s32
+{
+    if not path.count
+    {
+        return 709
+    }
+
+    var error: Swag.Error
+    let source = catch parts.text(path, required: false, limit: 1024 * 1024) into error orelse {}
+    var scan   = Package.Scanner.create(source)
+    var token: Package.Token
+    var depth  = 0_u32
+    while scan.next(ref token)
+    {
+        if token.kind == .Start
+        {
+            if depth == 1 and token.isElement("defaultTabStop")
+            {
+                let value = catch StrConv.toS32(token.attribute("val") orelse "") orelse 0
+                return value >= 20 and value <= 31680 ? value : 709
+            }
+
+            if not token.empty
+            {
+                depth += 1
+            }
+        }
+        else if token.kind == .End
+        {
+            depth -= 1
+        }
+    }
+
+    return 709
+}
+
 // Only the saved document-level switch enables even-page parts. Other settings are inert.
 private func evenPageElements(path: string, parts: *const Package.PartReader)->bool fail
 {
@@ -550,9 +587,10 @@ impl Document
                                                    footnoteRelationshipsError.value() != null,
                                  endnotesLimited: endnotesReadError.value() != null or endnotesParseError.value() != null,
                                  commentsLimited: commentsReadError.value() != null or commentsParseError.value() != null}
-        reader.sectionLayout = firstLayout
-        reader.tableShapes   = scanTableShapes(source)
-        reader.sourceText    = source
+        reader.sectionLayout  = firstLayout
+        reader.defaultTabStop = defaultTabStop(Package.relationshipPath(relations.toSlice(), "/settings"), ref parts)
+        reader.tableShapes    = scanTableShapes(source)
+        reader.sourceText     = source
         while scan.next(ref token)
         {
             reader.readBodyToken(ref token)

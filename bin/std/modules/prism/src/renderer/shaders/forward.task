@@ -1,0 +1,69 @@
+// Task stage of the forward cluster path: one invocation per cluster of the run.
+//
+// A cluster whose box lies outside one plane of the view frustum launches nothing; the others
+// launch one mesh workgroup per meshlet. The meshlets are listed in the order of their clusters,
+// so a frame draws its triangles in the same order every time. There is no backface cone test:
+// the cooked clusters carry no normal cone. A bucket of the GPU cut lists its clusters in the
+// order of the cut's atomics.
+
+layout(local_size_x = 32) in;
+
+shared uint taskMeshlets[MESH_CLUSTER_TASK];
+
+// Reports whether the box of `cluster` may reach the view: false when it lies outside one of the
+// six planes of the clip volume, depth running from -1 to 1.
+bool clusterVisible(MeshClusterRecord cluster)
+{
+    if (cluster.extent.x < 0.0)
+        return true;
+
+    mat4 clip   = viewProjection * prismBuffer(prismDrawTables, prismPush.drawTable).records[cluster.buffers.x].model;
+    vec4 center = clip * vec4(cluster.center.xyz, 1.0);
+    vec4 rowX   = vec4(clip[0].x, clip[1].x, clip[2].x, 0.0);
+    vec4 rowY   = vec4(clip[0].y, clip[1].y, clip[2].y, 0.0);
+    vec4 rowZ   = vec4(clip[0].z, clip[1].z, clip[2].z, 0.0);
+    vec4 rowW   = vec4(clip[0].w, clip[1].w, clip[2].w, 0.0);
+    vec3 extent = cluster.extent.xyz;
+    for (int axis = 0; axis < 3; ++axis)
+    {
+        vec4  row  = axis == 0 ? rowX : (axis == 1 ? rowY : rowZ);
+        float side = axis == 0 ? center.x : (axis == 1 ? center.y : center.z);
+        if (center.w + side + dot(abs(rowW.xyz + row.xyz), extent) < 0.0)
+            return false;
+        if (center.w - side + dot(abs(rowW.xyz - row.xyz), extent) < 0.0)
+            return false;
+    }
+
+    return true;
+}
+
+void main()
+{
+    uint lane     = gl_LocalInvocationIndex;
+    uint position = gl_WorkGroupID.x * MESH_CLUSTER_TASK + lane;
+    uint record   = meshCutRun() ? position : prismPush.meshClusters.y + position;
+    uint meshlets = 0u;
+    if (position < meshRunLength())
+    {
+        MeshClusterRecord cluster = meshCluster(record);
+        if (clusterVisible(cluster))
+            meshlets = (cluster.range.y + MESH_MESHLET_TRIANGLES - 1u) / MESH_MESHLET_TRIANGLES;
+    }
+
+    taskMeshlets[lane] = meshlets;
+    barrier();
+
+    // Each cluster's meshlets follow those of the clusters before it.
+    uint first = 0u;
+    uint total = 0u;
+    for (uint other = 0u; other < MESH_CLUSTER_TASK; ++other)
+    {
+        first += other < lane ? taskMeshlets[other] : 0u;
+        total += taskMeshlets[other];
+    }
+
+    for (uint meshlet = 0u; meshlet < meshlets; ++meshlet)
+        prismMeshlets.meshlets[first + meshlet] = (record << 2) | meshlet;
+
+    EmitMeshTasksEXT(total, 1u, 1u);
+}

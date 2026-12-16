@@ -100,7 +100,8 @@ const ExactMath = not #run Swag.compiler().getBuildCfg()!.backend.math.fma
 
 // The cut on the GPU equals the CPU's cut for every view: the value of every group, bit for bit
 // unless the CPU fused multiplies and adds, then within a millionth or so, the indices of the clusters of the wanted cut, and the
-// clusters drawn, wanted or with the resident clusters, under several patterns of residency.
+// clusters drawn, wanted or with the resident clusters, and the clusters the resident views need
+// to stream, at the value of their group, under several patterns of residency.
 #[Swag.TestTag("integration.renderer.vulkan")]
 #test
 {
@@ -124,15 +125,20 @@ const ExactMath = not #run Swag.compiler().getBuildCfg()!.backend.math.fma
         records.add(ClusterCutView.of(view, 0))
     }
 
-    var noise:    TestNoise
-    var refine:   Array!{f32}
-    var cpuDrawn: Array!{u32}
-    var gpuDrawn: Array!{u32}
+    var noise:       TestNoise
+    var refine:      Array!{f32}
+    var cpuDrawn:    Array!{u32}
+    var gpuDrawn:    Array!{u32}
     var compared   = 0_u64
     var drawnTotal = 0_u64
     var mixed      = 0_u64
     var contracted = 0_u64
     var refining   = 0_u64
+    var demanded   = 0_u64
+    var wantedCut:   Array!{f32}
+    var residentCut: Array!{f32}
+    var needed:      Array!{u32}
+    var demand:      Array!{f32}
     for pattern in 6
     {
         // Every cluster, the children of the root only, a random three quarters, a random half,
@@ -158,6 +164,38 @@ const ExactMath = not #run Swag.compiler().getBuildCfg()!.backend.math.fma
         let output = readCut(gpu, ref cut, words)
         let count  = output[0]
         Swag.require(count <= cut.constants.listCapacity)
+
+        // The clusters the resident views need, each at the largest value of its group across
+        // them, as the CPU measures them for streaming.
+        demand.clear()
+        demand.resize(dag.clusters.count)
+        for view in views where view.resident
+        {
+            var wanted = deref view
+            wanted.resident = false
+            dag.cut(ref wantedCut, wanted)
+            residentCut.clear()
+            residentCut.add(wantedCut.toSlice())
+            dag.keepResident(ref residentCut, view.frustum)
+            needed.clear()
+            dag.demand(wantedCut.toSlice(), residentCut.toSlice(), ref needed)
+            for cluster in needed
+            {
+                demand[cluster] = Math.max(demand[cluster], Math.min(wantedCut[dag.clusters[cluster].group], MeshClusterDag.RootPriority))
+            }
+        }
+
+        let demandBase = GpuClusterCut.HeaderWords + views.count
+        for value, cluster in demand
+        {
+            let gpuValue = cast #bit (f32, output[demandBase + cluster])
+            Swag.require((value > 0) == (gpuValue > 0), "the GPU's cuts need other clusters")
+            Swag.require(gpuValue == value or (not ExactMath and Math.abs(gpuValue - value) <= value * 1e-5), "a cluster is needed at another value")
+            if value > 0
+            {
+                demanded += 1
+            }
+        }
 
         for view, index in views
         {
@@ -227,11 +265,13 @@ const ExactMath = not #run Swag.compiler().getBuildCfg()!.backend.math.fma
     }
 
     Swag.require(mixed > 0, "no cut mixed levels")
-    Console.printf("cluster cut: % views x 6 residency patterns, % group values (% apart by the CPU's fused multiply-adds), % groups the resident cuts refine, % drawn clusters, % mixed cuts equal on the GPU\n",
+    Swag.require(demanded > 0, "no view needs a cluster")
+    Console.printf("cluster cut: % views x 6 residency patterns, % group values (% apart by the CPU's fused multiply-adds), % groups the resident cuts refine, % drawn clusters, % mixed cuts, % needed clusters equal on the GPU\n",
                    views.count,
                    compared,
                    contracted,
                    refining,
                    drawnTotal,
-                   mixed)
+                   mixed,
+                   demanded)
 }

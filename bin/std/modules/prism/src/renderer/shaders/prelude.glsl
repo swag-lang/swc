@@ -65,8 +65,13 @@ PRISM_PUSH_CONSTANTS
     ivec4 skinLayout;        // Influence sets past the first.
 #endif
 #ifdef PRISM_VISIBILITY_PUSH
-    uvec4 visibility;        // Visibility buffer texture, buffer table entry of its draws, permutation resolved, then an unused word (Prism.VisibilityResolveConstants).
-    uvec4 visibilityRaster;  // Buffer table entries of the 64-bit visibility buffer, zero without software rasterization, and of its chunks, then its width and an unused word.
+    uvec4 visibility;        // Visibility buffer texture, buffer table entry of its draws, permutation resolved, then the CPU draws (Prism.VisibilityResolveConstants).
+    uvec4 visibilityRaster;  // Buffer table entries of the 64-bit visibility buffer, zero without software rasterization, and of its chunks, then its width and the first chunk of the buckets.
+    uvec4 visibilityCulled;  // Buffer table entries of the culled buffer and of the bucket of each block of identifiers, entries of the first lists, then the buckets.
+#endif
+#ifdef PRISM_MESH_PUSH
+    uvec4 meshClusters;      // Buffer table entry of the frame's clusters, first record of the run, its length, then an unused word (Prism.MeshForwardConstants); for a bucket of the GPU cut, the entry of the cut buffer, the word of its indexed arguments, its capacity and the word of its count.
+    uvec4 meshCut;           // For a bucket of the GPU cut, the storage entries of its chunk's vertices, indices and extras, then the floats per vertex of the extras; zero otherwise.
 #endif
 } prismPush;
 #define PRISM_PUSH_DECLARED 1
@@ -120,6 +125,14 @@ uint drawInstance()
     if (prismPush.drawSlots == 0u)
         return prismPush.drawIndex;
     return prismBuffer(prismDrawSlots, prismPush.drawSlots).slots[prismPush.drawIndex + uint(gl_InstanceIndex)];
+}
+#elif defined(PRISM_FORWARD_MESH)
+// A mesh stage reads the instance of each cluster from its record and hands it to each vertex.
+layout(location = 15) flat out uint prismDrawInstance[];
+
+uint drawInstance()
+{
+    return prismPush.drawIndex;
 }
 #elif defined(PRISM_FORWARD_FRAGMENT)
 layout(location = 15) flat in uint prismDrawInstance;

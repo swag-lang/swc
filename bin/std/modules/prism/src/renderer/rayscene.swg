@@ -502,8 +502,9 @@ impl RayScene
     const ThinGlassFlag            = 128_u32
     const TextureMappingFlag       = 256_u32     // The next seven bits mark the affine mappings.
     const ClosedGlassFlag          = 32768_u32
+    const ProbeGlassFlag           = 65536_u32
     const AlphaFlags               = MaskedFlag | BlendedFlag
-    const RayCandidateFlags        = AlphaFlags | ShadowFilterFlag | ThinGlassFlag
+    const RayCandidateFlags        = AlphaFlags | ShadowFilterFlag | ThinGlassFlag | ProbeGlassFlag
     private const SkinDeformation  = 1_u8
     private const MorphDeformation = 2_u8
 
@@ -1383,6 +1384,18 @@ private impl RayScene
             if isThinGlass(material)
             {
                 result.flags |= ThinGlassFlag
+            }
+
+            // Probes approximate a clear shell along the incident ray. Absorbing volumes
+            // need an exit distance and cannot use this approximation.
+            if material.volume.thickness > 0 and
+               material.volume.attenuationDistance == Swag.F32.Inf and
+               material.transmission == 1 and
+               material.alphaMode == .Opaque and
+               (material.metallic < 1 or material.texture(.MetallicRoughness).isPresent()) and
+               not material.texture(.Transmission).isPresent()
+            {
+                result.flags |= ProbeGlassFlag
             }
 
             if material.volume.thickness > 0 and

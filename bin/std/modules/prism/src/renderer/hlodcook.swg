@@ -60,7 +60,7 @@ impl HlodCook
     // Follow the same order as geometry emission. A change to one source
     // invalidates only the groups containing it.
     func restore(cache: *Cook.Cache, scene: *const Scene, batches: [..] const HlodBatch,
-                 outputs: [..] HlodOutput, ratio, maxError: f32, disk: bool) fail
+                 outputs: [..] HlodOutput, ratio, maxError: f32, disk: bool, repair: [..] const bool) fail
     {
         cache.register(cooker())
         var base = Cook.KeyBuilder.create(cooker())
@@ -76,13 +76,17 @@ impl HlodCook
             let key = try sourceKey(cache, ref scene.meshes[batch.mesh])
             for ref instance in batch.instances
             {
+                if disk
+                {
+                    outputs[instance.group].remaining += scene.meshes[batch.mesh].primitives.count
+                }
+
                 let builder = ref builders[instance.group]
                 builder.addKey("source", key)
                 builder.add("transform", Swag.makeSlice(cast([*] const u8, ref instance.transform), #sizeof(Matrix4x4)))
             }
         }
 
-        var files = Streaming.FileSource.create({threads: 1})
         for ref output, index in outputs
         {
             output.key = builders[index].finish()
@@ -94,8 +98,8 @@ impl HlodCook
 
             // The regional index precedes geometry. Count the parts without
             // expanding every block. Older packs have no descriptor and use
-            // the regular restore path.
-            if disk
+            // the regular restore path, as do blocks that failed verification.
+            if disk and (not repair.count or not repair[index])
             {
                 let count = catch countParts(found.path.toString(), output.key) orelse 0_u64
                 if count
@@ -107,7 +111,7 @@ impl HlodCook
                 }
             }
 
-            var mesh = catch read(ref files, found.path.toString(), output.key)
+            var mesh = catch read(found.path.toString(), output.key)
             {
                 cache.remove(cooker(), output.key)
                 continue
@@ -118,22 +122,20 @@ impl HlodCook
         }
     }
 
-    private func checkedIndex(path: string, key: Cook.Key)->Streaming.Pack.Index fail
+    private func checkIndex(index: *const Streaming.Pack.Index, key: Cook.Key) fail
     {
-        let index = try Streaming.Pack.Index.load(path)
         let resource = index.find(Resource)
         if index.producer != cooker().producer() or index.key != key.value64() or
            resource == Streaming.Pack.NoResource or index.resourceKind(resource) != cast(u32, CookedSection.Hlod)
         {
             fail Errors.InvalidFormatError{"invalid HLOD cook pack"}
         }
-
-        return index
     }
 
     private func countParts(path: string, key: Cook.Key)->u64 fail
     {
-        let index = try checkedIndex(path, key)
+        let index = try Streaming.Pack.Index.load(path)
+        try checkIndex(ref index, key)
         let resource = index.find(Resource)
         let descriptor = index.descriptor(resource)
         var count: u64
@@ -145,12 +147,30 @@ impl HlodCook
         return count <= index.resourceSize(resource) / #sizeof(HlodPart) ? count : 0
     }
 
-    func read(files: *Streaming.FileSource, path: string, key: Cook.Key)->Mesh fail
+    private func readPayload(path: string, key: Cook.Key)->Array!{u8} fail
     {
-        let index = try checkedIndex(path, key)
+        // One pack holds exactly one block. Read it synchronously in one pass
+        // and use the normal pack reader for integrity checks and decompression.
+        var stream = try File.open(path, .Open, .Read, .Read | .Delete)
+        var pack: Array!{u8}
+        pack.resize(try stream.size())
+        if not try stream.readExactAt(0, pack.toSlice())
+        {
+            fail Errors.InvalidFormatError{"truncated HLOD cook pack"}
+        }
+
+        let index = try Streaming.Pack.Index.parse(pack.toSlice())
+        try checkIndex(ref index, key)
+        var files: Streaming.MemorySource
+        files.add(path, pack.toSlice())
         var source: Streaming.Pack.Source
-        source.open(index, path, files)
-        let payload = try source.readResource(Resource)
+        source.open(index, path, ref files)
+        return try source.readResource(Resource)
+    }
+
+    func read(path: string, key: Cook.Key)->Mesh fail
+    {
+        let payload = try readPayload(path, key)
         let bytes = payload.toSlice()
         var mesh: Mesh
         var offset: u64
@@ -187,21 +207,47 @@ impl HlodCook
         return mesh
     }
 
-    func publish(cache: *Cook.Cache, output: *const HlodOutput) fail
+    // A shared source can finish thousands of blocks. Release each completed
+    // mesh before processing the next instance. Cache writes are best effort,
+    // so retain owned geometry when there is no local pack to read back.
+    func publishBlock(cache: *Cook.Cache, output: *HlodOutput) fail
     {
-        var payload, bytes: Array!{u8}
-        for ref part in output.mesh.primitives
+        try publish(cache, output)
+        output.cached = true
+        let path = cache.localPath(cooker(), output.key)
+        if path.count and File.exists(path.toString())
         {
-            let entry = try encodeHlodPart(part, 0, ref bytes)
-            payload.add(Swag.makeSlice(cast([*] const u8, ref entry), #sizeof(HlodPart)))
-            payload.add(bytes.toSlice())
+            output.cachePath = path
+            output.partCount = output.mesh.primitives.count
+            output.mesh = {}
+            output.others = {}
+        }
+    }
+
+    // Encode directly after each header slot. Appending geometry can move
+    // the allocation, so keep only the offset until the digest is available.
+    private func addBlock(writer: *Streaming.Pack.Writer, mesh: *const Mesh) fail
+    {
+        var payload: Array!{u8}
+        for ref part in mesh.primitives
+        {
+            let offset = payload.count
+            payload.resize(offset + #sizeof(HlodPart))
+            let entry = try appendHlodPart(part, 0, ref payload)
+            Memory.copy(payload.storage() + offset, ref entry, #sizeof(HlodPart))
         }
 
-        var writer = Streaming.Pack.Writer.create(cooker().producer(), output.key.value64())
         var parts: [1] [..] const u8 = [payload.toSlice()]
-        let count = output.mesh.primitives.count
+        let count = mesh.primitives.count
         let descriptor = Swag.makeSlice(cast([*] const u8, ref count), #sizeof(u64))
         writer.add(cast(u32, CookedSection.Hlod), Resource, parts, descriptor)
+    }
+
+    func publish(cache: *Cook.Cache, output: *const HlodOutput) fail
+    {
+        var writer = Streaming.Pack.Writer.create(cooker().producer(), output.key.value64())
+        // The writer owns its copy. Drop the staging buffer before compression.
+        try addBlock(ref writer, ref output.mesh)
         let pack = writer.finish()
         cache.publish(cooker(), output.key, pack.toSlice())
     }

@@ -140,6 +140,73 @@ using Core, Core.Math
     Swag.require(Math.abs(against.center.z + 0.5) < 0.001)
 }
 
+// In a small room, adding an emitter changes the camera grid even at a fixed view.
+// The old irradiance must not be reused at the new spacing.
+#test
+{
+    var volume: ProbeVolume
+    volume.setLayout({probeSpacing: 0.75})
+    let room = ProbeFocus{{0, 0, -3}, 4, 2, 3}
+    var before, lit, after: GpuProbeVolume
+    volume.adapt(room)
+    volume.fillConstants(ref before, {}, 1)
+    Swag.require(volume.spacing[1] == 1.5)
+    volume.adapt(room, true)
+    volume.fillConstants(ref lit, {}, 2)
+    Swag.require(volume.spacing[1] == 0.75 and volume.spacing[2] == 3)
+    Swag.require(before.cascades[14] != lit.cascades[14] and before.cascades[6] == lit.cascades[6])
+    volume.adapt(room)
+    volume.fillConstants(ref after, {}, 3)
+    Swag.require(volume.spacing[1] == 1.5 and before.cascades[14] == after.cascades[14])
+}
+
+// In a close-up the camera grid bridges the gap to the fine grid. Change both
+// pitches together once the wider view has persisted through the dead band.
+#test
+{
+    var volume: ProbeVolume
+    volume.setLayout({probeSpacing: 0.5})
+    volume.adapt({{0, 0, -2}, 2, 0.75, 2})
+    Swag.require(volume.spacing[0] == 0.125 and volume.spacing[1] == 0.5)
+    volume.follow({})
+    var close, wide: GpuProbeVolume
+    volume.fillConstants(ref close, {}, 1)
+    let room = ProbeFocus{{0, 0, -3}, 4, 1.5, 3}
+    for 5
+    {
+        volume.adapt(room)
+        Swag.require(volume.spacing[0] == 0.125 and volume.spacing[1] == 0.5)
+    }
+
+    volume.adapt(room)
+    volume.fillConstants(ref wide, {}, 7)
+    Swag.require(volume.spacing[0] == 0.25 and volume.spacing[1] == 1)
+    Swag.require(close.cascades[14] != wide.cascades[14] and close.cascades[22] == wide.cascades[22])
+}
+
+// In a courtyard, the middle grid follows the arcade but keeps the eye inside.
+// Switching back to a compact grid must invalidate the middle grid's irradiance.
+#test
+{
+    var volume: ProbeVolume
+    volume.setLayout({})
+    let court = Bounds{min: {-25, 0, -30}, max: {25, 5, 28}}
+    let view = ProbeFocus{{0, 2, -6}, 10, 4, 6}
+    volume.adapt(view, false, court)
+    volume.follow({}, court)
+    Swag.require(volume.spacing[1] == 1.5 and volume.origins[1][2] == -12)
+    var wide, compact: GpuProbeVolume
+    volume.fillConstants(ref wide, {}, 1)
+    volume.adapt({{0, 2, -25}, 40, 4, 25}, false, court)
+    volume.follow({}, court)
+    Swag.require(volume.origins[1][2] >= -14 and volume.origins[1][2] < -12)
+    volume.adapt(view, true, court)
+    volume.fillConstants(ref compact, {}, 2)
+    Swag.require(volume.spacing[1] == 1 and wide.cascades[14] != compact.cascades[14])
+    volume.adapt(view, false, {min: {-3, 0, -30}, max: {3, 5, 28}})
+    Swag.require(volume.spacing[1] == 1)
+}
+
 // A narrow view down a deep hall must cover the far wall even with a small field of view.
 // The outer grid changes scale after a sustained move and invalidates only its own tiles.
 #test

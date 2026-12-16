@@ -1,6 +1,6 @@
 #global public
 
-using Core, Core.Math, Assets
+using Core, Core.Math
 
 // Fixed-width records. The index is followed by one contiguous byte range per
 // primitive. Mesh numbers are relative to the start of this level, never scene IDs.
@@ -38,6 +38,16 @@ internal struct HlodPart
 #assert(#sizeof(HlodNode) == 48)
 #assert(#sizeof(HlodPart) == 56)
 
+// Check each record count before multiplying it by the record size.
+internal func checkHlodIndex(nodes, parts, limit: u64) fail
+{
+    if limit < #sizeof(HlodHeader) or nodes > (limit - #sizeof(HlodHeader)) / #sizeof(HlodNode) or
+       parts > (limit - #sizeof(HlodHeader) - nodes * #sizeof(HlodNode)) / #sizeof(HlodPart)
+    {
+        fail Errors.BadParameterError{"HLOD level index exceeds the index budget"}
+    }
+}
+
 internal func hlodBytes!{T}(values: [..] const T)->[..] const u8
 {
     return Swag.makeSlice(cast([*] const u8, values.buffer), values.count * #sizeof(T))
@@ -58,7 +68,7 @@ private func validHlodBounds(box: Bounds)->bool
            box.min.x <= box.max.x and box.min.y <= box.max.y and box.min.z <= box.max.z
 }
 
-internal func encodeHlodPart(part: *const Primitive, mesh: u32, bytes: *Array!{u8})->HlodPart fail
+internal func appendHlodPart(part: *const Primitive, mesh: u32, bytes: *Array!{u8})->HlodPart fail
 {
     if part.indices.count > Swag.U32.Max
     {
@@ -73,7 +83,7 @@ internal func encodeHlodPart(part: *const Primitive, mesh: u32, bytes: *Array!{u
         fail Errors.BadParameterError{"invalid HLOD bounds"}
     }
 
-    bytes.clear()
+    let start = bytes.count
     bytes.add(hlodBytes(part.positions.toSlice()))
     if part.normals.count
     {
@@ -100,7 +110,7 @@ internal func encodeHlodPart(part: *const Primitive, mesh: u32, bytes: *Array!{u
     }
 
     bytes.add(hlodBytes(part.indices.toSlice()))
-    entry.digest = Hash.xxHash64(bytes.toSlice())
+    entry.digest = Hash.xxHash64(bytes.toSlice()[start until bytes.count])
     return entry
 }
 
@@ -172,12 +182,69 @@ internal impl PrimitiveFile
     }
 }
 
-// A deferred cache hit may be evicted or damaged after lookup. Return false
-// in that case so the caller can restore or rebuild before publishing.
-internal func writeHlodLevel(path: string, cellSize: u32, scene: *const Scene, parents: [..] const HlodCell, generated: [..] const HlodOutput, maxIndexBytes: u64)->bool fail
+// Use the same range checks and deferred descriptors for a fresh export
+// and for a regional index opened in a later session.
+private func hlodDescriptors(path: string, meshCount: u32, parts: [..] const HlodPart,
+                             start, size, materialCount: u64)->Array!{Mesh} fail
 {
-    var header = HlodHeader{nodes: parents.count, cellSize: cellSize, meshes: cast(u32, generated.count)}
+    var offset = start
+    var meshes: Array!{Mesh}
+    meshes.resize(meshCount)
+    for ref part in parts
+    {
+        let length = hlodSize(part.flags, part.vertices, part.indices)
+        if part.mesh >= meshCount or not part.vertices or not part.indices or part.indices % 3 or
+           part.sets > 29 or ((part.flags >> 3) >> part.sets) or length > size - offset or
+           (part.material != NoMaterial and part.material >= materialCount) or not validHlodBounds(part.bounds)
+        {
+            fail Errors.InvalidFormatError{"invalid HLOD primitive"}
+        }
+
+        var primitive = Primitive{material: part.material}
+        let file = ref primitive.deferred
+        file.bounds      = part.bounds
+        file.vertexCount = part.vertices
+        file.indexCount  = part.indices
+        file.hlod        = true
+        file.hlodFlags   = part.flags
+        file.hlodSets    = part.sets
+        file.hlodDigest  = part.digest
+        var range = GeometryRange{offset: offset, size: length}
+        range.path = path
+        file.ranges.add(#move range)
+        meshes[part.mesh].primitives.add(#move primitive)
+        offset += length
+    }
+
+    if offset != size
+    {
+        fail Errors.InvalidFormatError{"unexpected HLOD file length"}
+    }
+
+    for ref mesh in meshes where mesh.primitives.isEmpty()
+    {
+        fail Errors.InvalidFormatError{"empty HLOD mesh"}
+    }
+
+    return meshes
+}
+
+// Consume the generated blocks on every attempt. Cache entries can disappear
+// after lookup, so collect all affected indices for one repair pass.
+internal func writeHlodLevel(path: string, cellSize: u32, scene: *const Scene, parents: [..] const HlodCell,
+                             generated: *Array!{HlodOutput}, maxIndexBytes: u64, repair: maybe *Array!{bool} = null,
+                             descriptors: maybe *Array!{Mesh} = null)->bool fail
+{
+    var blocks = #move deref generated
+    var header = HlodHeader{nodes: parents.count, cellSize: cellSize, meshes: cast(u32, blocks.count)}
+    for ref output in blocks
+    {
+        header.parts += output.partCount ? output.partCount : output.mesh.primitives.count
+    }
+    try checkHlodIndex(header.nodes, header.parts, maxIndexBytes)
+
     var nodes: Array!{HlodNode}
+    nodes.reserve(header.nodes)
     for ref parent in parents
     {
         var node = HlodNode{origin: parent.origin, level: parent.level, mesh: cast(u32, parent.placements[0].mesh - scene.meshes.count)}
@@ -187,11 +254,6 @@ internal func writeHlodLevel(path: string, cellSize: u32, scene: *const Scene, p
         }
 
         nodes.add(node)
-    }
-
-    for ref output in generated
-    {
-        header.parts += output.partCount ? output.partCount : output.mesh.primitives.count
     }
 
     let temporary = Format.toString("%.%{X016}.tmp", path, Guid64.random().value)
@@ -204,40 +266,41 @@ internal func writeHlodLevel(path: string, cellSize: u32, scene: *const Scene, p
         }
     }
 
-    var files: Streaming.FileSource
-    var opened = false
     var stream = try File.openWrite(temporary)
     var parts: Array!{HlodPart}
     var bytes: Array!{u8}
-    var offset = #sizeof(HlodHeader) + header.nodes * #sizeof(HlodNode) + header.parts * #sizeof(HlodPart)
-    if offset > maxIndexBytes
-    {
-        fail Errors.BadParameterError{"HLOD level index exceeds the index budget"}
-    }
+    parts.reserve(header.parts)
+    let start = #sizeof(HlodHeader) + header.nodes * #sizeof(HlodNode) + header.parts * #sizeof(HlodPart)
+    var offset = start
 
-    for ref output, index in generated
+    for ref output, index in blocks
     {
+        // Release owned geometry and cache paths as soon as the block is written.
+        defer deref output = {}
         var restored: Mesh
         var mesh: *const Mesh = ref output.mesh
         if output.partCount
         {
-            if not opened
-            {
-                files = Streaming.FileSource.create({threads: 1})
-                opened = true
-            }
-
-            restored = catch HlodCook.read(ref files, output.cachePath.toString(), output.key)
-            {
-                return false
-            }
-
+            restored = catch HlodCook.read(output.cachePath.toString(), output.key) orelse Mesh{}
             if restored.primitives.count != output.partCount
             {
-                return false
+                if not repair
+                {
+                    return false
+                }
+
+                repair.resize(blocks.count)
+                repair[index] = true
+                continue
             }
 
             mesh = ref restored
+        }
+
+        // Continue checking later packs, but stop writing the doomed file.
+        if repair and repair.count
+        {
+            continue
         }
 
         for ref part in mesh.primitives
@@ -247,20 +310,45 @@ internal func writeHlodLevel(path: string, cellSize: u32, scene: *const Scene, p
                 fail Errors.BadParameterError{"missing HLOD material"}
             }
 
-            parts.add(try encodeHlodPart(part, cast(u32, index), ref bytes))
+            bytes.clear()
+            parts.add(try appendHlodPart(part, cast(u32, index), ref bytes))
             try stream.writeAllAt(offset, bytes.toSlice())
             offset += bytes.count
         }
     }
 
+    if repair and repair.count
+    {
+        return false
+    }
+
+    blocks = {}
+    bytes = {}
     header.digest = hlodDigest(header, nodes.toSlice(), parts.toSlice())
     try stream.writeAllAt(0, Swag.makeSlice(cast([*] const u8, ref header), #sizeof(HlodHeader)))
     try stream.writeAll(hlodBytes(nodes.toSlice()))
     try stream.writeAll(hlodBytes(parts.toSlice()))
+    nodes = {}
     try stream.flush()
+    if try stream.size() != offset
+    {
+        fail Errors.InvalidFormatError{"unexpected HLOD file length"}
+    }
+
+    var meshes: Array!{Mesh}
+    if descriptors
+    {
+        meshes = try hlodDescriptors(path, header.meshes, parts.toSlice(), start, offset, scene.materials.count)
+    }
+
     stream.close()
     try File.move(path, temporary, false)
     published = true
+    if descriptors
+    {
+        deref descriptors = #move meshes
+    }
+
     return true
 }
 
@@ -315,6 +403,7 @@ impl Scene
         }
 
         var result: Array!{HlodCell}
+        result.reserve(header.nodes)
         var children: Array!{bool}
         children.resize(header.nodes * 4)
         var childCount: u64
@@ -358,42 +447,13 @@ impl Scene
             fail Errors.InvalidFormatError{"noncontiguous HLOD child indices"}
         }
 
-        var meshes: Array!{Mesh}
-        meshes.resize(header.meshes)
-        for ref part in parts
+        nodes = {}
+        children = {}
+        var meshes = try hlodDescriptors(path, header.meshes, parts.toSlice(), offset, size, materialCount)
+        if .meshes.isEmpty()
         {
-            let length = hlodSize(part.flags, part.vertices, part.indices)
-            if part.mesh >= header.meshes or not part.vertices or not part.indices or part.indices % 3 or
-               part.sets > 29 or ((part.flags >> 3) >> part.sets) or length > size - offset or
-               (part.material != NoMaterial and part.material >= materialCount) or not validHlodBounds(part.bounds)
-            {
-                fail Errors.InvalidFormatError{"invalid HLOD primitive"}
-            }
-
-            var primitive = Primitive{material: part.material}
-            let file = ref primitive.deferred
-            file.bounds      = part.bounds
-            file.vertexCount = part.vertices
-            file.indexCount  = part.indices
-            file.hlod        = true
-            file.hlodFlags   = part.flags
-            file.hlodSets    = part.sets
-            file.hlodDigest  = part.digest
-            var range = GeometryRange{offset: offset, size: length}
-            range.path = path
-            file.ranges.add(#move range)
-            meshes[part.mesh].primitives.add(#move primitive)
-            offset += length
-        }
-
-        if offset != size
-        {
-            fail Errors.InvalidFormatError{"unexpected HLOD file length"}
-        }
-
-        for ref mesh in meshes where mesh.primitives.isEmpty()
-        {
-            fail Errors.InvalidFormatError{"empty HLOD mesh"}
+            .meshes = #move meshes
+            return result
         }
 
         for ref mesh in meshes

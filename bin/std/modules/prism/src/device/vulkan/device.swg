@@ -144,9 +144,12 @@ struct VulkanDevice
     storageImages:        bool         // Storage images in the tables: `storageTextures`.
     externalImages:       bool         // Platform memory and semaphore exports are available.
     rayQuery:             bool         // Acceleration structures and ray queries: `rayQuery`.
+    meshShaders:          bool         // Task and mesh stages: `meshShaders`.
+    meshLimits:           VkPhysicalDeviceMeshShaderPropertiesEXT     // Limits of the task and mesh stages, with `meshShaders`.
     blockFormats:         [3] bool     // Sampled BC, ASTC 4x4 and ETC2 textures: `bcTextures`, `astcTextures`, `etc2Textures`.
     scratchAlignment:     u64          // Alignment of the scratch memory of acceleration structure builds.
     prelude:              String       // Version line and prelude inserted in every stage, for the features of the device.
+    meshPrelude:          String       // The prelude of the task and mesh stages, which enables their extension.
 
     buffers:    Array!{VulkanBuffer}
     textures:   Array!{VulkanTexture}
@@ -509,11 +512,14 @@ internal impl VulkanDevice
         let rayExtensions = hasExtension(extensions, VK_KHR_ACCELERATION_STRUCTURE_EXTENSION_NAME) and
                             hasExtension(extensions, VK_KHR_RAY_QUERY_EXTENSION_NAME) and
                             hasExtension(extensions, VK_KHR_DEFERRED_HOST_OPERATIONS_EXTENSION_NAME)
+        let meshExtension = hasExtension(extensions, VK_EXT_MESH_SHADER_EXTENSION_NAME)
         var probeQuery = VkPhysicalDeviceRayQueryFeaturesKHR{}
         var probeAccel = VkPhysicalDeviceAccelerationStructureFeaturesKHR{pNext: ref probeQuery}
+        var probeMesh  = VkPhysicalDeviceMeshShaderFeaturesEXT{pNext: rayExtensions ? ref probeAccel : null}
         var probe13    = VkPhysicalDeviceVulkan13Features{}
         var probe12    = VkPhysicalDeviceVulkan12Features{pNext: ref probe13}
-        probe13.pNext = rayExtensions ? ref probeAccel : null
+        probe13.pNext = meshExtension ? ref probeMesh : probeMesh.pNext
+
         var probe = VkPhysicalDeviceFeatures2{pNext: ref probe12}
         .vki.vkGetPhysicalDeviceFeatures2(.physical, ref probe)
         .deviceAddress        = probe12.bufferDeviceAddress != 0
@@ -529,12 +535,34 @@ internal impl VulkanDevice
                     probeAccel.accelerationStructure != 0 and
                     probeAccel.descriptorBindingAccelerationStructureUpdateAfterBind != 0 and
                     probeQuery.rayQuery != 0
+        #static if #os == Swag.TargetOs.Windows
+        {
+            // Arc 7D55 with driver 101.8860 leaves both the hit and miss unwritten in
+            // the single-triangle query test (std.prism.074). Keep the software BVH
+            // on this driver. A new driver must exercise the query test again.
+            if properties.vendorID == 0x8086 and properties.deviceID == 0x7D55 and properties.driverVersion == (101 << 14 | 8860)
+            {
+                .rayQuery = false
+            }
+        }
+
         if .rayQuery
         {
             var accelProperties = VkPhysicalDeviceAccelerationStructurePropertiesKHR{}
             var properties2     = VkPhysicalDeviceProperties2{pNext: ref accelProperties}
             .vki.vkGetPhysicalDeviceProperties2(.physical, ref properties2)
             .scratchAlignment = Math.max(cast(u64, accelProperties.minAccelerationStructureScratchOffsetAlignment), 1)
+        }
+
+        // Mesh pipelines need both stages: a task stage is optional in a pipeline, not in Prism.
+        // Their SPIR-V 1.6 sizes its workgroups with `LocalSizeId`, which needs `maintenance4`.
+        .meshShaders = meshExtension and probeMesh.taskShader != 0 and probeMesh.meshShader != 0 and probe13.maintenance4 != 0
+        if .meshShaders
+        {
+            .meshLimits = {}
+            var properties2 = VkPhysicalDeviceProperties2{pNext: ref .meshLimits}
+            .vki.vkGetPhysicalDeviceProperties2(.physical, ref properties2)
+            .meshLimits.pNext = null
         }
 
         var clipControl = VkPhysicalDeviceDepthClipControlFeaturesEXT{depthClipControl: VK_TRUE}
@@ -544,6 +572,7 @@ internal impl VulkanDevice
             .dynamicRendering = VK_TRUE
             .synchronization2 = VK_TRUE
             .shaderDemoteToHelperInvocation = probe13.shaderDemoteToHelperInvocation
+            .maintenance4 = probe13.maintenance4
         }
 
         with var features12: VkPhysicalDeviceVulkan12Features
@@ -582,6 +611,12 @@ internal impl VulkanDevice
         if .rayQuery
         {
             clipControl.pNext = ref accelFeatures
+        }
+
+        var meshFeatures = VkPhysicalDeviceMeshShaderFeaturesEXT{pNext: clipControl.pNext, taskShader: VK_TRUE, meshShader: VK_TRUE}
+        if .meshShaders
+        {
+            clipControl.pNext = ref meshFeatures
         }
 
         var features = VkPhysicalDeviceFeatures2{pNext: ref features12}
@@ -642,6 +677,11 @@ internal impl VulkanDevice
             enabled.add(VK_KHR_ACCELERATION_STRUCTURE_EXTENSION_NAME.buffer)
             enabled.add(VK_KHR_RAY_QUERY_EXTENSION_NAME.buffer)
             enabled.add(VK_KHR_DEFERRED_HOST_OPERATIONS_EXTENSION_NAME.buffer)
+        }
+
+        if .meshShaders
+        {
+            enabled.add(VK_EXT_MESH_SHADER_EXTENSION_NAME.buffer)
         }
 
         #static if #os == Swag.TargetOs.Windows or #os == Swag.TargetOs.Linux
@@ -853,6 +893,13 @@ internal impl VulkanDevice
             .bcTextures                        = me.blockFormats[0]
             .astcTextures                      = me.blockFormats[1]
             .etc2Textures                      = me.blockFormats[2]
+            .meshShaders                       = me.meshShaders
+            .maxMeshOutputVertices             = me.meshLimits.maxMeshOutputVertices
+            .maxMeshOutputPrimitives           = me.meshLimits.maxMeshOutputPrimitives
+            .maxMeshWorkGroupInvocations       = me.meshLimits.maxMeshWorkGroupInvocations
+            .maxTaskWorkGroupInvocations       = me.meshLimits.maxTaskWorkGroupInvocations
+            .maxTaskPayloadBytes               = me.meshLimits.maxTaskPayloadSize
+            .maxMeshTaskGroups                 = Math.min(me.meshLimits.maxTaskWorkGroupCount[0], me.meshLimits.maxMeshWorkGroupCount[0])
         }
     }
 

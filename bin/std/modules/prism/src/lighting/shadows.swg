@@ -873,7 +873,9 @@ private impl ShadowMaps
         }
 
         let reach = light.reach(grid.cutoff)
-        let near  = Math.min(Math.max(reach * 0.002, 0.01), reach * 0.5)
+        // Exposure and intensity extend the light's reach. They must not move
+        // the near plane through a shade or a wall next to the bulb.
+        let near  = Math.min(0.01, reach * 0.5)
 
         // Reserve the filter footprint in texels, not a fixed angular margin.
         // Punctual lights never need the much wider soft-shadow search.

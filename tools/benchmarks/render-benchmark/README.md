@@ -199,6 +199,11 @@ credit the original models.
 [candle-glb]: https://raw.githubusercontent.com/KhronosGroup/glTF-Sample-Assets/e124e8d8d7330a5372bc2b4d00d39a4a9d7997ea/Models/GlassHurricaneCandleHolder/glTF-Binary/GlassHurricaneCandleHolder.glb
 [candle-image]: https://raw.githubusercontent.com/KhronosGroup/glTF-Sample-Assets/e124e8d8d7330a5372bc2b4d00d39a4a9d7997ea/Models/GlassHurricaneCandleHolder/screenshot/screenshot_large.jpg
 
+The tagged test `vitrinemeasure.swg` (tag `integration.renderer.vulkan.vitrine`) drives the same
+fixture along a camera path to measure mesh clusters, GPU culling and the visibility buffer.
+The [lavapipe report](../../../docs/reports/prism/lavapipe-clusters.md) gives its command and
+results.
+
 Run the checked-in fixture from the repository root. Set `prismbench` to the Release
 driver built below and `sky` to [Cannon_Exterior.hdr][vitrine-sky]. The GLB provides the
 display enclosure, including the floor and rear wall. The panorama lights that enclosure

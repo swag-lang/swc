@@ -38,7 +38,9 @@ using Core, Core.Math
     var mesh = weldedSimplifier(positions.toSlice(), streams.view(indices.toSlice()), [])
     watch.stop()
     Swag.require(mesh.triangles() == indices.toSlice())
-    let hash = Hash.xxHash64(cast([..] const u8, mesh.triangles()))
+    let triangles = mesh.triangles()
+    let hash = Hash.xxHash64(Swag.makeSlice(cast([*] const u8, triangles.buffer), triangles.count * #sizeof(u32)))
+    Swag.require(hash == 14920622817892713493_u64)
     Console.printf("seam in % us, hash %\n", watch.elapsedMicroseconds(), hash)
 
     // Stop after one collapse to inspect the original parallel candidates.

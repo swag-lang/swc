@@ -323,6 +323,49 @@ impl Renderer
     }
 }
 
+// Records the indirect draws of the buckets `buckets` of the GPU cluster cut of the frame, whose
+// cut buffer `cut` names, the clusters of the casters of one shadow view, with their shadow
+// pipelines: each cluster is one draw from the bucket's chunk of the page pool, whose first
+// instance is its place in the bucket's slots, after which the bucket holds the distance each
+// caster moves away from the light ([[ShadowClusterBucket]]), read when the renderer moves casters.
+func recordShadowClusterDraws(renderer: *const Renderer, cut: CulledDraws, buckets: [..] const ShadowClusterBucket, commands: *CommandList, frameRecord: u32)
+{
+    let pipelines = renderer.activeView.isValid() ? ref renderer.viewState.shadowPipelines : ref renderer.pipelines
+    var pipeline  = Swag.U32.Max
+    var constants = renderer.recordedDraws.constants
+    constants.frameRecord  = frameRecord
+    constants.drawSlots    = cut.entry
+    constants.levelFade    = 0
+    constants.casterOffset = 0
+    for bucket in buckets
+    {
+        if bucket.pipeline != pipeline
+        {
+            commands.setPipeline(pipelines.handle(bucket.pipeline))
+            pipeline = bucket.pipeline
+        }
+
+        let gpu   = ref renderer.primitives[bucket.primitive]
+        let pages = ref renderer.clusterPages.chunks[bucket.chunk]
+        commands.setVertexBuffer(0, pages.vertices, cast(u32, #sizeof(Vertex)))
+        if pages.extras.isValid()
+        {
+            commands.setVertexBuffer(1, pages.extras, gpu.extraStride)
+        }
+
+        commands.setIndexBuffer(pages.indices, .U32)
+        constants.drawIndex     = bucket.position
+        constants.materialIndex = gpu.material
+        if renderer.casterOffsets
+        {
+            constants.casterOffset = -cast(f32, bucket.capacity)
+        }
+
+        commands.setPushConstants(constants)
+        commands.drawIndexedIndirectCount(cut.buffer, cast(u64, bucket.arguments) * #sizeof(u32), cut.buffer, cast(u64, bucket.count) * #sizeof(u32), bucket.capacity)
+    }
+}
+
 // Records the indirect draws of the buckets `buckets` of `draws`, the casters of one shadow view
 // culled on the GPU, with their shadow pipelines.
 func recordShadowCulledDraws(renderer: *const Renderer, draws: ShadowCulledDraws, buckets: [..] const ShadowCullBucket, commands: *CommandList, frameRecord: u32)

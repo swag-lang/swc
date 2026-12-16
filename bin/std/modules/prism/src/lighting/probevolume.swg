@@ -128,6 +128,7 @@ internal struct ProbeVolume
     pendingLevel: u32
     outerLevel:   u32             // Doublings of the last grid to cover distant visible surfaces.
     pendingOuter: u32
+    wideGrid:     bool            // Widen the middle grid to reach the sides of an open scene.
     stableFrames: u32
     origins:      [4] [3] s32     // World grid coordinate of the first probe of each cascade.
     frame:        u32             // Frames since the layout was set.
@@ -190,6 +191,7 @@ internal impl ProbeVolume
         .pendingLevel = 0
         .outerLevel   = 0
         .pendingOuter = 0
+        .wideGrid     = false
         .stableFrames = 0
         for cascade in MaxCascades
         {
@@ -200,33 +202,55 @@ internal impl ProbeVolume
 
     // Reuse a stationary measurement, but keep counting stable frames until
     // the requested scale settles. Streaming and instance motion invalidate it.
-    mtd adaptView(scene: *const RayScene, projection: Matrix4x4)
+    mtd adaptView(scene: *const RayScene, projection: Matrix4x4, bounds: Bounds = {})
     {
         if .focus.width > 0 and .geometry == scene.revision and .placements == scene.instanceRevision and
            Memory.compare(ref .projection, ref projection, #sizeof(Matrix4x4)) == 0
         {
-            .adapt(.focus)
+            .adapt(.focus, not scene.lightWeights.isEmpty(), bounds)
             return
         }
 
         .geometry   = scene.revision
         .placements = scene.instanceRevision
         .projection = projection
-        .adapt(ProbeFocus.measure(scene, projection))
+        .adapt(ProbeFocus.measure(scene, projection), not scene.lightWeights.isEmpty(), bounds)
     }
 
     // Fit the center of the image with room for interpolation. Use discrete
     // scales and insist on a sustained change outside the current scale's
     // dead band. Keep a camera grid at the scene pitch when there are at
     // least three cascades. Expand the last grid for views wider than its footprint.
-    mtd adapt(focus: ProbeFocus)
+    mtd adapt(focus: ProbeFocus, hasEmitters: bool = false, bounds: Bounds = {})
     {
         .focus = focus
-        if .cascadeCount >= 3 and .baseSpacing == 1
+        .adaptFocus(focus)
+        if .cascadeCount >= 3
         {
-            .spacing[1] = .baseSpacing
+            // A focused grid can end below a ceiling fixture. Keep a scene-scale
+            // grid over small emitters. When the focus pitch drops to a quarter
+            // of the scene pitch, avoid an eightfold jump to the camera grid.
+            .spacing[1] = .baseSpacing == 1 or hasEmitters or .level >= 2 ? .baseSpacing : 2 * .baseSpacing
+            // At the one-meter cap the camera and focus grids can have identical
+            // footprints. Bridge the gap to the four-meter grid in wide scenes.
+            .wideGrid = false
+            if not hasEmitters and .baseSpacing == 1 and not bounds.isEmpty() and .counts[0] > 4 and .counts[2] > 4
+            {
+                let size = bounds.size()
+                // Keep the finer camera grid over flat terrain and in narrow corridors.
+                .wideGrid = size.y > .baseSpacing and
+                            size.x > cast(f32, .counts[0] - 4) * .baseSpacing and
+                            size.z > cast(f32, .counts[2] - 4) * .baseSpacing
+                if .wideGrid
+                {
+                    .spacing[1] = 1.5 * .baseSpacing
+                }
+            }
         }
+    }
 
+    private mtd adaptFocus(focus: ProbeFocus)
+    {
         if focus.width <= 0 or .counts[0] <= 4
         {
             .stableFrames = 0
@@ -312,9 +336,17 @@ internal impl ProbeVolume
             }
 
             let point: [3] f32 = [target.x, target.y, target.z]
+            let receiver: [3] f32 = [.focus.center.x, .focus.center.y, .focus.center.z]
             for axis in 3
             {
-                let focus  = bounded ? Math.clamp(point[axis], low[axis], high[axis]) : point[axis]
+                var focus = bounded ? Math.clamp(point[axis], low[axis], high[axis]) : point[axis]
+                if cascade == 1 and .wideGrid and .focus.width > 0
+                {
+                    // Track the receivers while retaining interpolation cells around the eye.
+                    let reach = cast(f32, Math.max(.counts[axis] / 2, 2) - 2) * spacing
+                    focus = Math.clamp(receiver[axis], focus - reach, focus + reach)
+                }
+
                 let center = focus / spacing
 
                 // Two probes have a single interpolation cell. Place it around the focus.
@@ -518,7 +550,16 @@ internal impl ProbeVolume
 
             result.cascades[base + 4] = cast #bit (u32, .spacing[cascade])
             result.cascades[base + 5] = cast #bit (u32, 1 / Math.max(.spacing[cascade], 1e-6))
-            let scale = cascade == 0 ? .level : (cascade + 1 == .cascadeCount ? .outerLevel : 0)
+            var scale = cascade == 0 ? .level : (cascade + 1 == .cascadeCount ? .outerLevel : 0)
+            if cascade == 1 and .wideGrid
+            {
+                scale = 2
+            }
+            else if cascade == 1 and .cascadeCount >= 3 and .spacing[1] == .baseSpacing
+            {
+                scale = 1
+            }
+
             result.cascades[base + 6] = scale << 24
             result.cascades[base + 7] = cast #bit (u32, .baseSpacing)
         }

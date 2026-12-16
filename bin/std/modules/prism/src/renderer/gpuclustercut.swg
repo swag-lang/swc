@@ -19,7 +19,7 @@ struct ClusterCutView
     refine: u32     // Word of the cut buffer where the value of each group goes, then whether the resident cut refines it; set by [[GpuClusterCut.prepare]].
     bucket: u32     // With `Draw`, the bucket of the instance's primitive and mirroring for the first chunk of the page pool.
     slot:   u32     // With `Draw`, the instance slot the draws place.
-    unused: u32
+    demand: u32     // Word of the cut buffer where the demand of each cluster of its mesh goes, `NoDemand` for none; set by [[GpuClusterCut.prepare]].
 }
 
 #assert(#sizeof(ClusterCutView) == 56 * #sizeof(u32))
@@ -30,6 +30,9 @@ impl ClusterCutView
     const Resident = 2_u32     // The view draws the cut of the resident pages.
     const Draw     = 4_u32     // The clusters drawn go to the indirect draws of the buckets, not to the drawn list.
     const Measure  = 8_u32     // The view only counts its wanted indices: it lists no cluster.
+
+    // Marks a view that asks for no cluster.
+    const NoDemand = Swag.U32.Max
 
     // Returns the record of `view` for the hierarchy of mesh `mesh`.
     func of(view: MeshClusterView, mesh: u32)->ClusterCutView
@@ -103,7 +106,7 @@ struct ClusterCutTables
     residencyWords: Array!{u32}
     dirty:          Array!{u32}            // Meshes whose residency the GPU has not received.
     revision:       u64                    // Revision of the hierarchies the tables hold.
-    pipelines:      [2] PipelineHandle     // The reset, then the cut.
+    pipelines:      [3] PipelineHandle     // The reset, the cut, then the occlusion test of the second phase.
 }
 
 impl ClusterCutTables
@@ -261,7 +264,7 @@ impl ClusterCutTables
         .dirty.clear()
     }
 
-    // Creates the pipelines of the pass, once: the reset, then the cut.
+    // Creates the pipelines of the pass, once: the reset, the cut, then the occlusion test.
     mtd preparePipelines(device: IDevice) fail
     {
         if .pipelines[0].isValid()
@@ -278,7 +281,7 @@ impl ClusterCutTables
             }
         }
 
-        let modes: [2] string = ["CLUSTER_CUT_RESET", "CLUSTER_CUT_TEST"]
+        let modes: [3] string = ["CLUSTER_CUT_RESET", "CLUSTER_CUT_TEST", "CLUSTER_CUT_OCCLUSION"]
         for mode, index in modes
         {
             var source = String.from("#version 450\n#define ")
@@ -310,29 +313,64 @@ impl ClusterCutTables
 // argument record and of the instance slot of each, and how many it holds at most.
 struct ClusterCutBucket
 {
-    count:    u32
-    commands: u32
-    slots:    u32
-    capacity: u32
+    count:      u32
+    commands:   u32
+    slots:      u32
+    capacity:   u32
+    meshRecord: u32     // Word of the arguments of its mesh task draw: a task workgroup per 32 draws.
 }
 
 // The cut of cluster hierarchies on the GPU for the frames of one view (std.prism.012): the rule
-// of [[MeshClusterDag.cut]] and [[MeshClusterDag.drawn]] for every instance and view of a frame in
-// one compute dispatch, `shaders/clustercut.comp`, over the tables of [[ClusterCutTables]].
+// of [[MeshClusterDag.cut]], [[MeshClusterDag.drawn]] and [[MeshClusterDag.demand]] for every
+// instance and view of a frame in one compute dispatch, `shaders/clustercut.comp`, over the tables
+// of [[ClusterCutTables]].
 //
 // Each frame slot has the views of its frame and the table of its buckets, written by the CPU in
-// upload memory, and a cut buffer in device memory: the length of the drawn list and spare words,
-// the indices of the wanted cut of each view, the count of draws of each bucket, the value of each
-// group for each view then whether its resident cut refines it, the drawn list, a pair (view, cluster) per cluster a view without `Draw`
-// draws, then the indexed indirect arguments and the instance slots of each bucket. The header and
-// the wanted indices are copied to a readback buffer of the slot, which the CPU reads once the
-// slot's work completes ([[GpuClusterCut.feedback]]).
+// upload memory, and a cut buffer in device memory: the length of the drawn list, the length of
+// the list of clusters the second phase of occlusion tests, and spare words,
+// the indices of the wanted cut of each view, the demand of each cluster of every mesh when a
+// resident view asks for clusters, the count of draws of each bucket, the arguments of the mesh
+// task draw of each bucket (a task workgroup per 32 draws), the value of each group for
+// each view then whether its resident cut refines it, the drawn list, a pair (view, cluster) per
+// cluster a view without `Draw` draws, with occlusion the list the second phase tests, a pair
+// (view, cluster) per cluster in view of a view that draws, then the indexed indirect arguments
+// and the instance slots of each bucket. The header, the wanted indices and the demand are copied to a readback buffer of
+// the slot, which the CPU reads once the slot's work completes ([[GpuClusterCut.feedback]]).
+//
+// With occlusion ([[ClusterOcclusion]]), the cut of a view that draws keeps for the first phase
+// the clusters in view that were visible in the frame before, and lists every cluster in view,
+// after the drawn list, for the second phase ([[ClusterOcclusionPass]]), which tests them against
+// the depth pyramid of the first and appends those it finds visible that the first phase did not
+// draw to their bucket and to its second list, the buckets after the first ones. The visibility
+// of each view lies in a buffer that persists across frames: the instance slot and mesh of the
+// view and the stamp of the frame that wrote them, then one bit per cluster of the mesh. A view
+// reads its bits only when that header names the same instance and mesh in the frame before, and
+// keeps every cluster in view for the first phase otherwise: the history decides only how much
+// the first phase draws, never what the frame shows.
 struct GpuClusterCut
 {
     frames:    Array!{ClusterCutFrame}     // One per frame slot.
     current:   u32
-    pipelines: [2] PipelineHandle      // Those of the tables.
+    pipelines: [3] PipelineHandle      // Those of the tables.
     constants: ClusterCutConstants     // Of the current frame.
+
+    visibility:           BufferHandle     // The visibility of the views of the last frame that occluded.
+    visibilityDescriptor: Descriptor
+    visibilityCapacity:   u64      // Words.
+    stamp:                u32      // Of the last frame that occluded.
+}
+
+// How the cut of a frame splits its draws in two phases against the depth pyramid of the first
+// ([[GpuClusterCut]]).
+struct ClusterOcclusion
+{
+    occludes:       bool          // Whether the frame splits its draws.
+    history:        bool          // Whether the frame before occluded, in the same view.
+    viewProjection: Matrix4x4     // The camera's transform to clip, for row vectors.
+    width:          u32           // Pixels of the depth the pyramid reduces.
+    height:         u32
+    sampler:        u32           // Sampler table entry the pyramid is read with.
+    buckets:        u32           // Buckets of the first lists; their second lists follow, then the buckets of the shadow views.
 }
 
 // The buffers of the cut of one frame slot.
@@ -348,6 +386,8 @@ struct ClusterCutFrame
     readbackData:     [..] const u32 = []
     readbackCapacity: u64     // Words.
     feedbackViews:    u32     // Views of the last frame recorded in the slot.
+    feedbackDemand:   u32     // Words of the demand of that frame, after the wanted indices.
+    demandRevision:   u64     // Revision of the tables whose clusters that demand counts.
     pending:          Array!{ClusterGateEntry}     // What that frame decides from its wanted indices.
 }
 
@@ -371,7 +411,24 @@ struct ClusterCutConstants
     listCapacity: u32
     bucketTable:  u32     // Word of the views where the bucket table starts.
     resetWords:   u32     // Words the reset zeroes.
+    meshRecords:  u32     // Word of the cut buffer where the mesh task arguments of the buckets start.
+    occlusion:       u32     // One when the draws split in two phases.
+    visibility:      u32     // Buffer table entry of the visibility of the views.
+    visibilityTable: u32     // Word of the views where the first visibility word of each view starts, then the rows of the camera's transform.
+    stamp:           u32     // Of this frame.
+    testBase:        u32     // Word of the cut buffer where the clusters listed for the second phase start, two words each.
+    testCapacity:    u32
+    bucketCount:     u32     // Buckets of the first lists; their second lists follow.
+    pyramid:         u32     // Texture table entry of the depth pyramid, set when the second phase records,
+    sampler:         u32     // and sampler table entry it is read with.
+    levels:          u32     // Levels of the pyramid.
+    viewWidth:       u32     // Pixels of the depth it reduces.
+    viewHeight:      u32
+    pyramidWidth:    u32     // Texels of its first level.
+    pyramidHeight:   u32
 }
+
+#assert(#sizeof(ClusterCutConstants) <= 128)
 
 impl GpuClusterCut
 {
@@ -381,10 +438,18 @@ impl GpuClusterCut
     // Words of the indexed indirect arguments of one draw.
     const ArgumentWords = 5_u32
 
+    // Words of the arguments of a mesh task draw.
+    const MeshTaskWords = 3_u32
+
+    // Words of the visibility of a view before its bits: instance slot, mesh and stamp.
+    const VisibilityHeader = 3_u64
+
     const GroupSize = 64_u32
 
     // Returns the readback of the last frame recorded in slot `slot`, whose work is complete: the
-    // header, then the wanted indices of each of its views.
+    // header, the wanted indices of each of its views, then the demand of each cluster of every
+    // mesh of the tables, when a view asked for clusters: zero for a cluster no view needs, the
+    // largest value of its group across the views that need it otherwise, as the bits of an `f32`.
     mtd feedback(device: IDevice, slot: u32)->[..] const u32 fail
     {
         if slot >= .frames.count or not .frames[slot].feedbackViews
@@ -393,7 +458,7 @@ impl GpuClusterCut
         }
 
         let frame = ref .frames[slot]
-        let words = cast(u64, HeaderWords) + frame.feedbackViews
+        let words = cast(u64, HeaderWords) + frame.feedbackViews + frame.feedbackDemand
         try device.invalidateBuffer(frame.readback, 0, words * #sizeof(u32))
         return frame.readbackData[0 until words]
     }
@@ -402,7 +467,14 @@ impl GpuClusterCut
     // places the values of their groups, the drawn list and the draws of each bucket in its cut
     // buffer, and sets the constants of the dispatch. A bucket gives its capacity; the call fills
     // the rest.
-    mtd prepare(device: IDevice, tables: *ClusterCutTables, slot: u32, views: [..] const ClusterCutView, buckets: [..] ClusterCutBucket) fail
+    //
+    // With `occlusion.occludes`, the first `occlusion.buckets` buckets are those of the first
+    // lists, then as many for their second lists, in the same order, then those of the shadow
+    // views, which do not occlude.
+    //
+    // Each bucket holds, after the instance slot of each draw, the distance its caster moves away
+    // from the light, which the shadow views read ([[ShadowClusterBucket]]).
+    mtd prepare(device: IDevice, tables: *ClusterCutTables, slot: u32, views: [..] const ClusterCutView, buckets: [..] ClusterCutBucket, occlusion: ClusterOcclusion = {}) fail
     {
         if .frames.count <= slot
         {
@@ -411,7 +483,8 @@ impl GpuClusterCut
 
         let frame      = ref .frames[slot]
         let viewWords  = views.count * (#sizeof(ClusterCutView) / #sizeof(u32))
-        let inputWords = viewWords + buckets.count * 4
+        let tableWords = viewWords + buckets.count * 4
+        let inputWords = tableWords + (occlusion.occludes ? views.count + 16 : 0)
         if frame.viewData.count < inputWords
         {
             frame.releaseViews(device)
@@ -422,9 +495,26 @@ impl GpuClusterCut
             frame.viewData = Swag.makeSlice(cast([*] u32, bytes.buffer), capacity)
         }
 
-        // The counts of the buckets follow the wanted indices; the reset zeroes both.
-        let counts  = cast(u64, HeaderWords) + views.count
-        var refine  = counts + buckets.count
+        // The demand of the clusters of every mesh follows the wanted indices, when a view asks
+        // for clusters, then the counts of the buckets and the arguments of their mesh task
+        // draws; the reset zeroes them all.
+        var demands = 0_u64
+        var bases: Array!{u32}
+        for view in views where (view.flags & ClusterCutView.Resident) and not (view.flags & ClusterCutView.Measure)
+        {
+            for mesh in tables.meshes
+            {
+                bases.add(cast(u32, demands))
+                demands += mesh.clusterCount
+            }
+
+            break
+        }
+
+        let wanted  = cast(u64, HeaderWords) + views.count
+        let counts  = wanted + demands
+        let meshes  = counts + buckets.count
+        var refine  = meshes + buckets.count * MeshTaskWords
         var pairs   = 0_u64
         let records = Swag.makeSlice(cast([*] ClusterCutView, frame.viewData.buffer), views.count)
         for view, index in views
@@ -432,20 +522,63 @@ impl GpuClusterCut
             let mesh = tables.meshes[view.mesh]
             records[index]        = view
             records[index].refine = cast(u32, refine)
-            refine                += cast(u64, mesh.groupCount) * 2
+            records[index].demand = ClusterCutView.NoDemand
+            if demands and
+               (view.flags & ClusterCutView.Resident) and
+               not (view.flags & ClusterCutView.Measure)
+            {
+                records[index].demand = cast(u32, wanted + bases[view.mesh])
+            }
+
+            refine += cast(u64, mesh.groupCount) * 2
             if not (view.flags & (ClusterCutView.Draw | ClusterCutView.Measure))
             {
                 pairs += mesh.clusterCount
             }
         }
 
-        var words = refine + pairs * 2
+        // The clusters in view of the views that draw, listed for the second phase, and the
+        // visibility of each such view.
+        var words      = refine + pairs * 2
+        let testBase   = words
+        var tests      = 0_u64
+        var visibility = 0_u64
+        if occlusion.occludes
+        {
+            for view, index in views
+            {
+                var offset = 0_u64
+                if (view.flags & ClusterCutView.Draw) and not (view.flags & ClusterCutView.Shadow)
+                {
+                    let count = cast(u64, tables.meshes[view.mesh].clusterCount)
+                    offset     = visibility
+                    visibility += VisibilityHeader + (count + 31) / 32
+                    tests      += count
+                }
+
+                frame.viewData[tableWords + index] = cast(u32, offset)
+            }
+
+            for row in 4
+            {
+                for column in 4
+                {
+                    frame.viewData[tableWords + views.count + row * 4 + column] = cast #bit (u32, occlusion.viewProjection.m[row, column])
+                }
+            }
+
+            words += tests * 2
+            try .reserveVisibility(device, visibility)
+            .stamp += occlusion.history ? 1 : 2
+        }
+
         for ref bucket, index in buckets
         {
-            bucket.count    = cast(u32, counts + index)
-            bucket.commands = cast(u32, words)
-            bucket.slots    = cast(u32, words + cast(u64, bucket.capacity) * ArgumentWords)
-            words           += cast(u64, bucket.capacity) * (ArgumentWords + 1)
+            bucket.count      = cast(u32, counts + index)
+            bucket.meshRecord = cast(u32, meshes + index * MeshTaskWords)
+            bucket.commands   = cast(u32, words)
+            bucket.slots      = cast(u32, words + cast(u64, bucket.capacity) * ArgumentWords)
+            words             += cast(u64, bucket.capacity) * (ArgumentWords + 2)
             let at = viewWords + index * 4
             frame.viewData[at]     = bucket.count
             frame.viewData[at + 1] = bucket.commands
@@ -478,23 +611,93 @@ impl GpuClusterCut
         }
 
         try tables.preparePipelines(device)
-        .pipelines = tables.pipelines
-        .current   = slot
-        frame.feedbackViews = cast(u32, views.count)
-        .constants = {tables: tables.tables.descriptor.index,
-                      residency: tables.residency.descriptor.index,
-                      views: frame.viewsDescriptor.index,
-                      output: frame.outputDescriptor.index,
-                      viewCount: cast(u32, views.count),
-                      listBase: cast(u32, refine),
-                      listCapacity: cast(u32, pairs),
-                      bucketTable: cast(u32, viewWords),
-                      resetWords: cast(u32, refine)}
+        .pipelines           = tables.pipelines
+        .current             = slot
+        frame.feedbackViews  = cast(u32, views.count)
+        frame.feedbackDemand = cast(u32, demands)
+        frame.demandRevision = tables.revision
+        .constants           = {tables: tables.tables.descriptor.index,
+                                residency: tables.residency.descriptor.index,
+                                views: frame.viewsDescriptor.index,
+                                output: frame.outputDescriptor.index,
+                                viewCount: cast(u32, views.count),
+                                listBase: cast(u32, refine),
+                                listCapacity: cast(u32, pairs),
+                                bucketTable: cast(u32, viewWords),
+                                resetWords: cast(u32, refine),
+                                meshRecords: cast(u32, meshes)}
+        if occlusion.occludes
+        {
+            let layout = HzbLayout.of(occlusion.width, occlusion.height)
+            with ref .constants
+            {
+                .occlusion       = 1
+                .visibility      = me.visibilityDescriptor.index
+                .visibilityTable = cast(u32, tableWords)
+                .stamp           = me.stamp
+                .testBase        = cast(u32, testBase)
+                .testCapacity    = cast(u32, tests)
+                .bucketCount     = occlusion.buckets
+                .sampler         = occlusion.sampler
+                .levels          = layout.levels
+                .viewWidth       = occlusion.width
+                .viewHeight      = occlusion.height
+                .pyramidWidth    = layout.width
+                .pyramidHeight   = layout.height
+            }
+        }
+    }
+
+    // Makes the visibility of the views hold at least `words` words. Words created anew hold
+    // nothing a view relies on: a header they happen to match only changes what the first phase
+    // draws.
+    mtd reserveVisibility(device: IDevice, words: u64) fail
+    {
+        if .visibilityCapacity >= words
+        {
+            return
+        }
+
+        .releaseVisibility(device)
+        let capacity = Math.max(words + words / 2, 1024)
+        .visibility           = try device.createBuffer(BufferDesc{size: capacity * #sizeof(u32), usage: .Storage}, [])
+        .visibilityDescriptor = try device.createBufferDescriptor(.visibility, 0, 0)
+        .visibilityCapacity   = capacity
+    }
+
+    mtd releaseVisibility(device: IDevice)
+    {
+        if .visibility.isValid()
+        {
+            device.destroyDescriptor(.visibilityDescriptor)
+            device.destroyBuffer(.visibility)
+        }
+
+        .visibility           = {}
+        .visibilityDescriptor = {}
+        .visibilityCapacity   = 0
+    }
+
+    // Records the second phase of the current frame: the test of the clusters its cut listed
+    // against the depth pyramid of texture table entry `pyramid`, with the cut buffer and the
+    // visibility in the `ShaderWrite` state.
+    mtd const recordOcclusion(commands: *CommandList, pyramid: u32)
+    {
+        if not .constants.viewCount or not .constants.testCapacity
+        {
+            return
+        }
+
+        var constants = .constants
+        constants.pyramid = pyramid
+        commands.setPipeline(.pipelines[2])
+        commands.setPushConstants(constants)
+        commands.dispatch((constants.testCapacity + GroupSize - 1) / GroupSize)
     }
 
     // Records the cut of the current frame, its cut buffer in the `ShaderWrite` state: the reset of
-    // its counters, the cut, one workgroup per view, then the copy of the wanted indices to the
-    // readback buffer of the slot. The cut buffer is left in the `ShaderWrite` state.
+    // its counters, the cut, one workgroup per view, then the copy of the wanted indices and the
+    // demand to the readback buffer of the slot. The cut buffer is left in the `ShaderWrite` state.
     mtd const record(commands: *CommandList)
     {
         if not .constants.viewCount
@@ -516,7 +719,7 @@ impl GpuClusterCut
         commands.dispatch(.constants.viewCount)
 
         commands.barrier(Barrier.ofBuffer(frame.output, .ShaderWrite, .CopySource))
-        commands.copyBuffer(frame.output, 0, frame.readback, 0, (cast(u64, HeaderWords) + .constants.viewCount) * #sizeof(u32))
+        commands.copyBuffer(frame.output, 0, frame.readback, 0, (cast(u64, HeaderWords) + .constants.viewCount + frame.feedbackDemand) * #sizeof(u32))
         commands.barrier(Barrier.ofBuffer(frame.output, .CopySource, .ShaderWrite))
     }
 
@@ -543,7 +746,9 @@ impl GpuClusterCut
         .frames.clear()
         .pipelines[0] = {}
         .pipelines[1] = {}
+        .pipelines[2] = {}
         .constants    = {}
+        .releaseVisibility(device)
     }
 }
 
@@ -591,14 +796,62 @@ struct ClusterCutItem
     item:     DrawItem
     mirrored: bool
     limit:    u64     // Indices of the classic level within the same error, two thirds of them.
+    shadow:   u32 = NoShadow     // The shadow view whose caster it is, `NoShadow` for the camera,
+    pipeline: u32 = PipelineCache.Missing     // with the caster's shadow pipeline.
+}
+
+impl ClusterCutItem
+{
+    // Marks the camera's draws.
+    const NoShadow = Swag.U32.Max
+
+    // Returns the key of the decision between the clusters and the classic level of the draw
+    // ([[GpuCulling.gate]]): its identifier, with the shadow view above the instance for a caster.
+    mtd const gateKey()->u64 => .shadow == NoShadow ? .item.id() : .item.id() | ((cast(u64, .shadow) + 1) << 56)
+}
+
+// The casters of a shadow view drawn from a bucket of the GPU cut ([[Renderer.queueShadowClusterCut]]):
+// one indexed indirect draw with a count, from the pool chunk `chunk`, with the shadow pipeline
+// of the primitive. After the instance slot of each draw, the bucket holds the distance its
+// caster moves away from the light, the error of the cluster's level in world units.
+struct ShadowClusterBucket
+{
+    view:      u32     // The shadow view.
+    primitive: u32
+    pipeline:  u32     // Its shadow pipeline.
+    chunk:     u32
+    position:  u32     // Word of the cut buffer where the instance slots of its draws start.
+    arguments: u32     // Word of their indexed arguments.
+    count:     u32     // Word of the count of its draws,
+    capacity:  u32     // and the most draws it holds.
 }
 
 // The pass that cuts the hierarchies of the frame on the GPU ([[GpuClusterCut]]), before the
 // passes that draw the clusters it selects.
 struct ClusterCutPass
 {
-    cut:    maybe *const GpuClusterCut
-    output: GraphResource     // The cut buffer, imported.
+    cut:        maybe *const GpuClusterCut
+    output:     GraphResource     // The cut buffer, imported.
+    visibility: GraphResource     // The visibility of the views, imported, with occlusion.
+}
+
+// The second phase of the occlusion of the cut ([[GpuClusterCut.recordOcclusion]]), once the depth
+// pyramid of the first phase is built.
+struct ClusterOcclusionPass
+{
+    cut:     maybe *const GpuClusterCut
+    pyramid: GraphResource
+}
+
+impl IRenderPass for ClusterOcclusionPass
+{
+    mtd impl record(graph: *const RenderGraph, commands: *CommandList, _: GraphItems)
+    {
+        if let cut = .cut
+        {
+            cut.recordOcclusion(commands, graph.textureDescriptor(.pyramid).index)
+        }
+    }
 }
 
 impl IRenderPass for ClusterCutPass
@@ -627,8 +880,13 @@ impl IRenderPass for ClusterCutPass
 // the indices of the classic level within the same error. The GPU counts those indices, and the
 // CPU reads them back once the frame slot completes: the decision of a frame comes from an earlier
 // frame of the same view, and an instance not yet measured draws clusters. An instance that keeps
-// its classic level is still measured each frame. The pages the camera asks for are still
-// measured on the CPU, and shadow casters still cut on the CPU.
+// its classic level is still measured each frame.
+//
+// The clusters a view that draws needs to stream come from the GPU too: the cut raises each
+// cluster [[MeshClusterDag.demand]] lists to the value of its group, across the views, and the CPU
+// adds what it reads back to the plan that follows ([[MeshStreaming.cutClusters]]) instead of
+// measuring those draws, a few frames late. Draws the cut only measures, deformed instances and
+// shadow casters are still measured, and cut, on the CPU.
 impl Renderer
 {
     // Reports whether the pages of cluster hierarchies go to the page pool, which the GPU's cut
@@ -750,29 +1008,139 @@ impl Renderer
         return draws
     }
 
+    // Queues the cut of the casters of a dense primitive drawn by `item` in shadow view `index`,
+    // `view`, with shadow pipeline `pipeline`, for the GPU's cut of the frame, as
+    // [[shadowMeshClusters]] cuts them on the CPU: measured in texels of the view with the error of
+    // [[Prism.Renderer.setMeshShadowLevelError]], as far as the resident clusters allow. Returns
+    // whether the GPU draws them; false when the primitive has no hierarchy to cut, when its root
+    // is not resident, or when the GPU found the classic level within the same error cheaper in an
+    // earlier frame: the caster then draws a classic level.
+    mtd queueShadowClusterCut(world: *const RenderWorld, view: *const ShadowView, index: u64, item: DrawItem, pipeline: u32)->bool
+    {
+        let streaming = .meshStreaming
+        if not streaming or
+           not streaming.hasClusters or
+           not .gpuCulling.cutsOnGpu or
+           item.primitive >= streaming.byPrimitive.count or
+           index >= 255
+        {
+            return false
+        }
+
+        let meshIndex = streaming.byPrimitive[item.primitive]
+        if meshIndex == MeshStreaming.NotStreamed or world.isDeformed(item.instance)
+        {
+            return false
+        }
+
+        let streamed = ref streaming.meshes[meshIndex]
+        if streamed.clusters.isEmpty() or
+           not streamed.pack or
+           streamed.clustersFailed or
+           streamed.priority <= 0 or
+           .materials[.primitives[item.primitive].material].transparent
+        {
+            return false
+        }
+
+        let transform = world.transforms[item.instance]
+        let texels    = shadowTexels(view)
+        let cut       = MeshClusterView{frustum: Frustum3.fromMatrix(transform.multiplied(view.viewProjection)),
+                                        transform: transform,
+                                        depth: texels.depth,
+                                        shadow: true,
+                                        pixels: texels.pixels,
+                                        scale: largestScale(transform),
+                                        error: .meshShadowError,
+                                        resident: true}
+
+        // The classic level within the same error, as [[wantedMeshClusters]] picks it.
+        let scale   = .shadowMeasure(world, view, item.instance, item.primitive).texels
+        var classic = streamed.levels.count - 1
+        while classic and (cut.error == 0 or streamed.levels[classic].error * scale > cut.error)
+        {
+            classic -= 1
+        }
+
+        let dag = ref streamed.clusters
+        if dag.groups[dag.root()].bytes + streamed.levels.back().bytes > .meshMemoryBudget or
+           not .clusterTables.isResident(meshIndex, dag.root())
+        {
+            return false
+        }
+
+        let entry   = ClusterCutItem{item, false, cast(u64, streamed.levels[classic].indexCount) * 2 / 3, cast(u32, index), pipeline}
+        let culling = ref .gpuCulling
+        var draws   = true
+        if let found = culling.gate.tryFind(entry.gateKey())
+        {
+            draws = found.value
+        }
+
+        var record = ClusterCutView.of(cut, meshIndex)
+        record.flags |= draws ? ClusterCutView.Draw : ClusterCutView.Measure
+        record.slot  = item.instance
+        culling.clusterViews.add(record)
+        culling.clusterItems.add(entry)
+        return draws
+    }
+
+    // Returns the buckets of the GPU cut of the current frame that draw casters of shadow view
+    // `view`, none when the frame does not cut its casters on the GPU.
+    mtd const shadowClustersOf(view: u64)->[..] const ShadowClusterBucket
+    {
+        let buckets = .gpuCulling.shadowBuckets.toSlice()
+        var first   = 0_u64
+        while first < buckets.count and buckets[first].view != view
+        {
+            first += 1
+        }
+
+        var end = first
+        while end < buckets.count and buckets[end].view == view
+        {
+            end += 1
+        }
+
+        return buckets[first until end]
+    }
+
     // Decides from the wanted indices the frame slot `slot` read back which instances keep their
     // classic level, sorts the queued views into the buckets of their primitive, mirroring and
     // pool chunk, and prepares the cut of the frame of the slot. Leaves no bucket without a view.
-    mtd prepareClusterDraws(slot: u32, screenSpace: bool) fail
+    //
+    // With occlusion ([[occludesFor]]), the cut splits the draws of the camera `frame` in two
+    // phases ([[ClusterOcclusion]]); `history` tells whether the frame before occluded.
+    mtd prepareClusterDraws(frame: *const CameraFrame, slot: u32, screenSpace: bool, history: bool) fail
     {
         let culling = ref .gpuCulling
         let cut     = ref culling.cut
         let words   = try cut.feedback(.device, slot)
         if slot < cut.frames.count
         {
-            let pending = ref cut.frames[slot].pending
-            if words.count == GpuClusterCut.HeaderWords + pending.count
+            let last    = ref cut.frames[slot]
+            let pending = ref last.pending
+            let demand  = GpuClusterCut.HeaderWords + pending.count
+            if words.count == demand + last.feedbackDemand
             {
                 for entry, index in pending
                 {
                     culling.gate.add(entry.draw, words[GpuClusterCut.HeaderWords + index] <= entry.limit)
+                }
+
+                if last.feedbackDemand and last.demandRevision == .clusterTables.revision
+                {
+                    .readClusterDemand(words[demand until words.count])
                 }
             }
 
             pending.clear()
         }
 
-        culling.clusters = false
+        culling.clusters    = false
+        culling.cutDeclared = false
+        culling.shadowBuckets.clear()
+        culling.demanding.clear()
         defer
         {
             culling.clusterViews.clear()
@@ -791,7 +1159,7 @@ impl Renderer
         var firsts:     Array!{u32}
         var capacities: Array!{u32}
         var heads:      Array!{ClusterCutItem}
-        for entry, index in culling.clusterItems
+        for entry, index in culling.clusterItems where entry.shadow == ClusterCutItem.NoShadow
         {
             let key   = cast(u64, entry.item.primitive) * 2 + (entry.mirrored ? 1 : 0)
             let found = runs.tryFind(key)
@@ -815,15 +1183,37 @@ impl Renderer
         var buckets: Array!{ClusterCutBucket}
         for head, run in heads
         {
-            let gpu     = ref .primitives[head.item.primitive]
-            let shading = try .pipelineFor(gpu, .Opaque, head.mirrored, false)
-            let depth   = try .pipelineFor(gpu, .Depth, head.mirrored, false)
-            let gbuffer = screenSpace ? try .pipelineFor(gpu, .GBuffer, head.mirrored, false) : PipelineCache.Missing
+            let gpu        = ref .primitives[head.item.primitive]
+            let shading    = try .pipelineFor(gpu, .Opaque, head.mirrored, false)
+            let depth      = try .pipelineFor(gpu, .Depth, head.mirrored, false)
+            let gbuffer    = screenSpace ? try .pipelineFor(gpu, .GBuffer, head.mirrored, false) : PipelineCache.Missing
+            let visibility = .visibilityFrame ? try .pipelineFor(gpu, .Visibility, head.mirrored, false) : PipelineCache.Missing
             if not try .materialPipelineReady(shading, ref .pipelines) or
                not try .materialPipelineReady(depth, ref .pipelines) or
-               not try .materialPipelineReady(gbuffer, ref .pipelines)
+               not try .materialPipelineReady(gbuffer, ref .pipelines) or
+               not try .materialPipelineReady(visibility, ref .pipelines)
             {
                 continue
+            }
+
+            // The resolve shades the clusters of a chunk once it can fetch them from its buffers.
+            var resolve = PipelineCache.Missing
+            if visibility != PipelineCache.Missing
+            {
+                let candidate = try .pipelineFor(gpu, .VisibilityResolve, head.mirrored, false)
+                if try .materialPipelineReady(candidate, ref .pipelines)
+                {
+                    resolve = candidate
+                }
+            }
+
+            // With mesh shaders, the depth prepass and the forward pass draw the bucket through
+            // the task and mesh stages, which read the cut's draws.
+            var meshDepth, meshShading = PipelineCache.Missing
+            if .meshFrame
+            {
+                meshDepth   = try .meshPipelineFor(depth)
+                meshShading = try .meshPipelineFor(shading)
             }
 
             firsts[run] = cast(u32, buckets.count)
@@ -833,14 +1223,26 @@ impl Renderer
                 buckets.add({capacity: valid ? capacities[run] : 0})
                 if valid
                 {
-                    culling.buckets.add(CullBucket{primitive: head.item.primitive, depth: depth, shading: shading, gbuffer: gbuffer, chunk: chunk})
+                    let resolved = resolve != PipelineCache.Missing and .clusterVisibilityStorage(chunk) ? resolve : PipelineCache.Missing
+                    var meshBuffers: [3] u32
+                    if meshDepth != PipelineCache.Missing
+                    {
+                        let pages = ref .clusterPages.chunks[chunk]
+                        meshBuffers = [try .meshClusters.pageEntry(.device, slot, pages.vertices),
+                                       try .meshClusters.pageEntry(.device, slot, pages.indices),
+                                       try .meshClusters.pageEntry(.device, slot, pages.extras)]
+                    }
+
+                    culling.buckets.add(CullBucket{primitive: head.item.primitive, depth: depth, shading: shading, gbuffer: gbuffer, chunk: chunk,
+                                                   visibility: visibility, resolve: resolved,
+                                                   meshDepth: meshDepth, meshShading: meshShading, meshBuffers: meshBuffers})
                 }
             }
         }
 
         // The views of a primitive whose pipelines are not ready only measure, as the CPU skips
         // its draws.
-        for ref view in culling.clusterViews
+        for ref view, index in culling.clusterViews where culling.clusterItems[index].shadow == ClusterCutItem.NoShadow
         {
             let first = firsts[view.bucket]
             if first == ClusterPagePool.NoChunk
@@ -854,27 +1256,162 @@ impl Renderer
             }
         }
 
-        try cut.prepare(.device, ref .clusterTables, slot, culling.clusterViews.toSlice(), buckets.toSlice())
-
-        // The buckets of valid chunks, in order, take the words the preparation gave them.
-        var next = 0_u64
-        for bucket in buckets where bucket.capacity
+        // With occlusion, the second lists of the buckets follow the first ones, of the same
+        // capacities.
+        let occludes = .occludesFor(screenSpace)
+        let first    = buckets.count
+        var occlusion: ClusterOcclusion
+        if occludes
         {
-            let drawn = ref culling.buckets[next]
-            drawn.position  = bucket.slots
-            drawn.arguments = bucket.commands
-            drawn.count     = bucket.count
-            drawn.capacity  = bucket.capacity
-            next            += 1
+            for index in first
+            {
+                buckets.add({capacity: buckets[index].capacity})
+            }
+
+            try .prepareInstanceCullPipelines(true)
+            occlusion = {occludes: true, history: history, viewProjection: frame.viewProjection,
+                         width: frame.width, height: frame.height, sampler: .clampEntry.index, buckets: cast(u32, first)}
         }
 
-        let pending = ref cut.frames[slot].pending
-        for entry in culling.clusterItems
+        // Then a run of buckets for each shadow view and primitive, a bucket for each chunk,
+        // drawn with the caster's shadow pipeline. The casters are queued view by view, so the
+        // buckets of a view lie together.
+        let shadowFirst = buckets.count
+        runs.clear()
+        firsts.clear()
+        capacities.clear()
+        heads.clear()
+        for entry, index in culling.clusterItems where entry.shadow != ClusterCutItem.NoShadow
         {
-            pending.add({entry.item.id(), entry.limit})
+            let key   = (cast(u64, entry.shadow) << 32) | entry.item.primitive
+            let found = runs.tryFind(key)
+            var run   = cast(u32, firsts.count)
+            if found
+            {
+                run = found.value
+            }
+            else
+            {
+                runs.add(key, run)
+                firsts.add(cast(u32, buckets.count + cast(u64, run) * chunks))
+                capacities.add(0)
+                heads.add(entry)
+            }
+
+            capacities[run] += .clusterTables.meshes[culling.clusterViews[index].mesh].clusterCount
+            culling.clusterViews[index].bucket = run
+        }
+
+        for run in heads.count
+        {
+            for chunk in chunks
+            {
+                let valid = .clusterPages.chunks[chunk].vertices.isValid()
+                buckets.add({capacity: valid ? capacities[run] : 0})
+            }
+        }
+
+        for ref view, index in culling.clusterViews where culling.clusterItems[index].shadow != ClusterCutItem.NoShadow
+        {
+            view.bucket = firsts[view.bucket]
+        }
+
+        try cut.prepare(.device, ref .clusterTables, slot, culling.clusterViews.toSlice(), buckets.toSlice(), occlusion)
+
+        // The buckets of valid chunks, in order, take the words the preparation gave them, and
+        // the identifiers of their draws in the visibility buffer, one per cluster it may hold.
+        var next    = 0_u64
+        var entries = 0_u64
+        for index in first where buckets[index].capacity
+        {
+            let bucket = buckets[index]
+            let drawn  = ref culling.buckets[next]
+            drawn.position   = bucket.slots
+            drawn.arguments  = bucket.commands
+            drawn.count      = bucket.count
+            drawn.capacity   = bucket.capacity
+            drawn.meshRecord = bucket.meshRecord
+            drawn.entry      = cast(u32, entries)
+            entries          += bucket.capacity
+            if occludes
+            {
+                let second = buckets[first + index]
+                drawn.secondPosition   = second.slots
+                drawn.secondArguments  = second.commands
+                drawn.secondCount      = second.count
+                drawn.secondMeshRecord = second.meshRecord
+            }
+
+            next += 1
+        }
+
+        culling.shadowBuckets.clear()
+        for head, run in heads
+        {
+            for chunk in chunks
+            {
+                let bucket = buckets[shadowFirst + cast(u64, run) * chunks + chunk]
+                if bucket.capacity
+                {
+                    culling.shadowBuckets.add({view: head.shadow, primitive: head.item.primitive, pipeline: head.pipeline, chunk: chunk,
+                                               position: bucket.slots, arguments: bucket.commands, count: bucket.count, capacity: bucket.capacity})
+                }
+            }
+        }
+
+        // A frame of more draws and clusters than the texels of the visibility buffer name
+        // leaves it ([[VisibilityPass.MaxIds]]).
+        if .visibilityFrame and .drawKeys.count + entries > VisibilityPass.MaxIds
+        {
+            .leaveVisibilityBuffer()
+            for ref bucket in culling.buckets
+            {
+                bucket.visibility = PipelineCache.Missing
+                bucket.resolve    = PipelineCache.Missing
+            }
+        }
+
+        // The clusters the views that draw need stream from what the GPU reads back; the CPU no
+        // longer measures them ([[measureMeshDemand]]).
+        let pending = ref cut.frames[slot].pending
+        for entry, index in culling.clusterItems
+        {
+            pending.add({entry.gateKey(), entry.limit})
+            if entry.shadow == ClusterCutItem.NoShadow and culling.clusterViews[index].flags & ClusterCutView.Draw
+            {
+                culling.demanding.add(entry.item.id(), true)
+            }
         }
 
         culling.clusters = true
+        culling.occludes = occludes
+    }
+
+    // Adds to the demand of the next plan the clusters a frame's cuts needed, `words` holding the
+    // value each needs for every cluster of every mesh of the tables, in order
+    // ([[GpuClusterCut.feedback]]), as [[measureMeshClusters]] would for the same views.
+    mtd readClusterDemand(words: [..] const u32)
+    {
+        let streaming = .meshStreaming
+        if not streaming or
+           .clusterTables.revision != streaming.clusterRevision or
+           .clusterTables.meshes.count != streaming.meshes.count
+        {
+            return
+        }
+
+        var base = 0_u64
+        for mesh, number in .clusterTables.meshes
+        {
+            let streamed = ref streaming.meshes[number]
+            for cluster in mesh.clusterCount where words[base + cluster]
+            {
+                let value = cast #bit (f32, words[base + cluster])
+                streaming.cutClusters.add({cast(u32, number), cast(u32, cluster), Math.min(value, MeshClusterDag.RootPriority) * streamed.priority})
+            }
+
+            base += mesh.clusterCount
+        }
     }
 
     // Declares the cut of the frame in `graph` before the passes that draw its buckets, and returns
@@ -882,10 +1419,23 @@ impl Renderer
     mtd declareClusterCut(graph: *RenderGraph, recorders: *Array!{IRenderPass})->GraphResource
     {
         let culling = ref .gpuCulling
+        if culling.cutDeclared
+        {
+            return culling.cutPass.output
+        }
+
+        culling.cutDeclared    = true
         culling.cutPass.cut    = ref culling.cut
         culling.cutPass.output = graph.importBuffer("cluster cut", culling.cut.output())
         let pass = graph.addPass("cluster cut", .Compute)
         graph.write(pass, culling.cutPass.output)
+        culling.cutPass.visibility = {}
+        if culling.occludes
+        {
+            culling.cutPass.visibility = graph.importBuffer("cluster visibility", culling.cut.visibility)
+            graph.read(pass, culling.cutPass.visibility)
+            graph.write(pass, culling.cutPass.visibility)
+        }
         recorders.add(ref culling.cutPass)
         return culling.cutPass.output
     }

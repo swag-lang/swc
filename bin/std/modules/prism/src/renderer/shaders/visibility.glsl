@@ -2,9 +2,9 @@
 // in the resolve permutations of the forward fragment stage after the prelude and
 // visibilitydraws.glsl.
 //
-// The visibility pass stores, at each pixel, the position of the nearest draw in the pass and the
-// triangle of that draw (Prism.VisibilityPass); a software-rasterized frame names them in its
-// 64-bit buffer instead (Prism.VisibilityRaster). The resolve fetches the three vertices of the
+// The visibility pass stores, at each pixel, the nearest draw, as its position in the pass or the
+// entry of an instance culled on the GPU, and the triangle of that draw (Prism.VisibilityPass); a
+// software-rasterized frame names them in its 64-bit buffer instead (Prism.VisibilityRaster). The resolve fetches the three vertices of the
 // triangle from the storage entries of its primitive, rebuilds the perspective-correct
 // barycentrics of the pixel center and their screen derivatives, and fills the inputs the forward
 // stage would have interpolated. The material functions then shade it unchanged: their texture
@@ -128,15 +128,40 @@ vec4 visibilityVec4(uint entry, uint index)
         dy_    = v0_ * b_.ddy.x + v1_ * b_.ddy.y + v2_ * b_.ddy.z; \
     }
 
+// Returns the bucket record of the instance or cluster drawn from the GPU's lists whose identifier
+// past the CPU draws is `entry` (Prism.VisibilityPass), with its draw record and the first index
+// of its draw. The second lists of occlusion repeat the identifiers of the first ones, past their
+// entries; the buckets follow the CPU draws in the draws, in the order of their first
+// identifiers, and a table gives the bucket of the first identifier of each block of
+// VisibilityLookupBlock, from which the search walks the few buckets that start in the block. The slot of the entry follows the first slot of its bucket, and a cluster's first
+// index is in the arguments of its draw.
+VisibilityDraw visibilityCulledDraw(uint entry, out uint instance, out uint firstIndex)
+{
+    uvec4 culled = prismPush.visibilityCulled;
+    uint  listed = entry >= culled.z ? entry - culled.z : entry;
+    uint  base   = prismPush.visibility.w;
+    uint  bucket = prismBuffer(prismVisibilityWords, culled.y).values[listed / VisibilityLookupBlock];
+    while (bucket + 1u < culled.w && prismBuffer(prismVisibilityDraws, prismPush.visibility.y).draws[base + bucket + 1u].firstEntry <= listed)
+        ++bucket;
+
+    VisibilityDraw draw  = prismBuffer(prismVisibilityDraws, prismPush.visibility.y).draws[base + bucket];
+    uint           index = entry - draw.firstEntry;
+    instance   = prismBuffer(prismVisibilityWords, culled.x).values[draw.instance + index];
+    firstIndex = draw.commands != 0u ? prismBuffer(prismVisibilityWords, culled.x).values[draw.commands + index * 5u + 2u] : 0u;
+    return draw;
+}
+
 // Fills the surface inputs of the forward stage from the visibility buffer at this pixel.
 // Returns false when no draw covers the pixel or another permutation shades its draw.
 bool resolveVisibility()
 {
     // A software-rasterized frame names the surface of each pixel in its 64-bit buffer
-    // (visibilitydraws.glsl), the others in the visibility texture: the draw position stored plus
-    // one, above the bit of the face seen, then the triangle.
+    // (visibilitydraws.glsl), unless the visibility texture holds it, as it holds the surfaces of
+    // the other frames: the identifier stored plus one, above the bit of the face seen, then the
+    // triangle.
     uint position;
     uint triangle;
+    bool textured = true;
     if (prismPush.visibilityRaster.x != 0u)
     {
         ivec2 pixel  = ivec2(gl_FragCoord.xy);
@@ -144,12 +169,19 @@ bool resolveVisibility()
         if (stored.y == VisibilityEmpty)
             return false;
 
-        VisibilityTexel texel = visibilityTexel(stored.x, prismPush.visibilityRaster.y, prismPush.visibility.y);
-        position           = texel.position;
-        triangle           = texel.triangle;
-        resolveFrontFacing = texel.front;
+        if (stored.x != VisibilityCulled)
+        {
+            VisibilityTexel texel = visibilityTexel(stored.x, prismPush.visibilityRaster.y, prismPush.visibility.y,
+                                                            prismPush.visibility.w, prismPush.visibilityRaster.w, prismPush.visibilityCulled.w,
+                                                            prismPush.visibilityCulled.z);
+            position           = texel.position;
+            triangle           = texel.triangle;
+            resolveFrontFacing = texel.front;
+            textured           = false;
+        }
     }
-    else
+
+    if (textured)
     {
         uvec2 stored = texelFetch(prismUTexture2D(prismPush.visibility.x), ivec2(gl_FragCoord.xy), 0).rg;
         if (stored.x == 0u)
@@ -160,14 +192,27 @@ bool resolveVisibility()
         resolveFrontFacing = (stored.x & 1u) != 0u;
     }
 
-    VisibilityDraw draw = prismBuffer(prismVisibilityDraws, prismPush.visibility.y).draws[position];
+    // The identifiers past the CPU draws name the instances culled on the GPU.
+    VisibilityDraw draw;
+    uint           instance;
+    uint           firstIndex = 0u;
+    if (position >= prismPush.visibility.w)
+    {
+        draw = visibilityCulledDraw(position - prismPush.visibility.w, instance, firstIndex);
+    }
+    else
+    {
+        draw     = prismBuffer(prismVisibilityDraws, prismPush.visibility.y).draws[position];
+        instance = draw.instance;
+    }
+
     if (draw.group != prismPush.visibility.z)
         return false;
 
     resolveMaterial = draw.material;
 
-    DrawRecord record = prismBuffer(prismDrawTables, prismPush.drawTable).records[draw.instance];
-    uint       first  = triangle * 3u;
+    DrawRecord record = prismBuffer(prismDrawTables, prismPush.drawTable).records[instance];
+    uint       first  = firstIndex + triangle * 3u;
     uvec3      corner = uvec3(prismBuffer(prismVisibilityWords, draw.indices).values[first],
                               prismBuffer(prismVisibilityWords, draw.indices).values[first + 1u],
                               prismBuffer(prismVisibilityWords, draw.indices).values[first + 2u]);

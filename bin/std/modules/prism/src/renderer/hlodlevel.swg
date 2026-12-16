@@ -59,15 +59,22 @@ impl Scene
     //
     // With a nonempty storagePath, writes a new regional file and appends only
     // file-backed mesh descriptors. The destination must not exist. The index
-    // budget defaults to 64 MiB, excluding geometry. Reopen it with
+    // budget defaults to 64 MiB, excluding geometry. Prism checks the minimum
+    // index size before cooking and the actual size before writing. Reopen with
     // [[Prism.Scene.loadHlodLevel]] in a later session. File errors propagate.
+    //
+    // For disk exports with on-demand cooking, `stagingBytes` targets the memory
+    // used to group source primitives (8 MiB by default). Zero processes one
+    // primitive at a time. A larger primitive runs alone. The target excludes
+    // unfinished output meshes, temporary work and the regional index.
     //
     // Fails with BadParameterError for empty input, repeated or misaligned origins,
     // mixed levels, levels above 30 or an exhausted mesh index range. Geometry settings
     // and errors follow [[Prism.Scene.buildHlod]]. A failure leaves the scene unchanged.
     mtd buildHlodLevel(cells: [..] const HlodCell, cellSize: u32, ratio: f32 = 0.25, maxError: f32 = Swag.F32.Max,
                        storagePath: string = "", maxIndexBytes: u64 = 64 * 1024 * 1024,
-                       cook: CookOptions = {}, cookStats: maybe *Cook.CacheStats = null)->Array!{HlodCell} fail
+                       cook: CookOptions = {}, cookStats: maybe *Cook.CacheStats = null,
+                       stagingBytes: u64 = 8 * 1024 * 1024)->Array!{HlodCell} fail
     {
         if not cells.count or not cellSize or cells[0].level > 30
         {
@@ -77,31 +84,45 @@ impl Scene
         let level = cells[0].level
         let width = 1_u32 << level
         let mask  = width - 1
-        var seen: HashSet!{u64}
         var groups: HashTable!{u64, u64}
         var parents: Array!{HlodCell}
         for ref cell, index in cells
         {
             let x = cast #bit (u32, cell.origin.x)
             let z = cast #bit (u32, cell.origin.z)
-            if cell.level != level or not cell.placements.count or ((x | z) & mask) or seen.contains(cell.origin.id())
+            if cell.level != level or not cell.placements.count or ((x | z) & mask)
             {
                 fail Errors.BadParameterError{"invalid or duplicate HLOD cell"}
             }
 
-            discard seen.add(cell.origin.id())
             let origin = WorldCell{cast #bit (s32, x & ~width), cast #bit (s32, z & ~width)}
             let key = origin.id()
-            if not groups.contains(key)
+            if let found = groups.tryFind(key)
             {
-                groups.add(key, parents.count)
-                parents.add(HlodCell{origin, level + 1})
+                // Aligned siblings have only four possible origins. Check the
+                // existing children instead of indexing every leaf a second time.
+                let parent = ref parents[found.value]
+                for child in parent.children where cells[child].origin.id() == cell.origin.id()
+                {
+                    fail Errors.BadParameterError{"invalid or duplicate HLOD cell"}
+                }
+
+                parent.children.add(index)
+                continue
             }
 
-            let group = unwrap groups.tryFind(key)
-            parents[group.value].children.add(index)
+            if storagePath.count
+            {
+                try checkHlodIndex(parents.count + 1, 1, maxIndexBytes)
+            }
+
+            groups.add(key, parents.count)
+            var parent = HlodCell{origin, level + 1}
+            parent.children.add(index)
+            parents.add(#move parent)
         }
 
+        groups = {}
         // Keep only a representative parent index per layout. Reconstruct its
         // local transforms on a hash hit to verify equality without retaining a
         // second copy of the entire level. Collisions can only miss a reuse.
@@ -129,6 +150,12 @@ impl Scene
                 layouts.add(key, index)
             }
 
+            // Each distinct layout needs at least one primitive record.
+            if storagePath.count
+            {
+                try checkHlodIndex(parents.count, build.groups + 1, maxIndexBytes)
+            }
+
             if .meshes.count + build.groups >= NoMesh
             {
                 fail Errors.BadParameterError{"too many HLOD meshes"}
@@ -139,20 +166,39 @@ impl Scene
             parents[index].placements.add(StreamCellPlacement{mesh, Matrix4x4.createIdentity()})
         }
 
-        var generated = try build.finish(me, ratio, maxError, cook, cookStats, storagePath.count != 0)
+        // The cook and any retry only need the grouped instances.
+        layouts = {}
+        placements = {}
+        candidate = {}
+        var generated = try build.finish(me, ratio, maxError, cook, cookStats, storagePath.count != 0, stagingBytes)
         if storagePath.count
         {
-            if not try writeHlodLevel(storagePath, cellSize, me, parents.toSlice(), generated.toSlice(), maxIndexBytes)
+            var descriptors: Array!{Mesh}
+            var repair: Array!{bool}
+            if not try writeHlodLevel(storagePath, cellSize, me, parents.toSlice(), ref generated,
+                                      maxIndexBytes, ref repair, ref descriptors)
             {
-                // Retry once with owned geometry. The normal cache reader
-                // repairs corrupt entries and rebuilds those evicted meanwhile.
-                generated.clear()
-                generated = try build.finish(me, ratio, maxError, cook, cookStats)
-                discard try writeHlodLevel(storagePath, cellSize, me, parents.toSlice(), generated.toSlice(), maxIndexBytes)
+                // Recheck failed blocks through the normal cooker. Keep healthy
+                // blocks deferred and use the same staging budget for rebuilds.
+                generated = try build.finish(me, ratio, maxError, cook, cookStats, true, stagingBytes, repair.toSlice())
+                if not try writeHlodLevel(storagePath, cellSize, me, parents.toSlice(), ref generated,
+                                          maxIndexBytes, descriptors: ref descriptors)
+                {
+                    // Continued eviction must not prevent a standalone export.
+                    generated = try build.finish(me, ratio, maxError, cook, cookStats)
+                    discard try writeHlodLevel(storagePath, cellSize, me, parents.toSlice(), ref generated,
+                                               maxIndexBytes, descriptors: ref descriptors)
+                }
             }
 
-            generated.clear()
-            return try .loadHlodLevel(storagePath, cellSize, maxIndexBytes)
+            // The parents already carry scene-relative mesh indices. Attach
+            // the published ranges without reading and expanding the grid again.
+            for ref mesh in descriptors
+            {
+                .meshes.add(#move deref mesh)
+            }
+
+            return parents
         }
 
         for ref output in generated

@@ -76,7 +76,7 @@ func compareVisibility(gpu: Prism.IDevice, renderer: *Prism.Renderer, scene: *Pr
     // The visibility buffer replaces the depth prepass and feeds the forward pass.
     Swag.require(livePasses(renderer, "visibility") == 1)
     Swag.require(livePasses(renderer, "depth prepass") == 0)
-    Swag.require(livePasses(renderer, "instance culling") == 0 and renderer.gpuCulling.buckets.count == 0)
+    Swag.require(livePasses(renderer, "instance culling") == (result.gpuCulled ? 1 : 0))
     Swag.require(livePasses(renderer, "depth copy") == 1)
     Swag.require(accessOf(renderer, "forward", "visibility buffer", .Sampled) != null)
 
@@ -179,10 +179,9 @@ func visibilityRenderer(gpu: Prism.IDevice)->Prism.Renderer
     requireVisibilityMatches(comparison, 500, ExactTolerance)
 }
 
-// A frame through the visibility buffer draws its opaque surfaces from the CPU draw list, whose
-// positions name the draws of the buffer, so it does not cull on the GPU even when the settings
-// ask for it. The same renderer culls on the GPU while the buffer is off, and both frames look
-// the same.
+// A frame through the visibility buffer that culls on the GPU draws the culled buckets into the
+// buffer, which names their instances past the CPU draws, and resolves them there: it looks the
+// same as the forward frame that culls on the GPU.
 #[Swag.TestTag("integration.renderer.vulkan")]
 #test
 {
@@ -200,6 +199,11 @@ func visibilityRenderer(gpu: Prism.IDevice)->Prism.Renderer
     camera.fit(scene.bounds())
     let comparison = compareVisibility(gpu, ref renderer, ref scene, camera, "gpu-culling")
     Swag.require(comparison.gpuCulled)
-    Swag.require(renderer.recordedDraws.keys.count > 0)
+    Swag.require(renderer.gpuCulling.buckets.count > 0)
+    for bucket in renderer.gpuCulling.buckets
+    {
+        Swag.require(bucket.resolve != Prism.PipelineCache.Missing)
+    }
+
     requireVisibilityMatches(comparison, 2000, ExactTolerance)
 }

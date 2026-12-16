@@ -214,6 +214,8 @@ struct VulkanPipeline
     compute:         bool
     vertex:          VkShaderModule
     fragment:        VkShaderModule
+    task:            VkShaderModule     // Task stage of a mesh pipeline, or none.
+    mesh:            VkShaderModule     // Mesh stage of a mesh pipeline, which then has no vertex stage.
     layout:          VkPipelineLayout                // The layout every pipeline shares; none until the pipeline is built.
     pipeline:        VkPipeline                      // The compute pipeline.
     variants:        Array!{VulkanVariant}
@@ -262,7 +264,7 @@ struct VulkanGarbage
     structure:    VkAccelerationStructureKHR
     sampler:      VkSampler
     pipelines:    Array!{VkPipeline}
-    modules:      [2] VkShaderModule
+    modules:      [4] VkShaderModule
     queryPool:    VkQueryPool
     tableKind:    u32     // One more than the table of a released descriptor index.
     tableIndex:   u32

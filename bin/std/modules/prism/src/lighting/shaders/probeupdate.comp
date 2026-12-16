@@ -84,7 +84,7 @@ void main()
 
     uint  local   = gl_LocalInvocationIndex;
     uint  blended = rays.x - rays.y;
-    float spacing = probeCascadeSpacing(probe / probesPerCascade()).x;
+    float inverseSpacing = probeCascadeSpacing(probe / probesPerCascade()).y;
     for (uint index = local; index < blended; index += gl_WorkGroupSize.x * gl_WorkGroupSize.y)
     {
         uint ray    = rays.y + index;
@@ -101,8 +101,12 @@ void main()
         // Distances stop at the cell's diagonal, past which no point reads this probe. A front hit
         // on a proxy level of detail counts as far as the drawn surface may lie behind it, so that
         // the points of that surface stay visible from the probe.
-        float distance = min(result.w >= 0.0 ? result.w + probeRaySurface(slot, ray).x : -result.w, spacing * 1.75);
-        sharedDirections[index] = vec4(probeRayDirection(probe, ray), distance);
+        // Store both moments in cell units. Squared world distances overflow half
+        // precision on wide grids and lose precision on miniature scenes.
+        float travel = result.w >= 0.0 ? result.w + probeRaySurface(slot, ray).x : -result.w;
+        float distance = min(travel * inverseSpacing, 1.75);
+        // After resolving front and back faces, use the sign to mark a sky miss.
+        sharedDirections[index] = vec4(probeRayDirection(probe, ray), result.w >= ProbeMissDistance ? -distance : distance);
 #endif
     }
 
@@ -259,7 +263,11 @@ void main()
         vec4 c8   = c4 * c4;
         vec4 c16  = c8 * c8;
         vec4 lobe = c16 * c8;
-        sum     += ray.w * lobe;
+        // A sky miss supplies only a lower bound. Near a roof edge, giving that
+        // bound the same weight as a measured hit pushes the mean past the roof.
+        // Normalize both moments with the same weights so open sky stays open.
+        lobe *= ray.w < 0.0 ? 0.125 : 1.0;
+        sum     += abs(ray.w) * lobe;
         squared += (ray.w * ray.w) * lobe;
         weights += lobe;
     }

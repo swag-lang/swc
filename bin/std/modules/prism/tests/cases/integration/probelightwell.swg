@@ -23,8 +23,26 @@ using Core, Core.Math
 
     let target = expect gpu.createTarget({width: 128, height: 96})
     defer gpu.destroyTarget(target)
-    var means: [2] f32
-    for name, index in ["light-well-blackout.glb", "light-well-oculus.glb"]
+    func meanGreen(image: Pixel.Image)->f32
+    {
+        var sum = 0_f32
+        for y in 96_u32
+        {
+            for x in 128_u32
+            {
+                sum += cast(f32, image.pixelColor(x, y).g)
+            }
+        }
+
+        return sum / (128 * 96)
+    }
+
+    var means: [4] f32
+    var startup = 0_f32
+    var floor: [3] Pixel.Color
+    let scenes = ["light-well-blackout.glb", "light-well-oculus.glb", "periscope-black.glb", "periscope-silver.glb",
+                  "canopy-amberfirst.glb", "canopy-cyanfirst.glb", "canopy-single.glb"]
+    for name, index in scenes
     {
         let scene = expect Scene.load(testFixturePath(name))
         var camera: OrbitCamera
@@ -45,23 +63,55 @@ using Core, Core.Math
         expect renderer.setEnvironment(sky, {cubeSize: 16, specularSize: 16, specularLowestSize: 4, specularSamples: 16,
                                              irradianceSize: 8, sheenSize: 8, sheenSamples: 8})
         expect renderer.upload(ref scene)
-        for 48
+        for frame in 48
         {
             expect renderer.render(ref world, camera, target, {})
-        }
-
-        let image = expect gpu.readTarget(target)
-        for y in 96_u32
-        {
-            for x in 128_u32
+            if index == 0 and frame == 3
             {
-                means[index] += cast(f32, image.pixelColor(x, y).g)
+                startup = meanGreen(expect gpu.readTarget(target))
             }
         }
 
-        means[index] /= 128 * 96
+        let image = expect gpu.readTarget(target)
+        if index < 2
+        {
+            means[index] = meanGreen(image)
+        }
+        else if index < 4
+        {
+            // Sample only the matte ceiling above the reflector, outside the mirror itself.
+            for y in 8_u32 until 20
+            {
+                for x in 44_u32 until 84
+                {
+                    means[index] += cast(f32, image.pixelColor(x, y).g)
+                }
+            }
+
+            means[index] /= 12 * 40
+        }
+        else
+        {
+            floor[index - 4] = image.pixelColor(64, 86)
+        }
     }
 
-    Console.printf("light well: sealed %, open %\n", means[0], means[1])
+    Console.printf("light well: startup %, sealed %, open %\n", startup, means[0], means[1])
+    Swag.require(startup < means[1] * 0.5, "the sky lights the sealed room while probes warm up")
     Swag.require(means[1] > 10 and means[0] < means[1] * 0.05)
+    Console.printf("ceiling above the reflector: black %, silver %\n", means[2], means[3])
+    Swag.require(means[3] > means[2] + 8, "polished metal must redirect skylight onto the ceiling")
+    // Sample the floor, away from the panes themselves. The amber sheet cuts
+    // blue and the cyan sheet cuts red, regardless of which one is nearer.
+    for sample in floor
+    {
+        Console.printf("skylight floor RGB % % %\n", sample.r, sample.g, sample.b)
+    }
+
+    for index in 2
+    {
+        let sample = floor[index]
+        Swag.require(sample.g > sample.r + 10 and sample.g > sample.b + 10)
+        Swag.require(floor[2].r > sample.r + 10, "both clear panes must filter the sky")
+    }
 }

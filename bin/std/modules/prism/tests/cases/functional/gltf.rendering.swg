@@ -38,6 +38,131 @@ using Core, Core.Math
     }
 }
 
+// The studio changes only the side window. Keep the workbenches and framing fixed.
+#test
+{
+    let openings = [5_f32, 2_f32, 0.45_f32]
+    for name, index in ["studio-open.glb", "studio-shutters.glb", "studio-slit.glb"]
+    {
+        let scene = expect Scene.load(testFixturePath(name))
+        requireCounts(scene, 48, 6, 6, 0, 564)
+        Swag.require(scene.nodes[7].scale.z == openings[index])
+        var camera: OrbitCamera
+        Swag.require(camera.fitScene(ref scene, 0))
+        requireVector(camera.position(), {0, 1.45, 5.45})
+    }
+}
+
+// The same bulb moves from the open room to two concealed positions.
+#test
+{
+    let positions = [Vector3{0, 3.2, 0}, Vector3{0, 3.2, -2.35}, Vector3{-3.4, 1.8, -1.7}]
+    for name, index in ["workshop-tungsten.glb", "workshop-bounce.glb", "workshop-wall.glb"]
+    {
+        let scene = expect Scene.load(testFixturePath(name))
+        requireCounts(scene, 54, 6, 6, 0, 624)
+        Swag.require(scene.lights.count == 1 and scene.lights[0].kind == .Point)
+        Swag.require(scene.lights[0].intensity == 36 and scene.nodes[52].light == 0)
+        requireVector(scene.nodes[52].translation, positions[index])
+    }
+}
+
+// The same inclined panel redirects the skylight or absorbs it in the dark control.
+#test
+{
+    for name, index in ["periscope-silver.glb", "periscope-copper.glb", "periscope-black.glb"]
+    {
+        let scene = expect Scene.load(testFixturePath(name))
+        requireCounts(scene, 54, 6, 6, 0, 636)
+        Swag.require(scene.lights.count == 0 and scene.cameras.count == 1)
+        Swag.require(scene.materials[5].metallic == (index == 2 ? 0 : 1))
+        Swag.require(scene.materials[5].roughness == 0.045)
+    }
+}
+
+// The skylight swaps two sheets at fixed heights. The control keeps just the lower pane.
+#test
+{
+    for name, index in ["canopy-amberfirst.glb", "canopy-cyanfirst.glb", "canopy-single.glb"]
+    {
+        let scene = expect Scene.load(testFixturePath(name))
+        let single = index == 2
+        requireCounts(scene, single ? 96 : 97, single ? 5 : 6, single ? 5 : 6, 0, single ? 1130 : 1132)
+        Swag.require(scene.nodes[94].mesh == (index == 1 ? 5 : 4))
+        if not single
+        {
+            Swag.require(scene.nodes[95].mesh == (index == 1 ? 4 : 5))
+        }
+
+        for material, slot in scene.materials where slot >= 4
+        {
+            Swag.require(material.ior == 1 and material.transmission == 1 and material.roughness == 0)
+        }
+    }
+}
+
+// The pendant contains a closed filter. Its two faces bound a single volume.
+#test
+{
+    for name in ["pendant-ruby.glb", "pendant-blue.glb", "pendant-white.glb"]
+    {
+        let scene = expect Scene.load(testFixturePath(name))
+        requireCounts(scene, 90, 5, 5, 0, 1056)
+        Swag.require(scene.lights.count == 1 and scene.lights[0].intensity == 26)
+        let filter = ref scene.materials[4]
+        Swag.require(filter.volume.thickness == 0.04 and filter.volume.attenuationDistance == Swag.F32.Inf)
+        Swag.require(filter.ior == 1 and filter.transmission == 1 and filter.roughness == 0)
+    }
+}
+
+// The same arcades stay visible at all three stops between the vestibule and the court.
+#test
+{
+    let depths = [13.7_f32, 8.5_f32, 2.4_f32]
+    for name, index in ["courtyard-atrium.glb", "courtyard-porch.glb", "courtyard-patio.glb"]
+    {
+        let scene = expect Scene.load(testFixturePath(name))
+        requireCounts(scene, 126, 6, 6, 0, 1500)
+        var camera: OrbitCamera
+        Swag.require(camera.fitScene(ref scene, 0))
+        requireVector(camera.position(), {0, 1.45, depths[index]})
+    }
+}
+
+// The skylight and camera stay fixed while the two finishes change together.
+#test
+{
+    let roughness = [0.09_f32, 0.48_f32, 0.77_f32]
+    for name, index in ["forge-mirror.glb", "forge-satin.glb", "forge-matte.glb"]
+    {
+        let scene = expect Scene.load(testFixturePath(name))
+        requireCounts(scene, 69, 6, 6, 0, 816)
+        var camera: OrbitCamera
+        Swag.require(camera.fitScene(ref scene, 0))
+        requireVector(camera.position(), {0, 1.45, 4.2})
+        for material in [4, 5]
+        {
+            Swag.require(scene.materials[material].roughness == roughness[index])
+            Swag.require(scene.materials[material].metallic == (index == 2 ? 0_f32 : 1_f32))
+        }
+    }
+}
+
+// The salon has no punctual lights. Only the two emissive materials illuminate it.
+#test
+{
+    let counts = [43_u64, 45_u64, 51_u64]
+    let strengths = [3_f32, 4_f32, 12_f32]
+    for name, index in ["salon-panels.glb", "salon-cove.glb", "salon-ribbons.glb"]
+    {
+        let scene = expect Scene.load(testFixturePath(name))
+        requireCounts(scene, counts[index], 7, 7, 0, (counts[index] - 1) * 12)
+        Swag.require(scene.cameras.count == 1 and scene.lights.count == 0)
+        Swag.require(scene.materials[5].emissiveStrength == strengths[index])
+        Swag.require(scene.materials[6].emissiveStrength == strengths[index])
+    }
+}
+
 // The depot camera and every mesh scale together across two orders of magnitude.
 #test
 {
@@ -80,6 +205,20 @@ using Core, Core.Math
     }
 }
 
+// The same masked leaves must transmit light from the back, the side and the sky.
+#test
+{
+    for name, index in ["foliage-back.gltf", "foliage-side.gltf", "foliage-day.gltf"]
+    {
+        let scene = expect Scene.load(testFixturePath(Format.toString("rendering/%", name)))
+        requireCounts(scene, index == 2 ? 17 : 18, 7, 6, 7, 68429)
+        Swag.require(scene.lights.count == (index == 2 ? 0 : 1) and scene.cameras.count == 1)
+        let leaves = ref scene.materials[1]
+        Swag.require(leaves.doubleSided and leaves.alphaMode == .Mask)
+        Swag.require(leaves.diffuseTransmission.factor == 0.1 and leaves.texture(.DiffuseTransmissionColor).isPresent())
+    }
+}
+
 // The volume and iridescence comparison cameras travel with the meshes.
 #test
 {
@@ -88,6 +227,21 @@ using Core, Core.Math
     {
         let scene = expect Scene.load(testFixturePath(Format.toString("rendering/%", name)), {deferImageFiles: true})
         Swag.require(scene.cameras.count == 1 and scene.triangleCount() == triangles[index])
+    }
+}
+
+// The dish and lid use separate film maps. Keep the three comparison views with the original.
+#test
+{
+    let scene = expect Scene.load(testFixturePath("rendering/olive-dish.glb"), {deferImageFiles: true})
+    requireCounts(scene, 9, 4, 4, 11, 24448)
+    Swag.require(scene.cameras.count == 4)
+    for index in [0, 2]
+    {
+        let material = ref scene.materials[index]
+        Swag.require(material.transmission == 1 and material.iridescence.factor == 1)
+        Swag.require(material.iridescence.thicknessMinimum == 500 and material.iridescence.thicknessMaximum == 550)
+        Swag.require(material.texture(.IridescenceThickness).isPresent())
     }
 }
 

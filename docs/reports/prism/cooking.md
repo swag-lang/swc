@@ -6,6 +6,65 @@ directory. The runs used a temporary copy with the selected test sources and hel
 under the module source root. The test runner reused unchanged dependencies. No graphics
 device was involved. Timings exclude compilation of the test programs.
 
+## Cumulative check, 15 December 2026
+
+The 320,000-triangle wave mesh took **444 ms for classic levels plus
+hierarchy**, down from **30.12 s** with the original mesh algorithms
+(67.8 times faster). This is a CPU benchmark on this fixture. The
+original edge lookup was especially expensive on its regular grid.
+
+| Median elapsed time | Original algorithms | Updated |
+| --- | ---: | ---: |
+| Eight classic levels | 664.58 ms | 244.19 ms |
+| Hierarchy of 3,375 clusters | 29,453.70 ms | 192.39 ms |
+| Both stages together | 30,118.28 ms | 444.21 ms |
+| Both stages plus in-memory cluster pack | 30,183.90 ms | 488.88 ms |
+
+The temporary baseline used the simplifier, classic level generation
+and hierarchy builder from 7b935fe684 with the current geometry encoder,
+layout 2 serializer and pack writer. Tests requiring newer private
+helpers were excluded from the historical build and restored for final
+validation. The historical and updated runs used the same compiler and
+wave input. Three fresh baseline processes ran before 15 updated ones
+at e3d35bbd5d. Totals are medians of per-process sums. Including pack
+assembly, the ranges were 30.09–30.68 s and 0.44–0.72 s respectively.
+The benchmark excludes scene loading, hashing, cache publication and
+disk I/O. The pack writer was held fixed, so variation in its timings
+does not establish a packing speedup.
+
+All 18 runs produced the same xxHash64 values for the levels
+(11569696828371942464), hierarchy (9027648965532861998) and complete
+24,490,004-byte cluster pack (9267279334525373291). The older layout 1
+hashes below apply only to their original measurements.
+
+### Texture and delivery checks
+
+Nine fresh processes each passed seven texture stress tests. Median
+CPU cooking times were 258.23 ms for the 24 BC7 gallery images, 5.78 ms
+for six normal maps, 23.46 ms for the BC1 ramp, 2.64 ms for 1,000 small
+sRGB images and 108.50 ms for three 4,096-square sRGB images. The last
+case varied from 75.77 to 211.28 ms. All eight reported hashes were
+stable. The historical texture measurements below were collected
+under different host loads.
+
+A separate direct comparison of 41b5ecbc08 with both delivery changes
+through e3d35bbd5d measured copying the already cooked bytes. Median mesh
+delivery fell from 2.036 to 0.846 ms, fresh RGBA8 delivery from 2.256
+to 0.716 ms and cached RGBA8 delivery from 2.158 to 0.714 ms. All 36
+ABBA blocks improved. The complete delivered buffers retained hashes
+14198615431058608394 (mesh) and 5296840032528719937 (both texture paths).
+These timings are outside the mesh cooking totals.
+
+### Final validation
+
+The uninstrumented Linux native Release runs passed **193 tests**,
+including 110 focused Prism tests, 56 Assets tests, 18 Pixel block encoder tests,
+four Vulkan reflection tests, one shader key stress test and four
+shader compiler integration tests. Counts come from individual pass
+events. The Prism suite was rerun at d59c805002 to include the additional
+HLOD test. Repeated benchmark processes are excluded from this total.
+The targeted CPU suites leave full renderer and GPU validation outside this check.
+
 ## Meshes
 
 The stress test `renderer.meshcook.swg` builds a 400 by 400 grid of waves with
@@ -720,3 +779,113 @@ small relative to run variation. All 48 runs matched on wave levels
 (5269942665984986832). Both sRGB reference hashes passed in every run.
 After restoring the uninstrumented sources, the focused suites passed
 101 Prism and 56 Assets tests.
+
+## Collapse pairs in processing order
+
+Gather pairs in parallel into the radix scratch when a large reduction
+has at least 131,072 eligible keys and requests at least an eighth of
+the faces. Short passes retain indirect lookup. If every candidate
+qualifies with the same error, consume the original list directly.
+The first prototype branched per candidate and slowed the flat grid.
+Specializing the loop restored the gain.
+
+On native Release, 20 samples per variant in ABBA order gave the
+following medians. Wave selection includes the gather and spans all
+eight levels. The flat and sphere measurements time reduction to a
+quarter of the source indices after creation.
+
+| Stage | Before | After | Faster blocks |
+| --- | ---: | ---: | ---: |
+| Wave selection | 118.884 ms | 109.742 ms | 10/10 |
+| Wave classic cook | 244.855 ms | 233.654 ms | 10/10 |
+| Flat grid reduction | 63.956 ms | 62.179 ms | 9/10 |
+| Sphere reduction | 26.209 ms | 25.729 ms | 9/10 |
+
+All 102 focused Prism tests passed. The sphere test checks the ordered
+pairs against the original keys. The wave hash stayed 11569696828371942464.
+The flat and seam stress tests now hash every byte of the u32 indices,
+correcting a prefix-only cast. The full flat grid hash is 6984984519810683798,
+the sphere benchmark hash is 5747301538977483349 and the seam input and
+prepared triangles agree at 14920622817892713493.
+
+## Local indices for simplification groups
+
+Use one-based 16-bit slots for the group-local vertex map. The group
+limit bounds the number of distinct corners at 6,336. Probe collisions
+against the original IDs already stored in vertexOf. The table stays
+at most half full even with no shared vertices.
+
+Timing all groups serially on each wave frontier, including hashing
+the remapped buffers, gave 7.287 vs 9.620 ms at 1,667 clusters,
+4.422 vs 5.712 ms at 839 and 2.254 vs 3.419 ms at 426 (16 samples
+per version, all 24 ABBA blocks faster). These timings isolate remapping
+and do not predict the elapsed gain for parallel simplification.
+The remap hashes matched. All 103 focused tests passed, including a
+sphere with scattered source IDs compared byte for byte against its
+compact version. The layout 2 wave hierarchy and pack hashes matched.
+
+## Bounded cluster publication
+
+Combine a fixed 1,024-slot local table with a bounded list of source IDs
+and gather each vertex and its extras directly into the final record.
+Unlike gathering alone, this removes the dynamic map as well as both
+temporary streams. Publishing all 3,375 wave clusters fell from 11.564
+to 8.758 ms (24 native Release samples per version, 12 of 12 ABBA
+blocks faster). All 48 hierarchies hashed to 9027648965532861998.
+The 105 focused tests passed, including three colliding IDs probing
+across the end of the table and then reusing their earlier color slots.
+The test uses exact triangle centers so both rotations sort together.
+
+## Combined wave check through a956a6c6ba
+
+Alternated the reduction pass, group remapping and cluster encoder from
+3b09d45429 with the updated versions in a single native Release process,
+24 runs per version. Median wave cooking time including packing fell
+from 478.253 to 474.167 ms (0.9%, nine of twelve ABBA blocks faster).
+The hierarchy fell from 192.468 to 187.631 ms. Classic levels measured
+246.278 vs 247.451 ms, so the isolated classic improvement did not
+repeat in this comparison. Packing took 33.108 vs 33.032 ms. All
+48 runs matched on levels, hierarchy and the entire layout 2 pack.
+
+## Large geometry record initialization
+
+For records from 64 KiB through the u32 allocation limit, initialize
+only alignment gaps before writing the header and streams. Smaller
+records keep the original resize path. Using a reusable output buffer
+for the wave mesh, median encoding fell from 802.5 to 373.5 us with
+contiguous vertices and from 857.5 to 475.5 us with a reverse map
+(32 samples per version, all 32 ABBA blocks faster). Full record hashes
+were 143640635113174720 and 6175179644527304781 respectively. This
+measures encoding alone, excluding allocation on a cold buffer.
+All 106 focused Prism and 56 Assets tests passed. A regression test
+checks alignment bytes after reusing nonzero storage, including a
+16-byte prefix and an odd vertex count. All cooked hashes matched.
+
+## Reserve complete streaming deliveries
+
+Reserve once for the mesh descriptor, aligned levels and publication
+flag. For fresh textures sum the encoded level sizes, and for a valid
+cached range use its byte length. Timings cover assembly into an empty
+decoder output after cooking or reading, excluding hashing and I/O.
+
+| Native Release median | Before | After | Faster ABBA blocks |
+| --- | ---: | ---: | ---: |
+| Eight wave levels | 2.260 ms | 1.294 ms | 16/16 |
+| Fresh 2,048-square RGBA8 chain | 2.465 ms | 1.247 ms | 10/10 |
+| Cached range of the same chain | 2.239 ms | 1.172 ms | 10/10 |
+
+All 64 mesh deliveries hashed to 14198615431058608394 and all 80
+texture deliveries to 5296840032528719937. The 108 focused Prism
+tests passed, including odd mesh level lengths, reused storage, both
+publication flags and complete RGBA8 and BC5 chains from both paths.
+
+## Parallel delivery of large levels
+
+Copy levels from 1 MiB through the u32 allocation limit in independent
+256 KiB runs. Against the already reserved delivery path in d422248d4f,
+the wave levels took 0.756 vs 1.071 ms, the fresh 2,048-square RGBA8
+chain 0.613 vs 1.026 ms and the cached range 0.615 vs 0.980 ms. All
+36 ABBA blocks improved with the same two delivery hashes as above.
+These are separate comparisons under different host load. The 109
+focused Prism tests passed, including a byte comparison one byte below
+the threshold, at the threshold and 37 bytes above with a three-byte prefix.

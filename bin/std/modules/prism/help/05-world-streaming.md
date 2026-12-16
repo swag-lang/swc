@@ -122,10 +122,10 @@ order for children and placements so identical local transforms and mesh indices
 match. Keep separate streaming IDs for the instances of a shared mesh.
 
 Even with different layouts, one call reads and simplifies each source primitive
-at most once. The builder groups transforms by source mesh and holds the decoded
-geometry of one primitive at a time. Budget for the queued transforms and the
-generated meshes of the entire input region. Use smaller aligned regions to limit
-peak memory during generation.
+at most once. The builder groups transforms by source mesh. In-memory builds
+decode one primitive at a time and retain the generated meshes of the entire
+input region. Use smaller aligned regions or export to disk to limit peak
+memory during generation.
 
 ```swag
 // leaves is an Array!{Prism.HlodCell} from a regional spatial index.
@@ -189,13 +189,49 @@ let regions = try catalog.buildHlodLevel(blocks.toSlice(), 128,
     storagePath: "north-regions.hlod")
 ```
 
-The builder replaces the output geometry with file descriptors before returning.
-It can use these descriptors as input to the next level. During disk export,
-the builder reads geometry from current cache packs one block at a time.
-Allow memory for the regional index and all newly generated blocks. Older
-packs without a primitive count also stay in memory for the job. If a cached
-block disappears or fails verification during export, the builder retries once
-with all meshes in memory and repairs the cache when publishing is enabled.
+The builder returns the parent nodes it grouped during generation. It records
+the geometry ranges as it writes the file and attaches them to the catalog
+after publication. You can build the next level without reopening the index.
+
+During export, Prism reads geometry from current cache packs one block at a time.
+As soon as a new block receives its last primitive, the builder publishes it
+to the cook cache and releases its geometry if a local pack is available.
+This trades a read per new block for lower peak memory on a cold export.
+
+For disk exports, `maxIndexBytes` defaults to 64 MiB. Before cooking, Prism
+checks that the index can hold the header, all parent nodes and at least one
+primitive per distinct mesh. Nodes sharing a mesh share its primitive records.
+Additional primitives can still exceed the limit, so Prism checks the complete
+index before writing the file. Geometry is outside this budget.
+
+During a cached disk build, Prism processes the placements of each group of
+source primitives one block at a time. The `stagingBytes` target defaults to
+8 MiB for decoded geometry, vertex remapping and bookkeeping. Before grouping
+a deferred primitive, Prism keeps only the vertices used by the simplified
+triangles, in first-use order. It releases the original indices and vertex
+remap. The source files and resident meshes stay unchanged.
+
+When the next source would exceed the target, Prism processes the oldest
+sources first. Keeping some sources for the next group can reduce the amount
+of unfinished geometry held across blocks. A primitive larger than the target
+runs alone. Zero processes one primitive at a time.
+
+If many blocks share the same set of meshes, try raising `stagingBytes` to
+fit those sources together. This can reduce peak memory by finishing each
+block before starting the next. Changing the target preserves cache keys.
+Allow extra memory for the primitive being prepared, simplification, queued
+transforms, the regional index and unfinished blocks that span several groups.
+
+If local publication is disabled or fails, allow room for all new geometry
+until the regional file starts writing. The same applies to meshes restored
+from older packs without a primitive count. The writer releases each block
+after writing its geometry, before building the catalog of file ranges.
+
+If a block disappears or fails verification during export, Prism checks the
+remaining packs and discards the partial file. It retries through the cook
+cache, keeping healthy blocks on disk and rebuilding missing geometry with
+the same staging target. If another deferred read fails during this retry,
+Prism makes one final attempt with all meshes in memory.
 
 Each distinct mesh is stored once, with one contiguous range per primitive.
 The file contains the grid nodes, child indices, bounds and static geometry.

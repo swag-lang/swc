@@ -99,7 +99,12 @@ const uint TraceDiffuseTransmission = 8u;
 const uint TraceShadowFilter        = 16u;
 const uint TraceMaterialBlended     = 32u;
 const uint TraceSpecularTransmission = 64u;
+#ifdef PROBE_TRACES
+const uint TraceProbeGlass           = 65536u;
+const uint TraceThinGlass            = 128u | TraceProbeGlass;
+#else
 const uint TraceThinGlass            = 128u;
+#endif
 const uint TraceTextureMapping      = 256u;
 const uint TraceClosedGlass         = 32768u;
 const uint TraceMaterialAlpha       = TraceMaterialMasked | TraceMaterialBlended;
@@ -123,8 +128,10 @@ uint probeSourceSheet = TraceNone;
 // Keep the nearest clear pane separately from the opaque hit.
 bool traceThroughGlass = false;
 TraceHit traceGlassSheet;
-#ifdef TRACE_GLASS_REFLECTION
+#if defined(TRACE_GLASS_REFLECTION) || defined(PROBE_TRACES)
 TraceHit traceSecondGlassSheet;
+#endif
+#ifdef TRACE_GLASS_REFLECTION
 float traceThirdGlassDistance;
 #endif
 #endif
@@ -392,8 +399,10 @@ bool traceEarlier(uint instance, uint triangle, TraceHit hit)
 void traceBeginThinGlass(float distance)
 {
     traceGlassSheet = TraceHit(distance, TraceNone, 0u, vec2(0.0));
-#ifdef TRACE_GLASS_REFLECTION
+#if defined(TRACE_GLASS_REFLECTION) || defined(PROBE_TRACES)
     traceSecondGlassSheet = traceGlassSheet;
+#endif
+#ifdef TRACE_GLASS_REFLECTION
     traceThirdGlassDistance = distance;
 #endif
     traceThroughGlass = true;
@@ -413,14 +422,26 @@ void traceKeepNearerGlass(inout TraceHit nearest, inout TraceHit candidate)
 bool traceRememberGlass(TraceHit candidate)
 {
     traceKeepNearerGlass(traceGlassSheet, candidate);
-#ifdef TRACE_GLASS_REFLECTION
-    // Keep the distance of the first omitted sheet for closest hits. Any-hit shadow rays can
-    // stop on a third sheet because every candidate is between the surface and its light.
+#if defined(TRACE_GLASS_REFLECTION) || defined(PROBE_TRACES)
     if (candidate.instance == TraceNone ||
         (candidate.instance == traceGlassSheet.instance && candidate.t == traceGlassSheet.t))
         return false;
 
+#ifdef PROBE_TRACES
+    // The shell approximation already includes its exit. A separate pane in
+    // the same thin mesh, however, still contributes its own transmission.
+    if (candidate.instance == traceGlassSheet.instance)
+    {
+        uint primitive = floatBitsToUint(traceInstance(candidate.instance * 7u + 6u).x);
+        if ((traceMaterialFlags(tracePrimitive(primitive).z) & TraceProbeGlass) != 0u)
+            return false;
+    }
+#endif
     traceKeepNearerGlass(traceSecondGlassSheet, candidate);
+#endif
+#ifdef TRACE_GLASS_REFLECTION
+    // Keep the distance of the first omitted sheet for closest hits. Any-hit shadow rays can
+    // stop on a third sheet because every candidate is between the surface and its light.
     if (candidate.instance != TraceNone &&
         (candidate.instance != traceSecondGlassSheet.instance || candidate.t != traceSecondGlassSheet.t))
     {
@@ -482,6 +503,19 @@ void traceRememberGlassFilm(TraceGlassFilm candidate, vec3 origin, vec3 directio
 }
 #endif
 
+#ifdef TRACE_GLASS_REFLECTION
+// Both traversals composite unlit films in front of a reflected object in depth order.
+bool traceGlassFilmPasses(TraceHit candidate, uint material, uint flags, vec3 origin, vec3 direction)
+{
+    float opacity = traceAlphaCoverage(material, flags, traceTriangleRecord(candidate.triangle).xyz, candidate.barycentrics).x;
+    if (opacity >= 1.0)
+        return false;
+    if (opacity > 0.0)
+        traceRememberGlassFilm(TraceGlassFilm(candidate, opacity), origin, direction);
+    return true;
+}
+#endif
+
 // Intersects the triangles of the primitive of `instance`, in its object space; returns whether
 // it found a hit closer than `hit.t`, which it updates.
 bool traceInstanceTriangles(uint instance, vec3 worldOrigin, vec3 worldDirection, bool anyHit, inout TraceHit hit)
@@ -503,6 +537,17 @@ bool traceInstanceTriangles(uint instance, vec3 worldOrigin, vec3 worldDirection
     vec3 inverse    = 1.0 / mix(direction, vec3(1.0), parallel);
     uint flags      = traceMaterialFlags(primitive.z);
     bool hasAlpha   = (flags & TraceMaterialAlpha) != 0u;
+#ifdef TRACE_GLASS_REFLECTION
+    if (traceGlassReceiver && (flags & (TraceMaterialBlended | TraceSpecularTransmission)) == TraceMaterialBlended)
+        return false;
+    const uint filmFlags = TraceMaterialAlpha | TraceMaterialUnlit | TraceSpecularTransmission;
+    bool film = !anyHit && traceThroughGlass && (flags & filmFlags) == (TraceMaterialBlended | TraceMaterialUnlit);
+    hasAlpha = hasAlpha && !film;
+#endif
+#ifdef TRACE_GLASS_REFRACTION
+    // Let the layered screen result handle blended surfaces in the exit path.
+    hasAlpha = hasAlpha && (flags & TraceMaterialBlended) == 0u;
+#endif
 #ifdef TRACE_THIN_GLASS
     bool thinGlass = traceThroughGlass && (flags & TraceThinGlass) != 0u;
 #endif
@@ -566,6 +611,10 @@ bool traceInstanceTriangles(uint instance, vec3 worldOrigin, vec3 worldDirection
             if (guarded > 0.0 && traceGuardSkips(w0, w1, w2, cross(e1, e2), t * dot(worldDirection, traceGuard.xyz), guarded))
                 continue;
 
+#ifdef TRACE_GLASS_REFLECTION
+            if (film && traceGlassFilmPasses(TraceHit(t, instance, i, vec2(u, v)), primitive.z, flags, worldOrigin, worldDirection))
+                continue;
+#endif
             if (hasAlpha && traceAlphaRejects(info, primitive.z, flags, tri, vec2(u, v), worldOrigin, worldDirection, anyHit))
                 continue;
 
@@ -686,15 +735,8 @@ bool traceCandidateRejected(rayQueryEXT query, vec3 origin, vec3 direction, bool
     const uint filmFlags = TraceMaterialAlpha | TraceMaterialUnlit | TraceSpecularTransmission;
     if (!anyHit && traceThroughGlass && (flags & filmFlags) == (TraceMaterialBlended | TraceMaterialUnlit))
     {
-        float opacity = traceAlphaCoverage(primitive.z, flags, traceTriangleRecord(triangle).xyz, w).x;
-        if (opacity >= 1.0)
-            return false;
-        if (opacity > 0.0)
-        {
-            float t = rayQueryGetIntersectionTEXT(query, false);
-            traceRememberGlassFilm(TraceGlassFilm(TraceHit(t, instance, triangle, w), opacity), origin, direction);
-        }
-        return true;
+        float t = rayQueryGetIntersectionTEXT(query, false);
+        return traceGlassFilmPasses(TraceHit(t, instance, triangle, w), primitive.z, flags, origin, direction);
     }
 #endif
     if (hasAlpha && traceAlphaRejects(info, primitive.z, flags, traceTriangleRecord(triangle), w, origin, direction, anyHit))
@@ -944,7 +986,13 @@ vec3 traceThinSheetTransmission(TraceHit sheet, vec3 direction)
     float ior = max(traceMaterialIor(glass.material), 0.0);
     float f0 = (ior - 1.0) / (ior + 1.0);
     float fresnel = ior != 1.0 ? traceFresnel(vec3(f0 * f0), abs(dot(glass.normal, direction))).r * clamp(glass.specular, 0.0, 1.0) : 0.0;
-    return clamp(glass.baseColor, 0.0, 1.0) * (1.0 - fresnel);
+    float transmission = 1.0 - fresnel;
+#ifdef PROBE_TRACES
+    // Account for both interfaces of the shell and the dielectric fraction at this texel.
+    if ((traceMaterialFlags(glass.material) & TraceProbeGlass) != 0u)
+        transmission *= (1.0 - fresnel) * (1.0 - glass.metallic);
+#endif
+    return clamp(glass.baseColor, 0.0, 1.0) * transmission;
 }
 
 vec3 traceThinGlassTransmission(float distance, vec3 direction)
@@ -952,7 +1000,7 @@ vec3 traceThinGlassTransmission(float distance, vec3 direction)
     if (traceGlassSheet.instance == TraceNone || traceGlassSheet.t >= distance)
         return vec3(1.0);
 
-#ifdef TRACE_GLASS_REFLECTION
+#if defined(TRACE_GLASS_REFLECTION) || defined(PROBE_TRACES)
     vec3 transmission = vec3(1.0);
     int total = traceSecondGlassSheet.t < distance ? 2 : 1;
     for (int layer = 0; layer < total; layer++)

@@ -2,16 +2,22 @@
 // Prism.VisibilityRaster), inserted after visibilitydraws.glsl.
 //
 // - VISIBILITY_RASTER_CLEAR: one invocation per pixel empties the 64-bit buffer; the first one
-//   also empties the hardware tail: no vertex, one instance.
+//   also empties the hardware tail: no vertex, one instance, and lays out the chunks of the
+//   buckets the GPU culled or cut: the first chunk of each in the dispatch, after the tail, and
+//   the arguments of the dispatch. For the second phase of occlusion (`bucketDispatch` 2), one
+//   invocation does the same for the second lists, into the tail of the second phase.
 // - VISIBILITY_RASTER_DRAW: one group per chunk of 64 triangles of a draw the software
-//   rasterization classifies, one invocation per triangle. A triangle wholly past one plane of the
+//   rasterization classifies, one invocation per triangle; then, through the indirect dispatch,
+//   one group per chunk of an instance or cluster in the first lists of the software buckets, or
+//   in their second lists in the second phase. A triangle wholly past one plane of the
 //   view is dropped, as is a back face of a single-sided draw and a triangle that covers no pixel
 //   center. A triangle with a corner outside the view, past the near or far plane included, or
 //   whose box of pixel centers holds more than `smallPixels` pixels, joins the hardware tail,
 //   which the visibility pass draws. The others are rasterized here, each covered pixel taking
 //   the minimum of its texel and the triangle's depth over its payload by a 64-bit atomic.
 // - VISIBILITY_RASTER_MERGE: one invocation per pixel brings the surface the visibility pass drew
-//   into the 64-bit buffer when it lies nearer than the rasterized one.
+//   into the 64-bit buffer when it lies nearer than the rasterized one; an instance culled on the
+//   GPU as the payload VisibilityCulled, which sends the resolve to the visibility texture.
 //
 // The rasterization follows the rules of a Vulkan rasterizer: positions transformed as the
 // vertex stage transforms them, without fused multiplies, then mapped to the viewport, snapped to
@@ -37,8 +43,12 @@ PRISM_PUSH_CONSTANTS
     uint workCount;     // Chunks in `work`.
     uint rowGroups;     // Groups of one row of the dispatch.
     uint smallPixels;   // Pixel centers a rasterized triangle's box may hold; larger triangles go to the hardware.
-    uint unused0;
-    uint unused1;
+    uint culledIds;     // First identifier of the instances culled on the GPU, the CPU draws, and position of the first bucket record.
+    uint culled;        // Of the culled buffer.
+    uint dispatch;      // Of the arguments of the dispatch of the buckets.
+    uint buckets;       // Bucket records after the CPU draws.
+    uint tailCapacity;  // Triangles the hardware tail holds, after which the first chunk of each bucket follows.
+    uint bucketDispatch; // Whether this dispatch rasterizes the chunks of the buckets' first lists (1) or second lists (2).
 } push;
 
 #define TEXELS prismBuffer(prismVisibilityTexels, push.texels).texels
@@ -47,16 +57,35 @@ PRISM_PUSH_CONSTANTS
 #if defined(VISIBILITY_RASTER_CLEAR)
 void main()
 {
-    uint pixel = gl_GlobalInvocationID.x + gl_GlobalInvocationID.y * push.rowGroups * 64u;
+    uint pixel  = gl_GlobalInvocationID.x + gl_GlobalInvocationID.y * push.rowGroups * 64u;
+    bool second = push.bucketDispatch == 2u;
     if (pixel == 0u)
     {
         WORDS(push.tail)[0] = 0u;
         WORDS(push.tail)[1] = 1u;
         WORDS(push.tail)[2] = 0u;
         WORDS(push.tail)[3] = 0u;
+
+        // The chunks of the instances and clusters the lists of each software bucket hold, at
+        // most its capacity: a list counts the draws it was refused too.
+        uint total = 0u;
+        uint flag  = second ? VisibilitySecond : VisibilitySoftware;
+        for (uint bucket = 0u; bucket < push.buckets; ++bucket)
+        {
+            WORDS(push.tail)[4u + push.tailCapacity + bucket] = total;
+            VisibilityDraw draw = prismBuffer(prismVisibilityDraws, push.draws).draws[push.culledIds + bucket];
+            if ((draw.flags & flag) != 0u)
+                total += min(WORDS(push.culled)[second ? draw.secondLive : draw.live], draw.capacity) * visibilityEntryChunks(draw);
+        }
+
+        WORDS(push.tail)[4u + push.tailCapacity + push.buckets] = total;
+        uint row = min(total, 32768u);
+        WORDS(push.dispatch)[0] = row;
+        WORDS(push.dispatch)[1] = row == 0u ? 0u : (total + row - 1u) / row;
+        WORDS(push.dispatch)[2] = 1u;
     }
 
-    if (pixel < push.width * push.height)
+    if (!second && pixel < push.width * push.height)
         TEXELS[pixel] = uvec2(VisibilityEmpty);
 }
 #elif defined(VISIBILITY_RASTER_MERGE)
@@ -72,19 +101,26 @@ void main()
 
     // The visibility pass names the draw position plus one, above the face bit, then the
     // triangle. A draw the resolve does not shade takes its first chunk whatever its triangle:
-    // a run of clusters drawn as one range counts its triangles past those of the draw.
-    uint           position = (drawn.x >> 1) - 1u;
-    VisibilityDraw draw     = prismBuffer(prismVisibilityDraws, push.draws).draws[position];
-    uint           chunk    = draw.firstChunk;
-    uint           triangle = 0u;
-    if (draw.group != 0u)
+    // a run of clusters drawn as one range counts its triangles past those of the draw. An
+    // instance culled on the GPU has no chunk: the resolve reads it from the visibility texture.
+    uint position = (drawn.x >> 1) - 1u;
+    uint payload  = VisibilityCulled;
+    if (position < push.culledIds)
     {
-        chunk += drawn.y / VisibilityChunkTriangles;
-        triangle = drawn.y % VisibilityChunkTriangles;
+        VisibilityDraw draw     = prismBuffer(prismVisibilityDraws, push.draws).draws[position];
+        uint           chunk    = draw.firstChunk;
+        uint           triangle = 0u;
+        if (draw.group != 0u)
+        {
+            chunk += drawn.y / VisibilityChunkTriangles;
+            triangle = drawn.y % VisibilityChunkTriangles;
+        }
+
+        payload = visibilityPayload(chunk, triangle, (drawn.x & 1u) != 0u);
     }
 
     float depth   = texelFetch(prismTextures2D[nonuniformEXT(push.depth)], ivec2(pixel), 0).x;
-    uvec2 surface = uvec2(visibilityPayload(chunk, triangle, (drawn.x & 1u) != 0u), floatBitsToUint(depth));
+    uvec2 surface = uvec2(payload, floatBitsToUint(depth));
     uint  index   = pixel.y * push.width + pixel.x;
     uvec2 stored  = TEXELS[index];
     if (surface.y < stored.y || (surface.y == stored.y && surface.x < stored.x))
@@ -148,24 +184,68 @@ void appendTail(uint chunk, uint triangle)
 
 void main()
 {
-    uint group = gl_WorkGroupID.x + gl_WorkGroupID.y * push.rowGroups;
-    if (group >= push.workCount)
+    // A chunk of a CPU draw from the work list, or of an instance or cluster of a bucket, whose
+    // draw record, first index and triangles come from the lists of the bucket.
+    uint           local = gl_LocalInvocationID.x;
+    uint           chunk;
+    uint           triangle;
+    uint           instance;
+    uint           firstIndex = 0u;
+    uint           triangles;
+    VisibilityDraw draw;
+    if (push.bucketDispatch != 0u)
+    {
+        uint starts = 4u + push.tailCapacity;
+        uint group  = gl_WorkGroupID.x + gl_WorkGroupID.y * WORDS(push.dispatch)[0];
+        if (group >= WORDS(push.tail)[starts + push.buckets])
+            return;
+
+        uint low  = 0u;
+        uint high = push.buckets - 1u;
+        while (low < high)
+        {
+            uint middle = (low + high + 1u) / 2u;
+            if (WORDS(push.tail)[starts + middle] <= group)
+                low = middle;
+            else
+                high = middle - 1u;
+        }
+
+        // The entry of the chunks of an instance of a second list follows the capacity of the
+        // first; a cluster of a second list takes its place in the first list.
+        draw = prismBuffer(prismVisibilityDraws, push.draws).draws[push.culledIds + low];
+        uint per      = visibilityEntryChunks(draw);
+        uint relative = group - WORDS(push.tail)[starts + low];
+        uint index    = relative / per;
+        if (push.bucketDispatch == 2u)
+            index = draw.commands != 0u ? WORDS(push.culled)[draw.secondList + index * 5u + 4u] : draw.capacity + index;
+
+        chunk    = draw.firstChunk + index * per + relative % per;
+        triangle = (relative % per) * VisibilityChunkTriangles + local;
+        visibilityBucketEntry(draw, index, push.culled, instance, firstIndex, triangles);
+    }
+    else
+    {
+        uint group = gl_WorkGroupID.x + gl_WorkGroupID.y * push.rowGroups;
+        if (group >= push.workCount)
+            return;
+
+        chunk     = WORDS(push.work)[group];
+        draw      = prismBuffer(prismVisibilityDraws, push.draws).draws[WORDS(push.chunks)[chunk]];
+        triangle  = (chunk - draw.firstChunk) * VisibilityChunkTriangles + local;
+        instance  = draw.instance;
+        triangles = draw.triangles;
+    }
+
+    if (triangle >= triangles)
         return;
 
-    uint           chunk    = WORDS(push.work)[group];
-    uint           position = WORDS(push.chunks)[chunk];
-    VisibilityDraw draw     = prismBuffer(prismVisibilityDraws, push.draws).draws[position];
-    uint           local    = gl_LocalInvocationID.x;
-    uint           triangle = (chunk - draw.firstChunk) * VisibilityChunkTriangles + local;
-    if (triangle >= draw.triangles)
-        return;
-
-    mat4 model          = prismBuffer(prismDrawTables, push.drawTable).records[draw.instance].model;
+    mat4 model          = prismBuffer(prismDrawTables, push.drawTable).records[instance].model;
     mat4 viewProjection = prismBuffer(prismVisibilityFrames, push.frameRecord).viewProjection;
     vec4 clips[3];
     for (uint i = 0u; i < 3u; ++i)
     {
-        uint corner = WORDS(draw.indices)[triangle * 3u + i];
+        uint corner = WORDS(draw.indices)[firstIndex + triangle * 3u + i];
         uint base   = corner * VisibilityVertexFloats;
         vec3 vertex = vec3(prismBuffer(prismVisibilityFloats, draw.vertices).values[base],
                            prismBuffer(prismVisibilityFloats, draw.vertices).values[base + 1u],

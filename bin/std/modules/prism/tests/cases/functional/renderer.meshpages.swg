@@ -39,10 +39,11 @@ func settleClusters(renderer: *Renderer, world: *const RenderWorld, camera: Orbi
     Swag.require(false, "the clusters did not settle")
 }
 
-// Bytes of clusters the close view of the waves reads at most, cold: a quarter of the 829,304
-// bytes of whole group pages it read before clusters streamed alone. It reads 104,408 bytes when
-// the clusters it draws arrive in the plan after the children of the root.
-const CloseViewBytes = 829_304_u64 / 4
+// Bytes of clusters the close view of the waves reads at most, cold: the 829,304 bytes of the
+// whole pages of the groups its cut refines. A refined group needs every child, in view or not,
+// so that a moving view never reaches one missing; reading only the children in view took 104,408
+// bytes, and sent whole regions of a moving view back to coarser products.
+const CloseViewBytes = 829_304_u64
 
 // Counts edges by position so that a boundary shared by two clusters is an interior edge.
 func countRegionEdges(geometry: GeometryView, vertices: *HashTable!{[3] u32, u32}, edges: *HashTable!{u64, u32})
@@ -467,7 +468,7 @@ func streamClusters(dag: *MeshClusterDag, view: MeshClusterView, budget: u64, ru
     var wanted, resident:    Array!{f32}
     var demand, drawn, keys: Array!{u32}
     dag.cut(ref wanted, view)
-    for step in 64
+    for step in 256
     {
         resident.clear()
         resident.add(wanted.toSlice())
@@ -480,7 +481,7 @@ func streamClusters(dag: *MeshClusterDag, view: MeshClusterView, budget: u64, ru
         }
 
         demand.clear()
-        dag.demand(wanted.toSlice(), resident.toSlice(), view.frustum, ref demand)
+        dag.demand(wanted.toSlice(), resident.toSlice(), ref demand)
         var needed: Array!{bool}
         needed.resize(dag.clusters.count)
         for cluster in demand
@@ -551,9 +552,10 @@ func streamClusters(dag: *MeshClusterDag, view: MeshClusterView, budget: u64, ru
     Swag.require(false, "the clusters a view needs did not settle")
 }
 
-// A view reads only the clusters it draws, and those standing in for them while they load: from
-// nothing resident, the close view of the waves reads a small share of the pages its groups hold,
-// and keeps only what it draws. A budget of reads per plan refines the cut level by level, every
+// A view reads the clusters it draws, those standing in for them while they load, and the
+// children of each group its cut refines: from nothing resident, the close view of the waves
+// reads the pages its groups hold, and keeps what it draws and the other children of the groups
+// it refines, in view or not. A budget of reads per plan refines the cut level by level, every
 // step drawing only resident clusters, and moving the camera reads only what comes into view.
 #test
 {
@@ -596,25 +598,19 @@ func streamClusters(dag: *MeshClusterDag, view: MeshClusterView, budget: u64, ru
         pages += group.bytes
     }
 
-    // It keeps what it draws, and the children of the root.
+    // It keeps what it draws, the children of the root, and every other child of a group it
+    // refines that no refined group replaces.
     var drawn: Array!{u32}
     discard dag.drawn(wanted.toSlice(), view.frustum, ref drawn)
-    var kept: Array!{bool}
-    kept.resize(dag.clusters.count)
+    var drawnBytes, keptBytes = 0_u64
     for cluster in drawn
     {
-        kept[cluster] = true
+        drawnBytes += dag.clusters[cluster].bytes
     }
 
-    var drawnBytes, keptBytes = 0_u64
-    for cluster, number in dag.clusters
+    for cluster in dag.clusters where wanted[cluster.group] > 0
     {
-        if kept[number]
-        {
-            drawnBytes += cluster.bytes
-        }
-
-        if kept[number] or cluster.group == dag.root()
+        if cluster.group == dag.root() or cluster.source == MeshPageCook.NoGroup or wanted[cluster.source] == 0
         {
             keptBytes += cluster.bytes
         }
@@ -636,8 +632,8 @@ func streamClusters(dag: *MeshClusterDag, view: MeshClusterView, budget: u64, ru
                    resident,
                    pages,
                    total)
-    Swag.require(resident == keptBytes, "the close view kept clusters it neither draws nor needs at the root")
-    Swag.require(close.bytesRead * 4 < pages, "the close view read most of the pages of its groups")
+    Swag.require(resident == keptBytes, "the close view kept clusters no group it refines holds")
+    Swag.require(close.bytesRead == pages and resident < pages and drawnBytes < resident)
 
     // From nothing again, a plan reads at most one coarse cluster: the cut refines level by level.
     for ref cluster in dag.clusters
@@ -656,17 +652,35 @@ func streamClusters(dag: *MeshClusterDag, view: MeshClusterView, budget: u64, ru
     Swag.require(slow.steps > close.steps)
 
     // The camera slides along the surface: each plan reads what comes into view, and releases
-    // what leaves it.
+    // what leaves it. Before the plan of a new view reads anything, its resident cut still
+    // refines every group both views refine: the children of a refined group are resident in
+    // view or not, so none the view reaches sends its region back to coarser products.
     var camera = pageTestCamera()
     var moving: ClusterStreamRun
+    var before, after, holding: Array!{f32}
+    var held = 0_u64
+    dag.cut(ref before, clusterViewOf(camera, 64, 1))
     for 8
     {
         camera.target.x += 0.02
-        streamClusters(ref dag, clusterViewOf(camera, 64, 1), Swag.U64.Max, ref moving)
+        let next = clusterViewOf(camera, 64, 1)
+        dag.cut(ref after, next)
+        holding.clear()
+        holding.add(after.toSlice())
+        dag.keepResident(ref holding, next.frustum)
+        for value, group in after where value != 0 and before[group] != 0
+        {
+            Swag.require(holding[group] != 0, "a moving view sent a region refined before back to coarser products")
+            held += 1
+        }
+
+        streamClusters(ref dag, next, Swag.U64.Max, ref moving)
+        before.clear()
+        before.add(after.toSlice())
     }
 
-    Console.printf("moving cluster stream: 8 views, % bytes read in % clusters, % released\n", moving.bytesRead, moving.loads, moving.releases)
-    Swag.require(moving.loads > 0 and moving.releases > 0 and moving.bytesRead < total)
+    Console.printf("moving cluster stream: 8 views, % bytes read in % clusters, % released, % refined groups held across views\n", moving.bytesRead, moving.loads, moving.releases, held)
+    Swag.require(moving.loads > 0 and moving.releases > 0 and moving.bytesRead < total and held > 0)
 }
 
 // A dense static primitive chooses the cluster path when the camera sees only a part of it.
@@ -731,8 +745,8 @@ func streamClusters(dag: *MeshClusterDag, view: MeshClusterView, budget: u64, ru
         Swag.require(close.failed == 0 and not mesh.clustersFailed)
         Swag.require(close.drawnTriangles > 0 and close.drawnTriangles < mesh.levels[0].indexCount / 3)
 
-        // The close view reads the clusters it draws and those standing in for them while they
-        // load, never the siblings they share a group with out of view or refined further.
+        // The close view reads the clusters it draws, those standing in for them while they load,
+        // and the other children of the groups it refines, never those of groups it does not.
         var total = 0_u64
         for cluster in dag.clusters
         {
@@ -752,7 +766,7 @@ func streamClusters(dag: *MeshClusterDag, view: MeshClusterView, budget: u64, ru
                            mesh.levels[0].bytes)
         }
 
-        Swag.require(read < CloseViewBytes, "the close view read more clusters than it needs")
+        Swag.require(read <= CloseViewBytes, "the close view read more clusters than it needs")
         Swag.require(close.residentRegions * 4 < dag.clusters.count)
 
         // Resident clusters share the buffers of the page pool: the shading pass binds each chunk
@@ -863,24 +877,31 @@ func streamClusters(dag: *MeshClusterDag, view: MeshClusterView, budget: u64, ru
             renderer.destroyView(views[0].view)
         }
 
+        // Temporary ancestors can bring the count to the target before the
+        // requested clusters arrive. Wait for the exact union of both views.
+        var ready = false
         for 500
         {
             expect renderer.renderViews(ref world, views)
-            let stats = renderer.meshStreamingStats()
-            if stats.residentRegions == combined
+            if renderer.meshStreamingStats().residentRegions == combined
             {
-                break
+                ready = true
+                for cluster, number in dag.clusters where cluster.resident != expected[number]
+                {
+                    ready = false
+                    break
+                }
+
+                if ready
+                {
+                    break
+                }
             }
 
             Threading.Thread.sleep(1_ms)
         }
 
-        Swag.require(renderer.meshStreamingStats().residentRegions == combined)
-        for cluster, number in dag.clusters
-        {
-            Swag.require(cluster.resident == expected[number])
-        }
-
+        Swag.require(ready)
         settleClusters(ref renderer, ref world, moved, target)
         Swag.require(renderer.meshStreamingStats().residentRegions == resident)
 
@@ -1019,4 +1040,81 @@ func shadowClusterTriangles(renderer: *const Renderer, dag: *const MeshClusterDa
     }
 
     Swag.require(released, "the shadow views did not hold clusters of their own")
+}
+
+// Changing source IDs must not change local vertex order, even when
+// neighbouring indices become far apart and the local lookup collides.
+#test
+{
+    let sphere = icosphere(4)
+    var compact, scattered: Primitive
+    compact.positions.add(sphere.positions.toSlice())
+    compact.normals.add(sphere.positions.toSlice())
+    compact.indices.add(sphere.indices.toSlice())
+
+    const Slots = 8192_u32
+    Swag.require(sphere.positions.count < Slots)
+    scattered.positions.resize(Slots)
+    scattered.normals.resize(Slots)
+    for point, index in sphere.positions
+    {
+        let slot = (index * 251 + 137) % Slots
+        scattered.positions[slot] = point
+        scattered.normals[slot] = point
+    }
+
+    for index in sphere.indices
+    {
+        scattered.indices.add((index * 251 + 137) % Slots)
+    }
+
+    let expected = cookClusters(ref compact)
+    let actual = cookClusters(ref scattered)
+    Swag.require(expected.groups.count > 1 and expected.parts.count == actual.parts.count)
+    Swag.require(sameBytes(MeshPageCook.descriptorOf(expected).toSlice(), MeshPageCook.descriptorOf(actual).toSlice()))
+    for part, index in expected.parts
+    {
+        Swag.require(sameBytes(part.toSlice(), actual.parts[index].toSlice()))
+    }
+}
+
+// Three source IDs start in the final slot. Linear probing must wrap
+// around, and subsequent hits must reuse the original colors and IDs.
+#test
+{
+    var shape: Primitive
+    for index in 65536_u32 where (Hash.hash32(index) & 1023) == 1023
+    {
+        shape.indices.add(index)
+        if shape.indices.count == 3
+        {
+            break
+        }
+    }
+
+    Swag.require(shape.indices.count == 3)
+    shape.positions.resize(shape.indices[2] + 1)
+    shape.colors.resize(shape.positions.count)
+    // Exact centers keep both rotations in the same Morton cell.
+    const Points: [3] Vector3 = [{0, 0, 0}, {3, 0, 0}, {0, 3, 0}]
+    for index, corner in shape.indices
+    {
+        shape.positions[index] = Points[corner]
+        shape.colors[index] = Vector4{cast(f32, corner) * 0.25, 0, 0, 1}
+    }
+
+    let repeat: [3] u32 = [shape.indices[2], shape.indices[0], shape.indices[1]]
+    shape.indices.add(repeat)
+    let cooked = cookClusters(ref shape)
+    Swag.require(cooked.parts.count == 1)
+    let geometry = expect geometryOf(cooked.parts[0].toSlice())
+    let view = geometry.view
+    const Expected: [6] u32 = [0, 1, 2, 2, 0, 1]
+    Swag.require(view.vertices.count == 3 and view.indices == Expected[0 to])
+    Swag.require(view.hasColors and view.extras.count == 12)
+    for vertex, index in view.vertices
+    {
+        Swag.require(vertex.position == Points[index])
+        Swag.require(view.extras[index * 4] == cast(f32, index) * 0.25)
+    }
 }

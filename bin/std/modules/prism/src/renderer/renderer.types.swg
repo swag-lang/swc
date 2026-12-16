@@ -1,0 +1,315 @@
+#global public
+
+using Core, Core.Math, Assets
+
+internal var g_ViewGeneration: u64 = 1
+
+// GPU copy of one scene primitive.
+internal struct GpuPrimitive
+{
+    vertices:    BufferHandle     // First stream: position, normal, first coordinates, tangent.
+    extras:      BufferHandle     // Second stream: further coordinate sets and color, when present.
+    extraStride: u32
+    indices:     BufferHandle
+    indexCount:  u32
+    material:    u32         // Index in `Renderer.materials`, never `NoMaterial`.
+    key:         u64         // Shader key bits of the material and the vertex streams.
+    center:      Vector3     // Center of the local box, for sorting transparent draws.
+    drawBounds:  WorldBox
+    occluder:    OccluderSurface     // A small part of the actual opaque geometry.
+    pipelines:   [PipelineSlots] u32     // Pipeline cache index by pass, mirroring and deformation, once resolved.
+    visibility:  VisibilityStorage       // Storage entries of its buffers, once a visibility-buffer resolve shaded it.
+
+    // A cooked primitive draws levels of detail instead of the buffers above: entries
+    // `levelFirst` to `levelFirst + levelCount` of `Renderer.meshLevels`, finest first, of which
+    // those from `levelResident` on are on the GPU. `indexCount` is that of its finest resident one.
+    levelFirst:    u32
+    levelCount:    u32
+    levelResident: u32
+    levelCapacity: u32
+}
+
+// Entry of `Renderer.meshLevels` of a draw that uses the buffers of its primitive.
+internal const NoLevel = Swag.U32.Max
+
+// Pipelines a primitive resolves: one per shading pass, mirroring and deformation.
+internal const PipelineSlots = 4 * (cast(u32, ShadingPass.VisibilityResolve) + 1)
+
+// What the passes read for one material.
+internal struct GpuMaterial
+{
+    maps:         [TextureSlotCount] MaterialMap     // Table entries of each slot's texture and sampler.
+    key:          u64      // Shader key bits of the material.
+    viewTextures: u64      // Texture slot bits overridden by the current view.
+    transparent:  bool     // Whether it is drawn by the transparent pass.
+    filtersLight: bool     // Whether the shadow filter draws this material.
+}
+
+// Pipelines of one kept draw, as pipeline cache indices, and the level of detail it draws.
+internal struct DrawPipelines
+{
+    depth:        u32     // In the depth prepass for opaque and masked draws, in a shadow view for casters.
+    shading:      u32     // In the pass that shades it.
+    gbuffer:      u32     // In the G-buffer pass for opaque and masked draws, when the frame has one.
+    level:        u32     // Entry of `Renderer.meshLevels` it draws, `NoLevel` for the buffers of its primitive.
+    fade:         f32     // Its share of a crossfade between two levels, as `ForwardConstants.levelFade` takes it.
+    casterOffset: f32     // How far a caster moves away from the light, as `ForwardConstants.casterOffset` takes it.
+    picking:      u32 = PipelineCache.Missing     // In the optional editor pass.
+    visibility:   u32 = PipelineCache.Missing     // In the visibility buffer, for opaque and masked draws, when the frame has one.
+    resolve:      u32 = PipelineCache.Missing     // In the resolve of the visibility buffer that shades it, instead of the forward pass.
+    software:     bool                            // Rasterized in software with the small triangles of the visibility buffer, out of the visibility pass ([[VisibilityRaster]]).
+    meshDepth:    u32 = PipelineCache.Missing     // In `Renderer.meshPipelines`, in the depth prepass, for a cluster drawn through the mesh stages.
+    meshShading:  u32 = PipelineCache.Missing     // In `Renderer.meshPipelines`, in the opaque forward pass, with `meshDepth`.
+}
+
+// The second draw of a draw in a crossfade, added once the camera's draws are compacted.
+internal struct FadeDraw
+{
+    source: u32     // Index of the draw it doubles in `Renderer.drawItems`.
+    level:  u32     // Entry of `Renderer.meshLevels` it draws: the incoming level.
+    fade:   f32     // Share of the pixels it draws.
+    key:    u64     // Sort key of the source, without its index.
+}
+
+// An environment the renderer baked, kept for when it is asked for again.
+internal struct CachedEnvironment
+{
+    key:         u64
+    environment: maybe *Environment
+}
+
+// What a [[Prism.Renderer]] cooks, and where it keeps what it cooked (std.prism.024).
+//
+// The renderer cooks the images without levels into textures of levels, the streamed primitives
+// into levels of detail, and the environments and the BRDF table it bakes. Each result lives in
+// the tiers of a [[Assets.Cook.Cache]] under a key that hashes the content of its sources: a local
+// directory first, then, when `shared` is given, a directory that several machines share, such as
+// a network share, where a result one machine published is found by the others. A shared tier
+// that does not answer within `sharedTimeout` milliseconds is left alone for a while: the
+// renderer cooks instead of waiting.
+struct CookOptions
+{
+    public
+    {
+        enabled:       bool   = true                       // Whether anything is cooked, or read cooked, at all.
+        directory:     string = ""                         // Local tier; empty for `cache` under Prism's default cache root. Tests use no implicit local tier.
+        shared:        string = ""                         // Shared tier, searched after the local one; empty for none.
+        sharedAccess:  Cook.TierAccess = .ReadWrite        // Whether the shared tier is read, written, or both.
+        copyShared:    bool   = true                       // Whether a result found in the shared tier is copied to the local one, or read where it lies.
+        localBudget:   u64    = 4 * 1024 * 1024 * 1024     // Bytes the local tier keeps; the results used least recently are deleted beyond. Zero for no bound.
+        sharedTimeout: u32    = 2000                       // Milliseconds a lookup waits for the shared tier.
+        racyWindow:    u32    = 2000                       // Milliseconds after its last change during which a file is hashed again at each run: file systems, network ones above all, keep coarse modification times.
+        onDemand:      bool   = true                       // Whether a result found in no tier is cooked; otherwise the source is used as it is.
+        textures:      bool   = true                       // Whether images without levels are cooked into textures of levels.
+        meshes:        bool   = true                       // Whether streamed primitives are cooked into levels of detail.
+        environments:  bool   = true                       // Whether baked environments and the BRDF table are kept.
+
+        // Opts into the experimental Vulkan BC7 mode 6 encoder for new texture base levels.
+        // Existing CPU packs take priority. Unavailable or failed Vulkan work uses the CPU encoder.
+        vulkanBc7: bool
+    }
+}
+
+// Selects the workload of a [[Prism.Renderer]] at creation.
+enum RendererMode
+{
+    Standard      // General scene rendering with the configured preparation and cooking options.
+    Thumbnail     // Single-frame studio previews with on-demand pipelines and no mesh or texture cooking.
+}
+
+// Settings of a [[Prism.Renderer]], fixed when it is created.
+struct RendererOptions
+{
+    public
+    {
+        cook: CookOptions     // What the renderer cooks, and where it keeps it.
+        // Builds material shaders and graphics pipelines off the render thread on Vulkan.
+        //
+        // While a material's pipelines are pending, frames omit its affected draws and continue.
+        deferMaterialPipelines: bool
+
+        // Builds the pipelines of every fixed pass on the shared task pool of a Vulkan device as
+        // soon as the renderer is created, so that the first frame of a scene compiles none of
+        // them ([[Prism.VulkanDevice.preparePipeline]]).
+        preparePipelines: bool = true
+
+        // Starts file-backed geometry and image streaming for each uploaded scene.
+        //
+        // Set to false when the engine selects the resources of active world cells with
+        // [[Prism.Renderer.setMeshStreamingActive]] and [[Prism.Renderer.setImageStreamingActive]].
+        streamOnUpload: bool = true
+
+        // Selects the setup and initial render settings. Thumbnail mode disables pipeline
+        // preparation, deferred material pipelines, and mesh and texture cooking.
+        mode: RendererMode = .Standard
+    }
+}
+
+// What the renderer keeps of [[Prism.CookOptions]] once its cache is open.
+internal struct CookChoices
+{
+    textures:  bool
+    meshes:    bool
+    onDemand:  bool
+    vulkanBc7: bool
+}
+
+// The two stages of a forward permutation.
+internal struct ShaderTexts
+{
+    vertex:   String
+    fragment: String
+    task:     String     // Task stage of a mesh permutation.
+    mesh:     String     // Mesh stage of a mesh permutation, instead of `vertex`.
+}
+
+// What the preparation of a view hands to the job that draws its passes.
+internal struct ViewPreparation
+{
+    frame:           FrameRecord     // The frame's record, completed by the traced scene's job.
+    lightingBounds:  Bounds          // What the probes and the shadows enclose.
+    lightView:       LightView       // The camera as the light grid sees it.
+    lightsJob:       ProfileJob      // The profile mark of the light jobs.
+    mipBias:         f32
+    shadowViews:     u64     // Shadow views planned for the frame.
+    streamingMeshes: bool
+    retainShadows:   bool    // Whether the frame's shadow views stay valid for the next frame.
+    emissive:        bool
+    traces:          bool
+    reflects:        bool
+    tracesShadow:    bool    // Whether the brightest directional light's shadow is traced in place of its shadow map.
+    fogShadows:      bool    // Whether the volumetric fog reads the shadow maps of the frame.
+}
+
+// The passes of the view being drawn, and their recorders in declaration order. The renderer keeps
+// them so that the jobs that record the passes may run after the declarations return.
+internal struct ViewPasses
+{
+    recorders:            Array!{IRenderPass}
+    pickingPass:          PickingPass
+    palettePass:          JointPalettePass
+    clusterPass:          LightClusterPass
+    depthPass:            DepthPrepass
+    gbufferPass:          GBufferPass
+    secondDepthPass:      DepthPrepass     // The second phase of occlusion culling, with `depthPass`,
+    secondGBufferPass:    GBufferPass      // or with `gbufferPass` ([[GpuCulling]]).
+    forwardPass:          ForwardPass
+    visibilityPass:       VisibilityPass
+    secondVisibilityPass: VisibilityPass     // The second phase of occlusion culling, with `visibilityPass`.
+    visibilityRaster:     VisibilityRasterPasses
+    visibilityClassify:   VisibilityClassifyPass
+    overlayContext:       OverlayContext
+    copyPass:             TransmissionCopyPass
+    transparentPass:      TransparentPass
+    behindGlass:          TransparentPass
+    overlappingBack:      TransparentPass
+    overlappingFront:     TransparentPass
+    betweenPanes:         TransparentPass
+    rearPane:             TransparentPass
+    rearCopyPass:         TransmissionCopyPass
+    paneDepthPass:        TransmissionDepthPass
+    rearDepthPass:        TransmissionDepthPass
+    alphaClearPasses:     [6] AlphaClearPass
+    alphaResolvePasses:   [6] AlphaResolvePass
+    paneKeys:             Array!{u64}
+    blendKeys:            Array!{u64}
+    blendOcclusion:       TransparentVisibilityPass
+    blendOcclusionFilter: ScreenDispatch
+    glassReflections:     GlassReflectionPass
+    glassHistory:         ScreenDispatch
+    glassSpatial:         ScreenDispatch
+    glassRefraction:      GlassRefractionPass
+    outputPass:           ToneMapPass
+    depthFeedback:        StreamingDepthPass
+    depthReadback:        StreamingDepthPass
+    shadowPasses:         Array!{ShadowPass}
+    filterPasses:         Array!{ShadowFilterPass}
+    filterTargets:        Array!{GraphResource}
+}
+
+// The jobs that upload what the passes of a view read besides its draws.
+internal struct ViewUploads
+{
+    uploads: Threading.TaskNode     // The deformation and the material table.
+    places:  Threading.TaskNode     // The instances and lights of the traced scene, on the CPU.
+    trace:   Threading.TaskNode     // The traced scene of the frame, the job the passes wait for.
+}
+
+// A view of several drawn in turn whose state the renderer holds while the jobs of its draw run
+// ([[Prism.Renderer.enterView]]).
+internal struct EnteredView
+{
+    state:   maybe *RenderViewState     // Where the view's state goes back; null when no view is held.
+    request: maybe *const RenderView
+    bound:   u64                        // Textures of `request` bound to materials.
+}
+
+// Where the jobs of a stage of a frame go: into a graph the caller runs, or spawned by a running
+// job of the frame's graph, so that the stage needs no graph of its own.
+internal struct FrameJobs
+{
+    graph:    *Threading.TaskGraph
+    parent:   Threading.TaskJob          // The job that spawns the stage; names nothing for a graph of its own.
+    executor: maybe *Swag.Executor       // The device thread, for spawned device jobs.
+}
+
+internal impl FrameJobs
+{
+    // Adds a job that any worker of the pool may run.
+    mtd const pool(body: func||(Threading.TaskJob) fail)->Threading.TaskNode
+        => .parent.current().isValid() ? .parent.spawn(body) : .graph.add(body)
+
+    // Adds a job that uses the device, which runs on the device thread: the executor the renderer
+    // was given, or the thread that runs the graph.
+    mtd const device(body: func||(Threading.TaskJob) fail)->Threading.TaskNode
+    {
+        let spawned = .parent.current().isValid()
+        if let executor = .executor
+        {
+            let node = spawned ? .parent.spawn(body) : .graph.add(body)
+            .graph.pin(node, executor)
+            return node
+        }
+
+        return spawned ? .parent.spawnCaller(body) : .graph.addCaller(body)
+    }
+
+    // Makes `after` start once `before` has completed.
+    mtd const precede(before, after: Threading.TaskNode) => .graph.precede(before, after)
+}
+
+// The jobs that prepare the draws, the light grid and the shadow views of a view.
+internal struct PreparationJobs
+{
+    first: [2] Threading.TaskNode     // The jobs that start it: the camera draws, then the light grid when the view is lit.
+    draws: Threading.TaskNode         // The preparation of the camera draws.
+    lists: Threading.TaskNode         // The last job that adds draws: the shadow casters, or the camera draws.
+    sort:  Threading.TaskNode
+}
+
+// One frame of the renderer's own view: the graph of its jobs and what they share, kept until
+// the frame is submitted, so that the next frame may prepare in the other slot meanwhile.
+#[Swag.NoCopy]
+internal struct FrameSlot
+{
+    jobs:      Threading.TaskGraph
+    request:   RenderView
+    overlays:  Array!{IRenderOverlay}     // The overlays of `request`, held by the slot.
+    camera:    CameraFrame
+    features:  DeviceFeatures
+    bounds:    Bounds
+    culled:    Array!{DrawItem}         // The camera draws culling keeps, until the frame's preparation takes them.
+    completed: maybe func||(string)     // Told once the frame is submitted, with why it failed.
+    pending:   bool                     // Whether the graph started and was not joined since.
+    early:     bool                     // Whether the preparation runs beside the passes of the frame before.
+    table:     u32                      // The renderer's draw table the frame writes: another than the frame before's when early.
+    dropShadows: bool                   // Whether the frame draws the shadows it would retain again.
+    declared:  Swag.AtomicFlag          // Raised once the frame's passes are declared and its lists held.
+
+    // The draw lists of the frame while its passes record ([[Prism.Renderer.holdDraws]]).
+    items:           Array!{DrawItem}
+    pipelines:       Array!{DrawPipelines}
+    keys:            Array!{u64}
+    transparentKeys: Array!{u64}
+    shadowKeys:      Array!{Array!{u64}}     // The casters and the thin casters of each shadow view.
+}

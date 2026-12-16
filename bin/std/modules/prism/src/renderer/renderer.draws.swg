@@ -1,0 +1,416 @@
+#global public
+
+using Core, Core.Math, Assets
+
+internal impl Renderer
+{
+    // Writes the instance of every position of the sorted opaque and shadow lists into the draw
+    // slot table of frame slot `slot`, which instanced draws read: the camera's opaque draws
+    // first, then the casters and the thin casters of each shadow view.
+    mtd writeDrawSlots(slot: u32, shadowViews: u64) fail
+    {
+        var count = .drawKeys.count
+        for index in shadowViews
+        {
+            let view = ref .shadows.views[index]
+            count += view.keys.count + view.filterKeys.count
+        }
+
+        let slots = try .drawSlots.begin(.device, slot, count)
+        if not count
+        {
+            return
+        }
+
+        let items = .drawItems.toSlice()
+
+        func fill(slots: [..] u32, items: [..] const DrawItem, keys: [..] const u64, first: u64)->u32
+        {
+            for key, position in keys
+            {
+                slots[first + position] = items[key & DrawIndexMask].instance
+            }
+
+            return cast(u32, first)
+        }
+
+        var used = cast(u64, .drawKeys.count)
+        discard fill(slots, items, .drawKeys.toSlice(), 0)
+        for index in shadowViews
+        {
+            let view = ref .shadows.views[index]
+            view.keySlots    = fill(slots, items, view.keys.toSlice(), used)
+            used             += view.keys.count
+            view.filterSlots = fill(slots, items, view.filterKeys.toSlice(), used)
+            used             += view.filterKeys.count
+        }
+
+        try .drawSlots.flush(.device, slot, count)
+    }
+
+    // The device thread resolves pipelines and assigns draw indices. Each pass then sorts its
+    // own keys, without touching the draw table or another pass's keys.
+    mtd sortPassDraws(shadowViews: u64)
+    {
+        if .drawItems.count < ParallelSortDraws or (not shadowViews and .transparentKeys.isEmpty())
+        {
+            sortDrawKeys(ref .drawKeys, ref .drawSortScratch)
+            sortDrawKeys(ref .transparentKeys, ref .transparentSortScratch)
+            for index in shadowViews
+            {
+                .shadows.views[index].sortDraws()
+            }
+
+            return
+        }
+
+        let renderer = me
+        parallel for |renderer| index in shadowViews + 2
+        {
+            switch index
+            {
+            case 0:  sortDrawKeys(ref renderer.drawKeys, ref renderer.drawSortScratch)
+            case 1:  sortDrawKeys(ref renderer.transparentKeys, ref renderer.transparentSortScratch)
+            default: renderer.shadows.views[index - 2].sortDraws()
+            }
+        }
+    }
+
+    // Compacts resident draws, resolves their pipelines, and builds the sort keys for each pass.
+    mtd prepareDraws(world: *const RenderWorld, eye, forward: Vector3, picking: bool, screenSpace: bool, advanceLevels: bool = true) fail
+    {
+        // Coverage and the set of light integrals select the forward pipelines.
+        let multisample     = .settings.samples > 1
+        let hasSun          = .settings.solarSky.enabled and not .settings.neutralLighting and .solarSun.live
+        var punctualOnly    = .settings.environmentIntensity == 0 and not hasSun
+        var pointLightsOnly = .lighting and
+                              not .settings.neutralLighting and
+                              not .settings.shadows.enabled and
+                              not hasSun and
+                              world.lightCount() > 0
+        for light in world.lights.records where light.live
+        {
+            if light.extentX > 0 or light.kind == .Tube or light.kind == .Rect or light.kind == .Disk
+            {
+                punctualOnly    = false
+                pointLightsOnly = false
+                break
+            }
+
+            pointLightsOnly = pointLightsOnly and light.kind == .Point
+        }
+
+        .multisample     = multisample
+        .punctualOnly    = punctualOnly
+        .pointLightsOnly = pointLightsOnly
+        .visibilityFrame = .supportsVisibilityBuffer()
+        let softwareRaster = .visibilityFrame and .softwareRasterFor(ref .settings)
+        .meshFrame       = .meshClustersFor(ref .settings, screenSpace)
+
+        .drawKeys.clear()
+        .transparentKeys.clear()
+        .drawPipelines.clear()
+        .fadeDraws.clear()
+        if advanceLevels
+        {
+            .levelFades.beginFrame()
+        }
+
+        .drawnTriangles  = 0
+        .drawnRegions    = 0
+        .shadowTriangles = 0
+        var kept = 0_u64
+        for item, index in .drawItems where item.primitive < .primitives.count and .primitives[item.primitive].indexCount
+        {
+            let gpu         = ref .primitives[item.primitive]
+            let material    = gpu.material
+            let mirrored    = world.mirrored[item.instance]
+            let deformed    = world.isDeformed(item.instance) and .deformation.deforms(item.primitive)
+            let cellFade    = world.cellFades[item.instance]
+            let transparent = .materials[material].transparent
+            let shading     = try .pipelineFor(gpu, transparent ? .Transparent : .Opaque, mirrored, deformed, cellFade != 0)
+            let depth       = transparent ? PipelineCache.Missing : try .pipelineFor(gpu, .Depth, mirrored, deformed, cellFade != 0)
+            let gbuffer     = not transparent and screenSpace ? try .pipelineFor(gpu, .GBuffer, mirrored, deformed, cellFade != 0) : PipelineCache.Missing
+            let visibility  = not transparent and .visibilityFrame ? try .pipelineFor(gpu, .Visibility, mirrored, deformed, cellFade != 0) : PipelineCache.Missing
+            if not try .materialPipelineReady(shading, ref .pipelines) or
+               not try .materialPipelineReady(depth, ref .pipelines) or
+               not try .materialPipelineReady(gbuffer, ref .pipelines) or
+               not try .materialPipelineReady(visibility, ref .pipelines)
+            {
+                continue
+            }
+
+            let pageLevel = .meshPageDrawLevels.isEmpty() ? NoLevel : .meshPageDrawLevels[index]
+            if pageLevel != NoLevel
+            {
+                .drawnRegions += 1
+            }
+
+            let choice = pageLevel == NoLevel ? .cameraLevels(world, item.instance, item.primitive, advanceLevels) : LevelChoice{level: pageLevel}
+            let level  = choice.level
+            // Use one complementary screen mask per group. Nested mesh transitions
+            // keep advancing but draw only one of their levels during a cell fade.
+            let fading = choice.next != NoLevel and cellFade == 0
+            .drawnTriangles  += (level == NoLevel ? gpu.indexCount : .meshLevels[level].indexCount) / 3
+            .drawItems[kept] = deref item
+            var key = 0_u64
+            if transparent
+            {
+                let center   = world.transforms[item.instance].transformPoint(gpu.center)
+                let distance = (center - eye).dot(forward)
+                key = cast(u64, ~orderedBits(distance)) << 32
+                .transparentKeys.add(key | kept)
+            }
+            else
+            {
+                key = ((cast(u64, shading) & PipelineMask) << PipelineShift) | ((cast(u64, item.primitive) & PrimitiveMask) << PrimitiveShift)
+                .drawKeys.add(key | kept)
+            }
+
+            let pick = picking ? try .pipelineFor(gpu, .Picking, mirrored, deformed, cellFade != 0) : PipelineCache.Missing
+            .drawPipelines.add(DrawPipelines{depth, shading, gbuffer, level, fading ? -choice.fade : cellFade, 0, pick, visibility})
+
+            // An opaque cluster small enough for the meshlets of one mesh draw takes the mesh stages
+            // in the depth prepass and the forward pass alike.
+            if .meshFrame and
+               not transparent and
+               not deformed and
+               not fading and
+               level != NoLevel and
+               .meshLevels[level].indexCount <= MeshClusterTable.MaxIndices
+            {
+                let state = .drawPipelines.backPtr()
+                state.meshDepth   = try .meshPipelineFor(depth)
+                state.meshShading = try .meshPipelineFor(shading)
+            }
+
+            // The resolve shades the draws whose triangles it can fetch: the buffers of an
+            // undeformed primitive, drawn whole. The others keep their forward shading.
+            if visibility != PipelineCache.Missing and
+               not deformed and
+               level == NoLevel and
+               not fading and cellFade == 0 and
+               .visibilityStorage(gpu)
+            {
+                let resolve = try .pipelineFor(gpu, .VisibilityResolve, mirrored, false)
+                if try .materialPipelineReady(resolve, ref .pipelines)
+                {
+                    // Masked coverage needs the material's alpha: it stays on the hardware.
+                    let state = .drawPipelines.backPtr()
+                    state.resolve  = resolve
+                    state.software = softwareRaster and ShaderKey{.materials[material].key}.alphaMode() != .Mask
+                }
+            }
+
+            // A crossfade draws the incoming level too, over the pixels the outgoing one leaves.
+            if fading
+            {
+                .fadeDraws.add(FadeDraw{cast(u32, kept), choice.next, choice.fade, key})
+                .drawnTriangles += .meshLevels[choice.next].indexCount / 3
+            }
+
+            kept += 1
+        }
+
+        .drawItems.resize(kept)
+
+        // The incoming draws follow the compacted ones, sorted with them.
+        for fade in .fadeDraws
+        {
+            let index = cast(u64, .drawItems.count)
+            var state = .drawPipelines[fade.source]
+            state.level = fade.level
+            state.fade  = fade.fade
+            let item = .drawItems[fade.source]
+            .drawItems.add(item)
+            .drawPipelines.add(state)
+            if state.depth == PipelineCache.Missing
+            {
+                .transparentKeys.add(fade.key | index)
+            }
+            else
+            {
+                .drawKeys.add(fade.key | index)
+            }
+        }
+    }
+
+    // Historical depth nominates candidates. Only an opaque draw retained in this
+    // frame may prove that a candidate's entire projected bounds remain hidden.
+    mtd cullOccludedDraws(world: *const RenderWorld, frame: *const CameraFrame, picking: bool)
+    {
+        .viewState.occludedDraws = 0
+        let feedback = ref .viewState.occlusion
+        if picking or feedback.candidates.isEmpty() or not .hasStreamingDemand()
+        {
+            return
+        }
+
+        const MaxOccluders = 32
+        .drawOccluders.clear()
+        var smallest = 0_u64
+        for key in .drawKeys
+        {
+            let index = key & DrawIndexMask
+            let item  = .drawItems[index]
+            let gpu   = ref .primitives[item.primitive]
+            if not gpu.occluder.count or
+               .drawPipelines[index].fade != 0 or
+               world.isDeformed(item.instance) or
+               .drawPipelines[index].level != NoLevel or
+               feedback.candidates.contains(item.id())
+            {
+                continue
+            }
+
+            let proof = gpu.occluder.project(world.transforms[item.instance], frame.viewProjection, world.mirrored[item.instance], ShaderKey{gpu.key}.has(ShaderKey.DoubleSidedBit))
+            if proof.score <= 0
+            {
+                continue
+            }
+
+            if .drawOccluders.count < MaxOccluders
+            {
+                if .drawOccluders.isEmpty() or proof.score < .drawOccluders[smallest].score
+                {
+                    smallest = .drawOccluders.count
+                }
+
+                .drawOccluders.add(proof)
+                continue
+            }
+
+            // Most surfaces lose to the retained ones. Find a new cutoff only on replacement.
+            if proof.score > .drawOccluders[smallest].score
+            {
+                .drawOccluders[smallest] = proof
+                smallest = 0
+                for existing, i in .drawOccluders where existing.score < .drawOccluders[smallest].score
+                {
+                    smallest = i
+                }
+            }
+        }
+
+        if .drawOccluders.isEmpty()
+        {
+            return
+        }
+
+        let padding = Vector2{4_f32 / frame.width, 4_f32 / frame.height}
+        var kept    = 0_u64
+        for key in .drawKeys
+        {
+            let index = key & DrawIndexMask
+            let item  = .drawItems[index]
+            if feedback.candidates.contains(item.id()) and not world.isDeformed(item.instance)
+            {
+                let gpu     = ref .primitives[item.primitive]
+                let level   = .drawPipelines[index].level
+                let box     = level == NoLevel ? gpu.drawBounds : .meshLevels[level].drawBounds
+                let bounds  = OccludedDrawBounds.of(box, world.transforms[item.instance], frame.viewProjection)
+                var covered = false
+                for ref proof in .drawOccluders where proof.covers(bounds, padding)
+                {
+                    covered = true
+                    break
+                }
+
+                if covered
+                {
+                    .viewState.occludedDraws += 1
+                    .drawnTriangles -= (level == NoLevel ? gpu.indexCount : .meshLevels[level].indexCount) / 3
+                    continue
+                }
+            }
+
+            .drawKeys[kept] = key
+            kept += 1
+        }
+
+        .drawKeys.resize(kept)
+    }
+}
+
+// Draw indices fill the low 32 bits and are assigned in order. A stable radix sort of the high
+// bytes keeps the full key order, including ties in material or distance.
+internal func sortDrawKeys(keys, scratch: *Array!{u64})
+{
+    if keys.count < 4096
+    {
+        keys.sort()
+        return
+    }
+
+    var counts: [4, 256] u64
+    var varying  = 0_u32
+    let firstKey = cast(u32, keys[0] >> 32)
+    var previous = 0_u64
+    for key in keys.toSlice()
+    {
+        let index = key & Renderer.DrawIndexMask
+        if index < previous
+        {
+            keys.sort()
+            return
+        }
+
+        previous = index
+        let group = cast(u32, key >> 32)
+        varying |= group ^ firstKey
+        counts[0, group & 255]         += 1
+        counts[1, (group >> 8) & 255]  += 1
+        counts[2, (group >> 16) & 255] += 1
+        counts[3, group >> 24]         += 1
+    }
+
+    if not varying
+    {
+        return
+    }
+
+    scratch.resize(keys.count)
+    var source  = keys.toSlice()
+    var target  = scratch.toSlice()
+    var swapped = false
+    for byte in 4
+    {
+        let shift = cast(u32, byte * 8)
+        if not ((varying >> shift) & 255)
+        {
+            continue
+        }
+
+        // Convert the selected byte's counts into offsets and scatter in input order.
+        var sum = 0_u64
+        for digit in 256
+        {
+            let count = counts[byte, digit]
+            counts[byte, digit] = sum
+            sum += count
+        }
+
+        for key in source
+        {
+            let digit  = (key >> (32 + shift)) & 255
+            let offset = ref counts[byte, digit]
+            target[deref offset] = key
+            deref offset         += 1
+        }
+
+        swap(ref source, ref target)
+        swapped = not swapped
+    }
+
+    if swapped
+    {
+        swap(keys, scratch)
+    }
+}
+
+// Returns bits of `value` that sort as the value does, negative values included.
+internal func orderedBits(value: f32)->u32
+{
+    let bits = cast #bit (u32, value)
+    return (bits & 0x8000_0000) ? ~bits : bits | 0x8000_0000
+}

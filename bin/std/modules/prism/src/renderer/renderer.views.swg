@@ -1,0 +1,441 @@
+#global public
+
+using Core, Core.Math, Assets
+
+impl Renderer
+{
+    // Creates a view that keeps its rendering history between calls to [[Prism.Renderer.renderViews]].
+    //
+    // The renderer owns the history until [[Prism.Renderer.destroyView]] or its own destruction.
+    // The view borrows a target and other inputs separately for each draw.
+    mtd createView()->RenderViewHandle
+    {
+        let state = Memory.new!{RenderViewState}()
+        deref state = RenderViewState.create()
+        state.levelFades.duration   = .levelFades.duration
+        state.levelFades.unit       = .levelFades.unit
+        state.levelFades.hysteresis = .levelFades.hysteresis
+        let generation = Atomic.add(ref g_ViewGeneration, 1)
+        for ref slot, index in .views where not slot.state
+        {
+            deref slot = {state, generation}
+            return {cast(u32, index + 1), generation}
+        }
+
+        .views.add(RenderViewSlot{state, generation})
+        return {cast(u32, .views.count), generation}
+    }
+
+    // Releases a view's rendering history. Its caller-owned targets remain available.
+    //
+    // Repeated destruction of the same handle has no effect.
+    mtd destroyView(view: RenderViewHandle)
+    {
+        .finishFrames()
+
+        if let state = .stateOf(view)
+        {
+            .releaseViewState(state)
+            Memory.delete(state)
+            let slot = ref .views[view.slot - 1]
+            slot.state = null
+        }
+    }
+
+    // Restarts a view's temporal effects and LOD transitions, for example after a camera cut.
+    //
+    // Fails when the handle is invalid or no longer live.
+    mtd resetView(view: RenderViewHandle) fail
+    {
+        .finishFrames()
+
+        let state = .stateOf(view)
+        if not state
+        {
+            fail Errors.BadParameterError{"the renderer does not own this view"}
+        }
+
+        state.restart()
+    }
+
+    // Renders several cameras of the same world in submission order, using one streaming budget.
+    //
+    // The cameras in this batch set streaming priorities together before any view draws.
+    // Each draw uses a distinct live view and a distinct target. Give a producer before its
+    // consumers when a view samples another view from this batch. For feedback, use a
+    // separate source containing a previous frame. Input slices are borrowed only during this
+    // call. An empty batch does nothing. If rendering fails after validation, earlier draws may
+    // already have been submitted.
+    mtd renderViews(world: *const RenderWorld, views: [..] const RenderView) fail
+    {
+        .finishFrames()
+
+        if not views.count
+        {
+            return
+        }
+
+        try .validateViews(views)
+        let settings = .settings
+        defer
+        {
+            .settings        = settings
+            .sharedViewFrame = false
+            for _, descriptor in .viewDescriptors
+            {
+                .device.destroyDescriptor(descriptor)
+            }
+
+            .viewDescriptors.clear()
+        }
+
+        let renderer = me
+        let jobs     = ref .frameJobs
+        let prepare  = .addDeviceJob(jobs, func|renderer, views|(_) fail
+        {
+            renderer.graph.advancePool()
+            try renderer.beginViewBatch(views)
+        })
+        let features    = .device.features()
+        let profiler    = ref (unwrap .stateOf(views[0].view)).frameProfiler
+        let needsDemand = .hasStreamingDemand()
+        let streaming   = .scheduleStreaming(jobs, world, views, .cameraFrames.toSlice(), profiler, true)
+        var culling     = false
+        for view in views
+        {
+            culling = culling or .cullFilter(ref view.settings, false, world.slotCount()).active
+        }
+
+        var previous = .scheduleDrawTable(jobs, world, profiler, .drawTableSlot, culling)
+        .frameJobs.precede(streaming, prepare)
+        .frameJobs.precede(prepare, previous)
+
+        var submitted    = 0_u64
+        var bounds:         Bounds
+        var lightingBounds: Threading.TaskNode
+        let hasLights    = world.lightCount() != 0
+        let hasInstances = world.instanceCount() != 0
+        for request, index in views
+        {
+            let state = unwrap .stateOf(request.view)
+            let input = ref views[index]
+            var region: maybe *const Bounds
+            if hasInstances and .needsLightingBounds(ref input.settings, hasLights)
+            {
+                if not lightingBounds.isValid()
+                {
+                    lightingBounds = .scheduleLightingBounds(jobs, world, ref input.settings, ref bounds, ref state.frameProfiler)
+                }
+
+                region = ref bounds
+            }
+
+            let frame = ref .cameraFrames[index]
+            frame.follow(state)
+            let cull = scheduleCamera(jobs, world, input, state, frame, ref state.drawItems, ref features, .lighting, views.count, .cullFilter(ref input.settings, false, world.slotCount()))
+            if needsDemand
+            {
+                .frameJobs.precede(cull, streaming)
+            }
+
+            // The view takes the renderer's state, prepares its draws, records and submits its
+            // passes as jobs of the frame, then gives the state back.
+            let viewJobs = FrameJobs{graph: jobs, executor: .deviceThread}
+            let enter    = .addDeviceJob(jobs, func|renderer, world, input, state, frame, region|(_) fail
+            {
+                try renderer.enterView(input, state)
+                renderer.beginPreparation(input, frame, region)
+                try renderer.beginView(world, frame)
+            })
+            let prepared = .scheduleViewPreparation(viewJobs, world, input, frame, false)
+            let uploads  = .scheduleViewUploads(viewJobs, world, frame, prepared, false)
+            let draw     = .addDeviceJob(jobs, func|renderer, world, input, frame|(job) fail
+            {
+                try renderer.drawView(job, world, input, frame, {})
+            })
+            let leave = .addDeviceJob(jobs, func|renderer, ref submitted|(_)
+            {
+                renderer.leaveView(false)
+                submitted += 1
+            })
+
+            .frameJobs.precede(cull, enter)
+            if region
+            {
+                .frameJobs.precede(lightingBounds, enter)
+            }
+
+            for node in prepared.first where node.isValid()
+            {
+                .frameJobs.precede(enter, node)
+            }
+
+            .frameJobs.precede(enter, uploads.uploads)
+            .frameJobs.precede(enter, uploads.places)
+            .frameJobs.precede(prepared.sort, draw)
+            .frameJobs.precede(uploads.trace, draw)
+            .frameJobs.precede(draw, leave)
+
+            // Views share the renderer's state and GPU tables, and may sample the targets of
+            // earlier draws: each one starts once the one before has submitted its passes.
+            .frameJobs.precede(previous, enter)
+            previous = leave
+        }
+
+        defer .frameJobs.reset()
+        defer #fail
+        {
+            // A view whose jobs failed gives its state back here.
+            .leaveView(true)
+
+            // A cancelled view can already have culling marks from this batch.
+            for index in submitted until views.count
+            {
+                let state = unwrap .stateOf(views[index].view)
+                state.frameProfiler.abandonFrame()
+            }
+        }
+
+        try .frameJobs.run()
+    }
+
+    // Clears a display target and draws sampled view outputs into its rectangles in order.
+    //
+    // Rectangles use top-left pixel coordinates. Later draws cover earlier ones where they
+    // overlap. Each source must be a sampled target distinct from the display target.
+    // The targets are borrowed for submission and can subsequently be used by the same device.
+    mtd composeViews(target: TargetHandle, views: [..] const ViewComposition, background: Vector4 = {}) fail
+    {
+        .finishFrames()
+
+        let desc = try .device.targetDesc(target)
+        for view in views
+        {
+            let region = view.region
+            let source = try .device.targetDesc(view.source)
+            if not source.sampled or
+               view.source.id == target.id or
+               not region.width or
+               not region.height or
+               cast(u64, region.x) + region.width > desc.width or
+               cast(u64, region.y) + region.height > desc.height
+            {
+                fail Errors.BadParameterError{"a view composition needs a distinct sampled source and a rectangle inside the destination"}
+            }
+        }
+
+        if views.count and not .compositionPipeline.isValid()
+        {
+            .compositionPipeline = try .device.createPipeline(compositionDesc())
+        }
+
+        // A composition has no temporal resources and does not age the view pool.
+        var history: RenderGraphHistories
+        swap(ref .graph.history, ref history)
+        defer swap(ref .graph.history, ref history)
+        .graph.beginView()
+
+        // Each source is read through a texture table entry of its own, released once the
+        // composition no longer reads it.
+        let device  = .device
+        let display = .graph.importTarget("composed display", target)
+        let pass    = .graph.addPass("compose views")
+        var sources: HashTable!{u32, Descriptor}
+        defer
+        {
+            for _, descriptor in sources
+            {
+                device.destroyDescriptor(descriptor)
+            }
+        }
+
+        var entries: Array!{u32}
+        for view in views
+        {
+            var found = sources.tryFind(view.source.id)
+            if not found
+            {
+                found = sources.add(view.source.id, try device.createTargetDescriptor(view.source))
+                .graph.read(pass, .graph.importTarget("view output", view.source))
+            }
+
+            entries.add(found.value.index)
+        }
+
+        .graph.write(pass, display)
+        var composition = ComposeViewsPass{display: display, desc: desc, background: background, pipeline: .compositionPipeline,
+                                           sampler: .clampEntry.index, views: views, entries: entries.toSlice()}
+        let recorders: [1] IRenderPass = [ref composition]
+        try .executeViewGraph(recorders, null)
+    }
+}
+
+internal impl Renderer
+{
+    mtd const stateOf(view: RenderViewHandle)->maybe *RenderViewState
+    {
+        if not view.slot or view.slot > .views.count
+        {
+            return null
+        }
+
+        let slot = ref .views[view.slot - 1]
+        return slot.generation == view.generation ? slot.state : null
+    }
+
+    mtd releaseViewState(state: *RenderViewState)
+    {
+        if let environment = state.solarEnvironment
+        {
+            .discardEnvironment(environment)
+        }
+
+        state.release(.device)
+    }
+}
+
+private impl Renderer
+{
+    mtd beginViewBatch(views: [..] const RenderView) fail
+    {
+        defer .batchOverlays.clear()
+        for request in views
+        {
+            for overlay in request.overlays
+            {
+                // A repeated overlay can write into the same mapped storage on each draw.
+                if .batchOverlays.contains(overlay)
+                {
+                    return
+                }
+
+                .batchOverlays.add(overlay)
+            }
+        }
+
+        discard try .frames.begin(.device)
+        .sharedViewFrame = true
+    }
+
+    mtd validateViews(views: [..] const RenderView) fail
+    {
+        .viewOutputs.clear()
+        .viewHandles.clear()
+        .cameraFrames.resize(views.count)
+        for request, index in views
+        {
+            if not .stateOf(request.view) or .viewHandles.contains(request.view.slot)
+            {
+                fail Errors.BadParameterError{"each draw needs a distinct live view"}
+            }
+
+            if .viewOutputs.tryFind(request.target.id)
+            {
+                fail Errors.BadParameterError{"each view needs a distinct destination target"}
+            }
+
+            discard .viewHandles.add(request.view.slot)
+            discard .viewOutputs.add(request.target.id, index)
+            let target = try .device.targetDesc(request.target)
+            .cameraFrames[index].outputWidth  = target.width
+            .cameraFrames[index].outputHeight = target.height
+        }
+
+        for request, index in views where request.textures.count
+        {
+            .viewSlots.clear()
+            for input in request.textures
+            {
+                if input.material + 1_u64 >= .materials.count or (input.slot != .BaseColor and input.slot != .Emissive)
+                {
+                    fail Errors.BadParameterError{"a view texture needs a scene material and its base color or emissive slot"}
+                }
+
+                let slot = (cast(u64, input.material) << 32) | cast(u32, input.slot)
+                if .viewSlots.contains(slot)
+                {
+                    fail Errors.BadParameterError{"a view binds each material slot at most once"}
+                }
+
+                discard .viewSlots.add(slot)
+                if let source = .viewOutputs.tryFind(input.target.id)
+                {
+                    if source.value >= index
+                    {
+                        fail Errors.BadParameterError{"a view can only sample an earlier output from the same batch"}
+                    }
+                }
+
+                let desc = try .device.targetDesc(input.target)
+                if not desc.sampled or desc.format != .Rgba8
+                {
+                    fail Errors.BadParameterError{"a view texture needs a sampled Rgba8 target"}
+                }
+            }
+        }
+    }
+
+    // Gives the renderer the state of the view of `request`, its settings and the textures it binds
+    // to materials, until [[Prism.Renderer.leaveView]].
+    mtd enterView(request: *const RenderView, state: *RenderViewState) fail
+    {
+        swap(ref .viewState, state)
+        swap(ref .graph.history, ref .viewState.histories)
+        .activeView  = request.view
+        .settings    = request.settings
+        .enteredView = {state: state, request: request}
+        for input in request.textures
+        {
+            var found = .viewDescriptors.tryFind(input.target.id)
+            if not found
+            {
+                found = .viewDescriptors.add(input.target.id, try .device.createTargetDescriptor(input.target))
+            }
+
+            let material = input.material
+            let slot     = cast(u32, input.slot)
+            .enteredView.bound += 1
+            .materials[material].viewTextures   |= 1_u64 << slot
+            .materialTable[material].emissive.w = cast(f32, .materials[material].viewTextures)
+            .materialTable[material].maps[slot] = {found.value.index, .clampEntry.index}
+            .markMaterial(material)
+        }
+
+        .targetTextures = request.textures
+    }
+
+    // Gives back the state of the view the renderer holds, if any, and unbinds its textures. A view
+    // whose draw `failed` restarts its histories.
+    mtd leaveView(failed: bool)
+    {
+        let state = .enteredView.state
+        if not state
+        {
+            return
+        }
+
+        if failed
+        {
+            .graph.resetHistories()
+            .viewState.restart()
+        }
+
+        .targetTextures = []
+        let request = unwrap .enteredView.request
+        for input in request.textures[0 until .enteredView.bound]
+        {
+            let material = input.material
+            let slot     = cast(u32, input.slot)
+            .materialTable[material].maps[slot] = .materials[material].maps[slot]
+            .materialTable[material].emissive.w = 0
+            .materials[material].viewTextures   = 0
+            .markMaterial(material)
+        }
+
+        .activeView       = {}
+        .frameEnvironment = null
+        .enteredView      = {}
+        swap(ref .graph.history, ref .viewState.histories)
+        swap(ref .viewState, state)
+    }
+}

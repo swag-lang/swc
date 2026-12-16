@@ -1,0 +1,331 @@
+#global public
+
+using Core, Core.Math, Assets
+
+internal impl Renderer
+{
+    mtd const hasStreamingDemand()->bool
+    {
+        return (.imageStreaming and .imageStreaming.active.items.count != 0) or
+               (.meshStreaming and .meshStreaming.active.items.count != 0)
+    }
+
+    // The same cull lists serve both streaming and drawing. The upload plan can see every
+    // camera in the batch even when draws must run in a particular order.
+    mtd scheduleStreaming(graph: *Threading.TaskGraph, world: *const RenderWorld, views: [..] const RenderView, frames: [..] const CameraFrame, profiler: *FrameProfiler, viewDemandOnly: bool)->Threading.TaskNode
+    {
+        let renderer    = me
+        let needsDemand = .hasStreamingDemand()
+        return .addDeviceJob(graph, func|renderer, world, views, frames, profiler, needsDemand, viewDemandOnly|(_) fail
+        {
+            renderer.meshStreaming?.resetClusterDemand()
+            if needsDemand
+            {
+                let measuring = profiler.beginJob("streaming demand")
+                renderer.measureViewDemand(world, views, frames)
+                profiler.endJob(measuring)
+            }
+
+            try renderer.beginStreamingFrame(profiler, viewDemandOnly)
+        })
+    }
+
+    private mtd measureViewDemand(world: *const RenderWorld, views: [..] const RenderView, frames: [..] const CameraFrame)
+    {
+        .imageStreaming?.resetDemand()
+        .meshStreaming?.resetCameraDemand()
+        var area = 0_f32
+        for frame in frames
+        {
+            area += cast(f32, frame.outputWidth) * frame.outputHeight
+        }
+
+        for request, index in views
+        {
+            let frame = ref frames[index]
+            let size  = cast(f32, frame.outputWidth) * frame.outputHeight
+            let state = .stateOf(request.view) orelse ref .viewState
+            state.occlusion.poll(.device, world, frame, request.camera)
+            var items: [..] const DrawItem = state.drawItems.toSlice()
+            if state.occlusion.usable
+            {
+                .streamVisible.clear()
+                for draw in items
+                {
+                    let box = world.isDeformed(draw.instance) ? world.boxes[draw.instance] :
+                              world.primitiveBoxes[draw.primitive].transformed(world.transforms[draw.instance])
+                    if state.occlusion.occludes(box)
+                    {
+                        state.occlusion.hidden += 1
+                        discard state.occlusion.candidates.add(draw.id())
+                    }
+                    else
+                    {
+                        .streamVisible.add(draw)
+                    }
+                }
+
+                items = .streamVisible.toSlice()
+            }
+
+            let eye   = request.camera.position()
+            let scale = viewPixels(request.camera, frame.outputHeight)
+            .viewSlots.clear()
+            for binding in request.textures
+            {
+                discard .viewSlots.add((cast(u64, binding.material) << 32) | cast(u32, binding.slot))
+            }
+
+            .measureImageDemand(world, items, eye, scale, size, size / area)
+            .measureMeshDemand(world, items, frame.viewProjection, eye, scale, size, size / area, ref state.gpuCulling)
+        }
+    }
+
+    func viewPixels(camera: OrbitCamera, height: u32)->f32 => cast(f32, height) * 0.5 / Math.tan(camera.verticalFov.radians * 0.5)
+
+    mtd prepareStreamingDepth(world: *const RenderWorld, frame: *const CameraFrame, camera: OrbitCamera)->maybe *StreamingDepthSlot fail
+    {
+        if not .hasStreamingDemand() or
+           not (.device is VulkanDevice) or
+           not .device.features().sampledDepth or
+           (.settings.samples > 1 and not frame.screenSpace)
+        {
+            return null
+        }
+
+        if not .streamDepth.isValid()
+        {
+            .streamDepth = try .device.createComputePipeline({shaders: {glslCompute: cast(string, StreamingOcclusion.Source)},
+                                                              pushConstantBytes: cast(u32, #sizeof(StreamingDepthConstants))})
+        }
+
+        return catch .viewState.occlusion.capture(.device, world, frame, camera) as error
+        {
+            if not (error is GpuMemoryBudgetError)
+            {
+                fail error
+            }
+
+            return null
+        }
+    }
+
+    // Adds to `jobs` the preparation of the draws, the light grid and the shadow views of the view
+    // that [[Prism.Renderer.beginPreparation]] began.
+    //
+    // Camera draw preparation and light-grid construction can run together. Shadow casters
+    // are culled after their frusta are known and appended once the camera draw indices are set.
+    // The jobs write only the renderer's draw lists, its light grid and its shadow views, which
+    // the passes of the frame before no longer read ([[Prism.Renderer.holdDraws]]), and leave
+    // their results in `viewPreparation`.
+    mtd scheduleViewPreparation(jobs: FrameJobs, world: *const RenderWorld, request: *const RenderView, frame: *const CameraFrame, picking: bool)->PreparationJobs
+    {
+        let renderer = me
+        let profiler = ref .frameProfiler
+        let prepared = ref .viewPreparation
+        var result: PreparationJobs
+
+        result.draws = jobs.device(func|renderer, profiler, world, request, frame, picking|(_) fail
+        {
+            let camera  = request.camera
+            let eye     = camera.position()
+            let forward = (camera.target - eye).normalized()
+            renderer.lodEye    = eye
+            renderer.lodPixels = viewPixels(camera, frame.outputHeight)
+            let mark = profiler.beginJob("prepare draws")
+            defer profiler.endJob(mark)
+            renderer.expandClusterDraws(world, frame.viewProjection, frame.gpuClusters)
+            try renderer.prepareDraws(world, eye, forward, picking, frame.screenSpace)
+            renderer.cullOccludedDraws(world, frame, picking)
+        })
+        result.first[0] = result.draws
+        result.lists    = result.draws
+        if .lighting and not request.settings.neutralLighting
+        {
+            let onGpu = request.settings.gpuLightClusters and .device.features().compute
+            let grid  = jobs.pool(func|renderer, profiler, world, prepared, onGpu|(_)
+            {
+                prepared.lightsJob = profiler.beginJob("lights")
+                let mark = profiler.beginJob("light grid", prepared.lightsJob)
+                renderer.lightGrid.buildWithSun(world, prepared.lightView, renderer.frameSun(), refineTiles: true, onGpu: onGpu)
+                profiler.endJob(mark)
+            })
+            result.first[1] = grid
+
+            var drawLists = grid
+            if request.settings.shadows.enabled
+            {
+                let plan = jobs.device(func|renderer, profiler, prepared|(_) fail
+                {
+                    if renderer.lightGrid.lightCount()
+                    {
+                        let mark = profiler.beginJob("plan shadows", prepared.lightsJob)
+                        defer profiler.endJob(mark)
+                        try renderer.refreshShadowBias()
+                        try renderer.shadows.prepare(renderer.device, renderer.settings.shadows)
+                        renderer.shadows.plan(ref renderer.lightGrid, renderer.settings.shadows, prepared.lightingBounds, renderer.tracedCascades(prepared))
+                        prepared.shadowViews = renderer.shadows.viewCount
+                    }
+                })
+                // The GPU culls the casters of the primitives it culls for the camera.
+                let onGpu = .cullFilter(ref request.settings, picking, world.slotCount()).active and request.settings.gpuShadowCulling
+                let cull  = jobs.pool(func|renderer, profiler, world, prepared, onGpu|(job)
+                {
+                    let casters = renderer.viewState.shadowCulling.select(renderer, world, onGpu)
+                    if prepared.shadowViews
+                    {
+                        renderer.shadows.cull(world, job, profiler, prepared.lightsJob, casters)
+                    }
+                })
+                jobs.precede(grid, plan)
+                jobs.precede(result.draws, plan)
+                jobs.precede(plan, cull)
+                drawLists = cull
+            }
+
+            let lights = jobs.device(func|renderer, profiler, world, prepared|(_) fail
+            {
+                let mark = profiler.beginJob("light upload", prepared.lightsJob)
+                defer
+                {
+                    profiler.endJob(mark)
+                    profiler.endJob(prepared.lightsJob)
+                }
+
+                try renderer.uploadLights(world, prepared.shadowViews)
+            })
+            jobs.precede(drawLists, lights)
+            jobs.precede(result.draws, lights)
+            result.lists = lights
+        }
+
+        let sortWork = func|renderer, profiler, prepared|(_: Threading.TaskJob) fail
+        {
+            let mark = profiler.beginJob("sort")
+            renderer.sortPassDraws(prepared.shadowViews)
+            profiler.endJob(mark)
+        }
+
+        result.sort = world.slotCount() >= ParallelSortDraws ? jobs.pool(sortWork) : jobs.device(sortWork)
+        jobs.precede(result.lists, result.sort)
+        return result
+    }
+
+    // Adds to `jobs` what the passes of the view read besides its draws: the deformation and the
+    // material table, which follow the camera draws, and the traced scene, whose instances and
+    // lights are placed on any worker and whose tables and constants follow the lights.
+    //
+    // The deformation and the material table go to arrays and tables of the frame's slot, which
+    // the passes of a frame still in flight, when `inFlight`, do not read; the uploads must follow
+    // the job that chose that slot ([[Renderer.drawTableSlot]]). The placement writes only what the
+    // passes of the frame before do not read. The traced scene must follow the beginning of the
+    // view ([[Renderer.beginView]]), whose environment and probe volume it reads, and which follows
+    // the completion of the frame before: its tables and constants are those the passes of that
+    // frame read.
+    mtd scheduleViewUploads(jobs: FrameJobs, world: *const RenderWorld, frame: *const CameraFrame, prepared: PreparationJobs, inFlight: bool)->ViewUploads
+    {
+        let renderer = me
+        let profiler = ref .frameProfiler
+        var result: #returntype
+        result.uploads = jobs.device(func|renderer, profiler, world, inFlight|(_) fail
+        {
+            let deforming = profiler.beginJob("deformation upload")
+            try renderer.deformation.uploadFrame(renderer.device, world, inFlight)
+            profiler.endJob(deforming)
+
+            let drawing = profiler.beginJob("material table upload")
+            try renderer.uploadMaterialTable()
+            profiler.endJob(drawing)
+        })
+
+        result.places = jobs.pool(func|renderer, profiler, world|(_)
+        {
+            if renderer.rayScene.uploaded
+            {
+                let mark = profiler.beginJob("traced placements")
+                renderer.rayScene.place(world)
+                profiler.endJob(mark)
+            }
+        })
+
+        let preparation = ref .viewPreparation
+        let trace       = jobs.device(func|renderer, profiler, world, frame, preparation|(_) fail
+        {
+            let neutral  = renderer.settings.neutralLighting
+            let uniforms = ref preparation.frame
+
+            // The headlight stands in for punctual lighting in a world without any lights.
+            if renderer.lighting and not neutral and renderer.lightGrid.lightCount()
+            {
+                uniforms.lightColor = {}
+            }
+
+            let mark = profiler.beginJob("traced scene")
+            defer profiler.endJob(mark)
+            // The placement job has finished building the world hierarchy.
+            // Sample it with the unjittered view before any probe pass reads it.
+            if not neutral and renderer.globalIllumination.active
+            {
+                let settings = renderer.settings.globalIllumination
+                let gi       = ref renderer.globalIllumination
+                if settings.probeSpacing <= 0 and renderer.rayScene.uploaded
+                {
+                    gi.volume.adaptView(ref renderer.rayScene, frame.outputProjection, renderer.probeSceneBounds)
+                }
+
+                let eye = uniforms.cameraPosition
+                gi.beginFrame(settings, {eye.x, eye.y, eye.z}, preparation.lightingBounds)
+            }
+
+            let toLight = Vector3{uniforms.lightDirection.x, uniforms.lightDirection.y, uniforms.lightDirection.z}
+            preparation.emissive = not neutral and try renderer.prepareEmissiveLighting(world, deref uniforms, toLight, frame.width, frame.height)
+            preparation.traces   = not neutral and try renderer.prepareProbeTracing(world, deref uniforms, toLight, preparation.emissive)
+            preparation.reflects = frame.screenSpace and try renderer.prepareReflectionTracing(world, deref uniforms, toLight, preparation.emissive or preparation.traces, frame.width, frame.height)
+            if preparation.emissive
+            {
+                uniforms.emissiveLighting = [renderer.emissiveLighting.entries[4].index, frame.width, 0, 0]
+            }
+        })
+
+        result.trace = trace
+        jobs.precede(prepared.draws, result.uploads)
+        jobs.precede(result.uploads, trace)
+        jobs.precede(result.places, trace)
+        jobs.precede(prepared.lists, trace)
+        return result
+    }
+}
+
+private impl Renderer
+{
+    mtd beginStreamingFrame(profiler: *FrameProfiler, viewDemandOnly: bool) fail
+    {
+        let streaming = profiler.beginJob("streaming")
+        defer profiler.endJob(streaming)
+        .deferredPipelines?.swapCooked()
+        if .imageStreaming
+        {
+            .imageStreaming.viewDemandOnly = viewDemandOnly or not .streamOnUpload
+        }
+
+        if .device is VulkanDevice as vulkan
+        {
+            let device: *VulkanDevice = vulkan
+            device.beginStreamingUploads()
+            defer device.endStreamingUploads()
+            try .pumpStreaming(.imageStreaming, .meshStreaming, capped: device.options.memoryBudget != 0)
+        }
+        else
+        {
+            try .pumpStreaming(.imageStreaming, .meshStreaming)
+        }
+
+        if .rayScene.uploaded
+        {
+            try .rayScene.writeMaterials(.device)
+        }
+
+        try .updateTracedScene()
+        .meshStreaming?.resetDrawDemand()
+    }
+}

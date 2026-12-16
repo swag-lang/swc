@@ -1,0 +1,321 @@
+#global public
+
+using Core, Core.Math, Assets
+
+internal impl Renderer
+{
+    // Depth bias is pipeline state, not a shader permutation. Preserve the
+    // dense indices cached on primitives and refresh only the depth casters.
+    mtd refreshShadowBias() fail
+    {
+        let bias = Vector2{.settings.shadows.depthBias, .settings.shadows.slopeBias}
+        if .shadowBiasValid and bias.x == .shadowBias.x and bias.y == .shadowBias.y
+        {
+            return
+        }
+
+        // Retry the whole set if a pipeline fails midway, even if the caller
+        // changes back to the previous settings before the next frame.
+        .shadowBiasValid       = false
+        .shadows.retainedViews = 0
+        let cache = .activeView.isValid() ? ref .viewState.shadowPipelines : ref .pipelines
+        for index in cast(u32, cache.count()) where cache.key(index).pass() == .Shadow
+        {
+            .device.destroyPipeline(cache.replace(index, try .compile(cache.key(index))))
+        }
+
+        .shadowBias      = bias
+        .shadowBiasValid = true
+    }
+
+    // Returns the cascades the frame draws for the directional light whose shadow it traces.
+    //
+    // The opaque surfaces take the traced shadow; a multisampled edge that shades another surface
+    // than its pixel holds takes it from the neighbor pixel of the nearest depth. The transparent
+    // surfaces sample the shadow at points the traced shadow does not hold, so they keep the
+    // cascades of the settings. So does the volumetric fog, whose coarse cells take a single
+    // cascade over the whole depth. The draws of the frame must be prepared.
+    mtd const tracedCascades(prepared: *const ViewPreparation)->TracedCascades
+    {
+        if not prepared.tracesShadow or not .transparentKeys.isEmpty()
+        {
+            return {}
+        }
+
+        let slot = .lightGrid.brightestDirectional()
+        return prepared.fogShadows ? TracedCascades{slot, .settings.shadows.cascadeSize, 1} : TracedCascades{slot}
+    }
+
+    mtd uploadLights(world: *const RenderWorld, views: u64) fail
+    {
+        for index in views
+        {
+            let shadow = ref .shadows.views[index]
+            try .addShadowDraws(world, shadow, index)
+            if shadow.filtered
+            {
+                if not shadow.retained
+                {
+                    try shadow.prepareFilter(.device)
+                }
+
+                .lightGrid.shadowViews[index].words[26] = shadow.filterEntry.index
+                .lightGrid.shadowViews[index].words[27] = .clampEntry.index
+                .lightGrid.shadowViews[index].words[28] = shadow.secondEntry.isValid() ? shadow.secondEntry.index : 0
+            }
+        }
+
+        // Surfaces under the volumetric fog receive the directional light its height profile lets
+        // through, up to the same reach as the fog's own light.
+        let fog = ref .settings.volumetricFog
+        .lightGrid.header.medium = fog.enabled and fog.dimsSunlight and fog.density > 0
+                                   ? Vector4{fog.density, fog.baseHeight, Math.max(fog.heightFalloff, 0), Math.max(fog.maxDistance, 0.01)}
+                                   : Vector4{}
+    }
+
+    // Writes the light data of the frame in frame slot `slot`, once the GPU has finished the frame
+    // that last used it, with the pipelines of the GPU cluster build when it lists the clusters.
+    mtd writeLightData(slot: u32) fail
+    {
+        if .lightGrid.clustersOnGpu
+        {
+            try .lightGrid.prepareClusters(.device)
+        }
+
+        try .lightGrid.upload(.device, slot, .frames.frameCount())
+    }
+
+    // Allocates the probe volume of the frame when the settings ask for it, or releases
+    // it. The shading passes read it, so their pipelines are resolved again when that changes.
+    mtd prepareGlobalIllumination() fail
+    {
+        if .wantsGlobalIllumination()
+        {
+            var settings = .settings.globalIllumination
+            let automatic = settings.probeSpacing <= 0
+            if .globalIllumination.active and .globalIllumination.volume.automatic != automatic
+            {
+                .globalIllumination.release(.device)
+            }
+
+            settings.probeSpacing = sceneProbeSpacing(settings, .probeSceneBounds)
+            try .globalIllumination.prepare(.device, settings)
+            .globalIllumination.volume.automatic = automatic
+            .globalIllumination.active = true
+        }
+        else if .globalIllumination.active
+        {
+            .globalIllumination.release(.device)
+        }
+    }
+
+    // Whether a frame without neutral lighting runs the probe volume: when the settings ask for
+    // it, the renderer lights the scene and the device supports it.
+    mtd const wantsGlobalIllumination()->bool
+    {
+        return .settings.globalIllumination.enabled and
+               .lighting and
+               GlobalIllumination.isSupported(.device)
+    }
+
+    // Whether a frame with screen-space lighting traces its reflections through the scene: when
+    // the settings ask for them, the device can, and the scene was uploaded for tracing.
+    mtd const tracesReflections()->bool
+    {
+        return .settings.tracedReflections.enabled and
+               TracedReflections.supports(.device.features()) and
+               .rayScene.uploaded
+    }
+
+    // Whether the frame runs the emissive lighting: when the settings ask for it and the traced
+    // scene holds emissive triangles.
+    mtd const tracesEmissive()->bool => .settings.emissiveLights and .rayScene.uploaded and .rayScene.hasLights()
+
+    // Sends the constants of the probe volume of the frame seen through `frame`, and prepares the
+    // traced scene for its trace unless the emissive lighting, when `prepared`, already did.
+    // Returns whether the probes are traced: when the volume is on and the scene was uploaded for
+    // tracing, which needs the settings to ask for the volume before the upload.
+    mtd prepareProbeTracing(world: *const RenderWorld, frame: FrameRecord, toLight: Vector3, prepared: bool)->bool fail
+    {
+        if not .globalIllumination.active
+        {
+            return false
+        }
+
+        if not .tracesProbes()
+        {
+            try .globalIllumination.writeConstants(.device)
+            return false
+        }
+
+        if not prepared
+        {
+            var traced: TraceFrameData
+            traced.viewProjection         = frame.viewProjection
+            traced.inverseViewProjection  = frame.inverseViewProjection
+            traced.previousViewProjection = frame.viewProjection
+            traced.cameraPosition         = {frame.cameraPosition.x, frame.cameraPosition.y, frame.cameraPosition.z, .settings.exposure.scale}
+            try .prepareTracedFrame(world, traced, toLight)
+        }
+
+        try .globalIllumination.prepareTrace(.device, ref .rayScene, .probeRayQueries, prepared)
+        try .globalIllumination.writeConstants(.device)
+        return true
+    }
+
+    // Prepares the traced reflections of a frame of `width` by `height` pixels seen through
+    // `frame`, and the traced scene for their trace unless the emissive lighting or the probes,
+    // when `prepared`, already did. Returns whether the frame traces them: when the settings ask
+    // for them, the device can, and the scene was uploaded for tracing.
+    mtd prepareReflectionTracing(world: *const RenderWorld, frame: FrameRecord, toLight: Vector3, prepared: bool, width, height: u32)->bool fail
+    {
+        if not .tracesReflections()
+        {
+            return false
+        }
+
+        try .tracedReflections.prepare(.device, .settings.tracedReflections, .settings.screenSpace, width, height)
+        if not prepared
+        {
+            var traced: TraceFrameData
+            traced.viewProjection         = frame.viewProjection
+            traced.inverseViewProjection  = frame.inverseViewProjection
+            traced.previousViewProjection = frame.viewProjection
+            traced.cameraPosition         = {frame.cameraPosition.x, frame.cameraPosition.y, frame.cameraPosition.z, .settings.exposure.scale}
+            try .prepareTracedFrame(world, traced, toLight)
+        }
+
+        return true
+    }
+
+    // Prepares the emissive lighting of a frame seen through `frame`, whose headlight shines
+    // toward -`toLight`. Returns whether the frame runs it: when the settings ask for it and the
+    // traced scene holds emissive triangles.
+    mtd prepareEmissiveLighting(world: *const RenderWorld, frame: FrameRecord, toLight: Vector3, width, height: u32)->bool fail
+    {
+        if not .tracesEmissive()
+        {
+            .emissiveLighting.restart()
+            return false
+        }
+
+        if not .emissiveLighting.isCreated()
+        {
+            .emissiveLighting = try EmissiveLighting.create(.device)
+        }
+
+        try .emissiveLighting.prepare(.device, width, height)
+        var traced: TraceFrameData
+        traced.viewProjection         = frame.viewProjection
+        traced.inverseViewProjection  = frame.inverseViewProjection
+        traced.previousViewProjection = .emissiveLighting.previous(frame.viewProjection)
+        traced.cameraPosition         = {frame.cameraPosition.x, frame.cameraPosition.y, frame.cameraPosition.z, .settings.exposure.scale}
+        try .prepareTracedFrame(world, traced, toLight)
+        .emissiveLighting.advance(ref .rayScene, frame.viewProjection)
+        return true
+    }
+}
+
+private impl Renderer
+{
+    // Adds the depth and filter casters culled against `view`, shadow view `index`, to the draw
+    // lists of the frame, with their shadow pipelines, and lists them in the view's keys, by
+    // pipeline and primitive. Deformed instances cast the shape the camera sees. When the frame
+    // cuts its clusters on the GPU, the casters of dense primitives go to the GPU's cut instead
+    // ([[queueShadowClusterCut]]).
+    mtd addShadowDraws(world: *const RenderWorld, view: *ShadowView, index: u64) fail
+    {
+        view.keys.clear()
+        view.filterKeys.clear()
+        if view.retained
+        {
+            return
+        }
+
+        view.filtered = false
+        for item in view.items where item.primitive < .primitives.count and .primitives[item.primitive].indexCount
+        {
+            let gpu      = ref .primitives[item.primitive]
+            let material = ref .materials[gpu.material]
+            if material.transparent and not material.filtersLight
+            {
+                continue
+            }
+
+            let deformed = world.isDeformed(item.instance) and .deformation.deforms(item.primitive)
+            let filters  = material.filtersLight
+            let pipeline = try .pipelineFor(gpu, filters ? .ShadowFilter : .Shadow, false, deformed)
+            let cache    = not filters and .activeView.isValid() ? ref .viewState.shadowPipelines : ref .pipelines
+            if not try .materialPipelineReady(pipeline, cache)
+            {
+                continue
+            }
+
+            // A dense primitive casts the clusters of a cut of its hierarchy where that is cheaper,
+            // cut on the GPU when the frame cuts there.
+            if not filters and not deformed and .gpuCulling.cutsOnGpu and .queueShadowClusterCut(world, view, index, deref item, pipeline)
+            {
+                continue
+            }
+
+            if not filters and not .gpuCulling.cutsOnGpu and .shadowMeshClusters(world, view, deref item)
+            {
+                let worldScale = largestScale(world.transforms[item.instance])
+                let dag        = ref (unwrap .meshStreaming).meshes[.meshStreaming.byPrimitive[item.primitive]].clusters
+                for cluster in .meshClusterDraws
+                {
+                    let slot = dag.clusters[cluster].slot
+                    .addShadowCaster(view, deref item, pipeline, slot, .casterOffsets ? .meshLevels[slot].error * worldScale : 0, false)
+                }
+
+                continue
+            }
+
+            let level = .shadowLevel(world, view, item.instance, item.primitive)
+            .addShadowCaster(view, deref item, pipeline, level.level, level.offset, filters)
+        }
+    }
+
+    // Adds a caster of `item` drawing level `level`, moved by `offset` away from the light, to
+    // the draw lists of the frame and to the keys of shadow view `view`.
+    mtd addShadowCaster(view: *ShadowView, item: DrawItem, pipeline: u32, level: u32, offset: f32, filters: bool)
+    {
+        let index = cast(u64, .drawItems.count)
+        .drawItems.add(item)
+        .drawPipelines.add(DrawPipelines{pipeline, PipelineCache.Missing, PipelineCache.Missing, level, 0, offset})
+        .shadowTriangles += (level == NoLevel ? .primitives[item.primitive].indexCount : .meshLevels[level].indexCount) / 3
+        let key = ((cast(u64, pipeline) & PipelineMask) << PipelineShift) |
+                  ((cast(u64, item.primitive) & PrimitiveMask) << PrimitiveShift) |
+                  index
+        if filters
+        {
+            view.filterKeys.add(key)
+            view.filtered = true
+        }
+        else
+        {
+            view.keys.add(key)
+        }
+    }
+
+    // Prepares the traced scene for a frame seen through `traced`, whose headlight shines toward
+    // -`toLight`: its instances and lights, and on a device with ray queries its top level, which
+    // the frame constants then name.
+    internal mtd prepareTracedFrame(world: *const RenderWorld, traced: TraceFrameData, toLight: Vector3) fail
+    {
+        var headlight: TracedLight
+        headlight.direction = -toLight
+        headlight.kind      = cast(u32, LightKind.Directional)
+        headlight.radiance  = {.settings.headlight, .settings.headlight, .settings.headlight}
+        try .rayScene.prepareFrame(.device, world, traced, unwrap .frameEnvironment, .clampSampler, .baker.brdfTable, headlight, .frameSun())
+        if .rayStructures.isBuilt()
+        {
+            try .rayStructures.prepareFrame(.device, ref .rayScene)
+            try .rayScene.useStructures(.device, .rayStructures.frameTop())
+        }
+    }
+
+    // Whether the probe volume of the frame traces the scene: when it is on and the scene was
+    // uploaded for tracing.
+    mtd const tracesProbes()->bool => .globalIllumination.active and .rayScene.uploaded
+}

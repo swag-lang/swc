@@ -1,0 +1,854 @@
+#global public
+
+using Core, Core.Math, Assets
+
+impl Renderer
+{
+    // Copies the geometry, images, samplers and materials of `scene` to the GPU, replacing the
+    // previous scene, and compiles the pipelines its materials need.
+    //
+    // Missing normals are computed from the faces, and missing tangents from the faces and the
+    // first texture coordinates. Only the images that materials use are copied, each with its
+    // full mip chain, or with the levels of its [[Prism.Scene.compressedImages]] blocks when the
+    // device samples their format. The scene is not retained: draw it with a [[Prism.RenderWorld]] extracted
+    // from the same scene.
+    //
+    // Images the importer left in their files ([[Prism.Scene.imageFiles]]) are streamed instead:
+    // each is drawn with a neutral texel until the smallest levels of its file arrive, then gains
+    // its finer levels over the following frames, level zero last, read and decoded in the
+    // background, those the frames show most magnified first, within a budget of GPU memory
+    // ([[Prism.Renderer.imageStreamingStats]], [[Prism.Renderer.setImagePriority]],
+    // [[Prism.Renderer.setImageMemoryBudget]]).
+    // KTX2 files stream by level, as blocks the device samples when it can; other files arrive
+    // whole, with a mip chain the device builds.
+    //
+    // Primitives whose geometry the importer left in its files ([[Prism.Primitive.deferred]]) are
+    // not drawn until it arrives: their byte ranges are read and decoded in the background, meshopt
+    // views and Draco primitives on workers, and each frame writes the primitives ready within the
+    // budget of [[Prism.Renderer.setMeshUploadBudget]] ([[Prism.Renderer.meshStreamingStats]],
+    // [[Prism.Renderer.setMeshPriority]]). Ray-traced passes only see the primitives resident at
+    // upload.
+    mtd upload(scene: *const Scene)->void fail => try .upload(scene, [])
+
+    // Uploads the scene once for the supplied view settings, including their traced passes.
+    //
+    // Supply the settings of views that use emissive lighting, traced reflections or
+    // probe lighting. Settings may otherwise vary between subsequent draws. The renderer copies
+    // the scene data and borrows the settings for this call.
+    mtd upload(scene: *const Scene, viewSettings: [..] const RenderSettings) fail
+    {
+        .finishFrames()
+        try .uploadScene(scene, viewSettings)
+    }
+
+    // Uploads `scene` as [[Prism.Renderer.upload]] does, without waiting for the frames in flight,
+    // which must read nothing of the scene it replaces: a frame calls it from the job it runs
+    // before the others ([[Prism.Renderer.renderPrepared]]), once the frame before has completed.
+    internal mtd uploadScene(scene: *const Scene, viewSettings: [..] const RenderSettings = []) fail
+    {
+        .releaseScene()
+        defer #fail .releaseScene()
+        .post.resetExposure()
+        try .globalIllumination.cache.clear(.device)
+
+        for sampler in scene.samplers
+        {
+            .samplers.add(try .device.createSampler(samplerDesc(sampler)))
+            .samplerEntries.add(try .device.createSamplerDescriptor(.samplers[.samplers.count - 1]))
+        }
+
+        let uses = imageUsage(scene)
+
+        .colorTextures.resize(scene.images.count)
+        .dataTextures.resize(scene.images.count)
+        .colorEntries.resize(scene.images.count)
+        .dataEntries.resize(scene.images.count)
+        let features = .device.features()
+        for image, index in scene.images where (uses[index].color or uses[index].data) and image.width > 0
+        {
+            // Blocks the importer kept go up as they are where the device samples them. A color
+            // read needs the sRGB variant the decoded image goes up as, which BC4, BC5 and BC6H
+            // lack. BC4 reads as red alone, where its decoded image is gray: only red reads take
+            // its blocks.
+            if index < scene.compressedImages.count
+            {
+                let compressed = ref scene.compressedImages[index]
+                let srgb       = compressed.format.srgbVariant() != compressed.format
+                if compressed.levels and
+                   features.samplesFormat(compressed.format) and
+                   (srgb or not uses[index].color) and
+                   (compressed.format != .Bc4 or not uses[index].nonRed)
+                {
+                    var desc = TextureDesc{width: compressed.width, height: compressed.height, format: compressed.format, levels: compressed.levels}
+                    if uses[index].color
+                    {
+                        desc.format = compressed.format.srgbVariant()
+                        .colorTextures[index] = try .device.createTexture(desc, compressed.blocks.toSlice())
+                        .colorEntries[index]  = try .device.createTextureDescriptor(.colorTextures[index])
+                    }
+
+                    if uses[index].data
+                    {
+                        desc.format          = compressed.format
+                        .dataTextures[index] = try .device.createTexture(desc, compressed.blocks.toSlice())
+                        .dataEntries[index]  = try .device.createTextureDescriptor(.dataTextures[index])
+                    }
+
+                    continue
+                }
+            }
+
+            var pixels = image.convertedTo(.RGBA8)
+            pixels.flip()
+            var desc = TextureDesc{width: cast(u32, pixels.width), height: cast(u32, pixels.height)}
+            if uses[index].color
+            {
+                .colorTextures[index] = try .device.createTexture(desc, pixels.pixels.toSlice())
+                .colorEntries[index]  = try .device.createTextureDescriptor(.colorTextures[index])
+            }
+
+            if uses[index].data
+            {
+                desc.format          = .Rgba8
+                .dataTextures[index] = try .device.createTexture(desc, pixels.pixels.toSlice())
+                .dataEntries[index]  = try .device.createTextureDescriptor(.dataTextures[index])
+            }
+        }
+
+        // Images the importer left in their files stream in over the following frames.
+        try .startStreaming(scene, uses.toSlice())
+
+        // Scene materials keep their index; the default material moves after them.
+        .materials.clear()
+        .materialTable.clear()
+        for material in scene.materials
+        {
+            .addMaterial(scene, material)
+        }
+
+        .addMaterial(scene, {})
+        .defaultMaterial = cast(u32, scene.materials.count)
+
+        var meshBoxes: Array!{Bounds}
+        for mesh in scene.meshes
+        {
+            var box: Bounds
+            .meshFirst.add(cast(u32, .primitives.count))
+            for primitive in mesh.primitives
+            {
+                // Listed before its buffers exist, so that a failure releases the ones created. A
+                // deferred primitive is not drawn until its geometry arrives.
+                let material = primitive.material < .defaultMaterial ? primitive.material : .defaultMaterial
+                let bounds = primitive.bounds()
+                box.add(bounds)
+                .primitives.add(GpuPrimitive{material: material, center: bounds.center()})
+                .primitives.backPtr().pipelines = Unresolved
+                if primitive.deferred.isEmpty()
+                {
+                    let streams = GeometryStreams.build(primitive)
+                    try .writeGeometry(cast(u32, .primitives.count - 1), streams.view(primitive.indices.toSlice()))
+                }
+
+                try .deformation.addPrimitive(.device, primitive)
+            }
+
+            meshBoxes.add(box)
+        }
+
+        .meshFirst.add(cast(u32, .primitives.count))
+        try .deformation.addSkins(.device, scene)
+
+        // Only explicit traced lighting selects ray queries for the probes. A blended
+        // material can still request hardware visibility without changing diffuse GI
+        // throughout the scene, even for an off-camera or fully transparent surface.
+        let probesSupported      = GlobalIllumination.isSupported(.device)
+        let reflectionsSupported = TracedReflections.supports(features)
+        var blended              = false
+        if RayTracingScene.isSupported(.device) and ScreenSpaceLighting.supports(features)
+        {
+            for ref material in scene.materials where material.alphaMode == .Blend and not material.unlit
+            {
+                blended = true
+                break
+            }
+        }
+
+        var hardware   = false
+        var proxyBound = -1_f32
+        .probeSceneBounds = {}
+        .probeRayQueries  = false
+        if RayScene.isSupported(.device)
+        {
+            for index in viewSettings.count + 1
+            {
+                let settings     = index == viewSettings.count ? .settings : viewSettings[index]
+                let usesProbes   = settings.globalIllumination.enabled and probesSupported
+                let blendShadows = blended and
+                                   usesProbes and
+                                   settings.screenSpace.enabled and
+                                   settings.screenSpace.occlusion.enabled and
+                                   settings.screenSpace.occlusion.radius > 0
+                let tracedLighting = settings.emissiveLights or (settings.tracedReflections.enabled and reflectionsSupported)
+                .probeRayQueries = .probeRayQueries or (tracedLighting and features.rayQuery)
+                hardware = hardware or tracedLighting or blendShadows
+                if tracedLighting or usesProbes
+                {
+                    let probes = settings.globalIllumination
+                    if usesProbes and probes.probeSpacing <= 0 and .probeSceneBounds.isEmpty()
+                    {
+                        .probeSceneBounds = scene.placedBounds(meshBoxes.toSlice())
+                    }
+
+                    let bound  = Math.max(probes.proxyError, 0) * sceneProbeSpacing(probes, .probeSceneBounds)
+                    proxyBound = proxyBound < 0 ? bound : Math.min(proxyBound, bound)
+                }
+            }
+        }
+
+        let traced = proxyBound >= 0
+
+        // Primitives the importer left in their files stream in over the following frames; a
+        // traced scene takes their proxy levels as they arrive.
+        .streamingProxyBound = proxyBound
+        .startMeshStreaming(scene, proxyBound)
+        if traced
+        {
+            try .rayScene.upload(.device, scene, me)
+            if hardware and RayTracingScene.isSupported(.device)
+            {
+                try .rayStructures.build(.device, ref .rayScene)
+            }
+        }
+
+        .emissiveLighting.restart()
+        .refreshCullEligibility()
+
+        // Compile what the scene draws ahead of the first frame, for unmirrored nodes; a streamed
+        // primitive compiles when it arrives.
+        .multisample = .settings.samples > 1
+        for index in .primitives.count where .primitives[index].indexCount
+        {
+            let gpu      = ref .primitives[index]
+            let deformed = .deformation.deforms(cast(u32, index))
+            if .materials[gpu.material].transparent
+            {
+                discard try .pipelineFor(gpu, .Transparent, false, deformed)
+            }
+            else
+            {
+                discard try .pipelineFor(gpu, .Depth, false, deformed)
+                discard try .pipelineFor(gpu, .Opaque, false, deformed)
+            }
+        }
+    }
+
+    internal mtd mountWorldPack(pack: *const WorldPack) fail
+    {
+        let scene = ref pack.scene
+        if pack.path.isEmpty() or scene.meshes.isEmpty()
+        {
+            fail Errors.BadParameterError{"a mounted world pack needs a loaded mesh catalog"}
+        }
+
+        var primitiveCount = .primitives.count
+        for mesh in scene.meshes
+        {
+            primitiveCount += mesh.primitives.count
+        }
+
+        if primitiveCount >= Swag.U32.Max or
+           .meshFirst.count + scene.meshes.count >= Swag.U32.Max or
+           .materials.count + scene.materials.count >= Swag.U32.Max or
+           .colorTextures.count + scene.images.count >= Swag.U32.Max or
+           .samplers.count + scene.samplers.count >= Swag.U32.Max
+        {
+            fail Errors.OverflowError{"the mounted world catalog exceeds the renderer index range"}
+        }
+
+        // Prepare the only GPU objects needed to register the catalog. A failed preparation
+        // leaves the renderer catalogs and existing instance indices untouched.
+        let usage = imageUsage(scene)
+        if scene.images.count
+        {
+            for kind in TexturePlaceholder
+            {
+                discard try .imagePlaceholder(kind)
+            }
+        }
+
+        var samplers: Array!{SamplerHandle}
+        var entries:  Array!{Descriptor}
+        defer #fail
+        {
+            for entry in entries
+            {
+                .device.destroyDescriptor(entry)
+            }
+
+            for sampler in samplers
+            {
+                .device.destroySampler(sampler)
+            }
+        }
+
+        for sampler in scene.samplers
+        {
+            let handle = try .device.createSampler(samplerDesc(sampler))
+            samplers.add(handle)
+            entries.add(try .device.createSamplerDescriptor(handle))
+        }
+
+        if not .packFiles
+        {
+            .packFiles       = Memory.new!{Streaming.FileSource}()
+            deref .packFiles = Streaming.FileSource.create()
+        }
+
+        let source = Memory.new!{Streaming.Pack.Source}()
+        source.open(pack.index, pack.path.toString(), .packFiles)
+        .packSources.add(source)
+
+        let firstImage     = cast(u32, .colorTextures.count)
+        let firstSampler   = cast(u32, .samplers.count)
+        let firstMaterial  = cast(u32, .materials.count)
+        let firstPrimitive = cast(u32, .primitives.count)
+        .colorTextures.resize(firstImage + scene.images.count)
+        .dataTextures.resize(firstImage + scene.images.count)
+        .colorEntries.resize(firstImage + scene.images.count)
+        .dataEntries.resize(firstImage + scene.images.count)
+        try .startStreaming(scene, usage.toSlice(), firstImage, firstMaterial, firstPrimitive, source)
+        .samplers.add(samplers.toSlice())
+        .samplerEntries.add(entries.toSlice())
+        for material in scene.materials
+        {
+            .addMaterial(scene, material, firstImage, firstSampler)
+        }
+
+        .appendStreamedMeshes(scene, firstMaterial, scene.materials.count, source)
+    }
+
+    // Pack meshes use the new materials of the pack. HLOD regions bind to the
+    // original scene's material slots and read ordinary file ranges.
+    internal mtd appendStreamedMeshes(scene: *const Scene, firstMaterial: u32, materialCount: u64,
+                                      source: maybe Streaming.ISource, ownedMeshes: [..] Mesh = [])
+    {
+        let firstPrimitive = cast(u32, .primitives.count)
+        discard .meshFirst.popBack()
+        for mesh in scene.meshes
+        {
+            .meshFirst.add(cast(u32, .primitives.count))
+            for primitive in mesh.primitives
+            {
+                let material = primitive.material < materialCount ? firstMaterial + primitive.material : .defaultMaterial
+                .primitives.add(GpuPrimitive{material: material, center: primitive.bounds().center()})
+                .primitives.backPtr().pipelines = Unresolved
+                .deformation.primitives.add({})
+            }
+        }
+
+        .meshFirst.add(cast(u32, .primitives.count))
+        .startMeshStreaming(scene, .streamingProxyBound, firstPrimitive, source, ownedMeshes)
+        if .rayScene.uploaded
+        {
+            .rayScene.appendStreamedCatalog(me, scene, firstPrimitive, firstMaterial)
+        }
+    }
+
+    // Writes the vertex streams and the indices of primitive `index` to the GPU, and derives its
+    // shader key from the streams it has. The primitive is drawn from then on.
+    internal mtd writeGeometry(index: u32, geometry: GeometryView) fail
+    {
+        let gpu     = ref .primitives[index]
+        let buffers = try .createGeometry(geometry)
+        gpu.vertices = buffers.vertices
+        gpu.extras   = buffers.extras
+        gpu.indices  = buffers.indices
+        .setStreams(gpu, geometry)
+        gpu.indexCount = cast(u32, geometry.indices.count)
+        if .device is VulkanDevice
+        {
+            gpu.drawBounds = geometry.drawBounds()
+            if not .materials[gpu.material].transparent and ShaderKey{gpu.key}.alphaMode() == .Opaque
+            {
+                gpu.occluder = OccluderSurface.of(geometry)
+            }
+        }
+    }
+
+    // Creates the buffers of the vertex streams and the indices of `geometry`; further coordinate
+    // sets and colors go to a second stream, only when present.
+    internal mtd createGeometry(geometry: GeometryView)->{vertices: BufferHandle, extras: BufferHandle, indices: BufferHandle, bytes: u64} fail
+    {
+        var result: #returntype
+        defer #fail
+        {
+            .device.destroyBuffer(result.vertices)
+            .device.destroyBuffer(result.indices)
+        }
+
+        let vertexBytes = geometry.vertices.count * #sizeof(Vertex)
+        let indexBytes  = geometry.indices.count * #sizeof(u32)
+        let extraBytes  = geometry.extras.count * #sizeof(f32)
+
+        // A visibility-buffer resolve fetches the triangles it shades from storage.
+        let storage      = .device.features().storageBuffers ? BufferUsage.Storage : BufferUsage.None
+        let vertexUsage  = BufferUsage.Vertex | storage
+        result.vertices = try .device.createBuffer(BufferDesc{size: Math.max(vertexBytes, 4), usage: vertexUsage}, Swag.makeSlice(cast([*] const u8, geometry.vertices.buffer), vertexBytes))
+        result.indices  = try .device.createBuffer(BufferDesc{size: Math.max(indexBytes, 4), usage: BufferUsage.Index | storage}, Swag.makeSlice(cast([*] const u8, geometry.indices.buffer), indexBytes))
+        if extraBytes
+        {
+            result.extras = try .device.createBuffer(BufferDesc{size: extraBytes, usage: vertexUsage}, Swag.makeSlice(cast([*] const u8, geometry.extras.buffer), extraBytes))
+        }
+
+        result.bytes = vertexBytes + indexBytes + extraBytes
+        return result
+    }
+
+    // Derives the shader key and the second stream's stride of primitive `gpu` from the streams
+    // of `geometry`, and resolves its pipelines again.
+    internal mtd setStreams(gpu: *GpuPrimitive, geometry: GeometryView)
+    {
+        gpu.key = .materials[gpu.material].key | (cast(u64, geometry.extraSets) << ShaderKey.TexCoordShift)
+        if geometry.hasColors
+        {
+            gpu.key |= ShaderKey.VertexColorBit
+        }
+
+        if geometry.flatNormals
+        {
+            gpu.key |= ShaderKey.FlatNormalBit
+        }
+
+        // A primitive drawn by levels of detail fades from one to the next.
+        if gpu.levelCount
+        {
+            gpu.key |= ShaderKey.LevelFadeBit
+        }
+
+        if geometry.extras.count
+        {
+            gpu.extraStride = cast(u32, (geometry.extraSets * 2 + (geometry.hasColors ? 4 : 0)) * #sizeof(f32))
+        }
+
+        gpu.pipelines = Unresolved
+    }
+}
+
+internal impl Renderer
+{
+    // Releases the GPU copy of the uploaded scene, which no frame in flight may read.
+    mtd releaseScene()
+    {
+        .streamTrim  = false
+        .thinShadows = false
+        .cullPrimitives.clear()
+        .cullMeshes.clear()
+        .cullRevision += 1
+        .viewState.resetGeometry(.device)
+        for slot in .views where slot.state
+        {
+            slot.state.resetScene(.device)
+        }
+
+        if .imageStreaming
+        {
+            for image in .imageStreaming.images
+            {
+                .releaseNormalZ(image.normalZ)
+            }
+
+            .imageStreaming.clear()
+        }
+
+        if .meshStreaming
+        {
+            .meshStreaming.clear()
+        }
+
+        if .packFiles
+        {
+            if let images = .imageStreaming
+            {
+                let streams: *ImageStreaming = images
+                Swag.helpUntil(func|streams|()->bool => streams.loader.isIdle())
+            }
+
+            for pack in .packSources
+            {
+                Memory.delete(pack)
+            }
+
+            .packSources.clear()
+            Memory.delete(.packFiles)
+            .packFiles = null
+        }
+
+        for ref primitive in .primitives
+        {
+            primitive.visibility.release(.device)
+            .device.destroyBuffer(primitive.vertices)
+            .device.destroyBuffer(primitive.extras)
+            .device.destroyBuffer(primitive.indices)
+        }
+
+        for ref level in .meshLevels
+        {
+            .releaseLevel(level)
+        }
+
+        .meshLevels.clear()
+        .meshLevelBytes = 0
+        .clusterPages.releaseAll(.device)
+        .clusterTables.release(.device)
+        .clusterResidencyDirty = false
+        .poolClusterPages      = false
+
+        for texture, index in .colorTextures
+        {
+            .releaseImageTexture(texture, .colorEntries[index])
+        }
+
+        for texture, index in .dataTextures
+        {
+            .releaseImageTexture(texture, .dataEntries[index])
+        }
+
+        for ref placeholder in .imagePlaceholders
+        {
+            .device.destroyDescriptor(placeholder.entry)
+            .device.destroyTexture(placeholder.texture)
+            deref placeholder = {}
+        }
+
+        for entry in .samplerEntries
+        {
+            .device.destroyDescriptor(entry)
+        }
+
+        for sampler in .samplers
+        {
+            .device.destroySampler(sampler)
+        }
+
+        .deformation.release(.device)
+        .rayStructures.release(.device)
+        .rayScene.release(.device)
+        .primitives.clear()
+        .meshFirst.clear()
+        .colorTextures.clear()
+        .dataTextures.clear()
+        .samplers.clear()
+        .colorEntries.clear()
+        .dataEntries.clear()
+        .samplerEntries.clear()
+
+        // Only the default material remains: a world draws nothing it does not know.
+        .materials.clear()
+        .materialTable.clear()
+        .materials.add(.gpuMaterial(null, {}))
+        .materialTable.add(MaterialRecord.from({}))
+        .markMaterials()
+    }
+
+    // Marks record `material` of the material table as changed, in each table that exists: a table
+    // created later writes every record.
+    mtd markMaterial(material: u64)
+    {
+        for ref dirty, slot in .materialsDirty where .materialBuffers[slot].count
+        {
+            dirty.mark(material)
+        }
+    }
+
+    // Writes material edits and the texture bindings of the active view into the material table
+    // of the last frame's slot ([[Renderer.drawTableSlot]]), which the frame before does not read
+    // when it may still be drawn.
+    mtd uploadMaterialTable() fail
+    {
+        let slot = .drawTableSlot
+        try .materialsDirty[slot].write(.device, ref .materialBuffers[slot], elementsOf(.materialTable.toSlice()), #sizeof(MaterialRecord) / #sizeof(Vector4))
+    }
+
+    // Returns the uploaded copy in `textures` of `image`, or the invalid handle when there is none.
+    mtd const texture(textures: Array!{TextureHandle}, image: u32)->TextureHandle
+    {
+        return image < textures.count ? textures[image] : TextureHandle{}
+    }
+}
+
+private impl Renderer
+{
+    // Adds `material` of `scene` to the materials and to the material table.
+    mtd addMaterial(scene: *const Scene, material: Material, imageFirst: u32 = 0, samplerFirst: u32 = 0)
+    {
+        let gpu = .gpuMaterial(scene, material, imageFirst, samplerFirst)
+        .thinShadows = .thinShadows or gpu.filtersLight
+        var record = MaterialRecord.from(material)
+        record.maps = gpu.maps
+        .materials.add(gpu)
+        .materialTable.add(record)
+        .markMaterials()
+    }
+
+    // Marks every record of the material table as changed.
+    mtd markMaterials()
+    {
+        for ref dirty in .materialsDirty
+        {
+            dirty.markAll()
+        }
+    }
+
+    // Returns the draw table of the last frame, which the next frame writes too unless the last
+    // frame may still be drawn.
+    internal mtd drawTable()->*DrawTable => ref .drawTables[.drawTableSlot]
+
+    // Writes the records of the instance slots of `world` that changed into the draw table of the
+    // last frame ([[Renderer.drawTable]]).
+    internal mtd uploadDrawTable(world: *const RenderWorld, culling = false) fail => try .drawTable().upload(.device, world, culling)
+
+    // Returns what the passes read for `material`.
+    mtd const gpuMaterial(scene: maybe *const Scene, material: Material, imageFirst: u32 = 0, samplerFirst: u32 = 0)->GpuMaterial
+    {
+        var result: #returntype
+        var mask = 0_u32
+        if scene
+        {
+            for reference, slot in material.textures
+            {
+                let local = scene.imageOf(reference)
+                if local >= scene.images.count
+                {
+                    continue
+                }
+
+                let image   = imageFirst + local
+                let color   = isColorSlot(slot)
+                let texture = .texture(color ? .colorTextures : .dataTextures, image)
+                if not texture.isValid()
+                {
+                    continue
+                }
+
+                // Only the textures that were uploaded are read: the shader key lists them.
+                mask |= 1 << cast(u32, slot)
+                result.maps[slot].texture = color ? .colorEntries[image].index : .dataEntries[image].index
+                result.maps[slot].sampler = .defaultEntry.index
+                let sampler = scene.textures[reference.texture].sampler
+                if sampler < scene.samplers.count
+                {
+                    result.maps[slot].sampler = .samplerEntries[samplerFirst + sampler].index
+                }
+            }
+        }
+
+        result.key         = ShaderKey.ofMaterial(material, mask)
+        result.transparent = material.alphaMode == .Blend or (not material.unlit and material.transmission > 0)
+        let thinTransmission = not result.transparent and
+                               not material.unlit and
+                               material.diffuseTransmission.factor > 0 and
+                               material.diffuseTransmission.color != Vector3{} and
+                               (material.metallic < 1 or material.texture(.MetallicRoughness).isPresent())
+        result.filtersLight = (material.alphaMode == .Blend and material.baseColor.w > 0) or
+                              thinTransmission or
+                              RayScene.isThinGlass(material) or RayScene.isClearShell(material)
+        return result
+    }
+}
+
+// Reports whether texture slot `slot` holds sRGB color, read through an sRGB texture.
+internal func isColorSlot(slot: u64)->bool
+{
+    const ColorSlots = (1_u64 << cast(u64, TextureSlot.BaseColor)) |
+                       (1_u64 << cast(u64, TextureSlot.Emissive)) |
+                       (1_u64 << cast(u64, TextureSlot.SheenColor)) |
+                       (1_u64 << cast(u64, TextureSlot.SpecularColor)) |
+                       (1_u64 << cast(u64, TextureSlot.DiffuseTransmissionColor))
+    return (ColorSlots & (1_u64 << slot)) != 0
+}
+
+// Records the channels and interpretation each material needs from its images.
+private func imageUsage(scene: *const Scene)->Array!{ImageUsage}
+{
+    var result: #returntype
+    result.resize(scene.images.count)
+    for material in scene.materials
+    {
+        for reference, slot in material.textures
+        {
+            let image = scene.imageOf(reference)
+            if image >= scene.images.count
+            {
+                continue
+            }
+
+            let usage = ref result[image]
+            usage.nonRed = usage.nonRed or not isRedSlot(slot)
+            if isColorSlot(slot)
+            {
+                usage.color = true
+                usage.alpha = usage.alpha or (slot == cast(u64, TextureSlot.BaseColor) and material.alphaMode != .Opaque)
+            }
+            else
+            {
+                usage.data      = true
+                usage.nonNormal = usage.nonNormal or not isNormalSlot(slot)
+            }
+        }
+    }
+
+    return result
+}
+
+// Reports whether a material slot reads a tangent-space normal.
+internal func isNormalSlot(slot: u64)->bool
+{
+    return slot == cast(u64, TextureSlot.Normal) or slot == cast(u64, TextureSlot.ClearcoatNormal)
+}
+
+// Reports whether a material slot reads only the red channel of its texture.
+private func isRedSlot(slot: u64)->bool
+{
+    const RedSlots = (1_u64 << cast(u64, TextureSlot.Occlusion)) |
+                     (1_u64 << cast(u64, TextureSlot.Clearcoat)) |
+                     (1_u64 << cast(u64, TextureSlot.Transmission)) |
+                     (1_u64 << cast(u64, TextureSlot.Iridescence)) |
+                     (1_u64 << cast(u64, TextureSlot.Opacity))
+    return (RedSlots & (1_u64 << slot)) != 0
+}
+
+// Returns the device sampler state of a glTF sampler.
+//
+// Trilinear sampling also filters anisotropically, up to what the device supports: glTF leaves
+// anisotropy to the viewer, and every reference viewer enables it.
+private func samplerDesc(sampler: Sampler)->SamplerDesc
+{
+    func address(wrap: TextureWrap)->AddressMode
+    {
+        switch wrap
+        {
+        case .Repeat:         return .Repeat
+        case .ClampToEdge:    return .ClampToEdge
+        case .MirroredRepeat: return .MirroredRepeat
+        }
+    }
+
+    func filter(value: TextureFilter)->FilterMode => value == .Nearest ? .Nearest : .Linear
+
+    var result = SamplerDesc{addressU: address(sampler.wrapS),
+                             addressV: address(sampler.wrapT),
+                             magFilter: filter(sampler.magFilter),
+                             minFilter: filter(sampler.minFilter)}
+    switch sampler.mipmapFilter
+    {
+    case .None:    result.mipFilter = .None
+    case .Nearest: result.mipFilter = .Nearest
+    case .Linear:  result.mipFilter = .Linear
+    }
+
+    if result.minFilter == .Linear and result.mipFilter == .Linear
+    {
+        result.maxAnisotropy = 16
+    }
+
+    return result
+}
+
+// Interleaves the coordinate sets after the first and the colors of `primitive` into the second
+// vertex stream. Returns the stream, the number of further sets, and whether it holds colors.
+internal func buildExtras(primitive: *const Primitive)->(Array!{f32}, u32, bool)
+{
+    let count = primitive.positions.count
+    var sets  = 0_u32
+    while sets < 3 and primitive.texCoords(sets + 1).count == count
+    {
+        sets += 1
+    }
+
+    let colors = primitive.colors.count == count
+    var result: Array!{f32}
+    if not sets and not colors
+    {
+        return (result, 0, false)
+    }
+
+    result.reserve(count * (sets * 2 + (colors ? 4 : 0)))
+    for index in count
+    {
+        for set in sets
+        {
+            let texCoord = primitive.texCoords(set + 1)[index]
+            result.add(texCoord.x)
+            result.add(texCoord.y)
+        }
+
+        if colors
+        {
+            let color = primitive.colors[index]
+            result.add(color.x)
+            result.add(color.y)
+            result.add(color.z)
+            result.add(color.w)
+        }
+    }
+
+    return (result, sets, colors)
+}
+
+// Interleaves the attributes of `primitive`, computing the normals it lacks. A primitive without
+// normals is shaded flat ([[ShaderKey.FlatNormalBit]]). Tangents come from the scene, where
+// [[Prism.Primitive.generateTangents]] makes the missing ones; without them the tangent is zero,
+// which the shaders read as no tangent frame.
+internal func buildVertices(primitive: *const Primitive)->Array!{Vertex}
+{
+    let count     = primitive.positions.count
+    let texCoords = primitive.texCoords()
+    var result: #returntype
+    result.resize(count)
+    for ref vertex, index in result
+    {
+        vertex.position = primitive.positions[index]
+        if index < primitive.normals.count
+        {
+            vertex.normal = primitive.normals[index]
+        }
+
+        if index < texCoords.count
+        {
+            vertex.texCoord = texCoords[index]
+        }
+
+        if index < primitive.tangents.count
+        {
+            vertex.tangent = primitive.tangents[index]
+        }
+    }
+
+    if primitive.normals.count != count
+    {
+        computeNormals(ref result, primitive.indices)
+    }
+
+    return result
+}
+
+// Gives each vertex the area-weighted sum of the face normals around it.
+private func computeNormals(vertices: *Array!{Vertex}, indices: Array!{u32})
+{
+    for triangle in indices.count / 3
+    {
+        let a      = indices[triangle * 3]
+        let b      = indices[triangle * 3 + 1]
+        let c      = indices[triangle * 3 + 2]
+        let normal = (vertices[b].position - vertices[a].position).cross(vertices[c].position - vertices[a].position)
+        vertices[a].normal += normal
+        vertices[b].normal += normal
+        vertices[c].normal += normal
+    }
+
+    for ref vertex in deref vertices
+    {
+        let length = vertex.normal.length()
+        vertex.normal = length > 0 ? vertex.normal * (1 / length) : Vector3{0, 1, 0}
+    }
+}

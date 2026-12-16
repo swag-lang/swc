@@ -1,0 +1,651 @@
+#global public
+
+using Core, Core.Math, Assets
+
+impl Renderer
+{
+    // Returns the description of the resolve of the exact alpha layers.
+    private func alphaResolveDesc(vertex, fragment: string)->PipelineDesc
+    {
+        return {shaders: {vertex, fragment},
+                cullMode: .None, depthTest: false, depthWrite: false, blend: .Alpha,
+                attachments: {color: .Rgba16Float, samples: 1},
+                pushConstantBytes: cast(u32, #sizeof(AlphaResolveConstants))}
+    }
+
+    // Returns the stages of the exact alpha layers: the compute stage that clears them, then the
+    // vertex and fragment stages of their resolve.
+    private func alphaShaders()->{clear, resolveVertex, resolveFragment: String}
+    {
+        var header = String.from(AlphaShaderHeader)
+        header += cast(string, AlphaLayerSource)
+        var clear = header
+        clear += cast(string, #include("shaders/alphaclear.comp"))
+        var resolveVertex = String.from("#version 450\n")
+        resolveVertex += AlphaResolveConstants.ShaderLayout
+        resolveVertex += cast(string, #include("shaders/alpharesolve.vert"))
+        var resolveFragment = #move header
+        resolveFragment += AlphaResolveConstants.ShaderLayout
+        resolveFragment += cast(string, #include("shaders/alpharesolve.frag"))
+        return {#move clear, #move resolveVertex, #move resolveFragment}
+    }
+
+    // Starts building the pipelines of every fixed pass the device runs on its shared task pool,
+    // whatever the settings of the frames select: the passes of the renderer, of its environment
+    // baker, screen-space lighting, upscaling, post-processing, probe lighting, traces and joint
+    // palettes. A frame that creates one of them then takes it built, or waits for its job, and
+    // compiles nothing. Material permutations and debug views are not fixed passes.
+    internal func preparePipelines(device: *VulkanDevice)
+    {
+        func compute(device: *VulkanDevice, text: string)
+        {
+            device.prepareComputePipeline({shaders: {glslCompute: text}})
+        }
+
+        let features   = device.caps
+        let background = backgroundShader()
+        device.preparePipeline(toneMapDesc())
+        device.preparePipeline(resolveDesc())
+        device.preparePipeline(copyDesc())
+        device.preparePipeline(backgroundDesc(background))
+        device.preparePipeline(compositionDesc())
+        EnvironmentBaker.preparePipelines(device)
+        if device.shaders().canCompile() and AlphaResources.supports(features, 1, 1)
+        {
+            let alpha = alphaShaders()
+            compute(device, alpha.clear)
+            device.preparePipeline(alphaResolveDesc(alpha.resolveVertex, alpha.resolveFragment))
+        }
+
+        if features.compute and features.storageTextures and TextureFormat.Rgba16Float.supportsStorage()
+        {
+            compute(device, cast(string, DownsampleShader))
+            compute(device, cast(string, TransmissionRefreshShader))
+        }
+
+        if features.sampledDepth
+        {
+            compute(device, cast(string, StreamingOcclusion.Source))
+        }
+
+        if features.compute and features.storageBuffers
+        {
+            compute(device, cast(string, DeformationResources.PaletteSource))
+        }
+
+        if PostProcess.isSupported(device)
+        {
+            PostProcess.preparePipelines(device)
+        }
+
+        if ScreenSpaceLighting.supports(features)
+        {
+            ScreenSpaceLighting.preparePipelines(device, cast(string, FullScreenShader))
+            compute(device, cast(string, ScreenContactShadows.source()))
+            GlassReflectionPass.preparePipelines(device)
+        }
+
+        if Upscaler.supports(features)
+        {
+            Upscaler.preparePipelines(device, cast(string, FullScreenShader))
+        }
+
+        if GlobalIllumination.supports(features)
+        {
+            GlobalIllumination.preparePipelines(device)
+            compute(device, cast(string, EmissiveLighting.source()))
+            if features.rayQuery
+            {
+                compute(device, cast(string, TransparentVisibilityPass.traceSource()))
+                compute(device, cast(string, TransparentVisibilityPass.filterSource()))
+            }
+
+            compute(device, cast(string, GlassRefractionPass.source()))
+        }
+
+        if TracedReflections.supports(features)
+        {
+            TracedReflections.preparePipelines(device)
+        }
+    }
+}
+
+internal impl Renderer
+{
+    // Returns the fragment stage of the environment drawn behind the scene.
+    func backgroundShader()->String
+    {
+        var result = String.from("#version 450\n")
+        result += cast(string, PreludeSource)
+        result += Environment.glslSource()
+        result += cast(string, #include("../lighting/shaders/sundisk.glsl"))
+        result += cast(string, BackgroundShader)
+        return result
+    }
+
+    // Returns the description of the output pass, which tone maps the scene color.
+    func toneMapDesc()->PipelineDesc
+    {
+        return {shaders: {cast(string, FullScreenShader), cast(string, ToneMapShader)},
+                cullMode: .None,
+                depthTest: false,
+                pushConstantBytes: cast(u32, #sizeof(OutputConstants))}
+    }
+
+    // Returns the description of the tone-mapped resolve of the multisampled scene color.
+    func resolveDesc()->PipelineDesc
+    {
+        return {shaders: {cast(string, FullScreenShader), cast(string, ResolveShader)},
+                cullMode: .None,
+                depthTest: false,
+                depthWrite: false,
+                attachments: {color: .Rgba16Float, samples: 1, depth: false},
+                pushConstantBytes: cast(u32, #sizeof(ResolveConstants))}
+    }
+
+    // Returns the description of the pass that copies the opaque scene for transmission.
+    func copyDesc()->PipelineDesc
+    {
+        return {shaders: {cast(string, FullScreenShader), cast(string, CopyShader)},
+                cullMode: .None,
+                depthTest: false,
+                pushConstantBytes: cast(u32, #sizeof(CopyConstants))}
+    }
+
+    // Returns the description of the environment drawn behind the scene, of fragment stage
+    // `fragment`.
+    func backgroundDesc(fragment: string)->PipelineDesc
+    {
+        return {shaders: {cast(string, BackgroundVertex), fragment},
+                pushConstantBytes: cast(u32, #sizeof(ForwardConstants)),
+                cullMode: .None,
+                depthCompare: .LessEqual,
+                depthWrite: false}
+    }
+
+    // Returns the description of the pass that composes views into a destination.
+    func compositionDesc()->PipelineDesc
+    {
+        return {shaders: {cast(string, ComposeVertex), cast(string, ComposeShader)},
+                cullMode: .None, depthTest: false, depthWrite: false, pushConstantBytes: cast(u32, #sizeof(CompositionConstants))}
+    }
+
+    // Returns the pipeline cache index that draws `gpu` in `pass`, compiling it on first use.
+    // A `deformed` draw skins and morphs its vertices first.
+    mtd pipelineFor(gpu: *GpuPrimitive, pass: ShadingPass, mirrored: bool, deformed: bool, cellFade: bool = false)->u32 fail
+    {
+        let slot     = (cast(u64, pass) * 2 + (mirrored ? 1 : 0)) * 2 + (deformed ? 1 : 0)
+        let textures = .materials[gpu.material].viewTextures
+        var bits     = gpu.key | textures
+        if cellFade
+        {
+            bits |= ShaderKey.LevelFadeBit
+        }
+
+        if textures & (1_u64 << cast(u32, TextureSlot.BaseColor))
+        {
+            bits &= ~ShaderKey.SharedTransmissionColorBit
+        }
+
+        var key    = ShaderKey.forPass(bits, pass, mirrored, .multisample)
+        let shades = pass == .Opaque or pass == .Transparent or pass == .AlphaCapture or pass == .VisibilityResolve
+        if textures and shades
+        {
+            key.bits |= ShaderKey.ViewTexturesBit
+        }
+
+        if deformed
+        {
+            key.bits |= ShaderKey.DeformedBit
+        }
+
+        if .globalIllumination.active and shades
+        {
+            key.bits |= ShaderKey.ProbesBit
+        }
+
+        if .punctualOnly and shades
+        {
+            key.bits |= ShaderKey.PunctualOnlyBit
+        }
+
+        if .thinShadows and shades
+        {
+            key.bits |= ShaderKey.FilteredLightBit
+        }
+
+        if .lighting and shades and not .settings.shadows.enabled
+        {
+            key.bits |= ShaderKey.NoShadowMapsBit
+            if .pointLightsOnly
+            {
+                key.bits |= ShaderKey.PointLightsOnlyBit
+            }
+        }
+
+        if let device = .deferredPipelines where pass != .Picking
+        {
+            let samples = pass == .Shadow or pass == .ShadowFilter or pass == .GBuffer or pass == .Visibility ? 1 : device.supportedSamples(.settings.samples)
+            key.bits |= cast(u64, samples) << ShaderKey.SamplesShift
+        }
+
+        // Shadow bias is baked into the graphics pipeline. A view keeps its shadow variants
+        // when another view uses a different bias.
+        if pass == .Shadow and .activeView.isValid()
+        {
+            let cache = ref .viewState.shadowPipelines
+            let index = cache.find(key)
+            return index != PipelineCache.Missing ? index : cache.add(key, try .compile(key))
+        }
+
+        let previous = gpu.pipelines[slot]
+        if previous != PipelineCache.Missing and .pipelines.key(previous).bits == key.bits
+        {
+            return previous
+        }
+
+        var index = .pipelines.find(key)
+        if index == PipelineCache.Missing
+        {
+            index = .pipelines.add(key, try .compile(key))
+        }
+
+        gpu.pipelines[slot] = index
+        return index
+    }
+
+    // Creates the forward pipeline of `pipelineKey`.
+    //
+    // Interactive Vulkan views queue the variant for its attachments. Devices using fallbacks
+    // can draw from a baked neutral shader pair ([[ShaderKey.fallback]]).
+    mtd compile(pipelineKey: ShaderKey, mesh = false)->PipelineHandle fail
+    {
+        let key             = ShaderKey{pipelineKey.bits & ~ShaderKey.SamplesMask}
+        let deferredSamples = cast(u32, (pipelineKey.bits & ShaderKey.SamplesMask) >> ShaderKey.SamplesShift)
+        let pass            = key.pass()
+        let shaders         = .forwardShaders(key, mesh)
+        var neutral: ShaderTexts
+        if not mesh and key.fallback().bits != key.bits
+        {
+            neutral = .forwardShaders(key.fallback())
+        }
+
+        var attributes: [8] VertexAttribute = [
+            {location: 0, format: .Float3, slot: 0, offset: cast(u32, #offsetof(Vertex.position))},
+            {location: 1, format: .Float3, slot: 0, offset: cast(u32, #offsetof(Vertex.normal))},
+            {location: 2, format: .Float2, slot: 0, offset: cast(u32, #offsetof(Vertex.texCoord))},
+            {location: 3, format: .Float4, slot: 0, offset: cast(u32, #offsetof(Vertex.tangent))}]
+        var attributeCount = 4_u64
+        var offset         = 0_u32
+        for set in key.extraTexCoords()
+        {
+            attributes[attributeCount] = {location: 4 + set, format: .Float2, slot: 1, offset: offset}
+            attributeCount += 1
+            offset         += 8
+        }
+
+        if key.has(ShaderKey.VertexColorBit)
+        {
+            attributes[attributeCount] = {location: 7, format: .Float4, slot: 1, offset: offset}
+            attributeCount += 1
+        }
+
+        // A shadow view draws both faces of its casters, so that open meshes and the back faces
+        // of closed ones cast, with the depth bias of the settings.
+        let shadow    = pass == .Shadow
+        let paneDepth = pass == .TransmissionDepth
+        let gbuffer   = pass == .GBuffer
+        var desc      = PipelineDesc{shaders: {shaders.vertex, shaders.fragment},
+                                     fallback: {neutral.vertex, neutral.fragment},
+                                     attributes: attributes[0 until attributeCount],
+                                     cullMode: shadow or key.has(ShaderKey.DoubleSidedBit) ? .None : .Back,
+                                     frontFace: key.has(ShaderKey.MirroredBit) ? .Clockwise : .CounterClockwise,
+                                     depthCompare: pass == .Opaque ? .Equal : .Less,
+                                     depthWrite: pass == .Depth or
+                                                 pass == .Picking or
+                                                 shadow or
+                                                 paneDepth or
+                                                 gbuffer or
+                                                 (pass == .Transparent and key.alphaMode() != .Blend),
+                                     colorWrite: pass != .Depth and not shadow and not paneDepth,
+                                     alphaToCoverage: pass == .Depth and key.has(ShaderKey.MultisampleBit),
+                                     blend: pass == .Transparent ? .Alpha : .Opaque}
+        desc.pushConstantBytes = #sizeof(ForwardConstants)
+
+        if shadow
+        {
+            desc.attachments = {noColor: true, samples: 1}
+            desc.depthBias   = .settings.shadows.depthBias
+            desc.slopeBias   = .settings.shadows.slopeBias
+        }
+
+        if paneDepth
+        {
+            desc.attachments = {noColor: true, samples: 1}
+        }
+
+        if pass == .AlphaCapture
+        {
+            desc.attachments = {color: .Rgba16Float, samples: 1, colorCount: 2, extraColors: [.R16Float, .Rgba8, .Rgba8]}
+            desc.blend       = .Additive
+        }
+
+        if pass == .ShadowFilter
+        {
+            desc.attachments = {color: .Rgba16Float, samples: 1}
+            desc.cullMode    = .None
+            desc.depthWrite  = true
+        }
+
+        // The visibility buffer stores the draw and triangle of the nearest surface with its depth.
+        if pass == .Visibility
+        {
+            desc.attachments = {color: VisibilityPass.Format, samples: 1}
+            desc.depthWrite  = true
+        }
+
+        // A resolve covers the scene color once per permutation, each pixel for one of them: it
+        // reads no vertex and leaves depth alone.
+        if pass == .VisibilityResolve
+        {
+            desc.attributes        = []
+            desc.cullMode          = .None
+            desc.depthTest         = false
+            desc.depthWrite        = false
+            desc.pushConstantBytes = #sizeof(VisibilityResolveConstants)
+        }
+
+        if pass == .Picking
+        {
+            desc.attachments = {color: .Rgba32Float, samples: 1}
+        }
+
+        // The G-buffer stores normals and motion, with diffuse reflectance on devices with a third output.
+        if gbuffer
+        {
+            let target = ScreenSpaceLighting.gbufferDesc(0, 0, .device.features().maxColorImages >= 3)
+            desc.attachments = {color: target.format, samples: target.samples, colorCount: target.colorCount, extraColors: target.extraFormats}
+        }
+
+        if deferredSamples and not desc.attachments.samples
+        {
+            desc.attachments = {color: .Rgba16Float, samples: deferredSamples}
+        }
+
+        // The mesh permutation fetches its vertices itself, from the cluster records
+        // (shaders/meshclusters.glsl), and is created at once.
+        if mesh
+        {
+            desc.shaders           = {glslTask: shaders.task, glslMesh: shaders.mesh, glslFragment: shaders.fragment}
+            desc.fallback          = {}
+            desc.attributes        = []
+            desc.pushConstantBytes = #sizeof(MeshForwardConstants)
+            return try .device.createPipeline(desc)
+        }
+
+        if key.has(ShaderKey.DeformedBit)
+        {
+            var storage: DeformedPipelineDesc
+            let prepared = .deformation.preparePipeline(desc, ref storage)
+            return deferredSamples ? try .deferredPipelines!.queueMaterialPipeline(prepared) : try .device.createPipeline(prepared)
+        }
+
+        return deferredSamples ? try .deferredPipelines!.queueMaterialPipeline(desc) : try .device.createPipeline(desc)
+    }
+
+    mtd materialPipelineReady(index: u32, cache: *const PipelineCache)->bool fail
+    {
+        return not .deferredPipelines or
+               index == PipelineCache.Missing or
+               try .deferredPipelines.materialPipelineReady(cache.handle(index))
+    }
+
+    mtd createAlphaPipelines() fail
+    {
+        let shaders = alphaShaders()
+        let clear   = try .device.createComputePipeline({shaders: {glslCompute: shaders.clear},
+                                                         pushConstantBytes: cast(u32, #sizeof(AlphaClearConstants))})
+        defer #fail .device.destroyPipeline(clear)
+        .alphaResolvePipeline = try .device.createPipeline(alphaResolveDesc(shaders.resolveVertex, shaders.resolveFragment))
+        .alphaClearPipeline   = clear
+    }
+}
+
+private impl Renderer
+{
+    // Returns the forward shaders of `key`, with task and mesh stages instead of the vertex stage
+    // when `mesh` is set.
+    mtd forwardShaders(key: ShaderKey, mesh = false)->ShaderTexts
+    {
+        // The shading passes read the light grid from a storage buffer of the bindless table.
+        let pass    = key.pass()
+        let lights  = .lighting and (pass == .Opaque or pass == .Transparent or pass == .AlphaCapture or pass == .VisibilityResolve)
+        let header  = pass == .AlphaCapture ? AlphaShaderHeader : "#version 450\n"
+        var defines = String.from(cast(string, PreludeSource))
+        if lights
+        {
+            defines += "#define PRISM_LIGHTS\n"
+        }
+
+        if lights and key.has(ShaderKey.PunctualOnlyBit)
+        {
+            defines += "#define PRISM_PUNCTUAL_ONLY\n"
+        }
+
+        if lights and key.has(ShaderKey.NoShadowMapsBit)
+        {
+            defines += "#define PRISM_NO_SHADOW_MAPS\n"
+        }
+
+        if lights and key.has(ShaderKey.PointLightsOnlyBit)
+        {
+            defines += "#define PRISM_POINT_LIGHTS_ONLY\n"
+        }
+
+        if lights and (key.has(ShaderKey.FilteredLightBit) or key.bits == key.fallback().bits)
+        {
+            defines += "#define PRISM_FILTERED_SHADOWS\n"
+        }
+
+        defines += shaderDefines(key)
+        if lights and key.has(ShaderKey.ProbesBit)
+        {
+            defines += "#define PRISM_PROBES\n"
+        }
+
+        var result: #returntype
+        if pass == .VisibilityResolve
+        {
+            // A resolve covers the tiles of its permutation and fetches the surface of each pixel
+            // the classification decoded (shaders/visibility.glsl).
+            result.vertex = String.from(cast(string, VisibilityTiles.VertexSource))
+            result.fragment = String.from(header)
+            result.fragment += "#define PRISM_VISIBILITY_PUSH\n"
+            result.fragment += defines
+            if key.has(ShaderKey.MirroredBit)
+            {
+                result.fragment += "#define MIRRORED_INSTANCE\n"
+            }
+
+            result.fragment += cast(string, VisibilityRaster.DrawsSource)
+            result.fragment += cast(string, VisibilitySource)
+        }
+        else if mesh
+        {
+            // The task stage culls the clusters of a run and the mesh stage places their meshlets
+            // as the vertex stage does (shaders/forward.task, shaders/forward.mesh).
+            var stage = String.from("#define PRISM_MESH_PUSH\n")
+            stage += defines
+            if key.has(ShaderKey.MirroredBit)
+            {
+                stage += "#define MIRRORED_INSTANCE\n"
+            }
+
+            stage += cast(string, MeshClustersSource)
+            result.task = String.from(header)
+            result.task += "#define PRISM_FORWARD_TASK\n"
+            result.task += stage
+            result.task += cast(string, TaskShader)
+            result.mesh = String.from(header)
+            result.mesh += "#define PRISM_FORWARD_MESH\n"
+            result.mesh += stage
+            result.mesh += cast(string, MeshShader)
+            result.fragment = String.from(header)
+            result.fragment += "#define PRISM_FORWARD_FRAGMENT\n"
+            result.fragment += "#define PRISM_MESH_PUSH\n"
+            result.fragment += defines
+        }
+        else
+        {
+            result.vertex = String.from(header)
+            result.vertex += "#define PRISM_FORWARD_VERTEX\n"
+            if key.has(ShaderKey.DeformedBit)
+            {
+                result.vertex += "#define PRISM_DEFORMED_PUSH\n"
+            }
+
+            result.vertex += defines
+            if key.has(ShaderKey.MirroredBit)
+            {
+                result.vertex += "#define MIRRORED_INSTANCE\n"
+            }
+
+            if key.has(ShaderKey.DeformedBit)
+            {
+                result.vertex += cast(string, DeformationResources.VertexSource)
+            }
+
+            result.vertex += cast(string, VertexShader)
+            result.fragment = String.from(header)
+            result.fragment += "#define PRISM_FORWARD_FRAGMENT\n"
+            result.fragment += defines
+        }
+        if pass == .AlphaCapture
+        {
+            result.fragment += cast(string, AlphaLayerSource)
+            result.fragment += cast(string, #include("shaders/alphacapture.glsl"))
+        }
+
+        if pass == .GBuffer and .device.features().maxColorImages >= 3
+        {
+            result.fragment += "#define GBUFFER_REFLECTANCE\n"
+        }
+
+        result.fragment += cast(string, BrdfSource)
+        result.fragment += Environment.glslSource()
+        if lights
+        {
+            result.fragment += LightGrid.glslSource()
+        }
+
+        if lights and key.has(ShaderKey.ProbesBit)
+        {
+            result.fragment += cast(string, ProbesForward)
+            result.fragment += cast(string, ProbesSource)
+            if (pass == .Transparent or pass == .AlphaCapture) and key.alphaMode() == .Blend
+            {
+                result.fragment += "#define PRISM_TRANSPARENT_OCCLUSION\n"
+                result.fragment += cast(string, TransparentVisibilityPass.EmissionSource)
+                result.fragment += cast(string, ForwardOcclusion)
+            }
+        }
+
+        if pass == .Transparent and (key.features() & .Transmission)
+        {
+            result.fragment += cast(string, ForwardGlass)
+        }
+
+        result.fragment += cast(string, MaterialSource)
+        result.fragment += cast(string, FragmentShader)
+        return result
+    }
+}
+
+// Returns the GLSL `#define` lines that select the code of `key`.
+private func shaderDefines(key: ShaderKey)->String
+{
+    const SlotNames: [TextureSlotCount] string = ["BASE_COLOR", "METALLIC_ROUGHNESS", "NORMAL", "OCCLUSION", "EMISSIVE",
+                                                  "CLEARCOAT", "CLEARCOAT_ROUGHNESS", "CLEARCOAT_NORMAL",
+                                                  "SHEEN_COLOR", "SHEEN_ROUGHNESS", "TRANSMISSION", "THICKNESS",
+                                                  "SPECULAR", "SPECULAR_COLOR", "IRIDESCENCE", "IRIDESCENCE_THICKNESS",
+                                                  "ANISOTROPY", "DIFFUSE_TRANSMISSION", "DIFFUSE_TRANSMISSION_COLOR", "OPACITY"]
+    const FeatureNames: [12] string = ["UNLIT", "IOR", "SPECULAR", "CLEARCOAT", "SHEEN", "TRANSMISSION", "VOLUME",
+                                       "IRIDESCENCE", "ANISOTROPY", "DISPERSION", "DIFFUSE_TRANSMISSION", "TEXTURE_TRANSFORM"]
+    const PassNames: [11] string = ["PASS_DEPTH", "PASS_OPAQUE", "PASS_TRANSPARENT", "PASS_DEPTH\n#define PASS_SHADOW",
+                                    "PASS_GBUFFER", "PASS_SHADOW_FILTER", "PASS_PICKING", "PASS_DEPTH\n#define PASS_TRANSMISSION_DEPTH",
+                                    "PASS_TRANSPARENT\n#define PASS_ALPHA_CAPTURE", "PASS_DEPTH\n#define PASS_VISIBILITY",
+                                    "PASS_OPAQUE\n#define PASS_VISIBILITY_RESOLVE"]
+    const AlphaNames: [3] string = ["ALPHA_OPAQUE", "ALPHA_MASK", "ALPHA_BLEND"]
+
+    var result: String
+    if key.bits == key.fallback().bits or key.pass() == .ShadowFilter
+    {
+        result += "#define FALLBACK_MATERIAL\n"
+    }
+
+    if key.has(ShaderKey.DielectricBit)
+    {
+        result += "#define MATERIAL_DIELECTRIC\n"
+    }
+
+    if key.has(ShaderKey.SharedOcclusionRoughnessBit)
+    {
+        result += "#define SHARED_OCCLUSION_ROUGHNESS\n"
+    }
+
+    if key.has(ShaderKey.SharedTransmissionColorBit)
+    {
+        result += "#define SHARED_TRANSMISSION_COLOR\n"
+    }
+
+    if key.has(ShaderKey.ViewTexturesBit)
+    {
+        result += "#define VIEW_TEXTURES\n"
+    }
+
+    let mask = key.textureMask()
+    for name, slot in SlotNames where mask & (1 << cast(u32, slot))
+    {
+        result += Format.toString("#define HAS_%_MAP\n", name)
+    }
+
+    let features = cast(u32, key.features())
+    for name, bit in FeatureNames where features & (1 << cast(u32, bit))
+    {
+        result += Format.toString("#define MATERIAL_%\n", name)
+    }
+
+    result += Format.toString("#define %\n#define %\n", PassNames[cast(u64, key.pass())], AlphaNames[cast(u64, key.alphaMode())])
+    result += Format.toString("#define TEXCOORD_SETS %\n", key.extraTexCoords() + 1)
+    if key.has(ShaderKey.VertexColorBit)
+    {
+        result += "#define HAS_VERTEX_COLOR\n"
+    }
+
+    if key.has(ShaderKey.DoubleSidedBit)
+    {
+        result += "#define DOUBLE_SIDED\n"
+    }
+
+    if key.has(ShaderKey.FlatNormalBit)
+    {
+        result += "#define FLAT_NORMALS\n"
+    }
+
+    if key.has(ShaderKey.MultisampleBit)
+    {
+        result += "#define ALPHA_TO_COVERAGE\n"
+    }
+
+    if key.has(ShaderKey.DeformedBit)
+    {
+        result += "#define DEFORMED\n"
+    }
+
+    if key.has(ShaderKey.LevelFadeBit)
+    {
+        result += "#define LEVEL_FADE\n"
+    }
+
+    return result
+}

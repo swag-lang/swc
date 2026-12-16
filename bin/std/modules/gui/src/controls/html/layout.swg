@@ -4079,7 +4079,21 @@ private impl HtmlLayout
                 }
 
                 .layoutBlockBox(cell, cellX, y, cellWidth, containing)
-                let naturalHeight = .boxes[cell].rect.height
+                var naturalHeight = .boxes[cell].rect.height
+                let cellStyle     = ref .styles[.boxes[cell].style]
+                if not cellStyle.minHeight.isAuto() and not cellStyle.minHeight.isNone() and
+                   (cellStyle.verticalAlign == .Middle or cellStyle.verticalAlign == .Bottom or cellStyle.verticalAlign == .TextBottom)
+                {
+                    // A written minimum height is a floor and not content: align what the cell holds inside it.
+                    var bottom = .boxes[cell].content.y
+                    for child in .boxes[cell].children
+                    {
+                        bottom = Math.max(bottom, .boxes[child].rect.bottom())
+                    }
+
+                    naturalHeight = .verticalExtra(cell, contentWidth) + bottom - .boxes[cell].content.y
+                }
+
                 var cellHeight    = height
                 if placement.rowSpan > 1
                 {

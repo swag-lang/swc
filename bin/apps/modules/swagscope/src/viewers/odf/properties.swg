@@ -16,6 +16,8 @@ struct Properties
     wrap:        String     // How text flows around a frame: `style:wrap`.
     placement:   String     // Where a frame sits horizontally: `style:horizontal-pos`.
     placeFrom:   String     // What its offset measures from: `style:horizontal-rel`.
+    placeUp:     String     // Where a frame sits vertically: `style:vertical-pos`.
+    placeUpFrom: String     // What its vertical offset measures from: `style:vertical-rel`.
     limited:     bool
 }
 
@@ -69,6 +71,8 @@ impl Properties
         .wrap        = other.wrap.isEmpty() ? .wrap : other.wrap
         .placement   = other.placement.isEmpty() ? .placement : other.placement
         .placeFrom   = other.placeFrom.isEmpty() ? .placeFrom : other.placeFrom
+        .placeUp     = other.placeUp.isEmpty() ? .placeUp : other.placeUp
+        .placeUpFrom = other.placeUpFrom.isEmpty() ? .placeUpFrom : other.placeUpFrom
     }
 
     mtd readText(token: *const Package.Token, fonts: *const HashTable!{String, String}, automaticColors: bool)
@@ -507,6 +511,8 @@ impl Properties
         .wrap      = token.attribute("wrap") orelse ""
         .placement = token.attribute("horizontal-pos") orelse ""
         .placeFrom = token.attribute("horizontal-rel") orelse ""
+        .placeUp     = token.attribute("vertical-pos") orelse ""
+        .placeUpFrom = token.attribute("vertical-rel") orelse ""
         if token.attribute("fill") == "solid"
         {
             let color = rgb(token.attribute("fill-color") orelse "")

@@ -37,15 +37,20 @@ enum PageMargin { Top, Bottom, Left, Right }
 
 struct PageGeometry
 {
-    width:   f64
-    top:     f64
-    bottom:  f64
-    left:    f64
-    right:   f64
-    columns: u32 = 1     // Text columns of the first page layout.
-    gap:     f64         // The space between two of them.
-    valid:   bool
-    limited: bool
+    width:    f64
+    height:   f64
+    top:      f64
+    bottom:   f64
+    left:     f64
+    right:    f64
+    columns:  u32 = 1     // Text columns of the first page layout.
+    gap:      f64         // The space between two of them.
+    declared: u32         // How many of them the layout describes with a `style:column`.
+    shares:   [16] f64    // The relative width of each column box, indents included.
+    starts:   [16] f64    // The inner space before each column's text.
+    ends:     [16] f64    // The inner space after each column's text.
+    valid:    bool
+    limited:  bool
 }
 
 impl PageGeometry
@@ -59,6 +64,71 @@ impl PageGeometry
 
         return cast(f32, Math.clamp(.width * 4 / 3, 320, 1200))
     }
+
+    // The width of the text area that the columns divide.
+    mtd const textWidth()->f64 => .valid ? .width - .left - .right : 480
+
+    // The space before the text of a column and after it. A layout without `style:column`
+    // children shares the column gap between the two neighbors.
+    mtd const columnStart(index: u32)->f64
+    {
+        if .declared >= .columns
+        {
+            return .starts[index]
+        }
+
+        return index ? .gap * 0.5 : 0
+    }
+
+    mtd const columnEnd(index: u32)->f64
+    {
+        if .declared >= .columns
+        {
+            return .ends[index]
+        }
+
+        return index + 1 < .columns ? .gap * 0.5 : 0
+    }
+
+    // The width of a column box, including the space it keeps around its text.
+    mtd const columnBox(index: u32)->f64
+    {
+        let total = .textWidth()
+        if .declared >= .columns
+        {
+            var sum = 0.0_f64
+            for column in .columns
+            {
+                sum += .shares[column]
+            }
+
+            if sum > 0
+            {
+                return total * .shares[index] / sum
+            }
+        }
+
+        let columns = cast(f64, .columns)
+        let content = (total - .gap * (columns - 1)) / columns
+        return content + .columnStart(index) + .columnEnd(index)
+    }
+
+    // The horizontal position of the text of a column, from the left of the text area.
+    mtd const columnText(index: u32)->f64
+    {
+        var result = 0.0_f64
+        for column in index
+        {
+            result += .columnBox(column)
+        }
+
+        return result + .columnStart(index)
+    }
+
+    mtd const columnWidth(index: u32)->f64 => .columnBox(index) - .columnStart(index) - .columnEnd(index)
+
+    // The height of the text of a column, or 0 when the layout does not say it.
+    mtd const columnHeight()->f64 => .height > .top + .bottom ? .height - .top - .bottom : 0
 
     mtd const cssInsets()->String
     {
@@ -218,6 +288,8 @@ impl StyleCatalog
                         if width.valid and width.value > 0
                         {
                             .page.width = width.value
+                            let height = Odf.points(token.attribute("page-height") orelse "")
+                            .page.height = height.valid and height.value > 0 ? height.value : 0
                             .page.valid = true
                             firstLayout = true
                             .page.readMargin(ref token, "margin-top", .Top)
@@ -249,6 +321,17 @@ impl StyleCatalog
                     let gap   = Odf.points(token.attribute("column-gap") orelse "0")
                     .page.columns = Math.clamp(count, 1, 16)
                     .page.gap     = gap.valid ? gap.value : 0
+                }
+                else if token.isElement("column") and firstLayout and .page.declared < .page.columns
+                {
+                    let share = Odf.relativeShare(token.attribute("rel-width") orelse "")
+                    let start = Odf.points(token.attribute("start-indent") orelse "0")
+                    let end   = Odf.points(token.attribute("end-indent") orelse "0")
+                    let index = .page.declared
+                    .page.shares[index] = share
+                    .page.starts[index] = start.valid ? Math.max(start.value, 0) : 0
+                    .page.ends[index]   = end.valid ? Math.max(end.value, 0) : 0
+                    .page.declared      += 1
                 }
 
                 if token.isElement("list-style")

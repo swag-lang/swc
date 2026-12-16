@@ -523,6 +523,22 @@ impl DataStyles
             {
                 code = Format.toString("[$-407]%", code)
             }
+            else if style.language == "es"
+            {
+                code = Format.toString("[$-40A]%", code)
+            }
+            else if style.language == "it"
+            {
+                code = Format.toString("[$-410]%", code)
+            }
+            else if style.language == "pt"
+            {
+                code = Format.toString("[$-816]%", code)
+            }
+            else if style.language == "nl"
+            {
+                code = Format.toString("[$-413]%", code)
+            }
             else if style.textual and not style.language.isEmpty() and style.language != "en"
             {
                 code.clear()

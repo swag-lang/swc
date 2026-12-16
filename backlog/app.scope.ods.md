@@ -8,8 +8,12 @@ Reading and inspecting OpenDocument spreadsheets.
   date, time and conditional styles are translated to the XLSX format engine and match Calc 24.2
   on a 49-row generated workbook except where Scope follows Excel (`-0.004` as `0.00` keeps its
   sign; `?/??` fractions are not space padded). Fill characters and reserved widths in accounting
-  styles, eras, quarters, week numbers, embedded text and languages other than English, French
-  and German with textual names still keep the raw value and count as omitted. Repeated empty
+  styles, eras, quarters, week numbers, embedded text and languages other than English, French,
+  German, Spanish, Italian, Portuguese and Dutch with textual names still keep the raw value and
+  count as omitted. Calc writes the quarter, week and era of 1 March 2026 as `T1 1er trimestre 9
+  d.C.` in Spanish and `T1 1o trimestre 9 dC` in Italian: the quarter ordinal and the era
+  abbreviation depend on the language and the week number on its week rule, so those styles need
+  per-language tables. Repeated empty
   rows without paint stay sparse, blank cells that repeat a column or row default are painted from
   that default instead of stored, and inherited rows, columns and merges survive. The shared grid
   uses saved per-sheet cursors, including one in the blank tail below the last populated row,
@@ -30,8 +34,10 @@ Reading and inspecting OpenDocument spreadsheets.
   [Published contribution organizer](https://github.com/getupmarca-wq/contribution-tracking-spreadsheet/blob/6ae6fe4d48c884328764f051c1b23905e793e2f1/planlha%20de%20contribi%C3%A7%C3%A3o.ods).
 - Next: isolate locale-dependent number formats and condition-dependent styles beyond the
   translated subset, and add accounting fill and reserved-width styles. Retain a message-form
-  cell's paragraph spacing at its saved row height. Extend the shared workbook view to freeze/split
-  and zoom settings. Confirm the FY2015–2016 deficit cells and the contribution organizer on
+  cell's paragraph spacing at its saved row height. Extend the shared workbook view to saved zoom
+  (`ZoomValue` in `settings.xml`, 130 percent in the frozen-panes fixture, and the same gap for the
+  XLSX `zoomScale`) and to free splits, which Scope reads as an unsplit sheet; frozen splits are
+  read. Confirm the FY2015–2016 deficit cells and the contribution organizer on
   their published files.
 - Done when: supported number formats and viewport settings agree with the producer, raw stored
   values and logical addresses stay reachable, and unhandled styles are named. The contribution

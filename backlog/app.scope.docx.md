@@ -86,10 +86,17 @@ lives in `app.scope.viewers.003`.
   LibreOffice drawing the translucent rectangle at the paragraph origin, with both names over the
   normal body text flow.
   On page 1 of the WG3 and WG4 reports, Writer shows a translucent anchored rectangle behind the
-  title with four organization names. Scope shows one image notice, from the VML fallback of the
-  same object, and omits the fill and names in both reports. Each rectangle is authored as
-  DrawingML in an `mc:Choice` that requires `wps`, with that VML `mc:Fallback`. Scope reads the
-  first choice whose required extensions it reads, else the fallback.
+  title with four organization names, authored as DrawingML in an `mc:Choice` that requires `wps`
+  (page-relative left alignment, a paragraph-relative offset of -175895 EMU, 50 percent `#FF0000`,
+  a table in `w:txbxContent` indented by `w:tblInd`), with a VML `mc:Fallback`. Scope reads the
+  `wps` choice: an anchored `rect` becomes an absolutely positioned box carrying its fill and
+  opacity, outline, insets and the paragraphs of its text box (a table of the text box is read
+  cell by cell at its indent, and a row of several cells is disclosed), and the VML fallback is
+  skipped, so the WG3 names appear once with no omission notice. Positions follow `relativeFrom`
+  page, margin and paragraph with an offset or a left, right or center alignment; other anchors
+  (`column`, `character`, a bottom or center alignment, a text anchor other than the top) are
+  approximated and disclosed. Other `wps` geometries, inline shapes, groups (`wpg`), charts and
+  embedded objects keep an omission notice.
   The 18F team charter’s final row in the “Our roles” table stores a 41.62 pt minimum height as
   the fractional twips `832.3828125`, which Scope read as no height at all and now reads as a
   55.47 px minimum. At 96 dpi that row measures 75 px in Writer.
@@ -100,11 +107,10 @@ lives in `app.scope.viewers.003`.
   [WG4 report](https://github.com/pkrishnakishore/pkrishnakishore.github.io/blob/eb9508432ad3e84b937bf87dd09b6dd090e03cfb/ESIC/WG4_Methods_Report%204b_for%20open%20consultation.docx)
   [18F team charter](https://github.com/18F/handbook/blob/c220f93896b39e9e4ab0f486a1d5bf346ac06e3e/downloads/TEMPLATE_Team_charter.docx).
 - Next: Compare the team charter's last row with Writer's 75 px. Read fractional twips in the
-  other measures that Word writes (`w:tcW`). Start anchored drawing coverage with a
-  behind-text `wp:anchor` rectangle carrying `wps:txbx/w:txbxContent`. Honor its position, extent,
-  fill opacity and text insets. Read the paragraphs of its `w:txbxContent` once, from the branch
-  that carries them, so the four names appear and the title keeps its normal text flow. Identify
-  unsupported shapes, charts and embedded objects at their authored locations.
+  other measures that Word writes (`w:tcW`). Compare the WG4 cover with Writer. Extend anchored
+  drawings to inline shapes, other preset geometries, `wpg` groups, `column` and `character`
+  anchors, text anchors, and wrapping around the shape (`wp:wrapSquare`). Identify unsupported
+  charts and embedded objects at their authored locations.
 - Done when: supported tables retain row/cell order, spans, widths, alignment and paint. Shared and
   outer edges follow border precedence. Supported inline and anchored drawings remain at their
   authored text locations, and unsupported structures have a visible local notice. Both report

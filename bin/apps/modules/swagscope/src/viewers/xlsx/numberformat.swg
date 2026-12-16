@@ -132,6 +132,23 @@ private const FrenchShortMonths = ["janv.", "févr.", "mars", "avr.", "mai", "ju
 private const GermanShortDays   = ["So", "Mo", "Di", "Mi", "Do", "Fr", "Sa"]
 private const GermanShortMonths = ["Jan", "Feb", "Mär", "Apr", "Mai", "Jun",
                                    "Jul", "Aug", "Sep", "Okt", "Nov", "Dez"]
+// Day and month names as LibreOffice Calc 24.2 shows them for the es, it, pt and nl locales.
+private const SpanishShortDays      = ["dom", "lun", "mar", "mié", "jue", "vie", "sáb"]
+private const SpanishShortMonths    = ["ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic"]
+private const SpanishDays           = ["domingo", "lunes", "martes", "miércoles", "jueves", "viernes", "sábado"]
+private const SpanishMonths         = ["enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "septiembre", "octubre", "noviembre", "diciembre"]
+private const ItalianShortDays      = ["dom", "lun", "mar", "mer", "gio", "ven", "sab"]
+private const ItalianShortMonths    = ["gen", "feb", "mar", "apr", "mag", "giu", "lug", "ago", "set", "ott", "nov", "dic"]
+private const ItalianDays           = ["domenica", "lunedì", "martedì", "mercoledì", "giovedì", "venerdì", "sabato"]
+private const ItalianMonths         = ["gennaio", "febbraio", "marzo", "aprile", "maggio", "giugno", "luglio", "agosto", "settembre", "ottobre", "novembre", "dicembre"]
+private const PortugueseShortDays   = ["dom", "seg", "ter", "qua", "qui", "sex", "sáb"]
+private const PortugueseShortMonths = ["jan", "fev", "mar", "abr", "mai", "jun", "jul", "ago", "set", "out", "nov", "dez"]
+private const PortugueseDays        = ["domingo", "segunda-feira", "terça-feira", "quarta-feira", "quinta-feira", "sexta-feira", "sábado"]
+private const PortugueseMonths      = ["janeiro", "fevereiro", "março", "abril", "maio", "junho", "julho", "agosto", "setembro", "outubro", "novembro", "dezembro"]
+private const DutchShortDays        = ["zo", "ma", "di", "wo", "do", "vr", "za"]
+private const DutchShortMonths      = ["jan", "feb", "mrt", "apr", "mei", "jun", "jul", "aug", "sep", "okt", "nov", "dec"]
+private const DutchDays             = ["zondag", "maandag", "dinsdag", "woensdag", "donderdag", "vrijdag", "zaterdag"]
+private const DutchMonths           = ["januari", "februari", "maart", "april", "mei", "juni", "juli", "augustus", "september", "oktober", "november", "december"]
 
 // A bounded, declarative Excel number format. Conditions compare only numeric scalars.
 struct NumberFormat
@@ -398,11 +415,15 @@ impl NumberFormat
                     {
                         switch option
                         {
-                        case "$-409":            result.dateLocale = "en-US"
-                        case "$-809":            result.dateLocale = "en-GB"
-                        case "$-40C", "$-40c":   result.dateLocale = "fr-FR"
-                        case "$-407":            result.dateLocale = "de-DE"
-                        case "$-F800", "$-f800": result.systemLongDate = true
+                        case "$-409":                            result.dateLocale = "en-US"
+                        case "$-809":                            result.dateLocale = "en-GB"
+                        case "$-40C", "$-40c":                   result.dateLocale = "fr-FR"
+                        case "$-407":                            result.dateLocale = "de-DE"
+                        case "$-40A", "$-40a", "$-C0A", "$-c0a": result.dateLocale = "es-ES"
+                        case "$-410":                            result.dateLocale = "it-IT"
+                        case "$-416", "$-816":                   result.dateLocale = "pt-PT"
+                        case "$-413":                            result.dateLocale = "nl-NL"
+                        case "$-F800", "$-f800":                 result.systemLongDate = true
                         default:                 return result
                         }
                     }
@@ -463,6 +484,30 @@ impl NumberFormat
             case "de-DE":
                 shortDays   = GermanShortDays
                 shortMonths = GermanShortMonths
+
+            case "es-ES":
+                shortDays            = SpanishShortDays
+                shortMonths          = SpanishShortMonths
+                localized.dayNames   = SpanishDays
+                localized.monthNames = SpanishMonths
+
+            case "it-IT":
+                shortDays            = ItalianShortDays
+                shortMonths          = ItalianShortMonths
+                localized.dayNames   = ItalianDays
+                localized.monthNames = ItalianMonths
+
+            case "pt-PT":
+                shortDays            = PortugueseShortDays
+                shortMonths          = PortugueseShortMonths
+                localized.dayNames   = PortugueseDays
+                localized.monthNames = PortugueseMonths
+
+            case "nl-NL":
+                shortDays            = DutchShortDays
+                shortMonths          = DutchShortMonths
+                localized.dayNames   = DutchDays
+                localized.monthNames = DutchMonths
             }
 
             let totalSeconds = cast(u64, Math.round(number * 86400))

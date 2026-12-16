@@ -20,7 +20,8 @@
 // the distance to its hit, negative for the back of a one-sided surface and ProbeMissDistance for
 // a miss. The second holds the proxy offset and the RGB share of the radiance that does not come
 // from the probes (emission and direct light at a hit, the environment on a miss), or the contact
-// normal for a fixed placement ray that starts on a surface.
+// normal for a fixed placement ray that starts on a surface. Other fixed rays
+// use that second texel for a packed emitter direction and weighted RGB.
 
 #ifndef PRISM_PROBECOMMON_GLSL
 #define PRISM_PROBECOMMON_GLSL

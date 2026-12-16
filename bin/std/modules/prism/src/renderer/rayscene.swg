@@ -69,7 +69,12 @@ struct TracedInstance
     primitive:    u32
     coverageSeed: u32     // Identity of a blended placement before the hierarchy orders its leaves.
     offset:       f32     // How far the traced surface may lie from the drawn one, in world units: the error of a proxy level times the instance's largest scale.
-    deforming:    u32     // The raster surface uses a skin or morph pose: probe traces skip it.
+    lightAndPose: u32     // Bit zero skips deforming geometry in probes. Upper bits hold the first emissive triangle plus one.
+}
+
+impl TracedInstance
+{
+    mtd const deforming()->bool => (.lightAndPose & 1) != 0
 }
 
 // Where the geometry of one primitive lies in the arrays of a [[RayScene]].
@@ -864,9 +869,10 @@ internal impl RayScene
                     instance.offset = .errors[primitive] * largestScale(transform)
                 }
 
-                instance.deforming = cast(u32, (.deformation[primitive] & (skin | morph)) != 0)
+                instance.lightAndPose = cast(u32, (.deformation[primitive] & (skin | morph)) != 0)
                 if not .emission[primitive].isEmpty()
                 {
+                    instance.lightAndPose |= (cast(u32, .lights.count) + 1) << 1
                     .addLights(cast(u32, primitive), transform)
                 }
 

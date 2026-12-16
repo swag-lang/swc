@@ -229,6 +229,50 @@ private func hlodDescriptors(path: string, meshCount: u32, parts: [..] const Hlo
     return meshes
 }
 
+// Validate a complete cooked block before writing any of its ranges. Positions
+// and indices are four-byte aligned in both the cook payload and the spool.
+private func indexHlodBlock(payload: [..] const u8, mesh: u32, count: u64, parts: *Array!{HlodPart}) fail
+{
+    var cursor: u64
+    for count
+    {
+        var entry: HlodPart
+        let geometry = try HlodCook.nextPart(payload, ref cursor, ref entry)
+        if Hash.xxHash64(geometry) != entry.digest
+        {
+            fail Errors.InvalidFormatError{"invalid HLOD primitive payload"}
+        }
+
+        let start = geometry.count - cast(u64, entry.indices) * #sizeof(u32)
+        let indices = Swag.makeSlice(cast([*] const u32, geometry.buffer + start), entry.indices)
+        for index in indices where index >= entry.vertices
+        {
+            fail Errors.InvalidFormatError{"HLOD index exceeds its vertex range"}
+        }
+
+        // As in a decoded export, derive bounds from the checked positions.
+        entry.mesh = mesh
+        entry.bounds = {}
+        let positions = Swag.makeSlice(cast([*] const Vector3, geometry.buffer), entry.vertices)
+        for position in positions
+        {
+            entry.bounds.add(position)
+        }
+
+        if not validHlodBounds(entry.bounds)
+        {
+            fail Errors.BadParameterError{"invalid HLOD bounds"}
+        }
+
+        parts.add(entry)
+    }
+
+    if cursor != payload.count
+    {
+        fail Errors.InvalidFormatError{"invalid HLOD cook pack"}
+    }
+}
+
 // Consume the generated blocks on every attempt. Cache entries can disappear
 // after lookup, so collect all affected indices for one repair pass.
 internal func writeHlodLevel(path: string, cellSize: u32, scene: *const Scene, parents: [..] const HlodCell,
@@ -277,43 +321,65 @@ internal func writeHlodLevel(path: string, cellSize: u32, scene: *const Scene, p
     {
         // Release owned geometry and cache paths as soon as the block is written.
         defer deref output = {}
-        var restored: Mesh
-        var mesh: *const Mesh = ref output.mesh
-        if output.spoolLength
+        if output.partCount
         {
-            restored = try (unwrap spool).read(output.spoolOffset, output.spoolLength)
-            if restored.primitives.count != output.partCount
+            // The regional index stores headers separately. Copy the checked
+            // geometry directly, without rebuilding and re-encoding a mesh.
+            let first = parts.count
+            var owned: Array!{u8}
+            var payload: [..] const u8
+            if output.spoolLength
             {
-                fail Errors.InvalidFormatError{"invalid HLOD cook pack"}
+                payload = try (unwrap spool).payload(output.spoolOffset, output.spoolLength, ref owned)
+                try indexHlodBlock(payload, cast(u32, index), output.partCount, ref parts)
+            }
+            else
+            {
+                owned = catch HlodCook.readPayload(output.cachePath.toString(), output.key) orelse Array!{u8}{}
+                payload = owned.toSlice()
+                catch indexHlodBlock(payload, cast(u32, index), output.partCount, ref parts)
+                {
+                    if not repair
+                    {
+                        return false
+                    }
+
+                    parts.resize(first)
+                    repair.resize(blocks.count)
+                    repair[index] = true
+                    continue
+                }
             }
 
-            mesh = ref restored
-        }
-        else if output.partCount
-        {
-            restored = catch HlodCook.read(output.cachePath.toString(), output.key) orelse Mesh{}
-            if restored.primitives.count != output.partCount
+            if repair and repair.count
             {
-                if not repair
-                {
-                    return false
-                }
-
-                repair.resize(blocks.count)
-                repair[index] = true
                 continue
             }
 
-            mesh = ref restored
+            var cursor: u64
+            for ref entry in parts.toSlice()[first until parts.count]
+            {
+                if entry.material != NoMaterial and entry.material >= scene.materials.count
+                {
+                    fail Errors.BadParameterError{"missing HLOD material"}
+                }
+
+                cursor += #sizeof(HlodPart)
+                let length = hlodSize(entry.flags, entry.vertices, entry.indices)
+                try stream.writeAllAt(offset, payload[cursor until cursor + length])
+                offset += length
+                cursor += length
+            }
+
+            continue
         }
 
-        // Continue checking later packs, but stop writing the doomed file.
         if repair and repair.count
         {
             continue
         }
 
-        for ref part in mesh.primitives
+        for ref part in output.mesh.primitives
         {
             if part.material != NoMaterial and part.material >= scene.materials.count
             {

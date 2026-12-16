@@ -26,6 +26,8 @@ shared vec4 sharedDirections[256];
 #ifdef PROBE_IRRADIANCE
 shared vec4 sharedResults[256];
 shared vec4 sharedSettled[256];
+shared vec3 emitterDirection[32];
+shared vec3 emitterFlux[32];
 
 // Per texel, then summed over the probe: the difference of luminance between the update and the
 // stored irradiance, half the difference between the halves of the update, the stored luminance,
@@ -85,6 +87,14 @@ void main()
     uint  local   = gl_LocalInvocationIndex;
     uint  blended = rays.x - rays.y;
     float inverseSpacing = probeCascadeSpacing(probe / probesPerCascade()).y;
+#ifdef PROBE_IRRADIANCE
+    if (local < rays.y)
+    {
+        uvec4 data = prismBuffer(probeBuffers, probePushRays).texels[(probeRayBase(slot) + local) * 2u + 1u];
+        emitterDirection[local] = probeOctDecode(unpackSnorm2x16(data.x));
+        emitterFlux[local] = data.x == 0u ? vec3(0.0) : uintBitsToFloat(data.yzw);
+    }
+#endif
     for (uint index = local; index < blended; index += gl_WorkGroupSize.x * gl_WorkGroupSize.y)
     {
         uint ray    = rays.y + index;
@@ -176,6 +186,12 @@ void main()
     // A texel no ray reached keeps its value.
     // The cosine-weighted mean of the radiance, times pi, is the irradiance.
     vec4 value = weight > 1e-6 ? vec4(sum.rgb * (ProbePi / weight), 1.0) : previous;
+    // Power samples already include the inverse combined sample density.
+    // Add them to both terms so only diffuse bounces use bootstrap history.
+    vec3 direct = vec3(0.0);
+    for (uint i = 0u; i < rays.y; i++)
+        direct += emitterFlux[i] * max(dot(direction, emitterDirection[i]), 0.0);
+    value.rgb += direct;
 
     // How far this update lies from the stored irradiance, over the whole probe, against how far
     // its two halves, the even and the odd rays, lie from each other: half their difference has
@@ -222,7 +238,7 @@ void main()
     uint tileRow = probe / (counts.x * counts.y);
     uvec2 historyPixel = uvec2(origin.x, counts.z * counts.w * (TEXELS + 2u) + tileRow * TEXELS) + texel;
     vec4 history = updates > 1u ? LOAD(historyPixel) : vec4(0.0);
-    settled = weight > 1e-6 ? settled * (ProbePi / weight) : history.rgb;
+    settled = weight > 1e-6 ? settled * (ProbePi / weight) + direct : history.rgb;
     vec3 indirect = mix(max(value.rgb - settled, vec3(0.0)), max(previous.rgb - history.rgb, vec3(0.0)), hysteresis);
     settled = mix(settled, history.rgb, settledHistory);
 

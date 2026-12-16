@@ -317,7 +317,7 @@ impl WorksheetShape
         return rect.contains(Math.Point{rect.horzCenter() + x * cos + y * sin, rect.vertCenter() - x * sin + y * cos})
     }
 
-    mtd paint(painter: *Painter, rect: Math.Rectangle, theme: *Theme)
+    mtd paint(painter: *Painter, rect: Math.Rectangle, theme: *Theme, zoom = 1.0_f32)
     {
         if .rotation
         {
@@ -376,8 +376,8 @@ impl WorksheetShape
             if not .equation.isEmpty()
             {
                 var box = rect
-                box.applyPadding(.inset)
-                let size = Math.clamp(.size, 1, 160) * 4 / 3
+                box.applyPadding(.inset * zoom)
+                let size = Math.clamp(.size, 1, 160) * 4 / 3 * zoom
                 .equation.paint(painter, box, theme, size, Color.fromArgb(.color), clip: not .rotation)
             }
 
@@ -387,7 +387,7 @@ impl WorksheetShape
         var font = CellFont{size: Math.clamp(.size, 1, 160)}
         font.resolveFamily(.fontName)
         var format: RichStringFormat
-        format.font       = cellRunFamily(ref font, theme)
+        format.font       = cellRunFamily(ref font, theme, zoom)
         format.palette[0] = Color.fromArgb(.color)
         for color, index in .palette where color
         {
@@ -404,10 +404,10 @@ impl WorksheetShape
 
         let actualHeight     = format.font.regular!.height
         let maxVerticalInset = Math.max((rect.height - actualHeight) * 0.5, 0)
-        let top              = Math.min(.inset.y, maxVerticalInset)
-        let bottom           = Math.min(.inset.w, maxVerticalInset)
-        var left             = .inset.x
-        var right            = .inset.z
+        let top              = Math.min(.inset.y * zoom, maxVerticalInset)
+        let bottom           = Math.min(.inset.w * zoom, maxVerticalInset)
+        var left             = .inset.x * zoom
+        var right            = .inset.z * zoom
         if rect.height < actualHeight * 2 and not Utf8.contains(.text.text, '\n'_u8)
         {
             // A one-line control can use the implicit padding when the installed font is wider.

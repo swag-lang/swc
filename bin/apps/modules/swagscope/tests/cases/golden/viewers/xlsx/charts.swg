@@ -15,3 +15,15 @@ using Core, Gui, Viewers
 {
     picturedViewer(scopeTestFixturePath("xlsx/chart-legends.xlsx"), false, "viewer.xlsx.chartlegends.encre", 1300, 1200)
 }
+
+// A zoom of 150 percent scales a chart's margins, tick lengths and legend swatches with its fonts, in Papier.
+#[Swag.TestTag("golden")]
+#test
+{
+    var host: Testing.HeadlessHost
+    let window = framedViewerWindow(ref host, scopeTestFixturePath("xlsx/chart-combos.xlsx"), true, 1300, 900)
+    window.sendCommandEvent(Xlsx.WorkbookCommands.Zoom, ["--percent=150"])
+    host.finishAnimations()
+    var image = host.renderSettled(window)
+    assertScopeImageGolden(ref image, "viewer.xlsx.chartzoom.paper")
+}

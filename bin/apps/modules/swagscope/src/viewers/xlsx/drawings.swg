@@ -516,7 +516,7 @@ impl WorksheetPictureLayer
                 if picture.shape.present
                 {
                     painter.pushClippingRect(pane)
-                    picture.shape.paint(painter, destination, grid.theme())
+                    picture.shape.paint(painter, destination, grid.theme(), grid.zoom)
                     painter.popClippingRect()
                     continue
                 }
@@ -524,6 +524,7 @@ impl WorksheetPictureLayer
                 if not picture.chart.series.isEmpty()
                 {
                     painter.pushClippingRect(pane)
+                    picture.chart.zoom = grid.zoom
                     picture.chart.paint(painter, destination, grid.theme().createDefaultFont(cast(u32, Math.max(Math.round(11 * grid.zoom), 1))), grid.theme().createDefaultFont(cast(u32, Math.max(Math.round(22 * grid.zoom), 1)), .Bold))
                     painter.popClippingRect()
                     continue

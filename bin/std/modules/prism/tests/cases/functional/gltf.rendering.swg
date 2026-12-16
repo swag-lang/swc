@@ -208,6 +208,20 @@ using Core, Core.Math
     }
 }
 
+// Two recessed strips illuminate the coves above the reflectors.
+#test
+{
+    for name, index in ["relay-silver.glb", "relay-gold.glb", "relay-dark.glb"]
+    {
+        let scene = expect Scene.load(testFixturePath(name))
+        requireCounts(scene, 109, 8, 8, 0, 1296)
+        Swag.require(scene.cameras.count == 1 and scene.lights.count == 0)
+        Swag.require(scene.materials[5].metallic == (index == 2 ? 0 : 1))
+        Swag.require(scene.materials[5].roughness == 0.06)
+        Swag.require(scene.materials[6].emissiveStrength == 28 and scene.materials[7].emissiveStrength == 28)
+    }
+}
+
 // The panels redirect the two hidden strips into an otherwise unlit gallery.
 #test
 {

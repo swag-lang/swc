@@ -398,6 +398,24 @@ its own palette rules.
 
 - SHA-256: `b0530c10d490c55a720c2971478234a561fc30a05de913e07a11a6404f328ee3`
 
+## pptx/pictures-layout.pptx
+
+`pptx/pictures-layout.pptx` is a generated five-slide 16:9 deck (12192000 x 6858000 EMU) for DrawingML pictures
+and picture fills. A deterministic Python script (python-pptx 1.0.2, Pillow and `lxml`, blank layout, fixed core
+properties, zip entries sorted with `[Content_Types].xml` first and the fixed timestamp 2026-01-01, the thumbnail
+removed) draws a 200 x 100 gradient test PNG (coloured corner blocks, a diagonal, a disc and a black frame) and a
+two-colour checker tile with Pillow, and writes: slide 1, `srcRect` crops (positive, negative padded, with
+lines); slide 2, `rot` with `flipH` and `flipV` combined with crops and lines; slide 3, `alphaModFix` at 100, 50
+and 20 percent, ellipse, rounded rectangle and diamond geometry, a line, and a tiled shape fill strip; slide 4,
+non-picture shapes with `blipFill` as stretch, `fillRect` insets, `tile` at 100 and 50 percent and a mirrored 150
+percent tile with offsets; slide 5, an SVG picture (`asvg:svgBlip` extension with a PNG fallback), plain and
+rotated with a line. The content is generated, original, has no external resources and is covered by this
+repository's licence. LibreOffice 24.2 headless PDF export is the reference: it honors crops (negative crops pad),
+rotation and flips, `alphaModFix`, geometry masks, lines and the SVG alternative, and paints a shape's picture
+fill whole over its frame, ignoring `fillRect` and `srcRect`.
+
+- SHA-256: `9ec5ff80345ef8a95e428a589ab8f91c6d15f7f0f3f44eabe04aba39fb0eaa6f`
+
 `odp/text-anchor.odp` is a generated two-page 28 x 15.75 cm presentation for `draw:textarea-vertical-align`.
 A deterministic Python script (standard `zipfile`, uncompressed `mimetype` first, entries
 `content.xml`, `styles.xml` and `META-INF/manifest.xml` with the fixed timestamp 2020-01-02 03:04)

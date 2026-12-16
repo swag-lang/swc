@@ -158,3 +158,19 @@ Reading and inspecting static PowerPoint presentations. This viewer target is ba
 - Done when: supported inherited fills preserve their authored geometry and an unavailable
   decoration stays local to the slide.
 - Related: app.scope.pptx.002, app.scope.pptx.004, app.scope.pptx.008
+
+### app.scope.pptx.014 — Match Impress tile phase and outlines of picture-filled shapes
+
+- Evidence: `pptx/pictures-layout.pptx` matches Impress for crops, negative crops, rotation, flips,
+  `alphaModFix`, ellipse, rounded and diamond masks, lines and SVG pictures, which are baked to a
+  bitmap with the Pixel SVG rasterizer. Shape picture fills paint the whole picture over the frame,
+  as Impress does. Tiled fills (`a:tile`) draw but differ: Impress starts the pattern at another
+  phase (a 100 percent strip starts on a blue cell where Swag Scope starts on red), the mirrored
+  150 percent tile with an offset lands elsewhere, and the 2 px shape outline is covered by the
+  fill bitmap. Slide 53 of the chap2-data deck now also paints its underlying picture-filled
+  rectangles, which peek out at the narrower table edges.
+- Next: derive the tile origin from the frame and `algn` against more probes, draw the outline
+  above the fill bitmap, and check whether Impress hides pictures fully covered by a table.
+- Done when: the tile slides of `pictures-layout.pptx` agree with Impress and the chap2-data table
+  slides show no stray picture edges.
+- Related: app.scope.pptx.002, app.scope.pptx.013

@@ -245,8 +245,32 @@ func renderTracedCube(device: *RecordingDevice, renderer: *Renderer, frames: u32
     }
 }
 
-// The reflections are not traced without the setting, without the screen-space lighting whose
-// G-buffer they read, or on a device without ray queries: the frame keeps the passes it had.
+// Without hardware ray queries the compute BVH traces from the first frame.
+// Screen-space reflections join the composition once there is history.
+#test
+{
+    var device: RecordingDevice
+    device.featureSet.rayQuery = false
+    let gpu: IDevice = ref device
+    var renderer     = expect Renderer.create(gpu)
+    renderer.settings.screenSpace.enabled       = true
+    renderer.settings.tracedReflections.enabled = true
+    renderTracedCube(ref device, ref renderer, 1)
+
+    Swag.require(tracedPasses(ref renderer, "ray scene top") == 0)
+    Swag.require(tracedPasses(ref renderer, "traced reflection trace") == 1)
+    Swag.require(tracedPasses(ref renderer, "traced reflection resolve") == 1)
+    Swag.require(tracedPasses(ref renderer, "traced reflections") == 1)
+    Swag.require(tracedPasses(ref renderer, "reflection trace") == 0)
+
+    renderTracedCube(ref device, ref renderer, 2)
+    Swag.require(tracedPasses(ref renderer, "ray scene top") == 0)
+    Swag.require(tracedPasses(ref renderer, "reflections") == 1)
+    Swag.require(tracedPasses(ref renderer, "traced reflections") == 1)
+    Swag.require(tracedPasses(ref renderer, "traced reflection composition") == 1)
+}
+
+// Tracing requires the setting, the screen-space G-buffer and compute support.
 #test
 {
     for variant in 3
@@ -254,7 +278,7 @@ func renderTracedCube(device: *RecordingDevice, renderer: *Renderer, frames: u32
         var device: RecordingDevice
         if variant == 2
         {
-            device.featureSet.rayQuery = false
+            device.featureSet.compute = false
         }
 
         let gpu: IDevice = ref device

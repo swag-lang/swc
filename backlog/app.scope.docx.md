@@ -85,9 +85,9 @@ lives in `app.scope.viewers.003`.
   same object, and omits the fill and names in both reports. Each rectangle is authored as
   DrawingML in an `mc:Choice` that requires `wps`, with that VML `mc:Fallback`. Scope reads the
   first choice whose required extensions it reads, else the fallback.
-  The 18F team charter’s final row in the “Our roles” table stores a 41.62 pt minimum height.
-  At 96 dpi, that row measures 75 px in Writer and 36 px in Scope, below the 55.49 px minimum
-  in the file. The reader currently sizes the row from content alone.
+  The 18F team charter’s final row in the “Our roles” table stores a 41.62 pt minimum height as
+  the fractional twips `832.3828125`, which Scope read as no height at all and now reads as a
+  55.47 px minimum. At 96 dpi that row measures 75 px in Writer.
   [WG1 report](https://github.com/pkrishnakishore/pkrishnakishore.github.io/blob/8785c97825eba0b88cee4dd3e8e07a5229fe5975/WG1_Demand_Report%204a_for%20open%20consultation.docx)
   [WG2 report](https://github.com/pkrishnakishore/pkrishnakishore.github.io/blob/8785c97825eba0b88cee4dd3e8e07a5229fe5975/WG2_Data_Report_Stage%204a_for%20open%20consultation.docx)
   [WG5 report](https://github.com/pkrishnakishore/pkrishnakishore.github.io/blob/eb9508432ad3e84b937bf87dd09b6dd090e03cfb/ESIC/WG5_Capacity_Report%204b_for%20open%20consultation.docx)
@@ -96,8 +96,9 @@ lives in `app.scope.viewers.003`.
   [18F team charter](https://github.com/18F/handbook/blob/c220f93896b39e9e4ab0f486a1d5bf346ac06e3e/downloads/TEMPLATE_Team_charter.docx).
 - Next: Read `w:tblCellMar` and `w:tcMar` for the cell padding and size cells with them. Resolve
   percentage cell widths against a percentage table. Draw `double`, `dashed` and `dotted` borders
-  on the HTML canvas and drop their disclosure. Verify the team charter's 41.62 pt row against the
-  new minimum height. Start anchored drawing coverage with a
+  on the HTML canvas and drop their disclosure. Compare the team charter's last row with Writer's
+  75 px. Read fractional twips in the other measures that Word writes (`w:tcW`, `w:gridCol`).
+  Start anchored drawing coverage with a
   behind-text `wp:anchor` rectangle carrying `wps:txbx/w:txbxContent`. Honor its position, extent,
   fill opacity and text insets. Read the paragraphs of its `w:txbxContent` once, from the branch
   that carries them, so the four names appear and the title keeps its normal text flow. Identify

@@ -429,3 +429,19 @@ private func requireFill(html, label, fill: string)
     Swag.require(Utf8.contains(cellTag(html, "M5C1"), "border-left:4.0000px solid #0000FF;"), cellTag(html, "M5C1"))
     Swag.require(Utf8.contains(cellTag(html, "M5C2"), "border-left:4.0000px solid #0000FF;"), cellTag(html, "M5C2"))
 }
+
+// A row height that Word stores in fractional twips, as the 18F team charter does for 41.62 points, is a minimum too.
+#test
+{
+    const Source = """
+        <w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body>
+          <w:tbl><w:tr><w:trPr><w:trHeight w:val="832.3828125" w:hRule="atLeast"/></w:trPr>
+            <w:tc><w:p><w:r><w:t>Tall</w:t></w:r></w:p></w:tc></w:tr></w:tbl>
+        </w:body></w:document>"""
+    let entries: [1] StoredZipFile = [{name: "word/document.xml", bytes: cast([..] const u8, Source)}]
+    let path = Gui.Testing.tempFilePath("scope-word-fractional-row-", ".docx")
+    defer discard catch File.delete(path)
+    expect File.writeAllBytes(path, storedZipBytes(entries).toSlice())
+    let document = expect Docx.Document.load(path)
+    Swag.require(Utf8.contains(document.html, "min-height:53.47px;"), document.html)
+}

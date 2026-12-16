@@ -2433,8 +2433,10 @@ private impl Reader
                 .tablePaint[.tableDepth - 1].rowProperties == 1
         {
             // A row of this height is a minimum that its content can exceed; an exact row is shown whole.
-            let twips = catch StrConv.toU32(token.attribute("val") orelse "") orelse 0
-            if twips > 0 and twips <= 43200 and (token.attribute("hRule") orelse "atLeast") != "auto"
+            // Word writes fractional twips, such as 832.3828125 for a height in points.
+            let measure = catch StrConv.toF64(token.attribute("val") orelse "") orelse 0.0
+            let twips   = measure > 0 and measure <= 43200 ? cast(u32, Math.round(measure)) : 0_u32
+            if twips > 0 and (token.attribute("hRule") orelse "atLeast") != "auto"
             {
                 .tablePaint[.tableDepth - 1].rowHeight = twips
             }

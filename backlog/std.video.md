@@ -7,7 +7,10 @@ lifetimes. `Video.IDecoder` and `Video.IEncoder` define the module's stream inte
 
 - Evidence: a one-worker, packed-output comparison of 240 exact 1080p pictures gives Swag/FFmpeg
   9.1 CPU times of 4.48/2.11 ms on Baseline and 8.05/4.72 ms on High. Baseline motion compensation
-  and High CABAC still need profiling outside the IDCT.
+  and High CABAC still need profiling outside the IDCT. Callgrind's cache simulation of a
+  13-picture 1080p extract counts 25.5 million first-level data misses, down from 31.5 million
+  under a 1024-byte chrominance stride, with no change in time on a host whose first-level
+  cache has twelve ways; `copyPlane` and chrominance interpolation hold the most read misses.
 - Next: profile a different CABAC stage and the remaining Baseline motion work. Prioritize
   complete decode costs before sparse IDCT or specialized copies, which regressed end-to-end.
   Use one VCL slice per picture, one AVC lane, warm references and interleaved forward runs
@@ -42,6 +45,10 @@ lifetimes. `Video.IDecoder` and `Video.IEncoder` define the module's stream inte
 - Evidence: a one-worker comparison with equal packed output gives Swag/FFmpeg 9.1 CPU times
   of 40.29/31.43 ms for camera Main10 4K and 48.49/28.45 ms for synthetic 3840 × 2076.
   Significance contexts, 16-bit plane traffic and per-block entry overhead remain candidates.
+  Callgrind's cache simulation of a 13-picture 1080p extract counts 53.6 million first-level
+  data misses, half of them writes, with `reducePlane`, `applySaoBlock` and chrominance
+  interpolation holding the most read misses; its strides are an odd number of cache lines at
+  1280, 1920 and 3840 wide.
 - Next: measure significance context selection on motion, all-intra and WPP clips. Out-of-line
   significance runs used fewer instructions but took more time. Keep interpolation at 128 bits
   unless a wider version beats the observed pack, unpack and shuffle bottleneck. Compare warmed
@@ -262,7 +269,8 @@ lifetimes. `Video.IDecoder` and `Video.IEncoder` define the module's stream inte
   Of Swag's misses 4.9 million belong to the benchmark's copy of every picture into caller
   planes, which the libavcodec loop does not make. Motion compensation took two thirds of the
   read misses while the chrominance stride of a 1920 wide picture was 1024 bytes: a stride of an
-  odd number of cache lines removed 7.6 million. The lowest of forty short runs puts the last
+  odd number of cache lines removed 7.6 million. The same stride change alone left H.264 time
+  unchanged on this host, so its share of what follows is not established. The lowest of forty short runs puts the last
   pass at 0.93 times the one before on the H.263 extract and 0.97 on the MPEG-quantiser one.
   What remains over libavcodec, in millions of instructions: coefficients 610 against 520 and
   prediction samples 370 against 190, where each line costs 20 instructions against 13; the two
@@ -276,13 +284,11 @@ lifetimes. `Video.IDecoder` and `Video.IEncoder` define the module's stream inte
   pre-residual prediction within one sample, but inferred residuals differ by up to 32. Block 0
   dequantized coefficients match; an independent IDCT matches Swag. FFmpeg post-IDCT samples are
   still needed to locate the gap.
-- Next: time the last two passes on whole streams on a quiet host. The HEVC frame derives its
-  strides the same way and has not been checked for power-of-two strides, nor have the H.264 and
-  VP8 ones. A predicted block that codes nothing still pays a call that saves five registers.
-  Storing two reconstructed rows at a time needs a store of the high half of a 128-bit vector
-  and was estimated at one percent. Measure the
-  fixtures' actual error against FFmpeg and tighten the stream test tolerances to it. Capture
-  FFmpeg's actual post-IDCT QPEL samples before changing motion compensation, and add a
+- Next: time the last two passes on whole streams on a quiet host. A predicted block that codes
+  nothing still pays a call that saves five registers. Storing two reconstructed rows at a time
+  needs a store of the high half of a 128-bit vector and was estimated at one percent. Measure
+  the fixtures' actual error against FFmpeg and tighten the stream test tolerances to it.
+  Capture FFmpeg's actual post-IDCT QPEL samples before changing motion compensation, and add a
   B-picture QPEL fixture.
 - Done when: the same inputs approach single-worker FFmpeg while maintaining conformance and
   measured sample-error bounds, and the QPEL difference has a reproducible explanation.

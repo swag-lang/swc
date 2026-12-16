@@ -19,6 +19,17 @@ func openColumnsExplorer(host: *Testing.HeadlessHost, root: string)->*ViewerWind
     return window
 }
 
+// Waits for the listing and for the details read beside it: the lines of a file come with them.
+func completeExplorerDetails(host: *Testing.HeadlessHost, explorer: *Explorer)
+{
+    completeExplorer(host, explorer)
+    if explorer.details.started
+    {
+        explorer.details.task.wait()
+        host.pump()
+    }
+}
+
 // Lists the names of the files of the listing, in the order it shows them.
 func shownNames(explorer: *Explorer)->Array!{String}
 {
@@ -91,7 +102,13 @@ func shownNames(explorer: *Explorer)->Array!{String}
     Swag.require(header.itemAt(2).name.text == text.explore_Size and header.itemWidthAt(2) == 88)
     Swag.require(header.itemAt(3).name.text == text.explore_Modified and header.itemWidthAt(3) == 175)
 
-    // The cells follow the shown columns.
+    // The cells follow the shown columns, once the details of the listing have landed.
+    if explorer.details.started
+    {
+        explorer.details.task.wait()
+        host.pump()
+    }
+
     var line: ListLine
     let fill = unwrap explorer.list.onFillVirtualLine
     fill(explorer.list, ref line, 0)
@@ -167,7 +184,7 @@ func shownNames(explorer: *Explorer)->Array!{String}
     }
 
     header.sigColumnClicked.call(cast(*Wnd, header), position(explorer, .Lines))
-    completeExplorer(ref host, explorer)
+    completeExplorerDetails(ref host, explorer)
     Swag.require(explorer.sortColumn == cast(u32, ExplorerColumn.Lines) and not explorer.descending)
     var names = shownNames(explorer)
     Swag.require(names.count == 3 and
@@ -177,7 +194,7 @@ func shownNames(explorer: *Explorer)->Array!{String}
     Swag.require(header.sortColumn == position(explorer, .Lines) and header.sortDirection == .Ascending)
 
     header.sigColumnClicked.call(cast(*Wnd, header), position(explorer, .Lines))
-    completeExplorer(ref host, explorer)
+    completeExplorerDetails(ref host, explorer)
     names = shownNames(explorer)
     Swag.require(explorer.descending and names[0] == "five.txt" and names[2] == "one.txt")
     Swag.require(header.sortDirection == .Descending)
@@ -196,7 +213,7 @@ func shownNames(explorer: *Explorer)->Array!{String}
 
     // The size column sorts as before, and a duration is not a column to sort on.
     header.sigColumnClicked.call(cast(*Wnd, header), position(explorer, .Size))
-    completeExplorer(ref host, explorer)
+    completeExplorerDetails(ref host, explorer)
     names = shownNames(explorer)
     Swag.require(explorer.sortColumn == 2 and not explorer.descending)
     Swag.require(names.count == 3 and
@@ -223,9 +240,9 @@ func shownNames(explorer: *Explorer)->Array!{String}
     Swag.require(chosen != ExplorerColumns.Default)
 
     explorer.navigate(other)
-    completeExplorer(ref host, explorer)
+    completeExplorerDetails(ref host, explorer)
     explorer.navigate(root)
-    completeExplorer(ref host, explorer)
+    completeExplorerDetails(ref host, explorer)
     Swag.require(explorer.columns.mask == chosen)
     Swag.require(explorer.list.header.items.count == 5 and explorer.list.header.itemAt(1).name.text == appStrings().explore_Size)
 

@@ -283,9 +283,10 @@ func headerExplorer(host: *Testing.HeadlessHost, names: [..] const string, width
 #test
 {
     var host: Testing.HeadlessHost
-    let window   = headerExplorer(ref host, ["alpha.txt", "beta.txt"], width: 200)
+    let window   = headerExplorer(ref host, ["alpha.txt", "beta.txt"])
     let explorer = unwrap window.explorer
     explorer.setMode(.Medium)
+    window.setPosition({window.position.x, window.position.y, 200, window.position.height})
     window.applyLayout()
     explorer.layoutTools()
     Swag.require(explorer.upButton.isVisible() and not explorer.forwardButton.isVisible())

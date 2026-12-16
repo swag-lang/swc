@@ -66,20 +66,21 @@ struct ThemeMetrics
         // trailing end. On an application window it floats over the view, which reaches the top
         // edge; see [[Gui.SurfaceWnd.stripHeight]] and [[Gui.Wnd.stripInset]].
         wnd_BorderSize:            f32 = 1       // Thickness of the outline of a surface.
-        wnd_StripHeight:           f32 = 52      // Height of the top strip of an application window, floating over its content.
+        wnd_StripHeight:           f32 = 40      // Height of the top strip of an application window, floating over its content.
         wnd_SmallCaptionCY:        f32 = 36      // Height of the top strip of a dialog or a tool window, kept above its content.
         wnd_CaptionButtonHeight:   f32 = 32      // Tallest a window button gets; it is centred in the strip.
-        wnd_CaptionPathGap:        f32 = 32      // Air between leading caption actions and a path hosted in the strip.
+        wnd_CaptionPathGap:        f32 = 20      // Air between leading caption actions and a path hosted in the strip.
         wnd_CaptionPathWidth:      f32 = 420     // Maximum width of a path hosted in the caption strip.
         wnd_CaptionMarginTitle:    f32 = 18      // Air between the leading edge of a window and its glyph.
         wnd_CaptionIconSize:       f32 = 24      // Side of the application glyph in the corner of a window.
+        wnd_CaptionIconGap:        f32 = 4       // Air between the application glyph and the first action that follows it.
         wnd_TitleFontSize:         u32 = 12      // Size of the title centred in the top strip.
-        wnd_CaptionButtonMargin:   f32 = 5       // Air around a window button, inside the top strip.
+        wnd_CaptionButtonMargin:   f32 = 4       // Air around a window button, inside the top strip.
         wnd_CaptionButtonGap:      f32 = 2       // Air between neighboring window buttons.
-        wnd_CaptionActionGap:      f32 = 8       // Air between an application action in the top strip and its neighbors.
+        wnd_CaptionActionGap:      f32 = 4       // Air between an application action in the top strip and its neighbors.
         wnd_CaptionButtonGlyph:    f32 = 16      // Side of an application action glyph in the top strip, at the row size of the chart.
         wnd_WindowButtonGlyph:     f32 = 12      // Side of a minimize, maximize or close glyph: lighter than the application actions.
-        wnd_CaptionControlsGap:    f32 = 24      // Air between the application actions and the window buttons; a rule stands in its middle.
+        wnd_CaptionControlsGap:    f32 = 16      // Air between the application actions and the window buttons; a rule stands in its middle.
         wnd_CaptionRuleHeight:     f32 = 16      // Height of the rule between the application actions and the window buttons.
         wnd_CaptionButtonAspect:   f32 = 0.9     // Width of a window button as a multiple of its height.
         wnd_CaptionButtonMinWidth: f32 = 30      // Narrowest a window button gets.

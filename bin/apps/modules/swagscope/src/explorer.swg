@@ -332,13 +332,14 @@ impl Explorer
     const TitleFontSize    = 36_u32
     const MinTitleFontSize = 28_u32
 
-    // The header is one line: its controls are 28 high and its field 30, centred in 40. The foot
+    // The header is one line: its controls are 26 high and its field 28, centred in 36. The foot
     // under the listing is one quiet line, the row the reading line of a viewer cell is.
-    const HeaderHeight = 40.0
-    const ControlSize  = 28.0
-    const FieldHeight  = 30.0
+    const HeaderHeight = 36.0
+    const ControlSize  = 26.0
+    const ControlGap   = 2.0      // Air between two controls of the header line.
+    const FieldHeight  = 28.0
     const FootHeight   = ViewerReadingLine.Height
-    const HeaderGap    = 12.0     // Air between two groups of the header line.
+    const HeaderGap    = 8.0      // Air between two groups of the header line.
     const CrumbMinimum = 96.0     // The least the path keeps before it ellipsizes away.
 
     // With chips standing, the path may squeeze further, and a chip squeezes to a stub before it goes.
@@ -647,7 +648,7 @@ impl Explorer
         with .tools = StackLayoutCtrl.create(line, .Left, {0, 0, 0, 0})
         {
             .backgroundStyle = .Transparent
-            .spacing         = 4
+            .spacing         = ControlGap
         }
 
         with .status = Label.create(.tools, "", {0, 0, 0, ControlSize}, null, .SecondaryText)

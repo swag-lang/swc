@@ -114,7 +114,7 @@ def ref_fmath(w):
         mn = b if b < a else a
         mx = b if a < b else a
         o = [fb(fl), fb(np.ceil(a)), fb(f32(a - fl)), fb(np.trunc(a)), fb(rne_half(a)), fb(np.rint(a)),
-             fb(abs(a)), fb(sgn), fb(np.sqrt(f32(abs(a)))), fb(f32(f32(1) / np.sqrt(f32(abs(a) + f32(1))))),
+             fb(abs(a)), fb(sgn), fb(np.sqrt(f32(abs(a)))), fb(f32(np.float64(1) / np.sqrt(np.float64(f32(abs(a) + f32(1)))))),
              fb(mn), fb(mx),
              fb(min(max(a, f32(-1)), f32(1))),
              fb(min(max(a, lo), hi)),

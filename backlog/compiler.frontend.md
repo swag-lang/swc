@@ -26,7 +26,11 @@ This file owns lexer, parser, semantic analysis, type resolution, and diagnostic
   micro optimization loops. It failed once with the original session output and work roots,
   then passed with fresh roots and with the same source outside the checkout. Cache or
   work-directory state is therefore not yet separated from scheduling. Repeated filtered
-  Release runs with six workers have not reproduced it.
+  Release runs with six workers have not reproduced it. Neither did 180 fresh-work-root runs of
+  that file alone with the DevMode compiler (2, 8 and 16 workers, `--rebuild`), nor 150 runs of
+  `bin/unittests/native/inline` from six processes sharing one output directory; the only failures
+  there were `cmd_err_native_artifact_start_failed` on the shared test executable, a collision of
+  the concurrent runs themselves and not a null diagnosis.
 - Next: when it reappears, preserve the failing pre-sanity capture lowering and its output
   and work roots. Then separate cache reuse from shared code-generation state when the
   macro's closure is cloned.

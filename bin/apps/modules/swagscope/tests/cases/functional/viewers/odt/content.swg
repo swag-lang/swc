@@ -200,3 +200,17 @@ using Core, Gui, Viewers
     Swag.require(Utf8.contains(document.html, "<span>2-&lt;</span><span>4</span>"))
     Swag.require(not Utf8.contains(document.html, "Source annotation"))
 }
+
+// Column styles keep their saved widths, expanding repeated definitions, and row styles keep
+// their minimum height on the row's cells. Covered cells stay out of the reading flow.
+#test
+{
+    let document = expect Odt.Document.load(scopeTestFixturePath("odt/table-columns.odt"))
+    let html     = document.html
+    Swag.require(document.tables == 2)
+    Swag.require(Utf8.contains(html, "<colgroup><col style=\"width:56.693pt;\"></colgroup><colgroup><col style=\"width:170.079pt;\"></colgroup><colgroup><col style=\"width:113.386pt;\"></colgroup><tr>"), html)
+    Swag.require(Utf8.contains(html, "<colgroup><col style=\"width:56.693pt;\"><col style=\"width:56.693pt;\"><col style=\"width:56.693pt;\"></colgroup><tr>"), html)
+    Swag.require(Utf8.contains(html, "<td colspan=\"2\" style=\"padding:2.835pt;border:0.500pt solid #000000;box-sizing:border-box;min-height:42.520pt;\">"), html)
+    Swag.require(Utf8.contains(html, "<td rowspan=\"2\" "), html)
+    Swag.require(not Utf8.contains(document.details(), "simplified"), document.details())
+}

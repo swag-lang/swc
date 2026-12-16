@@ -115,6 +115,21 @@ using Core, Core.Math
     }
 }
 
+// The roof filter is a unit box scaled to 8 or 24 cm along the light path.
+#test
+{
+    for name in ["dye-honey.glb", "dye-ocean.glb", "dye-dense.glb"]
+    {
+        let scene = expect Scene.load(testFixturePath(name))
+        requireCounts(scene, 116, 7, 7, 0, 1368)
+        Swag.require(scene.cameras.count == 1 and scene.lights.count == 1)
+        Swag.require(scene.lights[0].kind == .Directional and scene.lights[0].intensity == 4)
+        let pane = ref scene.materials[6]
+        Swag.require(pane.ior == 1 and pane.transmission == 1 and pane.roughness == 0)
+        Swag.require(pane.volume.thickness == 1 and pane.volume.attenuationDistance == 0.08)
+    }
+}
+
 // Twelve roof slats vary the daylight reaching the gallery floor.
 #test
 {

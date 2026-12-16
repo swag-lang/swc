@@ -1,0 +1,98 @@
+# graph/culling.gpu.occlusion
+graph: 6 resources, 8 passes (8 live, 0 dropped)
+  transient: 2 resources, 2 placed, 60160 bytes alone, peak 60160, taken 60160
+resources
+  scene color target 64x64 Rgba16Float s1 sampled sampled-depth, transient
+  display target 64x64 Rgba8 s1, imported
+  instance culling input buffer 4096 bytes Storage, imported
+  culled instances buffer 4096 bytes Storage | Indirect | CopySource, imported
+  instance visibility buffer 4096 bytes Storage, imported
+  occlusion depth pyramid texture 32x32 Rg32Float levels 6 storage, transient
+passes
+  pass 0 "instance culling" Compute, queue Graphics
+    uses instance culling input:StorageRead, culled instances:StorageWrite, instance visibility:StorageRead
+    dispatches 2 (groups 2), indirect dispatches 0
+    push constants 2, bytes 160, sizes 80
+    P1: 1 dispatches
+    P2: 1 dispatches
+    barriers 4
+      instance culling input AnyRead->ShaderRead stages All->Compute
+      culled instances AnyRead->ShaderWrite stages All->Compute
+      instance visibility AnyRead->ShaderRead stages All->Compute
+      culled instances ShaderWrite->ShaderWrite stages Compute->Compute
+  pass 1 "depth prepass" Graphics, queue Graphics, split 2
+    uses culled instances:IndirectArgument, culled instances:StorageRead, scene color:ColorTarget
+    pass into scene color, clear 0.0000,0.0000,0.0000,0.0000, depth 1.0000
+    draws 0 (indexed 0), instances 0, triangles 0, indirect 2 (up to 2)
+    push constants 2, bytes 96, sizes 48
+    P3: 2 draws
+    barriers 3
+      culled instances ShaderWrite->AnyRead stages Compute->All
+      scene color ShaderRead->ColorTarget stages Vertex | Fragment->All discard
+      scene color depth DepthWrite->DepthWrite discard
+  pass 2 "occlusion depth pyramid" Compute, queue Graphics
+    uses scene color:DepthRead, occlusion depth pyramid:StorageWrite
+    dispatches 1 (groups 16), indirect dispatches 0
+    push constants 1, bytes 128, sizes 128
+    P4: 1 dispatches
+    barriers 2
+      scene color depth DepthWrite->DepthRead
+      occlusion depth pyramid ShaderRead->ShaderWrite stages Compute->Compute discard
+  pass 3 "occlusion depth pyramid" Compute, queue Graphics
+    uses occlusion depth pyramid:StorageWrite
+    dispatches 1 (groups 1), indirect dispatches 0
+    push constants 1, bytes 128, sizes 128
+    P4: 1 dispatches
+    barriers 1
+      occlusion depth pyramid ShaderWrite->ShaderWrite stages Compute->Compute
+  pass 4 "instance occlusion" Compute, queue Graphics
+    uses instance culling input:StorageRead, occlusion depth pyramid:Sampled, culled instances:StorageWrite, instance visibility:StorageWrite
+    dispatches 1 (groups 1), indirect dispatches 0
+    push constants 1, bytes 80, sizes 80
+    P2: 1 dispatches
+    barriers 5
+      occlusion depth pyramid ShaderWrite->ShaderRead stages Compute->Compute
+      culled instances AnyRead->ShaderWrite stages All->Compute
+      instance visibility ShaderRead->ShaderWrite stages Compute->Compute
+      instance culling input ShaderRead->AnyRead stages Compute->All
+      instance visibility ShaderWrite->AnyRead stages Compute->All
+  pass 5 "depth prepass, second phase" Graphics, queue Graphics, split 2
+    uses culled instances:IndirectArgument, culled instances:StorageRead, scene color:Sampled, scene color:ColorTarget
+    pass into scene color, keep color, keep depth
+    draws 0 (indexed 0), instances 0, triangles 0, indirect 2 (up to 2)
+    push constants 2, bytes 96, sizes 48
+    P3: 2 draws
+    barriers 3
+      culled instances ShaderWrite->AnyRead stages Compute->All
+      scene color ColorTarget->ColorTarget
+      scene color depth DepthRead->DepthWrite
+  pass 6 "forward" Graphics, queue Graphics, split 2
+    uses culled instances:IndirectArgument, culled instances:StorageRead, scene color:Sampled, scene color:ColorTarget
+    pass into scene color, keep color, keep depth
+    draws 0 (indexed 0), instances 0, triangles 0, indirect 2 (up to 2)
+    push constants 2, bytes 96, sizes 48
+    P5: 1 draws
+    P6: 1 draws
+    barriers 2
+      scene color ColorTarget->ColorTarget
+      scene color depth DepthWrite->DepthWrite
+  pass 7 "output" Graphics, queue Graphics
+    uses scene color:Sampled, display:ColorTarget
+    pass into display, clear 0.0000,0.0000,0.0000,1.0000, depth 1.0000
+    draws 1 (indexed 0), instances 1, triangles 1
+    push constants 1, bytes 92, sizes 92
+    P7: 1 draws, 1 triangles
+    barriers 3
+      scene color ColorTarget->ShaderRead stages All->Vertex | Fragment
+      display ColorTarget->ColorTarget
+      display depth DepthWrite->DepthWrite
+pipelines
+  P1: compute
+  P2: compute
+  P3: graphics, cull Back, front CounterClockwise, depth test Less+write, blend Opaque, bias 0.0000/0.0000, color off, a2c off, target Rgba8x1+depth
+  P4: compute
+  P5: graphics, cull Back, front CounterClockwise, depth test Equal, blend Opaque, bias 0.0000/0.0000, color write, a2c off, target Rgba8x1+depth
+  P6: graphics, cull Back, front CounterClockwise, depth test Equal, blend Opaque, bias 0.0000/0.0000, color write, a2c off, target Rgba8x1+depth
+  P7: graphics, cull None, front CounterClockwise, depth off, blend Opaque, bias 0.0000/0.0000, color write, a2c off, target Rgba8x1+depth
+totals: 8 live passes, 1 draws, 1 triangles, 5 dispatches
+  queries: 16 timestamps, 8 resets (a pass has two timestamps and one reset unless listed)

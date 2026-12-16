@@ -1,0 +1,38 @@
+#version 450
+// Workgroup reduction with shared memory and barriers, plus atomics on shared and global memory.
+layout(local_size_x = 64) in;
+layout(std430, set = 0, binding = 0) readonly buffer In { uint d[]; } inb;
+layout(std430, set = 0, binding = 1) buffer Out { uint r[]; } outb;
+shared uint sdata[64];
+shared uint counter;
+
+void main()
+{
+    uint l  = gl_LocalInvocationID.x;
+    uint g  = gl_WorkGroupID.x;
+    uint gi = gl_GlobalInvocationID.x;
+    if (l == 0u) counter = 0u;
+    sdata[l] = inb.d[gi];
+    barrier();
+    for (uint s = 32u; s > 0u; s >>= 1u)
+    {
+        if (l < s) sdata[l] += sdata[l + s];
+        barrier();
+    }
+    uint sum = sdata[0];
+    uint old = atomicAdd(counter, 1u);
+    outb.r[16u + gi] = old;
+    outb.r[272u + gi] = atomicAdd(outb.r[12], 1u);
+    if (l == 0u)
+    {
+        outb.r[g] = sum;
+        atomicAdd(outb.r[4], sum);
+        atomicMax(outb.r[5], sum);
+        atomicMin(outb.r[6], sum | 1u);
+        atomicOr(outb.r[7], 1u << g);
+        atomicXor(outb.r[8], sum);
+        atomicExchange(outb.r[9], g);
+        atomicCompSwap(outb.r[10], 0u, g + 100u);
+        atomicAnd(outb.r[11], sum);
+    }
+}

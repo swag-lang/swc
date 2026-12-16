@@ -11,6 +11,12 @@ struct LightingConstants
     fourth: u32
 }
 
+struct RayQueryConstants
+{
+    topAddress:  [2] u32
+    resultIndex: u32
+}
+
 const LightingFullScreen = """
     #version 450
     void main()
@@ -86,16 +92,16 @@ const VolumeFragment = """
 // distance, the custom index of the instance hit and the barycentrics of the hit, or -1.
 const TraceCompute = """
     #version 450
+    #extension GL_EXT_ray_tracing : require
     layout(local_size_x = 2) in;
-    PRISM_PUSH_CONSTANTS { uint sceneIndex; uint resultIndex; uint unused0; uint unused1; };
-    PRISM_ACCELERATION_STRUCTURES(scenes);
+    PRISM_PUSH_CONSTANTS { uvec2 topAddress; uint resultIndex; };
     PRISM_BUFFER(Results) { vec4 hits[]; } PRISM_BUFFER_INSTANCE(results);
     void main()
     {
         uint ray = gl_GlobalInvocationID.x;
         vec3 origin = ray == 0u ? vec3(0.25, 0.25, -1.0) : vec3(5.0, 5.0, -1.0);
         rayQueryEXT query;
-        rayQueryInitializeEXT(query, scenes[sceneIndex], gl_RayFlagsOpaqueEXT, 0xFF, origin, 0.0, vec3(0.0, 0.0, 1.0), 100.0);
+        rayQueryInitializeEXT(query, accelerationStructureEXT(topAddress), gl_RayFlagsOpaqueEXT, 0xFF, origin, 0.0, vec3(0.0, 0.0, 1.0), 100.0);
         while (rayQueryProceedEXT(query))
         {
         }
@@ -381,14 +387,16 @@ func requireNear(actual, expected: Vector4)
     }
 
     place(gpu, instances, bottom, {0, 0, 0})
-    let top   = expect gpu.createAccelerationStructure({level: .Top, instanceBuffer: instances, maxInstances: 1, allowUpdate: true})
-    let scene = expect gpu.createAccelerationStructureDescriptor(top)
-    Swag.require(scene.kind == .AccelerationStructure)
+    let top = expect gpu.createAccelerationStructure({level: .Top, instanceBuffer: instances, maxInstances: 1, allowUpdate: true})
+    let address = gpu.accelerationStructureAddress(top)
+    Swag.require(address != 0)
 
-    let results     = expect gpu.createBuffer(BufferDesc{size: 32, usage: .Storage | .CopySource}, [])
+    let initial: [2] Vector4 = [{-99, -99, -99, -99}, {-99, -99, -99, -99}]
+    let results     = expect gpu.createBuffer(BufferDesc{size: 32, usage: .Storage | .CopySource}, Swag.makeSlice(cast([*] const u8, ref initial[0]), 32))
     let readback    = expect gpu.createBuffer(BufferDesc{size: 32, usage: .CopyDest, memory: .Readback}, [])
     let resultEntry = expect gpu.createBufferDescriptor(results, 0, 0)
-    let trace       = expect gpu.createComputePipeline({shaders: {glslCompute: TraceCompute}, pushConstantBytes: cast(u32, #sizeof(LightingConstants))})
+    let trace       = expect gpu.createComputePipeline({shaders: {glslCompute: TraceCompute}, pushConstantBytes: cast(u32, #sizeof(RayQueryConstants))})
+    let tracePush   = RayQueryConstants{[cast(u32, address & 0xFFFFFFFF), cast(u32, address >> 32)], resultEntry.index}
 
     // Submits `commands`, waits for them, and returns the two hits the trace wrote.
     func traceHits(gpu: IDevice, commands: *const CommandList, readback: BufferHandle)->[2] Vector4
@@ -418,7 +426,7 @@ func requireNear(actual, expected: Vector4)
                        Barrier.ofBuffer(instances, .AccelerationInput, .AnyRead),
                        Barrier.ofBuffer(results, .AnyRead, .ShaderWrite)])
     commands.setPipeline(trace)
-    commands.setPushConstants(LightingConstants{scene.index, resultEntry.index})
+    commands.setPushConstants(tracePush)
     commands.dispatch(1)
     commands.barrier(Barrier.ofBuffer(results, .ShaderWrite, .CopySource))
     commands.copyBuffer(results, 0, readback, 0, 32)
@@ -437,7 +445,7 @@ func requireNear(actual, expected: Vector4)
     commands.barrier(Barrier.ofBuffer(instances, .AccelerationInput, .AnyRead))
     commands.barrier(Barrier.ofBuffer(results, .AnyRead, .ShaderWrite))
     commands.setPipeline(trace)
-    commands.setPushConstants(LightingConstants{scene.index, resultEntry.index})
+    commands.setPushConstants(tracePush)
     commands.dispatch(1)
     commands.barrier(Barrier.ofBuffer(results, .ShaderWrite, .CopySource))
     commands.copyBuffer(results, 0, readback, 0, 32)
@@ -447,7 +455,6 @@ func requireNear(actual, expected: Vector4)
     requireNear(found[0], {3, 7, 0.25, 0.25})
     requireNear(found[1], {-1, -1, -1, -1})
 
-    gpu.destroyDescriptor(scene)
     gpu.destroyDescriptor(resultEntry)
     gpu.destroyAccelerationStructure(top)
     gpu.destroyAccelerationStructure(bottom)

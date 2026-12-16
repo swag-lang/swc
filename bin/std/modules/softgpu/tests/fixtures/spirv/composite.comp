@@ -1,0 +1,50 @@
+#version 450
+
+layout(local_size_x = 8) in;
+layout(std430, set = 0, binding = 0) readonly buffer In { uint d[]; } inb;
+layout(std430, set = 0, binding = 1) buffer Out { uint r[]; } outb;
+#define IN(k) inb.d[gl_GlobalInvocationID.x * 8u + (k)]
+#define inF(k) uintBitsToFloat(IN(k))
+#define inU(k) IN(k)
+#define inI(k) int(IN(k))
+void put(inout uint o, float v) { outb.r[gl_GlobalInvocationID.x * 24u + o] = floatBitsToUint(v); o++; }
+void put(inout uint o, uint v) { outb.r[gl_GlobalInvocationID.x * 24u + o] = v; o++; }
+void put(inout uint o, int v) { outb.r[gl_GlobalInvocationID.x * 24u + o] = uint(v); o++; }
+void put(inout uint o, bool v) { outb.r[gl_GlobalInvocationID.x * 24u + o] = v ? 1u : 0u; o++; }
+void put(inout uint o, vec2 v) { put(o, v.x); put(o, v.y); }
+void put(inout uint o, vec3 v) { put(o, v.x); put(o, v.y); put(o, v.z); }
+void put(inout uint o, vec4 v) { put(o, v.x); put(o, v.y); put(o, v.z); put(o, v.w); }
+void put(inout uint o, ivec2 v) { put(o, v.x); put(o, v.y); }
+void put(inout uint o, ivec3 v) { put(o, v.x); put(o, v.y); put(o, v.z); }
+void put(inout uint o, ivec4 v) { put(o, v.x); put(o, v.y); put(o, v.z); put(o, v.w); }
+void put(inout uint o, uvec2 v) { put(o, v.x); put(o, v.y); }
+void put(inout uint o, uvec3 v) { put(o, v.x); put(o, v.y); put(o, v.z); }
+void put(inout uint o, uvec4 v) { put(o, v.x); put(o, v.y); put(o, v.z); put(o, v.w); }
+void put(inout uint o, mat2 m) { put(o, m[0]); put(o, m[1]); }
+void put(inout uint o, mat3 m) { put(o, m[0]); put(o, m[1]); put(o, m[2]); }
+void put(inout uint o, mat4 m) { put(o, m[0]); put(o, m[1]); put(o, m[2]); put(o, m[3]); }
+
+void main()
+{
+    uint o = 0u;
+    uint k[8];
+    for (uint i = 0u; i < 8u; i++) k[i] = inU(i);
+    uint arr[8];
+    for (uint i = 0u; i < 8u; i++) arr[0u] = 0u;
+    for (uint i = 0u; i < 8u; i++) arr[(i * 3u) & 7u] = k[i] + i;
+    uint acc = 0u;
+    for (uint i = 0u; i < 8u; i++) acc = acc * 31u + arr[i];
+    uint sidx = k[2] & 3u;
+    uvec3 pts[4];
+    for (uint i = 0u; i < 4u; i++) pts[i] = uvec3(k[i], k[i] + 1u, k[i] + 2u);
+    uvec3 sel = pts[sidx];
+    uvec3 swapped[4] = uvec3[4](pts[3], pts[2], pts[1], pts[0]);
+    uint tot = swapped[0].x + swapped[0].y + swapped[0].z + swapped[1].x + swapped[1].y + swapped[1].z;
+    bvec3 ba = bvec3(k[0] > k[1], k[2] < k[3], k[4] == k[5]);
+    put(o, acc); put(o, arr[k[1] & 7u]); put(o, arr[7]); put(o, sel); put(o, tot);
+    put(o, any(ba)); put(o, all(ba)); put(o, !ba.x); put(o, ba.y ? k[3] : k[4]);
+    put(o, ba.x ? k[0] + k[1] : k[0] - k[1]);
+    put(o, mix(uvec3(k[4], k[5], k[6]), uvec3(k[0], k[1], k[2]), ba));
+    uvec4 v = uvec4(k[0], k[1], k[2], k[3]);
+    put(o, v.wzyx); put(o, v.yy); put(o, k[4]); put(o, uvec2(v.x, v.z));
+}

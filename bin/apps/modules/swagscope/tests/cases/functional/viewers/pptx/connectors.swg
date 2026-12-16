@@ -47,3 +47,38 @@ using Core, Viewers
     Swag.require(Utf8.contains(html, "clip-path:polygon("))
     Swag.require(Utf8.contains(html, "background-color:#000000"))
 }
+
+// Straight and elbow connectors with a preset dash keep their authored polyline and draw each dash as
+// its own polygon, instead of simplifying the slide.
+#test
+{
+    let deck = expect Pptx.Presentation.load(scopeTestFixturePath("pptx/connector-dashes.pptx"))
+    Swag.require(deck.slides.count == 2)
+    for slide in 2
+    {
+        let page = ref deck.slides[slide]
+        Swag.require(not page.simplified)
+        for shape in page.shapes
+        {
+            Swag.require(shape.positioned and not shape.unsupported and shape.pathStroke)
+        }
+    }
+
+    // A dashed line is many polygons, a solid one a single polygon.
+    let dashed = deck.slides[0].canvasHtml(1280, 720)
+    var polygons = 0_u32
+    var at       = 0_u64
+    while true
+    {
+        let found = Utf8.indexOf(dashed[at to], "clip-path:polygon(")
+        if found == Swag.U64.Max
+        {
+            break
+        }
+
+        polygons += 1
+        at       += found + 1
+    }
+
+    Swag.require(polygons > 150)
+}

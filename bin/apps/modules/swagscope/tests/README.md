@@ -301,6 +301,23 @@ unmirrored after `flipH` and turns it upside down after `flipV`.
 
 - SHA-256: `cab89a1164f60dce1fd2ca37035c84f322b848dc436a831e2e41d3a2ef7fb3d7`
 
+`pptx/connector-dashes.pptx` is a generated two-slide 16:9 deck (12192000 x 6858000 EMU) for preset dash
+patterns on connectors. A deterministic Python script (python-pptx 1.0.2 plus `lxml`, blank layout, raw
+DrawingML appended to each slide's shape tree, fixed core properties, zip entries sorted with the fixed
+timestamp 2026-01-01 and the thumbnail and its relationship removed) writes a 3 px `C2542D` stroke
+in pixels times 9525. Slide 1 holds ten horizontal `line` connectors, one for each of `dash`, `sysDash`,
+`dot`, `sysDot`, `dashDot`, `lgDash`, `lgDashDot`, `lgDashDotDot`, `sysDashDot` and `sysDashDotDot`, then a
+diagonal `dash` line, a horizontal `dash` line with both triangle ends, a vertical `sysDot`
+`straightConnector1` with a tail and a `flipH` `lgDash` diagonal. Slide 2 holds dashed
+`bentConnector2` to `bentConnector5` in several widths with flips and a 90 degree turn. The content is
+fictional, has no external resources and is covered by this repository's licence. LibreOffice 24.2
+headless PDF export is the reference: it draws each preset as a repeating mark and gap pattern in
+multiples of the line width (`dash` 4:3, `sysDash` 3:1, `dot` and `sysDot` 1:1, `lgDash` 8:3, and the
+dash-dot forms as the usual alternations), starting with a mark at the start of the connector, with
+butt ends, and routes `bentConnector4` and `bentConnector5` with its own algorithm.
+
+- SHA-256: `023d2731ff41d113f182f6a483e2656c8ae604f340ee1267008d5e2ca180dbc5`
+
 `pptx/text-anchor.pptx` is a generated three-slide 4:3 deck (python-pptx 1.0.2 default template) for
 vertical text anchoring and shape paint precedence. A deterministic Python script (fixed core
 properties, zip entries sorted with the fixed timestamp 2026-01-01, the thumbnail and its

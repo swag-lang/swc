@@ -3,6 +3,85 @@
 
 using Core
 
+// Cuts a polyline into the dashes of a repeating pattern of alternating mark and gap lengths. The
+// pattern starts with a mark at the first point, as Impress draws it, and ends where the path does.
+// Returns nothing when the pattern has no length or would produce too many dashes.
+func dashPaths(path: [..] const Math.Vector2, pattern: [..] const f32)->Array!{Array!{Math.Vector2}}
+{
+    var result: #returntype
+    for length in pattern
+    {
+        if length < 0.05
+        {
+            return result
+        }
+    }
+
+    if pattern.count < 2 or pattern.count % 2 != 0 or path.count < 2
+    {
+        return result
+    }
+
+    var current:   Array!{Math.Vector2}
+    var index      = 0_u64
+    var remaining  = pattern[0]
+    var drawing    = true
+    var count      = 0_u32
+    current.add(path[0])
+    for segment in path.count - 1
+    {
+        var from   = path[segment]
+        let target = path[segment + 1]
+        let deltaX = target.x - from.x
+        let deltaY = target.y - from.y
+        var left   = Math.sqrt(deltaX * deltaX + deltaY * deltaY)
+        if left < 0.001
+        {
+            continue
+        }
+
+        let unitX = deltaX / left
+        let unitY = deltaY / left
+        while left > remaining
+        {
+            from = Math.Vector2{from.x + unitX * remaining, from.y + unitY * remaining}
+            left -= remaining
+            if drawing
+            {
+                current.add(from)
+                result.add(current)
+                current.clear()
+                count += 1
+                if count > 4000
+                {
+                    return {}
+                }
+            }
+            else
+            {
+                current.add(from)
+            }
+
+            drawing   = not drawing
+            index     = (index + 1) % pattern.count
+            remaining = pattern[index]
+        }
+
+        remaining -= left
+        if drawing
+        {
+            current.add(target)
+        }
+    }
+
+    if drawing and current.count >= 2
+    {
+        result.add(current)
+    }
+
+    return result
+}
+
 // Outlines a polyline of `width` as one polygon, joining the corners with a miter. HtmlView has no
 // stroke and no CSS transform, so every rotated or dashed-free stroke is painted as a clipped box.
 // Returns the left side forward and the right side back, or nothing for fewer than two distinct points.

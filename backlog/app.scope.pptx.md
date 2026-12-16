@@ -16,7 +16,9 @@ Reading and inspecting static PowerPoint presentations. This viewer target is ba
   or flipped shape still paints its box upright and unmirrored, so rotated shapes and the text
   orientation after `flipV` are decided only in the generated HTML until the engine or the
   viewer bakes them into geometry.
-  Dashed elbow connectors, curved connectors (`curvedConnector*`), curves, named guides, stroked and
+  Preset dashes on straight and elbow connectors draw as a repeating pattern along the polyline
+  (`connector-dashes.pptx`); dashed outlines on other shapes still use the approximate CSS border.
+  Curved connectors (`curvedConnector*`), curves, named guides, stroked and
   multiple contours, unsupported graphic frames and SmartArt remain simplified. Filled, unstroked
   custom polygons with one closed numeric contour use their authored path. On slide 8 of
   Revature's Java course, filtering empty paragraphs from inherited artwork brings “Default
@@ -24,8 +26,7 @@ Reading and inspecting static PowerPoint presentations. This viewer target is ba
   translucent highlights and grouped arrow callouts on the slide.
   [Published Java course](https://github.com/briandiazrevature/Rev-ppt/blob/6d122e009672da210f144d5826049c156a173620/Day_5.pptx).
 - Next: isolate the remaining slide-level simplification on Revature slide 8, bake rotated and
-  flipped filled shapes into polygons, then cover dashed elbow connectors, curved connectors and
-  remaining presets. Preserve authored bounds and readable
+  flipped filled shapes into polygons, then cover curved connectors and remaining presets. Preserve authored bounds and readable
   fallback for unsupported shapes.
 - Done when: common grouped drawings and connectors preserve authored placement and appearance,
   and unsupported geometry stays readable and is identified.

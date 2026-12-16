@@ -1564,7 +1564,8 @@ impl Renderer
 
     // Pack meshes use the new materials of the pack. HLOD regions bind to the
     // original scene's material slots and read ordinary file ranges.
-    internal mtd appendStreamedMeshes(scene: *const Scene, firstMaterial: u32, materialCount: u64, source: maybe Streaming.ISource)
+    internal mtd appendStreamedMeshes(scene: *const Scene, firstMaterial: u32, materialCount: u64,
+                                      source: maybe Streaming.ISource, ownedMeshes: [..] Mesh = [])
     {
         let firstPrimitive = cast(u32, .primitives.count)
         discard .meshFirst.popBack()
@@ -1581,7 +1582,7 @@ impl Renderer
         }
 
         .meshFirst.add(cast(u32, .primitives.count))
-        .startMeshStreaming(scene, .streamingProxyBound, firstPrimitive, source)
+        .startMeshStreaming(scene, .streamingProxyBound, firstPrimitive, source, ownedMeshes)
         if .rayScene.uploaded
         {
             .rayScene.appendStreamedCatalog(me, scene, firstPrimitive, firstMaterial)

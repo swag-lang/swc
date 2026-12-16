@@ -636,8 +636,10 @@ impl WorldStreaming
         reserveBatch(ref streaming.meshes, added)
         reserveBatch(ref world.primitiveBoxes, added)
         reserveBatch(ref world.meshBoxes, scene.meshes.count)
-        renderer.appendStreamedMeshes(scene, 0, renderer.defaultMaterial, null)
+        // Capture bounds before handing the region's file descriptors to
+        // the renderer. No operation after validation can reject the mount.
         world.appendMeshCatalog(scene)
+        renderer.appendStreamedMeshes(scene, 0, renderer.defaultMaterial, null, scene.meshes.toSlice())
         .meshRefs.resize(world.meshBoxes.count)
         var nodes = #move region.nodes
         for ref node in nodes

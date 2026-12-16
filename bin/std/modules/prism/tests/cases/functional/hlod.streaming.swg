@@ -541,6 +541,8 @@ using Core, Core.Math
     discard expect scene.buildHlodLevel(leaves, 128, ratio: 1, storagePath: path.toString(), cook: {enabled: false})
     var first = expect HlodRegion.open(path.toString(), 128)
     var second = expect HlodRegion.open(path.toString(), 128)
+    let ranges = first.catalog.meshes[0].primitives[0].deferred.ranges.storage()
+    let tail = second.catalog.meshes[36].primitives[0].deferred.ranges.storage()
     let left = expect cells.mountHlod(ref first)
     let streaming = unwrap renderer.meshStreaming
     Swag.require(renderer.primitives.capacity == 38 and streaming.meshes.capacity == 37)
@@ -553,6 +555,8 @@ using Core, Core.Math
     Swag.require(left[0].placements[0].mesh == 1 and right[0].placements[0].mesh == 38)
     Swag.require(streaming.meshes.count == 74 and streaming.meshes[0].file == file)
     Swag.require(streaming.byPrimitive[1] == 0 and streaming.byPrimitive[74] == 73)
+    Swag.require((unwrap streaming.meshes[0].file).ranges.storage() == ranges)
+    Swag.require((unwrap streaming.meshes[73].file).ranges.storage() == tail)
     Swag.require(renderer.meshStreamingStats().active == 1)
 
     let target = expect gpu.createTarget({width: 16, height: 16})
@@ -564,4 +568,53 @@ using Core, Core.Math
     cells.remove(5)
     expect renderer.render(ref world, camera, target, {})
     Swag.require(not renderer.meshStreamingStats().residentBytes)
+}
+
+// A late material mismatch must not take the ranges of earlier primitives.
+// The same region can then transfer all its ranges to a compatible world.
+#test
+{
+    var files = documentFiles()
+    let path = Path.combine(files.directory, "retry-material.hlod")
+    files.names.add("retry-material.hlod")
+    var catalog = texturedSquares(2, {})
+    var leaves: [1] HlodCell
+    leaves[0].placements.add(StreamCellPlacement{0, Matrix4x4.createIdentity()})
+    leaves[0].placements.add(StreamCellPlacement{1, Matrix4x4.createIdentity()})
+    discard expect catalog.buildHlodLevel(leaves, 128, ratio: 1, storagePath: path.toString(), cook: {enabled: false})
+    var region = expect HlodRegion.open(path.toString(), 128)
+    let first = region.catalog.meshes[0].primitives[0].deferred.ranges.storage()
+    let last = region.catalog.meshes[0].primitives[1].deferred.ranges.storage()
+    let image = writeLevelsFile()
+    defer catch File.delete(image.toString())
+    for pass in 2
+    {
+        var scene = texturedSquares(1, {})
+        scene.materials.resize(pass + 1)
+        addImageFile(ref scene, image)
+        var world: RenderWorld
+        world.extract(ref scene)
+        var device: RecordingDevice
+        let gpu: IDevice = ref device
+        var renderer = expect Renderer.create(gpu, {streamOnUpload: false, cook: {enabled: false}})
+        expect renderer.upload(ref scene)
+        var cells = expect WorldStreaming.create(ref renderer, ref world)
+        expect cells.setGridOrigin({}, 128)
+        if not pass
+        {
+            var failure: Swag.Error
+            discard catch cells.mountHlod(ref region) into failure
+            Swag.require(not failure.isEmpty() and world.meshBoxes.count == 1 and renderer.primitives.count == 1)
+            Swag.require(region.nodes.count == 1 and region.catalog.meshes[0].primitives[0].deferred.ranges.storage() == first)
+            Swag.require(region.catalog.meshes[0].primitives[1].deferred.ranges.storage() == last)
+            continue
+        }
+
+        let nodes = expect cells.mountHlod(ref region)
+        let streaming = unwrap renderer.meshStreaming
+        Swag.require(nodes.count == 1 and region.nodes.isEmpty() and streaming.meshes.count == 2)
+        Swag.require((unwrap streaming.meshes[0].file).ranges.storage() == first)
+        Swag.require((unwrap streaming.meshes[1].file).ranges.storage() == last)
+        Swag.require(renderer.primitives[2].material == 1 and not renderer.meshStreamingStats().active)
+    }
 }

@@ -1502,7 +1502,10 @@ internal impl Renderer
     // every primitive is listed, so that each streamed one has its index. When the scene is
     // traced, each takes the proxy level whose error stays below `proxyError` world units where
     // the scene places it largest.
-    mtd startMeshStreaming(scene: *const Scene, bound: f32, primitiveFirst: u32 = 0, backing: maybe Streaming.ISource = null)
+    // Only a consumed catalog supplies its own mutable mesh slice. Uploaded
+    // scenes and mounted packs keep ownership of their file ranges.
+    mtd startMeshStreaming(scene: *const Scene, bound: f32, primitiveFirst: u32 = 0,
+                           backing: maybe Streaming.ISource = null, ownedMeshes: [..] Mesh = [])
     {
         // The largest scale each mesh is placed at, one for a mesh no node places.
         func meshScales(scene: *const Scene)->Array!{f32}
@@ -1538,9 +1541,9 @@ internal impl Renderer
         let first = .meshStreaming ? .meshStreaming.meshes.count : 0
         var scales: Array!{f32}
         var index = primitiveFirst
-        for mesh, meshIndex in scene.meshes
+        for ref mesh, meshIndex in scene.meshes
         {
-            for primitive in mesh.primitives
+            for ref primitive, part in mesh.primitives
             {
                 if not primitive.deferred.isEmpty()
                 {
@@ -1556,7 +1559,15 @@ internal impl Renderer
                                      not mesh.targetCount() and
                                      not .materials[.primitives[index].material].transparent
                     let file = Memory.new!{PrimitiveFile}()
-                    deref file = primitive.deferred
+                    if ownedMeshes.count
+                    {
+                        deref file = #move ownedMeshes[meshIndex].primitives[part].deferred
+                    }
+                    else
+                    {
+                        deref file = primitive.deferred
+                    }
+
                     streaming.meshes.add(StreamedMesh{primitive: index, file: file, backing: backing, proxyBound: proxyBound, cook: {paged: paged}})
                 }
 

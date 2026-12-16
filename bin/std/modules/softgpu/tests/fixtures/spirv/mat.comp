@@ -1,0 +1,38 @@
+#version 450
+
+layout(local_size_x = 8) in;
+layout(std430, set = 0, binding = 0) readonly buffer In { uint d[]; } inb;
+layout(std430, set = 0, binding = 1) buffer Out { uint r[]; } outb;
+#define IN(k) inb.d[gl_GlobalInvocationID.x * 36u + (k)]
+#define inF(k) uintBitsToFloat(IN(k))
+#define inU(k) IN(k)
+#define inI(k) int(IN(k))
+void put(inout uint o, float v) { outb.r[gl_GlobalInvocationID.x * 113u + o] = floatBitsToUint(v); o++; }
+void put(inout uint o, uint v) { outb.r[gl_GlobalInvocationID.x * 113u + o] = v; o++; }
+void put(inout uint o, int v) { outb.r[gl_GlobalInvocationID.x * 113u + o] = uint(v); o++; }
+void put(inout uint o, bool v) { outb.r[gl_GlobalInvocationID.x * 113u + o] = v ? 1u : 0u; o++; }
+void put(inout uint o, vec2 v) { put(o, v.x); put(o, v.y); }
+void put(inout uint o, vec3 v) { put(o, v.x); put(o, v.y); put(o, v.z); }
+void put(inout uint o, vec4 v) { put(o, v.x); put(o, v.y); put(o, v.z); put(o, v.w); }
+void put(inout uint o, ivec2 v) { put(o, v.x); put(o, v.y); }
+void put(inout uint o, ivec3 v) { put(o, v.x); put(o, v.y); put(o, v.z); }
+void put(inout uint o, ivec4 v) { put(o, v.x); put(o, v.y); put(o, v.z); put(o, v.w); }
+void put(inout uint o, uvec2 v) { put(o, v.x); put(o, v.y); }
+void put(inout uint o, uvec3 v) { put(o, v.x); put(o, v.y); put(o, v.z); }
+void put(inout uint o, uvec4 v) { put(o, v.x); put(o, v.y); put(o, v.z); put(o, v.w); }
+void put(inout uint o, mat2 m) { put(o, m[0]); put(o, m[1]); }
+void put(inout uint o, mat3 m) { put(o, m[0]); put(o, m[1]); put(o, m[2]); }
+void put(inout uint o, mat4 m) { put(o, m[0]); put(o, m[1]); put(o, m[2]); put(o, m[3]); }
+
+void main()
+{
+    uint o = 0u;
+    mat4 m = mat4(inF(0u), inF(1u), inF(2u), inF(3u), inF(4u), inF(5u), inF(6u), inF(7u),
+                  inF(8u), inF(9u), inF(10u), inF(11u), inF(12u), inF(13u), inF(14u), inF(15u));
+    mat4 m2 = mat4(inF(16u), inF(17u), inF(18u), inF(19u), inF(20u), inF(21u), inF(22u), inF(23u),
+                   inF(24u), inF(25u), inF(26u), inF(27u), inF(28u), inF(29u), inF(30u), inF(31u));
+    vec4 v = vec4(inF(32u), inF(33u), inF(34u), inF(35u));
+    put(o, m * v); put(o, v * m); put(o, m * m2); put(o, transpose(m)[1]); put(o, m * 2.0); put(o, m + m2);
+    put(o, m - m2); put(o, matrixCompMult(m, m2)); put(o, outerProduct(v, v));
+    put(o, mat3(m) * v.xyz); put(o, m[2][3]); put(o, v[int(inU(0u) & 0u) + 1]);
+}

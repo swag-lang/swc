@@ -848,7 +848,7 @@ impl HtmlLayout
         {
             switch item.kind
             {
-            case .Text, .Atomic, .Break: return true
+            case .Text, .Atomic, .Break, .Tab: return true
             case .Space, .OpenInline, .CloseInline: break
             }
         }
@@ -1144,6 +1144,27 @@ private impl HtmlLayout
                 }
 
                 index += eat
+                continue
+            }
+
+            // A tab keeps its place when the block carries a tab ruler: its width depends on where the line
+            // has reached, so it is measured while the line is laid out.
+            if character == '\t' and (style.tabStopCount or style.tabSize > 0)
+            {
+                var item: HtmlInlineItem
+                let stored = .storeText("\t")
+                item.kind        = .Tab
+                item.style       = styleIndex
+                item.node        = node
+                item.textStart   = stored.start
+                item.textCount   = stored.count
+                item.sourceStart = index
+                item.sourceEnd   = index + 1
+                item.width       = style.tabSize > 0 ? style.tabSize : .measure(styleIndex, "    ")
+                item.ascent      = font.ascent
+                item.descent     = -font.descent
+                pending.add(#move item)
+                index += 1
                 continue
             }
 
@@ -2554,7 +2575,7 @@ private impl HtmlLayout
             let item = ref .boxes[box].items[index]
             switch item.kind
             {
-            case .Text, .Space, .Atomic:
+            case .Text, .Space, .Tab, .Atomic:
                 return true
 
             case .OpenInline, .CloseInline:
@@ -2626,6 +2647,11 @@ private impl HtmlLayout
                 .layoutBlockBox(child, 0, 0, target, containing)
                 let margins = .atomicMargins(box, child)
                 .boxes[box].items[index].width = .boxes[child].rect.width + margins.left + margins.right
+            }
+
+            if kind == .Tab
+            {
+                .boxes[box].items[index].width = .tabWidth(box, index, pen - band.left, band.right - pen)
             }
 
             var width      = .boxes[box].items[index].width
@@ -2734,6 +2760,81 @@ private impl HtmlLayout
         return Math.max(y - contentY, 0)
     }
 
+    // Measures what follows the tab at `index`, up to the next tab or forced break: its whole width, or
+    // only the part before its first decimal separator when `decimal` is set and one occurs.
+    mtd tabFollowWidth(box: u32, index: u64, decimal: bool)->f32
+    {
+        var width = 0.0_f32
+        var next  = index + 1
+        while next < .boxes[box].items.count
+        {
+            let item = ref .boxes[box].items[next]
+            if item.kind == .Tab or item.kind == .Break
+            {
+                break
+            }
+
+            if decimal and item.kind == .Text
+            {
+                let text = .inlineText(item)
+                for at in text.count where text[at] == '.' or text[at] == ','
+                {
+                    return width + .measure(item.style, text[0 until at])
+                }
+            }
+
+            width += item.width
+            next  += 1
+        }
+
+        return width
+    }
+
+    // The width of the tab at `index` when its line has reached `offset` from the content edge, and `room`
+    // is what is left of the line. A tab goes to the first stop of the block's ruler past the pen, or, past the
+    // last stop, to the next position of the default grid; the text after it then ends, centers on or aligns on
+    // the decimal separator at that stop.
+    mtd tabWidth(box: u32, index: u64, offset, room: f32)->f32
+    {
+        let style    = ref .styles[.boxes[box].style]
+        let position = offset - style.tabOrigin
+        var stop     = -1.0_f32
+        var kind     = HtmlTabKind.Left
+        var last     = 0.0_f32
+        for at in style.tabStopCount
+        {
+            let candidate = style.tabStops[at]
+            last = Math.max(last, candidate.position)
+            if candidate.position > position + 0.01 and (stop < 0 or candidate.position < stop)
+            {
+                stop = candidate.position
+                kind = candidate.kind
+            }
+        }
+
+        if stop < 0
+        {
+            if style.tabSize <= 0
+            {
+                return 0
+            }
+
+            stop = Math.floor(Math.max(position, last) / style.tabSize + 0.0001) * style.tabSize + style.tabSize
+            kind = .Left
+        }
+
+        var width = stop - position
+        switch kind
+        {
+        case .Right:   width -= .tabFollowWidth(box, index, false)
+        case .Center:  width -= .tabFollowWidth(box, index, false) * 0.5
+        case .Decimal: width -= .tabFollowWidth(box, index, true)
+        case .Left:    break
+        }
+
+        return Math.clamp(width, 0, Math.max(room, 0))
+    }
+
     // Reports whether the item before `index`, element boundaries aside, is a space or a forced
     // break whose own element lets lines wrap.
     mtd const spaceAllowsBreak(box: u32, index: u64)->bool
@@ -2781,7 +2882,7 @@ private impl HtmlLayout
         }
 
         let current = ref .boxes[box].items[next]
-        if current.kind == .Space or current.kind == .Break
+        if current.kind == .Space or current.kind == .Break or current.kind == .Tab
         {
             return false
         }
@@ -2810,6 +2911,7 @@ private impl HtmlLayout
             }
 
             if item.kind == .Space or
+               item.kind == .Tab or
                item.kind == .Break or
                item.kind == .Atomic or
                current.kind == .Atomic

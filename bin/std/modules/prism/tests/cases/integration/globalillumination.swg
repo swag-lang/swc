@@ -571,10 +571,11 @@ func fillProbes(gpu: IDevice, renderer: *Renderer, state: ProbeState, updates: u
         }
 
         Swag.require(renderer.rayScene.instances.count == 6)
-        Swag.require((renderer.rayScene.frame.structures[0] != 0) == hardwareBvh,
+        Swag.require(renderer.rayScene.frame.hasTop() == hardwareBvh,
                      "probe GI follows the selected BVH traversal path")
         var tracedProbes, readTop: bool
-        for pass in renderer.graph.passes where pass.live and pass.name == "probe trace"
+        let traceName = hardwareBvh ? "probe trace (hardware)" : "probe trace"
+        for pass in renderer.graph.passes where pass.live and pass.name == traceName
         {
             tracedProbes = true
             for access in renderer.graph.accesses[pass.firstAccess until pass.firstAccess + pass.accessCount]

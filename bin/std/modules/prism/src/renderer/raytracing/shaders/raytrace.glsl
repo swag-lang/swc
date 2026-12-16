@@ -44,7 +44,8 @@ struct TraceFrameData
     vec4  cameraPosition;          // Exposure scale in W.
     vec4  environment;             // Intensity, then cube, sampler and BRDF table entries packed as bits.
     uvec4 counts;                  // Emissive triangles, all punctual lights, directional prefix.
-    uvec4 structures;              // Top level acceleration structure of the instances, zero for none.
+    uvec2 topAddress;              // Low and high words of the top-level address, zero for none.
+    uvec2 padding;
 };
 
 PRISM_BUFFER(TraceNodes) { vec4 data[]; } PRISM_BUFFER_INSTANCE(traceNodeBuffers);
@@ -693,7 +694,7 @@ TraceHit traceScene(vec3 origin, vec3 direction, float tMax, bool anyHit)
 }
 
 #ifdef PRISM_RAY_QUERY
-PRISM_ACCELERATION_STRUCTURES(traceStructures);
+#extension GL_EXT_ray_tracing : require
 
 // Reports whether the ray passes through a candidate and retains a probe's thin shadow filter.
 bool traceCandidateRejected(rayQueryEXT query, vec3 origin, vec3 direction, bool anyHit)
@@ -804,7 +805,7 @@ TraceHit traceHardware(vec3 origin, vec3 direction, float tMax, bool anyHit)
     const uint mask = 3u;
 #endif
     // Keep a hit at the ray's origin out of the committed set, as the software walk does.
-    rayQueryInitializeEXT(query, traceStructures[traceFrame.structures.x], flags, mask, origin, min(tMax, 1e-6), direction, tMax);
+    rayQueryInitializeEXT(query, accelerationStructureEXT(traceFrame.topAddress), flags, mask, origin, min(tMax, 1e-6), direction, tMax);
     while (rayQueryProceedEXT(query))
     {
         if (!traceCandidateGuarded(query, direction) && !traceCandidateRejected(query, origin, direction, anyHit))
@@ -827,7 +828,7 @@ TraceHit traceHardware(vec3 origin, vec3 direction, float tMax, bool anyHit)
 TraceHit traceClosest(vec3 origin, vec3 direction, float tMax)
 {
 #ifdef PRISM_RAY_QUERY
-    if (traceFrame.structures.x != 0u)
+    if (any(notEqual(traceFrame.topAddress, uvec2(0))))
         return traceHardware(origin, direction, tMax, false);
 #endif
     return traceScene(origin, direction, tMax, false);
@@ -837,7 +838,7 @@ TraceHit traceClosest(vec3 origin, vec3 direction, float tMax)
 bool traceAny(vec3 origin, vec3 direction, float tMax)
 {
 #ifdef PRISM_RAY_QUERY
-    if (traceFrame.structures.x != 0u)
+    if (any(notEqual(traceFrame.topAddress, uvec2(0))))
         return traceHardware(origin, direction, tMax, true).instance != TraceNone;
 #endif
     return traceScene(origin, direction, tMax, true).instance != TraceNone;

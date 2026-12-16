@@ -140,3 +140,17 @@ private struct Case
     // Each quarter style stays unformatted and is reported as omitted.
     Swag.require(workbook.omittedFormats == 19 * 4)
 }
+
+// Calc reads an empty currency symbol as the currency of the style's own language and country.
+#test
+{
+    let styles = """<styles><currency-style name="N1"><currency-symbol language="en" country="US"/><number decimal-places="0" grouping="true"/></currency-style><currency-style name="N2"><number decimal-places="2"/><text> </text><currency-symbol language="fr" country="FR"/></currency-style><currency-style name="N3"><currency-symbol language="en" country="GB">GBP </currency-symbol><number decimal-places="0"/></currency-style><style name="C1" family="table-cell" data-style-name="N1"/><style name="C2" family="table-cell" data-style-name="N2"/><style name="C3" family="table-cell" data-style-name="N3"/></styles>"""
+    let body   = """<table:table table:name="Currency"><table:table-row><table:table-cell table:style-name="C1" office:value-type="currency" office:value="4000"/><table:table-cell table:style-name="C2" office:value-type="currency" office:value="4.5"/><table:table-cell table:style-name="C3" office:value-type="currency" office:value="12"/></table:table-row></table:table>"""
+    let path   = odsTestPackage(body, styles)
+    defer discard catch File.delete(path)
+    let workbook = expect Ods.load(path)
+    let sheet    = ref workbook.sheets[0]
+    Swag.require((unwrap sheet.cellAt({0, 0})).text == "$4,000")
+    Swag.require((unwrap sheet.cellAt({0, 1})).text == "4,50 €" or (unwrap sheet.cellAt({0, 1})).text == "4.50 €")
+    Swag.require((unwrap sheet.cellAt({0, 2})).text == "GBP 12")
+}

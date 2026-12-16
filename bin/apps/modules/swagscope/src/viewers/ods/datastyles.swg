@@ -24,6 +24,8 @@ private struct Pending
     inText:    bool
     blank:     String
     text:      String
+    country:   String
+    currency:  String
 }
 
 // Calc number styles translated to the number-format codes the shared XLSX engine renders.
@@ -42,6 +44,57 @@ private func attributeCount(token: *const Package.Token, name: string, fallback:
     }
 
     return catch StrConv.toU64(value) orelse fallback
+}
+
+// The symbol Calc shows for an empty `number:currency-symbol`: the currency of its language and country.
+private func localeCurrency(language, country: string)->string
+{
+    if country == "US" or country == "CA" or country == "AU" or country == "MX" or country == "NZ"
+    {
+        return "$"
+    }
+
+    if country == "GB"
+    {
+        return "£"
+    }
+
+    if country == "JP" or country == "CN"
+    {
+        return "¥"
+    }
+
+    if country == "IN"
+    {
+        return "₹"
+    }
+
+    if country == "KR"
+    {
+        return "₩"
+    }
+
+    if country == "BR"
+    {
+        return "R$"
+    }
+
+    if country == "CH"
+    {
+        return "CHF"
+    }
+
+    if country == "SE" or country == "NO" or country == "DK"
+    {
+        return "kr"
+    }
+
+    if country.count
+    {
+        return "€"
+    }
+
+    return language == "en" or language == "" ? "$" : "€"
 }
 
 // Quotes literal text so that format letters and digits keep their plain meaning.
@@ -465,7 +518,9 @@ impl DataStyles
                     }
                     else if token.isElement("currency-symbol")
                     {
-                        style.inText = true
+                        style.inText   = true
+                        style.currency = String.from(token.attribute("language") orelse "")
+                        style.country  = String.from(token.attribute("country") orelse "")
                     }
                     else if token.isElement("map")
                     {
@@ -493,6 +548,11 @@ impl DataStyles
                 }
                 else if inside and (token.isElement("text") or token.isElement("currency-symbol"))
                 {
+                    if token.isElement("currency-symbol") and style.text.isEmpty()
+                    {
+                        style.text = String.from(localeCurrency(style.currency, style.country))
+                    }
+
                     style.addText(style.blank)
                     style.blank.clear()
                 }

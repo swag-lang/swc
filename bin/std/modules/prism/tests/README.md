@@ -41,3 +41,28 @@ concealed emitters, and emissive panels; all are generated for this repository.
 archive, also distributed in FileSamples under `scene3d/Prism/Courtyard`. It contains only
 boxes with constant materials and uses the repository license. The Vulkan probe test moves
 the authored camera sideways into the arcade and checks indirect skylight on the far wall.
+
+## Render graph goldens
+
+`goldens/graph/*.txt` are text goldens of what the renderer decides to do, not of what it draws.
+They need no GPU and no compiled shader: a frame renders on the `RecordingDevice`, and
+`helpers/graphdump.swg` serializes the render graph of its last frame: the declared resources
+(kind, size, format, imported, transient or history), every live pass with its queue, the usage
+it makes of each resource, its barriers, and what its commands did (begins with their clears,
+draws, instances, triangles, indirect draws, dispatches, push constants, copies, queries), the
+pipelines it used, and the passes the graph dropped. A summary of the live resources of the device
+follows in the goldens that list it. `cases/golden/graph.*.swg` render the catalogue: the quality
+levels, one effect at a time (`graph.effects.swg`), the culling and visibility paths, and
+transparency; `graph.frustum.swg` and `graph.lod.swg` count what the CPU frustum culling keeps along
+a camera path and what the cluster cut and its streaming read.
+
+The format is chosen for stability: one fact per line, ASCII, floats with four decimals, no handle,
+address, timing or shader hash. A pipeline is named `P1`, `P2`... by its first use in the dump and
+described by the state it was created with; a pipeline that differs only by its shader reads the
+same, so a shader edit does not move these goldens (`GraphDumpOptions.shaders` adds the FNV-1a hash
+of the fragment source when a test wants it). A resource is named by the name the graph gives it.
+`functional/graph.dump.swg` proves the dump is deterministic in one process and moves with each
+setting. The dump tests run in the Release and DevMode configurations against the same files;
+Release records and promotes, the others only compare (`assertGraph`).
+
+Cooked cluster sizes follow the program configuration, so the LOD golden leaves bytes out.

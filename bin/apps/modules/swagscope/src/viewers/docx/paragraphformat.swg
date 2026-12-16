@@ -134,34 +134,50 @@ impl ParagraphFormat
         }
     }
 
-    // The twips position of the stop that the next tab reaches from `after`, or -1 when that stop is not a left stop.
-    // A `clear` stop stays in the list so that it removes the stop an outer style declares.
-    mtd const leftStopAfter(after: s32)->s32
+    // The tab ruler of the paragraph as properties of the HTML engine: the explicit stops and, for a hanging
+    // indent, the stop at the indent, measured from the text margin, then the default grid. A cleared stop leaves
+    // no stop, and a bar stop is not a tab position.
+    mtd const tabRuler(defaultStop: s32)->String
     {
-        var best = -1
+        var result:  #returntype
+        let numbers: Globalization.NumberFormatInfo
+        result += Format.toString("tab-size:%pt;-swc-tab-origin:%pt;", numbers.format(cast(f64, defaultStop) / 20, 2), numbers.format(cast(f64, -.left) / 20, 2))
+
+        var stops = String{}
+        var count = 0
+        var hangingCleared = false
         for index in .tabCount
         {
-            let position = .tabs[index].position
-            if position > after and .tabs[index].alignment != "clear" and (best < 0 or position < best)
+            let stop = .tabs[index]
+            if stop.alignment == "clear"
             {
-                best = position
+                hangingCleared = hangingCleared or stop.position == .left
+                continue
             }
-        }
 
-        if best < 0
-        {
-            return -1
-        }
-
-        for index in .tabCount
-        {
-            if .tabs[index].position == best
+            if stop.alignment == "bar"
             {
-                return .tabs[index].alignment == "left" ? best : -1
+                continue
             }
+
+            stops += count > 0 ? "," : ""
+            stops += Format.toString("%pt %", numbers.format(cast(f64, stop.position) / 20, 2), stop.alignment)
+            count += 1
         }
 
-        return -1
+        if .first < 0 and .left > 0 and not hangingCleared
+        {
+            stops += count > 0 ? "," : ""
+            stops += Format.toString("%pt left", numbers.format(cast(f64, .left) / 20, 2))
+            count += 1
+        }
+
+        if count
+        {
+            result += Format.toString("-swc-tab-stops:%;", stops)
+        }
+
+        return result
     }
 
     mtd const hasDotLeader()->bool

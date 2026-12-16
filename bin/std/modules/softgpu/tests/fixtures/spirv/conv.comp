@@ -1,0 +1,38 @@
+#version 450
+
+layout(local_size_x = 8) in;
+layout(std430, set = 0, binding = 0) readonly buffer In { uint d[]; } inb;
+layout(std430, set = 0, binding = 1) buffer Out { uint r[]; } outb;
+#define IN(k) inb.d[gl_GlobalInvocationID.x * 4u + (k)]
+#define inF(k) uintBitsToFloat(IN(k))
+#define inU(k) IN(k)
+#define inI(k) int(IN(k))
+void put(inout uint o, float v) { outb.r[gl_GlobalInvocationID.x * 27u + o] = floatBitsToUint(v); o++; }
+void put(inout uint o, uint v) { outb.r[gl_GlobalInvocationID.x * 27u + o] = v; o++; }
+void put(inout uint o, int v) { outb.r[gl_GlobalInvocationID.x * 27u + o] = uint(v); o++; }
+void put(inout uint o, bool v) { outb.r[gl_GlobalInvocationID.x * 27u + o] = v ? 1u : 0u; o++; }
+void put(inout uint o, vec2 v) { put(o, v.x); put(o, v.y); }
+void put(inout uint o, vec3 v) { put(o, v.x); put(o, v.y); put(o, v.z); }
+void put(inout uint o, vec4 v) { put(o, v.x); put(o, v.y); put(o, v.z); put(o, v.w); }
+void put(inout uint o, ivec2 v) { put(o, v.x); put(o, v.y); }
+void put(inout uint o, ivec3 v) { put(o, v.x); put(o, v.y); put(o, v.z); }
+void put(inout uint o, ivec4 v) { put(o, v.x); put(o, v.y); put(o, v.z); put(o, v.w); }
+void put(inout uint o, uvec2 v) { put(o, v.x); put(o, v.y); }
+void put(inout uint o, uvec3 v) { put(o, v.x); put(o, v.y); put(o, v.z); }
+void put(inout uint o, uvec4 v) { put(o, v.x); put(o, v.y); put(o, v.z); put(o, v.w); }
+void put(inout uint o, mat2 m) { put(o, m[0]); put(o, m[1]); }
+void put(inout uint o, mat3 m) { put(o, m[0]); put(o, m[1]); put(o, m[2]); }
+void put(inout uint o, mat4 m) { put(o, m[0]); put(o, m[1]); put(o, m[2]); put(o, m[3]); }
+
+void main()
+{
+    uint o = 0u;
+    float a = inF(0u), b = inF(1u), c = inF(2u), d = inF(3u);
+    put(o, int(a)); put(o, uint(abs(a))); put(o, float(int(a))); put(o, float(uint(abs(a)))); put(o, a != 0.0);
+    put(o, uintBitsToFloat(floatBitsToUint(a))); put(o, floatBitsToInt(a)); put(o, intBitsToFloat(floatBitsToInt(a)));
+    uint h = packHalf2x16(vec2(a, b)); put(o, h); put(o, unpackHalf2x16(h));
+    uint p = packUnorm4x8(vec4(a, b, c, d)); put(o, p); put(o, unpackUnorm4x8(p));
+    p = packSnorm4x8(vec4(a, b, c, d)); put(o, p); put(o, unpackSnorm4x8(p));
+    p = packUnorm2x16(vec2(a, b)); put(o, p); put(o, unpackUnorm2x16(p));
+    p = packSnorm2x16(vec2(c, d)); put(o, p); put(o, unpackSnorm2x16(p));
+}

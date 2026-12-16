@@ -1,0 +1,83 @@
+# graph/visibility.buffer
+graph: 7 resources, 5 passes (5 live, 0 dropped)
+  transient: 6 resources, 6 placed, 164864 bytes alone, peak 164608, taken 164864
+resources
+  scene color target 64x64 Rgba16Float s1 sampled, transient
+  display target 64x64 Rgba8 s1, imported
+  visibility buffer target 64x64 Rg32Uint s1 sampled sampled-depth, transient
+  visibility decoded buffer 65536 bytes Storage, transient
+  visibility tile masks buffer 256 bytes Storage, transient
+  visibility tile lists buffer 512 bytes Storage, transient
+  visibility tile draws buffer 32 bytes Storage | Indirect, transient
+passes
+  pass 0 "visibility" Graphics, queue Graphics, split 10
+    uses visibility buffer:ColorTarget
+    pass into visibility buffer, clear 0.0000,0.0000,0.0000,0.0000, depth 1.0000
+    draws 2 (indexed 2), instances 10, triangles 110
+    push constants 2, bytes 96, sizes 48
+    P1: 2 draws, 110 triangles
+    barriers 2
+      visibility buffer ShaderRead->ColorTarget stages Vertex | Fragment | Compute->All discard
+      visibility buffer depth DepthRead->DepthWrite discard
+  pass 1 "visibility classify" Compute, queue Graphics
+    uses visibility buffer:Sampled, visibility decoded:StorageWrite, visibility tile masks:StorageWrite, visibility tile lists:StorageWrite, visibility tile draws:StorageWrite
+    dispatches 3 (groups 66), indirect dispatches 0
+    push constants 3, bytes 240, sizes 80
+    P2: 1 dispatches
+    P3: 1 dispatches
+    P4: 1 dispatches
+    barriers 9
+      visibility buffer ColorTarget->ShaderRead stages All->Compute
+      visibility decoded ShaderRead->ShaderWrite stages Vertex | Fragment->Compute discard
+      visibility tile masks ShaderWrite->ShaderWrite stages Compute->Compute discard
+      visibility tile lists ShaderRead->ShaderWrite stages Vertex | Fragment->Compute discard
+      visibility tile draws AnyRead->ShaderWrite stages All->Compute discard
+      visibility tile masks ShaderWrite->ShaderWrite stages Compute->Compute
+      visibility tile draws ShaderWrite->ShaderWrite stages Compute->Compute
+      visibility tile masks ShaderWrite->ShaderWrite stages Compute->Compute
+      visibility tile draws ShaderWrite->ShaderWrite stages Compute->Compute
+  pass 2 "depth copy" Graphics, queue Graphics
+    uses visibility buffer:DepthRead, scene color:ColorTarget
+    pass into scene color, clear 0.0000,0.0000,0.0000,0.0000, depth 1.0000
+    draws 1 (indexed 0), instances 1, triangles 1
+    push constants 1, bytes 4, sizes 4
+    P5: 1 draws, 1 triangles
+    barriers 3
+      visibility buffer depth DepthWrite->DepthRead
+      scene color ShaderRead->ColorTarget stages Vertex | Fragment->All discard
+      scene color depth DepthWrite->DepthWrite discard
+  pass 3 "forward" Graphics, queue Graphics, split 11
+    uses scene color:Sampled, visibility buffer:Sampled, visibility decoded:StorageRead, visibility tile lists:StorageRead, visibility tile draws:IndirectArgument, visibility tile draws:StorageRead, scene color:ColorTarget
+    pass into scene color, keep color, keep depth
+    draws 0 (indexed 0), instances 0, triangles 0, indirect 2 (up to 2)
+    push constants 2, bytes 192, sizes 96
+    P6: 1 draws
+    P7: 1 draws
+    barriers 6
+      scene color ColorTarget->ColorTarget
+      scene color depth DepthWrite->DepthWrite
+      visibility buffer ShaderRead->ShaderRead stages Compute->Vertex | Fragment
+      visibility decoded ShaderWrite->ShaderRead stages Compute->Vertex | Fragment
+      visibility tile lists ShaderWrite->ShaderRead stages Compute->Vertex | Fragment
+      visibility tile draws ShaderWrite->AnyRead stages Compute->All
+  pass 4 "output" Graphics, queue Graphics
+    uses scene color:Sampled, display:ColorTarget
+    pass into display, clear 0.0000,0.0000,0.0000,1.0000, depth 1.0000
+    draws 1 (indexed 0), instances 1, triangles 1
+    push constants 1, bytes 92, sizes 92
+    P8: 1 draws, 1 triangles
+    barriers 3
+      scene color ColorTarget->ShaderRead stages All->Vertex | Fragment
+      display ColorTarget->ColorTarget
+      display depth DepthWrite->DepthWrite
+pipelines
+  P1: graphics, cull Back, front CounterClockwise, depth test Less+write, blend Opaque, bias 0.0000/0.0000, color write, a2c off, target Rg32Uintx1+depth s1
+  P2: compute
+  P3: compute
+  P4: compute
+  P5: graphics, cull None, front CounterClockwise, depth test Always+write, blend Opaque, bias 0.0000/0.0000, color off, a2c off, target Rgba16Floatx1+depth s1
+  P6: graphics, cull None, front CounterClockwise, depth off, blend Opaque, bias 0.0000/0.0000, color write, a2c off, target Rgba8x1+depth
+  P7: graphics, cull None, front CounterClockwise, depth off, blend Opaque, bias 0.0000/0.0000, color write, a2c off, target Rgba8x1+depth
+  P8: graphics, cull None, front CounterClockwise, depth off, blend Opaque, bias 0.0000/0.0000, color write, a2c off, target Rgba8x1+depth
+totals: 5 live passes, 4 draws, 112 triangles, 3 dispatches
+  queries: 10 timestamps, 5 resets (a pass has two timestamps and one reset unless listed)

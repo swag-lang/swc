@@ -1,0 +1,27 @@
+# graph/frustum.path
+instances 65, slot 0 is the floor
+orbit around the center, distance 9, pitch 30, fov 45
+  yaw 0: inside 38, crossing 11, outside 16; draw items 49, instances 49; slots 0-32,34-39,42-47,51-54
+  yaw 45: inside 35, crossing 10, outside 20; draw items 45, instances 45; slots 0-6,9-15,17-23,25-31,33-39,41-46,50-53
+  yaw 90: inside 38, crossing 11, outside 16; draw items 49, instances 49; slots 0-4,9-14,17-23,25-31,33-39,41-47,49-54,57-60
+  yaw 135: inside 35, crossing 10, outside 20; draw items 45, instances 45; slots 0,10-13,17-22,25-31,33-39,41-47,49-55,57-62
+  yaw 180: inside 38, crossing 11, outside 16; draw items 49, instances 49; slots 0,11-14,18-23,26-31,33-64
+  yaw 225: inside 35, crossing 10, outside 20; draw items 45, instances 45; slots 0,12-15,19-24,26-32,34-40,42-48,50-56,59-64
+  yaw 270: inside 38, crossing 11, outside 16; draw items 49, instances 49; slots 0,5-8,11-16,18-24,26-32,34-40,42-48,51-56,61-64
+  yaw 315: inside 35, crossing 10, outside 20; draw items 45, instances 45; slots 0,3-8,10-16,18-24,26-32,34-40,43-48,52-55
+close orbit, distance 5, pitch 20, fov 45, the target crossing the grid along X
+  x -8: inside 2, crossing 5, outside 58; draw items 7, instances 7; slots 0,17,25-26,33-34,41
+  x -6: inside 6, crossing 7, outside 52; draw items 13, instances 13; slots 0,9,17-18,25-27,33-35,41-42,49
+  x -4: inside 10, crossing 9, outside 46; draw items 19, instances 19; slots 0,9-10,17-19,25-28,33-36,41-43,49-50
+  x -2: inside 16, crossing 11, outside 38; draw items 27, instances 27; slots 0-1,9-11,17-20,25-29,33-37,41-44,49-51,57
+  x 0: inside 24, crossing 11, outside 30; draw items 35, instances 35; slots 0-2,9-12,17-21,25-30,33-38,41-45,49-52,57-58
+  x 2: inside 32, crossing 11, outside 22; draw items 43, instances 43; slots 0-3,9-13,17-22,25-31,33-39,41-46,49-53,57-59
+  x 4: inside 40, crossing 11, outside 14; draw items 51, instances 51; slots 0-4,9-14,17-23,25-47,49-54,57-60
+  x 6: inside 48, crossing 9, outside 8; draw items 57, instances 57; slots 0-5,9-15,17-55,57-61
+  x 8: inside 54, crossing 7, outside 4; draw items 61, instances 61; slots 0-6,9-62
+wide lens, distance 5, fov 90, looking along the rows
+  z -8: inside 2, crossing 11, outside 52; draw items 13, instances 13; slots 0,2-7,11-14,20-21
+  z -4: inside 12, crossing 17, outside 36; draw items 29, instances 29; slots 0-16,18-23,27-30,36-37
+  z 0: inside 28, crossing 17, outside 20; draw items 45, instances 45; slots 0-32,34-39,43-46,52-53
+  z 4: inside 44, crossing 15, outside 6; draw items 59, instances 59; slots 0-48,50-55,59-62
+  z 8: inside 58, crossing 7, outside 0; draw items 65, instances 65; slots 0-64

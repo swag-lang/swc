@@ -310,7 +310,7 @@ private impl Renderer
         if .rayStructures.isBuilt()
         {
             try .rayStructures.prepareFrame(.device, ref .rayScene)
-            try .rayScene.useStructures(.device, .rayStructures.frameTop())
+            try .rayScene.useStructures(.device, .rayStructures.frameTopAddress())
         }
     }
 

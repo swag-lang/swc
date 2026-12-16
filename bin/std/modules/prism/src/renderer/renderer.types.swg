@@ -147,6 +147,12 @@ struct RendererOptions
         // Selects the setup and initial render settings. Thumbnail mode disables pipeline
         // preparation, deferred material pipelines, and mesh and texture cooking.
         mode: RendererMode = .Standard
+
+        // Side of the split-sum BRDF table in texels, and GGX samples integrated per texel; zero
+        // keeps the defaults of [[Prism.EnvironmentBakerOptions]]. A device that integrates the
+        // table slowly, such as the CPU device, asks for less.
+        brdfTableSize:    u32
+        brdfTableSamples: u32
     }
 }
 

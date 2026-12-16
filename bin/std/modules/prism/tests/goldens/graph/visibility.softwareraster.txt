@@ -1,0 +1,130 @@
+# graph/visibility.softwareraster
+graph: 12 resources, 8 passes (8 live, 0 dropped)
+  transient: 9 resources, 9 placed, 200704 bytes alone, peak 197376, taken 197632
+resources
+  scene color target 64x64 Rgba16Float s1 sampled, transient
+  display target 64x64 Rgba8 s1, imported
+  instance culling input buffer 4096 bytes Storage, imported
+  culled instances buffer 4096 bytes Storage | Indirect | CopySource, imported
+  visibility buffer target 64x64 Rg32Uint s1 sampled sampled-depth, transient
+  visibility texels buffer 32768 bytes Storage, transient
+  visibility tail buffer 2588 bytes Storage | Indirect, transient
+  visibility raster dispatch buffer 16 bytes Storage | Indirect, transient
+  visibility decoded buffer 65536 bytes Storage, transient
+  visibility tile masks buffer 256 bytes Storage, transient
+  visibility tile lists buffer 512 bytes Storage, transient
+  visibility tile draws buffer 32 bytes Storage | Indirect, transient
+passes
+  pass 0 "instance culling" Compute, queue Graphics
+    uses instance culling input:StorageRead, culled instances:StorageWrite
+    dispatches 2 (groups 2), indirect dispatches 0
+    push constants 2, bytes 160, sizes 80
+    P1: 1 dispatches
+    P2: 1 dispatches
+    barriers 4
+      instance culling input AnyRead->ShaderRead stages All->Compute
+      culled instances AnyRead->ShaderWrite stages All->Compute
+      culled instances ShaderWrite->ShaderWrite stages Compute->Compute
+      instance culling input ShaderRead->AnyRead stages Compute->All
+  pass 1 "visibility raster" Compute, queue Graphics
+    uses culled instances:IndirectArgument, culled instances:StorageRead, visibility texels:StorageWrite, visibility tail:StorageWrite, visibility raster dispatch:StorageWrite
+    dispatches 2 (groups 64), indirect dispatches 1
+    push constants 3, bytes 240, sizes 80
+    P3: 1 dispatches
+    P4: 2 dispatches
+    barriers 7
+      culled instances ShaderWrite->AnyRead stages Compute->All
+      visibility texels ShaderRead->ShaderWrite stages Vertex | Fragment | Compute->Compute discard
+      visibility tail AnyRead->ShaderWrite stages All->Compute discard aliased
+      visibility raster dispatch ShaderWrite->ShaderWrite stages Compute->Compute discard aliased
+      visibility texels ShaderWrite->ShaderWrite stages Compute->Compute
+      visibility tail ShaderWrite->ShaderWrite stages Compute->Compute
+      visibility raster dispatch ShaderWrite->IndirectArgument stages Compute->All
+  pass 2 "visibility" Graphics, queue Graphics, split 3
+    uses culled instances:IndirectArgument, culled instances:StorageRead, visibility buffer:ColorTarget, visibility tail:IndirectArgument, visibility tail:StorageRead
+    pass into visibility buffer, clear 0.0000,0.0000,0.0000,0.0000, depth 1.0000
+    draws 0 (indexed 0), instances 0, triangles 0, indirect 1 (up to 1)
+    push constants 1, bytes 40, sizes 40
+    P5: 1 draws
+    barriers 3
+      visibility buffer ShaderRead->ColorTarget stages Vertex | Fragment | Compute->All discard
+      visibility buffer depth DepthRead->DepthWrite discard
+      visibility tail ShaderWrite->AnyRead stages Compute->All
+  pass 3 "visibility merge" Compute, queue Graphics
+    uses visibility buffer:Sampled, visibility buffer:DepthRead, visibility texels:StorageWrite
+    dispatches 1 (groups 64), indirect dispatches 0
+    push constants 1, bytes 80, sizes 80
+    P6: 1 dispatches
+    barriers 3
+      visibility buffer ColorTarget->ShaderRead stages All->Compute
+      visibility buffer depth DepthWrite->DepthRead
+      visibility texels ShaderWrite->ShaderWrite stages Compute->Compute
+  pass 4 "visibility classify" Compute, queue Graphics
+    uses visibility buffer:Sampled, visibility texels:StorageRead, culled instances:IndirectArgument, culled instances:StorageRead, visibility decoded:StorageWrite, visibility tile masks:StorageWrite, visibility tile lists:StorageWrite, visibility tile draws:StorageWrite
+    dispatches 3 (groups 66), indirect dispatches 0
+    push constants 3, bytes 240, sizes 80
+    P7: 1 dispatches
+    P8: 1 dispatches
+    P9: 1 dispatches
+    barriers 9
+      visibility texels ShaderWrite->ShaderRead stages Compute->Compute
+      visibility decoded ShaderRead->ShaderWrite stages Vertex | Fragment->Compute discard aliased
+      visibility tile masks ShaderWrite->ShaderWrite stages Compute->Compute discard
+      visibility tile lists ShaderRead->ShaderWrite stages Vertex | Fragment->Compute discard
+      visibility tile draws AnyRead->ShaderWrite stages All->Compute discard
+      visibility tile masks ShaderWrite->ShaderWrite stages Compute->Compute
+      visibility tile draws ShaderWrite->ShaderWrite stages Compute->Compute
+      visibility tile masks ShaderWrite->ShaderWrite stages Compute->Compute
+      visibility tile draws ShaderWrite->ShaderWrite stages Compute->Compute
+  pass 5 "depth copy" Graphics, queue Graphics
+    uses visibility texels:StorageRead, scene color:ColorTarget
+    pass into scene color, clear 0.0000,0.0000,0.0000,0.0000, depth 1.0000
+    draws 1 (indexed 0), instances 1, triangles 1
+    push constants 1, bytes 8, sizes 8
+    P10: 1 draws, 1 triangles
+    barriers 3
+      visibility texels ShaderRead->ShaderRead stages Compute->Vertex | Fragment
+      scene color ShaderRead->ColorTarget stages Vertex | Fragment->All discard
+      scene color depth DepthWrite->DepthWrite discard
+  pass 6 "forward" Graphics, queue Graphics, split 3
+    uses culled instances:IndirectArgument, culled instances:StorageRead, scene color:Sampled, visibility buffer:Sampled, visibility texels:StorageRead, visibility decoded:StorageRead, visibility tile lists:StorageRead, visibility tile draws:IndirectArgument, visibility tile draws:StorageRead, scene color:ColorTarget
+    pass into scene color, keep color, keep depth
+    draws 0 (indexed 0), instances 0, triangles 0, indirect 2 (up to 2)
+    push constants 2, bytes 192, sizes 96
+    P11: 1 draws
+    P12: 1 draws
+    barriers 6
+      scene color ColorTarget->ColorTarget
+      scene color depth DepthWrite->DepthWrite
+      visibility buffer ShaderRead->ShaderRead stages Compute->Vertex | Fragment
+      visibility decoded ShaderWrite->ShaderRead stages Compute->Vertex | Fragment
+      visibility tile lists ShaderWrite->ShaderRead stages Compute->Vertex | Fragment
+      visibility tile draws ShaderWrite->AnyRead stages Compute->All
+  pass 7 "output" Graphics, queue Graphics
+    uses scene color:Sampled, display:ColorTarget
+    pass into display, clear 0.0000,0.0000,0.0000,1.0000, depth 1.0000
+    draws 1 (indexed 0), instances 1, triangles 1
+    push constants 1, bytes 92, sizes 92
+    P13: 1 draws, 1 triangles
+    barriers 3
+      scene color ColorTarget->ShaderRead stages All->Vertex | Fragment
+      display ColorTarget->ColorTarget
+      display depth DepthWrite->DepthWrite
+pipelines
+  P1: compute
+  P2: compute
+  P3: compute
+  P4: compute
+  P5: graphics, cull None, front CounterClockwise, depth test Less+write, blend Opaque, bias 0.0000/0.0000, color write, a2c off, target Rg32Uintx1+depth s1
+  P6: compute
+  P7: compute
+  P8: compute
+  P9: compute
+  P10: graphics, cull None, front CounterClockwise, depth test Always+write, blend Opaque, bias 0.0000/0.0000, color off, a2c off, target Rgba16Floatx1+depth s1
+  P11: graphics, cull None, front CounterClockwise, depth off, blend Opaque, bias 0.0000/0.0000, color write, a2c off, target Rgba8x1+depth
+  P12: graphics, cull None, front CounterClockwise, depth off, blend Opaque, bias 0.0000/0.0000, color write, a2c off, target Rgba8x1+depth
+  P13: graphics, cull None, front CounterClockwise, depth off, blend Opaque, bias 0.0000/0.0000, color write, a2c off, target Rgba8x1+depth
+totals: 8 live passes, 2 draws, 2 triangles, 9 dispatches
+  queries: 16 timestamps, 8 resets (a pass has two timestamps and one reset unless listed)
+violations 1
+  a barrier does not start from the state of its resource

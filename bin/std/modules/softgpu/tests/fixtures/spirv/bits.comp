@@ -1,0 +1,41 @@
+#version 450
+
+layout(local_size_x = 8) in;
+layout(std430, set = 0, binding = 0) readonly buffer In { uint d[]; } inb;
+layout(std430, set = 0, binding = 1) buffer Out { uint r[]; } outb;
+#define IN(k) inb.d[gl_GlobalInvocationID.x * 2u + (k)]
+#define inF(k) uintBitsToFloat(IN(k))
+#define inU(k) IN(k)
+#define inI(k) int(IN(k))
+void put(inout uint o, float v) { outb.r[gl_GlobalInvocationID.x * 23u + o] = floatBitsToUint(v); o++; }
+void put(inout uint o, uint v) { outb.r[gl_GlobalInvocationID.x * 23u + o] = v; o++; }
+void put(inout uint o, int v) { outb.r[gl_GlobalInvocationID.x * 23u + o] = uint(v); o++; }
+void put(inout uint o, bool v) { outb.r[gl_GlobalInvocationID.x * 23u + o] = v ? 1u : 0u; o++; }
+void put(inout uint o, vec2 v) { put(o, v.x); put(o, v.y); }
+void put(inout uint o, vec3 v) { put(o, v.x); put(o, v.y); put(o, v.z); }
+void put(inout uint o, vec4 v) { put(o, v.x); put(o, v.y); put(o, v.z); put(o, v.w); }
+void put(inout uint o, ivec2 v) { put(o, v.x); put(o, v.y); }
+void put(inout uint o, ivec3 v) { put(o, v.x); put(o, v.y); put(o, v.z); }
+void put(inout uint o, ivec4 v) { put(o, v.x); put(o, v.y); put(o, v.z); put(o, v.w); }
+void put(inout uint o, uvec2 v) { put(o, v.x); put(o, v.y); }
+void put(inout uint o, uvec3 v) { put(o, v.x); put(o, v.y); put(o, v.z); }
+void put(inout uint o, uvec4 v) { put(o, v.x); put(o, v.y); put(o, v.z); put(o, v.w); }
+void put(inout uint o, mat2 m) { put(o, m[0]); put(o, m[1]); }
+void put(inout uint o, mat3 m) { put(o, m[0]); put(o, m[1]); put(o, m[2]); }
+void put(inout uint o, mat4 m) { put(o, m[0]); put(o, m[1]); put(o, m[2]); put(o, m[3]); }
+
+void main()
+{
+    uint o = 0u;
+    uint a = inU(0u), b = inU(1u);
+    uint sh = b & 31u;
+    int sa = int(a);
+    put(o, a & b); put(o, a | b); put(o, a ^ b); put(o, ~a); put(o, a << sh); put(o, sa >> int(sh)); put(o, a >> sh);
+    put(o, bitfieldExtract(sa, 3, 7)); put(o, bitfieldExtract(a, 5, 9)); put(o, bitfieldInsert(a, b, 4, 8));
+    put(o, bitfieldReverse(a)); put(o, bitCount(a)); put(o, findLSB(a)); put(o, findMSB(a)); put(o, findMSB(sa));
+    uint carry, borrow, hi, lo;
+    int ihi, ilo;
+    put(o, uaddCarry(a, b, carry)); put(o, carry); put(o, usubBorrow(a, b, borrow)); put(o, borrow);
+    umulExtended(a, b, hi, lo); put(o, hi); put(o, lo);
+    imulExtended(sa, int(b), ihi, ilo); put(o, ihi); put(o, ilo);
+}

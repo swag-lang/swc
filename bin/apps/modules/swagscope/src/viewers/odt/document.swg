@@ -115,6 +115,8 @@ private struct Reader
     heldBytes:    u64
     pageNumber:   u32    = 1
     pageColumn:   u32
+    masterName:   String
+    layout:       Odf.PageGeometry   // The page layout the text is on: columns, gap and text height.
     columnsOpen:  bool       // The projection is inside the column row of `columnPage`.
     columnPage:   u32
     columnIndex:  u32
@@ -371,8 +373,8 @@ private impl Reader
     // Glyph and line factors track the serif and sans faces of the mementos. A frame beside the text lengthens the paragraph.
     mtd const measuring()->bool
     {
-        return .styles.page.columns > 1 and
-               .styles.page.columnHeight() > 0 and
+        return .layout.columns > 1 and
+               .layout.columnHeight() > 0 and
                .paused.isEmpty() and
                .rows.isEmpty() and
                .tables.isEmpty()
@@ -404,7 +406,7 @@ private impl Reader
             return
         }
 
-        let page    = .styles.page
+        let page    = .layout
         let width   = page.columnWidth(Math.min(.pageColumn, page.columns - 1)) - .indent
         let perLine = Math.max(width / (.lineHeight / LineFactor * GlyphFactor), 1)
         let lines   = Math.max(Math.ceil(cast(f64, .textChars) / perLine), 1)
@@ -423,7 +425,7 @@ private impl Reader
     // column is the last of the page, which the saved soft page break closes.
     mtd overflowColumn()
     {
-        let page = .styles.page
+        let page = .layout
         let room = page.columnHeight()
         if not .measuring() or
            not .lists.isEmpty() or
@@ -457,9 +459,32 @@ private impl Reader
         }
 
         .tag = level ? Format.toString("h%", level) : String.from("p")
-        if properties.paragraph.pageBefore == .On and .document.paragraphs
+        let master = properties.masterPage.count and (not .document.paragraphs or properties.masterPage != .masterName)
+        if master
         {
-            if .styles.page.columns <= 1
+            // A paragraph that names a master page starts a page with that master's layout.
+            if .document.paragraphs
+            {
+                .closeColumns()
+                .document.html += "<hr>"
+                .advancePage()
+            }
+
+            let found = .styles.layoutOf(properties.masterPage)
+            if found.found
+            {
+                .layout = found.page
+            }
+            else
+            {
+                .document.simplified = true
+            }
+
+            .masterName = properties.masterPage
+        }
+        else if properties.paragraph.pageBefore == .On and .document.paragraphs
+        {
+            if .layout.columns <= 1
             {
                 .document.html += "<hr>"
             }
@@ -619,7 +644,7 @@ private impl Reader
     mtd openColumn(index: u32)
     {
         let numbers: Globalization.NumberFormatInfo
-        let page  = .styles.page
+        let page  = .layout
         let share = page.columnBox(index) * 100 / page.textWidth()
         .document.html += "<div style=\"box-sizing:border-box;flex:none;width:"
         .document.html += numbers.format(share, 3)
@@ -635,7 +660,12 @@ private impl Reader
     // projection waits for a place between blocks, so that no list, table or box is cut.
     mtd syncColumns()
     {
-        let page = .styles.page
+        let page = .layout
+        if page.columns <= 1 and .columnsOpen and .rows.isEmpty() and .tables.isEmpty()
+        {
+            .closeColumns()
+        }
+
         if page.columns <= 1 or
            not .rows.isEmpty() or
            not .paused.isEmpty() or
@@ -698,7 +728,7 @@ private impl Reader
     // A column break in the last column continues on the next page.
     mtd advanceColumn()
     {
-        let page = .styles.page
+        let page = .layout
         if .overflowed and page.columnHeight() > 0 and .fill < page.columnHeight() * 0.25
         {
             // The estimate had already opened this column, a little early: the break is the same one.
@@ -710,7 +740,7 @@ private impl Reader
         .overflowed = false
         .fill       = 0
         .pageColumn += 1
-        if .pageColumn >= .styles.page.columns
+        if .pageColumn >= .layout.columns
         {
             .advancePage()
         }
@@ -878,7 +908,7 @@ private impl Reader
     // The column of a page whose text area holds the horizontal offset.
     mtd const columnAt(offset: f64)->u32
     {
-        let page = .styles.page
+        let page = .layout
         var edge = 0.0_f64
         for column in page.columns - 1
         {
@@ -920,7 +950,7 @@ private impl Reader
     mtd placeFrame(frame: *const Frame, content: string)
     {
         let numbers: Globalization.NumberFormatInfo
-        let page      = .styles.page
+        let page      = .layout
         let textWidth = page.valid ? page.width - page.left - page.right : 480
         let onPage    = frame.anchor == "page"
         var offset    = frame.placed ? frame.x : 0
@@ -1083,6 +1113,7 @@ private impl Reader
     mtd read(source: string)->Document fail
     {
         .document.html = ""
+        .layout        = .styles.page
         var scan    = Package.Scanner.create(source)
         var token: Package.Token
         var depth   = 0_u64

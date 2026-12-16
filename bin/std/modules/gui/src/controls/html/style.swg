@@ -322,6 +322,24 @@ impl HtmlBoxShadow
 
 // Every property the engine resolves for one element.
 //
+// How the text that follows a tab sits against the stop the tab reaches.
+enum HtmlTabKind
+{
+    Left
+    Right
+    Center
+    Decimal
+}
+
+// One tab stop of a block, measured from the origin of its tab ruler.
+struct HtmlTabStop
+{
+    position: f32
+    kind:     HtmlTabKind
+}
+
+const HtmlTabStopLimit = 8
+
 // The value is flat and copyable: a child starts from its parent's, which is what inheritance
 // means, and the cascade then overwrites what the document says.
 struct HtmlComputedStyle
@@ -344,6 +362,10 @@ struct HtmlComputedStyle
     lineHeight                   = HtmlLength.auto()
     letterSpacing:           f32
     wordSpacing:             f32
+    tabStops:                [HtmlTabStopLimit] HtmlTabStop
+    tabStopCount:            u32
+    tabSize:                 f32
+    tabOrigin:               f32
     rightToLeft:             bool
     textAlign:               HtmlTextAlign
     textTransform:           HtmlTextTransform
@@ -472,6 +494,10 @@ impl HtmlComputedStyle
             .lineHeight              = parent.lineHeight
             .letterSpacing           = parent.letterSpacing
             .wordSpacing             = parent.wordSpacing
+            .tabStops                = parent.tabStops
+            .tabStopCount            = parent.tabStopCount
+            .tabSize                 = parent.tabSize
+            .tabOrigin               = parent.tabOrigin
             .rightToLeft             = parent.rightToLeft
             .textAlign               = parent.textAlign
             .textTransform           = parent.textTransform
@@ -587,6 +613,9 @@ enum HtmlProperty
     LineHeight
     LetterSpacing
     WordSpacing
+    TabStops
+    TabSize
+    TabOrigin
     OverflowWrap
     WordBreak
     LineBreak
@@ -733,6 +762,9 @@ func htmlPropertyFromName(name: string)->HtmlProperty
     case "line-height":                return .LineHeight
     case "letter-spacing":             return .LetterSpacing
     case "word-spacing":               return .WordSpacing
+    case "-swc-tab-stops":             return .TabStops
+    case "tab-size":                   return .TabSize
+    case "-swc-tab-origin":            return .TabOrigin
     case "overflow-wrap", "word-wrap": return .OverflowWrap
     case "word-break":                 return .WordBreak
     case "line-break":                 return .LineBreak
@@ -1669,6 +1701,16 @@ impl HtmlComputedStyle
         case .WordSpacing:
             .wordSpacing = from.wordSpacing
 
+        case .TabStops:
+            .tabStops     = from.tabStops
+            .tabStopCount = from.tabStopCount
+
+        case .TabSize:
+            .tabSize = from.tabSize
+
+        case .TabOrigin:
+            .tabOrigin = from.tabOrigin
+
         case .Direction:
             .rightToLeft = from.rightToLeft
 
@@ -1907,6 +1949,47 @@ impl HtmlComputedStyle
         case .WordSpacing:
             let parsed = .length(value, context)
             .wordSpacing = parsed.matched ? parsed.length.resolve(context.pool, context.length) : 0
+
+        case .TabStops:
+            // A comma-separated ruler: each stop is a length and an optional kind (`left` by default).
+            .tabStopCount = 0
+            for entry in htmlSplitValue(value, ',')
+            {
+                let words = htmlSplitValue(entry.toString())
+                if not words.count or .tabStopCount >= HtmlTabStopLimit
+                {
+                    continue
+                }
+
+                let position = .length(words[0].toString(), context)
+                if not position.matched
+                {
+                    continue
+                }
+
+                var stop: HtmlTabStop
+                stop.position = position.length.resolve(context.pool, context.length)
+                if words.count > 1
+                {
+                    switch words[1].toString()
+                    {
+                    case "right":   stop.kind = .Right
+                    case "center":  stop.kind = .Center
+                    case "decimal": stop.kind = .Decimal
+                    }
+                }
+
+                .tabStops[.tabStopCount] = stop
+                .tabStopCount            += 1
+            }
+
+        case .TabSize:
+            let parsed = .length(value, context)
+            .tabSize = parsed.matched ? Math.max(parsed.length.resolve(context.pool, context.length), 0) : 0
+
+        case .TabOrigin:
+            let parsed = .length(value, context)
+            .tabOrigin = parsed.matched ? parsed.length.resolve(context.pool, context.length) : 0
 
         case .OverflowWrap:
             .overflowWrap = value == "break-word" or value == "anywhere"

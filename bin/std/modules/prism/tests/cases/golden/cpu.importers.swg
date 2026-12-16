@@ -1,0 +1,48 @@
+#global private
+
+using Core, Core.Math
+
+// Importers: each fixture format, rendered on the CPU device through the one renderer, is a golden
+// image. The images prove the decoders end to end: geometry, node transforms and materials.
+#[Swag.TestTag("golden")]
+#test
+{
+    var rig = expect GoldenRig.open()
+    defer rig.close()
+
+    const names: [?] string = ["cube.gltf", "nodes.gltf", "materialmaps.gltf", "transparency-mask.glb", "duo-split.glb"]
+    var seen: Array!{Pixel.Image}
+    for name in names
+    {
+        var scene = expect Prism.Scene.load(testFixturePath(name))
+        var image = expect rig.shoot(ref scene, 64)
+        goldenCheck(ref image, Format.toString("cpu/importers/%", Path.fileNameWithoutExtension(name)))
+        for other in seen
+        {
+            requireDifferent(image, other, 20, "two fixtures render the same image")
+        }
+
+        seen.add(#move image)
+    }
+}
+
+// The meshopt-compressed cube, with its buffers inlined, decodes into the same scene.
+#[Swag.TestTag("golden")]
+#test
+{
+    var rig = expect GoldenRig.open()
+    defer rig.close()
+
+    var json = expect File.readAllText(testFixturePath("meshopt-cube.gltf"))
+    json.replace("../bin/meshopt-cube-compressed.bin", Format.toString("data:application/octet-stream;base64,%", Base64.encode((expect File.readAllBytes(testFixturePath("meshopt-cube-compressed.bin"))).toSlice())))
+    json.replace("../bin/meshopt-cube-fallback.bin", Format.toString("data:application/octet-stream;base64,%", Base64.encode((expect File.readAllBytes(testFixturePath("meshopt-cube-fallback.bin"))).toSlice())))
+    var scene = expect Prism.Scene.decode(json, "")
+    var image = expect rig.shoot(ref scene, 64)
+    goldenCheck(ref image, "cpu/importers/meshopt-cube")
+
+    // Without the extension every view comes from the fallback buffer: the same image.
+    json.replace("KHR_meshopt_compression", "EXT_unknown_compression")
+    var plain      = expect Prism.Scene.decode(json, "")
+    let plainImage = expect rig.shoot(ref plain, 64)
+    Swag.require(countDifferent(image, plainImage) == 0)
+}

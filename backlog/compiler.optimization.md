@@ -1098,3 +1098,16 @@ SIMD work is owned by the compiler, platform, or consuming module according to t
   addresses before widening the retry. Existing wider attempts were placement-sensitive.
 - Done when. A broader case can pass the same correctness, code-size and CPU controls,
   or measurements identify where the local fallback should remain the default.
+
+### compiler.optimization.166 — Let a module control Release floating-point contraction and NaN assumptions
+
+- Evidence: the Release preset fuses `a * b + c` and `c - a * b` into a fused multiply-add,
+  including the two-statement form, and assumes no NaN and no infinity, so `x != x` can fold away.
+  Setting `cfg.backend.math.*` in `module.swg` is overridden by `-bc release`. `softgpu`
+  keeps determinism only through `Swag.mulAdd`, bit-level NaN tests and a guard test
+  (`det.compiler.swg`); one missed product-plus-sum changes a rendered pixel.
+- Next: decide whether a module may pin the floating-point policy it needs, and document the
+  Release defaults in the language reference.
+- Done when: a module can build with unfused arithmetic or the reference states exactly what
+  Release does.
+- Related: std.softgpu.007

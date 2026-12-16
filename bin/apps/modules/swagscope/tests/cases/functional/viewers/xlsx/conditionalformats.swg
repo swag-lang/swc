@@ -227,3 +227,17 @@ using Core, Viewers
         Swag.require(not sheet.conditionalVisual(address, Swag.F64.NaN).fill)
     }
 }
+
+// A cell-is rule between two limits and one past a single limit style the rules-gallery column, as Excel and Calc draw it.
+#test
+{
+    let book  = expect Xlsx.Workbook.load(scopeTestFixturePath("xlsx/rules-gallery.xlsx"))
+    let sheet = ref book.sheets[0]
+    Swag.require(not sheet.simplifiedStyles)
+    let inside = unwrap sheet.conditionalVisual({2, 4}, 15).style
+    Swag.require(inside.fill == 0xFFC6EFCE and inside.bold == 1 and inside.fontColor == 0xFF006100)
+    Swag.require(not sheet.conditionalVisual({4, 4}, 35).style)
+    Swag.require(not sheet.conditionalVisual({1, 4}, 5).style)
+    Swag.require((unwrap sheet.conditionalVisual({6, 4}, 45).style).fill == 0xFFFFC7CE)
+    Swag.require((unwrap sheet.conditionalVisual({3, 4}, 30).style).fill == 0xFFC6EFCE)
+}

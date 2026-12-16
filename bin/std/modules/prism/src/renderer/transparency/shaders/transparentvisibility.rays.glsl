@@ -9,7 +9,7 @@ float traceTransparentVisibility(vec3 origin, vec3 direction, float reach, float
     if (traceGuard.w > 0.0)
         rayFlags |= gl_RayFlagsNoOpaqueEXT;
 
-    rayQueryInitializeEXT(query, traceStructures[traceFrame.structures.x], rayFlags, 3u,
+    rayQueryInitializeEXT(query, accelerationStructureEXT(traceFrame.topAddress), rayFlags, 3u,
                           origin, min(reach, 1e-6), direction, reach);
     float visibility = 1.0;
     uint partialHits = 0u;
@@ -91,7 +91,7 @@ bool traceVisibilityReceivers(vec3 origin, vec3 direction, float farDistance, ou
     TraceHit sampled = front;
     bool sampledLit = false;
     rayQueryEXT query;
-    rayQueryInitializeEXT(query, traceStructures[traceFrame.structures.x], gl_RayFlagsNoneEXT, 3u,
+    rayQueryInitializeEXT(query, accelerationStructureEXT(traceFrame.topAddress), gl_RayFlagsNoneEXT, 3u,
                           origin, 1e-6, direction, front.t);
     while (rayQueryProceedEXT(query))
     {

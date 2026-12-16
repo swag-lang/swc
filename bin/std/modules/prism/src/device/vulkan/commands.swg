@@ -61,7 +61,9 @@ func stateInfo(state: ResourceState, stages: ShaderStages, meshShaders: bool)->V
     case .UniformRead:      result = {shaders, .VK_ACCESS_2_UNIFORM_READ_BIT, .VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL}
     case .IndirectArgument: result = {.VK_PIPELINE_STAGE_2_DRAW_INDIRECT_BIT, .VK_ACCESS_2_INDIRECT_COMMAND_READ_BIT, .VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL}
     case .ShaderRead:       result = {shaders, .VK_ACCESS_2_SHADER_SAMPLED_READ_BIT | .VK_ACCESS_2_SHADER_STORAGE_READ_BIT, .VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL}
-    case .ShaderWrite:      result = {shaders, .VK_ACCESS_2_SHADER_STORAGE_READ_BIT | .VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT, .VK_IMAGE_LAYOUT_GENERAL}
+    // Intel Arc can leave a storage write invisible to a following copy when the barrier uses
+    // SHADER_STORAGE_WRITE. The equivalent SHADER_WRITE scope publishes it in the same submission.
+    case .ShaderWrite:      result = {shaders, .VK_ACCESS_2_SHADER_STORAGE_READ_BIT | .VK_ACCESS_2_SHADER_WRITE_BIT, .VK_IMAGE_LAYOUT_GENERAL}
 
     case .ColorTarget: result = {.VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT,
                                  .VK_ACCESS_2_COLOR_ATTACHMENT_READ_BIT | .VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT,

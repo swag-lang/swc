@@ -34,15 +34,19 @@ Reading and inspecting OpenDocument spreadsheets.
   [Published contribution organizer](https://github.com/getupmarca-wq/contribution-tracking-spreadsheet/blob/6ae6fe4d48c884328764f051c1b23905e793e2f1/planlha%20de%20contribi%C3%A7%C3%A3o.ods).
 - Next: isolate locale-dependent number formats and condition-dependent styles beyond the
   translated subset, and add accounting fill and reserved-width styles. Retain a message-form
-  cell's paragraph spacing at its saved row height. Extend the shared workbook view to free
-  splits, which Scope reads as an unsplit sheet; frozen splits are read. Saved zoom
+  cell's paragraph spacing at its saved row height. Free splits are read (the `Free` sheet of
+  `ods/frozen-panes.ods`: bars at 300 and 200 pixels, one origin per pane) and the shared grid
+  paints four panes, scrolls the one under the pointer and keeps the keys in the active pane.
+  Still missing there: Calc's cursor appears in the active pane only (Scope draws it in every
+  pane that shows the cell), and the filter button, note marker and validation button hit
+  areas use the bottom-right pane's origin. The bars are drawn as 2 px rules; Calc's own bar
+  was not captured because a PDF export has no view. A free split on one axis next to a frozen
+  split on the other axis is still read as unsplit, as are XLSX `state="split"` panes. Saved zoom
   (`ZoomValue` with `ZoomType` 0, and the XLSX `zoomScale` of the normal view) scales column
   widths, row heights, cell fonts and drawing frames by the same factor, which the keyboard, the
   wheel and `scope.xlsx.setZoom` change; the row and column headers, cell padding, shape text,
   chart margins and legend swatches keep their size, and Calc's optimal and page-fit zoom types stay at 100
-  percent. In the frozen-panes fixture, whose saved view scrolls past two frozen columns, the
-  columns scrolled under the frozen band show through it at every zoom: `Col 3` draws over `Col 2`.
-  Confirm the FY2015–2016 deficit cells and the contribution organizer on
+  percent. Confirm the FY2015–2016 deficit cells and the contribution organizer on
   their published files.
 - Done when: supported number formats and viewport settings agree with the producer, raw stored
   values and logical addresses stay reachable, and unhandled styles are named. The contribution
@@ -80,13 +84,11 @@ Reading and inspecting OpenDocument spreadsheets.
   `table:end-cell-address` follows its end cell and offsets as Calc does. The Employee Attrition
   Analysis dashboard keeps both column charts (four and three categories, the Yes gap under
   Unknown) but was only inspected by model, not by pixels, because the published file is not a
-  fixture. Calc reads an empty `number:currency-symbol` as the locale currency (`$4,000` where
-  Scope shows `4,000`), and extends a stacked maximum of 3,350 to 4,000 where Scope stops at
-  3,500. Chart types other than line and bar are still omitted.
+  fixture. Calc extends a stacked maximum of 3,350 to 4,000 where Scope stops at 3,500. Chart types other than line and bar are still omitted.
   [QGIS download statistics](https://github.com/qgis/QGIS/blob/12b5a43ac32e71cb4f34a543da7097d489d87f4d/doc/qgis-download-stats.ods)
   [Employee Attrition Analysis](https://github.com/shark090604/Employee-Attrition-Analysis/blob/4f65584ffd0a5222c1f2e57fb206837597180e58/Employee_Attrition_Analysis.ods).
 - Next: preserve authored subtitles (`chart:subtitle`), marker direction, callouts, plot layout and
-  manually placed legends, resolve an empty currency symbol and Calc's automatic axis maximum,
+  manually placed legends, read `chart:interpolation` splines and data-label number styles, match Calc's automatic axis maximum,
   and read sheet-level `table:shapes` anchors. Check previews for unsupported types.
 - Done when: annotation dates and Calc's own note markers match, style
   and view transforms place supported drawings and charts, and omissions do not alter cell text.

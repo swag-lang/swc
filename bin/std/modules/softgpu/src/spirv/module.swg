@@ -1,0 +1,418 @@
+#global namespace Spirv
+
+using Swag, Core
+
+// A parsed and decoded SPIR-V module, ready to run.
+//
+// Parsing validates the module against what the interpreter runs and decodes it once into a
+// compact program: constants are materialized, structured control flow becomes jumps, every
+// value gets a fixed slot of the invocation memory. Running never decodes again.
+//
+// A module keeps the scratch memory of its runs, so one module runs one entry point at a time.
+public struct Module
+{
+    public entryPoints: Array!{EntryPoint}     // The entry points, in declaration order.
+
+    code:        Array!{u32}
+    moves:       Array!{u32}
+    template:    Array!{u32}
+    sharedWords: u32
+    types:       Array!{TypeInfo}
+    members:     Array!{MemberInfo}
+    resources:   Array!{ResourceVar}
+    functions:   Array!{FunctionInfo}
+    machine:     Machine
+}
+
+public impl Module
+{
+    // Parses and decodes the words of a SPIR-V module.
+    //
+    // Parsing fails with a message that names the unsupported opcode, capability or feature, so a
+    // module never fails while it runs. Only the instructions of GLSL 4.50 shaders compiled for
+    // Vulkan are decoded: 32-bit scalars, vectors, matrices, arrays and structs, the Shader
+    // capability and the GLSL.std.450 extended instructions.
+    func parse(words: [..] const u32)->Module fail
+    {
+        var result: #returntype
+        var decoder = Decoder{words: words, mod: ref result}
+        try decoder.run()
+        return result
+    }
+
+    // Returns the entry point called `name`, or null.
+    mtd const entry(name: string)->maybe *const EntryPoint
+    {
+        for ref candidate in .entryPoints
+        {
+            if candidate.name == name
+            {
+                return candidate
+            }
+        }
+
+        return null
+    }
+}
+
+// Interface values of an invocation are written to and read from the memory of its lane.
+private impl Module
+{
+    // Writes the words of an input interface leaf.
+    mtd setLeaf(lane: *Lane, leaf: *const InterfaceLeaf, source: [*] const u32)
+    {
+        for i in leaf.words
+        {
+            lane.mem[leaf.slot + i] = source[i]
+        }
+    }
+}
+
+impl Machine
+{
+    // Runs the lanes to completion, executing the instructions that need the whole group together.
+    mtd schedule(mod: *const Module, bindings: IBindings)
+    {
+        let code = mod.code.storage()
+        while true
+        {
+            for i in .laneCount
+            {
+                let lane = ref .lanes[i]
+                if lane.done or lane.blocked
+                {
+                    continue
+                }
+                discard .exec(mod, bindings, lane)
+            }
+
+            var best = NoValue
+            for i in .laneCount
+            {
+                let lane = ref .lanes[i]
+                if lane.blocked and lane.pc < best
+                {
+                    best = lane.pc
+                }
+            }
+
+            if best == NoValue
+            {
+                break
+            }
+
+            var length = 1_u32
+            switch cast(Ins, code[best])
+            {
+            case Ins.Deriv:
+                length = 5
+                for i in .laneCount
+                {
+                    let lane = ref .lanes[i]
+                    if lane.blocked and lane.pc == best
+                    {
+                        .derivative(i, code + best)
+                    }
+                }
+            case Ins.Img:
+                length = ImgLen
+                for i in .laneCount
+                {
+                    let lane = ref .lanes[i]
+                    if lane.blocked and lane.pc == best
+                    {
+                        execImage(mod, bindings, me, lane, i, code + best)
+                    }
+                }
+            default:
+                break
+            }
+
+            for i in .laneCount
+            {
+                let lane = ref .lanes[i]
+                if lane.blocked and lane.pc == best
+                {
+                    lane.pc      = best + length
+                    lane.blocked = false
+                }
+            }
+        }
+    }
+
+    // Executes a derivative instruction for one lane of a quad.
+    mtd derivative(index: u32, rec: [*] u32)
+    {
+        let d    = rec[1]
+        let s    = rec[2]
+        let n    = rec[3]
+        let kind = rec[4]
+        let out  = asF32(.lanes[index].mem.storage())
+        if not .quad
+        {
+            for i in n
+            {
+                out[d + i] = 0.0
+            }
+            return
+        }
+
+        for i in n
+        {
+            let v0 = asF32(.lanes[0].mem.storage())[s + i]
+            let v1 = asF32(.lanes[1].mem.storage())[s + i]
+            let v2 = asF32(.lanes[2].mem.storage())[s + i]
+            var fineX = asF32(.lanes[index | 1].mem.storage())[s + i] - asF32(.lanes[index & ~1_u32].mem.storage())[s + i]
+            var fineY = asF32(.lanes[(index & 1) + 2].mem.storage())[s + i] - asF32(.lanes[index & 1].mem.storage())[s + i]
+            let coarseX = v1 - v0
+            let coarseY = v2 - v0
+            switch kind
+            {
+            case 0:  out[d + i] = fineX
+            case 1:  out[d + i] = fineY
+            case 2:  out[d + i] = Swag.abs(fineX) + Swag.abs(fineY)
+            case 3:  out[d + i] = coarseX
+            case 4:  out[d + i] = coarseY
+            default: out[d + i] = Swag.abs(coarseX) + Swag.abs(coarseY)
+            }
+
+            fineX = 0.0
+            fineY = 0.0
+        }
+    }
+}
+
+public impl Module
+{
+    // Returns the number of instructions that every run of this module has executed so far.
+    //
+    // It counts decoded instructions, which are close to the SPIR-V instructions of the shader.
+    // The speed of the interpreter is this number divided by the time spent running.
+    mtd const instructionCount()->u64 => .machine.retired
+
+    // Runs a compute entry point over a grid of workgroups.
+    //
+    // The groups run one after the other, x varying fastest, then y, then z. The invocations of a
+    // group advance together between barriers, in the order of their local index, and share the
+    // workgroup memory, which starts zeroed for every group. Buffers are read and written
+    // through `bindings` in place, and atomics are plain read-modify-write.
+    mtd runCompute(entry: *const EntryPoint, bindings: IBindings, groupCounts: [3] u32)
+    {
+        let size  = entry.localSize
+        let count = size[0] * size[1] * size[2]
+        .machine.begin(me, bindings, count, false)
+        for gz in groupCounts[2]
+        {
+            for gy in groupCounts[1]
+            {
+                for gx in groupCounts[0]
+                {
+                    if .sharedWords > 0
+                    {
+                        Memory.clear(.machine.shared.storage(), cast(u64, .sharedWords) * 4)
+                    }
+                    for li in count
+                    {
+                        let lane = ref .machine.lanes[li]
+                        .machine.start(me, lane, entry.function)
+                        let lx = li % size[0]
+                        let ly = (li / size[0]) % size[1]
+                        let lz = li / (size[0] * size[1])
+                        for ref leaf in entry.leaves where not leaf.output and leaf.builtIn != NoValue
+                        {
+                            var value: [4] u32
+                            switch cast(SpvBuiltIn, leaf.builtIn)
+                            {
+                            case SpvBuiltIn.LocalInvocationId:  value = [lx, ly, lz, 0]
+                            case SpvBuiltIn.WorkgroupId:        value = [gx, gy, gz, 0]
+                            case SpvBuiltIn.GlobalInvocationId: value = [gx * size[0] + lx, gy * size[1] + ly, gz * size[2] + lz, 0]
+                            case SpvBuiltIn.NumWorkgroups:      value = [groupCounts[0], groupCounts[1], groupCounts[2], 0]
+                            case SpvBuiltIn.LocalInvocationIndex: value = [li, 0, 0, 0]
+                            case SpvBuiltIn.WorkgroupSize:      value = [size[0], size[1], size[2], 0]
+                            default:
+                                break
+                            }
+
+                            .setLeaf(lane, leaf, value.buffer)
+                        }
+                    }
+
+                    .machine.schedule(me, bindings)
+                }
+            }
+        }
+    }
+
+    // Runs a vertex entry point for one vertex.
+    //
+    // `inputs` supplies the vertex attributes by location and the index built-ins. The position,
+    // the point size, the clip distances and the outputs by location are written to `outputs`.
+    mtd runVertex(entry: *const EntryPoint, bindings: IBindings, inputs: *const VertexInputs, outputs: *VertexOutputs)
+    {
+        .machine.begin(me, bindings, 1, false)
+        let lane = ref .machine.lanes[0]
+        .machine.start(me, lane, entry.function)
+        for ref leaf in entry.leaves where not leaf.output
+        {
+            if leaf.builtIn == NoValue
+            {
+                if leaf.location >= MaxLocations
+                {
+                    continue
+                }
+                .setLeaf(lane, leaf, inputs.attributes.buffer + leaf.location * 4 + leaf.component)
+                continue
+            }
+
+            var value: [1] u32
+            switch cast(SpvBuiltIn, leaf.builtIn)
+            {
+            case SpvBuiltIn.VertexIndex, SpvBuiltIn.VertexId: value[0] = inputs.vertexIndex
+            case SpvBuiltIn.InstanceIndex, SpvBuiltIn.InstanceId: value[0] = inputs.instanceIndex
+            case SpvBuiltIn.BaseVertex:   value[0] = inputs.baseVertex
+            case SpvBuiltIn.BaseInstance: value[0] = inputs.baseInstance
+            case SpvBuiltIn.DrawIndex:    value[0] = inputs.drawIndex
+            case SpvBuiltIn.ViewIndex:    value[0] = inputs.viewIndex
+            default:
+                break
+            }
+
+            .setLeaf(lane, leaf, value.buffer)
+        }
+
+        .machine.schedule(me, bindings)
+
+        deref outputs = {}
+        outputs.pointSize = 1.0
+        for ref leaf in entry.leaves where leaf.output
+        {
+            if leaf.builtIn == NoValue
+            {
+                if leaf.location >= MaxLocations
+                {
+                    continue
+                }
+                for i in leaf.words
+                {
+                    outputs.varyings[leaf.location * 4 + leaf.component + i] = lane.mem[leaf.slot + i]
+                }
+                continue
+            }
+
+            switch cast(SpvBuiltIn, leaf.builtIn)
+            {
+            case SpvBuiltIn.Position:
+                for i in 4
+                {
+                    outputs.position[i] = cast #bit (f32, lane.mem[leaf.slot + i])
+                }
+            case SpvBuiltIn.PointSize:
+                outputs.pointSize = cast #bit (f32, lane.mem[leaf.slot])
+            case SpvBuiltIn.ClipDistance:
+                for i in Math.min(leaf.words, 8)
+                {
+                    outputs.clipDistance[i] = cast #bit (f32, lane.mem[leaf.slot + i])
+                }
+            case SpvBuiltIn.Layer:
+                outputs.layer = lane.mem[leaf.slot]
+            case SpvBuiltIn.ViewportIndex:
+                outputs.viewportIndex = lane.mem[leaf.slot]
+            default:
+                break
+            }
+        }
+    }
+
+    // Runs a fragment entry point on the four lanes of a quad.
+    //
+    // The lanes advance together at every derivative and implicit level of detail, so each lane
+    // sees the values of its neighbors. A lane that discards stops writing to memory but keeps
+    // feeding those derivatives. The outputs of the lanes are written to `quad.outputs`.
+    mtd runFragmentQuad(entry: *const EntryPoint, bindings: IBindings, quad: *FragmentQuad)
+    {
+        .machine.begin(me, bindings, 4, true)
+        for l in 4
+        {
+            let lane   = ref .machine.lanes[l]
+            let inputs = ref quad.inputs[l]
+            .machine.start(me, lane, entry.function)
+            lane.helper = inputs.helper
+            for ref leaf in entry.leaves where not leaf.output
+            {
+                if leaf.builtIn == NoValue
+                {
+                    if leaf.location >= MaxLocations
+                    {
+                        continue
+                    }
+                    .setLeaf(lane, leaf, inputs.varyings.buffer + leaf.location * 4 + leaf.component)
+                    continue
+                }
+
+                var value: [4] u32
+                switch cast(SpvBuiltIn, leaf.builtIn)
+                {
+                case SpvBuiltIn.FragCoord:
+                    for i in 4
+                    {
+                        value[i] = cast #bit (u32, inputs.fragCoord[i])
+                    }
+                case SpvBuiltIn.PointCoord:
+                    for i in 2
+                    {
+                        value[i] = cast #bit (u32, inputs.pointCoord[i])
+                    }
+                case SpvBuiltIn.FrontFacing:      value[0] = inputs.frontFacing ? 1 : 0
+                case SpvBuiltIn.HelperInvocation: value[0] = inputs.helper ? 1 : 0
+                case SpvBuiltIn.PrimitiveId:      value[0] = inputs.primitiveId
+                case SpvBuiltIn.SampleId:         value[0] = inputs.sampleId
+                case SpvBuiltIn.SampleMask:       value[0] = inputs.sampleMask
+                case SpvBuiltIn.Layer:            value[0] = inputs.layer
+                case SpvBuiltIn.ViewportIndex:    value[0] = inputs.viewportIndex
+                default:
+                    break
+                }
+
+                .setLeaf(lane, leaf, value.buffer)
+            }
+        }
+
+        .machine.schedule(me, bindings)
+
+        for l in 4
+        {
+            let lane    = ref .machine.lanes[l]
+            let outputs = ref quad.outputs[l]
+            deref outputs = {}
+            outputs.depth     = quad.inputs[l].fragCoord[2]
+            outputs.discarded = lane.discarded
+            for ref leaf in entry.leaves where leaf.output
+            {
+                if leaf.builtIn == NoValue
+                {
+                    if leaf.location >= MaxLocations
+                    {
+                        continue
+                    }
+                    for i in leaf.words
+                    {
+                        outputs.colors[leaf.location * 4 + leaf.component + i] = lane.mem[leaf.slot + i]
+                    }
+                    continue
+                }
+
+                switch cast(SpvBuiltIn, leaf.builtIn)
+                {
+                case SpvBuiltIn.FragDepth:
+                    outputs.depth       = cast #bit (f32, lane.mem[leaf.slot])
+                    outputs.writesDepth = true
+                case SpvBuiltIn.SampleMask:
+                    outputs.sampleMask       = lane.mem[leaf.slot]
+                    outputs.writesSampleMask = true
+                default:
+                    break
+                }
+            }
+        }
+    }
+}

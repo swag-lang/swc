@@ -131,7 +131,7 @@ func corridorLinear(image: Pixel.Image, at: {x: s32, y: s32})->f32
     var camera: OrbitCamera
     camera.fit(scene.bounds())
     expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
-    Swag.require(renderer.rayScene.frame.structures[0] != 0)
+    Swag.require(renderer.rayScene.frame.hasTop())
 
     var code = String.from("#version 450\n")
     code += cast(string, RayScene.ShaderSource)

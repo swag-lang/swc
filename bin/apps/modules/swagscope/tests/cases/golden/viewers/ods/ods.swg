@@ -64,3 +64,16 @@ using Core, Gui, Viewers
     var image = host.renderSettled(window)
     assertScopeImageGolden(ref image, "viewer.ods.zoomed.encre")
 }
+
+// Calc's free split of the Free sheet keeps four panes, each on its own saved origin, in Encre.
+#[Swag.TestTag("golden")]
+#test
+{
+    var host: Testing.HeadlessHost
+    let window = framedViewerWindow(ref host, scopeTestFixturePath("ods/frozen-panes.ods"), false, 900, 560)
+    let panel  = assume cast(*Xlsx.Panel, window.currentView)
+    panel.showSheet(2)
+    host.finishAnimations()
+    var image = host.renderSettled(window)
+    assertScopeImageGolden(ref image, "viewer.ods.freesplit.encre")
+}

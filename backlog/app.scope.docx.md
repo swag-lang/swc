@@ -73,12 +73,19 @@ lives in `app.scope.viewers.003`.
   `single` one of any width, `dashed` and `dotted` borders lose to a `single` one, a `nil` cell
   edge gives way to the border its neighbour declares or inherits from the table, and the left
   edge of a vertically merged cell shows no border that neither cell declares. Scope draws
-  `double`, `dashed` and `dotted` borders on the HTML canvas. Widths still differ from Writer in three ways: a
-  percentage `w:tcW` in a table without a grid resolves only where the table's width is known in
-  pixels (otherwise it is disclosed and ignored, where Writer shares the columns equally), the
-  pixel width of a percentage `w:tblW` is unknown until the page's section properties are read, so
-  its grid is not scaled but left to the canvas, and Writer moves some autofit tables left by their
-  left cell margin and raises every cell of a row to its largest top margin, which Scope does not.
+  `double`, `dashed` and `dotted` borders on the HTML canvas. A percentage `w:tblW` of a table in the
+  first section is a share of that section's text width, so its grid is scaled to it, and a table
+  without a grid shares its width equally between the columns of each row whatever its percentage
+  `w:tcW` says (a table without a width takes the text width), as Writer does. Every cell of a row
+  takes the largest top margin that one of its cells declares in `w:tcMar`, so the texts of the row
+  start at the same height (`docx/table-margins.docx`). Tables of later sections and nested tables
+  still leave a percentage to the canvas. Writer moves some autofit tables left by their left
+  cell margin, which Scope does not: in probes the table keeps its left edge on the text margin with
+  default margins, a `w:tblCellMar` or `w:tcMar` left margin, a `w:tblW` of 6000 or 9360 twips or a
+  fixed layout, but moves 7.2 px left with a `w:tcMar` of 300 twips above and 200 below on the first
+  cell only, with a `w:tblW` of 9360 twips whose cells (2000 and 7360 twips) differ from the grid, and
+  with `w:tblW` 9360 together with an explicit `w:tblInd` of 0. The rule that picks them is not
+  known.
   Striped and crossed `w:shd` patterns are painted as a
   half-coverage blend and disclosed; LibreOffice shows horizontal stripes closer to a 35 percent mix. Floating drawings,
   text boxes, shapes, charts and embedded objects still differ from Writer. A probe with a
@@ -106,7 +113,9 @@ lives in `app.scope.viewers.003`.
   [WG3 report](https://github.com/pkrishnakishore/pkrishnakishore.github.io/blob/eb9508432ad3e84b937bf87dd09b6dd090e03cfb/ESIC/WG3_AI_Report%204b%20Report_For%20Open%20Consultation.docx)
   [WG4 report](https://github.com/pkrishnakishore/pkrishnakishore.github.io/blob/eb9508432ad3e84b937bf87dd09b6dd090e03cfb/ESIC/WG4_Methods_Report%204b_for%20open%20consultation.docx)
   [18F team charter](https://github.com/18F/handbook/blob/c220f93896b39e9e4ab0f486a1d5bf346ac06e3e/downloads/TEMPLATE_Team_charter.docx).
-- Next: Compare the team charter's last row with Writer's 75 px. Read fractional twips in the
+- Next: Find what moves the autofit tables of the probes left (`docx/table-margins.docx` M11, the
+  `docx/table-width-gaps.docx` table G13 and an explicit `w:tblInd` with a text-width `w:tblW`) and
+  resolve percentages in later sections. Compare the team charter's last row with Writer's 75 px. Read fractional twips in the
   other measures that Word writes (`w:tcW`). Compare the WG4 cover with Writer. Extend anchored
   drawings to inline shapes, other preset geometries, `wpg` groups, `column` and `character`
   anchors, text anchors, and wrapping around the shape (`wp:wrapSquare`). Identify unsupported
@@ -180,14 +189,21 @@ lives in `app.scope.viewers.003`.
   using a compatible installed fallback. Scope draws missing glyphs for all three words
   while the surrounding Russian text is readable.
   [Rules for spelling Arabisms No. 2](https://github.com/IlmanEl/Tafsir-editor/blob/65d60beedd66bb448c2892ee2f004f7ea52268da/%D0%9F%D1%80%D0%B0%D0%B2%D0%B8%D0%BB%D0%B0_%D0%BF%D1%80%D0%B0%D0%B2%D0%BE%D0%BF%D0%B8%D1%81%D0%B0%D0%BD%D0%B8%D1%8F_%D0%B0%D1%80%D0%B0%D0%B1%D0%B8%D0%B7%D0%BC%D0%BE%D0%B2_%E2%84%962.docx).
-  `Docx.RunFormat` reads only the `w:ascii`, `w:hAnsi` and their theme names of `w:rFonts`, so the
-  `w:cs` face, the `w:csTheme` slot, `w:rtl` and `w:lang w:bidi` never reach the run, and the
-  package theme reader keeps the latin fonts only. Even with the right face the words would stay
-  unreadable: the text stack neither shapes Arabic (`std.truetype.012`) nor reorders runs
-  (`std.gui.html.007`), and no probe has run on a machine whose bundled fonts cover Arabic.
-- Next: resolve the complex-script face and theme slot from `w:rFonts` (and the theme's `a:cs`
-  entries), carry run direction and language into the reading projection, and use a
-  script-capable fallback when needed, once Arabic shaping and run reordering exist.
+  `Docx.RunFormat` reads the `w:cs` face and `w:csTheme` slot of `w:rFonts`, `w:szCs`, `w:bCs`,
+  `w:iCs`, `w:rtl`, `w:cs` and `w:lang w:bidi`, and the package theme reader keeps the `a:cs` slot and
+  the `a:font` entry of each script. The characters of a complex script (Hebrew, Arabic, Syriac and
+  Thaana ranges and their presentation forms) take the complex-script face, size, weight and slant,
+  and the Latin letters around them keep the Latin ones, as in LibreOffice 24.2, which also leaves the
+  Latin letters of a `w:rtl` or `w:cs` run alone (`docx/complex-runs.docx`). A theme slot without a face
+  takes the face the theme names for the script of the run's bidi language. Even with the right face the
+  words would stay unreadable: the text stack neither shapes Arabic (`std.truetype.012`) nor reorders
+  runs (`std.gui.html.007`), the run direction and language do not reach the HTML engine, digits
+  and punctuation take the formatting of the text around them (a flagged run starts in the
+  complex-script one), the header, footer and note readers do not complete a theme slot, and no
+  probe has run on a machine whose bundled fonts cover Arabic.
+- Next: carry run direction and language into the reading projection, use a script-capable fallback
+  when the named face lacks the glyphs, and compare the real guide once Arabic shaping and run
+  reordering exist.
 - Done when: all three Arabic examples are readable right-to-left within the Russian paragraph,
   with diacritics, punctuation and logical text order preserved.
 - Related: std.gui.html.007, std.truetype.012
@@ -198,17 +214,23 @@ lives in `app.scope.viewers.003`.
   `w:tab` runs to align five form values at the same 3,119-twip left stop. Writer places all
   five values 208 px from their labels at 96 DPI.
   [Diploma supervision protocol](https://github.com/TGM-HET/diploma_thesis-word-template/blob/d7eb75e92780dff591268faaae0a86dd086d3fa9/templates/05_Betreuungsprotokoll.docx).
-  Scope gives the text before a tab the width up to the left stop the tab reaches (a stop of the
-  paragraph or its style, measured from the text margin, with `clear` stops removing inherited
-  ones), so a generated probe lines its values up at 208 px and 400 px like LibreOffice 24.2. A
-  tab without a left stop to reach keeps a fixed em space, and the width of the text before a tab
-  is not measured: a label wider than its stop pushes the later columns right, where Writer moves
-  to the next stop. The label also sits about 2 px above the text that follows it, because it is an
-  inline block. LibreOffice puts a tab past the last explicit stop on its default grid (709 twips
-  in the probe, Word uses `w:defaultTabStop`).
-- Next: advance by measured text width so that a wide label reaches the next stop, add the
-  default tab grid after the last stop and the implicit stop of a hanging indent, give center, right,
-  decimal and bar stops and their leaders the same geometry and remove the baseline offset.
+  Scope keeps each tab of a paragraph as a tab character and gives the HTML engine the paragraph's ruler
+  (`-swc-tab-stops`, `-swc-tab-origin` and `tab-size`, measured from the text margin): the engine
+  measures the text before the tab, so a label wider than its stop moves the value to the next stop,
+  and it ends, centers or decimal-aligns the text after the tab on a right, center or decimal stop. A
+  tab past the last explicit stop goes to the default grid (`w:defaultTabStop` of the settings part,
+  else the 709 twips with which LibreOffice 24.2 lays out a document without one), the first tab of a
+  hanging indent stops at the indent, `clear` stops remove inherited ones, and the label and the text
+  after it share a baseline. Generated probes (`docx/tab-stops.docx`, `docx/tab-alignment.docx`) match
+  LibreOffice 24.2 within 2 px at 96 dpi, which includes a 208 px and 400 px column pair, the 1000-twip
+  grid counted from the margin past the last stop and the right, center and decimal stops. Leaders
+  other than the dotted leader of a right stop (the flex row of a table of contents line) are not
+  drawn, bar stops are ignored, a paragraph holds at most eight stops, the margin of a bidirectional
+  paragraph is not mirrored, and tabs of headings, header and footer paragraphs, notes and comments
+  still advance by a fixed em space.
+- Next: draw leaders of every kind between the tab's start and the stop in the engine, give headings,
+  list paragraphs, header and footer paragraphs and notes the same ruler, and compare the protocol
+  with Writer.
 - Done when: the protocol's five values share the saved left alignment on the real document,
   including the lines that advance through two stops, and tabs past the last stop land on the
   default grid. The document text keeps its logical reading and selection order.

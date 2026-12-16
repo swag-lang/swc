@@ -234,7 +234,7 @@ func drawChartMarker(painter: *Painter, marker: ChartMarker, point: Math.Vector2
 
 impl WorksheetChart
 {
-    mtd const paintScatter(painter: *Painter, bounds: Math.Rectangle, labelFont, titleFont: *Font)
+    mtd const paintScatter(painter: *Painter, bounds: Math.Rectangle, labelFont, titleFont: *Font, titleShift: f32)
     {
         var minX        = Swag.F64.Inf
         var maxX        = -Swag.F64.Inf
@@ -279,7 +279,12 @@ impl WorksheetChart
         let yLow        = scatterLabel(ref yScale, yScale.low, ref .yAxis)
         let yHigh       = scatterLabel(ref yScale, yScale.high, ref .yAxis)
         let yLabelWidth = Math.max(Painter.measureStringSnapped(yLow, labelFont), Painter.measureStringSnapped(yHigh, labelFont))
-        let topMargin   = .paintWrappedTitle(painter, bounds, titleFont, ink)
+        var topMargin   = .paintWrappedTitle(painter, bounds, titleFont, ink, titleShift)
+        if .legendOnTop()
+        {
+            topMargin += .paintLegendStrip(painter, bounds, labelFont, true, bounds.y + (.title.isEmpty() ? 4.0_f32 : topMargin - 4))
+        }
+
         let leftMargin  = 10 + (.yAxis.skipLabels or .yAxis.hidden ? 0 : yLabelWidth) +
                           (.yAxis.title.isEmpty() ? 0 : labelFont.height + 5)
         let bottomMargin = 8 + (.xAxis.skipLabels or .xAxis.hidden ? 0 : labelFont.height + 5) +
@@ -362,6 +367,22 @@ impl WorksheetChart
             painter.pushClippingRect(Math.Rectangle.intersect(bounds, clip))
             var previous: Math.Vector2
             var hasPrevious = false
+            var curve: Array!{Math.Vector2}
+            if series.smooth and series.curveVisible
+            {
+                for y, pointIndex in series.values
+                {
+                    var spot = Math.Vector2{Swag.F32.NaN, Swag.F32.NaN}
+                    if pointIndex < series.xValues.count and Math.isFinite(series.xValues[pointIndex]) and Math.isFinite(y)
+                    {
+                        spot = {plot.x + Math.clamp(xScale.ratio(series.xValues[pointIndex]), -4, 5) * plot.width,
+                                plot.bottom() - Math.clamp(yScale.ratio(y), -4, 5) * plot.height}
+                    }
+
+                    curve.add(spot)
+                }
+            }
+
             for y, pointIndex in series.values
             {
                 if pointIndex >= series.xValues.count or
@@ -377,7 +398,16 @@ impl WorksheetChart
                 let point = Math.Vector2{plot.x + fx * plot.width, plot.bottom() - fy * plot.height}
                 if series.curveVisible and hasPrevious
                 {
-                    painter.drawLine(previous.x, previous.y, point.x, point.y, color, series.curveWidth)
+                    if series.smooth
+                    {
+                        let before = pointIndex >= 2 ? chartNeighbour(curve.toSlice(), pointIndex - 2, previous) : previous
+                        let after  = chartNeighbour(curve.toSlice(), pointIndex + 1, point)
+                        drawSmoothSegment(painter, before, previous, point, after, color, series.curveWidth)
+                    }
+                    else
+                    {
+                        painter.drawLine(previous.x, previous.y, point.x, point.y, color, series.curveWidth)
+                    }
                 }
 
                 if fx >= 0 and fx <= 1 and fy >= 0 and fy <= 1

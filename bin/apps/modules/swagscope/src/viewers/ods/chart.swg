@@ -413,7 +413,13 @@ private func readEmbeddedChart(source: string)->Xlsx.WorksheetChart fail
             else if token.isElement("legend")
             {
                 chart.legend         = true
-                chart.legendPosition = token.attribute("legend-position") == "bottom" ? 'b'_u8 : token.attribute("legend-position") == "top" ? 't'_u8 : 'r'_u8
+                switch token.attribute("legend-position")
+                {
+                case "bottom": chart.legendPosition = 'b'
+                case "top":    chart.legendPosition = 't'
+                case "start":  chart.legendPosition = 'l'
+                default:       chart.legendPosition = 'r'
+                }
             }
             else if token.isElement("series")
             {

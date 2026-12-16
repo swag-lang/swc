@@ -1111,6 +1111,23 @@ unmarked paragraph ends at the right edge, `w:jc` right moves the second to the 
 indent of 720 twips is a margin on the right.
 SHA-256 `9019a57afe7757531c3d177ab2819860b4ee8f85133bdabb5c435a038705ef16`.
 
+## docx/fields.docx
+
+`docx/fields.docx` is a repository-authored WordprocessingML package written for Swag Scope tests and
+covered by this repository's licence; its text is original. A deterministic Python 3 `zipfile` script
+emitted it with the members, timestamp, page and default styles of `docx/tab-stops.docx`. The body
+holds thirteen paragraphs: a caption; a `w:fldSimple` `DATE` with a saved result; complex `PAGE`
+and `NUMPAGES` fields (`w:fldChar` begin, `w:instrText`, separate, result, end); an `AUTHOR` field
+with no separator and no result; a bookmarked paragraph and a `REF \h` field that points to it; a
+`w:hyperlink` to the bookmark that holds a tab and a `PAGEREF \h` field; an `INCLUDETEXT` field whose
+instruction names a file path; an `IF` field whose instruction holds a nested `PAGE` field; a
+block `w:sdt` with `w:showingPlcHdr` and a text placeholder; an inline `w:sdt` drop-down list with a
+saved value; an inline `w:sdt` with empty `w:sdtContent`; and a block `w:sdt` of the Table of Contents
+gallery. LibreOffice 24.2 rendered the same input as the reference: it recomputes `DATE`, `PAGE`,
+`NUMPAGES` and `PAGEREF`, shows the saved `REF` and `INCLUDETEXT` results, draws the placeholder as
+ordinary text and leaves the nested `IF` paragraph empty, where Scope keeps every saved result.
+SHA-256 `8b69057c0f99e5950643a88b5faef17401ae08449eccd20406860495f9345b92`.
+
 ## odt/table-columns.odt
 
 `odt/table-columns.odt` is a repository-authored OpenDocument text package written for Swag Scope

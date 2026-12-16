@@ -133,12 +133,20 @@ lives in `app.scope.viewers.003`.
 ### app.scope.docx.006 — Preserve cached DOCX field results and content-control boundaries
 
 - Evidence: header/footer rendering recognizes page-number field instructions. The body reader
-  has no corresponding field model or content-control inspection. [LibreOffice Writer fields](https://help.libreoffice.org/latest/en-US/text/swriter/guide/fields.html)
+  keeps the saved result of simple and complex fields, hides their instructions and the results of
+  nested fields inside an instruction, turns the result of a `REF`, `PAGEREF` or `NOTEREF` field with
+  the `\h` switch into a link to its bookmark, names a complex field that has no saved result and
+  draws content controls that show a placeholder in gray, as Word does. A generated probe
+  differs from LibreOffice 24.2, which recomputes `DATE`, `PAGE`, `NUMPAGES` and `PAGEREF`.
+  [LibreOffice Writer fields](https://help.libreoffice.org/latest/en-US/text/swriter/guide/fields.html)
   identify dynamic placeholders such as dates and page counts.
-- Next: load saved results and boundaries for simple and complex fields and common content
-  controls. Use a Word-authored table of contents, cross-reference and a disconnected linked field.
+- Next: compare a Word-authored table of contents, cross-reference and a disconnected linked field.
+  Expose the content control's title, tag and kind beside its boundaries, keep links that span
+  paragraphs (a table of contents is one field across many), disclose field types that need a
+  value Scope does not compute, and make an unbalanced field leave later text readable.
 - Done when: cached values remain readable, supported internal cross-references target their
-  bookmarks, absent or unsupported values are explicit and field instructions remain inert.
+  bookmarks, absent or unsupported values are explicit and field instructions remain inert, on
+  the Word-authored documents.
 - Related: app.scope.docx.001, app.scope.docx.004
 
 ### app.scope.docx.008 — Finish right-to-left Word tables and paragraphs

@@ -301,6 +301,22 @@ unmirrored after `flipH` and turns it upside down after `flipV`.
 
 - SHA-256: `cab89a1164f60dce1fd2ca37035c84f322b848dc436a831e2e41d3a2ef7fb3d7`
 
+`odp/drawing-paint.odp` is a generated five-page 28 x 15.75 cm presentation for ODP gradient, hatch
+and group paint. A deterministic Python script (standard `zipfile`, uncompressed `mimetype` first,
+entries `content.xml`, `styles.xml` and `META-INF/manifest.xml` with the fixed timestamp
+2020-01-02 03:04) writes it. Page 1 holds a linear gradient, square gradients (plain and turned 30
+degrees with border 10 and centre 30/70) and rectangular gradients (plain and turned 45 degrees with
+centre 60/40). Page 2 has a single-hatch page background over a `F6E58D` backdrop and three hatched
+shapes (single with a backdrop, double and triple without). Page 3 has a double-hatch page without a
+backdrop. Page 4 holds dashed, dotted and dash-dot lines, arrow and square markers, a 40 percent
+opaque fill and a 40 percent opaque stroke. Page 5 holds a plain group and a group written with
+`draw:transform="translate(12cm 2cm)"`. The content is fictional, has no external resources and is
+covered by this repository's licence. LibreOffice 24.2 headless PDF export is the reference: it
+draws square and rectangular gradients with the start color at the edge, hatches page backgrounds
+without their backdrop color, and ignores `draw:transform` on a group.
+
+- SHA-256: `35490a663310280ab14603db6721443ee70dcf378a01fe03ad0b7a914d8e31a9`
+
 ## Arabic font fixtures
 
 `ttf/arabic.ttf` and `ttc/arabic.ttc` were subset using FontTools 4.61.1. The input faces are the

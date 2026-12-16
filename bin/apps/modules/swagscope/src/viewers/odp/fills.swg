@@ -54,6 +54,90 @@ private func scaledColor(color: string, intensity: f32)->String
     return Format.toString("%{X02}%{X02}%{X02}", channels[0], channels[1], channels[2])
 }
 
+// Blends two `RRGGBB` colors, where 0 gives `start` and 1 gives `finish`.
+private func mixedColor(start, finish: string, amount: f32)->String
+{
+    let first  = catch StrConv.toU32(Format.toString("0x%", start)) orelse 0
+    let second = catch StrConv.toU32(Format.toString("0x%", finish)) orelse 0
+    var channels: [3] u32
+    for shift, index in [16_u32, 8, 0]
+    {
+        let low  = cast(f32, (first >> shift) & 255)
+        let high = cast(f32, (second >> shift) & 255)
+        channels[index] = cast(u32, Math.clamp(Math.round(low + (high - low) * amount), 0, 255))
+    }
+
+    return Format.toString("%{X02}%{X02}%{X02}", channels[0], channels[1], channels[2])
+}
+
+// Cuts a polygon to the box, edge by edge, because HtmlView paints a clip polygon beyond its element.
+private func clippedToBox(points: [..] const Math.Vector2, width, height: f32)->Array!{Math.Vector2}
+{
+    var current: Array!{Math.Vector2}
+    for point in points
+    {
+        current.add(point)
+    }
+
+    for edge in 4
+    {
+        if current.isEmpty()
+        {
+            break
+        }
+
+        let useX   = edge < 2
+        let bound  = edge == 0 or edge == 2 ? 0.0_f32 : (edge == 1 ? width : height)
+        let sign   = edge == 0 or edge == 2 ? 1.0_f32 : -1.0_f32
+        var kept: Array!{Math.Vector2}
+        for index in current.count
+        {
+            let before  = current[index == 0 ? current.count - 1 : index - 1]
+            let after   = current[index]
+            let beforeD = ((useX ? before.x : before.y) - bound) * sign
+            let afterD  = ((useX ? after.x : after.y) - bound) * sign
+            if (beforeD >= 0) != (afterD >= 0)
+            {
+                let amount = beforeD / (beforeD - afterD)
+                kept.add(Math.Vector2{before.x + (after.x - before.x) * amount, before.y + (after.y - before.y) * amount})
+            }
+
+            if afterD >= 0
+            {
+                kept.add(after)
+            }
+        }
+
+        current = kept
+    }
+
+    return current
+}
+
+// Formats one polygon of a clipped layer, in percent of the box it fills.
+private func layerHtml(color: string, source: [..] const Math.Vector2, width, height: f32)->String
+{
+    let points = clippedToBox(source, width, height)
+    if points.count < 3
+    {
+        return {}
+    }
+
+    var result: String = Format.toString("<div style=\"position:absolute;left:0;top:0;width:100%%;height:100%%;background-color:#%;clip-path:polygon(", color)
+    for point, index in points
+    {
+        if index
+        {
+            result += ","
+        }
+
+        result += Format.toString("%{f2}%% %{f2}%%", point.x / width * 100, point.y / height * 100)
+    }
+
+    result += ");\"></div>"
+    return result
+}
+
 // One named `draw:gradient`, drawn as a CSS gradient on a shape or page.
 struct Gradient
 {
@@ -128,6 +212,107 @@ impl Gradient
     }
 }
 
+impl Gradient
+{
+    // HtmlView paints only linear gradients, so the square, rectangular, radial and ellipsoid forms
+    // are stacked polygons from the outer start color to the inner end color, laid out as Impress
+    // does: the square keeps its larger side, the rotation widens the extent, and the border keeps
+    // the outer band of start color. `width` and `height` are the painted box in pixels.
+    mtd const layers(width, height: f32)->String
+    {
+        var result: String
+        let kind = .kind.toString()
+        if .start.isEmpty() or
+           .end.isEmpty() or
+           width < 1 or
+           height < 1 or
+           (kind != "square" and kind != "rectangular" and kind != "radial" and kind != "ellipsoid")
+        {
+            return result
+        }
+
+        let outer = scaledColor(.start.toString(), .startIntensity)
+        let inner = scaledColor(.end.toString(), .endIntensity)
+        let radians = .angle * Math.ConstF32.Pi / 180
+        let sine    = Math.sin(radians)
+        let cosine  = Math.cos(radians)
+        var sizeX   = width
+        var sizeY   = height
+        if kind == "square"
+        {
+            sizeX = Math.max(width, height)
+            sizeY = sizeX
+        }
+        else if kind == "radial"
+        {
+            sizeX = Math.sqrt(width * width + height * height)
+            sizeY = sizeX
+        }
+        else if kind == "ellipsoid"
+        {
+            sizeX = width * 1.4142
+            sizeY = height * 1.4142
+        }
+
+        if kind == "square" or kind == "rectangular"
+        {
+            let across = Math.abs(cosine) * sizeX + Math.abs(sine) * sizeY
+            let down   = Math.abs(cosine) * sizeY + Math.abs(sine) * sizeX
+            sizeX = across
+            sizeY = down
+        }
+
+        let keep    = 1 - .border / 100
+        let halfX   = keep * sizeX / 2
+        let halfY   = keep * sizeY / 2
+        let centerX = width * .centerX / 100
+        let centerY = height * .centerY / 100
+
+        // The step count follows the largest channel change, as Impress's automatic steps do.
+        let first  = catch StrConv.toU32(Format.toString("0x%", outer)) orelse 0
+        let second = catch StrConv.toU32(Format.toString("0x%", inner)) orelse 0
+        var change = 0_u32
+        for shift in [16_u32, 8, 0]
+        {
+            let low  = (first >> shift) & 255
+            let high = (second >> shift) & 255
+            change = Math.max(change, low > high ? low - high : high - low)
+        }
+
+        let steps = Math.clamp(change, 1_u32, 32_u32)
+        result += Format.toString("<div style=\"position:absolute;left:0;top:0;width:100%%;height:100%%;background-color:#%\"></div>", outer)
+        let round = kind == "radial" or kind == "ellipsoid"
+        for step in steps
+        {
+            let scale = 1 - cast(f32, step) / cast(f32, steps)
+            let color = mixedColor(inner, outer, scale - 0.5 / cast(f32, steps))
+            var points: Array!{Math.Vector2}
+            let corners = round ? 40 : 4
+            for corner in corners
+            {
+                var x, y: f32
+                if round
+                {
+                    let turn = cast(f32, corner) * 2 * Math.ConstF32.Pi / 40
+                    x = Math.cos(turn) * halfX * scale
+                    y = Math.sin(turn) * halfY * scale
+                }
+                else
+                {
+                    x = (corner == 0 or corner == 3 ? -halfX : halfX) * scale
+                    y = (corner < 2 ? -halfY : halfY) * scale
+                }
+
+                points.add(Math.Vector2{centerX + x * cosine + y * sine, centerY - x * sine + y * cosine})
+            }
+
+            result += layerHtml(color, points.toSlice(), width, height)
+        }
+
+        return result
+    }
+}
+
 // One named `draw:hatch`: parallel lines at an angle, doubled or tripled into a mesh.
 struct Hatch
 {
@@ -147,6 +332,84 @@ impl Hatch
         result.rotation = angleDegrees(token.attribute("rotation") orelse "")
         let distance    = Odf.canvasPoints(token.attribute("distance") orelse "")
         result.distance = distance.valid ? cast(f32, distance.value * 4 / 3) : 0
+        return result
+    }
+
+    // HtmlView has no repeating gradient, so each line of a set of parallels is a thin polygon cut to
+    // the box. `solid` is the color behind the lines, or empty when the hatch is transparent.
+    mtd const layers(solid: string, width, height: f32)->String
+    {
+        var result: String
+        if .color.isEmpty() or .distance < 2 or width < 1 or height < 1
+        {
+            return result
+        }
+
+        var angles: [3] f32
+        var count   = 1
+        angles[0]   = .rotation
+        switch .kind.toString()
+        {
+        case "single": break
+        case "double":
+            angles[1] = .rotation + 90
+            count     = 2
+        case "triple":
+            angles[1] = .rotation + 90
+            angles[2] = .rotation + 45
+            count     = 3
+        default:
+            return result
+        }
+
+        if solid.count
+        {
+            result += Format.toString("<div style=\"position:absolute;left:0;top:0;width:100%%;height:100%%;background-color:#%\"></div>", solid)
+        }
+
+        let diagonal = Math.sqrt(width * width + height * height)
+        for index in count
+        {
+            let radians = angles[index] * Math.ConstF32.Pi / 180
+            let alongX  = Math.cos(radians)
+            let alongY  = -Math.sin(radians)
+            let acrossX = -alongY
+            let acrossY = alongX
+
+            // The lines run along `(alongX, alongY)`, spaced across the box by its projection.
+            var low  = Swag.F32.Max
+            var high = -Swag.F32.Max
+            for corner in 4
+            {
+                let offset = (corner & 1 ? width : 0) * acrossX + (corner & 2 ? height : 0) * acrossY
+                low  = Math.min(low, offset)
+                high = Math.max(high, offset)
+            }
+
+            let first = cast(s64, Math.floor(low / .distance))
+            let last  = cast(s64, Math.ceil(high / .distance))
+            if (last - first) * cast(s64, count) > 600
+            {
+                return {}
+            }
+
+            // Each line is one thin quad cut to the box.
+            for line in first to last
+            {
+                let across = cast(f32, line) * .distance
+                let startX = across * acrossX - alongX * diagonal
+                let startY = across * acrossY - alongY * diagonal
+                let endX   = across * acrossX + alongX * diagonal
+                let endY   = across * acrossY + alongY * diagonal
+                let quad: [4] Math.Vector2 = [
+                    Math.Vector2{startX - acrossX / 2, startY - acrossY / 2},
+                    Math.Vector2{endX - acrossX / 2, endY - acrossY / 2},
+                    Math.Vector2{endX + acrossX / 2, endY + acrossY / 2},
+                    Math.Vector2{startX + acrossX / 2, startY + acrossY / 2}]
+                result += layerHtml(.color.toString(), quad, width, height)
+            }
+        }
+
         return result
     }
 

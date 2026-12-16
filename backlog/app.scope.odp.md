@@ -8,8 +8,9 @@ Reading and inspecting OpenDocument presentations.
   canvas and speaker notes work. Master placeholder samples stay hidden. Presentation-style
   paragraph alignment, gradient and hatch fills and backgrounds, and rotated shapes work.
   LibreOffice 24.2 collapses a frame that omits its geometry instead of inheriting the master's,
-  while Scope still reads its text. The reader simplifies unresolved placeholder geometry,
-  skewed groups and non-uniform authored page sizes.
+  while Scope deliberately reads its text in the reading layout. Impress ignores
+  `draw:transform` on `draw:g` and never writes it, and so does Scope. The reader simplifies
+  unresolved placeholder geometry and non-uniform authored page sizes.
   Slide 2 of Open Decision Framework Community keeps its master banner, footer rule and logo
   and resolves the slide-local decimal field to `2`, as Impress does.
   [Published presentation](https://github.com/open-organization/open-decision-framework/blob/b825bc97a3788dabbb796c23f52e69c2720b04b5/ODF-community.odp).
@@ -18,7 +19,7 @@ Reading and inspecting OpenDocument presentations.
   places the number in the text flow.
   [Conference presentation](https://github.com/mapsforge/mapsforge/blob/071132dfce3b75e19af7efda4caf15be2ed9a02c/docs/presentations/barcamp%20droidcon%202010.odp).
   [LibreOffice's master-page guide](https://help.libreoffice.org/latest/en-US/text/simpress/guide/masterpage.html).
-- Next: compare a deck with inherited placeholders, slide overrides and nested transformed groups;
+- Next: compare a deck with inherited placeholders and slide overrides;
   preserve read order and use the shared ODF drawing path for object placement. Compare and
   resolve alternate number formats, adjusted and relative page fields, and stale page counts.
 - Done when: placeholder geometry and common grouped objects follow their slide and master
@@ -40,14 +41,17 @@ Reading and inspecting OpenDocument presentations.
 - Evidence: slide 2 of Linux Terminal for Beginners now keeps the named JPEG’s centered crop,
   its two option columns and illustrations on the fitted canvas, and readable automatic ink.
   Impress still preserves the centered title, authored paragraph spacing and the thought
-  cloud’s curved outline and tail. Scope simplifies embedded charts, objects and other paint.
+  cloud’s curved outline and tail. Scope simplifies embedded charts, objects and other paint. Square, rectangular, radial and
+  ellipsoid gradients and hatches, including hatch page backgrounds, draw as stepped polygons
+  because HtmlView paints only `linear-gradient(`, with no radial or repeating gradient and no
+  CSS transform.
   [Published lesson](https://github.com/Tornike-Skhulukhia/linux_terminal_for_beginners/blob/0e6467c4611e7d8bce7149da5ee6b3b116a0c281/1/1.odp).
   Open Decision Framework Community’s Overview slide also uses tighter paragraph spacing and
   generic black bullets in Scope, where Impress keeps the section gaps and gray list markers.
   [Published presentation](https://github.com/open-organization/open-decision-framework/blob/b825bc97a3788dabbb796c23f52e69c2720b04b5/ODF-community.odp).
 - Next: preserve paragraph spacing, list marker styling and cloud
-  callout geometry. Add dash, line markers and transparency, square gradients, hatch page backgrounds,
-  smaller repeating bitmap tiles, authored offsets and automatic ink for
+  callout geometry. Add dash, line markers and fill and stroke transparency (shapes using them are
+  still simplified), smaller repeating bitmap tiles, authored offsets and automatic ink for
   other bitmap formats. Cover a style-inherited table, an embedded chart and an authored poster
   on the fitted canvas.
 - Done when: representative fills, callouts, chart/table content and posters preserve

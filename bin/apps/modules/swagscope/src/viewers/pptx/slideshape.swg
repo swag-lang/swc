@@ -157,6 +157,7 @@ struct SlideShape
     textItalicSet:           bool
     fill:                    String
     fillGradient:            String // A CSS background gradient that replaces the solid `fill`.
+    fillLayers:              String // Stacked polygon boxes that paint a fill CSS cannot, below the text.
     hasFill:                 bool
     line:                    String
     lineWidth:               f32
@@ -991,37 +992,7 @@ impl SlideShape
             return result
         }
 
-        // Left and right offsets of the stroke, joined with a miter at each corner.
-        let half = .lineWidth / 2
-        var normals: Array!{Math.Vector2}
-        for index in points.count - 1
-        {
-            let deltaX = points[index + 1].x - points[index].x
-            let deltaY = points[index + 1].y - points[index].y
-            let length = Math.sqrt(deltaX * deltaX + deltaY * deltaY)
-            normals.add(Math.Vector2{-deltaY / length, deltaX / length})
-        }
-
-        var outline: Array!{Math.Vector2}
-        var back:    Array!{Math.Vector2}
-        for index in points.count
-        {
-            var offset = normals[index == points.count - 1 ? index - 1 : index]
-            if index and index < points.count - 1
-            {
-                let before = normals[index - 1]
-                let scale  = half / Math.max(1 + before.x * offset.x + before.y * offset.y, 0.2)
-                offset = Math.Vector2{(before.x + offset.x) * scale, (before.y + offset.y) * scale}
-            }
-            else
-            {
-                offset = Math.Vector2{offset.x * half, offset.y * half}
-            }
-
-            outline.add(Math.Vector2{points[index].x + offset.x, points[index].y + offset.y})
-            back.add(Math.Vector2{points[index].x - offset.x, points[index].y - offset.y})
-        }
-
+        let outline = strokeOutline(points.toSlice(), .lineWidth)
         // Arrowheads are triangles: the head sits on the path's first point and the tail on its last,
         // both pointing outward. HtmlView paints polygons but has no CSS transform to turn a glyph.
         let arrowLength = Math.max(.lineWidth * 3, 6)
@@ -1064,11 +1035,6 @@ impl SlideShape
             include(point, ref low, ref high)
         }
 
-        for point in back
-        {
-            include(point, ref low, ref high)
-        }
-
         for end in 2 where drawn[end]
         {
             for corner in 3
@@ -1095,12 +1061,6 @@ impl SlideShape
 
             result += Format.toString("%{f2}%% %{f2}%%", (outline[index].x - low.x) / boxWidth * 100, (outline[index].y - low.y) / boxHeight * 100)
             comma = true
-        }
-
-        for index in back.count
-        {
-            let at = back.count - 1 - index
-            result += Format.toString(",%{f2}%% %{f2}%%", (back[at].x - low.x) / boxWidth * 100, (back[at].y - low.y) / boxHeight * 100)
         }
 
         result += ");\"></div>"

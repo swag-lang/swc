@@ -109,14 +109,14 @@ using Core, Viewers
     }
 }
 
-// Unsupported group transforms use explicit readable fallback; hidden slides retain their label.
+// A group's own transform is ignored as in Impress; hidden slides retain their label.
 #test
 {
     let path = odpTestPackage("""<draw:page draw:name="Grouped" presentation:visibility="hidden"><draw:g draw:transform="rotate(0.5)"><draw:frame svg:x="0in" svg:y="0in" svg:width="4in" svg:height="2in"><draw:text-box><text:p>Still readable</text:p></draw:text-box></draw:frame></draw:g></draw:page>""")
     defer discard catch File.delete(path)
     let presentation = expect Odp.load(path)
     let page         = ref presentation.slides[0]
-    Swag.require(page.simplified and Utf8.contains(page.title, "hidden"))
+    Swag.require(not page.simplified and Utf8.contains(page.title, "hidden"))
     Swag.require(Utf8.contains(page.canvasHtml(960, 720), "Still readable"))
 }
 

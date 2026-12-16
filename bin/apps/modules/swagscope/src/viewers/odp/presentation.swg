@@ -9,11 +9,11 @@ private struct DrawPoint
     y: f64
 }
 
+// Impress 24.2 ignores a `draw:transform` on `draw:g`, and Draw writes children with absolute
+// coordinates and a transform of their own, so a group only decides whether its children can be placed.
 private struct GroupTransform
 {
     depth:     u64
-    x:         f32
-    y:         f32
     supported: bool
 }
 
@@ -293,8 +293,6 @@ private impl Reader
         }
 
         var area = shape.bounds
-        area.x += group.x
-        area.y += group.y
         area.intersect({0, 0, .width, .height})
         let bounds = .backdropBounds
         if area.isEmpty() or not bounds.contains(area)
@@ -424,10 +422,24 @@ private impl Reader
         result.lineWidth = paint.lineWidth
         if paint.fillEnabled == .On and (paint.fillGradient or paint.fillHatch)
         {
+            let solid = paint.hatchSolid ? paint.fill.toString() : ""
             result.fillGradient = paint.fillGradient ?
                                   .styles.gradientCss(paint.gradientName.toString()) :
-                                  .styles.hatchCss(paint.hatchName.toString(), paint.hatchSolid ? paint.fill.toString() : "", .width)
-            result.unsupported = result.unsupported or result.fillGradient.isEmpty()
+                                  .styles.hatchCss(paint.hatchName.toString(), solid, .width)
+            result.fillLayers = paint.fillGradient ?
+                                .styles.gradientLayers(paint.gradientName.toString(), result.bounds.width, result.bounds.height) :
+                                .styles.hatchLayers(paint.hatchName.toString(), solid, result.bounds.width, result.bounds.height)
+            if paint.fillHatch and not result.fillLayers.isEmpty()
+            {
+                // HtmlView would read the repeating gradient's inner stops as a gradient of its own.
+                result.fillGradient.clear()
+                if not paint.hatchSolid
+                {
+                    result.fill.clear()
+                }
+            }
+
+            result.unsupported = result.unsupported or (result.fillGradient.isEmpty() and result.fillLayers.isEmpty())
         }
 
         result.inset     = {paint.inset[0], paint.inset[1], paint.inset[2], paint.inset[3]}
@@ -928,21 +940,28 @@ private impl Reader
             return
         }
 
-        if paint.fill.count
+        if paint.fill.count and not paint.fillHatch
         {
             page.background = paint.fill
         }
 
-        if paint.fillGradient
+        if paint.fillGradient or paint.fillHatch
         {
-            let css = .styles.gradientCss(paint.gradientName.toString())
-            if css.isEmpty()
+            // Impress draws a page's hatch lines on the plain page, without the hatch's backdrop color.
+            let css    = paint.fillGradient ? .styles.gradientCss(paint.gradientName.toString()) : String{}
+            let layers = paint.fillGradient ?
+                         .styles.gradientLayers(paint.gradientName.toString(), .width, .height) :
+                         .styles.hatchLayers(paint.hatchName.toString(), "", .width, .height)
+            if css.isEmpty() and layers.isEmpty()
             {
                 page.simplified = true
                 return
             }
 
-            page.backgroundHtml = Format.toString("<div style=\"position:absolute;left:0;top:0;width:100vw;height:100vh;background:%;pointer-events:none\"></div>", css)
+            page.backgroundHtml = Format.toString("<div style=\"position:absolute;left:0;top:0;width:100vw;height:100vh;%pointer-events:none\">%</div>",
+                                                  css.isEmpty() ? "" : Format.toString("background:%;", css),
+                                                  layers)
+            .textBytes += page.backgroundHtml.count
             return
         }
 
@@ -1063,13 +1082,6 @@ private impl Reader
                             if layer.visible
                             {
                                 let parent     = groups.isEmpty() ? GroupTransform{} : groups[groups.count - 1]
-                                let transform  = token.attribute("draw:transform") orelse token.attribute("transform") orelse ""
-                                var translated = groupTranslation(transform)
-                                if transform.count == 0
-                                {
-                                    translated.valid = true
-                                }
-
                                 let hasLocalGeometry = token.attribute("svg:viewBox") != null or
                                                        token.attribute("svg:x") != null or
                                                        token.attribute("svg:y") != null or
@@ -1077,15 +1089,8 @@ private impl Reader
                                                        token.attribute("svg:height") != null
                                 var group: GroupTransform
                                 group.depth     = depth
-                                group.supported = translated.valid and
-                                                  not hasLocalGeometry and
-                                                  (groups.isEmpty() or parent.supported)
-                                if group.supported
-                                {
-                                    group.x = (groups.isEmpty() ? 0.0_f32 : parent.x) + translated.x
-                                    group.y = (groups.isEmpty() ? 0.0_f32 : parent.y) + translated.y
-                                }
-                                else
+                                group.supported = not hasLocalGeometry and (groups.isEmpty() or parent.supported)
+                                if not group.supported
                                 {
                                     result.simplified = true
                                 }
@@ -1163,12 +1168,7 @@ private impl Reader
                     let shape = try .shape(source[shapeAt until scan.offset], group, masterPageNumber)
                     if not groups.isEmpty()
                     {
-                        if group.supported and shape.positioned
-                        {
-                            shape.bounds.x += group.x
-                            shape.bounds.y += group.y
-                        }
-                        else
+                        if not group.supported or not shape.positioned
                         {
                             shape.positioned  = false
                             shape.unsupported = true

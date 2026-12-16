@@ -24,8 +24,11 @@ or shaderc: the caller hands it SPIR-V words.
 1. Only IEEE 754 binary32 add, subtract, multiply, divide, sqrt, comparisons and conversions
    computed by the Swag compiler's own code. Never call the C runtime or an OS function for
    `sin`, `cos`, `exp`, `log`, `pow`, `atan`, `tanh`... : use `SoftGpu.Det`.
-2. No fused multiply-add unless the SPIR-V says `OpExtInst Fma` (then `Det.fma`, exact). Verify
-   the compiler does not contract `a * b + c` on either host: a test in `SoftGpu.Det` must pin this.
+2. No fused multiply-add unless the SPIR-V says `OpExtInst Fma` (then `Det.fma`, exact). Verified: the Release
+   preset DOES contract `a * b + c` (also `c - a * b` and `t = a * b; t + c`) and assumes no NaN/Inf; it cannot be
+   overridden from `module.swg`. Write every sum of products as `Swag.mulAdd(a, b, c)` (product rounded first, same
+   bits in every configuration) and classify NaN/Inf on the bits, never with float compares. Pinned by
+   `tests/cases/functional/det.compiler.swg`.
 3. Fixed iteration and accumulation order. No threads that change results: parallelism may only
    split work whose results are independent (tiles, workgroups without cross-group atomics),
    and the merged result must equal the sequential one. Start sequential.

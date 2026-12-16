@@ -172,11 +172,11 @@ impl TracedReflections
         return ScreenSpaceLighting.source(text)
     }
 
-    // Starts building the pipelines of the traces and of their screen-space passes on the shared
-    // task pool of `device`.
+    // Starts building the opaque reflection passes. Glass has a separate pipeline that only a
+    // frame with transmitting surfaces needs.
     internal func preparePipelines(device: *VulkanDevice)
     {
-        let texts: [4] String = [traceSource(), screenSource(cast(string, ResolveSource)), screenSource(cast(string, ComposeSource)), glassSource()]
+        let texts: [3] String = [traceSource(), screenSource(cast(string, ResolveSource)), screenSource(cast(string, ComposeSource))]
         for index in texts.count
         {
             device.prepareComputePipeline({shaders: {glslCompute: texts[index]}})

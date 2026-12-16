@@ -44,9 +44,11 @@ Reading and inspecting OpenDocument spreadsheets.
   split on the other axis is still read as unsplit, as are XLSX `state="split"` panes. Saved zoom
   (`ZoomValue` with `ZoomType` 0, and the XLSX `zoomScale` of the normal view) scales column
   widths, row heights, cell fonts and drawing frames by the same factor, which the keyboard, the
-  wheel and `scope.xlsx.setZoom` change; the row and column headers, cell padding, shape text,
-  chart margins and legend swatches keep their size, and Calc's optimal and page-fit zoom types stay at 100
-  percent. Confirm the FY2015–2016 deficit cells and the contribution organizer on
+  wheel and `scope.xlsx.setZoom` change. The row and column headers, their font, the cell
+  padding, shape text, the cartesian, bar and scatter chart margins, ticks and legend swatches scale
+  with it too; the pie and ribbon chart painters and the chart title rules still use fixed
+  margins, and whether Calc itself scales its headers was not captured (a PDF export has no
+  headers). Calc's optimal and page-fit zoom types stay at 100 percent. Confirm the FY2015–2016 deficit cells and the contribution organizer on
   their published files.
 - Done when: supported number formats and viewport settings agree with the producer, raw stored
   values and logical addresses stay reachable, and unhandled styles are named. The contribution
@@ -84,12 +86,21 @@ Reading and inspecting OpenDocument spreadsheets.
   `table:end-cell-address` follows its end cell and offsets as Calc does. The Employee Attrition
   Analysis dashboard keeps both column charts (four and three categories, the Yes gap under
   Unknown) but was only inspected by model, not by pixels, because the published file is not a
-  fixture. Calc extends a stacked maximum of 3,350 to 4,000 where Scope stops at 3,500. Chart types other than line and bar are still omitted.
+  fixture. Subtitles, hand-placed legends (equal shares of the saved box), `chart:interpolation`
+  cubic splines and the number style of data labels now follow `ods/chart-styles.ods`, and an
+  automatic axis keeps Calc's margin of 5 percent of the data span (a stacked total of 3,350 ends
+  at 4,000, an exact major unit adds one more); that rule is fitted to the combos chart and to
+  the two scatter axes of `SimpleScatterChart.xlsx`, and applies to ODS charts only. Calc moves
+  the plot top down under a subtitle where Scope keeps its fixed top margin, places line points
+  at the category centers (Scope joins the end ticks) and draws its spline with more overshoot
+  than Scope's Bezier curve. Chart types other than line and bar are still omitted.
   [QGIS download statistics](https://github.com/qgis/QGIS/blob/12b5a43ac32e71cb4f34a543da7097d489d87f4d/doc/qgis-download-stats.ods)
   [Employee Attrition Analysis](https://github.com/shark090604/Employee-Attrition-Analysis/blob/4f65584ffd0a5222c1f2e57fb206837597180e58/Employee_Attrition_Analysis.ods).
-- Next: preserve authored subtitles (`chart:subtitle`), marker direction, callouts, plot layout and
-  manually placed legends, read `chart:interpolation` splines and data-label number styles, match Calc's automatic axis maximum,
-  and read sheet-level `table:shapes` anchors. Check previews for unsupported types.
+- Next: preserve marker direction, callouts (their ODF form was not isolated; the QGIS frame
+  has them), the plot layout (`chart:coordinate-region`) and the subtitle position, align line
+  points with Calc's category centers, read scatter charts through the XLSX projection (the
+  automatic-bounds rule already exists for them), and read sheet-level `table:shapes` anchors.
+  Check previews for unsupported types.
 - Done when: annotation dates and Calc's own note markers match, style
   and view transforms place supported drawings and charts, and omissions do not alter cell text.
 - Related: app.scope.odg.001, app.scope.xlsx.008, app.scope.viewers.009

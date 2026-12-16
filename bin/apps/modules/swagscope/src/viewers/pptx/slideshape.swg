@@ -179,6 +179,17 @@ struct SlideShape
     lineShape:               bool
     lineHead:                bool
     lineTail:                bool
+    blipId:                  String // The relationship of the picture, or of a picture fill.
+    svgId:                   String // The SVG alternative that PowerPoint writes beside a bitmap.
+    blipAlpha:               f32 = 1
+    blipCrop:                Math.Vector4 // `srcRect` left, top, right and bottom as signed fractions.
+    blipTile:                bool
+    tileOffset:              Math.Vector2 // In pixels.
+    tileScale:               Math.Vector2 = {1, 1}
+    tileFlip:                String
+    tileAlign:               String
+    fillRect:                Math.Vector4 // `fillRect` insets of a stretched picture as fractions.
+    fillImage:               String // Base64 PNG of a picture fill, painted below the text.
     cropLeft:                u32
     cropTop:                 u32
     cropRight:               u32
@@ -281,6 +292,8 @@ impl SlideShape
         var paragraphStyleLevel   = Swag.U32.Max
         var customGeometry        = false
         var gradientStart         = Swag.U64.Max
+        var inBlipFill            = false
+        var inBlip                = false
         while scan.next(ref token)
         {
             if token.kind == .Start and token.isElement("extLst")
@@ -294,9 +307,24 @@ impl SlideShape
                 continue
             }
 
+            if inExtensionList and inBlip and token.kind == .Start and token.isElement("svgBlip")
+            {
+                result.svgId = String.from(token.attribute("r:embed") orelse "")
+            }
+
             if inExtensionList
             {
                 continue
+            }
+
+            if token.kind == .End and token.isElement("blipFill")
+            {
+                inBlipFill = false
+                inBlip     = false
+            }
+            else if token.kind == .End and token.isElement("blip")
+            {
+                inBlip = false
             }
 
             if token.kind == .Start
@@ -326,6 +354,53 @@ impl SlideShape
                         result.cropRight   = 0
                         result.cropBottom  = 0
                     }
+                }
+
+                if token.isElement("blipFill")
+                {
+                    inBlipFill = not token.empty
+                }
+                else if inBlipFill and token.isElement("blip")
+                {
+                    result.blipId = String.from(token.attribute("r:embed") orelse "")
+                    inBlip        = not token.empty
+                }
+                else if inBlip and token.isElement("alphaModFix")
+                {
+                    let amount = catch StrConv.toS64(token.attribute("amt") orelse "100000") orelse 100_000
+                    result.blipAlpha = cast(f32, Math.clamp(amount, 0_s64, 100_000)) / 100_000
+                }
+                else if inBlipFill and token.isElement("srcRect")
+                {
+                    func fraction(token: *const Package.Token, name: string)->f32
+                    {
+                        let value = catch StrConv.toS64(token.attribute(name) orelse "0") orelse 0
+                        return cast(f32, Math.clamp(value, -500_000_s64, 500_000)) / 100_000
+                    }
+
+                    result.blipCrop = {fraction(ref token, "l"), fraction(ref token, "t"), fraction(ref token, "r"), fraction(ref token, "b")}
+                }
+                else if inBlipFill and token.isElement("fillRect")
+                {
+                    func inset(token: *const Package.Token, name: string)->f32
+                    {
+                        let value = catch StrConv.toS64(token.attribute(name) orelse "0") orelse 0
+                        return cast(f32, Math.clamp(value, -500_000_s64, 500_000)) / 100_000
+                    }
+
+                    result.fillRect = {inset(ref token, "l"), inset(ref token, "t"), inset(ref token, "r"), inset(ref token, "b")}
+                }
+                else if inBlipFill and token.isElement("tile")
+                {
+                    result.blipTile = true
+                    let tx = catch StrConv.toS64(token.attribute("tx") orelse "0") orelse 0
+                    let ty = catch StrConv.toS64(token.attribute("ty") orelse "0") orelse 0
+                    let sx = catch StrConv.toS64(token.attribute("sx") orelse "100000") orelse 100_000
+                    let sy = catch StrConv.toS64(token.attribute("sy") orelse "100000") orelse 100_000
+                    result.tileOffset = {cast(f32, Math.clamp(tx, -100_000_000_s64, 100_000_000)) / 9525, cast(f32, Math.clamp(ty, -100_000_000_s64, 100_000_000)) / 9525}
+                    result.tileScale  = {cast(f32, Math.clamp(sx, 1_s64, 10_000_000)) / 100_000, cast(f32, Math.clamp(sy, 1_s64, 10_000_000)) / 100_000}
+                    result.tileFlip   = String.from(token.attribute("flip") orelse "none")
+                    result.tileAlign  = String.from(token.attribute("algn") orelse "tl")
                 }
 
                 if token.isElement("cxnSp")

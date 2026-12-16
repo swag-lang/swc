@@ -536,7 +536,11 @@ bool traceInstanceTriangles(uint instance, vec3 worldOrigin, vec3 worldDirection
     vec3 direction  = traceTransformDirection(w0, w1, w2, worldDirection);
     bvec3 parallel  = equal(direction, vec3(0.0));
     vec3 inverse    = 1.0 / mix(direction, vec3(1.0), parallel);
+#ifdef PROBE_DIFFUSE_ONLY
+    const uint flags = 0u;
+#else
     uint flags      = traceMaterialFlags(primitive.z);
+#endif
     bool hasAlpha   = (flags & TraceMaterialAlpha) != 0u;
 #ifdef TRACE_GLASS_REFLECTION
     if (traceGlassReceiver && (flags & (TraceMaterialBlended | TraceSpecularTransmission)) == TraceMaterialBlended)
@@ -699,6 +703,9 @@ TraceHit traceScene(vec3 origin, vec3 direction, float tMax, bool anyHit)
 // Reports whether the ray passes through a candidate and retains a probe's thin shadow filter.
 bool traceCandidateRejected(rayQueryEXT query, vec3 origin, vec3 direction, bool anyHit)
 {
+#ifdef PROBE_DIFFUSE_ONLY
+    return false;
+#else
     uint  instance  = uint(rayQueryGetIntersectionInstanceCustomIndexEXT(query, false));
     uvec4 info      = floatBitsToUint(traceInstance(instance * 7u + 6u));
     uvec4 primitive = tracePrimitive(info.x);
@@ -762,6 +769,7 @@ bool traceCandidateRejected(rayQueryEXT query, vec3 origin, vec3 direction, bool
     }
 #endif
     return false;
+#endif
 }
 
 // Reports whether the guard skips the candidate triangle of `query`, traced along `direction`.
@@ -827,21 +835,30 @@ TraceHit traceHardware(vec3 origin, vec3 direction, float tMax, bool anyHit)
 
 TraceHit traceClosest(vec3 origin, vec3 direction, float tMax)
 {
+#if defined(PRISM_RAY_QUERY) && defined(PROBE_TRACES)
+    // The CPU only selects this probe pipeline when the frame provides its top level.
+    return traceHardware(origin, direction, tMax, false);
+#else
 #ifdef PRISM_RAY_QUERY
     if (any(notEqual(traceFrame.topAddress, uvec2(0))))
         return traceHardware(origin, direction, tMax, false);
 #endif
     return traceScene(origin, direction, tMax, false);
+#endif
 }
 
 // Reports whether anything lies between `origin` and `origin + direction * tMax`.
 bool traceAny(vec3 origin, vec3 direction, float tMax)
 {
+#if defined(PRISM_RAY_QUERY) && defined(PROBE_TRACES)
+    return traceHardware(origin, direction, tMax, true).instance != TraceNone;
+#else
 #ifdef PRISM_RAY_QUERY
     if (any(notEqual(traceFrame.topAddress, uvec2(0))))
         return traceHardware(origin, direction, tMax, true).instance != TraceNone;
 #endif
     return traceScene(origin, direction, tMax, true).instance != TraceNone;
+#endif
 }
 
 // ---- Surfaces -----------------------------------------------------------------------------

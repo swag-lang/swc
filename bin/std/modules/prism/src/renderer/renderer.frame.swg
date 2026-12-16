@@ -380,7 +380,7 @@ internal impl Renderer
     // Ends the frame of a view whose passes are submitted.
     mtd finishView(world: *const RenderWorld, tracing: bool, screenSpace: bool)
     {
-        if tracing
+        if tracing and .rayScene.frame.hasTop()
         {
             .rayStructures.submitted()
         }

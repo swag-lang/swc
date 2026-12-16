@@ -76,3 +76,61 @@ using Core, Gui, Viewers
     Swag.require(Utf8.indexOf(html, "<hr>", second) < closing and second < closing)
     Swag.require(not Utf8.contains(document.details(), "simplified"), document.details())
 }
+
+// The start of the next column box at or after `from`.
+func nextBox(html: string, from: u64)->u64 => Utf8.indexOf(html, "flex:none;", from)
+
+// A text section with columns balances its paragraphs over them, which sit side by side, and the
+// text after the section continues below the taller column (`odt/text-sections.odt`).
+#test
+{
+    let document = expect Odt.Document.load(scopeTestFixturePath("odt/text-sections.odt"))
+    let html     = document.html
+    let flex     = Utf8.indexOf(html, "display:flex;")
+    let one      = nextBox(html, flex)
+    let two      = nextBox(html, one + 1)
+    Swag.require(Utf8.indexOf(html, "Before the sections") < flex and flex < one)
+    Swag.require(one < Utf8.indexOf(html, "Two-column line 01"))
+    Swag.require(Utf8.indexOf(html, "Two-column line 03") < two and two < Utf8.indexOf(html, "Two-column line 04"))
+    Swag.require(Utf8.indexOf(html, "Two-column line 06") < Utf8.indexOf(html, "Between the sections"))
+    Swag.require(Utf8.contains(html, "width:50.000%;padding:0 14.173pt 0 0.000pt;"))
+
+    // Seven paragraphs over three columns make three, three and one.
+    let first  = nextBox(html, Utf8.indexOf(html, "Between the sections"))
+    let second = nextBox(html, first + 1)
+    let third  = nextBox(html, second + 1)
+    Swag.require(first < Utf8.indexOf(html, "Three-column line 01"))
+    Swag.require(Utf8.indexOf(html, "Three-column line 03") < second and second < Utf8.indexOf(html, "Three-column line 04"))
+    Swag.require(Utf8.indexOf(html, "Three-column line 06") < third and third < Utf8.indexOf(html, "Three-column line 07"))
+    Swag.require(Utf8.indexOf(html, "Three-column line 07") < Utf8.indexOf(html, "Between again"))
+}
+
+// An authored column break inside a section starts its next column.
+#test
+{
+    let document = expect Odt.Document.load(scopeTestFixturePath("odt/text-sections.odt"))
+    let html     = document.html
+    let first    = nextBox(html, Utf8.indexOf(html, "Between again"))
+    let second   = nextBox(html, first + 1)
+    Swag.require(first < Utf8.indexOf(html, "Broken line 01"))
+    Swag.require(Utf8.indexOf(html, "Broken line 02") < second and second < Utf8.indexOf(html, "Broken line 03"))
+    Swag.require(Utf8.indexOf(html, "Broken line 05") < Utf8.indexOf(html, "After the sections"))
+    Swag.require(not Utf8.contains(document.details(), "simplified"), document.details())
+}
+
+// A paragraph that overflows the first column continues in the second at a line boundary, a table
+// takes the height of its rows, and the paragraphs after it follow in the second column
+// (`odt/column-flow.odt`, which LibreOffice 24.2 lays out the same way).
+#test
+{
+    let document = expect Odt.Document.load(scopeTestFixturePath("odt/column-flow.odt"))
+    let html     = document.html
+    let table    = Utf8.indexOf(html, "<table")
+    let second   = nextBox(html, nextBox(html, Utf8.indexOf(html, "display:flex;")) + 1)
+    let long     = Utf8.indexOf(html, "alpha bravo charlie delta echo foxtrot golf hotel india")
+    let cut      = Utf8.indexOf(html, "text-indent:0;")
+    Swag.require(Utf8.indexOf(html, "Intro paragraph") < table and table < long)
+    Swag.require(long < second and second < Utf8.indexOf(html, "Tail paragraph 1"), html)
+    Swag.require(cut != Swag.U64.Max and second < cut and cut < Utf8.indexOf(html, "Tail paragraph 1"))
+    Swag.require(Utf8.indexOf(html, "Tail paragraph 8") != Swag.U64.Max)
+}

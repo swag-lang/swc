@@ -117,3 +117,10 @@ using Core, Gui, Viewers
 {
     picturedViewer(scopeTestFixturePath("xlsx/rules-gallery.xlsx"), true, "viewer.xlsx.rules.paper")
 }
+
+// Line, column and win-loss sparklines with their marker roles, and a built-in medium table style, in Paper.
+#[Swag.TestTag("golden")]
+#test
+{
+    picturedViewer(scopeTestFixturePath("xlsx/sparklines-tables.xlsx"), true, "viewer.xlsx.sparklines.paper", 1000, 380)
+}

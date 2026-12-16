@@ -375,6 +375,29 @@ is the reference, except that it ignores the authored title size and draws marke
 
 - SHA-256: `9669d06fb6c67b197be1731d908a47e5c0a3b30e42a93bc28943a88b22479291`
 
+`pptx/table-layout.pptx` is a generated five-slide 16:9 deck (12192000 x 6858000 EMU) for DrawingML tables.
+A deterministic Python script (python-pptx 1.0.2 plus `lxml`, blank layout, one raw `p:graphicFrame` per
+table with `a:tbl` written in pixels times 9525, fixed core properties, `ppt/tableStyles.xml` replaced by one
+custom style, zip entries sorted with `[Content_Types].xml` first and the fixed timestamp 2026-01-01, the
+thumbnail and its relationship removed) writes: slide 1, merges (`gridSpan` with `hMerge` continuation cells,
+`rowSpan` with `vMerge` cells, a two by two block, spans of three, four and two columns) in a table without a
+style; slide 2, per-cell `lnL`, `lnR`, `lnT` and `lnB` lines (widths 2 to 10 px, a dashed box, no-line cells and
+adjacent conflicting lines), direct fills, `anchor` top, centre and bottom, `marL`, `marR`, `marT` and `marB`,
+right and centred paragraphs and a row shorter than its text; slide 3, four tables of one custom style with
+whole-table, `firstRow`, `lastRow`, `firstCol`, `lastCol`, `band1H`, `band2H`, `band1V` and `band2V` regions
+and borders under the flag combinations `firstRow` + `bandRow`, + `firstCol`, `lastRow` + `lastCol` + `bandCol`
+and all six; slides 4 and 5, sixteen small tables naming built-in style GUIDs (Medium 1 to 4, Light 1 to 3, Dark
+1 and 2, Themed 1, No Style and Table Grid, plain and Accent 1 and 2) under `firstRow` + `bandRow`, then
+`firstRow` + `firstCol` + `lastRow` + `bandCol`. The content is fictional, has no external resources and is
+covered by this repository's licence. LibreOffice 24.2 headless PDF export is the reference: it honors the
+merge attributes of `a:tc`, draws a table without a style as a thin black grid, centres each line on its cell
+edge, keeps the row at least as tall as authored and grows it for taller text, applies the cell insets (0.1 in
+and 0.05 in by default) and anchor, lets a column region win over a row region and a vertical band over a
+horizontal one (`firstCol` over `firstRow`, `lastCol` over `lastRow`), and draws the built-in families with
+its own palette rules.
+
+- SHA-256: `b0530c10d490c55a720c2971478234a561fc30a05de913e07a11a6404f328ee3`
+
 `odp/text-anchor.odp` is a generated two-page 28 x 15.75 cm presentation for `draw:textarea-vertical-align`.
 A deterministic Python script (standard `zipfile`, uncompressed `mimetype` first, entries
 `content.xml`, `styles.xml` and `META-INF/manifest.xml` with the fixed timestamp 2020-01-02 03:04)

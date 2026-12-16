@@ -40,6 +40,67 @@ struct WorksheetChartSeries
     smooth:         bool
 }
 
+// The families of chart groups a plot area can hold, as the bits of `WorksheetChart.omittedKinds`.
+const ChartKindLine    = 1_u32
+const ChartKindColumn  = 2_u32
+const ChartKindArea    = 4_u32
+const ChartKindScatter = 8_u32
+const ChartKindPie     = 16_u32
+const ChartKindOther   = 32_u32
+
+private func chartGroupKind(token: *const Package.Token)->u32
+{
+    if token.isElement("lineChart") or token.isElement("line3DChart")
+    {
+        return ChartKindLine
+    }
+
+    if token.isElement("barChart") or token.isElement("bar3DChart")
+    {
+        return ChartKindColumn
+    }
+
+    if token.isElement("areaChart") or token.isElement("area3DChart")
+    {
+        return ChartKindArea
+    }
+
+    if token.isElement("scatterChart")
+    {
+        return ChartKindScatter
+    }
+
+    if token.isElement("pieChart") or token.isElement("pie3DChart") or token.isElement("doughnutChart") or token.isElement("ofPieChart")
+    {
+        return ChartKindPie
+    }
+
+    if token.isElement("radarChart") or
+       token.isElement("bubbleChart") or
+       token.isElement("stockChart") or
+       token.isElement("surfaceChart") or
+       token.isElement("surface3DChart")
+    {
+        return ChartKindOther
+    }
+
+    return 0
+}
+
+private func chartKindName(kind: u32)->string
+{
+    switch kind
+    {
+    case ChartKindLine:    return texts().ui_ChartKindLine
+    case ChartKindColumn:  return texts().ui_ChartKindColumn
+    case ChartKindArea:    return texts().ui_ChartKindArea
+    case ChartKindScatter: return texts().ui_ChartKindScatter
+    case ChartKindPie:     return texts().ui_ChartKindPie
+    }
+
+    return texts().ui_ChartKindOther
+}
+
 private enum ChartTitleRole
 {
     None
@@ -166,6 +227,8 @@ struct WorksheetChart
     secondaryAxis:     bool
     secondaryHidden:   bool
     stack:             ChartStack
+    secondaryStack:    ChartStack // Stacking of a column group on the secondary axes, which clusters on its own.
+    omittedKinds:      u32        // The ChartKind bits of the groups with series this chart cannot draw.
     pivot:             bool
     plotFill:          u32
     pie:               PieKind
@@ -914,11 +977,27 @@ impl WorksheetChart
         var groupPlace         = 0_u8
         var groupFormat:         String
         var groupStart         = 0_u64
+        var extraBar           = false
+        var groupKind          = 0_u32
+        var groupSeries        = 0_u32
+        var groupBase          = 0_u64
         var axes:      ChartAxisIds
         while scan.next(ref token)
         {
             if token.kind == .Start
             {
+                let kind = plot ? chartGroupKind(token) : 0
+                if kind and not token.empty
+                {
+                    groupKind   = kind
+                    groupSeries = 0
+                    groupBase   = result.series.count
+                }
+                else if groupKind and token.isElement("ser")
+                {
+                    groupSeries += 1
+                }
+
                 if token.isElement("pivotSource")
                 {
                     result.pivot = true
@@ -952,7 +1031,8 @@ impl WorksheetChart
                 {
                     groupStart  = result.series.count
                     flipPending = not token.empty and not result.series.isEmpty() and result.line and not result.line3D
-                    bar         = not token.empty and (result.series.isEmpty() or flipPending)
+                    extraBar    = not token.empty and not flipPending and result.columns and not result.horizontal and not result.series.isEmpty()
+                    bar         = not token.empty and (result.series.isEmpty() or flipPending or extraBar)
                 }
                 else if token.isElement("areaChart")
                 {
@@ -1020,9 +1100,14 @@ impl WorksheetChart
                 else if bar and token.isElement("barDir")
                 {
                     let direction = token.attribute("val")
-                    if flipPending and direction != "col"
+                    if (flipPending or extraBar) and direction != "col"
                     {
-                        bar = false
+                        bar      = false
+                        extraBar = false
+                    }
+                    else if extraBar
+                    {
+                        // A further column group joins the columns; its stacking and cluster are its own.
                     }
                     else
                     {
@@ -1042,6 +1127,11 @@ impl WorksheetChart
                     }
 
                     flipPending = false
+                }
+                else if extraBar and token.isElement("grouping")
+                {
+                    let grouping = token.attribute("val")
+                    result.secondaryStack = grouping == "stacked" ? ChartStack.Values : grouping == "percentStacked" ? ChartStack.Percent : ChartStack.None
                 }
                 else if (bar or area or (line and result.line3D)) and token.isElement("grouping")
                 {
@@ -1227,9 +1317,26 @@ impl WorksheetChart
             }
             else if token.kind == .End
             {
+                if groupKind and chartGroupKind(token) == groupKind
+                {
+                    // A group that saved series without adding any of them is left out of the drawing.
+                    if groupSeries and result.series.count == groupBase
+                    {
+                        result.omittedKinds |= groupKind
+                    }
+
+                    groupKind = 0
+                }
+
                 if token.isElement("lineChart") or token.isElement("line3DChart") or token.isElement("barChart")
                 {
                     let secondary = axes.finishGroup()
+                    if extraBar and not secondary
+                    {
+                        // On the primary axes the group shares the first group's cluster and stacking.
+                        result.secondaryStack = .None
+                    }
+
                     for index in groupStart until result.series.count
                     {
                         result.series[index].secondary = secondary
@@ -1257,7 +1364,8 @@ impl WorksheetChart
                 }
                 else if token.isElement("barChart")
                 {
-                    bar = false
+                    bar      = false
+                    extraBar = false
                 }
                 else if token.isElement("areaChart")
                 {
@@ -1395,6 +1503,37 @@ impl WorksheetChart
 
     mtd const paint(painter: *Painter, outer: Math.Rectangle, labelFont, titleFont: *Font)
     {
+        .paintBody(painter, outer, labelFont, titleFont)
+        if .omittedKinds and outer.width >= 120 and outer.height >= 90
+        {
+            .paintOmission(painter, outer, labelFont)
+        }
+    }
+
+    // Names the groups this chart saves and cannot draw, in the chart's own corner.
+    private mtd const paintOmission(painter: *Painter, outer: Math.Rectangle, font: *Font)
+    {
+        var names: String
+        const Kinds = [ChartKindLine, ChartKindColumn, ChartKindArea, ChartKindScatter, ChartKindPie, ChartKindOther]
+        for kind in Kinds where (.omittedKinds & kind) != 0
+        {
+            if not names.isEmpty()
+            {
+                names += ", "
+            }
+
+            names += chartKindName(kind)
+        }
+
+        let text = Format.toString(texts().ui_ChartGroupsOmitted, names)
+        let z    = .zoom
+        painter.pushClippingRect(outer)
+        painter.drawString(outer.x + 8 * z, font.opticalLineTop(outer.y + 10 * z), text, font, Color.fromArgb(0xFF8A8A8A))
+        painter.popClippingRect()
+    }
+
+    private mtd const paintBody(painter: *Painter, outer: Math.Rectangle, labelFont, titleFont: *Font)
+    {
         var bounds = outer
         if bounds.width < 120 or bounds.height < 90
         {
@@ -1460,7 +1599,8 @@ impl WorksheetChart
         for ref series in .series
         {
             count = Math.max(count, series.values.count)
-            for value in series.values where Math.isFinite(value) and (series.asLine or .stack == .None)
+            let mode = series.secondary ? .secondaryStack : .stack
+            for value in series.values where Math.isFinite(value) and (series.asLine or mode == .None)
             {
                 if series.secondary
                 {
@@ -1480,11 +1620,18 @@ impl WorksheetChart
             }
         }
 
-        var stack = ChartStackLayout.create(.series.toSlice(), count, .stack)
+        var stack          = ChartStackLayout.create(.series.toSlice(), count, .stack, false)
+        var secondaryStack = ChartStackLayout.create(.series.toSlice(), count, .secondaryStack, true)
         if .stack != .None
         {
             minimum = Math.min(minimum, stack.minimum)
             maximum = Math.max(maximum, stack.maximum)
+        }
+
+        if .secondaryStack != .None
+        {
+            secondaryMinimum = Math.min(secondaryMinimum, secondaryStack.minimum)
+            secondaryMaximum = Math.max(secondaryMaximum, secondaryStack.maximum)
         }
 
         let span = maximum - minimum
@@ -1503,7 +1650,7 @@ impl WorksheetChart
         }
 
         // Series on the secondary value axis share the categories and keep a scale of their own.
-        let secondaryStep = chartTickStep(secondaryMaximum - secondaryMinimum)
+        let secondaryStep = .secondaryStack == .Percent and secondaryMaximum - secondaryMinimum <= 1 ? 0.1 : chartTickStep(secondaryMaximum - secondaryMinimum)
         let secondaryLow  = Math.floor(secondaryMinimum / secondaryStep) * secondaryStep
         let secondaryHigh = Math.max(secondaryLow + secondaryStep, Math.ceil(secondaryMaximum / secondaryStep) * secondaryStep)
         if .horizontal
@@ -1637,15 +1784,15 @@ impl WorksheetChart
             .paintColumnGroups(painter, plot, labelFont, ink, axis, slotWidth, groupHeight, groupingSpace)
         }
 
-        var barCount = 0_u32
+        // The columns of each value axis form a cluster of their own over the same categories.
+        var barCounts: [2] u32
         for ref series in .series where not series.asLine
         {
-            barCount += 1
+            barCounts[series.secondary ? 1 : 0] += 1
         }
 
-        let stacked     = .stack != .None
-        let cluster     = stacked ? 1 : cast(f32, barCount)
-        let barWidth    = slotWidth / (cluster + cast(f32, .gapWidth) / 100)
+        let stackedGroups: [2] bool = [.stack != .None, .secondaryStack != .None]
+        let stacked                 = .stack != .None
         if .area
         {
             for position in 0 until .series.count
@@ -1659,7 +1806,7 @@ impl WorksheetChart
         }
 
         // Column series are painted first so that overlaid line series stay in front of them.
-        var barIndex = 0_u32
+        var barIndexes: [2] u32
         for pass in 0 until 2
         {
             for ref series, seriesIndex in .series where series.asLine == (pass == 1)
@@ -1669,10 +1816,14 @@ impl WorksheetChart
                 let seriesHigh  = series.secondary ? secondaryHigh : high
                 var previous: Math.Vector2
                 var hasPrevious = false
-                let thisBar     = barIndex
+                let group       = series.secondary ? 1 : 0
+                let thisBar     = barIndexes[group]
+                let stacked     = stackedGroups[group]
+                let cluster     = stacked ? 1 : cast(f32, barCounts[group])
+                let barWidth    = slotWidth / (cluster + cast(f32, .gapWidth) / 100)
                 if not series.asLine
                 {
-                    barIndex += 1
+                    barIndexes[group] += 1
                 }
 
                 // A smoothed series needs the points around each segment, so every position is known beforehand.
@@ -1701,9 +1852,9 @@ impl WorksheetChart
                     {
                         let center   = plot.x + slotWidth * (cast(f32, index) + 0.5)
                         let x        = stacked ? center - barWidth * 0.5 : center + barWidth * (cast(f32, thisBar) - cluster * 0.5)
-                        let segment  = stack.segment(index, value)
-                        let top      = plot.y + plot.height * cast(f32, ((high - segment.end) / (high - low)))
-                        let baseline = plot.y + plot.height * cast(f32, ((high - segment.start) / (high - low)))
+                        let segment  = series.secondary ? secondaryStack.segment(index, value) : stack.segment(index, value)
+                        let top      = plot.y + plot.height * cast(f32, ((seriesHigh - segment.end) / (seriesHigh - seriesLow)))
+                        let baseline = plot.y + plot.height * cast(f32, ((seriesHigh - segment.start) / (seriesHigh - seriesLow)))
                         let fill     = index < series.pointColors.count and series.pointColors[index] ?
                                        Color.fromArgb(series.pointColors[index]) : color
                         let bar = Math.Rectangle{x, Math.min(top, baseline), barWidth, Math.abs(top - baseline)}

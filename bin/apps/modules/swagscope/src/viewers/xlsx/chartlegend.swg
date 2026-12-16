@@ -20,6 +20,11 @@ impl WorksheetChart
             return .secondaryFormat.format(generalNumber(value)).text
         }
 
+        if secondary and .secondaryStack == .Percent
+        {
+            return NumberFormat.builtIn(9).format(generalNumber(value)).text
+        }
+
         return .valueLabel(value)
     }
 

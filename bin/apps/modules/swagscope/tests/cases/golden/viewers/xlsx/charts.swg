@@ -27,3 +27,10 @@ using Core, Gui, Viewers
     var image = host.renderSettled(window)
     assertScopeImageGolden(ref image, "viewer.xlsx.chartzoom.paper")
 }
+
+// Columns on a secondary value axis cluster on their own, and the area group the viewer cannot draw is named in its chart, in Encre.
+#[Swag.TestTag("golden")]
+#test
+{
+    picturedViewer(scopeTestFixturePath("xlsx/chart-groups.xlsx"), false, "viewer.xlsx.chartgroups.encre", 1100, 900)
+}

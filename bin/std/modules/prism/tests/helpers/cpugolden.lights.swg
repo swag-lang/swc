@@ -131,3 +131,15 @@ func createLightingRenderer(gpu: Prism.IDevice)->Prism.Renderer fail
 {
     return try Prism.Renderer.create(gpu, {brdfTableSize: 64, brdfTableSamples: 128})
 }
+
+// Renders the first frame of `scene` on a renderer of its own, twice, and requires the same bytes:
+// for the effects that blend with the frame before, which would change a second frame.
+func renderFirstFrame(gpu: Prism.IDevice, scene: *const Prism.Scene, camera: Prism.OrbitCamera, settings: Prism.RenderSettings, size: u32 = LightingSize)->Pixel.Image fail
+{
+    var first  = try createLightingRenderer(gpu)
+    var second = try createLightingRenderer(gpu)
+    let image  = try renderImage(gpu, ref first, scene, camera, settings, size, 1)
+    let again  = try renderImage(gpu, ref second, scene, camera, settings, size, 1)
+    Swag.require(not differ(ref image, ref again), "the first frame is not the same twice")
+    return image
+}

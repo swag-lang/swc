@@ -35,6 +35,7 @@ struct Row
     index:        u32
     height:       f32 = 20
     hidden:       bool
+    autoHeight:   bool        // The producer stored no height; readers fit the row to its text.
     defaultStyle: u32 = Swag.U32.Max
     cells:        Array!{Cell}
 }

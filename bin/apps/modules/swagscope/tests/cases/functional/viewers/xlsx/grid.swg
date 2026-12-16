@@ -572,3 +572,21 @@ using Core, Gui, Gui.Testing, Viewers
         Swag.require(colorAt(ref frame, grid, edge) != paper or colorAt(ref frame, grid, prior) != paper)
     }
 }
+
+// Rows without a stored height fit their wrapped or enlarged text; stored, hidden and merged geometry is kept.
+#test
+{
+    let workbook = expect Xlsx.Workbook.load(scopeTestFixturePath("xlsx/row-fitting.xlsx"))
+    let sheet    = ref workbook.sheets[0]
+    Swag.require(sheet.frozenRows == 2 and sheet.frozenColumns == 1)
+    Swag.require(sheet.columns[3].hidden and sheet.columns[0].width == 84 and sheet.columns[1].width == 140)
+    Swag.require(sheet.merges.count == 3 and sheet.rows[2].hidden)
+
+    var host: HeadlessHost
+    let window = framedViewerWindow(ref host, scopeTestFixturePath("xlsx/row-fitting.xlsx"), false, 900, 600)
+    let panel  = assume cast(*Xlsx.Panel, window.currentView)
+    let grid   = unwrap panel.grid
+    let height = func|grid|(row: u64)->f64 => grid.rowOffsets[row + 1] - grid.rowOffsets[row]
+    Swag.require(height(0) == 40 and height(1) == 20 and height(2) == 0 and height(4) == 80 and height(10) == 12)
+    Swag.require(height(5) == 80 and height(11) == 35 and height(7) == 20)
+}

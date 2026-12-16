@@ -1,5 +1,6 @@
 #include "pch.h"
 #include "Compiler/Sema/Helpers/SemaJIT.h"
+#include "Compiler/Sema/Helpers/SemaPurity.h"
 #include "Backend/ABI/ABITypeNormalize.h"
 #include "Backend/ABI/CallConv.h"
 #include "Backend/JIT/JIT.h"
@@ -1012,7 +1013,8 @@ namespace
         if (calledFn.isFallible())
             return false;
 
-        if (!calledFn.isPure() && !attributes.hasRtFlag(RtAttributeFlagsE::ConstExpr))
+        // Purity is settled over the whole closure of callees by 'SemaPurity::waitCallPurity'.
+        if (calledFn.purityClosure() != SymbolFunction::PurityClosure::Pure && !attributes.hasRtFlag(RtAttributeFlagsE::ConstExpr))
             return false;
         if (calledFn.isForeign() && !attributes.hasRtFlag(RtAttributeFlagsE::ConstExpr))
             return false;
@@ -1493,6 +1495,22 @@ Result SemaJIT::tryRunConstCall(Sema& sema, SymbolFunction& calledFn, AstNodeRef
 
     if (sema.isConstExprRequired() || forceEvaluation)
         SWC_RESULT(sema.waitSemaCompleted(&calledFn, sema.node(callRef).codeRef()));
+
+    // Purity covers every function the callee reaches, and is final only once they are all
+    // analyzed. Wait for them, so the fold does not depend on which body finishes first. A wait
+    // that nothing can satisfy (a recursion through an unfinished body) is released at
+    // quiescence and the call stays.
+    if (!calledFn.attributes().hasRtFlag(RtAttributeFlagsE::ConstExpr) &&
+        !calledFn.attributes().hasMacroOrMixin() && !calledFn.isFallible() && !calledFn.isForeign() &&
+        calledFn.returnTypeRef().isValid() && resolvedArgs.size() == calledFn.parameters().size() &&
+        !hasAnyVariadicParameter(sema, calledFn) && explicitArgumentsCanFold(sema, calledFn, resolvedArgs))
+    {
+        bool pure     = false;
+        bool released = false;
+        SWC_RESULT(SemaPurity::waitCallPurity(sema, calledFn, sema.node(callRef).codeRef(), pure, released));
+        if (released || !pure)
+            return Result::Continue;
+    }
 
     // Eligibility facts, including purity, are final after semantic completion.
     // Recheck after waiting only if the first decision used an incomplete function.

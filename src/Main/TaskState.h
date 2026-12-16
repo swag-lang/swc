@@ -44,6 +44,10 @@ struct TaskState
     TaskStateKind         kind                     = TaskStateKind::None;
     bool                  jitEmissionError         = false;
 
+    // The wait only gates an optional optimization. The scheduler releases it at quiescence
+    // instead of reporting a cycle, so the outcome never depends on which job finishes first.
+    bool optionalWait = false;
+
     // Scope an unresolved `.member` was looked up in, when the identifier wait comes from
     // auto-scope resolution. It survives the pause so a stalled wait can still name the type
     // and list what it does offer, instead of degrading to a bare unknown-symbol report.

@@ -871,6 +871,12 @@ bool SymbolFunction::sameTypeSignatureIgnoringClosure(const SymbolFunction& othe
     return true;
 }
 
+void SymbolFunction::setPurityCallees(std::vector<const SymbolFunction*>&& callees)
+{
+    if (!callees.empty() || borrowEffects_.load(std::memory_order_acquire))
+        ensureBorrowEffects().purityCallees = std::move(callees);
+}
+
 void SymbolFunction::setPure(bool value) noexcept
 {
     if (value)

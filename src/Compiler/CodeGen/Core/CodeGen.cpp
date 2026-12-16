@@ -2292,6 +2292,12 @@ bool CodeGen::containsDeferredActions(AstNodeRef nodeRef)
         }
 
         currentNode.collectChildrenFromAst(stack, ast());
+
+        // A substituted node (a struct literal rewritten into its initializer) can drop the
+        // original children from the replacement, yet code generation still emits their
+        // handlers through the surface node: scan both.
+        if (rawRef != currentRef && rawRef != nodeRef)
+            ast().node(rawRef).collectChildrenFromAst(stack, ast());
     }
 
     return false;

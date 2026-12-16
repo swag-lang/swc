@@ -1416,6 +1416,7 @@ Result Sema::parkOnSymbol(TaskStateKind kind, const Symbol* blockingSymbol, AstN
 
     const AstNodeRef waitNodeRef = fallbackWaitNodeRef(*this, nodeRef);
     TaskState&       wait        = ctx().state();
+    wait.optionalWait            = false;
     wait.kind                    = kind;
     wait.nodeRef                 = waitNodeRef;
     wait.codeRef                 = fallbackWaitCodeRef(*this, waitNodeRef, codeRef);
@@ -1506,6 +1507,29 @@ Result Sema::waitSemaCompleted(const Symbol* symbol, const SourceCodeRef& codeRe
         return Result::Continue;
 
     return waitSemaCompletedNoLazy(symbol, codeRef);
+}
+
+Result Sema::waitSemaCompletedOptional(const Symbol* symbol, const SourceCodeRef& codeRef, bool& outReleased)
+{
+    outReleased = false;
+    if (!symbol || symbol->isSemaCompleted())
+    {
+        optionalWaitReleased_ = false;
+        return Result::Continue;
+    }
+
+    // A failed or released dependency only means the optimization is not taken.
+    if (symbol->isIgnored() || optionalWaitReleased_)
+    {
+        optionalWaitReleased_ = false;
+        outReleased           = true;
+        return Result::Continue;
+    }
+
+    const Result result = waitSemaCompletedNoLazy(symbol, codeRef);
+    if (result == Result::Pause)
+        ctx().state().optionalWait = true;
+    return result;
 }
 
 Result Sema::waitCodeGenCompleted(const Symbol* symbol, const SourceCodeRef& codeRef)
@@ -2077,6 +2101,25 @@ namespace
         return doneSomething;
     }
 
+    // Releases the optional waits left at quiescence. Each one gives up its optimization, so a
+    // wait that no completion can satisfy (a recursion) never reaches cycle detection.
+    bool releaseOptionalWaits(std::span<Job* const> waiting)
+    {
+        bool released = false;
+        for (Job* job : waiting)
+        {
+            if (!job->ctx().state().optionalWait)
+                continue;
+            if (Sema* sema = CompilerInstance::tryGetJobSema(job))
+            {
+                sema->releaseOptionalWait();
+                released = true;
+            }
+        }
+
+        return released;
+    }
+
     bool hasPausedLazyBodyWait(std::span<Job* const> waiting)
     {
         for (const Job* job : waiting)
@@ -2260,6 +2303,16 @@ void Sema::waitDoneImpl(TaskContext& ctx, JobClientId clientId, std::vector<Job*
             SWC_DEV_LOOP_RESET(loopGuard);
 #if SWC_DEV_MODE
             jobMgr.noteBarrierCause(JobManager::BarrierCause::TypeInfoGeneration);
+#endif
+            jobMgr.wakeAll(clientId);
+            continue;
+        }
+
+        if (releaseOptionalWaits(waiting))
+        {
+            SWC_DEV_LOOP_RESET(loopGuard);
+#if SWC_DEV_MODE
+            jobMgr.noteBarrierCause(JobManager::BarrierCause::Changed);
 #endif
             jobMgr.wakeAll(clientId);
             continue;

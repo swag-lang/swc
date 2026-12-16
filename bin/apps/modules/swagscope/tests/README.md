@@ -1010,3 +1010,27 @@ padding and a solid `#DEEAF6` (`#FFF2CC` for the page box) fill. LibreOffice 24.
 input as the reference: the sentence flows beside both floated frames, the centered box stands
 alone between paragraphs, and the page-anchored box appears on page 2, 9 cm from the page edge.
 SHA-256 `c46178a3a0eaf52d3eb92e7cf0462ceb2e8e7869cd3181130d542d6ffebafe1b`.
+
+## odt/columns.odt
+
+`odt/columns.odt` is a repository-authored OpenDocument text package written for Swag Scope tests and
+covered by this repository's licence; its text is original. A deterministic Python 3 `zipfile`
+script emitted it: members `mimetype` (stored, first), `META-INF/manifest.xml`, `styles.xml` and
+`content.xml` (Deflate), each with the fixed timestamp 2020-01-01 00:00:00 and mode 0644.
+`styles.xml` declares one landscape page layout, 24 x 12 cm with 1 cm margins, a 12 pt Liberation
+Serif default font and three text columns that carry `style:rel-width` of `32768*`, `16384*` and
+`16383*` with 0, 0.5 and 0.25 cm indents (no `fo:column-gap`, which would make Writer ignore the
+shares). `content.xml` holds, in order: a paragraph that stores a `text:anchor-type="page"` frame
+(`text:anchor-page-number="2"`, `svg:x="12.5cm"`, 4 cm wide, wrap `none`) with the text "Opening line";
+a paragraph "Heading one" that anchors a 4 cm run-through text box at `svg:x="0.5cm"` and
+`svg:y="0.25cm"` from the paragraph; three "First column" lines; a paragraph "Heading two" with
+`fo:break-before="column"` and three "Second column" lines; a "Heading three" paragraph with the same
+break, two "Third column" lines, "Last line of page one" and "Flow 01" to "Flow 16"; then a
+`text:soft-page-break` that opens the paragraph "Flow 17", followed by "Flow 18" to "Flow 44", each
+a one-line paragraph with no spacing. LibreOffice 24.2 rendered the same input as the reference:
+the three columns measure 11, 5.5 and 5.5 cm of the 22 cm text area, the three headings stand at
+the top of page 1, the third column holds 20 lines up to "Flow 16", page 2 starts with "Flow 17" and
+holds 20 lines in its first column, the text then overflows without any saved break into the
+second column that starts with "Flow 37", and the page-anchored frame sits at the top of that
+column.
+SHA-256 `0b9b3e66d5a1cfcf3ed2f5f97f5960f8635c0a1bc5e049ff5aee516fd1d491a6`.

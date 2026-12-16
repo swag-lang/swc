@@ -176,15 +176,18 @@ The engine lives beside its widget inside `gui`; the view owns document selectio
   radii, masked content and blurred text while geometry and selection remain stable.
 - Related: std.gui.html.029
 
-### std.gui.html.012 — Finish patterned and double CSS border geometry
+### std.gui.html.012 — Finish patterned and mixed-width CSS border geometry
 
-- Evidence: `paint.swg` paints dashed and dotted sides and uniform rounded outlines. Double
-  currently falls through the ordinary fill path. Mixed-width rounded sides and their pattern
-  joins do not share the uniform-outline behavior.
-- Next: draw two strokes for `double` and compare square and rounded cases against a reference,
-  including different side widths, colors and mixed border styles.
-- Done when: double sides retain both lines where thickness permits them, patterned sides join
-  consistently around corners, and fixtures protect the existing dashed and dotted cases.
+- Evidence: `paint.swg` paints dashed, dotted and double sides, with two thin strokes for `double`
+  from three pixels of width, and uniform rounded outlines in all three styles. A side that is
+  not drawn no longer forces mitred sides. Dashed and dotted sides stay rectangles that overlap at
+  corners instead of joining on the diagonal. Mixed-width rounded sides and the joins of patterned
+  sides around rounded corners do not share the uniform-outline behavior. A `double` border thinner
+  than three pixels stays solid.
+- Next: join patterned and double sides consistently at corners and compare mixed-width, mixed-colour
+  and rounded cases against a browser reference.
+- Done when: patterned sides join consistently around corners, mixed-width rounded sides keep the
+  uniform-outline behavior, and fixtures protect the dashed, dotted and double cases.
 
 ### std.gui.html.013 — Apply CSS transforms to boxes and hit targets
 

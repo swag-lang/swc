@@ -66,10 +66,8 @@ lives in `app.scope.viewers.003`.
   border on the table's outer edge replaces the table border there, a `double` border beats a
   `single` one of any width, `dashed` and `dotted` borders lose to a `single` one, a `nil` cell
   edge gives way to the border its neighbour declares or inherits from the table, and the left
-  edge of a vertically merged cell shows no border that neither cell declares. Scope draws a
-  `double` border as one solid line and discloses it, and `dashed` and `dotted` borders as solid
-  lines in a cell with a missing side, because the HTML canvas does not draw a double line and
-  treats a missing side as a different colour. Widths still differ from Writer in four ways: a
+  edge of a vertically merged cell shows no border that neither cell declares. Scope draws
+  `double`, `dashed` and `dotted` borders on the HTML canvas. Widths still differ from Writer in four ways: a
   percentage `w:tcW` resolves only in a table whose width is known in pixels (otherwise it is
   disclosed and ignored), a fixed layout takes its widths from the cells rather than the grid,
   an auto-width table of auto cells takes the saved grid where Word fits its content, and the
@@ -95,8 +93,7 @@ lives in `app.scope.viewers.003`.
   [WG4 report](https://github.com/pkrishnakishore/pkrishnakishore.github.io/blob/eb9508432ad3e84b937bf87dd09b6dd090e03cfb/ESIC/WG4_Methods_Report%204b_for%20open%20consultation.docx)
   [18F team charter](https://github.com/18F/handbook/blob/c220f93896b39e9e4ab0f486a1d5bf346ac06e3e/downloads/TEMPLATE_Team_charter.docx).
 - Next: Read `w:tblCellMar` and `w:tcMar` for the cell padding and size cells with them. Resolve
-  percentage cell widths against a percentage table. Draw `double`, `dashed` and `dotted` borders
-  on the HTML canvas and drop their disclosure. Compare the team charter's last row with Writer's
+  percentage cell widths against a percentage table. Compare the team charter's last row with Writer's
   75 px. Read fractional twips in the other measures that Word writes (`w:tcW`, `w:gridCol`).
   Start anchored drawing coverage with a
   behind-text `wp:anchor` rectangle carrying `wps:txbx/w:txbxContent`. Honor its position, extent,

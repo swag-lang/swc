@@ -731,9 +731,6 @@ impl TablePaintReader
                 span = unit * 6
             }
 
-            // The reading canvas draws a double border as one solid line, and a dashed or dotted one as a solid line
-            // where a side of the cell is missing, so these styles keep their precedence and are disclosed.
-            .paint.limited = .paint.limited or kind != "single"
             .paint.edges[index]      = color == "auto" ? Format.toString("%{f4}px %", unit, line) : Format.toString("%{f4}px % #%", unit, line, color)
             .paint.edgeWidths[index] = span
             .paint.edgeRanks[index]  = kind == "double" ? 2 : (kind == "single" ? 1 : 0)

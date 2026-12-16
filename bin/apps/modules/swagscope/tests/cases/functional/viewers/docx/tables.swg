@@ -380,13 +380,13 @@ private func requireFill(html, label, fill: string)
 
 // The outer edge of a table shows the border of the cell that touches it, else the table's; a double border beats
 // a single one of any width, which beats a dashed or a dotted one; an edge declared absent shows the table's
-// inside border that the cell before it inherits; and these styles are disclosed.
+// inside border that the cell before it inherits; and every one of these styles is drawn.
 #test
 {
     let document = expect Docx.Document.load(scopeTestFixturePath("docx/table-border-precedence.docx"))
     let html     = document.html.toString()
     Swag.require(document.tables == 9)
-    Swag.require(document.stylesSimplified, html)
+    Swag.require(not document.stylesSimplified, html)
 
     // E1: the cell's thin blue top and left replace the table's thick red edges; the bottom and right stay the table's.
     let e1a = cellTag(html, "E1A")

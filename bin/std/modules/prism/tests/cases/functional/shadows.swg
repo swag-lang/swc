@@ -218,6 +218,31 @@ func originTexel(grid: *const LightGrid, index: u32)->Vector2
     Swag.require(Math.abs(diagonal.x) < 1 and Math.abs(diagonal.y) < 1)
 }
 
+// The shade is five centimeters in front of a bare bulb with no explicit range.
+// Increasing exposure must not clip the shade out of the shadow map.
+#test
+{
+    for kind in [LightKind.Point, LightKind.Spot]
+    {
+        var world: RenderWorld
+        discard world.addLight(Light{kind: kind, intensity: 36}, Matrix4x4.createTranslation({0, 1, 0}))
+        for exposure in [1_f32, 4_f32]
+        {
+            var view = gridView()
+            view.exposure = exposure
+            var grid: LightGrid
+            grid.build(ref world, view)
+            var maps: ShadowMaps
+            maps.atlasSize = 4096
+            maps.plan(ref grid, ShadowSettings{}, Bounds{min: {-4, -1, -4}, max: {4, 4, 4}})
+            Swag.require(maps.viewCount == (kind == .Point ? 6 : 1))
+            let face = kind == .Point ? 5 : 0
+            let clip = maps.views[face].viewProjection.transformPoint({0, 1, -0.05})
+            Swag.require(Math.abs(clip.z) < 1, "the lamp shade must remain in the shadow frustum")
+        }
+    }
+}
+
 // A frame with a sun draws one depth pass per cascade into a tile of the shadow atlas, before the
 // scene: both faces of the opaque casters culled against the cascade, without color, through the
 // forward pipelines of the shadow pass. A blended surface draws no depth: it tints the light in its

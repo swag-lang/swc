@@ -15,6 +15,7 @@ enum class CommandKind
     Invalid = -1,
     New,
     Clean,
+    Fix,
     Format,
     Syntax,
     Sema,
@@ -49,6 +50,7 @@ inline constexpr CommandInfo COMMANDS[] = {
     {CommandKind::Format, "format", "Parse source files and write their canonical formatting back to disk"},
     {CommandKind::Doc, "doc", "Analyze source semantics and generate HTML documentation"},
     {CommandKind::Clean, "clean", "Remove selected build outputs and compiler caches"},
+    {CommandKind::Fix, "fix", "Apply the 'edit' records of saved compiler output to the sources they were measured on"},
     {CommandKind::Info, "info", "Show the compiler, installation, cache paths, and native toolchain"},
     {CommandKind::Syntax, "syntax", "Check source syntax without generating IR or backend code"},
     {CommandKind::Sema, "sema", "Analyze source semantics, including type checking"},
@@ -183,6 +185,7 @@ struct CommandLine
     Runtime::BuildCfgBackendOptimLevel optimLevel = Runtime::BuildCfgBackendOptimLevel::O1;
 
     bool silent                  = false;
+    fs::path editsFile;
     bool cleanCache              = false;
     bool rebuild                 = false;
     bool rebuildModule           = false;
@@ -314,6 +317,8 @@ constexpr std::string_view commandName(const CommandKind command)
             return "new";
         case CommandKind::Clean:
             return "clean";
+        case CommandKind::Fix:
+            return "fix";
         case CommandKind::Format:
             return "format";
         case CommandKind::Syntax:

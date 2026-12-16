@@ -12,6 +12,7 @@ namespace Command
     void   info(const TaskContext& ctx);
     Result createProject(TaskContext& ctx);
     Result clean(TaskContext& ctx);
+    Result fix(TaskContext& ctx);
     void   dryRun(CompilerInstance& compiler);
     void   showConfig(CompilerInstance& compiler);
     void   format(CompilerInstance& compiler);

@@ -52,6 +52,7 @@ private struct Named
     family: String
     parent: String
     delta:  Delta
+    data:   String
 }
 
 // ODF style geometry and cell paint adapt directly to the native workbook model.
@@ -63,6 +64,9 @@ struct Styles
     cellIds:    HashTable!{String, u32}
     defaults:   HashTable!{String, Delta}
     cells:      Xlsx.CellStyles
+    data:       DataStyles
+    formats:    Array!{String}
+    cellData:   String
 }
 
 private func key(name, family: string)->String => Format.toString("%:%", family, name)
@@ -225,6 +229,7 @@ impl Styles
     mtd read(source: string) fail
     {
         try .typography.read(source)
+        .data.read(source)
         var scan      = Package.Scanner.create(source)
         var token:   Package.Token
         var current: Named
@@ -240,6 +245,7 @@ impl Styles
                     current.name   = token.attribute("name") orelse ""
                     current.family = token.attribute("family") orelse ""
                     current.parent = token.attribute("parent-style-name") orelse ""
+                    current.data   = token.attribute("data-style-name") orelse ""
                     inStyle        = current.family == "table-cell" or
                                      current.family == "table-column" or
                                      current.family == "table-row" or
@@ -262,6 +268,11 @@ impl Styles
                 {
                     if isDefault
                     {
+                        if current.family == "table-cell"
+                        {
+                            .cellData = current.data
+                        }
+
                         if let entry = .defaults.tryFind(current.family)
                         {
                             entry.value.overlay(ref current.delta)
@@ -356,13 +367,41 @@ impl Styles
     {
         .typography.finish()
         .cells.styles.add(.cellLook(""))
+        .formats.add(.data.code(.cellData))
         for style in .names where style.family == "table-cell"
         {
             .cellIds.add(style.name, cast(u32, .cells.styles.count))
             .cells.styles.add(.cellLook(style.name))
+            .formats.add(.data.code(.dataStyleName(style.name)))
         }
 
         .cells.normalFont = .cells.styles[0].font
+    }
+
+    // The nearest data style along the parent chain, or the default cell style's.
+    private mtd const dataStyleName(name: string)->string
+    {
+        var next  = name
+        var depth = 0
+        while depth < 64
+        {
+            let entry = .index.tryFind(key(next, "table-cell"))
+            if not entry
+            {
+                break
+            }
+
+            let style = ref .names[entry.value]
+            if not style.data.isEmpty()
+            {
+                return style.data
+            }
+
+            next   = style.parent
+            depth += 1
+        }
+
+        return .cellData
     }
 
     private mtd const cellLook(name: string)->Xlsx.CellLook

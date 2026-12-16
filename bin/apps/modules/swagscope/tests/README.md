@@ -449,6 +449,21 @@ raw values, styles and data-style declarations. It is covered by this repository
 
 - SHA-256: `2e958dc52c2dfdb551b6b5a31f1a6a4e0af2827c4b49a078c4abb63d70931b46`
 
+`ods/number-styles.ods` is an original single-sheet ODF 1.3 spreadsheet of 50 rows. Column A holds
+a label and column B a number-styled value without any cached display text. A Python 3 zipfile
+script writes `mimetype` (stored), `META-INF/manifest.xml`, `content.xml` and `styles.xml` with
+fixed 2026-01-01 timestamps and mode 0644. `content.xml` declares, as automatic styles, number
+styles for fixed decimals, grouping, minimum integer digits, prefix and suffix text, display
+factors, percentages, scientific notation, fractions (free and fixed denominators), four
+currencies, ISO and textual dates with weekday names, 12 and 24 hour times, fractional seconds,
+elapsed hours and minutes (`truncate-on-overflow="false"`), a Boolean style, and two
+`style:map` conditional styles. Each cell references its style through a `style:data-style-name`
+cell style. The expected texts in `ods/numberstyles.swg` come from LibreOffice 24.2.7.2
+`--convert-to 'csv:Text - txt - csv (StarCalc):44,34,76,1,,1033,false,true,true,false,false,-1'`,
+whose ninth token exports cells as shown. It is covered by this repository's licence.
+
+- SHA-256: `104e4532c6a5d33cccdd96f1c57cddfcadd6af47ec305e2e20513667d541c0e9`
+
 `docx/poi-sample.docx`, `docx/poi-pictures.docx`, `xlsx/monthly-budget.xlsx`, and `pptx/poi-sample.pptx` are
 unmodified, populated sample documents from Apache POI's test corpus at commit
 [`47dcff769bb395034dddfd59c4609659b6dbc6a4`](https://github.com/apache/poi/tree/47dcff769bb395034dddfd59c4609659b6dbc6a4/test-data).

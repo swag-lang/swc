@@ -6,10 +6,11 @@ using Core, Core.Math
 // triangles as the probe traces. No depth readback or per-frame allocation.
 struct ProbeFocus
 {
-    center: Vector3
-    width:  f32
-    height: f32
-    depth:  f32
+    center:    Vector3
+    width:     f32
+    height:    f32
+    depth:     f32
+    farOffset: Vector3     // Horizontal reach from the median toward the farther visible receivers.
 }
 
 impl ProbeFocus
@@ -41,24 +42,21 @@ impl ProbeFocus
         {
             for column in 5
             {
-                let x = (cast(f32, column) - 2) * 0.32
-                let y = (cast(f32, row) - 2) * 0.32
-                let origin    = inverse.transformPoint({x, y, -1})
-                let direction = (inverse.transformPoint({x, y, 0}) - origin) / step
-                var ray = FocusRay{closest: limit}
-                ray.trace(scene, scene.tlasNodes.toSlice(), 0, origin, direction, true)
-                if ray.closest < limit
+                let x   = (cast(f32, column) - 2) * 0.32
+                let y   = (cast(f32, row) - 2) * 0.32
+                let hit = traceReceiver(scene, inverse, x, y, step, limit)
+                if hit.depth < limit
                 {
                     var i = hits
-                    while i and depths[i - 1] > ray.closest
+                    while i and depths[i - 1] > hit.depth
                     {
                         depths[i] = depths[i - 1]
                         heights[i] = heights[i - 1]
                         i -= 1
                     }
 
-                    depths[i] = ray.closest
-                    heights[i] = origin.y + direction.y * ray.closest
+                    depths[i]  = hit.depth
+                    heights[i] = hit.height
                     hits += 1
                 }
             }
@@ -88,8 +86,35 @@ impl ProbeFocus
 
         var center = near + forward * depth
         center.y = (low + high) * 0.5
-        return {center, 2 * (start + (end - start) * (depth / step)), high - low, depth}
+
+        // A distant surface along the viewing direction may fall between the
+        // coarse rays. Sample closer to the center without changing the median
+        // used by the near grid. Ignore a single distant hit through a gap.
+        var furthest = depths[hits - 1]
+        var farDepth = depths[Math.max(hits, 2) - 2]
+        for sample in [Vector2{-0.12, 0}, Vector2{0.12, 0}, Vector2{0, -0.12}, Vector2{0, 0.12}]
+        {
+            let hit = traceReceiver(scene, inverse, sample.x, sample.y, step, limit)
+            if hit.depth < limit
+            {
+                farDepth = Math.max(farDepth, Math.min(furthest, hit.depth))
+                furthest = Math.max(furthest, hit.depth)
+            }
+        }
+
+        var farOffset = forward * (farDepth - depth)
+        farOffset.y = 0
+        return {center, 2 * (start + (end - start) * (depth / step)), high - low, depth, farOffset}
     }
+}
+
+private func traceReceiver(scene: *const RayScene, inverse: Matrix4x4, x, y, step, limit: f32)->{depth, height: f32}
+{
+    let origin    = inverse.transformPoint({x, y, -1})
+    let direction = (inverse.transformPoint({x, y, 0}) - origin) / step
+    var ray       = FocusRay{closest: limit}
+    ray.trace(scene, scene.tlasNodes.toSlice(), 0, origin, direction, true)
+    return {ray.closest, origin.y + direction.y * ray.closest}
 }
 
 private struct FocusRay

@@ -18,7 +18,7 @@ func halfToFloat(half: u32)->f32
 {
     // A normal half float only needs its exponent rebased and its fields moved.
     let magnitudeBits = half & 0x7FFF
-    if magnitudeBits - 0x400 < 0x7800
+    if magnitudeBits >= 0x400 and magnitudeBits < 0x7C00
     {
         return cast #bit (f32, ((half & 0x8000) << 16) | ((magnitudeBits + 0x1C000) << 13))
     }

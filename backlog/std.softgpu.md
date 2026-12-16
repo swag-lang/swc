@@ -98,12 +98,3 @@ it so Prism can have image goldens. The design contract lives in
 - Next: carry the message in the error value or guard it, and add a test that parses rejected
   modules from several threads.
 - Done when: concurrent rejected parses return their own messages.
-
-### std.softgpu.010 — Stop `halfToFloat` from overflowing under the DevMode safety checks
-
-- Evidence: `python tools/tool.py std test softgpu -bc devmode` fails `image.compressed.astc.swg:6083`
-  with a runtime panic "integer overflow" at `src/image/packing.swg:21`, where `halfToFloat`
-  computes `magnitudeBits - 0x400 < 0x7800` and relies on the unsigned subtraction wrapping. The
-  Release program configuration has the check off and passes.
-- Next: write the range test as a wrapping subtraction, or as two comparisons.
-- Done when: the whole module passes with `-bc devmode`.

@@ -49,10 +49,7 @@ struct ViewerSettings
     renderDebugView:       Prism.ProbeDebugView
 }
 
-/*
-The renderer settings every model opens with. The general options edit them, Scope saves them
-with its state, and each view starts from a copy that the options of the view edit live.
-*/
+// Scope's factory renderer settings, used to initialize the profile and reset an open view.
 private const DefaultRenderOptions: Prism.RenderOptions = #run
 {
     var options: Prism.RenderOptions
@@ -60,6 +57,7 @@ private const DefaultRenderOptions: Prism.RenderOptions = #run
     return options
 }
 
+// The general options edit this saved profile. Each new view starts with its own copy.
 var g_RendererDefaults: Prism.ViewOptions = {options: DefaultRenderOptions}
 
 // Upgrades the two display settings that older versions controlled on behalf of the reader.
@@ -74,8 +72,7 @@ private var g_RendererDefaultsReady: bool
 // What the model viewer keeps between two runs of Scope: the settings each model opens with,
 // the sky that lights it, and the skies chosen lately, most recent first.
 //
-// Every model opened writes its settings back, so the next one opens as the reader left the last.
-// `ModelView.resetOptions` returns them to the factory values and keeps the recent skies.
+// Every model opened writes its viewer settings back, so the next one opens as the reader left the last.
 struct ModelMemory
 {
     settings:    ViewerSettings
@@ -934,12 +931,16 @@ impl ModelView
     mtd rendererChanged()
     {
         .hudDensity = 0
-        .gridChanged()
+        .gridChanged(remember: false)
     }
 
-    mtd gridChanged()
+    mtd gridChanged(remember = true)
     {
-        g_ModelMemory.settings = .settings
+        if remember
+        {
+            g_ModelMemory.settings = .settings
+        }
+
         .grid?.set(.gridSettings())
         .info.updateCommandState()
         .stale = true
@@ -1278,14 +1279,11 @@ impl ModelView
         .gridChanged()
     }
 
-    // Returns the model to the factory settings, the built-in sky and the renderer settings
-    // every model opens with, framed as it opened.
+    // Restores Scope's factory Prism options for this view.
     mtd resetOptions()
     {
-        .resetRendering()
-        .prism.options = g_RendererDefaults.options
-        .resetCamera()
-        .resetAnimation()
+        .prism.options = DefaultRenderOptions
+        .prism.apply()
     }
 
     // Returns the light, the inspection and the drawings to the factory settings, under the

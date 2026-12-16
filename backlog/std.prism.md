@@ -4905,6 +4905,13 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   convergence: the view 47 and 247 frames after the stop agrees (no flash), and the first frame
   after the stop differs from both on 2.8%. Converged lighting differs between the two pitches.
   Freezing the level after the first placement gives 0.017%.
+- Courtyard exposes visible bands under camera translation. Pan the authored camera in
+  `courtyard-porch.glb` 5.98 m along -X over 36 frames with Scope's overcast sky and High
+  preset. At 854 × 560 the image at the stop differs from the same pose 108 frames later by
+  22.54 mean RGB codes with auto exposure, 2.81 with fixed exposure, and 2.78 with fixed
+  exposure and screen-space effects off. The remaining local fluctuations affect the wall
+  and floor near the camera. Log the fine cascade's pitch and the newly scrolled probe rows
+  at the stop with exposure fixed to separate scale changes from probe convergence.
 - Next: decide whether a still view may change pitch. The options are rescaling only while the
   view moves, a wider dead band toward coarser pitches, or a crossfade of the near cascade.
 - Next: settle that band, as a filtered near visibility for smooth reflections or a visibility
@@ -5014,6 +5021,15 @@ Entries after std.prism.008 describe the modern engine that the first slice must
 
 - Next: compare the visibility moments of probes beside the upper ends of the columns
   with the ray distances to the roof. Check both wall normals at the same corner.
+- Courtyard side arcade: use `courtyard-porch.glb` with the eye at (-6.25, 1.5, 8.5), looking
+  down -Z at a vertical field of view of 58 degrees. With Scope's overcast sky, probe shadows
+  at the nearest pillar bases are softer than in Cycles. At 760 × 500 with PBR Neutral and
+  fixed exposure, mean RGB error in the floor patch (300, 306) to (416, 350) is 9.72 out of
+  255. Compare the probe diffuse contribution and screen occlusion separately in this patch.
+  At the opposite arcade, Scope's authored camera translated 5.98 m along +X shows a broad
+  dark band at the wall and ceiling joint with a fixed 1 m probe pitch. It persists after
+  three seconds at rest and disappears with automatic spacing in the same 1706 × 1121
+  viewport. Check which receivers are left to the outer cascade with the fixed pitch.
 - Evidence: `render-benchmark/reports/light-well/report.html` compares the same room under
   three roofs. Fading probes behind the receiver reduced full-image RGB mean absolute
   error against Cycles from 9.42 to 5.08 with an opening, 9.00 to 4.69 with slats and

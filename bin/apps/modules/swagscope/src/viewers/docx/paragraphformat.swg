@@ -14,6 +14,7 @@ struct TabStop
 struct ParagraphFormat
 {
     alignment:         String
+    bidi:              FormatSwitch
     outline:           s32 = -1
     before:            s32 = -1
     after:             s32 = -1
@@ -41,6 +42,11 @@ impl ParagraphFormat
         if not other.alignment.isEmpty()
         {
             .alignment = other.alignment
+        }
+
+        if other.bidi != .Inherit
+        {
+            .bidi = other.bidi
         }
 
         if other.outline >= 0
@@ -198,6 +204,10 @@ impl ParagraphFormat
             case "left", "start":      .alignment = "left"
             default:                   .limited = true
             }
+        }
+        else if token.isElement("bidi")
+        {
+            .bidi = value != "0" and value != "false" and value != "off" ? .On : .Off
         }
         else if token.isElement("outlineLvl")
         {
@@ -430,9 +440,24 @@ impl ParagraphFormat
     {
         var result:  #returntype
         let numbers: Globalization.NumberFormatInfo
-        if not .alignment.isEmpty()
+        // A right-to-left paragraph starts at its right edge, which `left` and `right` name from the start.
+        let mirrored = .bidi == .On
+        var side     = .alignment
+        if mirrored
         {
-            result += Format.toString("text-align:%;", .alignment)
+            if side == "left" or side.isEmpty()
+            {
+                side = "right"
+            }
+            else if side == "right"
+            {
+                side = "left"
+            }
+        }
+
+        if not side.isEmpty()
+        {
+            result += Format.toString("text-align:%;", side)
         }
 
         if .before >= 0
@@ -447,12 +472,12 @@ impl ParagraphFormat
 
         if .indentMask & 1
         {
-            result += Format.toString("margin-left:%pt;", numbers.format(cast(f64, .left) / 20, 2))
+            result += Format.toString("margin-%:%pt;", mirrored ? "right" : "left", numbers.format(cast(f64, .left) / 20, 2))
         }
 
         if .indentMask & 2
         {
-            result += Format.toString("margin-right:%pt;", numbers.format(cast(f64, .right) / 20, 2))
+            result += Format.toString("margin-%:%pt;", mirrored ? "left" : "right", numbers.format(cast(f64, .right) / 20, 2))
         }
 
         if .indentMask & 4

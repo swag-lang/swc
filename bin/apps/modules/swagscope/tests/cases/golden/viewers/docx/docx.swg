@@ -107,3 +107,10 @@ using Core, Gui, Pixel, Viewers
 {
     picturedViewer(scopeTestFixturePath("docx/tab-stops.docx"), true, "viewer.docx.tab-stops.paper", 960, 560)
 }
+
+// A right-to-left table runs its columns from the right edge, with their fills, spans and borders, in Encre.
+#[Swag.TestTag("golden")]
+#test
+{
+    picturedViewer(scopeTestFixturePath("docx/bidi-table.docx"), false, "viewer.docx.bidi-table.encre", 960, 600)
+}

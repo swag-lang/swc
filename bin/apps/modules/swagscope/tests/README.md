@@ -1070,6 +1070,23 @@ reference: every value starts 208 px from the text margin at 96 dpi, the indente
 tab reach the same stop, and the second value of a two-stop line is at 400 px.
 SHA-256 `2000d5cbcf3d9060d589c8831fd542311fe3f9f6a07e01dcd15bd9f258515570`.
 
+## docx/bidi-table.docx
+
+`docx/bidi-table.docx` is a repository-authored WordprocessingML package written for Swag Scope tests
+and covered by this repository's licence; its text is original and Latin only. A deterministic Python 3
+`zipfile` script emitted it with a fixed 2020-01-01 member timestamp, Deflate compression, mode 0644
+and the member order of `docx/tab-stops.docx`, with the same `w:sectPr` and default styles. The body
+holds a caption and a two-row fixed-layout table of 1500, 3000 and 4860 twips with single borders and
+`w:bidiVisual` (the first cells carry fills `D9E2F3` and `FBE4D5`); the same table without
+`w:bidiVisual`; a `w:bidiVisual` table of the same grid whose first row has a two-column `w:gridSpan`
+cell and whose first column has a `w:vMerge` restart over a continuation; and three paragraphs with
+`w:bidi`: one without alignment, one with `w:jc` right and one with a `w:ind` left of 720 twips.
+LibreOffice 24.2 rendered the same input as the reference: the 4860-twip column is at the left edge of
+the first table, the spanning cell is at the right, the merged cell is the rightmost column, the
+unmarked paragraph ends at the right edge, `w:jc` right moves the second to the left edge and the
+indent of 720 twips is a margin on the right.
+SHA-256 `9019a57afe7757531c3d177ab2819860b4ee8f85133bdabb5c435a038705ef16`.
+
 ## odt/table-columns.odt
 
 `odt/table-columns.odt` is a repository-authored OpenDocument text package written for Swag Scope

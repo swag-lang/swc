@@ -277,8 +277,17 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   release preset's fused multiply-adds. `clusterdraws.swg` streams both views from the GPU's
   demand alone and still draws images byte-identical to the CPU cluster path; 29 clusters were
   resident at the end against 37 with the CPU's demand. Cost was not measured.
-- Next: under motion, prefetch the siblings in view of a needed cluster, or a margin around
-  the frustum, and weigh retention against the budget instead of a fixed plan count. Measure
+- Outcome: `MeshClusterDag.demand`, and the GPU demand in `clustercut.comp` with it, lists every
+  child of each group the wanted cut refines, in view or not, and the children of every group
+  the wanted cut refines and the resident one does not, at all depths at once. On the Vitrine
+  path (lavapipe, `vitrinemeasure.swg`) the drawn error exceeds 1.05 px in 15 of 48 frames,
+  worst 9.0 px, against 32 frames and 197 px at 8ea6f5cc; the path reads 80.3 MB against
+  74.3 MB (orbit 14.9 against 13.4 MB) and holds at most 74.4 MB of geometry against 61.6 MB.
+  A cold close view of the waves reads the pages of its refined groups, 829,304 bytes, against
+  104,408. `renderer.meshpages.swg` requires the resident cut of each new view of a sliding
+  camera to keep every group both views refine before the plan reads anything.
+- Next: weigh retention against the budget instead of a fixed plan count, and keep the children
+  out of view of a refined group only within reach of the camera's motion. Measure
   chunk compression on resources of one cluster, compact pool chunks when merged draws split,
   and time the fixpoint loop of the GPU cut on large scenes. Try a tighter grouping, such as a
   graph partition that keeps the products of one group together. Groups of 4 clusters were tried: the 41,472-triangle waves
@@ -368,7 +377,7 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   occlusion-culled, `shadowTriangles` counts only CPU casters, and a frame whose draw table lacks
   the culling records draws no GPU caster, as for the camera.
 - Next: bring the remaining draws to the GPU: LOD selection and crossfades, deformed instances,
-  streamed meshes and their residency demand, LOD and cluster shadow casters, and transparent
+  streamed meshes and their residency demand, LOD shadow casters, and transparent
   meshes, whose order would need a GPU sort. Visible lists fill in atomic order, not slot order, so coplanar
   overlapping surfaces of one bucket can resolve differently from frame to frame. Triangle counts
   in frame statistics cover only the CPU draws when GPU culling is on.
@@ -441,6 +450,28 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   and 13.9 ms, second prepass 8.8 and 9.3 ms, cluster test 0.27 and 0.46 ms);
   recorded draws 5 against 7 a frame. Lavapipe is a CPU implementation, so these say nothing
   about GPU hardware. Cluster occlusion does not reach shadow views.
+- Outcome: when a frame cuts its clusters on the GPU (`gpuCulling` while meshes stream), the
+  casters of dense undeformed primitives in the shadow views are cut there too, in place of the
+  CPU's shadow cut (`shadowMeshClusters`, which such frames no longer call). `addShadowDraws`
+  queues one shadow cut view per caster and view (`queueShadowClusterCut`): the view's texel
+  metric (clip w as distance), `setMeshShadowLevelError`, the instance's frustum in the view, and
+  the resident cut. The decision between clusters and the classic level and the streaming demand
+  of those clusters come from the cut's readback as for the camera, the decision keyed by the
+  draw and the shadow view. The cut sorts the casters into buckets per shadow view, primitive and
+  pool chunk, after the camera's buckets, and writes after each draw's instance slot the distance
+  its caster moves away from the light: the error of the group that produced its cluster times
+  the instance's largest scale, as the CPU moves a cluster caster. Each shadow pass draws its
+  view's buckets with one indexed indirect draw with a count and the primitive's shadow pipeline;
+  `forward.vert` reads the distance when the caster offset pushed is negative. The cut is declared
+  before the shadow passes when they draw from it. Shadow views do not occlude, and a frame with
+  more than 255 shadow views keeps the classic level for the casters of the rest. Measured on
+  lavapipe with the validation layer (`clustershadows.swg`, 96x96, the 144-cell waves at
+  amplitude 0.06 under a directional light, level error 1 for the camera and the casters): the
+  frame equals the CPU's shadow cut byte for byte, settled; the GPU's cut drew 60 caster clusters
+  in 4 shadow buckets, and the CPU listed 1 caster against 61 with the CPU's cut (which caster
+  stayed on the CPU was not looked into). Shadows change 408 pixels of the frame against the same
+  renderer without shadows, and turning the casters' distances off changes 2,494, so the
+  distances the cut writes reach the image.
 - Next: mesh shaders. The task stage reads no depth pyramid itself; the cut's two phases occlude
   clusters before it. The cooked clusters carry no normal cone, so there is no backface cone test.
   Frames with screen-space lighting or a visibility buffer, deformed and crossfading draws, shadow
@@ -461,7 +492,8 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   draws rise from 265 to about 656. A far-to-close jump settles in 4 frames against 3, within
   1 px from the second frame. After per-cluster residency with retention (8ea6f5cc) the same
   path reads 74.3 MB with no eviction, settled views are unchanged, but the drawn error exceeds
-  1.05 px in 32 frames (worst 197 px) while clusters arrive at fewer than 90 a frame.
+  1.05 px in 32 frames (worst 197 px) while clusters arrive at fewer than 90 a frame. With every
+  child of a refined group demanded it exceeds 1.05 px in 15 frames (worst 9.0 px).
 - Evidence (same report, 86 instances, plain upload): `gpuCulling` with and without
   `gpuOcclusion` draws images identical to the CPU path on all 48 frames, but records more draws
   (375.5 and 335.5 against 260 at the median). The second occlusion phase adds 28 instances over
@@ -3949,9 +3981,27 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   path with software raster in the forward path, the drawn and second-phase counts equal those
   of the hardware buffer at all 12 steps; with the pyramid reading the hardware depth alone,
   steps 7 to 9 drew 110 instances instead of 107 to 108. Cost was not measured.
+- Outcome (second lists in compute): in the forward path with occlusion, the second lists of
+  the software buckets leave the second phase of the visibility pass too. After the second phase
+  culled, "visibility raster, second phase" lays out the chunks of the second lists in one
+  invocation and rasterizes them through its own `dispatchIndirect` and hardware tail ("visibility
+  tail, second phase"), which the second phase of the visibility pass draws after its buckets.
+  The instances of a second list take chunks after those of the first list (a bucket of
+  instances takes twice the chunks of its capacity) and decode to the identifiers of the second
+  lists; a cluster of a second list, which the cut also appends to the first list, takes the
+  chunks of its place there. `VisibilityDraw` names the capacity, the count and the list of the
+  second list (flag `Second`), and the counts of both lists are clamped to the capacity, as the
+  cut counts the draws a full bucket refuses. The screen-space path keeps its second lists in the
+  G-buffer. On lavapipe under validation: `clusterocclusion.swg` gained a variant with software
+  raster through the visibility buffer, which keeps both lists of its 1 bucket in compute,
+  rejects 18 of 27 clusters in view with the sheet hidden and draws 7 of 25 by the second phase
+  after the move, and matches the hardware visibility buffer byte for byte in both frames;
+  `gpuocclusion.swg` requires the second raster pass in the forward software variants, and its
+  drawn and second-phase counts equal those of the hardware buffer at every step. Cost was not
+  measured.
 - Next (visibility buffer with GPU culling): replace the block lookup and the binary searches
-  over buckets with a tile classification. Rasterize the second lists of occlusion in compute
-  too, and size the tail of the buckets by what the lists hold instead of their capacity.
+  over buckets with a tile classification, and size the tails of the buckets by what the lists
+  hold instead of their capacity.
 - Next (software rasterization): measure it on a GPU and pick `smallPixels` there. The exact
   match rests on lavapipe's 8 subpixel bits and depth interpolation; check other drivers,
   whose subpixel precision and depth plane evaluation may differ by one bit, and read the

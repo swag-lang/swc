@@ -13,6 +13,7 @@ PRISM_PUSH_CONSTANTS
     uint culled;
     uint buckets;
     uint bucketChunk;
+    uint entries;
 } push;
 
 layout(location = 0) flat in uint tailPosition;

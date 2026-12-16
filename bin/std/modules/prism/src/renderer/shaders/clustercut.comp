@@ -93,10 +93,11 @@ const uint VisibilityHeader = 3u;
 // `bucketIndex`, with its mesh task arguments, and returns its place in the bucket, `NoDraw` when
 // the bucket is full. Its first instance is `named`, its place when `named` is `NoDraw`: a draw of
 // a second list names the place of the same cluster in the first list, whose slot and identifier
-// in the visibility buffer the indexed draws take.
+// in the visibility buffer the indexed draws take. After the slots of the bucket, `offset` is the
+// distance the draw's caster moves away from the light, which only the shadow views read.
 const uint NoDraw = 0xFFFFFFFFu;
 
-uint appendDraw(uint bucketIndex, uint indexCount, uint first, uint instance, uint named)
+uint appendDraw(uint bucketIndex, uint indexCount, uint first, uint instance, uint named, float offset)
 {
     uint bucket   = push.bucketTable + bucketIndex * 4u;
     uint capacity = WORD(push.views, bucket + 3u);
@@ -111,6 +112,7 @@ uint appendDraw(uint bucketIndex, uint indexCount, uint first, uint instance, ui
     WORD(push.outputs, arguments + 3u) = 0u;
     WORD(push.outputs, arguments + 4u) = named == NoDraw ? draw : named;
     WORD(push.outputs, WORD(push.views, bucket + 2u) + draw) = instance;
+    WORD(push.outputs, WORD(push.views, bucket + 2u) + capacity + draw) = floatBitsToUint(offset);
 
     // The first draw of each run of 32 adds a task workgroup.
     if (draw % 32u == 0u)
@@ -228,9 +230,9 @@ void main()
     uint bucket = WORD(push.views, record + 53u) + chunk;
     uint slot   = WORD(push.views, record + 54u);
     uint count  = WORD(push.tables, clusterRecord + 8u);
-    uint draw = appendDraw(bucket, count, first, slot, NoDraw);
+    uint draw = appendDraw(bucket, count, first, slot, NoDraw, 0.0);
     if (draw != NoDraw)
-        appendDraw(bucket + push.bucketCount, count, first, slot, draw);
+        appendDraw(bucket + push.bucketCount, count, first, slot, draw, 0.0);
 }
 #else
 const uint NoGroup = 0xFFFFFFFFu;
@@ -466,7 +468,8 @@ void main()
     // instance and mesh, stamped by the frame before.
     bool viewHistory = false;
     uint viewBits    = 0u;
-    if (push.occlusion != 0u && (viewFlags & DrawFlag) != 0u)
+    bool viewOccludes = push.occlusion != 0u && (viewFlags & DrawFlag) != 0u && (viewFlags & ShadowFlag) == 0u;
+    if (viewOccludes)
     {
         uint visibility = WORD(push.views, push.visibilityTable + view);
         viewBits    = visibility + VisibilityHeader;
@@ -553,9 +556,9 @@ void main()
     }
 
     // The clusters the view needs, as MeshClusterDag.demand lists them, each raised to the value of
-    // its group: every child of the root, and in view, those the wanted cut draws, those the
-    // resident cut draws, and the children of each group the wanted cut refines and the resident
-    // one does not yet, below groups it does refine.
+    // its group: every child of the root, those the wanted cut draws, those the resident cut draws,
+    // and every child of each group the wanted cut refines and the resident one does not yet, in
+    // view or not.
     if (resident && viewDemand != NoDemand)
     {
         for (uint cluster = thread; cluster < meshClusterCount; cluster += 64u)
@@ -571,23 +574,9 @@ void main()
             if (!needed)
             {
                 bool next = !residentRefines(group);
-                uint groupEntry = meshGroups + group * GroupWords;
-                uint first      = WORD(push.tables, groupEntry + 7u);
-                uint count      = WORD(push.tables, groupEntry + 8u);
-                for (uint parent = first; parent < first + count; ++parent)
-                {
-                    if (!residentRefines(WORD(push.tables, meshParents + parent)))
-                        next = false;
-                }
-
                 bool drawsWanted   = source == NoGroup || refineOf(source) == 0.0;
                 bool drawsResident = residentRefines(group) && (source == NoGroup || !residentRefines(source));
-                if (next || drawsWanted || drawsResident)
-                {
-                    vec3 low  = vec3(FLOAT(push.tables, entry), FLOAT(push.tables, entry + 1u), FLOAT(push.tables, entry + 2u));
-                    vec3 high = vec3(FLOAT(push.tables, entry + 3u), FLOAT(push.tables, entry + 4u), FLOAT(push.tables, entry + 5u));
-                    needed = meetsFrustum(low, high);
-                }
+                needed = next || drawsWanted || drawsResident;
             }
 
             if (needed)
@@ -624,7 +613,7 @@ void main()
             // With occlusion, the first phase draws what was visible the frame before, and the
             // second tests every cluster in view.
             bool early = true;
-            if (push.occlusion != 0u)
+            if (viewOccludes)
             {
                 early = !viewHistory || (WORD(push.visibility, viewBits + cluster / 32u) & (1u << (cluster % 32u))) != 0u;
                 uint test = atomicAdd(WORD(push.outputs, 1u), 1u);
@@ -635,8 +624,13 @@ void main()
                 }
             }
 
+            // A caster moves away from the light by the error of the group that produced its
+            // cluster, in world units, as Prism.Renderer.addShadowDraws moves it.
+            precise float offset = 0.0;
+            if ((viewFlags & ShadowFlag) != 0u && source != NoGroup)
+                offset = FLOAT(push.tables, meshGroups + source * GroupWords + 6u) * viewScale;
             if (early)
-                appendDraw(viewBucket + chunk, WORD(push.tables, entry + 8u), first, viewSlot, NoDraw);
+                appendDraw(viewBucket + chunk, WORD(push.tables, entry + 8u), first, viewSlot, NoDraw, offset);
         }
         else if (drawn && (viewFlags & MeasureFlag) == 0u)
         {
@@ -654,7 +648,7 @@ void main()
 
     // The bits the first phase read give way to those the second phase sets, under the header of
     // this frame.
-    if (push.occlusion != 0u && (viewFlags & DrawFlag) != 0u)
+    if (viewOccludes)
     {
         memoryBarrierBuffer();
         barrier();

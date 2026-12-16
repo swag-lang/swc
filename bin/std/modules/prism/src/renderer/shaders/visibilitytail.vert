@@ -15,6 +15,7 @@ PRISM_PUSH_CONSTANTS
     uint culled;        // Of the culled buffer.
     uint buckets;       // Bucket records.
     uint bucketChunk;   // First chunk of the buckets.
+    uint entries;       // Entries of the first lists.
 } push;
 
 PRISM_BUFFER(VisibilityFrames) { mat4 viewProjection; } PRISM_BUFFER_INSTANCE(prismVisibilityFrames);
@@ -49,12 +50,10 @@ void main()
     {
         uint index;
         uint firstTriangle;
-        draw     = visibilityBucketChunk(chunk, push.draws, push.culledIds, push.buckets, index, firstTriangle);
-        instance = prismBuffer(prismVisibilityWords, push.culled).values[draw.instance + index];
-        if (draw.commands != 0u)
-            firstIndex = prismBuffer(prismVisibilityWords, push.culled).values[draw.commands + index * 5u + 2u];
-
-        tailPosition = push.culledIds + draw.firstEntry + index;
+        uint triangles;
+        draw = visibilityBucketChunk(chunk, push.draws, push.culledIds, push.buckets, index, firstTriangle);
+        visibilityBucketEntry(draw, index, push.culled, instance, firstIndex, triangles);
+        tailPosition = push.culledIds + visibilityBucketId(draw, index, push.entries);
         tailTriangle = firstTriangle + local;
     }
     else

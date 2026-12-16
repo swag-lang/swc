@@ -20,7 +20,9 @@ struct VisibilityDraw
     firstEntry:  u32     // Of a bucket, the first identifier of its instances or clusters past the CPU draws ([[VisibilityPass]]).
     commands:    u32     // Of a bucket of clusters, the word of the culled buffer where the indirect arguments of its draws start; zero otherwise.
     live:        u32     // Of a bucket, the word of the culled buffer that counts the instances or clusters of its first list.
-    unused:      [3] u32
+    capacity:    u32     // Of a bucket, the most instances or clusters a list of it holds.
+    secondLive:  u32     // Of a bucket whose second list is rasterized in software, the word that counts that list,
+    secondList:  u32     // and the word where the slots of its instances, or the arguments of its clusters' draws, start.
 }
 
 #assert(#sizeof(VisibilityDraw) == 4 * #sizeof(Vector4))
@@ -29,7 +31,8 @@ impl VisibilityDraw
 {
     const Mirrored    = 1_u32     // Front faces wind clockwise on screen.
     const DoubleSided = 2_u32     // Back faces are drawn.
-    const Software    = 4_u32     // A bucket whose first list the software rasterization draws ([[VisibilityRaster]]).
+    const Software    = 4_u32     // A bucket whose first list the software rasterization draws ([[VisibilityRaster]]),
+    const Second      = 8_u32     // and whose second list of occlusion it draws too.
 }
 
 // The push constants of one resolve of the visibility buffer: the forward constants, then where
@@ -166,6 +169,13 @@ impl IRenderPass for VisibilityPass
             commands.resumePass(graph.target(.target))
             let record = graph.writeRecord(commands, .frame)
             recordCulledDraws(.renderer, secondItems(draws, items), .Visibility, commands, record, second: true)
+
+            // The tail of the second lists the software rasterization drew follows the buckets.
+            if .tail.isValid() and items.first + items.count >= draws.culled.buckets.count
+            {
+                recordVisibilityTail(.renderer, graph, commands, record, .tail)
+            }
+
             commands.endPass()
             return
         }
@@ -272,7 +282,7 @@ impl Renderer
     // the frame draws. A software-rasterized frame also lays out the chunks of the draws
     // ([[VisibilityRaster]]): one per 64 triangles of a draw the resolve shades, one for any other
     // draw, then those of the instances or clusters of the buckets it rasterizes.
-    mtd writeVisibilityDraws() fail
+    mtd writeVisibilityDraws(screenSpace: bool) fail
     {
         .visibilityRecords.clear()
         .visibilityGroups.clear()
@@ -355,6 +365,7 @@ impl Renderer
 
             draw.instance   = bucket.position
             draw.firstEntry = bucket.entry
+            draw.capacity   = bucket.capacity
 
             // The first list of an opaque bucket the resolve shades is rasterized in software,
             // its large triangles through the hardware tail, as the triangles of a CPU draw.
@@ -369,14 +380,24 @@ impl Renderer
                     draw.triangles = cast(u32, MeshPageCook.ClusterTriangles)
                 }
 
+                // The visibility pass draws the second lists of occlusion in the forward path; the
+                // G-buffer draws them in the screen-space path.
+                let second = culling.occludes and not screenSpace
                 let chunks = (draw.triangles + VisibilityRaster.ChunkTriangles - 1) / VisibilityRaster.ChunkTriangles
-                let first  = .visibilityRaster.addBucketChunks(bucket.capacity, chunks)
+                let first  = .visibilityRaster.addBucketChunks(bucket.capacity, chunks, clusters, second)
                 if first != Swag.U32.Max
                 {
                     draw.firstChunk = first
                     draw.live       = clusters ? bucket.count : bucket.arguments + 1
                     draw.flags |= VisibilityDraw.Software
                     bucket.software = true
+                    if second
+                    {
+                        draw.secondLive = clusters ? bucket.secondCount : bucket.secondArguments + 1
+                        draw.secondList = clusters ? bucket.secondArguments : bucket.secondPosition
+                        draw.flags |= VisibilityDraw.Second
+                        bucket.secondSoftware = true
+                    }
                 }
             }
 
@@ -423,7 +444,8 @@ impl Renderer
         {
             for ref bucket in culling.buckets
             {
-                bucket.software = false
+                bucket.software       = false
+                bucket.secondSoftware = false
             }
         }
     }

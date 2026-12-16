@@ -2464,7 +2464,7 @@ impl Renderer
 
         if .visibilityFrame
         {
-            try .writeVisibilityDraws()
+            try .writeVisibilityDraws(screenSpace)
         }
 
         let declaring = profiler.beginJob("declare passes")
@@ -2566,7 +2566,8 @@ impl Renderer
             let view = ref .shadows.views[index]
             var shadowFrame = frame
             shadowFrame.viewProjection = view.viewProjection
-            shadowPasses.add(ShadowPass{renderer: me, world: world, keys: view.keys.toSlice(), slots: view.keySlots, tile: view.tile, frame: shadowFrame, culled: .viewState.shadowCulling.drawsOf(index)})
+            shadowPasses.add(ShadowPass{renderer: me, world: world, keys: view.keys.toSlice(), slots: view.keySlots, tile: view.tile, frame: shadowFrame, culled: .viewState.shadowCulling.drawsOf(index),
+                                        clusters: .shadowClustersOf(index), cut: .gpuCulling.captured()})
         }
 
         let filterPasses = ref passes.filterPasses
@@ -2663,13 +2664,26 @@ impl Renderer
                     }
                 }
 
+                // The cut of the clusters on the GPU comes before the shadow passes when they draw
+                // some of its buckets.
                 let shadowCulled = me.declareShadowCulling(graph, recorders)
+                var shadowCut: GraphResource
+                if me.gpuCulling.clusters and not me.gpuCulling.shadowBuckets.isEmpty()
+                {
+                    shadowCut = me.declareClusterCut(graph, recorders)
+                }
+
                 for ref pass in shadowPasses
                 {
                     pass.atlas = atlas
                     let shadow = .addPass("shadow")
                     readViewTextures(graph, shadow, inputs.toSlice())
                     readCulledDraws(graph, shadow, shadowCulled)
+                    if pass.clusters.count
+                    {
+                        readCulledDraws(graph, shadow, shadowCut)
+                    }
+
                     .use(shadow, atlas, .DepthTarget)
                     .splitPass(shadow, pass.itemCount())
                     recorders.add(pass)
@@ -2849,9 +2863,16 @@ impl Renderer
                 {
                     deref secondVisibilityPass = deref visibilityPass
                     secondVisibilityPass.second = true
+                    secondVisibilityPass.tail   = try me.declareVisibilitySecondRaster(graph, recorders, ref passes.visibilityRaster, culled, raster)
                     let second = .addPass("visibility, second phase")
                     readViewTextures(graph, second, inputs.toSlice())
                     readCulledDraws(graph, second, culled)
+                    if secondVisibilityPass.tail.isValid()
+                    {
+                        .use(second, secondVisibilityPass.tail, .IndirectArgument)
+                        .read(second, secondVisibilityPass.tail)
+                    }
+
                     .read(second, visibility)
                     .write(second, visibility)
                     .splitPass(second, secondVisibilityPass.itemCount())
@@ -5108,7 +5129,7 @@ private impl Renderer
         for index in views
         {
             let shadow = ref .shadows.views[index]
-            try .addShadowDraws(world, shadow)
+            try .addShadowDraws(world, shadow, index)
             if shadow.filtered
             {
                 if not shadow.retained
@@ -5141,10 +5162,12 @@ private impl Renderer
         try .lightGrid.upload(.device, slot, .frames.frameCount())
     }
 
-    // Adds the depth and filter casters culled against `view` to the draw lists of the frame,
-    // with their shadow pipelines, and lists them in the view's keys, by pipeline and primitive.
-    // Deformed instances cast the shape the camera sees.
-    mtd addShadowDraws(world: *const RenderWorld, view: *ShadowView) fail
+    // Adds the depth and filter casters culled against `view`, shadow view `index`, to the draw
+    // lists of the frame, with their shadow pipelines, and lists them in the view's keys, by
+    // pipeline and primitive. Deformed instances cast the shape the camera sees. When the frame
+    // cuts its clusters on the GPU, the casters of dense primitives go to the GPU's cut instead
+    // ([[queueShadowClusterCut]]).
+    mtd addShadowDraws(world: *const RenderWorld, view: *ShadowView, index: u64) fail
     {
         view.keys.clear()
         view.filterKeys.clear()
@@ -5172,8 +5195,14 @@ private impl Renderer
                 continue
             }
 
-            // A dense primitive casts the clusters of a cut of its hierarchy where that is cheaper.
-            if not filters and .shadowMeshClusters(world, view, deref item)
+            // A dense primitive casts the clusters of a cut of its hierarchy where that is cheaper,
+            // cut on the GPU when the frame cuts there.
+            if not filters and not deformed and .gpuCulling.cutsOnGpu and .queueShadowClusterCut(world, view, index, deref item, pipeline)
+            {
+                continue
+            }
+
+            if not filters and not .gpuCulling.cutsOnGpu and .shadowMeshClusters(world, view, deref item)
             {
                 let worldScale = largestScale(world.transforms[item.instance])
                 let dag        = ref (unwrap .meshStreaming).meshes[.meshStreaming.byPrimitive[item.primitive]].clusters

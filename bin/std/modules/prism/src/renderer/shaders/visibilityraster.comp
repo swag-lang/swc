@@ -4,10 +4,12 @@
 // - VISIBILITY_RASTER_CLEAR: one invocation per pixel empties the 64-bit buffer; the first one
 //   also empties the hardware tail: no vertex, one instance, and lays out the chunks of the
 //   buckets the GPU culled or cut: the first chunk of each in the dispatch, after the tail, and
-//   the arguments of the dispatch.
+//   the arguments of the dispatch. For the second phase of occlusion (`bucketDispatch` 2), one
+//   invocation does the same for the second lists, into the tail of the second phase.
 // - VISIBILITY_RASTER_DRAW: one group per chunk of 64 triangles of a draw the software
 //   rasterization classifies, one invocation per triangle; then, through the indirect dispatch,
-//   one group per chunk of an instance or cluster in the first lists of the software buckets. A triangle wholly past one plane of the
+//   one group per chunk of an instance or cluster in the first lists of the software buckets, or
+//   in their second lists in the second phase. A triangle wholly past one plane of the
 //   view is dropped, as is a back face of a single-sided draw and a triangle that covers no pixel
 //   center. A triangle with a corner outside the view, past the near or far plane included, or
 //   whose box of pixel centers holds more than `smallPixels` pixels, joins the hardware tail,
@@ -46,7 +48,7 @@ PRISM_PUSH_CONSTANTS
     uint dispatch;      // Of the arguments of the dispatch of the buckets.
     uint buckets;       // Bucket records after the CPU draws.
     uint tailCapacity;  // Triangles the hardware tail holds, after which the first chunk of each bucket follows.
-    uint bucketDispatch; // Whether this dispatch rasterizes the chunks of the buckets.
+    uint bucketDispatch; // Whether this dispatch rasterizes the chunks of the buckets' first lists (1) or second lists (2).
 } push;
 
 #define TEXELS prismBuffer(prismVisibilityTexels, push.texels).texels
@@ -55,7 +57,8 @@ PRISM_PUSH_CONSTANTS
 #if defined(VISIBILITY_RASTER_CLEAR)
 void main()
 {
-    uint pixel = gl_GlobalInvocationID.x + gl_GlobalInvocationID.y * push.rowGroups * 64u;
+    uint pixel  = gl_GlobalInvocationID.x + gl_GlobalInvocationID.y * push.rowGroups * 64u;
+    bool second = push.bucketDispatch == 2u;
     if (pixel == 0u)
     {
         WORDS(push.tail)[0] = 0u;
@@ -63,14 +66,16 @@ void main()
         WORDS(push.tail)[2] = 0u;
         WORDS(push.tail)[3] = 0u;
 
-        // The chunks of the instances and clusters the lists of each software bucket hold.
+        // The chunks of the instances and clusters the lists of each software bucket hold, at
+        // most its capacity: a list counts the draws it was refused too.
         uint total = 0u;
+        uint flag  = second ? VisibilitySecond : VisibilitySoftware;
         for (uint bucket = 0u; bucket < push.buckets; ++bucket)
         {
             WORDS(push.tail)[4u + push.tailCapacity + bucket] = total;
             VisibilityDraw draw = prismBuffer(prismVisibilityDraws, push.draws).draws[push.culledIds + bucket];
-            if ((draw.flags & VisibilitySoftware) != 0u)
-                total += WORDS(push.culled)[draw.live] * visibilityEntryChunks(draw);
+            if ((draw.flags & flag) != 0u)
+                total += min(WORDS(push.culled)[second ? draw.secondLive : draw.live], draw.capacity) * visibilityEntryChunks(draw);
         }
 
         WORDS(push.tail)[4u + push.tailCapacity + push.buckets] = total;
@@ -80,7 +85,7 @@ void main()
         WORDS(push.dispatch)[2] = 1u;
     }
 
-    if (pixel < push.width * push.height)
+    if (!second && pixel < push.width * push.height)
         TEXELS[pixel] = uvec2(VisibilityEmpty);
 }
 #elif defined(VISIBILITY_RASTER_MERGE)
@@ -206,20 +211,18 @@ void main()
                 high = middle - 1u;
         }
 
+        // The entry of the chunks of an instance of a second list follows the capacity of the
+        // first; a cluster of a second list takes its place in the first list.
         draw = prismBuffer(prismVisibilityDraws, push.draws).draws[push.culledIds + low];
         uint per      = visibilityEntryChunks(draw);
         uint relative = group - WORDS(push.tail)[starts + low];
         uint index    = relative / per;
-        chunk     = draw.firstChunk + relative;
-        triangle  = (relative % per) * VisibilityChunkTriangles + local;
-        instance  = WORDS(push.culled)[draw.instance + index];
-        triangles = draw.triangles;
-        if (draw.commands != 0u)
-        {
-            uint command = draw.commands + index * 5u;
-            triangles  = WORDS(push.culled)[command] / 3u;
-            firstIndex = WORDS(push.culled)[command + 2u];
-        }
+        if (push.bucketDispatch == 2u)
+            index = draw.commands != 0u ? WORDS(push.culled)[draw.secondList + index * 5u + 4u] : draw.capacity + index;
+
+        chunk    = draw.firstChunk + index * per + relative % per;
+        triangle = (relative % per) * VisibilityChunkTriangles + local;
+        visibilityBucketEntry(draw, index, push.culled, instance, firstIndex, triangles);
     }
     else
     {

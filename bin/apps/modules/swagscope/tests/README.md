@@ -1348,6 +1348,21 @@ input as the reference: the sentence flows beside both floated frames, the cente
 alone between paragraphs, and the page-anchored box appears on page 2, 9 cm from the page edge.
 SHA-256 `c46178a3a0eaf52d3eb92e7cf0462ceb2e8e7869cd3181130d542d6ffebafe1b`.
 
+## odt/master-pages.odt
+
+`odt/master-pages.odt` is a repository-authored OpenDocument text package written for Swag Scope
+tests and covered by this repository's licence; its text is original. A deterministic Python 3
+`zipfile` script emitted it: members `mimetype` (stored, first), `META-INF/manifest.xml`,
+`styles.xml` and `content.xml` (Deflate), each with the fixed timestamp 2020-01-01 00:00:00 and
+mode 0644. `styles.xml` declares a 21 x 14 cm page layout with 2 cm side margins for the master
+page Standard and a second layout with 1 cm margins and two columns separated by 1 cm for the master
+page Pair. `content.xml` holds "Single column opening", a paragraph with
+`style:master-page-name="Pair"` ("Pair first column"), a continuation, a paragraph with
+`fo:break-before="column"` ("Pair second column") and a paragraph with
+`style:master-page-name="Standard"` ("Single column closing"). LibreOffice 24.2 rendered three
+pages: one column at 56.8 pt, two columns at 28.45 pt and 311.9 pt, one column again.
+SHA-256 `641be60a07a5510a1f085379ef3bac1292f3d8b8a56e3790fa813f2c588b00a8`.
+
 ## odt/columns.odt
 
 `odt/columns.odt` is a repository-authored OpenDocument text package written for Swag Scope tests and

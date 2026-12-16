@@ -113,6 +113,7 @@ backends report malformed input and driver failures through `fail`.
 #import("core")
 #import("gui")
 #import("pixel")
+#import("softgpu")
 #import("truetype")
 #import("vulkan")
 

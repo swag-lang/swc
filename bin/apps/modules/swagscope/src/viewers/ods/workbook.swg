@@ -57,6 +57,9 @@ private struct Reader
     rowOmitted:       u64
     rowBytes:         u64
     chartAttempts:    u32
+    note:             Xlsx.WorksheetNote
+    noteDepth:        u64 = Swag.U64.Max
+    noteField:        u32     // 1 while reading the author, 2 while reading a paragraph.
     chartColumns:     u32
     rowHasChart:      bool
     thumbnail:        bool
@@ -509,6 +512,27 @@ private impl Reader
             if token.kind == .Start
             {
                 depth += 1
+                if .noteDepth != Swag.U64.Max
+                {
+                    if token.isElement("creator")
+                    {
+                        .noteField = 1
+                    }
+                    else if token.isElement("p")
+                    {
+                        if not .note.text.isEmpty()
+                        {
+                            .note.text += "\n"
+                        }
+
+                        .noteField = 2
+                    }
+                    else
+                    {
+                        .noteField = 0
+                    }
+                }
+
                 if token.isElement("spreadsheet")
                 {
                     spreadsheet = depth
@@ -550,7 +574,15 @@ private impl Reader
                             token.isElement("shapes")
                     {
                         skip = depth
-                        if table != Swag.U64.Max
+                        if token.isElement("annotation") and .cellPresent and not .thumbnail and not token.empty
+                        {
+                            // The note stays outside the cell's displayed value, beside its address.
+                            .noteDepth     = depth
+                            .noteField     = 0
+                            .note          = {}
+                            .note.address  = {.rowIndex, .columnIndex}
+                        }
+                        else if table != Swag.U64.Max
                         {
                             .sheet.simplifiedStyles = true
                         }
@@ -623,6 +655,17 @@ private impl Reader
                     }
                 }
             }
+            else if token.kind == .Text and .noteDepth != Swag.U64.Max
+            {
+                if .noteField == 1 and .note.author.count < 256
+                {
+                    .note.author += token.text
+                }
+                else if .noteField == 2 and .note.text.count < 64 * 1024
+                {
+                    .note.text += token.text
+                }
+            }
             else if token.kind == .Text and
                     .cellPresent and
                     .inParagraph and
@@ -650,6 +693,20 @@ private impl Reader
 
             if token.kind == .End or token.empty
             {
+                if .noteDepth != Swag.U64.Max
+                {
+                    .noteField = 0
+                    if .noteDepth == depth
+                    {
+                        if .sheet.notes.count < 4096 and not .note.text.isEmpty()
+                        {
+                            .sheet.notes.add(#move .note)
+                        }
+
+                        .noteDepth = Swag.U64.Max
+                    }
+                }
+
                 if skip == depth
                 {
                     skip = Swag.U64.Max

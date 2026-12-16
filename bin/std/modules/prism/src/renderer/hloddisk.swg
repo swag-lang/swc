@@ -237,18 +237,7 @@ private func indexHlodBlock(payload: [..] const u8, mesh: u32, count: u64, parts
     for count
     {
         var entry: HlodPart
-        let geometry = try HlodCook.nextPart(payload, ref cursor, ref entry)
-        if Hash.xxHash64(geometry) != entry.digest
-        {
-            fail Errors.InvalidFormatError{"invalid HLOD primitive payload"}
-        }
-
-        let start = geometry.count - cast(u64, entry.indices) * #sizeof(u32)
-        let indices = Swag.makeSlice(cast([*] const u32, geometry.buffer + start), entry.indices)
-        for index in indices where index >= entry.vertices
-        {
-            fail Errors.InvalidFormatError{"HLOD index exceeds its vertex range"}
-        }
+        let geometry = try HlodCook.checkedPart(payload, ref cursor, ref entry)
 
         // As in a decoded export, derive bounds from the checked positions.
         entry.mesh = mesh

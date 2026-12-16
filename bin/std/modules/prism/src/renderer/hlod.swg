@@ -476,10 +476,10 @@ internal impl HlodBuild
 
         let cache = session.cache
         session.onDemand = cache and cook.onDemand
-        session.spool = disk and .groups > 1 ? spool : null
+        session.spool = disk and (.groups > 1 or (spool and spool.standalone)) ? spool : null
         if cache
         {
-            try HlodCook.restore(cache, scene, .batches.toSlice(), outputs.toSlice(), ratio, maxError, disk, repair)
+            try session.restore(scene, .batches.toSlice(), outputs.toSlice(), ratio, maxError, disk, repair)
         }
         else if session.spool
         {

@@ -480,7 +480,7 @@ func execExtInst(mod: *const Module, m: *Machine, lane: *Lane, rec: [*] u32)
     case GlslOp.PackUnorm2x16:
         mem[d] = packUnorm(f[a], 65535.0) | (packUnorm(f[a + 1], 65535.0) << 16)
     case GlslOp.PackHalf2x16:
-        mem[d] = detFloatToHalf(f[a]) | (detFloatToHalf(f[a + 1]) << 16)
+        mem[d] = Image.floatToHalf(f[a]) | (Image.floatToHalf(f[a + 1]) << 16)
     case GlslOp.UnpackSnorm2x16:
         let w = mem[a]
         f[d]     = Math.max(cast(f32, cast #bit (s16, cast(u16, w & 0xFFFF))) / 32767.0, -1.0)
@@ -491,8 +491,8 @@ func execExtInst(mod: *const Module, m: *Machine, lane: *Lane, rec: [*] u32)
         f[d + 1] = cast(f32, w >> 16) / 65535.0
     case GlslOp.UnpackHalf2x16:
         let w = mem[a]
-        f[d]     = detHalfToFloat(w & 0xFFFF)
-        f[d + 1] = detHalfToFloat(w >> 16)
+        f[d]     = Image.halfToFloat(w & 0xFFFF)
+        f[d + 1] = Image.halfToFloat(w >> 16)
     case GlslOp.UnpackSnorm4x8:
         let w = mem[a]
         for i in 4

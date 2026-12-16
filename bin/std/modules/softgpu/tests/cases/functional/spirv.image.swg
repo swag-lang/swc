@@ -3,20 +3,14 @@
 using Swag, Core
 
 // Image fetches and size queries reach the texture that the bindings return for the descriptor.
-// The sampler of this module is a temporary stub, so only exact operations are checked here.
 #test
 {
-    var texture: SoftGpu.Texture
-    texture.dimension = .Texture2D
-    texture.width     = 4
-    texture.height    = 2
-    texture.levels    = 1
-    texture.allocate()
+    var texture = expect SoftGpu.Image.Texture.create({format: .Rgba32Float, width: 4, height: 2})
     for y in 2
     {
         for x in 4
         {
-            texture.storeFloat(cast(u32, x), cast(u32, y), 0, 0, 0, 0, {cast(f32, x), cast(f32, y), 0.5, 1.0})
+            texture.storeFloat(x, y, 0, 0, 0, 0, {cast(f32, x), cast(f32, y), 0.5, 1.0})
         }
     }
 

@@ -5,12 +5,12 @@ using Swag, Core, SoftGpu.Image
 // `Swag.mulAdd` is used, and the checked configuration does not, so this guards against both): it covers address modes, every filter,
 // anisotropy, cubes, volumes, arrays, comparison, gather and the half-float and sRGB conversions.
 
-private struct Lcg
+private struct NoiseLcg
 {
     state: u32
 }
 
-private impl Lcg
+private impl NoiseLcg
 {
     // The next value in [0, 1) with 24 bits: exact in `f32`.
     #[Swag.Safety(.All, false)]
@@ -22,7 +22,7 @@ private impl Lcg
 }
 
 // A value in [offset, offset + scale), with the product rounded before the sum in every configuration.
-private func span(random: *Lcg, scale, offset: f32)->f32 => Swag.mulAdd(random.next(), scale, offset)
+private func span(random: *NoiseLcg, scale, offset: f32)->f32 => Swag.mulAdd(random.next(), scale, offset)
 
 private struct Fnv
 {
@@ -43,7 +43,7 @@ private impl Fnv
     mtd addFloat(value: f32) => .add(bitsOf(value))
 }
 
-private func fill(texture: *Texture, random: *Lcg)
+private func fill(texture: *Texture, random: *NoiseLcg)
 {
     for layer in texture.layers
     {
@@ -69,7 +69,7 @@ private const LodModes: [3] LodMode = [.Implicit, .Explicit, .Gradient]
 
 #test
 {
-    var random: Lcg = {state: 12345}
+    var random: NoiseLcg = {state: 12345}
     var hash: Fnv
 
     var flat   = expect Texture.create({format: .Rgba16Float, width: 16, height: 8, levels: 0})

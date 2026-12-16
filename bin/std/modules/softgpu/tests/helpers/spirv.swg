@@ -9,13 +9,34 @@ struct TestBuffer
     data:                Array!{u8}
 }
 
-// A test implementation of the bindings of a shader run: buffers by descriptor and push constants.
+// A texture that a test binds to a descriptor, with the mip level a storage image names.
+struct TestTexture
+{
+    set, binding, index: u32
+    level:               u32
+    texture:             *SoftGpu.Image.Texture
+}
+
+// A sampler that a test binds to a descriptor.
+struct TestSampler
+{
+    set, binding, index: u32
+    sampler:             *SoftGpu.Image.Sampler
+}
+
+// A test implementation of the bindings of a shader run: buffers, textures and samplers by
+// descriptor and push constants.
+//
+// `boundTexture` and `boundSampler` answer for every descriptor that has no entry of its own.
 struct TestBindings
 {
     buffers:   Array!{TestBuffer}
+    textures:  Array!{TestTexture}
+    samplers:  Array!{TestSampler}
     push:      Array!{u8}
-    boundTexture: maybe *SoftGpu.Texture
-    boundSampler: maybe *SoftGpu.Sampler
+    boundTexture: maybe *SoftGpu.Image.Texture
+    boundSampler: maybe *SoftGpu.Image.Sampler
+    boundLevel:   u32
     empty:     Array!{u8}
 }
 
@@ -40,6 +61,18 @@ impl TestBindings
 
         .buffers.add(#move buffer)
         return cast(u32, .buffers.count - 1)
+    }
+
+    // Binds a texture, and the mip level a storage image of the descriptor names.
+    mtd addTexture(set, binding, index: u32, texture: *SoftGpu.Image.Texture, level: u32 = 0)
+    {
+        .textures.add({set, binding, index, level, texture})
+    }
+
+    // Binds a sampler.
+    mtd addSampler(set, binding, index: u32, sampler: *SoftGpu.Image.Sampler)
+    {
+        .samplers.add({set, binding, index, sampler})
     }
 
     // Binds `count` zeroed words.
@@ -91,20 +124,43 @@ impl SoftGpu.Spirv.IBindings for TestBindings
         return .empty.toSlice()
     }
 
-    mtd impl texture(set, binding, index: u32)->*SoftGpu.Texture
+    mtd impl texture(set, binding, index: u32)->maybe *SoftGpu.Image.Texture
     {
-        discard set
-        discard binding
-        discard index
-        return unwrap .boundTexture
+        for ref entry in .textures
+        {
+            if entry.set == set and entry.binding == binding and entry.index == index
+            {
+                return entry.texture
+            }
+        }
+
+        return .boundTexture
     }
 
-    mtd impl sampler(set, binding, index: u32)->*SoftGpu.Sampler
+    mtd impl level(set, binding, index: u32)->u32
     {
-        discard set
-        discard binding
-        discard index
-        return unwrap .boundSampler
+        for ref entry in .textures
+        {
+            if entry.set == set and entry.binding == binding and entry.index == index
+            {
+                return entry.level
+            }
+        }
+
+        return .boundLevel
+    }
+
+    mtd impl sampler(set, binding, index: u32)->maybe *SoftGpu.Image.Sampler
+    {
+        for ref entry in .samplers
+        {
+            if entry.set == set and entry.binding == binding and entry.index == index
+            {
+                return entry.sampler
+            }
+        }
+
+        return .boundSampler
     }
 
     mtd impl pushConstants()->[..] const u8

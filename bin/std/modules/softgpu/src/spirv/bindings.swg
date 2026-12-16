@@ -17,11 +17,22 @@ interface IBindings
     // nothing. An empty slice stands for an unbound descriptor.
     mtd bufferBytes(set: u32, binding: u32, index: u32)->[..] u8
 
-    // Returns the sampled or storage image bound to a descriptor.
-    mtd texture(set: u32, binding: u32, index: u32)->*Texture
+    // Returns the sampled or storage image bound to a descriptor, or null when none is bound.
+    //
+    // A shader that reads a null image gets zeros, ignores writes to it and queries zero sizes.
+    mtd texture(set: u32, binding: u32, index: u32)->maybe *Image.Texture
 
-    // Returns the sampler bound to a descriptor.
-    mtd sampler(set: u32, binding: u32, index: u32)->*Sampler
+    // Returns the mip level that a storage image descriptor names.
+    //
+    // Image loads, stores and size queries of a storage image use this level of the texture; return
+    // zero for a descriptor that has no level of its own. Sampled images name their level in the
+    // instruction and ignore it.
+    mtd level(set: u32, binding: u32, index: u32)->u32
+
+    // Returns the sampler bound to a descriptor, or null when none is bound.
+    //
+    // A shader that samples through a null sampler gets zeros.
+    mtd sampler(set: u32, binding: u32, index: u32)->maybe *Image.Sampler
 
     // Returns the bytes of the push constant block of the draw or dispatch being run.
     mtd pushConstants()->[..] const u8

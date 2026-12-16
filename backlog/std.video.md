@@ -45,11 +45,20 @@ lifetimes. `Video.IDecoder` and `Video.IEncoder` define the module's stream inte
 - Evidence: a one-worker comparison with equal packed output gives Swag/FFmpeg 9.1 CPU times
   of 40.29/31.43 ms for camera Main10 4K and 48.49/28.45 ms for synthetic 3840 × 2076.
   Significance contexts, 16-bit plane traffic and per-block entry overhead remain candidates.
-  Callgrind's cache simulation of a 13-picture 1080p extract counts 53.6 million first-level
-  data misses, half of them writes, with `reducePlane`, `applySaoBlock` and chrominance
-  interpolation holding the most read misses; its strides are an odd number of cache lines at
-  1280, 1920 and 3840 wide.
-- Next: measure significance context selection on motion, all-intra and WPP clips. Out-of-line
+  Callgrind's cache simulation of a 1080p extract decoded on one worker counts 53.6 million
+  first-level data misses over 48 pictures, half of them writes, which is eleven passes over
+  the 6.2 MB of 16-bit planes a picture: the offset pass that swaps each plane with a scratch
+  one and rewrites it whole takes 10.6 million, reference reads 8.5, the reduction to eight bits
+  for output 7.0, deblocking 6.2, and block and motion state 5.5, a third of it the clears
+  that open a picture. Strides are an odd number of cache lines at 1280, 1920 and 3840 wide.
+  Filtering row by row on a lone worker, as overlapped lanes do, gave the same pictures 5 percent
+  slower over thirty runs, with 60.3 million misses and a simulated 2 MB second level barely
+  relieved (38.8 against 39.8 million): the row copy to the scratch plane costs more than the
+  whole-picture swap.
+- Next: apply offsets in place from two rolling line copies, so the pass reads and writes each
+  line once and needs no scratch plane; the kernels now take one source with a stride and would
+  take three row pointers. Measure significance context selection on motion, all-intra and WPP
+  clips. Out-of-line
   significance runs used fewer instructions but took more time. Keep interpolation at 128 bits
   unless a wider version beats the observed pack, unpack and shuffle bottleneck. Compare warmed
   forward runs and measure the threads doing decode work.

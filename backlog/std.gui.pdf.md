@@ -69,13 +69,16 @@ PDF-specific evidence, investigations, and intended outcomes stay together here.
   `pdftoppm -r 72`; a saved copy writes the pieces, not the original function), and `/PatternType 2` patterns selected by `scn` paint their
   shading through filled paths (`synthetic-shading-patterns.pdf`, mean pixel difference 1.8
   against `pdftoppm -r 72`). Concentric radial shadings use the gradient brush for axis-aligned
-  uniform transforms and two extended endpoints; a hard radial stitch step is aliased where
-  Poppler is not. Graphics-mask groups may flatten to image alpha on save, as on
+  uniform transforms, as a ring or disc when an end is not extended (`synthetic-pattern-text.pdf`);
+  a hard radial stitch step is aliased where Poppler is not. Text filled with a shading or tiling
+  pattern paints the pattern through the glyph outlines (modes 0 only, fonts whose outlines
+  resolve). Graphics-mask groups may flatten to image alpha on save, as on
   `perf_transparency_soft_masks.pdf`. A shading pattern under a soft mask paints nothing.
-  Shading patterns are not applied to text fills or to strokes.
-- Next: add nonconcentric and unextended radial shadings, antialias hard stitch steps, paint
-  shading patterns for text and strokes and under soft masks, and keep multi-input functions
-  and the original function objects on save.
+  Shading patterns are not applied to strokes, nor to text strokes or text in modes 1 to 6.
+- Next: add nonconcentric radial shadings (a two-circle brush in the CPU and OpenGL renderers, or a
+  baked image), antialias hard stitch steps, paint shading patterns for strokes, other text
+  modes and under soft masks (the gradient brush cannot be combined with the coverage texture),
+  and keep multi-input functions and the original function objects on save.
 - Done when: supported axial and radial cases honor clips and masks, shading patterns fill and
   stroke paths and text, and the reader reports unsupported shadings by item.
 - Related: std.gui.pdf.006, std.gui.pdf.022
@@ -88,7 +91,7 @@ PDF-specific evidence, investigations, and intended outcomes stay together here.
   cell per tile (`synthetic-tiling-patterns.pdf`, mean difference 11 against `pdftoppm -r 72`,
   the rest being Poppler's one-pixel tile-grid shift and edge blending). A pattern needing more
   than 4096 tiles in one content stream, or a very fine one, paints nothing instead of
-  degrading. Patterns do not apply to text fills or strokes.
+  degrading. Patterns fill text in mode 0 through its outlines but do not apply to strokes.
 - Next: bound very fine or large-count patterns by rendering the cell once into an image or a
   retained form and repeating it, accept pattern strokes and text, and use
   `tiling_patterns_variations.pdf` and independent rasters to check phase against the reference.

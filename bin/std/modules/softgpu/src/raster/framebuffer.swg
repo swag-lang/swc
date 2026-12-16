@@ -17,8 +17,8 @@ namespace Raster
         let top    = Math.max(rect.y, 0)
         let right  = Math.min(rect.x + cast(s32, rect.width), cast(s32, width))
         let bottom = Math.min(rect.y + cast(s32, rect.height), cast(s32, height))
-        result.x = left
-        result.y = top
+        result.x      = left
+        result.y      = top
         result.width  = right > left ? cast(u32, right - left) : 0
         result.height = bottom > top ? cast(u32, bottom - top) : 0
         return result
@@ -43,10 +43,25 @@ namespace Raster
                     if writeMask != MaskAll
                     {
                         texel = target.loadFloat(px, py, s)
-                        if writeMask & MaskR { texel.x = value.x }
-                        if writeMask & MaskG { texel.y = value.y }
-                        if writeMask & MaskB { texel.z = value.z }
-                        if writeMask & MaskA { texel.w = value.w }
+                        if writeMask & MaskR
+                        {
+                            texel.x = value.x
+                        }
+
+                        if writeMask & MaskG
+                        {
+                            texel.y = value.y
+                        }
+
+                        if writeMask & MaskB
+                        {
+                            texel.z = value.z
+                        }
+
+                        if writeMask & MaskA
+                        {
+                            texel.w = value.w
+                        }
                     }
 
                     target.storeFloat(px, py, s, texel)

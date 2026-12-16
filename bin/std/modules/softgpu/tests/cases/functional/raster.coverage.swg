@@ -4,10 +4,10 @@ using Swag, Core
 // above the hypotenuse; centers on it belong to the next triangle.
 #test
 {
-    var target = MemoryAttachment.create(8, 8, 1)
+    var target      = MemoryAttachment.create(8, 8, 1)
     var attachments = colorOnly(ref target)
-    var runner = SolidRunner{color: {1, 1, 1, 1}}
-    var state: RasterState
+    var runner      = SolidRunner{color: {1, 1, 1, 1}}
+    var state:    RasterState
     let vertices: [3] VertexOutput = [pixelVertex(0, 0, 8), pixelVertex(0, 8, 8), pixelVertex(8, 8, 8)]
 
     drawChecked(ref state, vertices, ref attachments, ref runner)
@@ -25,10 +25,10 @@ using Swag, Core
 #test
 {
     // Triangle (1,1) (7,1) (1,7): top edge at y = 1, left edge at x = 1, hypotenuse x + y = 8.
-    var target = MemoryAttachment.create(8, 8, 1)
+    var target      = MemoryAttachment.create(8, 8, 1)
     var attachments = colorOnly(ref target)
-    var runner = SolidRunner{color: {1, 1, 1, 1}}
-    var state: RasterState
+    var runner      = SolidRunner{color: {1, 1, 1, 1}}
+    var state:    RasterState
     let vertices: [3] VertexOutput = [pixelVertex(1, 1, 8), pixelVertex(7, 1, 8), pixelVertex(1, 7, 8)]
     drawChecked(ref state, vertices, ref attachments, ref runner)
     Swag.require(countWritten(ref target) == 15)
@@ -45,10 +45,11 @@ using Swag, Core
 // Centers exactly on a vertical left edge are covered, those on a vertical right edge are not.
 #test
 {
-    var target = MemoryAttachment.create(8, 8, 1)
+    var target      = MemoryAttachment.create(8, 8, 1)
     var attachments = colorOnly(ref target)
-    var runner = SolidRunner{color: {1, 1, 1, 1}}
+    var runner      = SolidRunner{color: {1, 1, 1, 1}}
     var state: RasterState
+
     // Left edge at x = 1.5 (center of column 1), right edge at x = 4.5 (center of column 4).
     let vertices: [6] VertexOutput = [
         pixelVertex(1.5, 0.5, 8), pixelVertex(4.5, 0.5, 8), pixelVertex(1.5, 6.5, 8),
@@ -68,9 +69,9 @@ using Swag, Core
 // A fan of triangles around a point leaves no gap and no double hit, whatever the vertex positions.
 #test
 {
-    var target = MemoryAttachment.create(32, 32, 1)
+    var target      = MemoryAttachment.create(32, 32, 1)
     var attachments = colorOnly(ref target)
-    var runner = SolidRunner{color: {1, 0, 0, 1}}
+    var runner      = SolidRunner{color: {1, 0, 0, 1}}
     var state: RasterState
     state.blend[0] = countingBlend()
 
@@ -118,9 +119,9 @@ using Swag, Core
 // Two triangles sharing a diagonal with fractional endpoints tile the rectangle exactly.
 #test
 {
-    var target = MemoryAttachment.create(16, 16, 1)
+    var target      = MemoryAttachment.create(16, 16, 1)
     var attachments = colorOnly(ref target)
-    var runner = SolidRunner{color: {1, 0, 0, 1}}
+    var runner      = SolidRunner{color: {1, 0, 0, 1}}
     var state: RasterState
     state.blend[0] = countingBlend()
     let a = pixelVertex(1.37, 2.11, 16)
@@ -142,13 +143,14 @@ using Swag, Core
 // The window position of vertices snaps to 1/256 pixel: a vertex 0.4/256 off a pixel center behaves as if on it.
 #test
 {
-    var target = MemoryAttachment.create(8, 8, 1)
+    var target      = MemoryAttachment.create(8, 8, 1)
     var attachments = colorOnly(ref target)
-    var runner = SolidRunner{color: {1, 1, 1, 1}}
+    var runner      = SolidRunner{color: {1, 1, 1, 1}}
     var state: RasterState
+
     // The right edge is 0.001 pixel short of the center of column 3; snapped it lands on the center,
     // and the pixel (a right edge) is excluded.
-    let offset: f32 = 3.5 - 0.0015
+    let offset:   f32 = 3.5 - 0.0015
     let vertices: [6] VertexOutput = [
         pixelVertex(0.5, 0.5, 8), pixelVertex(offset, 0.5, 8), pixelVertex(0.5, 5.5, 8),
         pixelVertex(offset, 0.5, 8), pixelVertex(offset, 5.5, 8), pixelVertex(0.5, 5.5, 8)]

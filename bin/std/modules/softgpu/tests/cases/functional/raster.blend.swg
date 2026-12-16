@@ -47,24 +47,24 @@ func blendPixel(blend: Raster.BlendState, source, destination: Math.Vector4, cla
 
     // Color factor of each blend factor, in the order of the enum, written without the helper code.
     let colorFactors: [15] Math.Vector4 = [
-        {0, 0, 0, 0},
-        {1, 1, 1, 1},
-        {src.x, src.y, src.z, src.w},
+        {0,         0,         0,         0},
+        {1,         1,         1,         1},
+        {src.x,     src.y,     src.z,     src.w},
         {1 - src.x, 1 - src.y, 1 - src.z, 1 - src.w},
-        {dst.x, dst.y, dst.z, dst.w},
+        {dst.x,     dst.y,     dst.z,     dst.w},
         {1 - dst.x, 1 - dst.y, 1 - dst.z, 1 - dst.w},
-        {src.w, src.w, src.w, src.w},
+        {src.w,     src.w,     src.w,     src.w},
         {1 - src.w, 1 - src.w, 1 - src.w, 1 - src.w},
-        {dst.w, dst.w, dst.w, dst.w},
+        {dst.w,     dst.w,     dst.w,     dst.w},
         {1 - dst.w, 1 - dst.w, 1 - dst.w, 1 - dst.w},
-        {cst.x, cst.y, cst.z, cst.w},
+        {cst.x,     cst.y,     cst.z,     cst.w},
         {1 - cst.x, 1 - cst.y, 1 - cst.z, 1 - cst.w},
-        {cst.w, cst.w, cst.w, cst.w},
+        {cst.w,     cst.w,     cst.w,     cst.w},
         {1 - cst.w, 1 - cst.w, 1 - cst.w, 1 - cst.w},
-        {0.5, 0.5, 0.5, 1}]     // SrcAlphaSaturate: min(0.5, 1 - 0.25)
+        {0.5,       0.5,       0.5,       1}]     // SrcAlphaSaturate: min(0.5, 1 - 0.25)
     // Alpha factors: the alpha channel of the color factor, except the color forms that name a channel.
     let alphaFactors: [15] f32 = [0, 1, src.w, 1 - src.w, dst.w, 1 - dst.w, src.w, 1 - src.w, dst.w, 1 - dst.w, cst.w, 1 - cst.w, cst.w, 1 - cst.w, 1]
-    let factors: [15] Raster.BlendFactor = [
+    let factors:      [15] Raster.BlendFactor = [
         .Zero, .One, .SrcColor, .OneMinusSrcColor, .DstColor, .OneMinusDstColor, .SrcAlpha, .OneMinusSrcAlpha,
         .DstAlpha, .OneMinusDstAlpha, .ConstantColor, .OneMinusConstantColor, .ConstantAlpha, .OneMinusConstantAlpha,
         .SrcAlphaSaturate]
@@ -114,6 +114,7 @@ func blendPixel(blend: Raster.BlendState, source, destination: Math.Vector4, cla
 
     blend.colorOp = .Min
     blend.alphaOp = .Max
+
     // Min and Max ignore the factors.
     blend.srcColor = .Zero
     blend.dstColor = .Zero
@@ -145,6 +146,7 @@ func blendPixel(blend: Raster.BlendState, source, destination: Math.Vector4, cla
     blend.dstColor = .One
     blend.srcAlpha = .One
     blend.dstAlpha = .One
+
     // 2.0 clamps to 1 before the sum; the destination 0.5 was stored as 128 / 255.
     let out = blendPixel(blend, {2, 0.25, -1, 0}, {0, 0.5, 0.75, 0}, .Unorm8)
     Swag.require(out.x == 1)

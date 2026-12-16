@@ -11,10 +11,10 @@ using Core
 // are still valid, extrapolated from the primitive when its pixel lies outside it.
 struct FragmentLane
 {
-    active:       bool     // Whether the lane produces output; false for a helper lane.
+    active:       bool             // Whether the lane produces output; false for a helper lane.
     fragCoord:    Math.Vector4     // `gl_FragCoord`: window x and y, depth with bias, and `1 / w` of the clip position.
-    frontFacing:  bool     // `gl_FrontFacing`.
-    sampleMaskIn: u32      // `gl_SampleMaskIn`: samples of the pixel covered by the primitive.
+    frontFacing:  bool             // `gl_FrontFacing`.
+    sampleMaskIn: u32              // `gl_SampleMaskIn`: samples covered by the primitive that still pass the tests run before the shader.
     varyings:     [Raster.MaxVaryings] Math.Vector4     // Interpolated values by location.
 }
 
@@ -27,11 +27,11 @@ struct FragmentLane
 struct FragmentQuad
 {
     lanes:        [4] FragmentLane     // The four pixels in lane order.
-    x:            u32      // Column of the top left pixel; even.
-    y:            u32      // Row of the top left pixel; even.
-    primitiveId:  u32      // `gl_PrimitiveID`: index of the primitive in the draw, counted from zero.
-    sampleId:     u32      // `gl_SampleID`: the sample a sample-rate invocation shades, zero otherwise.
-    varyingCount: u32      // Number of varying locations that hold values.
+    x:            u32     // Column of the top left pixel; even.
+    y:            u32     // Row of the top left pixel; even.
+    primitiveId:  u32     // `gl_PrimitiveID`: index of the primitive in the draw, counted from zero.
+    sampleId:     u32     // `gl_SampleID`: the sample a sample-rate invocation shades, zero otherwise.
+    varyingCount: u32     // Number of varying locations that hold values.
 }
 
 impl FragmentQuad
@@ -41,8 +41,8 @@ impl FragmentQuad
     {
         let left  = lane & 2
         let right = left + 1
-        let a = .lanes[right].varyings[location]
-        let b = .lanes[left].varyings[location]
+        let a     = .lanes[right].varyings[location]
+        let b     = .lanes[left].varyings[location]
         return Math.Vector4{a.x - b.x, a.y - b.y, a.z - b.z, a.w - b.w}
     }
 
@@ -51,8 +51,8 @@ impl FragmentQuad
     {
         let top    = lane & 1
         let bottom = top + 2
-        let a = .lanes[bottom].varyings[location]
-        let b = .lanes[top].varyings[location]
+        let a      = .lanes[bottom].varyings[location]
+        let b      = .lanes[top].varyings[location]
         return Math.Vector4{a.x - b.x, a.y - b.y, a.z - b.z, a.w - b.w}
     }
 }
@@ -60,12 +60,12 @@ impl FragmentQuad
 // What the fragment shader produced for one lane.
 struct FragmentLaneResult
 {
-    discarded:    bool     // Whether the shader discarded the fragment (`discard`, `OpKill`, `OpTerminateInvocation`).
-    writesDepth:  bool     // Whether the shader wrote `gl_FragDepth`.
-    depth:        f32      // The written depth, used when `writesDepth` is set.
-    sampleMask:   u32      // `gl_SampleMask` output: samples that stay covered. All ones when the shader leaves it unwritten.
-    colors:       [Raster.MaxColorOutputs] Math.Vector4     // Float color outputs by location.
-    colorsUint:   [Raster.MaxColorOutputs] [4] u32          // Unsigned integer outputs by location, for attachments of class `Uint32`.
+    discarded:   bool                                      // Whether the shader discarded the fragment (`discard`, `OpKill`, `OpTerminateInvocation`).
+    writesDepth: bool                                      // Whether the shader wrote `gl_FragDepth`.
+    depth:       f32                                       // The written depth, used when `writesDepth` is set.
+    sampleMask:  u32                                       // `gl_SampleMask` output: samples that stay covered. All ones when the shader leaves it unwritten.
+    colors:      [Raster.MaxColorOutputs] Math.Vector4     // Float color outputs by location.
+    colorsUint:  [Raster.MaxColorOutputs] [4] u32          // Unsigned integer outputs by location, for attachments of class `Uint32`.
 }
 
 // The outputs of one fragment shader invocation for a quad.

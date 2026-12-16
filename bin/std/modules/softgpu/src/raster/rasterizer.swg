@@ -5,10 +5,10 @@ using Core
 // A vertex after the viewport transform.
 struct WindowVertex
 {
-    x, y:   s64                    // Window position in 24.8 fixed point.
-    z:      f32                    // Window depth.
-    invW:   f32                    // One over the clip space `w`.
-    source: maybe *const VertexOutput    // Vertex whose varyings this one carries.
+    x, y:   s64     // Window position in 24.8 fixed point.
+    z:      f32     // Window depth.
+    invW:   f32     // One over the clip space `w`.
+    source: maybe *const VertexOutput     // Vertex whose varyings this one carries.
 }
 
 // A triangle ready to rasterize: edge equations in integer arithmetic, plane equations in float.
@@ -18,19 +18,19 @@ struct WindowVertex
 // it is opposite vertex `k` and its normalized value is the barycentric weight of that vertex.
 struct TriangleSetup
 {
-    ax, ay:    [3] s64      // Start of each edge.
-    ex, ey:    [3] s64      // Delta of each edge.
-    bias:      [3] s64      // Smallest accepted edge value: zero on a top or left edge, one elsewhere.
-    raw:       s64          // Twice the signed area, in fixed point squared.
-    rawF:      f32          // `raw` as float.
-    invW:      [3] f32      // One over `w` per vertex.
-    z0, dz1, dz2: f32       // Depth plane: `z0 + b1 * dz1 + b2 * dz2`.
-    depthBias: f32          // Added to every depth of the triangle.
-    base:      [Raster.MaxVaryings] Math.Vector4     // Varying values at vertex 0.
-    delta1:    [Raster.MaxVaryings] Math.Vector4     // Vertex 1 minus vertex 0.
-    delta2:    [Raster.MaxVaryings] Math.Vector4     // Vertex 2 minus vertex 0.
-    flat:      [Raster.MaxVaryings] Math.Vector4     // Values of the provoking vertex.
-    frontFacing: bool
+    ax, ay:       [3] s64                               // Start of each edge.
+    ex, ey:       [3] s64                               // Delta of each edge.
+    bias:         [3] s64                               // Smallest accepted edge value: zero on a top or left edge, one elsewhere.
+    raw:          s64                                   // Twice the signed area, in fixed point squared.
+    rawF:         f32                                   // `raw` as float.
+    invW:         [3] f32                               // One over `w` per vertex.
+    z0, dz1, dz2: f32                                   // Depth plane: `z0 + b1 * dz1 + b2 * dz2`.
+    depthBias:    f32                                   // Added to every depth of the triangle.
+    base:         [Raster.MaxVaryings] Math.Vector4     // Varying values at vertex 0.
+    delta1:       [Raster.MaxVaryings] Math.Vector4     // Vertex 1 minus vertex 0.
+    delta2:       [Raster.MaxVaryings] Math.Vector4     // Vertex 2 minus vertex 0.
+    flat:         [Raster.MaxVaryings] Math.Vector4     // Values of the provoking vertex.
+    frontFacing:  bool
     minX, minY, maxX, maxY: s64     // Pixel bounding box, inclusive.
 }
 
@@ -46,31 +46,31 @@ struct Weights
 // Turns assembled primitives into fragment quads and merges the shaded results.
 struct Rasterizer
 {
-    state:       RasterState
-    merger:      Merger
-    runner:      maybe IFragmentRunner
-    clipper:     Clipper
-    width:       u32
-    height:      u32
-    samples:     u32
-    fullMask:    u32
-    sampleX:     [8] s64
-    sampleY:     [8] s64
-    vpX, vpY, vpW, vpH: f32
-    minDepth, maxDepth: f32
-    vpMinX, vpMinY, vpMaxX, vpMaxY: s64
+    state:                              RasterState
+    merger:                             Merger
+    runner:                             maybe IFragmentRunner
+    clipper:                            Clipper
+    width:                              u32
+    height:                             u32
+    samples:                            u32
+    fullMask:                           u32
+    sampleX:                            [8] s64
+    sampleY:                            [8] s64
+    vpX, vpY, vpW, vpH:                 f32
+    minDepth, maxDepth:                 f32
+    vpMinX, vpMinY, vpMaxX, vpMaxY:     s64
     winMinX, winMinY, winMaxX, winMaxY: s64
-    earlyTests:  bool
-    primitiveId: u32
-    tri:         TriangleSetup
-    quad:        FragmentQuad
-    result:      FragmentResult
-    clip:        ClipPolygon
-    scratch:     ClipPolygon
-    window:      [ClipVertexCapacity] WindowVertex
-    corners:     [4] WindowVertex
-    cornerSource: [2] VertexOutput
-    depths:      [4] [8] f32
+    earlyTests:                         bool
+    primitiveId:                        u32
+    tri:                                TriangleSetup
+    quad:                               FragmentQuad
+    result:                             FragmentResult
+    clip:                               ClipPolygon
+    scratch:                            ClipPolygon
+    window:                             [ClipVertexCapacity] WindowVertex
+    corners:                            [4] WindowVertex
+    cornerSource:                       [2] VertexOutput
+    depths:                             [4] [8] f32
 }
 
 impl Rasterizer
@@ -157,11 +157,13 @@ impl Rasterizer
         {
         case 1:
             .sampleX[0], .sampleY[0] = 128
+
         case 2:
             .sampleX[0] = 192
             .sampleY[0] = 192
             .sampleX[1] = 64
             .sampleY[1] = 64
+
         case 4:
             .sampleX[0] = 96
             .sampleY[0] = 32
@@ -171,6 +173,7 @@ impl Rasterizer
             .sampleY[2] = 160
             .sampleX[3] = 160
             .sampleY[3] = 224
+
         default:
             .sampleX = [144, 112, 208, 80, 48, 16, 176, 240]
             .sampleY = [80, 176, 144, 48, 208, 112, 240, 16]
@@ -183,8 +186,8 @@ impl Rasterizer
         let state = ref .state
         .vpX, .vpY, .minDepth = 0
         .maxDepth = 1
-        .vpW = cast(f32, .width)
-        .vpH = cast(f32, .height)
+        .vpW      = cast(f32, .width)
+        .vpH      = cast(f32, .height)
         if state.viewport.width > 0 and state.viewport.height > 0
         {
             .vpX      = state.viewport.x
@@ -255,7 +258,13 @@ impl Rasterizer
         // Reject what the fixed point cannot hold: a NaN, an infinity or a huge magnitude. The test
         // reads the exponent bits so that no floating-point assumption of the build can remove it.
         let limit = 1.0e6
-        if not (isFinite(winX) and isFinite(winY) and isFinite(depth) and winX > -limit and winX < limit and winY > -limit and winY < limit)
+        if not (isFinite(winX) and
+                isFinite(winY) and
+                isFinite(depth) and
+                winX > -limit and
+                winX < limit and
+                winY > -limit and
+                winY < limit)
         {
             return false
         }
@@ -323,6 +332,7 @@ impl Rasterizer
                 .primitiveId += 1
                 i += 3
             }
+
         case .TriangleStrip:
             var i = 0_u64
             while i + 3 <= count
@@ -342,6 +352,7 @@ impl Rasterizer
                 .primitiveId += 1
                 i += 1
             }
+
         case .TriangleFan:
             var i = 1_u64
             while i + 2 <= count
@@ -353,6 +364,7 @@ impl Rasterizer
                 .primitiveId += 1
                 i += 1
             }
+
         case .LineList:
             var i = 0_u64
             while i + 2 <= count
@@ -361,6 +373,7 @@ impl Rasterizer
                 .primitiveId += 1
                 i += 2
             }
+
         case .LineStrip:
             var i = 0_u64
             while i + 2 <= count
@@ -369,6 +382,7 @@ impl Rasterizer
                 .primitiveId += 1
                 i += 1
             }
+
         default:
             var i = 0_u64
             while i < count
@@ -391,7 +405,7 @@ impl Rasterizer
             return
         }
 
-        var count = 3_u32
+        var count   = 3_u32
         let outside = codeA | codeB | codeC
         if outside
         {
@@ -416,7 +430,9 @@ impl Rasterizer
         }
         else
         {
-            if not .toWindow(a, ref .window[0]) or not .toWindow(b, ref .window[1]) or not .toWindow(c, ref .window[2])
+            if not .toWindow(a, ref .window[0]) or
+               not .toWindow(b, ref .window[1]) or
+               not .toWindow(c, ref .window[2])
             {
                 return
             }
@@ -459,14 +475,15 @@ impl Rasterizer
             return
         }
 
-        var first  = a
-        var second = b
+        var first   = a
+        var second  = b
         let outside = codeA | codeB
         if outside
         {
             .clip.vertices[0] = a
             .clip.vertices[1] = b
             .clip.count       = 2
+
             // A segment clips like a degenerate polygon: the two edges are the segment twice.
             for plane in ClipPlaneCount
             {
@@ -510,12 +527,12 @@ impl Rasterizer
             return
         }
 
-        let x0 = cast(f32, wa.x) * (1.0 / 256.0)
-        let y0 = cast(f32, wa.y) * (1.0 / 256.0)
-        let x1 = cast(f32, wb.x) * (1.0 / 256.0)
-        let y1 = cast(f32, wb.y) * (1.0 / 256.0)
-        let dx = x1 - x0
-        let dy = y1 - y0
+        let x0     = cast(f32, wa.x) * (1.0 / 256.0)
+        let y0     = cast(f32, wa.y) * (1.0 / 256.0)
+        let x1     = cast(f32, wb.x) * (1.0 / 256.0)
+        let y1     = cast(f32, wb.y) * (1.0 / 256.0)
+        let dx     = x1 - x0
+        let dy     = y1 - y0
         let length = Math.sqrt(Swag.mulAdd(dx, dx, dy * dy))
         if not (length > 0)
         {
@@ -525,10 +542,10 @@ impl Rasterizer
         let half = .state.lineWidth * 0.5
         let nx   = -dy / length * half
         let ny   = dx / length * half
-        .corners[0] = wa
-        .corners[1] = wa
-        .corners[2] = wb
-        .corners[3] = wb
+        .corners[0]   = wa
+        .corners[1]   = wa
+        .corners[2]   = wb
+        .corners[3]   = wb
         .corners[0].x = toFixed(x0 + nx)
         .corners[0].y = toFixed(y0 + ny)
         .corners[1].x = toFixed(x0 - nx)
@@ -584,9 +601,9 @@ impl Rasterizer
     // Window vertices come in any winding; they are reordered so the area is positive.
     mtd emit(a, b, c: *const WindowVertex, front: bool, provoking: *const VertexOutput)
     {
-        var v0 = a
-        var v1 = b
-        var v2 = c
+        var v0  = a
+        var v1  = b
+        var v2  = c
         var raw = (v1.x - v0.x) * (v2.y - v0.y) - (v1.y - v0.y) * (v2.x - v0.x)
         if raw == 0
         {
@@ -610,19 +627,19 @@ impl Rasterizer
         {
             let tail = order[(k + 1) % 3]
             let head = order[(k + 2) % 3]
-            t.ax[k]   = tail.x
-            t.ay[k]   = tail.y
-            t.ex[k]   = head.x - tail.x
-            t.ey[k]   = head.y - tail.y
+            t.ax[k] = tail.x
+            t.ay[k] = tail.y
+            t.ex[k] = head.x - tail.x
+            t.ey[k] = head.y - tail.y
             let topLeft = (t.ey[k] == 0 and t.ex[k] > 0) or t.ey[k] < 0
-            t.bias[k]   = topLeft ? 0 : 1
-            t.invW[k]   = order[k].invW
+            t.bias[k] = topLeft ? 0 : 1
+            t.invW[k] = order[k].invW
         }
 
         // Depth plane and the bias that follows the triangle's slope.
-        t.z0  = v0.z
-        t.dz1 = v1.z - v0.z
-        t.dz2 = v2.z - v0.z
+        t.z0        = v0.z
+        t.dz1       = v1.z - v0.z
+        t.dz2       = v2.z - v0.z
         t.depthBias = .depthBiasFor(order[0].z, order[1].z, order[2].z)
 
         let count = .state.varyingCount
@@ -667,25 +684,25 @@ impl Rasterizer
             return 0
         }
 
-        let t = ref .tri
+        let t     = ref .tri
         var slope = 0.0
         if state.depthBiasSlope != 0
         {
             let scale = 256.0 / t.rawF
-            let dx = Swag.mulAdd(t.dz1, cast(f32, -t.ey[1]), t.dz2 * cast(f32, -t.ey[2])) * scale
-            let dy = Swag.mulAdd(t.dz1, cast(f32, t.ex[1]), t.dz2 * cast(f32, t.ex[2])) * scale
-            let ax = dx < 0 ? -dx : dx
-            let ay = dy < 0 ? -dy : dy
-            slope  = ax > ay ? ax : ay
+            let dx    = Swag.mulAdd(t.dz1, cast(f32, -t.ey[1]), t.dz2 * cast(f32, -t.ey[2])) * scale
+            let dy    = Swag.mulAdd(t.dz1, cast(f32, t.ex[1]), t.dz2 * cast(f32, t.ex[2])) * scale
+            let ax    = dx < 0 ? -dx : dx
+            let ay    = dy < 0 ? -dy : dy
+            slope = ax > ay ? ax : ay
         }
 
         var largest = z0 < 0 ? -z0 : z0
-        let a1 = z1 < 0 ? -z1 : z1
-        let a2 = z2 < 0 ? -z2 : z2
+        let a1      = z1 < 0 ? -z1 : z1
+        let a2      = z2 < 0 ? -z2 : z2
         largest = a1 > largest ? a1 : largest
         largest = a2 > largest ? a2 : largest
         let exponent = cast(s32, (floatBits(largest) >> 23) & 0xFF)
-        var unit = 1.0e-45_f32
+        var unit     = 1.0e-45_f32
         if exponent - 23 >= 1
         {
             unit = bitsFloat(cast(u32, exponent - 23) << 23)
@@ -727,7 +744,9 @@ impl Rasterizer
                 continue
             }
 
-            if .edge(0, sx, sy) >= .tri.bias[0] and .edge(1, sx, sy) >= .tri.bias[1] and .edge(2, sx, sy) >= .tri.bias[2]
+            if .edge(0, sx, sy) >= .tri.bias[0] and
+               .edge(1, sx, sy) >= .tri.bias[1] and
+               .edge(2, sx, sy) >= .tri.bias[2]
             {
                 mask |= 1_u32 << s
             }
@@ -760,10 +779,10 @@ impl Rasterizer
     // Visits the quads of the triangle's bounding box in raster order and processes covered ones.
     mtd rasterize()
     {
-        let t = ref .tri
+        let t      = ref .tri
         let firstX = t.minX & ~1_s64
         let firstY = t.minY & ~1_s64
-        var by = firstY & ~15_s64
+        var by     = firstY & ~15_s64
         while by <= t.maxY
         {
             var bx = firstX & ~15_s64
@@ -784,7 +803,7 @@ impl Rasterizer
                                 let px = qx + (lane & 1)
                                 let py = qy + (lane >> 1)
                                 coverage[lane] = .coverage(px, py)
-                                anyCovered |= coverage[lane]
+                                anyCovered     |= coverage[lane]
                             }
 
                             if anyCovered
@@ -887,8 +906,8 @@ impl Rasterizer
             }
 
             let source = (.state.centroidMask & bit) ? centroid : w
-            var w1 = source.p1
-            var w2 = source.p2
+            var w1     = source.p1
+            var w2     = source.p2
             if .state.noPerspectiveMask & bit
             {
                 w1 = source.b1
@@ -947,7 +966,7 @@ impl Rasterizer
                     let px = cast(u32, qx + (lane & 1))
                     let py = cast(u32, qy + (lane >> 1))
                     coverage[lane] = .merger.testSamples(px, py, coverage[lane], .depths[lane], .tri.frontFacing)
-                    anyCovered |= coverage[lane]
+                    anyCovered     |= coverage[lane]
                 }
             }
 
@@ -1049,8 +1068,8 @@ impl Rasterizer
                 continue
             }
 
-            let px = cast(u32, qx + (lane & 1))
-            let py = cast(u32, qy + (lane >> 1))
+            let px      = cast(u32, qx + (lane & 1))
+            let py      = cast(u32, qy + (lane >> 1))
             var covered = mask[lane] & r.sampleMask
             if .state.alphaToCoverage and .samples > 1
             {
@@ -1067,7 +1086,7 @@ impl Rasterizer
                     {
                         let low  = .minDepth < .maxDepth ? .minDepth : .maxDepth
                         let high = .minDepth < .maxDepth ? .maxDepth : .minDepth
-                        written  = written < low ? low : (written > high ? high : written)
+                        written = written < low ? low : (written > high ? high : written)
                     }
 
                     for s in 8

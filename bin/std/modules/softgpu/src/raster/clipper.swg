@@ -46,7 +46,9 @@ impl Clipper
     {
         switch plane
         {
-        case 0: return p.w - MinimumW
+        case 0:
+            return p.w - MinimumW
+
         case 1:
             if .clampDepth
             {
@@ -54,11 +56,21 @@ impl Clipper
             }
 
             return .negativeOneToOne ? p.z + p.w : p.z
-        case 2: return .clampDepth ? 1 : p.w - p.z
-        case 3: return Swag.mulAdd(.guardX, p.w, p.x)
-        case 4: return Swag.mulAdd(.guardX, p.w, -p.x)
-        case 5: return Swag.mulAdd(.guardY, p.w, p.y)
-        default: return Swag.mulAdd(.guardY, p.w, -p.y)
+
+        case 2:
+            return .clampDepth ? 1 : p.w - p.z
+
+        case 3:
+            return Swag.mulAdd(.guardX, p.w, p.x)
+
+        case 4:
+            return Swag.mulAdd(.guardX, p.w, -p.x)
+
+        case 5:
+            return Swag.mulAdd(.guardY, p.w, p.y)
+
+        default:
+            return Swag.mulAdd(.guardY, p.w, -p.y)
         }
     }
 

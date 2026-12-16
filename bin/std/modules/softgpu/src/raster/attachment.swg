@@ -75,6 +75,6 @@ interface IAttachment
 struct Attachments
 {
     colors:     [4] maybe IAttachment     // Color images by output location; only the first `colorCount` are used.
-    colorCount: u32                       // Number of color images, from zero to four.
+    colorCount: u32     // Number of color images, from zero to four.
     depth:      maybe IAttachment         // Depth and stencil image, or null for a draw without them.
 }

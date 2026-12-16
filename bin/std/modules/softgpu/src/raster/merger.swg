@@ -128,7 +128,7 @@ impl Merger
                 stored = cast(u32, .depth!.loadStencil(x, y, s))
                 let lhs = stencil.reference & stencil.compareMask
                 let rhs = stored & stencil.compareMask
-                keep    = compareUint(stencil.compare, lhs, rhs)
+                keep = compareUint(stencil.compare, lhs, rhs)
                 if not keep
                 {
                     .writeStencil(x, y, s, stored, applyStencilOp(stencil.failOp, stored, stencil.reference), stencil.writeMask)
@@ -233,10 +233,10 @@ impl Merger
         var constants  = .state.blendConstants
         if normalized
         {
-            source.x = saturate(source.x)
-            source.y = saturate(source.y)
-            source.z = saturate(source.z)
-            source.w = saturate(source.w)
+            source.x    = saturate(source.x)
+            source.y    = saturate(source.y)
+            source.z    = saturate(source.z)
+            source.w    = saturate(source.w)
             constants.x = saturate(constants.x)
             constants.y = saturate(constants.y)
             constants.z = saturate(constants.z)
@@ -266,10 +266,25 @@ impl Merger
             let channels = blend.writeMask
             if channels != Raster.MaskAll
             {
-                if not (channels & Raster.MaskR) { result.x = destination.x }
-                if not (channels & Raster.MaskG) { result.y = destination.y }
-                if not (channels & Raster.MaskB) { result.z = destination.z }
-                if not (channels & Raster.MaskA) { result.w = destination.w }
+                if not (channels & Raster.MaskR)
+                {
+                    result.x = destination.x
+                }
+
+                if not (channels & Raster.MaskG)
+                {
+                    result.y = destination.y
+                }
+
+                if not (channels & Raster.MaskB)
+                {
+                    result.z = destination.z
+                }
+
+                if not (channels & Raster.MaskA)
+                {
+                    result.w = destination.w
+                }
             }
 
             .colors[index]!.storeFloat(x, y, s, result)
@@ -282,9 +297,15 @@ func blendFactor(factor: Raster.BlendFactor, src, dst, constants: Math.Vector4, 
 {
     switch factor
     {
-    case .Zero:                  return Math.Vector4{0, 0, 0, 0}
-    case .One:                   return Math.Vector4{1, 1, 1, 1}
-    case .SrcColor:              return alpha ? Math.Vector4{src.w, src.w, src.w, src.w} : src
+    case .Zero:
+        return Math.Vector4{0, 0, 0, 0}
+
+    case .One:
+        return Math.Vector4{1, 1, 1, 1}
+
+    case .SrcColor:
+        return alpha ? Math.Vector4{src.w, src.w, src.w, src.w} : src
+
     case .OneMinusSrcColor:
         if alpha
         {
@@ -293,7 +314,10 @@ func blendFactor(factor: Raster.BlendFactor, src, dst, constants: Math.Vector4, 
         }
 
         return Math.Vector4{1 - src.x, 1 - src.y, 1 - src.z, 1 - src.w}
-    case .DstColor:              return alpha ? Math.Vector4{dst.w, dst.w, dst.w, dst.w} : dst
+
+    case .DstColor:
+        return alpha ? Math.Vector4{dst.w, dst.w, dst.w, dst.w} : dst
+
     case .OneMinusDstColor:
         if alpha
         {
@@ -302,15 +326,24 @@ func blendFactor(factor: Raster.BlendFactor, src, dst, constants: Math.Vector4, 
         }
 
         return Math.Vector4{1 - dst.x, 1 - dst.y, 1 - dst.z, 1 - dst.w}
-    case .SrcAlpha:              return Math.Vector4{src.w, src.w, src.w, src.w}
+
+    case .SrcAlpha:
+        return Math.Vector4{src.w, src.w, src.w, src.w}
+
     case .OneMinusSrcAlpha:
         let f = 1 - src.w
         return Math.Vector4{f, f, f, f}
-    case .DstAlpha:              return Math.Vector4{dst.w, dst.w, dst.w, dst.w}
+
+    case .DstAlpha:
+        return Math.Vector4{dst.w, dst.w, dst.w, dst.w}
+
     case .OneMinusDstAlpha:
         let f = 1 - dst.w
         return Math.Vector4{f, f, f, f}
-    case .ConstantColor:         return alpha ? Math.Vector4{constants.w, constants.w, constants.w, constants.w} : constants
+
+    case .ConstantColor:
+        return alpha ? Math.Vector4{constants.w, constants.w, constants.w, constants.w} : constants
+
     case .OneMinusConstantColor:
         if alpha
         {
@@ -319,11 +352,16 @@ func blendFactor(factor: Raster.BlendFactor, src, dst, constants: Math.Vector4, 
         }
 
         return Math.Vector4{1 - constants.x, 1 - constants.y, 1 - constants.z, 1 - constants.w}
-    case .ConstantAlpha:         return Math.Vector4{constants.w, constants.w, constants.w, constants.w}
+
+    case .ConstantAlpha:
+        return Math.Vector4{constants.w, constants.w, constants.w, constants.w}
+
     case .OneMinusConstantAlpha:
         let f = 1 - constants.w
         return Math.Vector4{f, f, f, f}
+
     default:
+
         // SrcAlphaSaturate: the color terms use min(src alpha, 1 - dst alpha), the alpha term one.
         if alpha
         {

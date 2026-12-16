@@ -32,7 +32,7 @@ func multiplyAdd(a, b, c: f32)->f32 => Swag.mulAdd(a, b, c)
 #test
 {
     var target = MemoryAttachment.create(4, 4, 2)
-    let itf = cast(IAttachment, target)
+    let itf    = cast(IAttachment, target)
     Raster.clearColor(itf, {}, Math.Vector4{1, 2, 3, 4})
     Raster.clearColor(itf, Raster.Rect{1, 1, 2, 2}, Math.Vector4{5, 6, 7, 8}, Raster.MaskR | Raster.MaskB)
     let inside = target.colors[target.slot(1, 1, 1)]
@@ -47,7 +47,7 @@ func multiplyAdd(a, b, c: f32)->f32 => Swag.mulAdd(a, b, c)
 #test
 {
     var target = MemoryAttachment.create(4, 4, 1)
-    let itf = cast(IAttachment, target)
+    let itf    = cast(IAttachment, target)
     Raster.clearDepth(itf, {}, 0.75)
     Raster.clearStencil(itf, {}, 0xAB)
     Raster.clearStencil(itf, Raster.Rect{0, 0, 2, 2}, 0x05, 0x0F)
@@ -60,7 +60,7 @@ func multiplyAdd(a, b, c: f32)->f32 => Swag.mulAdd(a, b, c)
 #test
 {
     var target = MemoryAttachment.create(2, 2, 1, .Uint32)
-    let itf = cast(IAttachment, target)
+    let itf    = cast(IAttachment, target)
     Raster.clearColorUint(itf, {}, [7, 8, 9, 10])
     var attachments = colorOnly(ref target)
     var state: RasterState
@@ -83,16 +83,16 @@ func multiplyAdd(a, b, c: f32)->f32 => Swag.mulAdd(a, b, c)
 {
     func scene()->Hash.Crc32
     {
-        var color = MemoryAttachment.create(64, 64, 4)
-        var depth = depthTarget(64, 4)
+        var color       = MemoryAttachment.create(64, 64, 4)
+        var depth       = depthTarget(64, 4)
         var attachments = colorAndDepth(ref color, ref depth)
         var state: RasterState
-        state.samples      = 4
-        state.depthTest    = true
-        state.depthWrite   = true
-        state.cullMode     = .None
-        state.varyingCount = 2
-        state.centroidMask = 2
+        state.samples           = 4
+        state.depthTest         = true
+        state.depthWrite        = true
+        state.cullMode          = .None
+        state.varyingCount      = 2
+        state.centroidMask      = 2
         state.blend[0].enable   = true
         state.blend[0].srcColor = .SrcAlpha
         state.blend[0].dstColor = .OneMinusSrcAlpha
@@ -104,15 +104,15 @@ func multiplyAdd(a, b, c: f32)->f32 => Swag.mulAdd(a, b, c)
         for i in 9
         {
             // Sums of products go through mulAdd so that the inputs do not depend on contraction.
-            let fi = cast(f32, i)
-            let x0 = Swag.mulAdd(fi, 5.3, 3.7)
-            let y0 = Swag.mulAdd(fi, 3.9, 6.1)
+            let fi     = cast(f32, i)
+            let x0     = Swag.mulAdd(fi, 5.3, 3.7)
+            let y0     = Swag.mulAdd(fi, 3.9, 6.1)
             let color0 = Math.Vector4{0.1 * fi, Swag.mulAdd(fi, -0.1, 1), 0.5, 0.75}
             let color1 = Math.Vector4{1, 0.2 * fi, 0.3, 0.75}
             let color2 = Math.Vector4{0.3, 0.6, Swag.mulAdd(fi, -0.1, 1), 0.75}
-            var a = pixelVertex(x0, y0, 64, 0.1 * fi, color0)
-            var b = pixelVertex(x0 + 31.3, y0 + 4.7, 64, Swag.mulAdd(fi, -0.08, 0.9), color1)
-            var c = pixelVertex(x0 + 9.1, y0 + 33.9, 64, 0.5, color2)
+            var a      = pixelVertex(x0, y0, 64, 0.1 * fi, color0)
+            var b      = pixelVertex(x0 + 31.3, y0 + 4.7, 64, Swag.mulAdd(fi, -0.08, 0.9), color1)
+            var c      = pixelVertex(x0 + 9.1, y0 + 33.9, 64, 0.5, color2)
             a.varyings[1] = color0
             b.varyings[1] = color1
             c.varyings[1] = color2

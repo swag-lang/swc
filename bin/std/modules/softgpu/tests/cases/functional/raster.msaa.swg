@@ -18,9 +18,9 @@ func writtenSamples(target: *MemoryAttachment, x: u32 = 0, y: u32 = 0)->u32
 // Draws a triangle covering everything right of x = 0.5 (or below y = 0.5) in a 2x2 target.
 func halfPixel(samples: u32, vertical: bool)->u32
 {
-    var target = MemoryAttachment.create(2, 2, samples)
+    var target      = MemoryAttachment.create(2, 2, samples)
     var attachments = colorOnly(ref target)
-    var runner = SolidRunner{color: {1, 1, 1, 1}}
+    var runner      = SolidRunner{color: {1, 1, 1, 1}}
     var state: RasterState
     state.samples = samples
     if vertical
@@ -43,9 +43,11 @@ func halfPixel(samples: u32, vertical: bool)->u32
 {
     // Samples of two: (0.75, 0.75) and (0.25, 0.25).
     Swag.require(halfPixel(2, true) == 0b01)
+
     // Samples of four: (0.375, 0.125), (0.875, 0.375), (0.125, 0.625), (0.625, 0.875).
     Swag.require(halfPixel(4, true) == 0b1010)
     Swag.require(halfPixel(4, false) == 0b1100)
+
     // Samples of eight with x at least one half: positions 0, 2, 6 and 7.
     Swag.require(halfPixel(8, true) == 0b11000101)
 }
@@ -53,9 +55,9 @@ func halfPixel(samples: u32, vertical: bool)->u32
 // A rectangle drawn as two triangles hits every sample exactly once, also along the diagonal.
 #test
 {
-    var target = MemoryAttachment.create(8, 8, 4)
+    var target      = MemoryAttachment.create(8, 8, 4)
     var attachments = colorOnly(ref target)
-    var runner = SolidRunner{color: {1, 0, 0, 1}}
+    var runner      = SolidRunner{color: {1, 0, 0, 1}}
     var state: RasterState
     state.samples  = 4
     state.blend[0] = countingBlend()
@@ -82,9 +84,9 @@ func halfPixel(samples: u32, vertical: bool)->u32
 // Resolve averages the samples in a fixed order: half the samples red gives half red.
 #test
 {
-    var target = MemoryAttachment.create(2, 2, 4)
+    var target      = MemoryAttachment.create(2, 2, 4)
     var attachments = colorOnly(ref target)
-    var runner = SolidRunner{color: {1, 0.5, 0, 1}}
+    var runner      = SolidRunner{color: {1, 0.5, 0, 1}}
     var state: RasterState
     state.samples = 4
     let vertices: [3] VertexOutput = [pixelVertex(0.5, -8, 2), pixelVertex(0.5, 8, 2), pixelVertex(16, 0, 2)]
@@ -101,12 +103,12 @@ func halfPixel(samples: u32, vertical: bool)->u32
 #test
 {
     let alphas: [5] f32 = [0, 0.25, 0.5, 0.75, 1]
-    let masks: [5] u32 = [0, 0b0001, 0b0011, 0b0111, 0b1111]
+    let masks:  [5] u32 = [0, 0b0001, 0b0011, 0b0111, 0b1111]
     for i in 5
     {
-        var target = MemoryAttachment.create(2, 2, 4)
+        var target      = MemoryAttachment.create(2, 2, 4)
         var attachments = colorOnly(ref target)
-        var runner = SolidRunner{color: {1, 0, 0, alphas[i]}}
+        var runner      = SolidRunner{color: {1, 0, 0, alphas[i]}}
         var state: RasterState
         state.samples         = 4
         state.alphaToCoverage = true
@@ -118,11 +120,11 @@ func halfPixel(samples: u32, vertical: bool)->u32
 // The shader's sample mask output removes samples, and the input mask reports the coverage.
 #test
 {
-    var target = MemoryAttachment.create(2, 2, 4)
+    var target      = MemoryAttachment.create(2, 2, 4)
     var attachments = colorOnly(ref target)
-    var runner = SolidRunner{color: {1, 0, 0, 1}, sampleMask: 0b0101, keep: true}
+    var runner      = SolidRunner{color: {1, 0, 0, 1}, sampleMask: 0b0101, keep: true}
     var state: RasterState
-    state.samples          = 4
+    state.samples = 4
     state.shaderMayDiscard = true
     drawChecked(ref state, rectangle(2, 0, 0, 2, 2, 0), ref attachments, ref runner)
     Swag.require(writtenSamples(ref target, 0, 0) == 0b0101)
@@ -143,9 +145,9 @@ func halfPixel(samples: u32, vertical: bool)->u32
 // Sample shading runs the shader once per sample, with the sample id and a single bit input mask.
 #test
 {
-    var target = MemoryAttachment.create(2, 2, 4)
+    var target      = MemoryAttachment.create(2, 2, 4)
     var attachments = colorOnly(ref target)
-    var runner = SolidRunner{idColor: true, keep: true}
+    var runner      = SolidRunner{idColor: true, keep: true}
     var state: RasterState
     state.samples       = 4
     state.sampleShading = true
@@ -172,8 +174,8 @@ func halfPixel(samples: u32, vertical: bool)->u32
 // Depth is tested per sample: a triangle in front of half of the samples covers only those.
 #test
 {
-    var color = MemoryAttachment.create(2, 2, 4)
-    var depth = depthTarget(2, 4)
+    var color       = MemoryAttachment.create(2, 2, 4)
+    var depth       = depthTarget(2, 4)
     var attachments = colorAndDepth(ref color, ref depth)
     var state: RasterState
     state.samples    = 4
@@ -182,6 +184,7 @@ func halfPixel(samples: u32, vertical: bool)->u32
     var runner = SolidRunner{color: {1, 0, 0, 1}}
     let left: [3] VertexOutput = [pixelVertex(0.5, -8, 2, 0.5), pixelVertex(0.5, 8, 2, 0.5), pixelVertex(16, 0, 2, 0.5)]
     drawChecked(ref state, left, ref attachments, ref runner)
+
     // A full-pixel rectangle behind: only the samples left of x = 0.5 pass.
     runner.color = Math.Vector4{0.5, 0, 0, 1}
     drawChecked(ref state, rectangle(2, 0, 0, 2, 2, 0.75), ref attachments, ref runner)

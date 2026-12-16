@@ -21,10 +21,10 @@ impl MemoryAttachment
     func create(w, h, samples: u32, class: AttachmentFormat = .Float32)->MemoryAttachment
     {
         var result: MemoryAttachment
-        result.w = w
-        result.h = h
+        result.w           = w
+        result.h           = h
         result.sampleCount = samples
-        result.class = class
+        result.class       = class
         let count = cast(u64, w) * h * samples
         result.colors.resize(count)
         result.uints.resize(count * 4)
@@ -44,8 +44,8 @@ func quantize(value: f32)->f32
 
 impl IAttachment for MemoryAttachment
 {
-    mtd impl width()->u32 => .w
-    mtd impl height()->u32 => .h
+    mtd impl width()->u32   => .w
+    mtd impl height()->u32  => .h
     mtd impl samples()->u32 => .sampleCount
     mtd impl formatClass()->AttachmentFormat => .class
 
@@ -87,15 +87,15 @@ impl IAttachment for MemoryAttachment
 struct SolidRunner
 {
     color:       Math.Vector4
-    fromVarying: bool            // Writes varying 0 instead of `color`.
-    idColor:     bool            // Writes `(primitiveId + 1, frontFacing, sampleId, 1)` instead.
-    quads:       u32             // Number of quads shaded.
+    fromVarying: bool     // Writes varying 0 instead of `color`.
+    idColor:     bool     // Writes `(primitiveId + 1, frontFacing, sampleId, 1)` instead.
+    quads:       u32      // Number of quads shaded.
     activeLanes: u32
-    discardOdd:  bool            // Discards lanes of odd columns.
+    discardOdd:  bool     // Discards lanes of odd columns.
     depth:       f32
     writeDepth:  bool
     sampleMask:  u32 = 0xFFFFFFFF
-    keep:        bool            // Records every quad.
+    keep:        bool     // Records every quad.
     recorded:    Array!{FragmentQuad}
 }
 
@@ -142,7 +142,7 @@ impl IFragmentRunner for SolidRunner
             if .writeDepth
             {
                 result.lanes[lane].writesDepth = true
-                result.lanes[lane].depth = .depth
+                result.lanes[lane].depth       = .depth
             }
         }
     }
@@ -152,7 +152,7 @@ impl IFragmentRunner for SolidRunner
 func vertex(x, y, z, w: f32, color: Math.Vector4 = {0, 0, 0, 0})->VertexOutput
 {
     var result: VertexOutput
-    result.position = Math.Vector4{x, y, z, w}
+    result.position    = Math.Vector4{x, y, z, w}
     result.varyings[0] = color
     return result
 }

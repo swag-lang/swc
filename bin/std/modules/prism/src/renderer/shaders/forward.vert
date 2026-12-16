@@ -80,12 +80,17 @@ void main()
     // surface it stands for by the error of its level: it moves that far away from the light, the
     // way depth grows in the view (the direction of growing w in a perspective view, of growing z
     // in an orthographic one), so that it does not shadow the finer receiver it approximates.
-    if (prismPush.casterOffset != 0.0)
+    // A negative offset marks the indirect draws of a bucket of the GPU cluster cut: the distance
+    // of each draw lies that many words after its instance slot (Prism.ShadowClusterBucket).
+    float casterOffset = prismPush.casterOffset;
+    if (casterOffset < 0.0)
+        casterOffset = uintBitsToFloat(prismBuffer(prismDrawSlots, prismPush.drawSlots).slots[prismPush.drawIndex + uint(-casterOffset) + uint(gl_InstanceIndex)]);
+    if (casterOffset != 0.0)
     {
         vec3 away = vec3(viewProjection[0][3], viewProjection[1][3], viewProjection[2][3]);
         if (dot(away, away) == 0.0)
             away = vec3(viewProjection[0][2], viewProjection[1][2], viewProjection[2][2]);
-        world.xyz += normalize(away) * prismPush.casterOffset;
+        world.xyz += normalize(away) * casterOffset;
     }
 #endif
     worldPosition = world.xyz;

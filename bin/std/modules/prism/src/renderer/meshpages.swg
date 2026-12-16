@@ -667,12 +667,14 @@ private impl Renderer
         .meshPageDrawLevels.clear()
         .gpuCulling.clusterViews.clear()
         .gpuCulling.clusterItems.clear()
+        .gpuCulling.cutsOnGpu = false
         if not .meshStreaming or not .meshStreaming.hasClusters
         {
             return
         }
 
         let onGpu = gpuClusters and (catch .refreshClusterResidency() orelse false)
+        .gpuCulling.cutsOnGpu = onGpu
 
         let streaming = .meshStreaming
         .meshPageDraws.clear()

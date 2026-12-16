@@ -305,6 +305,9 @@ struct GpuCulling
     cutOcclusion: ClusterOcclusionPass     // The second phase of the cut, when the frame occludes.
     clusterViews: Array!{ClusterCutView}     // The views the current frame cuts,
     clusterItems: Array!{ClusterCutItem}     // and the draw of each.
+    cutsOnGpu:     bool                          // Whether the current frame cuts its clusters on the GPU, the casters of its shadow views included.
+    cutDeclared:   bool                          // Whether the graph of the current frame declared the cut.
+    shadowBuckets: Array!{ShadowClusterBucket}   // The buckets of the cut that draw casters, view by view.
     gate:         HashTable!{u64, bool}      // Whether each draw cut before draws clusters rather than its classic level.
     demanding:    HashTable!{u64, bool}      // The draws whose clusters the last cut asks for, which the CPU does not measure.
 }

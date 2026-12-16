@@ -99,7 +99,12 @@ const uint TraceDiffuseTransmission = 8u;
 const uint TraceShadowFilter        = 16u;
 const uint TraceMaterialBlended     = 32u;
 const uint TraceSpecularTransmission = 64u;
+#ifdef PROBE_TRACES
+const uint TraceProbeGlass           = 65536u;
+const uint TraceThinGlass            = 128u | TraceProbeGlass;
+#else
 const uint TraceThinGlass            = 128u;
+#endif
 const uint TraceTextureMapping      = 256u;
 const uint TraceClosedGlass         = 32768u;
 const uint TraceMaterialAlpha       = TraceMaterialMasked | TraceMaterialBlended;
@@ -965,7 +970,13 @@ vec3 traceThinSheetTransmission(TraceHit sheet, vec3 direction)
     float ior = max(traceMaterialIor(glass.material), 0.0);
     float f0 = (ior - 1.0) / (ior + 1.0);
     float fresnel = ior != 1.0 ? traceFresnel(vec3(f0 * f0), abs(dot(glass.normal, direction))).r * clamp(glass.specular, 0.0, 1.0) : 0.0;
-    return clamp(glass.baseColor, 0.0, 1.0) * (1.0 - fresnel);
+    float transmission = 1.0 - fresnel;
+#ifdef PROBE_TRACES
+    // Account for both interfaces of the shell and the dielectric fraction at this texel.
+    if ((traceMaterialFlags(glass.material) & TraceProbeGlass) != 0u)
+        transmission *= (1.0 - fresnel) * (1.0 - glass.metallic);
+#endif
+    return clamp(glass.baseColor, 0.0, 1.0) * transmission;
 }
 
 vec3 traceThinGlassTransmission(float distance, vec3 direction)

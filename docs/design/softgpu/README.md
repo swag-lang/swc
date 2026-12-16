@@ -118,21 +118,41 @@ never at run time.
 
 ### SoftGpu.Raster
 
+Implemented in `src/raster/`. The device wraps its textures in `IAttachment` and drives draws with
+already vertex-shaded vertices; the SPIR-V interpreter implements `IFragmentRunner`.
+
 ```
-struct RasterState   // topology (TriangleList, TriangleStrip, TriangleFan, LineList, LineStrip, PointList),
-                     // cull (None, Front, Back), frontFace, polygon mode fill, depth clamp/clip, depth bias,
-                     // viewport, scissor, samples (1 or 4), alpha-to-coverage, per-attachment blend
-                     // (src/dst factors, ops, color write mask), depth (test, write, compare), stencil
-struct Attachments   // color textures (+layer/level), depth texture
-interface IFragmentRunner { mtd shade(quad: *FragmentQuad) } // implemented over Spirv by the device
-func Raster.drawIndexed(state, vertices: [..] VertexOutput, indices, attachments, runner)
+struct RasterState         // topology, cull, frontFace, clipDepth, depthClamp, viewport, scissor, lineWidth,
+                           // samples (1, 2, 4, 8), sampleShading, alphaToCoverage, depth test/write/compare/bias,
+                           // stencil front/back, blend[4] (factors, ops, write mask), blendConstants,
+                           // varyingCount + flat/noperspective/centroid masks, and what the fragment shader does
+                           // (shaderWritesDepth, shaderMayDiscard, earlyFragmentTests)
+struct VertexOutput        // position: Vector4, pointSize, varyings[16]: Vector4
+interface IAttachment      // width height samples formatClass loadFloat/storeFloat loadUint/storeUint
+                           // loadDepth/storeDepth loadStencil/storeStencil
+struct Attachments         // colors[4] (maybe IAttachment), colorCount, depth (maybe IAttachment)
+struct FragmentQuad        // lanes[4]: active, fragCoord, frontFacing, sampleMaskIn, varyings[16]; x, y, primitiveId, sampleId
+struct FragmentResult      // lanes[4]: discarded, writesDepth, depth, sampleMask, colors[4], colorsUint[4]
+interface IFragmentRunner { mtd shade(quad: *FragmentQuad, result: *FragmentResult) }
+func Raster.draw(state, vertices, attachments, runner) fail
+func Raster.drawIndexed(state, vertices, indices: [..] const u32, attachments, runner) fail
+func Raster.clearColor / clearColorUint / clearDepth / clearStencil / resolveColor / resolveDepth
 ```
-Rules: top-left fill rule, 8 fractional bits of subpixel precision (documented choice),
-perspective-correct interpolation with `noperspective`/`flat` qualifiers, edge functions in
-integer arithmetic where possible, clipping against the near/far/guard planes, quads of 2x2
-with helper lanes, standard 4x sample positions. Early depth test unless the shader writes
-depth, discards or has side effects. The output merger converts floats to the attachment
-format with round-to-nearest-even and blends in float with fixed operation order.
+
+Rules: top-left fill rule, 8 fractional bits of subpixel precision (window positions snap to 1/256 pixel),
+perspective-correct interpolation with `noperspective`, `flat` (provoking vertex: the first of a list
+triangle, vertex `i` of strip triangle `i`, vertex `i + 1` of fan triangle `i`) and `centroid` qualifiers,
+edge functions in 64-bit integers, clipping against `w`, near, far and a guard band (`+-16384` pixels,
+larger primitives are clipped geometrically), quads of 2x2 with helper lanes that carry extrapolated
+varyings, Vulkan standard sample positions for 1, 2, 4 and 8 samples. Facing and culling follow the Vulkan
+signed-area definition (y down). Early depth and stencil tests run when the shader neither writes depth,
+discards nor writes a sample mask (or forces them with `earlyFragmentTests`), late tests otherwise.
+The output merger blends in float with a fixed operation order, applies write masks, and leaves the
+conversion to the format (round to nearest even, sRGB encoding) to `IAttachment.storeFloat`.
+
+Every float sum of products uses `Swag.mulAdd`: the release preset enables fused multiply-add
+(`backend.math.fma`) and a module cannot turn it off, so a plain `a * b + c` would round differently
+from devmode. Any other SoftGpu layer must do the same.
 
 ### Prism.CpuDevice
 

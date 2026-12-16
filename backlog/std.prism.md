@@ -544,7 +544,10 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   1.05 px in 12 frames: the approach as on the classic path (504 px at frame 8), 8 orbit frames
   at 16.8 to 41.0 px with an instance at its coarsest classic level, and the first 3 frames of
   the jump (4,656 px, the coarse board). The test cannot see the error of the clusters the GPU
-  draws.
+  draws. Asking for the classic level of every undeformed draw the GPU cut does not ask clusters
+  for (tried on 767e5276, not kept) gave 11 frames and a 2-frame coarse jump, but left the orbit
+  frames unchanged (17.4 to 41.0 px at level 6 of 7) for 12 MB more read: their cause is still
+  open.
 - Evidence (same report, 86 instances, plain upload): `gpuCulling` with and without
   `gpuOcclusion` draws images identical to the CPU path on all 48 frames, but records more draws
   (375.5 and 335.5 against 260 at the median). The second occlusion phase adds 28 instances over

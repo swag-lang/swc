@@ -77,6 +77,7 @@ enum ScreenBindingKind
     Storage     // The storage descriptor of one level of a storage texture.
     Color       // The descriptor of one color image of a target declared with descriptors.
     Depth       // The descriptor of the depth image of a target declared with descriptors.
+    Buffer      // The descriptor of a buffer the graph created.
 }
 
 // One descriptor that a [[ScreenDispatch]] learns during the execution of the graph.
@@ -142,6 +143,7 @@ impl IRenderPass for ScreenDispatch
             case .Storage: descriptor = graph.storageDescriptor(binding.resource, binding.index)
             case .Color:   descriptor = graph.colorDescriptor(binding.resource, binding.index)
             case .Depth:   descriptor = graph.depthDescriptor(binding.resource)
+            case .Buffer:  descriptor = graph.bufferDescriptor(binding.resource)
             }
 
             constants[binding.word] = descriptor.index

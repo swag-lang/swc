@@ -13,11 +13,15 @@ struct VisibilityDraw
     uint extras;
     uint extraStride;   // Floats per vertex of the second stream.
     uint group;         // Resolve permutation that shades it, zero when the forward pass does.
-    uint firstChunk;    // First chunk of its triangles in a software-rasterized frame.
-    uint triangles;     // Triangles of its primitive.
-    uint flags;         // VisibilityMirrored, VisibilityDoubleSided.
+    uint firstChunk;    // First chunk of its triangles in a software-rasterized frame; for a bucket, of the triangles of its first instance or cluster.
+    uint triangles;     // Triangles of its primitive; for a bucket of clusters, the most of a cluster.
+    uint flags;         // VisibilityMirrored, VisibilityDoubleSided, VisibilitySoftware.
     uint firstEntry;    // Of a bucket, the first identifier of its instances or clusters past the CPU draws.
     uint commands;      // Of a bucket of clusters, the word of the culled buffer where the arguments of its draws start; zero otherwise.
+    uint live;          // Of a bucket, the word of the culled buffer that counts its instances or clusters.
+    uint unused0;
+    uint unused1;
+    uint unused2;
 };
 
 // Identifiers past the CPU draws of one block of the lookup of their bucket (Prism.VisibilityPass.LookupBlock).
@@ -25,6 +29,7 @@ const uint VisibilityLookupBlock = 64u;
 
 const uint VisibilityMirrored    = 1u;     // Front faces wind clockwise on screen.
 const uint VisibilityDoubleSided = 2u;     // Back faces are drawn.
+const uint VisibilitySoftware    = 4u;     // A bucket whose first lists the software rasterization draws.
 
 PRISM_BUFFER(VisibilityDraws) { VisibilityDraw draws[]; } PRISM_BUFFER_INSTANCE(prismVisibilityDraws);
 PRISM_BUFFER(VisibilityFloats) { float values[]; } PRISM_BUFFER_INSTANCE(prismVisibilityFloats);
@@ -53,19 +58,63 @@ uint visibilityPayload(uint chunk, uint triangle, bool front)
 // What a texel of the 64-bit visibility buffer names.
 struct VisibilityTexel
 {
-    uint position;     // The draw, as its position in the visibility pass.
-    uint triangle;     // The triangle in the draw.
+    uint position;     // The draw, as its position in the visibility pass, or the identifier of an instance or cluster of a bucket.
+    uint triangle;     // The triangle in the draw, or in the instance or cluster.
     bool front;
 };
 
-// Decodes the payload `payload` with the chunk table `chunks` and the draws `draws`.
-VisibilityTexel visibilityTexel(uint payload, uint chunks, uint draws)
+// Returns the chunks of each instance or cluster of the bucket `draw`.
+uint visibilityEntryChunks(VisibilityDraw draw)
+{
+    return (draw.triangles + VisibilityChunkTriangles - 1u) / VisibilityChunkTriangles;
+}
+
+// Returns the bucket record, among the `buckets` that follow the `cpuDraws` draws of `draws`,
+// of chunk `chunk` past the chunks of the CPU draws, with the position of its instance or cluster
+// in the bucket and the first triangle of the chunk in it. The chunks of the buckets follow each
+// other, in the order of the buckets, those of each instance or cluster together.
+VisibilityDraw visibilityBucketChunk(uint chunk, uint draws, uint cpuDraws, uint buckets, out uint index, out uint firstTriangle)
+{
+    uint low  = 0u;
+    uint high = buckets - 1u;
+    while (low < high)
+    {
+        uint middle = (low + high + 1u) / 2u;
+        if (prismBuffer(prismVisibilityDraws, draws).draws[cpuDraws + middle].firstChunk <= chunk)
+            low = middle;
+        else
+            high = middle - 1u;
+    }
+
+    VisibilityDraw draw     = prismBuffer(prismVisibilityDraws, draws).draws[cpuDraws + low];
+    uint           per      = visibilityEntryChunks(draw);
+    uint           relative = chunk - draw.firstChunk;
+    index         = relative / per;
+    firstTriangle = (relative % per) * VisibilityChunkTriangles;
+    return draw;
+}
+
+// Decodes the payload `payload` with the chunk table `chunks` and the draws `draws`. The chunks
+// from `bucketChunk` on name the instances and clusters of the `buckets` buckets past the
+// `cpuDraws` CPU draws, by their identifiers (Prism.VisibilityPass).
+VisibilityTexel visibilityTexel(uint payload, uint chunks, uint draws, uint cpuDraws, uint bucketChunk, uint buckets)
 {
     uint chunk = payload >> 7;
+    uint local = (payload >> 1) & 63u;
     VisibilityTexel result;
+    result.front = (payload & 1u) != 0u;
+    if (chunk >= bucketChunk)
+    {
+        uint           index;
+        uint           firstTriangle;
+        VisibilityDraw draw = visibilityBucketChunk(chunk, draws, cpuDraws, buckets, index, firstTriangle);
+        result.position = cpuDraws + draw.firstEntry + index;
+        result.triangle = firstTriangle + local;
+        return result;
+    }
+
     result.position = prismBuffer(prismVisibilityWords, chunks).values[chunk];
     uint first      = prismBuffer(prismVisibilityDraws, draws).draws[result.position].firstChunk;
-    result.triangle = (chunk - first) * VisibilityChunkTriangles + ((payload >> 1) & 63u);
-    result.front    = (payload & 1u) != 0u;
+    result.triangle = (chunk - first) * VisibilityChunkTriangles + local;
     return result;
 }

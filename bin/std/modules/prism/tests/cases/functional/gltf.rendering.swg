@@ -67,6 +67,19 @@ using Core, Core.Math
     }
 }
 
+// The same inclined panel redirects the skylight or absorbs it in the dark control.
+#test
+{
+    for name, index in ["periscope-silver.glb", "periscope-copper.glb", "periscope-black.glb"]
+    {
+        let scene = expect Scene.load(testFixturePath(name))
+        requireCounts(scene, 54, 6, 6, 0, 636)
+        Swag.require(scene.lights.count == 0 and scene.cameras.count == 1)
+        Swag.require(scene.materials[5].metallic == (index == 2 ? 0 : 1))
+        Swag.require(scene.materials[5].roughness == 0.045)
+    }
+}
+
 // The same arcades stay visible at all three stops between the vestibule and the court.
 #test
 {

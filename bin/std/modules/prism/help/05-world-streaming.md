@@ -205,10 +205,14 @@ index before writing the file. Geometry is outside this budget.
 During a cached disk build, Prism processes the placements of each group of
 source primitives one block at a time. The `stagingBytes` target defaults to
 8 MiB for decoded geometry, vertex remapping and bookkeeping. Before grouping
-a deferred primitive, Prism releases the original indices and drops vertices
-unused by the simplified triangles. The source files and resident meshes stay
-unchanged. A primitive larger than the target runs alone. Zero processes one
-primitive at a time.
+a deferred primitive, Prism keeps only the vertices used by the simplified
+triangles, in first-use order. It releases the original indices and vertex
+remap. The source files and resident meshes stay unchanged.
+
+When the next source would exceed the target, Prism processes the oldest
+sources first. Keeping some sources for the next group can reduce the amount
+of unfinished geometry held across blocks. A primitive larger than the target
+runs alone. Zero processes one primitive at a time.
 
 If many blocks share the same set of meshes, try raising `stagingBytes` to
 fit those sources together. This can reduce peak memory by finishing each

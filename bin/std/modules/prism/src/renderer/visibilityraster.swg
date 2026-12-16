@@ -19,11 +19,15 @@ struct VisibilityRasterConstants
     workCount:   u32     // Chunks in `work`.
     rowGroups:   u32     // Groups of one row of the dispatch.
     smallPixels: u32     // Pixel centers a rasterized triangle's box may hold.
-    culledIds:   u32     // First identifier of the instances culled on the GPU, for the merge ([[VisibilityPass]]).
-    unused:      u32
+    culledIds:   u32     // First identifier of the instances culled on the GPU, the CPU draws, after which come the bucket records ([[VisibilityPass]]).
+    culled:      u32     // Buffer table entries of the culled buffer,
+    dispatch:    u32     // and of the arguments of the dispatch of the buckets.
+    buckets:     u32     // Bucket records.
+    tailCapacity: u32    // Triangles the hardware tail holds, after which the first chunk of each bucket follows.
+    bucketDispatch: u32  // Whether the dispatch rasterizes the chunks of the buckets.
 }
 
-#assert(#sizeof(VisibilityRasterConstants) == 64)
+#assert(#sizeof(VisibilityRasterConstants) == 80)
 
 // The push constants of the hardware tail, `shaders/visibilitytail.vert`.
 struct VisibilityTailConstants
@@ -33,6 +37,10 @@ struct VisibilityTailConstants
     draws:       u32
     chunks:      u32
     tail:        u32
+    culledIds:   u32     // CPU draws, after which come the bucket records.
+    culled:      u32     // Buffer table entry of the culled buffer.
+    buckets:     u32     // Bucket records.
+    bucketChunk: u32     // First chunk of the buckets.
 }
 
 // The push constants of `shaders/visibilitydepth.frag`.
@@ -46,8 +54,9 @@ struct VisibilityDepthConstants
 struct VisibilityRasterFrame
 {
     texels: GraphResource     // The 64-bit visibility buffer, one texel per pixel.
-    tail:   GraphResource     // The hardware tail: draw arguments, then a triangle per entry.
-    width:  u32
+    tail:     GraphResource     // The hardware tail: draw arguments, a triangle per entry, then the first chunk of each bucket in the dispatch of the buckets.
+    dispatch: GraphResource     // The arguments of the dispatch of the buckets.
+    width:    u32
 }
 
 impl VisibilityRasterFrame
@@ -80,12 +89,21 @@ impl VisibilityRasterFrame
 // into the buffer ([[VisibilityMergePass]]), whose depth goes to the scene color
 // ([[VisibilityDepthPass]]) and which the resolve reads instead of the visibility texture.
 //
-// The instances culled on the GPU ([[GpuCulling]]) keep the hardware: the visibility pass draws
-// their buckets, in both phases of occlusion, and the merge marks the pixels where they are
-// nearest with the last payload, for which the resolve reads the visibility texture. Their small
-// triangles are not rasterized in software, and the depth pyramid of occlusion reduces the depth
-// of the hardware alone, which leaves out the software triangles: farther, it hides less, never
-// more.
+// The first lists of the buckets of instances culled ([[GpuCulling]]) or clusters cut on the GPU
+// that the resolve shades and that are not masked are rasterized the same way, out of the
+// visibility pass. Their chunks follow those of the CPU draws: each bucket takes the chunks of
+// the most instances or clusters its first list holds, those of an instance or cluster together.
+// The pass that empties the buffer counts the chunks of the instances and clusters the lists hold
+// and writes the arguments of an indirect dispatch of one group per chunk, which follows the
+// dispatch of the CPU draws. A frame takes the chunks of buckets up to `MaxBucketTriangles`
+// triangles, the room of their tail; the other buckets keep the hardware. The large triangles of
+// the buckets join the tail, which names them by their identifiers ([[VisibilityPass]]).
+//
+// The visibility pass draws the second lists of occlusion and the buckets kept on the hardware,
+// and the merge marks the pixels where they or the tail's triangles of buckets are nearest with
+// the last payload, for which the resolve reads the visibility texture. The depth pyramid of
+// occlusion takes at each pixel the nearer of the hardware's depth and the 64-bit buffer's,
+// which the visibility raster pass wrote before the first phase.
 //
 // The rasterization matches a Vulkan rasterizer: the same transform without fused multiplies,
 // positions snapped to 8 bits of subpixel precision, pixel centers, the top-left rule. Depth
@@ -98,7 +116,10 @@ struct VisibilityRaster
     work:         ElementArray           // Chunks the software rasterization classifies.
     chunkWords:   Array!{u32}            // Staging of `chunks`.
     workWords:    Array!{u32}            // Staging of `work`.
-    tailCapacity: u64                    // Triangles of the chunks of `work`.
+    tailCapacity: u64                    // Triangles of the chunks of `work` and of the buckets.
+    bucketChunkCount: u64                // Chunks of the buckets.
+    bucketChunk:  u32                    // First chunk of the buckets, after those of the CPU draws.
+    buckets:      u32                    // Bucket records of the frame.
     smallPixels:  u32 = SmallPixels      // Pixel centers a software triangle's box may hold.
     pipelines:    [3] PipelineHandle     // `shaders/visibilityraster.comp`: clear, draw and merge.
     tail:         PipelineHandle         // The hardware tail.
@@ -131,6 +152,9 @@ impl VisibilityRaster
     // Groups of one row of a dispatch, below the 65,535 every device takes.
     const RowGroups = 32768_u32
 
+    // Triangles the chunks of the buckets of a frame hold at most, which bounds their tail.
+    const MaxBucketTriangles = 1_u64 << 22
+
     private const RasterSource       = #include("shaders/visibilityraster.comp")
     private const TailVertexSource   = #include("shaders/visibilitytail.vert")
     private const TailFragmentSource = #include("shaders/visibilitytail.frag")
@@ -154,8 +178,33 @@ impl VisibilityRaster
         .active = active
         .chunkWords.clear()
         .workWords.clear()
-        .tailCapacity = 0
+        .tailCapacity     = 0
+        .bucketChunkCount = 0
+        .bucketChunk      = 0
+        .buckets          = 0
     }
+
+    // Adds the chunks of a bucket of `entries` instances or clusters of `chunks` chunks each, after
+    // those of the CPU draws; returns its first chunk, or `Swag.U32.Max` when the frame has no
+    // room for them.
+    mtd addBucketChunks(entries, chunks: u32)->u32
+    {
+        let count = cast(u64, entries) * chunks
+        let first = .chunkWords.count + .bucketChunkCount
+        if not count or
+           first + count > MaxChunks or
+           (.bucketChunkCount + count) * ChunkTriangles > MaxBucketTriangles
+        {
+            return Swag.U32.Max
+        }
+
+        .bucketChunkCount += count
+        .tailCapacity += count * ChunkTriangles
+        return cast(u32, first)
+    }
+
+    // Returns the chunk after those of the CPU draws and the buckets laid out so far.
+    mtd const nextChunk()->u32 => cast(u32, .chunkWords.count + .bucketChunkCount)
 
     // Adds `count` chunks of the draw at `position` of the visibility pass, of `triangles`
     // triangles, which the software rasterization classifies when `software` is set; returns its
@@ -181,24 +230,27 @@ impl VisibilityRaster
         return first
     }
 
-    // Copies the chunk table and the work list to the GPU, or turns the frame back to the
-    // hardware when its chunks do not fit in a payload.
-    mtd write(device: IDevice) fail
+    // Copies the chunk table and the work list to the GPU for a frame of `buckets` bucket records,
+    // or turns the frame back to the hardware when its chunks do not fit in a payload.
+    mtd write(device: IDevice, buckets: u32) fail
     {
         if not .active
         {
             return
         }
 
-        if .chunkWords.count > MaxChunks or .workWords.isEmpty()
+        if .chunkWords.count > MaxChunks or (.workWords.isEmpty() and not .bucketChunkCount)
         {
             .active = false
             return
         }
 
+        .bucketChunk = cast(u32, .chunkWords.count)
+        .buckets     = buckets
+
         func upload(array: *ElementArray, device: IDevice, words: *Array!{u32}) fail
         {
-            while words.count % 4
+            while words.count % 4 or words.isEmpty()
             {
                 words.add(0)
             }
@@ -291,6 +343,7 @@ struct VisibilityRasterPass
     frame:     FrameRecord
     texels:    GraphResource
     tail:      GraphResource
+    dispatch:  GraphResource
     constants: VisibilityRasterConstants
 }
 
@@ -302,6 +355,7 @@ impl IRenderPass for VisibilityRasterPass
         constants.frameRecord = graph.writeRecord(commands, .frame)
         constants.texels      = graph.bufferDescriptor(.texels).index
         constants.tail        = graph.bufferDescriptor(.tail).index
+        constants.dispatch    = graph.bufferDescriptor(.dispatch).index
 
         let pixelCount = constants.width * constants.height
         let pixels     = dispatchGroups((pixelCount + VisibilityRaster.GroupSize - 1) / VisibilityRaster.GroupSize)
@@ -319,11 +373,25 @@ impl IRenderPass for VisibilityRasterPass
             commands.barrier(barrier)
         }
 
+        let dispatch = graph.buffer(.dispatch)
+        var indirect = Barrier.ofBuffer(dispatch, .ShaderWrite, .IndirectArgument)
+        indirect.beforeStages = .Compute
+        commands.barrier(indirect)
+
         let chunks = dispatchGroups(constants.workCount)
         constants.rowGroups = chunks.x
         commands.setPipeline(.pipelines[1])
         commands.setPushConstants(constants)
         commands.dispatch(chunks.x, chunks.y)
+
+        // Then the chunks of the instances and clusters of the software buckets, as many as the
+        // clear counted.
+        if constants.buckets
+        {
+            constants.bucketDispatch = 1
+            commands.setPushConstants(constants)
+            commands.dispatchIndirect(dispatch, 0)
+        }
     }
 }
 
@@ -382,13 +450,18 @@ func recordVisibilityTail(renderer: *const Renderer,
                           frameRecord: u32,
                           tail: GraphResource)
 {
-    let draws = ref renderer.recordedDraws
-    commands.setPipeline(renderer.visibilityRaster.tail)
+    let draws  = ref renderer.recordedDraws
+    let raster = ref renderer.visibilityRaster
+    commands.setPipeline(raster.tail)
     commands.setPushConstants(VisibilityTailConstants{frameRecord,
                                                       draws.constants.drawTable,
                                                       draws.visibilityDraws,
                                                       draws.visibilityChunks,
-                                                      graph.bufferDescriptor(tail).index})
+                                                      graph.bufferDescriptor(tail).index,
+                                                      cast(u32, draws.keys.count),
+                                                      draws.culled.entry,
+                                                      raster.buckets,
+                                                      raster.bucketChunk})
     commands.drawIndirect(graph.buffer(tail), 0, 1)
 }
 
@@ -414,6 +487,7 @@ impl Renderer
                                 recorders: *Array!{IRenderPass},
                                 passes: *VisibilityRasterPasses,
                                 frame: FrameRecord,
+                                culled: GraphResource,
                                 width,
                                 height: u32)->VisibilityRasterFrame fail
     {
@@ -427,9 +501,10 @@ impl Renderer
         var result: VisibilityRasterFrame
         result.width = width
         let texelBytes = cast(u64, width) * height * #sizeof(u64)
-        let tailBytes  = (4 + raster.tailCapacity) * #sizeof(u32)
-        result.texels = graph.createBuffer("visibility texels", {size: texelBytes, usage: .Storage})
-        result.tail   = graph.createBuffer("visibility tail", {size: tailBytes, usage: .Storage | .Indirect})
+        let tailBytes  = (4 + raster.tailCapacity + raster.buckets + 1) * #sizeof(u32)
+        result.texels   = graph.createBuffer("visibility texels", {size: texelBytes, usage: .Storage})
+        result.tail     = graph.createBuffer("visibility tail", {size: tailBytes, usage: .Storage | .Indirect})
+        result.dispatch = graph.createBuffer("visibility raster dispatch", {size: 4 * #sizeof(u32), usage: .Storage | .Indirect})
 
         with ref passes.raster
         {
@@ -437,6 +512,7 @@ impl Renderer
             .frame     = frame
             .texels    = result.texels
             .tail      = result.tail
+            .dispatch  = result.dispatch
             .constants = {drawTable: me.drawTable().buffer.descriptor.index,
                           draws: me.visibilityDraws.descriptor.index,
                           chunks: raster.chunks.descriptor.index,
@@ -444,12 +520,18 @@ impl Renderer
                           width: width,
                           height: height,
                           workCount: cast(u32, raster.workWords.count),
-                          smallPixels: raster.smallPixels}
+                          smallPixels: raster.smallPixels,
+                          culledIds: cast(u32, me.drawKeys.count),
+                          culled: raster.buckets ? me.gpuCulling.captured().entry : 0,
+                          buckets: raster.buckets,
+                          tailCapacity: cast(u32, raster.tailCapacity)}
         }
 
         let pass = graph.addPass("visibility raster", .Compute)
+        readCulledDraws(graph, pass, culled)
         graph.write(pass, result.texels)
         graph.write(pass, result.tail)
+        graph.write(pass, result.dispatch)
         recorders.add(ref passes.raster)
         return result
     }

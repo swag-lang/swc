@@ -98,6 +98,7 @@ public:
     // Offers 'text' in place of the primary span, provided that span still reads exactly 'expected'
     // in an on-disk source file; anything else leaves the diagnostic without an applicable edit.
     void                              addReplaceEdit(std::string_view expected, const Utf8& text);
+    void                              addRemoveEdit(std::string_view expected);
     const std::vector<DiagnosticEdit>& edits() const { return edits_; }
     DiagnosticElement& last() const { return *(elements_.back().get()); }
     void               addArgument(std::string_view name, std::string_view arg);
@@ -129,6 +130,8 @@ public:
     void report(TaskContext& ctx) const;
 
 private:
+    void addEdit(std::string_view expected, const Utf8& text, bool swallowBlanks);
+
     // Settles a warning against the policy layers and rewrites this diagnostic to match.
     // Returns false when the warning is disabled and must not be reported or counted.
     bool applyWarningPolicy(const TaskContext& ctx);

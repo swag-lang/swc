@@ -81,7 +81,8 @@ AstNodeRef Parser::parseAccessModifier()
 
     if (topLevelAccessRef_.isValid() && ast_->srcView().token(topLevelAccessRef_).id == modifierId)
     {
-        const Diagnostic diag = reportError(DiagnosticId::parser_err_duplicated_modifier, tokModifier);
+        Diagnostic diag = reportError(DiagnosticId::parser_err_duplicated_modifier, tokModifier);
+        diag.addRemoveEdit(ast_->srcView().tokenString(tokModifier));
         diag.last().addSpan(ast_->srcView().tokenCodeRange(*ctx_, topLevelAccessRef_), DiagnosticId::parser_note_other_def, DiagnosticSeverity::Note);
         diag.report(*ctx_);
     }
@@ -93,7 +94,9 @@ AstNodeRef Parser::parseAccessModifier()
         case TokenId::KwdPrivate:
         {
             const DiagnosticId diagId = id() == modifierId ? DiagnosticId::parser_err_duplicated_modifier : DiagnosticId::parser_err_duplicate_modifier;
-            const Diagnostic   diag   = reportError(diagId, ref());
+            Diagnostic         diag   = reportError(diagId, ref());
+            if (diagId == DiagnosticId::parser_err_duplicated_modifier)
+                diag.addRemoveEdit(ast_->srcView().tokenString(ref()));
             diag.last().addSpan(ast_->srcView().tokenCodeRange(*ctx_, tokModifier), DiagnosticId::parser_note_other_def, DiagnosticSeverity::Note);
             diag.report(*ctx_);
             skipTo({TokenId::SymSemiColon, TokenId::SymRightCurly}, SkipUntilFlagsE::EolBefore);

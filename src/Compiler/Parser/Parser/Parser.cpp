@@ -785,6 +785,8 @@ void Parser::enhanceReportError(Diagnostic& diag, DiagnosticId id, TokenRef tknR
         if (!op.empty())
             diag.addReplaceEdit(op, tokId == TokenId::SymBang ? "not " : tokId == TokenId::SymPipePipe ? "or" : "and");
     }
+    else if (id == DiagnosticId::parser_err_var_struct)
+        diag.addRemoveEdit("var");
     else if (id == DiagnosticId::parser_err_interface_method_must_use_mtd)
         diag.addReplaceEdit("func", "mtd");
 }

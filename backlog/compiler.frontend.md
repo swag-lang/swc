@@ -134,12 +134,13 @@ This file owns lexer, parser, semantic analysis, type resolution, and diagnostic
   corrections (`&&`/`||`/`!` for `and`/`or`/`not`, `func` for `mtd` in an interface) offer one; a tie between names
   and generated, expanded or imported source offer none. [Clang attaches bounded edits through
   `FixItHint`](https://github.com/llvm/llvm-project/blob/main/clang/include/clang/Basic/Diagnostic.h#L78).
-- Next: offer edits for the remaining parser corrections that need removal or insertion (a stray
-  `var` in a struct, a repeated modifier, a missing closing token; `addReplaceEdit` accepts only
-  a non-empty replacement of an exact span today). `swc fix --edits <saved output>` applies the
-  `edit` records of a run after checking each file's digest, previews with `--dry-run`, and
-  refuses every file when one is stale; a query or MCP surface for the same records is open
-  (compiler.query.003).
+- Next: offer an insertion for a missing closing token only when the compiler can place it
+  exactly; the token found instead says where the construct ends in no reliable way today, so
+  `addReplaceEdit` still accepts no zero-length span. Removals are done: a stray `var` in a struct
+  and a repeated access modifier remove the token and the blanks after it (`Diagnostic::addRemoveEdit`).
+  `swc fix --edits <saved output>` applies the `edit` records of a run after checking each file's
+  digest, previews with `--dry-run`, and refuses every file when one is stale; a query or MCP
+  surface for the same records is open (compiler.query.003).
 - Done when: selecting a suggestion repairs the diagnosed source span on the matching version,
   and a stale file is refused.
 - Related: compiler.query.003, compiler.query.004, compiler.command.002.

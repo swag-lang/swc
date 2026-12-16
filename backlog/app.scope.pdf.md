@@ -50,7 +50,9 @@ lives in [std.gui.pdf.md](std.gui.pdf.md).
   them. On physical page 1020 of the Adobe PDF Reference 1.5, Scope shows both authored boxes
   and retains `ArtBox [17.198 30.125002 405.802032 495.636017]` when copying. Poppler rounds those
   coordinates for display and also prints the `CropBox` fallback for the absent `BleedBox`.
-  Scope still lacks interactive clockwise/counter-clockwise rotation, a coordinate probe,
+  The engine already matches Poppler (`-cropbox`) on generated pages with a CropBox offset,
+  inherited `/Rotate 180`, and a reversed negative MediaBox with `/Rotate -90` (mean pixel
+  difference 1.3 to 5, antialiasing only). Scope still lacks interactive clockwise/counter-clockwise rotation, a coordinate probe,
   on-page box overlays, and a temporary crop-to-content view. PDF.js exposes both directions
   of non-destructive rotation.
   [Adobe PDF Reference 1.2](https://raw.githubusercontent.com/adobe/dc-acrobat-sdk-docs/master/docs/pdfstandards/pdfreference1.2.pdf)
@@ -65,25 +67,31 @@ lives in [std.gui.pdf.md](std.gui.pdf.md).
   effective page boxes, show their bounds and page-space coordinates on the canvas, and reset a
   temporary crop. These operations leave the PDF bytes intact.
 
-### app.scope.pdf.006 — PDF annotations, attachments, forms, layers, and signatures are hidden
+### app.scope.pdf.006 — PDF components are listed but cannot be navigated, toggled or checked
 
-- Evidence: engine tasks cover annotation appearance (std.gui.pdf.003) and optional content (std.gui.pdf.008), but the
-  viewer has no read-only inventory for annotations, embedded files, AcroForm fields, layers,
-  digital signatures, JavaScript actions, or security permissions. The viewer can export rendered
-  page ranges, but cannot list or extract raw embedded images, fonts, or attachments.
+- Evidence: Information lists the restrictions of an encrypted file, annotation counts by
+  subtype and the text of commented annotations with their page, attachments with media type,
+  size and page, form fields with kind and saved value, layers with their default state,
+  signature fields as stored, a count of JavaScript actions that are never run, and the images of
+  the page in view. **Extract Attachments** writes each embedded file under a sanitized original
+  name with its stored bytes and **Extract Page Images** writes the page's DCT and JPX streams
+  unconverted; both refuse to replace a file. On the repository's `inventory.pdf` the extracted
+  JPEG matches Poppler's `pdfimages -j` byte for byte, and `pypdf` returns the same attachment
+  bytes. Rows are text only: none links to the object's page bounds, and a layer cannot be toggled.
+  Fonts are not listed or extractable, signatures carry no cryptographic status, and the
+  inventory is read on the interface thread when the sheet first opens.
 - On physical page 4 of the Little CMS 2.20 tutorial, the ICC v2 and v4 logos are separate
-  106 × 106 JPEGs. Scope offers **Copy Region as Image** on the rendered page. Poppler's
-  `pdfimages -j` recovers objects 145 and 146 as their original 4,257 and 4,146 bytes,
-  independently matched to the PDF's `/DCTDecode` streams. The original PDF has SHA-256
-  `c3fc9abce7833450b466ab1ce7335954ec8149366d11ade882d388524920b10f`.
+  106 × 106 JPEGs. Poppler's `pdfimages -j` recovers objects 145 and 146 as their original 4,257
+  and 4,146 bytes, independently matched to the PDF's `/DCTDecode` streams. The original PDF has
+  SHA-256 `c3fc9abce7833450b466ab1ce7335954ec8149366d11ade882d388524920b10f`.
   [Little CMS tutorial](https://raw.githubusercontent.com/mm2/Little-CMS/5fc56f3e989041e2e6d31cc6110839aa888ada5b/doc/LittleCMS2.20%20tutorial.pdf)
-- Next: define a safe document-components panel and add sections as the parser exposes each object
-  family, beginning with annotations and attachments without executing actions. For embedded
-  images, start with direct JPEG streams whose page placements and native bytes are recoverable.
-- Done when: components link to page bounds or objects, attachment extraction is explicit and
-  sanitized, embedded assets retain source provenance without silent conversion, signatures report
-  cryptographic status and limits, layers can be toggled temporarily, form values are inspectable,
-  and active content never runs.
+- Next: make annotation, field and image rows reveal their page bounds on the canvas, read the
+  inventory on a worker for very large documents, let a layer be shown or hidden for the session
+  once std.gui.pdf.008 applies visibility, and add a signature status that states which checks
+  were and were not made.
+- Done when: components link to page bounds or objects, signatures report cryptographic status
+  and limits, layers can be toggled temporarily, and a document with tens of thousands of
+  annotations opens the sheet without blocking the interface.
 - Related: std.gui.pdf.003, std.gui.pdf.008, std.gui.pdf.047, std.gui.pdf.048
 
 ### app.scope.pdf.007 — Prompt for a PDF password when authorization is required

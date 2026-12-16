@@ -295,6 +295,63 @@ impl Reader
         return try pageBox(ref .parser, source.objectId, source.mediaBoxId, source.cropBoxId, source.rotate)
     }
 
+    // Lists the annotations, attachments, form fields, layers, signatures, script actions and
+    // permissions of the document.
+    //
+    // The listing is read-only and passive: no action runs, no script is read, no attachment or
+    // image is decoded, and signatures are reported as stored without being verified. It reads
+    // the page tree, annotation lists, the catalog and the form, so it costs a page's attributes
+    // rather than its content. Each list holds at most [[Gui.Pdf.Inventory.MaxEntries]] entries.
+    mtd loadInventory()->Inventory => readInventory(ref .parser, .sources.toSlice())
+
+    // Lists the image XObjects the page at zero-based `index` can paint, including those of its
+    // forms, without decoding any pixel.
+    //
+    // An out-of-range index reports [[Core.Errors.BadParameterError]].
+    mtd loadPageImages(index: u64)->Array!{PageImage} fail
+    {
+        if index >= .sources.count
+        {
+            fail Errors.BadParameterError{"PDF page index exceeds the document page count"}
+        }
+
+        return readPageImages(ref .parser, .sources[index])
+    }
+
+    // Returns the data of an embedded file, exactly as stored once its stream filters are undone.
+    //
+    // `maxBytes` bounds the stored and decoded size; with a bound the stream may be unfiltered or
+    // use a single Flate filter. The file is returned as data and is never opened or run.
+    mtd readAttachment(attachment: Attachment, maxBytes = Swag.U64.Max)->Array!{u8} fail
+    {
+        let node = .parser.objectNode(attachment.streamNumber, 0)
+        if node == InvalidNode or .parser.nodes[node].kind != .Dictionary
+        {
+            fail Errors.InvalidFormatError{"PDF attachment stream is missing"}
+        }
+
+        return try .parser.decodeStream(node, maxOutputSize: maxBytes)
+    }
+
+    // Returns an image XObject's stream as the file stores it.
+    //
+    // General-purpose filters such as Flate are undone; a DCT or JPX image codec is kept, so the
+    // bytes of a JPEG or JPEG 2000 image are the complete original file. Other encodings return the
+    // stored sample data, which is not an image file by itself.
+    mtd readImageStream(image: PageImage)->ImageStream fail
+    {
+        let node = .parser.objectNode(image.objectNumber, 0)
+        if image.objectNumber == 0 or node == InvalidNode or .parser.nodes[node].kind != .Dictionary
+        {
+            fail Errors.InvalidFormatError{"PDF image stream is missing"}
+        }
+
+        var result: #returntype
+        result.encoding = imageEncoding(ref .parser, node)
+        result.bytes    = #move try .parser.decodeStream(node, stopAtImageCodec: true)
+        return #move result
+    }
+
     // Returns the text of the page at zero-based `index`, in reading order.
     //
     // Invisible text layers are included, so stored OCR text remains searchable without painting

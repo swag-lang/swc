@@ -4,15 +4,27 @@
 using Core, Pixel
 
 private const ChartSourceLimit = 1024 * 1024_u64
-private const ChartPointLimit  = 64_u64
-private const ChartSeriesLimit = 8_u64
-private const LineChartWidth   = 768
-private const LineChartHeight  = 200
-private const PieChartWidth    = 360
-private const PieChartHeight   = 280
-private const ChartPngLimit    = 2 * 1024 * 1024_u64
+private const ChartPointLimit  = 512_u64
+private const ChartSeriesLimit = 16_u64
+private const ChartFrameLimit  = 8_u64
 
-private const ChartColors: [8] string = ["4472C4", "ED7D31", "A5A5A5", "FFC000", "5B9BD5", "70AD47", "264478", "9E480E"]
+enum ChartFamily
+{
+    None
+    Bar
+    Line
+    Area
+    Pie
+    Doughnut
+    Scatter
+}
+
+enum ChartGrouping
+{
+    Clustered
+    Stacked
+    Percent
+}
 
 private enum ChartField
 {
@@ -20,134 +32,466 @@ private enum ChartField
     Title
     Category
     Value
+    XValue
 }
 
-private struct ChartSeries
+// One authored per-point color, such as a pie slice.
+struct ChartPointFill
 {
-    title:  String
-    values: Array!{String}
-    color:  String
+    index: u64
+    color: u32
 }
 
-private func isHexColor(value: string)->bool
+// Data label switches, from a `dLbls` element of a series or of the whole chart group.
+struct ChartLabels
 {
-    if value.count != 6
-    {
-        return false
-    }
+    present:   bool
+    hidden:    bool
+    value:     bool
+    percent:   bool
+    category:  bool
+    series:    bool
+    format:    String
+    position:  String
+    separator: String
+    size:      u32
+    ink:       u32
+}
 
-    for byte in value
-    {
-        if not (byte >= '0'_u8 and byte <= '9'_u8) and
-           not (byte >= 'A'_u8 and byte <= 'F'_u8) and
-           not (byte >= 'a'_u8 and byte <= 'f'_u8)
-        {
-            return false
-        }
-    }
+struct ChartSeries
+{
+    title:      String
+    values:     Array!{String}
+    numbers:    Array!{f64}
+    xs:         Array!{f64}
+    fill:       u32
+    line:       u32
+    lineWidth:  f64
+    noLine:     bool
+    noFill:     bool
+    dashes:     String
+    marker:     String
+    markerSize: f64
+    markerFill: u32
+    smooth:     bool
+    points:     Array!{ChartPointFill}
+    labels:     ChartLabels
+    format:     String
+}
 
-    return true
+struct ChartAxis
+{
+    category:  bool
+    position:  u8
+    deleted:   bool
+    grid:      bool
+    gridColor: u32
+    lineColor: u32
+    noLine:    bool
+    reversed:  bool
+    ticks:     bool = true
+    between:   bool = true
+    labelsAt:  String
+    format:    String
+    linked:    bool = true
+    minimum:   f64  = Swag.F64.NaN
+    maximum:   f64  = Swag.F64.NaN
+    unit:      f64  = Swag.F64.NaN
+    crossesAt: f64  = Swag.F64.NaN
+    crosses:   String
+    title:     String
+    size:      u32
+    ink:       u32
+}
+
+// The authored content of one chart: its family, series, axes and text, resolved to colors.
+struct ChartModel
+{
+    family:     ChartFamily
+    horizontal: bool
+    grouping:   ChartGrouping
+    gap:        f64 = 150
+    overlap:    f64 = Swag.F64.NaN
+    firstAngle: f64
+    hole:       f64 = 50
+    markers:    bool = true
+    lines:      bool = true
+    title:      String
+    titleSize:  u32
+    titleBold:  bool = true
+    titleInk:   u32
+    legendInk:  u32
+    baseInk:    u32
+    varyColors: bool
+    hasTitle:   bool
+    legend:     bool
+    legendAt:   u8   = 'r'_u8
+    legendSize: u32
+    baseSize:   u32
+    chartFill:  u32
+    plotFill:   u32
+    categories: Array!{String}
+    series:     Array!{ChartSeries}
+    axes:       Array!{ChartAxis}
+    labels:     ChartLabels
 }
 
 // One bounded cached chart, keyed by its relationship on the slide.
 struct SlideChart
 {
     relationshipId: String
-    html:           String
-    plainText:      String
+    model:          ChartModel
+    supported:      bool
 }
 
-private impl SlideChart
+// The slide canvas markup, the reading view and the plain text of one chart.
+struct ChartMarkup
 {
-    func parse(source, relationshipId: string)->SlideChart fail
+    html:      String
+    reading:   String
+    plainText: String
+}
+
+private func booleanValue(token: *const Package.Token)->bool
+{
+    let value = token.attribute("val") orelse "1"
+    return value == "1" or value == "true"
+}
+
+private func sizeValue(token: *const Package.Token)->u32
+{
+    return catch StrConv.toU32(token.attribute("sz") orelse "") orelse 0
+}
+
+impl SlideChart
+{
+    // Reads the cached series of one chart part. A chart that mixes families, or that uses a
+    // family or grouping this viewer does not draw, is not supported and keeps its reading text.
+    func parse(source, relationshipId: string, theme: *const SlideTheme)->SlideChart fail
     {
         var result: #returntype
         result.relationshipId = relationshipId
-        var scan                    = Package.Scanner.create(source)
-        var token:      Package.Token
-        var inBarChart              = false
-        var sawBarChart             = false
-        var inLineChart             = false
-        var sawLineChart            = false
-        var inAreaChart             = false
-        var sawAreaChart            = false
-        var inPieChart              = false
-        var inSeriesProperties      = false
-        var sawPieChart             = false
-        var unsupportedLine         = false
-        var unsupportedChartType    = false
-        var hasBarDirection         = false
-        var unsupportedBarDirection = false
-        var verticalBars            = false
-        var inSeries                = false
-        var field                   = ChartField.None
-        var inValue                 = false
-        var pointIndex              = Swag.U64.Max
-        var sequentialIndex         = 0_u64
+        var model:   ChartModel
+        var series:  Array!{ChartSeries}
+        var scan                = Package.Scanner.create(source)
+        var token:   Package.Token
+        var mixed               = false
+        var unsupported         = false
+        var inSeries            = false
+        var inMarker            = false
+        var inPoint             = false
+        var inLabels            = false
+        var inLabel             = false
+        var inSeparator         = false
+        var inTitle             = false
+        var inLegend            = false
+        var inAxis              = false
+        var inAxisTitle         = false
+        var inGrid              = false
+        var inLine              = false
+        var inPlot              = false
+        var afterChart          = false
+        var inTitleText         = false
+        var inAxisText          = false
+        var inFormatCode        = false
+        var inTextProps         = false
+        var titleDeleted        = false
+        var shape               = 0
+        var pointIndex          = Swag.U64.Max
+        var pointColorIndex     = Swag.U64.Max
+        var sequentialIndex     = 0_u64
+        var field               = ChartField.None
+        var inValue             = false
         var value:      String
-        var categories: Array!{String}
-        var series:     Array!{ChartSeries}
+        var formatCode: String
 
         while scan.next(ref token)
         {
             if token.kind == .Start
             {
-                if token.isElement("barChart")
+                if token.isElement("barChart") or
+                   token.isElement("lineChart") or
+                   token.isElement("areaChart") or
+                   token.isElement("pieChart") or
+                   token.isElement("doughnutChart") or
+                   token.isElement("scatterChart")
                 {
-                    inBarChart  = true
-                    sawBarChart = true
-                    unsupportedChartType = unsupportedChartType or sawLineChart or sawAreaChart or sawPieChart
+                    var family = ChartFamily.Bar
+                    if token.isElement("lineChart")
+                    {
+                        family = .Line
+                    }
+                    else if token.isElement("areaChart")
+                    {
+                        family = .Area
+                    }
+                    else if token.isElement("pieChart")
+                    {
+                        family = .Pie
+                    }
+                    else if token.isElement("doughnutChart")
+                    {
+                        family = .Doughnut
+                    }
+                    else if token.isElement("scatterChart")
+                    {
+                        family = .Scatter
+                    }
+
+                    mixed        = mixed or (model.family != .None and model.family != family)
+                    model.family = family
                 }
-                else if token.isElement("lineChart")
-                {
-                    inLineChart          = true
-                    sawLineChart         = true
-                    unsupportedChartType = unsupportedChartType or sawBarChart or sawPieChart or sawAreaChart
-                }
-                else if token.isElement("areaChart")
-                {
-                    inAreaChart          = true
-                    sawAreaChart         = true
-                    unsupportedChartType = unsupportedChartType or sawBarChart or sawLineChart or sawPieChart
-                }
-                else if token.isElement("grouping") and inAreaChart
-                {
-                    let grouping = token.attribute("val") orelse "standard"
-                    unsupportedLine = unsupportedLine or grouping != "standard"
-                }
-                else if token.isElement("pieChart")
-                {
-                    inPieChart  = true
-                    sawPieChart = true
-                    unsupportedChartType = unsupportedChartType or sawBarChart or sawLineChart or sawAreaChart
-                }
-                else if token.isElement("scatterChart") or
-                        token.isElement("doughnutChart") or
-                        token.isElement("radarChart") or
+                else if token.isElement("radarChart") or
                         token.isElement("stockChart") or
                         token.isElement("surfaceChart") or
-                        token.isElement("bubbleChart")
+                        token.isElement("surface3DChart") or
+                        token.isElement("bubbleChart") or
+                        token.isElement("bar3DChart") or
+                        token.isElement("line3DChart") or
+                        token.isElement("area3DChart") or
+                        token.isElement("pie3DChart") or
+                        token.isElement("ofPieChart")
                 {
-                    unsupportedChartType = true
+                    unsupported = true
                 }
-                else if inLineChart and token.isElement("smooth")
+                else if token.isElement("plotArea")
                 {
-                    let smooth = token.attribute("val")
-                    unsupportedLine = unsupportedLine or (smooth == "1" or smooth == "true")
+                    inPlot = not token.empty
                 }
-                else if inLineChart and token.isElement("grouping")
+                else if token.isElement("title")
+                {
+                    if inAxis
+                    {
+                        inAxisTitle = not token.empty
+                    }
+                    else
+                    {
+                        model.hasTitle = true
+                        inTitle        = not token.empty
+                    }
+                }
+                else if token.isElement("autoTitleDeleted")
+                {
+                    titleDeleted = booleanValue(ref token)
+                }
+                else if token.isElement("legend")
+                {
+                    model.legend = true
+                    inLegend     = not token.empty
+                }
+                else if inLegend and token.isElement("legendPos")
+                {
+                    let position = token.attribute("val") orelse "r"
+                    model.legendAt = position == "b" ? 'b'_u8 : position == "t" ? 't'_u8 : position == "l" ? 'l'_u8 : 'r'_u8
+                }
+                else if token.isElement("catAx") or token.isElement("dateAx") or token.isElement("valAx") or token.isElement("serAx")
+                {
+                    model.axes.add({category: token.isElement("catAx") or token.isElement("dateAx")})
+                    inAxis = not token.empty
+                }
+                else if inAxis and not inAxisTitle and token.isElement("axPos")
+                {
+                    let position = token.attribute("val") orelse "b"
+                    model.axes.backPtr().position = position == "b" ? 'b'_u8 : position == "t" ? 't'_u8 : position == "r" ? 'r'_u8 : 'l'_u8
+                }
+                else if inAxis and not inAxisTitle and token.isElement("orientation")
+                {
+                    model.axes.backPtr().reversed = (token.attribute("val") orelse "") == "maxMin"
+                }
+                else if inAxis and not inAxisTitle and token.isElement("min")
+                {
+                    model.axes.backPtr().minimum = catch StrConv.toF64(token.attribute("val") orelse "") orelse Swag.F64.NaN
+                }
+                else if inAxis and not inAxisTitle and token.isElement("max")
+                {
+                    model.axes.backPtr().maximum = catch StrConv.toF64(token.attribute("val") orelse "") orelse Swag.F64.NaN
+                }
+                else if inAxis and not inAxisTitle and token.isElement("majorUnit")
+                {
+                    model.axes.backPtr().unit = catch StrConv.toF64(token.attribute("val") orelse "") orelse Swag.F64.NaN
+                }
+                else if inAxis and not inAxisTitle and token.isElement("crossesAt")
+                {
+                    model.axes.backPtr().crossesAt = catch StrConv.toF64(token.attribute("val") orelse "") orelse Swag.F64.NaN
+                }
+                else if inAxis and not inAxisTitle and token.isElement("crosses")
+                {
+                    model.axes.backPtr().crosses = String.from(token.attribute("val") orelse "autoZero")
+                }
+                else if inAxis and not inAxisTitle and token.isElement("crossBetween")
+                {
+                    model.axes.backPtr().between = (token.attribute("val") orelse "between") == "between"
+                }
+                else if inAxis and not inAxisTitle and token.isElement("delete")
+                {
+                    model.axes.backPtr().deleted = booleanValue(ref token)
+                }
+                else if inAxis and not inAxisTitle and token.isElement("tickLblPos")
+                {
+                    model.axes.backPtr().labelsAt = String.from(token.attribute("val") orelse "nextTo")
+                }
+                else if inAxis and not inAxisTitle and token.isElement("majorTickMark")
+                {
+                    model.axes.backPtr().ticks = (token.attribute("val") orelse "out") != "none"
+                }
+                else if inAxis and token.isElement("majorGridlines")
+                {
+                    model.axes.backPtr().grid = true
+                    inGrid                    = not token.empty
+                }
+                else if inAxis and not inAxisTitle and token.isElement("numFmt")
+                {
+                    model.axes.backPtr().format = String.from(token.attribute("formatCode") orelse "")
+                    model.axes.backPtr().linked = (token.attribute("sourceLinked") orelse "0") == "1"
+                }
+                else if token.isElement("dLbls")
+                {
+                    inLabels = not token.empty
+                    if inSeries
+                    {
+                        series.backPtr().labels.present = true
+                    }
+                    else
+                    {
+                        model.labels.present = true
+                    }
+                }
+                else if inLabels and token.isElement("dLbl")
+                {
+                    inLabel = not token.empty
+                }
+                else if inLabels and not inLabel and token.isElement("delete")
+                {
+                    let hidden = booleanValue(ref token)
+                    if inSeries
+                    {
+                        series.backPtr().labels.hidden = hidden
+                    }
+                    else
+                    {
+                        model.labels.hidden = hidden
+                    }
+                }
+                else if inLabels and not inLabel and token.isElement("showVal")
+                {
+                    let flag = booleanValue(ref token)
+                    if inSeries
+                    {
+                        series.backPtr().labels.value = flag
+                    }
+                    else
+                    {
+                        model.labels.value = flag
+                    }
+                }
+                else if inLabels and not inLabel and token.isElement("showPercent")
+                {
+                    let flag = booleanValue(ref token)
+                    if inSeries
+                    {
+                        series.backPtr().labels.percent = flag
+                    }
+                    else
+                    {
+                        model.labels.percent = flag
+                    }
+                }
+                else if inLabels and not inLabel and token.isElement("showCatName")
+                {
+                    let flag = booleanValue(ref token)
+                    if inSeries
+                    {
+                        series.backPtr().labels.category = flag
+                    }
+                    else
+                    {
+                        model.labels.category = flag
+                    }
+                }
+                else if inLabels and not inLabel and token.isElement("showSerName")
+                {
+                    let flag = booleanValue(ref token)
+                    if inSeries
+                    {
+                        series.backPtr().labels.series = flag
+                    }
+                    else
+                    {
+                        model.labels.series = flag
+                    }
+                }
+                else if inLabels and not inLabel and token.isElement("dLblPos")
+                {
+                    if inSeries
+                    {
+                        series.backPtr().labels.position = String.from(token.attribute("val") orelse "")
+                    }
+                    else
+                    {
+                        model.labels.position = String.from(token.attribute("val") orelse "")
+                    }
+                }
+                else if inLabels and not inLabel and token.isElement("numFmt")
+                {
+                    if inSeries
+                    {
+                        series.backPtr().labels.format = String.from(token.attribute("formatCode") orelse "")
+                    }
+                    else
+                    {
+                        model.labels.format = String.from(token.attribute("formatCode") orelse "")
+                    }
+                }
+                else if inLabels and not inLabel and token.isElement("separator")
+                {
+                    inSeparator = not token.empty
+                }
+                else if token.isElement("barDir")
+                {
+                    model.horizontal = (token.attribute("val") orelse "col") == "bar"
+                }
+                else if token.isElement("grouping") and not inSeries
                 {
                     let grouping = token.attribute("val") orelse "standard"
-                    unsupportedLine = unsupportedLine or grouping != "standard"
+                    if grouping == "stacked"
+                    {
+                        model.grouping = .Stacked
+                    }
+                    else if grouping == "percentStacked"
+                    {
+                        model.grouping = .Percent
+                    }
+                    else
+                    {
+                        model.grouping = .Clustered
+                    }
                 }
-                else if inBarChart and token.isElement("barDir")
+                else if token.isElement("gapWidth")
                 {
-                    hasBarDirection = true
-                    let direction = token.attribute("val")
-                    unsupportedBarDirection = unsupportedBarDirection or (direction != "bar" and direction != "col")
-                    verticalBars = direction == "col"
+                    model.gap = catch StrConv.toF64(token.attribute("val") orelse "") orelse 150
                 }
-                else if token.isElement("ser") and (inBarChart or inLineChart or inAreaChart or inPieChart)
+                else if token.isElement("overlap")
+                {
+                    model.overlap = catch StrConv.toF64(token.attribute("val") orelse "") orelse Swag.F64.NaN
+                }
+                else if token.isElement("varyColors")
+                {
+                    model.varyColors = booleanValue(ref token)
+                }
+                else if token.isElement("firstSliceAng")
+                {
+                    model.firstAngle = catch StrConv.toF64(token.attribute("val") orelse "") orelse 0
+                }
+                else if token.isElement("holeSize")
+                {
+                    model.hole = Math.clamp(catch StrConv.toF64(token.attribute("val") orelse "") orelse 50, 10, 90)
+                }
+                else if token.isElement("scatterStyle")
+                {
+                    let style = token.attribute("val") orelse "lineMarker"
+                    model.lines = style != "marker" and style != "none"
+                }
+                else if token.isElement("ser") and model.family != .None
                 {
                     if series.count == ChartSeriesLimit
                     {
@@ -155,34 +499,243 @@ private impl SlideChart
                     }
 
                     series.add({})
-                    inSeries = true
+                    inSeries = not token.empty
                 }
-                else if inSeries and token.isElement("spPr")
+                else if token.isElement("marker") and not inSeries
                 {
-                    inSeriesProperties = not token.empty
+                    model.markers = booleanValue(ref token)
                 }
-                else if inSeriesProperties and token.isElement("srgbClr")
+                else if inSeries and not inLabels and token.isElement("marker")
                 {
-                    let color = token.attribute("val") orelse ""
-                    if isHexColor(color)
+                    inMarker = not token.empty
+                }
+                else if inMarker and token.isElement("symbol")
+                {
+                    series.backPtr().marker = String.from(token.attribute("val") orelse "")
+                }
+                else if inMarker and token.isElement("size")
+                {
+                    series.backPtr().markerSize = catch StrConv.toF64(token.attribute("val") orelse "") orelse 0
+                }
+                else if inSeries and token.isElement("dPt")
+                {
+                    inPoint         = not token.empty
+                    pointColorIndex = Swag.U64.Max
+                }
+                else if inPoint and token.isElement("idx")
+                {
+                    pointColorIndex = catch StrConv.toU64(token.attribute("val") orelse "") orelse Swag.U64.Max
+                }
+                else if inSeries and not inLabels and token.isElement("smooth")
+                {
+                    series.backPtr().smooth = booleanValue(ref token)
+                }
+                else if token.isElement("spPr")
+                {
+                    shape = 0
+                    if inLabels
                     {
-                        series.backPtr().color = color
+                        shape = 0
+                    }
+                    else if inMarker
+                    {
+                        shape = 2
+                    }
+                    else if inPoint
+                    {
+                        shape = 3
+                    }
+                    else if inSeries
+                    {
+                        shape = 1
+                    }
+                    else if inGrid
+                    {
+                        shape = 4
+                    }
+                    else if inAxis and not inAxisTitle
+                    {
+                        shape = 5
+                    }
+                    else if afterChart
+                    {
+                        shape = 7
+                    }
+                    else if inPlot
+                    {
+                        shape = 6
+                    }
+
+                    if token.empty
+                    {
+                        shape = 0
                     }
                 }
-                else if inSeries and token.isElement("tx")
+                else if shape != 0 and token.isElement("ln")
                 {
-                    field = .Title
+                    inLine = not token.empty
+                    if shape == 1 and inLine
+                    {
+                        let width = catch StrConv.toF64(token.attribute("w") orelse "") orelse 0
+                        series.backPtr().lineWidth = width / 9525
+                    }
+                }
+                else if shape == 1 and inLine and token.isElement("prstDash")
+                {
+                    series.backPtr().dashes = String.from(token.attribute("val") orelse "")
+                }
+                else if shape != 0 and token.isElement("noFill")
+                {
+                    if shape == 1 and inLine
+                    {
+                        series.backPtr().noLine = true
+                    }
+                    else if shape == 1
+                    {
+                        series.backPtr().noFill = true
+                    }
+                    else if shape == 5 and inLine
+                    {
+                        model.axes.backPtr().noLine = true
+                    }
+                }
+                else if shape != 0 and (token.isElement("solidFill") or token.isElement("gs")) and not token.empty
+                {
+                    let color = Xlsx.readDrawingSolidFill(ref scan, ref theme.office, token.isElement("gs") ? "gs" : "solidFill")
+                    if shape == 1 and inLine
+                    {
+                        series.backPtr().line = color
+                    }
+                    else if shape == 1 and not series.back().fill
+                    {
+                        series.backPtr().fill = color
+                    }
+                    else if shape == 2 and not inLine
+                    {
+                        series.backPtr().markerFill = color
+                    }
+                    else if shape == 3 and not inLine and pointColorIndex != Swag.U64.Max
+                    {
+                        series.backPtr().points.add({pointColorIndex, color})
+                    }
+                    else if shape == 4 and inLine
+                    {
+                        model.axes.backPtr().gridColor = color
+                    }
+                    else if shape == 5 and inLine
+                    {
+                        model.axes.backPtr().lineColor = color
+                    }
+                    else if shape == 6 and not inLine
+                    {
+                        model.plotFill = color
+                    }
+                    else if shape == 7 and not inLine
+                    {
+                        model.chartFill = color
+                    }
+                }
+                else if inTextProps and token.isElement("solidFill") and not token.empty
+                {
+                    let color = Xlsx.readDrawingSolidFill(ref scan, ref theme.office)
+                    if inTitle
+                    {
+                        model.titleInk = color
+                    }
+                    else if inLegend
+                    {
+                        model.legendInk = color
+                    }
+                    else if inAxis and not inAxisTitle
+                    {
+                        model.axes.backPtr().ink = color
+                    }
+                    else if inLabels and inSeries
+                    {
+                        series.backPtr().labels.ink = color
+                    }
+                    else if inLabels
+                    {
+                        model.labels.ink = color
+                    }
+                    else if afterChart
+                    {
+                        model.baseInk = color
+                    }
+                }
+                else if token.isElement("defRPr") or token.isElement("rPr")
+                {
+                    inTextProps = not token.empty
+                    let size    = sizeValue(ref token)
+                    if inTitle
+                    {
+                        if size and (not model.titleSize or token.isElement("rPr"))
+                        {
+                            model.titleSize = size
+                        }
+
+                        let bold = token.attribute("b") orelse ""
+                        if bold.count
+                        {
+                            model.titleBold = bold != "0" and bold != "false"
+                        }
+                    }
+                    else if inLegend and size
+                    {
+                        model.legendSize = size
+                    }
+                    else if inAxis and not inAxisTitle and size
+                    {
+                        model.axes.backPtr().size = size
+                    }
+                    else if inLabels and size
+                    {
+                        if inSeries
+                        {
+                            series.backPtr().labels.size = size
+                        }
+                        else
+                        {
+                            model.labels.size = size
+                        }
+                    }
+                    else if afterChart and size
+                    {
+                        model.baseSize = size
+                    }
+                }
+                else if token.isElement("t") and inTitle
+                {
+                    inTitleText = not token.empty
+                }
+                else if token.isElement("t") and inAxisTitle
+                {
+                    inAxisText = not token.empty
+                }
+                else if inSeries and not inLabels and not inMarker and not inPoint and token.isElement("tx")
+                {
+                    field           = .Title
                     sequentialIndex = 0
                 }
                 else if inSeries and token.isElement("cat")
                 {
-                    field = .Category
+                    field           = .Category
                     sequentialIndex = 0
                 }
-                else if inSeries and token.isElement("val")
+                else if inSeries and (token.isElement("val") or token.isElement("yVal"))
                 {
-                    field = .Value
+                    field           = .Value
                     sequentialIndex = 0
+                }
+                else if inSeries and token.isElement("xVal")
+                {
+                    field           = .XValue
+                    sequentialIndex = 0
+                }
+                else if field == .Value and token.isElement("formatCode")
+                {
+                    inFormatCode = not token.empty
+                    formatCode.clear()
                 }
                 else if field != .None and token.isElement("pt")
                 {
@@ -196,22 +749,6 @@ private impl SlideChart
                     {
                         pointIndex = sequentialIndex
                     }
-                }
-                else if token.empty and token.isElement("barChart")
-                {
-                    inBarChart = false
-                }
-                else if token.empty and token.isElement("lineChart")
-                {
-                    inLineChart = false
-                }
-                else if token.empty and token.isElement("areaChart")
-                {
-                    inAreaChart = false
-                }
-                else if token.empty and token.isElement("pieChart")
-                {
-                    inPieChart = false
                 }
             }
             else if token.kind == .End
@@ -229,74 +766,169 @@ private impl SlideChart
                             return {}
                         }
 
-                        if pointIndex == categories.count
+                        if pointIndex == model.categories.count
                         {
-                            categories.add(value)
+                            model.categories.add(value)
                         }
-                        else if pointIndex >= categories.count or categories[pointIndex] != value
+                        else if pointIndex >= model.categories.count or model.categories[pointIndex] != value
                         {
                             return {}
                         }
                     }
-                    else if field == .Value and inSeries
+                    else if (field == .Value or field == .XValue) and inSeries
                     {
                         if pointIndex >= ChartPointLimit
                         {
                             return {}
                         }
 
-                        if pointIndex != series.back().values.count
+                        let expected = field == .Value ? series.back().numbers.count : series.back().xs.count
+                        if pointIndex != expected
                         {
                             return {}
                         }
 
-                        let number = catch StrConv.toF64(value) { return {}; }
+                        var number = catch StrConv.toF64(value) orelse Swag.F64.NaN
+                        if field == .XValue and Math.isNaN(number)
+                        {
+                            number = cast(f64, pointIndex + 1)
+                        }
+
                         if not Math.isFinite(number) or number < -1e100 or number > 1e100
                         {
                             return {}
                         }
 
-                        series.backPtr().values.add(value)
+                        if field == .Value
+                        {
+                            series.backPtr().numbers.add(number)
+                            series.backPtr().values.add(value)
+                        }
+                        else
+                        {
+                            series.backPtr().xs.add(number)
+                        }
                     }
 
                     inValue         = false
                     pointIndex      = Swag.U64.Max
                     sequentialIndex += 1
                 }
-                else if token.isElement("tx") or token.isElement("cat") or token.isElement("val")
+                else if token.isElement("formatCode") and inFormatCode
+                {
+                    inFormatCode = false
+                    if series.back().format.isEmpty()
+                    {
+                        series.backPtr().format = formatCode
+                    }
+                }
+                else if token.isElement("tx") or
+                        token.isElement("cat") or
+                        token.isElement("val") or
+                        token.isElement("xVal") or
+                        token.isElement("yVal")
                 {
                     field = .None
                 }
                 else if token.isElement("ser")
                 {
                     inSeries = false
-                    inSeriesProperties = false
+                    inMarker = false
+                    inPoint  = false
+                    inLabels = false
+                    shape    = 0
                     field    = .None
+                }
+                else if token.isElement("marker")
+                {
+                    inMarker = false
+                }
+                else if token.isElement("dPt")
+                {
+                    inPoint = false
+                }
+                else if token.isElement("dLbl")
+                {
+                    inLabel = false
+                }
+                else if token.isElement("dLbls")
+                {
+                    inLabels = false
+                }
+                else if token.isElement("defRPr") or token.isElement("rPr")
+                {
+                    inTextProps = false
                 }
                 else if token.isElement("spPr")
                 {
-                    inSeriesProperties = false
+                    shape  = 0
+                    inLine = false
                 }
-                else if token.isElement("barChart")
+                else if token.isElement("ln")
                 {
-                    inBarChart = false
+                    inLine = false
                 }
-                else if token.isElement("lineChart")
+                else if token.isElement("majorGridlines")
                 {
-                    inLineChart = false
+                    inGrid = false
                 }
-                else if token.isElement("areaChart")
+                else if token.isElement("t")
                 {
-                    inAreaChart = false
+                    inTitleText = false
+                    inAxisText  = false
                 }
-                else if token.isElement("pieChart")
+                else if token.isElement("title")
                 {
-                    inPieChart = false
+                    inTitle     = false
+                    inAxisTitle = false
+                }
+                else if token.isElement("legend")
+                {
+                    inLegend = false
+                }
+                else if token.isElement("catAx") or token.isElement("dateAx") or token.isElement("valAx") or token.isElement("serAx")
+                {
+                    inAxis = false
+                }
+                else if token.isElement("plotArea")
+                {
+                    inPlot = false
+                }
+                else if token.isElement("chart")
+                {
+                    afterChart = true
+                }
+                else if token.isElement("separator")
+                {
+                    inSeparator = false
                 }
             }
             else if inValue
             {
                 value += token.text
+            }
+            else if inFormatCode
+            {
+                formatCode += token.text
+            }
+            else if inTitleText
+            {
+                model.title += token.text
+            }
+            else if inAxisText
+            {
+                model.axes.backPtr().title += token.text
+            }
+            else if inSeparator
+            {
+                if inSeries
+                {
+                    series.backPtr().labels.separator += token.text
+                }
+                else
+                {
+                    model.labels.separator += token.text
+                }
             }
 
             if scan.offset > ChartSourceLimit
@@ -310,184 +942,167 @@ private impl SlideChart
             fail Errors.InvalidFormatError{texts().err_Invalid}
         }
 
-        let supportedType = (sawBarChart and not sawLineChart and not sawAreaChart and not sawPieChart) or
-                            (sawLineChart and
-                             not sawBarChart and
-                             not sawAreaChart and
-                             not sawPieChart) or
-                            (sawAreaChart and
-                             not sawBarChart and
-                             not sawLineChart and
-                             not sawPieChart) or
-                            (sawPieChart and
-                             not sawBarChart and
-                             not sawLineChart and
-                             not sawAreaChart)
-        if unsupportedChartType or
-           unsupportedLine or
-           not supportedType or
-           (sawBarChart and (not hasBarDirection or unsupportedBarDirection)) or
-           categories.isEmpty() or
-           series.isEmpty()
+        model.series = series
+        if titleDeleted
         {
-            return {}
+            model.hasTitle = false
         }
 
-        for item in series where item.values.count != categories.count
+        if model.hasTitle and model.title.isEmpty() and model.series.count == 1
         {
-            return {}
+            model.title = model.series[0].title
         }
 
-        if sawPieChart
+        let scatter = model.family == .Scatter
+        let pie     = model.family == .Pie or model.family == .Doughnut
+        if mixed or unsupported or model.family == .None or model.series.isEmpty()
         {
-            if series.count != 1
-            {
-                return {}
-            }
+            return result
+        }
 
-            for value in series[0].values
+        if not scatter and model.categories.isEmpty()
+        {
+            return result
+        }
+
+        for ref item in model.series
+        {
+            if scatter
             {
-                let number = catch StrConv.toF64(value.toString()) orelse 0.0_f64
-                if number <= 0
+                if item.xs.count != item.numbers.count or item.numbers.isEmpty()
                 {
-                    return {}
+                    return result
                 }
             }
-
-            return try SlideChart.renderPie(relationshipId, categories.toSlice(), series[0])
+            else if item.numbers.count != model.categories.count
+            {
+                return result
+            }
         }
 
-        if sawLineChart
+        if model.family == .Line and (model.grouping != .Clustered or model.categories.count < 2)
         {
-            if categories.count < 2
+            return result
+        }
+
+        if pie
+        {
+            if model.series.count != 1
             {
-                return {}
+                return result
             }
 
-            return try SlideChart.renderLine(relationshipId, categories.toSlice(), series.toSlice())
-        }
-
-        if sawAreaChart
-        {
-            if categories.count < 2
+            for number in model.series[0].numbers where number <= 0
             {
-                return {}
+                return result
             }
-
-            return try SlideChart.renderArea(relationshipId, categories.toSlice(), series.toSlice())
         }
 
-        return SlideChart.render(relationshipId, categories.toSlice(), series.toSlice(), verticalBars)
+        result.model     = model
+        result.supported = true
+        return result
     }
 
-    func renderLine(relationshipId: string, categories: [..] const String, series: [..] const ChartSeries)->SlideChart fail
+    // Draws the chart into a frame of the given pixel size. `pageWidth` is the slide's width in pixels,
+    // the unit of the viewport lengths the markup uses.
+    mtd const render(width, height, pageWidth: f64, theme: *const SlideTheme)->ChartMarkup fail
     {
-        var minimum  = 0.0_f64
-        var maximum  = 0.0_f64
-        var hasValue = false
-        for item in series
+        var canvas = ChartCanvas.create(width, height, pageWidth)
+        ChartPlot.paint(ref canvas, ref .model, theme)
+        let encoded = try canvas.bitmap()
+        let model   = ref .model
+        var result: ChartMarkup
+        result.html = canvas.markup(encoded.toString())
+
+        var kind: string = "Column"
+        switch model.family
         {
-            for value in item.values
+        case .Bar:
+            kind = model.horizontal ? "Bar" : "Column"
+        case .Line:
+            kind = "Line"
+        case .Area:
+            kind = "Area"
+        case .Pie:
+            kind = "Pie"
+        case .Doughnut:
+            kind = "Doughnut"
+        case .Scatter:
+            kind = "Scatter"
+        default:
+            break
+        }
+
+        let pie = model.family == .Pie or model.family == .Doughnut
+        if pie
+        {
+            var total = 0.0_f64
+            for number in model.series[0].numbers
             {
-                let number = try StrConv.toF64(value.toString())
-                if not hasValue
+                total += number
+            }
+
+            result.reading = "<div style=\"display:flex;align-items:center;gap:12px\">"
+            result.reading += Format.toString("<img width=\"%{f0}\" height=\"%{f0}\" style=\"max-width:45%%;height:auto\" alt=\"% chart with % categories\" src=\"data:image/png;base64,%\"><div role=\"table\" style=\"max-height:240px;overflow-y:auto;font-size:12px;line-height:14px\"><b>",
+                                              width,
+                                              height,
+                                              kind,
+                                              model.categories.count,
+                                              encoded)
+            Package.appendHtmlEscaped(ref result.reading, model.series[0].title.toString())
+            result.reading += "</b>"
+            for category, index in model.categories
+            {
+                let label   = model.series[0].values[index].toString()
+                let percent = model.series[0].numbers[index] / total * 100
+                let color   = ChartPlot.pointColor(model, theme, 0, index)
+                result.reading += Format.toString("<div><span style=\"display:inline-block;width:10px;height:10px;background-color:#%\"></span> ", ChartCanvas.hex(color))
+                Package.appendHtmlEscaped(ref result.reading, category.toString())
+                result.reading += ": "
+                Package.appendHtmlEscaped(ref result.reading, label)
+                result.reading += Format.toString(" (%{f1}%%)</div>", percent)
+                result.plainText += model.series[0].title
+                result.plainText += " — "
+                result.plainText += category.toString()
+                result.plainText += ": "
+                result.plainText += label
+                result.plainText += '\n'_u8
+            }
+
+            result.reading += "</div></div>"
+            return result
+        }
+
+        result.reading = Format.toString("<img width=\"%{f0}\" height=\"%{f0}\" style=\"max-width:100%%;height:auto\" alt=\"% chart with % series and % categories\" src=\"data:image/png;base64,%\"><div role=\"table\" style=\"font-size:12px;line-height:14px\">",
+                                         width,
+                                         height,
+                                         kind,
+                                         model.series.count,
+                                         model.family == .Scatter ? model.series[0].numbers.count : model.categories.count,
+                                         encoded)
+        for item in model.series
+        {
+            result.reading += "<div><b>"
+            Package.appendHtmlEscaped(ref result.reading, item.title.toString())
+            result.reading += "</b></div>"
+            for _, index in item.numbers
+            {
+                var category: String
+                if model.family == .Scatter
                 {
-                    minimum  = number
-                    maximum  = number
-                    hasValue = true
+                    category = Xlsx.generalNumber(item.xs[index])
                 }
                 else
                 {
-                    minimum = Math.min(minimum, number)
-                    maximum = Math.max(maximum, number)
+                    category = model.categories[index]
                 }
-            }
-        }
 
-        var range = maximum - minimum
-        if not range
-        {
-            range = 1
-        }
-
-        const Left       = 28.0_f64
-        const Right      = 12.0_f64
-        const Top        = 12.0_f64
-        const Bottom     = 12.0_f64
-        const PlotWidth  = cast(f64, LineChartWidth) - Left - Right
-        const PlotHeight = cast(f64, LineChartHeight) - Top - Bottom
-
-        var source: String = Format.toString("<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"%\" height=\"%\" viewBox=\"0 0 % %\"><path d=\"", LineChartWidth, LineChartHeight, LineChartWidth, LineChartHeight)
-        for gridLine in 0 until 4
-        {
-            let y = Top + PlotHeight * cast(f64, gridLine) / 3
-            if gridLine
-            {
-                source += " "
-            }
-
-            source += Format.toString("M %{f2} %{f2} H %{f2}", Left, y, Left + PlotWidth)
-        }
-
-        source += "\" fill=\"none\" stroke=\"#D9D9D9\" stroke-width=\"1\"/>"
-        for item, seriesIndex in series
-        {
-            let color = item.color.count == 6 ? item.color.toString() : ChartColors[seriesIndex]
-            source += "<path d=\""
-            for index in 0 until categories.count
-            {
-                let number = try StrConv.toF64(item.values[index].toString())
-                let x      = Left + PlotWidth * cast(f64, index) / cast(f64, categories.count - 1)
-                let y      = Top + PlotHeight * (maximum - number) / range
-                source += Format.toString("% %{f2} %{f2}", index == 0 ? "M" : "L", x, y)
-            }
-
-            source += Format.toString("\" fill=\"none\" stroke=\"#%\" stroke-width=\"3\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/>", color)
-            for index in 0 until categories.count
-            {
-                let number = try StrConv.toF64(item.values[index].toString())
-                let x      = Left + PlotWidth * cast(f64, index) / cast(f64, categories.count - 1)
-                let y      = Top + PlotHeight * (maximum - number) / range
-                source += Format.toString("<circle cx=\"%{f2}\" cy=\"%{f2}\" r=\"4\" fill=\"#%\"/>", x, y, color)
-            }
-        }
-
-        source += "</svg>"
-        let drawing = try Svg.Drawing.parse(source)
-        let image   = drawing.rasterize(LineChartWidth, LineChartHeight, 2)
-        if not image.isValid()
-        {
-            fail Errors.OverflowError{texts().err_TooLarge}
-        }
-
-        var encoded = try Png.encode(image)
-        encoded.makeLinear()
-        let bytes = unwrap encoded.toSlice()
-        if bytes.count > ChartPngLimit
-        {
-            fail Errors.OverflowError{texts().err_TooLarge}
-        }
-
-        var result = SlideChart{relationshipId: relationshipId}
-        result.html = Format.toString("<img width=\"%\" height=\"%\" style=\"max-width:100%%;height:auto\" alt=\"Line chart with % series and % categories\" src=\"data:image/png;base64,%\"><div role=\"table\" style=\"font-size:12px;line-height:14px\">",
-                                      LineChartWidth,
-                                      LineChartHeight,
-                                      series.count,
-                                      categories.count,
-                                      Base64.encode(bytes))
-        for item in series
-        {
-            result.html += "<div><b>"
-            Package.appendHtmlEscaped(ref result.html, item.title)
-            result.html += "</b></div>"
-            for category, index in categories
-            {
                 let label = item.values[index].toString()
-                result.html += "<div>"
-                Package.appendHtmlEscaped(ref result.html, category.toString())
-                result.html += ": "
-                Package.appendHtmlEscaped(ref result.html, label)
-                result.html      += "</div>"
+                result.reading += "<div>"
+                Package.appendHtmlEscaped(ref result.reading, category.toString())
+                result.reading += ": "
+                Package.appendHtmlEscaped(ref result.reading, label)
+                result.reading   += "</div>"
                 result.plainText += item.title
                 result.plainText += " — "
                 result.plainText += category.toString()
@@ -497,300 +1112,12 @@ private impl SlideChart
             }
         }
 
-        result.html += "</div>"
-        return result
-    }
-
-    func renderArea(relationshipId: string, categories: [..] const String, series: [..] const ChartSeries)->SlideChart fail
-    {
-        var minimum = 0.0_f64
-        var maximum = 0.0_f64
-        for item in series
-        {
-            for value in item.values
-            {
-                let number = try StrConv.toF64(value.toString())
-                minimum = Math.min(minimum, number)
-                maximum = Math.max(maximum, number)
-            }
-        }
-
-        var range = maximum - minimum
-        if not range
-        {
-            range = 1
-        }
-
-        const Left       = 28.0_f64
-        const Right      = 12.0_f64
-        const Top        = 12.0_f64
-        const Bottom     = 12.0_f64
-        const PlotWidth  = cast(f64, LineChartWidth) - Left - Right
-        const PlotHeight = cast(f64, LineChartHeight) - Top - Bottom
-        let zeroY = Top + PlotHeight * maximum / range
-        var source: String = Format.toString("<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"%\" height=\"%\" viewBox=\"0 0 % %\"><path d=\"", LineChartWidth, LineChartHeight, LineChartWidth, LineChartHeight)
-        for gridLine in 0 until 4
-        {
-            let y = Top + PlotHeight * cast(f64, gridLine) / 3
-            if gridLine
-            {
-                source += " "
-            }
-
-            source += Format.toString("M %{f2} %{f2} H %{f2}", Left, y, Left + PlotWidth)
-        }
-
-        source += "\" fill=\"none\" stroke=\"#D9D9D9\" stroke-width=\"1\"/>"
-
-        for item, seriesIndex in series
-        {
-            let color = item.color.count == 6 ? item.color.toString() : ChartColors[seriesIndex]
-            let lastX = Left + PlotWidth
-            source += Format.toString("<path d=\"M %{f2} %{f2}", Left, zeroY)
-            for index in 0 until categories.count
-            {
-                let number = try StrConv.toF64(item.values[index].toString())
-                let x      = Left + PlotWidth * cast(f64, index) / cast(f64, categories.count - 1)
-                let y      = Top + PlotHeight * (maximum - number) / range
-                source += Format.toString(" L %{f2} %{f2}", x, y)
-            }
-
-            source += Format.toString(" L %{f2} %{f2} Z\" fill=\"#%\" fill-opacity=\"0.32\"/>", lastX, zeroY, color)
-        }
-
-        source += "</svg>"
-
-        let drawing = try Svg.Drawing.parse(source)
-        let image   = drawing.rasterize(LineChartWidth, LineChartHeight, 2)
-        if not image.isValid()
-        {
-            fail Errors.OverflowError{texts().err_TooLarge}
-        }
-
-        var encoded = try Png.encode(image)
-        encoded.makeLinear()
-        let bytes = unwrap encoded.toSlice()
-        if bytes.count > ChartPngLimit
-        {
-            fail Errors.OverflowError{texts().err_TooLarge}
-        }
-
-        var result = SlideChart{relationshipId: relationshipId}
-        result.html = Format.toString("<img width=\"%\" height=\"%\" style=\"max-width:100%%;height:auto\" alt=\"Area chart with % series and % categories\" src=\"data:image/png;base64,%\"><div role=\"table\" style=\"font-size:12px;line-height:14px\">",
-                                      LineChartWidth,
-                                      LineChartHeight,
-                                      series.count,
-                                      categories.count,
-                                      Base64.encode(bytes))
-        for item in series
-        {
-            result.html += "<div><b>"
-            Package.appendHtmlEscaped(ref result.html, item.title)
-            result.html += "</b></div>"
-            for category, index in categories
-            {
-                let label = item.values[index].toString()
-                result.html += "<div>"
-                Package.appendHtmlEscaped(ref result.html, category.toString())
-                result.html += ": "
-                Package.appendHtmlEscaped(ref result.html, label)
-                result.html      += "</div>"
-                result.plainText += item.title
-                result.plainText += " — "
-                result.plainText += category.toString()
-                result.plainText += ": "
-                result.plainText += label
-                result.plainText += '\n'_u8
-            }
-        }
-
-        result.html += "</div>"
-        return result
-    }
-
-    func renderPie(relationshipId: string, categories: [..] const String, series: *const ChartSeries)->SlideChart fail
-    {
-        var total = 0.0_f64
-        for value in series.values
-        {
-            total += try StrConv.toF64(value.toString())
-        }
-
-        if not Math.isFinite(total) or total <= 0
-        {
-            return {}
-        }
-
-        const CenterX    = 180.0_f64
-        const CenterY    = 140.0_f64
-        const Radius     = 128.0_f64
-        const StartAngle = -Math.ConstF64.Pi / 2
-        var source: String = Format.toString("<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"%\" height=\"%\" viewBox=\"0 0 % %\">", PieChartWidth, PieChartHeight, PieChartWidth, PieChartHeight)
-        let colors         = Color.generateDistinctColors(cast(u32, categories.count))
-        var angle          = StartAngle
-        if categories.count == 1
-        {
-            let color = colors[0]
-            source += Format.toString("<circle cx=\"%{f2}\" cy=\"%{f2}\" r=\"%{f2}\" fill=\"#%{X02}%{X02}%{X02}\"/>", CenterX, CenterY, Radius, color.r, color.g, color.b)
-        }
-        else
-        {
-            for value, index in series.values
-            {
-                let number   = try StrConv.toF64(value.toString())
-                let sweep    = number / total * Math.ConstF64.TwoPi
-                let endAngle = angle + sweep
-                let startX   = CenterX + Math.cos(angle) * Radius
-                let startY   = CenterY + Math.sin(angle) * Radius
-                let endX     = CenterX + Math.cos(endAngle) * Radius
-                let endY     = CenterY + Math.sin(endAngle) * Radius
-                let largeArc = sweep > Math.ConstF64.Pi ? 1 : 0
-                let color    = colors[index]
-                source += Format.toString("<path d=\"M %{f2} %{f2} L %{f2} %{f2} A %{f2} %{f2} 0 % 1 %{f2} %{f2} Z\" fill=\"#%\" stroke=\"#FFFFFF\" stroke-width=\"2\"/>",
-                                          CenterX,
-                                          CenterY,
-                                          startX,
-                                          startY,
-                                          Radius,
-                                          Radius,
-                                          largeArc,
-                                          endX,
-                                          endY,
-                                          Format.toString("%{X02}%{X02}%{X02}", color.r, color.g, color.b))
-                angle = endAngle
-            }
-        }
-
-        source += "</svg>"
-        let drawing = try Svg.Drawing.parse(source)
-        let image   = drawing.rasterize(PieChartWidth, PieChartHeight, 2)
-        if not image.isValid()
-        {
-            fail Errors.OverflowError{texts().err_TooLarge}
-        }
-
-        var encoded = try Png.encode(image)
-        encoded.makeLinear()
-        let bytes = unwrap encoded.toSlice()
-        if bytes.count > ChartPngLimit
-        {
-            fail Errors.OverflowError{texts().err_TooLarge}
-        }
-
-        var result = SlideChart{relationshipId: relationshipId}
-        result.html = "<div style=\"display:flex;align-items:center;gap:12px\">"
-        result.html += Format.toString("<img width=\"%\" height=\"%\" style=\"max-width:45%%;height:auto\" alt=\"Pie chart with % categories\" src=\"data:image/png;base64,%\"><div role=\"table\" style=\"max-height:240px;overflow-y:auto;font-size:12px;line-height:14px\"><b>",
-                                       PieChartWidth,
-                                       PieChartHeight,
-                                       categories.count,
-                                       Base64.encode(bytes))
-        Package.appendHtmlEscaped(ref result.html, series.title.toString())
-        result.html += "</b>"
-        for category, index in categories
-        {
-            let label   = series.values[index].toString()
-            let number  = try StrConv.toF64(label)
-            let percent = number / total * 100
-            let color   = colors[index]
-            result.html += Format.toString("<div><span style=\"display:inline-block;width:10px;height:10px;background-color:#%{X02}%{X02}%{X02}\"></span> ", color.r, color.g, color.b)
-            Package.appendHtmlEscaped(ref result.html, category.toString())
-            result.html += ": "
-            Package.appendHtmlEscaped(ref result.html, label)
-            result.html      += Format.toString(" (%{f1}%%)</div>", percent)
-            result.plainText += series.title
-            result.plainText += " — "
-            result.plainText += category.toString()
-            result.plainText += ": "
-            result.plainText += label
-            result.plainText += '\n'_u8
-        }
-
-        result.html += "</div></div>"
-        return result
-    }
-
-    func render(relationshipId: string, categories: [..] const String, series: [..] const ChartSeries, verticalBars: bool)->SlideChart
-    {
-        var result  = SlideChart{relationshipId: relationshipId}
-        var minimum = 0.0_f64
-        var maximum = 0.0_f64
-        for item in series
-        {
-            for value in item.values
-            {
-                let number = catch StrConv.toF64(value.toString()) orelse 0.0_f64
-                minimum = Math.min(minimum, number)
-                maximum = Math.max(maximum, number)
-            }
-        }
-
-        var range = maximum - minimum
-        if not range
-        {
-            range = 1
-        }
-
-        let zeroPercent = Math.clamp(-minimum / range * 100, 0, 100)
-        let zeroTopEm   = Math.clamp(maximum / range * 6, 0, 6)
-
-        result.html = verticalBars ? "<div style=\"height:100%;display:flex;flex-direction:column\">" : "<div>"
-        for item, seriesIndex in series
-        {
-            let color = item.color.count == 6 ? item.color.toString() : ChartColors[seriesIndex]
-            result.html += "<p><b>"
-            Package.appendHtmlEscaped(ref result.html, item.title)
-            result.html += "</b></p>"
-            if verticalBars
-            {
-                result.html += "<div role=\"list\" style=\"display:flex;flex:1;min-height:0;align-items:stretch;gap:4px\">"
-            }
-            else
-            {
-                result.html += "<div role=\"list\">"
-            }
-
-            for category, index in categories
-            {
-                let label          = item.values[index].toString()
-                let number         = catch StrConv.toF64(label) orelse 0.0_f64
-                let percent        = Math.clamp(Math.abs(number) / range * 100, 0, 100)
-                let barHeightEm    = percent / 100 * 6
-                let barLeftPercent = number >= 0 ? zeroPercent : zeroPercent - percent
-                let barTopEm       = number >= 0 ? zeroTopEm - barHeightEm : zeroTopEm
-                if verticalBars
-                {
-                    result.html += "<div role=\"listitem\" style=\"flex:1;min-width:0;display:flex;flex-direction:column;align-items:center;justify-content:flex-end;gap:2px\"><span>"
-                    Package.appendHtmlEscaped(ref result.html, label)
-                    result.html += "</span><span style=\"position:relative;display:block;width:100%;height:6em\"><span style=\"position:absolute;left:0;top:"
-                    result.html += Format.toString("%{f2}em;width:100%%;height:1px;background-color:#808080\"></span><span style=\"position:absolute;left:20%%;top:%{f2}em;display:block;width:60%%;height:%{f2}em;background-color:#%\"></span></span><span>", zeroTopEm, barTopEm, barHeightEm, color)
-                    Package.appendHtmlEscaped(ref result.html, category.toString())
-                    result.html += "</span></div>"
-                }
-                else
-                {
-                    result.html += "<div role=\"listitem\" style=\"display:flex;align-items:center;gap:8px\"><span>"
-                    Package.appendHtmlEscaped(ref result.html, category.toString())
-                    result.html += "</span><span style=\"position:relative;display:block;flex:1;height:12px;background-color:#E8E8E8\"><span style=\"position:absolute;left:"
-                    result.html += Format.toString("%{f2}%%;top:0;width:1px;height:12px;background-color:#808080\"></span><span style=\"position:absolute;left:%{f2}%%;top:0;display:block;height:12px;width:%{f2}%%;background-color:#%\"></span></span><span>", zeroPercent, barLeftPercent, percent, color)
-                    Package.appendHtmlEscaped(ref result.html, label)
-                    result.html += "</span></div>"
-                }
-
-                result.plainText += category.toString()
-                result.plainText += ": "
-                result.plainText += label
-                result.plainText += '\n'_u8
-            }
-
-            result.html += "</div>"
-        }
-
-        result.html += "</div>"
+        result.reading += "</div>"
         return result
     }
 }
 
-func chartsForSlide(source: string, parts: *const Package.PartReader, path: string)->Array!{SlideChart} fail
+func chartsForSlide(source: string, parts: *const Package.PartReader, path: string, theme: *const SlideTheme)->Array!{SlideChart} fail
 {
     let relationships = try parts.relationships(path)
     var result:   #returntype
@@ -821,7 +1148,7 @@ func chartsForSlide(source: string, parts: *const Package.PartReader, path: stri
             chartIds.add(id)
         }
 
-        if chartIds.count > ChartSeriesLimit
+        if chartIds.count > ChartFrameLimit
         {
             fail Errors.OverflowError{texts().err_TooLarge}
         }
@@ -844,8 +1171,8 @@ func chartsForSlide(source: string, parts: *const Package.PartReader, path: stri
                 fail Errors.OverflowError{texts().err_TooLarge}
             }
 
-            let chart = try SlideChart.parse(source, id.toString())
-            if not chart.html.isEmpty()
+            let chart = try SlideChart.parse(source, id.toString(), theme)
+            if chart.supported
             {
                 result.add(chart)
             }

@@ -92,6 +92,8 @@ private const MaxExportPages = 50_u64
 private const ExportPageCommand     = "scope.pdf.exportPage"
 private const ExportRangeCommand    = "scope.pdf.exportRange"
 private const ExportMetadataCommand = "scope.pdf.exportXmpPacket"
+private const ExtractAttachmentsCommand = "scope.pdf.extractAttachments"
+private const ExtractImagesCommand      = "scope.pdf.extractImages"
 
 private struct ExportOptions
 {
@@ -102,6 +104,8 @@ private struct ExportOptions
 }
 
 private struct ExportMetadataOptions { path: String }
+
+private struct ExtractOptions { path: String }
 
 struct PageRange
 {
@@ -167,7 +171,7 @@ func renderPageAtDpi(fileName: string, index: u64, dpi: u32)->Image fail
     return try page.render({scale: scale, maxDimension: 16_384, maxPixels: 64 * 1024 * 1024})
 }
 
-private func writePdfExport!{T}(target: string, bytes: *const T) fail
+internal func writePdfExport!{T}(target: string, bytes: *const T) fail
 {
     let folder    = Path.directoryName(target) orelse "."
     let temporary = Path.combine(folder, Format.toString(".swag-pdf-%.tmp", Guid128.random()))
@@ -451,6 +455,8 @@ struct Panel
     pageExportRange:  bool
     pageExportToast:  maybe *Toast
     omissionNoticed:  bool     // Whether the one notice about content left out of a page was shown.
+    components:       Pdf.Inventory     // The passive components the document lists, once read.
+    componentsRead:   bool
     previewTextures:  Array!{Texture}
     thumbnailStart:   u64
     using navigation: DocumentPageNavigation
@@ -985,6 +991,21 @@ private impl Panel
                                    func|view = me|(args) { view.runExportMetadata(args) },
                                    disabled: .xmpPacket.isEmpty(),
                                    argumentHelp: "Use --path with the destination XMP file.")
+
+        // The inventory is read when the sheet first asks, so the command stays offered until then.
+        let noAttachments = not .pdfView.pageCount() or (.componentsRead and .components.attachments.isEmpty())
+        entries.addArgumentCommand(ExtractAttachmentsCommand,
+                                   strings.ui_ExtractAttachments,
+                                   .Export,
+                                   func|view = me|(args) { view.runExtract(false, args) },
+                                   disabled: noAttachments,
+                                   argumentHelp: "Use --path with the destination folder; every embedded file is saved there under its own name.")
+        entries.addArgumentCommand(ExtractImagesCommand,
+                                   strings.ui_ExtractImages,
+                                   .Export,
+                                   func|view = me|(args) { view.runExtract(true, args) },
+                                   disabled: not .pdfView.pageCount(),
+                                   argumentHelp: "Use --path with the destination folder; the JPEG and JPEG 2000 images of the current page are saved there as stored.")
         entries.add(strings.ui_Back, .ChevronLeft, func|view = me|() { view.goBack() }, disabled: not .history.canGoBack(), defaultKey: {modifiers: .Alt, key: .Left}, bindId: "scope.pdf.back")
         entries.add(strings.ui_Forward, .ChevronRight, func|view = me|() { view.goForward() }, disabled: not .history.canGoForward(), defaultKey: {modifiers: .Alt, key: .Right}, bindId: "scope.pdf.forward")
 
@@ -1172,6 +1193,73 @@ private impl Panel
         let selected   = Format.toString("--range=%-%", range.first + 1, range.last + 1)
         let resolution = Format.toString("--dpi=%", dpi)
         .sendCommandEvent(ExportRangeCommand, ["--path", folderDialog.selectedPath(), selected.toString(), resolution.toString()])
+    }
+
+    internal mtd runExtract(images: bool, arguments: [..] const string)
+    {
+        if not .pdfView.pageCount()
+        {
+            return
+        }
+
+        if not arguments.count
+        {
+            .promptExtract(images)
+            return
+        }
+
+        var options: ExtractOptions
+        discard catch CommandLine.parse(ref options, arguments) { return; }
+        if options.path.isEmpty()
+        {
+            return
+        }
+
+        var failure: Swag.Error
+        var count:   u64
+        let stem = Path.fileNameWithoutExtension(.fileName) orelse .fileName.toString()
+        catch
+        {
+            if images
+            {
+                count = try saveImages(.pdfView, .pdfView.pageIndex, stem, options.path.toString())
+            }
+            else
+            {
+                count = try saveAttachments(.pdfView, .documentComponents(), options.path.toString())
+            }
+        } into failure
+        if failure.value() != null
+        {
+            .showExportNotice(texts().ui_ExtractFailed, .Failure)
+        }
+        else if count == 0
+        {
+            .showExportNotice(texts().ui_ExtractNone, .None)
+        }
+        else
+        {
+            .showExportNotice(Format.toString(texts().ui_ExtractSaved, count).toString(), .Done)
+        }
+    }
+
+    mtd promptExtract(images: bool)
+    {
+        let surface = .surface
+        if not surface
+        {
+            return
+        }
+
+        var folderOptions: FileDlgOptions
+        folderOptions.mode          = .SelectFolder
+        folderOptions.title         = texts().ui_SelectExtractFolder
+        folderOptions.initialFolder = Path.directoryName(.fileName) orelse ""
+        let folderDialog = FileDlg.create(surface, folderOptions)
+        if folderDialog.doModal() == Dialog.BtnOk
+        {
+            .sendCommandEvent(images ? ExtractImagesCommand : ExtractAttachmentsCommand, ["--path", folderDialog.selectedPath()])
+        }
     }
 
     mtd promptExportXmpPacket()
@@ -1673,6 +1761,8 @@ impl Panel
                 sheet.addReading(texts().ui_XmpPacketSize, Format.toString(texts().ui_XmpPacketBytes, .xmpPacket.count))
             }
         }
+
+        .describeComponents(sheet)
     }
 }
 
@@ -1731,7 +1821,7 @@ private func addPageBoxReading(sheet: *InfoSheet, label: string, box: Pdf.PageBo
 }
 
 // Formats the date at its authored precision and offset; unfamiliar syntax stays visible.
-private func pdfDateText(value: string)->String
+internal func pdfDateText(value: string)->String
 {
     let source = Latin1.trim(value)
     let date   = Utf8.startsWith(source, "D:") ? source[2 until] : source

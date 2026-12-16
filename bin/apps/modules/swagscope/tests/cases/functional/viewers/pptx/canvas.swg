@@ -403,7 +403,7 @@ using Core, Gui, Gui.Testing, Viewers
     Swag.require(Utf8.contains(reading, "North") and Utf8.contains(reading, "42"))
     Swag.require(Utf8.contains(reading, "West") and Utf8.contains(reading, "27"))
     let canvas = page.canvasHtml(presentation.width, presentation.height)
-    Swag.require(Utf8.contains(canvas, "background-color:#127F9A") and Utf8.contains(canvas, "background-color:#A65323"))
+    Swag.require(Utf8.contains(canvas, "data:image/png;base64,"))
 }
 
 // A chart that mixes supported bars with an unsupported family marks its slide simplified.
@@ -420,7 +420,7 @@ using Core, Gui, Gui.Testing, Viewers
     let page         = ref presentation.slides[0]
     let html         = page.canvasHtml(presentation.width, presentation.height)
     Swag.require(not page.simplified and page.title == "Regional sales")
-    Swag.require(Utf8.contains(html, "flex-direction:column") and Utf8.contains(html, "height:6em"))
+    Swag.require(Utf8.contains(html, "data:image/png;base64,"))
     let reading = page.readingHtml()
     Swag.require(Utf8.contains(reading, "North") and Utf8.contains(reading, "42"))
     Swag.require(Utf8.contains(reading, "West") and Utf8.contains(reading, "-50"))

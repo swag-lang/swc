@@ -278,8 +278,12 @@ impl SlidePage
                 {
                     if let chart = findSlideChart(charts, shapeSource)
                     {
-                        shape.html      = chart.html.toString()
-                        shape.plainText = chart.plainText.toString()
+                        let frameWidth  = shape.positioned ? cast(f64, shape.bounds.width) : 640.0
+                        let frameHeight = shape.positioned ? cast(f64, shape.bounds.height) : 360.0
+                        let markup      = try chart.render(frameWidth, frameHeight, cast(f64, pageWidth), theme)
+                        shape.html            = markup.html.toString()
+                        shape.readingTextHtml = markup.reading.toString()
+                        shape.plainText       = markup.plainText.toString()
                     }
                     else
                     {
@@ -384,10 +388,10 @@ impl SlidePage
         }
 
         let source      = try parts.text(path)
-        let charts      = try chartsForSlide(source, parts, path)
         let tableStyles = try parts.text("ppt/tableStyles.xml", required: false)
         theme.read(layoutSource)
         theme.read(source)
+        let charts      = try chartsForSlide(source, parts, path, ref theme)
         var images    = try imageCatalog(parts, path)
         var result    = try SlidePage.parse(source, ref theme, ref images, pageWidth, charts.toSlice(), tableStyles)
         let notesPath = Package.relationshipPath(relations.toSlice(), "/notesSlide")

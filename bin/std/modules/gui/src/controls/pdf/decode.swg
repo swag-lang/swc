@@ -3983,7 +3983,7 @@ private func metadataString(parser: *PdfParser, dictId: u32, key: string)->Strin
     return decodeMetadataText(plain.toSlice())
 }
 
-private func decodeMetadataText(raw: [..] const u8)->String
+internal func decodeMetadataText(raw: [..] const u8)->String
 {
     if raw.count >= 2 and raw[0] == 0xFE and raw[1] == 0xFF
     {

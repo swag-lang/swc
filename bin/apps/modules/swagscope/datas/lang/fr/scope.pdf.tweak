@@ -77,3 +77,48 @@ ui_OmittedPageContent Reste de la page
 ui_OmittedAnnotations Apparence d'annotation
 ui_OmissionUnsupported Non pris en charge par ce lecteur
 ui_OmissionDamaged Endommagé ou illisible
+ui_Permissions Autorisations
+ui_PermPrint Imprimer
+ui_PermModify Modifier le contenu
+ui_PermCopy Copier le texte et les images
+ui_PermAnnotate Annoter
+ui_PermFillForms Remplir les formulaires
+ui_PermAccessibility Extraire pour l'accessibilité
+ui_PermAssemble Insérer, pivoter et supprimer des pages
+ui_PermHighQuality Imprimer en haute qualité
+ui_Allowed Autorisé
+ui_NotAllowed Non autorisé
+ui_Annotations Annotations
+ui_Comments Commentaires
+ui_PageNumber Page %
+ui_Attachments Pièces jointes
+ui_Unnamed Sans nom
+ui_Bytes % octets
+ui_FormFields Champs de formulaire
+ui_FieldText Champ de texte
+ui_FieldCheckBox Case à cocher
+ui_FieldRadio Bouton radio
+ui_FieldPush Bouton
+ui_FieldCombo Liste déroulante
+ui_FieldList Zone de liste
+ui_FieldSignature Signature
+ui_FieldUnknown Champ
+ui_Layers Calques
+ui_LayerShown Affiché
+ui_LayerHidden Masqué
+ui_LayerLocked verrouillé
+ui_Signatures Signatures
+ui_SignatureUnsigned Non signé
+ui_SignatureUnverified Non vérifiée par ce lecteur
+ui_Scripts JavaScript
+ui_ScriptActions Actions
+ui_ScriptsInert % (jamais exécutées)
+ui_PageImages Images de cette page
+ui_ImageRaw échantillons
+ui_MoreRows et % autres
+ui_ExtractAttachments Extraire les pièces jointes…
+ui_ExtractImages Extraire les images de la page…
+ui_SelectExtractFolder Choisir un dossier pour les fichiers extraits
+ui_ExtractSaved % fichiers extraits.
+ui_ExtractNone Rien à extraire.
+ui_ExtractFailed Les fichiers n'ont pas pu être extraits.

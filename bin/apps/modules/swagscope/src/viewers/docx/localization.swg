@@ -32,6 +32,8 @@ struct Texts
     ui_CommentsSimplified:      string = " · comment ranges and placement simplified"
     ui_LinksSimplified:         string = " · some links simplified"
     ui_LinkOmitted:             string = "[Link not followed]"
+    ui_FieldNoResult:           string = "[Field result not saved]"
+    ui_FieldsSimplified:        string = " · some fields have no saved result"
     ui_ImageOmitted:            string = "[Image not shown]"
     err_Invalid:                string = "This Word document has a damaged structure."
     err_TooLarge:               string = "This Word document is too large to open safely."

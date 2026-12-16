@@ -156,6 +156,16 @@ image, a damaged image and a damaged form, and the viewer must show the page and
 - SHA-256: `b8dbec733ab542afbdb153a98520e85af178145f8ee111f641decee59d7ccfd5`
 - License: same as this repository.
 
+`pdf/inventory.pdf` and `pdf/inventory-encrypted.pdf` are repository-authored, byte-identical copies
+of the files of the same name in `bin/std/modules/gui/tests/fixtures/pdf`, whose README describes
+their generation and the Poppler comparison. They give the Information sheet annotations,
+attachments, form fields, layers, a signature, script actions, page images and restricted
+permissions to list.
+
+- SHA-256: `054abc21b746b82af0a6585ab8a8ef5a4e22f8d0737da2d369cdac76e4e8af43` and
+  `14546ae7d3f71bfba5eb421e68cf6a1647f7b16e9e31bd2b969ca15d79423221`.
+- License: same as this repository.
+
 `webp/synthetic-review.webp` is a generated 33-frame, 512 × 512 animated WebP showing fictional
 watershed fields, a river and a moving sample marker. It includes synthetic EXIF metadata and uses
 no external image, font or photograph.
@@ -340,6 +350,30 @@ its band, anchors the body at the top, honors each explicit anchor, and lets an 
 explicit `noFill` outline win over the shape style's `fillRef` and `lnRef`.
 
 - SHA-256: `de7481af4d52e39dd7bafad8a8fbd2098fda58a714d920c8e1b444f3967adeec`
+
+`pptx/chart-families.pptx` is a generated eight-slide 16:9 deck (12192000 x 6858000 EMU) for the chart families.
+A deterministic Python script (python-pptx 1.0.2 `add_chart` on the Blank layout, one graphic frame of
+10363200 x 5486400 EMU at 914400, 685800 per slide, then the embedded workbooks, the thumbnail and the
+`externalData` relationships removed so only cached values remain, fixed core properties, zip entries sorted
+with `[Content_Types].xml` first and the fixed timestamp 2026-01-01) writes: a clustered column chart with data
+labels and number formats, a stacked column chart in theme colors, a horizontal clustered bar chart with
+negative values, a horizontal stacked bar chart, a line chart with markers and a fixed scale, a marker-only
+XY scatter chart, a doughnut chart with percent labels and a pie chart with value labels. The content is
+fictional, has no external resources and is covered by this repository's licence. LibreOffice 24.2 headless
+PDF export is the reference for the plot area, the title and legend bands, the 1, 2 and 5 axis steps with
+headroom, the bar widths and the label positions.
+
+- SHA-256: `c00cb69e9abd26b89b417bc5b1efbcf9b42b8560372abd7381acab35d87b5a9c`
+
+`pptx/chart-variants.pptx` is a generated seven-slide deck made with the same script settings as
+`pptx/chart-families.pptx`: a percent-stacked column chart with centered labels, a smoothed line chart without
+markers, legend or category axis, a standard area chart, a stacked area chart with a top legend, a horizontal
+bar chart with a reversed category axis, inside-end labels and a left legend, a smoothed XY scatter chart with
+fixed axes, and a ten-category column chart with a currency number format and long category labels. The
+content is fictional, has no external resources and is covered by this repository's licence. LibreOffice 24.2
+is the reference, except that it ignores the authored title size and draws marker-only series in a light blue.
+
+- SHA-256: `9669d06fb6c67b197be1731d908a47e5c0a3b30e42a93bc28943a88b22479291`
 
 `odp/text-anchor.odp` is a generated two-page 28 x 15.75 cm presentation for `draw:textarea-vertical-align`.
 A deterministic Python script (standard `zipfile`, uncompressed `mimetype` first, entries
@@ -1120,6 +1154,23 @@ the first table, the spanning cell is at the right, the merged cell is the right
 unmarked paragraph ends at the right edge, `w:jc` right moves the second to the left edge and the
 indent of 720 twips is a margin on the right.
 SHA-256 `9019a57afe7757531c3d177ab2819860b4ee8f85133bdabb5c435a038705ef16`.
+
+## docx/fields.docx
+
+`docx/fields.docx` is a repository-authored WordprocessingML package written for Swag Scope tests and
+covered by this repository's licence; its text is original. A deterministic Python 3 `zipfile` script
+emitted it with the members, timestamp, page and default styles of `docx/tab-stops.docx`. The body
+holds thirteen paragraphs: a caption; a `w:fldSimple` `DATE` with a saved result; complex `PAGE`
+and `NUMPAGES` fields (`w:fldChar` begin, `w:instrText`, separate, result, end); an `AUTHOR` field
+with no separator and no result; a bookmarked paragraph and a `REF \h` field that points to it; a
+`w:hyperlink` to the bookmark that holds a tab and a `PAGEREF \h` field; an `INCLUDETEXT` field whose
+instruction names a file path; an `IF` field whose instruction holds a nested `PAGE` field; a
+block `w:sdt` with `w:showingPlcHdr` and a text placeholder; an inline `w:sdt` drop-down list with a
+saved value; an inline `w:sdt` with empty `w:sdtContent`; and a block `w:sdt` of the Table of Contents
+gallery. LibreOffice 24.2 rendered the same input as the reference: it recomputes `DATE`, `PAGE`,
+`NUMPAGES` and `PAGEREF`, shows the saved `REF` and `INCLUDETEXT` results, draws the placeholder as
+ordinary text and leaves the nested `IF` paragraph empty, where Scope keeps every saved result.
+SHA-256 `8b69057c0f99e5950643a88b5faef17401ae08449eccd20406860495f9345b92`.
 
 ## odt/table-columns.odt
 

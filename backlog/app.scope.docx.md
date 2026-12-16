@@ -133,12 +133,20 @@ lives in `app.scope.viewers.003`.
 ### app.scope.docx.006 — Preserve cached DOCX field results and content-control boundaries
 
 - Evidence: header/footer rendering recognizes page-number field instructions. The body reader
-  has no corresponding field model or content-control inspection. [LibreOffice Writer fields](https://help.libreoffice.org/latest/en-US/text/swriter/guide/fields.html)
+  keeps the saved result of simple and complex fields, hides their instructions and the results of
+  nested fields inside an instruction, turns the result of a `REF`, `PAGEREF` or `NOTEREF` field with
+  the `\h` switch into a link to its bookmark, names a complex field that has no saved result and
+  draws content controls that show a placeholder in gray, as Word does. A generated probe
+  differs from LibreOffice 24.2, which recomputes `DATE`, `PAGE`, `NUMPAGES` and `PAGEREF`.
+  [LibreOffice Writer fields](https://help.libreoffice.org/latest/en-US/text/swriter/guide/fields.html)
   identify dynamic placeholders such as dates and page counts.
-- Next: load saved results and boundaries for simple and complex fields and common content
-  controls. Use a Word-authored table of contents, cross-reference and a disconnected linked field.
+- Next: compare a Word-authored table of contents, cross-reference and a disconnected linked field.
+  Expose the content control's title, tag and kind beside its boundaries, keep links that span
+  paragraphs (a table of contents is one field across many), disclose field types that need a
+  value Scope does not compute, and make an unbalanced field leave later text readable.
 - Done when: cached values remain readable, supported internal cross-references target their
-  bookmarks, absent or unsupported values are explicit and field instructions remain inert.
+  bookmarks, absent or unsupported values are explicit and field instructions remain inert, on
+  the Word-authored documents.
 - Related: app.scope.docx.001, app.scope.docx.004
 
 ### app.scope.docx.008 — Finish right-to-left Word tables and paragraphs
@@ -172,8 +180,14 @@ lives in `app.scope.viewers.003`.
   using a compatible installed fallback. Scope draws missing glyphs for all three words
   while the surrounding Russian text is readable.
   [Rules for spelling Arabisms No. 2](https://github.com/IlmanEl/Tafsir-editor/blob/65d60beedd66bb448c2892ee2f004f7ea52268da/%D0%9F%D1%80%D0%B0%D0%B2%D0%B8%D0%BB%D0%B0_%D0%BF%D1%80%D0%B0%D0%B2%D0%BE%D0%BF%D0%B8%D1%81%D0%B0%D0%BD%D0%B8%D1%8F_%D0%B0%D1%80%D0%B0%D0%B1%D0%B8%D0%B7%D0%BC%D0%BE%D0%B2_%E2%84%962.docx).
-- Next: resolve the complex-script face and theme slot from `w:rFonts`, carry run direction
-  and language into the reading projection, and use a script-capable fallback when needed.
+  `Docx.RunFormat` reads only the `w:ascii`, `w:hAnsi` and their theme names of `w:rFonts`, so the
+  `w:cs` face, the `w:csTheme` slot, `w:rtl` and `w:lang w:bidi` never reach the run, and the
+  package theme reader keeps the latin fonts only. Even with the right face the words would stay
+  unreadable: the text stack neither shapes Arabic (`std.truetype.012`) nor reorders runs
+  (`std.gui.html.007`), and no probe has run on a machine whose bundled fonts cover Arabic.
+- Next: resolve the complex-script face and theme slot from `w:rFonts` (and the theme's `a:cs`
+  entries), carry run direction and language into the reading projection, and use a
+  script-capable fallback when needed, once Arabic shaping and run reordering exist.
 - Done when: all three Arabic examples are readable right-to-left within the Russian paragraph,
   with diacritics, punctuation and logical text order preserved.
 - Related: std.gui.html.007, std.truetype.012

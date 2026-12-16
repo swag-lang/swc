@@ -697,7 +697,7 @@ impl Decoder
             }
         default:
             var message = String.from("unsupported storage class ")
-            message += Format.toString("{}", storage)
+            message += Format.toString("%", storage)
             fail SpirvError{message.toString()}
         }
 
@@ -751,7 +751,7 @@ impl Decoder
             {
             case 2, 3, 4, 5, 6, 9, 10, 11, 12, 22, 39, 4472, 5283, 5345:
                 var message = String.from("unsupported SPIR-V capability ")
-                message += Format.toString("{}", cap)
+                message += Format.toString("%", cap)
                 fail SpirvError{message.toString()}
             default:
                 break
@@ -774,7 +774,7 @@ impl Decoder
                 decl.stage = .Compute
             default:
                 var message = String.from("unsupported execution model ")
-                message += Format.toString("{}", model)
+                message += Format.toString("%", model)
                 fail SpirvError{message.toString()}
             }
 

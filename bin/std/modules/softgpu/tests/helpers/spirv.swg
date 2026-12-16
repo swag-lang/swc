@@ -167,13 +167,18 @@ func runWords(name: string, input: [..] const u32, outputWords: u32, groups: u32
 func requireWords(got: [..] const u32, expected: [..] const u32, loc: Swag.SourceCodeLocation = #callerlocation)
 {
     Swag.require(got.count == expected.count)
+    var mismatches = 0
     for i in expected.count
     {
         if got[i] != expected[i]
         {
-            Console.println(Format.toString("mismatch at word {}: got {x} expected {x} ({})", i, got[i], expected[i], loc.fileName))
+            mismatches += 1
+            if mismatches <= 24
+            {
+                Console.println(Format.toString("mismatch at word %: got %{X} expected %{X} (%)", i, got[i], expected[i], Path.fileName(loc.fileName)))
+            }
         }
-
-        Swag.require(got[i] == expected[i])
     }
+
+    Swag.require(mismatches == 0)
 }

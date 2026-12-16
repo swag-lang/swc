@@ -507,6 +507,6 @@ func spvOpName(op: u32)->String
     }
 
     var text = String.from("Op#")
-    text += Format.toString("{}", op)
+    text += Format.toString("%", op)
     return text
 }

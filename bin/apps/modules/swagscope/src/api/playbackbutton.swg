@@ -46,7 +46,7 @@ impl PlaybackButton
     {
         let metrics = parent.themeMetrics()
 
-        with let result = Wnd.create!{PlaybackButton}(parent, null, Math.Rectangle{0, 0, themeDropDownButtonWidth(metrics), themeActionButtonSize(metrics)})
+        with let result = Wnd.create!{PlaybackButton}(parent, null, Math.Rectangle{0, 0, themeActionButtonSize(metrics), themeActionButtonSize(metrics)})
         {
             .view              = view
             .playback          = playback
@@ -56,7 +56,6 @@ impl PlaybackButton
             .padding           = metrics.btnIcon_Padding
             .toolTip           = appStrings().ui_PlayMode
             .updateFlags(.CenterContent)
-            .setArrowPosition(.RightUpward)
             .enable(playback.isAvailable())
             .refreshIcon()
             .sigPressed += func(button) { button.showOptions() }

@@ -1572,7 +1572,7 @@ impl ViewerWindow
         .searchCloseButton.setPosition({x: innerWidth - height, y: 0, width: height, height: height}, computeLayout: false)
         if .searchOptionsButton.isLocallyVisible()
         {
-            let options = themeDropDownButtonWidth(metrics)
+            let options = themeActionButtonSize(metrics)
             right -= options + SearchGroupSpacing
             .searchOptionsButton.setPosition({right, rowY, options, height}, computeLayout: false)
         }

@@ -174,3 +174,17 @@ Reading and inspecting static PowerPoint presentations. This viewer target is ba
 - Done when: the tile slides of `pictures-layout.pptx` agree with Impress and the chap2-data table
   slides show no stray picture edges.
 - Related: app.scope.pptx.002, app.scope.pptx.013
+
+### app.scope.pptx.015 — Apply paragraph spacing and line spacing of slide text
+
+- Evidence: the cluster-analysis callout slide matches Impress after the rectangular callout became one
+  baked bitmap with its authored pointer and lines are measured by the runs' own size. The first
+  bullet of the same slide still ends far above Impress's second bullet: ten empty paragraphs are about
+  a quarter shorter in Swag Scope because `a:spcBef`, `a:spcAft` and `a:lnSpc` (points or percent of
+  the font size, from the paragraph, `lstStyle`, layout and master body style) are not read at all.
+  Wrapped lines of the chap2-data "Data Matrix" slide also sit tighter than Impress's.
+- Next: read the three spacing elements at each style level into the paragraph styles, emit them as
+  `margin-top`, `margin-bottom` and line height, and compare the cluster-analysis, chap2-data and
+  text-anchor slides with Impress.
+- Done when: empty paragraphs and wrapped bullets of those slides keep Impress's vertical rhythm.
+- Related: app.scope.pptx.002, app.scope.pptx.004

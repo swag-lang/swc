@@ -135,6 +135,223 @@ impl SoftGpu.IFragmentRunner for CpuFragmentRunner
     }
 }
 
+// Most threads a draw or a dispatch is shared between, each with a module of its own.
+const CpuMaxParts = 8_u32
+
+// Blocks of work a thread takes, one after the other, from the blocks it is dealt: more than one, so
+// that where the work is thick it is not all given to the same thread.
+const CpuBlocksPerPart = 4_u32
+
+// Most blocks a draw or a dispatch is cut into.
+const CpuMaxBlocks = CpuMaxParts * CpuBlocksPerPart
+
+// Fewest invocations a dispatch runs, by count, before its groups are shared between threads.
+const CpuMinParallelInvocations = 256_u64
+
+// Fewest vertices a draw shades, by count, before they are shared between threads.
+const CpuMinParallelVertices = 128_u64
+
+// Fewest rows of a band.
+const CpuMinBandRows = 8_u32
+
+// Fewest pixels a draw covers, by estimate, before its bands are shaded at the same time.
+const CpuMinParallelPixels = 512_f32
+
+// Returns the number of threads a draw or a dispatch is shared between: the workers of the pool and
+// the thread that waits.
+func cpuParts()->u32 => Math.min(CpuMaxParts, Swag.workerCount() + 1)
+
+// Decodes `words` again into modules until there are `wanted` of them: a module runs one entry
+// point at a time, so each part that runs at the same time as another needs its own.
+func fillModules(modules: *Array!{SoftGpu.Spirv.Module}, words: [..] const u32, wanted: u64) fail
+{
+    while modules.count < wanted
+    {
+        let at = modules.count
+        modules.resize(at + 1)
+        modules[at] = try SoftGpu.Spirv.Module.parse(words)
+    }
+}
+
+// A dispatch cut into blocks of consecutive groups, which run at the same time.
+//
+// Thread `part` runs the blocks `part`, `part + parts`, and so on, each with the module of that
+// thread.
+struct CpuSplitDispatch
+{
+    pipeline: *CpuPipeline
+    bindings: SoftGpu.Spirv.IBindings
+    groups:   [3] u32
+    total:    u64
+    blocks:   u32
+    parts:    u32
+}
+
+impl CpuSplitDispatch
+{
+    // Runs the blocks of the thread `part`.
+    func runPart(job: *CpuSplitDispatch, part: u32)
+    {
+        let module = part ? ref job.pipeline.compiledCopies[part - 1] : ref job.pipeline.compiled
+        var block  = part
+        while block < job.blocks
+        {
+            let first = job.total * block / job.blocks
+            let end   = job.total * (block + 1) / job.blocks
+            if first < end
+            {
+                module.runComputeRange(ref module.entryPoints[job.pipeline.compiledEntry], job.bindings, job.groups, first, end - first)
+            }
+
+            block += job.parts
+        }
+    }
+}
+
+// The vertices of a draw, shared between threads: thread `part` runs one run of them.
+struct CpuVertexJob
+{
+    encoder:    *CpuEncoder
+    shaded:     [..] const u32
+    baseVertex: s32
+    instance:   u32
+    bindings:   SoftGpu.Spirv.IBindings
+    output:     [*] SoftGpu.VertexOutput
+    pipeline:   *CpuPipeline
+    parts:      u32
+}
+
+impl CpuVertexJob
+{
+    // Runs the vertices of the thread `part`, with the module of that thread.
+    func runPart(job: *CpuVertexJob, part: u32) fail
+    {
+        let module = part ? ref job.pipeline.vertexCopies[part - 1] : ref job.pipeline.vertex
+        let first  = job.shaded.count * part / job.parts
+        let end    = job.shaded.count * (part + 1) / job.parts
+        for slot in first until end
+        {
+            job.output[slot] = try job.encoder.runVertex(job.shaded[slot], job.baseVertex, job.instance, job.bindings, module)
+        }
+    }
+}
+
+// A draw cut into bands of rows, which are shaded at the same time.
+//
+// A pixel is shaded from the primitive alone, and the quads sit on the even rows of the window, so
+// a band that starts on an even row gives each of its pixels the value the whole draw gives it.
+struct CpuBandDraw
+{
+    state:       SoftGpu.RasterState
+    vertices:    [..] const SoftGpu.VertexOutput
+    indices:     [..] const u32
+    attachments: *const SoftGpu.Attachments
+    bindings:    SoftGpu.Spirv.IBindings
+    pipeline:    *CpuPipeline
+    firstRow:    s32     // First row of the draw, and the row after the last.
+    endRow:      s32
+    bandRows:    s32     // Rows of a band, even.
+    bands:       u32
+    parts:       u32     // Threads the bands are dealt to.
+    lists:       [CpuMaxBlocks] Array!{u32}     // The indices of the triangles each band needs, when `binned`.
+    binned:      bool    // Whether each band draws only the triangles of its list.
+}
+
+impl CpuBandDraw
+{
+    // Shades the bands of the thread `part`, with the module of that thread.
+    func runPart(job: *CpuBandDraw, part: u32) fail
+    {
+        let module = part ? ref job.pipeline.fragmentCopies[part - 1] : ref job.pipeline.fragment
+        var band   = part
+        while band < job.bands
+        {
+            try CpuBandDraw.drawBand(job, band, module)
+            band += job.parts
+        }
+    }
+
+    // Shades the band `band`.
+    func drawBand(job: *CpuBandDraw, band: u32, module: *SoftGpu.Spirv.Module) fail
+    {
+        let top    = band ? Math.min((job.firstRow + cast(s32, band) * job.bandRows + 1) & ~1, job.endRow) : job.firstRow
+        let bottom = band + 1 == job.bands ? job.endRow : Math.min((job.firstRow + cast(s32, band + 1) * job.bandRows + 1) & ~1, job.endRow)
+        if top >= bottom
+        {
+            return
+        }
+
+        var state = job.state
+        state.scissor.y      = top
+        state.scissor.height = cast(u32, bottom - top)
+        var runner = CpuFragmentRunner{module: module, entry: ref module.entryPoints[job.pipeline.fragmentEntry],
+                                       bindings: job.bindings, count: job.pipeline.varyingCount}
+        if job.binned
+        {
+            if job.lists[band].count
+            {
+                try SoftGpu.Raster.drawIndexed(ref state, job.vertices, job.lists[band].toSlice(), job.attachments, cast(SoftGpu.IFragmentRunner, ref runner))
+            }
+
+            return
+        }
+
+        try SoftGpu.Raster.drawIndexed(ref state, job.vertices, job.indices, job.attachments, cast(SoftGpu.IFragmentRunner, ref runner))
+    }
+
+    // Gives each band the triangles whose rows reach it, in their order.
+    //
+    // A triangle whose vertices are all in front of the eye covers only rows between its highest and
+    // lowest vertex, whatever the clipper does to it, so the margin of two rows only has to hold the
+    // rounding of the vertices. Any other triangle goes to every band.
+    mtd bin()
+    {
+        let height = .state.viewport.height
+        let top    = .state.viewport.y
+        var tops: [CpuMaxBlocks + 1] s32
+        for band in .bands
+        {
+            tops[band] = band ? Math.min((.firstRow + cast(s32, band) * .bandRows + 1) & ~1, .endRow) : .firstRow
+        }
+
+        tops[.bands] = .endRow
+        var at = 0_u64
+        while at + 2 < .indices.count
+        {
+            var low  = Swag.S32.Min
+            var high = Swag.S32.Max
+            let a = .vertices[.indices[at]].position
+            let b = .vertices[.indices[at + 1]].position
+            let c = .vertices[.indices[at + 2]].position
+            if a.w > 0.0001 and b.w > 0.0001 and c.w > 0.0001
+            {
+                let ya = Swag.mulAdd(a.y / a.w * 0.5 + 0.5, height, top)
+                let yb = Swag.mulAdd(b.y / b.w * 0.5 + 0.5, height, top)
+                let yc = Swag.mulAdd(c.y / c.w * 0.5 + 0.5, height, top)
+                let lowest  = Math.min(ya, yb, yc)
+                let highest = Math.max(ya, yb, yc)
+                if lowest >= -1.0e6 and highest <= 1.0e6
+                {
+                    low  = cast(s32, lowest) - 2
+                    high = cast(s32, highest) + 2
+                }
+            }
+
+            for band in .bands
+            {
+                if high >= tops[band] and low < tops[band + 1]
+                {
+                    .lists[band].add(.indices[at])
+                    .lists[band].add(.indices[at + 1])
+                    .lists[band].add(.indices[at + 2])
+                }
+            }
+
+            at += 3
+        }
+    }
+}
+
 // Runs the commands of one [[Prism.CommandList]] on a [[Prism.CpuDevice]], one after the other.
 //
 // This file is where the device meets the interpreter and the rasterizer of SoftGpu: a dispatch is
@@ -854,10 +1071,11 @@ impl CpuEncoder
         }
 
         var vertices: Array!{SoftGpu.VertexOutput}
+        var shaded:   Array!{u32}
         var indices:  Array!{u32}
         for instance in instanceCount
         {
-            vertices.clear()
+            shaded.clear()
             indices.clear()
             first.fill(Swag.U32.Max)
             for index in raw
@@ -870,8 +1088,8 @@ impl CpuEncoder
 
                 if slot == Swag.U32.Max
                 {
-                    slot = cast(u32, vertices.count)
-                    vertices.add(try .runVertex(index, baseVertex, firstInstance + instance, bindingsItf))
+                    slot = cast(u32, shaded.count)
+                    shaded.add(index)
                     if first.count
                     {
                         first[index - smallest] = slot
@@ -881,12 +1099,136 @@ impl CpuEncoder
                 indices.add(slot)
             }
 
-            try SoftGpu.Raster.drawIndexed(ref state, vertices.toSlice(), indices.toSlice(), ref attachments, runnerItf)
+            try .runVertices(shaded.toSlice(), baseVertex, firstInstance + instance, bindingsItf, ref vertices)
+
+            let bands = .bandCount(ref state, vertices.toSlice(), indices.toSlice())
+            if bands > 1
+            {
+                try .drawBands(ref state, vertices.toSlice(), indices.toSlice(), ref attachments, bindingsItf, bands)
+            }
+            else
+            {
+                try SoftGpu.Raster.drawIndexed(ref state, vertices.toSlice(), indices.toSlice(), ref attachments, runnerItf)
+            }
+        }
+    }
+
+    // Returns the number of bands of rows a draw is shaded in at the same time, one when it runs alone.
+    //
+    // A draw splits when the device allows it, the pool has workers, the fragment stage writes only
+    // its outputs, and the primitives cover enough pixels, by the area of their boxes on the screen,
+    // to be worth the split.
+    mtd bandCount(state: *const SoftGpu.RasterState, vertices: [..] const SoftGpu.VertexOutput, indices: [..] const u32)->u32
+    {
+        let pipeline = unwrap .pipeline
+        if not .device.threads or not pipeline.fragmentPure or state.topology != .TriangleList or Swag.workerCount() < 2
+        {
+            return 1
+        }
+
+        let rows = cast(s32, state.scissor.height)
+        if rows < cast(s32, CpuMinBandRows * 2)
+        {
+            return 1
+        }
+
+        // The pixels the boxes of the triangles cover, of the viewport.
+        var area = 0_f32
+        let full = state.viewport.width * state.viewport.height
+        var at   = 0_u64
+        while at + 2 < indices.count
+        {
+            let a = vertices[indices[at]].position
+            let b = vertices[indices[at + 1]].position
+            let c = vertices[indices[at + 2]].position
+            if a.w <= 0 or b.w <= 0 or c.w <= 0
+            {
+                area += full
+            }
+            else
+            {
+                let x0 = Math.min(a.x / a.w, b.x / b.w, c.x / c.w)
+                let x1 = Math.max(a.x / a.w, b.x / b.w, c.x / c.w)
+                let y0 = Math.min(a.y / a.w, b.y / b.w, c.y / c.w)
+                let y1 = Math.max(a.y / a.w, b.y / b.w, c.y / c.w)
+                let w  = Math.max(Math.min(x1, 1) - Math.max(x0, -1), 0)
+                let h  = Math.max(Math.min(y1, 1) - Math.max(y0, -1), 0)
+                area += w * h * 0.25 * full
+            }
+
+            if area >= CpuMinParallelPixels
+            {
+                break
+            }
+
+            at += 3
+        }
+
+        if area < CpuMinParallelPixels
+        {
+            return 1
+        }
+
+        return Math.min(cpuParts() * CpuBlocksPerPart, cast(u32, rows) / CpuMinBandRows)
+    }
+
+    // Shades a draw in `bands` bands of rows at the same time, each with a module of its own.
+    mtd drawBands(state: *const SoftGpu.RasterState, vertices: [..] const SoftGpu.VertexOutput, indices: [..] const u32, attachments: *const SoftGpu.Attachments, bindings: SoftGpu.Spirv.IBindings, bands: u32) fail
+    {
+        let pipeline = unwrap .pipeline
+        let parts = Math.min(cpuParts(), bands)
+        try fillModules(ref pipeline.fragmentCopies, pipeline.fragmentWords.toSlice(), parts - 1)
+
+        // Every band after the first starts on an even row of the window, as the quads do.
+        let rows = cast(s32, state.scissor.height)
+        var each = (rows + cast(s32, bands) - 1) / cast(s32, bands)
+        each = (each + 1) & ~1
+        var job = CpuBandDraw{state: deref state, vertices: vertices, indices: indices, attachments: attachments,
+                              bindings: bindings, pipeline: pipeline,
+                              firstRow: state.scissor.y, endRow: state.scissor.y + rows, bandRows: each, bands: bands, parts: parts}
+        if not pipeline.fragment.entryPoints[pipeline.fragmentEntry].readsPrimitiveId and state.viewport.width > 0 and state.viewport.height > 0 and (indices.count % 3) == 0
+        {
+            job.binned = true
+            job.bin()
+        }
+
+        try parallel for |ref job| part in parts
+        {
+            try CpuBandDraw.runPart(ref job, cast(u32, part))
+        }
+    }
+
+    // Runs the vertex stage for the vertices `shaded` names, into `vertices` in the same order.
+    //
+    // A vertex shader that writes only its outputs gives each vertex the same result whichever
+    // vertex runs before it, so the vertices are shared between threads, each with a module of its
+    // own, when there are enough of them.
+    mtd runVertices(shaded: [..] const u32, baseVertex: s32, instance: u32, bindings: SoftGpu.Spirv.IBindings, vertices: *Array!{SoftGpu.VertexOutput}) fail
+    {
+        let pipeline = unwrap .pipeline
+        vertices.resize(shaded.count)
+        if not .device.threads or not pipeline.vertexPure or shaded.count < CpuMinParallelVertices or Swag.workerCount() < 2
+        {
+            for vertex, slot in shaded
+            {
+                vertices.storage()[slot] = try .runVertex(vertex, baseVertex, instance, bindings, ref pipeline.vertex)
+            }
+
+            return
+        }
+
+        let parts = Math.min(cpuParts(), cast(u32, shaded.count / CpuMinParallelVertices) + 1)
+        try fillModules(ref pipeline.vertexCopies, pipeline.vertexWords.toSlice(), parts - 1)
+        var job = CpuVertexJob{encoder: me, shaded: shaded, baseVertex: baseVertex, instance: instance, bindings: bindings,
+                               output: vertices.storage(), pipeline: pipeline, parts: parts}
+        try parallel for |ref job| part in parts
+        {
+            try CpuVertexJob.runPart(ref job, cast(u32, part))
         }
     }
 
     // Fetches the attributes of one vertex from the bound vertex buffers and runs the vertex stage.
-    mtd runVertex(index: u32, baseVertex: s32, instance: u32, bindings: SoftGpu.Spirv.IBindings)->SoftGpu.VertexOutput fail
+    mtd runVertex(index: u32, baseVertex: s32, instance: u32, bindings: SoftGpu.Spirv.IBindings, module: *SoftGpu.Spirv.Module)->SoftGpu.VertexOutput fail
     {
         if not .pipeline
         {
@@ -935,7 +1277,7 @@ impl CpuEncoder
         }
 
         var outputs: SoftGpu.Spirv.VertexOutputs
-        .pipeline.vertex.runVertex(ref .pipeline.vertex.entryPoints[.pipeline.vertexEntry], bindings, ref inputs, ref outputs)
+        module.runVertex(ref module.entryPoints[.pipeline.vertexEntry], bindings, ref inputs, ref outputs)
 
         var result: SoftGpu.VertexOutput
         result.position  = {outputs.position[0], outputs.position[1], outputs.position[2], outputs.position[3]}
@@ -967,7 +1309,29 @@ impl CpuEncoder
 
         var bindings = .bindings()
         let itf      = cast(SoftGpu.Spirv.IBindings, ref bindings)
-        .pipeline.compiled.runCompute(ref .pipeline.compiled.entryPoints[.pipeline.compiledEntry], itf, groups)
+        let pipeline = .pipeline
+        let entry    = ref pipeline.compiled.entryPoints[pipeline.compiledEntry]
+        let total    = cast(u64, groups[0]) * groups[1] * groups[2]
+        var blocks   = 1_u32
+        if .device.threads and pipeline.compiledSplits and total > 1 and Swag.workerCount() >= 2 and
+           total * entry.localSize[0] * entry.localSize[1] * entry.localSize[2] >= CpuMinParallelInvocations
+        {
+            blocks = cast(u32, Math.min(cast(u64, cpuParts() * CpuBlocksPerPart), total))
+        }
+
+        if blocks < 2
+        {
+            pipeline.compiled.runCompute(entry, itf, groups)
+            return
+        }
+
+        let parts = Math.min(cpuParts(), blocks)
+        try fillModules(ref pipeline.compiledCopies, pipeline.compiledWords.toSlice(), parts - 1)
+        var job = CpuSplitDispatch{pipeline: pipeline, bindings: itf, groups: groups, total: total, blocks: blocks, parts: parts}
+        parallel for |ref job| part in parts
+        {
+            CpuSplitDispatch.runPart(ref job, cast(u32, part))
+        }
     }
 }
 

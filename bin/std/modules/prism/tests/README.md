@@ -42,6 +42,19 @@ archive, also distributed in FileSamples under `scene3d/Prism/Courtyard`. It con
 boxes with constant materials and uses the repository license. The Vulkan probe test moves
 the authored camera sideways into the arcade and checks indirect skylight on the far wall.
 
+## Generated level-of-detail fixtures
+
+`helpers/meshes.swg` builds the meshes of the level-of-detail tests in code, with no file to keep in
+step: `lathePrimitive` is a closed turned piece (base, stem, collar, head, fine grooves) with a
+texture seam, `writeTurnedDocument` writes a glTF of several of them, and `distanceToSurface`
+measures how far a level lies from level zero. `functional/meshlevels.quality.swg` checks each cooked
+level against the error it reports. `functional/renderer.levelfade.swg` drives the real level plan
+and crossfades through a simulated camera and loader (`LodRig`): smooth and brusque paths, a step
+back and return, a tight memory budget. `golden/cpu.lod.swg` zooms the CPU renderer onto three
+turned pieces and compares each step with the finest level, so a popping or too coarse level moves
+the numbers and the `goldens/cpu/lod` images. The CPU goldens compile their shaders with shaderc:
+on Linux install `libshaderc1`.
+
 ## Render graph goldens
 
 `goldens/graph/*.txt` are text goldens of what the renderer decides to do, not of what it draws.

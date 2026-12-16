@@ -30,10 +30,24 @@ struct CpuPipeline
 
     vertex:         SoftGpu.Spirv.Module
     vertexEntry:    u32     // Index of the entry point `main` among those of the module.
+    vertexWords:    Array!{u32}
+    vertexPure:     bool     // The vertex stage writes only its outputs and its private memory.
+    vertexCopies:   Array!{SoftGpu.Spirv.Module}
     fragment:       SoftGpu.Spirv.Module
     fragmentEntry:  u32
+
+    // What a draw needs to shade bands of rows at the same time: the module runs one entry at a time,
+    // so each band after the first has a module of its own, decoded from the same words.
+    fragmentWords:  Array!{u32}
+    fragmentPure:   bool     // The fragment stage writes only its outputs and its private memory.
+    fragmentCopies: Array!{SoftGpu.Spirv.Module}
     compiled:       SoftGpu.Spirv.Module     // The compute stage of a compute pipeline.
     compiledEntry:  u32
+
+    // The compute stage run in several modules, as the fragment stage is, when it has no atomic.
+    compiledWords:   Array!{u32}
+    compiledSplits:  bool
+    compiledCopies:  Array!{SoftGpu.Spirv.Module}
 
     // What the fragment stage asks of the rasterizer.
     varyingCount:      u32
@@ -44,6 +58,13 @@ struct CpuPipeline
     mayDiscard:        bool
     earlyTests:        bool
     sampleShading:     bool
+}
+
+// What a stage does besides computing its outputs, read from its SPIR-V.
+struct CpuStageTraits
+{
+    stores:      bool     // Writes a buffer or an image, or something the scan cannot place.
+    atomics:     bool     // Executes an atomic, whose result depends on the order of the invocations.
 }
 
 // Where the CPU device turns GLSL into the modules SoftGpu runs.
@@ -105,6 +126,93 @@ impl CpuDevice
         }
 
         fail Errors.BadParameterError{"a shader stage has no entry point named main"}
+    }
+
+    // Reads what a stage does besides computing its outputs: whether it writes shared memory or
+    // executes an atomic, so that its invocations can or cannot run in any order, or at the same time.
+    func scanStage(words: [..] const u32)->CpuStageTraits
+    {
+        var result: CpuStageTraits
+        if words.count < 5 or words[3] == 0 or words[3] > 4_000_000
+        {
+            result.stores  = true
+            result.atomics = true
+            return result
+        }
+
+        // Storage class of each pointer type, then of each value that is a pointer; 255 for none.
+        var typeClass:  Array!{u8}
+        var valueClass: Array!{u8}
+        typeClass.resize(words[3])
+        valueClass.resize(words[3])
+        typeClass.fill(255)
+        valueClass.fill(255)
+
+        var at = 5_u64
+        while at < words.count
+        {
+            let head   = words[at]
+            let count  = head >> 16
+            let opcode = head & 0xFFFF
+            if count == 0 or at + count > words.count
+            {
+                result.stores  = true
+                result.atomics = true
+                return result
+            }
+
+            // Extended instructions, the atomics and the image pointers they use: nothing a stage may
+            // rely on running once, or in a given order.
+            if opcode >= 4000 or (opcode >= 227 and opcode <= 242) or opcode == 318 or opcode == 319 or opcode == 60
+            {
+                result.atomics = true
+                result.stores  = true
+            }
+
+            switch opcode
+            {
+            case 32:
+                // OpTypePointer: result id, storage class.
+                if words[at + 1] < typeClass.count
+                {
+                    typeClass[words[at + 1]] = cast(u8, words[at + 2])
+                }
+
+            case 59, 65, 66, 67, 70, 55, 83, 169, 245:
+                // Variable, access chains, parameter, copy, select, phi: result type, result id.
+                if count >= 3 and words[at + 1] < typeClass.count and words[at + 2] < valueClass.count
+                {
+                    valueClass[words[at + 2]] = typeClass[words[at + 1]]
+                }
+
+            case 99:
+                // OpImageWrite.
+                result.stores = true
+
+            case 62, 63, 64:
+                // OpStore, OpCopyMemory, OpCopyMemorySized: only to outputs, private and function memory.
+                let target = words[at + 1]
+                if target >= valueClass.count
+                {
+                    result.stores = true
+                }
+                else
+                {
+                    let storage = valueClass[target]
+                    if storage != 3 and storage != 6 and storage != 7
+                    {
+                        result.stores = true
+                    }
+                }
+
+            default:
+                break
+            }
+
+            at += count
+        }
+
+        return result
     }
 
     // Reads what the fragment stage of a pipeline asks of the rasterizer.
@@ -224,7 +332,13 @@ impl CpuDevice
         let result = try .makePipeline(desc)
         defer #fail .pipelines.release(result)
         try parseStage(vertex.toSlice(), ref result.vertex, ref result.vertexEntry, ref .counters)
+        let vertexTraits = scanStage(vertex.toSlice())
+        result.vertexPure = not vertexTraits.stores and not vertexTraits.atomics
+        result.vertexWords.add(vertex.toSlice())
         try parseStage(fragment.toSlice(), ref result.fragment, ref result.fragmentEntry, ref .counters)
+        let traits = scanStage(fragment.toSlice())
+        result.fragmentPure = not traits.stores and not traits.atomics
+        result.fragmentWords.add(fragment.toSlice())
         readFragmentTraits(result)
         return {.pipelines.idOf(result)}
     }
@@ -248,6 +362,8 @@ impl CpuDevice
         result.compute   = true
         result.pushBytes = desc.pushConstantBytes
         try parseStage(words.toSlice(), ref result.compiled, ref result.compiledEntry, ref .counters)
+        result.compiledSplits = not scanStage(words.toSlice()).atomics
+        result.compiledWords.add(words.toSlice())
         return {.pipelines.idOf(result)}
     }
 }

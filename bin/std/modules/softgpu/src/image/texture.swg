@@ -239,13 +239,18 @@ impl Texture
             return {0, 0, 0, 0}
         }
 
-        let image = unwrap slot
+        return .texelOf(unwrap slot, cast(u32, x), cast(u32, y), cast(u32, z), sample)
+    }
+
+    // Reads a texel of an image as four floats, for coordinates already known to be inside it.
+    internal mtd const texelOf(image: *const ImageSlot, x, y, z, sample: u32)->Math.Vector4
+    {
         if .format.isCompressed()
         {
-            return .decoded[image.decodedOffset + cast(u64, y) * image.width + cast(u32, x)]
+            return .decoded[image.decodedOffset + cast(u64, y) * image.width + x]
         }
 
-        return .format.decode(.texelAddress(image, cast(u32, x), cast(u32, y), cast(u32, z), sample))
+        return .format.decode(.texelAddress(image, x, y, z, sample))
     }
 
     // Reads a texel as four unsigned integers.

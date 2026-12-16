@@ -256,3 +256,16 @@ private func requireSavedCopy(name: string, image: *const Image) fail
     requireColor(image, 190, 30, 235, 235, 235)
     expect requireSavedCopy(Name, image)
 }
+
+// A pattern with far more tiles than a content stream replays paints the color its cell averages
+// to, in a rectangle and in a triangle, and a coarse pattern after it still replays its tiles.
+#test
+{
+    const Name = "synthetic-tiling-fine.pdf"
+    let image = expect renderFixture(Name)
+    requireColor(image, 50, 50, 102, 0, 102, 8)
+    requireColor(image, 170, 160, 102, 0, 102, 8)
+    requireColor(image, 15, 185, 255, 204, 0, 8)
+    requireColor(image, 25, 175, 0, 153, 0, 8)
+    requireColor(image, 190, 190, 242, 242, 242)
+}

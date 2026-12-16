@@ -17,6 +17,7 @@ public struct Module
     moves:       Array!{u32}
     template:    Array!{u32}
     sharedWords: u32
+    sideEffects: bool                          // Some instruction writes memory that other invocations can see.
     types:       Array!{TypeInfo}
     members:     Array!{MemberInfo}
     resources:   Array!{ResourceVar}
@@ -76,6 +77,11 @@ impl Machine
         let code = mod.code.storage()
         while true
         {
+            if .lockstep and .together()
+            {
+                discard .exec(mod, bindings, 0, 4)
+            }
+
             for i in .laneCount
             {
                 let lane = ref .lanes[i]
@@ -83,7 +89,7 @@ impl Machine
                 {
                     continue
                 }
-                discard .exec(mod, bindings, lane)
+                discard .exec(mod, bindings, i, 1)
             }
 
             var best = NoValue
@@ -198,48 +204,60 @@ public impl Module
     // through `bindings` in place, and atomics are plain read-modify-write.
     mtd runCompute(entry: *const EntryPoint, bindings: IBindings, groupCounts: [3] u32)
     {
+        let total = cast(u64, groupCounts[0]) * groupCounts[1] * groupCounts[2]
+        .runComputeRange(entry, bindings, groupCounts, 0, total)
+    }
+
+    // Runs a compute entry point over `count` of the workgroups of a grid, from the linear group
+    // `first`, which counts x fastest, then y, then z.
+    //
+    // The groups run as [[SoftGpu.Spirv.Module.runCompute]] runs them, in the same order, and see
+    // the whole grid in `NumWorkgroups`. Runs of consecutive ranges, on modules decoded from the
+    // same words, make the same writes as one run of the grid when no group reads what another
+    // writes: they may run at the same time.
+    mtd runComputeRange(entry: *const EntryPoint, bindings: IBindings, groupCounts: [3] u32, first, groups: u64)
+    {
         let size  = entry.localSize
-        let count = size[0] * size[1] * size[2]
-        .machine.begin(me, bindings, count, false)
-        for gz in groupCounts[2]
+        let invocations = size[0] * size[1] * size[2]
+        .machine.begin(me, bindings, invocations, false)
+        let rowGroups   = cast(u64, groupCounts[0])
+        let planeGroups = rowGroups * groupCounts[1]
+        for group in first until first + groups
         {
-            for gy in groupCounts[1]
+            let gx = cast(u32, group % rowGroups)
+            let gy = cast(u32, (group / rowGroups) % groupCounts[1])
+            let gz = cast(u32, group / planeGroups)
+            if .sharedWords > 0
             {
-                for gx in groupCounts[0]
+                Memory.clear(.machine.shared.storage(), cast(u64, .sharedWords) * 4)
+            }
+            for li in invocations
+            {
+                let lane = ref .machine.lanes[li]
+                .machine.start(me, lane, entry.function)
+                let lx = li % size[0]
+                let ly = (li / size[0]) % size[1]
+                let lz = li / (size[0] * size[1])
+                for ref leaf in entry.leaves where not leaf.output and leaf.builtIn != NoValue
                 {
-                    if .sharedWords > 0
+                    var value: [4] u32
+                    switch cast(SpvBuiltIn, leaf.builtIn)
                     {
-                        Memory.clear(.machine.shared.storage(), cast(u64, .sharedWords) * 4)
-                    }
-                    for li in count
-                    {
-                        let lane = ref .machine.lanes[li]
-                        .machine.start(me, lane, entry.function)
-                        let lx = li % size[0]
-                        let ly = (li / size[0]) % size[1]
-                        let lz = li / (size[0] * size[1])
-                        for ref leaf in entry.leaves where not leaf.output and leaf.builtIn != NoValue
-                        {
-                            var value: [4] u32
-                            switch cast(SpvBuiltIn, leaf.builtIn)
-                            {
-                            case SpvBuiltIn.LocalInvocationId:  value = [lx, ly, lz, 0]
-                            case SpvBuiltIn.WorkgroupId:        value = [gx, gy, gz, 0]
-                            case SpvBuiltIn.GlobalInvocationId: value = [gx * size[0] + lx, gy * size[1] + ly, gz * size[2] + lz, 0]
-                            case SpvBuiltIn.NumWorkgroups:      value = [groupCounts[0], groupCounts[1], groupCounts[2], 0]
-                            case SpvBuiltIn.LocalInvocationIndex: value = [li, 0, 0, 0]
-                            case SpvBuiltIn.WorkgroupSize:      value = [size[0], size[1], size[2], 0]
-                            default:
-                                break
-                            }
-
-                            .setLeaf(lane, leaf, value.buffer)
-                        }
+                    case SpvBuiltIn.LocalInvocationId:  value = [lx, ly, lz, 0]
+                    case SpvBuiltIn.WorkgroupId:        value = [gx, gy, gz, 0]
+                    case SpvBuiltIn.GlobalInvocationId: value = [gx * size[0] + lx, gy * size[1] + ly, gz * size[2] + lz, 0]
+                    case SpvBuiltIn.NumWorkgroups:      value = [groupCounts[0], groupCounts[1], groupCounts[2], 0]
+                    case SpvBuiltIn.LocalInvocationIndex: value = [li, 0, 0, 0]
+                    case SpvBuiltIn.WorkgroupSize:      value = [size[0], size[1], size[2], 0]
+                    default:
+                        break
                     }
 
-                    .machine.schedule(me, bindings)
+                    .setLeaf(lane, leaf, value.buffer)
                 }
             }
+
+            .machine.schedule(me, bindings)
         }
     }
 

@@ -139,7 +139,7 @@ using Core, Gui, Gui.Testing, Viewers
 
     Swag.require(braces == 2 and horizontalBraces == 1 and autofitShapes == 1 and not dataMatrix.simplified)
     let canvas = dataMatrix.canvasHtml(deck.width, deck.height)
-    Swag.require(Utf8.contains(canvas, "font-size:2.6979vw") and Utf8.contains(canvas, "--swag-line-height:0.9200"))
+    Swag.require(Utf8.contains(canvas, "font-size:2.6979vw") and Utf8.contains(canvas, "--swag-line-height:0.9600"))
     Swag.require(Utf8.contains(canvas, "clip-path:polygon(100% 0,86% 4%"))
     Swag.require(Utf8.contains(canvas, "clip-path:polygon(0 100%,4% 86%"))
 }

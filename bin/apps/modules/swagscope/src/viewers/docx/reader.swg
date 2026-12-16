@@ -323,6 +323,21 @@ internal struct Reader
     sdtDepth:                  u32
     sdtPlaceholder:            [8] bool    // The content control shows its placeholder text.
     placeholderText:           u32         // Content-control placeholders that are open, whose text Word draws gray.
+    showMarkup:                bool        // Draws the tracked changes; otherwise the text reads as if every change were accepted.
+    authors:                   Array!{String}
+    changeStack:               [8] u64     // The revisions whose containers are open: 1 + the change, or 0 for a mark.
+    changeDepth:               u32
+    changeSkip:                u32         // Elements left of the deleted content that an accepted reading leaves out.
+    propertySkip:              u32         // Elements left of the record of old properties, which are not the current ones.
+    runChange:                 u64         // 1 + the change that altered the properties of the run being read.
+    paragraphChange:           u64         // 1 + the change recorded on the paragraph mark.
+    rowChange:                 u64         // 1 + the change recorded on the table row being read.
+    rowStart:                  u64         // Where the markup of the row being read starts.
+    pendingMarks:              String      // Markers of the changes that the next paragraph end draws.
+    runMarks:                  String      // Markers of the changes that the next run end draws.
+    joinHold:                  String      // The text of a paragraph whose mark was deleted, joined to the next paragraph.
+    joinHoldText:              bool
+    plainSince:                bool        // Text outside any change came since the last change closed.
     alternateDepth:            u32
     alternateSkip:             u32
     alternateTaken:            [8] bool
@@ -367,6 +382,37 @@ private func understandsRequirements(requires: string)->bool
     }
 
     return true
+}
+
+// The kind of revision that a container (`mark` false) or a mark on a paragraph or row records, for an `ins`, `del`,
+// `moveFrom` or `moveTo` element.
+private func revisionKind(token: *const Package.Token, mark: bool, kind: *ChangeKind)->bool
+{
+    if token.isElement("ins")
+    {
+        deref kind = mark ? ChangeKind.ParagraphInserted : ChangeKind.Insertion
+        return true
+    }
+
+    if token.isElement("moveTo")
+    {
+        deref kind = mark ? ChangeKind.ParagraphInserted : ChangeKind.MovedTo
+        return true
+    }
+
+    if token.isElement("del")
+    {
+        deref kind = mark ? ChangeKind.ParagraphDeleted : ChangeKind.Deletion
+        return true
+    }
+
+    if token.isElement("moveFrom")
+    {
+        deref kind = mark ? ChangeKind.ParagraphDeleted : ChangeKind.MovedFrom
+        return true
+    }
+
+    return false
 }
 
 private impl Reader
@@ -441,9 +487,333 @@ private impl Reader
         return false
     }
 
+    // The kind of change that a record of old properties stands for. A record of old character properties inside a
+    // paragraph mark describes the paragraph.
+    mtd propertyChangeKind(token: *const Package.Token, kind: *ChangeKind)->bool
+    {
+        if token.isElement("rPrChange")
+        {
+            deref kind = .inRun ? ChangeKind.RunFormat : ChangeKind.ParagraphFormat
+            return true
+        }
+
+        if token.isElement("pPrChange") or token.isElement("numberingChange")
+        {
+            deref kind = .ParagraphFormat
+            return true
+        }
+
+        if token.isElement("tblPrChange") or
+           token.isElement("tblPrExChange") or
+           token.isElement("tblGridChange") or
+           token.isElement("trPrChange") or
+           token.isElement("tcPrChange")
+        {
+            deref kind = .TableFormat
+            return true
+        }
+
+        if token.isElement("sectPrChange")
+        {
+            deref kind = .SectionFormat
+            return true
+        }
+
+        return false
+    }
+
+    // Records a revision and returns 1 + its position among the changes, or 0 when the list is full.
+    mtd openChange(token: *const Package.Token, kind: ChangeKind)->u64
+    {
+        if .document.changes.count >= MaxChanges
+        {
+            .document.changesLimited = true
+            return 0
+        }
+
+        let author = token.attribute("author") orelse ""
+        var index  = .authors.count
+        for name, position in .authors where name.toString() == author
+        {
+            index = position
+            break
+        }
+
+        if index == .authors.count
+        {
+            .authors.add(String.from(author))
+        }
+
+        let paragraph = .inParagraph or .tableDepth ? .document.paragraphs + 1 : 0_u64
+        .document.changes.add(Change{kind: kind,
+                                     id: String.from(token.attribute("id") orelse ""),
+                                     author: String.from(author),
+                                     date: String.from(token.attribute("date") orelse ""),
+                                     authorIndex: cast(u32, index),
+                                     paragraph: paragraph,
+                                     lastParagraph: paragraph,
+                                     inTable: .tableDepth != 0})
+        return .document.changes.count
+    }
+
+    // The innermost container of content whose revision is open, as 1 + its position, else 0.
+    mtd const activeChange()->u64
+    {
+        var depth = Math.min(cast(u64, .changeDepth), .changeStack.count)
+        while depth
+        {
+            depth -= 1
+            if .changeStack[depth]
+            {
+                return .changeStack[depth]
+            }
+        }
+
+        return 0
+    }
+
+    mtd noteChangeText(text: string)
+    {
+        let active = .activeChange()
+        if active
+        {
+            .document.changes[active - 1].addText(text)
+            .document.changes[active - 1].lastParagraph = .document.paragraphs + 1
+        }
+        else if not .runChange
+        {
+            .plainSince = true
+        }
+
+        if .runChange and .runChange != active
+        {
+            .document.changes[.runChange - 1].addText(text)
+        }
+    }
+
+    // The marker that a change leaves in the text: an anchor that its list entry links to, and a number that links to it.
+    mtd changeMarker(change: u64)->String
+    {
+        let color = .document.changes[change - 1].color()
+        return Format.toString("<a id=\"%\"></a><sup class=\"docx-change-mark\" style=\"color:#%\"><a href=\"#docx-change-entry-%\">%</a></sup>",
+                               changeAnchor(change - 1),
+                               color,
+                               change,
+                               change)
+    }
+
+    // The mark of a paragraph whose paragraph mark was inserted or deleted: a pilcrow in the author's colour.
+    mtd paragraphMark(change: u64)->String
+    {
+        let item = ref .document.changes[change - 1]
+        var mark: String
+        mark += Format.toString("<a id=\"%\"></a><span style=\"color:#%\">", changeAnchor(change - 1), item.color())
+        mark += item.removes() ? "<s>¶</s>" : "<u>¶</u>"
+        mark += "</span>"
+        return mark
+    }
+
+    // Reads the revision marks of an element: containers of inserted, deleted and moved content, marks on paragraphs
+    // and table rows, and records of old properties. Returns whether the token is consumed.
+    mtd trackChangeToken(token: *const Package.Token)->bool
+    {
+        if not .inBody
+        {
+            return false
+        }
+
+        // Old properties are not the current ones: they never reach the formatting of the text.
+        if .propertySkip
+        {
+            if token.kind == .Start and not token.empty
+            {
+                .propertySkip += 1
+            }
+            else if token.kind == .End
+            {
+                .propertySkip -= 1
+            }
+
+            return true
+        }
+
+        // An accepted reading leaves out what a deletion or a move took away.
+        if .changeSkip
+        {
+            if token.kind == .Start and not token.empty
+            {
+                .changeSkip += 1
+            }
+            else if token.kind == .End
+            {
+                .changeSkip -= 1
+                if not .changeSkip
+                {
+                    .closeChange()
+                }
+            }
+
+            return true
+        }
+
+        var kind: ChangeKind
+        if token.kind == .Start
+        {
+            if .propertyChangeKind(token, ref kind)
+            {
+                let change = .openChange(token, kind)
+                if change and .showMarkup
+                {
+                    if kind == .RunFormat
+                    {
+                        .runChange =  change
+                        .runMarks  += .changeMarker(change)
+                    }
+                    else
+                    {
+                        .pendingMarks += .changeMarker(change)
+                    }
+                }
+
+                if not token.empty
+                {
+                    .propertySkip = 1
+                }
+
+                return true
+            }
+
+            if .inParagraphProperties
+            {
+                // A revision inside the numbering properties records a change of the list, not of the paragraph mark.
+                if not .inNumberProperties and revisionKind(token, true, ref kind)
+                {
+                    .paragraphChange = .openChange(token, kind)
+                    if not token.empty
+                    {
+                        .pushChange(0)
+                    }
+
+                    return true
+                }
+
+                return false
+            }
+
+            if .tableDepth and .tableDepth <= 8 and .tablePaint[.tableDepth - 1].rowProperties
+            {
+                if revisionKind(token, true, ref kind)
+                {
+                    let rowKind = kind == .ParagraphDeleted ? ChangeKind.RowDeleted : ChangeKind.RowInserted
+                    .rowChange = .openChange(token, rowKind)
+                    if .rowChange and .showMarkup and .tableDepth == 1
+                    {
+                        .sectionHtml.insert(.rowStart + 3, Format.toString(" style=\"background-color:#%\"", RowChangeTint))
+                    }
+
+                    if not token.empty
+                    {
+                        .pushChange(0)
+                    }
+
+                    return true
+                }
+
+                return false
+            }
+
+            if .inParagraph and not .inRun
+            {
+                if revisionKind(token, false, ref kind)
+                {
+                    let change = .openChange(token, kind)
+                    if token.empty
+                    {
+                        return true
+                    }
+
+                    .pushChange(change)
+                    if change and not .showMarkup and .document.changes[change - 1].removes()
+                    {
+                        .changeSkip = 1
+                    }
+                    else if change and .showMarkup
+                    {
+                        .paragraph += Format.toString("<a id=\"%\"></a>", changeAnchor(change - 1))
+                    }
+
+                    return true
+                }
+            }
+        }
+        else if token.kind == .End and .changeDepth and revisionKind(token, false, ref kind)
+        {
+            .closeChange()
+            return true
+        }
+
+        return false
+    }
+
+    mtd pushChange(change: u64)
+    {
+        if .changeDepth < .changeStack.count
+        {
+            .changeStack[.changeDepth] = change
+        }
+
+        .changeDepth += 1
+    }
+
+    mtd closeChange()
+    {
+        if .changeDepth
+        {
+            .changeDepth -= 1
+            .plainSince  = false
+        }
+    }
+
+    // Gives the text of a run the markup of its revision: insertions underlined and deletions struck out in the colour of
+    // their author, moved text in green, and text whose properties changed in bold.
+    mtd markRun(format: *RunFormat)
+    {
+        if not .showMarkup
+        {
+            return
+        }
+
+        let active = .activeChange()
+        if active
+        {
+            let change = ref .document.changes[active - 1]
+            format.color = String.from(change.color())
+            if change.removes()
+            {
+                format.strike = .On
+            }
+            else
+            {
+                format.underline      = .On
+                format.underlineStyle = "single"
+            }
+        }
+
+        if .runChange
+        {
+            format.color = String.from(.document.changes[.runChange - 1].color())
+            format.bold  = .On
+        }
+    }
+
     internal mtd readBodyToken(token: *const Package.Token)
     {
         if .skipAlternateBranch(token)
+        {
+            return
+        }
+
+        if .trackChangeToken(token)
         {
             return
         }
@@ -485,6 +855,7 @@ private impl Reader
             if Latin1.trim(token.text).count != 0
             {
                 .paragraphHasText = true
+                .noteChangeText(token.text)
             }
 
             if .inRun
@@ -2161,6 +2532,53 @@ private impl Reader
         .imageHeight = 0
     }
 
+    // Whether the reading leaves out the row that ends: an accepted reading of a deleted row of the outermost table that
+    // no cell of a later row merges into.
+    mtd deletesRow()->bool
+    {
+        if .showMarkup or not .rowChange or .tableDepth != 1 or .document.changes[.rowChange - 1].kind != .RowDeleted
+        {
+            return false
+        }
+
+        for index in 63 where .nextMergeSpans[index] != 0
+        {
+            return false
+        }
+
+        return true
+    }
+
+    mtd beginParagraph()
+    {
+        .inParagraph = true
+        .paragraphId.clear()
+        .paragraphNumId.clear()
+        .paragraphNumLevel    = 0
+        .paragraphHasNumId    = false
+        .paragraphHasNumLevel = false
+        .paragraphHasText     = false
+        .paragraphHeadingSize = 0
+        .paragraphHasNumPr    = false
+        .directParagraph      = {}
+        .paragraphReady       = false
+        .paragraphChange      = 0
+    }
+
+    // A paragraph whose mark was deleted is read on into the next one; when no paragraph follows, its text stands alone.
+    mtd flushJoinHold()
+    {
+        if .joinHold.isEmpty() and not .joinHoldText
+        {
+            return
+        }
+
+        .beginParagraph()
+        .paragraph = #move .joinHold
+        .joinHold.clear()
+        .finishParagraph()
+    }
+
     mtd prepareParagraph()
     {
         if .paragraphReady
@@ -2264,6 +2682,7 @@ private impl Reader
             format.color = "808080"
         }
 
+        .markRun(ref format)
         if not format.color.isEmpty() or not format.highlight.isEmpty()
         {
             .document.usePaperColors = true
@@ -2271,7 +2690,14 @@ private impl Reader
 
         format.resolveComplex(ref .theme)
         format.appendHtml(ref .paragraph, .run)
+        if not .runMarks.isEmpty()
+        {
+            .paragraph += .runMarks
+            .runMarks.clear()
+        }
+
         .run.clear()
+        .runChange = 0
         .inRun  = false
         .inRunProperties = false
         .inText = false
@@ -2289,6 +2715,46 @@ private impl Reader
         }
 
         .finishRun()
+        if .showMarkup
+        {
+            // A paragraph mark that was inserted or deleted shows as a pilcrow, with the markers of property changes.
+            if .paragraphChange
+            {
+                .pendingMarks += .paragraphMark(.paragraphChange)
+            }
+
+            .paragraph += .pendingMarks
+            .pendingMarks.clear()
+        }
+        else
+        {
+            // An accepted deletion of the paragraph mark joins the paragraph to the next one, whose properties it takes.
+            if not .joinHold.isEmpty() or .joinHoldText
+            {
+                var joined = #move .joinHold
+                joined += .paragraph
+                .paragraph        = #move joined
+                .paragraphHasText = .paragraphHasText or .joinHoldText
+                .joinHold.clear()
+                .joinHoldText = false
+            }
+
+            if .paragraphChange and
+               .document.changes[.paragraphChange - 1].kind == .ParagraphDeleted and
+               not .tableDepth and
+               not .paragraphEndsSection and
+               not .textPreview
+            {
+                .joinHold         = #move .paragraph
+                .joinHoldText     = .paragraphHasText
+                .paragraph.clear()
+                .paragraphHasText = false
+                .inParagraph      = false
+                .inParagraphProperties = false
+                return
+            }
+        }
+
         .prepareParagraph()
         let isList = not .paragraphNumId.isEmpty()
         var listStyle: ListStyle
@@ -2980,6 +3446,7 @@ private impl Reader
 
         if token.isElement("tbl")
         {
+            .flushJoinHold()
             .closeLists()
             .document.tables += 1
             .sectionHtml     += "<table>"
@@ -3139,6 +3606,12 @@ private impl Reader
                 }
             }
 
+            if .tableDepth == 1
+            {
+                .rowStart = .sectionHtml.count
+            }
+
+            .rowChange = 0
             .sectionHtml += "<tr>"
         }
         else if token.isElement("tc")
@@ -3258,17 +3731,7 @@ private impl Reader
         }
         else if token.isElement("p")
         {
-            .inParagraph = true
-            .paragraphId.clear()
-            .paragraphNumId.clear()
-            .paragraphNumLevel    = 0
-            .paragraphHasNumId    = false
-            .paragraphHasNumLevel = false
-            .paragraphHasText     = false
-            .paragraphHeadingSize = 0
-            .paragraphHasNumPr    = false
-            .directParagraph      = {}
-            .paragraphReady       = false
+            .beginParagraph()
             if token.empty
             {
                 .finishParagraph()
@@ -3336,7 +3799,8 @@ private impl Reader
         {
             .inRun = true
             .prepareParagraph()
-            .directRun = {}
+            .directRun  = {}
+            .runChange  = 0
             .characterId.clear()
             if token.empty
             {
@@ -3410,7 +3874,7 @@ private impl Reader
         {
             .setRunProperty(token)
         }
-        else if token.isElement("t")
+        else if token.isElement("t") or token.isElement("delText")
         {
             .inText = not token.empty
         }
@@ -3485,6 +3949,7 @@ private impl Reader
 
         if token.isElement("body")
         {
+            .flushJoinHold()
             .closeLists()
             .flushSection()
             .inBody = false
@@ -3516,7 +3981,7 @@ private impl Reader
         {
             .finishHyperlink()
         }
-        else if token.isElement("t")
+        else if token.isElement("t") or token.isElement("delText")
         {
             .inText = false
         }
@@ -3602,7 +4067,17 @@ private impl Reader
         }
         else if token.isElement("tr")
         {
-            .sectionHtml += "</tr>"
+            if .deletesRow()
+            {
+                // A row whose deletion is accepted is gone, unless a cell of a later row continues a merge from it.
+                .sectionHtml.remove(.rowStart, .sectionHtml.count - .rowStart)
+            }
+            else
+            {
+                .sectionHtml += "</tr>"
+            }
+
+            .rowChange = 0
             if .tableDepth == 1
             {
                 for index in 63

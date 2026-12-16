@@ -30,6 +30,10 @@ private struct LineStyle
     labelPlace:   u8
     smooth:       bool
     labelStyle:   bool // The labels carry a number style of their own instead of the source's.
+    arrow:        bool // A floating line ends in an arrow head (`draw:marker-end`).
+    centered:     bool // The text of a floating frame is centered horizontally.
+    middle:       bool // The text of a floating frame is centered vertically.
+    shifted:      bool // The category axis puts its points between the tick marks (`loext:major-origin` 0.5).
 }
 
 // Calc's automatic series palette, used when a series has no saved color.
@@ -135,6 +139,14 @@ private func readLineStyle(scan: *Package.Scanner, first: *const Package.Token)-
             result.color  = Xlsx.drawingHexColor(color)
             result.fill   = Xlsx.drawingHexColor(Odf.rgb(token.attribute("fill-color") orelse ""))
             result.stroke = token.attribute("stroke") != "none"
+            result.arrow    = token.attribute("marker-end") != null
+            result.centered = token.attribute("textarea-horizontal-align") == "center"
+            result.middle   = token.attribute("textarea-vertical-align") == "middle"
+            if token.attribute("fill") == "none"
+            {
+                result.fill = 0
+            }
+
             if width.valid and width.pixels > 0
             {
                 result.width = Math.min(width.pixels, 24)
@@ -152,6 +164,7 @@ private func readLineStyle(scan: *Package.Scanner, first: *const Package.Token)-
             result.labels       = token.attribute("data-label-number") == "value"
             result.smooth       = token.attribute("interpolation") == "cubic-spline" or token.attribute("interpolation") == "b-spline"
             result.labelStyle   = token.attribute("link-data-style-to-source") == "false"
+            result.shifted      = token.attribute("major-origin") == "0.5"
             switch token.attribute("label-position") orelse ""
             {
             case "outside":     result.labelPlace = 'o'_u8
@@ -265,6 +278,12 @@ private func readChartCache(scan: *Package.Scanner, chart: *Xlsx.WorksheetChart)
                         let value = row.count ? row[index + 1].value : Swag.F64.NaN
                         series.values.add(value)
                         finite = finite or Math.isFinite(value)
+
+                        // A scatter chart reads its horizontal positions from the first column, the shared domain.
+                        if chart.scatter != .None
+                        {
+                            series.xValues.add(row.count ? row[0].value : Swag.F64.NaN)
+                        }
                     }
                 }
             }
@@ -280,6 +299,8 @@ private func isLine(kind: string)->bool => isClass(kind, "line")
 
 private func isBar(kind: string)->bool => isClass(kind, "bar")
 
+private func isScatter(kind: string)->bool => isClass(kind, "scatter")
+
 private func applyBarSpacing(chart: *Xlsx.WorksheetChart, style: *const LineStyle)
 {
     if style.gapWidth != Swag.U32.Max
@@ -293,8 +314,9 @@ private func applyBarSpacing(chart: *Xlsx.WorksheetChart, style: *const LineStyl
     }
 }
 
-// Reads the cached projection of a line or column chart, with stacked, percentage and horizontal
-// bars, a line group over the columns and a secondary value axis; other chart classes stay omitted.
+// Reads the cached projection of a line, column or scatter chart, with stacked, percentage and
+// horizontal bars, a line group over the columns, a secondary value axis and one shared domain
+// for the scatter series; other chart classes stay omitted.
 private func readEmbeddedChart(source: string)->Xlsx.WorksheetChart fail
 {
     var chart:  Xlsx.WorksheetChart
@@ -302,7 +324,9 @@ private func readEmbeddedChart(source: string)->Xlsx.WorksheetChart fail
     var styles: Array!{LineStyle}
     var data:   DataStyles
     data.read(source)
-    var bars = false
+    var bars    = false
+    var scatter = false
+    var domain: String // The cell range of the scatter series' shared horizontal values.
     chart.gapWidth = 100
     var pointIndex = 0_u64
     var scan   = Package.Scanner.create(source)
@@ -310,6 +334,9 @@ private func readEmbeddedChart(source: string)->Xlsx.WorksheetChart fail
     var axis:   String
     var serial = false
     var cached = false
+    var afterPlot = false // The lines and frames saved after the plot area float over the chart.
+    var frame: Xlsx.ChartCallout
+    var framed = false
     var smooth = false // Calc's cubic-spline interpolation on the plot area smooths every line series.
     while scan.next(ref token)
     {
@@ -318,12 +345,17 @@ private func readEmbeddedChart(source: string)->Xlsx.WorksheetChart fail
             axis.clear()
         }
 
+        if token.kind == .End and token.isElement("plot-area")
+        {
+            afterPlot = true
+        }
+
         if token.kind != .Start
         {
             continue
         }
 
-        if token.isElement("style") and token.attribute("family") == "chart" and not chart.line and not chart.columns
+        if token.isElement("style") and (token.attribute("family") == "chart" or token.attribute("family") == "graphic") and not chart.line and not chart.columns and not scatter
         {
             if styles.count >= 128
             {
@@ -337,15 +369,65 @@ private func readEmbeddedChart(source: string)->Xlsx.WorksheetChart fail
             let kind = token.attribute("class") orelse ""
             chart.line    = isLine(kind)
             bars          = isBar(kind)
+            scatter       = isScatter(kind)
             chart.columns = bars
-            if (not chart.line and not bars) or token.empty
+            if scatter
+            {
+                chart.scatter = .LinesAndMarkers
+            }
+
+            if (not chart.line and not bars and not scatter) or token.empty
             {
                 return {}
             }
         }
-        else if chart.line or bars
+        else if chart.line or bars or scatter
         {
-            if token.isElement("plot-area")
+            if afterPlot and (token.isElement("line") or token.isElement("frame"))
+            {
+                var callout: Xlsx.ChartCallout
+                let name = token.attribute("style-name") orelse ""
+                for ref style in styles where style.name == name
+                {
+                    callout.color    = style.color ? style.color : 0xFF000000
+                    callout.width    = style.width
+                    callout.fill     = style.fill
+                    callout.border   = style.stroke
+                    callout.centered = style.centered
+                    callout.middle   = style.middle
+                    callout.arrow    = style.arrow ? 9 : 0
+                    break
+                }
+
+                if token.isElement("line")
+                {
+                    callout.line = true
+                    callout.start = {chartLength(token.attribute("x1") orelse "").pixels, chartLength(token.attribute("y1") orelse "").pixels}
+                    callout.finish = {chartLength(token.attribute("x2") orelse "").pixels, chartLength(token.attribute("y2") orelse "").pixels}
+                    if chart.callouts.count < 64
+                    {
+                        chart.callouts.add(callout)
+                    }
+                }
+                else
+                {
+                    callout.box = {chartLength(token.attribute("x") orelse "").pixels, chartLength(token.attribute("y") orelse "").pixels,
+                                   chartLength(token.attribute("width") orelse "").pixels, chartLength(token.attribute("height") orelse "").pixels}
+                    frame  = callout
+                    framed = not token.empty
+                }
+            }
+            else if framed and token.isElement("text-box")
+            {
+                framed = false
+                let text = try chartText(ref scan, ref token)
+                if not text.isEmpty() and chart.callouts.count < 64
+                {
+                    frame.texts.add(text)
+                    chart.callouts.add(frame)
+                }
+            }
+            else if token.isElement("plot-area")
             {
                 serial = (token.attribute("data-row-source") orelse "columns") == "columns"
                 let name = token.attribute("style-name") orelse ""
@@ -386,6 +468,11 @@ private func readEmbeddedChart(source: string)->Xlsx.WorksheetChart fail
                         applyBarSpacing(ref chart, style)
                     }
 
+                    if axis == "x"
+                    {
+                        chart.shiftedCategories = chart.line and style.shifted
+                    }
+
                     if axis != "x" and style.dataStyle.count
                     {
                         let code = data.code(style.dataStyle.toString())
@@ -393,10 +480,19 @@ private func readEmbeddedChart(source: string)->Xlsx.WorksheetChart fail
                         {
                             chart.secondaryFormat.code = code
                         }
+                        else if scatter
+                        {
+                            chart.yAxis.format.code = code
+                        }
                         else
                         {
                             chart.axisFormat.code = code
                         }
+                    }
+
+                    if axis == "x" and scatter and style.dataStyle.count
+                    {
+                        chart.xAxis.format.code = data.code(style.dataStyle.toString())
                     }
 
                     break
@@ -404,7 +500,22 @@ private func readEmbeddedChart(source: string)->Xlsx.WorksheetChart fail
             }
             else if token.isElement("grid") and axis == "y"
             {
-                chart.gridLines = true
+                chart.gridLines   = true
+                chart.yAxis.grid  = true
+            }
+            else if token.isElement("grid") and axis == "x"
+            {
+                chart.xAxis.grid = true
+            }
+            else if token.isElement("domain") and scatter
+            {
+                let range = token.attribute("cell-range-address") orelse ""
+                if not domain.isEmpty() and domain != range
+                {
+                    return {} // Series with their own horizontal values are not read.
+                }
+
+                domain = range
             }
             else if token.isElement("subtitle")
             {
@@ -415,6 +526,8 @@ private func readEmbeddedChart(source: string)->Xlsx.WorksheetChart fail
                 let label = try chartText(ref scan, ref token)
                 switch axis.toString()
                 {
+                case "x" where scatter: chart.xAxis.title = label
+                case "y" where scatter: chart.yAxis.title = label
                 case "x": chart.categoryTitle = label
                 case "y": chart.valueTitle = label
                 case "y2": chart.secondaryTitle = label
@@ -451,6 +564,7 @@ private func readEmbeddedChart(source: string)->Xlsx.WorksheetChart fail
                 let asLine = bars and kind.count and isLine(kind)
                 if chart.series.count >= Xlsx.ChartSeriesColors.count or
                    (kind.count and chart.line and not isLine(kind)) or
+                   (kind.count and scatter and not isScatter(kind)) or
                    (kind.count and bars and not isBar(kind) and not asLine)
                 {
                     return {}
@@ -521,7 +635,7 @@ private func readEmbeddedChart(source: string)->Xlsx.WorksheetChart fail
 }
 
 // Reads a package-local embedded line or column chart. The document's replacement preview is left inert.
-func readChartFrame(scan: *Package.Scanner, frame: *const Package.Token, parts: maybe *const Package.PartReader, anchor: Xlsx.Address)->Xlsx.WorksheetPicture
+func readChartFrame(scan: *Package.Scanner, frame: *const Package.Token, parts: maybe *const Package.PartReader, anchor: Xlsx.Address, absolute = false)->Xlsx.WorksheetPicture
 {
     if frame.empty
     {
@@ -573,6 +687,11 @@ func readChartFrame(scan: *Package.Scanner, frame: *const Package.Token, parts: 
         return {}
     }
 
+    if absolute
+    {
+        anchored = false
+    }
+
     if not anchored and (not width.valid or not height.valid or width.pixels <= 0 or height.pixels <= 0)
     {
         return {}
@@ -595,6 +714,11 @@ func readChartFrame(scan: *Package.Scanner, frame: *const Package.Token, parts: 
     if chart.series.isEmpty()
     {
         return {}
+    }
+
+    if absolute
+    {
+        return Xlsx.WorksheetPicture.absoluteChart({x.pixels, y.pixels}, {width.pixels, height.pixels}, #move chart)
     }
 
     if anchored

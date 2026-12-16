@@ -3234,6 +3234,48 @@ void MicroRegisterAllocationPass::applyStackPointerDelta(int64_t& stackDepth, co
         stackDepth -= immValue;
 }
 
+// Propagates the stack depth over the control-flow graph from the entry instruction. Every
+// instruction a path can reach gets the depth it runs at, whatever the order of the listing: the
+// code of a jump-table case that follows an inlined return epilogue sits after a frame release
+// in the listing, yet runs with the whole frame still allocated. An instruction no path reaches
+// keeps the minimum value. Returns false when two paths meet with different depths.
+bool MicroRegisterAllocationPass::computeStackDepthAt(std::vector<int64_t>& depthAt) const
+{
+    depthAt.assign(instructionCount_, std::numeric_limits<int64_t>::min());
+    if (!instructionCount_ || !controlFlowGraph_)
+        return false;
+
+    std::vector<uint32_t> worklist;
+    depthAt[0] = 0;
+    worklist.push_back(0);
+    while (!worklist.empty())
+    {
+        const uint32_t idx = worklist.back();
+        worklist.pop_back();
+        int64_t depth = depthAt[idx];
+
+        const MicroInstr* inst = instructions_->ptr(controlFlowGraph_->instructionRefs()[idx]);
+        if (!inst)
+            return false;
+        applyStackPointerDelta(depth, *inst);
+        for (const uint32_t succ : controlFlowGraph_->successors(idx))
+        {
+            SWC_ASSERT(succ < instructionCount_);
+            if (depthAt[succ] == std::numeric_limits<int64_t>::min())
+            {
+                depthAt[succ] = depth;
+                worklist.push_back(succ);
+            }
+            else if (depthAt[succ] != depth)
+            {
+                return false;
+            }
+        }
+    }
+
+    return true;
+}
+
 void MicroRegisterAllocationPass::mergeLabelStackDepth(FlatKeyMap<int64_t>& labelStackDepth, MicroLabelRef labelRef, int64_t stackDepth)
 {
     // Keep the first observed depth. Mismatches can happen on dead edges
@@ -4219,6 +4261,11 @@ void MicroRegisterAllocationPass::rewriteInstructions()
     int64_t  stackDepth = 0;
     // The stack depth each jump target was first reached at, by label id: only looked up.
     FlatKeyMap<int64_t> labelStackDepth;
+    // The depth of every instruction along the control-flow graph, when the paths agree. A label
+    // reached only through a jump table gets its depth here; the map above sees conditional jumps only.
+    std::vector<int64_t> cfgStackDepth;
+    if (!hasControlFlow_ || !computeStackDepthAt(cfgStackDepth))
+        cfgStackDepth.clear();
     deferredLoopCarriedStores_.clear();
 
     // Register mappings may survive a control-flow boundary only when the CFG
@@ -4267,7 +4314,9 @@ void MicroRegisterAllocationPass::rewriteInstructions()
             {
                 const MicroInstrOperand* ops = it->ops(*operands_);
                 const MicroLabelRef      labelRef(static_cast<uint32_t>(ops[0].valueU64));
-                if (const int64_t* labelDepth = labelStackDepth.find(labelRef.get()))
+                if (idx < cfgStackDepth.size() && cfgStackDepth[idx] != std::numeric_limits<int64_t>::min())
+                    stackDepth = cfgStackDepth[idx];
+                else if (const int64_t* labelDepth = labelStackDepth.find(labelRef.get()))
                     stackDepth = *labelDepth;
             }
         }

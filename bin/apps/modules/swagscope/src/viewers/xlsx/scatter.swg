@@ -130,7 +130,7 @@ func readScatterAxis(scan: *Package.Scanner)->ScatterAxis
     return axis
 }
 
-private struct ScatterScale
+struct ScatterScale
 {
     low:     f64
     high:    f64
@@ -140,7 +140,8 @@ private struct ScatterScale
 
 impl ScatterScale
 {
-    func create(axis: *const ScatterAxis, minimum, maximum: f64)->ScatterScale
+    // With `margin`, an automatic end leaves room for 5 percent of the data span beyond the data, as Calc does.
+    func create(axis: *const ScatterAxis, minimum, maximum: f64, margin: bool)->ScatterScale
     {
         var low  = Math.isFinite(axis.minimum) ? axis.minimum : Math.min(minimum, 0)
         var high = Math.isFinite(axis.maximum) ? axis.maximum : Math.max(maximum, 0)
@@ -161,6 +162,15 @@ impl ScatterScale
         if not Math.isFinite(axis.maximum)
         {
             high = Math.ceil(high / step) * step
+            if margin and maximum > 0
+            {
+                high = Math.max(high, Math.ceil((maximum + 0.05 * (maximum - minimum)) / step) * step)
+            }
+        }
+
+        if margin and not Math.isFinite(axis.minimum) and minimum < 0
+        {
+            low = Math.min(low, Math.floor((minimum - 0.05 * (maximum - minimum)) / step) * step)
         }
 
         return {low, high, step, axis.reverse}
@@ -267,8 +277,8 @@ impl WorksheetChart
             return
         }
 
-        let xScale = ScatterScale.create(ref .xAxis, minX, maxX)
-        let yScale = ScatterScale.create(ref .yAxis, minY, maxY)
+        let xScale = ScatterScale.create(ref .xAxis, minX, maxX, .calcScale)
+        let yScale = ScatterScale.create(ref .yAxis, minY, maxY, .calcScale)
         if not xScale.valid() or not yScale.valid()
         {
             return
@@ -369,6 +379,7 @@ impl WorksheetChart
             var previous: Math.Vector2
             var hasPrevious = false
             var curve: Array!{Math.Vector2}
+            var moments: Array!{f64}
             if series.smooth and series.curveVisible
             {
                 for y, pointIndex in series.values
@@ -381,6 +392,12 @@ impl WorksheetChart
                     }
 
                     curve.add(spot)
+                }
+
+                // Calc's spline is the natural spline y(x), which needs the points to run left to right.
+                if .calcScale and chartAscending(curve.toSlice())
+                {
+                    moments = naturalSplineMoments(curve.toSlice())
                 }
             }
 
@@ -399,7 +416,11 @@ impl WorksheetChart
                 let point = Math.Vector2{plot.x + fx * plot.width, plot.bottom() - fy * plot.height}
                 if series.curveVisible and hasPrevious
                 {
-                    if series.smooth
+                    if series.smooth and not moments.isEmpty()
+                    {
+                        drawSplineSegment(painter, previous, point, moments[pointIndex - 1], moments[pointIndex], color, series.curveWidth)
+                    }
+                    else if series.smooth
                     {
                         let before = pointIndex >= 2 ? chartNeighbour(curve.toSlice(), pointIndex - 2, previous) : previous
                         let after  = chartNeighbour(curve.toSlice(), pointIndex + 1, point)

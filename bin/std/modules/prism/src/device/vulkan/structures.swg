@@ -316,6 +316,7 @@ impl VulkanDevice
         let storage = try .createRawBuffer(sizes.accelerationStructureSize, .VK_BUFFER_USAGE_ACCELERATION_STRUCTURE_STORAGE_BIT_KHR | .VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT, .Device)
         structure.buffer     = storage.buffer
         structure.allocation = storage.allocation
+        structure.storageSize = sizes.accelerationStructureSize
 
         let scratchSize = Math.max(sizes.buildScratchSize, desc.allowUpdate ? sizes.updateScratchSize : 0) + .scratchAlignment
         let scratch     = try .createRawBuffer(scratchSize, .VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | .VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT, .Device)

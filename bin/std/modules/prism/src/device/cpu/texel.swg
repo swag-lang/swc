@@ -372,41 +372,111 @@ func downsample(format: TextureFormat, source: [..] const u8, sourceWidth, sourc
         return
     }
 
+    // The taps of an axis do not depend on the other two: they are found once.
+    var columns: Array!{AxisTaps}
+    columns.resize(destWidth)
+    for x in destWidth
+    {
+        columns[x] = axisTaps(x, destWidth, sourceWidth)
+    }
+
+    // The unit value of each byte of a normalized texel, as `readTexel` divides it.
+    var units: [256] f32
+    for code in 256
+    {
+        units[code] = cast(f32, code) / 255
+    }
+
+    let bytes = format == .Rgba8 or format == .Rgba8Srgb
     for z in destDepth
     {
-        let (z0, z1, zw) = taps(z, destDepth, sourceDepth)
+        let zt = axisTaps(z, destDepth, sourceDepth)
         for y in destHeight
         {
-            let (y0, y1, yw) = taps(y, destHeight, sourceHeight)
+            let yt = axisTaps(y, destHeight, sourceHeight)
             for x in destWidth
             {
-                let (x0, x1, xw) = taps(x, destWidth, sourceWidth)
+                let xt = columns[x]
                 var sum: [4] f32
-                for tap in 8
+                for tz in 2
                 {
-                    let tx = (tap & 1) != 0
-                    let ty = (tap & 2) != 0
-                    let tz = (tap & 4) != 0
-                    let weight = (tx ? xw : 1 - xw) * (ty ? yw : 1 - yw) * (tz ? zw : 1 - zw)
-                    if weight == 0
+                    for ty in 2
                     {
-                        continue
-                    }
+                        for tx in 2
+                        {
+                            let weight = (tx ? xt.weight : xt.rest) * (ty ? yt.weight : yt.rest) * (tz ? zt.weight : zt.rest)
+                            if weight == 0
+                            {
+                                continue
+                            }
 
-                    let index = (cast(u64, tz ? z1 : z0) * sourceHeight + (ty ? y1 : y0)) * sourceWidth + (tx ? x1 : x0)
-                    let value = decode(format, source.buffer, index)
-                    for channel in 4
-                    {
-                        let product: f32 = value[channel] * weight
-                        sum[channel] += product
+                            let index = (cast(u64, tz ? zt.second : zt.first) * sourceHeight + (ty ? yt.second : yt.first)) * sourceWidth + (tx ? xt.second : xt.first)
+                            var value: [4] f32
+                            if bytes
+                            {
+                                let texel = source.buffer + index * 4
+                                value = [units[texel[0]], units[texel[1]], units[texel[2]], units[texel[3]]]
+                                if format == .Rgba8Srgb
+                                {
+                                    value[0] = SrgbToLinear[texel[0]]
+                                    value[1] = SrgbToLinear[texel[1]]
+                                    value[2] = SrgbToLinear[texel[2]]
+                                }
+                            }
+                            else
+                            {
+                                value = decode(format, source.buffer, index)
+                            }
+
+                            for channel in 4
+                            {
+                                let product: f32 = value[channel] * weight
+                                sum[channel] += product
+                            }
+                        }
                     }
                 }
 
-                let texel = encode(format, sum)
-                Memory.copy(dest.buffer + ((cast(u64, z) * destHeight + y) * destWidth + x) * size, texel.buffer, size)
+                let at = ((cast(u64, z) * destHeight + y) * destWidth + x) * size
+                if format == .Rgba8
+                {
+                    dest.buffer[at]     = cast(u8, unorm(sum[0], 255))
+                    dest.buffer[at + 1] = cast(u8, unorm(sum[1], 255))
+                    dest.buffer[at + 2] = cast(u8, unorm(sum[2], 255))
+                    dest.buffer[at + 3] = cast(u8, unorm(sum[3], 255))
+                }
+                else if format == .Rgba8Srgb
+                {
+                    dest.buffer[at]     = cast(u8, srgbEncode(sum[0]))
+                    dest.buffer[at + 1] = cast(u8, srgbEncode(sum[1]))
+                    dest.buffer[at + 2] = cast(u8, srgbEncode(sum[2]))
+                    dest.buffer[at + 3] = cast(u8, unorm(sum[3], 255))
+                }
+                else
+                {
+                    let texel = encode(format, sum)
+                    Memory.copy(dest.buffer + at, texel.buffer, size)
+                }
             }
         }
     }
+}
+
+// The two source texels and the weights of the second and of the first that blend into one texel
+// of an axis that shrinks.
+struct AxisTaps
+{
+    first:  u32
+    second: u32
+    weight: f32     // Weight of the second texel.
+    rest:   f32     // One minus that weight, the weight of the first.
+}
+
+// Returns the taps of texel `index` of an axis that shrinks from `sourceSize` to `destSize` texels.
+func axisTaps(index, destSize, sourceSize: u32)->AxisTaps
+{
+    let (first, second, weight) = taps(index, destSize, sourceSize)
+    return {first, second, weight, 1 - weight}
 }
 
 // Returns the two source texels and the weight of the second that blend into texel `index` of an

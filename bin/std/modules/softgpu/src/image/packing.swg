@@ -16,6 +16,13 @@ func floatToHalf(value: f32)->u32
 // Converts a 16-bit half float bit pattern, in its low 16 bits, to the `f32` of the same value.
 func halfToFloat(half: u32)->f32
 {
+    // A normal half float only needs its exponent rebased and its fields moved.
+    let magnitudeBits = half & 0x7FFF
+    if magnitudeBits >= 0x400 and magnitudeBits < 0x7C00
+    {
+        return cast #bit (f32, ((half & 0x8000) << 16) | ((magnitudeBits + 0x1C000) << 13))
+    }
+
     let magnitude = decodeSmallFloat(half & 0x7FFF, 10)
     return (half & 0x8000) != 0 ? -magnitude : magnitude
 }

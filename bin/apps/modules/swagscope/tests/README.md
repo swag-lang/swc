@@ -416,6 +416,24 @@ fill whole over its frame, ignoring `fillRect` and `srcRect`.
 
 - SHA-256: `9ec5ff80345ef8a95e428a589ab8f91c6d15f7f0f3f44eabe04aba39fb0eaa6f`
 
+## pptx/paragraph-spacing.pptx
+
+`pptx/paragraph-spacing.pptx` is a generated six-slide 16:9 deck (12192000 x 6858000 EMU) for DrawingML
+paragraph spacing. A deterministic Python script (python-pptx 1.0.2 and `lxml`, fixed core properties, zip
+entries sorted with `[Content_Types].xml` first and the fixed timestamp 2026-01-01, the thumbnail removed)
+writes: slide 1, plain text boxes with `spcBef` and `spcAft` in points and in percent of the font size; slide 2,
+`lnSpc` as 100, 150 and 70 percent and as 36, 18 and 24 points over wrapped text, plus empty paragraphs with
+their own line spacing, space above and size; slide 3, a `lstStyle` with `lnSpc`, `spcBef`, `spcAft` and bullets
+on two levels, mixed run sizes and a 200 percent line over runs of 12 and 24 pt; slide 4, `normAutofit` with
+`fontScale` and `lnSpcReduction`; slide 5, a table whose cells carry spacing; slide 6, the python-pptx default
+layout's body placeholder inheriting the master body style with an empty paragraph and two levels. The content
+is generated, original, has no external resources and is covered by this repository's licence. LibreOffice 24.2
+headless PDF export is the reference: it ignores the space above the first paragraph, adds the space below
+one paragraph to the space above the next, measures a percentage of space against the font size, sets a line
+at 1.2 times the font size of Carlito and puts extra line space above the first line.
+
+- SHA-256: `a26dbca0022779b8d0ce4f87b8308e97c24d2fa7a41004be37c30704d76c6c3a`
+
 `odp/text-anchor.odp` is a generated two-page 28 x 15.75 cm presentation for `draw:textarea-vertical-align`.
 A deterministic Python script (standard `zipfile`, uncompressed `mimetype` first, entries
 `content.xml`, `styles.xml` and `META-INF/manifest.xml` with the fixed timestamp 2020-01-02 03:04)
@@ -768,6 +786,29 @@ script then re-zips the package with `zipfile`, keeping the member order, with a
 `2026-12-16T00:00:00`.
 
 - SHA-256: `cbd4949e1e55338647b79b5fc5c9f63539998850f39079e8f681f72712a7f0f8`
+
+`ods/scatter-charts.ods` is an original single-sheet workbook named `Points` covered by this
+repository's licence. GENERATION METHOD: a Python 3 script starts a headless LibreOffice 24.2.7.2,
+creates a spreadsheet through the UNO API, renames the first sheet `Points`, writes the headers
+`Dose`, `Response` and `Control` into row 1 and seven rows of numbers into A2:C8, and inserts three
+XY charts through `Charts.addNewByName` at fixed sheet positions: `Dose` (lines and symbols, two
+series, titles `Dose response`, `Dose (mg)` and `Response`), `Points` (symbols only) and `Curve`
+(`CurveStyle` cubic spline). The package is re-zipped with `zipfile`, keeping the member order, with
+a fixed 2026-12-16 00:00:00 timestamp, mode 0644 and Deflate (`mimetype` stored), and the
+`meta.xml` dates set to `2026-12-16T00:00:00`.
+
+- SHA-256: `895aa363aa8dd813ddd519f5cf217a35aab87743433cadf5da15be62d1f34723`
+
+`ods/chart-callouts.ods` is an original single-sheet workbook named `Releases` covered by this
+repository's licence. GENERATION METHOD: a Python 3 script starts a headless LibreOffice 24.2.7.2,
+writes `Month` and `Downloads` with seven months into A1:B8, inserts the line chart `Callout`
+titled `Release downloads` without a legend at A:B from 3.5 cm, and adds to its draw page through
+the chart document's UNO API a `TextShape` reading `1.8 released` (3.6 by 1.3 cm at 8 cm, 0.9 cm;
+red border, light yellow fill, text centered) and a `LineShape` from 7.2 cm, 1.5 cm to 8 cm, 3.2 cm
+with the `Arrow` end marker. Calc saves them after the plot area as `draw:frame` with a
+`draw:text-box` and a `draw:line`. The package is re-zipped as above.
+
+- SHA-256: `e9f27b1f1168fe73b7fff114ece34088ddf82fecdc03b33b6faf8c014a6f4865`
 
 `ods/number-locales.ods` is an original single-sheet ODF 1.3 spreadsheet named `Names` of 19 rows
 and 13 columns. A Python 3 zipfile script writes `mimetype` (stored), `META-INF/manifest.xml`,
@@ -1554,3 +1595,22 @@ reference: every leader fills its tab, the right-aligned values end at 9000 twip
 no rule for the bar stop and puts `Bar two` at 3000 twips, as it does for a left stop; the Open XML
 specification, which Scope follows, makes a bar a rule that is not a tab position.
 SHA-256 `8c9a92f948c83e1c3e9ad4b717fb3a8d074ba61b78abf8dce8fffafbcd9a834a`.
+
+## docx/tracked-changes.docx
+
+`docx/tracked-changes.docx` is a repository-authored WordprocessingML package written for Swag Scope
+tests and covered by this repository's licence; its text is original. A deterministic Python 3
+`zipfile` script emitted it: members `[Content_Types].xml`, `_rels/.rels`, `word/document.xml`,
+`word/_rels/document.xml.rels` and `word/styles.xml` (Deflate), each with the fixed timestamp
+2020-01-01 00:00:00 and mode 0644, from hand-written XML. The page is Letter with 1 inch margins and the
+default font is Liberation Serif 12 pt. Three authors (Alice Author, Bob Reviewer, Carol Checker) record 16
+changes: an insertion and a deletion in one paragraph, a `w:rPrChange`, a `w:pPrChange`, a `w:moveFrom` and
+`w:moveTo` pair, an inserted and a deleted whole paragraph (mark and content), a deleted paragraph mark that
+joins two paragraphs, a `w:tblPrChange` and a table row inserted with its content. LibreOffice 24.2 exported
+the same input to PDF with the markup shown by default: insertions underlined and deletions struck out in
+the author's colour (Alice `#C69200`, Bob `#0646A2`, Carol `#579D1C`), moved text in `#008000`, attribute
+changes bold in the author's colour, the inserted row tinted `#E1F2FA` and a change bar in the margin. It draws
+no mark for the deleted paragraph mark and none for property changes of paragraphs and tables. Scope shows the
+markup by default as well and adds numbered markers for property changes, a pilcrow for paragraph marks and a
+change list.
+SHA-256 `bc7703b114547620f96fc5cc3172c030c17c8b4d335fa2ae95bcb6067c420f63`.

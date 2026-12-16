@@ -54,3 +54,15 @@ using Core
     host.keyPress(.Enter)
     Swag.require(view.scroll.scrollPosition().y > previous)
 }
+
+// A view shows new in-memory source in place of the old, with its own ids and text.
+#test
+{
+    var host: Testing.HeadlessHost
+    host.setup(600, 320)
+    let view = HtmlView.createText(ref host.root, "<p id=first>One</p>")
+    Swag.require(view.elementById("first") != HtmlNoNode)
+    view.setText("<p id=second>Two</p>")
+    Swag.require(view.elementById("first") == HtmlNoNode and view.elementById("second") != HtmlNoNode)
+    Swag.require(not view.isLoading())
+}

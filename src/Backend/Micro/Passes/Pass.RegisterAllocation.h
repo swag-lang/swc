@@ -373,6 +373,7 @@ private:
     void              queueErase(MicroInstrRef instRef);
     void              flushQueuedErasures();
     void              applyStackPointerDelta(int64_t& stackDepth, const MicroInstr& inst) const;
+    bool              computeStackDepthAt(std::vector<int64_t>& depthAt) const;
     static void       mergeLabelStackDepth(FlatKeyMap<int64_t>& labelStackDepth, MicroLabelRef labelRef, int64_t stackDepth);
     bool              isCandidateBetter(uint32_t candidateDense, uint32_t currentBestDense, uint32_t instructionIndex, uint32_t stamp) const;
     bool              selectEvictionCandidate(MicroReg requestVirtKey, uint32_t instructionIndex, bool isFloatReg, bool fromPersistentPool, MicroRegSpan protectedKeys, MicroRegSpan forbiddenPhysRegs, uint32_t stamp, bool allowConcreteLive, MicroReg& outVirtKey, MicroReg& outPhys) const;

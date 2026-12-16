@@ -249,30 +249,38 @@ lifetimes. `Video.IDecoder` and `Video.IEncoder` define the module's stream inte
   rare single level (30 samples of 280 million on the lighter MPEG-quantiser stream), which
   bounds how far the stream tolerances can tighten. `+bitexact` also makes FFmpeg repair the
   parity of intra blocks, which no default decode does, so that flag is not a reference for the
-  MPEG quantiser. The table predates the last pass, which the host was too unsteady to time: it
-  is measured by callgrind on a 13-picture extract of the dense H.263 stream, decoded twice.
-  Reading escapes inside the block loop, summing each line of a two-axis interpolation once,
-  and averaging a bidirectional prediction as it is written took Swag from 3052 to 2650 million
-  instructions, against 2272 million for the libavcodec loop (1.17 times), with fewer
-  mispredicted branches and as many cache misses as before. What remains over libavcodec, in
-  millions of instructions: coefficients 625 against 520, prediction samples 370 against 190,
-  where each line costs 20 instructions against 13, and the two decoders level on the transform
-  and on intra blocks. Swag also takes 22.7 million first-level data cache misses against 11.4
-  and 16.2 million mispredicted branches against 10.4; the benchmark's copy of every picture
-  into caller planes accounts for a part of the misses that is not yet separated. Against the
+  MPEG quantiser. The table predates the last two passes, which the host was too unsteady to
+  time on whole streams: they are measured by callgrind, with its cache and branch simulation,
+  on a 13-picture extract of the dense H.263 stream decoded twice.
+
+  | | Before | Now | libavcodec loop |
+  | --- | --- | --- | --- |
+  | Instructions, millions | 3052 | 2640 | 2272 |
+  | First-level data cache misses, millions | 22.7 | 15.1 | 11.4 |
+  | Mispredicted branches, millions | 17.3 | 13.6 | 10.4 |
+
+  Of Swag's misses 4.9 million belong to the benchmark's copy of every picture into caller
+  planes, which the libavcodec loop does not make. Motion compensation took two thirds of the
+  read misses while the chrominance stride of a 1920 wide picture was 1024 bytes: a stride of an
+  odd number of cache lines removed 7.6 million. The lowest of forty short runs puts the last
+  pass at 0.93 times the one before on the H.263 extract and 0.97 on the MPEG-quantiser one.
+  What remains over libavcodec, in millions of instructions: coefficients 610 against 520 and
+  prediction samples 370 against 190, where each line costs 20 instructions against 13; the two
+  decoders level on the transform and on intra blocks. Against the
   libavcodec loop the fixtures run at 0.71 (`ffmpeg-mpeg4-packed`), 0.73
   (`ffmpeg-mpeg4-simple`), 0.77 (`ffmpeg-mpeg4-b-packets`), 0.85 (`ffmpeg-libxvid-packed`), 0.88
   (`ffmpeg-mpeg4-motion-4k`), 0.91 (`ffmpeg-mpeg4-bvop`) and 1.07 (`ffmpeg-mpeg4-custom-matrix`)
   times its cost, measured before the MPEG quantiser moved to pairs, after which the last two
-  run at 0.75 and 0.97; the two 32 by 32 fixtures run at a quarter of it, where fixed cost per picture
-  dominates. On the first QPEL P picture, macroblock `(0,2)` matches motion vectors and
+  run at 0.75 and 0.97; the two 32 by 32 fixtures run at a quarter of it, where fixed cost per
+  picture dominates. On the first QPEL P picture, macroblock `(0,2)` matches motion vectors and
   pre-residual prediction within one sample, but inferred residuals differ by up to 32. Block 0
   dequantized coefficients match; an independent IDCT matches Swag. FFmpeg post-IDCT samples are
   still needed to locate the gap.
-- Next: time the last pass on a quiet host. Separate the cache misses of the benchmark's
-  picture copy from the decoder's, then look at the per-block neighbour state and at the
-  branches of the coefficient loop. Storing two reconstructed rows at a time needs
-  a store of the high half of a 128-bit vector and was estimated at one percent. Measure the
+- Next: time the last two passes on whole streams on a quiet host. The HEVC frame derives its
+  strides the same way and has not been checked for power-of-two strides, nor have the H.264 and
+  VP8 ones. A predicted block that codes nothing still pays a call that saves five registers.
+  Storing two reconstructed rows at a time needs a store of the high half of a 128-bit vector
+  and was estimated at one percent. Measure the
   fixtures' actual error against FFmpeg and tighten the stream test tolerances to it. Capture
   FFmpeg's actual post-IDCT QPEL samples before changing motion compensation, and add a
   B-picture QPEL fixture.

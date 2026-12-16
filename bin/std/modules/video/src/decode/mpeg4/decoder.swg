@@ -323,7 +323,9 @@ impl Decoder
             return ref OutsideBlock
         }
 
-        return ref .blocks[macroblock * 6 + block]
+        // A block that is not intra predicts as one outside the picture does, clause 7.4.3.
+        let state = ref .blocks[macroblock * 6 + block]
+        return state.intra ? state : ref OutsideBlock
     }
 
     // Decodes one video object plane into `current`.
@@ -920,10 +922,7 @@ impl Decoder
     {
         for block in 6_u64
         {
-            let state = ref .blocks[mbIndex * 6 + block]
-            deref state = {}
-            state.dc    = DefaultNeighbourDc
-            state.quant = cast(u8, .quant)
+            .blocks[mbIndex * 6 + block].intra = false
         }
     }
 
@@ -1321,7 +1320,7 @@ impl Decoder
     private mtd decodeInterBlock(reader: *BitReader, mbX, mbY: s32, block: u64, coded: bool) fail
     {
         let mbIndex = cast(u64, mbY) * cast(u64, .layer.mbWidth) + cast(u64, mbX)
-        .blocks[mbIndex * 6 + block] = BlockState{dc: DefaultNeighbourDc, quant: cast(u8, .quant)}
+        .blocks[mbIndex * 6 + block].intra = false
         if not coded
         {
             return

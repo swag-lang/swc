@@ -63,14 +63,17 @@ func runMax(inter: bool, last: u32, level: u32)->u32
     return inter ? InterLimits.runByLevel[last, level] : IntraLimits.runByLevel[last, level]
 }
 
-// A nine-bit prefix includes the sign of codes up through eight bits. Every longer
-// signed code falls below prefix 38, so those rare words only need a compact extension.
+// Every signed coefficient code fits thirteen bits, and only those whose first nine bits fall
+// below 38 need more than nine. One table therefore answers any window without a branch: its
+// first part is indexed by thirteen bits, for those low prefixes, and the rest by the nine-bit
+// prefix alone.
 private const LongCoefficientPrefixes = 38_u32
+private const LongCoefficientCodes    = LongCoefficientPrefixes * 16
+private const ShortCoefficientBase    = LongCoefficientCodes - LongCoefficientPrefixes
 
 struct CoefficientPrefixes
 {
-    short: [512] u32
-    long:  [LongCoefficientPrefixes * 16] u32
+    codes: [LongCoefficientCodes + 512 - LongCoefficientPrefixes] u32
 }
 
 private var IntraPrefixes = #run buildCoefficientPrefixes(TcoefIntraLen, TcoefIntraCod, TcoefIntraRun, TcoefIntraLevel, TcoefIntraLast)
@@ -82,8 +85,7 @@ private func buildCoefficientPrefixes(lengths: [..] const u8, codes: [..] const 
     for index in lengths.count
     {
         let length    = cast(u32, lengths[index]) + 1
-        let short     = length <= 9
-        let rest      = (short ? 9_u32 : 13_u32) - length
+        let rest      = 13_u32 - length
         let magnitude = cast(s32, levels[index])
         let fields    = length | (cast(u32, runs[index]) << 4) | (cast(u32, lasts[index]) << 10)
         for sign in 2_u32
@@ -93,20 +95,20 @@ private func buildCoefficientPrefixes(lengths: [..] const u8, codes: [..] const 
             let first = ((cast(u32, codes[index]) << 1) | sign) << rest
             for suffix in 1_u32 << rest
             {
-                if short
-                {
-                    result.short[first + suffix] = entry
-                }
-                else
-                {
-                    Swag.require(first + suffix < result.long.count)
-                    result.long[first + suffix] = entry
-                }
+                result.codes[coefficientCodeIndex(first + suffix)] = entry
             }
         }
     }
 
     return result
+}
+
+// Where the table keeps the code that begins the thirteen bits `window`.
+#[Swag.Inline, Swag.ConstExpr]
+func coefficientCodeIndex(window: u32)->u32
+{
+    let prefix = window >> 4
+    return prefix < LongCoefficientPrefixes ? window : prefix + ShortCoefficientBase
 }
 
 #[Swag.Inline]
@@ -126,11 +128,15 @@ func readCoefficientPrefix(reader: *BitReader, prefixes: *const CoefficientPrefi
     let word   = cast(u32, Swag.byteSwap(cast([*] const u16, data)[0]))
     let offset = cast(u32, at & 7)
     let bits   = (word >> (7 - offset)) & 511
-    var code   = prefixes.short[bits]
-    if not code and bits < LongCoefficientPrefixes and at + 24 <= reader.bitEnd
+    var code   = 0_u32
+    if bits >= LongCoefficientPrefixes
+    {
+        code = prefixes.codes[bits + ShortCoefficientBase]
+    }
+    else if at + 24 <= reader.bitEnd
     {
         let expanded = ((word << 8) | cast(u32, data[2])) >> (11 - offset)
-        code = prefixes.long[expanded & 8191]
+        code = prefixes.codes[expanded & 8191]
     }
 
     if not code
@@ -171,13 +177,7 @@ func readCoefficients!{Level}(reader: *BitReader, inter: bool, scan: [*] const u
         {
             let word   = cast([*] const u64, unwrap data + (bitPos >> 3))[0]
             let window = Swag.byteSwap(word) << (bitPos & 7)
-            let bits   = cast(u32, window >> 55)
-            var code   = prefixes.short[bits]
-            if not code and bits < LongCoefficientPrefixes
-            {
-                code = prefixes.long[window >> 51]
-            }
-
+            let code   = prefixes.codes[coefficientCodeIndex(cast(u32, window >> 51))]
             if code
             {
                 bitPos += code & 15
@@ -231,13 +231,7 @@ func readCoefficients!{Level}(reader: *BitReader, inter: bool, scan: [*] const u
                 let widensRun = (cast(u32, window >> 56) & 1) != 0
                 let skip      = widensRun ? 9_u64 : 8_u64
                 let inner     = window << skip
-                let innerBits = cast(u32, inner >> 55)
-                var event     = prefixes.short[innerBits]
-                if not event and innerBits < LongCoefficientPrefixes
-                {
-                    event = prefixes.long[inner >> 51]
-                }
-
+                let event     = prefixes.codes[coefficientCodeIndex(cast(u32, inner >> 51))]
                 if not event
                 {
                     break

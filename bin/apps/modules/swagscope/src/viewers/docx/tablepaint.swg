@@ -23,8 +23,14 @@ enum TableRowBand
 // Conditional table-style regions, from the highest precedence to the lowest.
 enum TableCondition
 {
+    NwCell
+    NeCell
+    SwCell
+    SeCell
     FirstRow
+    LastRow
     FirstColumn
+    LastColumn
     Band1Horz
     Band2Horz
     Band1Vert
@@ -35,7 +41,9 @@ enum TableCondition
 struct TableLook
 {
     firstRow:    bool
+    lastRow:     bool
     firstColumn: bool
+    lastColumn:  bool
     noHBand:     bool
     noVBand:     bool
 }
@@ -43,26 +51,15 @@ struct TableLook
 // Where one cell sits in its table, as the conditional regions of its style see it.
 struct TableCellPosition
 {
-    header:      bool
-    firstColumn: bool
-    rowBand:     TableRowBand
-    columnBand:  TableRowBand
+    active:     [TableCondition.count] bool
+    rowBand:    TableRowBand
+    columnBand: TableRowBand
 }
 
 impl TableCellPosition
 {
     mtd const isActive(condition: u64)->bool
     {
-        if condition == cast(u64, TableCondition.FirstRow)
-        {
-            return .header
-        }
-
-        if condition == cast(u64, TableCondition.FirstColumn)
-        {
-            return .firstColumn
-        }
-
         if condition == cast(u64, TableCondition.Band1Horz)
         {
             return .rowBand == .Odd
@@ -78,14 +75,190 @@ impl TableCellPosition
             return .columnBand == .Odd
         }
 
-        return .columnBand == .Even
+        if condition == cast(u64, TableCondition.Band2Vert)
+        {
+            return .columnBand == .Even
+        }
+
+        return .active[condition]
     }
+}
+
+// One cell as the pre-pass sees it: where it starts in the grid and what it shares with its neighbours.
+struct TableCellShape
+{
+    column:      u32
+    span:        u32
+    merge:       u8     // 0 plain, 1 vertical restart, 2 vertical continuation, 3 unsupported.
+    deferRight:  bool   // The next cell of the row paints the edge the two share.
+    deferBottom: bool   // The cell below paints the edge the two share.
+    lastRow:     bool   // The cell touches the table's bottom edge, through its vertical merge if it has one.
+    lastCell:    bool   // The cell ends its row, so it touches the table's right edge.
+    merged:      bool   // A vertical restart that a continuation follows.
+}
+
+struct TableRowShape
+{
+    cells: Array!{TableCellShape}
+}
+
+// How many rows a table holds and how its cells sit in them. The last row, the last column and the corners
+// of a style region, and the borders that two cells share, depend on this, so it is taken from a pass over
+// the document before any table is read.
+struct TableShape
+{
+    rows: Array!{TableRowShape}
+}
+
+impl TableShape
+{
+    // A shared edge is painted by the cell that follows it, which sees both candidates. The first
+    // cell hands its own edge over when that neighbour is an ordinary cell of the same columns.
+    mtd planSharedEdges()
+    {
+        for rowIndex in .rows.count
+        {
+            let row = ref .rows[rowIndex]
+            for index in row.cells.count
+            {
+                let cell = ref row.cells[index]
+                if cell.merge == 2 or cell.column + cell.span > 63
+                {
+                    continue
+                }
+
+                cell.deferRight = index + 1 < row.cells.count and row.cells[index + 1].merge != 2
+                cell.lastCell   = index + 1 == row.cells.count
+                cell.lastRow    = rowIndex + 1 == .rows.count
+                if cell.merge == 1 and not cell.lastRow
+                {
+                    var below = rowIndex + 1
+                    while below < .rows.count
+                    {
+                        var continued = false
+                        for other in .rows[below].cells where other.column == cell.column and other.merge == 2
+                        {
+                            continued = true
+                        }
+
+                        if not continued
+                        {
+                            break
+                        }
+
+                        cell.lastRow = below + 1 == .rows.count
+                        cell.merged  = true
+                        below += 1
+                    }
+                }
+
+                if cell.merge == 0 and rowIndex + 1 < .rows.count
+                {
+                    for below in .rows[rowIndex + 1].cells where below.merge == 0 and below.column == cell.column and below.span == cell.span
+                    {
+                        cell.deferBottom = true
+                    }
+                }
+            }
+        }
+    }
+}
+
+// The shapes of every table of a document body, in the order their `w:tbl` elements open.
+func scanTableShapes(source: string)->Array!{TableShape}
+{
+    var result: Array!{TableShape}
+    var open:   Array!{u64}
+    var scan  = Package.Scanner.create(source)
+    var token: Package.Token
+    while scan.next(ref token)
+    {
+        if token.kind == .Start and token.isElement("tbl")
+        {
+            if not token.empty
+            {
+                open.add(result.count)
+            }
+
+            var shape: TableShape
+            result.add(#move shape)
+        }
+        else if token.kind == .Start and open.count and token.isElement("tr")
+        {
+            var row: TableRowShape
+            result[open.back()].rows.add(#move row)
+        }
+        else if token.kind == .Start and open.count and token.isElement("tc")
+        {
+            let rows = ref result[open.back()].rows
+            if rows.count
+            {
+                let cells  = ref rows[rows.count - 1].cells
+                var column = 0_u32
+                for cell in cells
+                {
+                    column += cell.span
+                }
+
+                cells.add({column: column, span: 1})
+            }
+        }
+        else if token.kind == .Start and open.count and (token.isElement("gridSpan") or token.isElement("vMerge"))
+        {
+            let rows = ref result[open.back()].rows
+            if rows.count and rows[rows.count - 1].cells.count
+            {
+                let cells = ref rows[rows.count - 1].cells
+                let cell  = ref cells[cells.count - 1]
+                if token.isElement("gridSpan")
+                {
+                    let span = catch StrConv.toS32(token.attribute("val") orelse "") orelse 0
+                    if span > 1 and span <= 63
+                    {
+                        cell.span = cast(u32, span)
+                    }
+                }
+                else
+                {
+                    let value = token.attribute("val") orelse "continue"
+                    cell.merge = open.count != 1 ? 3 : (value == "restart" ? 1 : (value == "continue" ? 2 : 3))
+                }
+            }
+        }
+        else if token.kind == .End and open.count and token.isElement("tbl")
+        {
+            result[open.back()].planSharedEdges()
+            open.removeBack()
+        }
+    }
+
+    return #move result
+}
+
+// The edge a cell declares on one side, handed to the neighbour that shares it. An edge that the
+// cell does not declare is the table's inside edge, which the neighbour knows already.
+struct TableEdgeCarry
+{
+    edge:     String     // A visible edge, or `none` where the cell declares no border.
+    width:    f32
+    rank:     u8         // How the border style ranks in a conflict: double over single over dashed and dotted.
+    declared: bool
+}
+
+// What a cell hands on after painting: the explicit edges it left for the cells to its right and below.
+struct TableCellEdges
+{
+    right:   TableEdgeCarry
+    bottom:  TableEdgeCarry
+    borderX: f32            // The pixels that the painted left and right borders add to the cell's width.
 }
 
 struct TablePaint
 {
     fill:          String
     edges:         [TableEdge.count] String
+    edgeWidths:    [TableEdge.count] f32
+    edgeRanks:     [TableEdge.count] u8
     fills:         [TableCondition.count] String
     runs:          [TableCondition.count] RunFormat
     rowBandSize:   u32
@@ -106,7 +279,9 @@ impl TablePaint
 
         for edge, index in other.edges where edge.count
         {
-            .edges[index] = edge
+            .edges[index]      = edge
+            .edgeWidths[index] = other.edgeWidths[index]
+            .edgeRanks[index]  = other.edgeRanks[index]
         }
 
         for fill, index in other.fills where fill.count
@@ -132,17 +307,6 @@ impl TablePaint
         .limited = .limited or other.limited
     }
 
-    mtd const tableCss()->String
-    {
-        var css: String
-        for name, index in TableEdgeNames[until 4] where .edges[index].count and .edges[index] != "none"
-        {
-            css += Format.toString("border-%:%;", name, .edges[index])
-        }
-
-        return css
-    }
-
     // The band a row or column falls in once the header row and first column are set apart.
     // Word counts bands in groups of `size` rows or columns, starting with the first band.
     mtd const inferBand(index, size: u64)->TableRowBand
@@ -150,17 +314,30 @@ impl TablePaint
         return (index / Math.max(size, 1)) % 2 == 0 ? TableRowBand.Odd : TableRowBand.Even
     }
 
-    mtd const cellPosition(look: TableLook, row, column: u64, rowBand: TableRowBand, rowQualified: bool)->TableCellPosition
+    // `rows` and `cells` are the row count of the table and the cell count of the cell's row; `cell` is the
+    // cell's index in its row.
+    mtd const cellPosition(look: TableLook, row, rows, column, cell, cells: u64, rowBand: TableRowBand, rowQualified: bool)->TableCellPosition
     {
         var result: #returntype
-        result.header      = look.firstRow and row == 0
-        result.firstColumn = look.firstColumn and column == 0
-        if not result.header and not look.noHBand
+        let header      = look.firstRow and row == 0
+        let footer      = look.lastRow and row > 0 and row + 1 == rows
+        let firstColumn = look.firstColumn and column == 0
+        let lastColumn  = look.lastColumn and cell > 0 and cell + 1 == cells
+
+        result.active[cast(u64, TableCondition.FirstRow)]    = header
+        result.active[cast(u64, TableCondition.LastRow)]     = footer
+        result.active[cast(u64, TableCondition.FirstColumn)] = firstColumn
+        result.active[cast(u64, TableCondition.LastColumn)]  = lastColumn
+        result.active[cast(u64, TableCondition.NwCell)]      = header and firstColumn
+        result.active[cast(u64, TableCondition.NeCell)]      = header and lastColumn
+        result.active[cast(u64, TableCondition.SwCell)]      = footer and firstColumn
+        result.active[cast(u64, TableCondition.SeCell)]      = footer and lastColumn
+        if not header and not footer and not look.noHBand
         {
             result.rowBand = rowQualified ? rowBand : .inferBand(row - (look.firstRow ? 1_u64 : 0_u64), .rowBandSize)
         }
 
-        if not result.firstColumn and not look.noVBand
+        if not firstColumn and not lastColumn and not look.noVBand
         {
             result.columnBand = .inferBand(column - (look.firstColumn ? 1_u64 : 0_u64), .columnBandSize)
         }
@@ -185,8 +362,122 @@ impl TablePaint
         return result
     }
 
-    mtd const appendCellCss(css: *String, cell: *const TablePaint, innerRow, innerColumn: bool, position: TableCellPosition)
+    // The edge a cell declares on one side, if any.
+    mtd const declaredEdge(cell: *const TablePaint, side: u64)->TableEdgeCarry
     {
+        var result: #returntype
+        let edge = cell.edges[side]
+        if edge.count
+        {
+            result.edge     = edge
+            result.width    = cell.edgeWidths[side]
+            result.rank     = cell.edgeRanks[side]
+            result.declared = true
+        }
+
+        return result
+    }
+
+    // The pixels a Word border of `width` eighth-points covers on the reading canvas.
+    mtd const edgePixels(width: f32)->f32 => Math.max(width / 6, 1.0_f32)
+
+    // The edge the table gives a cell on one side: the inside edge, or on the outer side the table's outer edge.
+    mtd const tableEdge(side: u64)->TableEdgeCarry
+    {
+        var result: #returntype
+        if .edges[side].count
+        {
+            result.edge  = .edges[side]
+            result.width = .edgeWidths[side]
+            result.rank  = .edgeRanks[side]
+        }
+
+        return result
+    }
+
+    // The edge a cell paints where it meets the cell before it. Each cell takes the border it declares, or the
+    // table's inside border, on its side of the shared edge. Of two visible borders the better style wins (a double
+    // line over a single one over a dashed or dotted one), then the wider, and the cell that follows the edge wins
+    // a tie. A border that is declared absent gives way to a visible one, whether the cell before declares it or
+    // inherits it from the table, but it hides the table's border on its own side. On the table's outer edge the
+    // cell's own border replaces the table's, and a cell that declares none shows the table's. The left edge of a
+    // vertically merged cell shows no border that nothing declares.
+    mtd const sharedEdge(cell: *const TablePaint,
+                         side: u64,
+                         neighbour: TableEdgeCarry,
+                         inner: bool,
+                         insideSide, outerSide: u64,
+                         merged: bool)->TableEdgeCarry
+    {
+        var result: #returntype
+        let own = cell.edges[side]
+        if not inner
+        {
+            return own == "none" ? result : .outerEdge(cell, side, outerSide)
+        }
+
+        if merged and not neighbour.declared and (not own.count or own == "none")
+        {
+            return result
+        }
+
+        let before = neighbour.declared ? neighbour : .tableEdge(insideSide)
+        if own == "none"
+        {
+            if before.edge.count and before.edge != "none"
+            {
+                return before
+            }
+
+            result.edge = own
+            return result
+        }
+
+        var ownEdge = cell.declaredEdge(cell, side)
+        if not own.count
+        {
+            ownEdge = .tableEdge(insideSide)
+        }
+
+        if before.edge == "none" or not before.edge.count
+        {
+            return ownEdge
+        }
+
+        if not ownEdge.edge.count
+        {
+            return before
+        }
+
+        if ownEdge.rank != before.rank
+        {
+            return ownEdge.rank > before.rank ? ownEdge : before
+        }
+
+        return ownEdge.width >= before.width ? ownEdge : before
+    }
+
+    // The border of a cell on the table's outer edge: its own, else the table's.
+    mtd const outerEdge(cell: *const TablePaint, side, outerSide: u64)->TableEdgeCarry
+    {
+        if cell.edges[side].count
+        {
+            return .declaredEdge(cell, side)
+        }
+
+        return .tableEdge(outerSide)
+    }
+
+    // `left` and `above` are the edges the cells before and above handed over, and `deferRight` and
+    // `deferBottom` tell that the cells after and below paint the edges shared with this one instead.
+    mtd const appendCellCss(css: *String,
+                            cell: *const TablePaint,
+                            innerRow, innerColumn: bool,
+                            position: TableCellPosition,
+                            left, above: TableEdgeCarry,
+                            deferRight, deferBottom, lastRow, lastCell, merged: bool)->TableCellEdges
+    {
+        var result: #returntype
         var fill = cell.fill
         if not fill.count
         {
@@ -214,25 +505,54 @@ impl TablePaint
 
         for name, index in TableEdgeNames[until 4]
         {
-            var edge = cell.edges[index]
-            if not edge.count
+            var edge = TableEdgeCarry{edge: cell.edges[index], width: cell.edgeWidths[index], rank: cell.edgeRanks[index]}
+            if index == cast(u64, TableEdge.Top)
             {
-                // Paint one side of each shared default edge. The table owns its outer edges.
-                if innerRow and index == cast(u64, TableEdge.Top)
+                // Paint one side of each shared edge: the cell after it, which sees both candidates.
+                edge = .sharedEdge(cell, index, above, innerRow, cast(u64, TableEdge.InsideHorizontal), cast(u64, TableEdge.Top), false)
+            }
+            else if index == cast(u64, TableEdge.Left)
+            {
+                edge = .sharedEdge(cell, index, left, innerColumn, cast(u64, TableEdge.InsideVertical), cast(u64, TableEdge.Left), merged)
+            }
+            else if index == cast(u64, TableEdge.Bottom)
+            {
+                if deferBottom
                 {
-                    edge = .edges[cast(u64, TableEdge.InsideHorizontal)]
+                    result.bottom = .declaredEdge(cell, index)
+                    continue
                 }
-                else if innerColumn and index == cast(u64, TableEdge.Left)
+
+                if lastRow and cell.edges[index] != "none"
                 {
-                    edge = .edges[cast(u64, TableEdge.InsideVertical)]
+                    edge = .outerEdge(cell, index, index)
+                }
+            }
+            else if index == cast(u64, TableEdge.Right)
+            {
+                if deferRight
+                {
+                    result.right = .declaredEdge(cell, index)
+                    continue
+                }
+
+                if lastCell and cell.edges[index] != "none"
+                {
+                    edge = .outerEdge(cell, index, index)
                 }
             }
 
-            if edge.count and edge != "none"
+            if edge.edge.count and edge.edge != "none"
             {
-                deref css += Format.toString("border-%:%;", name, edge)
+                deref css += Format.toString("border-%:%;", name, edge.edge)
+                if index == cast(u64, TableEdge.Left) or index == cast(u64, TableEdge.Right)
+                {
+                    result.borderX += .edgePixels(edge.width)
+                }
             }
         }
+
+        return result
     }
 }
 
@@ -322,7 +642,9 @@ func readTableLook(token: *const Package.Token)->TableLook
 
     let bits = catch StrConv.toU32(Format.toString("0x%", token.attribute("val") orelse "0")) orelse 0
     return {flag(token, bits, "firstRow", 0x0020),
+            flag(token, bits, "lastRow", 0x0040),
             flag(token, bits, "firstColumn", 0x0080),
+            flag(token, bits, "lastColumn", 0x0100),
             flag(token, bits, "noHBand", 0x0200),
             flag(token, bits, "noVBand", 0x0400)}
 }
@@ -388,7 +710,8 @@ impl TablePaintReader
 
             let width = catch StrConv.toU32(token.attribute("sz") orelse "4") orelse 0
             let color = token.attribute("color") orelse "auto"
-            if kind != "single" or
+            let line  = kind == "double" ? "double" : (kind == "dashed" ? "dashed" : (kind == "dotted" ? "dotted" : "solid"))
+            if (kind != "single" and kind != "double" and kind != "dashed" and kind != "dotted") or
                width < 2 or
                width > 96 or
                (color != "auto" and not Package.isRgbHex(color)) or
@@ -398,9 +721,22 @@ impl TablePaintReader
                 return true
             }
 
-            // Word stores widths in eighth-points. The reading canvas snaps solid edges to pixels.
-            let unit = Math.max(cast(f32, width) / 6, 1.0_f32)
-            .paint.edges[index] = color == "auto" ? Format.toString("%{f4}px solid", unit) : Format.toString("%{f4}px solid #%", unit, color)
+            // Word stores widths in eighth-points and draws each line of a double border that wide, with a gap of
+            // the same width between them; the reading canvas needs three pixels to show the two lines.
+            var unit = Math.max(cast(f32, width) / 6, 1.0_f32)
+            var span = cast(f32, width)
+            if kind == "double"
+            {
+                unit = Math.max(cast(f32, width) / 2, 3.0_f32)
+                span = unit * 6
+            }
+
+            // The reading canvas draws a double border as one solid line, and a dashed or dotted one as a solid line
+            // where a side of the cell is missing, so these styles keep their precedence and are disclosed.
+            .paint.limited = .paint.limited or kind != "single"
+            .paint.edges[index]      = color == "auto" ? Format.toString("%{f4}px %", unit, line) : Format.toString("%{f4}px % #%", unit, line, color)
+            .paint.edgeWidths[index] = span
+            .paint.edgeRanks[index]  = kind == "double" ? 2 : (kind == "single" ? 1 : 0)
         }
         else if token.isElement("shd")
         {

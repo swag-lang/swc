@@ -545,6 +545,7 @@ impl Document
                                  endnotesLimited: endnotesReadError.value() != null or endnotesParseError.value() != null,
                                  commentsLimited: commentsReadError.value() != null or commentsParseError.value() != null}
         reader.sectionLayout = firstLayout
+        reader.tableShapes   = scanTableShapes(source)
         while scan.next(ref token)
         {
             reader.readBodyToken(ref token)

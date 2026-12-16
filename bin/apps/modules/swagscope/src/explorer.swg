@@ -770,12 +770,8 @@ impl Explorer
         .createViewOptionsSheet().doModal(.modeMenu, autoDestroy: true)
     }
 
-    mtd createViewOptionsSheet()->*OptionSheet.View
-    {
-        let sheet = OptionSheet.View.create(.modeMenu, func|view = me|(page) { view.describeViewOptions(page) }, owner: me)
-        sheet.afterChoice = .Stay
-        return sheet
-    }
+    mtd createViewOptionsSheet()->*OptionSheet.View =>
+        OptionSheet.View.create(.modeMenu, func|view = me|(page) { view.describeViewOptions(page) }, owner: me)
 
     // Chooses the entry at `row` alone and brings it into view, whatever the listing shows.
     mtd revealRow(row: u64)

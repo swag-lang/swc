@@ -32,7 +32,7 @@ impl Plane
     {
         .width  = width
         .height = height
-        .stride = ((width + 15) & ~15) + 64
+        .stride = cast(s32, spreadStride(cast(u64, (((width + 15) & ~15) + 64))))
         .pixels.resize(cast(u64, .stride) * cast(u64, (((height + 15) & ~15) + 64)))
         Memory.set(.pixels.storage(), 128, .pixels.count)
     }

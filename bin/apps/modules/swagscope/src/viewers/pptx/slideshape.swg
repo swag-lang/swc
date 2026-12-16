@@ -52,7 +52,7 @@ func drawingParagraphAlignment(value: string)->string
     }
 }
 
-private func drawingParagraphLevel(token: *const Package.Token)->u32
+func drawingParagraphLevel(token: *const Package.Token)->u32
 {
     for levelName, level in ["lvl1pPr", "lvl2pPr", "lvl3pPr", "lvl4pPr", "lvl5pPr", "lvl6pPr", "lvl7pPr", "lvl8pPr", "lvl9pPr"]
         where token.isElement(levelName)
@@ -151,10 +151,16 @@ struct SlideShape
     listTextStyles:          Array!{SlideParagraphTextStyle}
     fontSize:                u32
     textColor:               String
+    textBold:                bool
+    textBoldSet:             bool
+    textItalic:              bool
+    textItalicSet:           bool
     fill:                    String
+    fillGradient:            String // A CSS background gradient that replaces the solid `fill`.
     hasFill:                 bool
     line:                    String
     lineWidth:               f32
+    lineStyle:               string = "solid" // A CSS border style; dashes and dots need a rectangular box or straight stroke.
     round:                   bool
     roundFull:               bool
     ellipse:                 bool
@@ -191,6 +197,9 @@ struct SlideShape
     connector:               bool
     connectorLine:           bool
     connectorReverse:        bool
+    pathStroke:              bool // The connector is drawn from its polyline, which carries any rotation.
+    bentConnector:           u32 // The elbow preset's number (2 to 5), or 0 for a straight or non-connector shape.
+    connectorAdjust:         Math.Vector3 = {50_000, 50_000, 50_000}
     unsupported:             bool
     omissionOnly:            bool
     hidden:                  bool
@@ -232,6 +241,7 @@ impl SlideShape
         var inBulletColor         = false
         var paragraphStyleLevel   = Swag.U32.Max
         var customGeometry        = false
+        var gradientStart         = Swag.U64.Max
         while scan.next(ref token)
         {
             if token.kind == .Start and token.isElement("extLst")
@@ -485,6 +495,20 @@ impl SlideShape
                         result.fontSize = size
                     }
 
+                    if inListStyle and paragraphStyleLevel == 0 and token.attribute("b") != null
+                    {
+                        let bold = token.attribute("b") orelse ""
+                        result.textBold    = bold == "1" or bold == "true" or bold == "on"
+                        result.textBoldSet = true
+                    }
+
+                    if inListStyle and paragraphStyleLevel == 0 and token.attribute("i") != null
+                    {
+                        let italic = token.attribute("i") orelse ""
+                        result.textItalic    = italic == "1" or italic == "true" or italic == "on"
+                        result.textItalicSet = true
+                    }
+
                     inTextDefaults = not token.empty
                 }
                 else if inTextDefaults and token.isElement("solidFill")
@@ -506,12 +530,13 @@ impl SlideShape
                 }
                 else if inTextDefaultColor and (token.isElement("tint") or token.isElement("shade") or token.isElement("alpha"))
                 {
-                    let amount = catch StrConv.toU32(token.attribute("val") orelse "") orelse Swag.U32.Max
-                    if amount <= 100_000
-                    {
-                        let color = result.textColorSlot(paragraphStyleLevel, inParagraph)
-                        deref color = theme.transformColor(deref color, amount, token.isElement("tint") or token.isElement("alpha"))
-                    }
+                    let color = result.textColorSlot(paragraphStyleLevel, inParagraph)
+                    deref color = theme.transformColorElement(deref color, ref token)
+                }
+                else if inTextDefaultColor and (token.isElement("lumMod") or token.isElement("lumOff"))
+                {
+                    let color = result.textColorSlot(paragraphStyleLevel, inParagraph)
+                    deref color = theme.transformLuminance(deref color, ref token)
                 }
                 else if inProperties and token.isElement("prstGeom")
                 {
@@ -528,7 +553,13 @@ impl SlideShape
                     result.star5            = kind == "star5"
                     result.star4            = kind == "star4"
                     result.flowChartExtract = kind == "flowChartExtract"
-                    result.connectorLine    = result.connector and kind == "line"
+                    result.connectorLine    = result.connector and (kind == "line" or kind == "straightConnector1")
+                    if result.connector and Utf8.startsWith(kind, "bentConnector") and kind.count == 14
+                    {
+                        let number = catch StrConv.toU32(kind[13 to]) orelse 0
+                        result.bentConnector = number >= 2 and number <= 5 ? number : 0
+                    }
+
                     if result.wedgeRectCallout
                     {
                         // The negative horizontal adjustment places this deck's second pointer to the left.
@@ -548,7 +579,8 @@ impl SlideShape
                        kind != "star5" and
                        kind != "star4" and
                        kind != "flowChartExtract" and
-                       not result.connectorLine
+                       not result.connectorLine and
+                       not result.bentConnector
                     {
                         result.unsupported = true
                     }
@@ -560,6 +592,25 @@ impl SlideShape
                 {
                     let formula = token.attribute("fmla") orelse ""
                     result.calloutTailLeft = Utf8.startsWith(formula, "val -")
+                }
+                else if inProperties and result.bentConnector and token.isElement("gd")
+                {
+                    // Elbow connectors place their bends by `adj1` to `adj3`, in 1/100000 of the extent.
+                    let formula = token.attribute("fmla") orelse ""
+                    let value   = Utf8.startsWith(formula, "val ") ? catch StrConv.toS64(formula[4 to]) orelse 50_000 : 50_000
+                    let name    = token.attribute("name") orelse ""
+                    if name == "adj1"
+                    {
+                        result.connectorAdjust.x = cast(f32, value)
+                    }
+                    else if name == "adj2"
+                    {
+                        result.connectorAdjust.y = cast(f32, value)
+                    }
+                    else if name == "adj3"
+                    {
+                        result.connectorAdjust.z = cast(f32, value)
+                    }
                 }
                 else if inProperties and token.isElement("custGeom")
                 {
@@ -593,11 +644,7 @@ impl SlideShape
                 }
                 else if inStyleLine and (token.isElement("tint") or token.isElement("shade"))
                 {
-                    let amount = catch StrConv.toU32(token.attribute("val") orelse "") orelse Swag.U32.Max
-                    if amount <= 100_000
-                    {
-                        result.line = theme.transformColor(result.line, amount, token.isElement("tint"))
-                    }
+                    result.line = theme.transformColorElement(result.line, ref token)
                 }
                 else if inStyleFill and (token.isElement("schemeClr") or token.isElement("srgbClr"))
                 {
@@ -610,7 +657,7 @@ impl SlideShape
                         token.attribute("type") != null and
                         token.attribute("type") != "none"
                 {
-                    if result.lineShape or result.connectorLine
+                    if result.lineShape or result.connectorLine or result.bentConnector
                     {
                         if token.isElement("headEnd")
                         {
@@ -628,7 +675,8 @@ impl SlideShape
                 }
                 else if inLine and token.isElement("prstDash") and token.attribute("val") != "solid"
                 {
-                    result.unsupported = true
+                    let dash = token.attribute("val") orelse ""
+                    result.lineStyle = dash == "dot" or dash == "sysDot" ? "dotted" : "dashed"
                 }
                 else if inProperties and token.isElement("noFill")
                 {
@@ -640,6 +688,18 @@ impl SlideShape
                     {
                         result.fill.clear()
                         result.hasFill = true
+                    }
+                }
+                else if inProperties and not inLine and token.isElement("gradFill")
+                {
+                    result.hasFill = true
+                    if token.empty
+                    {
+                        result.unsupported = true
+                    }
+                    else
+                    {
+                        gradientStart = scan.offset
                     }
                 }
                 else if inProperties and token.isElement("solidFill")
@@ -670,25 +730,19 @@ impl SlideShape
                 }
                 else if inFillColor and (token.isElement("tint") or token.isElement("shade") or token.isElement("alpha"))
                 {
-                    let amount = catch StrConv.toU32(token.attribute("val") orelse "") orelse Swag.U32.Max
-                    if amount <= 100_000 and inLine
+                    if inLine
                     {
-                        result.line = theme.transformColor(result.line, amount, token.isElement("tint") or token.isElement("alpha"))
+                        result.line = theme.transformColorElement(result.line, ref token)
                     }
-                    else if amount <= 100_000
+                    else
                     {
-                        result.fill = theme.transformColor(result.fill, amount, token.isElement("tint") or token.isElement("alpha"))
+                        result.fill = theme.transformColorElement(result.fill, ref token)
                     }
                 }
                 else if inFillColor and (token.isElement("lumMod") or token.isElement("lumOff"))
                 {
-                    let additive = token.isElement("lumOff")
-                    let amount   = catch StrConv.toS32(token.attribute("val") orelse "") orelse Swag.S32.Max
-                    if amount >= (additive ? -100_000 : 0) and amount <= (additive ? 100_000 : 1_000_000)
-                    {
-                        let color = inLine ? ref result.line : ref result.fill
-                        deref color = theme.transformLightness(deref color, cast(f32, amount) / 100_000, additive)
-                    }
+                    let color = inLine ? ref result.line : ref result.fill
+                    deref color = theme.transformLuminance(deref color, ref token)
                 }
             }
             else if token.kind == .End
@@ -712,6 +766,12 @@ impl SlideShape
                 else if token.isElement("defRPr")
                 {
                     inTextDefaults = false
+                }
+                else if token.isElement("gradFill") and gradientStart != Swag.U64.Max
+                {
+                    result.fillGradient = drawingGradientCss(source[gradientStart until scan.offset], theme)
+                    result.unsupported  = result.unsupported or result.fillGradient.isEmpty()
+                    gradientStart       = Swag.U64.Max
                 }
                 else if token.isElement("solidFill")
                 {
@@ -782,6 +842,22 @@ impl SlideShape
             fail Errors.InvalidFormatError{texts().err_Invalid}
         }
 
+        if result.lineStyle != "solid" and
+           not result.connectorLine and
+           (result.diamond or
+            result.triangle or
+            result.rightArrow or
+            result.octagon or
+            result.rightBrace or
+            result.wedgeRectCallout or
+            result.lineShape or
+            result.star5 or
+            result.star4 or
+            result.flowChartExtract)
+        {
+            result.unsupported = true
+        }
+
         if result.connector
         {
             let horizontal      = result.bounds.width > 0 and result.bounds.height == 0
@@ -789,11 +865,23 @@ impl SlideShape
             let diagonal        = result.bounds.width > 0 and result.bounds.height > 0
             let simpleTransform = not result.rotation
             result.connectorReverse = result.flipHorizontal != result.flipVertical
-            result.positioned       = result.hasOffset and simpleTransform and (horizontal or vertical or diagonal)
+            // The clipped polygon of a diagonal would cut off its arrowheads, so those use the polyline too.
+            result.pathStroke       = result.bentConnector != 0 or
+                                      (result.connectorLine and
+                                       (not simpleTransform or (diagonal and (result.lineHead or result.lineTail))))
+            result.positioned       = result.hasOffset and
+                                      (result.pathStroke ?
+                                       result.hasExtent :
+                                       (horizontal or vertical or diagonal))
             result.unsupported      = result.unsupported or
-                                      not result.connectorLine or
+                                      not (result.connectorLine or result.bentConnector) or
                                       not result.positioned or
                                       result.line.isEmpty()
+            if (diagonal or result.pathStroke) and result.lineStyle != "solid"
+            {
+                // The diagonal stroke is a clipped polygon, which cannot carry a dash pattern.
+                result.unsupported = true
+            }
         }
         else
         {
@@ -826,6 +914,209 @@ impl SlideShape
             result.unsupported = result.unsupported or result.clipPolygon.isEmpty()
         }
 
+        return result
+    }
+
+    // Lists the corners of an elbow connector in slide space: the preset's polyline, mirrored by
+    // the flips and then turned about the bounds' center, as DrawingML applies its transform.
+    mtd const connectorPath()->Array!{Math.Vector2}
+    {
+        var result: #returntype
+        let width  = .bounds.width
+        let height = .bounds.height
+        let first  = width * .connectorAdjust.x / 100_000
+        let second = height * .connectorAdjust.y / 100_000
+        let third  = width * .connectorAdjust.z / 100_000
+        var local: Array!{Math.Vector2}
+        local.add(Math.Vector2{0, 0})
+        if .bentConnector == 0
+        {
+            // A straight connector is the diagonal of its bounds.
+        }
+        else if .bentConnector == 2
+        {
+            local.add(Math.Vector2{width, 0})
+        }
+        else if .bentConnector == 3
+        {
+            local.add(Math.Vector2{first, 0})
+            local.add(Math.Vector2{first, height})
+        }
+        else if .bentConnector == 4
+        {
+            local.add(Math.Vector2{first, 0})
+            local.add(Math.Vector2{first, second})
+            local.add(Math.Vector2{width, second})
+        }
+        else
+        {
+            local.add(Math.Vector2{first, 0})
+            local.add(Math.Vector2{first, second})
+            local.add(Math.Vector2{third, second})
+            local.add(Math.Vector2{third, height})
+        }
+
+        local.add(Math.Vector2{width, height})
+
+        let radians = cast(f32, .rotation * Math.ConstF32.Pi / 180)
+        let sine    = Math.sin(radians)
+        let cosine  = Math.cos(radians)
+        for point in local
+        {
+            let x = (.flipHorizontal ? width - point.x : point.x) - width / 2
+            let y = (.flipVertical ? height - point.y : point.y) - height / 2
+            result.add(Math.Vector2{.bounds.x + width / 2 + x * cosine - y * sine,
+                                    .bounds.y + height / 2 + x * sine + y * cosine})
+        }
+
+        return result
+    }
+
+    // Draws an elbow connector as one polygon around its polyline plus arrowheads at its ends.
+    // The element covers the stroke's extent, so no half of the line is cut off at the bounds.
+    mtd const connectorHtml(width, height: f32)->String
+    {
+        var result: #returntype
+        var points: Array!{Math.Vector2}
+        for point in .connectorPath()
+        {
+            if points.isEmpty() or Math.abs(point.x - points[points.count - 1].x) > 0.01 or Math.abs(point.y - points[points.count - 1].y) > 0.01
+            {
+                points.add(point)
+            }
+        }
+
+        if points.count < 2
+        {
+            return result
+        }
+
+        // Left and right offsets of the stroke, joined with a miter at each corner.
+        let half = .lineWidth / 2
+        var normals: Array!{Math.Vector2}
+        for index in points.count - 1
+        {
+            let deltaX = points[index + 1].x - points[index].x
+            let deltaY = points[index + 1].y - points[index].y
+            let length = Math.sqrt(deltaX * deltaX + deltaY * deltaY)
+            normals.add(Math.Vector2{-deltaY / length, deltaX / length})
+        }
+
+        var outline: Array!{Math.Vector2}
+        var back:    Array!{Math.Vector2}
+        for index in points.count
+        {
+            var offset = normals[index == points.count - 1 ? index - 1 : index]
+            if index and index < points.count - 1
+            {
+                let before = normals[index - 1]
+                let scale  = half / Math.max(1 + before.x * offset.x + before.y * offset.y, 0.2)
+                offset = Math.Vector2{(before.x + offset.x) * scale, (before.y + offset.y) * scale}
+            }
+            else
+            {
+                offset = Math.Vector2{offset.x * half, offset.y * half}
+            }
+
+            outline.add(Math.Vector2{points[index].x + offset.x, points[index].y + offset.y})
+            back.add(Math.Vector2{points[index].x - offset.x, points[index].y - offset.y})
+        }
+
+        // Arrowheads are triangles: the head sits on the path's first point and the tail on its last,
+        // both pointing outward. HtmlView paints polygons but has no CSS transform to turn a glyph.
+        let arrowLength = Math.max(.lineWidth * 3, 6)
+        var heads: [2] [3] Math.Vector2
+        var drawn: [2] bool
+        for end in 2
+        {
+            drawn[end] = end == 0 ? .lineHead : .lineTail
+            if not drawn[end]
+            {
+                continue
+            }
+
+            let at       = end == 0 ? 0 : points.count - 1
+            let previous = end == 0 ? 1 : points.count - 2
+            let deltaX   = points[at].x - points[previous].x
+            let deltaY   = points[at].y - points[previous].y
+            let length   = Math.sqrt(deltaX * deltaX + deltaY * deltaY)
+            let unitX    = deltaX / length
+            let unitY    = deltaY / length
+            heads[end][0] = points[at]
+            heads[end][1] = Math.Vector2{points[at].x - unitX * arrowLength - unitY * arrowLength / 2,
+                                         points[at].y - unitY * arrowLength + unitX * arrowLength / 2}
+            heads[end][2] = Math.Vector2{points[at].x - unitX * arrowLength + unitY * arrowLength / 2,
+                                         points[at].y - unitY * arrowLength - unitX * arrowLength / 2}
+        }
+
+        var low  = Math.Vector2{Swag.F32.Max, Swag.F32.Max}
+        var high = Math.Vector2{-Swag.F32.Max, -Swag.F32.Max}
+        func include(point: Math.Vector2, low, high: *Math.Vector2)
+        {
+            low.x  = Math.min(low.x, point.x)
+            low.y  = Math.min(low.y, point.y)
+            high.x = Math.max(high.x, point.x)
+            high.y = Math.max(high.y, point.y)
+        }
+
+        for point in outline
+        {
+            include(point, ref low, ref high)
+        }
+
+        for point in back
+        {
+            include(point, ref low, ref high)
+        }
+
+        for end in 2 where drawn[end]
+        {
+            for corner in 3
+            {
+                include(heads[end][corner], ref low, ref high)
+            }
+        }
+
+        let boxWidth  = Math.max(high.x - low.x, 0.01)
+        let boxHeight = Math.max(high.y - low.y, 0.01)
+        result += Format.toString("<div style=\"position:absolute;box-sizing:border-box;left:%{f4}%%;top:%{f4}%%;width:%{f4}%%;height:%{f4}%%\">",
+                                  low.x / width * 100,
+                                  low.y / height * 100,
+                                  boxWidth / width * 100,
+                                  boxHeight / height * 100)
+        result += Format.toString("<div style=\"position:absolute;left:0;top:0;width:100%%;height:100%%;background-color:#%;clip-path:polygon(", .line)
+        var comma = false
+        for index in outline.count
+        {
+            if comma
+            {
+                result += ","
+            }
+
+            result += Format.toString("%{f2}%% %{f2}%%", (outline[index].x - low.x) / boxWidth * 100, (outline[index].y - low.y) / boxHeight * 100)
+            comma = true
+        }
+
+        for index in back.count
+        {
+            let at = back.count - 1 - index
+            result += Format.toString(",%{f2}%% %{f2}%%", (back[at].x - low.x) / boxWidth * 100, (back[at].y - low.y) / boxHeight * 100)
+        }
+
+        result += ");\"></div>"
+        for end in 2 where drawn[end]
+        {
+            result += Format.toString("<div style=\"position:absolute;left:0;top:0;width:100%%;height:100%%;background-color:#%;clip-path:polygon(%{f2}%% %{f2}%%,%{f2}%% %{f2}%%,%{f2}%% %{f2}%%);\"></div>",
+                                      .line,
+                                      (heads[end][0].x - low.x) / boxWidth * 100,
+                                      (heads[end][0].y - low.y) / boxHeight * 100,
+                                      (heads[end][1].x - low.x) / boxWidth * 100,
+                                      (heads[end][1].y - low.y) / boxHeight * 100,
+                                      (heads[end][2].x - low.x) / boxWidth * 100,
+                                      (heads[end][2].y - low.y) / boxHeight * 100)
+        }
+
+        result += "</div>"
         return result
     }
 
@@ -912,6 +1203,18 @@ impl SlideShape
             .textColor = parent.textColor
         }
 
+        if not .textBoldSet and parent.textBoldSet
+        {
+            .textBold    = parent.textBold
+            .textBoldSet = true
+        }
+
+        if not .textItalicSet and parent.textItalicSet
+        {
+            .textItalic    = parent.textItalic
+            .textItalicSet = true
+        }
+
         .listTextStyles.growResize(parent.listTextStyles.count)
         for ref style, level in parent.listTextStyles
         {
@@ -929,8 +1232,9 @@ impl SlideShape
 
         if not .hasFill
         {
-            .fill    = parent.fill
-            .hasFill = parent.hasFill
+            .fill         = parent.fill
+            .fillGradient = parent.fillGradient
+            .hasFill      = parent.hasFill
         }
     }
 
@@ -1058,6 +1362,57 @@ impl SlideShape
 
         html  += source[at to]
         .html = html
+    }
+
+    // Supplies the text defaults a placeholder takes from the master's text styles when neither its own
+    // list style nor its layout and master placeholders set them.
+    mtd applyMasterTextStyle(theme: *const SlideTheme)
+    {
+        if not .placeholder
+        {
+            return
+        }
+
+        let style = theme.placeholderStyle(.placeholderKind.toString())
+        for level in 9 where not style.colors[level].isEmpty()
+        {
+            let color = theme.styleColor(style, cast(u32, level))
+            if color.isEmpty()
+            {
+                continue
+            }
+
+            .listTextStyles.growResize(cast(u64, level) + 1)
+            if .listTextStyles[level].color.isEmpty()
+            {
+                .listTextStyles[level].color = color
+            }
+        }
+
+        // Left is the default direction of a paragraph, so only other alignments need stating.
+        if style.align.count and style.align != "left"
+        {
+            .listTextStyles.growResize(1)
+            if not .listTextStyles[0].alignment.count
+            {
+                .listTextStyles[0].alignment = style.align
+            }
+        }
+
+        if not .textBoldSet and style.bold
+        {
+            .textBold = true
+        }
+
+        if not .textItalicSet and style.italic
+        {
+            .textItalic = true
+        }
+
+        if .textColor.isEmpty() and not .listTextStyles.isEmpty()
+        {
+            .textColor = .listTextStyles[0].color
+        }
     }
 
     mtd const isTitle()->bool => .placeholderKind == "title" or .placeholderKind == "ctrTitle"

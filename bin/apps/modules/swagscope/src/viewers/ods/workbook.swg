@@ -47,6 +47,7 @@ private struct Reader
     value:            String
     kind:             String
     paragraphs:       u32
+    paragraphStart:   u64
     inParagraph:      bool
     covered:          bool
     inheritColumns:   bool
@@ -111,6 +112,7 @@ private impl Reader
             item.hidden = token.attribute("visibility") == "collapse" or
                           token.attribute("visibility") == "filter" or
                           item.width == 0
+            item.style  = cellStyle == Swag.U32.Max ? 0 : cellStyle
             .columnDefaults[.columnDefinition] = cellStyle
             .columnDefinition += 1
         }
@@ -142,6 +144,8 @@ private impl Reader
         {
             .rowDefault = Swag.U32.Max
         }
+
+        .row.defaultStyle = .rowDefault
 
         .columnIndex = 0
         .sheet.simplifiedStyles = .sheet.simplifiedStyles or geometry.look.limited
@@ -261,8 +265,32 @@ private impl Reader
 
                 let itemLook = .styles.cells.look(item.style)
                 .sheet.simplifiedStyles = .sheet.simplifiedStyles or itemLook.limited
-                if content or itemLook.fill != 0 or itemLook.hasBorder()
+
+                // A blank cell that only repeats its row or column default is painted from that default.
+                // An explicit blank cell is kept when it paints or hides the painted default behind it.
+                let fallback  = .rowDefault != Swag.U32.Max ? .rowDefault : .columnDefaults[item.column]
+                let inherited = item.style == fallback
+                let behind    = .styles.cells.look(fallback)
+                if content or
+                   (not inherited and (itemLook.fill != 0 or itemLook.hasBorder() or behind.fill != 0 or behind.hasBorder()))
                 {
+                    var formatted = false
+                    if not .paragraphs and .cell.numeric and not .value.isEmpty()
+                    {
+                        // Calc recomputes the display text from the number style when no saved text exists.
+                        let code   = item.style < .styles.formats.count ? .styles.formats[item.style] : String{}
+                        let serial = spreadsheetSerial(.kind, .value)
+                        if not code.isEmpty() and not serial.isEmpty()
+                        {
+                            let shown = Xlsx.NumberFormat{code}.format(serial)
+                            if not shown.omitted
+                            {
+                                item.text = .sheet.storeCellString(shown.text)
+                                formatted = true
+                            }
+                        }
+                    }
+
                     let cost = item.text.count * 6 + item.formula.count + 80
                     if cost > 32 * 1024 * 1024 - .readingBytes - .sheet.readingBytes - .rowBytes
                     {
@@ -271,7 +299,7 @@ private impl Reader
 
                     .rowBytes += cost
                     .row.cells.add(item)
-                    if not .paragraphs and .cell.numeric and not .value.isEmpty()
+                    if not .paragraphs and .cell.numeric and not .value.isEmpty() and not formatted
                     {
                         .rowOmitted += 1
                     }
@@ -377,7 +405,9 @@ private impl Reader
             .sheet.rowCount       = Math.max(.sheet.rowCount, .rowIndex + .rowRepeat)
             .sheet.omittedFormats += .rowOmitted * .rowRepeat
         }
-        else if .row.hidden or Math.abs(.row.height - .sheet.defaultRowHeight) > 0.05
+        else if .row.hidden or
+                Math.abs(.row.height - .sheet.defaultRowHeight) > 0.05 or
+                (.row.defaultStyle != Swag.U32.Max and .row.defaultStyle != 0)
         {
             if .emptyRows.count >= 100_000
             {
@@ -568,8 +598,9 @@ private impl Reader
                                         .cellText += "\n"
                                     }
 
-                                    .paragraphs  += 1
-                                    .inParagraph = true
+                                    .paragraphs     += 1
+                                    .inParagraph    = true
+                                    .paragraphStart = .cellText.count
                                 }
                                 else if token.isElement("line-break")
                                 {
@@ -598,7 +629,18 @@ private impl Reader
                     skip == Swag.U64.Max and
                     (not .thumbnail or .cellText.count < Xlsx.ThumbnailLabelRunes * 4)
             {
-                .cellText += token.text
+                // A carriage return that opens a later paragraph duplicates the paragraph break.
+                var text = token.text
+                if .paragraphs > 1 and .cellText.count == .paragraphStart and text.count and text[0] == '\r'_u8
+                {
+                    text = text[1 to]
+                    if text.count and text[0] == '\n'_u8
+                    {
+                        text = text[1 to]
+                    }
+                }
+
+                .cellText += text
             }
 
             if .cellText.count > 1024 * 1024

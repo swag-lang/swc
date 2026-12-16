@@ -128,3 +128,51 @@ using Core, Gui, Gui.Testing, Viewers
     discard catch Docx.Document.load(scopeTestFixturePath("docx/damaged.docx")) into loadError
     Swag.require(loadError.value() is Errors.InvalidFormatError)
 }
+
+// An object with several renditions in `mc:AlternateContent` is read once: the first choice whose extensions are
+// read, else the fallback. An object that only unread extensions describe keeps one notice at its place.
+#test
+{
+    const Source = """
+        <w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"
+                    xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"><w:body>
+          <w:p><w:r><mc:AlternateContent>
+            <mc:Choice Requires="wps"><w:drawing><wp:inline xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing"><wp:docPr id="1" name="Shape" descr="Shape with names"/></wp:inline></w:drawing></mc:Choice>
+            <mc:Fallback><w:pict><v:rect xmlns:v="urn:schemas-microsoft-com:vml"/></w:pict></mc:Fallback>
+          </mc:AlternateContent></w:r></w:p>
+          <w:p><w:r><mc:AlternateContent>
+            <mc:Choice Requires="w14"><w:t>Choice text</w:t></mc:Choice>
+            <mc:Fallback><w:t>Fallback text</w:t></mc:Fallback>
+          </mc:AlternateContent></w:r></w:p>
+          <w:p><w:r><mc:AlternateContent>
+            <mc:Choice Requires="wps"><w:t>Unread choice</w:t></mc:Choice>
+            <mc:Fallback><w:t>Read fallback</w:t></mc:Fallback>
+          </mc:AlternateContent></w:r></w:p>
+          <w:p><w:r><mc:AlternateContent>
+            <mc:Choice Requires="w14 wps"><w:t>Needs both</w:t></mc:Choice>
+            <mc:Choice Requires="w15"><w:t>Second choice</w:t></mc:Choice>
+            <mc:Fallback><w:t>Never read</w:t></mc:Fallback>
+          </mc:AlternateContent><w:t> after</w:t></w:r></w:p>
+          <w:p><w:r><mc:AlternateContent>
+            <mc:Choice Requires="wpg"><w:drawing><wp:inline xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing"><wp:docPr id="2" name="Group"/></wp:inline></w:drawing></mc:Choice>
+          </mc:AlternateContent></w:r></w:p>
+          <w:sectPr/>
+        </w:body></w:document>"""
+    let entries: [1] StoredZipFile = [{name: "word/document.xml", bytes: cast([..] const u8, Source)}]
+    let path = Gui.Testing.tempFilePath("scope-word-alternate-", ".docx")
+    defer discard catch File.delete(path)
+    expect File.writeAllBytes(path, storedZipBytes(entries).toSlice())
+    let document = expect Docx.Document.load(path)
+    let html     = document.html.toString()
+
+    // The first object is announced once, from its fallback, and the last one without any fallback.
+    Swag.require(document.omittedImages == 2, html)
+    Swag.require(Utf8.contains(html, "Choice text"), html)
+    Swag.require(not Utf8.contains(html, "Fallback text"), html)
+    Swag.require(Utf8.contains(html, "Read fallback"), html)
+    Swag.require(not Utf8.contains(html, "Unread choice"), html)
+    Swag.require(not Utf8.contains(html, "Needs both"), html)
+    Swag.require(Utf8.contains(html, "Second choice"), html)
+    Swag.require(not Utf8.contains(html, "Never read"), html)
+    Swag.require(Utf8.contains(html, " after"), html)
+}

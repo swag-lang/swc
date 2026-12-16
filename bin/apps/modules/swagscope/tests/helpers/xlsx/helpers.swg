@@ -3,7 +3,7 @@
 using Core, Gui
 
 // Repackages a producer-style workbook with one controlled XML change.
-func formattedWorkbookVariant(part: string, before, after: string, replacePart = false)->String
+func formattedWorkbookVariant(part: string, before, after: string, replacePart = false, otherPart = "", otherText = "")->String
 {
     let source  = scopeTestFixturePath("xlsx/formats.xlsx")
     let archive = expect Archive.Zip.load(source)
@@ -27,6 +27,12 @@ func formattedWorkbookVariant(part: string, before, after: string, replacePart =
 
             entry.plain.clear()
             entry.plain.add(text.toSlice())
+        }
+
+        if otherPart.count and item.path == otherPart
+        {
+            entry.plain.clear()
+            entry.plain.add(String.from(otherText).toSlice())
         }
 
         entry.packed = entry.plain

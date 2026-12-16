@@ -132,7 +132,13 @@ impl StyleCatalog
                         switch token.attribute("type") orelse ""
                         {
                         case "firstRow":  conditionalKind = .FirstRow
+                        case "lastRow":   conditionalKind = .LastRow
                         case "firstCol":  conditionalKind = .FirstColumn
+                        case "lastCol":   conditionalKind = .LastColumn
+                        case "nwCell":    conditionalKind = .NwCell
+                        case "neCell":    conditionalKind = .NeCell
+                        case "swCell":    conditionalKind = .SwCell
+                        case "seCell":    conditionalKind = .SeCell
                         case "band1Horz": conditionalKind = .Band1Horz
                         case "band2Horz": conditionalKind = .Band2Horz
                         case "band1Vert": conditionalKind = .Band1Vert
@@ -140,7 +146,7 @@ impl StyleCatalog
                         default:          conditionalKnown = false
                         }
 
-                        // Last row, last column and corner regions are not applied.
+                        // A region that is not listed above, such as the whole table, is not applied.
                         tablePaint.paint.limited = tablePaint.paint.limited or (not conditionalKnown and not token.empty)
                     }
                     else if inConditionalTable and conditionalKnown

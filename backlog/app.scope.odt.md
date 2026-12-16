@@ -34,9 +34,14 @@ Reading and inspecting OpenDocument text documents.
 
 ### app.scope.odt.003 — Preserve complex Writer tables and drawing anchors
 
-- Evidence: Scope preserves repeated cells and rows, basic cell styles, declared widths and
-  horizontal offsets. It keeps bounded horizontal and vertical merges and omits covered cells from
-  the reading flow. In the Extensions guide, the support title centers across its two columns,
+- Evidence: Scope preserves repeated cells and rows, basic cell styles, declared table widths,
+  column widths from `style:column-width` (repeated definitions included), minimum row heights from
+  `style:min-row-height` and horizontal offsets. It keeps bounded horizontal and vertical merges and
+  omits covered cells from the reading flow. A generated table compared with LibreOffice 24.2 shows
+  2, 6 and 4 cm columns and a 1.5 cm row; when the table width differs from the column sum,
+  Writer scales the columns to the table width (three 2 cm columns stretch across a 12 cm table).
+  Relative column widths (`style:rel-column-width`), exact row heights that clip, and repeated
+  table-header rows are not applied. In the Extensions guide, the support title centers across its two columns,
   and the Draw guide uses a six-row merge for its map explanation. The licence table in the
   general guide keeps its thin rules within the reading column and the conditions table retains
   its 1.386 cm indent. Scope reads simple embedded MathML with indices and exponents when the
@@ -52,8 +57,8 @@ Reading and inspecting OpenDocument text documents.
   [General guide](https://github.com/codegouvfr/documentation-libreoffice/blob/95a4c84db7db6cd27822edbfbe54089b5359156a/Documentation/4.0/libo_general_presentation_generale_v4.odt)
   [Math guide](https://github.com/codegouvfr/documentation-libreoffice/blob/95a4c84db7db6cd27822edbfbe54089b5359156a/Documentation/7.2/odt/libo_math_ecrire_une_formule_7.2.odt)
   [Base guide](https://github.com/codegouvfr/documentation-libreoffice/blob/95a4c84db7db6cd27822edbfbe54089b5359156a/Documentation/7.2/odt/libo_base_version_72-mode_d_emploi.odt).
-- Next: cover repeat-and-merge combinations, repeated headings, inherited columns and
-  paragraph-anchored shapes with wrapping text. Compare rendered fractions, radicals and matrices
+- Next: cover repeat-and-merge combinations, repeated headings, relative column widths, column
+  groups and paragraph-anchored shapes with wrapping text. Compare rendered fractions, radicals and matrices
   with the introductory Math guide examples. Keep paragraph text highlights separate from
   cell fills and use a readable automatic foreground over the authored highlight.
 - Done when: cell geometry, repeated headings and drawing bounds follow the source, nested content

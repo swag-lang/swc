@@ -17,7 +17,12 @@ private func dimension(value: string, maximum: f64)->f32 fail
 // The width is the largest advance of the decimal digits in the Normal style at 96 dpi.
 func maximumDigitWidth(normal: *const CellFont)->f32
 {
-    // Estimate digit width from the Normal point size, anchored to common Office metrics.
+    // Known faces use their digit advance; others estimate from the point size, anchored to common Office metrics.
+    if normal.digitEm > 0
+    {
+        return Math.max(Math.round(normal.size * 4 / 3 * normal.digitEm), 1)
+    }
+
     return Math.max(Math.floor(normal.size * (normal.mono ? 0.8 : 0.625) + 1), 1)
 }
 

@@ -77,15 +77,11 @@ func runSheet(host: *Gui.Testing.HeadlessHost,
               model: *SheetModel,
               drive: func||(*OptionSheet.View),
               placement = OptionSheet.Placement.Anchored,
-              afterChoice = OptionSheet.AfterChoice.Back,
               buttonRect = Math.Rectangle{300, 440, 40, 36})
 {
-    let button     = IconButton.create(ref host.root, host.theme.icon(.Settings, 20), buttonRect, flags: .CenterContent)
-    with let sheet = OptionSheet.View.create(button, sheetRoot(model))
-    {
-        .placement   = placement
-        .afterChoice = afterChoice
-    }
+    let button = IconButton.create(ref host.root, host.theme.icon(.Settings, 20), buttonRect, flags: .CenterContent)
+    let sheet  = OptionSheet.View.create(button, sheetRoot(model))
+    sheet.placement = placement
 
     // A closure is larger than a capture, so the frame callback reaches the scenario by address.
     var scenario = drive

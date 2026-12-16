@@ -102,8 +102,8 @@ impl Frame
         .mbHeight     = mbHeight
         .chromaShift  = chromaShift
         .chromaShiftY = chromaShiftY < 0 ? chromaShift : chromaShiftY
-        .strideLuma   = cast(u64, (mbWidth * 16 + FramePadding * 2))
-        .strideChroma = cast(u64, (mbWidth * (16 >> chromaShift) + FramePadding * 2))
+        .strideLuma   = spreadStride(cast(u64, (mbWidth * 16 + FramePadding * 2)))
+        .strideChroma = spreadStride(cast(u64, (mbWidth * (16 >> chromaShift) + FramePadding * 2)))
 
         let lumaSize     = .strideLuma * cast(u64, (mbHeight * 16 + FramePadding * 2))
         let chromaSize   = .strideChroma * cast(u64, (mbHeight * (16 >> .chromaShiftY) + FramePadding * 2))

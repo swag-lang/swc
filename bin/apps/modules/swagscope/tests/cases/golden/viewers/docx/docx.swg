@@ -58,3 +58,38 @@ using Core, Gui, Pixel, Viewers
 {
     picturedViewer(scopeTestFixturePath("docx/internet-governance.docx"), true, "viewer.docx.internet-governance.paper", 960, 760)
 }
+
+// Table-style regions for the header and footer rows, the first and last columns and the corners show on paper.
+#[Swag.TestTag("golden")]
+#test
+{
+    picturedViewer(scopeTestFixturePath("docx/table-style-regions.docx"), true, "viewer.docx.table-regions.paper", 960, 760)
+}
+
+// A shared cell edge shows the wider of its two borders once, over the table's inside edge, in Encre.
+#[Swag.TestTag("golden")]
+#test
+{
+    picturedViewer(scopeTestFixturePath("docx/table-shared-borders.docx"), false, "viewer.docx.table-borders.encre", 960, 760)
+}
+
+// Fixed, autofit, percentage and indented table widths end on the page edge or the authored width in Papier.
+#[Swag.TestTag("golden")]
+#test
+{
+    picturedViewer(scopeTestFixturePath("docx/table-widths.docx"), true, "viewer.docx.table-widths.paper", 960, 760)
+}
+
+// Double, dashed and dotted borders, a cell border on the table's outer edge and a vertical merge show on paper.
+#[Swag.TestTag("golden")]
+#test
+{
+    picturedViewer(scopeTestFixturePath("docx/table-border-precedence.docx"), true, "viewer.docx.table-border-precedence.paper", 960, 900)
+}
+
+// The left edge of vertically merged cells in Encre.
+#[Swag.TestTag("golden")]
+#test
+{
+    picturedViewer(scopeTestFixturePath("docx/table-merge-edges.docx"), false, "viewer.docx.table-merge-edges.encre", 960, 760)
+}

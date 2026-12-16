@@ -11,7 +11,9 @@ struct SlideGroup
 
 impl SlideGroup
 {
-    // Reads one unrotated group whose children share a bounded uniform scale and translation.
+    // Reads one group and places its children by the group's flips, translation, scale and rotation.
+    // A non-uniform scale applies only to unrotated children, because it would skew a rotated one.
+    // Text and strokes keep their authored size, as Impress and PowerPoint draw them.
     func parse(source: string, theme: *const SlideTheme, images: maybe *Package.ImageCatalog = null, pageWidth = 960.0)->SlideGroup fail
     {
         var result:      #returntype
@@ -28,7 +30,9 @@ impl SlideGroup
         var childOffset: Math.Vector2
         var childExtent: Math.Vector2
         var rotated           = false
-        var flipped           = false
+        var groupRotation     = 0.0_f32
+        var flippedHorizontal = false
+        var flippedVertical   = false
         var shapeStart        = Swag.U64.Max
         var nestedGroupStart  = Swag.U64.Max
         var shapeName:   String
@@ -67,11 +71,14 @@ impl SlideGroup
                 {
                     inGroupTransform = not token.empty
                     let rotation = catch StrConv.toS64(token.attribute("rot") orelse "0") orelse Swag.S64.Max
-                    rotated = rotation != 0
-                    flipped = token.attribute("flipH") == "1" or
-                              token.attribute("flipH") == "true" or
-                              token.attribute("flipV") == "1" or
-                              token.attribute("flipV") == "true"
+                    rotated       = rotation != 0
+                    groupRotation = rotation == Swag.S64.Max ? 0 : cast(f32, rotation % 21_600_000) / 60_000
+                    if rotation == Swag.S64.Max
+                    {
+                        result.supported = false
+                    }
+                    flippedHorizontal = token.attribute("flipH") == "1" or token.attribute("flipH") == "true"
+                    flippedVertical   = token.attribute("flipV") == "1" or token.attribute("flipV") == "true"
                 }
                 else if inGroupTransform and token.isElement("off")
                 {
@@ -132,12 +139,10 @@ impl SlideGroup
                 {
                     if groupDepth == 2 and nestedGroupStart != Swag.U64.Max
                     {
-                        let nestedContentScale = scaleX >= 0.01 and scaleX <= 100 ? scaleX : 1.0
-                        let nestedPageWidth    = pageWidth / nestedContentScale
                         let nested = try SlideGroup.parse(source[nestedGroupStart until scan.offset],
                                                           theme,
                                                           images,
-                                                          nestedPageWidth)
+                                                          pageWidth)
                         result.supported = result.supported and nested.supported
                         result.shapes.add(nested.shapes.toSlice())
                         if result.shapes.count > 2048
@@ -156,10 +161,7 @@ impl SlideGroup
                token.name == shapeName and
                (token.kind == .End or token.empty)
             {
-                let nearlyUniform  = Math.abs(scaleX - scaleY) <= Math.max(1.0, Math.max(scaleX, scaleY)) * 0.0001
-                let contentScale   = scaleX >= 0.01 and scaleX <= 100 ? scaleX : 1.0
-                let childPageWidth = nearlyUniform ? pageWidth / contentScale : pageWidth
-                var shape          = try SlideShape.parse(source[shapeStart until scan.offset], theme, images, childPageWidth)
+                var shape = try SlideShape.parse(source[shapeStart until scan.offset], theme, images, pageWidth)
                 result.supported = result.supported and not shape.unsupported
                 if not shape.hidden
                 {
@@ -181,13 +183,12 @@ impl SlideGroup
             fail Errors.InvalidFormatError{texts().err_Invalid}
         }
 
+        let uniform = Math.abs(scaleX - scaleY) <= Math.max(1.0, Math.max(scaleX, scaleY)) * 0.0001
         result.supported = result.supported and
                            hasOffset and
                            hasExtent and
                            hasChildOffset and
                            hasChildExtent and
-                           not rotated and
-                           not flipped and
                            groupBounds.width > 0 and
                            groupBounds.height > 0 and
                            childExtent.x > 0 and
@@ -196,13 +197,27 @@ impl SlideGroup
                            scaleX <= 10_000 and
                            scaleY >= 0.01 and
                            scaleY <= 10_000 and
-                           Math.abs(scaleX - scaleY) <= Math.max(1.0, Math.max(scaleX, scaleY)) * 0.0001 and
                            not result.shapes.isEmpty()
+        if result.supported and not uniform
+        {
+            // A rotated child or group would skew under unequal scales.
+            result.supported = not rotated
+            for shape in result.shapes where shape.rotation
+            {
+                result.supported = false
+            }
+        }
+
         if not result.supported
         {
             return result
         }
 
+        let radians = cast(f32, groupRotation * Math.ConstF32.Pi / 180)
+        let sine    = Math.sin(radians)
+        let cosine  = Math.cos(radians)
+        let centerX = groupBounds.x + groupBounds.width / 2
+        let centerY = groupBounds.y + groupBounds.height / 2
         for ref shape in result.shapes
         {
             if not shape.positioned
@@ -211,16 +226,48 @@ impl SlideGroup
                 break
             }
 
-            // Some PowerPoint producers use a very small child coordinate grid for geometry
-            // while keeping text and stroke measures in normal point/pixel units.
-            let contentScale = scaleX <= 100 ? scaleX : 1.0
-            shape.bounds.x      = groupBounds.x + (shape.bounds.x - childOffset.x) * scaleX
-            shape.bounds.y      = groupBounds.y + (shape.bounds.y - childOffset.y) * scaleY
-            shape.bounds.width  *= scaleX
-            shape.bounds.height *= scaleY
-            shape.fontSize      = cast(u32, Math.round(cast(f32, shape.fontSize) * contentScale))
-            shape.lineWidth     *= contentScale
-            shape.inset         *= contentScale
+            let width        = shape.bounds.width * scaleX
+            let height       = shape.bounds.height * scaleY
+            var x            = groupBounds.x + (shape.bounds.x + shape.bounds.width / 2 - childOffset.x) * scaleX
+            var y            = groupBounds.y + (shape.bounds.y + shape.bounds.height / 2 - childOffset.y) * scaleY
+            if flippedHorizontal
+            {
+                // A mirrored group reflects each child's center and orientation about its own center.
+                x                     = 2 * centerX - x
+                shape.rotation        = -shape.rotation
+                shape.flipHorizontal  = not shape.flipHorizontal
+            }
+
+            if flippedVertical
+            {
+                y                     = 2 * centerY - y
+                shape.rotation        = -shape.rotation
+                shape.flipVertical    = not shape.flipVertical
+            }
+
+            if rotated
+            {
+                let deltaX = x - centerX
+                let deltaY = y - centerY
+                x = centerX + deltaX * cosine - deltaY * sine
+                y = centerY + deltaX * sine + deltaY * cosine
+                shape.rotation += groupRotation
+                if shape.rotation >= 360
+                {
+                    shape.rotation -= 360
+                }
+            }
+
+            shape.bounds.x      = x - width / 2
+            shape.bounds.y      = y - height / 2
+            shape.bounds.width  = width
+            shape.bounds.height = height
+            if shape.connector
+            {
+                // A straight connector turned by its group is drawn from its polyline.
+                shape.connectorReverse = shape.flipHorizontal != shape.flipVertical
+                shape.pathStroke       = shape.pathStroke or shape.rotation != 0
+            }
         }
 
         return result

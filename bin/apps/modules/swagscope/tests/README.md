@@ -258,6 +258,49 @@ fictional, has no external resources and is covered by this repository's licence
 
 - SHA-256: `7f7289c2ec6c467a0752b64ec8a30007bc59652f29f2f09929237ccebd0d0c6d`
 
+`pptx/master-inheritance.pptx` is a generated five-slide deck for slide master, layout and drawing
+inheritance. A deterministic Python script (python-pptx 1.0.2 plus `lxml`, fixed zip timestamps,
+no thumbnail) starts from the library's default template at 16:9 and rewrites the master: a theme
+palette, title and body text styles with colors, bold, bullets and levels, and a band across the
+top. A title layout adds its own accent color with `lumMod` and an italic subtitle. The slides then
+cover inherited placeholders without geometry, master bullets, theme colors with `lumMod`, `lumOff`,
+`tint`, `shade` and `alpha`, a gradient, rotated and flipped shapes, a dashed outline, groups with
+non-uniform scale, nesting and rotation, straight and elbow connectors, a table and autofit text.
+The content is fictional, has no external resources and is covered by this repository's licence.
+
+LibreOffice 24.2 headless PDF export is the reference for the positions and colors the tests assert.
+
+- SHA-256: `9ef77c481292325ad333f3dbc40748eb46d4415fa20c41e6c268bffb16dd4dbc`
+
+`odp/master-inheritance.odp` is a generated six-page presentation for Impress master, style and
+drawing inheritance. A deterministic Python script (`zipfile`, fixed timestamps, no thumbnail)
+writes a master page with presentation styles, centred titles, linear, axial, radial and ellipsoid
+gradients, hatches in single, double and triple form, a gradient page background, and rectangles,
+ellipses, custom shapes and frames rotated with `draw:transform`. LibreOffice 24.2 rendered the
+reference pages. SHA-256 `4950d8bb07125b17d286f7a48fd187573435bf71f73f3354d3af081d8b98bbef`. The
+content is fictional, has no external resources and is covered by this repository's licence.
+
+`pptx/slide-transforms.pptx` is a generated three-slide 16:9 deck (12192000 x 6858000 EMU) for
+connector, flip and group-scale geometry. A deterministic Python script (python-pptx 1.0.2 plus
+`lxml`, blank layout, raw DrawingML appended to each slide's shape tree, fixed core properties,
+zip entries sorted with the fixed timestamp 2026-01-01 and the thumbnail and its relationship
+removed) writes every coordinate in pixels times 9525. Slide 1 holds fourteen connectors with a 3 px
+`C2542D` stroke and triangle ends: `bentConnector2` (plain, `flipH`, `flipV` with a head),
+`bentConnector3` (`adj1` 25000, `flipV`, `flipH` and `flipV` with both ends, `adj1` 150000),
+`bentConnector4` (plain, `adj1` 20000 and `adj2` 80000 with `flipH`), `bentConnector5` (plain,
+`adj1` -30000, `adj2` 40000 and `adj3` 130000), and a `bentConnector3` turned by `rot` 5400000, by
+16200000 with `flipH`, and a `bentConnector2` turned by 10800000. Slide 2 holds filled boxes with
+centered white text under no flip, `flipH`, `flipV`, both flips, a 30 degree turn with `flipV` and
+with `flipH`, and an italic run. Slide 3 holds groups of two boxes (14 pt text, 3 px `1F3A5F` outline)
+at scale 2 and 0.5, a `flipH` group and a `flipV` group at scale 2, an unscaled group, and a scale 2
+group of an elbow and a straight connector. The content is fictional, has no external resources and is
+covered by this repository's licence. LibreOffice 24.2 headless PDF export is the reference: it
+draws `bentConnector3` exactly as the preset path in every flip and turn, reroutes the other
+presets by its own algorithm, keeps text at its authored size inside a scaled group, leaves text
+unmirrored after `flipH` and turns it upside down after `flipV`.
+
+- SHA-256: `cab89a1164f60dce1fd2ca37035c84f322b848dc436a831e2e41d3a2ef7fb3d7`
+
 ## Arabic font fixtures
 
 `ttf/arabic.ttf` and `ttc/arabic.ttc` were subset using FontTools 4.61.1. The input faces are the
@@ -405,6 +448,21 @@ removes the 30 cached display strings from numeric, date and time cells while re
 raw values, styles and data-style declarations. It is covered by this repository's licence.
 
 - SHA-256: `2e958dc52c2dfdb551b6b5a31f1a6a4e0af2827c4b49a078c4abb63d70931b46`
+
+`ods/number-styles.ods` is an original single-sheet ODF 1.3 spreadsheet of 50 rows. Column A holds
+a label and column B a number-styled value without any cached display text. A Python 3 zipfile
+script writes `mimetype` (stored), `META-INF/manifest.xml`, `content.xml` and `styles.xml` with
+fixed 2026-01-01 timestamps and mode 0644. `content.xml` declares, as automatic styles, number
+styles for fixed decimals, grouping, minimum integer digits, prefix and suffix text, display
+factors, percentages, scientific notation, fractions (free and fixed denominators), four
+currencies, ISO and textual dates with weekday names, 12 and 24 hour times, fractional seconds,
+elapsed hours and minutes (`truncate-on-overflow="false"`), a Boolean style, and two
+`style:map` conditional styles. Each cell references its style through a `style:data-style-name`
+cell style. The expected texts in `ods/numberstyles.swg` come from LibreOffice 24.2.7.2
+`--convert-to 'csv:Text - txt - csv (StarCalc):44,34,76,1,,1033,false,true,true,false,false,-1'`,
+whose ninth token exports cells as shown. It is covered by this repository's licence.
+
+- SHA-256: `104e4532c6a5d33cccdd96f1c57cddfcadd6af47ec305e2e20513667d541c0e9`
 
 `docx/poi-sample.docx`, `docx/poi-pictures.docx`, `xlsx/monthly-budget.xlsx`, and `pptx/poi-sample.pptx` are
 unmodified, populated sample documents from Apache POI's test corpus at commit
@@ -795,6 +853,7 @@ photograph from `pptx/pictures.pptx` and therefore keeps the source fixture's li
 | `epub/navigation-ncx.epub` | Repository-authored EPUB 2 with NCX navigation | `a4b5d524f005ed15a1f57453b44b2be16d4d315671e77a9c2df1d9633bb710ba` |
 | `xlsx/navigation.xlsx` | Repository-authored three-sheet workbook | `dc788b72c7b67c9ddd5224a24b8964c1b2ac9fffef7f18dfaa58c64536c3ce18` |
 | `xlsx/geometry.xlsx` | Repository-authored numeric-format workbook with geometry cases | `f305f27105ee1e14e825b9dd71f7d5fedf2c16cb4590e726c49e3ce3e4841b98` |
+| `xlsx/number-display.xlsx` | Repository-authored workbook of twelve display-format cases (accounting zero, digit masks, fractional seconds, German date, engineering notation) checked against LibreOffice 24.2 CSV export. Generated with Python `zipfile`: one sheet `Display`, column A 18 wide, row N holding one value formatted by custom format N. Parts are written in sorted name order, Deflate, timestamp 2026-12-16 00:00:00 | `f56143e3a7105e7e9423aac3efbaf45589fd57306dce99e50493eab6be45d874` |
 | `xlsx/styles.xlsx` | Repository-authored theme and cell-style workbook | `141cec209082b4e2a10bdb418111803975cb76398d369400c0d9d3b17f8a6756` |
 | `docx/styles.docx` | Repository-authored Word styles/theme package | `38c2fda16182ee68f4ad1b515fcb58d581edd5957cc5e4ea6f0d594af1c183a9` |
 | `rtf/styles.rtf` | Repository-authored RTF font, color and paragraph sample | `24395c59fd31147eb64e258f63d8c46e598b57643aba66b5fb28cc5712f0f936` |
@@ -846,8 +905,9 @@ SHA-256 `9af3188f2adaabd12eccb41fbb4fb6ad400831cbd2a761723580ea6d8e804910`.
 
 ## Generated DOCX table-fidelity fixtures
 
-`docx/table-style-banding.docx`, `docx/table-shading-patterns.docx` and `docx/table-row-heights.docx`
-are repository-authored WordprocessingML packages written for Swag Scope tests. A deterministic
+`docx/table-style-banding.docx`, `docx/table-shading-patterns.docx`, `docx/table-row-heights.docx`,
+`docx/table-style-regions.docx`, `docx/table-shared-borders.docx`, `docx/table-widths.docx`,
+`docx/table-border-precedence.docx` and `docx/table-merge-edges.docx` are repository-authored WordprocessingML packages written for Swag Scope tests. A deterministic
 Python 3 `zipfile` script emitted each package with a fixed 2020-01-01 member timestamp, Deflate
 compression and the member order `[Content_Types].xml`, `_rels/.rels`, `word/_rels/document.xml.rels`,
 `word/document.xml`, `word/styles.xml`. Their labels and table contents are original and carry no
@@ -858,4 +918,21 @@ converted with LibreOffice 24.2 (`soffice --headless --convert-to pdf`) as the r
 | --- | --- | --- |
 | `docx/table-style-banding.docx` | Table style with first-row, last-row, first-column and both band regions; two tables whose rows carry no `w:cnfStyle`, one with header and first-column switches and one with bands only | `5cbfc6ad8e46a0637ebb65537d1f2d12a791697267ed67f0937d74e4dbc9d4a6` |
 | `docx/table-shading-patterns.docx` | `w:shd` patterns `clear`, `solid`, `pct5` through `pct75` and stripes over a coloured and an automatic fill | `1c691992b3a989bc218cf53e1b439fb1832e4792d5a01090b494a718b9918c36` |
+| `docx/table-style-regions.docx` | Thirteen 9360-twip tables over three table styles: `Regions` defines first and last row, first and last column and the four corner cells with distinct fills, bold rows and a coloured last column; `NoCorners` omits the corners; `Bands` has a bold last row and horizontal and vertical band fills. The tables vary the `w:tblLook` switches, the row and cell counts (a single row, a single cell, a spanned last cell, a short row), row qualifiers that must not enable a region, and bands beside the last row and column | `761a0eff1bf837405c6c3b58d986018defbd61b85467c42c63e34073ef8fe51e` |
+| `docx/table-shared-borders.docx` | Fourteen fixed-layout two-cell or two-row tables of 9360 twips whose adjacent cells declare single `w:tcBorders` edges of different and equal widths and colours (24, 12 and 4 eighth-points), a `nil` edge on either side, and a `w:tblBorders` `insideV` or `insideH` edge that is wider or narrower than the cell edges | `a39179c9977dd01291ca5b2af77ad2ed11090b3be6435023275cb5a0cfe8485e` |
+| `docx/table-widths.docx` | Eight single-row tables of one to three cells with `w:tblBorders`, on a Letter page with one-inch margins (9360 twips of text): fixed 9360 dxa, autofit with an auto width and `w:tcW` totalling 9000, autofit 9360 dxa, autofit 50 percent and 100 percent with percentage cells, fixed 6000 dxa with a 720-twip `w:tblInd`, an auto-width table of auto cells over a 1000-twip grid, and a fixed 4000 dxa table over a 6000-twip grid. Its generation method matches the packages above plus a `w:sectPr` of `w:pgSz` 12240 x 15840 and `w:pgMar` 1440 on every side; each table follows a one-line caption paragraph | `3c3752e8a8a704d64c08dcf2654297669d8b77281d520b0c497aca3a8186f12c` |
+| `docx/table-border-precedence.docx` | Nine single-row or two-row tables of 9360 twips with fixed layout, `w:tblBorders` and `w:tcBorders`: cell top and left borders on a table whose outer edges are thicker, `double` against `single` in both orders, `dashed` and `dotted` against `single`, lone `dashed`, `dotted` and `double` cells, `nil` edges beside table borders on the outer and the inner edge, and a declared right edge on the two cells before a vertical merge. Its generation method matches `docx/table-widths.docx` | `46df2562eff63f1df8faecc02d611b45f568316d8f20bc38f0a76ef2b0dbf2db` |
+| `docx/table-merge-edges.docx` | Five three-column tables of two rows whose middle column is a vertical merge: a right edge declared on the cell before the continuation (12 and 24 eighth-points) against a left edge on the continuation, a `nil` left edge on the restart cell, no table borders, and a right edge on the restart cell against a left edge on the cell after the continuation. Its generation method matches `docx/table-widths.docx` | `9c5a40e5a6032d7539739bf5190317e7aa7debb7c22e35c6167c776b0239168e` |
 | `docx/table-row-heights.docx` | `w:trHeight` rows with `atLeast`, `exact` and `auto` rules and a row whose text exceeds its minimum | `efa537d53bee07fa4be9caece22c82ab4b3ae2bc44cf8f8871f7a94fbd334604` |
+
+## odt/table-columns.odt
+
+`odt/table-columns.odt` is a repository-authored OpenDocument text package written for Swag Scope
+tests. A deterministic Python 3 `zipfile` script emitted it with a fixed 2020-01-01 member timestamp,
+a stored `mimetype` first and Deflate for the remaining parts. It holds a 12 cm table with
+2 cm, 6 cm and 4 cm column styles, a header row, a horizontal and a vertical merge with covered
+cells and a 1.5 cm minimum row height, followed by a table with one repeated column definition. The
+text is original and the file is covered by this repository's licence. LibreOffice 24.2 rendered the
+same input as the reference: the columns measure 2, 6 and 4 cm, the minimum-height row 1.5 cm, and
+the repeated 3 x 2 cm columns stretch to the 12 cm table width.
+SHA-256 `73c425d9577acce1642ef253e09bd52e6d6bf40fce6c2aa2c9ff9f5edc6e4e42`.

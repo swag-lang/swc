@@ -5,8 +5,11 @@ Reading and inspecting OpenDocument presentations.
 ### app.scope.odp.001 — Finish Impress master and drawing inheritance
 
 - Evidence: page dimensions, basic master backgrounds and shapes, style inheritance, fitted
-  canvas and speaker notes work. Master placeholder samples stay hidden. The reader simplifies
-  unresolved placeholder geometry, groups, transforms and non-uniform authored page sizes.
+  canvas and speaker notes work. Master placeholder samples stay hidden. Presentation-style
+  paragraph alignment, gradient and hatch fills and backgrounds, and rotated shapes work.
+  LibreOffice 24.2 collapses a frame that omits its geometry instead of inheriting the master's,
+  while Scope still reads its text. The reader simplifies unresolved placeholder geometry,
+  skewed groups and non-uniform authored page sizes.
   Slide 2 of Open Decision Framework Community keeps its master banner, footer rule and logo
   and resolves the slide-local decimal field to `2`, as Impress does.
   [Published presentation](https://github.com/open-organization/open-decision-framework/blob/b825bc97a3788dabbb796c23f52e69c2720b04b5/ODF-community.odp).
@@ -42,8 +45,9 @@ Reading and inspecting OpenDocument presentations.
   Open Decision Framework Community’s Overview slide also uses tighter paragraph spacing and
   generic black bullets in Scope, where Impress keeps the section gaps and gray list markers.
   [Published presentation](https://github.com/open-organization/open-decision-framework/blob/b825bc97a3788dabbb796c23f52e69c2720b04b5/ODF-community.odp).
-- Next: preserve inherited title alignment, paragraph spacing, list marker styling and cloud
-  callout geometry. Add smaller repeating bitmap tiles, authored offsets and automatic ink for
+- Next: preserve paragraph spacing, list marker styling and cloud
+  callout geometry. Add dash, line markers and transparency, square gradients, hatch page backgrounds,
+  smaller repeating bitmap tiles, authored offsets and automatic ink for
   other bitmap formats. Cover a style-inherited table, an embedded chart and an authored poster
   on the fitted canvas.
 - Done when: representative fills, callouts, chart/table content and posters preserve

@@ -438,6 +438,7 @@ impl SlidePage
                 shape.fontSize = shape.isTitle() ? theme.titleSize : theme.bodySize
             }
 
+            shape.applyMasterTextStyle(ref theme)
             if shape.textColor.isEmpty()
             {
                 shape.textColor = theme.color("tx1")
@@ -594,6 +595,12 @@ impl SlidePage
         result += cast(string, .themeBackgroundHtml.toSlice())
         for shape in .shapes where shape.positioned
         {
+            if shape.pathStroke
+            {
+                result += shape.connectorHtml(width, height)
+                continue
+            }
+
             var bounds = shape.bounds
             if shape.pathPadding
             {
@@ -624,6 +631,16 @@ impl SlidePage
                                       bounds.height / height * 100)
             let fontPixels = cast(f32, Math.clamp(shape.fontSize, 100_u32, 40000)) * cast(f32, shape.fontScale) / 100_000 / 100 * 96 / 72
             result += Format.toString("font-size:%{f4}vw;color:#%;", fontPixels / width * 100, shape.textColor)
+            if shape.textBold
+            {
+                result += "font-weight:700;"
+            }
+
+            if shape.textItalic
+            {
+                result += "font-style:italic;"
+            }
+
             if shape.lineSpacingReductionSet and shape.lineSpacingReduction
             {
                 let lineHeight = 1.15 * (1.0_f32 - cast(f32, shape.lineSpacingReduction) / 100_000)
@@ -652,6 +669,10 @@ impl SlidePage
             if not shape.fill.isEmpty() and not shape.wedgeRectCallout
             {
                 result += Format.toString("background-color:#%;", shape.fill)
+            }
+            if not shape.fillGradient.isEmpty() and not shape.wedgeRectCallout
+            {
+                result += Format.toString("background:%;", shape.fillGradient)
             }
 
             if shape.connector or shape.lineShape
@@ -693,17 +714,17 @@ impl SlidePage
                     }
                     else if shape.bounds.height == 0
                     {
-                        result += Format.toString("border-top:%{f4}vw solid #%;", shape.lineWidth / width * 100, shape.line)
+                        result += Format.toString("border-top:%{f4}vw % #%;", shape.lineWidth / width * 100, shape.lineStyle, shape.line)
                     }
                     else
                     {
-                        result += Format.toString("border-left:%{f4}vw solid #%;", shape.lineWidth / width * 100, shape.line)
+                        result += Format.toString("border-left:%{f4}vw % #%;", shape.lineWidth / width * 100, shape.lineStyle, shape.line)
                     }
                 }
             }
             else if not shape.line.isEmpty() and not shape.wedgeRectCallout and not shape.rightBrace
             {
-                result += Format.toString("border:%{f4}vw solid #%;", shape.lineWidth / width * 100, shape.line)
+                result += Format.toString("border:%{f4}vw % #%;", shape.lineWidth / width * 100, shape.lineStyle, shape.line)
             }
 
             if shape.ellipse
@@ -795,7 +816,7 @@ impl SlidePage
                 result += "display:flex;flex-direction:column;justify-content:flex-end;"
             }
 
-            if rotation or shape.flipHorizontal or shape.flipVertical
+            if not shape.connector and (rotation or shape.flipHorizontal or shape.flipVertical)
             {
                 var transform: String
                 if rotation
@@ -919,7 +940,17 @@ impl SlidePage
                     html.replace("font-size:2.7778vw", "font-size:2.0000vw")
                 }
 
-                result += html
+                if shape.flipHorizontal != shape.flipVertical and not shape.connector and not shape.plainText.isEmpty()
+                {
+                    // One flip mirrors the outline only. Impress keeps the text unmirrored after a horizontal
+                    // flip and turns it upside down after a vertical one, so the text is mirrored back
+                    // horizontally in both cases; both flips together are already that half turn.
+                    result += Format.toString("<div style=\"transform:scaleX(-1)\">%</div>", html)
+                }
+                else
+                {
+                    result += html
+                }
             }
 
             if shape.wedgeRectCallout

@@ -245,7 +245,7 @@ using Core, Gui, Viewers
     Swag.require(drawing.slides[0].simplified)
 }
 
-// Quarter-turn labels use Draw coordinates while other omissions retain a text projection.
+// Quarter-turn labels use Draw coordinates, other turns rotate their frame, and a skew retains a text projection.
 #test
 {
     let styles = """<office:document-styles><office:automatic-styles><style:page-layout style:name="Wide"><style:page-layout-properties page-width="12in" page-height="6in"/></style:page-layout><style:style style:name="Polyline" style:family="graphic"><style:graphic-properties draw:fill="solid" draw:fill-color="#9cceff" draw:stroke="solid" svg:stroke-color="#000000"/></style:style></office:automatic-styles><office:master-styles><style:master-page style:name="Master" style:page-layout-name="Wide"/></office:master-styles></office:document-styles>"""
@@ -256,7 +256,10 @@ using Core, Gui, Viewers
           <draw:polyline draw:style-name="Polyline" svg:x="1in" svg:y="1in" svg:width="1in" svg:height="1in" svg:viewBox="0 0 30 30" draw:points="0,0 0,30 30,30"/>
         </draw:page>
         <draw:page draw:name="Other transform" draw:master-page-name="Master">
-          <draw:frame svg:width="2in" svg:height="1in" draw:transform="rotate(0.5) translate(3in 2in)"><draw:text-box><text:p>Unplaced label</text:p></draw:text-box></draw:frame>
+          <draw:frame svg:width="2in" svg:height="1in" draw:transform="skewX(0.5) translate(3in 2in)"><draw:text-box><text:p>Unplaced label</text:p></draw:text-box></draw:frame>
+        </draw:page>
+        <draw:page draw:name="Turned" draw:master-page-name="Master">
+          <draw:frame svg:width="2in" svg:height="1in" draw:transform="rotate(0.5) translate(3in 2in)"><draw:text-box><text:p>Turned label</text:p></draw:text-box></draw:frame>
         </draw:page>
         """
     let path   = odgTestPackage(body, styles, rawPages: true)
@@ -275,6 +278,11 @@ using Core, Gui, Viewers
     Swag.require(not Utf8.contains(canvas, Odp.texts().ui_ObjectOmitted))
     Swag.require(Utf8.contains(page.readingHtml(), Odp.texts().ui_ObjectOmitted) and Utf8.contains(page.readingHtml(), "Right label"))
     Swag.require(not drawing.slides[1].usesFittedCanvas() and Utf8.contains(drawing.slides[1].readingHtml(), "Unplaced label"))
+
+    // The frame turns counter-clockwise about its top-left corner, which then moves to (3in, 2in).
+    let turned = ref drawing.slides[2].shapes[0]
+    Swag.require(turned.positioned and Math.abs(turned.rotation + 28.6479) < 0.001 and Utf8.contains(turned.plainText, "Turned label"))
+    Swag.require(Math.abs(turned.bounds.horzCenter() - 395.26) < 0.1 and Math.abs(turned.bounds.vertCenter() - 188.10) < 0.1)
 }
 
 // A wide master canvas and positions beyond the text-length limit stay fitted together.
@@ -559,7 +567,8 @@ using Core, Gui, Viewers
     Swag.require(Utf8.contains(drawing.slides[0].shapes[0].html, Pptx.texts().ui_ImageOmitted))
 }
 
-// Unsupported polygon and grouped content take the reading layout instead of vanishing silently.
+// Unsupported polygon and grouped content take the reading layout instead of vanishing silently,
+// while a turned rectangle keeps its place.
 #test
 {
     let polygon                = odgTestPackage("""<draw:polygon svg:x="1cm" svg:y="1cm" svg:width="4cm" svg:height="3cm" draw:points="0,0 1,0 0.5,1"/>""")
@@ -665,10 +674,11 @@ using Core, Gui, Viewers
                  not boundedGroupDrawing.slides[0].shapes[0].positioned and
                  boundedGroupDrawing.slides[0].shapes[0].unsupported and
                  Utf8.contains(boundedGroupDrawing.slides[0].readingHtml(), "Bounded group label"))
-    Swag.require(transformedDrawing.slides[0].simplified and
+    Swag.require(not transformedDrawing.slides[0].simplified and
                  transformedDrawing.slides[0].shapes.count == 1 and
-                 not transformedDrawing.slides[0].shapes[0].positioned and
-                 transformedDrawing.slides[0].shapes[0].unsupported and
+                 transformedDrawing.slides[0].shapes[0].positioned and
+                 not transformedDrawing.slides[0].shapes[0].unsupported and
+                 Math.abs(transformedDrawing.slides[0].shapes[0].rotation + 28.6479) < 0.001 and
                  Utf8.contains(transformedDrawing.slides[0].readingHtml(), "Transformed label"))
     Swag.require(transformedLineDrawing.slides[0].simplified and
                  transformedLineDrawing.slides[0].shapes.count == 1 and

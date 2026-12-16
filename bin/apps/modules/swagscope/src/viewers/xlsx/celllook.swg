@@ -17,6 +17,7 @@ struct CellFont
     strike:          bool
     mono:            bool
     limited:         bool
+    digitEm:         f32             // Advance of a decimal digit in em units, or zero when unknown.
 }
 
 impl CellFont
@@ -37,6 +38,36 @@ impl CellFont
         .mono = Utf8.contains(family, "mono") or
                 Utf8.contains(family, "courier") or
                 Utf8.contains(family, "consolas")
+
+        // Digit advances of the common Office faces and their metric-compatible substitutes.
+        if .mono
+        {
+            .digitEm = Utf8.contains(family, "consolas") ? 0.55 : 0.6
+        }
+        else if Utf8.contains(family, "calibri") or Utf8.contains(family, "carlito")
+        {
+            .digitEm = 0.507
+        }
+        else if Utf8.contains(family, "arial") or Utf8.contains(family, "liberation sans") or Utf8.contains(family, "helvetica")
+        {
+            .digitEm = 0.556
+        }
+        else if Utf8.contains(family, "verdana") or Utf8.contains(family, "dejavu sans")
+        {
+            .digitEm = 0.636
+        }
+        else if Utf8.contains(family, "times") or Utf8.contains(family, "liberation serif")
+        {
+            .digitEm = 0.5
+        }
+        else if Utf8.contains(family, "tahoma")
+        {
+            .digitEm = 0.546
+        }
+        else if Utf8.contains(family, "segoe ui")
+        {
+            .digitEm = 0.55
+        }
     }
 
     mtd const pixelSize()->u32 => cast(u32, Math.max(Math.round(.size * 4 / 3), 1))

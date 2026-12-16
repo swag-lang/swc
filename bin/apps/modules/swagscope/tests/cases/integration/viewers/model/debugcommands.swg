@@ -23,6 +23,8 @@ func runModelLensRow(host: *Testing.HeadlessHost, view: *Viewers.Model.ModelView
 #[Swag.TestTag("integration.renderer.vulkan")]
 #test
 {
+    let memory = Viewers.Model.g_ModelMemory
+    defer Viewers.Model.g_ModelMemory = memory
     var host: Testing.HeadlessHost
     let window = openFramedViewerWindow(ref host, scopeTestFixturePath("glb/scene.glb"), true, width: ViewerWindow.MinWidth)
     expect host.app.setLanguage("fr")
@@ -144,7 +146,6 @@ func runModelLensRow(host: *Testing.HeadlessHost, view: *Viewers.Model.ModelView
 
         deref driven = true
         let labels = Viewers.Model.texts()
-        sheet.afterChoice = .Stay
         Swag.require(sheet.activateRow(labels.ui_Light))
         Swag.require(sheet.activateRow(labels.ui_ProceduralSky) and sheet.page.rows[4].checked)
         Swag.require(sheet.page.rows[6].value.text == "12:00")
@@ -204,14 +205,30 @@ func runModelLensRow(host: *Testing.HeadlessHost, view: *Viewers.Model.ModelView
                  view.settings.solarMinute == 390 and
                  view.settings.environmentBackground)
 
+    let defaults = Viewers.Model.g_RendererDefaults.options
+    defer Viewers.Model.g_RendererDefaults.options = defaults
+    Viewers.Model.g_RendererDefaults.globalIllumination.probeSpacing = 1
+    Viewers.Model.g_ModelMemory.settings.exposureStops = 2
+    Viewers.Model.g_ModelMemory.sky = "remembered-sky.hdr"
+
+    view.prism.globalIllumination.probeSpacing = 2
+    view.prism.toneMapper = .Clamp
+    view.prism.autoExposure.localStrength = 0.3
     view.rotateAroundPivot(Math.Angle.fromDegrees(25), Math.Angle.fromDegrees(8))
+    view.player.paused = true
+    let position = view.camera.position()
     discard runModelLensRow(ref host, view, strings.cmd_ResetModelOptions)
-    Swag.require(not view.settings.solarSky and view.settings.solarMinute == 720)
-    Swag.require(view.settings.exposureStops == 0 and
-                 view.settings.environmentBackground and
-                 view.prism.quality == .High)
-    Swag.require(not view.settings.gridVisible and not view.settings.normalsVisible)
-    Swag.require((view.camera.position() - view.initialCamera.position()).length() < 1e-5)
+
+    Swag.check(view.prism.quality == .High and
+               view.prism.globalIllumination.probeSpacing == 0 and
+               view.prism.toneMapper == .Aces and view.prism.autoExposure.localStrength == 0)
+    Swag.check(view.camera.position() == position and view.player.paused)
+    Swag.check(not view.settings.solarSky and view.settings.solarMinute == 390 and
+               view.settings.exposureStops == 0.5 and view.settings.environmentBackground)
+    Swag.check(view.settings.gridVisible and view.settings.normalsVisible)
+    Swag.check(Viewers.Model.g_RendererDefaults.globalIllumination.probeSpacing == 1 and
+               Viewers.Model.g_ModelMemory.settings.exposureStops == 2 and
+               Viewers.Model.g_ModelMemory.sky == "remembered-sky.hdr")
 }
 
 // Loading a sky through the model's command replaces the background. A failed replacement

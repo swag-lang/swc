@@ -49,14 +49,26 @@ private struct TablePaintState
     reader:        TablePaintReader
     resolved:      TablePaint
     tagCloseAt:    u64
-    rows:          u64
+    rows:          u64      // Rows opened in the current HTML table, which a page break restarts.
+    rowIndex:      u64      // Rows opened since the table began.
+    rowCellIndex:  u64
+    ordinal:       u64
     rowProperties: u32
     rowBand:       TableRowBand
     rowQualified:  bool
     rowHeight:     u32      // Twips of the authored minimum height.
     look:          TableLook
+    widthCss:      String   // The `w:tblW` and `w:tblInd` of the table as style declarations.
+    widthSet:      bool
+    widthPx:       f64      // The width the table is known to have in pixels, which percentage cells resolve against.
+    gridTwips:     u64      // The sum of the `w:gridCol` widths.
+    gridDone:      bool
     inProperties:  bool
     ready:         bool
+    rightCarry:    TableEdgeCarry
+    aboveCarry:    [63] TableEdgeCarry
+    nextCarry:     [63] TableEdgeCarry
+    mergeCarry:    [63] TableEdgeCarry   // The edge a vertically merged cell hands to the cell after it, per column.
 }
 
 // A paragraph and its formatted runs are assembled before their HTML tags are chosen.
@@ -96,8 +108,11 @@ internal struct Reader
     inCellProperties:          bool
     cellTagOpen:               bool
     cellWidthSet:              bool
+    cellWidthTwips:            u32
+    cellWidthPct:              u32
     cellAlignmentSet:          bool
     cellColumn:                u8
+    cellIndex:                 u64
     cellColumnSpan:            u8
     cellTagOffset:             u64
     cellVerticalMerge:         u8
@@ -106,6 +121,8 @@ internal struct Reader
     pendingTableFootnoteCount: u64
     tableRowColumns:           [8]u8
     tablePaint:                [8] TablePaintState
+    tableShapes:               Array!{TableShape}
+    tablesSeen:                u64
     cellPaint:                 TablePaintReader
     cellRuns:                  [8] RunFormat
     skipMergedCell:            bool
@@ -173,12 +190,131 @@ internal struct Reader
     bookmarkNames:             Array!{String}
     bookmarkReferences:        Array!{String}
     hyperlinkOpen:             bool
+    alternateDepth:            u32
+    alternateSkip:             u32
+    alternateTaken:            [8] bool
+    alternateImage:            [8] bool
+}
+
+// Markup Compatibility extension namespaces whose content this reader treats as the plain content it enhances.
+private const UnderstoodExtensions: [6] string = ["w14", "w15", "wp14", "a14", "w16se", "w16cid"]
+
+// Whether every namespace prefix of an `mc:Choice` `Requires` attribute names an extension that this reader reads.
+private func understandsRequirements(requires: string)->bool
+{
+    var start = 0_u64
+    while start < requires.count
+    {
+        while start < requires.count and requires[start] == ' '_u8
+        {
+            start += 1
+        }
+
+        var end = start
+        while end < requires.count and requires[end] != ' '_u8
+        {
+            end += 1
+        }
+
+        if end > start
+        {
+            var known = false
+            for name in UnderstoodExtensions where requires[start until end] == name
+            {
+                known = true
+            }
+
+            if not known
+            {
+                return false
+            }
+        }
+
+        start = end
+    }
+
+    return true
 }
 
 private impl Reader
 {
+    // `mc:AlternateContent` holds one object in several renditions. The first `mc:Choice` whose required
+    // extensions are read stands for it, else the `mc:Fallback`; the other branches are not read.
+    // Returns whether the token belongs to a branch that is skipped.
+    mtd skipAlternateBranch(token: *const Package.Token)->bool
+    {
+        if .alternateSkip
+        {
+            if token.kind == .Start
+            {
+                if token.isElement("drawing") or token.isElement("pict")
+                {
+                    .alternateImage[.alternateDepth - 1] = true
+                }
+
+                if not token.empty
+                {
+                    .alternateSkip += 1
+                }
+            }
+            else if token.kind == .End
+            {
+                .alternateSkip -= 1
+            }
+
+            return true
+        }
+
+        if token.kind == .Start and token.isElement("AlternateContent") and not token.empty
+        {
+            .alternateDepth += 1
+            if .alternateDepth <= 8
+            {
+                .alternateTaken[.alternateDepth - 1] = false
+                .alternateImage[.alternateDepth - 1] = false
+            }
+        }
+        else if token.kind == .Start and
+                .alternateDepth and
+                .alternateDepth <= 8 and
+                not token.empty and
+                (token.isElement("Choice") or token.isElement("Fallback"))
+        {
+            let level = .alternateDepth - 1
+            if not .alternateTaken[level] and
+               (token.isElement("Fallback") or understandsRequirements(token.attribute("Requires") orelse ""))
+            {
+                .alternateTaken[level] = true
+            }
+            else
+            {
+                .alternateSkip = 1
+                return true
+            }
+        }
+        else if token.kind == .End and token.isElement("AlternateContent") and .alternateDepth
+        {
+            // An object whose only renditions need unread extensions is still announced.
+            let level = .alternateDepth - 1
+            if level < 8 and not .alternateTaken[level] and .alternateImage[level]
+            {
+                .inImage = true
+                .finishImage()
+            }
+
+            .alternateDepth -= 1
+        }
+
+        return false
+    }
+
     internal mtd readBodyToken(token: *const Package.Token)
     {
+        if .skipAlternateBranch(token)
+        {
+            return
+        }
+
         if token.kind == .Start
         {
             if .textPreview and
@@ -380,16 +516,33 @@ private impl Reader
 
             table.resolved.overlay(ref table.reader.paint)
             .document.stylesSimplified = .document.stylesSimplified or table.resolved.limited
-            let css = table.resolved.tableCss()
-            if css.count
+            // A table without a width of its own is as wide as the columns Word saved for it, up to its container.
+            if not table.widthSet and table.gridTwips
             {
-                .sectionHtml.insert(table.tagCloseAt, Format.toString(" style=\"%\"", css))
+                let numbers: Globalization.NumberFormatInfo
+                table.widthPx  = cast(f64, table.gridTwips) / 15
+                table.widthCss += Format.toString("width:%px;", numbers.format(table.widthPx, 2))
+                table.widthCss += "max-width:100%;"
+            }
+
+            if table.widthCss.count
+            {
+                .sectionHtml.insert(table.tagCloseAt, Format.toString(" style=\"%\"", table.widthCss))
             }
 
             table.ready = true
         }
 
         table.rows         += 1
+        table.rowIndex     += 1
+        table.rowCellIndex = 0
+        table.rightCarry   = {}
+        for column in 63
+        {
+            table.aboveCarry[column] = table.nextCarry[column]
+            table.nextCarry[column]  = {}
+        }
+
         table.rowBand      = .None
         table.rowQualified = false
         table.rowHeight    = 0
@@ -398,8 +551,7 @@ private impl Reader
     mtd reopenStyledTable()
     {
         let table = ref .tablePaint[0]
-        let css   = table.resolved.tableCss()
-        .sectionHtml += css.count ? Format.toString("<table style=\"%\">", css) : String.from("<table>")
+        .sectionHtml += table.widthCss.count ? Format.toString("<table style=\"%\">", table.widthCss) : String.from("<table>")
         table.rows   = 0
     }
 
@@ -412,6 +564,13 @@ private impl Reader
 
         if .cellVerticalMerge == 2
         {
+            if .tableDepth and .tableDepth <= 8
+            {
+                // The cell after a continued cell shares its edge with the merged cell above, not with the cell before.
+                let last = cast(u64, .cellColumn) + cast(u64, .cellColumnSpan) - 1
+                .tablePaint[.tableDepth - 1].rightCarry = last < 63 ? .tablePaint[.tableDepth - 1].mergeCarry[last] : TableEdgeCarry{}
+            }
+
             let firstColumn = cast(u32, .cellColumn)
             let columnEnd   = firstColumn + cast(u32, .cellColumnSpan)
             if .tableDepth == 1 and
@@ -499,13 +658,85 @@ private impl Reader
         if .tableDepth and .tableDepth <= 8
         {
             let table = ref .tablePaint[.tableDepth - 1]
-            let position = table.resolved.cellPosition(table.look, table.rows - 1, .cellColumn, table.rowBand, table.rowQualified)
+            var rows        = 0_u64
+            var cells       = 0_u64
+            var deferRight  = false
+            var deferBottom = false
+            var lastRow     = false
+            var lastCell    = false
+            var merged      = false
+            if table.ordinal < .tableShapes.count
+            {
+                let shape = ref .tableShapes[table.ordinal]
+                rows = shape.rows.count
+                if table.rowIndex and table.rowIndex <= rows
+                {
+                    let row = ref shape.rows[table.rowIndex - 1]
+                    cells = row.cells.count
+                    if .cellIndex < cells
+                    {
+                        deferRight  = row.cells[.cellIndex].deferRight
+                        deferBottom = row.cells[.cellIndex].deferBottom
+                        lastRow     = row.cells[.cellIndex].lastRow
+                        lastCell    = row.cells[.cellIndex].lastCell
+                        merged      = row.cells[.cellIndex].merged
+                    }
+                }
+            }
+
+            let position = table.resolved.cellPosition(table.look,
+                                                       table.rowIndex - 1,
+                                                       rows,
+                                                       .cellColumn,
+                                                       .cellIndex,
+                                                       cells,
+                                                       table.rowBand,
+                                                       table.rowQualified)
             .cellRuns[.tableDepth - 1] = table.resolved.cellRun(position)
-            table.resolved.appendCellCss(ref .cellStyle,
-                                         ref .cellPaint.paint,
-                                         table.rows > 1,
-                                         .cellColumn > 0,
-                                         position)
+            let above = .cellColumn < 63 ? table.aboveCarry[.cellColumn] : TableEdgeCarry{}
+            let edges = table.resolved.appendCellCss(ref .cellStyle,
+                                                     ref .cellPaint.paint,
+                                                     table.rows > 1,
+                                                     .cellColumn > 0,
+                                                     position,
+                                                     table.rightCarry,
+                                                     above,
+                                                     deferRight,
+                                                     deferBottom,
+                                                     lastRow,
+                                                     lastCell,
+                                                     merged)
+            var cellPx = cast(f64, .cellWidthTwips) / 15
+            if .cellWidthPct
+            {
+                // A percentage is a share of the table's width, which is only known once the table has a width in pixels.
+                cellPx = table.widthPx * cast(f64, .cellWidthPct) / 5000
+                if not cellPx
+                {
+                    .document.stylesSimplified = true
+                }
+            }
+
+            if cellPx > 0
+            {
+                // The reading canvas adds a one-pixel padding and the painted borders to a cell's width.
+                let numbers: Globalization.NumberFormatInfo
+                .cellStyle += Format.toString("width:%px;", numbers.format(Math.max(cellPx - 2 - cast(f64, edges.borderX), 0), 2))
+            }
+
+            table.rightCarry = edges.right
+            if .cellVerticalMerge == 1
+            {
+                for column in .cellColumn until Math.min(cast(u64, .cellColumn) + cast(u64, .cellColumnSpan), 63)
+                {
+                    table.mergeCarry[column] = edges.right
+                }
+            }
+            if deferBottom
+            {
+                table.nextCarry[.cellColumn] = edges.bottom
+            }
+
             if table.rowHeight
             {
                 let numbers: Globalization.NumberFormatInfo
@@ -513,6 +744,19 @@ private impl Reader
                 .cellStyle += Format.toString("min-height:%px;", numbers.format(Math.max(cast(f64, table.rowHeight) / 15 - 2, 0), 2))
             }
             .document.stylesSimplified = .document.stylesSimplified or .cellPaint.paint.limited
+        }
+        else if .cellWidthTwips or .cellWidthPct
+        {
+            // Without a table to measure it, a percentage is left to the canvas.
+            let numbers: Globalization.NumberFormatInfo
+            if .cellWidthPct
+            {
+                .document.stylesSimplified = true
+            }
+            else
+            {
+                .cellStyle += Format.toString("width:%px;", numbers.format(cast(f64, .cellWidthTwips) / 15, 2))
+            }
         }
 
         if not .cellStyle.isEmpty()
@@ -2091,8 +2335,10 @@ private impl Reader
             .tableDepth += 1
             if .tableDepth <= 8
             {
-                .tablePaint[.tableDepth - 1] = {tagCloseAt: .sectionHtml.count - 1}
+                .tablePaint[.tableDepth - 1] = {tagCloseAt: .sectionHtml.count - 1, ordinal: .tablesSeen}
             }
+
+            .tablesSeen += 1
         }
         else if token.isElement("tblPr") and .tableDepth and .tableDepth <= 8
         {
@@ -2118,9 +2364,55 @@ private impl Reader
             {
                 table.look = readTableLook(token)
             }
+            else if token.isElement("tblW")
+            {
+                let width = catch StrConv.toS32(token.attribute("w") orelse "") orelse 0
+                let kind  = token.attribute("type") orelse "dxa"
+                let numbers: Globalization.NumberFormatInfo
+                if kind == "dxa" and width > 0 and width <= 432000
+                {
+                    table.widthPx  = cast(f64, width) / 15
+                    table.widthCss += Format.toString("width:%px;", numbers.format(table.widthPx, 2))
+                    table.widthSet = true
+                }
+                else if kind == "pct" and width > 0 and width <= 50000
+                {
+                    var percent = numbers.format(cast(f64, width) / 50, 2)
+                    percent         += "%"
+                    table.widthCss  += Format.toString("width:%;", percent)
+                    table.widthSet  = true
+                }
+                else if kind != "auto" and kind != "nil"
+                {
+                    .document.stylesSimplified = true
+                }
+            }
+            else if token.isElement("tblInd")
+            {
+                let width = catch StrConv.toS32(token.attribute("w") orelse "") orelse 0
+                let kind  = token.attribute("type") orelse "dxa"
+                if kind == "dxa" and width != 0 and width >= -43200 and width <= 43200
+                {
+                    let numbers: Globalization.NumberFormatInfo
+                    table.widthCss += Format.toString("margin-left:%px;", numbers.format(cast(f64, width) / 15, 2))
+                }
+            }
             else
             {
                 discard table.reader.start(token, "tblBorders")
+            }
+        }
+        else if token.isElement("tblGridChange") and .tableDepth and .tableDepth <= 8
+        {
+            // The saved previous grid is a revision, not the grid in force.
+            .tablePaint[.tableDepth - 1].gridDone = true
+        }
+        else if token.isElement("gridCol") and .tableDepth and .tableDepth <= 8 and not .tablePaint[.tableDepth - 1].gridDone
+        {
+            let width = catch StrConv.toU32(token.attribute("w") orelse "") orelse 0
+            if width <= 432000
+            {
+                .tablePaint[.tableDepth - 1].gridTwips += width
             }
         }
         else if token.isElement("trPr") and not token.empty and .tableDepth and .tableDepth <= 8
@@ -2141,8 +2433,10 @@ private impl Reader
                 .tablePaint[.tableDepth - 1].rowProperties == 1
         {
             // A row of this height is a minimum that its content can exceed; an exact row is shown whole.
-            let twips = catch StrConv.toU32(token.attribute("val") orelse "") orelse 0
-            if twips > 0 and twips <= 43200 and (token.attribute("hRule") orelse "atLeast") != "auto"
+            // Word writes fractional twips, such as 832.3828125 for a height in points.
+            let measure = catch StrConv.toF64(token.attribute("val") orelse "") orelse 0.0
+            let twips   = measure > 0 and measure <= 43200 ? cast(u32, Math.round(measure)) : 0_u32
+            if twips > 0 and (token.attribute("hRule") orelse "atLeast") != "auto"
             {
                 .tablePaint[.tableDepth - 1].rowHeight = twips
             }
@@ -2172,10 +2466,19 @@ private impl Reader
             .cellTagOpen       = true
             .cellTagOffset     = .sectionHtml.count - 3
             .cellColumn        = .tableDepth and .tableDepth <= 8 ? .tableRowColumns[.tableDepth - 1] : 63
+            .cellIndex         = 0
+            if .tableDepth and .tableDepth <= 8
+            {
+                .cellIndex = .tablePaint[.tableDepth - 1].rowCellIndex
+                .tablePaint[.tableDepth - 1].rowCellIndex += 1
+            }
+
             .cellColumnSpan    = 1
             .cellVerticalMerge = 0
             .inCellProperties  = false
             .cellWidthSet      = false
+            .cellWidthTwips    = 0
+            .cellWidthPct      = 0
             .cellAlignmentSet  = false
             .cellStyle.clear()
             .cellPaint = {}
@@ -2240,16 +2543,12 @@ private impl Reader
             }
             else if kind == "dxa" and width > 0 and width <= 43200
             {
-                let numbers: Globalization.NumberFormatInfo
-                .cellStyle    += Format.toString("width:%px;", numbers.format(cast(f64, width) / 15, 2))
-                .cellWidthSet = true
+                .cellWidthTwips = cast(u32, width)
+                .cellWidthSet   = true
             }
             else if kind == "pct" and width > 0 and width <= 10000
             {
-                let numbers: Globalization.NumberFormatInfo
-                var percent = numbers.format(cast(f64, width) / 50, 2)
-                percent       += "%"
-                .cellStyle    += Format.toString("width:%;", percent)
+                .cellWidthPct = cast(u32, width)
                 .cellWidthSet = true
             }
             else if kind != "auto"

@@ -3,6 +3,10 @@
 
 using Core
 
+private const BlankTailRows: u32    = 1024
+private const BlankTailColumns: u32 = 64
+private const CalcColumnWidth: f32  = 85 // Calc's default 0.889 in column at 96 dpi.
+
 private struct CalcSheetView
 {
     cursorRow:    u32 = Swag.U32.Max
@@ -29,6 +33,22 @@ private impl CalcSheetView
 
     mtd const apply(sheet: *Xlsx.Sheet)
     {
+        // Calc keeps the cursor in the blank tail after the last populated row. The grid ends at
+        // its row count, so a nearby saved position extends it with default-height blank rows.
+        let inTail = .cursorRow != Swag.U32.Max and .cursorColumn != Swag.U32.Max
+        if inTail and .cursorRow >= sheet.rowCount and .cursorRow - sheet.rowCount < BlankTailRows
+        {
+            sheet.rowCount = .cursorRow + 1
+        }
+
+        if inTail and .cursorColumn >= sheet.columns.count and .cursorColumn - sheet.columns.count < BlankTailColumns
+        {
+            while sheet.columns.count <= .cursorColumn
+            {
+                sheet.columns.add({width: CalcColumnWidth})
+            }
+        }
+
         if .cursorRow < sheet.rowCount and .cursorColumn < sheet.columns.count
         {
             sheet.savedView.selection.active = {.cursorRow, .cursorColumn}

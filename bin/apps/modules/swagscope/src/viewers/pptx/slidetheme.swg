@@ -11,6 +11,20 @@ struct SlideTheme
     titleSize: u32 = 4400     // Hundredths of a point.
     bodySize:  u32 = 1800
     otherSize: u32 = 1800
+
+    // The first-level and per-level defaults from the master's text styles.
+    titleStyle: SlideTextStyle
+    bodyStyle:  SlideTextStyle
+    otherStyle: SlideTextStyle
+}
+
+// One master text style (`titleStyle`, `bodyStyle` or `otherStyle`).
+struct SlideTextStyle
+{
+    colors: [9] String // DrawingML solid fill sources, one per list level, resolved on demand.
+    align:  string = ""
+    bold:   bool
+    italic: bool
 }
 
 impl SlideTheme
@@ -25,6 +39,17 @@ impl SlideTheme
         }
 
         return result
+    }
+
+    // Resolves one list level's authored color in a master text style, or an empty string.
+    mtd const styleColor(style: *const SlideTextStyle, level: u32)->String
+    {
+        if level >= 9 or style.colors[level].isEmpty()
+        {
+            return {}
+        }
+
+        return .transformedColor(style.colors[level].toString(), linearTintShade: true)
     }
 
     mtd const color(name: string)->String
@@ -67,8 +92,25 @@ impl SlideTheme
         return String.from(name)
     }
 
-    // Applies a DrawingML tint or shade to an RGB color. `value` uses OOXML's 100000 scale.
+    // Applies a DrawingML tint or shade in linear RGB, as PowerPoint and Impress do.
+    // `value` uses OOXML's 100000 scale, where 100000 keeps the source color.
     mtd const transformColor(color: string, value: u32, tint: bool)->String
+    {
+        if not Package.isRgbHex(color)
+        {
+            return {}
+        }
+
+        let rgb      = catch StrConv.toU32(Format.toString("0x%", color)) { return {} }
+        let endpoint = tint ? 1.0_f32 : 0.0_f32
+        let source   = Color.fromArgb(0xFF000000 | rgb).toLinear()
+        let amount   = cast(f32, Math.min(value, 100_000)) / 100_000
+        let adjusted = Color.fromLinear(Math.Vector4.lerp({endpoint, endpoint, endpoint, 1}, source, amount))
+        return Format.toString("%{X02}%{X02}%{X02}", adjusted.r, adjusted.g, adjusted.b)
+    }
+
+    // Composes a color of the given opacity over the white page, blending the stored RGB values directly.
+    mtd const transformAlpha(color: string, value: u32)->String
     {
         if not Package.isRgbHex(color)
         {
@@ -77,20 +119,45 @@ impl SlideTheme
 
         let rgb    = catch StrConv.toU32(Format.toString("0x%", color)) { return {} }
         let amount = Math.min(value, 100_000)
-        let red    = .transformChannel((rgb >> 16) & 255, amount, tint)
-        let green  = .transformChannel((rgb >> 8) & 255, amount, tint)
-        let blue   = .transformChannel(rgb & 255, amount, tint)
+        let red    = .transformAlphaChannel((rgb >> 16) & 255, amount)
+        let green  = .transformAlphaChannel((rgb >> 8) & 255, amount)
+        let blue   = .transformAlphaChannel(rgb & 255, amount)
         return Format.toString("%{X02}%{X02}%{X02}", red, green, blue)
     }
 
-    private mtd const transformChannel(channel, value: u32, tint: bool)->u32
+    private mtd const transformAlphaChannel(channel, value: u32)->u32
     {
-        if tint
+        return channel + (((255 - channel) * (100_000 - value) + 50_000) / 100_000)
+    }
+
+    // Applies one `tint`, `shade` or `alpha` child element to `color`; other elements leave it unchanged.
+    mtd const transformColorElement(color: string, token: *const Package.Token)->String
+    {
+        let amount = catch StrConv.toU32(token.attribute("val") orelse "") orelse Swag.U32.Max
+        if amount > 100_000
         {
-            return channel + (((255 - channel) * value + 50_000) / 100_000)
+            return String.from(color)
         }
 
-        return (channel * value + 50_000) / 100_000
+        if token.isElement("alpha")
+        {
+            return .transformAlpha(color, amount)
+        }
+
+        return .transformColor(color, amount, token.isElement("tint"))
+    }
+
+    // Applies one `lumMod` or `lumOff` child element to `color`; an out-of-range amount leaves it unchanged.
+    mtd const transformLuminance(color: string, token: *const Package.Token)->String
+    {
+        let additive = token.isElement("lumOff")
+        let amount   = catch StrConv.toS32(token.attribute("val") orelse "") orelse Swag.S32.Max
+        if amount < (additive ? -100_000 : 0) or amount > (additive ? 100_000 : 1_000_000)
+        {
+            return String.from(color)
+        }
+
+        return .transformLightness(color, cast(f32, amount) / 100_000, additive)
     }
 
     mtd const transformLightness(color: string, amount: f32, additive = false)->String
@@ -230,6 +297,9 @@ impl SlideTheme
         var scan = Package.Scanner.create(source)
         var token:     Package.Token
         var textStyle: string = ""
+        var level      = Swag.U32.Max
+        var inDefaults = false
+        var fillStart  = Swag.U64.Max
         while scan.next(ref token)
         {
             if token.kind == .Start
@@ -257,10 +327,18 @@ impl SlideTheme
                 {
                     textStyle = "other"
                 }
-                else if token.isElement("defRPr") and textStyle.count
+                else if textStyle.count and not token.empty and drawingParagraphLevel(ref token) != Swag.U32.Max
+                {
+                    level = drawingParagraphLevel(ref token)
+                    if level == 0
+                    {
+                        .textStyleNamed(textStyle).align = drawingParagraphAlignment(token.attribute("algn") orelse "")
+                    }
+                }
+                else if level != Swag.U32.Max and token.isElement("defRPr")
                 {
                     let size = catch StrConv.toU32(token.attribute("sz") orelse "") orelse 0
-                    if size >= 100 and size <= 40000
+                    if size >= 100 and size <= 40000 and level == 0
                     {
                         switch textStyle
                         {
@@ -268,20 +346,77 @@ impl SlideTheme
                         case "body":  .bodySize = size
                         case "other": .otherSize = size
                         }
-
-                        textStyle = ""
                     }
+
+                    if level == 0 and token.attribute("b") != null
+                    {
+                        let bold = token.attribute("b") orelse ""
+                        .textStyleNamed(textStyle).bold = bold == "1" or bold == "true" or bold == "on"
+                    }
+
+                    if level == 0 and token.attribute("i") != null
+                    {
+                        let italic = token.attribute("i") orelse ""
+                        .textStyleNamed(textStyle).italic = italic == "1" or italic == "true" or italic == "on"
+                    }
+
+                    inDefaults = not token.empty
+                }
+                else if inDefaults and token.isElement("solidFill") and not token.empty
+                {
+                    fillStart = scan.offset
                 }
             }
             else if token.kind == .End
             {
-                if token.isElement("titleStyle") or
-                   token.isElement("bodyStyle") or
-                   token.isElement("otherStyle")
+                if token.isElement("solidFill") and fillStart != Swag.U64.Max
+                {
+                    if scan.offset - fillStart <= 512
+                    {
+                        .textStyleNamed(textStyle).colors[level] = source[fillStart until scan.offset]
+                    }
+
+                    fillStart = Swag.U64.Max
+                }
+                else if token.isElement("defRPr")
+                {
+                    inDefaults = false
+                }
+                else if drawingParagraphLevel(ref token) != Swag.U32.Max
+                {
+                    level      = Swag.U32.Max
+                    inDefaults = false
+                }
+                else if token.isElement("titleStyle") or
+                        token.isElement("bodyStyle") or
+                        token.isElement("otherStyle")
                 {
                     textStyle = ""
                 }
             }
         }
+    }
+
+    private mtd textStyleNamed(name: string)->*SlideTextStyle
+    {
+        switch name
+        {
+        case "title": return ref .titleStyle
+        case "body":  return ref .bodyStyle
+        }
+
+        return ref .otherStyle
+    }
+
+    // The master text style that governs a placeholder: titles, body text, or other slide furniture.
+    mtd const placeholderStyle(kind: string)->*const SlideTextStyle
+    {
+        switch kind
+        {
+        case "title", "ctrTitle":      return ref .titleStyle
+        case "dt", "ftr", "sldNum":    return ref .otherStyle
+        }
+
+        return ref .bodyStyle
     }
 }

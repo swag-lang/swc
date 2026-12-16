@@ -5,11 +5,16 @@ using Core, Viewers
 // Reading text excludes spacing tokens, but painting keeps the supported prefix and reserves.
 #test
 {
+    let code2    = Xlsx.NumberFormat{String.from("_(\"$\"* #,##0.00_);_(\"$\"* (#,##0.00);_(\"$\"* \"-\"??_);_(@_)")}
     let code     = Xlsx.NumberFormat{String.from("_(\"$\"* #,##0.00_);_(\"$\"* (#,##0.00)")}
     let positive = code.format("12693")
     let negative = code.format("-12693")
     Swag.require(positive.text == "$12,693.00" and positive.accounting == Xlsx.AccountingSpacing{1, '('_u8, ')'_u8})
     Swag.require(negative.text == "$(12,693.00)" and negative.accounting == Xlsx.AccountingSpacing{1, '('_u8, 0})
+
+    // The zero section draws its dash at the right edge and reserves the authored digit positions.
+    let zero = code2.format("0")
+    Swag.require(zero.text == "$-" and zero.accounting == Xlsx.AccountingSpacing{1, '('_u8, ')'_u8, 2})
 
     let euro = Xlsx.NumberFormat{String.from("[$€-407]* #,##0.00")}.format("12")
     Swag.require(euro.text == "€12.00" and euro.accounting.split == "€".count)
@@ -69,7 +74,18 @@ using Core, Viewers
         Case{"General", "1.23E+09", "1230000000"},
         Case{"General", "74.43600000000001", "74.436"},
         Case{"GENERAL", "80.95699999999999", "80.957"},
-        Case{"0.00\"%\"", "0.25", "0.25%"}]
+        Case{"0.00\"%\"", "0.25", "0.25%"},
+        Case{"000-00-0000", "123456789", "123-45-6789"},
+        Case{"#.00", "0.5", ".50"},
+        Case{"#,###", "0", ""},
+        Case{"#,###", "1234", "1,234"},
+        Case{"mm:ss.0", "0.0012", "01:43.7"},
+        Case{"hh:mm:ss.000", "0.5000123", "12:00:01.063"},
+        Case{"[$-407]d. mmmm yyyy", "45000", "15. März 2023"},
+        Case{"mmmmm", "45000", "M"},
+        Case{"##0.00E+0", "12345", "12.35E+3"},
+        Case{"0.00E+00", "12345", "1.23E+04"},
+        Case{"0.0E+0", "0.000123", "1.2E-4"}]
     for test in cases
     {
         let formatted = Xlsx.NumberFormat{String.from(test.code)}.format(test.stored)
@@ -200,7 +216,7 @@ using Core, Viewers
 // Unsupported conditions, fractions, excessive precision and damaged formats retain the raw value.
 #test
 {
-    for code in ["[>=bad]0;0", "# ?/????", "0.0000000000000", "\"unclosed", "#0#E+0", "[$-F801]dddd", "0.0.0", "0%%", "#,###", ".00", "0.#0", "#,##00"]
+    for code in ["[>=bad]0;0", "# ?/????", "0.0000000000000", "\"unclosed", "#0#E+0", "[$-F801]dddd", "0.0.0", "0%%", ".00", "0.#0", "#,##00"]
     {
         let formatted = Xlsx.NumberFormat{String.from(code)}.format("12.5")
         Swag.require(formatted.omitted and formatted.text == "12.5", Format.toString("format % produced %", code, formatted.text))
@@ -272,4 +288,19 @@ using Core, Viewers
     let workbook = expect Xlsx.Workbook.load(path)
     Swag.require(workbook.omittedFormats == 0)
     Swag.require(Utf8.contains(workbook.sheets[1].readingHtml(), "1/2/28"))
+}
+
+// A repository-authored workbook shows the displayed text LibreOffice Calc 24.2 produces, except
+// that accounting space fills and reserved digit positions are painted rather than spelled in text.
+#test
+{
+    let workbook = expect Xlsx.Workbook.load(scopeTestFixturePath("xlsx/number-display.xlsx"))
+    let sheet    = ref workbook.sheets[0]
+    let expected = ["$-", "$1,234.50", "-", "123-45-6789", ".50", "", "01:43.7", "12:00:01.063", "15. März 2023", "M", "12.35E+3", "1.23E+04"]
+    for text, index in expected
+    {
+        Swag.require(sheet.cellAt({cast(u32, index), 0})!.text == text)
+    }
+
+    Swag.require(sheet.cellAt({0, 0})!.accounting == Xlsx.AccountingSpacing{1, '('_u8, ')'_u8, 2})
 }

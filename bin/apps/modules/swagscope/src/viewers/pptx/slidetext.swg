@@ -15,6 +15,7 @@ struct SlideText
 private struct RunStyle
 {
     bold:      bool
+    plain:     bool // An explicit `b="0"`, which overrides bold inherited from the shape.
     italic:    bool
     underline: bool
     strike:    bool
@@ -27,7 +28,7 @@ private impl RunStyle
 {
     mtd append(paragraph, run: *String, pageWidth: f32, readerStyle: bool)
     {
-        if not readerStyle and (.size or not .color.isEmpty() or not .family.isEmpty())
+        if not readerStyle and (.size or .plain or not .color.isEmpty() or not .family.isEmpty())
         {
             deref paragraph += "<span style=\""
             if .size
@@ -44,6 +45,11 @@ private impl RunStyle
             if not .family.isEmpty()
             {
                 deref paragraph += Format.toString("font-family:'%';", .family)
+            }
+
+            if .plain
+            {
+                deref paragraph += "font-weight:400;"
             }
 
             deref paragraph += "\">"
@@ -90,7 +96,7 @@ private impl RunStyle
             deref paragraph += "</b>"
         }
 
-        if not readerStyle and (.size or not .color.isEmpty() or not .family.isEmpty())
+        if not readerStyle and (.size or .plain or not .color.isEmpty() or not .family.isEmpty())
         {
             deref paragraph += "</span>"
         }
@@ -272,6 +278,7 @@ impl SlideText
                     let b = token.attribute("b") orelse "0"
                     let i = token.attribute("i") orelse "0"
                     runStyle.bold      = b == "1" or b == "true" or b == "on"
+                    runStyle.plain     = token.attribute("b") != null and not runStyle.bold
                     runStyle.italic    = i == "1" or i == "true" or i == "on"
                     runStyle.underline = token.attribute("u") != null and token.attribute("u") != "none"
                     runStyle.strike    = token.attribute("strike") != null and token.attribute("strike") != "noStrike"
@@ -303,11 +310,11 @@ impl SlideText
                 }
                 else if inRunColor and (token.isElement("tint") or token.isElement("shade") or token.isElement("alpha"))
                 {
-                    let amount = catch StrConv.toU32(token.attribute("val") orelse "") orelse Swag.U32.Max
-                    if amount <= 100_000
-                    {
-                        runStyle.color = theme.transformColor(runStyle.color, amount, token.isElement("tint") or token.isElement("alpha"))
-                    }
+                    runStyle.color = theme.transformColorElement(runStyle.color, ref token)
+                }
+                else if inRunColor and (token.isElement("lumMod") or token.isElement("lumOff"))
+                {
+                    runStyle.color = theme.transformLuminance(runStyle.color, ref token)
                 }
                 else if token.isElement("t")
                 {

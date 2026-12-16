@@ -55,6 +55,15 @@ void main()
     uvec4 counts = probeCounts();
     uint  probes = counts.x * counts.y * counts.z * counts.w;
     uint  local  = gl_LocalInvocationIndex;
+    if (probeVolumeTexel(16u).w != 0u)
+    {
+        for (uint i = local; i < SheetCells; i += ProbeScheduleGroup)
+        {
+            uint slot = sheetBase(rays.w) + 2u * i;
+            prismBuffer(probeBuffers, probePushData).texels[slot] = uvec4(0u, 0u, rays.w, 0u);
+            prismBuffer(probeBuffers, probePushData).texels[slot + 1u] = uvec4(0u);
+        }
+    }
     uvec4 cursors = probeScheduleTexel(4u) % probes;
     if (local == 0u)
     {

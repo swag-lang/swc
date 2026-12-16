@@ -11,7 +11,7 @@
 //     4       hysteresis per frame, bias over spacing, intensity, frame of the last lighting edit
 //     5..7    rows of the rotation of the random rays of this frame
 //     8 + 2c  cascade c: world grid coordinate of its first probe; then spacing, one over spacing
-//     16      schedule buffer (descriptor), frame of the last change to probe occluders
+//     16      schedule buffer (descriptor), last occluder edit, direct mesh lighting, sheet cache
 //
 // The probe data holds three texels per probe: the relocation offset and the state; the world
 // grid coordinate the probe was last traced at and the number of updates since it became active
@@ -105,6 +105,66 @@ bool probeInCascade(uint cascade, ivec3 grid)
 
 // Probe data.
 const uint ProbeDataTexels = 3u;
+
+// Transmitted radiance for thin surfaces with too little space for probes on
+// the far side. Each frame owns a fresh hash table after the probe records.
+const uint SheetCells = 1024u;
+const uint SheetFrames = 8u;
+uint sheetBase(uint frame)
+{
+    return probesPerCascade() * probeCounts().w * ProbeDataTexels + (frame % SheetFrames) * SheetCells * 2u;
+}
+
+// Project onto the dominant plane. Distinguish opposite faces and parallel
+// sheets with much finer depth bins than the spacing along the surface.
+vec2 sheetCoordinates(vec3 position, vec3 normal, vec3 origin, out uint plane)
+{
+    vec3 n = abs(normal);
+    int axis = n.x > n.y && n.x > n.z ? 0 : (n.y > n.z ? 1 : 2);
+    float pitch = probeCascadeSpacing(0u).x;
+    vec3 p = (position - origin) / pitch;
+    uvec3 id = floatBitsToUint(origin);
+    uint placement = id.x * 1664525u ^ id.y * 1013904223u ^ id.z * 2246822519u;
+    plane = uint(int(round(dot(p, normal) * 32.0))) * 7u + uint(axis) * 2u + uint(normal[axis] < 0.0);
+    plane ^= floatBitsToUint(pitch) ^ placement;
+    return (axis == 0 ? p.yz : (axis == 1 ? p.xz : p.xy)) * 2.0;
+}
+
+uint sheetKey(ivec2 cell, uint plane)
+{
+    uint h = uint(cell.x) * 73856093u ^ uint(cell.y) * 19349663u ^ plane * 83492791u;
+    h = (h ^ (h >> 16u)) * 0x7feb352du;
+    return max(1u, h ^ (h >> 15u));
+}
+
+vec4 sheetRadiance(vec3 position, vec3 normal, vec3 origin)
+{
+    if (probeVolumeTexel(16u).w == 0u)
+        return vec4(0.0);
+    uint plane;
+    vec2 uv = sheetCoordinates(position, normal, origin, plane) - 0.5;
+    vec2 f = fract(uv);
+    uint frame = probeRays().w;
+    uint first = max(probeVolumeTexel(16u).y, uint(probeParams().w));
+    vec4 sum = vec4(0.0);
+    for (int i = 0; i < 4; ++i)
+    {
+        ivec2 offset = ivec2(i & 1, i >> 1);
+        uint key = sheetKey(ivec2(floor(uv)) + offset, plane);
+        vec2 w = mix(1.0 - f, f, vec2(offset));
+        for (uint age = 0u; age < SheetFrames && age <= frame - first; ++age)
+        {
+            uint slot = sheetBase(frame - age) + (key % SheetCells) * 2u;
+            uvec4 header = probeDataTexel(slot);
+            if (header.x == key && header.z == frame - age)
+                sum += vec4(probeDataTexel(slot + 1u).rgb, min(header.y, 4096u)) * w.x * w.y;
+        }
+    }
+    if (sum.a <= 0.0)
+        return vec4(0.0);
+    return vec4(sum.rgb * (ProbePi * probeParams().z / (1024.0 * sum.a)), clamp(sum.a / 4.0, 0.0, 1.0));
+}
+
 vec3  probeOffset(uint index)      { return uintBitsToFloat(probeDataTexel(index * ProbeDataTexels).xyz); }
 uint  probeState(uint index)       { return probeDataTexel(index * ProbeDataTexels).w; }
 ivec3 probeStoredGrid(uint index)  { return ivec3(probeDataTexel(index * ProbeDataTexels + 1u).xyz); }

@@ -195,6 +195,27 @@ vec3 probeSecondaryLight(TraceSurface s, vec3 direction, vec3 weight, inout Trac
     return weight * sky * traceThinGlassTransmission(hit.t, direction);
 }
 
+// Do not mix unrelated surfaces on hash collisions. Bound each component
+// and the number of additions so the fixed-point accumulator cannot wrap.
+void storeSheetRadiance(vec3 position, vec3 normal, uint instance, vec3 light)
+{
+    uint plane;
+    uint row = instance * 7u;
+    vec3 origin = vec3(traceInstance(row).w, traceInstance(row + 1u).w, traceInstance(row + 2u).w);
+    vec2 uv = sheetCoordinates(position, normal, origin, plane);
+    uint key = sheetKey(ivec2(floor(uv)), plane);
+    uint slot = sheetBase(probeRays().w) + (key % SheetCells) * 2u;
+    uint old = atomicCompSwap(prismBuffer(probeBuffers, probePushData).texels[slot].x, 0u, key);
+    if (old != 0u && old != key)
+        return;
+    if (atomicAdd(prismBuffer(probeBuffers, probePushData).texels[slot].y, 1u) >= 4096u)
+        return;
+    uvec3 value = uvec3(round(clamp(light, 0.0, 1023.0) * 1024.0));
+    atomicAdd(prismBuffer(probeBuffers, probePushData).texels[slot + 1u].x, value.x);
+    atomicAdd(prismBuffer(probeBuffers, probePushData).texels[slot + 1u].y, value.y);
+    atomicAdd(prismBuffer(probeBuffers, probePushData).texels[slot + 1u].z, value.z);
+}
+
 void main()
 {
     uvec4 rays   = probeRays();
@@ -321,8 +342,10 @@ void main()
                 if (dot(behind, s.geometric) < 0.0)
                 {
                     vec3 bounced;
-                    emission += probeSecondaryLight(s, behind, transmittance, random, bounced);
-                    outgoing += bounced;
+                    vec3 transmitted = probeSecondaryLight(s, behind, vec3(1.0), random, bounced);
+                    storeSheetRadiance(s.position, s.geometric, hit.instance, transmitted + bounced);
+                    emission += transmittance * transmitted;
+                    outgoing += transmittance * bounced;
                 }
             }
             else if (scatter)

@@ -272,7 +272,14 @@ impl GlobalIllumination
 
         // The data and the schedule start at zero: device memory is uninitialized and could hold
         // a valid-looking old probe, or cursors beyond the probes.
-        .data           = try device.createBuffer(BufferDesc{size: probes * 48, usage: .Storage | .CopySource}, zeros[0 until probes * 48])
+        // Eight frames of transmitted light, two texels per cell (probes.glsl).
+        let dataSize = probes * 48 + 8 * 1024 * 32
+        if zeros.count < dataSize
+        {
+            zeros.resize(dataSize)
+        }
+
+        .data           = try device.createBuffer(BufferDesc{size: dataSize, usage: .Storage | .CopySource}, zeros[0 until dataSize])
         .schedule       = try device.createBuffer(BufferDesc{size: (6 + (probes + 3) / 4) * 16, usage: .Storage | .Indirect | .CopySource}, zeros[0 until (6 + (probes + 3) / 4) * 16])
         .constantBuffer = try device.createBuffer(BufferDesc{size: #sizeof(GpuProbeVolume), usage: .Storage}, [])
         .rays           = try device.createBuffer(BufferDesc{size: cast(u64, .volume.rayCapacity()) * 32, usage: .Storage}, [])
@@ -409,6 +416,7 @@ impl GlobalIllumination
 
         .constants.schedule[1] = .placementFrame
         .constants.schedule[2] = cast(u32, directMesh)
+        .constants.schedule[3] = cast(u32, scene.hasDiffuseSheets and scene.frame.counts[0] != 0)
         let hash = Hash.xxHash64(geometry, Hash.xxHash64(environment, Hash.xxHash64(worldToEnvironment, Hash.xxHash64(lights, cast(u64, directMesh)))))
         if .lightingKnown and hash != .lightingHash
         {
@@ -443,7 +451,7 @@ impl GlobalIllumination
         }
 
         let scheduled = graph.addPass("probe schedule", .Compute)
-        graph.read(scheduled, result.data)
+        graph.write(scheduled, result.data)
         graph.write(scheduled, schedule)
         recorders.add(ref .passes[cast(u32, ProbeStage.Schedule)])
 
@@ -451,7 +459,7 @@ impl GlobalIllumination
         let traced = graph.addPass("probe trace", .Compute)
         graph.read(traced, result.irradiance)
         graph.read(traced, result.visibility)
-        graph.read(traced, result.data)
+        graph.write(traced, result.data)
         useSchedule(graph, traced, schedule)
         if top.isValid()
         {

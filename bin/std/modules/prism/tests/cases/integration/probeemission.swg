@@ -109,14 +109,38 @@ using Core, Core.Math
 
         red /= 18 * 24
         blue /= 18 * 24
+        let panel = image.pixelColor(20, 6)
         Console.printf("diffuser %: red %, blue %\n", name, red, blue)
         if index == 2
         {
             Swag.require(red < 3 and blue < 3, "the opaque cover leaks light")
+            Swag.require(panel.r < 3 and panel.b < 3, "the opaque cover glows")
         }
         else
         {
             Swag.require(index == 0 ? red > blue + 25 : blue > red + 25, "missing transmitted light in the aisle")
+            Swag.require(index == 0 ? panel.r > 210 : panel.b > 210, "the lit diffuser is dark")
+        }
+
+        if index == 0
+        {
+            // Move the two emitters on the left above the roof. Their covers
+            // must lose their glow before the eight-frame history expires.
+            for node, slot in scene.nodes where node.mesh == 5
+            {
+                world.setTransform(world.instanceOf(cast(u32, slot)), Matrix4x4.createTranslation({0, 6, 0}))
+            }
+
+            for 4
+            {
+                expect renderer.render(ref world, camera, target, {})
+            }
+
+            let moved = expect gpu.readTarget(target)
+            let left = moved.pixelColor(20, 6).r
+            let right = moved.pixelColor(107, 6).r
+            Console.printf("moved emitters: left %, right %\n", left, right)
+            Swag.require(left < 100 and right > 210, "the diffuser kept light from a previous placement")
         }
     }
 }

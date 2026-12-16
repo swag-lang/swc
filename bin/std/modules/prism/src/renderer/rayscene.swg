@@ -490,6 +490,7 @@ struct RayScene
     brdfDescriptor:      Descriptor
     uploaded:            bool     // Whether `upload` ran since the last release.
     hasBlendedMaterials: bool
+    hasDiffuseSheets:    bool
 }
 
 impl RayScene
@@ -601,6 +602,7 @@ impl RayScene
         .pendingUpload       = false
         .uploaded            = false
         .hasBlendedMaterials = false
+        .hasDiffuseSheets    = false
     }
 
     // Builds the primitive hierarchies and the material table of `scene`, as `renderer` uploaded
@@ -1436,6 +1438,7 @@ private impl RayScene
            material.transmission == 0 and
            material.diffuseTransmission.factor > 0
         {
+            .hasDiffuseSheets = true
             result.flags |= DiffuseTransmissionFlag
             if renderer.materials[index].filtersLight
             {

@@ -1141,7 +1141,11 @@ vec3 shadeEnvironment(MaterialInfo m, vec3 position, vec3 v)
     vec4 back = vec4(0.0);
 #ifdef PRISM_PROBES
     if (prismPush.probeVolumeIndex != 0u)
+    {
         back = sampleProbeIrradiance(position, -m.ng, -n);
+        vec4 sheet = sheetRadiance(position, m.ng, drawRecord().model[3].xyz);
+        back = mix(back, vec4(sheet.rgb, 1.0), sheet.a);
+    }
 #endif
     vec3 scattered = probeDiffuseLight(-n, back, m.occlusion) * m.diffuseTransmissionColor;
 #ifdef MATERIAL_VOLUME

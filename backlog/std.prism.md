@@ -5247,9 +5247,8 @@ Entries after std.prism.008 describe the modern engine that the first slice must
 
 ### std.prism.081 — Show the lit diffuser on enclosed area lights
 
-- Next: reconstruct the transmitted radiance on the visible sheet. The probes
-  behind it cannot fit inside a shallow light box. Avoid reusing the radiance
-  of another fixture across walls or after moving the light.
+- Next: check the faint mottling on the diffuser edges in motion, curved
+  sheets and scenes with many overlapping leaves competing for cache slots.
 - Evidence: `render-benchmark/reports/shades/report.html` compares four closed
   ceiling boxes with amber, blue and opaque covers. Tracing a cosine-weighted
   segment behind diffuse transmission hits lowered mean RGB error against
@@ -5257,5 +5256,13 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   control stayed at 0.22. The Vulkan test measured red and blue of 142 and 44
   on the amber floor, 46 and 127 on blue, and below 1 with opaque covers.
   The six paper and open panel controls remained byte-identical.
+- Visible covers: `render-benchmark/reports/shades-visible/report.html` reuses
+  the transmitted light sampled by the probes on the sheet itself. Eight
+  frames of surface samples occupy 256 KiB per volume. Amber fell from 28.15
+  to 6.60 and blue from 28.93 to 6.79. The opaque control and eight other
+  captures were unchanged. Four frames after moving the left pair of emitters
+  outside the room, the red channel measured 56 on the left and 255 on the
+  right. A hash collision can discard a sample and leave ordinary probe
+  lighting in its place. Check coplanar sheets sharing a transform.
 - Done when: both covers glow with their transmitted tint while the floor keeps
   its color, the opaque boxes stay black and the room stays dark with lights off.

@@ -229,14 +229,15 @@ private func hlodDescriptors(path: string, meshCount: u32, parts: [..] const Hlo
     return meshes
 }
 
-// Cache entries can disappear or fail verification after lookup. On the
-// first attempt, collect all affected block indices for one repair pass.
+// Consume the generated blocks on every attempt. Cache entries can disappear
+// after lookup, so collect all affected indices for one repair pass.
 internal func writeHlodLevel(path: string, cellSize: u32, scene: *const Scene, parents: [..] const HlodCell,
-                             generated: [..] const HlodOutput, maxIndexBytes: u64, repair: maybe *Array!{bool} = null,
+                             generated: *Array!{HlodOutput}, maxIndexBytes: u64, repair: maybe *Array!{bool} = null,
                              descriptors: maybe *Array!{Mesh} = null)->bool fail
 {
-    var header = HlodHeader{nodes: parents.count, cellSize: cellSize, meshes: cast(u32, generated.count)}
-    for ref output in generated
+    var blocks = #move deref generated
+    var header = HlodHeader{nodes: parents.count, cellSize: cellSize, meshes: cast(u32, blocks.count)}
+    for ref output in blocks
     {
         header.parts += output.partCount ? output.partCount : output.mesh.primitives.count
     }
@@ -272,8 +273,10 @@ internal func writeHlodLevel(path: string, cellSize: u32, scene: *const Scene, p
     let start = #sizeof(HlodHeader) + header.nodes * #sizeof(HlodNode) + header.parts * #sizeof(HlodPart)
     var offset = start
 
-    for ref output, index in generated
+    for ref output, index in blocks
     {
+        // Release owned geometry and cache paths as soon as the block is written.
+        defer deref output = {}
         var restored: Mesh
         var mesh: *const Mesh = ref output.mesh
         if output.partCount
@@ -286,7 +289,7 @@ internal func writeHlodLevel(path: string, cellSize: u32, scene: *const Scene, p
                     return false
                 }
 
-                repair.resize(generated.count)
+                repair.resize(blocks.count)
                 repair[index] = true
                 continue
             }
@@ -319,10 +322,13 @@ internal func writeHlodLevel(path: string, cellSize: u32, scene: *const Scene, p
         return false
     }
 
+    blocks = {}
+    bytes = {}
     header.digest = hlodDigest(header, nodes.toSlice(), parts.toSlice())
     try stream.writeAllAt(0, Swag.makeSlice(cast([*] const u8, ref header), #sizeof(HlodHeader)))
     try stream.writeAll(hlodBytes(nodes.toSlice()))
     try stream.writeAll(hlodBytes(parts.toSlice()))
+    nodes = {}
     try stream.flush()
     if try stream.size() != offset
     {
@@ -441,6 +447,8 @@ impl Scene
             fail Errors.InvalidFormatError{"noncontiguous HLOD child indices"}
         }
 
+        nodes = {}
+        children = {}
         var meshes = try hlodDescriptors(path, header.meshes, parts.toSlice(), offset, size, materialCount)
         if .meshes.isEmpty()
         {

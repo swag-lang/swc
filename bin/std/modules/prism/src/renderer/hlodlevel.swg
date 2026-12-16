@@ -166,25 +166,27 @@ impl Scene
             parents[index].placements.add(StreamCellPlacement{mesh, Matrix4x4.createIdentity()})
         }
 
+        // The cook and any retry only need the grouped instances.
+        layouts = {}
+        placements = {}
+        candidate = {}
         var generated = try build.finish(me, ratio, maxError, cook, cookStats, storagePath.count != 0, stagingBytes)
         if storagePath.count
         {
             var descriptors: Array!{Mesh}
             var repair: Array!{bool}
-            if not try writeHlodLevel(storagePath, cellSize, me, parents.toSlice(), generated.toSlice(),
+            if not try writeHlodLevel(storagePath, cellSize, me, parents.toSlice(), ref generated,
                                       maxIndexBytes, ref repair, ref descriptors)
             {
                 // Recheck failed blocks through the normal cooker. Keep healthy
                 // blocks deferred and use the same staging budget for rebuilds.
-                generated.clear()
                 generated = try build.finish(me, ratio, maxError, cook, cookStats, true, stagingBytes, repair.toSlice())
-                if not try writeHlodLevel(storagePath, cellSize, me, parents.toSlice(), generated.toSlice(),
+                if not try writeHlodLevel(storagePath, cellSize, me, parents.toSlice(), ref generated,
                                           maxIndexBytes, descriptors: ref descriptors)
                 {
                     // Continued eviction must not prevent a standalone export.
-                    generated.clear()
                     generated = try build.finish(me, ratio, maxError, cook, cookStats)
-                    discard try writeHlodLevel(storagePath, cellSize, me, parents.toSlice(), generated.toSlice(),
+                    discard try writeHlodLevel(storagePath, cellSize, me, parents.toSlice(), ref generated,
                                                maxIndexBytes, descriptors: ref descriptors)
                 }
             }

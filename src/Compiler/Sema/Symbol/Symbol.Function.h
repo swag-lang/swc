@@ -441,6 +441,19 @@ public:
     bool hasVariadicParam() const noexcept { return hasExtraFlag(SymbolFunctionFlagsE::Variadic); }
     void setPure(bool value) noexcept;
 
+    // 'isPure' says the body is pure given its callees. The closure settles them: the body and
+    // every function it reaches are pure. It is decided by 'SemaPurity::waitCallPurity'.
+    enum class PurityClosure : uint8_t
+    {
+        Unknown,
+        Pure,
+        Impure,
+    };
+    PurityClosure purityClosure() const noexcept { return purityClosure_.load(std::memory_order_acquire); }
+    void          setPurityClosure(PurityClosure value) noexcept { purityClosure_.store(value, std::memory_order_release); }
+    const std::vector<const SymbolFunction*>& purityCallees() const noexcept { return borrowEffectsView().purityCallees; }
+    void                                      setPurityCallees(std::vector<const SymbolFunction*>&& callees);
+
     bool isForeign() const noexcept { return attributes().hasForeign; }
     bool hasFullInitialization() const noexcept { return inferredFullInitialization_ || attributes().hasRtFlag(RtAttributeFlagsE::FullInit); }
     void setInferredFullInitialization(bool value) const noexcept { inferredFullInitialization_ = value; }
@@ -741,6 +754,7 @@ private:
         std::vector<const SymbolVariable*> freedGlobals;
         std::vector<const SymbolVariable*> writtenGlobals;
         std::vector<const SymbolFunction*> writeSummaryCallees;
+        std::vector<const SymbolFunction*> purityCallees;
         std::vector<std::string>           returnGlobalKeys;
         std::vector<const SymbolVariable*> resetGlobalCandidates;
         std::vector<const SymbolVariable*> resetGlobals;
@@ -803,6 +817,7 @@ private:
     std::atomic<BorrowEffects*> borrowEffects_ = nullptr;
 
     std::atomic<WriteSummary> writeSummary_                   = WriteSummary::Unknown;
+    std::atomic<PurityClosure> purityClosure_                 = PurityClosure::Unknown;
     bool                      unknownCallMayWriteParamFields_ = false;
     bool                      observesExternalBorrows_        = false;
     bool                      borrowEffectsComputed_          = false;

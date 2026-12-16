@@ -130,6 +130,7 @@ void TaskState::setNone()
     symbol           = nullptr;
     waiterSymbol     = nullptr;
     jitEmissionError = false;
+    optionalWait     = false;
 
     autoScopeTypeRef = TypeRef::invalid();
     memberScope      = nullptr;

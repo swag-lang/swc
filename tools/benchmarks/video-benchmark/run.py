@@ -1,6 +1,6 @@
-"""Compare Swag and FFmpeg single-thread decoding of generated 1080p H.264 and HEVC streams.
+"""Compare Swag and FFmpeg single-thread decoding of generated 1080p H.264, HEVC, MPEG-4 and VP8 streams.
 
-Requires ffmpeg with libx264 and libx265 on PATH. Streams are generated once into the work
+Requires ffmpeg with libx264, libx265 and libvpx on PATH. Streams are generated once into the work
 directory, then each decoder runs in alternating rounds so machine drift hits both equally.
 The reported figure is the best of the rounds, in milliseconds per picture.
 """
@@ -13,9 +13,12 @@ import sys
 from pathlib import Path
 
 SOURCE = 'testsrc2=size=1920x1080:rate=30,noise=alls=8:allf=t'
+# Each stream is named by the extension the reader selects its demuxer with.
 STREAMS = {
     'h264': ('h264', ['-c:v', 'libx264', '-preset', 'medium', '-crf', '23', '-bf', '2']),
     'h265': ('hevc', ['-c:v', 'libx265', '-preset', 'medium', '-crf', '25', '-x265-params', 'log-level=error']),
+    'mpeg4.avi': ('avi', ['-c:v', 'mpeg4', '-q:v', '4', '-bf', '2']),
+    'vp8.webm': ('webm', ['-c:v', 'libvpx', '-b:v', '6M', '-deadline', 'good', '-cpu-used', '4', '-auto-alt-ref', '0']),
 }
 
 
@@ -47,10 +50,12 @@ def main():
     parser.add_argument('--work-dir', type=Path, required=True, help='directory outside the checkout for the generated streams')
     parser.add_argument('--seconds', type=int, default=3)
     parser.add_argument('--passes', type=int, default=5, help='alternating Swag/FFmpeg passes')
+    parser.add_argument('--stream', action='append', choices=sorted(STREAMS), help='stream to measure; repeat to select several (default: all)')
     args = parser.parse_args()
     args.work_dir.mkdir(parents=True, exist_ok=True)
     frames = args.seconds * 30
-    for name, (muxer, codec_args) in STREAMS.items():
+    for name in args.stream or STREAMS:
+        muxer, codec_args = STREAMS[name]
         stream = generate(args.work_dir, name, muxer, codec_args, args.seconds)
         swag, ffmpeg = [], []
         for _ in range(args.passes):

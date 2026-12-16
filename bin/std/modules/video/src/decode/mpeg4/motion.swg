@@ -88,10 +88,24 @@ func wrapVector(value: s32, fcode: u32)->s32
 // clause 7.6.5.
 //
 // The sum is divided by twice the number of contributing blocks, and what the division leaves
-// over rounds through the table for that count.
+// over rounds through the table for that count. Vectors that all agree round as one block does,
+// whatever their count: every table gives a multiple of its count the entry the one-block table
+// gives the multiplier. That is the usual macroblock, and it needs no division.
 func chromaVector(vectors: [..] const Vector)->Vector
 {
     let count = vectors.count
+    let first = vectors[0]
+    var same  = true
+    for vector in vectors
+    {
+        same = same and vector.x == first.x and vector.y == first.y
+    }
+
+    if same
+    {
+        return {reduceSingleChroma(first.x), reduceSingleChroma(first.y)}
+    }
+
     var sum: Vector
     for vector in vectors
     {
@@ -108,6 +122,14 @@ func chromaVector(vectors: [..] const Vector)->Vector
     result.x = reduceChroma(sum.x, span, table)
     result.y = reduceChroma(sum.y, span, table)
     return result
+}
+
+// One component of the chrominance vector of a single block. The shift floors and the mask keeps
+// the residue positive, as `reduceChroma` arranges for a general sum.
+#[Swag.Inline]
+private func reduceSingleChroma(value: s32)->s32
+{
+    return 2 * (value >> 2) + cast(s32, ChromaRoundOneBlock[cast(u64, value & 3)])
 }
 
 // One component of the chrominance vector: whole chrominance samples, plus the rounded residue.
@@ -127,9 +149,6 @@ private func reduceChroma(sum, span: s32, table: [..] const u8)->s32
     return 2 * whole + cast(s32, table[cast(u64, residue)])
 }
 
-// A prediction covers one 8x8 block of the padded reference plane.
-private const BlockSize = 8_u64
-
 #[Swag.Inline]
 func loadPixels(source: [*] const u8)->Math.Simd.U8x16
 {
@@ -145,16 +164,37 @@ private func interpolatePair(a, b: Math.Simd.U8x16, rounding: u32)->Math.Simd.U8
     return rounding ? average - ((a ^ b) & Math.Simd.splat(1_u8)) : average
 }
 
-// Copies one block out of a reference plane, interpolating where the vector points between
-// samples, clause 7.6.2.
+// Reports whether the four luminance blocks of a macroblock move together.
+//
+// They do whenever the macroblock codes one vector, which is most of the time, and one sixteen
+// sample prediction then stands for four of eight.
+#[Swag.Inline]
+func sameVectors(vectors: [4] Vector)->bool
+{
+    let first = vectors[0]
+    for index in 1_u64 until 4_u64
+    {
+        if vectors[index].x != first.x or vectors[index].y != first.y
+        {
+            return false
+        }
+    }
+
+    return true
+}
+
+// Copies one square block of `Size` samples, 8 or 16, out of a reference plane, interpolating
+// where the vector points between samples, clause 7.6.2.
 //
 // Rounding control shifts every average by half a level, which is what keeps a long chain of
 // predicted pictures from drifting.
-func compensate(destination: [*] u8, destinationStride: u64, source: [*] const u8, sourceOrigin, sourceStride: u64, x, y: s32, vector: Vector, rounding, planeWidth, planeHeight: u32)
+func compensate!{Size: u64}(destination: [*] u8, destinationStride: u64, source: [*] const u8, sourceOrigin, sourceStride: u64, x, y: s32, vector: Vector, rounding, planeWidth, planeHeight: u32)
 {
     // A vector may point outside the picture. Clamp to where the replicated edge still
-    // supplies a whole block and the extra sample needed for half-sample interpolation.
-    let limit = cast(s32, FramePadding) - cast(s32, BlockSize) - 2
+    // supplies a whole block and the extra sample needed for half-sample interpolation. A
+    // clamped block lies wholly in the padding, where every position repeats the edge, so the
+    // bound may depend on the block size without changing a sample.
+    let limit = cast(s32, FramePadding) - cast(s32, Size) - 2
     let fullX = Math.clamp(x + (vector.x >> 1), -cast(s32, FramePadding), cast(s32, planeWidth) + limit)
     let fullY = Math.clamp(y + (vector.y >> 1), -cast(s32, FramePadding), cast(s32, planeHeight) + limit)
     let halfX = (vector.x & 1) != 0
@@ -164,9 +204,16 @@ func compensate(destination: [*] u8, destinationStride: u64, source: [*] const u
 
     if not halfX and not halfY
     {
-        for row in BlockSize
+        for row in Size
         {
-            cast([*] u64, destination + row * destinationStride)[0] = cast([*] const u64, first + row * sourceStride)[0]
+            #static if Size == 16
+            {
+                Math.Simd.store(destination + row * destinationStride, Math.Simd.load(first + row * sourceStride))
+            }
+            else
+            {
+                cast([*] u64, destination + row * destinationStride)[0] = cast([*] const u64, first + row * sourceStride)[0]
+            }
         }
 
         return
@@ -175,39 +222,73 @@ func compensate(destination: [*] u8, destinationStride: u64, source: [*] const u
     if halfX != halfY
     {
         let step = halfX ? 1_u64 : sourceStride
-        for row in BlockSize
+        for row in Size
         {
-            let line   = first + row * sourceStride
-            let pixels = interpolatePair(loadPixels(line), loadPixels(line + step), rounding)
-            Math.Simd.storeLow8(destination + row * destinationStride, pixels)
+            let line = first + row * sourceStride
+            #static if Size == 16
+            {
+                let pixels = interpolatePair(Math.Simd.load(line), Math.Simd.load(line + step), rounding)
+                Math.Simd.store(destination + row * destinationStride, pixels)
+            }
+            else
+            {
+                let pixels = interpolatePair(loadPixels(line), loadPixels(line + step), rounding)
+                Math.Simd.storeLow8(destination + row * destinationStride, pixels)
+            }
         }
 
         return
     }
 
-    let bias = Math.Simd.splat(cast(u16, 2 - rounding))
-    for row in BlockSize
+    #static if Size == 16
     {
-        let top     = first + row * sourceStride
-        let bottom  = top + sourceStride
-        let a       = Math.Simd.widenLow(loadPixels(top))
-        let b       = Math.Simd.widenLow(loadPixels(top + 1))
-        let c       = Math.Simd.widenLow(loadPixels(bottom))
-        let d       = Math.Simd.widenLow(loadPixels(bottom + 1))
-        let samples = cast #bit(Math.Simd.S16x8, ((a + b + c + d + bias) >> 2))
-        Math.Simd.storeLow8(destination + row * destinationStride, Math.Simd.packUnsigned(samples, samples))
+        let bias = Math.Simd.splatWide(cast(u16, 2 - rounding))
+        for row in Size
+        {
+            let top     = first + row * sourceStride
+            let bottom  = top + sourceStride
+            let a       = Math.Simd.widen(Math.Simd.load(top))
+            let b       = Math.Simd.widen(Math.Simd.load(top + 1))
+            let c       = Math.Simd.widen(Math.Simd.load(bottom))
+            let d       = Math.Simd.widen(Math.Simd.load(bottom + 1))
+            let samples = cast #bit(Math.Simd.S16x16, ((a + b + c + d + bias) >> 2))
+            Math.Simd.store(destination + row * destinationStride, Math.Simd.packUnsigned(samples))
+        }
+    }
+    else
+    {
+        let bias = Math.Simd.splat(cast(u16, 2 - rounding))
+        for row in Size
+        {
+            let top     = first + row * sourceStride
+            let bottom  = top + sourceStride
+            let a       = Math.Simd.widenLow(loadPixels(top))
+            let b       = Math.Simd.widenLow(loadPixels(top + 1))
+            let c       = Math.Simd.widenLow(loadPixels(bottom))
+            let d       = Math.Simd.widenLow(loadPixels(bottom + 1))
+            let samples = cast #bit(Math.Simd.S16x8, ((a + b + c + d + bias) >> 2))
+            Math.Simd.storeLow8(destination + row * destinationStride, Math.Simd.packUnsigned(samples, samples))
+        }
     }
 }
 
-// Averages a second prediction into a block that already holds the first.
+// Averages a second prediction of `Size` samples square into a block that already holds the
+// first.
 //
 // A bidirectional block is the mean of what its two references say, rounded up, clause 7.6.7.
-func blendInto(destination: [*] u8, destinationStride: u64, source: [*] const u8, sourceStride: u64)
+func blendInto!{Size: u64}(destination: [*] u8, destinationStride: u64, source: [*] const u8, sourceStride: u64)
 {
-    for row in BlockSize
+    for row in Size
     {
         let into = destination + row * destinationStride
         let from = source + row * sourceStride
-        Math.Simd.storeLow8(into, Math.Simd.average(loadPixels(into), loadPixels(from)))
+        #static if Size == 16
+        {
+            Math.Simd.store(into, Math.Simd.average(Math.Simd.load(into), Math.Simd.load(from)))
+        }
+        else
+        {
+            Math.Simd.storeLow8(into, Math.Simd.average(loadPixels(into), loadPixels(from)))
+        }
     }
 }

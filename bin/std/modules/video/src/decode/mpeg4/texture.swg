@@ -145,6 +145,84 @@ func readCoefficientPrefix(reader: *BitReader, prefixes: *const CoefficientPrefi
     return true
 }
 
+// Reads the coefficient events of one coded block and stores each level at the position `scan`
+// gives it, starting from scan index `first`, clause 7.4.1.
+//
+// Nearly every event is a short code, and this loop is where a textured plane spends its bits:
+// the bit position stays in a local and one 32-bit window answers both prefix tables, so an
+// event costs no call and no write to the reader. Longer codes, escapes and the last bytes of the
+// payload go through the general readers.
+func readCoefficients(reader: *BitReader, inter: bool, scan: [*] const u8, first: u64, levels: [*] s32) fail
+{
+    let prefixes = coefficientPrefixes(inter)
+    let bitEnd   = reader.bitEnd
+    let data     = reader.data
+    var bitPos   = reader.bitPos
+    var at       = first
+    for 64_u32
+    {
+        var code = 0_u32
+        if bitPos + 32 <= bitEnd
+        {
+            let word   = cast([*] const u32, unwrap data + (bitPos >> 3))[0]
+            let window = Swag.byteSwap(word) << cast(u32, bitPos & 7)
+            let bits   = window >> 23
+            code = prefixes.short[bits]
+            if not code and bits < LongCoefficientPrefixes
+            {
+                code = prefixes.long[window >> 19]
+            }
+        }
+
+        var run   = cast(u64, (code >> 4) & 63)
+        var level = cast #bit(s32, code) >> 16
+        var last  = (code & 0x400) != 0
+        if code
+        {
+            bitPos += code & 15
+        }
+        else
+        {
+            reader.bitPos = bitPos
+            let event = try readGeneralCoefficient(reader, inter)
+            bitPos = reader.bitPos
+            run    = cast(u64, event.run)
+            level  = event.level
+            last   = event.last
+        }
+
+        at += run
+        if at >= 64
+        {
+            reader.bitPos = bitPos
+            fail InvalidFormatError{"MPEG-4 block codes more coefficients than a block holds"}
+        }
+
+        levels[cast(u64, scan[at])] = level
+        at += 1
+        if last
+        {
+            break
+        }
+    }
+
+    reader.bitPos = bitPos
+}
+
+// Reads one event through the general readers. It stays out of line so the loop above keeps its
+// state in registers.
+#[Swag.NoInline]
+private func readGeneralCoefficient(reader: *BitReader, inter: bool)->Coefficient fail
+{
+    var result: #returntype
+    if not readCoefficientPrefix(reader, coefficientPrefixes(inter), ref result) and not (try readCoefficient(reader, inter, ref result))
+    {
+        fail InvalidFormatError{"MPEG-4 block states an unknown coefficient"}
+    }
+
+    return result
+}
+
 // Reads a longer coefficient code or an escape, clause 7.4.1, also handling a short input tail.
 func readCoefficient(reader: *BitReader, inter: bool, result: *Coefficient)->bool fail
 {
@@ -157,6 +235,18 @@ func readCoefficient(reader: *BitReader, inter: bool, result: *Coefficient)->boo
         }
 
         reader.bitPos = mark
+    }
+
+    return readTableEvent(reader, inter, result)
+}
+
+// Reads one signed event of the coefficient table, by its prefix tables when enough input remains
+// and by its tree otherwise.
+private func readTableEvent(reader: *BitReader, inter: bool, result: *Coefficient)->bool
+{
+    if readCoefficientPrefix(reader, coefficientPrefixes(inter), result)
+    {
+        return true
     }
 
     let tree: [..] const s16 = inter ? TcoefInterTree : TcoefIntraTree
@@ -188,53 +278,26 @@ func readCoefficient(reader: *BitReader, inter: bool, result: *Coefficient)->boo
 // the run by the largest it codes for that level, and the third states both outright.
 private func readEscape(reader: *BitReader, inter: bool, result: *Coefficient)->bool fail
 {
-    let tree: [..] const s16 = inter ? TcoefInterTree : TcoefIntraTree
-
     if reader.bit() == 0
     {
-        let entry = reader.decode(tree)
-        if entry < 0
+        if not readTableEvent(reader, inter, result)
         {
             return false
         }
 
-        let at = cast(u64, entry)
-        let lastOf:  [..] const u8  = inter ? TcoefInterLast : TcoefIntraLast
-        let runOf:   [..] const u8  = inter ? TcoefInterRun : TcoefIntraRun
-        let levelOf: [..] const u16 = inter ? TcoefInterLevel : TcoefIntraLevel
-
-        result.last  = lastOf[at] != 0
-        result.run   = cast(u32, runOf[at])
-        result.level = cast(s32, (cast(u32, levelOf[at]) + levelMax(inter, cast(u32, lastOf[at]), cast(u32, runOf[at]))))
-        if reader.bit() != 0
-        {
-            result.level = -result.level
-        }
-
+        let widened = cast(s32, cast(u32, Math.abs(result.level)) + levelMax(inter, result.last ? 1 : 0, result.run))
+        result.level = result.level < 0 ? -widened : widened
         return true
     }
 
     if reader.bit() == 0
     {
-        let entry = reader.decode(tree)
-        if entry < 0
+        if not readTableEvent(reader, inter, result)
         {
             return false
         }
 
-        let at = cast(u64, entry)
-        let lastOf:  [..] const u8  = inter ? TcoefInterLast : TcoefIntraLast
-        let runOf:   [..] const u8  = inter ? TcoefInterRun : TcoefIntraRun
-        let levelOf: [..] const u16 = inter ? TcoefInterLevel : TcoefIntraLevel
-
-        result.last  = lastOf[at] != 0
-        result.run   = cast(u32, runOf[at]) + runMax(inter, cast(u32, lastOf[at]), cast(u32, levelOf[at])) + 1
-        result.level = cast(s32, levelOf[at])
-        if reader.bit() != 0
-        {
-            result.level = -result.level
-        }
-
+        result.run += runMax(inter, result.last ? 1 : 0, cast(u32, Math.abs(result.level))) + 1
         return true
     }
 

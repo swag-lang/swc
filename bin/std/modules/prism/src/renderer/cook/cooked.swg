@@ -10,6 +10,7 @@ enum CookedSection: u32
     BrdfTable    = 4     // The split-sum BRDF table of an environment baker.
     Hlod         = 5     // Static geometry of a regional HLOD block.
     MeshClusters = 6     // Cluster hierarchy of a dense primitive and the pages of its groups.
+    Acceleration = 7     // Device-compatible structures for static ray queries.
 }
 
 // Version of the layout of the sections Prism writes in its packs; raise it whenever the content

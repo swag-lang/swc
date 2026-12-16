@@ -46,6 +46,7 @@ struct RayTracingScene
     top:              AccelerationStructureHandle
     topAddress:       u64            // Device address of the top level.
     preferFastBuild:  bool           // Whether small bottom levels favor build latency.
+    cook:             RayAccelerationCook
     capacity:         u32            // Instances the top level and its buffer hold.
     rebuild:          bool           // Whether the next frame builds the top level.
     bottomsPass:      RayTracingScenePass
@@ -107,6 +108,14 @@ impl RayTracingScene
     // Destroys every structure and buffer.
     mtd release(device: IDevice)
     {
+        if let restore = .cook.pending
+        {
+            if device is VulkanDevice as vulkan
+            {
+                vulkan.releaseAccelerationRestore(restore)
+            }
+        }
+
         for bottom in .bottoms where bottom.isValid()
         {
             device.destroyAccelerationStructure(bottom)
@@ -128,6 +137,7 @@ impl RayTracingScene
         .positions = {}
         .indices   = {}
         .placements.clear()
+        .cook = {}
     }
 
     // Creates the bottom levels of the primitives of `scene`, which the next frame builds.

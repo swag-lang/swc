@@ -180,8 +180,14 @@ lives in `app.scope.viewers.003`.
   using a compatible installed fallback. Scope draws missing glyphs for all three words
   while the surrounding Russian text is readable.
   [Rules for spelling Arabisms No. 2](https://github.com/IlmanEl/Tafsir-editor/blob/65d60beedd66bb448c2892ee2f004f7ea52268da/%D0%9F%D1%80%D0%B0%D0%B2%D0%B8%D0%BB%D0%B0_%D0%BF%D1%80%D0%B0%D0%B2%D0%BE%D0%BF%D0%B8%D1%81%D0%B0%D0%BD%D0%B8%D1%8F_%D0%B0%D1%80%D0%B0%D0%B1%D0%B8%D0%B7%D0%BC%D0%BE%D0%B2_%E2%84%962.docx).
-- Next: resolve the complex-script face and theme slot from `w:rFonts`, carry run direction
-  and language into the reading projection, and use a script-capable fallback when needed.
+  `Docx.RunFormat` reads only the `w:ascii`, `w:hAnsi` and their theme names of `w:rFonts`, so the
+  `w:cs` face, the `w:csTheme` slot, `w:rtl` and `w:lang w:bidi` never reach the run, and the
+  package theme reader keeps the latin fonts only. Even with the right face the words would stay
+  unreadable: the text stack neither shapes Arabic (`std.truetype.012`) nor reorders runs
+  (`std.gui.html.007`), and no probe has run on a machine whose bundled fonts cover Arabic.
+- Next: resolve the complex-script face and theme slot from `w:rFonts` (and the theme's `a:cs`
+  entries), carry run direction and language into the reading projection, and use a
+  script-capable fallback when needed, once Arabic shaping and run reordering exist.
 - Done when: all three Arabic examples are readable right-to-left within the Russian paragraph,
   with diacritics, punctuation and logical text order preserved.
 - Related: std.gui.html.007, std.truetype.012

@@ -11,6 +11,10 @@ using Core, Core.Errors, Pixel
 // What a neighbour that is missing, or not intra, contributes to a prediction, clause 7.4.3.1.
 const DefaultNeighbourDc = 1024_s32
 
+// What a block outside the picture or the video packet predicts with: the default direct
+// current and no coefficients, which predict nothing whatever its quantiser.
+private var OutsideBlock = BlockState{dc: DefaultNeighbourDc}
+
 // Derived macroblock types, clause 6.3.7. Five is the stuffing code, which carries no macroblock.
 const TypeInter    = 0_u32
 const TypeInterQ   = 1_u32
@@ -305,24 +309,22 @@ impl Decoder
         .leadingB       = 0
     }
 
-    // The state of one block of one macroblock, or the default when it is outside the picture.
-    mtd const neighbour(mbX, mbY: s32, block: u64)->BlockState
+    // The state of one block of one macroblock, or the default when it is outside the picture
+    // or the video packet.
+    mtd const neighbour(mbX, mbY: s32, block: u64)->*const BlockState
     {
-        var result: #returntype
-        result.dc    = DefaultNeighbourDc
-        result.quant = cast(u8, .quant)
         if mbX < 0 or mbY < 0 or mbX >= cast(s32, .layer.mbWidth) or mbY >= cast(s32, .layer.mbHeight)
         {
-            return result
+            return ref OutsideBlock
         }
 
         let macroblock = cast(u64, mbY) * cast(u64, .layer.mbWidth) + cast(u64, mbX)
         if macroblock < .packetStart
         {
-            return result
+            return ref OutsideBlock
         }
 
-        return .blocks[macroblock * 6 + block]
+        return ref .blocks[macroblock * 6 + block]
     }
 
     // Decodes one video object plane into `current`.
@@ -1177,11 +1179,12 @@ impl Decoder
         var dcDelta    = 0_s32
         var fromAbove  = false
         var scaler     = 1_u32
-        var left:  BlockState
-        var above: BlockState
+        var left:   *const BlockState
+        var above:  *const BlockState
+        var corner: *const BlockState
 
         // The three neighbours of figure 7-6, then the direction of clause 7.4.3.1.
-        var corner: BlockState
+        let own = cast([*] const BlockState, ref .blocks[mbIndex * 6])
         switch block
         {
         case 0:
@@ -1190,19 +1193,19 @@ impl Decoder
             above  = .neighbour(mbX, mbY - 1, 2)
 
         case 1:
-            left   = .blocks[mbIndex * 6 + 0]
+            left   = ref own[0]
             corner = .neighbour(mbX, mbY - 1, 2)
             above  = .neighbour(mbX, mbY - 1, 3)
 
         case 2:
             left   = .neighbour(mbX - 1, mbY, 3)
             corner = .neighbour(mbX - 1, mbY, 1)
-            above  = .blocks[mbIndex * 6 + 0]
+            above  = ref own[0]
 
         case 3:
-            left   = .blocks[mbIndex * 6 + 2]
-            corner = .blocks[mbIndex * 6 + 0]
-            above  = .blocks[mbIndex * 6 + 1]
+            left   = ref own[2]
+            corner = ref own[0]
+            above  = ref own[1]
 
         default:
             left   = .neighbour(mbX - 1, mbY, block)
@@ -1261,57 +1264,57 @@ impl Decoder
             return
         }
 
-        var levels: [64] s32
-        levels[0] = dcDelta
+        // The levels go in the sixteen-bit pairs the transform takes.
+        var levels: [64] s16
+        levels[0] = cast(s16, dcDelta)
 
         if coded
         {
-            let scan: [..] const u8 = not acPred ? ScanZigzag
-                                      : (fromAbove ? ScanAlternateHorizontal : ScanAlternateVertical)
+            let scan: [..] const u8 = not acPred ? ScanZigzagPaired
+                                      : (fromAbove ? ScanAlternateHorizontalPaired : ScanAlternateVerticalPaired)
             try readCoefficients(reader, false, scan.buffer, separateDc ? 1_u64 : 0_u64, levels.buffer, 1, 0)
         }
 
         // Intra texture codes already fit the coefficient range. Bound the sums from DC
         // prediction and, when enabled, from the first row or column, clause 7.4.3.
-        let dc = levels[0] + divideRound(predictor, cast(s32, scaler))
-        levels[0] = Math.clamp(dc, CoefficientFloor, CoefficientCeil)
+        let dc = Math.clamp(cast(s32, levels[0]) + divideRound(predictor, cast(s32, scaler)), CoefficientFloor, CoefficientCeil)
         if acPred
         {
-            if fromAbove
+            for index in 7_u64
             {
-                for index in 7_u64
-                {
-                    let at         = index + 1
-                    let prediction = rescaleLevel(cast(s32, above.row[index]), cast(s32, above.quant), cast(s32, .quant))
-                    levels[at] = Math.clamp(levels[at] + prediction, CoefficientFloor, CoefficientCeil)
-                }
-            }
-            else
-            {
-                for index in 7_u64
-                {
-                    let at         = (index + 1) * 8
-                    let prediction = rescaleLevel(cast(s32, left.col[index]), cast(s32, left.quant), cast(s32, .quant))
-                    levels[at] = Math.clamp(levels[at] + prediction, CoefficientFloor, CoefficientCeil)
-                }
+                let at         = fromAbove ? pairedPosition(index + 1, 0) : pairedPosition(0, index + 1)
+                let stated     = fromAbove ? above.row[index] : left.col[index]
+                let prediction = rescaleLevel(cast(s32, stated), cast(s32, fromAbove ? above.quant : left.quant), cast(s32, .quant))
+                levels[at] = cast(s16, Math.clamp(cast(s32, levels[at]) + prediction, CoefficientFloor, CoefficientCeil))
             }
         }
 
         // What this block leaves for the ones that predict from it.
         state.intra = true
         state.quant = quant
-        state.dc    = levels[0] * cast(s32, scaler)
+        state.dc    = dc * cast(s32, scaler)
         for index in 7_u64
         {
-            state.row[index] = cast(s16, levels[index + 1])
-            state.col[index] = cast(s16, levels[(index + 1) * 8])
+            state.row[index] = levels[pairedPosition(index + 1, 0)]
+            state.col[index] = levels[pairedPosition(0, index + 1)]
         }
 
-        levels[0] *= cast(s32, scaler)
-        dequantise(ref levels, ref .layer, .quant, true)
-
         var samples: [64] s16
-        inverseTransform(ref levels, ref samples)
+        if .layer.quantType
+        {
+            var rows: [64] s32
+            unpair(ref levels, ref rows)
+            rows[0] = state.dc
+            dequantise(ref rows, ref .layer, .quant, true)
+            inverseTransform(ref rows, ref samples)
+        }
+        else
+        {
+            levels[0] = cast(s16, Math.clamp(state.dc, cast(s32, Swag.S16.Min), cast(s32, Swag.S16.Max)))
+            dequantisePaired(ref levels, .quant)
+            inverseTransformPaired(ref levels, ref samples)
+        }
+
         .writeBlock(mbX, mbY, block, ref samples, true)
     }
 

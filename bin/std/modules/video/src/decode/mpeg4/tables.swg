@@ -243,8 +243,10 @@ const TcoefInterTree: [206] s16 = [
 const TcoefEscapeCod = 0b0000011_u32
 const TcoefEscapeLen = 7_u32
 
-// `ScanZigzag` for a block stored in the pairs the inverse transform takes.
+// The three scans for a block stored in the pairs the inverse transform takes.
 const ScanZigzagPaired: [64] u8 = #run pairScan(ScanZigzag)
+const ScanAlternateHorizontalPaired: [64] u8 = #run pairScan(ScanAlternateHorizontal)
+const ScanAlternateVerticalPaired:   [64] u8 = #run pairScan(ScanAlternateVertical)
 
 func pairScan(scan: [..] const u8)->[64] u8
 {

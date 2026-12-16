@@ -171,6 +171,68 @@ private func dequantiseWeighted(block: *[64] s32, layer: *const Layer, quant: u3
     }
 }
 
+// The H.263 method of clause 7.4.4.2 for an intra block stored in pairs, which keeps its
+// direct-current coefficient as it is.
+//
+// Sixteen bits hold every level but not every product. A magnitude is first bounded where its
+// product already passes the coefficient range, which the final bound then cuts to the same
+// value the full product would take.
+func dequantisePaired(block: *[64] s16, quant: u32)
+{
+    let dc    = (deref block)[0]
+    let step  = cast(s16, quant * 2)
+    let limit = Simd.splatWide(cast(s16, (-CoefficientFloor / cast(s32, step)) + 1))
+    let bias  = Simd.splatWide(cast(s16, quant - (quant & 1 ? 0 : 1)))
+    let zero  = Simd.splatWide(0_s16)
+    let lower = Simd.splatWide(cast(s16, CoefficientFloor))
+    let upper = Simd.splatWide(cast(s16, CoefficientCeil))
+    for part in 4_u64
+    {
+        let levels    = Simd.loadWide(ref (deref block)[part * 16])
+        let sign      = levels >> 15_u32
+        let magnitude = Math.min(Math.abs(levels), limit) * Simd.splatWide(step) + bias
+        let scaled    = ((magnitude ^ sign) - sign) & cast #bit(Simd.S16x16, levels != zero)
+        Simd.store(ref (deref block)[part * 16], Math.clamp(scaled, lower, upper))
+    }
+
+    (deref block)[0] = dc
+}
+
+// Spreads a block stored in pairs into rows of 32-bit coefficients, the form the weighted
+// quantiser takes.
+func unpair(block: *const ([64] s16), rows: *[64] s32)
+{
+    var columns: [8] Simd.S32x8
+    for k in 4_u64
+    {
+        let pair = cast #bit(Simd.S32x8, Simd.loadWide(ref (deref block)[k * 16]))
+        columns[k]     = (pair << 16_u32) >> 16_u32
+        columns[k + 4] = pair >> 16_u32
+    }
+
+    // Each half of a 256-bit vector shuffles on its own, so the first two steps transpose four
+    // columns at a time inside each half, and the last one brings the halves of a row together.
+    var quads: [8] Simd.U64x4
+    for half in 2_u64
+    {
+        let at       = half * 4
+        let lowEven  = cast #bit(Simd.U64x4, Simd.interleaveLow(cast #bit(Simd.U32x8, columns[at]), cast #bit(Simd.U32x8, columns[at + 1])))
+        let highEven = cast #bit(Simd.U64x4, Simd.interleaveHigh(cast #bit(Simd.U32x8, columns[at]), cast #bit(Simd.U32x8, columns[at + 1])))
+        let lowOdd   = cast #bit(Simd.U64x4, Simd.interleaveLow(cast #bit(Simd.U32x8, columns[at + 2]), cast #bit(Simd.U32x8, columns[at + 3])))
+        let highOdd  = cast #bit(Simd.U64x4, Simd.interleaveHigh(cast #bit(Simd.U32x8, columns[at + 2]), cast #bit(Simd.U32x8, columns[at + 3])))
+        quads[at]     = Simd.interleaveLow(lowEven, lowOdd)
+        quads[at + 1] = Simd.interleaveHigh(lowEven, lowOdd)
+        quads[at + 2] = Simd.interleaveLow(highEven, highOdd)
+        quads[at + 3] = Simd.interleaveHigh(highEven, highOdd)
+    }
+
+    for y in 4_u64
+    {
+        Simd.store(ref (deref rows)[y * 8], cast #bit(Simd.S32x8, Simd.join(Simd.lowHalf(quads[y]), Simd.lowHalf(quads[y + 4]))))
+        Simd.store(ref (deref rows)[(y + 4) * 8], cast #bit(Simd.S32x8, Simd.join(Simd.highHalf(quads[y]), Simd.highHalf(quads[y + 4]))))
+    }
+}
+
 // The weights of the eight-point transform, `cos(k * pi / 16) * sqrt(2)` in fourteen fractional
 // bits, with the rounding and the shifts of its two passes.
 //

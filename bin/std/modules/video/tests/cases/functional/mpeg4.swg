@@ -397,6 +397,44 @@ func mpeg4ReferencePass(values: [*] s32, stride: u64, shift: u32, rounding, bias
     }
 }
 
+// The paired H.263 inverse quantiser must agree with the 32-bit one on every level and every
+// quantiser, and a paired block must spread back into the rows it was made from.
+#test
+{
+    var layer: Mpeg4.Layer
+    for quant in 1_u32 to 31_u32
+    {
+        var first = Mpeg4.CoefficientFloor
+        while first <= Mpeg4.CoefficientCeil
+        {
+            var wide:   [64] s32
+            var paired: [64] s16
+            for index in 64_u64
+            {
+                let level = Math.min(first + cast(s32, index), Mpeg4.CoefficientCeil)
+                wide[index] = level
+                paired[Mpeg4.pairedPosition(index & 7, index / 8)] = cast(s16, level)
+            }
+
+            var spread: [64] s32
+            Mpeg4.unpair(ref paired, ref spread)
+            for index in 64_u64
+            {
+                Swag.require(spread[index] == wide[index])
+            }
+
+            Mpeg4.dequantise(ref wide, ref layer, quant, true)
+            Mpeg4.dequantisePaired(ref paired, quant)
+            for index in 64_u64
+            {
+                Swag.require(cast(s32, paired[Mpeg4.pairedPosition(index & 7, index / 8)]) == wide[index])
+            }
+
+            first += 64
+        }
+    }
+}
+
 // Packed inverse quantization must preserve intra DC, signed truncation, clipping and mismatch.
 #test
 {

@@ -528,6 +528,22 @@ creation and modification dates of `meta.xml` with `2026-12-16T00:00:00`. The sa
 
 - SHA-256: `7de20995e492de0f563108eff2d6b3aa541feb1ebfa1730728063897c0a4cc79`
 
+`ods/number-locales.ods` is an original single-sheet ODF 1.3 spreadsheet named `Names` of 19 rows
+and 13 columns. A Python 3 zipfile script writes `mimetype` (stored), `META-INF/manifest.xml`,
+`content.xml` and `styles.xml` with a fixed 2026-12-16 00:00:00 timestamp, mode 0644 and Deflate.
+Column A holds the date serial number; the rows are the seven days from Sunday 2026-03-01 and the
+first day of each month of 2026. Columns B to M hold the same serial under twelve date styles, three
+for each of `number:language` es, it, pt and nl (with the countries ES, IT, PT and NL): the
+abbreviated weekday, day, abbreviated textual month and year; the full weekday, day, full textual
+month and year; and a quarter, long quarter, week-of-year and era style. The expected texts in
+`ods/numberstyles.swg` are the corresponding cells of LibreOffice 24.2.7.2
+`--convert-to 'csv:Text - txt - csv (StarCalc):44,34,76,1,,1033,false,true,true,false,false,-1'`.
+The quarter columns are only recorded to show that Scope leaves them unformatted: Calc writes
+`T1 1er trimestre 9 d.C.` for Spanish and `T1 1o trimestre 9 dC` for Italian. It is covered by this
+repository's licence.
+
+- SHA-256: `96d3a363e0017ff4a4355ed61b2434962dd697e49d7291a52a1d06eadbe0fdfd`
+
 `docx/poi-sample.docx`, `docx/poi-pictures.docx`, `xlsx/monthly-budget.xlsx`, and `pptx/poi-sample.pptx` are
 unmodified, populated sample documents from Apache POI's test corpus at commit
 [`47dcff769bb395034dddfd59c4609659b6dbc6a4`](https://github.com/apache/poi/tree/47dcff769bb395034dddfd59c4609659b6dbc6a4/test-data).

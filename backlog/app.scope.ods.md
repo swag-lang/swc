@@ -8,8 +8,12 @@ Reading and inspecting OpenDocument spreadsheets.
   date, time and conditional styles are translated to the XLSX format engine and match Calc 24.2
   on a 49-row generated workbook except where Scope follows Excel (`-0.004` as `0.00` keeps its
   sign; `?/??` fractions are not space padded). Fill characters and reserved widths in accounting
-  styles, eras, quarters, week numbers, embedded text and languages other than English, French
-  and German with textual names still keep the raw value and count as omitted. Repeated empty
+  styles, eras, quarters, week numbers, embedded text and languages other than English, French,
+  German, Spanish, Italian, Portuguese and Dutch with textual names still keep the raw value and
+  count as omitted. Calc writes the quarter, week and era of 1 March 2026 as `T1 1er trimestre 9
+  d.C.` in Spanish and `T1 1o trimestre 9 dC` in Italian: the quarter ordinal and the era
+  abbreviation depend on the language and the week number on its week rule, so those styles need
+  per-language tables. Repeated empty
   rows without paint stay sparse, blank cells that repeat a column or row default are painted from
   that default instead of stored, and inherited rows, columns and merges survive. The shared grid
   uses saved per-sheet cursors, including one in the blank tail below the last populated row,

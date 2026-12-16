@@ -76,6 +76,8 @@ struct RasterFrames
     background:        Pixel.Color
     hardwareTriangles: u64     // Triangles the visibility pass of the hardware frame drew, when measured.
     rasterPasses:      u32     // Live passes of the rasterization and its merge in the last software frame.
+    buckets:           u32     // Buckets the GPU culled in the last software frame,
+    softwareBuckets:   u32     // and those of them its rasterization drew.
 }
 
 // Thresholds that send every triangle to the hardware, the default one, and one that keeps in
@@ -83,13 +85,15 @@ struct RasterFrames
 const Thresholds: [3] u32 = [0, Prism.VisibilityRaster.SmallPixels, 1 << 20]
 
 // Draws `scene` from `camera` at `width` by `height` forward, through the hardware visibility
-// buffer, then with its small triangles rasterized in compute under each of `Thresholds`. Saves
-// the frames in the temporary directory as `prism-raster-<name>-<mode>.png`.
-func drawModes(gpu: Prism.IDevice, scene: *Prism.Scene, camera: Prism.OrbitCamera, name: string, width, height: u32)->RasterFrames
+// buffer, then with its small triangles rasterized in compute under each of `Thresholds`, culling
+// its instances on the GPU when `gpuCulling` is set. Saves the frames in the temporary directory
+// as `prism-raster-<name>-<mode>.png`.
+func drawModes(gpu: Prism.IDevice, scene: *Prism.Scene, camera: Prism.OrbitCamera, name: string, width, height: u32, gpuCulling = false)->RasterFrames
 {
     var renderer = studioRenderer(gpu)
     renderer.settings.samples = 1
     renderer.settings.screenSpace.enabled = false
+    renderer.settings.gpuCulling = gpuCulling
     renderer.profiler().setPipelineStatistics(gpu.features().pipelineStatistics)
     expect renderer.upload(scene)
     var world: Prism.RenderWorld
@@ -142,6 +146,13 @@ func drawModes(gpu: Prism.IDevice, scene: *Prism.Scene, camera: Prism.OrbitCamer
         // The software frame keeps the visibility pass, draws no depth prepass and, when it has
         // draws to rasterize, shades from the 64-bit buffer.
         result.rasterPasses = livePasses(ref renderer, "visibility raster") + livePasses(ref renderer, "visibility merge")
+        result.buckets         = cast(u32, renderer.viewState.gpuCulling.buckets.count)
+        result.softwareBuckets = 0
+        for bucket in renderer.viewState.gpuCulling.buckets where bucket.software
+        {
+            result.softwareBuckets += 1
+        }
+
         Swag.require(livePasses(ref renderer, "visibility") == 1)
         Swag.require(livePasses(ref renderer, "depth prepass") == 0)
         Swag.require(livePasses(ref renderer, "depth copy") == 1)
@@ -312,6 +323,33 @@ func denseScene()->Prism.Scene
     {
         // Every triangle that covers a pixel center goes to the hardware at the first threshold;
         // at the default one, few do.
+        Swag.require(frames.software[0].tailTriangles > frames.software[1].tailTriangles * 4)
+        Swag.require(frames.software[1].tailTriangles * 20 < frames.hardwareTriangles)
+    }
+}
+
+// The instances the GPU culls draw the same pixels with their small triangles rasterized in
+// compute as through the hardware: the dense spheres, twice and once mirrored, become buckets
+// whose first lists the compute pass draws, and the visibility pass draws only the hardware tail.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    let gpu: Prism.IDevice = device
+
+    var scene = denseScene()
+    var camera: Prism.OrbitCamera
+    camera.yaw   = Angle.fromDegrees(20)
+    camera.pitch = Angle.fromDegrees(-15)
+    camera.fit(scene.bounds())
+    let frames = drawModes(gpu, ref scene, camera, "dense-culled", 160, 120, gpuCulling: true)
+    requireSameFrames(frames, "dense-culled", 2500)
+    Console.printf("software raster dense-culled: % of % buckets rasterized in compute\n", frames.softwareBuckets, frames.buckets)
+    Swag.require(frames.rasterPasses == 2)
+    Swag.require(frames.buckets > 0 and frames.softwareBuckets == frames.buckets)
+    if frames.hardwareTriangles
+    {
         Swag.require(frames.software[0].tailTriangles > frames.software[1].tailTriangles * 4)
         Swag.require(frames.software[1].tailTriangles * 20 < frames.hardwareTriangles)
     }

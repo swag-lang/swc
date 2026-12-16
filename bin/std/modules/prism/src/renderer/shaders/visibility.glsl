@@ -171,7 +171,8 @@ bool resolveVisibility()
 
         if (stored.x != VisibilityCulled)
         {
-            VisibilityTexel texel = visibilityTexel(stored.x, prismPush.visibilityRaster.y, prismPush.visibility.y);
+            VisibilityTexel texel = visibilityTexel(stored.x, prismPush.visibilityRaster.y, prismPush.visibility.y,
+                                                            prismPush.visibility.w, prismPush.visibilityRaster.w, prismPush.visibilityCulled.w);
             position           = texel.position;
             triangle           = texel.triangle;
             resolveFrontFacing = texel.front;

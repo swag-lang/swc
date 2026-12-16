@@ -5,7 +5,9 @@
 //
 // With HZB_OCCLUSION, the first level reduces instead the depth a prepass drew, every sample of
 // a multisampled one, for the occlusion culling of instances (Prism.GpuCulling): it reads no view
-// record and writes no linear depth.
+// record and writes no linear depth. With a software-rasterized visibility buffer, `linear` names
+// instead its 64-bit buffer, whose nearer depth the first level takes where the software
+// rasterization drew (Prism.VisibilityRaster).
 
 layout(local_size_x = 8, local_size_y = 8) in;
 
@@ -15,7 +17,7 @@ PRISM_PUSH_CONSTANTS
     uint  depth;           // Depth of the G-buffer, sampled; read by the first level.
     uint  source;          // Storage view of the level below; read by the other levels.
     uint  destination[4];  // Storage views of consecutive output levels.
-    uint  linear;          // Storage view of the linear depth, written by the first level.
+    uint  linear;          // Storage view of the linear depth, written by the first level; with HZB_OCCLUSION, the 64-bit visibility buffer, zero for none.
     uint  level;           // First level built.
     uint  levels;          // Number of levels to write.
     uvec2 sourceSize;      // Texels of what the level reduces.
@@ -25,12 +27,23 @@ PRISM_PUSH_CONSTANTS
 } pc;
 
 #if defined(HZB_OCCLUSION)
+// The 64-bit visibility buffer, one texel per pixel: the payload, then the bits of the depth,
+// all ones where nothing was rasterized.
+PRISM_BUFFER(HzbVisibilityTexels) { uvec2 texels[]; } PRISM_BUFFER_INSTANCE(prismHzbVisibilityTexels);
+
 // Returns the nearest and farthest depth of the samples of pixel `texel`.
 vec2 pixelDepths(ivec2 texel)
 {
     if (pc.samples <= 1u)
     {
         float depth = texelFetch(prismTexture2D(none, pc.depth, pc.samplerIndex), texel, 0).r;
+        if (pc.linear != 0u)
+        {
+            uint bits = prismBuffer(prismHzbVisibilityTexels, pc.linear).texels[uint(texel.y) * pc.sourceSize.x + uint(texel.x)].y;
+            if (bits != 0xFFFFFFFFu)
+                depth = min(depth, uintBitsToFloat(bits));
+        }
+
         return vec2(depth);
     }
 

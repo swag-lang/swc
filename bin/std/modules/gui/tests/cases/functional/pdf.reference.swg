@@ -143,3 +143,36 @@ private func requireSavedCopy(name: string, image: *const Image) fail
     requireColor(image, 40, 100, 180, 100, 40, 1)
     expect requireSavedCopy(Name, image)
 }
+
+// An image enlarged less than fourfold, or one asking for smooth sampling, is sampled at
+// `i * source / device` with no half-pixel offset, and a turned image is hard-edged, point sampled
+// unless it asks for smoothing.
+#test
+{
+    const Name = "synthetic-image-smooth.pdf"
+    let image = expect renderFixture(Name)
+
+    // Small enlargements, the large smooth one and the anisotropic one.
+    requireColor(image, 15, 11, 147, 201, 103, 2)
+    requireColor(image, 21, 18, 250, 72, 108, 2)
+    requireColor(image, 43, 12, 250, 156, 66, 2)
+    requireColor(image, 40, 16, 208, 92, 98, 2)
+    requireColor(image, 13, 56, 60, 126, 102, 2)
+    requireColor(image, 42, 51, 250, 155, 66, 2)
+    requireColor(image, 35, 40, 210, 220, 99, 2)
+    requireColor(image, 68, 61, 120, 109, 126, 2)
+    requireColor(image, 76, 60, 226, 116, 111, 2)
+
+    // Turned images: whole source pixels, or smooth when asked, and the ground right at the edge.
+    requireColor(image, 144, 39, 110, 40, 60, 2)
+    requireColor(image, 140, 46, 40, 40, 150, 2)
+    requireColor(image, 148, 26, 250, 100, 150, 2)
+    requireColor(image, 153, 85, 250, 40, 60, 2)
+    requireColor(image, 143, 92, 130, 40, 86, 2)
+    requireColor(image, 24, 148, 110, 100, 150, 2)
+    requireColor(image, 20, 149, 40, 100, 60, 2)
+    requireColor(image, 114, 145, 110, 100, 150, 2)
+    requireColor(image, 128, 130, 250, 160, 60, 2)
+    requireColor(image, 100, 160, 217, 217, 217, 1)
+    expect requireSavedCopy(Name, image)
+}

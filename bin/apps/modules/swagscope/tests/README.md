@@ -673,6 +673,26 @@ comparison: it draws the rules as Scope does, including the between rule, underl
 
 - SHA-256: `c547f9db3b0e9532581ca2f505007d0abdb8473707522a657cde5583a8cf3cb4`
 
+`ods/chart-styles.ods` is an original one-sheet spreadsheet, `Styles`, of fictional monthly figures
+(A1:C7: Month, Sales and Costs for January to June) with two embedded charts at E2 and E18, each
+14 x 7.5 cm. An openpyxl 3.1.5 script writes an `xlsx` source (a `LineChart` of Sales with circle
+markers and Costs, both `c:smooth`, titled `Smooth sales`, with a manual legend layout; and a
+`BarChart` of Sales titled `Labelled sales` whose data labels show only the value in the number
+format `$#,##0` with `sourceLinked="0"`), and LibreOffice 24.2.7.2 converts it
+(`soffice --headless --convert-to ods`). A Python 3 script then edits `Object 1/content.xml`: it
+adds an automatic style `ch2s` (10 pt, `#595959`) and, after `chart:title`, the element
+`<chart:subtitle svg:x="4.7cm" svg:y="1.15cm" chart:style-name="ch2s"><text:p>Fictional monthly
+figures</text:p></chart:subtitle>` (the converter writes no subtitle), and re-zips every member in
+the original order with a 2026-12-16 00:00:00 timestamp, mode 0644, Deflate (`mimetype` stored).
+It is covered by this repository's licence. Calc reads the converted package and draws the
+subtitle under the title, the legend inside the chart at the saved box (`style:legend-expansion`
+custom, 8.68 cm, 0.9 cm, 2.8 x 1.5 cm) with its entries spread over the box, the line series as
+cubic splines (`chart:interpolation="cubic-spline"` on the plot-area style), and `$1,200` data
+labels from the series style's own currency number style (`chart:link-data-style-to-source`
+false).
+
+- SHA-256: `296e48ead4859ff203bbd1bc9f91f6ad456a0e1ade3effb6f2d89604279aee25`
+
 `ods/chart-combos.ods` is the LibreOffice 24.2.7.2 conversion of local `xlsx/chart-combos.xlsx`
 (`soffice --headless --convert-to ods chart-combos.xlsx`), unmodified. It is covered by this
 repository's licence. Its three embedded `chart:bar` objects store the same groups as Calc's own
@@ -1422,3 +1442,37 @@ holds 20 lines in its first column, the text then overflows without any saved br
 second column that starts with "Flow 37", and the page-anchored frame sits at the top of that
 column.
 SHA-256 `0b9b3e66d5a1cfcf3ed2f5f97f5960f8635c0a1bc5e049ff5aee516fd1d491a6`.
+
+`xlsx/sparklines-tables.xlsx` is an original two-sheet workbook of fictional regional figures, covered by this repository's licence. GENERATION METHOD: a deterministic Python 3 script builds the base with openpyxl 3.1.5 (sheet `Trends`: header `Region`, `Q1` to `Q5`, `Line`, `Column`, `Win/Loss`, four rows of integers with negatives, row heights 28, table `Trend` over `A1:I5` styled `TableStyleMedium2` with row stripes; sheet `Light`: table `Supplies` over `A1:C5` styled `TableStyleLight9` with a first-column mark). openpyxl cannot write sparklines, so the script inserts by hand, before `</worksheet>` of the first sheet, an `extLst` with `x14:sparklineGroups` holding three groups over `Trends!B2:F5`: a line group in `G2:G5` (markers, high, low, line weight 1.5), a column group in `H2:H5` (negative points, x axis) and a `stacked` win-loss group in `I2:I5`. Members are re-zipped in sorted order with the fixed timestamp 2020-01-01 00:00:00 and mode 0644. LibreOffice 24.2 drew the column and win-loss sparklines like the viewer (blue positive, red negative); its PDF export draws line sparklines as bare markers and draws no table style, so the line and the table style have no Calc reference. SHA-256 `aea1abfcb0a3bcf66dee4acf2127d4412f4c7cb805d4631677e7b9479933c19a`.
+
+## odt/text-sections.odt
+
+`odt/text-sections.odt` is a repository-authored OpenDocument text package written for Swag Scope
+tests and covered by this repository's licence; its text is original. A deterministic Python 3
+`zipfile` script emitted it: members `mimetype` (stored, first), `META-INF/manifest.xml`,
+`styles.xml` and `content.xml` (Deflate), each with the fixed timestamp 2020-01-01 00:00:00 and mode
+0644. `styles.xml` declares one 21 x 29.7 cm page layout with 2 cm margins and a 12 pt Liberation
+Serif default font. `content.xml` declares section styles of two columns (1 cm gap) and three
+columns (0.5 cm gap) in `style:section-properties`, and holds "Before the sections"; a two-column
+`text:section` of six paragraphs "Two-column line 01" to "06"; "Between the sections"; a
+three-column section of seven paragraphs "Three-column line 01" to "07"; "Between again"; a
+two-column section of five paragraphs "Broken line 01" to "05" whose third has
+`fo:break-before="column"`; and "After the sections". LibreOffice 24.2 balanced the first section as
+3 and 3 lines, the second as 3, 3 and 1, started the second column of the third at its break (2 and 3
+lines) and continued the text after each section below its tallest column.
+SHA-256 `3cfa2fcf34b942caa5a69aea9c3aeb104a5a561eec0493af8cf616fa1201a14c`.
+
+## odt/column-flow.odt
+
+`odt/column-flow.odt` is a repository-authored OpenDocument text package written for Swag Scope
+tests and covered by this repository's licence; its text is original. A deterministic Python 3
+`zipfile` script emitted it: members `mimetype` (stored, first), `META-INF/manifest.xml`,
+`styles.xml` and `content.xml` (Deflate), each with the fixed timestamp 2020-01-01 00:00:00 and mode
+0644. `styles.xml` declares one 21 x 10 cm page layout with 1 cm margins, two columns separated by
+1 cm and a 12 pt Liberation Serif default font. `content.xml` holds "Intro paragraph"; a table 8.5
+cm wide of two 4.25 cm columns and three rows with 0.5 pt borders and 0.1 cm padding whose cells
+hold NATO phonetic words (one to twelve of them); a paragraph of 60 consecutive words of the same
+alphabet; and "Tail paragraph 1" to "8". LibreOffice 24.2 put the intro, the table and the first five
+lines of the long paragraph in the first column and continued that paragraph at the top of the second
+column, followed by the eight tail paragraphs.
+SHA-256 `fc4e8b97c4fd1b96ff1005992103e79a769ee4bff37b4bb1d2120ebf39a81e8d`.

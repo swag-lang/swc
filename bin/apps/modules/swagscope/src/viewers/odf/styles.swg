@@ -3,7 +3,7 @@
 
 using Core
 
-enum StyleFamily { Other, Paragraph, Text, Table, Cell, Column, Row, Graphic, Presentation }
+enum StyleFamily { Other, Paragraph, Text, Table, Cell, Column, Row, Graphic, Presentation, Section }
 
 private func familyOf(value: string)->StyleFamily
 {
@@ -17,6 +17,7 @@ private func familyOf(value: string)->StyleFamily
     case "table-row":    return .Row
     case "presentation": return .Presentation
     case "graphic":      return .Graphic
+    case "section":      return .Section
     default:             return .Other
     }
 }
@@ -384,7 +385,30 @@ impl StyleCatalog
                     }
                 }
 
-                if token.isElement("columns")
+                if token.isElement("columns") and inStyle and current.family == .Section
+                {
+                    // The columns of a text section divide the width of the page's text area.
+                    let count = catch StrConv.toU32(token.attribute("column-count") orelse "1") orelse 1
+                    let gap   = Odf.points(token.attribute("column-gap") orelse "0")
+                    current.properties.section.valid   = true
+                    current.properties.section.columns = Math.clamp(count, 1, 16)
+                    current.properties.section.gap     = gap.valid ? gap.value : 0
+                }
+                else if token.isElement("column") and inStyle and current.family == .Section
+                {
+                    if current.properties.section.declared < current.properties.section.columns
+                    {
+                        let share = Odf.relativeShare(token.attribute("rel-width") orelse "")
+                        let start = Odf.points(token.attribute("start-indent") orelse "0")
+                        let end   = Odf.points(token.attribute("end-indent") orelse "0")
+                        let index = current.properties.section.declared
+                        current.properties.section.shares[index] = share
+                        current.properties.section.starts[index] = start.valid ? Math.max(start.value, 0) : 0
+                        current.properties.section.ends[index]   = end.valid ? Math.max(end.value, 0) : 0
+                        current.properties.section.declared      += 1
+                    }
+                }
+                else if token.isElement("columns")
                 {
                     let count = catch StrConv.toU32(token.attribute("column-count") orelse "1") orelse 1
                     let gap   = Odf.points(token.attribute("column-gap") orelse "0")

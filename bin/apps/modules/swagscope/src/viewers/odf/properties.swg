@@ -19,6 +19,16 @@ struct Properties
     placeFrom:   String     // What its offset measures from: `style:horizontal-rel`.
     placeUp:     String     // Where a frame sits vertically: `style:vertical-pos`.
     placeUpFrom: String     // What its vertical offset measures from: `style:vertical-rel`.
+    section:     PageGeometry   // The columns a text section declares: `style:section-properties`.
+    padTop:      f64        // Cell padding in points, which a row of the column flow estimate adds.
+    padBottom:   f64
+    padLeft:     f64
+    padRight:    f64
+    padded:      bool
+    tableWidth:  f64        // The authored table width in points, or 0.
+    tableShare:  f64        // The authored table width as a percentage, or 0.
+    columnWidth: f64        // The authored width of a table column in points, or 0.
+    rowHeight:   f64        // The authored minimum or fixed height of a row in points, or 0.
     limited:     bool
 }
 
@@ -75,6 +85,20 @@ impl Properties
         .placeFrom   = other.placeFrom.isEmpty() ? .placeFrom : other.placeFrom
         .placeUp     = other.placeUp.isEmpty() ? .placeUp : other.placeUp
         .placeUpFrom = other.placeUpFrom.isEmpty() ? .placeUpFrom : other.placeUpFrom
+        .section     = other.section.valid ? other.section : .section
+        .tableWidth  = other.tableWidth > 0 ? other.tableWidth : .tableWidth
+        .tableShare  = other.tableShare > 0 ? other.tableShare : .tableShare
+        .columnWidth = other.columnWidth > 0 ? other.columnWidth : .columnWidth
+        .rowHeight   = other.rowHeight > 0 ? other.rowHeight : .rowHeight
+        if other.padded
+        {
+            .padTop    = other.padTop
+            .padBottom = other.padBottom
+            .padLeft   = other.padLeft
+            .padRight  = other.padRight
+            .padded    = true
+        }
+
     }
 
     mtd readText(token: *const Package.Token, fonts: *const HashTable!{String, String}, automaticColors: bool)
@@ -314,6 +338,7 @@ impl Properties
             let width = points(value)
             if width.valid and width.value > 0
             {
+                .columnWidth = width.value
                 .cellCss += Format.toString("width:%pt;", numbers.format(width.value, 3))
             }
         }
@@ -353,7 +378,8 @@ impl Properties
         }
 
         // Writer saves an exact row as `row-height`. An optimal row grows to fit its content.
-        .exact = not minimum.count and token.attribute("use-optimal-row-height") != "true"
+        .exact     = not minimum.count and token.attribute("use-optimal-row-height") != "true"
+        .rowHeight = height.value
         if .exact
         {
             .cellCss += Format.toString("box-sizing:border-box;height:%pt;overflow:hidden;", numbers.format(height.value, 3))
@@ -374,7 +400,8 @@ impl Properties
             let width = points(value)
             if width.valid and width.value > 0
             {
-                .cellCss += Format.toString("width:%pt;", numbers.format(width.value, 3))
+                .tableWidth = width.value
+                .cellCss    += Format.toString("width:%pt;", numbers.format(width.value, 3))
             }
             else
             {
@@ -392,7 +419,8 @@ impl Properties
 
             if Math.isFinite(percent) and percent > 0 and percent <= 400
             {
-                .cellCss += Format.toString("width:%", numbers.format(percent, 3))
+                .tableShare = percent
+                .cellCss    += Format.toString("width:%", numbers.format(percent, 3))
                 .cellCss += "%;"
             }
             else
@@ -459,6 +487,26 @@ impl Properties
             if length.valid and length.value >= 0
             {
                 .cellCss += Format.toString("%:%pt;", name, numbers.format(length.value, 3))
+                .padded  = true
+                if name == "padding" or name == "padding-top"
+                {
+                    .padTop = length.value
+                }
+
+                if name == "padding" or name == "padding-bottom"
+                {
+                    .padBottom = length.value
+                }
+
+                if name == "padding" or name == "padding-left"
+                {
+                    .padLeft = length.value
+                }
+
+                if name == "padding" or name == "padding-right"
+                {
+                    .padRight = length.value
+                }
             }
             else
             {

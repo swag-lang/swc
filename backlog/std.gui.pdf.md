@@ -516,17 +516,17 @@ PDF-specific evidence, investigations, and intended outcomes stay together here.
 
 ### std.gui.pdf.055 — Match Poppler's image sampling phase and downscale coverage
 
-- Evidence: `synthetic-image-sampling.pdf` and `pdf.interpolation.swg` show images with a
-  soft mask, color key, stencil mask or rotation replicated like Poppler's Splash from a
-  fourfold magnification (any upscale for stencils), pixel-exact on the replicated cells with
-  device placement `floor(x)` to `floor(x_end)+1`. Between 1 and 4 times, and with
-  `/Interpolate true`, Poppler's bilinear phase samples at `i * source / device` with no
-  half-pixel offset, while the renderer's center-aligned sampling differs by a mean of 11 to
-  25 in those cells. Rotated images show antialiased edges where Poppler is hard-edged. The
-  CPU export path reduces opaque images that shrink on both axes with an area filter; the
-  viewer's GPU path still samples bilinearly, so a downscaled scan thumbnail is aliased.
-- Next: reproduce the sampling phase of the smooth path, apply coverage-correct reduction on
-  every renderer path, and decide whether rotated images keep antialiased edges.
-- Done when: the smooth and rotated cells of the sampling fixtures stay within antialiasing
-  differences of the reference, and thumbnails of scanned pages show their structure.
+- Evidence: `synthetic-image-sampling.pdf`, `synthetic-image-smooth.pdf` and `pdf.interpolation.swg`
+  show the CPU path reproducing Poppler's Splash sampling: images with a soft mask, color key,
+  stencil mask or rotation replicate from a fourfold magnification (any upscale for stencils),
+  smaller enlargements and `/Interpolate true` sample at `i * source / device` with no half-pixel
+  offset, and turned images are point sampled with hard edges (or prescaled smoothly when they
+  ask for it), all within antialiasing differences of `pdftoppm -r 72`. A turned image's bounds
+  can differ from Poppler's by a pixel at the edge. The CPU export path reduces opaque images that
+  shrink on both axes with an area filter; the viewer's GPU path still samples bilinearly with
+  centered samples, so its smooth enlargements keep the half-pixel phase and a downscaled scan
+  thumbnail is aliased.
+- Next: apply coverage-correct reduction and the smooth phase on the GPU path, and decide what
+  turned images that shrink do.
+- Done when: thumbnails of scanned pages show their structure on every renderer path.
 - Related: std.gui.pdf.045

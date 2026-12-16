@@ -59,7 +59,9 @@ impl StyleCatalog
         var inTableProperties  = false
         var inConditionalTable = false
         var inBandCells        = false
-        var conditionalBand: TableRowBand
+        var inConditionalRun   = false
+        var conditionalKind:   TableCondition
+        var conditionalKnown   = false
         var styleCount         = 0_u64
         var isDefault          = false
         var sawRoot            = false
@@ -125,25 +127,42 @@ impl StyleCatalog
                 {
                     if token.isElement("tblStylePr")
                     {
-                        inConditionalTable       = not token.empty
-                        tablePaint.paint.limited = true
+                        inConditionalTable = not token.empty
+                        conditionalKnown   = not token.empty
                         switch token.attribute("type") orelse ""
                         {
-                        case "band1Horz": conditionalBand = .Odd
-                        case "band2Horz": conditionalBand = .Even
-                        default: conditionalBand = .None
+                        case "firstRow":  conditionalKind = .FirstRow
+                        case "firstCol":  conditionalKind = .FirstColumn
+                        case "band1Horz": conditionalKind = .Band1Horz
+                        case "band2Horz": conditionalKind = .Band2Horz
+                        case "band1Vert": conditionalKind = .Band1Vert
+                        case "band2Vert": conditionalKind = .Band2Vert
+                        default:          conditionalKnown = false
                         }
+
+                        // Last row, last column and corner regions are not applied.
+                        tablePaint.paint.limited = tablePaint.paint.limited or (not conditionalKnown and not token.empty)
                     }
-                    else if inConditionalTable and conditionalBand != .None
+                    else if inConditionalTable and conditionalKnown
                     {
+                        let kind = cast(u64, conditionalKind)
                         if token.isElement("tcPr")
                         {
                             inBandCells = not token.empty
                         }
+                        else if token.isElement("rPr")
+                        {
+                            inConditionalRun = not token.empty
+                        }
                         else if inBandCells and token.isElement("shd")
                         {
                             let fill = readTableFill(ref token)
-                            tablePaint.paint.bandFills[cast(u64, conditionalBand)] = fill.color
+                            tablePaint.paint.fills[kind]   = fill.color
+                            tablePaint.paint.limited       = tablePaint.paint.limited or fill.limited
+                        }
+                        else if inConditionalRun
+                        {
+                            tablePaint.paint.runs[kind].read(ref token, theme)
                         }
                     }
                     else if not inConditionalTable
@@ -152,17 +171,25 @@ impl StyleCatalog
                         {
                             inTableProperties = not token.empty
                         }
+                        else if inTableProperties and token.isElement("tblStyleRowBandSize")
+                        {
+                            tablePaint.paint.rowBandSize = catch StrConv.toU32(token.attribute("val") orelse "") orelse 0
+                        }
+                        else if inTableProperties and token.isElement("tblStyleColBandSize")
+                        {
+                            tablePaint.paint.columnBandSize = catch StrConv.toU32(token.attribute("val") orelse "") orelse 0
+                        }
                         else if inTableProperties
                         {
                             discard tablePaint.start(ref token, "tblBorders")
                         }
                     }
                 }
-                else if (inStyle or inDefaults) and token.isElement("pPr")
+                else if (inStyle or inDefaults) and not inConditionalTable and token.isElement("pPr")
                 {
                     inParagraph = not token.empty
                 }
-                else if (inStyle or inDefaults) and not inParagraph and token.isElement("rPr")
+                else if (inStyle or inDefaults) and not inParagraph and not inConditionalTable and token.isElement("rPr")
                 {
                     inRun = not token.empty
                 }
@@ -220,6 +247,7 @@ impl StyleCatalog
                 inTableProperties  = false
                 inConditionalTable = false
                 inBandCells        = false
+                inConditionalRun   = false
             }
 
             if token.kind == .End
@@ -236,6 +264,10 @@ impl StyleCatalog
                 else if token.isElement("tcPr")
                 {
                     inBandCells = false
+                }
+                else if token.isElement("rPr") and inConditionalTable
+                {
+                    inConditionalRun = false
                 }
                 else if token.isElement("tblPr") and not inConditionalTable
                 {

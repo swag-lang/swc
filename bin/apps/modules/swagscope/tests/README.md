@@ -843,3 +843,19 @@ SHA-256 `9af3188f2adaabd12eccb41fbb4fb6ad400831cbd2a761723580ea6d8e804910`.
 - Source: Apache POI's [ExcelPivotTableSample.xlsx](https://github.com/apache/poi/blob/0d74b63842846bab98681fba664a9153bdd288ae/test-data/spreadsheet/ExcelPivotTableSample.xlsx).
 - Modified in LibreOffice Calc. Cell E3 of `Tabelle1` was changed to `x` to give the first row group two source records. The `Tabelle3` pivot measure was changed to Average, refreshed and saved as XLSX.
 - License: [Apache License 2.0](https://github.com/apache/poi/blob/0d74b63842846bab98681fba664a9153bdd288ae/legal/LICENSE).
+
+## Generated DOCX table-fidelity fixtures
+
+`docx/table-style-banding.docx`, `docx/table-shading-patterns.docx` and `docx/table-row-heights.docx`
+are repository-authored WordprocessingML packages written for Swag Scope tests. A deterministic
+Python 3 `zipfile` script emitted each package with a fixed 2020-01-01 member timestamp, Deflate
+compression and the member order `[Content_Types].xml`, `_rels/.rels`, `word/_rels/document.xml.rels`,
+`word/document.xml`, `word/styles.xml`. Their labels and table contents are original and carry no
+third-party material. They are covered by this repository's licence. The same inputs were
+converted with LibreOffice 24.2 (`soffice --headless --convert-to pdf`) as the reference rendering.
+
+| Fixture | Content | SHA-256 |
+| --- | --- | --- |
+| `docx/table-style-banding.docx` | Table style with first-row, last-row, first-column and both band regions; two tables whose rows carry no `w:cnfStyle`, one with header and first-column switches and one with bands only | `5cbfc6ad8e46a0637ebb65537d1f2d12a791697267ed67f0937d74e4dbc9d4a6` |
+| `docx/table-shading-patterns.docx` | `w:shd` patterns `clear`, `solid`, `pct5` through `pct75` and stripes over a coloured and an automatic fill | `1c691992b3a989bc218cf53e1b439fb1832e4792d5a01090b494a718b9918c36` |
+| `docx/table-row-heights.docx` | `w:trHeight` rows with `atLeast`, `exact` and `auto` rules and a row whose text exceeds its minimum | `efa537d53bee07fa4be9caece22c82ab4b3ae2bc44cf8f8871f7a94fbd334604` |

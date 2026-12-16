@@ -25,7 +25,6 @@ struct TriangleSetup
     origin:       [3] s64                               // Value of each edge function at the window origin.
     quadMin:      [3] s64                               // Smallest change of each edge function inside a 2x2 pixel quad.
     quadMax:      [3] s64                               // Largest change of each edge function inside a 2x2 pixel quad.
-    laneOff:      [3] [4] s64                           // Change of each edge function from the quad corner to a lane's pixel corner.
     centerOff:    [3] [4] s64                           // Change of each edge function from the quad corner to a lane's pixel center.
     sampleOff:    [3] [32] s64                          // Change of each edge function from the quad corner to a sample, by `lane * 8 + sample`.
     raw:          s64                                   // Twice the signed area, in fixed point squared.
@@ -699,21 +698,31 @@ impl Rasterizer
             let high = sy * 512
             t.quadMin[k] = (wide < 0 ? wide : 0) + (high < 0 ? high : 0)
             t.quadMax[k] = (wide > 0 ? wide : 0) + (high > 0 ? high : 0)
+            let rowStep = sy * 256
+            let colStep = sx * 256
+            let center  = (sx + sy) * 128
+            var lanes: [4] s64
             var lane = 0
             while lane < 4
             {
-                let dx = cast(s64, lane & 1) * 256
-                let dy = cast(s64, lane >> 1) * 256
-                t.laneOff[k][lane]   = sx * dx + sy * dy
-                t.centerOff[k][lane] = sx * (dx + 128) + sy * (dy + 128)
-                var s = 0_u32
-                while s < .samples
+                let off = ((lane & 1) != 0 ? colStep : 0) + ((lane >> 1) != 0 ? rowStep : 0)
+                lanes[lane]          = off
+                t.centerOff[k][lane] = off + center
+                lane += 1
+            }
+
+            var s = 0_u32
+            while s < .samples
+            {
+                let inPixel = sx * .sampleX[s] + sy * .sampleY[s]
+                lane = 0
+                while lane < 4
                 {
-                    t.sampleOff[k][lane * 8 + s] = sx * (dx + .sampleX[s]) + sy * (dy + .sampleY[s])
-                    s += 1
+                    t.sampleOff[k][lane * 8 + s] = lanes[lane] + inPixel
+                    lane += 1
                 }
 
-                lane += 1
+                s += 1
             }
 
             k += 1

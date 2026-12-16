@@ -53,6 +53,20 @@ using Core, Core.Math
     }
 }
 
+// The same bulb moves from the open room to two concealed positions.
+#test
+{
+    let positions = [Vector3{0, 3.2, 0}, Vector3{0, 3.2, -2.35}, Vector3{-3.4, 1.8, -1.7}]
+    for name, index in ["workshop-tungsten.glb", "workshop-bounce.glb", "workshop-wall.glb"]
+    {
+        let scene = expect Scene.load(testFixturePath(name))
+        requireCounts(scene, 54, 6, 6, 0, 624)
+        Swag.require(scene.lights.count == 1 and scene.lights[0].kind == .Point)
+        Swag.require(scene.lights[0].intensity == 36 and scene.nodes[52].light == 0)
+        requireVector(scene.nodes[52].translation, positions[index])
+    }
+}
+
 // The same arcades stay visible at all three stops between the vestibule and the court.
 #test
 {

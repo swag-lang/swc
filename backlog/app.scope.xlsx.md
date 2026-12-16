@@ -52,6 +52,9 @@ Reading and inspecting Excel workbooks in XLSX format.
 - Evidence: [ConditionalFormattingSamples.xlsx](https://github.com/apache/poi/blob/0d74b63842846bab98681fba664a9153bdd288ae/test-data/spreadsheet/ConditionalFormattingSamples.xlsx)
   has 42 rules over 18 sheets. Products1 and Products3 can exercise relative date rules by
   changing stored cell values. Month periods are supported; other periods and formula forms remain.
+- Evidence: on the generated `xlsx/rules-gallery.xlsx` Scope and Calc 24.2 agree on data bars, a
+  three color scale, `3Arrows` icons, greater-than and between cell-is rules, top-n, text and
+  duplicate rules. Calc 24.2 draws no table style, so table styles have no Calc reference.
 - Next: check the remaining date periods and conditional rules in producer workbooks. Use bounded
   evaluation over cached values and keep arbitrary worksheet formulas inert.
 - Done when: each added rule has a focused fixture and the viewer reports omitted rules.

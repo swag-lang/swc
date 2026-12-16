@@ -280,3 +280,50 @@ func mpeg4AssertTable(name: string, lengths: [..] const u8, codes: [..] const u1
     Swag.require(Mpeg4.levelMax(false, 0, 40) == 0)
     Swag.require(Mpeg4.levelMax(true, 1, 63) == 0)
 }
+
+// A prefix table must answer every bit pattern as its tree does, at every bit alignment, and
+// leave the reader at the same position.
+#test
+{
+    func check(prefixes: [..] const u16, tree: [..] const s16)
+    {
+        var bytes: [5] u8
+        bytes[3] = 0xA5
+        bytes[4] = 0x5A
+        for pattern in 0x1_0000_u32
+        {
+            bytes[1] = cast(u8, pattern >> 8)
+            bytes[2] = cast(u8, pattern & 255)
+            for offset in 8_u64 to 16_u64
+            {
+                var walked = Mpeg4.BitReader.create(bytes[until bytes.count])
+                walked.bitPos = offset
+                var looked = walked
+                Swag.require(looked.decodePrefixed(prefixes, tree) == walked.decode(tree))
+                Swag.require(looked.bitPos == walked.bitPos)
+            }
+        }
+    }
+
+    check(Mpeg4.McbpcIPrefixes, Mpeg4.McbpcITree)
+    check(Mpeg4.McbpcPPrefixes, Mpeg4.McbpcPTree)
+    check(Mpeg4.CbpyPrefixes, Mpeg4.CbpyTree)
+    check(Mpeg4.MvdPrefixes, Mpeg4.MvdTree)
+    check(Mpeg4.DcLumaPrefixes, Mpeg4.DcLumaTree)
+    check(Mpeg4.DcChromaPrefixes, Mpeg4.DcChromaTree)
+}
+
+// The paired zigzag visits the positions of the zigzag, each where a paired block keeps it, and
+// no two of them share a place.
+#test
+{
+    var seen: [64] bool
+    for index in 64_u64
+    {
+        let position = cast(u64, Mpeg4.ScanZigzag[index])
+        let paired   = cast(u64, Mpeg4.ScanZigzagPaired[index])
+        Swag.require(paired == Mpeg4.pairedPosition(position & 7, position / 8))
+        Swag.require(not seen[paired])
+        seen[paired] = true
+    }
+}

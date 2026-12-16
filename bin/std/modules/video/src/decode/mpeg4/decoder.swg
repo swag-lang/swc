@@ -573,7 +573,7 @@ impl Decoder
             let tree:   [..] const s16 = header.codingType == VopIntra ? McbpcITree : McbpcPTree
             let types:  [..] const u8  = header.codingType == VopIntra ? McbpcIType : McbpcPType
             let chroma: [..] const u8  = header.codingType == VopIntra ? McbpcICbpc : McbpcPCbpc
-            let entry = reader.decode(tree)
+            let entry = reader.decodePrefixed(header.codingType == VopIntra ? McbpcIPrefixes : McbpcPPrefixes, tree)
             if entry < 0
             {
                 fail InvalidFormatError{"MPEG-4 macroblock states no coded block pattern"}
@@ -599,7 +599,7 @@ impl Decoder
             acPred = reader.bit() != 0
         }
 
-        let cbpyEntry = reader.decode(CbpyTree)
+        let cbpyEntry = reader.decodePrefixed(CbpyPrefixes, CbpyTree)
         if cbpyEntry < 0
         {
             fail InvalidFormatError{"MPEG-4 macroblock states no luminance block pattern"}
@@ -1151,93 +1151,100 @@ impl Decoder
     }
 
     // Decodes one block and writes its samples, clause 6.3.7.3.
+    #[Swag.Inline]
     mtd decodeBlock(reader: *BitReader, header: *const PlaneHeader, mbX, mbY: s32, block: u64, intra, acPred, coded: bool) fail
+    {
+        if intra
+        {
+            try .decodeIntraBlock(reader, header, mbX, mbY, block, acPred, coded)
+        }
+        else
+        {
+            try .decodeInterBlock(reader, mbX, mbY, block, coded)
+        }
+    }
+
+    // Decodes one block that predicts from its neighbours rather than from another picture,
+    // clause 7.4.3.
+    private mtd decodeIntraBlock(reader: *BitReader, header: *const PlaneHeader, mbX, mbY: s32, block: u64, acPred, coded: bool) fail
     {
         let mbIndex = cast(u64, mbY) * cast(u64, .layer.mbWidth) + cast(u64, mbX)
         let isLuma  = block < 4
         let state   = ref .blocks[mbIndex * 6 + block]
         let quant   = cast(u8, .quant)
-        if not intra and not coded
-        {
-            deref state = BlockState{dc: DefaultNeighbourDc, quant: quant}
-            return
-        }
 
-        let separateDc = intra and usesDcCode(header.intraDcThreshold, .quant)
+        let separateDc = usesDcCode(header.intraDcThreshold, .quant)
         var dcDelta    = 0_s32
         var fromAbove  = false
         var scaler     = 1_u32
         var left:  BlockState
         var above: BlockState
 
-        if intra
+        // The three neighbours of figure 7-6, then the direction of clause 7.4.3.1.
+        var corner: BlockState
+        switch block
         {
-            // The three neighbours of figure 7-6, then the direction of clause 7.4.3.1.
-            var corner: BlockState
-            switch block
+        case 0:
+            left   = .neighbour(mbX - 1, mbY, 1)
+            corner = .neighbour(mbX - 1, mbY - 1, 3)
+            above  = .neighbour(mbX, mbY - 1, 2)
+
+        case 1:
+            left   = .blocks[mbIndex * 6 + 0]
+            corner = .neighbour(mbX, mbY - 1, 2)
+            above  = .neighbour(mbX, mbY - 1, 3)
+
+        case 2:
+            left   = .neighbour(mbX - 1, mbY, 3)
+            corner = .neighbour(mbX - 1, mbY, 1)
+            above  = .blocks[mbIndex * 6 + 0]
+
+        case 3:
+            left   = .blocks[mbIndex * 6 + 2]
+            corner = .blocks[mbIndex * 6 + 0]
+            above  = .blocks[mbIndex * 6 + 1]
+
+        default:
+            left   = .neighbour(mbX - 1, mbY, block)
+            corner = .neighbour(mbX - 1, mbY - 1, block)
+            above  = .neighbour(mbX, mbY - 1, block)
+        }
+
+        fromAbove = Math.abs(left.dc - corner.dc) < Math.abs(corner.dc - above.dc)
+        scaler    = dcScaler(isLuma, .quant)
+
+        // The direct current has its own code while the quantiser stays under the threshold
+        // the plane states, clause 6.3.5.
+        if separateDc
+        {
+            let tree:  [..] const s16 = isLuma ? DcLumaTree : DcChromaTree
+            let sizes: [..] const u8  = isLuma ? DcLumaSize : DcChromaSize
+            let entry = reader.decodePrefixed(isLuma ? DcLumaPrefixes : DcChromaPrefixes, tree)
+            if entry < 0
             {
-            case 0:
-                left   = .neighbour(mbX - 1, mbY, 1)
-                corner = .neighbour(mbX - 1, mbY - 1, 3)
-                above  = .neighbour(mbX, mbY - 1, 2)
-
-            case 1:
-                left   = .blocks[mbIndex * 6 + 0]
-                corner = .neighbour(mbX, mbY - 1, 2)
-                above  = .neighbour(mbX, mbY - 1, 3)
-
-            case 2:
-                left   = .neighbour(mbX - 1, mbY, 3)
-                corner = .neighbour(mbX - 1, mbY, 1)
-                above  = .blocks[mbIndex * 6 + 0]
-
-            case 3:
-                left   = .blocks[mbIndex * 6 + 2]
-                corner = .blocks[mbIndex * 6 + 0]
-                above  = .blocks[mbIndex * 6 + 1]
-
-            default:
-                left   = .neighbour(mbX - 1, mbY, block)
-                corner = .neighbour(mbX - 1, mbY - 1, block)
-                above  = .neighbour(mbX, mbY - 1, block)
+                fail InvalidFormatError{"MPEG-4 intra block states no direct-current width"}
             }
 
-            fromAbove = Math.abs(left.dc - corner.dc) < Math.abs(corner.dc - above.dc)
-            scaler    = dcScaler(isLuma, .quant)
-
-            // The direct current has its own code while the quantiser stays under the threshold
-            // the plane states, clause 6.3.5.
-            if separateDc
+            let size = cast(u32, sizes[cast(u64, entry)])
+            if size
             {
-                let tree:  [..] const s16 = isLuma ? DcLumaTree : DcChromaTree
-                let sizes: [..] const u8  = isLuma ? DcLumaSize : DcChromaSize
-                let entry = reader.decode(tree)
-                if entry < 0
+                var value = cast(s32, reader.read(size))
+                if (value & (1_s32 << (size - 1))) == 0
                 {
-                    fail InvalidFormatError{"MPEG-4 intra block states no direct-current width"}
+                    value -= (1_s32 << size) - 1
                 }
 
-                let size = cast(u32, sizes[cast(u64, entry)])
-                if size
+                if size > 8
                 {
-                    var value = cast(s32, reader.read(size))
-                    if (value & (1_s32 << (size - 1))) == 0
-                    {
-                        value -= (1_s32 << size) - 1
-                    }
-
-                    if size > 8
-                    {
-                        try reader.marker()
-                    }
-
-                    dcDelta = value
+                    try reader.marker()
                 }
+
+                dcDelta = value
             }
         }
 
         let predictor = fromAbove ? above.dc : left.dc
-        if intra and not coded and not acPred
+        if not coded and not acPred
         {
             let level = Math.clamp(dcDelta + divideRound(predictor, cast(s32, scaler)), CoefficientFloor, CoefficientCeil)
             let dc    = level * cast(s32, scaler)
@@ -1259,67 +1266,87 @@ impl Decoder
 
         if coded
         {
-            let scan: [..] const u8 = not intra or not acPred ? ScanZigzag
+            let scan: [..] const u8 = not acPred ? ScanZigzag
                                       : (fromAbove ? ScanAlternateHorizontal : ScanAlternateVertical)
-            try readCoefficients(reader, not intra, scan.buffer, separateDc ? 1_u64 : 0_u64, levels.buffer)
+            try readCoefficients(reader, false, scan.buffer, separateDc ? 1_u64 : 0_u64, levels.buffer, 1, 0)
         }
 
-        if intra
+        // Intra texture codes already fit the coefficient range. Bound the sums from DC
+        // prediction and, when enabled, from the first row or column, clause 7.4.3.
+        let dc = levels[0] + divideRound(predictor, cast(s32, scaler))
+        levels[0] = Math.clamp(dc, CoefficientFloor, CoefficientCeil)
+        if acPred
         {
-            // Intra texture codes already fit the coefficient range. Bound the sums from DC
-            // prediction and, when enabled, from the first row or column, clause 7.4.3.
-            let dc = levels[0] + divideRound(predictor, cast(s32, scaler))
-            levels[0] = Math.clamp(dc, CoefficientFloor, CoefficientCeil)
-            if acPred
+            if fromAbove
             {
-                if fromAbove
+                for index in 7_u64
                 {
-                    for index in 7_u64
-                    {
-                        let at         = index + 1
-                        let prediction = divideRound(cast(s32, above.row[index]) * cast(s32, above.quant), cast(s32, .quant))
-                        levels[at] = Math.clamp(levels[at] + prediction, CoefficientFloor, CoefficientCeil)
-                    }
+                    let at         = index + 1
+                    let prediction = rescaleLevel(cast(s32, above.row[index]), cast(s32, above.quant), cast(s32, .quant))
+                    levels[at] = Math.clamp(levels[at] + prediction, CoefficientFloor, CoefficientCeil)
                 }
-                else
+            }
+            else
+            {
+                for index in 7_u64
                 {
-                    for index in 7_u64
-                    {
-                        let at         = (index + 1) * 8
-                        let prediction = divideRound(cast(s32, left.col[index]) * cast(s32, left.quant), cast(s32, .quant))
-                        levels[at] = Math.clamp(levels[at] + prediction, CoefficientFloor, CoefficientCeil)
-                    }
+                    let at         = (index + 1) * 8
+                    let prediction = rescaleLevel(cast(s32, left.col[index]), cast(s32, left.quant), cast(s32, .quant))
+                    levels[at] = Math.clamp(levels[at] + prediction, CoefficientFloor, CoefficientCeil)
                 }
             }
         }
 
         // What this block leaves for the ones that predict from it.
-        if intra
+        state.intra = true
+        state.quant = quant
+        state.dc    = levels[0] * cast(s32, scaler)
+        for index in 7_u64
         {
-            state.intra = true
-            state.quant = quant
-            state.dc    = levels[0] * cast(s32, scaler)
-            for index in 7_u64
-            {
-                state.row[index] = cast(s16, levels[index + 1])
-                state.col[index] = cast(s16, levels[(index + 1) * 8])
-            }
-        }
-        else
-        {
-            deref state = BlockState{dc: DefaultNeighbourDc, quant: quant}
+            state.row[index] = cast(s16, levels[index + 1])
+            state.col[index] = cast(s16, levels[(index + 1) * 8])
         }
 
-        if intra
-        {
-            levels[0] *= cast(s32, scaler)
-        }
-
-        dequantise(ref levels, ref .layer, .quant, intra)
+        levels[0] *= cast(s32, scaler)
+        dequantise(ref levels, ref .layer, .quant, true)
 
         var samples: [64] s16
         inverseTransform(ref levels, ref samples)
-        .writeBlock(mbX, mbY, block, ref samples, intra)
+        .writeBlock(mbX, mbY, block, ref samples, true)
+    }
+
+    // Decodes the residual of one predicted block, when it codes one, and adds it to what motion
+    // left.
+    //
+    // Nothing predicts from the levels of such a block, so the H.263 quantiser scales them as
+    // they are read and a sparse block pays for the coefficients it holds, not for sixty-four.
+    // They are also placed in the sixteen-bit pairs the transform takes.
+    private mtd decodeInterBlock(reader: *BitReader, mbX, mbY: s32, block: u64, coded: bool) fail
+    {
+        let mbIndex = cast(u64, mbY) * cast(u64, .layer.mbWidth) + cast(u64, mbX)
+        .blocks[mbIndex * 6 + block] = BlockState{dc: DefaultNeighbourDc, quant: cast(u8, .quant)}
+        if not coded
+        {
+            return
+        }
+
+        var samples: [64] s16
+        if .layer.quantType
+        {
+            var levels: [64] s32
+            try readCoefficients(reader, true, ScanZigzag.buffer, 0, levels.buffer, 1, 0)
+            dequantise(ref levels, ref .layer, .quant, false)
+            inverseTransform(ref levels, ref samples)
+        }
+        else
+        {
+            var levels: [64] s16
+            let quant = cast(s32, .quant)
+            try readCoefficients(reader, true, ScanZigzagPaired.buffer, 0, levels.buffer, quant * 2, quant - (quant & 1 ? 0 : 1))
+            inverseTransformPaired(ref levels, ref samples)
+        }
+
+        .writeBlock(mbX, mbY, block, ref samples, false)
     }
 
     #[Swag.Inline]
@@ -1377,6 +1404,14 @@ func usesDcCode(threshold, quant: u32)->bool
     }
 
     return false
+}
+
+// A level quantised with `from`, as the quantiser `into` would state it, clause 7.4.3.3. The two
+// are nearly always the same quantiser, and the level then stands as it is.
+#[Swag.Inline]
+func rescaleLevel(level, from, into: s32)->s32
+{
+    return from == into ? level : divideRound(level * from, into)
 }
 
 // The division of clause 4.1: to the nearest integer, halves away from zero.

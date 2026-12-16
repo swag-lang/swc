@@ -48,7 +48,7 @@ private func hudSwitchLabel(option: ViewSwitch)->string
 {
     switch option
     {
-    case .EnvironmentBackground: return "Sky background"
+    case .EnvironmentBackground: return "Sky"
     case .Grid:      return HudTexts.ui_Grid
     case .Bounds:    return HudTexts.ui_Bounds
     case .Normals:   return "Normal vectors"
@@ -88,9 +88,9 @@ impl ModelView
         }
 
         let mode = .lightingMode()
-        if mode == .Daylight
+        if .settings.environmentBackground and .settings.solarSky
         {
-            .addBadge(RestoreLighting, "Daylight", solarTimeText(.settings.solarMinute), .Setting)
+            .addBadge(RestoreSky, HudTexts.ui_ProceduralSky, solarTimeText(.settings.solarMinute), .Setting)
         }
 
         if mode != .Neutral and .settings.exposureStops != 0
@@ -99,14 +99,14 @@ impl ModelView
             .addBadge(RestoreExposure, HudTexts.ui_Exposure, Format.toString(stops > 0 ? HudTexts.ui_ExposureRaised : HudTexts.ui_ExposureStops, stops), .Setting)
         }
 
-        if mode == .Scene
+        if .settings.environmentBackground
         {
-            if .settings.environmentRotation != 0
+            if not .settings.solarSky and .settings.environmentRotation != 0
             {
                 .addBadge(RestoreRotation, "Sky rotation", Format.toString("% deg", .settings.environmentRotation), .Setting)
             }
 
-            if not .skyPath.isEmpty()
+            if not .skyPath.isEmpty() and not .settings.solarSky
             {
                 .addBadge(RestoreSky, "Sky", Path.fileName(.skyPath) orelse .skyPath, .Setting)
             }
@@ -132,7 +132,7 @@ impl ModelView
             .resetRendering()
 
         case RestoreLighting:
-            .restoreSceneLighting()
+            .useNormalLighting()
 
         case RestoreView:
             .setRenderView(.None)

@@ -250,6 +250,9 @@ public struct ViewCookCount
 // Key of the log group of the work that prepares the scene.
 internal const PrepareGroup = "prepare"
 
+// Key of the summary that remains visible while another preparation opens.
+private const PrepareSummary = "prepare-summary"
+
 // Milliseconds within which a group that opens again continues the one that closed, with its
 // counts and its time: work that pauses between two requests still reads as one preparation.
 internal const PrepareContinuation = 2000_u64
@@ -272,9 +275,14 @@ internal impl ViewPrepareGroup
     // Forgets the work of the previous scene, and closes the group without a summary.
     mtd reset(hud: maybe *DebugDraw.Hud)
     {
-        if .open and hud
+        if hud
         {
-            hud.removeGroup(PrepareGroup)
+            if .open
+            {
+                hud.removeGroup(PrepareGroup)
+            }
+
+            hud.remove(.BottomRight, PrepareSummary)
         }
 
         .open     = false
@@ -354,15 +362,16 @@ internal func logViewCooks(hud: *DebugDraw.Hud, group: *ViewPrepareGroup, cooks:
     }
 
     let seconds = cast(f32, now - group.openedAt) / 1000
+    hud.removeGroup(PrepareGroup)
     if failed
     {
         let runs: [2] DebugDraw.HudRun = [{Format.toString("% done, % failed", done, failed), .Bold}, {Format.toString("  %{f1} s", seconds)}]
-        hud.closeGroup(PrepareGroup, {category: "Preparation", runs: runs, icon: .Warning, dismissible: true}, DebugDraw.Hud.Forever)
+        hud.set(.BottomRight, PrepareSummary, DebugDraw.HudMessage{category: "Preparation", runs: runs, icon: .Warning, dismissible: true}, DebugDraw.Hud.Forever)
     }
     else
     {
         let runs: [2] DebugDraw.HudRun = [{Format.toString("% ready", done), .Bold}, {Format.toString("  %{f1} s", seconds)}]
-        hud.closeGroup(PrepareGroup, {category: "Preparation", runs: runs, icon: .Ready}, PrepareSummaryLifetime)
+        hud.set(.BottomRight, PrepareSummary, DebugDraw.HudMessage{category: "Preparation", runs: runs, icon: .Ready}, PrepareSummaryLifetime)
     }
 }
 

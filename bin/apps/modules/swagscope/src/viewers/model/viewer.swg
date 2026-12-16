@@ -37,10 +37,10 @@ struct ViewerSettings
 {
     displayView:           Prism.ScreenSpaceDebugView = .None
     neutralLighting:       bool
-    environmentBackground: bool
+    environmentBackground: bool = true // Whether the selected sky is active.
     exposureStops:         f32
     environmentRotation:   f32
-    solarSky:              bool
+    solarSky:              bool = false // Whether the active sky is procedural instead of a texture.
     solarMinute:           s32 = SolarTimeNoon
     gridVisible:           bool
     boundsVisible:         bool
@@ -111,8 +111,6 @@ Text of the HUD over the model. Prism draws it with a font of its own, whose cha
 ASCII: like the rest of the HUD, it stays in English whatever the language of Scope.
 */
 const HudTexts: Texts = {}
-const HudBadgesTitle  = "Modified rendering"
-const HudBadgesReset  = "Reset all"
 
 // Render settings the viewer derives from its own controls: the light, the exposure, the
 // background and the diagnostics. Their rows stay out of the options, where a change would not
@@ -168,8 +166,7 @@ private func endViewOptions(wnd: *Wnd, kept: bool)
 
 enum LightingMode: u8
 {
-    Daylight
-    Scene
+    Normal
     Neutral
 }
 
@@ -328,8 +325,7 @@ private func lightingLabel(mode: LightingMode)->string
     let strings = texts()
     switch mode
     {
-    case .Daylight: return strings.ui_Daylight
-    case .Scene:    return strings.ui_SceneLighting
+    case .Normal:  return strings.ui_NaturalLighting
     case .Neutral:  return strings.ui_NeutralLighting
     }
 }
@@ -485,25 +481,26 @@ func renderSettings(base: Prism.RenderSettings, settings: *const ViewerSettings,
     default: break
     }
 
-    result.background = settings.environmentBackground and not result.neutralLighting ? .Environment : .Color
+    let sky = settings.environmentBackground
+    result.background = sky ? .Environment : .Color
     result.exposure   = Prism.Exposure{}.compensated(settings.exposureStops)
 
-    result.environmentIntensity = 1
-    if hasSceneLights and not customSky
+    result.environmentIntensity = sky ? 1 : 0
+    if sky and not settings.solarSky and hasSceneLights and not customSky
     {
         // The bundled panorama has normalized radiance. Scale its fill with the authored
         // sunlight so a brighter sun does not leave the shaded surfaces in near darkness.
         result.environmentIntensity = Math.max(0.35, sunlight * 0.07)
     }
 
-    let solar = settings.solarSky and not result.neutralLighting
+    let solar = sky and settings.solarSky
     result.solarSky = {solar, cast(f32, settings.solarMinute) / 60}
     if solar
     {
         result.background = .Environment
         result.environmentIntensity = 1
     }
-    else if not result.neutralLighting
+    else if sky
     {
         result.environmentRotation = Angle.fromDegrees(settings.environmentRotation)
     }
@@ -515,7 +512,7 @@ func renderSettings(base: Prism.RenderSettings, settings: *const ViewerSettings,
 
     // Deep unlit recesses can fill much of the opening view. Meter the visible lit
     // surfaces as well, including daylight that enters through a small opening.
-    if (hasSceneLights or solar) and
+    if (hasSceneLights or sky) and
        not result.neutralLighting and
        displayView == .None and
        result.globalIllumination.debugView == .None
@@ -784,7 +781,7 @@ impl ModelView
         .grid!.set(.gridSettings())
         .views.show(.settings)
         .collectBadges()
-        .view.setBadges(HudBadgesTitle, HudBadgesReset, .badges.toSlice())
+        .view.setBadges("", "", .badges.toSlice())
         .view.setRenderSettings(.frameSettings())
         let camera = .frameCamera()
         .requestedFrame  = .view.request(camera, width, height, background)
@@ -1376,7 +1373,9 @@ impl ModelView
         switch option
         {
         case .Light:
-            return String.from(lightingLabel(.lightingMode()))
+            let sky = not .settings.environmentBackground ? strings.ui_Off :
+                      .settings.solarSky ? strings.ui_ProceduralSky : .skyName()
+            return Format.toString("% · %", lightingLabel(.lightingMode()), sky)
 
         case .Inspect:
             let view = .renderView()
@@ -1541,22 +1540,7 @@ impl ModelView
 
     mtd lightingMode()->LightingMode
     {
-        if .showsNeutralLighting()
-        {
-            return .Neutral
-        }
-
-        return .settings.solarSky ? .Daylight : .Scene
-    }
-
-    mtd setLightingMode(mode: LightingMode)
-    {
-        switch mode
-        {
-        case .Daylight: .setSolarTime(.settings.solarMinute)
-        case .Scene:    .restoreSceneLighting()
-        case .Neutral:  .setRenderView(.None, neutral: true)
-        }
+        return .showsNeutralLighting() ? .Neutral : .Normal
     }
 
     // Lists the lighting choices followed by the controls for the selected mode.
@@ -1567,33 +1551,45 @@ impl ModelView
         let rotation = .settings.environmentRotation
         let minute   = .settings.solarMinute
         let mode     = .lightingMode()
-        page.addChoice(lightingLabel(.Scene), mode == .Scene, func|view = me|() { view.sendCommandEvent("scope.model.restoreSceneLighting") })
-        page.addChoice(lightingLabel(.Daylight), mode == .Daylight, func|view = me|() { view.sendCommandEvent("scope.model.enableSolarSky") })
+        page.addChoice(lightingLabel(.Normal), mode == .Normal, func|view = me|() { view.sendCommandEvent("scope.model.naturalLighting") })
         page.addChoice(lightingLabel(.Neutral), mode == .Neutral, func|view = me|() { view.sendCommandEvent("scope.model.neutralLighting") })
-        if mode == .Neutral
-        {
-            return
-        }
+        page.addHeading(strings.ui_Sky)
+        page.addChoice(strings.ui_Off,
+                       not .settings.environmentBackground,
+                       func|view = me|() { view.sendCommandEvent(ModelCommands.DisableSky) })
+        page.addChoice(strings.ui_ProceduralSky,
+                       .settings.environmentBackground and .settings.solarSky,
+                       func|view = me|() { view.sendCommandEvent("scope.model.enableSolarSky") })
+        page.addChoice(strings.ui_TextureSky,
+                       .settings.environmentBackground and not .settings.solarSky,
+                       func|view = me|() { view.sendCommandEvent(ModelCommands.TextureSky) })
 
-        if mode == .Daylight
+        if .settings.environmentBackground and .settings.solarSky
         {
-            page.addStepper(strings.ui_SolarTime, solarTimeText(minute), func|view = me|(step) { view.sendCommandEvent(step < 0 ? "scope.model.earlierSolarTime" : "scope.model.laterSolarTime") }, minute > SolarTimeStart, minute < SolarTimeEnd)
+            page.addStepper(strings.ui_SolarTime,
+                            solarTimeText(minute),
+                            func|view = me|(step) { view.sendCommandEvent(step < 0 ? "scope.model.earlierSolarTime" : "scope.model.laterSolarTime") },
+                            minute > SolarTimeStart,
+                            minute < SolarTimeEnd)
         }
-
-        page.addStepper(strings.ui_Exposure,
-                        exposureText(stops),
-                        func|view = me|(step) { view.sendCommandEvent(step < 0 ? "scope.model.exposureDown" : "scope.model.exposureUp") },
-                        stops > -ExposureMax,
-                        stops < ExposureMax)
-        if mode == .Scene
+        else if .settings.environmentBackground
         {
-            // The sky is always named: a reader sees that an HDR sky already lights the model.
-            page.addLink(strings.ui_Sky,
+            page.addLink(strings.ui_Panorama,
                          .skyName(),
                          func|view = me|(opened) { view.describeSkyOptions(opened) },
                          icon: .theme().icon(.Appearance, themeRowIconSize(.themeMetrics())))
-            .addSwitchRow(page, .EnvironmentBackground)
-            page.addStepper(strings.ui_EnvironmentRotation, Format.toString(strings.ui_Degrees, rotation), func|view = me|(step) { view.sendCommandEvent(step < 0 ? "scope.model.environmentRight" : "scope.model.environmentLeft") })
+            page.addStepper(strings.ui_EnvironmentRotation,
+                            Format.toString(strings.ui_Degrees, rotation),
+                            func|view = me|(step) { view.sendCommandEvent(step < 0 ? "scope.model.environmentRight" : "scope.model.environmentLeft") })
+        }
+
+        if mode == .Normal
+        {
+            page.addStepper(strings.ui_Exposure,
+                            exposureText(stops),
+                            func|view = me|(step) { view.sendCommandEvent(step < 0 ? "scope.model.exposureDown" : "scope.model.exposureUp") },
+                            stops > -ExposureMax,
+                            stops < ExposureMax)
         }
     }
 
@@ -1646,22 +1642,38 @@ impl ModelView
     mtd setSolarTime(minute: s32)
     {
         let time = Math.clamp(minute, SolarTimeStart, SolarTimeEnd)
-        if .settings.solarSky and .settings.solarMinute == time and not .settings.neutralLighting
+        if .settings.environmentBackground and .settings.solarSky and .settings.solarMinute == time
         {
             return
         }
 
-        .settings.solarSky        = true
-        .settings.solarMinute     = time
-        .settings.neutralLighting = false
+        .settings.environmentBackground = true
+        .settings.solarSky              = true
+        .settings.solarMinute           = time
         .gridChanged()
     }
 
-    mtd restoreSceneLighting()
+    mtd setTextureSky()
     {
-        .settings.solarSky        = false
-        .settings.neutralLighting = false
+        if .settings.environmentBackground and not .settings.solarSky
+        {
+            return
+        }
+
+        .settings.environmentBackground = true
+        .settings.solarSky              = false
         .gridChanged()
+    }
+
+    mtd disableSky()
+    {
+        .setSwitch(.EnvironmentBackground, false)
+    }
+
+    // Selects normal lighting without changing the chosen sky.
+    mtd useNormalLighting()
+    {
+        .setRenderView(.None)
     }
 
     mtd stepSolarTime(step: s32)
@@ -1710,25 +1722,31 @@ impl ModelView
 
         let minute   = .settings.solarMinute
         let lighting = .lightingMode()
-        if lighting != .Daylight
+        let skyOn    = .settings.environmentBackground
+        let solarSky = .settings.solarSky
+        if not skyOn or not solarSky
         {
-            entries.add(strings.cmd_EnableSolarSky, .Appearance, func|view = me|() { view.setLightingMode(.Daylight) }, bindId: "scope.model.enableSolarSky")
+            entries.add(strings.cmd_EnableSolarSky, .Appearance, func|view = me|() { view.setSolarTime(view.settings.solarMinute) }, bindId: "scope.model.enableSolarSky")
         }
 
-        if lighting != .Scene
+        if not skyOn or solarSky
         {
-            entries.add(strings.cmd_RestoreSceneLighting, .Appearance, func|view = me|() { view.setLightingMode(.Scene) }, bindId: "scope.model.restoreSceneLighting")
+            entries.add(strings.cmd_EnableTextureSky, .Appearance, func|view = me|() { view.setTextureSky() }, bindId: ModelCommands.TextureSky)
+        }
+
+        if skyOn
+        {
+            entries.add(strings.cmd_DisableSky, .Appearance, func|view = me|() { view.disableSky() }, bindId: ModelCommands.DisableSky)
         }
 
         entries.addCommand(ModelCommands.LoadSky, me)
         entries.addCommand(ModelCommands.ResetSky, me)
-        if lighting == .Scene
+        if skyOn and not solarSky
         {
-            entries.addCommand(switchWording(.EnvironmentBackground).bindId, me)
             entries.add(strings.cmd_TurnEnvironmentLeft, .Undo, func|view = me|() { view.stepEnvironmentRotation(1) }, bindId: "scope.model.environmentLeft")
             entries.add(strings.cmd_TurnEnvironmentRight, .Redo, func|view = me|() { view.stepEnvironmentRotation(-1) }, bindId: "scope.model.environmentRight")
         }
-        else if lighting == .Daylight
+        else if skyOn and solarSky
         {
             entries.add(strings.cmd_EarlierSolarTime, .Minus, func|view = me|() { view.stepSolarTime(-1) }, disabled: minute <= SolarTimeStart, bindId: "scope.model.earlierSolarTime")
             entries.add(strings.cmd_LaterSolarTime, .Plus, func|view = me|() { view.stepSolarTime(1) }, disabled: minute >= SolarTimeEnd, bindId: "scope.model.laterSolarTime")

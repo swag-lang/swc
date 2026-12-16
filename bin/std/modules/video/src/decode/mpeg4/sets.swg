@@ -144,7 +144,70 @@ impl BitReader
 
         return -1
     }
+
+    // Reads one variable length code, answering from `prefixes` when the next eight bits hold
+    // the whole code and walking `tree` otherwise.
+    #[Swag.Inline]
+    mtd decodePrefixed(prefixes: [..] const u16, tree: [..] const s16)->s32
+    {
+        let at = .bitPos
+        if at + 16 <= .bitEnd
+        {
+            let word = cast(u32, Swag.byteSwap(cast([*] const u16, unwrap .data + (at >> 3))[0]))
+            let code = cast(u32, prefixes[cast(u64, (word >> (8 - cast(u32, at & 7))) & 255)])
+            if code
+            {
+                .bitPos = at + (code >> 8)
+                return cast(s32, code & 255)
+            }
+        }
+
+        return .decode(tree)
+    }
 }
+
+// The codes of one tree that fit in eight bits, indexed by the eight bits a code starts with:
+// the entry in the low byte and the code length above it, or zero where the tree must decide.
+alias CodePrefixes = [256] u16
+
+func buildCodePrefixes(tree: [..] const s16)->CodePrefixes
+{
+    var result: #returntype
+    for prefix in 256_u32
+    {
+        var node = 0_u64
+        for depth in 8_u32
+        {
+            let slot = node * 2 + cast(u64, (prefix >> (7 - depth)) & 1)
+            if slot >= tree.count
+            {
+                break
+            }
+
+            let next = tree[slot]
+            if next <= 0
+            {
+                if next
+                {
+                    result[prefix] = cast(u16, ((depth + 1) << 8) | cast(u32, (-next - 1)))
+                }
+
+                break
+            }
+
+            node = cast(u64, next)
+        }
+    }
+
+    return result
+}
+
+const McbpcIPrefixes:   CodePrefixes = #run buildCodePrefixes(McbpcITree)
+const McbpcPPrefixes:   CodePrefixes = #run buildCodePrefixes(McbpcPTree)
+const CbpyPrefixes:     CodePrefixes = #run buildCodePrefixes(CbpyTree)
+const MvdPrefixes:      CodePrefixes = #run buildCodePrefixes(MvdTree)
+const DcLumaPrefixes:   CodePrefixes = #run buildCodePrefixes(DcLumaTree)
+const DcChromaPrefixes: CodePrefixes = #run buildCodePrefixes(DcChromaTree)
 
 // What the setup headers of one video object layer state.
 struct Layer

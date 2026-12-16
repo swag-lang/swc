@@ -313,6 +313,20 @@ func mpeg4ReferencePass(values: [*] s32, stride: u64, shift: u32, rounding, bias
         {
             Swag.require(cast(s32, samples[index]) == expected[index])
         }
+
+        // The same block stored in pairs must give the same samples.
+        var paired: [64] s16
+        for index in 64_u64
+        {
+            paired[Mpeg4.pairedPosition(index & 7, index / 8)] = cast(s16, (deref block)[index])
+        }
+
+        var fromPairs: [64] s16
+        Mpeg4.inverseTransformPaired(ref paired, ref fromPairs)
+        for index in 64_u64
+        {
+            Swag.require(fromPairs[index] == samples[index])
+        }
     }
 
     // A coefficient alone may take the whole coded range.

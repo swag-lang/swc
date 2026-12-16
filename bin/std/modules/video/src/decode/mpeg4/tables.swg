@@ -243,6 +243,20 @@ const TcoefInterTree: [206] s16 = [
 const TcoefEscapeCod = 0b0000011_u32
 const TcoefEscapeLen = 7_u32
 
+// `ScanZigzag` for a block stored in the pairs the inverse transform takes.
+const ScanZigzagPaired: [64] u8 = #run pairScan(ScanZigzag)
+
+func pairScan(scan: [..] const u8)->[64] u8
+{
+    var result: #returntype
+    for index in 64_u64
+    {
+        result[index] = cast(u8, pairedPosition(cast(u64, scan[index] & 7), cast(u64, scan[index] >> 3)))
+    }
+
+    return result
+}
+
 // Where the n-th coded coefficient lands in an 8 by 8 block, figure 7-2 and 7-3.
 //
 // An intra block whose prediction came from the block to its left is scanned vertically and one

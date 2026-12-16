@@ -228,21 +228,24 @@ lifetimes. `Video.IDecoder` and `Video.IEncoder` define the module's stream inte
 
 ### std.video.039 — Reduce MPEG-4 Part 2 decode cost and isolate QPEL differences
 
-- Evidence: `tools/benchmarks/video-benchmark` measures the noisy 1080p I/P/B stream at 10.5 ms
-  per picture against 7.1 ms for single-worker FFmpeg 6.1 (1.48 times, down from 1.9), and a
-  lighter 1080p stream at 3.03 ms against 2.57 ms (1.18 times). The inverse transform is now
-  FFmpeg's integer `simple_idct`, and both streams decode sample-exact against
-  `ffmpeg -flags +bitexact -idct simple`. Callgrind puts the remaining dense-stream cost in block
-  bookkeeping and fixed-cost inverse quantization (about 670 instructions a coded block), the
-  inverse transform (about 300) and coefficient reads; the five small fixtures were not
-  remeasured. On the first QPEL P picture, macroblock `(0,2)` matches motion vectors and pre-residual prediction within
-  one sample, but inferred residuals differ by up to 32. Block 0 dequantized coefficients match;
-  an independent IDCT matches Swag. FFmpeg post-IDCT samples are still needed to locate the gap.
-- Next: scale coefficients as they are read so sparse blocks skip the fixed inverse-quantization
-  pass, pass the rows a block holds to the inverse transform, and replace the tree walks for
-  macroblock type, coded pattern and vector codes with prefix tables. Tighten the stream test
-  tolerances for FFmpeg-encoded fixtures toward exact. Capture FFmpeg's actual post-IDCT QPEL samples before changing motion compensation, and add
-  a B-picture QPEL fixture.
+- Evidence: `tools/benchmarks/video-benchmark` measures the noisy 1080p I/P/B stream at about
+  8.1 ms per picture against 7.6 ms for single-worker FFmpeg 6.1 (1.07 times, down from 1.9), and
+  a lighter 1080p stream at 2.68 ms against 2.66 ms. Both decode sample-exact against
+  `ffmpeg -flags +bitexact -idct simple`; FFmpeg's default x86 transform differs from that
+  reference by a rare single level, which bounds how far the stream tolerances can tighten.
+  The inverse transform now runs on pairs of 16-bit lanes, about 185 instructions a block.
+  Callgrind still counts about 1.3 times FFmpeg's instructions on the dense stream, where two of
+  five blocks are intra, and the profile is flat: an intra block spends about 300 on neighbour
+  copies, prediction and state, 110 on the fixed inverse-quantization pass and 105 on its store.
+  The five small fixtures were not remeasured. On the first QPEL P picture, macroblock `(0,2)`
+  matches motion vectors and pre-residual prediction within one sample, but inferred residuals
+  differ by up to 32. Block 0 dequantized coefficients match; an independent IDCT matches Swag.
+  FFmpeg post-IDCT samples are still needed to locate the gap.
+- Next: read intra neighbours in place instead of copying three block states, keep intra levels
+  in sixteen bits so they reach the transform without repacking, and store two reconstructed
+  rows at a time. Measure the fixtures' actual error against FFmpeg and tighten the stream test
+  tolerances to it. Capture FFmpeg's actual post-IDCT QPEL samples before changing motion
+  compensation, and add a B-picture QPEL fixture.
 - Done when: the same inputs approach single-worker FFmpeg while maintaining conformance and
   measured sample-error bounds, and the QPEL difference has a reproducible explanation.
 

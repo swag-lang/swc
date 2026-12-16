@@ -193,17 +193,6 @@ const IdctDcShift     = 3_u32
 // Half a level of the column shift, expressed in row units so it rides on the first weight.
 const IdctColumnBias = (1_s32 << (IdctColumnShift - 1)) / IdctW4
 
-// What each coefficient of a row adds to the eight samples of that row.
-private const IdctRowBasis: [8, 8] s32 = [
-    [IdctW4, IdctW4, IdctW4, IdctW4, IdctW4, IdctW4, IdctW4, IdctW4],
-    [IdctW1, IdctW3, IdctW5, IdctW7, -IdctW7, -IdctW5, -IdctW3, -IdctW1],
-    [IdctW2, IdctW6, -IdctW6, -IdctW2, -IdctW2, -IdctW6, IdctW6, IdctW2],
-    [IdctW3, -IdctW7, -IdctW1, -IdctW5, IdctW5, IdctW1, IdctW7, -IdctW3],
-    [IdctW4, -IdctW4, -IdctW4, IdctW4, IdctW4, -IdctW4, -IdctW4, IdctW4],
-    [IdctW5, -IdctW1, IdctW7, IdctW3, -IdctW3, -IdctW7, IdctW1, -IdctW5],
-    [IdctW6, -IdctW2, IdctW2, -IdctW6, -IdctW6, IdctW2, -IdctW2, IdctW6],
-    [IdctW7, -IdctW5, IdctW3, -IdctW1, IdctW1, -IdctW3, IdctW5, -IdctW7]]
-
 // The row value of a row that holds a direct-current coefficient alone.
 //
 // The transform scales it by a shift rather than by the first weight, and a row result is a
@@ -224,99 +213,139 @@ func dcSample(coefficient: s32)->u8
 // The inverse transform of one block, clause 7.4.5.
 //
 // The first pass works along each row and the second down the columns, as `simple_idct` orders
-// them. Both are sums of weighted coefficients in wrapping 32-bit arithmetic, so the order of the
-// terms is free: a row adds the basis of each coefficient it holds across its eight samples at
-// once, and the column pass runs its butterfly on eight columns at once. Zero rows are common,
-// and each pass leaves out the terms they would add.
+// them, and both run the same butterfly on eight lanes at once: the first on the eight rows, the
+// second on the eight columns. Every value a pass takes fits sixteen bits, so the pass takes its
+// eight values of a lane as four pairs, `k` with `k + 4`, and one multiply-add of a pair by two
+// weights gives the exact 32-bit sum the scalar transform forms.
+//
+// A coefficient outside sixteen bits saturates on the way in. No valid stream states one.
 func inverseTransform(block: *const ([64] s32), output: *[64] s16)
 {
-    let zero     = Simd.splatWide(0_s32)
-    let rounding = Simd.splatWide(1_s32 << (IdctRowShift - 1))
-    let lowest   = Simd.splatWide(cast(s32, Swag.S16.Min))
-    let highest  = Simd.splatWide(cast(s32, Swag.S16.Max))
-    let basis    = cast([*] const s32, IdctRowBasis.buffer)
-
-    var rows: [8] Simd.S32x8
-    var active = 0_u32
-    for y in 8_u64
-    {
-        let row  = cast([*] const s32, ref (deref block)[y * 8])
-        let mask = Simd.bitmask(Simd.loadWide(row) != zero)
-        if not mask
-        {
-            continue
-        }
-
-        active |= 1_u32 << cast(u32, y)
-        if mask == 1
-        {
-            rows[y] = Simd.splatWide(dcRowValue(row[0]))
-            continue
-        }
-
-        var sum = rounding
-        sum += Simd.splatWide(row[0]) * Simd.loadWide(basis)
-        sum += Simd.splatWide(row[1]) * Simd.loadWide(basis + 8)
-        sum += Simd.splatWide(row[2]) * Simd.loadWide(basis + 16)
-        sum += Simd.splatWide(row[3]) * Simd.loadWide(basis + 24)
-        if mask > 15
-        {
-            sum += Simd.splatWide(row[4]) * Simd.loadWide(basis + 32)
-            sum += Simd.splatWide(row[5]) * Simd.loadWide(basis + 40)
-            sum += Simd.splatWide(row[6]) * Simd.loadWide(basis + 48)
-            sum += Simd.splatWide(row[7]) * Simd.loadWide(basis + 56)
-        }
-
-        rows[y] = Math.clamp(sum >> IdctRowShift, lowest, highest)
-    }
-
-    // Without vertical AC, every output row holds the same samples.
-    let base = (rows[0] + Simd.splatWide(IdctColumnBias)) * Simd.splatWide(IdctW4)
-    if active <= 1
-    {
-        let samples = Simd.packSigned(base >> IdctColumnShift)
-        for y in 8_u64
-        {
-            Simd.store(ref (deref output)[y * 8], samples)
-        }
-
-        return
-    }
-
-    let w1 = Simd.splatWide(IdctW1)
-    let w2 = Simd.splatWide(IdctW2)
-    let w3 = Simd.splatWide(IdctW3)
-    let w5 = Simd.splatWide(IdctW5)
-    let w6 = Simd.splatWide(IdctW6)
-    let w7 = Simd.splatWide(IdctW7)
-
-    var a0 = base + rows[2] * w2
-    var a1 = base + rows[2] * w6
-    var a2 = base - rows[2] * w6
-    var a3 = base - rows[2] * w2
-    var b0 = rows[1] * w1 + rows[3] * w3
-    var b1 = rows[1] * w3 - rows[3] * w7
-    var b2 = rows[1] * w5 - rows[3] * w1
-    var b3 = rows[1] * w7 - rows[3] * w5
-    if active > 15
-    {
-        let middle = rows[4] * Simd.splatWide(IdctW4)
-        a0 += middle + rows[6] * w6
-        a1 -= middle + rows[6] * w2
-        a2 += rows[6] * w2 - middle
-        a3 += middle - rows[6] * w6
-        b0 += rows[5] * w5 + rows[7] * w7
-        b1 -= rows[5] * w1 + rows[7] * w5
-        b2 += rows[5] * w7 + rows[7] * w3
-        b3 += rows[5] * w3 - rows[7] * w1
-    }
-
-    Simd.store(ref (deref output)[0], Simd.packSigned((a0 + b0) >> IdctColumnShift))
-    Simd.store(ref (deref output)[8], Simd.packSigned((a1 + b1) >> IdctColumnShift))
-    Simd.store(ref (deref output)[16], Simd.packSigned((a2 + b2) >> IdctColumnShift))
-    Simd.store(ref (deref output)[24], Simd.packSigned((a3 + b3) >> IdctColumnShift))
-    Simd.store(ref (deref output)[32], Simd.packSigned((a3 - b3) >> IdctColumnShift))
-    Simd.store(ref (deref output)[40], Simd.packSigned((a2 - b2) >> IdctColumnShift))
-    Simd.store(ref (deref output)[48], Simd.packSigned((a1 - b1) >> IdctColumnShift))
-    Simd.store(ref (deref output)[56], Simd.packSigned((a0 - b0) >> IdctColumnShift))
+    var pairs: [4] Simd.S16x16
+    pairUp(cast([*] const Simd.S32x8, block), pairs.buffer)
+    transformPairs(pairs.buffer, output)
 }
+
+// The inverse transform of a block a reader placed through `ScanZigzagPaired`, already in the
+// pairs the first pass takes.
+func inverseTransformPaired(block: *const ([64] s16), output: *[64] s16)
+{
+    transformPairs(cast([*] const Simd.S16x16, block), output)
+}
+
+// Where a paired block keeps the coefficient of column `x` and row `y`.
+#[Swag.ConstExpr]
+func pairedPosition(x, y: u64)->u64 => (x & 3) * 16 + y * 2 + (x >> 2)
+
+// Pairs value `k` of each vector with its value `k + 4`, saturated to sixteen bits.
+//
+// `pairs[k]` then holds, in lane `i`, values `k` and `k + 4` of `vectors[i]`: eight rows of a
+// block give the pairs of its columns for every row, which is what a pass takes.
+#[Swag.Inline]
+private func pairUp(vectors: [*] const Simd.S32x8, pairs: [*] Simd.S16x16)
+{
+    // Each of these holds the four pairs of two vectors, `i` in its low half and `i + 4` in
+    // its high half.
+    var joined: [4] Simd.U32x8
+    for i in 4_u64
+    {
+        let low       = Simd.packSigned(vectors[i], vectors[i])
+        let high      = Simd.packSigned(vectors[i + 4], vectors[i + 4])
+        let lowPairs  = Simd.interleaveLow(cast #bit(Simd.U16x8, Simd.lowHalf(low)), cast #bit(Simd.U16x8, Simd.highHalf(low)))
+        let highPairs = Simd.interleaveLow(cast #bit(Simd.U16x8, Simd.lowHalf(high)), cast #bit(Simd.U16x8, Simd.highHalf(high)))
+        joined[i] = cast #bit(Simd.U32x8, Simd.join(lowPairs, highPairs))
+    }
+
+    // A four by four transposition inside each half gathers pair `k` of the eight vectors.
+    let lowEven  = cast #bit(Simd.U64x4, Simd.interleaveLow(joined[0], joined[1]))
+    let highEven = cast #bit(Simd.U64x4, Simd.interleaveHigh(joined[0], joined[1]))
+    let lowOdd   = cast #bit(Simd.U64x4, Simd.interleaveLow(joined[2], joined[3]))
+    let highOdd  = cast #bit(Simd.U64x4, Simd.interleaveHigh(joined[2], joined[3]))
+    pairs[0] = cast #bit(Simd.S16x16, Simd.interleaveLow(lowEven, lowOdd))
+    pairs[1] = cast #bit(Simd.S16x16, Simd.interleaveHigh(lowEven, lowOdd))
+    pairs[2] = cast #bit(Simd.S16x16, Simd.interleaveLow(highEven, highOdd))
+    pairs[3] = cast #bit(Simd.S16x16, Simd.interleaveHigh(highEven, highOdd))
+}
+
+// The two weights one multiply-add applies to the values of a pair.
+#[Swag.Inline]
+private func weights(first, second: s32)->Simd.S16x16
+{
+    return cast #bit(Simd.S16x16, Simd.splatWide((second << 16) | (first & 0xFFFF)))
+}
+
+// The butterfly both passes share, on eight lanes. `pairs` holds the eight values of each lane,
+// and `even` and `odd` their first and fifth values already weighted, summed and biased, and
+// subtracted and biased. `results` takes the eight results of each lane, not yet shifted.
+#[Swag.Inline]
+private func butterfly(even, odd: Simd.S32x8, pairs: [*] const Simd.S16x16, results: [*] Simd.S32x8)
+{
+    let outer = Simd.mulAddPairs(pairs[2], weights(IdctW2, IdctW6))
+    let inner = Simd.mulAddPairs(pairs[2], weights(IdctW6, -IdctW2))
+    let a0    = even + outer
+    let a1    = odd + inner
+    let a2    = odd - inner
+    let a3    = even - outer
+    let b0    = Simd.mulAddPairs(pairs[1], weights(IdctW1, IdctW5)) + Simd.mulAddPairs(pairs[3], weights(IdctW3, IdctW7))
+    let b1    = Simd.mulAddPairs(pairs[1], weights(IdctW3, -IdctW1)) + Simd.mulAddPairs(pairs[3], weights(-IdctW7, -IdctW5))
+    let b2    = Simd.mulAddPairs(pairs[1], weights(IdctW5, IdctW7)) + Simd.mulAddPairs(pairs[3], weights(-IdctW1, IdctW3))
+    let b3    = Simd.mulAddPairs(pairs[1], weights(IdctW7, IdctW3)) + Simd.mulAddPairs(pairs[3], weights(-IdctW5, -IdctW1))
+
+    results[0] = a0 + b0
+    results[1] = a1 + b1
+    results[2] = a2 + b2
+    results[3] = a3 + b3
+    results[4] = a3 - b3
+    results[5] = a2 - b2
+    results[6] = a1 - b1
+    results[7] = a0 - b0
+}
+
+// Both passes over a block in pairs: `pairs[k]` holds, for every row, the coefficients of
+// columns `k` and `k + 4`.
+private func transformPairs(pairs: [*] const Simd.S16x16, output: *[64] s16)
+{
+    let zero     = Simd.splatWide(0_s32)
+    let sum      = weights(IdctW4, IdctW4)
+    let diff     = weights(IdctW4, -IdctW4)
+    let rounding = Simd.splatWide(1_s32 << (IdctRowShift - 1))
+
+    // A row that holds its first coefficient alone scales it by a shift, not by the first
+    // weight. The shift below leaves that value once the row shift has been taken.
+    let firstPair = cast #bit(Simd.S32x8, pairs[0])
+    let first     = (firstPair << 16_u32) >> 16_u32
+    let rest      = (firstPair ^ (first & Simd.splatWide(0xFFFF_s32))) | cast #bit(Simd.S32x8, pairs[1] | pairs[2] | pairs[3])
+    let alone     = cast #bit(Simd.U32x8, rest == zero)
+    let scaled    = first << (IdctRowShift + IdctDcShift)
+    let rowEven   = Simd.select(alone, scaled, Simd.mulAddPairs(pairs[0], sum) + rounding)
+    let rowOdd    = Simd.select(alone, scaled, Simd.mulAddPairs(pairs[0], diff) + rounding)
+
+    var middle: [8] Simd.S32x8
+    butterfly(rowEven, rowOdd, pairs, middle.buffer)
+    for index in 8_u64
+    {
+        middle[index] = middle[index] >> IdctRowShift
+    }
+
+    // Each vector is a column of the intermediate block, and pairing them gives the second pass
+    // the rows of every column. A row result is a sixteen-bit value: the pairing saturates one
+    // outside that range.
+    var columns: [4] Simd.S16x16
+    pairUp(middle.buffer, columns.buffer)
+
+    let bias = Simd.splatWide(IdctW4 * IdctColumnBias)
+    var samples: [8] Simd.S32x8
+    butterfly(Simd.mulAddPairs(columns[0], sum) + bias, Simd.mulAddPairs(columns[0], diff) + bias, columns.buffer, samples.buffer)
+
+    // Two rows a store: the pack leaves the halves of each row apart, and the permutation
+    // brings them together.
+    for pair in 4_u64
+    {
+        let packed = Simd.packSigned(samples[pair * 2] >> IdctColumnShift, samples[pair * 2 + 1] >> IdctColumnShift)
+        let rows   = Simd.permute(cast #bit(Simd.U64x4, packed), RowHalves)
+        Simd.store(cast([*] u64, ref (deref output)[pair * 16]), rows)
+    }
+}
+
+// Where the four halves of two packed rows go.
+private const RowHalves = cast(Simd.U64x4, [0_u64, 2, 1, 3])

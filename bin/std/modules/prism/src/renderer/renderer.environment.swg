@@ -52,7 +52,7 @@ impl Renderer
     // Selects the filtered panorama and the directional light used throughout this frame.
     internal mtd prepareFrameEnvironment(world: *const RenderWorld) fail
     {
-        let solar   = .settings.solarSky.enabled and not .settings.neutralLighting
+        let solar   = .settings.solarSky.enabled
         var azimuth = .settings.environmentRotation.radians
         if solar
         {

@@ -208,3 +208,15 @@ using Core, Gui, Viewers
     Swag.require(workbook.styles.look(sheet.styleAt({0, 1})).font.size == 10)
     Swag.require(workbook.styles.look((unwrap sheet.cellAt({0, 1})).style).font.size == 10)
 }
+
+// A cursor saved in the blank tail below the last populated row is kept, and a distant one is ignored.
+#test
+{
+    let body     = """<table:table table:name="Revenue"><table:table-row table:number-rows-repeated="3"><table:table-cell><text:p>Total</text:p></table:table-cell></table:table-row></table:table><table:table table:name="Far"><table:table-row><table:table-cell><text:p>Total</text:p></table:table-cell></table:table-row></table:table>"""
+    let settings = """<settings><config-item-map-indexed name="Views"><config-item-map-entry><config-item-map-named name="Tables"><config-item-map-entry name="Revenue"><config-item name="CursorPositionX">3</config-item><config-item name="CursorPositionY">32</config-item></config-item-map-entry><config-item-map-entry name="Far"><config-item name="CursorPositionX">3</config-item><config-item name="CursorPositionY">5000</config-item></config-item-map-entry></config-item-map-named></config-item-map-entry></config-item-map-indexed></settings>"""
+    let path     = odsTestPackage(body, settings: settings)
+    defer discard catch File.delete(path)
+    let workbook = expect Ods.load(path)
+    Swag.require(workbook.sheets[0].savedView.selection.active == Xlsx.Address{32, 3} and workbook.sheets[0].rowCount == 33)
+    Swag.require(workbook.sheets[1].savedView.selection.active == Xlsx.UnsetWorksheetAddress and workbook.sheets[1].rowCount == 1)
+}

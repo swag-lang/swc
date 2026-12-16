@@ -14,19 +14,22 @@ struct VisibilityDraw
     extras:      u32     // Buffer table entry of the second vertex stream, zero for none.
     extraStride: u32     // Floats per vertex of the second stream.
     group:       u32     // Resolve permutation that shades it, from one; zero when the forward pass does.
-    firstChunk:  u32     // First chunk of its triangles in a software-rasterized frame ([[VisibilityRaster]]).
-    triangles:   u32     // Triangles of its primitive, for a draw the resolve shades.
-    flags:       u32     // `Mirrored` and `DoubleSided`.
+    firstChunk:  u32     // First chunk of its triangles in a software-rasterized frame ([[VisibilityRaster]]); for a bucket, of the triangles of its first instance or cluster.
+    triangles:   u32     // Triangles of its primitive, for a draw the resolve shades; for a bucket of clusters, the most of a cluster.
+    flags:       u32     // `Mirrored`, `DoubleSided` and `Software`.
     firstEntry:  u32     // Of a bucket, the first identifier of its instances or clusters past the CPU draws ([[VisibilityPass]]).
     commands:    u32     // Of a bucket of clusters, the word of the culled buffer where the indirect arguments of its draws start; zero otherwise.
+    live:        u32     // Of a bucket, the word of the culled buffer that counts the instances or clusters of its first list.
+    unused:      [3] u32
 }
 
-#assert(#sizeof(VisibilityDraw) == 3 * #sizeof(Vector4))
+#assert(#sizeof(VisibilityDraw) == 4 * #sizeof(Vector4))
 
 impl VisibilityDraw
 {
     const Mirrored    = 1_u32     // Front faces wind clockwise on screen.
     const DoubleSided = 2_u32     // Back faces are drawn.
+    const Software    = 4_u32     // A bucket whose first list the software rasterization draws ([[VisibilityRaster]]).
 }
 
 // The push constants of one resolve of the visibility buffer: the forward constants, then where
@@ -35,7 +38,7 @@ struct VisibilityResolveConstants
 {
     forward:    ForwardConstants
     visibility: [4] u32     // Texture of the visibility buffer, buffer table entry of its draws, permutation, CPU draws.
-    raster:     [4] u32     // 64-bit buffer (zero without software rasterization), chunks, width, unused.
+    raster:     [4] u32     // 64-bit buffer (zero without software rasterization), chunks, width, first chunk of the buckets.
     culled:     [4] u32     // Buffer table entries of the culled buffer and of the bucket of each block of identifiers, entries of the first lists, buckets.
 }
 
@@ -213,7 +216,7 @@ func recordVisibilityResolve(renderer: *const Renderer,
     var constants = VisibilityResolveConstants{forward: draws.constants}
     constants.forward.frameRecord = frameRecord
     constants.visibility          = [visibility, draws.visibilityDraws, 0, cast(u32, draws.keys.count)]
-    constants.raster              = [texels, draws.visibilityChunks, width, 0]
+    constants.raster              = [texels, draws.visibilityChunks, width, renderer.visibilityRaster.bucketChunk]
     constants.culled              = [culled.entry, draws.visibilityBlocks, culled.entries, cast(u32, culled.buckets.count)]
     for pipeline, group in draws.visibilityGroups
     {
@@ -268,7 +271,7 @@ impl Renderer
     // then of each bucket of the instances culled on the GPU, and lists the resolve permutations
     // the frame draws. A software-rasterized frame also lays out the chunks of the draws
     // ([[VisibilityRaster]]): one per 64 triangles of a draw the resolve shades, one for any other
-    // draw. The buckets keep the hardware: their texels hold no chunk.
+    // draw, then those of the instances or clusters of the buckets it rasterizes.
     mtd writeVisibilityDraws() fail
     {
         .visibilityRecords.clear()
@@ -333,7 +336,7 @@ impl Renderer
         // A bucket of clusters fetches them from the buffers of its chunk of the page pool, at the
         // first index of the arguments of each draw.
         let culling = ref .gpuCulling
-        for bucket in culling.buckets
+        for ref bucket in culling.buckets
         {
             var draw: VisibilityDraw
             if bucket.resolve != PipelineCache.Missing
@@ -352,6 +355,36 @@ impl Renderer
 
             draw.instance   = bucket.position
             draw.firstEntry = bucket.entry
+
+            // The first list of an opaque bucket the resolve shades is rasterized in software,
+            // its large triangles through the hardware tail, as the triangles of a CPU draw.
+            let gpu = ref .primitives[bucket.primitive]
+            if .visibilityRaster.active and
+               bucket.resolve != PipelineCache.Missing and
+               ShaderKey{.materials[gpu.material].key}.alphaMode() != .Mask
+            {
+                let clusters = bucket.chunk != ClusterPagePool.NoChunk
+                if clusters
+                {
+                    draw.triangles = cast(u32, MeshPageCook.ClusterTriangles)
+                }
+
+                let chunks = (draw.triangles + VisibilityRaster.ChunkTriangles - 1) / VisibilityRaster.ChunkTriangles
+                let first  = .visibilityRaster.addBucketChunks(bucket.capacity, chunks)
+                if first != Swag.U32.Max
+                {
+                    draw.firstChunk = first
+                    draw.live       = clusters ? bucket.count : bucket.arguments + 1
+                    draw.flags |= VisibilityDraw.Software
+                    bucket.software = true
+                }
+            }
+
+            if .visibilityRaster.active and not bucket.software
+            {
+                draw.firstChunk = .visibilityRaster.nextChunk()
+            }
+
             .visibilityRecords.add(draw)
         }
 
@@ -382,10 +415,17 @@ impl Renderer
             blocks.add(0)
         }
 
-        let elements = Swag.makeSlice(cast([*] const Vector4, cast(*void, .visibilityRecords.toSlice().buffer)), .visibilityRecords.count * 3)
+        let elements = Swag.makeSlice(cast([*] const Vector4, cast(*void, .visibilityRecords.toSlice().buffer)), .visibilityRecords.count * 4)
         try .visibilityDraws.write(.device, elements)
         try .visibilityBlocks.write(.device, Swag.makeSlice(cast([*] const Vector4, cast(*void, blocks.toSlice().buffer)), blocks.count / 4))
-        try .visibilityRaster.write(.device)
+        try .visibilityRaster.write(.device, cast(u32, buckets.count))
+        if not .visibilityRaster.active
+        {
+            for ref bucket in culling.buckets
+            {
+                bucket.software = false
+            }
+        }
     }
 
     // Turns the current frame back to the depth prepass and the forward shading of every opaque

@@ -2832,7 +2832,7 @@ impl Renderer
             if me.visibilityFrame and sceneColorDesc.samples == 1
             {
                 visibility            = .createTarget("visibility buffer", VisibilityPass.targetDesc(width, height), descriptors: true)
-                raster                = try me.declareVisibilityRaster(graph, recorders, ref passes.visibilityRaster, frame, width, height)
+                raster                = try me.declareVisibilityRaster(graph, recorders, ref passes.visibilityRaster, frame, culled, width, height)
                 visibilityPass.target = visibility
                 visibilityPass.tail   = raster.tail
                 let drawn = .addPass("visibility")
@@ -2845,7 +2845,7 @@ impl Renderer
 
                 // In place of the depth prepass, it draws the instances the second phase of
                 // occlusion culling finds visible; the G-buffer drew them in the screen-space path.
-                if not gbuffer.isValid() and me.declareInstanceOcclusion(graph, recorders, visibility, width, height, 1)
+                if not gbuffer.isValid() and me.declareInstanceOcclusion(graph, recorders, visibility, width, height, 1, raster.texels)
                 {
                     deref secondVisibilityPass = deref visibilityPass
                     secondVisibilityPass.second = true

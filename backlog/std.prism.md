@@ -493,12 +493,24 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   1 px from the second frame. After per-cluster residency with retention (8ea6f5cc) the same
   path reads 74.3 MB with no eviction, settled views are unchanged, but the drawn error exceeds
   1.05 px in 32 frames (worst 197 px) while clusters arrive at fewer than 90 a frame. With every
-  child of a refined group demanded it exceeds 1.05 px in 15 frames (worst 9.0 px).
+  child of a refined group demanded it exceeds 1.05 px in 15 frames (worst 9.0 px). On a19c5b2c
+  the CPU path exceeds it in 16 frames: 11 with cluster draws (worst 9.0 px) and 7 with classic
+  draws (worst 3.8 px), 3 of them on the pull-back where the chessboard returns to its coarsest
+  classic level, its finer levels released while clusters drew it. Keeping its clusters drawn
+  until the classic level arrives drew 22 to 25 px instead and was reverted.
+- Evidence (same report, run `clusters-gpu`, `gpuCulling` and `gpuShadowCulling` on a19c5b2c):
+  the GPU cut streams on Vitrine. Over the same path it reads 103.8 MB against 89.1 MB (orbit
+  43.4 against 14.9 MB), loads 3,427 clusters against 2,551, holds at most 79.7 MB against
+  74.4 MB, and records 508 draws against 603 at the orbit's median. Its classic draws exceed
+  1.05 px in 12 frames: the approach as on the classic path (504 px at frame 8), 8 orbit frames
+  at 16.8 to 41.0 px with an instance at its coarsest classic level, and the first 3 frames of
+  the jump (4,656 px, the coarse board). The test cannot see the error of the clusters the GPU
+  draws.
 - Evidence (same report, 86 instances, plain upload): `gpuCulling` with and without
   `gpuOcclusion` draws images identical to the CPU path on all 48 frames, but records more draws
   (375.5 and 335.5 against 260 at the median). The second occlusion phase adds 28 instances over
-  48 frames, and CPU jobs change by microseconds. GPU culling does not run with streamed meshes,
-  so it was measured apart from the cluster path.
+  48 frames, and CPU jobs change by microseconds. GPU culling did not run with streamed meshes
+  then, so it was measured apart from the cluster path.
 - Related: std.prism.010
 
 ### std.prism.013 — Draw alpha modes and vertex colors (done)

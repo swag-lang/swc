@@ -179,9 +179,9 @@ The engine lives beside its widget inside `gui`; the view owns document selectio
 ### std.gui.html.012 — Finish patterned and mixed-width CSS border geometry
 
 - Evidence: `paint.swg` paints dashed, dotted and double sides, with two thin strokes for `double`
-  from three pixels of width, and uniform rounded outlines in all three styles. A side that is
-  not drawn no longer forces mitred sides. Dashed and dotted sides stay rectangles that overlap at
-  corners instead of joining on the diagonal. Mixed-width rounded sides and the joins of patterned
+  from three pixels of width, and uniform rounded outlines in all three styles. Only a solid side
+  is mitred on the corner diagonal: dashed, dotted and double sides stay rectangles that overlap
+  at corners. Mixed-width rounded sides and the joins of patterned
   sides around rounded corners do not share the uniform-outline behavior. A `double` border thinner
   than three pixels stays solid.
 - Next: join patterned and double sides consistently at corners and compare mixed-width, mixed-colour

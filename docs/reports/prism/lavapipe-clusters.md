@@ -370,6 +370,17 @@ error from its first frame (4.4 px on classic draws). Why those classic levels a
 not established: the CPU skips the measure of a draw the last GPU cut asked clusters for, and
 the GPU's choice between clusters and the classic level reaches the CPU a few frames late.
 
+On 767e5276, `measureMeshDemand` was changed for one run to ask for the classic level of every
+undeformed draw the GPU cut did not ask clusters for, as well as measuring its clusters. The GPU
+run then had classic draws above 1.05 px in 11 frames against 12. The jump drew the coarse board
+for 2 frames instead of 3. The orbit frames were unchanged: frames 12 to 14, 25, 26, 33 and 34
+still drew an instance at level 6 of 7 with nothing finer resident (17.4 to 41.0 px), the same
+primitives as before. The run read 115.8 MB against 103.8 MB, and 45.6 MB in the orbit. So the
+missing classic demand is not what leaves those instances at their coarsest level, and the
+change was not kept. In the same run the CPU cut drew 103.2 px of cluster error at frame 8,
+where the earlier run drew 1.7 px, with nothing in that path changed: the CPU path's frame
+errors vary from run to run.
+
 ## Findings
 
 - The cut does what it is meant to do once settled. At the close chessboard view it draws 45%

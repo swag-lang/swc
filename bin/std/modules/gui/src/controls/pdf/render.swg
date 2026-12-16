@@ -1042,6 +1042,218 @@ private func permitsPointMagnification(item: *const Item, transform: Transform2,
     return width >= image.width * 4.0 or height >= image.height * 4.0
 }
 
+// Returns the device size an upright image grows to when it is sampled smoothly, or zero.
+//
+// A reference rasterizer smooths an image that grows along both sides unless it is replicated
+// (see [[permitsPointMagnification]]), and samples the source at `i * source / device` with no
+// half-pixel offset, so its first and last device pixels hold the first and last source pixels
+// exactly. A texture sampler centers its samples, which is why the CPU path builds this
+// copy itself. The size is the one [[snapToDevicePixels]] gives the placement.
+private func smoothedImageSize(item: *const Item, image: *const Image, placed: Transform2, scale: f32)->{width, height: s32}
+{
+    const MaxPixels = 4_194_304_u64
+    var result: #returntype
+    if item.kind != .Image or
+       item.clipPath != InvalidClipPath or
+       item.blend != .Alpha or
+       item.hasMask or
+       item.image.isStencil() or
+       (image.pixelFormat != .RGB8 and image.pixelFormat != .BGR8 and image.pixelFormat != .Gray8 and image.pixelFormat != .RGBA8 and image.pixelFormat != .BGRA8)
+    {
+        return result
+    }
+
+    if placed.m12 != 0 or placed.m21 != 0 or placed.m11 <= 0 or placed.m22 <= 0 or permitsPointMagnification(item, placed, scale)
+    {
+        return result
+    }
+
+    let snapped = snapToDevicePixels(placed, scale)
+    let width   = Math.round(snapped.m11 * scale)
+    let height  = Math.round(snapped.m22 * scale)
+    if Math.isFinite(width) and
+       Math.isFinite(height) and
+       width > image.width and
+       height > image.height and
+       cast(u64, width) * cast(u64, height) <= MaxPixels
+    {
+        result.width  = cast(s32, width)
+        result.height = cast(s32, height)
+    }
+
+    return result
+}
+
+// Resamples an image to a device size with the reference rasterizer's bilinear phase.
+//
+// Device pixel `i` reads the source at `i * source / device`, blending it with the next source
+// pixel, and the last pixels keep the final source pixel.
+private func smoothedImage(image: *const Image, width, height: s32)->Image
+{
+    var result = Image.create(width, height, .RGBA8)
+    var columns: Array!{s32}
+    var weights: Array!{f32}
+    columns.resize(cast(u64, width))
+    weights.resize(cast(u64, width))
+    for x in width
+    {
+        let position = cast(f32, x) * cast(f32, image.width) / cast(f32, width)
+        let left     = Math.min(cast(s32, Math.floor(position)), image.width - 1)
+        columns[x] = left
+        weights[x] = Math.min(position - cast(f32, left), 1.0)
+    }
+
+    let stride = cast(u64, result.rowStride)
+    let bytes  = cast([*] u8, result.pixels.storage())
+    for y in height
+    {
+        let position = cast(f32, y) * cast(f32, image.height) / cast(f32, height)
+        let top      = Math.min(cast(s32, Math.floor(position)), image.height - 1)
+        let bottom   = Math.min(top + 1, image.height - 1)
+        let fy       = Math.min(position - cast(f32, top), 1.0)
+
+        // The pixel buffer stores the bottom row first.
+        var out = bytes + cast(u64, height - 1 - y) * stride
+        for x in width
+        {
+            let left  = columns[x]
+            let right = Math.min(left + 1, image.width - 1)
+            let fx    = weights[x]
+            let a     = image.pixelColor(left, top)
+            let b     = image.pixelColor(right, top)
+            let c     = image.pixelColor(left, bottom)
+            let d     = image.pixelColor(right, bottom)
+
+            let wa = (1 - fx) * (1 - fy)
+            let wb = fx * (1 - fy)
+            let wc = (1 - fx) * fy
+            let wd = fx * fy
+            out[0] = cast(u8, cast(f32, a.r) * wa + cast(f32, b.r) * wb + cast(f32, c.r) * wc + cast(f32, d.r) * wd + 0.5)
+            out[1] = cast(u8, cast(f32, a.g) * wa + cast(f32, b.g) * wb + cast(f32, c.g) * wc + cast(f32, d.g) * wd + 0.5)
+            out[2] = cast(u8, cast(f32, a.b) * wa + cast(f32, b.b) * wb + cast(f32, c.b) * wc + cast(f32, d.b) * wd + 0.5)
+            out[3] = cast(u8, cast(f32, a.a) * wa + cast(f32, b.a) * wb + cast(f32, c.a) * wc + cast(f32, d.a) * wd + 0.5)
+            out += 4
+        }
+    }
+
+    return #move result
+}
+
+// Returns the device pixels a turned image covers, or a zero width when it is painted otherwise.
+//
+// A reference rasterizer paints a turned image that is not shrunk pixel by pixel: each device pixel
+// whose center falls inside the image takes one source pixel, so the edge is hard instead of
+// antialiased and the pixels are not blended with the ground. The area is the bounding box of the
+// image's corners, and is limited to what a copy of it can hold.
+private func turnedImageBounds(item: *const Item, image: *const Image, placed: Transform2, scale: f32)->{left, top, width, height: s32}
+{
+    const MaxPixels = 4_194_304_u64
+    var result: #returntype
+    if item.kind != .Image or
+       item.clipPath != InvalidClipPath or
+       item.blend != .Alpha or
+       item.hasMask or
+       item.image.isStencil() or
+       (image.pixelFormat != .RGB8 and image.pixelFormat != .BGR8 and image.pixelFormat != .Gray8 and image.pixelFormat != .RGBA8 and image.pixelFormat != .BGRA8)
+    {
+        return result
+    }
+
+    if placed.m12 == 0 and placed.m21 == 0
+    {
+        return result
+    }
+
+    let sideX = Math.sqrt(placed.m11 * placed.m11 + placed.m12 * placed.m12) * scale
+    let sideY = Math.sqrt(placed.m21 * placed.m21 + placed.m22 * placed.m22) * scale
+    if not Math.isFinite(sideX) or not Math.isFinite(sideY) or sideX < image.width or sideY < image.height
+    {
+        return result
+    }
+
+    let corners: [4] Vector2 = [
+        placed.transformPoint({0, 0}),
+        placed.transformPoint({1, 0}),
+        placed.transformPoint({1, 1}),
+        placed.transformPoint({0, 1})]
+    var minX = corners[0].x
+    var minY = corners[0].y
+    var maxX = corners[0].x
+    var maxY = corners[0].y
+    for corner in corners
+    {
+        minX = Math.min(minX, corner.x)
+        minY = Math.min(minY, corner.y)
+        maxX = Math.max(maxX, corner.x)
+        maxY = Math.max(maxY, corner.y)
+    }
+
+    let left   = Math.floor(minX * scale)
+    let top    = Math.floor(minY * scale)
+    let width  = Math.floor(maxX * scale) + 1 - left
+    let height = Math.floor(maxY * scale) + 1 - top
+    if Math.isFinite(width) and
+       Math.isFinite(height) and
+       Math.abs(left) < 1e7 and
+       Math.abs(top) < 1e7 and
+       cast(u64, width) * cast(u64, height) <= MaxPixels
+    {
+        result.left   = cast(s32, left)
+        result.top    = cast(s32, top)
+        result.width  = cast(s32, width)
+        result.height = cast(s32, height)
+    }
+
+    return result
+}
+
+// Paints a turned image into the device pixels of its bounds, leaving the others transparent.
+//
+// An image that asks for smooth sampling is first resampled to the length of its sides with the
+// phase of [[smoothedImage]], as the reference rasterizer does before it turns it.
+private func turnedImage(item: *const Item, image: *const Image, placed: Transform2, scale: f32, bounds: {left, top, width, height: s32})->Image
+{
+    var result = Image.create(bounds.width, bounds.height, .RGBA8)
+    Memory.clear(result.pixels.storage(), result.byteCount)
+
+    var source = image
+    var smooth: Image
+    if not item.image.permitsPointMagnification()
+    {
+        let sideX = Math.ceil(Math.sqrt(placed.m11 * placed.m11 + placed.m12 * placed.m12) * scale)
+        let sideY = Math.ceil(Math.sqrt(placed.m21 * placed.m21 + placed.m22 * placed.m22) * scale)
+        if sideX > image.width and sideY > image.height and sideX * sideY <= 4_194_304
+        {
+            smooth = smoothedImage(image, cast(s32, sideX), cast(s32, sideY))
+            source = ref smooth
+        }
+    }
+
+    let inverse = placed.inverse()
+    let stride  = cast(u64, result.rowStride)
+    let bytes   = cast([*] u8, result.pixels.storage())
+    for y in bounds.height
+    {
+        var out = bytes + cast(u64, bounds.height - 1 - y) * stride
+        for x in bounds.width
+        {
+            let point = inverse.transformPoint({(cast(f32, bounds.left + x) + 0.5) / scale, (cast(f32, bounds.top + y) + 0.5) / scale})
+            if point.x >= 0 and point.x < 1 and point.y >= 0 and point.y < 1
+            {
+                let color = source.pixelColor(cast(s32, Math.floor(point.x * source.width)), cast(s32, Math.floor(point.y * source.height)))
+                out[0] = color.r
+                out[1] = color.g
+                out[2] = color.b
+                out[3] = color.a
+            }
+
+            out += 4
+        }
+    }
+
+    return #move result
+}
+
 internal alias PageTextureSource = func||(item: *const Item, slot: u64)->Texture
 
 // Draws the decoded items of a page through a painter, in paint order.
@@ -1380,6 +1592,21 @@ internal func drawPageItems(painter: *Painter, page: *Page, pageToSurface: Trans
 
             if item.clipPath == InvalidClipPath
             {
+                if scanClips
+                {
+                    let turned = turnedImageBounds(item, unwrap item.imageValue(), placed, devicePerPoint)
+                    if turned.width
+                    {
+                        // The texture already holds the device pixels of the turned image.
+                        painter.setTransform({turned.width / devicePerPoint, 0, 0, turned.height / devicePerPoint, turned.left / devicePerPoint, turned.top / devicePerPoint})
+                        painter.setInterpolationMode(.Pixel)
+                        painter.drawTexture(0, 0, 1, 1, texture, item.fillColor)
+                        painter.setInterpolationMode(.Linear)
+                        painter.setTransform(placed)
+                        break
+                    }
+                }
+
                 let point = scanClips and permitsPointMagnification(item, placed, devicePerPoint)
                 if point
                 {
@@ -1411,6 +1638,17 @@ internal func drawPageItems(painter: *Painter, page: *Page, pageToSurface: Trans
                 if scanClips
                 {
                     let snapped = snapToDevicePixels(placed, devicePerPoint)
+                    if smoothedImageSize(item, unwrap item.imageValue(), placed, devicePerPoint).width
+                    {
+                        // The texture is already resampled to the device pixels of the placement.
+                        painter.setTransform(snapped)
+                        painter.setInterpolationMode(.Pixel)
+                        painter.drawTexture(0, 0, 1, 1, texture, item.fillColor)
+                        painter.setInterpolationMode(.Linear)
+                        painter.setTransform(placed)
+                        break
+                    }
+
                     if snapped != placed
                     {
                         painter.setTransform(snapped)
@@ -1579,6 +1817,23 @@ internal func renderPageRaster(page: *Page, options: RenderOptions, bounds: Rast
             {
                 reduced.add(pixels.resized(size.width, size.height, .Area))
                 pixels = ref reduced[reduced.count - 1]
+            }
+            else
+            {
+                var placed = item.transform
+                placed.multiply(Transform2.createTranslation(-region.x, -region.y))
+                let grown  = smoothedImageSize(item, pixels, placed, options.scale)
+                let turned = turnedImageBounds(item, pixels, placed, options.scale)
+                if grown.width
+                {
+                    reduced.add(smoothedImage(pixels, grown.width, grown.height))
+                    pixels = ref reduced[reduced.count - 1]
+                }
+                else if turned.width
+                {
+                    reduced.add(turnedImage(item, pixels, placed, options.scale, turned))
+                    pixels = ref reduced[reduced.count - 1]
+                }
             }
         }
 

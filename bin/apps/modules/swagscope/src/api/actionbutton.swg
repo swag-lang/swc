@@ -11,7 +11,17 @@ func createActionButton(parent: *Wnd, icon: ThemeIcons, flags = IconButtonFlags.
     return IconButton.create(parent, parent.theme().icon(icon, themeActionIconSize(metrics)), Math.Rectangle{0, 0, size, size}, flags: flags)
 }
 
-// Creates a command button showing `icon` with room for the arrow of the menu it opens.
+// Creates an icon-only button that opens a menu or a sheet: no arrow, the opened surface anchors to
+// the button, which stays pressed while it is open.
+func createActionMenuButton(parent: *Wnd, icon: ThemeIcons)->*IconButton
+{
+    let metrics = parent.themeMetrics()
+    let size    = themeActionButtonSize(metrics)
+    return IconButton.create(parent, parent.theme().icon(icon, themeActionIconSize(metrics)), Math.Rectangle{0, 0, size, size}, flags: .CenterContent)
+}
+
+// Creates the menu part of a split command: `icon` repeats the action beside it, and the arrow says
+// this part opens a menu of variants rather than acting.
 func createActionDropDown(parent: *Wnd, icon: ThemeIcons)->*IconButton
 {
     let metrics = parent.themeMetrics()
@@ -20,13 +30,12 @@ func createActionDropDown(parent: *Wnd, icon: ThemeIcons)->*IconButton
     return IconButton.create(parent, parent.theme().icon(icon, themeActionIconSize(metrics)), Math.Rectangle{0, 0, width, height}, flags: .CenterContent)
 }
 
-// Creates the button that opens the option sheet of a viewer, its arrow pointing to where it opens.
+// Creates the button that opens the option sheet of a viewer: an icon alone, so no arrow.
 func createOptionsButton(parent: *Wnd)->*IconButton
 {
-    with let result = createActionDropDown(parent, .Settings)
+    with let result = createActionMenuButton(parent, .Settings)
     {
         .toolTip = appStrings().ui_Options
-        .setArrowPosition(.RightUpward)
         .setTextPosition(.Right)
     }
 
@@ -34,14 +43,14 @@ func createOptionsButton(parent: *Wnd)->*IconButton
 }
 
 // Width the options button of the line of readings takes beside the zoom.
-const InfoOptionsWidth = 48.0
+const InfoOptionsWidth = 32.0
 
 // Creates the options button of a viewer whose options are its only command, on the line of
 // readings at the foot of the document, before the zoom.
 //
 // Such a viewer has nothing to float over its document: a lone button standing in the middle of
 // the foot would be a toolbar of one. On the line of readings it is a quiet glyph like the zoom
-// beside it, whose arrow points up, where its sheet opens. A viewer with real commands keeps its
+// beside it. The glyph is alone, so it carries no arrow; the zoom keeps its own, as a value. A viewer with real commands keeps its
 // options among them, in its command group.
 func createInfoOptionsButton(info: *Wnd)->*IconButton
 {
@@ -53,7 +62,6 @@ func createInfoOptionsButton(info: *Wnd)->*IconButton
     {
         .dockStyle = .Left
         .toolTip   = appStrings().ui_Options
-        .setArrowPosition(.RightUpward)
         .setForm(.Rectangle)
     }
 
@@ -74,7 +82,7 @@ func setOptionsBadge(button: *IconButton, badge: string)
     button.setText(badge)
 
     let metrics = button.themeMetrics()
-    var width   = themeDropDownButtonWidth(metrics)
+    var width   = themeActionButtonSize(metrics)
     if badge.count
     {
         width += Painter.measureString(badge, unwrap button.font().regular).width + metrics.btnIcon_SpacingTextH + 2

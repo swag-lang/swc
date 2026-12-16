@@ -257,12 +257,14 @@ impl SlidePage
                         result.omittedImages += shape.omittedImages
                     }
 
-                    if images
+                    for ref groupShape in group.shapes
                     {
-                        for ref groupShape in group.shapes
+                        if images
                         {
                             groupShape.bakePicture(images)
                         }
+
+                        groupShape.bakeCallout()
                     }
 
                     result.shapes.add(group.shapes.toSlice())
@@ -320,6 +322,8 @@ impl SlidePage
                     {
                         shape.bakePicture(images)
                     }
+
+                    shape.bakeCallout()
 
                     result.shapes.add(shape)
                     if result.shapes.count > 2048
@@ -684,11 +688,11 @@ impl SlidePage
                                           inset.x / width * 100)
             }
 
-            if not shape.fill.isEmpty() and not shape.wedgeRectCallout
+            if not shape.fill.isEmpty() and not (shape.wedgeRectCallout and not shape.calloutImage.isEmpty())
             {
                 result += Format.toString("background-color:%;", alphaColor(shape.fill.toString(), shape.fillAlpha))
             }
-            if not shape.fillGradient.isEmpty() and not shape.wedgeRectCallout
+            if not shape.fillGradient.isEmpty() and not (shape.wedgeRectCallout and not shape.calloutImage.isEmpty())
             {
                 result += Format.toString("background:%;", shape.fillGradient)
             }
@@ -740,7 +744,7 @@ impl SlidePage
                     }
                 }
             }
-            else if not shape.line.isEmpty() and not shape.wedgeRectCallout and not shape.rightBrace
+            else if not shape.line.isEmpty() and not (shape.wedgeRectCallout and not shape.calloutImage.isEmpty()) and not shape.rightBrace
             {
                 result += Format.toString("border:%{f4}vw % %;", shape.lineWidth / width * 100, shape.lineStyle, alphaColor(shape.line.toString(), shape.lineAlpha))
             }
@@ -913,15 +917,15 @@ impl SlidePage
                 }
             }
 
-            if shape.wedgeRectCallout
+            if shape.wedgeRectCallout and not shape.calloutImage.isEmpty()
             {
-                result += Format.toString("<div style=\"position:absolute;left:0;top:0;width:100%%;height:100%%;box-sizing:border-box;background-color:#%;border:%{f4}vw solid #%;clip-path:%;pointer-events:none\"></div><div style=\"position:relative;top:-18%%;z-index:1\">",
-                                          shape.fill,
-                                          shape.lineWidth / width * 100,
-                                          shape.line,
-                                          shape.calloutTailLeft ?
-                                          "polygon(0 0,100% 0,100% 80%,40% 80%,27% 100%,30% 80%,0 80%)" :
-                                          "polygon(0 0,100% 0,100% 80%,73% 80%,70% 100%,60% 80%,0 80%)")
+                // The body and its pointer lie in one bitmap, which may reach beyond the box.
+                result += Format.toString("<img alt=\"\" style=\"position:absolute;left:%{f4}vw;top:%{f4}vh;width:%{f4}vw;height:%{f4}vh;max-width:none\" src=\"data:image/png;base64,%\">",
+                                          shape.calloutBounds.x / width * 100,
+                                          shape.calloutBounds.y / height * 100,
+                                          shape.calloutBounds.width / width * 100,
+                                          shape.calloutBounds.height / height * 100,
+                                          shape.calloutImage)
             }
 
             if shape.picture
@@ -962,12 +966,6 @@ impl SlidePage
             else if not shape.omissionOnly
             {
                 var html = shape.html
-                if shape.wedgeRectCallout
-                {
-                    // Reserve room for the callout tail so the final line stays inside its body.
-                    html.replace("font-size:2.7778vw", "font-size:2.0000vw")
-                }
-
                 if not shape.fillLayers.isEmpty() or not shape.strokeHtml.isEmpty()
                 {
                     // Positioned layers paint above plain text, so the text rises above them.
@@ -985,11 +983,6 @@ impl SlidePage
                 {
                     result += html
                 }
-            }
-
-            if shape.wedgeRectCallout
-            {
-                result += "</div>"
             }
 
             result += "</div>"

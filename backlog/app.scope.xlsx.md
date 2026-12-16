@@ -78,6 +78,8 @@ Reading and inspecting Excel workbooks in XLSX format.
   stores distinct totals DXFs across `B2:E7`.
 - Next: test a workbook where the table definition is the sole source of per-column formatting.
   Apply the table DXFs with the correct precedence against direct cell formatting.
+- Evidence: Calc 24.2 draws no table style, so none has a Calc reference. The built-in styles follow
+  Excel's documented definitions; `xlsx/sparklines-tables.xlsx` shows `TableStyleMedium2` banding and header.
 - Done when: table-only data and totals formatting is visible in the fixture, and omitted
   effects are reported.
 
@@ -139,6 +141,9 @@ Reading and inspecting Excel workbooks in XLSX format.
 - Next: compare date-axis spacing and recalculation after sheet filters, starting with the
   sparklines on Basic features in [LIBRE_OFFICE-128382-0.xlsx](https://github.com/apache/poi/blob/0d74b63842846bab98681fba664a9153bdd288ae/test-data/spreadsheet/LIBRE_OFFICE-128382-0.xlsx).
   Verify the red indexed low marker against the workbook specification before copying Calc's black.
+  Line, column and win-loss sparklines with first, last, high, low, negative and marker roles already
+  match Calc on `xlsx/sparklines-tables.xlsx` where Calc draws them (its PDF export keeps only the
+  line markers); the line stroke has no Calc reference.
 - Done when: fixtures demonstrate date spacing and filtered-row behavior and preserve authored
   marker roles.
 

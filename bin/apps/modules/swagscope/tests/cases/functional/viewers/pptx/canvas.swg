@@ -583,3 +583,25 @@ using Core, Gui, Gui.Testing, Viewers
     Swag.require(Math.abs(tiled.tileScale.x - 0.5) < 0.001 and Math.abs(tiled.tileScale.y - 1.5) < 0.001)
     Swag.require(tiled.tileFlip == "xy" and tiled.tileAlign == "ctr")
 }
+
+// A rectangular callout bakes its body and pointer into one bitmap that reaches past the box, and a sized text run
+// sets the size its lines are measured by.
+#test
+{
+    var theme = Pptx.SlideTheme.defaults()
+    var images: Package.ImageCatalog
+    let page  = expect Pptx.SlidePage.parse("""
+        <p:sld><p:spTree><p:sp><p:nvSpPr><p:cNvPr id="2" name="Callout"/></p:nvSpPr><p:spPr>
+          <a:xfrm><a:off x="952500" y="952500"/><a:ext cx="1905000" cy="952500"/></a:xfrm>
+          <a:prstGeom prst="wedgeRectCallout"><a:avLst><a:gd name="adj1" fmla="val 56250"/><a:gd name="adj2" fmla="val 92856"/></a:avLst></a:prstGeom>
+          <a:solidFill><a:srgbClr val="196B24"/></a:solidFill>
+        </p:spPr><p:txBody><a:bodyPr/><a:lstStyle><a:lvl1pPr><a:defRPr sz="2400"/></a:lvl1pPr></a:lstStyle><a:p><a:r><a:rPr sz="2000"/><a:t>Pointer</a:t></a:r></a:p></p:txBody></p:sp></p:spTree></p:sld>
+        """, ref theme, ref images)
+    Swag.require(page.shapes.count == 1)
+    let callout = ref page.shapes[0]
+    Swag.require(callout.wedgeRectCallout and not callout.calloutImage.isEmpty())
+    Swag.require(callout.calloutBounds.x < 0.5 and callout.calloutBounds.y < 0.5)
+    Swag.require(callout.calloutBounds.x + callout.calloutBounds.width > callout.bounds.width * 1.05)
+    Swag.require(callout.calloutBounds.y + callout.calloutBounds.height > callout.bounds.height * 1.4)
+    Swag.require(callout.fontSize == 2000)
+}

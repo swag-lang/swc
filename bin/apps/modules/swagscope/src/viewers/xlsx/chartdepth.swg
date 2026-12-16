@@ -73,7 +73,7 @@ private func paintRibbon(painter: *Painter, projection: *const RibbonProjection,
 
 impl WorksheetChart
 {
-    mtd const paintRibbonChart(painter: *Painter, bounds: Math.Rectangle, labelFont, titleFont: *Font)
+    mtd const paintRibbonChart(painter: *Painter, bounds: Math.Rectangle, labelFont, titleFont: *Font, titleShift: f32)
     {
         var minimum     = 0_f64
         var maximum     = 0_f64
@@ -143,7 +143,12 @@ impl WorksheetChart
             }
         }
 
-        let titleSpace = .paintWrappedTitle(painter, bounds, titleFont, ink)
+        var titleSpace = .paintWrappedTitle(painter, bounds, titleFont, ink, titleShift)
+        if .legendOnTop()
+        {
+            titleSpace += .paintLegendStrip(painter, bounds, labelFont, true, bounds.y + (.title.isEmpty() ? 4.0_f32 : titleSpace - 4))
+        }
+
         let leftMargin = Math.max(Painter.measureStringSnapped(.valueLabel(low), labelFont),
                                   Painter.measureStringSnapped(.valueLabel(high), labelFont)) + 18
         let plot = Math.Rectangle{bounds.x + leftMargin, bounds.y + titleSpace,

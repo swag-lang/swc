@@ -82,7 +82,7 @@ Reading and inspecting OpenDocument spreadsheets.
   [QGIS download statistics](https://github.com/qgis/QGIS/blob/12b5a43ac32e71cb4f34a543da7097d489d87f4d/doc/qgis-download-stats.ods)
   [Employee Attrition Analysis](https://github.com/shark090604/Employee-Attrition-Analysis/blob/4f65584ffd0a5222c1f2e57fb206837597180e58/Employee_Attrition_Analysis.ods).
 - Next: preserve authored subtitles (`chart:subtitle`), marker direction, callouts, plot layout and
-  manually placed legends, match Calc's automatic axis maximum,
+  manually placed legends, read `chart:interpolation` splines and data-label number styles, match Calc's automatic axis maximum,
   and read sheet-level `table:shapes` anchors. Check previews for unsupported types.
 - Done when: annotation dates and Calc's own note markers match, style
   and view transforms place supported drawings and charts, and omissions do not alter cell text.

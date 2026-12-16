@@ -815,6 +815,27 @@ func chartInk(frame: Pixel.Image, grid: *Xlsx.Grid, color: u32, index: u64)->u64
     return result
 }
 
+// Saved smoothing, data label formats and the left and top legends of the chart-legends workbook.
+#test
+{
+    let workbook = expect Xlsx.Workbook.load(scopeTestFixturePath("xlsx/chart-legends.xlsx"))
+    let pictures = ref workbook.sheets[0].pictures
+    Swag.require(pictures.count == 3)
+
+    let lines = ref pictures[0].chart
+    Swag.require(lines.legend and lines.legendOnLeft() and not lines.legendOnRight() and lines.legendPosition == 'l')
+    Swag.require(lines.series.count == 2 and lines.series[0].smooth and not lines.series[1].smooth)
+
+    let columns = ref pictures[1].chart
+    Swag.require(columns.legendOnLeft() and columns.series[0].labels and columns.series[1].labels)
+    Swag.require(columns.series[0].labelFormat.code == "$#,##0" and columns.series[1].labelFormat.code == "$#,##0")
+    Swag.require(columns.seriesLabel(columns.series[0], 1200, true) == "$1,200")
+    Swag.require(lines.seriesLabel(lines.series[0], 1200, false) == "1200")
+
+    let scatter = ref pictures[2].chart
+    Swag.require(scatter.legendOnTop() and not scatter.legendOnRight() and scatter.series[0].smooth and scatter.series[0].curveVisible)
+}
+
 // Column and line groups share the category axis; a group on other axis identifiers keeps its own scale.
 #test
 {

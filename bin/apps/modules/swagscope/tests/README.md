@@ -605,6 +605,23 @@ and percent bars, and the legend above the plot.
 
 - SHA-256: `eb9db278c1ca29d00f382d56485a420f8169ff5d74029747967c66db0e46fc95`
 
+`xlsx/chart-legends.xlsx` is an original one-sheet workbook, `Legends`, of fictional monthly figures
+(A1:C7: Month, Sales and Costs for January to June) and an XY series (E1:F7) that carries three
+charts at H2, H18 and H34, each 14 x 7.5 cm. An openpyxl 3.1.5 script writes it: a `LineChart` of
+Sales (smoothed) and Costs (not smoothed) with the legend at the left; a clustered `BarChart` of
+Sales and Costs whose data labels use the number format `$#,##0` (the re-zip step adds
+`sourceLinked="0"` to that `c:numFmt`, as Excel writes it) with the legend at the left; and a
+`ScatterChart` in `smoothMarker` style with one smoothed series and the legend at the top. The sheet
+is fitted to one portrait page for the comparison. The core properties carry the creator `Swag Scope
+tests` and the fixed date 2026-12-16, and a second script re-zips every member in sorted order,
+Deflate, with a 2026-12-16 00:00:00 timestamp and mode 0644. It is covered by this repository's
+licence. LibreOffice 24.2.7.2 converts the workbook to PDF for the comparison: it puts the legend
+column at the left edge, centered on the height, with the title centered over the whole chart,
+draws the labels as `$1,200`, and draws smooth curves as cubic splines that overshoot more than
+Excel's Bezier curves.
+
+- SHA-256: `397730de09f3d337d264497ee29ae4f9784230d507cbd1d920239ec69fbdc789`
+
 `ods/chart-combos.ods` is the LibreOffice 24.2.7.2 conversion of local `xlsx/chart-combos.xlsx`
 (`soffice --headless --convert-to ods chart-combos.xlsx`), unmodified. It is covered by this
 repository's licence. Its three embedded `chart:bar` objects store the same groups as Calc's own

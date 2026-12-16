@@ -493,6 +493,29 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   Frames with screen-space lighting or a visibility buffer, deformed and crossfading draws, the
   CPU's shadow casters and the G-buffer pass keep indexed draws. Measure on hardware with more clusters in view;
   the larger-view run on lavapipe did not settle within the test's time and was stopped.
+- Next: measure the classic-level draws on the GPU cut too. In a frame that cuts on the GPU, the
+  CPU still runs `measureMeshDemand` for every streamed camera draw that is not in
+  `GpuCulling.demanding`: the views the gate gave the classic level (`Measure` in
+  `queueClusterCut`) and the views of primitives whose pipelines are not ready (demoted to
+  `Measure` in `prepareClusterDraws`). For them it computes `screenMeasure` (coverage and the
+  level scale) and `measureMeshClusters` (the wanted cut against the classic limit), then raises
+  either `streamed.scale` or `streaming.clusterDemand`. Skipping them needs four pieces, not
+  started because they exceed about an hour. (1) A level scale per streamed mesh: the cut
+  computes the `screenMeasure` scale of each `Measure` view (box nearest point of
+  `primitiveBoxes[primitive]` under the instance transform, the same radius and distance
+  formula) and merges it with `atomicMax` on the float bits into one word per mesh, read back
+  with the demand words; the CPU raises `streamed.scale` from it in place of the measure.
+  (2) Cluster demand of `Measure` views: the CPU adds it only when the wanted indices are within
+  the limit, a test made after the whole view is counted, so the shader cannot fold it into the
+  per-cluster `atomicMax` demand the `Resident` views write. Either a second pass after the
+  counts writes demand for the views under their limit, or the cut keeps the demand per view and
+  the CPU merges the views that pass. (3) Coverage stays on the CPU (`screenMeasure` also feeds
+  `streamed.coverage` and `seen`), so the CPU keeps a cheaper measure that skips only the scale and the
+  cluster cut. (4) Timing: the readback arrives frames after the cut, while the CPU measure acts
+  in the same frame, so equality with the CPU measure can only hold once settled. Done when
+  `clusterdraws.swg` and `meshstreaming.swg` gain a case where classic-level and pipeline-pending
+  draws settle on the same `streamed.scale`, resident levels and cluster demand as the CPU
+  measure, and `measureMeshDemand` runs `measureMeshClusters` for no draw of a GPU-cut frame.
 - Done when: a scene of at least 50 million triangles stays interactive in Scope on a mid-range
   GPU, and the CPU frame cost does not grow with object count.
 - Evidence (lavapipe, 4 shared cores, load 10 to 14, 640x360, [report](../docs/reports/prism/lavapipe-clusters.md),

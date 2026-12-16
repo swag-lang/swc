@@ -532,12 +532,24 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   1 px from the second frame. After per-cluster residency with retention (8ea6f5cc) the same
   path reads 74.3 MB with no eviction, settled views are unchanged, but the drawn error exceeds
   1.05 px in 32 frames (worst 197 px) while clusters arrive at fewer than 90 a frame. With every
-  child of a refined group demanded it exceeds 1.05 px in 15 frames (worst 9.0 px).
+  child of a refined group demanded it exceeds 1.05 px in 15 frames (worst 9.0 px). On a19c5b2c
+  the CPU path exceeds it in 16 frames: 11 with cluster draws (worst 9.0 px) and 7 with classic
+  draws (worst 3.8 px), 3 of them on the pull-back where the chessboard returns to its coarsest
+  classic level, its finer levels released while clusters drew it. Keeping its clusters drawn
+  until the classic level arrives drew 22 to 25 px instead and was reverted.
+- Evidence (same report, run `clusters-gpu`, `gpuCulling` and `gpuShadowCulling` on a19c5b2c):
+  the GPU cut streams on Vitrine. Over the same path it reads 103.8 MB against 89.1 MB (orbit
+  43.4 against 14.9 MB), loads 3,427 clusters against 2,551, holds at most 79.7 MB against
+  74.4 MB, and records 508 draws against 603 at the orbit's median. Its classic draws exceed
+  1.05 px in 12 frames: the approach as on the classic path (504 px at frame 8), 8 orbit frames
+  at 16.8 to 41.0 px with an instance at its coarsest classic level, and the first 3 frames of
+  the jump (4,656 px, the coarse board). The test cannot see the error of the clusters the GPU
+  draws.
 - Evidence (same report, 86 instances, plain upload): `gpuCulling` with and without
   `gpuOcclusion` draws images identical to the CPU path on all 48 frames, but records more draws
   (375.5 and 335.5 against 260 at the median). The second occlusion phase adds 28 instances over
-  48 frames, and CPU jobs change by microseconds. GPU culling does not run with streamed meshes,
-  so it was measured apart from the cluster path.
+  48 frames, and CPU jobs change by microseconds. GPU culling did not run with streamed meshes
+  then, so it was measured apart from the cluster path.
 - Related: std.prism.010
 
 ### std.prism.013 — Draw alpha modes and vertex colors (done)
@@ -4038,9 +4050,25 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   `gpuocclusion.swg` requires the second raster pass in the forward software variants, and its
   drawn and second-phase counts equal those of the hardware buffer at every step. Cost was not
   measured.
-- Next (visibility buffer with GPU culling): replace the block lookup and the binary searches
-  over buckets with a tile classification, and size the tails of the buckets by what the lists
-  hold instead of their capacity.
+- Outcome (tile classification): the resolve no longer decodes the visibility buffer. A compute
+  pass, "visibility classify", runs after the visibility pass and the merge
+  (`visibilitytiles.swg`, `shaders/visibilityclassify.comp`). It decodes each pixel once, through
+  the 64-bit buffer's chunks, the bucket chunks' binary search and the block lookup of identifiers,
+  into 16 bytes: the record of the draw or bucket, the instance's draw record, the first index of
+  the triangle, and the permutation with the face. It then marks the permutation in a mask per
+  tile of 8 by 8 pixels, and lists each tile once per permutation of its mask in the indirect
+  draw arguments of that permutation. Each resolve permutation draws, with one `drawIndirect`,
+  two triangles per tile of its list (`shaders/visibilitytiles.vert`) instead of one triangle over
+  the view, and reads the decoded pixel. A pixel is thus decoded once, and read only by the
+  resolves of the permutations present in its tile. The frame adds 16 bytes per pixel, a mask word
+  per 32 permutations per tile, a list of every tile per permutation, and 16 bytes of arguments
+  per permutation. On lavapipe under validation, `visibilitybuffer.swg`, `visibilityraster.swg`,
+  `clusterocclusion.swg`, `clusterdraws.swg` and `gpuocclusion.swg` pass unchanged: their images
+  stay byte-identical to the hardware visibility buffer and to the forward path where they compare
+  them. The tile count per permutation was not read back, and cost was not measured.
+- Next (visibility buffer with GPU culling): size the tails of the buckets by what the lists
+  hold instead of their capacity. The counts are only known on the GPU after culling, so the CPU
+  would need last frame's counts or a GPU-sized tail. Resolve in compute over the tile lists.
 - Next (software rasterization): measure it on a GPU and pick `smallPixels` there. The exact
   match rests on lavapipe's 8 subpixel bits and depth interpolation; check other drivers,
   whose subpixel precision and depth plane evaluation may differ by one bit, and read the

@@ -1,0 +1,231 @@
+#global internal
+
+using Core, Core.Math
+
+// The push constants of `shaders/visibilityclassify.comp`.
+struct VisibilityTileConstants
+{
+    target:      u32     // Visibility texture.
+    texels:      u32     // Buffer table entries of the 64-bit visibility buffer, zero without software rasterization,
+    chunks:      u32     // and of the draw position of each of its chunks.
+    width:       u32
+    height:      u32
+    bucketChunk: u32     // First chunk of the buckets ([[VisibilityRaster]]).
+    draws:       u32     // Buffer table entry of the draws of the visibility pass ([[VisibilityDraw]]).
+    cpuDraws:    u32     // CPU draws, after which the bucket records follow.
+    culled:      u32     // Buffer table entries of the culled buffer,
+    blocks:      u32     // and of the bucket of each block of identifiers ([[VisibilityPass.LookupBlock]]).
+    entries:     u32     // Entries of the first lists.
+    buckets:     u32
+    decoded:     u32     // Buffer table entries of the decoded pixels,
+    masks:       u32     // of the permutation masks of the tiles,
+    lists:       u32     // of the tiles of each permutation,
+    arguments:   u32     // and of the indirect draw of each permutation.
+    tilesPerRow: u32
+    tiles:       u32
+    maskWords:   u32     // Words of the mask of a tile.
+    groups:      u32     // Resolve permutations.
+}
+
+#assert(#sizeof(VisibilityTileConstants) == 80)
+
+// The buffers of the classification of one frame, as its passes declare them.
+struct VisibilityTileFrame
+{
+    decoded:     GraphResource     // The surface of each pixel, decoded.
+    masks:       GraphResource     // The permutations of each tile, a bit each.
+    lists:       GraphResource     // The tiles of each permutation, `tiles` a permutation.
+    arguments:   GraphResource     // The indirect draw of each permutation: six vertices, an instance per tile.
+    width:       u32
+    height:      u32
+    tilesPerRow: u32
+    tiles:       u32
+    maskWords:   u32
+    groups:      u32
+}
+
+impl VisibilityTileFrame
+{
+    // Reports whether the frame classifies its pixels.
+    mtd const isValid()->bool => .decoded.isValid()
+}
+
+// The classification of the pixels of the visibility buffer by resolve permutation (std.prism.028),
+// as Nanite classifies its tiles by material.
+//
+// A compute pass after the visibility pass, and after the merge of a software-rasterized frame,
+// decodes the surface of each pixel once: the draw or bucket record, the draw record of its
+// instance, the first index of its triangle and its permutation, which the lookups of the
+// identifiers of the buckets and of the chunks of the 64-bit buffer give. It marks the
+// permutation in a mask per tile of 8 by 8 pixels, then lists each tile once for each
+// permutation of its mask and counts it in the indirect draw of that permutation. Each resolve
+// then draws two triangles over each tile of its list instead of a triangle over the view, and
+// reads the decoded surface of its pixels: a pixel is read by the resolves of the permutations of
+// its tile alone, and decoded once.
+struct VisibilityTiles
+{
+    pipelines: [3] PipelineHandle     // `shaders/visibilityclassify.comp`: clear, classify and list.
+}
+
+impl VisibilityTiles
+{
+    // Pixels of a side of a tile.
+    const TileSize = 8_u32
+
+    // Invocations of a group of the clear and the list.
+    const GroupSize = 64_u32
+
+    // Vertex stage of the resolves.
+    const VertexSource           = #include("shaders/visibilitytiles.vert")
+    private const ClassifySource = #include("shaders/visibilityclassify.comp")
+
+    // Creates the pipelines, once.
+    mtd preparePipelines(device: IDevice) fail
+    {
+        if .pipelines[2].isValid()
+        {
+            return
+        }
+
+        defer #fail .release(device)
+        let modes: [3] string = ["#define VISIBILITY_TILES_CLEAR\n",
+                                 "#define VISIBILITY_TILES_CLASSIFY\n",
+                                 "#define VISIBILITY_TILES_LIST\n"]
+        for mode, index in modes
+        {
+            let text = VisibilityRaster.source(cast(string, ClassifySource), mode)
+            .pipelines[index] = try device.createComputePipeline({shaders: {glslCompute: text},
+                                                                  pushConstantBytes: cast(u32, #sizeof(VisibilityTileConstants))})
+        }
+    }
+
+    // Releases the pipelines.
+    mtd release(device: IDevice)
+    {
+        for ref pipeline in .pipelines
+        {
+            device.destroyPipeline(deref pipeline)
+            deref pipeline = {}
+        }
+    }
+}
+
+// The compute pass that classifies the pixels of the visibility buffer ([[VisibilityTiles]]).
+struct VisibilityClassifyPass
+{
+    renderer:  *const Renderer
+    pipelines: [3] PipelineHandle
+    target:    GraphResource             // The visibility texture.
+    raster:    VisibilityRasterFrame     // The 64-bit buffer of a software-rasterized frame.
+    frame:     VisibilityTileFrame
+}
+
+impl IRenderPass for VisibilityClassifyPass
+{
+    mtd impl record(graph: *const RenderGraph, commands: *CommandList, _: GraphItems)
+    {
+        let draws  = ref .renderer.recordedDraws
+        let culled = ref draws.culled
+        let frame  = .frame
+        var constants = VisibilityTileConstants{target: graph.textureDescriptor(.target).index,
+                                                texels: .raster.isValid() ? graph.bufferDescriptor(.raster.texels).index : 0,
+                                                chunks: draws.visibilityChunks,
+                                                width: frame.width,
+                                                height: frame.height,
+                                                bucketChunk: .renderer.visibilityRaster.bucketChunk,
+                                                draws: draws.visibilityDraws,
+                                                cpuDraws: cast(u32, draws.keys.count),
+                                                culled: culled.entry,
+                                                blocks: draws.visibilityBlocks,
+                                                entries: culled.entries,
+                                                buckets: cast(u32, culled.buckets.count),
+                                                decoded: graph.bufferDescriptor(frame.decoded).index,
+                                                masks: graph.bufferDescriptor(frame.masks).index,
+                                                lists: graph.bufferDescriptor(frame.lists).index,
+                                                arguments: graph.bufferDescriptor(frame.arguments).index,
+                                                tilesPerRow: frame.tilesPerRow,
+                                                tiles: frame.tiles,
+                                                maskWords: frame.maskWords,
+                                                groups: frame.groups}
+
+        // Each step reads what the one before wrote.
+        let buffers: [2] BufferHandle = [graph.buffer(frame.masks), graph.buffer(frame.arguments)]
+        func written(commands: *CommandList, buffers: [2] BufferHandle)
+        {
+            for buffer in buffers
+            {
+                var barrier = Barrier.ofBuffer(buffer, .ShaderWrite, .ShaderWrite)
+                barrier.beforeStages = .Compute
+                barrier.afterStages  = .Compute
+                commands.barrier(barrier)
+            }
+        }
+
+        let words = Math.max(frame.tiles * frame.maskWords, frame.groups)
+        commands.setPipeline(.pipelines[0])
+        commands.setPushConstants(constants)
+        commands.dispatch((words + VisibilityTiles.GroupSize - 1) / VisibilityTiles.GroupSize)
+        written(commands, buffers)
+
+        commands.setPipeline(.pipelines[1])
+        commands.setPushConstants(constants)
+        commands.dispatch(frame.tilesPerRow, frame.tiles / frame.tilesPerRow)
+        written(commands, buffers)
+
+        commands.setPipeline(.pipelines[2])
+        commands.setPushConstants(constants)
+        commands.dispatch((frame.tiles + VisibilityTiles.GroupSize - 1) / VisibilityTiles.GroupSize)
+    }
+}
+
+impl Renderer
+{
+    // Declares, once the visibility buffer `visibility` and the 64-bit buffer of `raster` hold
+    // the frame's surfaces, the compute pass that classifies the pixels of a view of `width` by
+    // `height` by resolve permutation; returns its buffers, none when no resolve shades.
+    mtd declareVisibilityTiles(graph: *RenderGraph,
+                               recorders: *Array!{IRenderPass},
+                               pass: *VisibilityClassifyPass,
+                               visibility: GraphResource,
+                               raster: VisibilityRasterFrame,
+                               culled: GraphResource,
+                               width,
+                               height: u32)->VisibilityTileFrame fail
+    {
+        let groups = cast(u32, .visibilityGroups.count)
+        if not groups
+        {
+            return {}
+        }
+
+        try .visibilityTiles.preparePipelines(.device)
+        let size = VisibilityTiles.TileSize
+        var result: VisibilityTileFrame
+        result.width       = width
+        result.height      = height
+        result.tilesPerRow = (width + size - 1) / size
+        result.tiles       = result.tilesPerRow * ((height + size - 1) / size)
+        result.maskWords   = (groups + 31) / 32
+        result.groups      = groups
+        result.decoded     = graph.createBuffer("visibility decoded", {size: cast(u64, width) * height * 16, usage: .Storage})
+        result.masks       = graph.createBuffer("visibility tile masks", {size: cast(u64, result.tiles) * result.maskWords * #sizeof(u32), usage: .Storage})
+        result.lists       = graph.createBuffer("visibility tile lists", {size: cast(u64, result.tiles) * groups * #sizeof(u32), usage: .Storage})
+        result.arguments   = graph.createBuffer("visibility tile draws", {size: cast(u64, groups) * 16, usage: .Storage | .Indirect})
+
+        deref pass = VisibilityClassifyPass{me, .visibilityTiles.pipelines, visibility, raster, result}
+        let classify = graph.addPass("visibility classify", .Compute)
+        graph.read(classify, visibility)
+        if raster.isValid()
+        {
+            graph.read(classify, raster.texels)
+        }
+
+        readCulledDraws(graph, classify, culled)
+        graph.write(classify, result.decoded)
+        graph.write(classify, result.masks)
+        graph.write(classify, result.lists)
+        graph.write(classify, result.arguments)
+        recorders.add(pass)
+        return result
+    }
+}

@@ -531,12 +531,17 @@ func measureClusters(gpu: *VulkanDevice, path: string)
     world.extract(ref scene)
     addSun(ref world)
 
-    for run in 3
+    // The last run cuts the camera's and the shadows' clusters on the GPU, and streams what the
+    // GPU's cut asks for. Its measures see only the draws the CPU records: the clusters the GPU
+    // draws count neither in its triangles nor in its cluster error.
+    for run in 4
     {
         let clusters = run != 1
-        let label    = run == 0 ? "clusters-cold" : (clusters ? "clusters" : "classic")
+        let label    = run == 0 ? "clusters-cold" : (run == 3 ? "clusters-gpu" : (clusters ? "clusters" : "classic"))
         var renderer = expect Renderer.create(device, {cook: {directory: directory, racyWindow: 0}})
         measureSettings(ref renderer)
+        renderer.settings.gpuCulling       = run == 3
+        renderer.settings.gpuShadowCulling = run == 3
         renderer.setMeshLevelFade(0)
 
         var watch: Time.Stopwatch
@@ -580,7 +585,7 @@ func measureClusters(gpu: *VulkanDevice, path: string)
                        renderer.meshStreamingStats().loader.bytesRead)
         if run == 0
         {
-            // The cold run only cooks; its packs serve the two measured runs.
+            // The cold run only cooks; its packs serve the measured runs.
             continue
         }
 

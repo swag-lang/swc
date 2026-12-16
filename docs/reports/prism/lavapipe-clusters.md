@@ -329,6 +329,47 @@ groups stay resident. The jump after the path reads 5.2 + 20.7 MB and is within 
 first frame, as at 8ea6f5cc. In the functional test of the waves, a cold close view now reads
 the 829,304 bytes of the pages of its refined groups (104,408 bytes before) and keeps 454,136.
 
+## On master a19c5b2c, and with the cut on the GPU
+
+Master a19c5b2c adds the GPU cluster cut for shadow views, per-cluster two-phase occlusion and
+compute rasterization of the GPU buckets, all off in this test's settings. Run once as is, the
+CPU cluster path of the 48-frame path reads 89.1 MB (14.9 MB in the orbit), loads 2,551
+clusters with no eviction and holds at most 74.4 MB of geometry. 16 frames exceed 1.05 px: 11
+with cluster draws above it (worst 9.0 px, frame 29) and 7 with classic draws above it (worst
+3.8 px). Four classic frames are on the approach (frames 3 and 6 to 8, at most 2.1 px), as on
+the classic path. The three others are on the pull-back (frames 38 to 40, up to 3.8 px): the
+chessboard returns to its classic chain at its coarsest level, level 2 of 3, because its finer
+classic levels were released while clusters drew it. Settled views and the jump are unchanged.
+
+Keeping the clusters drawn while the classic level within the error is not resident was tried
+once and reverted: frames 39 and 40 then drew 25.1 and 22.4 px of cluster error, and frame 6
+23.8 px.
+
+The test now has a fourth run, `clusters-gpu`, with `gpuCulling` and `gpuShadowCulling`: the
+camera's and the shadows' clusters are cut on the GPU and the plan streams what the GPU's cut
+reads back. GPU culling now runs with streamed meshes. The test sees only the draws the CPU
+records, so the clusters the GPU draws count neither in its triangles nor in its cluster error;
+classic draws are still measured.
+
+| Path total | CPU cut | GPU cut |
+| --- | ---: | ---: |
+| Bytes read over 48 frames | 89.1 MB | 103.8 MB |
+| Bytes read in the orbit (frames 12–35) | 14.9 MB | 43.4 MB |
+| Loads / evictions | 2,551 / 0 clusters | 3,427 / 0 clusters |
+| Most resident geometry | 74.4 MB | 79.7 MB |
+| Frames with classic draws above 1.05 px | 7 | 12 |
+| Worst classic draw | 3.8 px | 504 px (frame 8) |
+| Median recorded draws in the orbit | 603 | 508 |
+
+The GPU run's classic frames above 1.05 px are frames 3 and 6 to 8 of the approach, where the
+chessboard draws its classic chain as on the classic path (504 px at frame 8), and eight orbit
+frames (12 to 14, 25, 26, 34 to 36) at 16.8 to 41.0 px, each an instance drawn at level 6 of 7,
+its coarsest, with nothing finer resident. Its jump to the close view draws the coarse board for
+3 frames (4,656 px) before it settles in 4 frames; the CPU path's jump is within 1 px of cluster
+error from its first frame (4.4 px on classic draws). Why those classic levels are missing was
+not established: the CPU skips the measure of a draw the last GPU cut asked clusters for, and
+the GPU's choice between clusters and the classic level reaches the CPU a few frames late.
+
 ## Findings
 
 - The cut does what it is meant to do once settled. At the close chessboard view it draws 45%
@@ -346,13 +387,19 @@ the 829,304 bytes of the pages of its refined groups (104,408 bytes before) and 
   197 px. The cause was the demand, not the arrival rate: a refined group missing one child in
   view drops its whole region, and a region newly in view refined one level per round trip.
   Demanding every child of a refined group, at all depths at once, brings it to 15 frames and
-  9.0 px, for 8% more bytes read and 21% more resident geometry at the peak.
+  9.0 px, for 8% more bytes read and 21% more resident geometry at the peak. On a19c5b2c the
+  classic draws that remain above 1.05 px on the pull-back come from classic levels released
+  while clusters drew the chessboard.
+- With the cut on the GPU, streaming works on Vitrine but reads 2.9 times as much in the orbit
+  as the CPU cut, and draws instances at their coarsest classic level in 8 orbit frames (up to
+  41 px) and the coarse board for 3 frames of the jump.
 - Clusters raise recorded draws about 2.5 times (about 656 against 265 in the orbit), one draw
   per cluster run. This is the case for the multi-draw and GPU cut work in std.prism.012.
 - The chessboard's root page is 5.0 MB, and its classic chain has only 3 levels. A large flat
   mesh simplifies poorly under the current error bound.
 - GPU culling and occlusion are exact but do not pay off at 86 instances. Occlusion culls almost
-  nothing on Vitrine. They cannot combine with mesh streaming or clusters yet.
+  nothing on Vitrine. At bd8a177b they did not combine with mesh streaming; on a19c5b2c the GPU
+  cut streams clusters (section above).
 - No renderer defect was found. The renderer source is unchanged.
 
 ## Not done

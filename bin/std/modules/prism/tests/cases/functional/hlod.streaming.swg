@@ -618,3 +618,71 @@ using Core, Core.Math
         Swag.require(renderer.primitives[2].material == 1 and not renderer.meshStreamingStats().active)
     }
 }
+
+// Two material groups per mesh, with the last node sharing the first mesh.
+// Interleave registrations so the local indices cannot use a single base offset.
+#test
+{
+    var files = documentFiles()
+    let path = Path.combine(files.directory, "progress.hlod")
+    files.names.add("progress.hlod")
+    var catalog = texturedSquares(2, {})
+    var leaves: [4] HlodCell
+    for ref leaf, index in leaves
+    {
+        leaf.origin.x = cast(s32, index * 2)
+        let transform = Matrix4x4.createTranslation({0, cast(f32, index % 3), 0})
+        leaf.placements.add(StreamCellPlacement{0, transform})
+        leaf.placements.add(StreamCellPlacement{1, transform})
+    }
+
+    discard expect catalog.buildHlodLevel(leaves, 128, ratio: 1, storagePath: path.toString(), cook: {enabled: false})
+    var scene = texturedSquares(1, {})
+    scene.materials.resize(2)
+    var world: RenderWorld
+    world.extract(ref scene)
+    let original = world.instanceOf(0)
+    var device: RecordingDevice
+    let gpu: IDevice = ref device
+    var renderer = expect Renderer.create(gpu, {streamOnUpload: false, cook: {enabled: false}})
+    renderer.settings.emissiveLights = true
+    expect renderer.upload(ref scene)
+    var cells = expect WorldStreaming.create(ref renderer, ref world)
+    expect cells.setGridOrigin({}, 128)
+    expect cells.reserveHlod(6, 12)
+    let capacity = renderer.primitives.capacity
+    let traced = renderer.rayScene.primitives.capacity
+    Swag.require(renderer.rayScene.uploaded and traced >= 13)
+    var a = expect HlodRegion.open(path.toString(), 128)
+    var b = expect HlodRegion.open(path.toString(), 128)
+    Swag.require(a.remainingMeshes() == 3 and a.remainingPrimitives() == 6 and a.remainingNodes() == 4)
+    var invalid: Swag.Error
+    discard catch cells.mountHlodStep(ref a, {0, 1, 0}) into invalid
+    Swag.require(not invalid.isEmpty() and world.meshBoxes.count == 1)
+    let first = expect cells.mountHlodStep(ref a, {1, 1, 0})
+    Swag.require(first.isEmpty() and a.remainingPrimitives() == 4 and a.remainingNodes() == 4)
+    scope
+    {
+        var other = expect WorldStreaming.create(ref renderer, ref world)
+        expect other.setGridOrigin({}, 128)
+        var wrongOwner: Swag.Error
+        discard catch other.mountHlod(ref a) into wrongOwner
+        Swag.require(not wrongOwner.isEmpty() and a.remainingMeshes() == 2 and world.meshBoxes.count == 2)
+    }
+
+    let second = expect cells.mountHlodStep(ref b, {3, 1, 0})
+    Swag.require(second.isEmpty() and b.remainingMeshes() == 2)
+    let resolving = expect cells.mountHlodStep(ref a, {4, 1, 0})
+    Swag.require(resolving.isEmpty() and not a.remainingMeshes() and a.remainingNodes() == 3)
+    let right = expect cells.mountHlod(ref b)
+    Swag.require(right.count == 4 and right[0].placements[0].mesh == 2 and right[1].placements[0].mesh == 5)
+    let pending = expect cells.mountHlodStep(ref a, {1, 2, 0})
+    Swag.require(pending.isEmpty() and a.remainingNodes() == 1)
+    let left = expect cells.mountHlodStep(ref a)
+    Swag.require(left.count == 4 and not a.remainingNodes() and not a.remainingMeshes())
+    Swag.require(left[0].placements[0].mesh == 1 and left[1].placements[0].mesh == 3)
+    Swag.require(left[2].placements[0].mesh == 4 and left[3].placements[0].mesh == 1)
+    Swag.require(renderer.primitives.capacity == capacity and renderer.primitives.count == 13)
+    Swag.require(renderer.rayScene.primitives.capacity == traced and renderer.rayScene.primitives.count == 13)
+    Swag.require(world.contains(original) and not renderer.meshStreamingStats().active)
+}

@@ -22,6 +22,18 @@ struct WorldPackMount
     }
 }
 
+// Additional catalog entries guaranteed by [[Prism.WorldStreaming.ReserveHlod]].
+struct HlodReservation
+{
+    public
+    {
+        meshes:     u32 // Additional meshes.
+        primitives: u32 // Additional primitive descriptors across those meshes.
+    }
+}
+
+private var g_MountId: u64 = 1
+
 private struct WorldPackArguments
 {
     path: String
@@ -87,6 +99,7 @@ struct WorldStreaming
 {
     renderer:  maybe *Renderer
     world:     maybe *RenderWorld
+    mountId:   u64
     cells:     HashTable!{u64, StreamCell}
     fades:     HashTable!{u64, DetailFade}
     meshRefs:  Array!{u64}
@@ -103,6 +116,14 @@ impl WorldStreaming
         title: "Mount World Pack",
         description: "Open and mount a world pack without prefetching its cells.",
         argumentHelp: "Pass --path with the path to the world pack file.",
+        argumentRequired: true}
+
+    // Reserves space for future mounts and returns the accepted [[Prism.HlodReservation]].
+    const ReserveHlod = Commands.Spec{
+        name: "prism.worldStreaming.reserveHlod",
+        title: "Reserve HLOD Catalog Space",
+        description: "Grow the catalog ahead of time without registering meshes.",
+        argumentHelp: "Pass --meshes and --primitives as additional positive entry counts.",
         argumentRequired: true}
 
     // Reads a snapshot of [[Prism.VulkanDeviceStats]] for the renderer's device.
@@ -124,7 +145,7 @@ impl WorldStreaming
             fail Errors.BadParameterError{"world streaming needs a matching catalog with explicit streaming activation"}
         }
 
-        var result = WorldStreaming{renderer, world}
+        var result = WorldStreaming{renderer, world, Atomic.add(ref g_MountId, 1)}
         result.meshRefs.resize(world.meshBoxes.count)
         if let images = renderer.imageStreaming
         {
@@ -137,7 +158,7 @@ impl WorldStreaming
     // Releases the registered cells and their instances when the controller is dropped.
     mtd opDrop() => .clear()
 
-    // Registers the pack and memory commands for this controller.
+    // Registers the pack, HLOD reservation and memory commands for this controller.
     //
     // Run commands between frames on the renderer's thread. Keep this controller at its
     // original address until the target is removed. See [[Core.Commands.Catalog.add]]
@@ -146,7 +167,7 @@ impl WorldStreaming
     {
         let renderer = unwrap .renderer
         let hasStats = renderer.device is VulkanDevice
-        let bindings: [2] Commands.Binding = [
+        let bindings: [3] Commands.Binding = [
             {spec: MountPack, invoke: func|cells = me|(_, arguments, receive) fail
                 {
                     var input: WorldPackArguments
@@ -161,6 +182,16 @@ impl WorldStreaming
                     if receive
                     {
                         try receive(mount)
+                    }
+                }},
+            {spec: ReserveHlod, invoke: func|cells = me|(_, arguments, receive) fail
+                {
+                    var input: HlodReservation
+                    discard try CommandLine.parse(ref input, arguments)
+                    try cells.reserveHlod(input.meshes, input.primitives)
+                    if receive
+                    {
+                        try receive(input)
                     }
                 }},
             {spec: MemoryStats, disabled: not hasStats, reason: hasStats ? "" : "Device memory statistics are unavailable",

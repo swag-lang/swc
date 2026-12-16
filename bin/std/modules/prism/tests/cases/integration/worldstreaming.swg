@@ -665,8 +665,10 @@ func requireOcclusionFrame(actual, reference: *const Pixel.Image)
     scene.roots.clear()
     scene.materials[0].setTexture(.BaseColor, {})
     scene.materials[0].baseColor = {1, 0, 0, 1}
-    var leaves: [1] HlodCell
+    var leaves: [2] HlodCell
     leaves[0].placements.add(StreamCellPlacement{0, Matrix4x4.createIdentity()})
+    leaves[1].origin.x = 2
+    leaves[1].placements.add(StreamCellPlacement{0, Matrix4x4.createTranslation({0, 1, 0})})
     var catalog = texturedSquares(1, {})
     let cache = cookDirectory()
     defer catch Directory.delete(cache, true)
@@ -674,7 +676,7 @@ func requireOcclusionFrame(actual, reference: *const Pixel.Image)
     var stats: Assets.Cook.CacheStats
     discard expect catalog.buildHlodLevel(leaves, 128, ratio: 1, cook: options)
     discard expect catalog.buildHlodLevel(leaves, 128, ratio: 1, storagePath: path.toString(), cook: options, cookStats: ref stats)
-    Swag.require(stats.localHits == 1 and not stats.misses)
+    Swag.require(stats.localHits == 2 and not stats.misses)
     expect Directory.delete(cache, true)
     let device = openTestDevice()
     defer closeTestDevice(device)
@@ -698,7 +700,17 @@ func requireOcclusionFrame(actual, reference: *const Pixel.Image)
     let reference = expect gpu.readTarget(target)
     Swag.require(reference.pixelColor(32, 32).r > reference.pixelColor(32, 32).b)
     var region = expect HlodRegion.open(path.toString(), 128)
-    let blocks = expect cells.mountHlod(ref region)
+    let budget = HlodMountBudget{1, 1, 0}
+    let pending = expect cells.mountHlodStep(ref region, budget)
+    Swag.require(pending.isEmpty() and region.remainingMeshes() == 1)
+    expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
+    let midway = expect gpu.readTarget(target)
+    Swag.require(midway.pixels.toSlice() == reference.pixels.toSlice())
+    let resolving = expect cells.mountHlodStep(ref region, budget)
+    Swag.require(resolving.isEmpty() and region.remainingNodes() == 1)
+    expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
+    let blocks = expect cells.mountHlodStep(ref region, budget)
+    Swag.require(blocks.count == 2)
     Swag.require(renderer.meshStreamingStats().active == 0 and world.instanceCount() == 1)
     for 2
     {

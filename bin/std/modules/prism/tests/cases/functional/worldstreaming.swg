@@ -29,10 +29,23 @@ using Core, Core.Math
     cells.setVisible(1, true)
     var commands: Commands.Catalog
     expect cells.registerCommands(ref commands, "world", "Test World")
-    Swag.require(commands.entries("world").count == 2)
+    Swag.require(commands.entries("world").count == 3)
     var invalid: Swag.Error
     catch commands.run("world", WorldStreaming.MountPack.name, ["--path="]) into invalid
     Swag.require(not invalid.isEmpty())
+    var rejected: Swag.Error
+    catch commands.run("world", WorldStreaming.ReserveHlod.name, ["--meshes=8", "--primitives=4"]) into rejected
+    Swag.require(not rejected.isEmpty())
+    var accepted: HlodReservation
+    expect commands.run("world", WorldStreaming.ReserveHlod.name, ["--meshes=8", "--primitives=16"], func|ref accepted|(value) fail
+    {
+        if value is HlodReservation as result
+        {
+            accepted = deref result
+        }
+    })
+    Swag.require(accepted.meshes == 8 and accepted.primitives == 16)
+    Swag.require(world.meshBoxes.count == 2 and world.meshBoxes.capacity >= 10)
     var secondMount: WorldPackMount
     let argument = Format.toString("--path=%", other)
     expect commands.run("world", WorldStreaming.MountPack.name, [argument.toString()], func|ref secondMount|(value) fail

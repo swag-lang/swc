@@ -550,76 +550,88 @@ impl Scene
     }
 }
 
+// Per-call limits for [[Prism.WorldStreaming.mountHlodStep]].
+struct HlodMountBudget
+{
+    public
+    {
+        maxPrimitives:   u32 = 256  // Primitive descriptors. One larger mesh can advance alone.
+        maxNodes:        u32 = 512  // Node placements to resolve after registering the meshes.
+        maxMicroseconds: u64 = 1000 // Soft elapsed time limit. Zero disables the clock.
+    }
+}
+
 // A regional index ready to attach to a running world. Geometry stays on disk.
-#[Swag.Opaque]
+#[Swag.NoCopy, Swag.Opaque]
 struct HlodRegion
 {
-    catalog:  Scene
-    nodes:    Array!{HlodCell}
-    cellSize: u32
+    catalog:           Scene
+    nodes:             Array!{HlodCell}
+    cellSize:          u32
+    requiredMaterials: u32
+    owner:             u64
+    remainingParts:    u64
+    meshIds:           Array!{u32}
+    nextNode:          u64
 }
 
 impl HlodRegion
 {
     // Reads a regional index on a loading thread. Pass it to [[Prism.WorldStreaming.mountHlod]]
-    // between frames. The file must remain available until the renderer releases its catalog.
-    // File and index errors follow [[Prism.Scene.loadHlodLevel]]. Material indices are checked
-    // at mount time against the scene originally uploaded to the renderer.
+    // or [[Prism.WorldStreaming.mountHlodStep]] between frames. The file must remain available
+    // until the renderer releases its catalog. File and index errors follow [[Prism.Scene.loadHlodLevel]].
     func open(path: string, cellSize: u32, maxIndexBytes: u64 = 64 * 1024 * 1024)->HlodRegion fail
     {
         var region = HlodRegion{cellSize: cellSize}
         region.nodes = try region.catalog.readHlodLevel(path, cellSize, maxIndexBytes, NoMaterial)
+        region.meshIds.reserve(region.catalog.meshes.count)
+        for ref mesh in region.catalog.meshes
+        {
+            region.remainingParts += mesh.primitives.count
+            for ref part in mesh.primitives where part.material != NoMaterial
+            {
+                region.requiredMaterials = Math.max(region.requiredMaterials, part.material + 1)
+            }
+        }
+
         return region
     }
+
+    // Returns the number of unregistered mesh descriptors.
+    mtd const remainingMeshes()->u64 => .catalog.meshes.count - .meshIds.count
+
+    // Returns the number of unregistered primitive descriptors.
+    mtd const remainingPrimitives()->u64 => .remainingParts
+
+    // Returns the number of nodes still needing renderer mesh indices.
+    mtd const remainingNodes()->u64 => .nodes.count - .nextNode
 }
 
 impl WorldStreaming
 {
-    // Attaches a prepared region without replacing the scene or changing existing handles.
-    //
-    // Set the grid cell size first. Call between frames on the renderer thread.
-    // Success consumes the region and returns nodes with stable renderer mesh indices.
-    // Request selected nodes with [[Prism.WorldStreaming.prefetchHlod]]. Removing the last
-    // user releases geometry. Mesh descriptors remain registered until the next upload.
-    //
-    // An empty or consumed region, a grid mismatch or an unknown material fails with
-    // BadParameterError. Catalog overflow fails with OverflowError. Failure preserves
-    // both the region and the running world.
-    mtd mountHlod(region: *HlodRegion)->Array!{HlodCell} fail
+    // Reserves space for additional HLOD meshes and primitives during loading. This can
+    // relocate existing tables. It adds no meshes, instances or geometry requests.
+    // Fails with BadParameterError for empty counts or fewer primitives than meshes,
+    // or OverflowError if the resulting catalog would exhaust the renderer index range.
+    mtd reserveHlod(meshes, primitives: u32) fail
     {
-        if region.nodes.isEmpty() or region.cellSize != .cellSize
+        if not meshes or primitives < meshes
         {
-            fail Errors.BadParameterError{"empty HLOD region or incompatible grid"}
+            fail Errors.BadParameterError{"expected at least one primitive per HLOD mesh"}
         }
 
+        try .reserveHlodTables(meshes, primitives)
+    }
+
+    private mtd reserveHlodTables(meshes, primitives: u64) fail
+    {
         let renderer = unwrap .renderer
         let world = unwrap .world
-        let first = world.meshBoxes.count
-        let scene = ref region.catalog
-        var count = renderer.primitives.count
-        for ref mesh in scene.meshes
-        {
-            count += mesh.primitives.count
-            for ref part in mesh.primitives where part.material != NoMaterial and part.material >= renderer.defaultMaterial
-            {
-                fail Errors.BadParameterError{"unknown regional HLOD material"}
-            }
-        }
-
-        if count >= Swag.U32.Max or first + scene.meshes.count >= Swag.U32.Max
+        if renderer.primitives.count + primitives >= Swag.U32.Max or world.meshBoxes.count + meshes >= Swag.U32.Max
         {
             fail Errors.OverflowError{"regional HLOD exceeds the renderer index range"}
         }
 
-        if let images = renderer.imageStreaming
-        {
-            // New deferred primitives have no resident UV data at registration.
-            images.texelScales.resize(count)
-        }
-
-        // A region contributes one streaming entry per primitive. Grow the
-        // heavy tables once for the batch, keeping geometric growth for a
-        // sequence of small mounts.
         func reserveBatch!{T}(table: *Array!{T}, added: u64)
         {
             let total = table.count + added
@@ -629,25 +641,175 @@ impl WorldStreaming
             }
         }
 
-        let added = count - renderer.primitives.count
         let streaming = renderer.ensureMeshStreaming()
-        reserveBatch(ref renderer.primitives, added)
-        reserveBatch(ref renderer.deformation.primitives, added)
-        reserveBatch(ref streaming.meshes, added)
-        reserveBatch(ref world.primitiveBoxes, added)
-        reserveBatch(ref world.meshBoxes, scene.meshes.count)
-        // Capture bounds before handing the region's file descriptors to
-        // the renderer. No operation after validation can reject the mount.
+        reserveBatch(ref renderer.primitives, primitives)
+        reserveBatch(ref renderer.deformation.primitives, primitives)
+        reserveBatch(ref renderer.meshFirst, meshes)
+        reserveBatch(ref streaming.meshes, primitives)
+        // An entirely resident scene may have no lookup table yet. Its meshes
+        // must remain usable between a reservation and the first mount.
+        reserveBatch(ref streaming.byPrimitive, renderer.primitives.count - streaming.byPrimitive.count + primitives)
+        if streaming.byPrimitive.count < renderer.primitives.count
+        {
+            streaming.start(renderer.primitives.count, false, streaming.meshes.count)
+        }
+
+        reserveBatch(ref world.primitiveBoxes, primitives)
+        reserveBatch(ref world.meshBoxes, meshes)
+        reserveBatch(ref world.meshFirst, meshes)
+        reserveBatch(ref world.targetFirst, meshes)
+        reserveBatch(ref .meshRefs, meshes)
+        if renderer.rayScene.uploaded
+        {
+            reserveBatch(ref renderer.rayScene.primitives, primitives)
+            reserveBatch(ref renderer.rayScene.deformation, primitives)
+            reserveBatch(ref renderer.rayScene.emission, primitives)
+            reserveBatch(ref renderer.rayScene.errors, primitives)
+            reserveBatch(ref renderer.rayScene.spans, primitives)
+        }
+
+        if let images = renderer.imageStreaming
+        {
+            reserveBatch(ref images.texelScales, primitives)
+        }
+    }
+
+    private mtd appendHlodBatch(scene: *Scene, added: u64)
+    {
+        let renderer = unwrap .renderer
+        let world = unwrap .world
+        if let images = renderer.imageStreaming
+        {
+            images.texelScales.resize(renderer.primitives.count + added)
+        }
+
+        // Capture bounds before transferring the deferred ranges to the renderer.
         world.appendMeshCatalog(scene)
         renderer.appendStreamedMeshes(scene, 0, renderer.defaultMaterial, null, scene.meshes.toSlice())
         .meshRefs.resize(world.meshBoxes.count)
-        var nodes = #move region.nodes
-        for ref node in nodes
+    }
+
+    // Attaches a prepared region immediately, completing any steps already taken on this
+    // controller. See [[Prism.WorldStreaming.mountHlodStep]] for lifetime and errors.
+    mtd mountHlod(region: *HlodRegion)->Array!{HlodCell} fail
+    {
+        return try .mountHlodStep(region, {Swag.U32.Max, Swag.U32.Max, 0})
+    }
+
+    // Advances a region between frames on the renderer thread. An empty result means
+    // more work remains. Repeat on the same controller until the complete node array is
+    // returned, then request selected nodes with [[Prism.WorldStreaming.prefetchHlod]].
+    // Regions may be interleaved. Dropping a partial region leaves registered descriptors
+    // dormant until the next upload. A completed region is consumed.
+    //
+    // The timer is checked after batches of up to 64 primitives or 128 nodes. A mesh is
+    // indivisible. Table growth can exceed the time limit. Use [[Prism.WorldStreaming.reserveHlod]]
+    // during loading to reserve the expected cumulative catalog capacity.
+    //
+    // Fails before advancing with BadParameterError for zero count limits, an empty or
+    // consumed region, a different controller, grid mismatch or unknown material, or
+    // OverflowError for catalog overflow.
+    mtd mountHlodStep(region: *HlodRegion, budget: HlodMountBudget = {})->Array!{HlodCell} fail
+    {
+        if not budget.maxPrimitives or not budget.maxNodes or region.nodes.isEmpty() or region.cellSize != .cellSize or
+           (region.owner and region.owner != .mountId)
         {
-            node.placements[0].mesh += cast(u32, first)
+            fail Errors.BadParameterError{"invalid HLOD budget, region, controller or grid"}
         }
 
+        let renderer = unwrap .renderer
+        if region.requiredMaterials > renderer.defaultMaterial
+        {
+            fail Errors.BadParameterError{"unknown regional HLOD material"}
+        }
+
+        var watch: Time.Stopwatch
+        if budget.maxMicroseconds
+        {
+            watch.start()
+        }
+
+        let world = unwrap .world
+        if region.remainingParts
+        {
+            try .reserveHlodTables(region.remainingMeshes(), region.remainingParts)
+            region.owner = .mountId
+        }
+
+        // Keep the immediate path free of intermediate scenes.
+        if not budget.maxMicroseconds and region.meshIds.isEmpty() and
+           region.remainingParts <= budget.maxPrimitives and region.nodes.count <= budget.maxNodes
+        {
+            let first = cast(u32, world.meshBoxes.count)
+            .appendHlodBatch(ref region.catalog, region.remainingParts)
+            for ref node in region.nodes
+            {
+                node.placements[0].mesh += first
+            }
+
+            region.remainingParts = 0
+            region.catalog.meshes.free()
+            region.meshIds.free()
+            return #move region.nodes
+        }
+
+        var used: u64
+        while region.remainingParts
+        {
+            var batch: Scene
+            var added: u64
+            while region.remainingMeshes()
+            {
+                let mesh = ref region.catalog.meshes[region.meshIds.count]
+                let count = mesh.primitives.count
+                if (used + added and used + added + count > budget.maxPrimitives) or
+                   (budget.maxMicroseconds and added and added + count > 64)
+                {
+                    break
+                }
+
+                region.meshIds.add(cast(u32, world.meshBoxes.count + batch.meshes.count))
+                batch.meshes.add(#move deref mesh)
+                added += count
+            }
+
+            if not added
+            {
+                return {}
+            }
+
+            .appendHlodBatch(ref batch, added)
+            used += added
+            region.remainingParts -= added
+            if budget.maxMicroseconds and watch.elapsedMicroseconds() >= budget.maxMicroseconds
+            {
+                return {}
+            }
+        }
+
+        let end = Math.min(region.nodes.count, region.nextNode + budget.maxNodes)
+        while region.nextNode < end
+        {
+            let placement = ref region.nodes[region.nextNode].placements[0]
+            placement.mesh = region.meshIds[placement.mesh]
+            region.nextNode += 1
+            if budget.maxMicroseconds and region.nextNode % 128 == 0 and watch.elapsedMicroseconds() >= budget.maxMicroseconds
+            {
+                break
+            }
+        }
+
+        if region.nextNode != region.nodes.count
+        {
+            return {}
+        }
+
+        // Every mesh was moved into a batch. Skip a linear drop of empty
+        // slots on the frame that publishes the completed region.
+        region.catalog.meshes.count = 0
+        region.nextNode = 0
+        region.meshIds.free()
         region.catalog.meshes.free()
-        return nodes
+        return #move region.nodes
     }
 }

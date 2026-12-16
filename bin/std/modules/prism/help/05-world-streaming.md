@@ -295,6 +295,48 @@ for retry. Existing mesh indices and instance handles remain valid. Mounting add
 descriptors to the renderer catalog for its lifetime. Release requests as the
 player moves away to free geometry and textures no longer in use.
 
+### Spread a regional mount over several frames
+
+Use [[Prism.WorldStreaming.mountHlodStep]] once per frame on the renderer thread.
+Keep the prepared region alive on the same controller. An empty result means the
+mount is pending. Continue rendering the previous detail until the returned nodes
+have been prefetched and are ready.
+
+```swag
+// During loading, allow for the additional regions expected during play.
+try cells.reserveHlod(12000, 60000)
+
+// Between frames, after receiving prepared from the loading thread.
+let budget = Prism.HlodMountBudget{maxPrimitives: 256, maxNodes: 512, maxMicroseconds: 1000}
+if prepared.remainingNodes()
+{
+    let ready = try cells.mountHlodStep(ref prepared, budget)
+    if not ready.isEmpty()
+    {
+        try cells.prefetchHlod(200, ref ready[0])
+        // Keep the completed nodes for later visits.
+    }
+}
+```
+
+The example shows the defaults. Each call registers whole meshes, then resolves
+node placements. A mesh larger than the primitive quota advances alone. Both
+count limits must be positive. Set `maxMicroseconds` to zero for count limits
+alone. Time is checked between batches, so an allocation or a large mesh can
+exceed the target. For a shared frame budget, advance one region per frame in
+priority order. Switching regions between calls preserves the assigned indices.
+
+[[Prism.WorldStreaming.reserveHlod]] moves potential table growth into loading.
+Use additional mesh and primitive counts across all planned mounts. Tools can
+run `prism.worldStreaming.reserveHlod --meshes=12000 --primitives=60000` on a
+registered controller. Without sufficient headroom, a step may grow the tables
+and move existing entries. Reservation leaves geometry on disk.
+
+Use [[Prism.HlodRegion.remainingMeshes]], [[Prism.HlodRegion.remainingPrimitives]]
+and [[Prism.HlodRegion.remainingNodes]] to track progress. A rejected step leaves
+the previous progress intact. To pause, retain the region. Discarding it leaves
+already registered descriptors in the catalog until the next upload.
+
 ## Switch a distant proxy and its children together
 
 Give a distant region one proxy cell with a simplified mesh covering the same area as

@@ -66,4 +66,37 @@ using Core, Core.Math
     Swag.require(world.meshBoxes.count == 12033 and renderer.primitives.count == 60161)
     Swag.require(not renderer.meshStreamingStats().active)
     Console.printf("94 HLOD mounts, % primitive table growths, peak % us with growth, % us without\n", growths, growingPeak, steadyPeak)
+
+    // Reserve before entering a dense region. A tight timer may split the
+    // calls further, but each must make progress and respect both quotas.
+    expect cells.reserveHlod(128, 640)
+    let reserved = renderer.primitives.capacity
+    var next = expect HlodRegion.open(path.toString(), 128)
+    var steps, peak: u64
+    while next.remainingNodes()
+    {
+        let parts = next.remainingPrimitives()
+        let unresolved = next.remainingNodes()
+        var watch: Time.Stopwatch
+        watch.start()
+        let nodes = expect cells.mountHlodStep(ref next, {130, 23, 1})
+        watch.stop()
+        peak = Math.max(peak, watch.elapsedMicroseconds())
+        steps += 1
+        let added = parts - next.remainingPrimitives()
+        let resolved = unresolved - next.remainingNodes()
+        Swag.require(added <= 130 and resolved <= 23 and added + resolved > 0)
+        Swag.require(renderer.primitives.capacity == reserved)
+        if next.remainingNodes()
+        {
+            Swag.require(nodes.isEmpty())
+        }
+        else
+        {
+            Swag.require(nodes.count == 128 and nodes[127].placements[0].mesh == 12160)
+        }
+    }
+
+    Swag.require(steps >= 10 and not renderer.meshStreamingStats().active)
+    Console.printf("Progressive HLOD mount, % steps, peak % us\n", steps, peak)
 }

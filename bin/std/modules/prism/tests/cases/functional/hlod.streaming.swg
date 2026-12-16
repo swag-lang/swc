@@ -459,3 +459,52 @@ using Core, Core.Math
         }
     }
 }
+
+// Uneven material counts should not round every descriptor array up to the
+// next power of two. Exercise both ends of the UV mask on the final range.
+#test
+{
+    var files = documentFiles()
+    let path = Path.combine(files.directory, "material-counts.hlod")
+    files.names.add("material-counts.hlod")
+    var scene = texturedSquares(9, {})
+    let sets = ref scene.meshes[8].primitives[0].texCoordSets
+    sets.resize(29)
+    for 4
+    {
+        (deref sets)[28].add({0.25, 0.75})
+    }
+
+    let counts: [3] u64 = [3, 5, 9]
+    var leaves: [3] HlodCell
+    for ref leaf, index in leaves
+    {
+        leaf.origin.x = cast(s32, index * 2)
+        for material in counts[index]
+        {
+            leaf.placements.add(StreamCellPlacement{cast(u32, material), Matrix4x4.createIdentity()})
+        }
+    }
+
+    let built = expect scene.buildHlodLevel(leaves, 128, ratio: 1, storagePath: path.toString(), cook: {enabled: false})
+    let region = expect HlodRegion.open(path.toString(), 128)
+    Swag.require(built.count == counts.count and region.nodes.count == counts.count)
+    for count, index in counts
+    {
+        let fresh = ref scene.meshes[built[index].placements[0].mesh].primitives
+        let opened = ref region.catalog.meshes[region.nodes[index].placements[0].mesh].primitives
+        Swag.require(fresh.count == count and fresh.capacity == count)
+        Swag.require(opened.count == count and opened.capacity == count)
+        for ref part, material in deref opened
+        {
+            Swag.require(part.material == material and part.positions.isEmpty())
+            Swag.require(part.deferred.ranges[0].offset == (deref fresh)[material].deferred.ranges[0].offset)
+        }
+    }
+
+    let proxy = expect region.catalog.buildHlod(region.nodes[2].placements.toSlice(), ratio: 1, cook: {enabled: false})
+    let last = ref proxy.primitives[8]
+    Swag.require(last.material == 8 and last.texCoordSets.count == 29)
+    Swag.require(last.texCoordSets[0].count == 4 and last.texCoordSets[27].isEmpty())
+    Swag.require(last.texCoordSets[28].count == 4 and last.texCoordSets[28][0].y == 0.75)
+}

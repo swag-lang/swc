@@ -120,10 +120,7 @@ internal func hlodSize(flags: u32, vertices, indices: u64)->u64
     stride += flags & 1 ? 12 : 0
     stride += flags & 2 ? 16 : 0
     stride += flags & 4 ? 16 : 0
-    for index in 29 where flags & (8_u32 << index)
-    {
-        stride += 8
-    }
+    stride += 8 * cast(u64, Math.countOnes(flags >> 3))
 
     return vertices * stride + indices * 4
 }
@@ -187,9 +184,11 @@ internal impl PrimitiveFile
 private func hlodDescriptors(path: string, meshCount: u32, parts: [..] const HlodPart,
                              start, size, materialCount: u64)->Array!{Mesh} fail
 {
+    // Check the whole index before expanding it into scene descriptors.
+    // Count by mesh because the file may interleave their primitive ranges.
+    var counts: Array!{u64}
+    counts.resize(meshCount)
     var offset = start
-    var meshes: Array!{Mesh}
-    meshes.resize(meshCount)
     for ref part in parts
     {
         let length = hlodSize(part.flags, part.vertices, part.indices)
@@ -200,6 +199,32 @@ private func hlodDescriptors(path: string, meshCount: u32, parts: [..] const Hlo
             fail Errors.InvalidFormatError{"invalid HLOD primitive"}
         }
 
+        counts[part.mesh] += 1
+        offset += length
+    }
+
+    if offset != size
+    {
+        fail Errors.InvalidFormatError{"unexpected HLOD file length"}
+    }
+
+    for count in counts where not count
+    {
+        fail Errors.InvalidFormatError{"empty HLOD mesh"}
+    }
+
+    var meshes: Array!{Mesh}
+    meshes.resize(meshCount)
+    for ref mesh, index in meshes
+    {
+        mesh.primitives.reserve(counts[index])
+    }
+
+    counts = {}
+    offset = start
+    for ref part in parts
+    {
+        let length = hlodSize(part.flags, part.vertices, part.indices)
         var primitive = Primitive{material: part.material}
         let file = ref primitive.deferred
         file.bounds      = part.bounds
@@ -214,16 +239,6 @@ private func hlodDescriptors(path: string, meshCount: u32, parts: [..] const Hlo
         file.ranges.add(#move range)
         meshes[part.mesh].primitives.add(#move primitive)
         offset += length
-    }
-
-    if offset != size
-    {
-        fail Errors.InvalidFormatError{"unexpected HLOD file length"}
-    }
-
-    for ref mesh in meshes where mesh.primitives.isEmpty()
-    {
-        fail Errors.InvalidFormatError{"empty HLOD mesh"}
     }
 
     return meshes

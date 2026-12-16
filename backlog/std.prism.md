@@ -5120,7 +5120,13 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   mean RGB error from 18.18 to 11.97 on silver and 15.59 to 10.40 on gold.
   The black panel stayed at 7.37. The ceiling blue channel measured 93, 57 and
   48 respectively in the Vulkan test. The sculptures remain too bright, and
-  the reflected segment still misses diffuse light from non-emissive walls.
+  the reflected segment initially missed diffuse light from non-emissive walls.
+- Spotlights: `render-benchmark/reports/uplink/report.html` replaces the emitters
+  with two matte strips illuminated by ten upward spots. Shading the reflected
+  hit with shadowed punctual lights reduced error from 23.80 to 13.09 on silver
+  and 19.05 to 9.90 on gold. The black panel stayed at 7.66. The ceiling blue
+  channel measured 66, 37 and 31 in the Vulkan test. The floor is still dark.
+  The reflected segment does not yet gather indirect irradiance at the second hit.
 - Done when: remove the lines without losing the tinted ceiling or lighting the sealed well.
 
 ### std.prism.077 — Round out the contact shadow under the foliage pot

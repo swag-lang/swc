@@ -77,7 +77,14 @@ vec3 probeSkyRadiance(vec3 position, vec3 geometric, vec3 normal, uint sourceShe
     return sky * probeLightVisibility(origin, direction, ProbeMissDistance, sourceSheet);
 }
 
-// A polished conductor redirects sky and mesh light into the probe.
+void probeDiffuseLobes(TraceSurface s, out vec3 reflectance, out vec3 transmittance)
+{
+    vec4 thin = s.diffuseTransmission;
+    reflectance = s.baseColor * mix(1.0 - thin.a, s.roughness, s.metallic);
+    transmittance = thin.rgb * thin.a * (1.0 - s.metallic);
+}
+
+// A polished conductor redirects sky, mesh light and directly lit surfaces into the probe.
 // Keep the first hit for probe visibility and trace only the reflected segment.
 vec3 probeReflectedLight(TraceSurface s, vec3 incident)
 {
@@ -87,7 +94,7 @@ vec3 probeReflectedLight(TraceSurface s, vec3 incident)
     vec3 sky = traceEnvironmentRadiance(direction);
     vec3 origin = traceOffset(s.position, s.geometric, direction);
     vec3 fresnel = traceFresnel(s.baseColor, dot(-incident, s.normal));
-    if (traceFrame.counts.x != 0u)
+    if (traceFrame.counts.x != 0u || traceFrame.counts.y != 0u)
     {
         traceBeginThinGlass(ProbeMissDistance);
         TraceHit hit = traceClosest(origin, direction, ProbeMissDistance);
@@ -101,12 +108,19 @@ vec3 probeReflectedLight(TraceSurface s, vec3 incident)
                 // A diffuse sheet filters the sky even when other meshes emit light.
                 if ((traceMaterialFlags(material) & TraceShadowFilter) != 0u && any(greaterThan(sky, vec3(0.0))))
                     return fresnel * sky * probeLightVisibility(origin, direction, ProbeMissDistance, TraceNone);
-                return vec3(0.0);
+                if (traceFrame.counts.y == 0u)
+                    return vec3(0.0);
             }
             TraceSurface light = traceSurface(hit, direction);
             if (light.backface)
                 return vec3(0.0);
-            return fresnel * light.emission * traceThinGlassTransmission(hit.t, direction);
+            // Save the pane tint before the punctual shadow rays reuse the glass hits.
+            vec3 tint = fresnel * traceThinGlassTransmission(hit.t, direction);
+            if (light.unlit)
+                return tint * light.baseColor;
+            vec3 diffuse, transmitted;
+            probeDiffuseLobes(light, diffuse, transmitted);
+            return tint * (light.emission + probeDirectRadiance(light, hit.instance, diffuse, transmitted));
         }
         return fresnel * sky * traceThinGlassTransmission(hit.t, direction);
     }
@@ -281,16 +295,15 @@ void main()
                     emission *= density.x / (density.x + density.y);
                 }
             }
-            vec4 thin = s.diffuseTransmission;
-            vec3 reflectance = s.baseColor * mix(1.0 - thin.a, s.roughness, s.metallic);
+            vec3 reflectance, transmittance;
+            probeDiffuseLobes(s, reflectance, transmittance);
             // The broad metallic approximation already accounts for the roughness
             // fraction. Fade the remaining mirror lobe as its angular spread grows.
-            if (s.metallic > 0.0 && s.roughness < 0.3 && (traceFrame.environment.x > 0.0 || traceFrame.counts.x != 0u))
+            if (s.metallic > 0.0 && s.roughness < 0.3 && (traceFrame.environment.x > 0.0 || traceFrame.counts.x != 0u || traceFrame.counts.y != 0u))
             {
                 float polish = (1.0 - s.roughness) * (1.0 - smoothstep(0.1, 0.3, s.roughness));
                 emission += s.metallic * polish * probeReflectedLight(s, direction);
             }
-            vec3 transmittance = thin.rgb * thin.a * (1.0 - s.metallic);
             if (directMesh)
                 emission += probeMeshBounce(s, reflectance, transmittance, random);
             vec3 outgoing = reflectance * indirect / TracePi;

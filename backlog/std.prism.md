@@ -3896,9 +3896,34 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   and no depth prepass, and every cut bucket is resolved. `visibilitybuffer.swg`,
   `visibilityraster.swg`, `clustercut.swg`, `gpuculling.swg` and `gpuocclusion.swg` pass with the
   block lookup. Cost was not measured.
-- Next (visibility buffer with GPU culling): replace the block lookup with a tile
-  classification. Rasterize the small triangles of the buckets in compute and build the
-  occlusion pyramid from the merged 64-bit depth.
+- Outcome (software rasterization of the buckets): with `softwareRaster`, the first lists of the
+  buckets the resolve shades whose material is not masked leave the visibility pass for
+  `visibilityraster.comp`. Each such bucket takes, after the chunks of the CPU draws, the chunks
+  of the most instances or clusters its list holds (`VisibilityRaster.addBucketChunks`; a
+  cluster counts `MeshPageCook.ClusterTriangles`, 192 triangles, three chunks), up to
+  `MaxBucketTriangles` (2^22) per frame, the room of their tail; the other buckets keep the
+  hardware. `VisibilityDraw` grew to four vectors: `live` names the word counting a bucket's
+  first list and the flag `Software` marks it. The clear pass sums the chunks of the live
+  instances and clusters per bucket into the tail buffer and writes the arguments of one
+  `dispatchIndirect`, which follows the dispatch of the CPU chunks; each group finds its bucket by
+  a binary search over those sums, reads the instance from the slot and, for a cluster, its
+  first index and triangle count from its indirect arguments. A payload past the CPU chunks
+  decodes, by a binary search over the buckets' first chunks, into the identifier of the
+  instance or cluster and its triangle, which the resolve shades as before. The large triangles
+  join the hardware tail under their identifiers, and the merge marks them `VisibilityCulled`.
+  The occlusion pyramid's first level takes per pixel the nearer of the hardware depth and the
+  64-bit buffer's depth (`hzb.comp`, `ScreenBindingKind.Buffer`). On lavapipe under validation:
+  `visibilityraster.swg` renders the dense spheres with GPU culling: 5 of 5 buckets in compute,
+  every threshold byte-identical to the hardware visibility buffer over 3,024 pixels, and the
+  visibility pass draws 2 triangles at the default threshold against 298,114 through the
+  hardware; `clusterdraws.swg` draws the waves' GPU cut at both cameras with 1 of 1 bucket in
+  compute and 0 pixels different from the hardware buffer; `gpuocclusion.swg` passes. On the wall
+  path with software raster in the forward path, the drawn and second-phase counts equal those
+  of the hardware buffer at all 12 steps; with the pyramid reading the hardware depth alone,
+  steps 7 to 9 drew 110 instances instead of 107 to 108. Cost was not measured.
+- Next (visibility buffer with GPU culling): replace the block lookup and the binary searches
+  over buckets with a tile classification. Rasterize the second lists of occlusion in compute
+  too, and size the tail of the buckets by what the lists hold instead of their capacity.
 - Next (software rasterization): measure it on a GPU and pick `smallPixels` there. The exact
   match rests on lavapipe's 8 subpixel bits and depth interpolation; check other drivers,
   whose subpixel precision and depth plane evaluation may differ by one bit, and read the

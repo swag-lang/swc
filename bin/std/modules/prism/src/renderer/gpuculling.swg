@@ -173,13 +173,14 @@ struct CullBucket
     secondPosition:  u32     // Word where the instances of its second list start, with occlusion.
     secondArguments: u32     // Word where the arguments of its second list start, with occlusion.
     chunk:           u32 = ClusterPagePool.NoChunk     // For clusters the GPU cut, the chunk of the page pool they draw from.
-    count:           u32     // For clusters, the word holding the count of its draws,
-    capacity:        u32     // and the most draws it holds,
-    meshRecord:      u32     // and the word of the arguments of its mesh task draw.
+    count:           u32     // For clusters, the word holding the count of its draws.
+    capacity:        u32     // The most instances or clusters a list of it holds.
+    meshRecord:      u32     // For clusters, the word of the arguments of its mesh task draw.
     meshDepth:       u32 = PipelineCache.Missing     // For clusters drawn through the mesh stages, in `Renderer.meshPipelines`, in the depth prepass,
     meshShading:     u32 = PipelineCache.Missing     // and in the opaque forward pass,
     meshBuffers:     [3] u32                         // with the storage entries of the chunk's vertices, indices and extras for the frame.
     entry:           u32     // First identifier of its instances, or of its clusters, among those the visibility buffer names past the CPU draws ([[VisibilityPass]]).
+    software:        bool    // Whether the software rasterization draws its first list instead of the visibility pass ([[VisibilityRaster]]).
 }
 
 // The draws a frame culls on the GPU, as its passes record them ([[FrameDraws]]).
@@ -550,6 +551,12 @@ func recordCulledDraws(renderer: *const Renderer, buckets: [..] const CullBucket
             continue
         }
 
+        // The software rasterization draws the first list of a software bucket ([[VisibilityRaster]]).
+        if pass == .Visibility and not second and bucket.software
+        {
+            continue
+        }
+
         var drawn = bucket.shading
         switch pass
         {
@@ -773,7 +780,8 @@ impl Renderer
                                                    gbuffer: gbuffer,
                                                    visibility: visibility,
                                                    resolve: resolve,
-                                                   position: cast(u32, entries)})
+                                                   position: cast(u32, entries),
+                                                   capacity: cast(u32, capacity)})
                     mirrors.add(mirrored == 1)
                     entries += capacity
                 }
@@ -986,7 +994,7 @@ impl Renderer
     // `width` by `height` pixels of `samples` samples: the passes that build the depth pyramid,
     // then the second culling pass. Returns whether it declared them; the caller then declares
     // the pass that draws the second lists ([[recordCulledDraws]]) into `depth`.
-    mtd declareInstanceOcclusion(graph: *RenderGraph, recorders: *Array!{IRenderPass}, depth: GraphResource, width, height, samples: u32)->bool
+    mtd declareInstanceOcclusion(graph: *RenderGraph, recorders: *Array!{IRenderPass}, depth: GraphResource, width, height, samples: u32, texels: GraphResource = {})->bool
     {
         let culling = ref .gpuCulling
         if not culling.occludes
@@ -1027,6 +1035,13 @@ impl Renderer
             {
                 dispatch.bind(#offsetof(HzbConstants.depth), depth, .Depth)
                 graph.use(pass, depth, .DepthRead)
+
+                // The software rasterization's nearer depth, which the visibility pass did not draw.
+                if texels.isValid()
+                {
+                    dispatch.bind(#offsetof(HzbConstants.linear), texels, .Buffer)
+                    graph.read(pass, texels)
+                }
             }
             else
             {

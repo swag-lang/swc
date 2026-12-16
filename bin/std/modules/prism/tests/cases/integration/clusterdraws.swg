@@ -129,7 +129,9 @@ func pixelDifference(a, b: Pixel.Image)->{pixels: u32, largest: s32}
 
 // Through the visibility buffer, the clusters the GPU cuts are drawn into the buffer and resolved
 // there, from up close and from afar: the frame matches the one whose clusters the CPU cuts and
-// draws one by one through the same buffer, and the forward frame of the GPU's cut.
+// draws one by one through the same buffer, and the forward frame of the GPU's cut. With their
+// small triangles rasterized in compute, the cut's clusters leave the visibility pass for the
+// software rasterization and its hardware tail, and the frame stays the same.
 #[Swag.TestTag("integration.renderer.vulkan")]
 #test
 {
@@ -182,5 +184,28 @@ func pixelDifference(a, b: Pixel.Image)->{pixels: u32, largest: s32}
                        index, againstCpu.pixels, againstCpu.largest, againstForward.pixels, againstForward.largest)
         Swag.require(againstCpu.largest <= 4 and againstCpu.pixels * 200 <= 96 * 96)
         Swag.require(againstForward.largest <= 4 and againstForward.pixels * 200 <= 96 * 96)
+
+        let features = gpu.features()
+        if not features.fragmentInt64Atomics or not features.compute
+        {
+            continue
+        }
+
+        var software = clusterRenderer(gpu, ref scene, directory.toString(), true, errors[index], true)
+        software.settings.softwareRaster = true
+        let rasterized = drawClusters(gpu, ref software, ref world, camera, target, 4, gpuCut)
+        let cut        = ref software.viewState.gpuCulling
+        var computed   = 0_u64
+        for bucket in cut.buckets where bucket.software
+        {
+            computed += 1
+        }
+
+        let againstHardware = pixelDifference(image, rasterized)
+        Console.printf("cluster draws rasterized in compute, camera %: % of % buckets in compute, % pixels differ from the hardware buffer by at most % codes\n",
+                       index, computed, cut.buckets.count, againstHardware.pixels, againstHardware.largest)
+        Swag.require(cut.clusters and computed > 0 and computed == cut.buckets.count)
+        Swag.require(livePasses(ref software, "visibility raster") == 1 and livePasses(ref software, "visibility merge") == 1)
+        Swag.require(againstHardware.pixels == 0)
     }
 }

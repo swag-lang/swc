@@ -4920,3 +4920,17 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   open. Test the triangle again on a newer driver before broadening any workaround.
 - Done when: hardware traversal preserves the room shadows and reflected panels on
   all three fixtures and agrees with software on the first hit of controlled rays.
+
+### std.prism.075 — Recover the ceiling bounce above a suspended panel
+
+- Next: compare irradiance in the narrow gap between the bulb and the ceiling against
+  the room grid. Check the floor for uneven light and distant shadows for depth precision.
+- Evidence: in `render-benchmark/reports/workshop/report.html`, a 36 cd point source at
+  unit exposure reached 384 m. Its near plane at 0.768 m excluded both the panel and the
+  partition. Limiting the near plane to 1 cm lowered mean RGB error against Cycles from
+  24.05 to 14.04 above the panel and 24.95 to 5.04 behind the partition. The open lamp
+  stayed at 4.59. The ceiling remains too dark near the side walls. In the separate
+  `render-benchmark/reports/studio/report.html` daylight controls the errors are 1.59,
+  1.21 and 0.61 as the window narrows. With the slit, the mean is still 0.73 versus 0.32.
+- Done when: ceiling bounce improves without adding a direct shadow on the floor,
+  increasing the light behind the partition or washing out the daylight controls.

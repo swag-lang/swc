@@ -21,6 +21,8 @@ private struct CalcSheetView
     verticalMode:    u32
     horizontalSplit: u32
     verticalSplit:   u32
+    zoomType:        u32
+    zoom:            u32 = 100
 }
 
 private impl CalcSheetView
@@ -40,6 +42,8 @@ private impl CalcSheetView
         case "VerticalSplitMode":       .verticalMode = coordinate == Swag.U32.Max ? 0 : coordinate
         case "HorizontalSplitPosition": .horizontalSplit = coordinate == Swag.U32.Max ? 0 : coordinate
         case "VerticalSplitPosition":   .verticalSplit = coordinate == Swag.U32.Max ? 0 : coordinate
+        case "ZoomType":                .zoomType = coordinate == Swag.U32.Max ? 0 : coordinate
+        case "ZoomValue":               .zoom = coordinate == Swag.U32.Max ? 100 : Math.clamp(coordinate, Xlsx.MinSheetZoom, Xlsx.MaxSheetZoom)
         }
     }
 
@@ -59,6 +63,12 @@ private impl CalcSheetView
             {
                 sheet.columns.add({width: CalcColumnWidth})
             }
+        }
+
+        // Calc zooms by a percentage (type 0); the optimal and page-fit zooms depend on its window.
+        if not .zoomType
+        {
+            sheet.zoom = .zoom
         }
 
         if .cursorRow < sheet.rowCount and .cursorColumn < sheet.columns.count

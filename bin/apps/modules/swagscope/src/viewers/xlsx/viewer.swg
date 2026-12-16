@@ -895,6 +895,11 @@ private impl Panel
         entries.add(texts().ui_Grid, .File, func|view = me|() { view.setTextMode(false) }, disabled: chartSheet, checked: not chartSheet and not .textMode, bindId: "scope.xlsx.grid")
         let canReadAsText = .sheet < .workbook.sheets.count and .workbook.sheets[.sheet].canReadAsText()
         entries.add(texts().ui_ReadText, .Wrap, func|view = me|() { view.setTextMode(true) }, disabled: not canReadAsText, checked: .textMode, bindId: "scope.xlsx.readText")
+        if .grid and not chartSheet and not .textMode
+        {
+            Viewer.describeZoomPresets(entries, WorkbookCommands.Zoom, .workbook.sheets[.sheet].zoom, me, func(view, percent) { view.grid?.setZoom(percent) })
+        }
+
         if .grid
         {
             if .grid.hasSelection and .workbook.sheets[.sheet].noteAt(.grid.selected)

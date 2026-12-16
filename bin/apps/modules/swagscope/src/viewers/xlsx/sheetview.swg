@@ -11,6 +11,10 @@ struct SavedWorksheetSelection
     range:  MergedCells = {first: UnsetWorksheetAddress, last: UnsetWorksheetAddress}
 }
 
+// The scale range Excel and Calc allow a worksheet view, in percent.
+const MinSheetZoom = 10_u32
+const MaxSheetZoom = 400_u32
+
 struct SavedWorksheetView
 {
     topLeft:   Address = UnsetWorksheetAddress
@@ -64,6 +68,13 @@ impl Sheet
     mtd readSavedWorksheetView(scan: *Package.Scanner, view: *const Package.Token) fail
     {
         .showGridLines     = (view.attribute("showGridLines") orelse "1") != "0" and view.attribute("showGridLines") != "false"
+
+        // Only the normal view carries `zoomScale`; the page layout and break preview have their own scales.
+        if (view.attribute("view") orelse "normal") == "normal"
+        {
+            .zoom = Math.clamp(catch StrConv.toU32(view.attribute("zoomScale") orelse "") orelse 100, MinSheetZoom, MaxSheetZoom)
+        }
+
         .savedView.topLeft = catch Address.parse(view.attribute("topLeftCell") orelse "") orelse UnsetWorksheetAddress
         if view.empty
         {

@@ -70,12 +70,13 @@ impl CellFont
         }
     }
 
-    mtd const pixelSize()->u32 => cast(u32, Math.max(Math.round(.size * 4 / 3), 1))
+    mtd const pixelSize(scale = 1.0_f32)->u32 => cast(u32, Math.max(Math.round(.size * 4 / 3 * scale), 1))
 }
 
-func createCellFont(font: CellFont, theme: *Theme)->*Font
+// Creates the face of a cell font, enlarged or reduced by the view `scale`.
+func createCellFont(font: CellFont, theme: *Theme, scale = 1.0_f32)->*Font
 {
-    let size  = font.pixelSize()
+    let size  = font.pixelSize(scale)
     let style = font.familyStyle()
     return font.mono ? theme.createDefaultFontFs(size, style) : theme.createDefaultFont(size, style)
 }

@@ -16,6 +16,7 @@ struct Grid
     late styles:          *CellStyles
     late formats:         *const CellFormats
     sheet:                maybe *Sheet
+    zoom:                 f32                     = 1 // View scale: widths, heights and fonts are multiplied by it.
     rowOffsets:           Array!{f64}
     columnOffsets:        Array!{f32}
     originY:              f64
@@ -56,6 +57,7 @@ impl Grid
         {
             .scroll          = scroll
             .sheet           = sheet
+            .zoom            = sheet.chartSheet ? 1 : cast(f32, sheet.zoom) / 100
             .styles          = styles
             .formats         = formats
             .showHidden      = showHidden
@@ -81,7 +83,7 @@ impl Grid
         .columnOffsets.add(0)
         for column in sheet.columns
         {
-            .columnOffsets.add(.columnOffsets.back() + ((.showHidden or not column.hidden) ? (.showHidden and column.width == 0 ? 64 : column.width) : 0))
+            .columnOffsets.add(.columnOffsets.back() + ((.showHidden or not column.hidden) ? (.showHidden and column.width == 0 ? 64 : column.width) * .zoom : 0))
         }
 
         .rowOffsets.resize(cast(u64, sheet.rowCount) + 1)
@@ -89,13 +91,13 @@ impl Grid
         var actualRow = 0_u64
         for index in 0 until sheet.rowCount
         {
-            var height = sheet.defaultRowHeight
+            var height = sheet.defaultRowHeight * .zoom
             var hidden = false
             var row: maybe *const Row
             if actualRow < sheet.rows.count and sheet.rows[actualRow].index == index
             {
                 row       = ref sheet.rows[actualRow]
-                height    = row.height
+                height    = row.height * .zoom
                 hidden    = row.hidden
                 actualRow += 1
             }
@@ -107,7 +109,7 @@ impl Grid
 
             if .showHidden and height == 0
             {
-                height = Math.max(sheet.defaultRowHeight, 20)
+                height = Math.max(sheet.defaultRowHeight, 20) * .zoom
             }
 
             let visible = (.showHidden or not hidden) and sheet.acceptsFilteredRow(index, row)
@@ -136,7 +138,7 @@ impl Grid
                 continue
             }
 
-            var width = sheet.columns[cell.column].width
+            var width = sheet.columns[cell.column].width * .zoom
             if cell.merge != Swag.U32.Max
             {
                 let range = sheet.merges[cell.merge]
@@ -148,11 +150,11 @@ impl Grid
                 width = 0
                 for column in range.first.column until range.last.column + 1 where column < sheet.columns.count
                 {
-                    width += sheet.columns[column].width
+                    width += sheet.columns[column].width * .zoom
                 }
             }
 
-            let font       = createCellFont(look.font, .theme())
+            let font       = createCellFont(look.font, .theme(), .zoom)
             let lineHeight = Math.round(cast(f32, font.height)) + 2
             var lines      = 1.0_f32
             if look.alignment.wrap
@@ -172,6 +174,41 @@ impl Grid
         }
 
         return fit
+    }
+
+    // Rescales the sheet to `percent`, keeping the selection and the cell at the origin of the view.
+    mtd setZoom(percent: u32)
+    {
+        let sheet = .sheet
+        if not sheet or sheet.chartSheet
+        {
+            return
+        }
+
+        let bounded = Math.clamp(percent, MinSheetZoom, MaxSheetZoom)
+        if bounded == sheet.zoom
+        {
+            return
+        }
+
+        let ratio       = cast(f32, bounded) / cast(f32, sheet.zoom)
+        let selected    = .selected
+        let anchor      = .selectionAnchor
+        let range       = .selection
+        let hadSelected = .hasSelection
+        let originX     = .originX * ratio
+        let originY     = .originY * cast(f64, ratio)
+        sheet.zoom = bounded
+        .zoom      = cast(f32, bounded) / 100
+        .buildGeometry()
+        .selected        = selected
+        .selectionAnchor = anchor
+        .selection       = range
+        .hasSelection    = hadSelected
+        .originX         = originX
+        .originY         = originY
+        .syncScroll()
+        .invalidate()
     }
 
     mtd totalHeight()->f64       => .rowOffsets.isEmpty() ? 0 : Math.max(.rowOffsets.back(), cast(f64, .pictures.extent.y))
@@ -1003,12 +1040,12 @@ impl Grid
         let rotation  = look.alignment.rotation
         let box       = rotation ? rotatedCellBounds(rect, rotation) : rect
         let available = not rotation and not cell.numeric and not visual.fill and not reserved and textWidth >= 0 ? textWidth : box.width
-        let font      = createCellFont(look.font, .theme())
+        let font      = createCellFont(look.font, .theme(), .zoom)
         var indent    = 0.0_f32
         if look.alignment.indent
         {
             // Spreadsheet indentation is measured in the Normal style's spaces, not this cell's font.
-            let normalFont = createCellFont(.styles.normalFont, .theme())
+            let normalFont = createCellFont(.styles.normalFont, .theme(), .zoom)
             indent = cast(f32, look.alignment.indent) * Painter.measureStringSnapped("   ", normalFont, deviceScale: .deviceScale())
         }
 
@@ -1117,7 +1154,7 @@ impl Grid
         var format: RichStringFormat
         if rich
         {
-            format.font = cellRunFamily(ref look.font, .theme())
+            format.font = cellRunFamily(ref look.font, .theme(), .zoom)
         }
         else
         {
@@ -1699,6 +1736,12 @@ impl IWnd for Grid
             evt.accepted = false
 
         case .Wheel:
+            if Viewer.isZoomWheel(evt)
+            {
+                .setZoom(Viewer.zoomAfterWheel(evt, .sheet!.zoom))
+                return
+            }
+
             .keepSelectionVisible = false
             if evt.modifiers.has(.Shift)
             {
@@ -1726,6 +1769,12 @@ impl IWnd for Grid
 
         if evt.modifiers == .Control and evt.key == .Return and .openSelectedLink()
         {
+            return
+        }
+
+        if Viewer.isZoomKey(evt)
+        {
+            .setZoom(Viewer.zoomAfterKey(evt, .sheet!.zoom))
             return
         }
 

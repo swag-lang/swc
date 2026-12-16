@@ -211,6 +211,7 @@ struct Sheet
     simplifiedStyles:      bool
     showGridLines:         bool = true
     savedView:             SavedWorksheetView
+    zoom:                  u32  = 100 // Saved view scale in percent; the grid scales its geometry by it.
     omittedFormats:        u64
     hidden:                bool
     chartSheet:            bool

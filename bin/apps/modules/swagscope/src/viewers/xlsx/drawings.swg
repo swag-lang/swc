@@ -381,23 +381,25 @@ impl WorksheetPicture
         let lastRow    = grid.rowOffsets.count - 1
         let column     = Math.min(marker.column, lastColumn)
         let row        = Math.min(marker.row, lastRow)
-        return {grid.columnOffsets[column] + cast(f32, (marker.column - column)) * 64 + marker.offset.x,
-                cast(f32, grid.rowOffsets[row]) + cast(f32, (marker.row - row)) * sheet.defaultRowHeight + marker.offset.y}
+        let zoom = grid.zoom
+        return {grid.columnOffsets[column] + cast(f32, (marker.column - column)) * 64 * zoom + marker.offset.x * zoom,
+                cast(f32, grid.rowOffsets[row]) + cast(f32, (marker.row - row)) * sheet.defaultRowHeight * zoom + marker.offset.y * zoom}
     }
 
     // Returns the destination in logical sheet coordinates, before viewport scroll and clipping.
     mtd const bounds(grid: *Grid)->Math.Rectangle
     {
         let anchor = ref .anchor
+        let zoom = grid.zoom
         if anchor.kind == .Absolute
         {
-            return {anchor.position.x, anchor.position.y, anchor.size.x, anchor.size.y}
+            return {anchor.position.x * zoom, anchor.position.y * zoom, anchor.size.x * zoom, anchor.size.y * zoom}
         }
 
         let first = markerPoint(grid, anchor.first)
         if anchor.kind == .OneCell
         {
-            return {first.x, first.y, anchor.size.x, anchor.size.y}
+            return {first.x, first.y, anchor.size.x * zoom, anchor.size.y * zoom}
         }
 
         let last = markerPoint(grid, anchor.last)
@@ -522,7 +524,7 @@ impl WorksheetPictureLayer
                 if not picture.chart.series.isEmpty()
                 {
                     painter.pushClippingRect(pane)
-                    picture.chart.paint(painter, destination, grid.theme().createDefaultFont(11), grid.theme().createDefaultFont(22, .Bold))
+                    picture.chart.paint(painter, destination, grid.theme().createDefaultFont(cast(u32, Math.max(Math.round(11 * grid.zoom), 1))), grid.theme().createDefaultFont(cast(u32, Math.max(Math.round(22 * grid.zoom), 1)), .Bold))
                     painter.popClippingRect()
                     continue
                 }

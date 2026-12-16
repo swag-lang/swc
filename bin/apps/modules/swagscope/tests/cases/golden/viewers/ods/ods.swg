@@ -52,3 +52,15 @@ using Core, Gui, Viewers
 {
     picturedViewer(scopeTestFixturePath("ods/chart-combos.ods"), true, "viewer.ods.chartcombos.paper", 1300, 1200)
 }
+
+// A zoom of 150 percent, set by its named command, scales the budget sheet's cells and text in Encre.
+#[Swag.TestTag("golden")]
+#test
+{
+    var host: Testing.HeadlessHost
+    let window = framedViewerWindow(ref host, scopeTestFixturePath("ods/sample.ods"), false, 1040, 720)
+    window.sendCommandEvent(Xlsx.WorkbookCommands.Zoom, ["--percent=150"])
+    host.finishAnimations()
+    var image = host.renderSettled(window)
+    assertScopeImageGolden(ref image, "viewer.ods.zoomed.encre")
+}

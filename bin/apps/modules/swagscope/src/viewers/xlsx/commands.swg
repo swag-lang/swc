@@ -15,6 +15,7 @@ namespace WorkbookCommands
     const PivotValues = "scope.xlsx.choosePivotValues"
     const Filter      = "scope.xlsx.filter"
     const PivotPage   = "scope.xlsx.pivotPage"
+    const Zoom        = "scope.xlsx.setZoom"
 }
 
 private struct SheetOptions

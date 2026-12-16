@@ -44,3 +44,29 @@ using Core, Gui, Viewers
     var image = host.renderSettled(window)
     assertScopeImageGolden(ref image, "viewer.odp.text.fr.paper")
 }
+
+// Square and rectangular gradients keep their concentric steps, border and center in Encre.
+#[Swag.TestTag("golden")]
+#test
+{
+    var host: Testing.HeadlessHost
+    let window = framedViewerWindow(ref host, scopeTestFixturePath("odp/drawing-paint.odp"), false, 1100, 700)
+    let panel  = assume cast(*Pptx.Panel, window.currentView)
+    panel.showSlide(0)
+    window.applyLayout()
+    var image = host.renderSettled(window)
+    assertScopeImageGolden(ref image, "viewer.odp.gradients.stepped.encre")
+}
+
+// Hatch fills on shapes and the hatch page background draw their lines in Papier.
+#[Swag.TestTag("golden")]
+#test
+{
+    var host: Testing.HeadlessHost
+    let window = framedViewerWindow(ref host, scopeTestFixturePath("odp/drawing-paint.odp"), true, 1100, 700)
+    let panel  = assume cast(*Pptx.Panel, window.currentView)
+    panel.showSlide(1)
+    window.applyLayout()
+    var image = host.renderSettled(window)
+    assertScopeImageGolden(ref image, "viewer.odp.hatch.paper")
+}

@@ -848,6 +848,7 @@ impl SlidePage
             }
 
             result += "\">"
+            result += shape.fillLayers
             if (shape.connector or shape.lineShape) and not shape.line.isEmpty()
             {
                 let angle = Math.toDegrees(Math.atan2(shape.bounds.height, shape.bounds.width))
@@ -938,6 +939,12 @@ impl SlidePage
                 {
                     // Reserve room for the callout tail so the final line stays inside its body.
                     html.replace("font-size:2.7778vw", "font-size:2.0000vw")
+                }
+
+                if not shape.fillLayers.isEmpty()
+                {
+                    // Positioned layers paint above plain text, so the text rises above them.
+                    html = Format.toString("<div style=\"position:relative;z-index:1\">%</div>", html)
                 }
 
                 if shape.flipHorizontal != shape.flipVertical and not shape.connector and not shape.plainText.isEmpty()

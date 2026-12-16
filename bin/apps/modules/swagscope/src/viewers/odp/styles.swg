@@ -420,7 +420,7 @@ private impl Paint
                 .fillGradient = false
                 .fillHatch    = false
             }
-            else if value == "gradient" or (value == "hatch" and not drawingPage)
+            else if value == "gradient" or value == "hatch"
             {
                 .fillEnabled  = .On
                 .fillBitmap   = false
@@ -875,6 +875,28 @@ impl Styles
         if let entry = .gradients.tryFind(String.from(name))
         {
             return entry.value.css()
+        }
+
+        return {}
+    }
+
+    // The stacked polygons of a named gradient with no CSS form, drawn in a `width` by `height` box.
+    mtd const gradientLayers(name: string, width, height: f32)->String
+    {
+        if let entry = .gradients.tryFind(String.from(name))
+        {
+            return entry.value.layers(width, height)
+        }
+
+        return {}
+    }
+
+    // The stroked lines of a named hatch over `solid` (a color or empty) in a `width` by `height` box.
+    mtd const hatchLayers(name, solid: string, width, height: f32)->String
+    {
+        if let entry = .hatches.tryFind(String.from(name))
+        {
+            return entry.value.layers(solid, width, height)
         }
 
         return {}

@@ -36,7 +36,10 @@ func near(value, expected: f32, tolerance: f32 = 0.05)->bool => Math.abs(value -
     let canvas = page.canvasHtml(deck.width, deck.height)
     Swag.require(not page.simplified and page.usesFittedCanvas())
     Swag.require(page.shapes[3].fill == "2e8b57" and page.shapes[3].line == "5a1a12")
-    Swag.require(page.shapes[4].fillGradient == "repeating-linear-gradient(-45.00deg,#556677 0,#556677 0.0945vw,transparent 0.0945vw,transparent 0.7143vw) #f8f4e0")
+
+    // HtmlView has no repeating gradient, so the hatch is thin polygons over its backdrop color.
+    Swag.require(page.shapes[4].fillGradient.isEmpty() and page.shapes[4].fill == "f8f4e0")
+    Swag.require(Utf8.contains(page.shapes[4].fillLayers, "background-color:#556677;clip-path:polygon("))
     Swag.require(page.shapes[5].fillGradient == "linear-gradient(180.00deg,#1C3D6E 0%,#1C3D6E 0.00%,#5EA0D8 100%)")
     Swag.require(Utf8.contains(canvas, "background:linear-gradient(180.00deg,#1C3D6E"))
 }
@@ -71,8 +74,7 @@ func near(value, expected: f32, tolerance: f32 = 0.05)->bool => Math.abs(value -
     Swag.require(page.shapes[3].fillGradient == "linear-gradient(180.00deg,#F6E58D 0%,#F6E58D 0.00%,#C0392B 50%,#F6E58D 100.00%,#F6E58D 100%)")
     Swag.require(page.shapes[4].fillGradient == "radial-gradient(circle farthest-corner at 50.00% 50.00%,#FFFFFF 0%,#1C3D6E 100.00%,#1C3D6E 100%)")
     Swag.require(Utf8.contains(page.shapes[6].fillGradient, "ellipse farthest-corner at 30.00% 40.00%"))
-    Swag.require(Utf8.indexOf(page.shapes[7].fillGradient, "repeating-linear-gradient(0.00deg") != Swag.U64.Max)
-    Swag.require(Utf8.contains(page.shapes[7].fillGradient, "repeating-linear-gradient(-90.00deg"))
+    Swag.require(Utf8.contains(page.shapes[7].fillLayers, "background-color:#2e8b57;clip-path:polygon("))
     Swag.require(not Utf8.contains(page.shapes[7].fillGradient, ") #"))
     Swag.require(Utf8.contains(canvas, "background:radial-gradient("))
 }

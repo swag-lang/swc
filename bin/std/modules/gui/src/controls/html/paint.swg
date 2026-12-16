@@ -400,6 +400,25 @@ impl HtmlPainter
                 pen = Pen.createDash(.Dot, HtmlPainter.withAlpha(style.borderTop.color, alpha), style.borderTop.width)
             }
 
+            // A double border is two thin rings, one against each edge of the border area.
+            if style.borderTop.style == .Double and style.borderTop.width >= 3
+            {
+                let ring   = HtmlPainter.doubleStroke(style.borderTop.width)
+                let inset  = style.borderTop.width - ring
+                var inner  = rect
+                inner.x      += inset
+                inner.y      += inset
+                inner.width  -= inset * 2
+                inner.height -= inset * 2
+                var outerPen = Pen.createSolid(HtmlPainter.withAlpha(style.borderTop.color, alpha), ring)
+                outerPen.borderPos = .Inside
+                .painter.drawRoundRect(rect, tl, tr, br, bl, outerPen)
+                var innerPen = Pen.createSolid(HtmlPainter.withAlpha(style.borderTop.color, alpha), ring)
+                innerPen.borderPos = .Inside
+                .painter.drawRoundRect(inner, Math.max(tl - inset, 0), Math.max(tr - inset, 0), Math.max(br - inset, 0), Math.max(bl - inset, 0), innerPen)
+                return
+            }
+
             pen.borderPos = .Inside
             .painter.drawRoundRect(rect, tl, tr, br, bl, pen)
             return
@@ -419,11 +438,13 @@ impl HtmlPainter
         let inBottom = bottom - style.borderBottom.width
 
         // A side is a trapezoid when its neighbours differ in colour, and a rectangle otherwise.
+        // A dashed, dotted or double side repeats marks along its length, which a trapezoid cannot
+        // carry: it stays a rectangle and overlaps its neighbours at the corner.
         let mitred = .hasDistinctSides(style)
         if style.borderTop.width > 0 and style.borderTop.style != .None
         {
             let color = HtmlPainter.withAlpha(style.borderTop.color, alpha)
-            if mitred
+            if mitred and style.borderTop.style == .Solid
             {
                 .fillQuad(left, top, right, top, inRight, inTop, inLeft, inTop, color)
             }
@@ -436,7 +457,7 @@ impl HtmlPainter
         if style.borderBottom.width > 0 and style.borderBottom.style != .None
         {
             let color = HtmlPainter.withAlpha(style.borderBottom.color, alpha)
-            if mitred
+            if mitred and style.borderBottom.style == .Solid
             {
                 .fillQuad(inLeft, inBottom, inRight, inBottom, right, bottom, left, bottom, color)
             }
@@ -449,7 +470,7 @@ impl HtmlPainter
         if style.borderLeft.width > 0 and style.borderLeft.style != .None
         {
             let color = HtmlPainter.withAlpha(style.borderLeft.color, alpha)
-            if mitred
+            if mitred and style.borderLeft.style == .Solid
             {
                 .fillQuad(left, top, inLeft, inTop, inLeft, inBottom, left, bottom, color)
             }
@@ -462,7 +483,7 @@ impl HtmlPainter
         if style.borderRight.width > 0 and style.borderRight.style != .None
         {
             let color = HtmlPainter.withAlpha(style.borderRight.color, alpha)
-            if mitred
+            if mitred and style.borderRight.style == .Solid
             {
                 .fillQuad(inRight, inTop, right, top, right, bottom, inRight, inBottom, color)
             }
@@ -615,6 +636,12 @@ impl HtmlPainter
         return false
     }
 
+    // A double border is two strokes separated by a gap, each a third of the border width.
+    private func doubleStroke(width: f32)->f32
+    {
+        return Math.max(Math.round(width / 3), 1)
+    }
+
     private mtd fillSide(x, y, width, height: f32, color: Color, kind: HtmlBorderStyle = .Solid)
     {
         if not color.a
@@ -658,6 +685,36 @@ impl HtmlPainter
             }
 
             return
+        }
+
+        // A double side keeps its two outer strokes and leaves the middle open. Below three
+        // pixels there is no room for the gap, and it stays solid.
+        if kind == .Double
+        {
+            let horizontal = width >= height
+            let thick      = horizontal ? height : width
+            if thick >= 3
+            {
+                let stroke = HtmlPainter.doubleStroke(thick)
+                var near   = side
+                var far    = side
+                if horizontal
+                {
+                    near.height = stroke
+                    far.y       = y + height - stroke
+                    far.height  = stroke
+                }
+                else
+                {
+                    near.width = stroke
+                    far.x      = x + width - stroke
+                    far.width  = stroke
+                }
+
+                .painter.fillRect(Math.Rectangle.intersect(near, .band()), color)
+                .painter.fillRect(Math.Rectangle.intersect(far, .band()), color)
+                return
+            }
         }
 
         .painter.fillRect(Math.Rectangle.intersect(side, .band()), color)

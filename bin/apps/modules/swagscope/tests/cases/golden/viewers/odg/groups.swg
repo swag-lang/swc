@@ -2,7 +2,7 @@
 
 using Core, Gui, Viewers
 
-// Nested LibreOffice Draw group translations keep their cumulative placement.
+// LibreOffice Draw 24.2 ignores the translation of a nested group, so the child keeps its own page coordinates.
 #[Swag.TestTag("golden")]
 #test
 {

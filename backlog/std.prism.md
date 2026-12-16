@@ -1436,12 +1436,18 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   The device now keeps two prepared jobs on the pool and submits the next as one finishes; a
   creation that comes before its job started builds the pipeline itself. The decode then waits
   for at most the two jobs ahead of it: about 120 frames of the same test on the shared machine.
+- Evidence: on Windows Intel Arc 7D55 (101.9261), creating the two general probe trace pipelines
+  for Courtyard took 26 s and 29 s with overlap. A separate 75 s delay reproduced in the first
+  acceleration-structure build barrier with a single triangle and no application shader.
+  An interactive renderer now primes this driver on a private command buffer and can display
+  frames with software traversal while it finishes. Probe passes compile only the selected
+  traversal and can omit coverage, transmission and glossy sampling for an opaque diffuse scene.
 - Next: state the attachments of the fixed graphics passes (output, copy, background, the
   environment filters), which still specialize their variant at the first draw: 7 variant misses
   on the Sponza first frame. Material permutations that depend on the frame's state (fog,
   ambient occlusion, probes) still compile on the frame path when material pipelines are not
-  deferred. Describe shaders once in a backend-neutral form and generate GLSL, SPIR-V and DXIL
-  from it.
+  deferred. Reduce the remaining cost of trace variants for mixed materials and describe shaders
+  once in a backend-neutral form to generate GLSL, SPIR-V and DXIL.
 - Done when: opening every showcase scene compiles nothing on the frame path, and a second run
   loads every pipeline from the cache.
 - Related: std.prism.010, std.prism.011, std.prism.020, std.prism.028

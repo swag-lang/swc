@@ -520,10 +520,13 @@ impl View
     mtd cookStats()->ViewCookStats
     {
         Sync.scopedLock(ref .activity.mutex)
+        let pipelines = .activity.cooks[cast(u32, ViewCook.Pipelines)]
+        let pipelineName = String.from(.activity.activePipeline())
         return {shaders: .activity.cooks[cast(u32, ViewCook.Shaders)],
                 environment: .activity.cooks[cast(u32, ViewCook.Environment)],
                 meshes: .activity.cooks[cast(u32, ViewCook.Meshes)],
                 textures: .activity.cooks[cast(u32, ViewCook.Textures)],
+                pipelines: pipelines, pipelineName: pipelineName,
                 bc1: .activity.bc1, bc5: .activity.bc5}
     }
 
@@ -648,6 +651,7 @@ internal impl View
         renderer.retainShadowAtlas = true
         renderer.activity          = activity
         renderer.baker.activity    = activity
+        renderer.interactiveAccelerationWarmup = true
         if ScreenSpaceLighting.supports(device.features())
         {
             view.screenSpaceLightingSupported.raise()
@@ -738,6 +742,7 @@ internal impl View
 
             // Take the work out of the shared fields, then render without the lock.
             var newScene:       maybe *Scene
+            var replacingScene = false
             var newEnvironment: Pixel.Image
             var request:        FrameRequest
             var requested          = false
@@ -775,6 +780,7 @@ internal impl View
                             (view.hudSettings.visible and view.hudSettings.frameRate)
                 if newScene
                 {
+                    replacingScene     = view.sceneUploaded
                     view.uploaded      = view.settings
                     view.sceneUploaded = true
                 }
@@ -904,8 +910,11 @@ internal impl View
                 }
 
                 reportViewActivity(activity, .Upload)
-                resetViewCooks(activity)
-                output.shaderBase = shaderCompileCount(device)
+                if replacingScene
+                {
+                    resetViewCooks(activity)
+                    output.shaderBase = shaderCompileCount(device)
+                }
                 scene = #move deref newScene
                 Memory.delete(newScene)
                 work.scene    = ref scene

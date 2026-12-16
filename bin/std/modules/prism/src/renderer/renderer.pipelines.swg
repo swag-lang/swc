@@ -6,9 +6,9 @@ impl Renderer
 {
     // Starts building the pipelines of every fixed pass the device runs on its shared task pool,
     // whatever the settings of the frames select: the passes of the renderer, of its environment
-    // baker, screen-space lighting, upscaling, post-processing, probe lighting, traces and joint
-    // palettes. A frame that creates one of them then takes it built, or waits for its job, and
-    // compiles nothing. Material permutations and debug views are not fixed passes.
+    // baker, screen-space lighting, upscaling, post-processing, probe updates and joint palettes.
+    // Material permutations, the probe trace variant and scene-dependent transmission or
+    // emissive passes wait for the scene that needs them.
     internal func preparePipelines(device: *VulkanDevice)
     {
         func compute(device: *VulkanDevice, text: string)
@@ -67,14 +67,6 @@ impl Renderer
         if GlobalIllumination.supports(features)
         {
             GlobalIllumination.preparePipelines(device)
-            compute(device, cast(string, EmissiveLighting.source()))
-            if features.rayQuery
-            {
-                compute(device, cast(string, TransparentVisibilityPass.traceSource()))
-                compute(device, cast(string, TransparentVisibilityPass.filterSource()))
-            }
-
-            compute(device, cast(string, GlassRefractionPass.source()))
         }
 
         if TracedReflections.supports(features)

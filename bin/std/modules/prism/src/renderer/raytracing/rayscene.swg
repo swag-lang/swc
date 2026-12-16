@@ -497,6 +497,7 @@ struct RayScene
     uploaded:            bool     // Whether `upload` ran since the last release.
     hasBlendedMaterials: bool
     hasDiffuseSheets:    bool
+    advancedProbeSurfaces: bool     // A traced primitive needs coverage, transmission or glossy probe rays.
 }
 
 impl RayScene
@@ -611,6 +612,7 @@ impl RayScene
         .uploaded            = false
         .hasBlendedMaterials = false
         .hasDiffuseSheets    = false
+        .advancedProbeSurfaces = false
     }
 
     // Builds the primitive hierarchies and the material table of `scene`, as `renderer` uploaded
@@ -660,7 +662,7 @@ impl RayScene
                     .triangles.add(TracedTriangle{firstVertex + primitive.indices[i], firstVertex + primitive.indices[i + 1], firstVertex + primitive.indices[i + 2], t})
                 }
 
-                .primitives.add(TracedPrimitive{root, firstTriangle, material, cast(u32, triangleCount)})
+                .addTracedPrimitive({root, firstTriangle, material, cast(u32, triangleCount)})
                 let skin  = primitive.influences.isEmpty() ? 0_u8 : SkinDeformation
                 let morph = primitive.targets.isEmpty() ? 0_u8 : MorphDeformation
                 .deformation.add(skin | morph)
@@ -1009,7 +1011,7 @@ internal impl RayScene
 
         for primitive in primitiveFirst until renderer.primitives.count
         {
-            .primitives.add(TracedPrimitive{root: .emptyNode, material: renderer.primitives[primitive].material})
+            .addTracedPrimitive({root: .emptyNode, material: renderer.primitives[primitive].material})
             .deformation.add(0)
             .emission.add({})
             .errors.add(0)
@@ -1375,6 +1377,17 @@ private impl RayScene
     {
         .hasBlendedMaterials = .hasBlendedMaterials or material.alphaMode == .Blend
         .materials.add(.tracedMaterial(renderer, index, material))
+    }
+
+    // Only materials named by primitives affect the probe shader. The unused default
+    // material, for example, has nonzero metalness.
+    mtd addTracedPrimitive(primitive: TracedPrimitive)
+    {
+        let material = ref .materials[primitive.material]
+        .advancedProbeSurfaces = .advancedProbeSurfaces or
+                                 (material.flags & (RayCandidateFlags | DiffuseTransmissionFlag | SpecularTransmissionFlag)) != 0 or
+                                 material.surface.x != 0
+        .primitives.add(primitive)
     }
 
     mtd tracedMaterial(renderer: *const Renderer, index: u32, material: Material)->TracedMaterial

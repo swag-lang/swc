@@ -65,3 +65,10 @@ using Core, Gui, Pixel, Viewers
 {
     picturedViewer(scopeTestFixturePath("docx/table-style-regions.docx"), true, "viewer.docx.table-regions.paper", 960, 760)
 }
+
+// A shared cell edge shows the wider of its two borders once, over the table's inside edge, in Encre.
+#[Swag.TestTag("golden")]
+#test
+{
+    picturedViewer(scopeTestFixturePath("docx/table-shared-borders.docx"), false, "viewer.docx.table-borders.encre", 960, 760)
+}

@@ -308,3 +308,45 @@ private func requireFill(html, label, fill: string)
     Swag.require(Utf8.contains(html, "<td style=\"border-top:1.0000px solid;\">"), html)
     Swag.require(not document.stylesSimplified)
 }
+
+// A shared edge is painted once, by the cell that follows it. The wider of the two borders wins, the following
+// cell wins a tie, a cell edge that is declared absent gives way, and a table edge competes as the border of a
+// cell that declares none.
+#test
+{
+    let document = expect Docx.Document.load(scopeTestFixturePath("docx/table-shared-borders.docx"))
+    let html     = document.html.toString()
+    Swag.require(document.tables == 14)
+    Swag.require(not document.stylesSimplified, html)
+
+    // Pairs of the cell before the edge and the cell after it, and the edge that remains.
+    const Left: [10] { before, after, edge: string } = [
+        {"T1L", "T1R", "4.0000px solid #FF0000"},
+        {"T2L", "T2R", "4.0000px solid #FF0000"},
+        {"T3L", "T3R", "2.0000px solid #0000FF"},
+        {"T4L", "T4R", "2.0000px solid #FF0000"},
+        {"T5L", "T5R", "2.0000px solid #0000FF"},
+        {"T6L", "T6R", "2.0000px solid #FF0000"},
+        {"T7L", "T7R", "1.0000px solid #0000FF"},
+        {"T8L", "T8R", "2.0000px solid #0000FF"},
+        {"T9L", "T9R", "4.0000px solid #00AA00"},
+        {"T10L", "T10R", "4.0000px solid #00AA00"}]
+    for pair in Left
+    {
+        let after = cellTag(html, pair.after)
+        Swag.require(Utf8.contains(after, Format.toString("border-left:%;", pair.edge).toString()), Format.toString("% %", pair.after, after).toString())
+        Swag.require(not Utf8.contains(cellTag(html, pair.before), "border-right"), pair.before)
+    }
+
+    const Top: [4] { before, after, edge: string } = [
+        {"T11U", "T11D", "4.0000px solid #FF0000"},
+        {"T12U", "T12D", "4.0000px solid #FF0000"},
+        {"T13U", "T13D", "2.0000px solid #0000FF"},
+        {"T14U", "T14D", "4.0000px solid #00AA00"}]
+    for pair in Top
+    {
+        let after = cellTag(html, pair.after)
+        Swag.require(Utf8.contains(after, Format.toString("border-top:%;", pair.edge).toString()), Format.toString("% %", pair.after, after).toString())
+        Swag.require(not Utf8.contains(cellTag(html, pair.before), "border-bottom"), pair.before)
+    }
+}

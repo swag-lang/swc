@@ -60,6 +60,9 @@ private struct TablePaintState
     look:          TableLook
     inProperties:  bool
     ready:         bool
+    rightCarry:    TableEdgeCarry
+    aboveCarry:    [63] TableEdgeCarry
+    nextCarry:     [63] TableEdgeCarry
 }
 
 // A paragraph and its formatted runs are assembled before their HTML tags are chosen.
@@ -398,6 +401,13 @@ private impl Reader
         table.rows         += 1
         table.rowIndex     += 1
         table.rowCellIndex = 0
+        table.rightCarry   = {}
+        for column in 63
+        {
+            table.aboveCarry[column] = table.nextCarry[column]
+            table.nextCarry[column]  = {}
+        }
+
         table.rowBand      = .None
         table.rowQualified = false
         table.rowHeight    = 0
@@ -507,15 +517,23 @@ private impl Reader
         if .tableDepth and .tableDepth <= 8
         {
             let table = ref .tablePaint[.tableDepth - 1]
-            var rows  = 0_u64
-            var cells = 0_u64
+            var rows        = 0_u64
+            var cells       = 0_u64
+            var deferRight  = false
+            var deferBottom = false
             if table.ordinal < .tableShapes.count
             {
                 let shape = ref .tableShapes[table.ordinal]
-                rows = shape.rowCells.count
+                rows = shape.rows.count
                 if table.rowIndex and table.rowIndex <= rows
                 {
-                    cells = shape.rowCells[table.rowIndex - 1]
+                    let row = ref shape.rows[table.rowIndex - 1]
+                    cells = row.cells.count
+                    if .cellIndex < cells
+                    {
+                        deferRight  = row.cells[.cellIndex].deferRight
+                        deferBottom = row.cells[.cellIndex].deferBottom
+                    }
                 }
             }
 
@@ -528,11 +546,22 @@ private impl Reader
                                                        table.rowBand,
                                                        table.rowQualified)
             .cellRuns[.tableDepth - 1] = table.resolved.cellRun(position)
-            table.resolved.appendCellCss(ref .cellStyle,
-                                         ref .cellPaint.paint,
-                                         table.rows > 1,
-                                         .cellColumn > 0,
-                                         position)
+            let above = .cellColumn < 63 ? table.aboveCarry[.cellColumn] : TableEdgeCarry{}
+            let edges = table.resolved.appendCellCss(ref .cellStyle,
+                                                     ref .cellPaint.paint,
+                                                     table.rows > 1,
+                                                     .cellColumn > 0,
+                                                     position,
+                                                     table.rightCarry,
+                                                     above,
+                                                     deferRight,
+                                                     deferBottom)
+            table.rightCarry = edges.right
+            if deferBottom
+            {
+                table.nextCarry[.cellColumn] = edges.bottom
+            }
+
             if table.rowHeight
             {
                 let numbers: Globalization.NumberFormatInfo

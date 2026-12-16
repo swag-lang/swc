@@ -170,6 +170,20 @@ using Core, Core.Math
     }
 }
 
+// The same masked leaves must transmit light from the back, the side and the sky.
+#test
+{
+    for name, index in ["foliage-back.gltf", "foliage-side.gltf", "foliage-day.gltf"]
+    {
+        let scene = expect Scene.load(testFixturePath(Format.toString("rendering/%", name)))
+        requireCounts(scene, index == 2 ? 17 : 18, 7, 6, 7, 68429)
+        Swag.require(scene.lights.count == (index == 2 ? 0 : 1) and scene.cameras.count == 1)
+        let leaves = ref scene.materials[1]
+        Swag.require(leaves.doubleSided and leaves.alphaMode == .Mask)
+        Swag.require(leaves.diffuseTransmission.factor == 0.1 and leaves.texture(.DiffuseTransmissionColor).isPresent())
+    }
+}
+
 // The volume and iridescence comparison cameras travel with the meshes.
 #test
 {

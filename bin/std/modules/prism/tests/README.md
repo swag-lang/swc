@@ -106,6 +106,12 @@ under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), excluding logos
   by Chris Rydalch, André Mazzone and Thomas Anagnostou, converted by Eric Chadwick.
 - `olive-dish` adds three views to [Iridescent Dish with Olives](https://github.com/KhronosGroup/glTF-Sample-Assets/tree/main/Models/IridescentDishWithOlives),
   © 2021 Wayfair LLC. Camera zero is the original view.
+- `foliage-back`, `foliage-side` and `foliage-day` share `foliage.bin` from
+  [Diffuse Transmission Plant](https://github.com/KhronosGroup/glTF-Sample-Assets/tree/main/Models/DiffuseTransmissionPlant),
+  © 2024 Darmstadt Graphics Group GmbH, changes by Eric Chadwick under CC BY 4.0,
+  original by Rico Cilliers for Poly Haven under CC0. The static plant omits the fireflies
+  and emission. The comparison adds a slatted wall and a camera. Use the embedded point
+  light without an environment for the first two views and an HDRI for the third.
 
 ## Repository-generated fixtures
 

@@ -7,7 +7,7 @@ using Core, Gui, Viewers
 {
     let document = expect Docx.Document.load(scopeTestFixturePath("docx/table-span.docx"))
     Swag.require(document.tables == 1)
-    Swag.require(Utf8.contains(document.html, "<table><tr><td colspan=\"2\" style=\"vertical-align:middle;width:286.00px;\"><p>Spans two columns</p></td><td><p>Third column</p></td></tr>"), document.html)
+    Swag.require(Utf8.contains(document.html, "<table><tr><td colspan=\"2\" style=\"vertical-align:middle;width:273.60px;\"><p>Spans two columns</p></td><td><p>Third column</p></td></tr>"), document.html)
     Swag.require(Utf8.contains(document.html, "<tr><td><p>One</p></td><td><p>Two</p></td><td><p>Three</p></td></tr></table>"), document.html)
 }
 
@@ -81,9 +81,9 @@ using Core, Gui, Viewers
     defer discard catch File.delete(path)
     expect File.writeAllBytes(path, storedZipBytes(entries).toSlice())
     let document = expect Docx.Document.load(path)
-    let html     = document.html
+    let html     = withoutCellWidths(document.html.toString())
     Swag.require(not document.stylesSimplified and not document.tableMergesSimplified, html)
-    Swag.require(Utf8.contains(html, "<td rowspan=\"2\" colspan=\"2\" style=\"background-color:#DAE9F7;border-top:1.0000px solid;border-left:1.0000px solid #45B0E1;width:93.00px;\">"), html)
+    Swag.require(Utf8.contains(html, "<td rowspan=\"2\" colspan=\"2\" style=\"background-color:#DAE9F7;border-top:1.0000px solid;border-left:1.0000px solid #45B0E1;\">"), html)
     Swag.require(Utf8.contains(html, "<td style=\"background-color:#CAEDFB;border-top:1.0000px solid;border-left:1.0000px solid #000000;\"><p><span style=\"font-weight:normal;font-style:normal;\">Inherited cell fill"), html)
     Swag.require(Utf8.contains(html, "<td style=\"border-top:1.0000px solid #A1D8E7;border-left:1.0000px solid #000000;\"><p><span style=\"font-weight:normal;font-style:normal;\">Explicit edge suppression"), html)
     Swag.require(Utf8.contains(html, "<table><tr><td><p><span style=\"font-weight:normal;font-style:normal;\">Separate plain table"), html)
@@ -125,7 +125,7 @@ using Core, Gui, Viewers
     defer discard catch File.delete(path)
     expect File.writeAllBytes(path, storedZipBytes(entries).toSlice())
     let document = expect Docx.Document.load(path)
-    let html     = document.html
+    let html     = withoutCellWidths(document.html.toString())
     Swag.require(Utf8.contains(html, "<td style=\"background-color:#C1E4F5;\"><p><span style=\"font-weight:normal;font-style:normal;\">Odd"), html)
     Swag.require(Utf8.contains(html, "<td style=\"background-color:#F8ECC9;\"><p><span style=\"font-weight:normal;font-style:normal;\">Even"), html)
     for label in ["Header", "Direct no fill", "Plain", "Disabled"]
@@ -140,7 +140,7 @@ using Core, Gui, Viewers
 #test
 {
     let document = expect Docx.Document.load(scopeTestFixturePath("docx/table-style-banding.docx"))
-    let html     = document.html
+    let html     = withoutCellWidths(document.html.toString())
     let run      = "<p style=\"margin-bottom:0.00pt;\"><span style=\"font-size:11.0pt;font-family:'Liberation Sans';font-weight:normal;font-style:normal;\">"
     Swag.require(document.tables == 2)
     Swag.require(Utf8.contains(html, "<td style=\"background-color:#1F3864;color:#FFFFFF;\">"), html)
@@ -158,6 +158,24 @@ using Core, Gui, Viewers
     Swag.require(Utf8.contains(html, "<td style=\"background-color:#FFE699;border-top:1.0000px solid #808080;\">"), html)
     Swag.require(Utf8.contains(html, "<b>R5C2</b>"), html)
     Swag.require(not document.stylesSimplified)
+}
+
+// The markup without the widths that the saved grid gives to cells, for the checks of their paint and heights.
+private func withoutCellWidths(html: string)->String
+{
+    var result: String
+    var at    = 0_u64
+    var found = Utf8.indexOf(html, ";width:")
+    while found < html.count
+    {
+        // The semicolon stays, and the declaration after it goes.
+        result += html[at until found + 1]
+        at     =  Utf8.indexOf(html, ';'_rune, found + 1) + 1
+        found  =  Utf8.indexOf(html, ";width:", at)
+    }
+
+    result += html[at until html.count]
+    return result
 }
 
 // The opening tag of the table cell that holds a label.
@@ -300,10 +318,10 @@ private func requireFill(html, label, fill: string)
 #test
 {
     let document = expect Docx.Document.load(scopeTestFixturePath("docx/table-row-heights.docx"))
-    let html     = document.html
-    Swag.require(Utf8.contains(html, "<td style=\"border-top:1.0000px solid;border-left:1.0000px solid;border-right:1.0000px solid;min-height:53.53px;\">"), html)
-    Swag.require(Utf8.contains(html, "<td style=\"border-top:1.0000px solid;border-left:1.0000px solid;border-right:1.0000px solid;min-height:38.00px;\">"), html)
-    Swag.require(Utf8.contains(html, "<td style=\"border-top:1.0000px solid;border-left:1.0000px solid;border-bottom:1.0000px solid;border-right:1.0000px solid;min-height:18.00px;\">"), html)
+    let html     = withoutCellWidths(document.html.toString())
+    Swag.require(Utf8.contains(html, "<td style=\"border-top:1.0000px solid;border-left:1.0000px solid;border-right:1.0000px solid;min-height:55.53px;\">"), html)
+    Swag.require(Utf8.contains(html, "<td style=\"border-top:1.0000px solid;border-left:1.0000px solid;border-right:1.0000px solid;min-height:40.00px;\">"), html)
+    Swag.require(Utf8.contains(html, "<td style=\"border-top:1.0000px solid;border-left:1.0000px solid;border-bottom:1.0000px solid;border-right:1.0000px solid;min-height:20.00px;\">"), html)
     Swag.require(Utf8.contains(html, "<td style=\"border-top:1.0000px solid;border-left:1.0000px solid;border-right:1.0000px solid;\">"), html)
     Swag.require(not document.stylesSimplified)
 }
@@ -352,7 +370,7 @@ private func requireFill(html, label, fill: string)
 
 // A table is as wide as it says: its own width, else the columns Word saved for it. A cell's width is the
 // width of its column, so the painted borders and the cell padding come out of its content, and the last
-// column ends on the table's right edge. Percentage cells need a table with a width in pixels.
+// column ends on the table's right edge. Writer's 108-twip padding is the default.
 #test
 {
     let document = expect Docx.Document.load(scopeTestFixturePath("docx/table-widths.docx"))
@@ -366,16 +384,17 @@ private func requireFill(html, label, fill: string)
     Swag.require(Utf8.contains(html, "<table style=\"width:100.00%;\">"), html)
     Swag.require(Utf8.contains(html, "<table style=\"width:266.67px;\">"), html)
 
-    // Each 3120-twip column is 208 pixels: padding of two and the borders leave the content.
-    Swag.require(Utf8.contains(cellTag(html, "W1A"), "width:204.67px;"), cellTag(html, "W1A"))
-    Swag.require(Utf8.contains(cellTag(html, "W1B"), "width:204.67px;"), cellTag(html, "W1B"))
-    Swag.require(Utf8.contains(cellTag(html, "W1C"), "width:203.33px;"), cellTag(html, "W1C"))
-    Swag.require(Utf8.contains(cellTag(html, "W2C"), "width:262.00px;"), cellTag(html, "W2C"))
-    Swag.require(Utf8.contains(cellTag(html, "W8A"), "width:196.67px;"), cellTag(html, "W8A"))
+    // Each 3120-twip column is 208 pixels: the padding of 14.4 and the borders leave the content.
+    Swag.require(Utf8.contains(cellTag(html, "W1A"), "width:192.27px;"), cellTag(html, "W1A"))
+    Swag.require(Utf8.contains(cellTag(html, "W1B"), "width:192.27px;"), cellTag(html, "W1B"))
+    Swag.require(Utf8.contains(cellTag(html, "W1C"), "width:190.93px;"), cellTag(html, "W1C"))
+    Swag.require(Utf8.contains(cellTag(html, "W2C"), "width:249.60px;"), cellTag(html, "W2C"))
+    Swag.require(Utf8.contains(cellTag(html, "W8A"), "width:117.60px;"), cellTag(html, "W8A"))
 
-    // The percentage cells of the 50 and 100 percent tables are not measured.
-    Swag.require(not Utf8.contains(cellTag(html, "W4A"), "width"), cellTag(html, "W4A"))
-    Swag.require(document.stylesSimplified)
+    // The columns of the 50 and 100 percent tables come from their saved grids, not from their percentage cells.
+    Swag.require(Utf8.contains(cellTag(html, "W4A"), "width:140.27px;"), cellTag(html, "W4A"))
+    Swag.require(Utf8.contains(cellTag(html, "W7A"), "width:296.27px;"), cellTag(html, "W7A"))
+    Swag.require(not document.stylesSimplified)
 }
 
 // The outer edge of a table shows the border of the cell that touches it, else the table's; a double border beats
@@ -443,5 +462,71 @@ private func requireFill(html, label, fill: string)
     defer discard catch File.delete(path)
     expect File.writeAllBytes(path, storedZipBytes(entries).toSlice())
     let document = expect Docx.Document.load(path)
-    Swag.require(Utf8.contains(document.html, "min-height:53.47px;"), document.html)
+    Swag.require(Utf8.contains(document.html, "min-height:55.47px;"), document.html)
+}
+
+// A cell is padded by the margin it declares, else its table's or its table style's, else Writer's 108 twips left and
+// right and nothing above and below; the document stylesheet carries that default and a cell writes any other padding.
+#test
+{
+    let document = expect Docx.Document.load(scopeTestFixturePath("docx/table-padding.docx"))
+    let html     = document.html.toString()
+    Swag.require(document.tables == 6)
+    Swag.require(Utf8.contains(html, "td{padding:0 7.2px}"), html)
+    Swag.require(not Utf8.contains(cellTag(html, "P1A"), "padding"), cellTag(html, "P1A"))
+    Swag.require(Utf8.contains(cellTag(html, "P1A"), "width:296.27px;"), cellTag(html, "P1A"))
+    Swag.require(Utf8.contains(cellTag(html, "P2A"), "padding:8.00px 24.00px 8.00px 24.00px;width:262.67px;"), cellTag(html, "P2A"))
+
+    // A cell margin replaces the table's side by side; a side it leaves out keeps the table's.
+    Swag.require(Utf8.contains(cellTag(html, "P3A"), "padding:0.00px 24.00px 0.00px 24.00px;"), cellTag(html, "P3A"))
+    Swag.require(Utf8.contains(cellTag(html, "P3B"), "padding:13.33px 48.00px 0.00px 0.00px;"), cellTag(html, "P3B"))
+
+    // A table style supplies the margins of the tables that use it.
+    Swag.require(Utf8.contains(cellTag(html, "P4A"), "padding:4.00px 16.00px 4.00px 16.00px;"), cellTag(html, "P4A"))
+    Swag.require(Utf8.contains(cellTag(html, "P4B"), "padding:4.00px 16.00px 13.33px 16.00px;"), cellTag(html, "P4B"))
+    Swag.require(Utf8.contains(cellTag(html, "P5A"), "padding:0.00px 0.00px 0.00px 0.00px;width:310.67px;"), cellTag(html, "P5A"))
+    Swag.require(Utf8.contains(cellTag(html, "P6B"), "padding:0.00px 24.00px 0.00px 24.00px;"), cellTag(html, "P6B"))
+    Swag.require(not document.stylesSimplified, html)
+}
+
+// Writer lays a table out on its saved grid, whatever the cells prefer: a percentage or a dxa `w:tcW` that disagrees
+// with the grid, a fixed or an autofit layout, and a grid that differs from the table width, which scales it. Cells
+// that the grid does not cover keep their own widths, and a percentage needs a table with a width in pixels.
+#test
+{
+    let document = expect Docx.Document.load(scopeTestFixturePath("docx/table-width-gaps.docx"))
+    let html     = document.html.toString()
+    Swag.require(document.tables == 13)
+
+    // G1 and G2: percentage cells give way to the equal grid columns of 208 and 312 pixels.
+    Swag.require(Utf8.contains(cellTag(html, "G1A"), "width:192.27px;"), cellTag(html, "G1A"))
+    Swag.require(Utf8.contains(cellTag(html, "G1C"), "width:190.93px;"), cellTag(html, "G1C"))
+    Swag.require(Utf8.contains(cellTag(html, "G2A"), "width:296.27px;"), cellTag(html, "G2A"))
+
+    // G3 and G4: a fixed layout takes the grid, not the cells.
+    Swag.require(Utf8.contains(cellTag(html, "G3A"), "width:296.27px;"), cellTag(html, "G3A"))
+    Swag.require(Utf8.contains(cellTag(html, "G4A"), "width:184.27px;"), cellTag(html, "G4A"))
+
+    // G5 and G6: auto cells take their grid columns, not their content.
+    Swag.require(Utf8.contains(cellTag(html, "G5A"), "width:296.27px;"), cellTag(html, "G5A"))
+    Swag.require(Utf8.contains(cellTag(html, "G6A"), "width:184.27px;"), cellTag(html, "G6A"))
+
+    // G7: a 6000-twip grid fits the 9360-twip table.
+    Swag.require(Utf8.contains(cellTag(html, "G7A"), "width:296.27px;"), cellTag(html, "G7A"))
+
+    // G8: a grid of 2000 and 7360 twips keeps its proportions, which auto cells do not state.
+    Swag.require(Utf8.contains(cellTag(html, "G8A"), "width:117.60px;"), cellTag(html, "G8A"))
+
+    // G11: without a grid the cells state the widths.
+    Swag.require(Utf8.contains(cellTag(html, "G11A"), "width:50.93px;"), cellTag(html, "G11A"))
+    Swag.require(Utf8.contains(cellTag(html, "G11B"), "width:316.27px;"), cellTag(html, "G11B"))
+
+    // G12 and G13: dxa cells that disagree with the grid give way to it.
+    Swag.require(Utf8.contains(cellTag(html, "G12A"), "width:296.27px;"), cellTag(html, "G12A"))
+    Swag.require(Utf8.contains(cellTag(html, "G13A"), "width:296.27px;"), cellTag(html, "G13A"))
+
+    // G9 and G10: without a grid, a percentage has no table width in pixels to resolve against.
+    Swag.require(not Utf8.contains(cellTag(html, "G9A"), "width"), cellTag(html, "G9A"))
+    Swag.require(not Utf8.contains(cellTag(html, "G10A"), "width"), cellTag(html, "G10A"))
+    Swag.require(document.stylesSimplified)
 }

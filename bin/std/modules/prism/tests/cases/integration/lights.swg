@@ -935,6 +935,14 @@ func penumbraWidth(image: Pixel.Image, viewProjection: Matrix4x4, inside, outsid
     Swag.require(Math.abs(linearRed(filtered, x, y) - linearRed(open, x, y)) < 0.01,
                  "the pane should leave the direct light outside its shadow unchanged")
 
+    scene.materials[1].volume.thickness = 0.04
+    let shell = expect renderLinear(gpu, ref scene, camera, size: Size)
+    let through = shell.pixelColor(Size / 2, Size / 2).toLinear()
+    Swag.require(through.x < 0.2 * linear.x and through.y > 0.7 * linear.y and through.y < tinted.y,
+                 "a clear shell should filter both interfaces in the direct shadow")
+    Swag.require(Math.abs(linearRed(shell, x, y) - linearRed(open, x, y)) < 0.01)
+
+    scene.materials[1].volume.thickness = 0
     scene.materials[1].ior = 0
     let reflective = expect renderLinear(gpu, ref scene, camera, size: Size)
     Swag.require(reflective.pixelColor(Size / 2, Size / 2).toLinear().y < 0.01 * linear.y,

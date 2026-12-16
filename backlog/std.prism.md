@@ -5044,8 +5044,8 @@ Entries after std.prism.008 describe the modern engine that the first slice must
 
 ### std.prism.078 — Check the brightness of light transmitted through tinted glazing
 
-- Next: compare the linear transmittance of an isolated sheet with its glTF base
-  color before tone mapping. Check the Cycles material conversion independently.
+- Next: check the corners of the filter shadow under the pendant, where direct
+  and indirect light meet. Test multiple raster casters at distinct depths.
 - Evidence: `render-benchmark/reports/canopy/report.html` compares the same sky through
   two sheets with unit IOR. Probe rays previously applied only the nearest tint. Keeping
   two layers reduced RGB mean absolute error from 29.11 to 15.44 with amber first and
@@ -5054,5 +5054,17 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   under amber alone. The room remains darker and more saturated than Cycles. The Lumen
   import shows no tint on the floor. Probe rays still ignore layers beyond the second
   and treat one clear volume instance as one layer, including its exit.
-- Done when: explain the linear color difference and preserve the order-independent
-  floor tint without brightening surfaces behind opaque walls.
+- Calibration: in Blender 5.3.1 an isolated Principled interface with unit IOR and
+  a white world returned 0.291548 in linear blue for a glTF input of 0.085. It takes
+  the square root of the tint. Squaring the input for single sheets restored 0.085
+  and the two-pane product (0.06, 0.6003, 0.0816) in both orders. The calibrated
+  Cycles board in `render-benchmark/reports/canopy-linear/report.html` retains the
+  same Prism captures. Their errors are 4.86 and 4.71. The original board is intact.
+- Direct light: `render-benchmark/reports/pendant/report.html` compares a 26 cd bulb
+  behind a clear volume. Using both interface losses in the raster shadow filter
+  lowered the ruby error from 16.54 to 7.40 and blue from 14.21 to 7.59. The white
+  control was byte-identical. For this closed, unit-IOR filter Cycles uses a straight
+  transparent shader with a square root per face. The raster map still retains only
+  the nearest filtering surface and approximates the angle at the exit by the entry.
+- Done when: preserve the order-independent floor tint for two raster filters
+  without brightening surfaces behind opaque walls or tinting receivers in front.

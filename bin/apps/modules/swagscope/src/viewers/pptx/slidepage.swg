@@ -438,6 +438,7 @@ impl SlidePage
                 shape.fontSize = shape.isTitle() ? theme.titleSize : theme.bodySize
             }
 
+            shape.applyMasterTextStyle(ref theme)
             if shape.textColor.isEmpty()
             {
                 shape.textColor = theme.color("tx1")
@@ -624,6 +625,11 @@ impl SlidePage
                                       bounds.height / height * 100)
             let fontPixels = cast(f32, Math.clamp(shape.fontSize, 100_u32, 40000)) * cast(f32, shape.fontScale) / 100_000 / 100 * 96 / 72
             result += Format.toString("font-size:%{f4}vw;color:#%;", fontPixels / width * 100, shape.textColor)
+            if shape.textBold
+            {
+                result += "font-weight:700;"
+            }
+
             if shape.lineSpacingReductionSet and shape.lineSpacingReduction
             {
                 let lineHeight = 1.15 * (1.0_f32 - cast(f32, shape.lineSpacingReduction) / 100_000)
@@ -652,6 +658,10 @@ impl SlidePage
             if not shape.fill.isEmpty() and not shape.wedgeRectCallout
             {
                 result += Format.toString("background-color:#%;", shape.fill)
+            }
+            if not shape.fillGradient.isEmpty() and not shape.wedgeRectCallout
+            {
+                result += Format.toString("background:%;", shape.fillGradient)
             }
 
             if shape.connector or shape.lineShape
@@ -693,17 +703,17 @@ impl SlidePage
                     }
                     else if shape.bounds.height == 0
                     {
-                        result += Format.toString("border-top:%{f4}vw solid #%;", shape.lineWidth / width * 100, shape.line)
+                        result += Format.toString("border-top:%{f4}vw % #%;", shape.lineWidth / width * 100, shape.lineStyle, shape.line)
                     }
                     else
                     {
-                        result += Format.toString("border-left:%{f4}vw solid #%;", shape.lineWidth / width * 100, shape.line)
+                        result += Format.toString("border-left:%{f4}vw % #%;", shape.lineWidth / width * 100, shape.lineStyle, shape.line)
                     }
                 }
             }
             else if not shape.line.isEmpty() and not shape.wedgeRectCallout and not shape.rightBrace
             {
-                result += Format.toString("border:%{f4}vw solid #%;", shape.lineWidth / width * 100, shape.line)
+                result += Format.toString("border:%{f4}vw % #%;", shape.lineWidth / width * 100, shape.lineStyle, shape.line)
             }
 
             if shape.ellipse
@@ -919,7 +929,15 @@ impl SlidePage
                     html.replace("font-size:2.7778vw", "font-size:2.0000vw")
                 }
 
-                result += html
+                if shape.flipHorizontal and not shape.connector and not shape.plainText.isEmpty()
+                {
+                    // A horizontal flip mirrors the outline only; the text keeps its reading direction.
+                    result += Format.toString("<div style=\"transform:scaleX(-1)\">%</div>", html)
+                }
+                else
+                {
+                    result += html
+                }
             }
 
             if shape.wedgeRectCallout

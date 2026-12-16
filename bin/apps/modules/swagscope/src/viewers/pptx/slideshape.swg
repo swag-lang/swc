@@ -52,7 +52,7 @@ func drawingParagraphAlignment(value: string)->string
     }
 }
 
-private func drawingParagraphLevel(token: *const Package.Token)->u32
+func drawingParagraphLevel(token: *const Package.Token)->u32
 {
     for levelName, level in ["lvl1pPr", "lvl2pPr", "lvl3pPr", "lvl4pPr", "lvl5pPr", "lvl6pPr", "lvl7pPr", "lvl8pPr", "lvl9pPr"]
         where token.isElement(levelName)
@@ -151,10 +151,14 @@ struct SlideShape
     listTextStyles:          Array!{SlideParagraphTextStyle}
     fontSize:                u32
     textColor:               String
+    textBold:                bool
+    textBoldSet:             bool
     fill:                    String
+    fillGradient:            String // A CSS background gradient that replaces the solid `fill`.
     hasFill:                 bool
     line:                    String
     lineWidth:               f32
+    lineStyle:               string = "solid" // A CSS border style; dashes and dots need a rectangular box or straight stroke.
     round:                   bool
     roundFull:               bool
     ellipse:                 bool
@@ -232,6 +236,7 @@ impl SlideShape
         var inBulletColor         = false
         var paragraphStyleLevel   = Swag.U32.Max
         var customGeometry        = false
+        var gradientStart         = Swag.U64.Max
         while scan.next(ref token)
         {
             if token.kind == .Start and token.isElement("extLst")
@@ -485,6 +490,13 @@ impl SlideShape
                         result.fontSize = size
                     }
 
+                    if inListStyle and paragraphStyleLevel == 0 and token.attribute("b") != null
+                    {
+                        let bold = token.attribute("b") orelse ""
+                        result.textBold    = bold == "1" or bold == "true" or bold == "on"
+                        result.textBoldSet = true
+                    }
+
                     inTextDefaults = not token.empty
                 }
                 else if inTextDefaults and token.isElement("solidFill")
@@ -506,12 +518,13 @@ impl SlideShape
                 }
                 else if inTextDefaultColor and (token.isElement("tint") or token.isElement("shade") or token.isElement("alpha"))
                 {
-                    let amount = catch StrConv.toU32(token.attribute("val") orelse "") orelse Swag.U32.Max
-                    if amount <= 100_000
-                    {
-                        let color = result.textColorSlot(paragraphStyleLevel, inParagraph)
-                        deref color = theme.transformColor(deref color, amount, token.isElement("tint") or token.isElement("alpha"))
-                    }
+                    let color = result.textColorSlot(paragraphStyleLevel, inParagraph)
+                    deref color = theme.transformColorElement(deref color, ref token)
+                }
+                else if inTextDefaultColor and (token.isElement("lumMod") or token.isElement("lumOff"))
+                {
+                    let color = result.textColorSlot(paragraphStyleLevel, inParagraph)
+                    deref color = theme.transformLuminance(deref color, ref token)
                 }
                 else if inProperties and token.isElement("prstGeom")
                 {
@@ -528,7 +541,7 @@ impl SlideShape
                     result.star5            = kind == "star5"
                     result.star4            = kind == "star4"
                     result.flowChartExtract = kind == "flowChartExtract"
-                    result.connectorLine    = result.connector and kind == "line"
+                    result.connectorLine    = result.connector and (kind == "line" or kind == "straightConnector1")
                     if result.wedgeRectCallout
                     {
                         // The negative horizontal adjustment places this deck's second pointer to the left.
@@ -593,11 +606,7 @@ impl SlideShape
                 }
                 else if inStyleLine and (token.isElement("tint") or token.isElement("shade"))
                 {
-                    let amount = catch StrConv.toU32(token.attribute("val") orelse "") orelse Swag.U32.Max
-                    if amount <= 100_000
-                    {
-                        result.line = theme.transformColor(result.line, amount, token.isElement("tint"))
-                    }
+                    result.line = theme.transformColorElement(result.line, ref token)
                 }
                 else if inStyleFill and (token.isElement("schemeClr") or token.isElement("srgbClr"))
                 {
@@ -628,7 +637,8 @@ impl SlideShape
                 }
                 else if inLine and token.isElement("prstDash") and token.attribute("val") != "solid"
                 {
-                    result.unsupported = true
+                    let dash = token.attribute("val") orelse ""
+                    result.lineStyle = dash == "dot" or dash == "sysDot" ? "dotted" : "dashed"
                 }
                 else if inProperties and token.isElement("noFill")
                 {
@@ -640,6 +650,18 @@ impl SlideShape
                     {
                         result.fill.clear()
                         result.hasFill = true
+                    }
+                }
+                else if inProperties and not inLine and token.isElement("gradFill")
+                {
+                    result.hasFill = true
+                    if token.empty
+                    {
+                        result.unsupported = true
+                    }
+                    else
+                    {
+                        gradientStart = scan.offset
                     }
                 }
                 else if inProperties and token.isElement("solidFill")
@@ -670,25 +692,19 @@ impl SlideShape
                 }
                 else if inFillColor and (token.isElement("tint") or token.isElement("shade") or token.isElement("alpha"))
                 {
-                    let amount = catch StrConv.toU32(token.attribute("val") orelse "") orelse Swag.U32.Max
-                    if amount <= 100_000 and inLine
+                    if inLine
                     {
-                        result.line = theme.transformColor(result.line, amount, token.isElement("tint") or token.isElement("alpha"))
+                        result.line = theme.transformColorElement(result.line, ref token)
                     }
-                    else if amount <= 100_000
+                    else
                     {
-                        result.fill = theme.transformColor(result.fill, amount, token.isElement("tint") or token.isElement("alpha"))
+                        result.fill = theme.transformColorElement(result.fill, ref token)
                     }
                 }
                 else if inFillColor and (token.isElement("lumMod") or token.isElement("lumOff"))
                 {
-                    let additive = token.isElement("lumOff")
-                    let amount   = catch StrConv.toS32(token.attribute("val") orelse "") orelse Swag.S32.Max
-                    if amount >= (additive ? -100_000 : 0) and amount <= (additive ? 100_000 : 1_000_000)
-                    {
-                        let color = inLine ? ref result.line : ref result.fill
-                        deref color = theme.transformLightness(deref color, cast(f32, amount) / 100_000, additive)
-                    }
+                    let color = inLine ? ref result.line : ref result.fill
+                    deref color = theme.transformLuminance(deref color, ref token)
                 }
             }
             else if token.kind == .End
@@ -712,6 +728,12 @@ impl SlideShape
                 else if token.isElement("defRPr")
                 {
                     inTextDefaults = false
+                }
+                else if token.isElement("gradFill") and gradientStart != Swag.U64.Max
+                {
+                    result.fillGradient = drawingGradientCss(source[gradientStart until scan.offset], theme)
+                    result.unsupported  = result.unsupported or result.fillGradient.isEmpty()
+                    gradientStart       = Swag.U64.Max
                 }
                 else if token.isElement("solidFill")
                 {
@@ -782,6 +804,22 @@ impl SlideShape
             fail Errors.InvalidFormatError{texts().err_Invalid}
         }
 
+        if result.lineStyle != "solid" and
+           not result.connectorLine and
+           (result.diamond or
+            result.triangle or
+            result.rightArrow or
+            result.octagon or
+            result.rightBrace or
+            result.wedgeRectCallout or
+            result.lineShape or
+            result.star5 or
+            result.star4 or
+            result.flowChartExtract)
+        {
+            result.unsupported = true
+        }
+
         if result.connector
         {
             let horizontal      = result.bounds.width > 0 and result.bounds.height == 0
@@ -794,6 +832,11 @@ impl SlideShape
                                       not result.connectorLine or
                                       not result.positioned or
                                       result.line.isEmpty()
+            if diagonal and result.lineStyle != "solid"
+            {
+                // The diagonal stroke is a clipped polygon, which cannot carry a dash pattern.
+                result.unsupported = true
+            }
         }
         else
         {
@@ -912,6 +955,12 @@ impl SlideShape
             .textColor = parent.textColor
         }
 
+        if not .textBoldSet and parent.textBoldSet
+        {
+            .textBold    = parent.textBold
+            .textBoldSet = true
+        }
+
         .listTextStyles.growResize(parent.listTextStyles.count)
         for ref style, level in parent.listTextStyles
         {
@@ -929,8 +978,9 @@ impl SlideShape
 
         if not .hasFill
         {
-            .fill    = parent.fill
-            .hasFill = parent.hasFill
+            .fill         = parent.fill
+            .fillGradient = parent.fillGradient
+            .hasFill      = parent.hasFill
         }
     }
 
@@ -1058,6 +1108,52 @@ impl SlideShape
 
         html  += source[at to]
         .html = html
+    }
+
+    // Supplies the text defaults a placeholder takes from the master's text styles when neither its own
+    // list style nor its layout and master placeholders set them.
+    mtd applyMasterTextStyle(theme: *const SlideTheme)
+    {
+        if not .placeholder
+        {
+            return
+        }
+
+        let style = theme.placeholderStyle(.placeholderKind.toString())
+        for level in 9 where not style.colors[level].isEmpty()
+        {
+            let color = theme.styleColor(style, cast(u32, level))
+            if color.isEmpty()
+            {
+                continue
+            }
+
+            .listTextStyles.growResize(cast(u64, level) + 1)
+            if .listTextStyles[level].color.isEmpty()
+            {
+                .listTextStyles[level].color = color
+            }
+        }
+
+        // Left is the default direction of a paragraph, so only other alignments need stating.
+        if style.align.count and style.align != "left"
+        {
+            .listTextStyles.growResize(1)
+            if not .listTextStyles[0].alignment.count
+            {
+                .listTextStyles[0].alignment = style.align
+            }
+        }
+
+        if not .textBoldSet and style.bold
+        {
+            .textBold = true
+        }
+
+        if .textColor.isEmpty() and not .listTextStyles.isEmpty()
+        {
+            .textColor = .listTextStyles[0].color
+        }
     }
 
     mtd const isTitle()->bool => .placeholderKind == "title" or .placeholderKind == "ctrTitle"

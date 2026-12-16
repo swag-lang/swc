@@ -4,31 +4,42 @@ Reading and inspecting static PowerPoint presentations. This viewer target is ba
 
 ### app.scope.pptx.002 — Complete PPTX group transforms and remaining slide geometry
 
-- Evidence: nested unrotated groups work with uniform scaling. Filled, unstroked custom polygons
-  with one closed numeric contour use their authored path and group bounds. Rotated or non-uniform
-  groups, curves, named guides, stroked and multiple contours, unsupported graphic frames and
-  SmartArt remain simplified. On slide 8 of Revature's Java course, filtering empty paragraphs
-  from inherited artwork brings “Default Constructor” and its code to the top of simplified
-  reading. Impress places the two code panels, translucent highlights and grouped arrow callouts
-  on the slide.
+- Evidence: groups apply translation, independent axis scales and rotation about the group
+  centre; unflipped nested groups compose, and a non-uniform scale is refused only when it would
+  skew a rotated child. Straight connectors (`line`, `straightConnector1`, flips and arrowheads)
+  draw. Filled, unstroked custom polygons with one closed numeric contour use their authored path.
+  Flipped groups, elbow and curved connectors (`bentConnector*`), curves, named guides, stroked and
+  multiple contours, unsupported graphic frames and SmartArt remain simplified. LibreOffice 24.2
+  keeps text at its authored point size inside a scaled group, while Scope still multiplies font
+  size and stroke width by the group scale between 0.01 and 100; no real deck has settled which is
+  right, and the generated `master-inheritance.pptx` group slide shows both. On slide 8 of
+  Revature's Java course, filtering empty paragraphs from inherited artwork brings “Default
+  Constructor” and its code to the top of simplified reading. Impress places the two code panels,
+  translucent highlights and grouped arrow callouts on the slide.
   [Published Java course](https://github.com/briandiazrevature/Rev-ppt/blob/6d122e009672da210f144d5826049c156a173620/Day_5.pptx).
-- Next: isolate `straightConnector1` and the remaining slide-level simplification on Revature
-  slide 8, then cover rotated groups and remaining presets. Preserve authored bounds and readable
-  fallback for unsupported shapes.
+- Next: draw elbow connectors from their adjustment values, isolate the remaining slide-level
+  simplification on Revature slide 8, decide the group font-scaling rule against that deck, then
+  cover flipped groups and remaining presets. Preserve authored bounds and readable fallback for
+  unsupported shapes.
 - Done when: common grouped drawings and connectors preserve authored placement and appearance,
   and unsupported geometry stays readable and is identified.
 - Related: app.scope.pptx.008
 
 ### app.scope.pptx.004 — Finish inherited PPTX typography and text effects
 
-- Evidence: the Apache POI subtitle renders `#BFBFBF` in Scope and `#8B8B8B` in Impress.
-  The lecture title and subtitle take their alignment and ink from the correct slide layout
-  level. On slide 1, the right edge of `CS217` matches Impress within one pixel at a 1194 px
-  canvas width, but Scope places that line 109 px higher. Arbitrary theme-font faces and
-  text direction also remain incomplete.
+- Evidence: master text styles now supply title and body color, weight, first-level alignment and
+  per-level color, and DrawingML tint and shade interpolate in linear RGB. The Apache POI subtitle
+  is `#898989` in Scope against `#8B8B8B` in Impress, which applies a plain 2.2 power curve rather
+  than the sRGB one. The generated `master-inheritance.pptx` matches Impress 24.2 within three
+  channel levels for title, subtitle, bullet and theme fills. The layout's italic subtitle
+  (`i="1"` in a list style), text direction and arbitrary theme-font faces remain incomplete; a
+  horizontally flipped shape keeps its text unmirrored but a vertically flipped one still
+  mirrors it. The lecture title and subtitle take their alignment and ink from the correct slide
+  layout level. On slide 1, the right edge of `CS217` matches Impress within one pixel at a
+  1194 px canvas width, but Scope places that line 109 px higher.
   [Published lecture](https://github.com/IbrarBabar/Object-Oriented-Programming/blob/79c0155a49921fc8281863dec1315f091440f4a4/Lecture%2001.pptx).
-- Next: isolate DrawingML tint semantics and the inherited vertical anchor and metrics.
-  Then test additional numbering, text direction and gradient or pattern text fills.
+- Next: isolate the inherited vertical anchor and metrics on the lecture. Then test additional
+  numbering, text direction, italic and underline defaults, and gradient or pattern text fills.
   Keep the existing autofit case as a control.
 - Done when: inherited text hierarchy, fonts and supported numbering/effects appear correctly
   in slide and reading views and unsupported effects are named.
@@ -66,7 +77,9 @@ Reading and inspecting static PowerPoint presentations. This viewer target is ba
   solid whole-table, first-row, first-column and alternating horizontal fills. Slide 2 of
   the published object-oriented programming lecture shows both tinted blue bands in
   Scope and Impress, starting on the first body row. Vertical bands, last-row and
-  last-column roles, and authored borders remain open.
+  last-column roles, and authored borders remain open. A table that names a built-in style GUID
+  without defining it in `tableStyles.xml`, as python-pptx writes for the default Medium Style 2
+  Accent 1, draws a plain grid in Scope where Impress 24.2 fills the header and bands.
   [Published lecture](https://github.com/IbrarBabar/Object-Oriented-Programming/blob/79c0155a49921fc8281863dec1315f091440f4a4/Lecture%2001.pptx).
 - Next: add a fixture that distinguishes `hMerge` from covered span forms. Recover valid legacy
   merges and compare additional authored table-style families with Impress.

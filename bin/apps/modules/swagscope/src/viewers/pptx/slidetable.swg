@@ -378,11 +378,7 @@ impl SlideTable
                     }
                     else if inColor and (cellToken.isElement("tint") or cellToken.isElement("shade"))
                     {
-                        let amount = catch StrConv.toU32(cellToken.attribute("val") orelse "") orelse Swag.U32.Max
-                        if amount <= 100_000
-                        {
-                            result = theme.transformColor(result, amount, cellToken.isElement("tint"))
-                        }
+                        result = theme.transformColorElement(result, ref cellToken)
                     }
                 }
                 else if cellToken.kind == .End

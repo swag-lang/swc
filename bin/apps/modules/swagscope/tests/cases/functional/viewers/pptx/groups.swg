@@ -30,10 +30,10 @@ using Core, Viewers
 {
     var theme   = Pptx.SlideTheme.defaults()
     var images: Package.ImageCatalog
-    let rotated = expect Pptx.SlidePage.parse("""
+    let flipped = expect Pptx.SlidePage.parse("""
         <p:sld><p:spTree><p:grpSp><p:grpSpPr>
-          <a:xfrm rot="5400000"><a:off x="0" y="0"/><a:ext cx="952500" cy="952500"/><a:chOff x="0" y="0"/><a:chExt cx="952500" cy="952500"/></a:xfrm>
-        </p:grpSpPr><p:sp><p:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="952500" cy="952500"/></a:xfrm><a:prstGeom prst="rect"/></p:spPr><p:txBody><a:p><a:r><a:t>Rotated text stays readable</a:t></a:r></a:p></p:txBody></p:sp></p:grpSp></p:spTree></p:sld>
+          <a:xfrm flipH="1"><a:off x="0" y="0"/><a:ext cx="952500" cy="952500"/><a:chOff x="0" y="0"/><a:chExt cx="952500" cy="952500"/></a:xfrm>
+        </p:grpSpPr><p:sp><p:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="952500" cy="952500"/></a:xfrm><a:prstGeom prst="rect"/></p:spPr><p:txBody><a:p><a:r><a:t>Flipped text stays readable</a:t></a:r></a:p></p:txBody></p:sp></p:grpSp></p:spTree></p:sld>
         """, ref theme, ref images)
     let nested  = expect Pptx.SlidePage.parse("""
         <p:sld><p:spTree><p:grpSp><p:grpSpPr>
@@ -42,12 +42,21 @@ using Core, Viewers
           <a:xfrm><a:off x="0" y="0"/><a:ext cx="952500" cy="952500"/><a:chOff x="0" y="0"/><a:chExt cx="952500" cy="952500"/></a:xfrm>
         </p:grpSpPr><p:sp><p:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="952500" cy="952500"/></a:xfrm><a:prstGeom prst="rect"/></p:spPr></p:sp></p:grpSp></p:grpSp></p:spTree></p:sld>
         """, ref theme, ref images)
+    let turned = expect Pptx.SlidePage.parse("""
+        <p:sld><p:spTree><p:grpSp><p:grpSpPr>
+          <a:xfrm rot="5400000"><a:off x="952500" y="0"/><a:ext cx="1905000" cy="952500"/><a:chOff x="0" y="0"/><a:chExt cx="1905000" cy="952500"/></a:xfrm>
+        </p:grpSpPr><p:sp><p:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="952500" cy="952500"/></a:xfrm><a:prstGeom prst="rect"/></p:spPr></p:sp></p:grpSp></p:spTree></p:sld>
+        """, ref theme, ref images)
 
-    Swag.require(rotated.simplified and not nested.simplified)
+    // A quarter turn about the group center (200, 50) moves the child's center from (150, 50) to (200, 0).
+    Swag.require(not turned.simplified and turned.shapes[0].rotation == 90)
+    Swag.require(Math.abs(turned.shapes[0].bounds.x - 150) < 0.01 and Math.abs(turned.shapes[0].bounds.y + 50) < 0.01)
+    Swag.require(flipped.simplified and not nested.simplified)
+    Swag.require(Utf8.contains(flipped.readingHtml(), "Flipped text stays readable"))
     Swag.require(nested.shapes.count == 1 and nested.shapes[0].bounds == Math.Rectangle{0, 0, 100, 100})
-    Swag.require(Utf8.contains(rotated.readingHtml(), "Rotated text stays readable"))
-    let fallback = rotated.canvasHtml(960, 720)
-    Swag.require(Utf8.contains(fallback, "Rotated text stays readable"))
+    Swag.require(Utf8.contains(flipped.readingHtml(), "Flipped text stays readable"))
+    let fallback = flipped.canvasHtml(960, 720)
+    Swag.require(Utf8.contains(fallback, "Flipped text stays readable"))
     Swag.require(not Utf8.contains(fallback, "position:absolute"))
 }
 

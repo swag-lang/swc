@@ -258,6 +258,19 @@ fictional, has no external resources and is covered by this repository's licence
 
 - SHA-256: `7f7289c2ec6c467a0752b64ec8a30007bc59652f29f2f09929237ccebd0d0c6d`
 
+`pptx/master-inheritance.pptx` is a generated five-slide deck for slide master, layout and drawing
+inheritance. A deterministic Python script (python-pptx 1.0.2 plus `lxml`, fixed zip timestamps,
+no thumbnail) starts from the library's default template at 16:9 and rewrites the master: a theme
+palette, title and body text styles with colors, bold, bullets and levels, and a band across the
+top. A title layout adds its own accent color with `lumMod` and an italic subtitle. The slides then
+cover inherited placeholders without geometry, master bullets, theme colors with `lumMod`, `lumOff`,
+`tint`, `shade` and `alpha`, a gradient, rotated and flipped shapes, a dashed outline, groups with
+non-uniform scale, nesting and rotation, straight and elbow connectors, a table and autofit text.
+The content is fictional, has no external resources and is covered by this repository's licence.
+LibreOffice 24.2 headless PDF export is the reference for the positions and colors the tests assert.
+
+- SHA-256: `9ef77c481292325ad333f3dbc40748eb46d4415fa20c41e6c268bffb16dd4dbc`
+
 ## Arabic font fixtures
 
 `ttf/arabic.ttf` and `ttc/arabic.ttc` were subset using FontTools 4.61.1. The input faces are the

@@ -508,3 +508,60 @@ using Core, Core.Math
     Swag.require(last.texCoordSets[0].count == 4 and last.texCoordSets[27].isEmpty())
     Swag.require(last.texCoordSets[28].count == 4 and last.texCoordSets[28][0].y == 0.75)
 }
+
+// Mounting another region grows the renderer tables while a request from
+// the first region still owns its file descriptor and primitive index.
+#test
+{
+    var files = documentFiles()
+    let path = Path.combine(files.directory, "successive.hlod")
+    files.names.add("successive.hlod")
+    var scene = texturedSquares(1, {})
+    let image = writeLevelsFile()
+    defer catch File.delete(image.toString())
+    addImageFile(ref scene, image)
+    var world: RenderWorld
+    world.extract(ref scene)
+    let original = world.instanceOf(0)
+    var device: RecordingDevice
+    let gpu: IDevice = ref device
+    var renderer = expect Renderer.create(gpu, {streamOnUpload: false, cook: {enabled: false}})
+    expect renderer.upload(ref scene)
+    var cells = expect WorldStreaming.create(ref renderer, ref world)
+    expect cells.setGridOrigin({}, 128)
+
+    var leaves: [37] HlodCell
+    for ref leaf, index in leaves
+    {
+        leaf.origin.x = cast(s32, index * 2)
+        let transform = Matrix4x4.createTranslation({cast(f32, index), 0, 0})
+        leaf.placements.add(StreamCellPlacement{0, transform})
+    }
+
+    discard expect scene.buildHlodLevel(leaves, 128, ratio: 1, storagePath: path.toString(), cook: {enabled: false})
+    var first = expect HlodRegion.open(path.toString(), 128)
+    var second = expect HlodRegion.open(path.toString(), 128)
+    let left = expect cells.mountHlod(ref first)
+    let streaming = unwrap renderer.meshStreaming
+    Swag.require(renderer.primitives.capacity == 38 and streaming.meshes.capacity == 37)
+    Swag.require(not renderer.meshStreamingStats().active)
+    let file = streaming.meshes[0].file
+    expect cells.prefetchHlod(5, ref left[0])
+    let right = expect cells.mountHlod(ref second)
+    Swag.require(not first.catalog.meshes.capacity and not second.catalog.meshes.capacity)
+    Swag.require(world.contains(original) and world.meshBoxes.count == 75)
+    Swag.require(left[0].placements[0].mesh == 1 and right[0].placements[0].mesh == 38)
+    Swag.require(streaming.meshes.count == 74 and streaming.meshes[0].file == file)
+    Swag.require(streaming.byPrimitive[1] == 0 and streaming.byPrimitive[74] == 73)
+    Swag.require(renderer.meshStreamingStats().active == 1)
+
+    let target = expect gpu.createTarget({width: 16, height: 16})
+    defer gpu.destroyTarget(target)
+    var camera: OrbitCamera
+    camera.fit(squareBounds(0))
+    drawViewUntil(ref renderer, ref world, camera, target, Swag.U64.Max, func(renderer: *Renderer)->bool => renderer.meshStreamingStats().resident == 1 and renderer.imageStreamingStats().drawable == 1)
+    Swag.require(cells.isReady(5))
+    cells.remove(5)
+    expect renderer.render(ref world, camera, target, {})
+    Swag.require(not renderer.meshStreamingStats().residentBytes)
+}

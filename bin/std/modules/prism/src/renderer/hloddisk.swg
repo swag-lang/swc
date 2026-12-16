@@ -617,6 +617,25 @@ impl WorldStreaming
             images.texelScales.resize(count)
         }
 
+        // A region contributes one streaming entry per primitive. Grow the
+        // heavy tables once for the batch, keeping geometric growth for a
+        // sequence of small mounts.
+        func reserveBatch!{T}(table: *Array!{T}, added: u64)
+        {
+            let total = table.count + added
+            if total > table.capacity
+            {
+                table.reserve(Math.max(total, table.capacity * 2))
+            }
+        }
+
+        let added = count - renderer.primitives.count
+        let streaming = renderer.ensureMeshStreaming()
+        reserveBatch(ref renderer.primitives, added)
+        reserveBatch(ref renderer.deformation.primitives, added)
+        reserveBatch(ref streaming.meshes, added)
+        reserveBatch(ref world.primitiveBoxes, added)
+        reserveBatch(ref world.meshBoxes, scene.meshes.count)
         renderer.appendStreamedMeshes(scene, 0, renderer.defaultMaterial, null)
         world.appendMeshCatalog(scene)
         .meshRefs.resize(world.meshBoxes.count)
@@ -626,7 +645,7 @@ impl WorldStreaming
             node.placements[0].mesh += cast(u32, first)
         }
 
-        region.catalog.meshes.clear()
+        region.catalog.meshes.free()
         return nodes
     }
 }

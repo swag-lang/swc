@@ -8,6 +8,13 @@ const HeaderHeight        = 28.0_f32
 private const ScrollSpan  = 4_194_304.0_f32
 
 // Paints only the visible portion of an authored worksheet, independently of its row address span.
+// The origin of one scrolled axis pair, kept while a pane borrows the grid's origin.
+private struct PaneOrigin
+{
+    x: f32
+    y: f64
+}
+
 struct Grid
 {
     using wnd: Wnd
@@ -21,6 +28,10 @@ struct Grid
     columnOffsets:        Array!{f32}
     originY:              f64
     originX:              f32
+    leftOriginX:          f32                     // Origin of the panes left of a free split bar; `originX` serves the right panes.
+    topOriginY:           f64                     // Origin of the panes above a free split bar; `originY` serves the bottom panes.
+    activeRight:          bool                    = true
+    activeBottom:         bool                    = true
     selected:             Address
     selectionAnchor:      Address
     selection:            MergedCells
@@ -119,6 +130,17 @@ impl Grid
         .pictures.measure(me)
         .originY = .frozenOffset()
         .originX = .frozenWidth()
+        if sheet.freeSplit.x > 0 or sheet.freeSplit.y > 0
+        {
+            let split = ref sheet.freeSplit
+            if split.leftColumn < .columnOffsets.count and split.topRow < .rowOffsets.count
+            {
+                .leftOriginX  = .columnOffsets[split.leftColumn]
+                .topOriginY   = .rowOffsets[split.topRow]
+                .activeRight  = split.activeRight
+                .activeBottom = split.activeBottom
+            }
+        }
         .selectAddress({}, reveal: false)
         .syncScroll()
     }
@@ -198,6 +220,8 @@ impl Grid
         let hadSelected = .hasSelection
         let originX     = .originX * ratio
         let originY     = .originY * cast(f64, ratio)
+        let leftOriginX = .leftOriginX * ratio
+        let topOriginY  = .topOriginY * cast(f64, ratio)
         sheet.zoom = bounded
         .zoom      = cast(f32, bounded) / 100
         .buildGeometry()
@@ -207,6 +231,8 @@ impl Grid
         .hasSelection    = hadSelected
         .originX         = originX
         .originY         = originY
+        .leftOriginX     = leftOriginX
+        .topOriginY      = topOriginY
         .syncScroll()
         .invalidate()
     }
@@ -216,8 +242,105 @@ impl Grid
     mtd const hasHeaders()->bool => not .sheet or not .sheet.chartSheet
     mtd headerWidth()->f32       => .hasHeaders() ? HeaderWidth : 0
     mtd headerHeight()->f32      => .hasHeaders() ? HeaderHeight : 0
-    mtd bodyHeight()->f64        => Math.max(cast(f64, .clientRect().height - .headerHeight()) - .frozenOffset(), 0)
+    mtd bodyHeight()->f64        => Math.max(cast(f64, .clientRect().height - .headerHeight() - .splitY()) - .frozenOffset(), 0)
     mtd maxOrigin()->f64         => Math.max(.totalHeight() - .bodyHeight(), .frozenOffset())
+
+    // A free split puts a bar at a fixed distance from the data area on each split axis; each
+    // side of a bar scrolls on its own origin, and the bottom-right pane owns `originX` and `originY`.
+    mtd hasFreeSplit()->bool
+    {
+        if not .sheet or .sheet.chartSheet
+        {
+            return false
+        }
+
+        return .sheet.freeSplit.x > 0 or .sheet.freeSplit.y > 0
+    }
+
+    mtd splitX()->f32 => .hasFreeSplit() ? .sheet!.freeSplit.x : 0
+    mtd splitY()->f32 => .hasFreeSplit() ? .sheet!.freeSplit.y : 0
+
+    // The width of the data area of a pane, which a pane before a bar shares with the bar's distance.
+    mtd paneWidth(right: bool)->f32
+    {
+        let split = .splitX()
+        let total = Math.max(.clientRect().width - HeaderWidth, 0)
+        return split > 0 ? (right ? Math.max(total - split, 0) : Math.min(split, total)) : total
+    }
+
+    mtd paneHeight(bottom: bool)->f64
+    {
+        let split = cast(f64, .splitY())
+        let total = Math.max(cast(f64, .clientRect().height - HeaderHeight), 0)
+        return split > 0 ? (bottom ? Math.max(total - split, 0) : Math.min(split, total)) : total
+    }
+
+    // The part of the client area one pane paints in, headers included on its outer sides.
+    mtd paneClip(right, bottom: bool)->Math.Rectangle
+    {
+        let client = .clientRect()
+        let splitX = .splitX()
+        let splitY = .splitY()
+        let left   = right and splitX > 0 ? HeaderWidth + splitX : 0
+        let top    = bottom and splitY > 0 ? HeaderHeight + splitY : 0
+        return {left, top, (right ? client.width : HeaderWidth + splitX) - left, (bottom ? client.height : HeaderHeight + splitY) - top}
+    }
+
+    mtd hasPane(right, bottom: bool)->bool => (right or .splitX() > 0) and (bottom or .splitY() > 0)
+
+    // Lends the grid's origin to a pane, whose cells then lie where an unsplit sheet would put them.
+    // The pane's screen position is the translation of its clip: `splitX` for a right pane,
+    // `splitY` for a bottom pane. Call [[leavePane]] with the result when done.
+    mtd enterPane(right, bottom: bool)->PaneOrigin
+    {
+        var saved: #returntype
+        saved.x = .originX
+        saved.y = .originY
+        if not right and .splitX() > 0
+        {
+            .originX = .leftOriginX
+        }
+
+        if not bottom and .splitY() > 0
+        {
+            .originY = .topOriginY
+        }
+
+        return saved
+    }
+
+    mtd leavePane(right, bottom: bool, saved: PaneOrigin)
+    {
+        if not right and .splitX() > 0
+        {
+            .leftOriginX = .originX
+            .originX     = saved.x
+        }
+
+        if not bottom and .splitY() > 0
+        {
+            .topOriginY = .originY
+            .originY    = saved.y
+        }
+    }
+
+    // The pane under a client point.
+    mtd paneAt(point: Math.Point)->{right: bool, bottom: bool}
+    {
+        var result: #returntype
+        result.right  = .splitX() <= 0 or point.x >= HeaderWidth + .splitX()
+        result.bottom = .splitY() <= 0 or point.y >= HeaderHeight + .splitY()
+        return result
+    }
+
+    // Moves the origin of one pane by wheel steps and keeps it inside the sheet.
+    mtd scrollPane(right, bottom: bool, dx: f32, dy: f64)
+    {
+        let saved = .enterPane(right, bottom)
+        .originX = Math.clamp(.originX + dx, 0, Math.max(.totalWidth() - .paneWidth(right), 0))
+        .originY = Math.clamp(.originY + dy, 0, Math.max(.totalHeight() - .paneHeight(bottom), 0))
+        .leavePane(right, bottom, saved)
+    }
 
     mtd frozenOffset()->f64
     {
@@ -249,7 +372,7 @@ impl Grid
         return index < .sheet.frozenColumns
     }
 
-    mtd maxOriginX()->f32 => Math.max(.totalWidth() + .headerWidth() - .clientRect().width, .frozenWidth())
+    mtd maxOriginX()->f32 => Math.max(.totalWidth() + .headerWidth() + .splitX() - .clientRect().width, .frozenWidth())
 
     mtd syncScroll()
     {
@@ -262,8 +385,13 @@ impl Grid
         defer .syncing = false
         .originY = Math.clamp(.originY, .frozenOffset(), .maxOrigin())
         let span = cast(f32, Math.min(.totalHeight() + .headerHeight() + .frozenOffset(), cast(f64, ScrollSpan)))
-        .scroll.setScrollSize(.totalWidth() + .headerWidth(), span)
+        .scroll.setScrollSize(.totalWidth() + .headerWidth() + .splitX(), span)
         .originX = Math.clamp(.originX, .frozenWidth(), .maxOriginX())
+        if .hasFreeSplit()
+        {
+            .leftOriginX = Math.clamp(.leftOriginX, 0, Math.max(.totalWidth() - .paneWidth(false), 0))
+            .topOriginY  = Math.clamp(.topOriginY, 0, Math.max(.totalHeight() - .paneHeight(false), 0))
+        }
         let usable = Math.max(span - .clientRect().height, 0)
         let travel = Math.max(.maxOrigin() - .frozenOffset(), 0)
         let y      = travel > 0 ? cast(f32, (.originY - .frozenOffset()) / travel) * usable : 0
@@ -421,7 +549,11 @@ impl Grid
         }
 
         .keepSelectionVisible = reveal
-        if reveal
+        if reveal and .hasFreeSplit()
+        {
+            .revealInActivePane(range)
+        }
+        else if reveal
         {
             let rect   = .cellRect(range.first, range.last)
             let client = .clientRect()
@@ -456,6 +588,45 @@ impl Grid
 
         .sigSelected.call(me)
         .invalidate()
+    }
+
+    // Scrolls the pane that has the focus, as Calc does, just far enough to show `range`.
+    private mtd revealInActivePane(range: MergedCells)
+    {
+        let right  = .activeRight or .splitX() <= 0
+        let bottom = .activeBottom or .splitY() <= 0
+        let saved  = .enterPane(right, bottom)
+        let rect   = .cellRect(range.first, range.last)
+        let width  = .paneWidth(right)
+        let height = .paneHeight(bottom)
+        if rect.width > width
+        {
+            .originX = .columnOffsets[range.first.column]
+        }
+        else if rect.x < HeaderWidth
+        {
+            .originX -= HeaderWidth - rect.x
+        }
+        else if rect.right() > HeaderWidth + width
+        {
+            .originX += rect.right() - HeaderWidth - width
+        }
+
+        if rect.height > height
+        {
+            .originY = .rowOffsets[range.first.row]
+        }
+        else if rect.y < HeaderHeight
+        {
+            .originY -= HeaderHeight - rect.y
+        }
+        else if rect.bottom() > HeaderHeight + height
+        {
+            .originY += rect.bottom() - HeaderHeight - height
+        }
+
+        .leavePane(right, bottom, saved)
+        .syncScroll()
     }
 
     private mtd expandSelectionMerges()
@@ -798,10 +969,15 @@ impl Grid
             return {Address{}, false}
         }
 
-        let localX  = point.x - HeaderWidth
+        let pane  = .paneAt(point)
+        let saved = .enterPane(pane.right, pane.bottom)
+        defer .leavePane(pane.right, pane.bottom, saved)
+
+        // A pane's cells lie as in an unsplit sheet, shifted by the bars before it.
+        let localX  = point.x - HeaderWidth - (pane.right ? .splitX() : 0)
         let frozenX = .frozenWidth()
         let x       = localX < frozenX ? localX : localX + .originX - frozenX
-        let localY  = cast(f64, point.y - HeaderHeight)
+        let localY  = cast(f64, point.y - HeaderHeight - (pane.bottom ? .splitY() : 0))
         let frozen  = .frozenOffset()
         let y       = localY < frozen ? localY : localY + .originY - frozen
         if x >= .columnOffsets.back() or y >= .rowOffsets.back()
@@ -1549,331 +1725,50 @@ impl Grid
     }
 
     mtd openSelectedLink()->bool => .hasSelection and .openCellLink(.selected)
-}
 
-impl IWnd for Grid
-{
-    mtd impl onResizeEvent(_: *ResizeEvent)
+    // Paints every pane of a free split with the cells it would show unsplit, shifted behind the
+    // bars and clipped to the pane, then draws the bars.
+    private mtd paintFreeSplit(painter: *Painter, client: Math.Rectangle)
     {
-        if .syncing
+        for bottom in [false, true]
         {
-            return
+            for right in [false, true] where .hasPane(right, bottom)
+            {
+                let saved = .enterPane(right, bottom)
+                painter.pushClippingRect(.paneClip(right, bottom))
+                painter.pushTransform()
+                painter.translateTransform(right ? .splitX() : 0, bottom ? .splitY() : 0)
+                .paintSheet(painter, client)
+                painter.popTransform()
+                painter.popClippingRect()
+                .leavePane(right, bottom, saved)
+            }
         }
 
-        .syncScroll()
-        if .keepSelectionVisible and .hasSelection
+        let bar = .themeColors().softText
+        if .splitX() > 0
         {
-            .selectAddress(.selected, extend: true)
+            painter.fillRect(HeaderWidth + .splitX() - 1, 0, 2, client.height, bar)
+        }
+
+        if .splitY() > 0
+        {
+            painter.fillRect(0, HeaderHeight + .splitY() - 1, client.width, 2, bar)
         }
     }
 
-    mtd impl onNotifyEvent(evt: *NotifyEvent)
+    // Paints the sheet as one scrolled view from the grid's current origin.
+    private mtd paintSheet(painter: *Painter, client: Math.Rectangle)
     {
-        if evt.kind == .ThemeChanged
-        {
-            .invalidate()
-        }
-
-        .wnd.IWnd.onNotifyEvent(evt)
-    }
-
-    mtd impl onMouseEvent(evt: *MouseEvent)
-    {
-        if not .hasHeaders() and evt.kind != .Wheel
-        {
-            evt.accepted = false
-            return
-        }
-
-        let local = .surfaceToLocal(evt.surfacePos)
-        let hit   = .hasHeaders() ? .addressAt(local) : {address: Address{}, found: false}
-        switch evt.kind
-        {
-        case .Pressed where evt.button == .Left:
-            if .validationButtonRect(.dataRect()).contains(local)
-            {
-                .validationPressed = true
-                .setFocus()
-                .captureMouse()
-                return
-            }
-
-            if hit.found and .filterButtonRect(hit.address).contains(local)
-            {
-                .editHeaderFilter(hit.address)
-                return
-            }
-
-            .pressedShapeLink = .pictures.shapeLinkAt(me, local)
-            if .pressedShapeLink != Swag.U64.Max
-            {
-                .setFocus()
-                .captureMouse()
-                return
-            }
-
-            // The marker opens the note on release, as the hyperlink does for a control-click.
-            if hit.found and .noteMarkerAt(local, hit.address)
-            {
-                .selectAddress(hit.address, reveal: false)
-                .pressedNote = hit.address
-                .setFocus()
-                .captureMouse()
-                return
-            }
-
-            if hit.found and evt.modifiers.has(.Control) and .sheet!.hyperlinkAt(hit.address)
-            {
-                .pressedCellLink = hit.address
-                .setFocus()
-                .captureMouse()
-                return
-            }
-
-            if hit.found
-            {
-                .selectAddress(hit.address, reveal: false, extend: evt.modifiers.has(.Shift))
-                .selecting = true
-                .captureMouse()
-            }
-
-            .setFocus()
-
-        case .Released where evt.button == .Left and .validationPressed:
-            .validationPressed = false
-            if .mouseCapture() == me
-            {
-                .releaseMouse()
-            }
-
-            if .validationButtonRect(.dataRect()).contains(local)
-            {
-                .showValidationChoices()
-            }
-
-        case .Released where evt.button == .Left and .pressedShapeLink != Swag.U64.Max:
-            let pressed = .pressedShapeLink
-            .pressedShapeLink = Swag.U64.Max
-            if .mouseCapture() == me
-            {
-                .releaseMouse()
-            }
-
-            if pressed == .pictures.shapeLinkAt(me, local)
-            {
-                let target = .sheet!.pictures[pressed].shape.link.toString()
-                .sigDocumentLink.call(me, target, false)
-            }
-
-        case .Released where evt.button == .Left and .pressedNote != UnsetWorksheetAddress:
-            let pressed = .pressedNote
-            .pressedNote = UnsetWorksheetAddress
-            if .mouseCapture() == me
-            {
-                .releaseMouse()
-            }
-
-            if hit.found and hit.address == pressed and .noteMarkerAt(local, pressed)
-            {
-                .showSelectedNote()
-            }
-
-        case .Released where evt.button == .Left and .pressedCellLink != UnsetWorksheetAddress:
-            let pressed = .pressedCellLink
-            .pressedCellLink = UnsetWorksheetAddress
-            if .mouseCapture() == me
-            {
-                .releaseMouse()
-            }
-
-            if hit.found and hit.address == pressed
-            {
-                discard .openCellLink(pressed)
-            }
-
-        case .Released where evt.button == .Left and .selecting:
-            .selecting = false
-            if .mouseCapture() == me
-            {
-                .releaseMouse()
-            }
-
-        case .Move:
-            if .selecting and .mouseCapture() == me
-            {
-                if hit.found and (hit.address.row != .selected.row or hit.address.column != .selected.column)
-                {
-                    .selectAddress(hit.address, reveal: false, extend: true)
-                }
-
-                return
-            }
-
-            let filterHot = hit.found and .filterButtonRect(hit.address).contains(local)
-            if filterHot != .filterHot or (filterHot and (hit.address.column != .hovered.column or hit.address.row != .hovered.row))
-            {
-                .filterHot = filterHot
-                .invalidate()
-            }
-
-            let validationHot = .validationButtonRect(.dataRect()).contains(local)
-            if validationHot != .validationHot
-            {
-                .validationHot = validationHot
-                .invalidate()
-            }
-
-            .hover(hit.found, hit.address)
-
-        case .Leave:
-            if .filterHot or .validationHot
-            {
-                .filterHot     = false
-                .validationHot = false
-                .invalidate()
-            }
-
-            evt.accepted = false
-
-        case .Wheel:
-            if Viewer.isZoomWheel(evt)
-            {
-                .setZoom(Viewer.zoomAfterWheel(evt, .sheet!.zoom))
-                return
-            }
-
-            .keepSelectionVisible = false
-            if evt.modifiers.has(.Shift)
-            {
-                .originX = Math.max(.originX + (evt.delta.y > 0 ? -64 : 64), 0)
-            }
-            else
-            {
-                .originY = Math.max(.originY + (evt.delta.y > 0 ? -60 : 60), 0)
-            }
-
-            .syncScroll()
-
-        default:
-            evt.accepted = false
-        }
-    }
-
-    mtd impl onKeyEvent(evt: *KeyEvent)
-    {
-        if not .hasHeaders() or evt.kind != .Pressed
-        {
-            evt.accepted = false
-            return
-        }
-
-        if evt.modifiers == .Control and evt.key == .Return and .openSelectedLink()
-        {
-            return
-        }
-
-        if Viewer.isZoomKey(evt)
-        {
-            .setZoom(Viewer.zoomAfterKey(evt, .sheet!.zoom))
-            return
-        }
-
-        if evt.modifiers == .Alt and evt.key == .Down and .hasSelection
-        {
-            if .hasFilterControl(.selected)
-            {
-                .editHeaderFilter(.selected)
-                return
-            }
-
-            if .selectedValidation()
-            {
-                .showValidationChoices()
-                return
-            }
-        }
-
-        if evt.modifiers == .Control and evt.key == .C
-        {
-            .copy()
-            return
-        }
-
-        let extend = evt.modifiers == .Shift
-        if not extend and evt.modifiers != .None and evt.modifiers != .Control
-        {
-            evt.accepted = false
-            return
-        }
-
-        switch evt.key
-        {
-        case .Left:
-            .move(-1, 0, extend)
-
-        case .Right:
-            .move(1, 0, extend)
-
-        case .Up:
-            .move(0, -1, extend)
-
-        case .Down:
-            .move(0, 1, extend)
-
-        case .Home where not extend:
-            .selectAddress({evt.modifiers == .Control ? 0 : .selected.row, 0})
-
-        case .End where not extend:
-            .selectAddress({evt.modifiers == .Control ? .sheet!.rowCount - 1 : .selected.row, cast(u32, .sheet!.columns.count - 1)})
-
-        case .PageUp, .PageDown where evt.modifiers == .None:
-            let direction = evt.key == .PageUp ? -1.0 : 1.0
-            .originY = Math.clamp(.originY + direction * Math.max(.bodyHeight(), 1), 0, .maxOrigin())
-            .selectAddress({Math.max(.rowAt(.originY), .sheet!.frozenRows), .selected.column}, reveal: false)
-            .syncScroll()
-
-        default:
-            evt.accepted = false
-        }
-    }
-
-    mtd impl onDestroyEvent(_: *DestroyEvent)
-    {
-        if let popup = .validationPopup
-        {
-            popup.sigClosed  = null
-            .validationPopup = null
-            popup.destroy()
-        }
-
-        .pictures.clear(.app().renderer)
-    }
-
-    mtd impl onPaint(evt: *PaintEvent)
-    {
-        let sheet = .sheet
-        if not sheet or .rowOffsets.isEmpty()
-        {
-            return
-        }
-
-        let painter    = evt.paintContext.painter
-        let client     = .clientRect()
+        let sheet      = unwrap .sheet
         let colors     = .themeColors()
         let headerFont = .theme().createDefaultFont(12)
         let paper      = Color.fromArgb(0xFFFFFFFF)
         let rule       = Color.fromArgb(0xFFE1E5E8)
-        painter.fillRect(client, paper)
-        if sheet.chartSheet
-        {
-            .pictures.paint(me, painter, client)
-            return
-        }
-
-        let data = .dataRect()
+        let data       = .dataRect()
         painter.pushClippingRect(data)
         let firstRow    = .rowAt(.originY)
-        let lastRow     = .rowAt(.originY + .bodyHeight())
+        let lastRow     = .rowAt(.originY + Math.max(cast(f64, client.height - HeaderHeight) - .frozenOffset(), 0))
         var firstColumn = 0_u32
         while firstColumn + 1 < .columnOffsets.count and .columnOffsets[firstColumn + 1] <= .originX
         {
@@ -2249,6 +2144,369 @@ impl IWnd for Grid
             }
 
             painter.popClippingRect()
+        }
+    }
+}
+
+impl IWnd for Grid
+{
+    mtd impl onResizeEvent(_: *ResizeEvent)
+    {
+        if .syncing
+        {
+            return
+        }
+
+        .syncScroll()
+        if .keepSelectionVisible and .hasSelection
+        {
+            .selectAddress(.selected, extend: true)
+        }
+    }
+
+    mtd impl onNotifyEvent(evt: *NotifyEvent)
+    {
+        if evt.kind == .ThemeChanged
+        {
+            .invalidate()
+        }
+
+        .wnd.IWnd.onNotifyEvent(evt)
+    }
+
+    mtd impl onMouseEvent(evt: *MouseEvent)
+    {
+        if not .hasHeaders() and evt.kind != .Wheel
+        {
+            evt.accepted = false
+            return
+        }
+
+        let local = .surfaceToLocal(evt.surfacePos)
+        let hit   = .hasHeaders() ? .addressAt(local) : {address: Address{}, found: false}
+        if evt.kind == .Pressed and evt.button == .Left and .hasFreeSplit() and hit.found
+        {
+            // The pane that was pressed takes the keyboard, so the keys scroll it.
+            let pane = .paneAt(local)
+            .activeRight  = pane.right
+            .activeBottom = pane.bottom
+        }
+
+        switch evt.kind
+        {
+        case .Pressed where evt.button == .Left:
+            if .validationButtonRect(.dataRect()).contains(local)
+            {
+                .validationPressed = true
+                .setFocus()
+                .captureMouse()
+                return
+            }
+
+            if hit.found and .filterButtonRect(hit.address).contains(local)
+            {
+                .editHeaderFilter(hit.address)
+                return
+            }
+
+            .pressedShapeLink = .pictures.shapeLinkAt(me, local)
+            if .pressedShapeLink != Swag.U64.Max
+            {
+                .setFocus()
+                .captureMouse()
+                return
+            }
+
+            // The marker opens the note on release, as the hyperlink does for a control-click.
+            if hit.found and .noteMarkerAt(local, hit.address)
+            {
+                .selectAddress(hit.address, reveal: false)
+                .pressedNote = hit.address
+                .setFocus()
+                .captureMouse()
+                return
+            }
+
+            if hit.found and evt.modifiers.has(.Control) and .sheet!.hyperlinkAt(hit.address)
+            {
+                .pressedCellLink = hit.address
+                .setFocus()
+                .captureMouse()
+                return
+            }
+
+            if hit.found
+            {
+                .selectAddress(hit.address, reveal: false, extend: evt.modifiers.has(.Shift))
+                .selecting = true
+                .captureMouse()
+            }
+
+            .setFocus()
+
+        case .Released where evt.button == .Left and .validationPressed:
+            .validationPressed = false
+            if .mouseCapture() == me
+            {
+                .releaseMouse()
+            }
+
+            if .validationButtonRect(.dataRect()).contains(local)
+            {
+                .showValidationChoices()
+            }
+
+        case .Released where evt.button == .Left and .pressedShapeLink != Swag.U64.Max:
+            let pressed = .pressedShapeLink
+            .pressedShapeLink = Swag.U64.Max
+            if .mouseCapture() == me
+            {
+                .releaseMouse()
+            }
+
+            if pressed == .pictures.shapeLinkAt(me, local)
+            {
+                let target = .sheet!.pictures[pressed].shape.link.toString()
+                .sigDocumentLink.call(me, target, false)
+            }
+
+        case .Released where evt.button == .Left and .pressedNote != UnsetWorksheetAddress:
+            let pressed = .pressedNote
+            .pressedNote = UnsetWorksheetAddress
+            if .mouseCapture() == me
+            {
+                .releaseMouse()
+            }
+
+            if hit.found and hit.address == pressed and .noteMarkerAt(local, pressed)
+            {
+                .showSelectedNote()
+            }
+
+        case .Released where evt.button == .Left and .pressedCellLink != UnsetWorksheetAddress:
+            let pressed = .pressedCellLink
+            .pressedCellLink = UnsetWorksheetAddress
+            if .mouseCapture() == me
+            {
+                .releaseMouse()
+            }
+
+            if hit.found and hit.address == pressed
+            {
+                discard .openCellLink(pressed)
+            }
+
+        case .Released where evt.button == .Left and .selecting:
+            .selecting = false
+            if .mouseCapture() == me
+            {
+                .releaseMouse()
+            }
+
+        case .Move:
+            if .selecting and .mouseCapture() == me
+            {
+                if hit.found and (hit.address.row != .selected.row or hit.address.column != .selected.column)
+                {
+                    .selectAddress(hit.address, reveal: false, extend: true)
+                }
+
+                return
+            }
+
+            let filterHot = hit.found and .filterButtonRect(hit.address).contains(local)
+            if filterHot != .filterHot or (filterHot and (hit.address.column != .hovered.column or hit.address.row != .hovered.row))
+            {
+                .filterHot = filterHot
+                .invalidate()
+            }
+
+            let validationHot = .validationButtonRect(.dataRect()).contains(local)
+            if validationHot != .validationHot
+            {
+                .validationHot = validationHot
+                .invalidate()
+            }
+
+            .hover(hit.found, hit.address)
+
+        case .Leave:
+            if .filterHot or .validationHot
+            {
+                .filterHot     = false
+                .validationHot = false
+                .invalidate()
+            }
+
+            evt.accepted = false
+
+        case .Wheel:
+            if Viewer.isZoomWheel(evt)
+            {
+                .setZoom(Viewer.zoomAfterWheel(evt, .sheet!.zoom))
+                return
+            }
+
+            .keepSelectionVisible = false
+            if .hasFreeSplit() and local.x >= HeaderWidth and local.y >= HeaderHeight
+            {
+                // The pane under the pointer scrolls, as in Calc.
+                let pane = .paneAt(local)
+                let step = evt.delta.y > 0 ? -1.0 : 1.0
+                if evt.modifiers.has(.Shift)
+                {
+                    .scrollPane(pane.right, pane.bottom, cast(f32, step * 64), 0)
+                }
+                else
+                {
+                    .scrollPane(pane.right, pane.bottom, 0, step * 60)
+                }
+
+                .syncScroll()
+                return
+            }
+
+            if evt.modifiers.has(.Shift)
+            {
+                .originX = Math.max(.originX + (evt.delta.y > 0 ? -64 : 64), 0)
+            }
+            else
+            {
+                .originY = Math.max(.originY + (evt.delta.y > 0 ? -60 : 60), 0)
+            }
+
+            .syncScroll()
+
+        default:
+            evt.accepted = false
+        }
+    }
+
+    mtd impl onKeyEvent(evt: *KeyEvent)
+    {
+        if not .hasHeaders() or evt.kind != .Pressed
+        {
+            evt.accepted = false
+            return
+        }
+
+        if evt.modifiers == .Control and evt.key == .Return and .openSelectedLink()
+        {
+            return
+        }
+
+        if Viewer.isZoomKey(evt)
+        {
+            .setZoom(Viewer.zoomAfterKey(evt, .sheet!.zoom))
+            return
+        }
+
+        if evt.modifiers == .Alt and evt.key == .Down and .hasSelection
+        {
+            if .hasFilterControl(.selected)
+            {
+                .editHeaderFilter(.selected)
+                return
+            }
+
+            if .selectedValidation()
+            {
+                .showValidationChoices()
+                return
+            }
+        }
+
+        if evt.modifiers == .Control and evt.key == .C
+        {
+            .copy()
+            return
+        }
+
+        let extend = evt.modifiers == .Shift
+        if not extend and evt.modifiers != .None and evt.modifiers != .Control
+        {
+            evt.accepted = false
+            return
+        }
+
+        switch evt.key
+        {
+        case .Left:
+            .move(-1, 0, extend)
+
+        case .Right:
+            .move(1, 0, extend)
+
+        case .Up:
+            .move(0, -1, extend)
+
+        case .Down:
+            .move(0, 1, extend)
+
+        case .Home where not extend:
+            .selectAddress({evt.modifiers == .Control ? 0 : .selected.row, 0})
+
+        case .End where not extend:
+            .selectAddress({evt.modifiers == .Control ? .sheet!.rowCount - 1 : .selected.row, cast(u32, .sheet!.columns.count - 1)})
+
+        case .PageUp, .PageDown where evt.modifiers == .None:
+            let direction = evt.key == .PageUp ? -1.0 : 1.0
+            if .hasFreeSplit()
+            {
+                let bottom = .activeBottom or .splitY() <= 0
+                let saved  = .enterPane(.activeRight or .splitX() <= 0, bottom)
+                .originY = Math.clamp(.originY + direction * Math.max(.paneHeight(bottom), 1), 0, Math.max(.totalHeight() - .paneHeight(bottom), 0))
+                .selectAddress({.rowAt(.originY), .selected.column}, reveal: false)
+                .leavePane(.activeRight or .splitX() <= 0, bottom, saved)
+                .syncScroll()
+                return
+            }
+
+            .originY = Math.clamp(.originY + direction * Math.max(.bodyHeight(), 1), 0, .maxOrigin())
+            .selectAddress({Math.max(.rowAt(.originY), .sheet!.frozenRows), .selected.column}, reveal: false)
+            .syncScroll()
+
+        default:
+            evt.accepted = false
+        }
+    }
+
+    mtd impl onDestroyEvent(_: *DestroyEvent)
+    {
+        if let popup = .validationPopup
+        {
+            popup.sigClosed  = null
+            .validationPopup = null
+            popup.destroy()
+        }
+
+        .pictures.clear(.app().renderer)
+    }
+
+    mtd impl onPaint(evt: *PaintEvent)
+    {
+        let sheet = .sheet
+        if not sheet or .rowOffsets.isEmpty()
+        {
+            return
+        }
+
+        let painter = evt.paintContext.painter
+        let client  = .clientRect()
+        painter.fillRect(client, Color.fromArgb(0xFFFFFFFF))
+        if sheet.chartSheet
+        {
+            .pictures.paint(me, painter, client)
+            return
+        }
+
+        if .hasFreeSplit()
+        {
+            .paintFreeSplit(painter, client)
+        }
+        else
+        {
+            .paintSheet(painter, client)
         }
     }
 }

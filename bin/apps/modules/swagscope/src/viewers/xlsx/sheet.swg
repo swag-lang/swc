@@ -218,6 +218,7 @@ struct Sheet
     hiddenRanges:          bool
     frozenRows:            u32
     frozenColumns:         u32
+    freeSplit:             FreeSplit
     private cellStrings         = ConcatBuffer{granularity: 64 * 1024}
 }
 

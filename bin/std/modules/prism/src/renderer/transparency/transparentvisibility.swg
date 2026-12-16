@@ -28,7 +28,7 @@ impl TransparentVisibilityPass
     private const Source       = #include("shaders/transparentvisibility.comp")
     const RaySource            = #include("shaders/transparentvisibility.rays.glsl")
     const EmissionSource       = #include("shaders/transparentemission.glsl")
-    private const ScreenSource = #include("shaders/screenspace.glsl")
+    private const ScreenSource = #include("../screenspace/shaders/screenspace.glsl")
     private const FilterSource = #include("shaders/transparentvisibility.filter.comp")
 
     // Returns the compute stage of the visibility trace.

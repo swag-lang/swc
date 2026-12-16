@@ -572,10 +572,10 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   opaque and ignored vertex colors, so masked foliage, glass and vertex-painted models rendered
   wrong.
 - Outcome: the frame follows std.prism.028. Opaque and masked surfaces lay depth in a prepass
-  (`DepthPrepass` in `src/renderer/forwardpass.swg`) and shade at equal depth without writing it;
+  (`DepthPrepass` in `src/renderer/forward/forwardpass.swg`) and shade at equal depth without writing it;
   a mask resolves coverage in the prepass, through alpha to coverage when the scene color is
   multisampled and by discarding below the cutoff otherwise. Blended and transmissive surfaces
-  shade after them in `TransparentPass` (`src/renderer/transparentpass.swg`) with premultiplied
+  shade after them in `TransparentPass` (`src/renderer/transparency/transparentpass.swg`) with premultiplied
   blending, sorted back to front by the distance of their bounds' centers; sorting and composite
   stay separate so that order-independent transparency can replace the sort later. Vertex colors
   multiply the base color. `Prism.PipelineDesc` gained `depthCompare`, `colorWrite` and
@@ -670,7 +670,7 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   fixed the order). The device drops that one message; `submit` checks the rule itself. Remove
   the filter once the installed layer carries the fix.
 - Outcome (balanced parts): with `RenderSettings.balanceLists` (on by default), a measured split
-  pass is no longer cut every `drawsPerList` draws. `GraphBalance` (`src/renderer/graphbalance.swg`)
+  pass is no longer cut every `drawsPerList` draws. `GraphBalance` (`src/renderer/graph/graphbalance.swg`)
   keeps, per pass name and ordinal, the commands recorded per item in sixteen slices of the item
   range (exact, so the cuts stay put) and the time of a command: the recording time the graph
   measures for each part plus the translation time the device writes into
@@ -1066,7 +1066,7 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   turn it into radiance, after the glTF Sample Viewer's formulas and in its layer order. The
   opaque, transparent and any later pass (a visibility buffer resolve, std.prism.028) call the
   same functions. Material parameters are one std140 record per material in a material table
-  (`MaterialRecord` in `src/renderer/forwardpass.swg`), indexed per draw, with each texture's
+  (`MaterialRecord` in `src/renderer/forward/forwardpass.swg`), indexed per draw, with each texture's
   coordinate set and transform rows; it is laid out to become a storage buffer read by index when
   the Vulkan backend arrives. Blocks and samplers carry explicit set and binding numbers in a GLSL
   4.50 form (`src/renderer/shaders/prelude.glsl`) that a 3.30 prelude maps to names.
@@ -1314,7 +1314,7 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   luma error in the door region against Cycles rises from 25.4 to 29.6 codes. Keep the existing
   filter until the cone accounts for more than the nearest depth at its center.
 - Evidence: generated tangents are not the cause of CompareAnisotropy's cap. The importer now
-  generates missing tangents with MikkTSpace (`Primitive.generateTangents`, `src/scene/mikktspace.swg`)
+  generates missing tangents with MikkTSpace (`Primitive.generateTangents`, `src/scene/geometry/mikktspace.swg`)
   instead of the renderer's per-vertex average. In devmode its corners match the Sample Viewer's
   MikkTSpace build to 6e-7 on the 18 corpus scenes that need generated tangents, except one
   SheenWoodLeatherSofa corner that a double-precision port of the C code also gets differently.
@@ -1389,7 +1389,7 @@ Entries after std.prism.008 describe the modern engine that the first slice must
 - Evidence: the renderer compiles one GLSL program per pipeline on the device thread. A material
   model with extensions, skinning, morphing and alpha modes needs many permutations, and
   compiling them on first use stalls a frame.
-- Progress: a pipeline is named by a 64-bit `ShaderKey` (`src/renderer/pipelinecache.swg`): the
+- Progress: a pipeline is named by a 64-bit `ShaderKey` (`src/renderer/forward/pipelinecache.swg`): the
   texture slots a material reads, its feature bits, alpha mode, the primitive's vertex streams,
   double-sidedness, mirroring, the pass and multisampling. Material factors are not in the key;
   they come from the material table. The depth prepass keeps only the bits that decide coverage,
@@ -2041,7 +2041,7 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   probe spacing, and its diffuse hits read the previous frame's dark arcade.
 - Decision: over probes, the screen measures the near field only. With the volume active, the
   occlusion radius and the reach of the diffuse rays are limited to half the spacing of the finest
-  cascade (`nearFieldSettings`, `renderer/nearfield.swg`; 0.5 m and 0.5 m instead of 1 m and 3 m
+  cascade (`nearFieldSettings`, `renderer/screenspace/nearfield.swg`; 0.5 m and 0.5 m instead of 1 m and 3 m
   by default), since the probes' rays and Chebyshev visibility already hold how farther geometry
   hides the light; the diffuse composition rule is unchanged. The screen's specular occlusion (the
   bent-normal cone) gives way to the material's own where the probes cover the point
@@ -2199,7 +2199,7 @@ Entries after std.prism.008 describe the modern engine that the first slice must
 - Decision: glossy reflections are traced through the shared traced scene where the screen cannot
   see (`RenderSettings.tracedReflections`, `TracedReflectionSettings`, off by default; it needs
   ray queries and the screen-space frame, whose G-buffer and view record it reads). Three compute
-  passes in `renderer/tracedreflections.swg`, one delimited block of the frame graph after the
+  passes in `renderer/raytracing/tracedreflections.swg`, one delimited block of the frame graph after the
   screen-space passes: a trace of one ray per texel at half resolution (each texel taking its two
   by two block in turn) drawn from the GGX distribution of visible normals and walked with
   `traceClosest`, whose hit is shaded as the probe rays shade theirs plus the lights' specular
@@ -2282,7 +2282,7 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   possible excess of the probes' estimate at a hit was not measured.
 - Decision: over probes, the screen's diffuse hits are lit by the probes. The diffuse resolve
   (`shaders/resolve.comp` with `SCREEN_PROBES`, the probe lookup reached through
-  `shaders/screenprobes.glsl` and `ScreenProbes` of `renderer/nearfield.swg`) reads, for each hit
+  `shaders/screenprobes.glsl` and `ScreenProbes` of `renderer/screenspace/nearfield.swg`) reads, for each hit
   of a ray, the probes' irradiance over pi at a point just before the hit, facing the hit, mixed
   toward the previous frame's light by the probes' coverage there; the composition in
   `material.glsl` is unchanged. Within the near field the screen says which directions nearby
@@ -2555,7 +2555,7 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   uploaded at once, and textures are decoded to RGBA8; FlightHelmet and Sponza wait for every
   texture before showing anything. The decoders exist as components that glTF import uses
   without registration:
-  `Prism.Meshopt` (`src/codec/meshopt.swg`) decodes every `KHR_`/`EXT_meshopt_compression`
+  `Prism.Meshopt` (`src/import/gltf/meshopt.swg`) decodes every `KHR_`/`EXT_meshopt_compression`
   bitstream and filter, bit-exact with the reference scalar decoder on BrainStem and
   MeshoptCubeTest. Attribute groups decode through the byte-shuffle path of the reference SIMD
   decoder (`Math.Simd.shuffle`), about 2.2 times the former scalar path on 16 MB of output;
@@ -2594,7 +2594,7 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   layouts of UASTC modes 1 and 11), 32 to 58 dB on the FlightHelmet levels. With slice decoding,
   the 2048x2048 MetalParts base color reads in about 5.4 ms to ETC2, 7.4 ms to BC7 and 8.4 ms to
   ASTC. The ETC1S global codebooks are decoded again for each
-  image read; cache them per file when mip streaming needs it. `Prism.Draco` (`src/codec/draco/`)
+  image read; cache them per file when mip streaming needs it. `Prism.Draco` (`src/import/gltf/draco/`)
   is a native port of Draco 2.2 mesh decoding: sequential and Edgebreaker connectivity
   (standard and valence traversals, attribute seams), rANS and tagged/raw symbol coding, and
   every attribute prediction of 2.2 (difference, parallelogram, multi- and constrained
@@ -2710,7 +2710,7 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   dependencies, failure propagation, budget back-pressure and a stress run; `Pixel.Ktx2Levels`
   reads one KTX2 level from its own byte range; `ImportOptions.deferImageFiles` leaves external
   image files to the renderer (`Scene.imageFiles`), and `Renderer.upload` streams them
-  (`src/renderer/imagestreaming.swg`): header and level index, then the tail, then each finer
+  (`src/renderer/streaming/imagestreaming.swg`): header and level index, then the tail, then each finer
   level, decoded on loader workers to the block format the device samples (the importer's rules)
   or RGBA8, raised as above; PNG and JPEG files arrive whole. `Renderer.setImagePriority` (zero
   pauses an image, cancelling its pending levels), `setImageUploadBudget` (64 MiB a frame by
@@ -2734,7 +2734,7 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   counted in frames: on a GPU it is the data-ready time plus two frames. The header round trip
   costs one of them (the level requests are issued by the frame that sees the header).
 - Stage 2 (done): priorities from the frame and a GPU memory budget
-  (`src/renderer/imageresidency.swg`). After culling and sorting, a frame job ("image demand")
+  (`src/renderer/streaming/imageresidency.swg`). After culling and sorting, a frame job ("image demand")
   measures each streamed image its camera draws read: the most screen pixels one unit of its
   texture coordinates covers (log2, from the nearest point of each draw's world box, the
   largest axis scale of the instance, and the texture units per local unit of the primitive's
@@ -2765,7 +2765,7 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   header read again); a Vulkan test on lavapipe repeats the moves and reads every level of both
   textures after each drop and re-raise, with the frame showing the finest resident level and no
   validation message.
-- Stage 5 (done): `DirtyRecords` (`src/renderer/deformation.swg`) marks changed records of an
+- Stage 5 (done): `DirtyRecords` (`src/renderer/world/deformation.swg`) marks changed records of an
   `ElementArray` and writes each run of consecutive marked records once, or the whole array when
   it grows. The forward material table and the traced material array (`RayScene.retexture` marks,
   `RayScene.writeMaterials` writes once per pump) write only the records a residency change
@@ -2792,7 +2792,7 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   the importer's own geometry path (`Parser.importGeometry`), Draco included, so the result is the
   synchronous import's, tangent generation included. The parser now reads buffers and views
   lazily when deferring. `Renderer.upload` streams such primitives
-  (`src/renderer/meshstreaming.swg`): one loader request per range, keyed by an xxHash64 of its
+  (`src/renderer/streaming/meshstreaming.swg`): one loader request per range, keyed by an xxHash64 of its
   place and encoding so shared ranges read once, meshopt views decoded by the range's decode
   function, then a request of zero bytes (new in `Assets.Streaming`: it reads nothing and decodes
   once its dependencies are ready) that decodes the primitive and builds its vertex streams on
@@ -2831,7 +2831,7 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   counterpart of `ISource`, and any consumer that derives data from sources (audio, GUI
   thumbnails) can cook into it; section kinds are `u32` tags the
   producer defines, and Prism names its own (`CookedSection`: texture, mesh buffers,
-  environment, BRDF table, in `src/renderer/cooked.swg`). Format 1: a 64-byte header (magic
+  environment, BRDF table, in `src/renderer/cook/cooked.swg`). Format 1: a 64-byte header (magic
   `SWAGPACK`, version, index size, producer, key, table counts, xxHash64 of the index), then the
   section table sorted by kind, the resource table (name, opaque descriptor bytes, parts as
   ranges, chunk span, size), the parts, the chunk table (file offset, stored size, output size,
@@ -2854,7 +2854,7 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   (`TextureBlocks.encodeBc7`, mode 6 with a principal-axis fit refined by least squares,
   p-bits forced for opaque and transparent blocks so alpha stays exact, rows in parallel;
   `CompressedTextureSource.encode`): a 67x33 gradient within 36 dB. PNG and JPEG streamed by a
-  renderer with a cache directory are cooked once (`src/renderer/texturecook.swg`):
+  renderer with a cache directory are cooked once (`src/renderer/cook/texturecook.swg`):
   the whole file is decoded on a loader worker, its chain built by 2x2 boxes (in linear light
   for images only read as color), encoded to BC7 where the device samples it and RGBA8
   otherwise, written smallest level first as one texture resource of a pack
@@ -3108,7 +3108,7 @@ Entries after std.prism.008 describe the modern engine that the first slice must
 - Stage 6 remaining: batched OS reads on every platform, in `Assets.Streaming`, are
   std.assets.002.
 - Stage 7 (done): generated levels of detail and mesh priorities from the frame.
-  `Scene.MeshSimplifier` (`src/scene/simplifier.swg`) reduces an indexed mesh by quadric edge
+  `Scene.MeshSimplifier` (`src/scene/geometry/simplifier.swg`) reduces an indexed mesh by quadric edge
   collapse, meshopt-style: area-weighted plane quadrics per position, candidates sorted by error,
   passes of independent collapses (no shared triangle) cheapest first, a collapse refused when it
   turns a triangle over or breaks the link condition, so a closed oriented surface stays closed
@@ -3116,7 +3116,7 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   vertices (an attribute seam) moves only along its seam, both vertices at once, each onto the
   vertex of its own side, and a position held by more is locked. It reports the largest error
   it accepted, and stops at a target index count or an error bound. `MeshCook`
-  (`src/renderer/meshcook.swg`) cooks each deferred primitive into its own `Assets.Streaming` pack
+  (`src/renderer/cook/meshcook.swg`) cooks each deferred primitive into its own `Assets.Streaming` pack
   (`mesh-<key>.swagpack` in the cache directory, keyed by the primitive's recipe, ranges and the
   size and time of its files, section `MeshBuffers`): level 0 as imported, then up to seven
   coarser levels that halve the triangles under an error of at most half the box radius, each
@@ -3170,7 +3170,7 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   `LEVEL_FADE`, and the neutral fallback permutations keep it (`bakeFallbacks` bakes both): no
   other permutation, no descriptor and no state change; the incoming draw is
   appended after the compaction of the camera's list and sorted with it, so the parallel
-  recording and split passes need nothing new. `LevelFades` (`src/renderer/levelfade.swg`) keeps
+  recording and split passes need nothing new. `LevelFades` (`src/renderer/visibility/levelfade.swg`) keeps
   the level each draw shows, per instance and primitive, starts, reverses or continues a fade,
   forgets the draws a frame no longer draws, and switches at once when the level it showed was
   released. Hysteresis (`setMeshLevelHysteresis`, 0.25 by default): a finer level is taken at
@@ -3435,7 +3435,7 @@ Entries after std.prism.008 describe the modern engine that the first slice must
 
 ### std.prism.026 — Report the cost of every pass and job
 
-- Evidence: `Prism.FrameProfiler` (`src/profile/`, guide `help/02-frame-profiling.md`) measures
+- Evidence: `Prism.FrameProfiler` (`src/debug/profile/`, guide `help/02-frame-profiling.md`) measures
   every frame of a `Prism.Renderer`. CPU jobs are scoped marks (`beginJob`, `beginWait`, `endJob`)
   that cost one atomic increment, no lock and no allocation, from any worker, with thread, start
   and end, into a fixed table of 512 per frame. The renderer marks `cull` (and its `cull batch`
@@ -3494,15 +3494,15 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   a branch to the frame code and stay in every game. Tools also draw them in very large numbers
   (every bound of a scene, every contact of a physics frame), so the cost of one line or one
   marker must stay at a few tens of nanoseconds on the CPU and nothing per draw call.
-- Decision: debug drawing lives in `src/debug/` under the `Prism.DebugDraw` namespace, and
+- Decision: debug drawing lives in `src/debug/draw/` under the `Prism.DebugDraw` namespace, and
   nothing else in the module refers to it. The renderer knows only overlays
   (`Prism.IRenderOverlay`): after the opaque scene, each overlay declares its own passes and
   buffers in the frame's render graph through `Prism.OverlayGraph` (draw passes resume the scene
   color and depth; compute passes and buffer usages are declared like the renderer's own), so
   the graph orders them, places their barriers and records them in parallel. A game that never
-  builds an overlay declares no pass and pays nothing; deleting `src/debug/` and its tests
+  builds an overlay declares no pass and pays nothing; deleting `src/debug/draw/` and its tests
   leaves the module compiling. The view HUD uses `DebugDraw` panels. Prism builds the content of
-  its own `Gui` tools under `src/debug/gui/` (std.prism.050); the application hosting the view
+  its own `Gui` tools in `src/view/options.swg` (std.prism.050); the application hosting the view
   places them. The namespace is not `Debug`, which would hide `Core.Debug` in
   generic code instantiated inside the module.
 - Outcome: screen draws are declared alongside scene overlays, then run after tone mapping and
@@ -3539,7 +3539,7 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   position in pixels from an anchor in the scene or on the view, size in pixels), with one
   rectangle record behind it when its background is visible, so text shares the budget, the
   writers and the indirect draws. The font is Roboto Mono reduced to printable ASCII (12 KB,
-  `src/debug/fonts/`), rendered once by `std/truetype` into an atlas of multi-channel signed
+  `src/debug/draw/fonts/`), rendered once by `std/truetype` into an atlas of multi-channel signed
   distance fields (an em of 32 texels, a reach of 4), which the glyph shader reads by the median
   of its channels, so the edges stay sharp at every size. The atlas is a static texture the
   overlay creates once and samples through the bindless texture and sampler tables; a glyph table
@@ -3892,7 +3892,7 @@ Entries after std.prism.008 describe the modern engine that the first slice must
 - Outcome (visibility buffer prototype): `RenderSettings.visibilityBuffer` (off by default,
   Vulkan, needs the new `DeviceFeatures.primitiveIds`, which is the `geometryShader` feature)
   replaces the depth prepass of a single-sampled scene with a `visibility` pass
-  (`src/renderer/visibilitybuffer.swg`). Every opaque and masked draw writes its depth and an
+  (`src/renderer/visibility/visibilitybuffer.swg`). Every opaque and masked draw writes its depth and an
   `Rg32Uint` texel: its position among the frame's opaque draws plus one over the bit of the
   face seen, then `gl_PrimitiveID`; masked draws test their alpha there as in the prepass. A
   depth copy hands the depth to the scene color. Inside the forward pass, one full-screen
@@ -3938,7 +3938,7 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   std.prism.034 and reserve a bounded path for the effects in std.prism.047.
 - Outcome (visibility buffer, software rasterization): `RenderSettings.softwareRaster` (off by
   default; needs the visibility buffer, compute, indirect draws and 64-bit buffer atomics)
-  rasterizes small triangles in compute (`src/renderer/visibilityraster.swg`,
+  rasterizes small triangles in compute (`src/renderer/visibility/visibilityraster.swg`,
   `shaders/visibilityraster.comp`). Each pixel of a 64-bit buffer holds the window depth bits
   in its high word and a payload in its low word (a 25-bit chunk of 64 triangles of one draw,
   the 6-bit triangle in the chunk and the face seen), and `atomicMin` keeps the nearest, the
@@ -4641,7 +4641,7 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   dependency, and Prism is the module that knows how a setting reacts: which ones the renderer
   reads only on upload, which ones the device cannot draw, which ones a preset governs. A host
   receives grid rows, pages or a `Wnd` and chooses their placement: a section of its options
-  page, a docked panel, a dialog, or nothing. These tools live under `src/debug/gui/`, apart
+  page, a docked panel, a dialog, or nothing. These tools live in `src/view/options.swg`, apart
   from any future in-game interface.
 - Progress: `Prism.RenderOptions` lists every setting of a view for a property grid, grouped by
   subject, with the quality preset first; a row is at its default when it holds the preset's

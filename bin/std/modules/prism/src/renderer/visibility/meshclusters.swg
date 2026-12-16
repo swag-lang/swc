@@ -2,7 +2,7 @@
 
 using Core, Core.Math
 
-// One cluster drawn through the mesh stages, as `shaders/meshclusters.glsl` reads it, at the
+// One cluster drawn through the mesh stages, as `renderer/shaders/meshclusters.glsl` reads it, at the
 // position of its draw in the frame's opaque draws.
 struct MeshClusterRecord
 {

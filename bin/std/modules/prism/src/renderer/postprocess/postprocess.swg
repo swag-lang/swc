@@ -91,7 +91,7 @@ impl PostProcess
     const HistogramShader  = #include("shaders/exposure.histogram.comp")
     const LocalShader      = #include("shaders/exposure.local.comp")
     const ResolveShader    = #include("shaders/exposure.resolve.comp")
-    const FullScreenShader = #include("shaders/fullscreen.vert")
+    const FullScreenShader = #include("../shaders/fullscreen.vert")
 
     // Level offset that names the source texture instead of a level of the chain.
     const SourceTexture = 0xFFFFFFFF_u32

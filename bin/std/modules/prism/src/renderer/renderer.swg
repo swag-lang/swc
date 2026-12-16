@@ -442,8 +442,8 @@ struct Renderer
     cullMeshes:                          Array!{bool}                // Whether it draws every primitive of each mesh.
     cullRevision:                        u64                         // Changes with the two lists above.
     cullInstancePrimitives:              u64                         // Most primitives the culling pass draws for one instance.
-    instanceCullPipelines:               [2] PipelineHandle          // `shaders/instancecull.comp`: reset and culling, created by the first frame that culls on the GPU.
-    occlusionPyramidPipeline:            PipelineHandle              // `shaders/hzb.comp` for the occlusion culling of instances, created by the first frame that occludes.
+    instanceCullPipelines:               [2] PipelineHandle          // `renderer/visibility/shaders/instancecull.comp`: reset and culling, created by the first frame that culls on the GPU.
+    occlusionPyramidPipeline:            PipelineHandle              // `renderer/visibility/shaders/hzb.comp` for the occlusion culling of instances, created by the first frame that occludes.
     visibilityFrame:                     bool                        // Whether the frame draws its opaque surfaces into the visibility buffer.
     meshFrame:                           bool                        // Whether the frame draws its opaque clusters through the mesh stages.
     visibilityDraws:                     ElementArray                // What the resolve reads of each draw of the frame, by position.

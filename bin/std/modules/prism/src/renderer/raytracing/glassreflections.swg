@@ -142,7 +142,7 @@ struct GlassReflectionPass
 
 impl GlassReflectionPass
 {
-    private const ScreenSource  = #include("shaders/screenspace.glsl")
+    private const ScreenSource  = #include("../screenspace/shaders/screenspace.glsl")
     private const HistorySource = #include("shaders/glassreflections.temporal.comp")
     private const SpatialSource = #include("shaders/glassreflections.spatial.comp")
 

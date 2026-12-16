@@ -2,6 +2,66 @@
 
 using Core, Core.Math
 
+// At one cell inside the fine grid, the receiving floor still gets half its
+// irradiance from the next cascade. The coarser grids keep their existing reach.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    let gpu: IDevice = device
+    if not GlobalIllumination.isSupported(gpu)
+    {
+        return
+    }
+
+    const volume = """
+        #version 450
+        layout(local_size_x = 1) in;
+        PRISM_PUSH_CONSTANTS { uint result; };
+        PRISM_BUFFER(Coverage) { float values[]; } PRISM_BUFFER_INSTANCE(coverage);
+        uvec4 probeVolumeTexel(uint index)
+        {
+            if (index == 0u)
+                return uvec4(8u, 8u, 8u, 3u);
+            return (index & 1u) != 0u ? floatBitsToUint(vec4(1.0, 1.0, 0.0, 1.0)) : uvec4(0u);
+        }
+        uvec4 probeDataTexel(uint index) { return uvec4(0u); }
+        vec4 probeSampleAtlas(uint textureIndex, uint samplerIndex, vec2 uv) { return vec4(0.0); }
+        """
+    const sampling = #include("../../../src/lighting/shaders/probes.glsl")
+    const dispatch = """
+        void main()
+        {
+            prismBuffer(coverage, result).values[0] = probeCascadeCoverage(0u, vec3(0.5, 3.0, 3.0));
+            prismBuffer(coverage, result).values[1] = probeCascadeCoverage(0u, vec3(1.0, 3.0, 3.0));
+            prismBuffer(coverage, result).values[2] = probeCascadeCoverage(0u, vec3(2.0, 3.0, 3.0));
+            prismBuffer(coverage, result).values[3] = probeCascadeCoverage(1u, vec3(0.5, 3.0, 3.0));
+            prismBuffer(coverage, result).values[4] = probeCascadeCoverage(2u, vec3(-0.5, 3.0, 3.0));
+        }
+        """
+    var shader = String.from(volume)
+    shader += cast(string, sampling)
+    shader += dispatch
+    let pipeline = expect gpu.createComputePipeline({shaders: {glslCompute: shader}, pushConstantBytes: 4})
+    defer gpu.destroyPipeline(pipeline)
+    let values = expect gpu.createBuffer({size: 20, usage: .Storage | .CopySource}, [])
+    defer gpu.destroyBuffer(values)
+    let entry = expect gpu.createBufferDescriptor(values, 0, 0)
+    defer gpu.destroyDescriptor(entry)
+
+    var commands: CommandList
+    commands.barrier(Barrier.ofBuffer(values, .AnyRead, .ShaderWrite))
+    commands.setPipeline(pipeline)
+    commands.setPushConstants(entry.index)
+    commands.dispatch(1)
+    commands.barrier(Barrier.ofBuffer(values, .ShaderWrite, .AnyRead))
+    discard expect submitList(gpu, ref commands)
+    let actual = readFloats(gpu, values, 0, 5)
+    Swag.require(actual[0] == 0.15625 and actual[1] == 0.5 and actual[2] == 1)
+    Swag.require(actual[3] == 0.5 and actual[4] == 0.5)
+}
+
 // Opening a scene with manual probe spacing must retain the scene fit for a
 // later switch to Auto, as when resetting a Scope view without reloading it.
 #[Swag.TestTag("integration.renderer.vulkan")]

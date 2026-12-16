@@ -5053,6 +5053,11 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   screen effects off, the floor and the foot of the back wall still show local darkening
   absent from Lumen's capture with its GI screen traces off. Raising probe bias from
   0.30 to 0.45 creates a new dark patch at the near bench and cannot serve as a fix.
+  At rest with the cascades drawn separately, the dark streak across the floor beside
+  the large pillar follows the fine grid's edge. The two grids estimate different
+  irradiance there. Widening the fine grid's handoff reduces the streak. For the
+  remaining dark spots at the wall and floor junction, compare each grid's visibility
+  to the ray distances independently of the blend.
 - Evidence: `render-benchmark/reports/light-well/report.html` compares the same room under
   three roofs. Fading probes behind the receiver reduced full-image RGB mean absolute
   error against Cycles from 9.42 to 5.08 with an opening, 9.00 to 4.69 with slats and

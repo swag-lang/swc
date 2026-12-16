@@ -416,18 +416,24 @@ vec3 probeCascadeIrradiance(uint cascade, vec3 position, vec3 normal, vec2 diffu
     return propagateEmission ? result * (weightSum / normalizer) : result * result;
 }
 
-// Returns how fully `cascade` covers `position`. An inner cascade covers fully what lies a cell
-// inside its outer probes, and less toward them, so that the next cascade takes over smoothly;
-// the last one covers fully up to its outer probes, and less over one cell beyond them, where
-// the probes it holds still light a point.
+// Returns how fully `cascade` covers `position`. Fade the fine grid into the next grid over two
+// cells to suppress abrupt changes between their estimates of the same surface. The last grid
+// reaches one cell beyond its outer probes, where the probes it holds can still light a point.
 float probeCascadeCoverage(uint cascade, vec3 position)
 {
     float spacing = probeCascadeSpacing(cascade).x;
     vec3  low     = vec3(probeCascadeOrigin(cascade)) * spacing;
     vec3  high    = low + vec3(probeCounts().xyz - 1u) * spacing;
     vec3  inside  = min(position - low, high - position) / spacing;
-    float margin  = cascade + 1u == probeCounts().w ? 1.0 : 0.0;
-    return clamp(min(inside.x, min(inside.y, inside.z)) + margin, 0.0, 1.0);
+    float nearest = min(inside.x, min(inside.y, inside.z));
+    if (cascade + 1u == probeCounts().w)
+        return clamp(nearest + 1.0, 0.0, 1.0);
+
+    // Grids need room for the transition on both sides and an interior at full coverage.
+    if (cascade == 0u && all(greaterThanEqual(probeCounts().xyz, uvec3(6u))))
+        return smoothstep(0.0, 2.0, nearest);
+
+    return clamp(nearest, 0.0, 1.0);
 }
 
 // Visibility belongs to the receiving surface. Changing a lobe direction reads a different

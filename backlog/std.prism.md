@@ -5060,8 +5060,14 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   metallic hits lowered mean RGB error against Cycles from 12.82 to 7.23 on silver
   and 11.39 to 6.43 on copper. The polished forge improved from 6.79 to 5.78.
   The black panel, satin and matte controls were byte-identical across the change.
-  The reflected segment only gathers the environment. The mirror image still shows
-  bands and the bright lines at both sides of the ceiling persist in the black control.
+  The mirror image still shows bands and the bright lines at both sides of the
+  ceiling persist in the black control.
+- Mesh light: `render-benchmark/reports/arcade/report.html` isolates the same
+  effect without a sky. Gathering emission at the first reflected hit lowered
+  mean RGB error from 18.18 to 11.97 on silver and 15.59 to 10.40 on gold.
+  The black panel stayed at 7.37. The ceiling blue channel measured 93, 57 and
+  48 respectively in the Vulkan test. The sculptures remain too bright, and
+  the reflected segment still misses diffuse light from non-emissive walls.
 - Done when: remove the lines without losing the tinted ceiling or lighting the sealed well.
 
 ### std.prism.077 — Round out the contact shadow under the foliage pot

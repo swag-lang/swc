@@ -21,6 +21,13 @@ struct TriangleSetup
     ax, ay:       [3] s64                               // Start of each edge.
     ex, ey:       [3] s64                               // Delta of each edge.
     bias:         [3] s64                               // Smallest accepted edge value: zero on a top or left edge, one elsewhere.
+    stepX, stepY: [3] s64                               // Change of each edge function per pixel along x and y, in fixed point.
+    origin:       [3] s64                               // Value of each edge function at the window origin.
+    quadMin:      [3] s64                               // Smallest change of each edge function inside a 2x2 pixel quad.
+    quadMax:      [3] s64                               // Largest change of each edge function inside a 2x2 pixel quad.
+    laneOff:      [3] [4] s64                           // Change of each edge function from the quad corner to a lane's pixel corner.
+    centerOff:    [3] [4] s64                           // Change of each edge function from the quad corner to a lane's pixel center.
+    sampleOff:    [3] [32] s64                          // Change of each edge function from the quad corner to a sample, by `lane * 8 + sample`.
     raw:          s64                                   // Twice the signed area, in fixed point squared.
     rawF:         f32                                   // `raw` as float.
     invW:         [3] f32                               // One over `w` per vertex.
@@ -71,6 +78,7 @@ struct Rasterizer
     corners:                            [4] WindowVertex
     cornerSource:                       [2] VertexOutput
     depths:                             [4] [8] f32
+    quadEdge:                           [3] s64     // Edge functions at the top left corner of the current quad.
 }
 
 impl Rasterizer
@@ -636,6 +644,8 @@ impl Rasterizer
             t.invW[k] = order[k].invW
         }
 
+        .setupEdges()
+
         // Depth plane and the bias that follows the triangle's slope.
         t.z0        = v0.z
         t.dz1       = v1.z - v0.z
@@ -669,6 +679,45 @@ impl Rasterizer
         }
 
         .rasterize()
+    }
+
+    // Derives the incremental form of the edge functions: `edge(x, y) = origin + stepX * x + stepY * y`.
+    //
+    // Everything is integer arithmetic, so a value reached by additions equals the direct evaluation.
+    mtd setupEdges()
+    {
+        let t = ref .tri
+        var k = 0
+        while k < 3
+        {
+            let sx = -t.ey[k]
+            let sy = t.ex[k]
+            t.stepX[k] = sx
+            t.stepY[k] = sy
+            t.origin[k] = t.ey[k] * t.ax[k] - t.ex[k] * t.ay[k]
+            let wide = sx * 512
+            let high = sy * 512
+            t.quadMin[k] = (wide < 0 ? wide : 0) + (high < 0 ? high : 0)
+            t.quadMax[k] = (wide > 0 ? wide : 0) + (high > 0 ? high : 0)
+            var lane = 0
+            while lane < 4
+            {
+                let dx = cast(s64, lane & 1) * 256
+                let dy = cast(s64, lane >> 1) * 256
+                t.laneOff[k][lane]   = sx * dx + sy * dy
+                t.centerOff[k][lane] = sx * (dx + 128) + sy * (dy + 128)
+                var s = 0_u32
+                while s < .samples
+                {
+                    t.sampleOff[k][lane * 8 + s] = sx * (dx + .sampleX[s]) + sy * (dy + .sampleY[s])
+                    s += 1
+                }
+
+                lane += 1
+            }
+
+            k += 1
+        }
     }
 
     // Returns the depth bias of a triangle with window depths `z0`, `z1` and `z2`.
@@ -724,35 +773,70 @@ impl Rasterizer
 
     // Returns the value of edge `k` at the fixed point position (`x`, `y`).
     #[Swag.Inline]
-    mtd const edge(k: u32, x, y: s64)->s64 => .tri.ex[k] * (y - .tri.ay[k]) - .tri.ey[k] * (x - .tri.ax[k])
+    mtd const edge(k: u32, x, y: s64)->s64 => .tri.origin[k] + .tri.stepX[k] * x + .tri.stepY[k] * y
 
-    // Returns the coverage mask of the pixel (`px`, `py`): one bit per sample inside the triangle.
-    mtd coverage(px, py: s64)->u32
+    // Returns the coverage mask of every lane of the quad whose top left pixel is (`qx`, `qy`) and
+    // whose edge values at that pixel corner are in `quadEdge`; the result is the union of the masks.
+    //
+    // A quad that lies entirely outside one edge covers nothing and one entirely inside all three
+    // edges, the window and the viewport is fully covered; only the others test their samples.
+    mtd quadCoverage(qx, qy: s64, coverage: [..] u32)->u32
     {
-        if px < .winMinX or px > .winMaxX or py < .winMinY or py > .winMaxY
+        let t  = ref .tri
+        let e0 = .quadEdge[0]
+        let e1 = .quadEdge[1]
+        let e2 = .quadEdge[2]
+        if e0 + t.quadMax[0] < t.bias[0] or e1 + t.quadMax[1] < t.bias[1] or e2 + t.quadMax[2] < t.bias[2]
         {
+            coverage[0], coverage[1], coverage[2], coverage[3] = 0
             return 0
         }
 
-        var mask = 0_u32
-        for s in .samples
+        let x0 = qx << 8
+        let y0 = qy << 8
+        if e0 + t.quadMin[0] >= t.bias[0] and
+           e1 + t.quadMin[1] >= t.bias[1] and
+           e2 + t.quadMin[2] >= t.bias[2] and
+           qx >= .winMinX and qx + 1 <= .winMaxX and qy >= .winMinY and qy + 1 <= .winMaxY and
+           x0 >= .vpMinX and x0 + 512 <= .vpMaxX and y0 >= .vpMinY and y0 + 512 <= .vpMaxY
         {
-            let sx = (px << 8) + .sampleX[s]
-            let sy = (py << 8) + .sampleY[s]
-            if sx < .vpMinX or sx >= .vpMaxX or sy < .vpMinY or sy >= .vpMaxY
-            {
-                continue
-            }
-
-            if .edge(0, sx, sy) >= .tri.bias[0] and
-               .edge(1, sx, sy) >= .tri.bias[1] and
-               .edge(2, sx, sy) >= .tri.bias[2]
-            {
-                mask |= 1_u32 << s
-            }
+            coverage[0], coverage[1], coverage[2], coverage[3] = .fullMask
+            return .fullMask
         }
 
-        return mask
+        var anyMask  = 0_u32
+        var lane = 0
+        while lane < 4
+        {
+            let px = qx + (lane & 1)
+            let py = qy + (lane >> 1)
+            var mask = 0_u32
+            if px >= .winMinX and px <= .winMaxX and py >= .winMinY and py <= .winMaxY
+            {
+                var s = 0_u32
+                while s < .samples
+                {
+                    let sx = (px << 8) + .sampleX[s]
+                    let sy = (py << 8) + .sampleY[s]
+                    let at = lane * 8 + s
+                    if sx >= .vpMinX and sx < .vpMaxX and sy >= .vpMinY and sy < .vpMaxY and
+                       e0 + t.sampleOff[0][at] >= t.bias[0] and
+                       e1 + t.sampleOff[1][at] >= t.bias[1] and
+                       e2 + t.sampleOff[2][at] >= t.bias[2]
+                    {
+                        mask |= 1_u32 << s
+                    }
+
+                    s += 1
+                }
+            }
+
+            coverage[lane] = mask
+            anyMask |= mask
+            lane += 1
+        }
+
+        return anyMask
     }
 
     // Returns whether no sample of the 16 by 16 block at (`bx`, `by`) can be inside edge `k`.
@@ -794,23 +878,22 @@ impl Rasterizer
                     while qy < by + 16 and qy <= t.maxY
                     {
                         var qx = bx > firstX ? bx : firstX
+                        let rx = qx << 8
+                        let ry = qy << 8
+                        .quadEdge[0] = t.origin[0] + t.stepX[0] * rx + t.stepY[0] * ry
+                        .quadEdge[1] = t.origin[1] + t.stepX[1] * rx + t.stepY[1] * ry
+                        .quadEdge[2] = t.origin[2] + t.stepX[2] * rx + t.stepY[2] * ry
                         while qx < bx + 16 and qx <= t.maxX
                         {
                             var coverage: [4] u32
-                            var anyCovered = 0_u32
-                            for lane in 4
-                            {
-                                let px = qx + (lane & 1)
-                                let py = qy + (lane >> 1)
-                                coverage[lane] = .coverage(px, py)
-                                anyCovered     |= coverage[lane]
-                            }
-
-                            if anyCovered
+                            if .quadCoverage(qx, qy, coverage)
                             {
                                 .quadAt(qx, qy, coverage)
                             }
 
+                            .quadEdge[0] += t.stepX[0] * 512
+                            .quadEdge[1] += t.stepX[1] * 512
+                            .quadEdge[2] += t.stepX[2] * 512
                             qx += 2
                         }
 
@@ -828,13 +911,13 @@ impl Rasterizer
 
 impl Rasterizer
 {
-    // Returns the interpolation weights and the depth at the fixed point position (`x`, `y`).
-    mtd weights(x, y: s64)->Weights
+    // Returns the interpolation weights and the depth for the edge values `e0`, `e1` and `e2`.
+    mtd weights(e0, e1, e2: s64)->Weights
     {
         let t  = ref .tri
-        let b0 = cast(f32, .edge(0, x, y)) / t.rawF
-        let b1 = cast(f32, .edge(1, x, y)) / t.rawF
-        let b2 = cast(f32, .edge(2, x, y)) / t.rawF
+        let b0 = cast(f32, e0) / t.rawF
+        let b1 = cast(f32, e1) / t.rawF
+        let b2 = cast(f32, e2) / t.rawF
 
         var w: Weights
         w.b1 = b1
@@ -857,6 +940,19 @@ impl Rasterizer
         return w
     }
 
+    // Returns the weights of `lane` of the current quad at sample `at`, or at the pixel center when `at` is negative.
+    mtd weightsAt(lane: u32, at: s32)->Weights
+    {
+        let t = ref .tri
+        if at < 0
+        {
+            return .weights(.quadEdge[0] + t.centerOff[0][lane], .quadEdge[1] + t.centerOff[1][lane], .quadEdge[2] + t.centerOff[2][lane])
+        }
+
+        let index = lane * 8 + cast(u32, at)
+        return .weights(.quadEdge[0] + t.sampleOff[0][index], .quadEdge[1] + t.sampleOff[1][index], .quadEdge[2] + t.sampleOff[2][index])
+    }
+
     // Returns the window depth, with bias, for the screen space weights `b1` and `b2`.
     mtd depthFrom(b1, b2: f32)->f32
     {
@@ -871,19 +967,23 @@ impl Rasterizer
         return depth
     }
 
-    // Returns the window depth of the sample at the fixed point position (`x`, `y`).
-    mtd depthAt(x, y: s64)->f32
+    // Returns the window depth of the sample `sample` of `lane` in the current quad.
+    mtd depthAt(lane, sample: u32)->f32
     {
-        let b1 = cast(f32, .edge(1, x, y)) / .tri.rawF
-        let b2 = cast(f32, .edge(2, x, y)) / .tri.rawF
+        let at = lane * 8 + sample
+        let b1 = cast(f32, .quadEdge[1] + .tri.sampleOff[1][at]) / .tri.rawF
+        let b2 = cast(f32, .quadEdge[2] + .tri.sampleOff[2][at]) / .tri.rawF
         return .depthFrom(b1, b2)
     }
 
     // Interpolates the varyings of `lane` at (`x`, `y`) and at the centroid position (`cx`, `cy`).
-    mtd interpolate(lane: *FragmentLane, x, y, cx, cy: s64)
+    //
+    // `index` is the lane's place in the quad; `at` and `centroidAt` select the sample offsets of
+    // the two positions, with `-1` standing for the pixel center.
+    mtd interpolate(lane: *FragmentLane, index: u32, x, y, cx, cy: s64, at, centroidAt: s32)
     {
         let t = ref .tri
-        let w = .weights(x, y)
+        let w = .weightsAt(index, at)
         lane.fragCoord.x = cast(f32, x) * (1.0 / 256.0)
         lane.fragCoord.y = cast(f32, y) * (1.0 / 256.0)
         lane.fragCoord.z = w.depth
@@ -893,7 +993,7 @@ impl Rasterizer
         let moved    = cx != x or cy != y
         if moved and .state.centroidMask
         {
-            centroid = .weights(cx, cy)
+            centroid = .weightsAt(index, centroidAt)
         }
 
         for i in .state.varyingCount
@@ -944,13 +1044,11 @@ impl Rasterizer
         {
             for lane in 4
             {
-                let px = qx + (lane & 1)
-                let py = qy + (lane >> 1)
                 for s in .samples
                 {
                     if coverage[lane] & (1_u32 << s)
                     {
-                        .depths[lane][s] = .depthAt((px << 8) + .sampleX[s], (py << 8) + .sampleY[s])
+                        .depths[lane][s] = .depthAt(cast(u32, lane), s)
                     }
                 }
             }
@@ -1019,12 +1117,16 @@ impl Rasterizer
             var y  = (py << 8) + 128
             var cx = x
             var cy = y
+            var at = -1_s32
+            var centroidAt = -1_s32
             if perSample
             {
                 x  = (px << 8) + .sampleX[sample]
                 y  = (py << 8) + .sampleY[sample]
                 cx = x
                 cy = y
+                at = cast(s32, sample)
+                centroidAt = at
             }
             else if mask[lane] and mask[lane] != .fullMask
             {
@@ -1035,6 +1137,7 @@ impl Rasterizer
                     {
                         cx = (px << 8) + .sampleX[s]
                         cy = (py << 8) + .sampleY[s]
+                        centroidAt = cast(s32, s)
                         break
                     }
                 }
@@ -1044,7 +1147,7 @@ impl Rasterizer
             l.active       = mask[lane] != 0
             l.frontFacing  = .tri.frontFacing
             l.sampleMaskIn = perSample ? (1_u32 << sample) : mask[lane]
-            .interpolate(l, x, y, cx, cy)
+            .interpolate(l, cast(u32, lane), x, y, cx, cy, at, centroidAt)
         }
 
         .result = FragmentResult{}

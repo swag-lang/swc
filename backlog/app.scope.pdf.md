@@ -3,17 +3,20 @@
 Application integration for PDF reading and inspection. Parser, layout, and renderer work
 lives in [std.gui.pdf.md](std.gui.pdf.md).
 
-### app.scope.pdf.001 — A PDF the module cannot fully decode is shown as a failure, not as a page
+### app.scope.pdf.001 — Omitted PDF content is named in the sheet but not marked on the page
 
-- Evidence: `PdfDocument.Panel` forwards any load or render failure to `services.failed`, so one
-  unsupported construct reads as a broken file rather than as a page with a gap. Engine coverage
-  gaps live in [std.gui.pdf.md](std.gui.pdf.md).
-- Next: once std.gui.pdf.002 lets `loadPage` return a partial page with limitation records, draw
-  the decoded part and show each limitation as localized text beside the page instead of failing
-  the viewer; never execute an embedded action or offer form filling.
-- Done when: the viewer draws the part of a page that decoded, states the construct it could
-  not represent in localized text beside it rather than as a raw module error, and keeps page
-  navigation working across a page it could only partly decode.
+- Evidence: `loadPage(allowPartial: true)` keeps the readable part of a page and records each
+  omitted image, inline image, form, font, annotation appearance or stretch of content stream
+  with its cause. Scope draws the page, lists the omissions of the page in view in the
+  Information sheet as localized text, shows one notice per document, and keeps the other pages
+  reachable, including when a page cannot be read at all. Thumbnails use partial pages, while
+  page export still fails on the first omission so a saved image never silently lacks content.
+  The omission carries no page location, so nothing on the canvas shows where content is missing.
+- Next: give `Pdf.PageOmission` the placement bounds of an omitted image or form when its
+  transform is known and draw a quiet marker there, with the cause as its tooltip. Decide whether
+  export should offer saving the partial page with a visible notice.
+- Done when: the missing region of a partially decoded page is identifiable on the canvas, and
+  export either reports or labels an omission in the saved image.
 - Related: std.gui.pdf.002
 
 ### app.scope.pdf.003 — Restore historical selections and explain unresolved PDF links

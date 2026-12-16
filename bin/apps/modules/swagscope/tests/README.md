@@ -148,6 +148,14 @@ external fonts, photographs or observations. Regenerate with Python, Pillow and 
 
 - SHA-256: `7e0284eaafa1a42f2f410f9e85c88cf31ca6a9df4d545be6fbe4188aabef269e`
 
+`pdf/partial-decode.pdf` is a repository-authored, byte-identical copy of
+`bin/std/modules/gui/tests/fixtures/pdf/partial-decode.pdf`; its construction is described in
+`bin/std/modules/gui/tests/README.md`. Its first page holds readable marks beside an unsupported
+image, a damaged image and a damaged form, and the viewer must show the page and name each omission.
+
+- SHA-256: `b8dbec733ab542afbdb153a98520e85af178145f8ee111f641decee59d7ccfd5`
+- License: same as this repository.
+
 `webp/synthetic-review.webp` is a generated 33-frame, 512 × 512 animated WebP showing fictional
 watershed fields, a river and a moving sample marker. It includes synthetic EXIF metadata and uses
 no external image, font or photograph.

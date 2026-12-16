@@ -157,14 +157,21 @@ impl Reader
     // The returned page owns its content and remains valid after this reader is released.
     // `includeLinks` reads passive link annotations into the page. Use
     // [[Gui.Pdf.Reader.loadPageLinks]] to read them independently of page content.
+    // `allowPartial` keeps the readable part of a page: an image, form, font, annotation
+    // appearance or stretch of content stream that cannot be decoded is skipped and described in
+    // [[Gui.Pdf.Page.omissions]] instead of failing the page. A page whose geometry cannot be
+    // resolved still fails. Without it the first such failure is reported.
     // An out-of-range index reports [[Core.Errors.BadParameterError]].
-    mtd loadPage(index: u64, includeLinks = false)->Page fail
+    mtd loadPage(index: u64, includeLinks = false, allowPartial = false)->Page fail
     {
         if index >= .sources.count
         {
             fail Errors.BadParameterError{"PDF page index exceeds the document page count"}
         }
 
+        let previousPartial = .parser.keepPartial
+        .parser.keepPartial = allowPartial
+        defer .parser.keepPartial = previousPartial
         let source = .sources[index]
         var page: Page
         if includeLinks

@@ -737,3 +737,47 @@ func checkStagedHlodAttributes(indices: [..] const u32)
     let leftovers = expect Directory.enumerateFiles(files.directory, ".tmp")
     Swag.require(leftovers.isEmpty())
 }
+
+// Disk staging also applies without a cache key pass. Count each primitive
+// of a repeated source before releasing a block, even across source batches.
+#test
+{
+    var files = documentFiles()
+    let path = Path.combine(files.directory, "uncached.hlod")
+    let cache = cookDirectory()
+    defer catch Directory.delete(cache, true)
+    var scene = texturedSquares(3, {})
+    scene.meshes[0].primitives.add(scene.meshes[2].primitives[0])
+    let placements: [3] StreamCellPlacement = [
+        {0, Matrix4x4.createIdentity()},
+        {1, Matrix4x4.createTranslation({4, 0, 0})},
+        {0, Matrix4x4.createTranslation({8, 0, 0})}]
+    var build: HlodBuild
+    expect build.addGroup(scene.meshes.count, placements)
+    expect build.addGroup(scene.meshes.count, placements[1 until 2])
+    let owned = expect build.finish(ref scene, 1, Swag.F32.Max, {enabled: false}, null)
+    Swag.require(owned[0].mesh.primitives.count == 3 and owned[1].mesh.primitives.count == 1)
+    for pass in 2
+    {
+        let options = CookOptions{enabled: pass != 0, meshes: pass == 0, directory: cache}
+        let budget = pass ? 8192_u64 : 0_u64
+        var spool = HlodSpool{destination: path.toString(), limit: budget}
+        var stats: Cook.CacheStats
+        let outputs = expect build.finish(ref scene, 1, Swag.F32.Max, options, ref stats,
+                                          disk: true, stagingBytes: budget, spool: ref spool)
+        Swag.require(not stats.localHits and not stats.misses and not stats.published)
+        Swag.require(pass ? not spool.written and spool.pending.count > 0 : spool.written > 0 and not spool.pending.count)
+        for ref output, index in outputs
+        {
+            Swag.require(not output.remaining and output.mesh.primitives.isEmpty())
+            Swag.require(not output.cachePath.count and output.partCount == owned[index].mesh.primitives.count)
+            var scratch, expected: Array!{u8}
+            expect HlodCook.encode(ref owned[index].mesh, ref expected)
+            let bytes = expect spool.payload(output.spoolOffset, output.spoolLength, ref scratch)
+            Swag.require(bytes == expected.toSlice())
+        }
+    }
+
+    let leftovers = expect Directory.enumerateFiles(files.directory, ".tmp")
+    Swag.require(leftovers.isEmpty())
+}

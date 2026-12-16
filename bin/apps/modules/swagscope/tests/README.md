@@ -449,6 +449,19 @@ raw values, styles and data-style declarations. It is covered by this repository
 
 - SHA-256: `2e958dc52c2dfdb551b6b5a31f1a6a4e0af2827c4b49a078c4abb63d70931b46`
 
+`xlsx/row-fitting.xlsx` is an original one-sheet workbook of 12 rows that isolates merged cells,
+frozen panes, hidden rows and columns, stored and missing row heights and wrapped text. An
+openpyxl 3.1.5 script sets the column widths A 12, B 20, D 15 (hidden), E 30 and F 4.5, merges
+`A1:C1`, `E2:E4` and `B8:C9`, hides row 3, stores heights of 30 pt (row 1), 60 pt (row 5), and
+9 pt (row 11), leaves rows 6 and 12 without a height, wraps `B5`, `B6` and `B8`, uses a 20 pt
+font in `B12`, and freezes panes at `B3`. The core properties carry the fixed date 2026-01-01
+and a second script re-zips every member in sorted order with a 2026-01-01 timestamp. It is
+covered by this repository's licence. LibreOffice 24.2.7.2 converts the same workbook to ODS and
+PDF for the geometry comparison: it sizes the unstored wrapped row to 73.6 px and the 20 pt row
+to 32.6 px, where Excel's one-line step of the font height plus two pixels gives 80 and 35 px.
+
+- SHA-256: `0248dc479a63a8ed1bf0e527dc7927ca77715fd46b717ae6fbed96d48275cbb2`
+
 `ods/number-styles.ods` is an original single-sheet ODF 1.3 spreadsheet of 50 rows. Column A holds
 a label and column B a number-styled value without any cached display text. A Python 3 zipfile
 script writes `mimetype` (stored), `META-INF/manifest.xml`, `content.xml` and `styles.xml` with

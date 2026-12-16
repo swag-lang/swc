@@ -110,3 +110,10 @@ using Core, Gui, Viewers
     var image = host.renderSettled(window)
     assertScopeImageGolden(ref image, "viewer.xlsx.styles.encre")
 }
+
+// Data bars, a color scale, an icon set and cell-is rules over saved values, with a note, links and a defined name, in Papier.
+#[Swag.TestTag("golden")]
+#test
+{
+    picturedViewer(scopeTestFixturePath("xlsx/rules-gallery.xlsx"), true, "viewer.xlsx.rules.paper")
+}

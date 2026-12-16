@@ -363,6 +363,7 @@ func readVisualRules(source: string, colors: *const CellColors, sheet: *Sheet, d
     var colorCount          = 0_u32
     var formula             = false
     var operand: String
+    var lowerOperand: String
     var duplicateAddresses  = 0_u64
     var styleId             = Swag.U64.Max
     while scan.next(ref token) and result.count < MaxVisualRules
@@ -379,6 +380,7 @@ func readVisualRules(source: string, colors: *const CellColors, sheet: *Sheet, d
                 limitCount = 0
                 colorCount = 0
                 operand.clear()
+                lowerOperand.clear()
                 styleId          = catch StrConv.toU64(token.attribute("dxfId") orelse "") orelse Swag.U64.Max
                 rule.stopOnMatch = token.attribute("stopIfTrue") == "1" or token.attribute("stopIfTrue") == "true"
                 rule.priority    = catch StrConv.toU32(token.attribute("priority") orelse "") orelse Swag.U32.Max
@@ -479,7 +481,16 @@ func readVisualRules(source: string, colors: *const CellColors, sheet: *Sheet, d
             {
                 if not operand.isEmpty()
                 {
-                    rule.kind = .None
+                    // A range comparison saves its lower and upper limits as two formulas.
+                    if rule.kind == .CellComparison and (rule.op == "between" or rule.op == "notBetween") and lowerOperand.isEmpty()
+                    {
+                        lowerOperand = operand
+                        operand.clear()
+                    }
+                    else
+                    {
+                        rule.kind = .None
+                    }
                 }
 
                 formula = not token.empty
@@ -519,8 +530,22 @@ func readVisualRules(source: string, colors: *const CellColors, sheet: *Sheet, d
             if rule.kind == .CellComparison
             {
                 operand.trim()
-                rule.stops[0] = visualNumber(operand)
-                if not Math.isFinite(rule.stops[0])
+                lowerOperand.trim()
+                rule.stops[0] = visualNumber(lowerOperand.isEmpty() ? operand : lowerOperand)
+                if not lowerOperand.isEmpty()
+                {
+                    rule.stops[1] = visualNumber(operand)
+                    if not Math.isFinite(rule.stops[1])
+                    {
+                        rule.stops[0] = Swag.F64.NaN
+                    }
+                }
+                else if rule.op == "between" or rule.op == "notBetween"
+                {
+                    rule.stops[0] = Swag.F64.NaN
+                }
+
+                if not Math.isFinite(rule.stops[0]) and lowerOperand.isEmpty() and rule.op != "between" and rule.op != "notBetween"
                 {
                     var literal = conditionalTextLiteral(operand)
                     if literal.valid
@@ -622,6 +647,16 @@ private impl VisualRule
             if .expression.isReference()
             {
                 return .expression.matchesCellComparison(address, .ranges[0].first, sheet, .op)
+            }
+
+            if .op == "between"
+            {
+                return Math.isFinite(number) and number >= .stops[0] and number <= .stops[1]
+            }
+
+            if .op == "notBetween"
+            {
+                return Math.isFinite(number) and (number < .stops[0] or number > .stops[1])
             }
 
             return Math.isFinite(number) and compareConditionalValues(.op, number, .stops[0])

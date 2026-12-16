@@ -20,13 +20,24 @@ func isRgbHex(value: string)->bool
     return true
 }
 
-// Shared OOXML theme colors and Latin typefaces; document-specific aliases remain with the reader.
+// The typeface a theme names for one script (`a:font script="Arab"`) in its major or minor font set.
+struct ThemeScriptFont
+{
+    major:    bool
+    script:   String
+    typeface: String
+}
+
+// Shared OOXML theme colors and typefaces; document-specific aliases remain with the reader.
 struct OfficeTheme
 {
-    defined:   bool
-    colors:    [12] String
-    majorFont: String
-    minorFont: String
+    defined:     bool
+    colors:      [12] String
+    majorFont:   String
+    minorFont:   String
+    majorCs:     String      // The complex-script typeface (`a:cs`), often empty.
+    minorCs:     String
+    scriptFonts: Array!{ThemeScriptFont}
 }
 
 impl OfficeTheme
@@ -48,6 +59,24 @@ impl OfficeTheme
         for value, index in SchemeNames where value == name
         {
             return .colors[index]
+        }
+
+        return {}
+    }
+
+    // The typeface of the complex-script slot of a font set: the `a:cs` entry, else the one the theme names for the
+    // script, which is empty when the theme names none.
+    mtd const complexFont(major: bool, script: string)->String
+    {
+        let named = major ? .majorCs : .minorCs
+        if not named.isEmpty()
+        {
+            return named
+        }
+
+        for entry in .scriptFonts where entry.major == major and entry.script == script
+        {
+            return entry.typeface
         }
 
         return {}
@@ -97,6 +126,30 @@ impl OfficeTheme
                 else if token.isElement("minorFont")
                 {
                     font = "minor"
+                }
+                else if font.count and token.isElement("cs")
+                {
+                    let name = token.attribute("typeface") orelse ""
+                    if name.count <= 256
+                    {
+                        if font == "major"
+                        {
+                            .majorCs = name
+                        }
+                        else
+                        {
+                            .minorCs = name
+                        }
+                    }
+                }
+                else if font.count and token.isElement("font")
+                {
+                    let script = token.attribute("script") orelse ""
+                    let name   = token.attribute("typeface") orelse ""
+                    if script.count and script.count <= 16 and name.count and name.count <= 256 and .scriptFonts.count < 128
+                    {
+                        .scriptFonts.add({font == "major", String.from(script), String.from(name)})
+                    }
                 }
                 else if font.count and token.isElement("latin")
                 {

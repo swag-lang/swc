@@ -622,6 +622,21 @@ Excel's Bezier curves.
 
 - SHA-256: `397730de09f3d337d264497ee29ae4f9784230d507cbd1d920239ec69fbdc789`
 
+`xlsx/rules-gallery.xlsx` is an original three-sheet workbook of fictional figures. `Rules` holds
+seven rows of data over columns B to H, each with its own conditional format: a data bar, a three
+color scale, `3Arrows` icons with thresholds 0, 33 and 67, two cell-is rules (greater than 40 in
+red, between 10 and 30 in bold green), a top-two rule in bold blue, a text-contains rule and a
+duplicate-values rule; below it sit an external and an internal hyperlink, a note by `Tester` on A12
+and the defined name `Total`. `Tbl` and `Tbl2` each hold a five-row table with the styles
+`TableStyleMedium9` and `TableStyleLight15`. An openpyxl 3.1.5 script writes it, and a second
+script re-zips every member in sorted order, Deflate, with a 2026-12-16 00:00:00 timestamp and mode
+0644; the core properties carry the creator `Swag Scope tests` and the date 2026-12-16. It is
+covered by this repository's licence. LibreOffice 24.2.7.2 converts the workbook to PDF for the
+comparison: it draws the rules as Scope does, including the between rule, underlines hyperlinks
+(Excel does not unless the cell style does) and draws no table style at all.
+
+- SHA-256: `c547f9db3b0e9532581ca2f505007d0abdb8473707522a657cde5583a8cf3cb4`
+
 `ods/chart-combos.ods` is the LibreOffice 24.2.7.2 conversion of local `xlsx/chart-combos.xlsx`
 (`soffice --headless --convert-to ods chart-combos.xlsx`), unmodified. It is covered by this
 repository's licence. Its three embedded `chart:bar` objects store the same groups as Calc's own
@@ -1219,6 +1234,28 @@ text of every table starts 8 px from the text margin (24 px beyond a `w:tblInd` 
 row without margins starts, the next row keeps the normal height, and the last table is the only one
 that moves 8 px left of the text margin.
 SHA-256 `ba5a21e22ff1db612d9a8d07bec81261d76730e9bdcf95ff713fb9840f527e05`.
+
+## docx/complex-runs.docx
+
+`docx/complex-runs.docx` is a repository-authored WordprocessingML package written for Swag Scope tests
+and covered by this repository's licence; its text is original (a Latin caption and one short Arabic and one
+Hebrew greeting). A deterministic Python 3 `zipfile` script emitted it with a fixed 2020-01-01 member
+timestamp, Deflate compression, mode 0644 and the member order `[Content_Types].xml`, `_rels/.rels`,
+`word/_rels/document.xml.rels`, `word/document.xml`, `word/styles.xml`, `word/theme/theme1.xml`, with
+the `w:sectPr` of `docx/tab-stops.docx`. `word/styles.xml` sets Liberation Sans 11 pt for the Latin and
+complex-script slots (`w:rFonts` ascii, hAnsi and cs, `w:sz` and `w:szCs` 22). The theme (a minimal
+`a:theme` with a `clrScheme`, a `fontScheme` and an empty `fmtScheme`) names Liberation Sans, an empty
+`a:cs` and an `a:font` of script `Arab` (both sets) and `Hebr` (minor) with DejaVu Sans. The body holds
+seven paragraphs: a caption; an Arabic word in a `w:rtl` run with `w:rFonts w:cs="DejaVu Sans"`, `w:bCs`,
+`w:iCs`, `w:szCs` 40 and `w:lang w:bidi="ar-SA"` between Latin runs; an Arabic word in a `w:rtl` run whose
+`w:csTheme` is `minorBidi`, `w:szCs` 36 and `w:bidi` `ar-SA`; a run without `w:rtl` that holds Latin
+text, an Arabic word and more Latin text with `w:szCs` 40, `w:bCs` and `w:cs`; a Hebrew word in a `w:rtl`
+run with `w:szCs` 32, `w:i` and `w:iCs`; a Latin run flagged `w:cs` with `w:szCs` 40; and a Latin run
+with only `w:szCs` 60. LibreOffice 24.2 rendered the same input as the reference: the Arabic and Hebrew
+words are 20, 18, 20 and 16 pt tall and use DejaVu Sans (bold only where `w:bCs` is set), the Latin
+words around them, including those of the flagged run and of the run with `w:szCs` 60, stay 11 pt in
+Liberation Sans.
+SHA-256 `ddd1b5bc902605536f77d9e5639b6ab6b2683f827cd043e6e82d75fb05146f51`.
 
 ## docx/bidi-table.docx
 

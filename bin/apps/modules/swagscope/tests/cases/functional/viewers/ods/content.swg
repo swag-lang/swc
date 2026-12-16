@@ -182,3 +182,14 @@ using Core, Gui, Viewers
     Swag.require(quiet.edges[0].width == 0 and quiet.edges[1].width > 1)
     Swag.require(not quiet.alignment.wrap and quiet.alignment.vertical == .Center)
 }
+
+// A carriage return opening a later paragraph repeats the paragraph break instead of adding a blank line.
+#test
+{
+    let body = """<table:table table:name="Form"><table:table-row><table:table-cell office:value-type="string"><text:p>Station one</text:p><text:p>&#13;Call sign</text:p><text:p>&#13;</text:p><text:p>&#13;Tail<text:line-break/>wrapped</text:p></table:table-cell></table:table-row></table:table>"""
+    let path = odsTestPackage(body)
+    defer discard catch File.delete(path)
+    let workbook = expect Ods.load(path)
+    let cell     = unwrap workbook.sheets[0].cellAt({0, 0})
+    Swag.require(cell.text == "Station one\nCall sign\n\nTail\nwrapped", cell.text)
+}

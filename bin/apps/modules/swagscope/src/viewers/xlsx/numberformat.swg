@@ -9,6 +9,7 @@ struct AccountingSpacing
     split:    u16
     leading:  u8
     trailing: u8
+    reserved: u8
 }
 
 // A stored value and whether its authored number format could be represented.
@@ -465,9 +466,54 @@ impl NumberFormat
             }
 
             let totalSeconds = cast(u64, Math.round(number * 86400))
-            let hour         = cast(u64, date.hour)
-            let minute       = cast(u64, date.minute)
-            let second       = cast(u64, date.second)
+            var hour         = cast(u64, date.hour)
+            var minute       = cast(u64, date.minute)
+            var second       = cast(u64, date.second)
+
+            // Seconds followed by a decimal point and zeros show a rounded fraction of a second.
+            var fractionDigits = 0_u64
+            var fractionText:  String
+            for token, index in items where index and not token.literal and token.value == '.'_u8
+            {
+                if items[index - 1].literal or items[index - 1].value != 's'_u8
+                {
+                    continue
+                }
+
+                var end = index + 1
+                while end < items.count and not items[end].literal and items[end].value == '0'_u8
+                {
+                    end += 1
+                }
+
+                fractionDigits = Math.min(end - index - 1, 6)
+                break
+            }
+
+            if fractionDigits
+            {
+                var power = 1.0_f64
+                for fractionDigits
+                {
+                    power *= 10
+                }
+
+                let daySeconds = (number - Math.floor(number)) * 86400
+                let scaled     = cast(u64, Math.round(daySeconds * power))
+                let whole      = scaled / cast(u64, power) % 86400
+                let fraction   = scaled % cast(u64, power)
+                hour           = whole / 3600
+                minute         = whole / 60 % 60
+                second         = whole % 60
+                let digits     = Format.toString("%", fraction)
+                for fractionDigits - digits.count
+                {
+                    fractionText += '0'
+                }
+
+                fractionText += digits
+            }
+
             var amPm         = false
             for token, index in items where not token.literal and token.value == 'A'_u8 and index + 4 < items.count
             {
@@ -604,6 +650,12 @@ impl NumberFormat
                     {
                         result.text += localized.monthName(date.month)
                     }
+                    else if count == 5
+                    {
+                        let name       = localized.monthName(date.month)
+                        let first      = Utf8.decodeRune(name)
+                        result.text    += name[until first.eat]
+                    }
                     else
                     {
                         return result
@@ -643,8 +695,14 @@ impl NumberFormat
                     }
 
                     afterHour = false
+                    if fractionDigits
+                    {
+                        result.text += '.'
+                        result.text += fractionText
+                        end         += 1 + fractionDigits
+                    }
 
-                case '/', '-', ':', ' ', ',':
+                case '/', '-', ':', ' ', ',', '.':
                     for count
                     {
                         result.text += token.value
@@ -675,7 +733,7 @@ impl NumberFormat
             var remaining = slots
             for token in mask
             {
-                if token.literal
+                if token.literal or (token.value != '0'_u8 and token.value != '#'_u8)
                 {
                     result += token.value
                     continue
@@ -824,7 +882,8 @@ impl NumberFormat
                value != ')'_u8 and
                value != '+'_u8 and
                value != '-'_u8 and
-               value != ','_u8
+               value != ','_u8 and
+               (value != '?'_u8 or first != Swag.U64.Max)
             {
                 return result
             }
@@ -832,10 +891,24 @@ impl NumberFormat
 
         if first == Swag.U64.Max
         {
+            // Question marks reserve a digit's width without drawing it.
+            var reserved = 0_u8
             result.text.clear()
             for token in items
             {
+                if not token.literal and token.value == '?'_u8
+                {
+                    reserved = Math.min(reserved + 1, 8)
+                    continue
+                }
+
                 result.text += token.value
+            }
+
+            if decoded.accounting.split
+            {
+                result.accounting          = decoded.accounting
+                result.accounting.reserved = reserved
             }
 
             result.omitted = false
@@ -911,12 +984,21 @@ impl NumberFormat
                     }
                 }
 
+            case '-', ' ', '(', ')', '+':
+                // Unquoted separators between digit slots belong to a digit mask.
+                if fractional
+                {
+                    return result
+                }
+
+                masked = true
+
             default:
                 return result
             }
         }
 
-        if not integerZeros or integerZeros >= 32 or (grouped and (integerZeros > 1 or masked))
+        if not integerSlots or integerZeros >= 32 or (grouped and (integerZeros > 1 or masked)) or (masked and not integerZeros)
         {
             return result
         }
@@ -962,6 +1044,11 @@ impl NumberFormat
             }
 
             digits.removeBack(digits.count - end)
+        }
+
+        if not integerZeros and digits[0] == '0'_u8 and (digits.count == 1 or digits[1] == '.'_u8)
+        {
+            digits = String.from(digits[1 to])
         }
 
         if masked
@@ -1133,26 +1220,59 @@ private func scientificFormat(items: [..] const FormatToken, marker: u64, number
         shift = (power % step + step) % step
     }
 
-    var buffer = ConcatBuffer{granularity: 48}
-    StrConv.Dtoa.appendInvariant(ref buffer, magnitude, 'E'_u8, decimals + shift, false)
-    let rendered = buffer.toString()
-    let exponent = Utf8.indexOf(rendered.toString(), 'E'_rune)
-    if exponent == Swag.U64.Max
+    // Excel keeps fifteen significant digits and then rounds halves away from zero in decimal.
+    let wanted  = cast(u64, decimals + shift + 1)
+    var digits  = String.from("0")
+    var power   = 0_s64
+    if magnitude > 0
     {
-        return failed
+        let precise  = generalNumber(magnitude, 15, scientific: true)
+        let exponent = Utf8.indexOf(precise.toString(), 'E'_rune)
+        if exponent == Swag.U64.Max
+        {
+            return failed
+        }
+
+        power = catch StrConv.toS64(precise.toString()[exponent + 1 to]) { return failed; }
+        digits.clear()
+        for byte in precise.toString()[until exponent] where byte != '.'_u8
+        {
+            digits += byte
+        }
     }
 
-    let power = catch StrConv.toS64(rendered.toString()[exponent + 1 to]) { return failed; }
+    while digits.count <= wanted
+    {
+        digits += '0'
+    }
+
+    let roundUp = digits[wanted] >= '5'_u8
+    digits.removeBack(digits.count - wanted)
+    if roundUp
+    {
+        var at = wanted
+        while at
+        {
+            at -= 1
+            if digits[at] != '9'_u8
+            {
+                digits[at] += 1
+                break
+            }
+
+            digits[at] = '0'_u8
+            if not at
+            {
+                // Rounding carried into a new leading digit.
+                digits[0] = '1'_u8
+                power     += 1
+            }
+        }
+    }
 
     // Rounding can carry into the next exponent group.
     let leading         = (power % step + step) % step + 1
     let normalizedPower = power - leading + 1
-    var digits: String
-    for byte in rendered.toString()[until exponent] where byte != '.'_u8
-    {
-        digits += byte
-    }
-
     var text = String.from(number < 0 and not negativeSection ? "-" : "")
     for index in 0 until cast(u64, leading + decimals)
     {

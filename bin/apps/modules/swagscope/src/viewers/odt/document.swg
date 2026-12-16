@@ -58,6 +58,7 @@ private struct Reader
     frames:       Array!{Frame}
     cells:        Array!{Repeated}
     rows:         Array!{Repeated}
+    rowStyles:    Array!{String}      // The style each open row passes to its cells.
     lists:        Array!{bool}
     listNames:    Array!{String}
     titleDepth:   u64    = Swag.U64.Max
@@ -330,7 +331,36 @@ private impl Reader
 
         .document.html += " style=\""
         Package.appendHtmlEscaped(ref .document.html, properties.cellCss)
+        if not .rowStyles.isEmpty()
+        {
+            Package.appendHtmlEscaped(ref .document.html, .rowStyles.back().toString())
+        }
+
         .document.html += "\">"
+    }
+
+    // Each column becomes a column-group entry, in authored order, so the table can lay its
+    // columns out by their saved widths.
+    mtd readColumn(token: *const Package.Token)
+    {
+        let properties = .styles.lookup(token.attribute("style-name") orelse "", .Column)
+        var count      = catch StrConv.toU32(token.attribute("number-columns-repeated") orelse "1") orelse 1
+        if count > 256
+        {
+            count                = 256
+            .document.simplified = true
+        }
+
+        .document.simplified = .document.simplified or properties.limited
+        .document.html       += "<colgroup>"
+        for count
+        {
+            .document.html += "<col style=\""
+            Package.appendHtmlEscaped(ref .document.html, properties.cellCss)
+            .document.html += "\">"
+        }
+
+        .document.html += "</colgroup>"
     }
 
     mtd repeated(token: *const Package.Token, attribute: string)->Repeated fail
@@ -606,11 +636,18 @@ private impl Reader
                         .document.tables     += 1
                         .document.simplified = .document.simplified or properties.limited
                     }
+                    else if token.isElement("table-column")
+                    {
+                        .readColumn(ref token)
+                    }
                     else if token.isElement("table-row")
                     {
                         .finishParagraph()
+                        let properties = .styles.lookup(token.attribute("style-name") orelse "", .Row)
                         .rows.add(try .repeated(ref token, "number-rows-repeated"))
-                        .document.html += "<tr>"
+                        .rowStyles.add(properties.cellCss)
+                        .document.simplified = .document.simplified or properties.limited
+                        .document.html       += "<tr>"
                     }
                     else if token.isElement("table-cell")
                     {
@@ -714,6 +751,7 @@ private impl Reader
                     {
                         .finishParagraph()
                         .document.html += "</tr>"
+                        discard .rowStyles.popBack()
                         try .repeatContent(.rows.popBack())
                     }
                     else if token.isElement("table")

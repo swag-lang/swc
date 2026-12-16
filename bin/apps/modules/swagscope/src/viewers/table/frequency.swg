@@ -86,37 +86,24 @@ impl Panel
             return
         }
 
-        // The modal keeps the selection local until it has left the screen, then returns the
-        // chosen source row through the mapping used by sorting and Find.
-        var chosen = Swag.U64.Max
-        let sheet  = OptionSheet.View.create(me,
-                                             func|view = me, chosen = ref chosen|(page)
-                                            {
-                                                view.describeFrequencyColumns(page, chosen)
-                                            },
-                                             owner: me)
-        sheet.afterChoice = .Close
-        let rect = .surfaceRect()
+        let sheet = OptionSheet.View.create(me, func|view = me|(page) { view.describeFrequencyColumns(page) }, owner: me)
+        let rect  = .surfaceRect()
         sheet.doModal(Math.Point{rect.horzCenter(), rect.y}, autoDestroy: true)
-        if chosen < .document.rows.count
-        {
-            .sendCommandEvent("scope.table.goToRow", [Format.toString("--position=%", .lineOfRow(chosen) + 1).toString()])
-        }
     }
 
-    mtd describeFrequencyColumns(page: *OptionSheet.Page, chosen: *u64)
+    mtd describeFrequencyColumns(page: *OptionSheet.Page)
     {
         page.addHeading(texts().ui_ColumnFrequencies)
         for name, column in .document.columns
         {
-            page.addLink(frequencyLabel(name.toString()), "", func|view = me, chosen, column|(report)
+            page.addLink(frequencyLabel(name.toString()), "", func|view = me, column|(report)
             {
-                view.describeFrequencies(report, column, chosen)
+                view.describeFrequencies(report, column)
             })
         }
     }
 
-    mtd describeFrequencies(page: *OptionSheet.Page, column: u64, chosen: *u64)
+    mtd describeFrequencies(page: *OptionSheet.Page, column: u64)
     {
         let strings = texts()
         let limits: FrequencyLimits
@@ -146,7 +133,18 @@ impl Panel
             let portion = groupThousands(100.0 * cast(f64, value.count) / cast(f64, counts.analyzedRows), true)
             let detail  = Format.toString(strings.ui_FrequencyCountShare, count, portion, "%")
             let label   = value.text.count ? frequencyLabel(value.text) : String.from(strings.ui_FrequencyEmpty)
-            page.addChoice(label, false, func|chosen, row = value.firstRow|() { deref chosen = row }, detail: detail)
+            let line    = .lineOfRow(value.firstRow)
+            page.addChoice(label,
+                           .list.focusIndex == line,
+                           func|view = me, row = value.firstRow|()
+                           {
+                               if row < view.document.rows.count
+                               {
+                                   let position = view.lineOfRow(row) + 1
+                                   view.sendCommandEvent("scope.table.goToRow", [Format.toString("--position=%", position).toString()])
+                               }
+                           },
+                           detail: detail)
         }
     }
 }

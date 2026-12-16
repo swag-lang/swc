@@ -258,6 +258,19 @@ fictional, has no external resources and is covered by this repository's licence
 
 - SHA-256: `7f7289c2ec6c467a0752b64ec8a30007bc59652f29f2f09929237ccebd0d0c6d`
 
+`pptx/master-inheritance.pptx` is a generated five-slide deck for slide master, layout and drawing
+inheritance. A deterministic Python script (python-pptx 1.0.2 plus `lxml`, fixed zip timestamps,
+no thumbnail) starts from the library's default template at 16:9 and rewrites the master: a theme
+palette, title and body text styles with colors, bold, bullets and levels, and a band across the
+top. A title layout adds its own accent color with `lumMod` and an italic subtitle. The slides then
+cover inherited placeholders without geometry, master bullets, theme colors with `lumMod`, `lumOff`,
+`tint`, `shade` and `alpha`, a gradient, rotated and flipped shapes, a dashed outline, groups with
+non-uniform scale, nesting and rotation, straight and elbow connectors, a table and autofit text.
+The content is fictional, has no external resources and is covered by this repository's licence.
+LibreOffice 24.2 headless PDF export is the reference for the positions and colors the tests assert.
+
+- SHA-256: `9ef77c481292325ad333f3dbc40748eb46d4415fa20c41e6c268bffb16dd4dbc`
+
 ## Arabic font fixtures
 
 `ttf/arabic.ttf` and `ttc/arabic.ttc` were subset using FontTools 4.61.1. The input faces are the
@@ -795,6 +808,7 @@ photograph from `pptx/pictures.pptx` and therefore keeps the source fixture's li
 | `epub/navigation-ncx.epub` | Repository-authored EPUB 2 with NCX navigation | `a4b5d524f005ed15a1f57453b44b2be16d4d315671e77a9c2df1d9633bb710ba` |
 | `xlsx/navigation.xlsx` | Repository-authored three-sheet workbook | `dc788b72c7b67c9ddd5224a24b8964c1b2ac9fffef7f18dfaa58c64536c3ce18` |
 | `xlsx/geometry.xlsx` | Repository-authored numeric-format workbook with geometry cases | `f305f27105ee1e14e825b9dd71f7d5fedf2c16cb4590e726c49e3ce3e4841b98` |
+| `xlsx/number-display.xlsx` | Repository-authored workbook of twelve display-format cases (accounting zero, digit masks, fractional seconds, German date, engineering notation) checked against LibreOffice 24.2 CSV export | `f56143e3a7105e7e9423aac3efbaf45589fd57306dce99e50493eab6be45d874` |
 | `xlsx/styles.xlsx` | Repository-authored theme and cell-style workbook | `141cec209082b4e2a10bdb418111803975cb76398d369400c0d9d3b17f8a6756` |
 | `docx/styles.docx` | Repository-authored Word styles/theme package | `38c2fda16182ee68f4ad1b515fcb58d581edd5957cc5e4ea6f0d594af1c183a9` |
 | `rtf/styles.rtf` | Repository-authored RTF font, color and paragraph sample | `24395c59fd31147eb64e258f63d8c46e598b57643aba66b5fb28cc5712f0f936` |
@@ -859,3 +873,15 @@ converted with LibreOffice 24.2 (`soffice --headless --convert-to pdf`) as the r
 | `docx/table-style-banding.docx` | Table style with first-row, last-row, first-column and both band regions; two tables whose rows carry no `w:cnfStyle`, one with header and first-column switches and one with bands only | `5cbfc6ad8e46a0637ebb65537d1f2d12a791697267ed67f0937d74e4dbc9d4a6` |
 | `docx/table-shading-patterns.docx` | `w:shd` patterns `clear`, `solid`, `pct5` through `pct75` and stripes over a coloured and an automatic fill | `1c691992b3a989bc218cf53e1b439fb1832e4792d5a01090b494a718b9918c36` |
 | `docx/table-row-heights.docx` | `w:trHeight` rows with `atLeast`, `exact` and `auto` rules and a row whose text exceeds its minimum | `efa537d53bee07fa4be9caece22c82ab4b3ae2bc44cf8f8871f7a94fbd334604` |
+
+## odt/table-columns.odt
+
+`odt/table-columns.odt` is a repository-authored OpenDocument text package written for Swag Scope
+tests. A deterministic Python 3 `zipfile` script emitted it with a fixed 2020-01-01 member timestamp,
+a stored `mimetype` first and Deflate for the remaining parts. It holds a 12 cm table with
+2 cm, 6 cm and 4 cm column styles, a header row, a horizontal and a vertical merge with covered
+cells and a 1.5 cm minimum row height, followed by a table with one repeated column definition. The
+text is original and the file is covered by this repository's licence. LibreOffice 24.2 rendered the
+same input as the reference: the columns measure 2, 6 and 4 cm, the minimum-height row 1.5 cm, and
+the repeated 3 x 2 cm columns stretch to the 12 cm table width.
+SHA-256 `73c425d9577acce1642ef253e09bd52e6d6bf40fce6c2aa2c9ff9f5edc6e4e42`.

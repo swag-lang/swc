@@ -206,8 +206,10 @@ duplicating screenshots.
   buttons. Under the pointer a window button reaches full contrast on the raised ground; close
   takes the critical ink on its tint, and only then.
 - Every standard application places the shared Appearance button immediately before the window
-  controls. It opens the anchored option sheet for Theme and Language. The same choices are
-  available from the lens and the command menu.
+  controls. It opens the anchored option sheet for Theme and Language. Option sheets apply
+  settings as they are chosen and keep the current page open for further changes. An outside
+  press dismisses the sheet. The same appearance choices are available from the lens and the
+  command menu.
 - Scope places the Outline action in the leading caption group after Commands. Its panel opens
   in a left lane; viewer analysis panels remain in the right lane. The trailing actions keep the
   order View As, Information, Full Screen, Appearance from the title toward the window controls.

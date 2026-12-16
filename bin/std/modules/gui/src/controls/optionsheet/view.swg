@@ -13,8 +13,8 @@ enum Placement
 
 // Selects what choosing a value does on a page that holds nothing but choices.
 //
-// A page that mixes choices with other rows always stays open, so several settings of one group
-// can be adjusted in turn.
+// The default is [[Gui.OptionSheet.AfterChoice.Stay]]. A page that mixes choices with other rows
+// always stays open, so several settings of one group can be adjusted in turn.
 enum AfterChoice
 {
     Back      // Returns to the previous page, which shows the new value.
@@ -31,8 +31,9 @@ enum AfterChoice
 //
 // Pages are described by [[Gui.OptionSheet.Builder]] callbacks rather than stored: the sheet asks
 // for a page each time it shows it, so a value changed by one row is already right on the page
-// the reader returns to. A row applies its change at once, and the application keeps painting
-// behind the sheet, so the reader sees each choice take effect.
+// the reader returns to. A setting applies at once and keeps its page open by default. The
+// application keeps painting behind the sheet, so the reader can try several values before
+// leaving the page or pressing outside the sheet to dismiss it.
 //
 // ```swag
 // let sheet = OptionSheet.View.create(button, func|player|(page)
@@ -55,7 +56,7 @@ struct View
         using wnd: Wnd     // Embedded window behavior and presentation.
 
         placement:   Placement   = .Anchored     // Where the sheet is presented; read when it opens.
-        afterChoice: AfterChoice = .Back         // What choosing a value does on a page of choices.
+        afterChoice: AfterChoice = .Stay         // What choosing a value does on a page of choices.
 
         readonly
         {

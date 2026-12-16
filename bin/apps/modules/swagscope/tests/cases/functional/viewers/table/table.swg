@@ -574,9 +574,8 @@ using Core, Pixel, Gui, Viewers
     view.sortBy(0)
     Swag.require(view.lineOfRow(0) == 2)
 
-    var modalSelection = Swag.U64.Max
     var report: OptionSheet.Page
-    view.describeFrequencies(ref report, 0, ref modalSelection)
+    view.describeFrequencies(ref report, 0)
     Swag.require(report.rows[0].label.text == "4 of 4 source rows analyzed")
     Swag.require(report.rows[1].label.text == "Distinct values · 3")
     Swag.require(report.rows[2].label.text == "Zulu" and report.rows[2].detail.text == "2 · 50.00 %")
@@ -588,10 +587,11 @@ using Core, Pixel, Gui, Viewers
     {
         host.activateOptionRowWhenShown("state")
         host.thenActivateOptionRow("Zulu")
+        host.thenActivateOptionRow("Beta")
         entry.run!()
     }
 
-    Swag.require(view.list.focusIndex == 2 and host.autoHandled)
+    Swag.require(view.list.focusIndex == view.lineOfRow(1) and host.autoHandled)
 }
 
 // The first decoded record survives both interpretations, including quoting and ragged rows.

@@ -45,7 +45,7 @@ using Core, Gui, Gui.Testing, Viewers
     var inheritedSubtitleColor = false
     for shape in deck.slides[0].shapes where shape.placeholderKind == "subTitle"
     {
-        inheritedSubtitleColor = shape.textColor == "BFBFBF"
+        inheritedSubtitleColor = shape.textColor == "898989"
     }
 
     Swag.require(inheritedSubtitleColor)
@@ -318,20 +318,22 @@ using Core, Gui, Gui.Testing, Viewers
     Swag.require(Utf8.contains(bottomAligned.canvasHtml(960, 720), "justify-content:flex-end;"))
 }
 
-// DrawingML tint and shade transforms preserve the authored RGB channels at OOXML precision.
+// DrawingML tint and shade transforms interpolate in linear RGB, as Impress does, and alpha composes over white.
 #test
 {
     var theme = Pptx.SlideTheme.defaults()
-    Swag.require(theme.transformColor("000000", 50_000, true) == "808080")
-    Swag.require(theme.transformColor("FFFFFF", 50_000, false) == "808080")
-    Swag.require(theme.transformColor("FF0000", 100_000, true) == "FFFFFF")
+    Swag.require(theme.transformColor("000000", 50_000, true) == "BCBCBC")
+    Swag.require(theme.transformColor("FFFFFF", 50_000, false) == "BCBCBC")
+    Swag.require(theme.transformColor("FF0000", 100_000, true) == "FF0000" and theme.transformColor("FF0000", 0, true) == "FFFFFF")
     let tinted = expect Pptx.SlideShape.parse("""<p:sp><p:spPr><a:solidFill><a:srgbClr val="204060"><a:tint val="50000"/></a:srgbClr></a:solidFill></p:spPr></p:sp>""", ref theme)
-    Swag.require(tinted.fill == "90A0B0")
+    Swag.require(tinted.fill == "BDC0C5")
     let alpha = expect Pptx.SlideShape.parse("""<p:sp><p:spPr><a:solidFill><a:srgbClr val="204060"><a:alpha val="50000"/></a:srgbClr></a:solidFill></p:spPr></p:sp>""", ref theme)
     Swag.require(alpha.fill == "90A0B0")
+    let mostlyOpaque = expect Pptx.SlideShape.parse("""<p:sp><p:spPr><a:solidFill><a:srgbClr val="204060"><a:alpha val="80000"/></a:srgbClr></a:solidFill></p:spPr></p:sp>""", ref theme)
+    Swag.require(mostlyOpaque.fill == "4D6680")
     var images: Package.ImageCatalog
     let shadedText = expect Pptx.SlideText.parse("""<p:sp><p:txBody><a:p><a:r><a:rPr><a:solidFill><a:schemeClr val="accent1"><a:shade val="50000"/></a:schemeClr></a:solidFill></a:rPr><a:t>Shade</a:t></a:r></a:p></p:txBody></p:sp>""", ref images, ref theme, 960)
-    Swag.require(Utf8.contains(shadedText.html, "color:#28415F;"))
+    Swag.require(Utf8.contains(shadedText.html, "color:#385D8A;"))
 }
 
 // DrawingML bullet glyphs remain visible in both the slide text and its reading projection.

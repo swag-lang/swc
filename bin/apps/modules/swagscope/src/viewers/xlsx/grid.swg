@@ -1173,7 +1173,12 @@ impl Grid
         }
 
         let leading  = spacing.leading ? Painter.measureStringSnapped(Swag.makeString(ref spacing.leading, 1), font, deviceScale: scale) : 0
-        let trailing = spacing.trailing ? Painter.measureStringSnapped(Swag.makeString(ref spacing.trailing, 1), font, deviceScale: scale) : 0
+        var trailing = spacing.trailing ? Painter.measureStringSnapped(Swag.makeString(ref spacing.trailing, 1), font, deviceScale: scale) : 0
+        if spacing.reserved
+        {
+            trailing += Painter.measureStringSnapped("0", font, deviceScale: scale) * spacing.reserved
+        }
+
         let gap      = Painter.measureStringSnapped(" ", font, deviceScale: scale)
 
         // Squeeze empty reserves before letting a tight cell lose the separation or its value.

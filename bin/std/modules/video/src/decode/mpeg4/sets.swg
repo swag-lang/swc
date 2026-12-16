@@ -88,6 +88,37 @@ impl BitReader
     // Walks one variable length code through its tree and returns the entry it reaches.
     mtd decode(tree: [..] const s16)->s32
     {
+        // No code is longer than the walk below allows, so one 32-bit window holds a whole
+        // code wherever four bytes remain, and the walk reads its bits from a register.
+        let at = .bitPos
+        if at + 32 <= .bitEnd
+        {
+            var window = Swag.byteSwap(cast([*] const u32, unwrap .data + (at >> 3))[0]) << cast(u32, at & 7)
+            var slot   = 0_u64
+            for depth in 24_u64
+            {
+                slot   += cast(u64, window >> 31)
+                window <<= 1
+                if slot >= tree.count
+                {
+                    .bitPos = at + depth + 1
+                    return -1
+                }
+
+                let next = tree[slot]
+                if next <= 0
+                {
+                    .bitPos = at + depth + 1
+                    return next ? cast(s32, (-next - 1)) : -1
+                }
+
+                slot = cast(u64, next) * 2
+            }
+
+            .bitPos = at + 24
+            return -1
+        }
+
         var node = 0_s32
         for 24_u32
         {

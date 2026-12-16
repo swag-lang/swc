@@ -228,12 +228,20 @@ lifetimes. `Video.IDecoder` and `Video.IEncoder` define the module's stream inte
 
 ### std.video.039 — Reduce MPEG-4 Part 2 decode cost and isolate QPEL differences
 
-- Evidence: five fixtures still take 1.89 to 2.37 times single-worker FFmpeg 9.1. On the first
-  QPEL P picture, macroblock `(0,2)` matches motion vectors and pre-residual prediction within
+- Evidence: `tools/benchmarks/video-benchmark` measures the noisy 1080p I/P/B stream at 10.5 ms
+  per picture against 7.1 ms for single-worker FFmpeg 6.1 (1.48 times, down from 1.9), and a
+  lighter 1080p stream at 3.03 ms against 2.57 ms (1.18 times). The inverse transform is now
+  FFmpeg's integer `simple_idct`, and both streams decode sample-exact against
+  `ffmpeg -flags +bitexact -idct simple`. Callgrind puts the remaining dense-stream cost in block
+  bookkeeping and fixed-cost inverse quantization (about 670 instructions a coded block), the
+  inverse transform (about 300) and coefficient reads; the five small fixtures were not
+  remeasured. On the first QPEL P picture, macroblock `(0,2)` matches motion vectors and pre-residual prediction within
   one sample, but inferred residuals differ by up to 32. Block 0 dequantized coefficients match;
   an independent IDCT matches Swag. FFmpeg post-IDCT samples are still needed to locate the gap.
-- Next: profile coefficient and inverse-transform work on textured intra and predicted streams.
-  Capture FFmpeg's actual post-IDCT QPEL samples before changing motion compensation, and add
+- Next: scale coefficients as they are read so sparse blocks skip the fixed inverse-quantization
+  pass, pass the rows a block holds to the inverse transform, and replace the tree walks for
+  macroblock type, coded pattern and vector codes with prefix tables. Tighten the stream test
+  tolerances for FFmpeg-encoded fixtures toward exact. Capture FFmpeg's actual post-IDCT QPEL samples before changing motion compensation, and add
   a B-picture QPEL fixture.
 - Done when: the same inputs approach single-worker FFmpeg while maintaining conformance and
   measured sample-error bounds, and the QPEL difference has a reproducible explanation.

@@ -12,6 +12,10 @@ Reading and inspecting static PowerPoint presentations. This viewer target is ba
   (`bentConnector2` to `bentConnector5` with `adj1` to `adj3`, flips and rotation) draw from their
   preset polyline. Impress 24.2 routes `bentConnector3` identically but reroutes the other
   presets with its own algorithm when they are not glued, so Scope follows the preset path.
+  Their strokes and arrowheads are polygons because `HtmlView` has no CSS `transform`: a rotated
+  or flipped shape still paints its box upright and unmirrored, so rotated shapes and the text
+  orientation after `flipV` are decided only in the generated HTML until the engine or the
+  viewer bakes them into geometry.
   Dashed elbow connectors, curved connectors (`curvedConnector*`), curves, named guides, stroked and
   multiple contours, unsupported graphic frames and SmartArt remain simplified. Filled, unstroked
   custom polygons with one closed numeric contour use their authored path. On slide 8 of
@@ -19,8 +23,9 @@ Reading and inspecting static PowerPoint presentations. This viewer target is ba
   Constructor” and its code to the top of simplified reading. Impress places the two code panels,
   translucent highlights and grouped arrow callouts on the slide.
   [Published Java course](https://github.com/briandiazrevature/Rev-ppt/blob/6d122e009672da210f144d5826049c156a173620/Day_5.pptx).
-- Next: isolate the remaining slide-level simplification on Revature slide 8, then cover dashed
-  elbow connectors, curved connectors and remaining presets. Preserve authored bounds and readable
+- Next: isolate the remaining slide-level simplification on Revature slide 8, bake rotated and
+  flipped filled shapes into polygons, then cover dashed elbow connectors, curved connectors and
+  remaining presets. Preserve authored bounds and readable
   fallback for unsupported shapes.
 - Done when: common grouped drawings and connectors preserve authored placement and appearance,
   and unsupported geometry stays readable and is identified.

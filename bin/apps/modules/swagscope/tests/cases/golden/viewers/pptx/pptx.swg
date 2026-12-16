@@ -242,3 +242,29 @@ using Core, Gui, Pixel, Viewers
     let image = host.renderSettled(ref host.surfaceWnd)
     assertScopeImageGolden(ref image, "viewer.pptx.thumbnails.grid.paper")
 }
+
+// Elbow connectors keep the preset route through flips, adjustments and turns in Encre.
+#[Swag.TestTag("golden")]
+#test
+{
+    var host: Testing.HeadlessHost
+    let window = framedViewerWindow(ref host, scopeTestFixturePath("pptx/slide-transforms.pptx"), false, 1100, 700)
+    let view   = assume cast(*Pptx.Panel, window.currentView)
+    view.showSlide(0)
+    window.applyLayout()
+    var image = host.renderSettled(window)
+    assertScopeImageGolden(ref image, "viewer.pptx.connectors.elbow.encre")
+}
+
+// Scaled and mirrored groups keep their authored text and stroke size in Encre.
+#[Swag.TestTag("golden")]
+#test
+{
+    var host: Testing.HeadlessHost
+    let window = framedViewerWindow(ref host, scopeTestFixturePath("pptx/slide-transforms.pptx"), false, 1100, 700)
+    let view   = assume cast(*Pptx.Panel, window.currentView)
+    view.showSlide(2)
+    window.applyLayout()
+    var image = host.renderSettled(window)
+    assertScopeImageGolden(ref image, "viewer.pptx.groups.scale.encre")
+}

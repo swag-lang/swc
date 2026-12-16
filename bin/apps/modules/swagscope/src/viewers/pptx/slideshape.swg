@@ -1022,9 +1022,36 @@ impl SlideShape
             back.add(Math.Vector2{points[index].x - offset.x, points[index].y - offset.y})
         }
 
+        // Arrowheads are triangles: the head sits on the path's first point and the tail on its last,
+        // both pointing outward. HtmlView paints polygons but has no CSS transform to turn a glyph.
+        let arrowLength = Math.max(.lineWidth * 3, 6)
+        var heads: [2] [3] Math.Vector2
+        var drawn: [2] bool
+        for end in 2
+        {
+            drawn[end] = end == 0 ? .lineHead : .lineTail
+            if not drawn[end]
+            {
+                continue
+            }
+
+            let at       = end == 0 ? 0 : points.count - 1
+            let previous = end == 0 ? 1 : points.count - 2
+            let deltaX   = points[at].x - points[previous].x
+            let deltaY   = points[at].y - points[previous].y
+            let length   = Math.sqrt(deltaX * deltaX + deltaY * deltaY)
+            let unitX    = deltaX / length
+            let unitY    = deltaY / length
+            heads[end][0] = points[at]
+            heads[end][1] = Math.Vector2{points[at].x - unitX * arrowLength - unitY * arrowLength / 2,
+                                         points[at].y - unitY * arrowLength + unitX * arrowLength / 2}
+            heads[end][2] = Math.Vector2{points[at].x - unitX * arrowLength + unitY * arrowLength / 2,
+                                         points[at].y - unitY * arrowLength - unitX * arrowLength / 2}
+        }
+
         var low  = Math.Vector2{Swag.F32.Max, Swag.F32.Max}
         var high = Math.Vector2{-Swag.F32.Max, -Swag.F32.Max}
-        for point in outline
+        func include(point: Math.Vector2, low, high: *Math.Vector2)
         {
             low.x  = Math.min(low.x, point.x)
             low.y  = Math.min(low.y, point.y)
@@ -1032,12 +1059,22 @@ impl SlideShape
             high.y = Math.max(high.y, point.y)
         }
 
+        for point in outline
+        {
+            include(point, ref low, ref high)
+        }
+
         for point in back
         {
-            low.x  = Math.min(low.x, point.x)
-            low.y  = Math.min(low.y, point.y)
-            high.x = Math.max(high.x, point.x)
-            high.y = Math.max(high.y, point.y)
+            include(point, ref low, ref high)
+        }
+
+        for end in 2 where drawn[end]
+        {
+            for corner in 3
+            {
+                include(heads[end][corner], ref low, ref high)
+            }
         }
 
         let boxWidth  = Math.max(high.x - low.x, 0.01)
@@ -1067,23 +1104,16 @@ impl SlideShape
         }
 
         result += ");\"></div>"
-
-        // The head sits on the path's first point and the tail on its last, both pointing outward.
-        for end in 2
+        for end in 2 where drawn[end]
         {
-            if (end == 0 and not .lineHead) or (end == 1 and not .lineTail)
-            {
-                continue
-            }
-
-            let at        = end == 0 ? 0 : points.count - 1
-            let previous  = end == 0 ? 1 : points.count - 2
-            let angle     = Math.toDegrees(Math.atan2(points[at].y - points[previous].y, points[at].x - points[previous].x))
-            result += Format.toString("<span style=\"position:absolute;left:%{f4}%%;top:%{f4}%%;width:0.6vw;height:0.6vw;background:#%;clip-path:polygon(100%% 50%%,0 0,0 100%%);transform:translate(-50%%,-50%%) rotate(%{f2}deg)\"></span>",
-                                      (points[at].x - low.x) / boxWidth * 100,
-                                      (points[at].y - low.y) / boxHeight * 100,
+            result += Format.toString("<div style=\"position:absolute;left:0;top:0;width:100%%;height:100%%;background-color:#%;clip-path:polygon(%{f2}%% %{f2}%%,%{f2}%% %{f2}%%,%{f2}%% %{f2}%%);\"></div>",
                                       .line,
-                                      angle)
+                                      (heads[end][0].x - low.x) / boxWidth * 100,
+                                      (heads[end][0].y - low.y) / boxHeight * 100,
+                                      (heads[end][1].x - low.x) / boxWidth * 100,
+                                      (heads[end][1].y - low.y) / boxHeight * 100,
+                                      (heads[end][2].x - low.x) / boxWidth * 100,
+                                      (heads[end][2].y - low.y) / boxHeight * 100)
         }
 
         result += "</div>"

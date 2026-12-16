@@ -475,8 +475,12 @@ private impl Reader
         .releasePageFrames(ref .document.html)
         .paragraphAt = .document.html.count
 
+        // A highlight set on the paragraph's text paints behind the text, which every run carries,
+        // and not behind the empty line or the whole block.
+        var block = .run
+        block.highlight.clear()
         var css = properties.paragraph.css()
-        css += .run.css()
+        css += block.css()
         if .run.bold == .On
         {
             css += "font-weight:bold;"

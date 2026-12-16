@@ -159,6 +159,22 @@ using Core, Gui, Viewers
     Swag.require(Utf8.contains(document.html, "background-color:#000000;color:#FFFFFF"))
 }
 
+// A black highlight on a paragraph's text keeps automatic text readable and paints only behind
+// the text, not behind an empty paragraph or the whole block.
+#test
+{
+    let path = odtTestPackage("<text:p text:style-name=\"Mark\">Label</text:p><text:p text:style-name=\"Mark\"/>",
+                              styles: "<styles><style name=\"Mark\" family=\"paragraph\"><text-properties background-color=\"#000000\"/></style></styles>")
+    defer discard catch File.delete(path)
+    let document = expect Odt.Document.load(path)
+    let html     = document.html
+    let first    = Utf8.indexOf(html, "background-color:#000000;")
+    Swag.require(first != Swag.U64.Max and Utf8.indexOf(html, "background-color:#000000;", first + 1) == Swag.U64.Max, html)
+    Swag.require(Utf8.indexOf(html, "<span style=\"", first - 80) != Swag.U64.Max)
+    Swag.require(Utf8.contains(html, "color:#FFFFFF;"), html)
+    Swag.require(Utf8.contains(html, "<br>"))
+}
+
 // A package-local formula can replace an unavailable vector preview without evaluating embedded content.
 #test
 {
@@ -195,10 +211,60 @@ using Core, Gui, Viewers
     discard expect File.writeAllBytes(path, buildZipEntries(entries.toSlice()).toSlice())
     let document = expect Odt.Document.load(path)
     let formula  = Utf8.indexOf(document.html, "<i>SO</i>")
-    Swag.require(document.omitted == 2 and document.images == 0)
+    Swag.require(document.omitted == 1 and document.images == 0)
     Swag.require(Utf8.indexOf(document.html, "Before") < formula and formula < Utf8.indexOf(document.html, "After"))
     Swag.require(Utf8.contains(document.html, "<span>2-&lt;</span><span>4</span>"))
+    Swag.require(Utf8.contains(document.html, "border-bottom:1px solid\">1</span><span style=\"display:block;padding:0 0.2em\">2</span>"))
     Swag.require(not Utf8.contains(document.html, "Source annotation"))
+}
+
+// Fractions, roots and matrices stack their parts and stay centered on the line that holds them.
+#test
+{
+    const Content = """
+        <document-content><body><text><p>Rule
+          <frame><object href="./Object 1"/></frame>
+          <frame><object href="./Object 2"/></frame>
+          <frame><object href="./Object 3"/></frame>Stop</p></text></body></document-content>
+        """
+    const Fraction = """
+        <math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mfrac><mrow><mi>x</mi><mo>+</mo><mn>1</mn></mrow>
+          <msqrt><mi>y</mi></msqrt></mfrac><annotation encoding="StarMath 5.0">x+1 over sqrt y</annotation></semantics></math>
+        """
+    const Matrix = """
+        <math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo fence="true" stretchy="true">(</mo>
+          <mrow><mtable><mtr><mtd><mn>1</mn></mtd><mtd><mn>2</mn></mtd></mtr><mtr><mtd><mn>3</mn></mtd><mtd><mn>4</mn></mtd></mtr></mtable></mrow>
+          <mo fence="true" stretchy="true">)</mo></mrow></semantics></math>
+        """
+    const Root = """
+        <math xmlns="http://www.w3.org/1998/Math/MathML"><mroot><mi>a</mi><mn>3</mn></mroot></math>
+        """
+    let names = ["mimetype", "content.xml", "Object 1/content.xml", "Object 2/content.xml", "Object 3/content.xml"]
+    let texts = ["application/vnd.oasis.opendocument.text", Content, Fraction, Matrix, Root]
+    var entries: Array!{ZipFixtureEntry}
+    for name, index in names
+    {
+        var entry: ZipFixtureEntry
+        entry.name = name
+        entry.plain.add(texts[index])
+        entry.packed = entry.plain
+        entries.add(#move entry)
+    }
+
+    let path = Testing.tempFilePath("scope-odt-math-layout-", ".odt")
+    defer discard catch File.delete(path)
+    discard expect File.writeAllBytes(path, buildZipEntries(entries.toSlice()).toSlice())
+    let document = expect Odt.Document.load(path)
+    let html     = document.html
+    Swag.require(document.omitted == 0)
+    Swag.require(Utf8.contains(html, "display:inline-block;text-align:center;margin:0 0.1em"))
+    Swag.require(Utf8.contains(html, "&radic;<span style=\"border-top:1px solid\">y</span>"))
+    Swag.require(Utf8.contains(html, "vertical-align:middle"))
+    Swag.require(Utf8.indexOf(html, "<span style=\"display:block;text-align:center;white-space:nowrap\">") != Swag.U64.Max)
+    Swag.require(Utf8.contains(html, "font-size:2.6em"))
+    Swag.require(Utf8.contains(html, ">3</span><span style=\"display:inline-block;min-width:1.4em"))
+    Swag.require(Utf8.contains(html, "<sup style=\"font-size:60%\">3</sup>&radic;<span style=\"border-top:1px solid\">a</span>"))
+    Swag.require(Utf8.indexOf(html, "Rule") < Utf8.indexOf(html, "Stop"))
 }
 
 // Column styles keep their saved widths, expanding repeated definitions, and row styles keep

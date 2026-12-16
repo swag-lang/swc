@@ -41,7 +41,9 @@ func inlineMath(parts: *const Package.PartReader, reference: string)->String
        ((token.kind == .End and token.isElement(semantics ? "semantics" : "math")) or
         (semantics and token.kind == .Start and token.isElement("annotation")))
     {
-        return Format.toString("<span style=\"display:inline-block;margin:0 0.15em;white-space:nowrap\">%</span>", html)
+        // A formula that stacks lines is centered on the text it stands in.
+        let tall = Utf8.contains(html.toString(), "display:block")
+        return Format.toString("<span style=\"display:inline-block;margin:0 0.15em;white-space:nowrap;%\">%</span>", tall ? "vertical-align:middle" : "", html)
     }
 
     return {}
@@ -71,7 +73,13 @@ private func mathNode(scan: *Package.Scanner, node: *const Package.Token, depth:
     let row  = node.isElement("mrow")
     let sub  = node.isElement("msub") or node.isElement("msubsup")
     let sup  = node.isElement("msup") or node.isElement("msubsup")
-    if not leaf and not row and not sub and not sup
+    let frac = node.isElement("mfrac")
+    let sqrt = node.isElement("msqrt")
+    let root = node.isElement("mroot")
+    let grid = node.isElement("mtable")
+    let line = node.isElement("mtr")
+    let cell = node.isElement("mtd")
+    if not leaf and not row and not sub and not sup and not frac and not sqrt and not root and not grid and not line and not cell
     {
         return {}
     }
@@ -85,6 +93,12 @@ private func mathNode(scan: *Package.Scanner, node: *const Package.Token, depth:
         {
             if leaf
             {
+                if node.isElement("mo") and node.attribute("fence") == "true" and node.attribute("stretchy") == "true"
+                {
+                    // A stretchy fence spans the rows it encloses, which a taller glyph approximates.
+                    return Format.toString("<span style=\"font-size:2.6em;line-height:0.6;vertical-align:middle;font-weight:lighter\">%</span>", text)
+                }
+
                 if node.isElement("mi") and
                    node.attribute("mathvariant") == "italic" and
                    not text.isEmpty()
@@ -95,14 +109,56 @@ private func mathNode(scan: *Package.Scanner, node: *const Package.Token, depth:
                 return text
             }
 
-            if row
+            if row or sqrt or cell
             {
                 for child in children
                 {
                     text += deref child
                 }
 
+                if sqrt
+                {
+                    return Format.toString("&radic;<span style=\"border-top:1px solid\">%</span>", text)
+                }
+
+                if cell
+                {
+                    return Format.toString("<span style=\"display:inline-block;min-width:1.4em;padding:0 0.35em;text-align:center\">%</span>", text)
+                }
+
                 return text
+            }
+
+            if line
+            {
+                for child in children
+                {
+                    text += deref child
+                }
+
+                return Format.toString("<span style=\"display:block;text-align:center;white-space:nowrap\">%</span>", text)
+            }
+
+            if grid
+            {
+                for child in children
+                {
+                    text += deref child
+                }
+
+                return Format.toString("<span style=\"display:inline-block;line-height:1.3\">%</span>", text)
+            }
+
+            if frac and children.count == 2
+            {
+                return Format.toString("<span style=\"display:inline-block;text-align:center;margin:0 0.1em\"><span style=\"display:block;padding:0 0.2em;border-bottom:1px solid\">%</span><span style=\"display:block;padding:0 0.2em\">%</span></span>",
+                                       children[0],
+                                       children[1])
+            }
+
+            if root and children.count == 2
+            {
+                return Format.toString("<sup style=\"font-size:60%%\">%</sup>&radic;<span style=\"border-top:1px solid\">%</span>", children[1], children[0])
             }
 
             if sub and sup and children.count == 3

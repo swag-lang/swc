@@ -2505,14 +2505,24 @@ private impl HtmlLayout
                 item.y = baseline - margins.bottom - .boxes[item.box].rect.height
             }
 
+            // An atomic inline occupies its margin box, which the item's own metrics do not hold.
+            var own   = item.ascent + item.descent
+            var inset = 0.0_f32
+            if item.kind == .Atomic and item.box != HtmlNoNode
+            {
+                let extent = .itemExtent(box, index)
+                own   = extent.ascent + extent.descent
+                inset = .atomicMargins(box, item.box).top
+            }
+
             let style = ref .styles[item.style]
             switch style.verticalAlign
             {
             case .Super:  item.y -= item.ascent * 0.32
             case .Sub:    item.y += item.descent * 0.6
             case .Top:    item.y = top
-            case .Bottom: item.y = top + height - (item.ascent + item.descent)
-            case .Middle: item.y = top + (height - (item.ascent + item.descent)) * 0.5
+            case .Bottom: item.y = top + height - own + inset
+            case .Middle: item.y = top + (height - own) * 0.5 + inset
             case .Baseline, .TextTop, .TextBottom: break
             }
 

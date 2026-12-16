@@ -40,31 +40,33 @@ Reading and inspecting OpenDocument text documents.
   `thead` group, column wrappers and horizontal offsets. It keeps bounded horizontal and vertical
   merges and omits covered cells from the reading flow, and it projects paragraph-anchored text
   boxes and pictures as floated or centered blocks. A generated table and frame comparison with
-  LibreOffice 24.2 matches those cases. Scope's reading flow has no page breaks. The generic HTML print
-  slicer repeats a `thead` above the rows of each later page, but Scope's Print command records
-  the viewer image and does not use it, so a printed Writer table shows its header only once. Paragraph-anchored frames with `style:wrap="run-through"` cover their
-  text at the authored `svg:x` and `svg:y`, ahead of the paragraph. Run-through frames with another
-  anchor stay blocks, and a wrapped frame keeps its float and ignores its `svg:y` unless it leaves
-  no room for text beside it. Writer drops the columns of a `table:table-column-group` that nests
+  LibreOffice 24.2 matches those cases. Scope's reading flow has no page breaks. The generic HTML
+  print slicer repeats a `thead` above the rows of each later page, but Scope's Print command
+  records the viewer image and does not use it, so a printed Writer table shows its header only
+  once. Paragraph-anchored frames with `style:wrap="run-through"` cover their text at the
+  authored `svg:x` and `svg:y`, ahead of the paragraph. Run-through frames with another anchor
+  stay blocks, and a wrapped frame keeps its float and ignores its `svg:y` unless it leaves no
+  room for text beside it. Writer drops the columns of a `table:table-column-group` that nests
   `table:table-header-columns`, which Scope still shows. In the Extensions guide, the support
   title centers across its two columns, and the Draw guide uses a six-row merge for its map
-  explanation. Scope reads simple embedded MathML with indices and exponents when the cached
-  preview is unavailable, including sulfate in the Math guide's introduction. Writer also renders
-  the fraction with a radical and the matrix in that example. Other embedded objects and parts of
-  the Draw guide's vector illustration remain unavailable. In `conversions_critères` on page 18 of
-  the Base guide, Writer paints A6's black text highlight with a light foreground. Scope paints it
-  with a dark foreground. Writer shows the authored `#B2B2B2` fill in the blank A7-style cells
-  below. Scope draws black bars over that fill where the empty paragraphs have a black text
-  highlight.
+  explanation. Scope reads embedded MathML with indices, exponents, fractions, roots and
+  matrices when the cached preview is unavailable, and compares to the Math guide's introduction,
+  where Writer's cached picture sets the radical fraction, the matrix and sulfate. It draws a
+  stretchy fence as one tall glyph rather than a bracket that follows the rows, and the other
+  MathML elements of that guide (limits, fences, styles) still leave the object unavailable.
+  Other embedded objects and parts of the Draw guide's vector illustration remain unavailable.
+  In `conversions_critères` on page 18 of the Base guide, the black text highlight of A6 now
+  paints behind the text with a light foreground, and the blank A7-style cells keep their
+  authored `#B2B2B2` fill without a bar. That comparison rests on the generated markup, not on a
+  render of the table.
   [Extensions guide](https://github.com/codegouvfr/documentation-libreoffice/blob/95a4c84db7db6cd27822edbfbe54089b5359156a/Documentation/6.3/libo_extensions_6.3.odt)
   [Draw guide](https://github.com/codegouvfr/documentation-libreoffice/blob/95a4c84db7db6cd27822edbfbe54089b5359156a/Documentation/7.2/odt/libo_draw_version_7.2.odt)
   [Math guide](https://github.com/codegouvfr/documentation-libreoffice/blob/95a4c84db7db6cd27822edbfbe54089b5359156a/Documentation/7.2/odt/libo_math_ecrire_une_formule_7.2.odt)
   [Base guide](https://github.com/codegouvfr/documentation-libreoffice/blob/95a4c84db7db6cd27822edbfbe54089b5359156a/Documentation/7.2/odt/libo_base_version_72-mode_d_emploi.odt).
 - Next: print ODT through the paged HTML layout so that header rows repeat where it splits a
-  table, and honor the authored offsets of wrapped frames and of run-through frames with a page or character anchor. Compare
-  rendered fractions, radicals and matrices
-  with the introductory Math guide examples. Keep paragraph text highlights separate from
-  cell fills and use a readable automatic foreground over the authored highlight. Cover
+  table, and honor the authored offsets of wrapped frames and of run-through frames with a page
+  or character anchor. Project the remaining MathML elements of the Math guide and size fences
+  to their rows. Render page 18 of the Base guide to confirm the A6 and A7 cells. Cover
   repeat-and-merge combinations that exceed 64 slots.
 - Done when: cell geometry, repeated headings on every printed page and drawing bounds follow the
   source, nested content stays in reading order and unsupported objects receive an explicit local

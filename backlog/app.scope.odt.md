@@ -40,28 +40,33 @@ Reading and inspecting OpenDocument text documents.
   `thead` group, column wrappers and horizontal offsets. It keeps bounded horizontal and vertical
   merges and omits covered cells from the reading flow, and it projects paragraph-anchored text
   boxes and pictures as floated or centered blocks. A generated table and frame comparison with
-  LibreOffice 24.2 matches those cases. Scope's reading flow has no page breaks and the generic
-  HTML print slicer does not repeat a `thead` on a later page, so repeated headers are only
-  correct on the first page. A frame with `style:wrap="run-through"` is shown as a block, not over
-  the text, and Writer drops the columns of a `table:table-column-group` that nests
+  LibreOffice 24.2 matches those cases. Scope's reading flow has no page breaks. The generic HTML
+  print slicer repeats a `thead` above the rows of each later page, but Scope's Print command
+  records the viewer image and does not use it, so a printed Writer table shows its header only
+  once. Paragraph-anchored frames with `style:wrap="run-through"` cover their text at the
+  authored `svg:x` and `svg:y`, ahead of the paragraph. Run-through frames with another anchor
+  stay blocks, and a wrapped frame keeps its float and ignores its `svg:y` unless it leaves no
+  room for text beside it. Writer drops the columns of a `table:table-column-group` that nests
   `table:table-header-columns`, which Scope still shows. In the Extensions guide, the support
   title centers across its two columns, and the Draw guide uses a six-row merge for its map
-  explanation. Scope reads simple embedded MathML with indices and exponents when the cached
-  preview is unavailable, including sulfate in the Math guide's introduction. Writer also renders
-  the fraction with a radical and the matrix in that example. Other embedded objects and parts of
-  the Draw guide's vector illustration remain unavailable. In `conversions_critères` on page 18 of
-  the Base guide, Writer paints A6's black text highlight with a light foreground. Scope paints it
-  with a dark foreground. Writer shows the authored `#B2B2B2` fill in the blank A7-style cells
-  below. Scope draws black bars over that fill where the empty paragraphs have a black text
-  highlight.
+  explanation. Scope reads embedded MathML with indices, exponents, fractions, roots and
+  matrices when the cached preview is unavailable, and compares to the Math guide's introduction,
+  where Writer's cached picture sets the radical fraction, the matrix and sulfate. It draws a
+  stretchy fence as one tall glyph rather than a bracket that follows the rows, and the other
+  MathML elements of that guide (limits, fences, styles) still leave the object unavailable.
+  Other embedded objects and parts of the Draw guide's vector illustration remain unavailable.
+  In `conversions_critères` on page 18 of the Base guide, the black text highlight of A6 now
+  paints behind the text with a light foreground, and the blank A7-style cells keep their
+  authored `#B2B2B2` fill without a bar. That comparison rests on the generated markup, not on a
+  render of the table.
   [Extensions guide](https://github.com/codegouvfr/documentation-libreoffice/blob/95a4c84db7db6cd27822edbfbe54089b5359156a/Documentation/6.3/libo_extensions_6.3.odt)
   [Draw guide](https://github.com/codegouvfr/documentation-libreoffice/blob/95a4c84db7db6cd27822edbfbe54089b5359156a/Documentation/7.2/odt/libo_draw_version_7.2.odt)
   [Math guide](https://github.com/codegouvfr/documentation-libreoffice/blob/95a4c84db7db6cd27822edbfbe54089b5359156a/Documentation/7.2/odt/libo_math_ecrire_une_formule_7.2.odt)
   [Base guide](https://github.com/codegouvfr/documentation-libreoffice/blob/95a4c84db7db6cd27822edbfbe54089b5359156a/Documentation/7.2/odt/libo_base_version_72-mode_d_emploi.odt).
-- Next: repeat header rows where the print layout splits a table, and place run-through frames
-  over their text with the authored offsets. Compare rendered fractions, radicals and matrices
-  with the introductory Math guide examples. Keep paragraph text highlights separate from
-  cell fills and use a readable automatic foreground over the authored highlight. Cover
+- Next: print ODT through the paged HTML layout so that header rows repeat where it splits a
+  table, and honor the authored offsets of wrapped frames and of run-through frames with a page
+  or character anchor. Project the remaining MathML elements of the Math guide and size fences
+  to their rows. Render page 18 of the Base guide to confirm the A6 and A7 cells. Cover
   repeat-and-merge combinations that exceed 64 slots.
 - Done when: cell geometry, repeated headings on every printed page and drawing bounds follow the
   source, nested content stays in reading order and unsupported objects receive an explicit local
@@ -71,35 +76,24 @@ Reading and inspecting OpenDocument text documents.
 
 ### app.scope.odt.004 — Preserve master-page columns and authored column breaks
 
-- Evidence: the French ministry's Calc 7.2 quick reference declares three equal columns in
-  its landscape master-page layout. Writer shows “Découvrir l’écran de Calc”, “Trier et
-  filtrer les données” and “Afficher la liste de fonctions” across the top of page 1. Scope
-  shows the same three headings at nearly the same horizontal position down a single flow.
-  [Calc 7.2 quick reference](https://github.com/codegouvfr/documentation-libreoffice/blob/95a4c84db7db6cd27822edbfbe54089b5359156a/Memento/7.2/libo_calc_memento_7.2.odt).
-- Next: read column count, gaps and relative widths from the active master-page layout. Apply
-  explicit paragraph column breaks, including the anchors that introduce the second and third
-  columns in the quick reference.
-- Done when: the first landscape page shows all three headings and their corresponding text
-  in their authored columns, with reading order preserved from one column to the next.
-- Related: app.scope.odt.001, app.scope.odt.003, app.scope.viewers.009
-
-### app.scope.odt.005 — Keep page-anchored text frames on their authored page
-
-- Evidence: Scope places a page-anchored frame above the paragraph that starts its page, counting
-  explicit page breaks, Writer's saved soft page breaks and column breaks against the first
-  page layout's column count, and keeps a frame whose page it never reaches after the text. The
-  French ministry's Base 7.2 quick reference stores the “Objet « Requêtes »” text frame near
-  the start of the package body, with `text:anchor-type="page"`, `text:anchor-page-number="2"`
-  and an offset in the second of three landscape columns. Writer places it above the queries
-  instructions at the top of the second column of page 2. That column starts where the text
-  overflows the first one, and the file records neither that overflow nor a column break there,
-  so Scope puts the title above the third column's first paragraph, the only column break it
-  counts on page 2, after the page 2 text.
+- Evidence: the reader lays the columns of the first master-page layout out side by side with
+  their relative widths and indents, starts the next column at an authored column break and
+  the next page at a page break or a saved soft page break, and places a page-anchored frame
+  above the first paragraph of its page and column. The French ministry's Calc and Base 7.2
+  quick references show their headings and the Base queries title where Writer does. Writer
+  saves neither the paragraph where text overflows from one column into the next nor
+  its height, so Scope estimates the overflow from the characters, line height, spacing and
+  frame heights it has laid out. On page 1 of the Base reference the estimate starts the third
+  column about two paragraphs after Writer does, and Scope's own fonts make the rendered columns
+  taller than the estimate. Only the first page layout is read: a later master page with other
+  columns, a `text:section` with `style:columns` and a table taller than its column do not
+  change the flow, and a paragraph that crosses a column stays whole in the first one.
+  [Calc 7.2 quick reference](https://github.com/codegouvfr/documentation-libreoffice/blob/95a4c84db7db6cd27822edbfbe54089b5359156a/Memento/7.2/libo_calc_memento_7.2.odt)
   [Base 7.2 quick reference](https://github.com/codegouvfr/documentation-libreoffice/blob/95a4c84db7db6cd27822edbfbe54089b5359156a/Memento/7.2/libo_base_memento_7.2.odt).
-- Next: derive the column where text overflows from the laid-out column heights, so that a frame
-  anchored to a column the file never breaks into lands above that column's first paragraph. This
-  needs the master-page columns and breaks of app.scope.odt.004. Count master-page changes
-  between paragraphs as page breaks.
-- Done when: the queries title appears once, at its authored position above the page 2
-  instructions, and the opening page begins with its own content.
-- Related: app.scope.odt.001, app.scope.odt.003, app.scope.odt.004
+- Next: read the layout of each master page and count a master-page change between paragraphs as
+  a page break, lay out `text:section` columns, and measure table rows and text with the viewer's
+  fonts instead of the estimate.
+- Done when: documents that change columns by master page or section keep each part in its
+  authored columns, and the overflow column starts at the paragraph Writer chose on the Base
+  reference's first page.
+- Related: app.scope.odt.001, app.scope.odt.003, app.scope.viewers.009

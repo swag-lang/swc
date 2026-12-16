@@ -943,6 +943,29 @@ func findVisibleLink(view: *HtmlView, url: string)->HtmlLinkHit
     Swag.require(first.rect.y >= line.top + 10)
 }
 
+// An inline-block aligned to the middle or the bottom stays inside the line that holds it.
+#test
+{
+    var host: Testing.HeadlessHost
+    host.setup(400, 200)
+
+    var source: String = "<style>body { margin: 0 } p { margin: 0; font-size: 16px } .b { display: inline-block; width: 50px; height: 60px }</style>"
+    source += "<p id=\"mid\">x<span id=\"a\" class=\"b\" style=\"vertical-align: middle\"></span>y</p>"
+    source += "<p id=\"bot\">x<span id=\"b\" class=\"b\" style=\"vertical-align: bottom\"></span>y</p>"
+
+    let view = HtmlView.createText(ref host.root, source.toString())
+    view.resize(400, 200)
+    view.applyLayout()
+    view.rebuild()
+
+    for pair in [["mid", "a"], ["bot", "b"]]
+    {
+        let line = view.layout.constBox(view.boxOfNode(view.elementById(pair[0]))).lines[0]
+        let item = view.layout.constBox(view.boxOfNode(view.elementById(pair[1])))
+        Swag.require(item.rect.y >= line.top - 0.5 and item.rect.bottom() <= line.top + line.height + 0.5)
+    }
+}
+
 // A table sizes its columns from what their cells need.
 #test
 {

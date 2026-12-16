@@ -16,7 +16,9 @@ Reading and inspecting static PowerPoint presentations. This viewer target is ba
   or flipped shape still paints its box upright and unmirrored, so rotated shapes and the text
   orientation after `flipV` are decided only in the generated HTML until the engine or the
   viewer bakes them into geometry.
-  Dashed elbow connectors, curved connectors (`curvedConnector*`), curves, named guides, stroked and
+  Preset dashes on straight and elbow connectors draw as a repeating pattern along the polyline
+  (`connector-dashes.pptx`); dashed outlines on other shapes still use the approximate CSS border.
+  Curved connectors (`curvedConnector*`), curves, named guides, stroked and
   multiple contours, unsupported graphic frames and SmartArt remain simplified. Filled, unstroked
   custom polygons with one closed numeric contour use their authored path. On slide 8 of
   Revature's Java course, filtering empty paragraphs from inherited artwork brings “Default
@@ -24,8 +26,7 @@ Reading and inspecting static PowerPoint presentations. This viewer target is ba
   translucent highlights and grouped arrow callouts on the slide.
   [Published Java course](https://github.com/briandiazrevature/Rev-ppt/blob/6d122e009672da210f144d5826049c156a173620/Day_5.pptx).
 - Next: isolate the remaining slide-level simplification on Revature slide 8, bake rotated and
-  flipped filled shapes into polygons, then cover dashed elbow connectors, curved connectors and
-  remaining presets. Preserve authored bounds and readable
+  flipped filled shapes into polygons, then cover curved connectors and remaining presets. Preserve authored bounds and readable
   fallback for unsupported shapes.
 - Done when: common grouped drawings and connectors preserve authored placement and appearance,
   and unsupported geometry stays readable and is identified.
@@ -42,10 +43,13 @@ Reading and inspecting static PowerPoint presentations. This viewer target is ba
   remain incomplete. A
   horizontally flipped shape keeps its text unmirrored and a vertically flipped one turns it
   upside down, as Impress 24.2 does. The lecture title and subtitle take their alignment and ink from the correct slide
-  layout level. On slide 1, the right edge of `CS217` matches Impress within one pixel at a
-  1194 px canvas width, but Scope places that line 109 px higher.
+  layout level. Top, middle and bottom anchors, written on the shape or inherited from the layout and master,
+  place text where Impress does (`text-anchor.pptx`); HtmlView now packs a column flex container
+  by `justify-content`, which it ignored before. On slide 1, the right edge of `CS217` matched
+  Impress within one pixel at a 1194 px canvas width, but Scope placed that line 109 px higher
+  before that fix.
   [Published lecture](https://github.com/IbrarBabar/Object-Oriented-Programming/blob/79c0155a49921fc8281863dec1315f091440f4a4/Lecture%2001.pptx).
-- Next: isolate the inherited vertical anchor and metrics on the lecture. Then test additional
+- Next: measure the lecture's slide 1 `CS217` line against Impress again. Then test additional
   numbering, text direction, italic and underline defaults, and gradient or pattern text fills.
   Keep the existing autofit case as a control.
 - Done when: inherited text hierarchy, fonts and supported numbering/effects appear correctly

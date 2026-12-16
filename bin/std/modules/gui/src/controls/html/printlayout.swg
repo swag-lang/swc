@@ -15,6 +15,17 @@ struct HtmlPrintLayout
     pages:    Array!{HtmlPageSlice}
 }
 
+// The header rows of one table, and the table they head.
+private struct HtmlPrintHeader
+{
+    tableTop:    f32
+    tableBottom: f32
+    top:         f32
+    bottom:      f32
+    left:        f32
+    width:       f32
+}
+
 impl HtmlPrintLayout
 {
     const PointsPerPixel   = 72.0_f32 / 96.0_f32
@@ -111,6 +122,40 @@ impl HtmlPrintLayout
             }
         }
 
+        var headers: Array!{HtmlPrintHeader}
+        for ref box in .layout.boxes where box.kind == .Table
+        {
+            var header = HtmlPrintHeader{box.rect.y, box.rect.bottom(), 0, 0, box.rect.x, box.rect.width}
+            var first  = true
+            for row in box.children
+            {
+                let rowBox = .layout.boxes[row]
+                if rowBox.kind != .TableRow or rowBox.node == HtmlNoNode
+                {
+                    break
+                }
+
+                let parent = .document.constNode(rowBox.node).parent
+                if parent == HtmlNoNode or .document.constNode(parent).tag != .THead
+                {
+                    break
+                }
+
+                if first
+                {
+                    header.top = rowBox.rect.y
+                    first      = false
+                }
+
+                header.bottom = rowBox.rect.bottom()
+            }
+
+            if header.bottom > header.top
+            {
+                headers.add(header)
+            }
+        }
+
         spans.sort(func(first, second) => first.top <=> second.top)
         var merged: Array!{HtmlPageSlice}
         for span in spans
@@ -131,7 +176,33 @@ impl HtmlPrintLayout
         while top < end
         {
             try Print.checkCancelled()
-            var bottom = Math.min(top + height, end)
+
+            // A table that continues on this page repeats its header rows above the slice,
+            // as long as they leave room for body rows.
+            var page = HtmlPageSlice{top, 0}
+            var best = HtmlPrintHeader{}
+            var seen = false
+            for header in headers where header.tableTop < top - 0.5 and
+                                        top < header.tableBottom - 0.5 and
+                                        header.bottom <= top + 0.5 and
+                                        header.bottom - header.top < height * 0.5 and
+                                        (not seen or header.tableTop >= best.tableTop)
+            {
+                best = header
+                seen = true
+            }
+
+            var room = height
+            if seen
+            {
+                page.headerTop    = best.top
+                page.headerBottom = best.bottom
+                page.headerLeft   = best.left
+                page.headerWidth  = best.width
+                room              = height - (best.bottom - best.top)
+            }
+
+            var bottom = Math.min(top + room, end)
             while index < merged.count and merged[index].bottom <= bottom + 0.01
             {
                 index += 1
@@ -145,7 +216,8 @@ impl HtmlPrintLayout
                 bottom = merged[index].top
             }
 
-            .pages.add({top, bottom})
+            page.bottom = bottom
+            .pages.add(page)
             top = bottom
             if .pages.count > MaxPages
             {
@@ -168,12 +240,27 @@ impl HtmlPrintLayout
             return
         }
 
-        painter.pushClippingSurfaceRect({content.x, content.y, content.width, band.height * PointsPerPixel})
+        var top = content.y
+        if page.headerBottom > page.headerTop
+        {
+            let header = Math.Rectangle{page.headerLeft, page.headerTop, page.headerWidth, page.headerBottom - page.headerTop}
+            let clip   = Math.Rectangle{content.x + header.x * PointsPerPixel, top, header.width * PointsPerPixel, header.height * PointsPerPixel}
+            .paintBand(painter, clip, header, content.x, top)
+            top += header.height * PointsPerPixel
+        }
+
+        .paintBand(painter, {content.x, top, content.width, band.height * PointsPerPixel}, band, content.x, top)
+    }
+
+    // Draws the source interval `band` with its top-left at `left`, `top` on the page, clipped to `clip`.
+    private mtd paintBand(painter: *Painter, clip: Math.Rectangle, band: Math.Rectangle, left, top: f32)
+    {
+        painter.pushClippingSurfaceRect(clip)
         defer painter.popClippingRect()
         painter.pushTransform()
         defer painter.popTransform()
         var transform = Math.Transform2.createScale(PointsPerPixel, PointsPerPixel, 0, 0)
-        transform.multiply(Math.Transform2.createTranslation(content.x, content.y - page.top * PointsPerPixel))
+        transform.multiply(Math.Transform2.createTranslation(left, top - band.y * PointsPerPixel))
         painter.setTransform(transform)
 
         var html = HtmlPainter{layout: ref .layout, painter, renderer: painter.renderer(), images: ref .images,

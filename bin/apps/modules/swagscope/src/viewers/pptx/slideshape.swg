@@ -158,10 +158,14 @@ struct SlideShape
     fill:                    String
     fillGradient:            String // A CSS background gradient that replaces the solid `fill`.
     fillLayers:              String // Stacked polygon boxes that paint a fill CSS cannot, below the text.
+    strokeHtml:              String // An image of a dashed or translucent stroke that CSS cannot draw, below the text.
+    fillAlpha:               f32 = 1
+    lineAlpha:               f32 = 1
     hasFill:                 bool
     line:                    String
     lineWidth:               f32
     lineStyle:               string = "solid" // A CSS border style; dashes and dots need a rectangular box or straight stroke.
+    dashRatios:              Array!{f32} // The preset dash's marks and gaps in line widths, for a stroke drawn from its polyline.
     round:                   bool
     roundFull:               bool
     ellipse:                 bool
@@ -207,6 +211,38 @@ struct SlideShape
     omittedImages:           u64
 }
 
+// A CSS color for an `RRGGBB` value, translucent when `alpha` is below one.
+func alphaColor(rgb: string, alpha: f32)->String
+{
+    if alpha >= 1
+    {
+        return Format.toString("#%", rgb)
+    }
+
+    let value = catch StrConv.toU32(Format.toString("0x%", rgb)) orelse 0
+    return Format.toString("rgba(%,%,%,%{f4})", (value >> 16) & 255, (value >> 8) & 255, value & 255, alpha)
+}
+
+// The marks and gaps of a preset dash, in multiples of the line width.
+private func presetDashRatios(name: string)->Array!{f32}
+{
+    var result: #returntype
+    switch name
+    {
+    case "dash":         result = [4, 3]
+    case "sysDash":      result = [3, 1]
+    case "dot", "sysDot": result = [1, 1]
+    case "dashDot":      result = [4, 3, 1, 3]
+    case "lgDash":       result = [8, 3]
+    case "lgDashDot":    result = [8, 3, 1, 3]
+    case "lgDashDotDot": result = [8, 3, 1, 3, 1, 3]
+    case "sysDashDot":   result = [3, 1, 1, 1]
+    case "sysDashDotDot": result = [3, 1, 1, 1, 1, 1]
+    }
+
+    return result
+}
+
 private func emuValue(token: *const Package.Token, name: string)->f32
 {
     let value = catch StrConv.toS64(token.attribute(name) orelse "") orelse 0
@@ -229,6 +265,8 @@ impl SlideShape
         var inStyleFill           = false
         var inStyleFont           = false
         var inFill                = false
+        var explicitFill          = false // The shape properties already chose a fill, which a style reference must not replace.
+        var explicitLine          = false
         var inFillColor           = false
         var inText                = false
         var inTextDefaults        = false
@@ -638,16 +676,16 @@ impl SlideShape
                 {
                     result.textColor = theme.color(token.attribute("val") orelse "")
                 }
-                else if inStyleLine and (token.isElement("schemeClr") or token.isElement("srgbClr"))
+                else if inStyleLine and not explicitLine and (token.isElement("schemeClr") or token.isElement("srgbClr"))
                 {
                     let value = token.attribute("val") orelse ""
                     result.line = token.isElement("schemeClr") ? theme.color(value) : String.from(value)
                 }
-                else if inStyleLine and (token.isElement("tint") or token.isElement("shade"))
+                else if inStyleLine and not explicitLine and (token.isElement("tint") or token.isElement("shade"))
                 {
                     result.line = theme.transformColorElement(result.line, ref token)
                 }
-                else if inStyleFill and (token.isElement("schemeClr") or token.isElement("srgbClr"))
+                else if inStyleFill and not explicitFill and (token.isElement("schemeClr") or token.isElement("srgbClr"))
                 {
                     let value = token.attribute("val") orelse ""
                     result.fill    = token.isElement("schemeClr") ? theme.color(value) : String.from(value)
@@ -678,22 +716,26 @@ impl SlideShape
                 {
                     let dash = token.attribute("val") orelse ""
                     result.lineStyle = dash == "dot" or dash == "sysDot" ? "dotted" : "dashed"
+                    result.dashRatios = presetDashRatios(dash)
                 }
                 else if inProperties and token.isElement("noFill")
                 {
                     if inLine
                     {
                         result.line.clear()
+                        explicitLine = true
                     }
                     else
                     {
                         result.fill.clear()
                         result.hasFill = true
+                        explicitFill   = true
                     }
                 }
                 else if inProperties and not inLine and token.isElement("gradFill")
                 {
                     result.hasFill = true
+                    explicitFill   = true
                     if token.empty
                     {
                         result.unsupported = true
@@ -709,6 +751,11 @@ impl SlideShape
                     if not inLine
                     {
                         result.hasFill = true
+                        explicitFill   = true
+                    }
+                    else
+                    {
+                        explicitLine = true
                     }
                 }
                 else if inFill and (token.isElement("srgbClr") or token.isElement("schemeClr"))
@@ -867,18 +914,20 @@ impl SlideShape
             let simpleTransform = not result.rotation
             result.connectorReverse = result.flipHorizontal != result.flipVertical
             // The clipped polygon of a diagonal would cut off its arrowheads, so those use the polyline too.
+            // A dash pattern also needs the polyline, since a clipped polygon cannot carry one.
+            let dashed = result.lineStyle != "solid" and not result.dashRatios.isEmpty()
             result.pathStroke       = result.bentConnector != 0 or
                                       (result.connectorLine and
-                                       (not simpleTransform or (diagonal and (result.lineHead or result.lineTail))))
+                                       (not simpleTransform or dashed or (diagonal and (result.lineHead or result.lineTail))))
             result.positioned       = result.hasOffset and
                                       (result.pathStroke ?
-                                       result.hasExtent :
+                                       (result.hasExtent or (result.connectorLine and (horizontal or vertical))) :
                                        (horizontal or vertical or diagonal))
             result.unsupported      = result.unsupported or
                                       not (result.connectorLine or result.bentConnector) or
                                       not result.positioned or
                                       result.line.isEmpty()
-            if (diagonal or result.pathStroke) and result.lineStyle != "solid"
+            if (diagonal or result.pathStroke) and result.lineStyle != "solid" and (result.dashRatios.isEmpty() or not result.pathStroke)
             {
                 // The diagonal stroke is a clipped polygon, which cannot carry a dash pattern.
                 result.unsupported = true
@@ -992,7 +1041,26 @@ impl SlideShape
             return result
         }
 
-        let outline = strokeOutline(points.toSlice(), .lineWidth)
+        var outlines: Array!{Array!{Math.Vector2}}
+        if .lineStyle != "solid" and not .dashRatios.isEmpty()
+        {
+            var pattern: Array!{f32}
+            for ratio in .dashRatios
+            {
+                pattern.add(ratio * .lineWidth)
+            }
+
+            for dash in dashPaths(points.toSlice(), pattern.toSlice())
+            {
+                outlines.add(strokeOutline(dash.toSlice(), .lineWidth))
+            }
+        }
+
+        if outlines.isEmpty()
+        {
+            outlines.add(strokeOutline(points.toSlice(), .lineWidth))
+        }
+
         // Arrowheads are triangles: the head sits on the path's first point and the tail on its last,
         // both pointing outward. HtmlView paints polygons but has no CSS transform to turn a glyph.
         let arrowLength = Math.max(.lineWidth * 3, 6)
@@ -1030,9 +1098,12 @@ impl SlideShape
             high.y = Math.max(high.y, point.y)
         }
 
-        for point in outline
+        for outline in outlines
         {
-            include(point, ref low, ref high)
+            for point in outline
+            {
+                include(point, ref low, ref high)
+            }
         }
 
         for end in 2 where drawn[end]
@@ -1050,20 +1121,22 @@ impl SlideShape
                                   low.y / height * 100,
                                   boxWidth / width * 100,
                                   boxHeight / height * 100)
-        result += Format.toString("<div style=\"position:absolute;left:0;top:0;width:100%%;height:100%%;background-color:#%;clip-path:polygon(", .line)
-        var comma = false
-        for index in outline.count
+        for outline in outlines where outline.count
         {
-            if comma
+            result += Format.toString("<div style=\"position:absolute;left:0;top:0;width:100%%;height:100%%;background-color:#%;clip-path:polygon(", .line)
+            for index in outline.count
             {
-                result += ","
+                if index
+                {
+                    result += ","
+                }
+
+                result += Format.toString("%{f2}%% %{f2}%%", (outline[index].x - low.x) / boxWidth * 100, (outline[index].y - low.y) / boxHeight * 100)
             }
 
-            result += Format.toString("%{f2}%% %{f2}%%", (outline[index].x - low.x) / boxWidth * 100, (outline[index].y - low.y) / boxHeight * 100)
-            comma = true
+            result += ");\"></div>"
         }
 
-        result += ");\"></div>"
         for end in 2 where drawn[end]
         {
             result += Format.toString("<div style=\"position:absolute;left:0;top:0;width:100%%;height:100%%;background-color:#%;clip-path:polygon(%{f2}%% %{f2}%%,%{f2}%% %{f2}%%,%{f2}%% %{f2}%%);\"></div>",

@@ -82,6 +82,14 @@ struct HtmlPageSlice
 {
     top:    f32
     bottom: f32
+
+    // The header rows of a table that continues on this page, as a source interval and the
+    // horizontal extent of the table. A print page draws them above the slice. Empty when the
+    // page starts outside a table that has header rows.
+    headerTop:    f32
+    headerBottom: f32
+    headerLeft:   f32
+    headerWidth:  f32
 }
 
 struct HtmlTableCellPlacement
@@ -2497,14 +2505,24 @@ private impl HtmlLayout
                 item.y = baseline - margins.bottom - .boxes[item.box].rect.height
             }
 
+            // An atomic inline occupies its margin box, which the item's own metrics do not hold.
+            var own   = item.ascent + item.descent
+            var inset = 0.0_f32
+            if item.kind == .Atomic and item.box != HtmlNoNode
+            {
+                let extent = .itemExtent(box, index)
+                own   = extent.ascent + extent.descent
+                inset = .atomicMargins(box, item.box).top
+            }
+
             let style = ref .styles[item.style]
             switch style.verticalAlign
             {
             case .Super:  item.y -= item.ascent * 0.32
             case .Sub:    item.y += item.descent * 0.6
             case .Top:    item.y = top
-            case .Bottom: item.y = top + height - (item.ascent + item.descent)
-            case .Middle: item.y = top + (height - (item.ascent + item.descent)) * 0.5
+            case .Bottom: item.y = top + height - own + inset
+            case .Middle: item.y = top + (height - own) * 0.5 + inset
             case .Baseline, .TextTop, .TextBottom: break
             }
 
@@ -3268,7 +3286,9 @@ private impl HtmlLayout
         return Math.max(y - contentY, 0)
     }
 
-    // Shares a column's extra minimum height with growing items and moves later items down.
+    // Shares a column's extra height with growing items and moves later items down. Without a
+    // growing item the column's main axis keeps its items packed as `justify-content` asks, which is
+    // how a shape anchors its text at the middle or the bottom of its box.
     mtd expandFlexColumn(box: u32, extra: f32)
     {
         if extra <= 0
@@ -3276,14 +3296,17 @@ private impl HtmlLayout
             return
         }
 
-        var grow = 0.0_f32
+        var grow  = 0.0_f32
+        var count = 0_u32
         for child in .boxes[box].children where not .styles[.boxes[child].style].isOutOfFlow()
         {
-            grow += .styles[.boxes[child].style].flexGrow
+            grow  += .styles[.boxes[child].style].flexGrow
+            count += 1
         }
 
         if grow <= 0
         {
+            .justifyFlexColumn(box, extra, count)
             return
         }
 
@@ -3303,6 +3326,49 @@ private impl HtmlLayout
                 .boxes[child].content.height += addition
                 shift += addition
             }
+        }
+    }
+
+    // Packs the items of a column that has room to spare along its main axis.
+    mtd justifyFlexColumn(box: u32, extra: f32, count: u32)
+    {
+        var shift   = 0.0_f32
+        var between = 0.0_f32
+        switch .styles[.boxes[box].style].justifyContent
+        {
+        case .End:
+            shift = extra
+
+        case .Center:
+            shift = extra * 0.5
+
+        case .SpaceBetween:
+            if count > 1
+            {
+                between = extra / cast(f32, count - 1)
+            }
+
+        case .SpaceAround:
+            between = extra / cast(f32, count)
+            shift   = between * 0.5
+
+        case .SpaceEvenly:
+            between = extra / cast(f32, count + 1)
+            shift   = between
+
+        case .Start:
+            break
+        }
+
+        var offset = shift
+        for child in .boxes[box].children where not .styles[.boxes[child].style].isOutOfFlow()
+        {
+            if offset > 0
+            {
+                .translate(child, 0, offset)
+            }
+
+            offset += between
         }
     }
 

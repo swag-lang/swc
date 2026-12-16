@@ -362,6 +362,18 @@ impl WorksheetPicture
                                 chart: #move chart}
     }
 
+    // Projects a stored chart frame that ends at another cell, so it follows their authored sizes.
+    func spanningChart(cell: Address, offset: Math.Vector2, last: Address, lastOffset: Math.Vector2, chart: #move WorksheetChart)->WorksheetPicture
+    {
+        return WorksheetPicture{anchor: {kind: .TwoCell,
+                                         first: {column: cell.column, row: cell.row, offset: offset},
+                                         last: {column: last.column, row: last.row, offset: lastOffset}},
+                                chart: #move chart}
+    }
+
+    // The column holding the end of a two-cell anchor, or the start column of any other anchor.
+    mtd const lastColumn()->u32 => .anchor.kind == .TwoCell ? .anchor.last.column : .anchor.first.column
+
     private func markerPoint(grid: *Grid, marker: PictureMarker)->Math.Vector2
     {
         let sheet      = unwrap grid.sheet

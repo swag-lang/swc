@@ -389,9 +389,18 @@ impl RunFormat
             result += Format.toString("letter-spacing:%pt;", numbers.format(cast(f64, letterSpacing) / 20, 2))
         }
 
-        if not .color.isEmpty()
+        // Automatic text takes a readable color over an authored highlight, as Word and Writer do.
+        var color = .color
+        if not .highlight.isEmpty() and .highlight != "none" and (color.isEmpty() or color == "auto")
         {
-            result += .color == "auto" ? String.from("color:inherit;") : Format.toString("color:#%;", .color)
+            let value = catch StrConv.toU32(Format.toString("0x%", .highlight)) orelse 0xFFFFFF_u32
+            let luma  = ((value >> 16) & 255) * 299 + ((value >> 8) & 255) * 587 + (value & 255) * 114
+            color = luma < 128000 ? "FFFFFF" : "000000"
+        }
+
+        if not color.isEmpty()
+        {
+            result += color == "auto" ? String.from("color:inherit;") : Format.toString("color:#%;", color)
         }
 
         if not .highlight.isEmpty()

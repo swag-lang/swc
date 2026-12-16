@@ -337,6 +337,7 @@ private impl Reader
         let validBounds = x.valid and y.valid and width.valid and height.valid
         result.positioned = validBounds and width.value > 0 and height.value > 0
         result.bounds     = {cast(f32, x.value * 4 / 3), cast(f32, y.value * 4 / 3), cast(f32, width.value * 4 / 3), cast(f32, height.value * 4 / 3)}
+        var lineEnds: [2] Math.Vector2
         if root.isElement("line") or root.isElement("connector")
         {
             let straightConnector = root.isElement("line") or root.attribute("type") == "line"
@@ -352,6 +353,8 @@ private impl Reader
                                  cast(f32, Math.abs(y2.value - y1.value) * 4 / 3)}
                 result.positioned       = straightConnector
                 result.connectorReverse = (x2.value - x1.value) * (y2.value - y1.value) < 0
+                lineEnds[0]             = {cast(f32, x1.value * 4 / 3), cast(f32, y1.value * 4 / 3)}
+                lineEnds[1]             = {cast(f32, x2.value * 4 / 3), cast(f32, y2.value * 4 / 3)}
                 result.unsupported      = result.unsupported or not straightConnector
             }
             else
@@ -420,8 +423,13 @@ private impl Reader
         result.fill      = paint.fillEnabled == .Off ? String{} : paint.fill
         result.line      = paint.lineEnabled == .Off ? String{} : paint.line
         result.lineWidth = paint.lineWidth
+        result.fillAlpha = paint.fillAlpha
+        result.lineAlpha = paint.lineAlpha
         if paint.fillEnabled == .On and (paint.fillGradient or paint.fillHatch)
         {
+            // Only a solid fill carries its opacity.
+            result.unsupported = result.unsupported or paint.fillAlpha < 1
+
             let solid = paint.hatchSolid ? paint.fill.toString() : ""
             result.fillGradient = paint.fillGradient ?
                                   .styles.gradientCss(paint.gradientName.toString()) :
@@ -698,6 +706,15 @@ private impl Reader
             result.html = texts().ui_ObjectOmitted
         }
 
+        if not .textPreview and not result.unsupported and result.positioned and not result.line.isEmpty()
+        {
+            .decorateStroke(ref result, ref paint, lineEnds, plainText.isEmpty(), presetLine or isPath)
+        }
+        else if paint.lineDashed == .On and not result.line.isEmpty()
+        {
+            result.unsupported = true
+        }
+
         var paths:       Array!{String}
         var mediaTypes:  Array!{String}
         var inlineData:  Array!{String}
@@ -929,6 +946,114 @@ private impl Reader
         }
 
         return result
+    }
+
+    // Draws a dashed, marked or translucent stroke as an SVG, which a CSS border cannot be. A line becomes
+    // a picture of its own, and a plain rectangle or an ellipse keeps its fill and text under an
+    // overlay. Any other outline keeps a CSS border, which can only be translucent.
+    mtd decorateStroke(shape: *Pptx.SlideShape, paint: *const Paint, lineEnds: [2] Math.Vector2, bare, openPath: bool)
+    {
+        var look = StrokeLook{color: shape.line, width: shape.lineWidth, alpha: shape.lineAlpha}
+        if paint.lineDashed == .On
+        {
+            look.dash = .styles.dashPattern(paint.dashName.toString(), shape.lineWidth)
+            if look.dash.isEmpty()
+            {
+                shape.unsupported = true
+                return
+            }
+        }
+
+        if shape.connectorLine
+        {
+            for end in 2
+            {
+                let name = end == 0 ? paint.markerStart : paint.markerEnd
+                if name.isEmpty() or name == "none"
+                {
+                    continue
+                }
+
+                let entry = .styles.markers.tryFind(name)
+                if not entry
+                {
+                    shape.unsupported = true
+                    return
+                }
+
+                look.ends[end].marker   = entry.value
+                look.ends[end].width    = paint.markerWidth[end] >= 0 ? paint.markerWidth[end] : 3 * shape.lineWidth
+                look.ends[end].centered = paint.markerCentered[end] == .On
+                look.ends[end].present  = look.ends[end].marker.reach(look.ends[end].width) > 0
+            }
+        }
+
+        if not look.decorated()
+        {
+            return
+        }
+
+        if openPath
+        {
+            // A straight preset or a path draws its stroke in its own image.
+            shape.unsupported = true
+            return
+        }
+
+        let bounds = shape.bounds
+        if shape.connectorLine
+        {
+            if not bare
+            {
+                shape.unsupported = true
+                return
+            }
+
+            let origin  = Math.Vector2{bounds.x, bounds.y}
+            let padding = look.padding()
+            let image   = look.image(.Line,
+                                     {bounds.width, bounds.height},
+                                     {lineEnds[0].x - origin.x, lineEnds[0].y - origin.y},
+                                     {lineEnds[1].x - origin.x, lineEnds[1].y - origin.y},
+                                     "max-width:100%;height:auto",
+                                     Pptx.texts().ui_ImageDescription)
+            shape.picture     = true
+            shape.html        = image
+            shape.pathPadding = padding
+            shape.line.clear()
+            shape.fill.clear()
+            return
+        }
+
+        let plain = not (shape.round or
+                         shape.roundFull or
+                         shape.diamond or
+                         shape.triangle or
+                         shape.star5 or
+                         shape.star4 or
+                         shape.octagon or
+                         shape.flowChartExtract or
+                         shape.clipPolygon.count)
+        if (not plain and not shape.ellipse) or shape.connector or shape.picture or bounds.width <= 0 or bounds.height <= 0
+        {
+            // A rounded or polygonal outline keeps its CSS border, which can still be translucent.
+            shape.unsupported = shape.unsupported or look.dash.count != 0
+            return
+        }
+
+        let padding = look.padding()
+        let style   = Format.toString("position:absolute;left:%{f4}%%;top:%{f4}%%;width:%{f4}%%;height:%{f4}%%;max-width:none",
+                                      -padding / bounds.width * 100,
+                                      -padding / bounds.height * 100,
+                                      (bounds.width + 2 * padding) / bounds.width * 100,
+                                      (bounds.height + 2 * padding) / bounds.height * 100)
+        shape.strokeHtml = look.image(shape.ellipse ? .Ellipse : .Rectangle,
+                                      {bounds.width, bounds.height},
+                                      {},
+                                      {},
+                                      style.toString(),
+                                      "")
+        shape.line.clear()
     }
 
     mtd applyBackground(page: *Pptx.SlidePage, paint: *const Paint) fail

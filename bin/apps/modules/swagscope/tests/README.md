@@ -301,6 +301,50 @@ unmirrored after `flipH` and turns it upside down after `flipV`.
 
 - SHA-256: `cab89a1164f60dce1fd2ca37035c84f322b848dc436a831e2e41d3a2ef7fb3d7`
 
+`pptx/connector-dashes.pptx` is a generated two-slide 16:9 deck (12192000 x 6858000 EMU) for preset dash
+patterns on connectors. A deterministic Python script (python-pptx 1.0.2 plus `lxml`, blank layout, raw
+DrawingML appended to each slide's shape tree, fixed core properties, zip entries sorted with the fixed
+timestamp 2026-01-01 and the thumbnail and its relationship removed) writes a 3 px `C2542D` stroke
+in pixels times 9525. Slide 1 holds ten horizontal `line` connectors, one for each of `dash`, `sysDash`,
+`dot`, `sysDot`, `dashDot`, `lgDash`, `lgDashDot`, `lgDashDotDot`, `sysDashDot` and `sysDashDotDot`, then a
+diagonal `dash` line, a horizontal `dash` line with both triangle ends, a vertical `sysDot`
+`straightConnector1` with a tail and a `flipH` `lgDash` diagonal. Slide 2 holds dashed
+`bentConnector2` to `bentConnector5` in several widths with flips and a 90 degree turn. The content is
+fictional, has no external resources and is covered by this repository's licence. LibreOffice 24.2
+headless PDF export is the reference: it draws each preset as a repeating mark and gap pattern in
+multiples of the line width (`dash` 4:3, `sysDash` 3:1, `dot` and `sysDot` 1:1, `lgDash` 8:3, and the
+dash-dot forms as the usual alternations), starting with a mark at the start of the connector, with
+butt ends, and routes `bentConnector4` and `bentConnector5` with its own algorithm.
+
+- SHA-256: `023d2731ff41d113f182f6a483e2656c8ae604f340ee1267008d5e2ca180dbc5`
+
+`pptx/text-anchor.pptx` is a generated three-slide 4:3 deck (python-pptx 1.0.2 default template) for
+vertical text anchoring and shape paint precedence. A deterministic Python script (fixed core
+properties, zip entries sorted with the fixed timestamp 2026-01-01, the thumbnail and its
+relationship removed) writes slide 1 from the Title Slide layout and slide 2 from Title and Content,
+both with text only so the title, subtitle and body take their anchors from the layout and master.
+Slide 3 uses the Blank layout: three text boxes and three rectangles of the same size filled with
+solid colors, no outline, 20 pt text and `anchor` top, middle and bottom with wrapping on and
+autofit off, and an unanchored text box. The content is fictional, has no external resources and is
+covered by this repository's licence. LibreOffice 24.2 headless PDF export is the reference: it
+centers the Title Slide title at 42 percent of the slide height and the Title and Content title in
+its band, anchors the body at the top, honors each explicit anchor, and lets an explicit fill and an
+explicit `noFill` outline win over the shape style's `fillRef` and `lnRef`.
+
+- SHA-256: `de7481af4d52e39dd7bafad8a8fbd2098fda58a714d920c8e1b444f3967adeec`
+
+`odp/text-anchor.odp` is a generated two-page 28 x 15.75 cm presentation for `draw:textarea-vertical-align`.
+A deterministic Python script (standard `zipfile`, uncompressed `mimetype` first, entries
+`content.xml`, `styles.xml` and `META-INF/manifest.xml` with the fixed timestamp 2020-01-02 03:04)
+writes it. Page 1 holds a `draw:rect`, a rectangular `draw:custom-shape` and a `draw:ellipse` for each
+of `top`, `middle` and `bottom`, 18 pt text, with automatic growth off. Page 2 holds a presentation title
+frame (`middle`, centered) and outline frame (`top`) from the presentation styles, and a rectangle and
+a custom shape without any anchor. The content is fictional, has no external resources and is covered
+by this repository's licence. LibreOffice 24.2 headless PDF export is the reference: it honors each
+anchor and puts text at the top when none is authored.
+
+- SHA-256: `6cae32891c567484faf81755edf2a3cceb937dbf200bc38d941537b17cee1462`
+
 `odp/drawing-paint.odp` is a generated five-page 28 x 15.75 cm presentation for ODP gradient, hatch
 and group paint. A deterministic Python script (standard `zipfile`, uncompressed `mimetype` first,
 entries `content.xml`, `styles.xml` and `META-INF/manifest.xml` with the fixed timestamp
@@ -313,7 +357,9 @@ opaque fill and a 40 percent opaque stroke. Page 5 holds a plain group and a gro
 `draw:transform="translate(12cm 2cm)"`. The content is fictional, has no external resources and is
 covered by this repository's licence. LibreOffice 24.2 headless PDF export is the reference: it
 draws square and rectangular gradients with the start color at the edge, hatches page backgrounds
-without their backdrop color, and ignores `draw:transform` on a group.
+without their backdrop color, ignores `draw:transform` on a group, draws dashes with butt ends from
+the start of the line (also for the round style), puts a marker's top center on the line end, and
+centers a stroke on the outline of its shape.
 
 - SHA-256: `35490a663310280ab14603db6721443ee70dcf378a01fe03ad0b7a914d8e31a9`
 
@@ -492,6 +538,55 @@ cell style. The expected texts in `ods/numberstyles.swg` come from LibreOffice 2
 whose ninth token exports cells as shown. It is covered by this repository's licence.
 
 - SHA-256: `104e4532c6a5d33cccdd96f1c57cddfcadd6af47ec305e2e20513667d541c0e9`
+
+`ods/column-charts.ods` is an original ODF 1.3 spreadsheet of one sheet, `Dashboard`, with
+fictional crew-retention figures. A Python 3 zipfile script writes `mimetype` (stored),
+`META-INF/manifest.xml`, `content.xml`, `styles.xml`, `Object 1/content.xml` and
+`Object 2/content.xml` with a fixed 2026-12-16 00:00:00 timestamp, mode 0644 and Deflate. Twelve
+columns are 1.1 in wide and rows 1 to 3 and 5 to 8 are 0.25 in high; row 4 is 3.4 in high. Cell
+A4 holds a 5.4 x 3.1 in frame at offset 0.1 in, 0.1 in that embeds Object 1, a `chart:bar` with
+two series (`#004586` Stayed, `#ff420e` Left) over four tenure bands, an axis title on each axis,
+major grid lines, an end legend and a plain wall. Cell G4 holds a frame saved as 4 x 2 in at offset
+0.05 in, 0.1 in with `table:end-cell-address="Dashboard.K4"`, `table:end-x="0.35in"` and
+`table:end-y="3.2in"`; it embeds Object 2, a two-series chart of three categories whose Yes series
+has no cell under `Unknown`. Each chart's cached `local-table` holds the data. LibreOffice 24.2.7.2
+resizes the second frame to 4.7 x 3.1 in from its end cell and draws the Yes gap
+(`--convert-to pdf`). It is covered by this repository's licence.
+
+- SHA-256: `9d63deb2a3d794ab68cb88b3aa59d8825ce8382a663554c5b15716ab14901162`
+
+`ods/frozen-panes.ods` is an original three-sheet workbook written by LibreOffice 24.2.7.2 through
+its UNO API so that Calc itself records the view settings. A Python 3 script starts a headless
+`soffice`, creates an empty spreadsheet, renames the first sheet `Both` and adds `Rows` and
+`Free`, writes `Col 1` to `Col 12` into row 1 and the number `row * 100 + column` into rows 2 to 40
+of columns A to L on every sheet, and sets the view zoom to 130 percent. On `Both` it calls
+`freezeAtPosition(2, 3)`, scrolls to the right and selects G13. On `Rows` it calls
+`freezeAtPosition(0, 1)` and selects D6. On `Free` it calls `splitAtPosition(300, 200)` for a free
+split. Sheet `Both` is made active and the document is stored with filter `calc8`. A second
+Python 3 script rewrites the package with `zipfile`, keeping the member order, using a fixed
+2026-12-16 00:00:00 timestamp, mode 0644 and Deflate (`mimetype` stored), and replacing the
+creation and modification dates of `meta.xml` with `2026-12-16T00:00:00`. The saved
+`settings.xml` records for `Both` the split modes 2 and 2, split positions 2 and 3, `PositionRight` 5,
+`PositionBottom` 3 and cursor 6, 12; for `Rows` the modes 0 and 2 and `PositionBottom` 1; for
+`Free` the modes 1 and 1. It is covered by this repository's licence.
+
+- SHA-256: `7de20995e492de0f563108eff2d6b3aa541feb1ebfa1730728063897c0a4cc79`
+
+`ods/number-locales.ods` is an original single-sheet ODF 1.3 spreadsheet named `Names` of 19 rows
+and 13 columns. A Python 3 zipfile script writes `mimetype` (stored), `META-INF/manifest.xml`,
+`content.xml` and `styles.xml` with a fixed 2026-12-16 00:00:00 timestamp, mode 0644 and Deflate.
+Column A holds the date serial number; the rows are the seven days from Sunday 2026-03-01 and the
+first day of each month of 2026. Columns B to M hold the same serial under twelve date styles, three
+for each of `number:language` es, it, pt and nl (with the countries ES, IT, PT and NL): the
+abbreviated weekday, day, abbreviated textual month and year; the full weekday, day, full textual
+month and year; and a quarter, long quarter, week-of-year and era style. The expected texts in
+`ods/numberstyles.swg` are the corresponding cells of LibreOffice 24.2.7.2
+`--convert-to 'csv:Text - txt - csv (StarCalc):44,34,76,1,,1033,false,true,true,false,false,-1'`.
+The quarter columns are only recorded to show that Scope leaves them unformatted: Calc writes
+`T1 1er trimestre 9 d.C.` for Spanish and `T1 1o trimestre 9 dC` for Italian. It is covered by this
+repository's licence.
+
+- SHA-256: `96d3a363e0017ff4a4355ed61b2434962dd697e49d7291a52a1d06eadbe0fdfd`
 
 `docx/poi-sample.docx`, `docx/poi-pictures.docx`, `xlsx/monthly-budget.xlsx`, and `pptx/poi-sample.pptx` are
 unmodified, populated sample documents from Apache POI's test corpus at commit
@@ -953,6 +1048,9 @@ converted with LibreOffice 24.2 (`soffice --headless --convert-to pdf`) as the r
 | `docx/table-border-precedence.docx` | Nine single-row or two-row tables of 9360 twips with fixed layout, `w:tblBorders` and `w:tcBorders`: cell top and left borders on a table whose outer edges are thicker, `double` against `single` in both orders, `dashed` and `dotted` against `single`, lone `dashed`, `dotted` and `double` cells, `nil` edges beside table borders on the outer and the inner edge, and a declared right edge on the two cells before a vertical merge. Its generation method matches `docx/table-widths.docx` | `46df2562eff63f1df8faecc02d611b45f568316d8f20bc38f0a76ef2b0dbf2db` |
 | `docx/table-merge-edges.docx` | Five three-column tables of two rows whose middle column is a vertical merge: a right edge declared on the cell before the continuation (12 and 24 eighth-points) against a left edge on the continuation, a `nil` left edge on the restart cell, no table borders, and a right edge on the restart cell against a left edge on the cell after the continuation. Its generation method matches `docx/table-widths.docx` | `9c5a40e5a6032d7539739bf5190317e7aa7debb7c22e35c6167c776b0239168e` |
 | `docx/table-row-heights.docx` | `w:trHeight` rows with `atLeast`, `exact` and `auto` rules and a row whose text exceeds its minimum | `efa537d53bee07fa4be9caece22c82ab4b3ae2bc44cf8f8871f7a94fbd334604` |
+| `docx/anchored-text-box.docx` | Two paragraphs that carry `wp:anchor` rectangles, each as DrawingML in an `mc:Choice` that requires `wps` with a VML `mc:Fallback` whose text box reads `FALLBACKTEXT`: a behind-text rectangle aligned to the left of the page at a paragraph offset of -175895 EMU, 600 x 96 px, 25 percent `#4472C4`, holding a table indented 4000 twips with two names and an empty paragraph, over a title of 16 pt bold text; and, 7 body lines later, an in-front rectangle at an offset of 457200 EMU from the margin, 288 x 67 px, solid `#FFC000` with a 1.5 pt `#C00000` outline, zero text insets and two paragraphs, beside a text line. Seven body lines precede and five follow. Its generation method matches `docx/table-widths.docx`, with the namespaces `mc`, `wp`, `a`, `wps`, `v` and `o` declared on `w:document` | `298fb5e05db054e714b8aa19688a90adc9469a67eef9ad0a636700e0a24f6308` |
+| `docx/table-padding.docx` | Six two-cell fixed-layout tables of 9360 twips with borders on a Letter page with one-inch margins: no margins (Writer's 108-twip default), `w:tblCellMar` of 360 left and right and 120 above and below, a table margin with a `w:tcMar` that replaces three sides of the second cell, a `w:tblCellMar` carried by the table style `PadStyle` (240 left and right, 60 above and below) with a bottom `w:tcMar` on the second cell, a table with all four margins zero, and an autofit table of 3000 and 6000 twips with 360-twip side margins. Its generation method matches `docx/table-widths.docx`, with a `w:style` of type `table` in `word/styles.xml` | `46f5076a0df8deb6f1f79e5cd902b8354c4d0d050ce717b3de0b1bb133b3a352` |
+| `docx/table-width-gaps.docx` | Thirteen single-row tables on a Letter page with one-inch margins whose `w:tcW`, `w:tblW`, layout and `w:tblGrid` disagree: percentage cells of 25, 25 and 50 percent over equal grid columns in a 100 percent table and cells of 40 and 60 percent in an auto-width table, a fixed 9360-twip table with cells of 2000 and 7360 twips over equal grid columns, a fixed auto-width table over a 6000-twip grid with 1000-twip cells, autofit auto-width tables of auto cells over equal and unequal grids, a 9360-twip table over a 6000-twip grid, a fixed table with auto cells over a 2000 and 7360-twip grid, percentage and fixed tables with an empty grid, and autofit auto-width and 9360-twip tables whose dxa cells (2000 and 7000 or 7360 twips) differ from an equal grid. Its generation method matches `docx/table-widths.docx` | `88088f6009edec77ff87303fa888599686e2fbd7c066fd9988d128fc0cf0654f` |
 
 ## odt/table-columns.odt
 
@@ -1010,3 +1108,27 @@ padding and a solid `#DEEAF6` (`#FFF2CC` for the page box) fill. LibreOffice 24.
 input as the reference: the sentence flows beside both floated frames, the centered box stands
 alone between paragraphs, and the page-anchored box appears on page 2, 9 cm from the page edge.
 SHA-256 `c46178a3a0eaf52d3eb92e7cf0462ceb2e8e7869cd3181130d542d6ffebafe1b`.
+
+## odt/columns.odt
+
+`odt/columns.odt` is a repository-authored OpenDocument text package written for Swag Scope tests and
+covered by this repository's licence; its text is original. A deterministic Python 3 `zipfile`
+script emitted it: members `mimetype` (stored, first), `META-INF/manifest.xml`, `styles.xml` and
+`content.xml` (Deflate), each with the fixed timestamp 2020-01-01 00:00:00 and mode 0644.
+`styles.xml` declares one landscape page layout, 24 x 12 cm with 1 cm margins, a 12 pt Liberation
+Serif default font and three text columns that carry `style:rel-width` of `32768*`, `16384*` and
+`16383*` with 0, 0.5 and 0.25 cm indents (no `fo:column-gap`, which would make Writer ignore the
+shares). `content.xml` holds, in order: a paragraph that stores a `text:anchor-type="page"` frame
+(`text:anchor-page-number="2"`, `svg:x="12.5cm"`, 4 cm wide, wrap `none`) with the text "Opening line";
+a paragraph "Heading one" that anchors a 4 cm run-through text box at `svg:x="0.5cm"` and
+`svg:y="0.25cm"` from the paragraph; three "First column" lines; a paragraph "Heading two" with
+`fo:break-before="column"` and three "Second column" lines; a "Heading three" paragraph with the same
+break, two "Third column" lines, "Last line of page one" and "Flow 01" to "Flow 16"; then a
+`text:soft-page-break` that opens the paragraph "Flow 17", followed by "Flow 18" to "Flow 44", each
+a one-line paragraph with no spacing. LibreOffice 24.2 rendered the same input as the reference:
+the three columns measure 11, 5.5 and 5.5 cm of the 22 cm text area, the three headings stand at
+the top of page 1, the third column holds 20 lines up to "Flow 16", page 2 starts with "Flow 17" and
+holds 20 lines in its first column, the text then overflows without any saved break into the
+second column that starts with "Flow 37", and the page-anchored frame sits at the top of that
+column.
+SHA-256 `0b9b3e66d5a1cfcf3ed2f5f97f5960f8635c0a1bc5e049ff5aee516fd1d491a6`.

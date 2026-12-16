@@ -60,8 +60,30 @@ private const DefaultRenderOptions: Prism.RenderOptions = #run
 // The general options edit this saved profile. Each new view starts with its own copy.
 var g_RendererDefaults: Prism.ViewOptions = {options: DefaultRenderOptions}
 
+func serializeRendererDefaults(serializer: *Serialization.Serializer)
+{
+    let options = ref g_RendererDefaults.options
+    catch serializer.serialize("ViewerWindow.renderer", options)
+
+    var hasFilmDefaults = not serializer.isReading()
+    catch serializer.serialize("ViewerWindow.rendererFilmDefaults", ref hasFilmDefaults)
+    if not hasFilmDefaults
+    {
+        useFilmDefaults(options)
+    }
+
+    // Older profiles saved the former one-meter default alongside explicit settings.
+    // Once migrated, a newly saved one-meter setting is an explicit choice.
+    var hasAdaptiveProbeDefault = not serializer.isReading()
+    catch serializer.serialize("ViewerWindow.rendererAdaptiveProbeDefault", ref hasAdaptiveProbeDefault)
+    if not hasAdaptiveProbeDefault and options.globalIllumination.probeSpacing == 1
+    {
+        options.globalIllumination.probeSpacing = 0
+    }
+}
+
 // Upgrades the two display settings that older versions controlled on behalf of the reader.
-func useFilmDefaults(options: *Prism.RenderOptions)
+private func useFilmDefaults(options: *Prism.RenderOptions)
 {
     options.render.toneMapper = .Aces
     options.render.autoExposure.localStrength = 0
@@ -115,7 +137,7 @@ const HudTexts: Texts = {}
 const HostRenderSettings: [?] string = [
     "exposure", "background", "neutralLighting", "environmentIntensity",
     "environmentRotation", "solarSky.enabled", "solarSky.hour", "screenSpace.debugView",
-    "globalIllumination.debugView", "autoExposure.lowPercentile", "autoExposure.highPercentile"]
+    "globalIllumination.debugView"]
 
 // Hides the rows of the settings the viewer drives.
 func hideHostSettings(options: *Prism.ViewOptions)
@@ -506,17 +528,6 @@ func renderSettings(base: Prism.RenderSettings, settings: *const ViewerSettings,
     if not result.neutralLighting and displayView == .None
     {
         result.globalIllumination.debugView = settings.renderDebugView
-    }
-
-    // Deep unlit recesses can fill much of the opening view. Meter the visible lit
-    // surfaces as well, including daylight that enters through a small opening.
-    if (hasSceneLights or sky) and
-       not result.neutralLighting and
-       displayView == .None and
-       result.globalIllumination.debugView == .None
-    {
-        result.autoExposure.lowPercentile  = 0.30
-        result.autoExposure.highPercentile = 0.98
     }
 
     return result

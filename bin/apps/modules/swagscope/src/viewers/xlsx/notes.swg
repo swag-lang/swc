@@ -144,6 +144,27 @@ impl Sheet
 
 impl Grid
 {
+    // The triangle in the upper-right corner of the cell, empty when the cell is too small for it.
+    mtd noteMarkerRect(address: Address)->Math.Rectangle
+    {
+        let range = .mergedRange(address)
+        let rect  = .cellRect(range.first, range.last)
+        let size  = Math.min(Math.min(rect.width, rect.height), 7)
+        if size < 4
+        {
+            return {}
+        }
+
+        return {rect.right() - size, rect.y, size, size}
+    }
+
+    // Tells whether a local point lies on the note marker of the cell at `address`.
+    mtd noteMarkerAt(local: Math.Point, address: Address)->bool
+    {
+        let range = .mergedRange(address)
+        return .sheet!.noteAt(range.first) != null and .noteMarkerRect(address).contains(local)
+    }
+
     mtd paintNotes(painter: *Painter, data: Math.Rectangle)
     {
         let sheet  = unwrap .sheet
@@ -161,16 +182,8 @@ impl Grid
             let top     = frozenY ? data.y : splitY
             let bottom  = frozenY ? splitY : data.bottom()
             let pane    = Math.Rectangle.intersect(data, {left, top, right - left, bottom - top})
-            let range   = .mergedRange(address)
-            let rect    = .cellRect(range.first, range.last)
-            let size    = Math.min(Math.min(rect.width, rect.height), 7)
-            if size < 4 or pane.isEmpty()
-            {
-                continue
-            }
-
-            let corner = Math.Rectangle{rect.right() - size, rect.y, size, size}
-            if not pane.intersects(corner)
+            let corner  = .noteMarkerRect(address)
+            if corner.isEmpty() or pane.isEmpty() or not pane.intersects(corner)
             {
                 continue
             }
@@ -189,7 +202,7 @@ impl Grid
     mtd showSelectedNote()
     {
         let sheet = unwrap .sheet
-        if let note = sheet.noteAt(.selected)
+        if let note = sheet.noteAt(.mergedRange(.selected).first)
         {
             MessageDlg.ok(unwrap .surface, note.message(), {title: texts().ui_ReadNote})
         }

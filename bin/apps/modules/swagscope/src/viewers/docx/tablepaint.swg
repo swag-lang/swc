@@ -263,8 +263,14 @@ struct TablePaint
     runs:          [TableCondition.count] RunFormat
     rowBandSize:   u32
     columnBandSize: u32
+    margins:       [4] f32  // Top, left, bottom and right cell margins in twips, where `marginMask` has the bit.
+    marginMask:    u32
     limited:       bool
 }
+
+// Writer pads a table cell by 108 twips on the left and right and by nothing above and below
+// when neither the table, its style nor the cell sets a margin.
+private const DefaultCellMargins: [4] f32 = [0, 108, 0, 108]
 
 private const TableEdgeNames: [TableEdge.count] string = ["top", "left", "bottom", "right", "insideH", "insideV"]
 
@@ -304,7 +310,29 @@ impl TablePaint
             .columnBandSize = other.columnBandSize
         }
 
+        for side in 4 where other.marginMask & (1 << side)
+        {
+            .margins[side] =  other.margins[side]
+            .marginMask    |= 1 << side
+        }
+
         .limited = .limited or other.limited
+    }
+
+    // The padding in pixels that a cell takes on one side: its own margin, else the table's, else Writer's default.
+    mtd const cellPadding(cell: *const TablePaint, side: u64)->f32
+    {
+        if cell.marginMask & (1 << side)
+        {
+            return cell.margins[side] / 15
+        }
+
+        if .marginMask & (1 << side)
+        {
+            return .margins[side] / 15
+        }
+
+        return DefaultCellMargins[side] / 15
     }
 
     // The band a row or column falls in once the header row and first column are set apart.
@@ -676,15 +704,53 @@ struct TablePaintReader
 {
     paint:     TablePaint
     inBorders: bool
+    inMargins: bool
 }
 
 impl TablePaintReader
 {
     mtd start(token: *const Package.Token, borderContainer: string)->bool
     {
+        let marginContainer = borderContainer == "tblBorders" ? "tblCellMar" : "tcMar"
         if token.isElement(borderContainer)
         {
             .inBorders = not token.empty
+        }
+        else if token.isElement(marginContainer)
+        {
+            .inMargins = not token.empty
+        }
+        else if .inMargins
+        {
+            // `start` and `end` are the left and right margins of a left-to-right table.
+            var side = 4_u64
+            if token.isElement("top")
+            {
+                side = 0
+            }
+            else if token.isElement("left") or token.isElement("start")
+            {
+                side = 1
+            }
+            else if token.isElement("bottom")
+            {
+                side = 2
+            }
+            else if token.isElement("right") or token.isElement("end")
+            {
+                side = 3
+            }
+
+            let kind    = token.attribute("type") orelse "dxa"
+            let measure = catch StrConv.toF64(token.attribute("w") orelse "") orelse -1.0
+            if side == 4 or (kind != "dxa" and kind != "nil") or measure < 0 or measure > 43200
+            {
+                .paint.limited = true
+                return true
+            }
+
+            .paint.margins[side] =  kind == "nil" ? 0 : cast(f32, measure)
+            .paint.marginMask    |= 1 << side
         }
         else if .inBorders
         {
@@ -754,6 +820,10 @@ impl TablePaintReader
         if token.isElement(borderContainer)
         {
             .inBorders = false
+        }
+        else if token.isElement(borderContainer == "tblBorders" ? "tblCellMar" : "tcMar")
+        {
+            .inMargins = false
         }
     }
 }

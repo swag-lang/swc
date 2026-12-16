@@ -2,6 +2,40 @@
 
 using Core, Core.Math
 
+// Opening a scene with manual probe spacing must retain the scene fit for a
+// later switch to Auto, as when resetting a Scope view without reloading it.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    let gpu: IDevice = device
+    if not GlobalIllumination.isSupported(gpu)
+    {
+        return
+    }
+
+    let scene = expect Scene.load(testFixturePath("courtyard-porch.glb"))
+    var camera: OrbitCamera
+    Swag.require(camera.fitScene(ref scene, 0))
+    var world: RenderWorld
+    world.extract(ref scene)
+    var renderer = expect Renderer.create(gpu)
+    renderer.settings.setQuality(.High)
+    renderer.settings.globalIllumination.probeSpacing = 1
+    expect renderer.upload(ref scene)
+    let target = expect gpu.createTarget({width: 96, height: 64})
+    defer gpu.destroyTarget(target)
+    expect renderer.render(ref world, camera, target, {})
+    Swag.require(renderer.globalIllumination.volume.spacing[1] == 2)
+
+    renderer.settings.globalIllumination.probeSpacing = 0
+    camera.target.x += 5.98
+    expect renderer.render(ref world, camera, target, {})
+    let middle = renderer.globalIllumination.volume.spacing[1]
+    Swag.check(middle == 1.5, Format.toString("Courtyard middle probe spacing after switching to Auto: %", middle))
+}
+
 // Panning from the authored camera into the arcade keeps the far wall lit.
 #[Swag.TestTag("integration.renderer.vulkan")]
 #test
@@ -80,4 +114,18 @@ using Core, Core.Math
     let panel    = meanRed(image, 48, 53, 58, 76)
     Swag.check(panel > 20 and backWall > panel * 0.6,
                Format.toString("arcade indirect light: back wall %, near panel %", backWall, panel))
+
+    // At the foot of the same wall, the open side of the arcade still supplies indirect light.
+    camera.target.z -= 11
+    let detail = expect gpu.createTarget({width: 640, height: 272})
+    defer gpu.destroyTarget(detail)
+    for 80
+    {
+        expect renderer.render(ref world, camera, detail, {})
+    }
+
+    let closeView = expect gpu.readTarget(detail)
+    let seam      = meanRed(closeView, 303, 360, 173, 174)
+    let wall      = meanRed(closeView, 303, 360, 165, 170)
+    Swag.check(seam > wall * 0.35, Format.toString("Courtyard wall above the floor: seam %, wall %", seam, wall))
 }

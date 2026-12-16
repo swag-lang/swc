@@ -34,9 +34,11 @@ private struct Frame
     page:        u32                // The authored page of a page-anchored frame, or 0.
     style:       Odf.Properties     // What the frame's graphic style says of its box.
     x:           f64                // The authored offset from its anchor.
+    y:           f64                // The authored vertical offset from its anchor.
     measure:     f64                // The authored width, in points.
     extent:      f64                // The authored height, in points.
     placed:      bool               // The frame has an authored `svg:x`.
+    placedUp:    bool               // The frame has an authored `svg:y`.
     text:        String             // The projection of its text box.
     boxOpen:     bool
 }
@@ -113,6 +115,18 @@ private struct Reader
     heldBytes:    u64
     pageNumber:   u32    = 1
     pageColumn:   u32
+    columnsOpen:  bool       // The projection is inside the column row of `columnPage`.
+    columnPage:   u32
+    columnIndex:  u32
+    overflowed:   bool       // The open column began where the estimate says the text overflowed.
+    fill:         f64        // The estimated height of the column text so far, in points.
+    lineHeight:   f64        // What the open paragraph measures with.
+    indent:       f64
+    spaceBefore:  f64
+    spaceAfter:   f64
+    textChars:    u64
+    frameBelow:   f64        // The bottom of the widest frames the paragraph anchors.
+    frameBeside:  f64        // The bottom of the frames that text flows beside.
     lists:        Array!{bool}
     listNames:    Array!{String}
     titleDepth:   u64    = Swag.U64.Max
@@ -122,6 +136,9 @@ private struct Reader
 }
 
 private const PreviewStyleLimit = 512_u64
+private const LineFactor        = 1.15_f64     // A line is this many times its font size tall.
+private const GlyphFactor       = 0.46_f64     // An average glyph is this many times its font size wide.
+private const MinimumFlowWidth  = 36.0_f64     // Points. Narrower than this, no text flows beside a frame.
 
 struct Preview
 {
@@ -226,6 +243,33 @@ impl Document
     }
 }
 
+// The height a picture takes at `measure` points of width, from the size its markup records.
+private func scaledHeight(html: string, measure: f64)->f64
+{
+    var sizes: [2] f64
+    var index = 0_u32
+    for name in [" width=\"", " height=\""]
+    {
+        let at = Utf8.indexOf(html, name)
+        if at == Swag.U64.Max
+        {
+            return 0
+        }
+
+        let start = at + name.count
+        var end   = start
+        while end < html.count and html[end] >= '0'_u8 and html[end] <= '9'_u8
+        {
+            end += 1
+        }
+
+        sizes[index] = catch StrConv.toF64(html[start until end]) orelse 0
+        index += 1
+    }
+
+    return sizes[0] > 0 ? measure * sizes[1] / sizes[0] : 0
+}
+
 private impl Reader
 {
     mtd checkSize() fail
@@ -263,6 +307,7 @@ private impl Reader
 
         var escaped: String
         Package.appendHtmlEscaped(ref escaped, .runText)
+        .textChars += .runText.count
         .run.appendHtml(ref .paragraph, escaped)
         .runText.clear()
     }
@@ -318,6 +363,80 @@ private impl Reader
         .paragraph.clear()
         .tag.clear()
         .inlines.clear()
+        .measureParagraph()
+    }
+
+    // The columns of a page fill by estimated height: Writer does not save where text overflows
+    // from one column into the next, so the projection measures the text it has laid out.
+    // Glyph and line factors track the serif and sans faces of the mementos. A frame beside the text lengthens the paragraph.
+    mtd const measuring()->bool
+    {
+        return .styles.page.columns > 1 and
+               .styles.page.columnHeight() > 0 and
+               .paused.isEmpty() and
+               .rows.isEmpty() and
+               .tables.isEmpty()
+    }
+
+    mtd beginMeasure(properties: *const Odf.Properties)
+    {
+        if not .measuring()
+        {
+            return
+        }
+
+        let size   = cast(f64, .run.size ? .run.size : 24) * 0.5
+        let format = properties.paragraph
+        .lineHeight  = size * LineFactor
+        .indent      = (format.indentMask & 1 ? cast(f64, format.left) / 20 : 0) +
+                       (format.indentMask & 2 ? cast(f64, format.right) / 20 : 0)
+        .spaceBefore = format.before > 0 ? cast(f64, format.before) / 20 : 0
+        .spaceAfter  = format.after > 0 ? cast(f64, format.after) / 20 : 0
+        .textChars   = 0
+        .frameBelow  = 0
+        .frameBeside = 0
+    }
+
+    mtd measureParagraph()
+    {
+        if not .measuring() or .lineHeight <= 0
+        {
+            return
+        }
+
+        let page    = .styles.page
+        let width   = page.columnWidth(Math.min(.pageColumn, page.columns - 1)) - .indent
+        let perLine = Math.max(width / (.lineHeight / LineFactor * GlyphFactor), 1)
+        let lines   = Math.max(Math.ceil(cast(f64, .textChars) / perLine), 1)
+        let text    = lines * .lineHeight
+        var height  = Math.max(text, .frameBeside)
+        if .frameBelow > 0
+        {
+            height = .frameBelow + (.textChars ? text : 0)
+        }
+
+        .fill       += .spaceBefore + height + .spaceAfter
+        .lineHeight = 0
+    }
+
+    // A paragraph that does not leave room for one more line starts the next column, unless the
+    // column is the last of the page, which the saved soft page break closes.
+    mtd overflowColumn()
+    {
+        let page = .styles.page
+        let room = page.columnHeight()
+        if not .measuring() or
+           not .lists.isEmpty() or
+           .pageColumn + 1 >= page.columns or
+           .fill + .lineHeight <= room
+        {
+            return
+        }
+
+        .pageColumn          += 1
+        .fill                = 0
+        .overflowed          = true
+        .document.simplified = true
     }
 
     mtd startParagraph(token: *const Package.Token)
@@ -328,6 +447,8 @@ private impl Reader
         .run      = {}
         .run.size = 24
         properties.applyRun(ref .run)
+        .beginMeasure(ref properties)
+        .overflowColumn()
         var level = properties.paragraph.heading()
         if token.isElement("h")
         {
@@ -338,7 +459,11 @@ private impl Reader
         .tag = level ? Format.toString("h%", level) : String.from("p")
         if properties.paragraph.pageBefore == .On and .document.paragraphs
         {
-            .document.html += "<hr>"
+            if .styles.page.columns <= 1
+            {
+                .document.html += "<hr>"
+            }
+
             .advancePage()
         }
         else if properties.columnBreak and .document.paragraphs
@@ -346,11 +471,16 @@ private impl Reader
             .advanceColumn()
         }
 
+        .syncColumns()
         .releasePageFrames(ref .document.html)
         .paragraphAt = .document.html.count
 
+        // A highlight set on the paragraph's text paints behind the text, which every run carries,
+        // and not behind the empty line or the whole block.
+        var block = .run
+        block.highlight.clear()
         var css = properties.paragraph.css()
-        css += .run.css()
+        css += block.css()
         if .run.bold == .On
         {
             css += "font-weight:bold;"
@@ -480,11 +610,105 @@ private impl Reader
     {
         .pageNumber += 1
         .pageColumn = 0
+        .fill       = 0
+        .overflowed = false
+    }
+
+    // Opens the box of one text column. The row lays the boxes out side by side, each with the
+    // share of the text area and the inner space that the page layout gives it.
+    mtd openColumn(index: u32)
+    {
+        let numbers: Globalization.NumberFormatInfo
+        let page  = .styles.page
+        let share = page.columnBox(index) * 100 / page.textWidth()
+        .document.html += "<div style=\"box-sizing:border-box;flex:none;width:"
+        .document.html += numbers.format(share, 3)
+        .document.html += "%;padding:0 "
+        .document.html += numbers.format(page.columnEnd(index), 3)
+        .document.html += "pt 0 "
+        .document.html += numbers.format(page.columnStart(index), 3)
+        .document.html += "pt;\">"
+    }
+
+    // Brings the projection into the column box where the text has arrived. A page of several
+    // columns is a row of boxes, and the next page starts a new row below a rule. The
+    // projection waits for a place between blocks, so that no list, table or box is cut.
+    mtd syncColumns()
+    {
+        let page = .styles.page
+        if page.columns <= 1 or
+           not .rows.isEmpty() or
+           not .paused.isEmpty() or
+           not .lists.isEmpty() or
+           not .tables.isEmpty()
+        {
+            return
+        }
+
+        if .columnsOpen and .columnPage == .pageNumber and .columnIndex == .pageColumn
+        {
+            return
+        }
+
+        var next = 0_u32
+        if .columnsOpen
+        {
+            .document.html += "</div>"
+            if .columnPage == .pageNumber
+            {
+                next = .columnIndex + 1
+            }
+            else
+            {
+                .document.html += "</div><hr>"
+                .columnsOpen = false
+            }
+        }
+
+        if not .columnsOpen
+        {
+            .document.html += "<div style=\"display:flex;align-items:flex-start;\">"
+            .columnsOpen = true
+        }
+
+        while next <= .pageColumn
+        {
+            .openColumn(next)
+            if next < .pageColumn
+            {
+                .document.html += "</div>"
+            }
+
+            next += 1
+        }
+
+        .columnPage  = .pageNumber
+        .columnIndex = .pageColumn
+    }
+
+    mtd closeColumns()
+    {
+        if .columnsOpen
+        {
+            .document.html += "</div></div>"
+            .columnsOpen = false
+        }
     }
 
     // A column break in the last column continues on the next page.
     mtd advanceColumn()
     {
+        let page = .styles.page
+        if .overflowed and page.columnHeight() > 0 and .fill < page.columnHeight() * 0.25
+        {
+            // The estimate had already opened this column, a little early: the break is the same one.
+            .overflowed = false
+            .fill       = 0
+            return
+        }
+
+        .overflowed = false
+        .fill       = 0
         .pageColumn += 1
         if .pageColumn >= .styles.page.columns
         {
@@ -642,26 +866,53 @@ private impl Reader
             return ""
         }
 
+        // A frame that leaves no room for a word beside it keeps its text below.
+        if area - frame.measure - Math.max(offset, 0) < MinimumFlowWidth
+        {
+            return ""
+        }
+
         return offset + frame.measure * 0.5 > area * 0.5 ? "right" : "left"
     }
 
     // The column of a page whose text area holds the horizontal offset.
     mtd const columnAt(offset: f64)->u32
     {
-        let page    = .styles.page
-        let columns = cast(f64, page.columns)
-        if page.columns <= 1
+        let page = .styles.page
+        var edge = 0.0_f64
+        for column in page.columns - 1
         {
-            return 0
+            edge += page.columnBox(column)
+            if offset < edge
+            {
+                return column
+            }
         }
 
-        let width = (page.width - page.left - page.right - page.gap * (columns - 1)) / columns
-        if width <= 0
+        return page.columns - 1
+    }
+
+    // A run-through frame of a paragraph covers its text at the authored offsets from the
+    // paragraph. The other anchors keep their flow, which has no page to measure against.
+    mtd const runsThrough(frame: *const Frame)->bool
+    {
+        if frame.style.wrap != "run-through" or frame.anchor != "paragraph" or frame.measure <= 0
         {
-            return 0
+            return false
         }
 
-        return cast(u32, Math.clamp(Math.floor(offset / (width + page.gap)), 0, columns - 1))
+        let across = frame.style.placement.isEmpty() or frame.style.placement == "from-left"
+        return across and frame.placed and .fromParagraphTop(frame)
+    }
+
+    // The frame's vertical offset, when there is none, or when it measures from its paragraph.
+    mtd const fromParagraphTop(frame: *const Frame)->bool
+    {
+        return not frame.placedUp or
+               frame.style.placeUp == "from-top" and
+               (frame.style.placeUpFrom.isEmpty() or
+                frame.style.placeUpFrom == "paragraph" or
+                frame.style.placeUpFrom == "paragraph-content")
     }
 
     // Projects an anchored frame as a block that text flows around, or as a block of its own.
@@ -678,10 +929,27 @@ private impl Reader
             offset -= page.valid ? page.left : 0
         }
 
-        let columns = cast(f64, page.valid ? page.columns : 1)
-        let area    = (textWidth - page.gap * (columns - 1)) / columns
-        let column  = onPage ? .columnAt(offset) : 0
-        offset -= cast(f64, column) * (area + page.gap)
+        let column = onPage ? .columnAt(offset) : 0
+        let shown  = onPage ? column : Math.min(.pageColumn, page.columns - 1)
+        let area   = page.valid ? page.columnWidth(shown) : textWidth
+        if onPage or frame.style.placeFrom == "page"
+        {
+            offset -= page.columnText(shown)
+        }
+
+        let over = .runsThrough(frame)
+        if not over and not onPage and .measuring()
+        {
+            let bottom = (frame.placedUp ? frame.y : 0) + frame.extent
+            if frame.measure >= area * 0.6
+            {
+                .frameBelow = Math.max(.frameBelow, bottom)
+            }
+            else
+            {
+                .frameBeside = Math.max(.frameBeside, bottom)
+            }
+        }
 
         var css: String = "box-sizing:border-box;max-width:100%;"
         css += frame.style.cellCss
@@ -695,8 +963,15 @@ private impl Reader
             css += Format.toString("min-height:%pt;", numbers.format(frame.extent, 3))
         }
 
-        let side = .floatSide(frame, offset, area)
-        if side.count
+        let side = over ? "" : .floatSide(frame, offset, area)
+        if over
+        {
+            // The frame ignores the text and covers it, at the offsets its file records.
+            css += Format.toString("position:absolute;left:%pt;top:%pt;",
+                                   numbers.format(offset, 3),
+                                   numbers.format(frame.placedUp ? frame.y : 0, 3))
+        }
+        else if side.count
         {
             css += Format.toString("float:%;", side)
         }
@@ -713,12 +988,23 @@ private impl Reader
             css += Format.toString("margin-left:%pt;", numbers.format(Math.min(offset, area), 3))
         }
 
+        if not over and not side.count and frame.anchor == "paragraph" and frame.placedUp and frame.y > 0 and .fromParagraphTop(frame)
+        {
+            // A block frame starts below the offset its file records and pushes the text down.
+            css += Format.toString("margin-top:%pt;", numbers.format(frame.y, 3))
+        }
+
         var box: String = "<div style=\""
         Package.appendHtmlEscaped(ref box, css.toString())
         box += "\">"
         box += content
         box += "</div>"
-        .document.simplified = .document.simplified or frame.style.wrap == "run-through" or frame.style.limited
+        if over
+        {
+            box = Format.toString("<div style=\"position:relative;z-index:1;height:0;\">%</div>", box)
+        }
+
+        .document.simplified = .document.simplified or (frame.style.wrap == "run-through" and not over) or frame.style.limited
         if onPage and .pageFrames.count < 512
         {
             .pageFrames.add({frame.page ? frame.page : .pageNumber, column, box})
@@ -726,6 +1012,11 @@ private impl Reader
         else if .tag.isEmpty()
         {
             .document.html += box
+        }
+        else if over
+        {
+            // The covering frames come first, so that the offsets measure from the paragraph's top.
+            .floats.insert(0, box.toString())
         }
         else
         {
@@ -740,7 +1031,7 @@ private impl Reader
             return
         }
 
-        let frame       = .frames.popBack()
+        var frame       = .frames.popBack()
         let floating    = frame.anchor != "as-char"
         let description = frame.description.isEmpty() ? String.from(texts().ui_ImageDescription) : frame.description
         if floating and not frame.text.isEmpty()
@@ -757,6 +1048,11 @@ private impl Reader
                 continue
             }
 
+            if frame.extent <= 0 and frame.measure > 0
+            {
+                frame.extent = scaledHeight(html.toString(), frame.measure)
+            }
+
             if floating
             {
                 .placeFrame(ref frame, html.toString())
@@ -764,6 +1060,7 @@ private impl Reader
             else
             {
                 .appendTrusted(html)
+                .frameBeside = Math.max(.frameBeside, frame.extent)
             }
 
             .document.images += 1
@@ -923,6 +1220,7 @@ private impl Reader
                         let width  = Odf.points(token.attribute("width") orelse "")
                         let height = Odf.points(token.attribute("height") orelse token.attribute("min-height") orelse "")
                         let offset = Odf.points(token.attribute("x") orelse "")
+                        let raise  = Odf.points(token.attribute("y") orelse "")
                         if width.valid and height.valid and width.value > 0 and height.value > 0
                         {
                             frame.width  = cast(u32, Math.round(width.value * 4 / 3))
@@ -933,6 +1231,8 @@ private impl Reader
                         frame.extent  = height.valid ? height.value : 0
                         frame.x       = offset.valid ? offset.value : 0
                         frame.placed  = offset.valid
+                        frame.y       = raise.valid ? raise.value : 0
+                        frame.placedUp = raise.valid
                         .frames.add(#move frame)
                     }
                     else if token.isElement("text-box") and
@@ -946,7 +1246,15 @@ private impl Reader
                         .advancePage()
                         if .tag.isEmpty()
                         {
+                            .syncColumns()
                             .releasePageFrames(ref .document.html)
+                        }
+                        else if .paragraph.isEmpty() and .runText.isEmpty()
+                        {
+                            // The break opens the paragraph, so all of it belongs to the new page.
+                            .syncColumns()
+                            .releasePageFrames(ref .document.html)
+                            .paragraphAt = .document.html.count
                         }
                         else
                         {
@@ -990,6 +1298,7 @@ private impl Reader
                     else if token.isElement("table")
                     {
                         .finishParagraph()
+                        .syncColumns()
                         let properties = .styles.lookup(token.attribute("style-name") orelse "", .Table)
                         .document.html += "<table style=\""
                         Package.appendHtmlEscaped(ref .document.html, properties.cellCss)
@@ -1169,11 +1478,13 @@ private impl Reader
                .tag.isEmpty() and
                .paused.isEmpty()
             {
+                .closeColumns()
                 return #move .document
             }
         }
 
         .finishParagraph()
+        .closeColumns()
         if not .pageFrames.isEmpty()
         {
             // A frame whose page the projection never reaches keeps its content, after the text.

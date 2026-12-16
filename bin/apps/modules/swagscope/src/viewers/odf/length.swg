@@ -40,6 +40,18 @@ private func parsePoints(value: string, limit: f64)->{value: f64, valid: bool}
     return {result, Math.isFinite(result) and Math.abs(result) <= limit}
 }
 
+// A relative share such as `21845*`, or 0 when the value is not one.
+func relativeShare(value: string)->f64
+{
+    if not Utf8.endsWith(value, "*")
+    {
+        return 0
+    }
+
+    let share = catch StrConv.toF64(value[until value.count - 1]) orelse 0
+    return Math.isFinite(share) and share > 0 and share <= 1_000_000 ? share : 0
+}
+
 func rgb(value: string)->String
 {
     if value.count == 7 and value[0] == '#'_u8 and Package.isRgbHex(value[1 to])

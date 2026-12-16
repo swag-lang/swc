@@ -78,3 +78,35 @@ using Core, Core.Math, Pixel, Gui.Print
     Swag.require(pages[0].top == 0 and pages[0].bottom == 90)
     Swag.require(pages[1].top == 90 and pages[1].bottom >= 114)
 }
+
+// A table that continues on a later page repeats its header rows above the body rows it shows
+// there, and a table without header rows does not.
+#test
+{
+    var rows: String
+    for index in 6
+    {
+        rows += Format.toString("<tr style=\"background:#0000ff\"><td>Row %</td></tr>", index + 1)
+    }
+
+    const Style = "<style>td{height:40px;line-height:40px;padding:0;border:0}</style>"
+    var document = Document{kind: .Html, text: Format.toString("%<body style=\"margin:0\"><table style=\"width:100%%;border-collapse:collapse\"><thead><tr style=\"background:#ff0000\"><td style=\"height:20px;line-height:20px\">Head</td></tr></thead><tbody>%</tbody></table></body>", Style, rows)}
+    let paper  = Sheet{{150, 110}, {0, 0, 150, 110}}
+    let layout = expect prepare(ref document, paper, {margin: 15})
+    let pages  = (unwrap layout.html).pages.toSlice()
+    Swag.require(layout.pageCount == 3 and pages.count == 3)
+    Swag.require(pages[0].headerBottom == pages[0].headerTop)
+    Swag.require(pages[1].headerBottom - pages[1].headerTop == 20 and pages[2].headerBottom - pages[2].headerTop == 20)
+    Swag.require(pages[1].top >= pages[0].bottom and pages[1].bottom - pages[1].top <= 86.7)
+
+    let second = expect layout.render(1, 72)
+    Swag.require(second.pixelColor(20, 20) == Argb.Red)
+    Swag.require(second.pixelColor(20, 36) == Argb.Blue)
+
+    document.text = Format.toString("%<body style=\"margin:0\"><table style=\"width:100%%;border-collapse:collapse\"><tbody>%</tbody></table></body>", Style, rows)
+    let plain = expect prepare(ref document, paper, {margin: 15})
+    let flat  = (unwrap plain.html).pages.toSlice()
+    Swag.require(flat.count >= 2 and flat[1].headerBottom == flat[1].headerTop)
+    let again = expect plain.render(1, 72)
+    Swag.require(again.pixelColor(20, 20) == Argb.Blue)
+}

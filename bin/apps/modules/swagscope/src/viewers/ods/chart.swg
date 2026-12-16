@@ -20,7 +20,15 @@ private struct LineStyle
     marker:       Xlsx.ChartMarker
     stroke:       bool = true
     seriesInRows: bool
+    fill:         u32
+    gapWidth:     u32  = Swag.U32.Max
+    overlap:      s32  = Swag.S32.Max
+    unsupported:  bool
 }
+
+// Calc's automatic series palette, used when a series has no saved color.
+private const SeriesPalette = [0xFF004586_u32, 0xFFFF420E_u32, 0xFFFFD320_u32, 0xFF579D1C_u32,
+                               0xFF7E0021_u32, 0xFF83CAFF_u32, 0xFF314004_u32, 0xFFAECF00_u32]
 
 private func chartLength(value: string)->{pixels: f32, valid: bool}
 {
@@ -119,6 +127,7 @@ private func readLineStyle(scan: *Package.Scanner, first: *const Package.Token)-
             let color = Odf.rgb(token.attribute("stroke-color") orelse "")
             let width = chartLength(token.attribute("stroke-width") orelse "")
             result.color  = Xlsx.drawingHexColor(color)
+            result.fill   = Xlsx.drawingHexColor(Odf.rgb(token.attribute("fill-color") orelse ""))
             result.stroke = token.attribute("stroke") != "none"
             if width.valid and width.pixels > 0
             {
@@ -129,6 +138,13 @@ private func readLineStyle(scan: *Package.Scanner, first: *const Package.Token)-
         {
             result.marker.kind  = .None
             result.seriesInRows = token.attribute("data-row-source") == "rows"
+            result.gapWidth     = Math.min(500, catch StrConv.toU32(token.attribute("gap-width") orelse "") orelse 100)
+            result.overlap      = Math.clamp(catch StrConv.toS32(token.attribute("overlap") orelse "") orelse 0, -100, 100)
+
+            // Stacked and rotated bars have no projection yet; omit the chart rather than misdraw it.
+            result.unsupported  = token.attribute("vertical") == "true" or
+                                  token.attribute("stacked") == "true" or
+                                  token.attribute("percentage") == "true"
             if token.attribute("symbol-type") == "named-symbol"
             {
                 switch token.attribute("symbol-name") orelse ""
@@ -243,12 +259,32 @@ private func readChartCache(scan: *Package.Scanner, chart: *Xlsx.WorksheetChart)
     return finite
 }
 
-private func isLine(kind: string)->bool => kind == "line" or Utf8.endsWith(kind, ":line")
+private func isClass(kind, name: string)->bool => kind == name or (kind.count > name.count and Utf8.endsWith(kind, name) and kind[kind.count - name.count - 1] == ':'_u8)
 
-private func readLineChart(source: string)->Xlsx.WorksheetChart fail
+private func isLine(kind: string)->bool => isClass(kind, "line")
+
+private func isBar(kind: string)->bool => isClass(kind, "bar")
+
+private func applyBarSpacing(chart: *Xlsx.WorksheetChart, style: *const LineStyle)
+{
+    if style.gapWidth != Swag.U32.Max
+    {
+        chart.gapWidth = style.gapWidth
+    }
+
+    if style.overlap != Swag.S32.Max
+    {
+        chart.overlap = style.overlap
+    }
+}
+
+// Reads the cached projection of a line or clustered column chart; other chart classes stay omitted.
+private func readEmbeddedChart(source: string)->Xlsx.WorksheetChart fail
 {
     var chart:  Xlsx.WorksheetChart
     var styles: Array!{LineStyle}
+    chart.gapWidth = 100
+    var pointIndex = 0_u64
     var scan   = Package.Scanner.create(source)
     var token:  Package.Token
     var axis:   String
@@ -266,7 +302,7 @@ private func readLineChart(source: string)->Xlsx.WorksheetChart fail
             continue
         }
 
-        if token.isElement("style") and token.attribute("family") == "chart" and not chart.line
+        if token.isElement("style") and token.attribute("family") == "chart" and not chart.line and not chart.columns
         {
             if styles.count >= 128
             {
@@ -277,27 +313,47 @@ private func readLineChart(source: string)->Xlsx.WorksheetChart fail
         }
         else if token.isElement("chart") and token.attribute("class") != null
         {
-            chart.line = isLine(token.attribute("class") orelse "")
-            if not chart.line or token.empty
+            let kind = token.attribute("class") orelse ""
+            chart.line    = isLine(kind)
+            chart.columns = isBar(kind)
+            if (not chart.line and not chart.columns) or token.empty
             {
                 return {}
             }
         }
-        else if chart.line
+        else if chart.line or chart.columns
         {
             if token.isElement("plot-area")
             {
                 serial = (token.attribute("data-row-source") orelse "columns") == "columns"
                 let name = token.attribute("style-name") orelse ""
-                for ref style in styles where style.name == name and style.seriesInRows
+                for ref style in styles where style.name == name
                 {
-                    serial = false
+                    if style.unsupported
+                    {
+                        return {}
+                    }
+
+                    applyBarSpacing(ref chart, style)
+                    if style.seriesInRows
+                    {
+                        serial = false
+                    }
+
                     break
                 }
             }
             else if token.isElement("axis")
             {
                 axis = token.empty ? "" : (token.attribute("dimension") orelse "")
+
+                // Calc stores the bar spacing on the value axis style.
+                let name = token.attribute("style-name") orelse ""
+                for ref style in styles where style.name == name
+                {
+                    applyBarSpacing(ref chart, style)
+                    break
+                }
             }
             else if token.isElement("grid") and axis == "y"
             {
@@ -321,7 +377,9 @@ private func readLineChart(source: string)->Xlsx.WorksheetChart fail
             else if token.isElement("series")
             {
                 let kind = token.attribute("class") orelse ""
-                if chart.series.count >= Xlsx.ChartSeriesColors.count or (kind.count and not isLine(kind))
+                if chart.series.count >= Xlsx.ChartSeriesColors.count or
+                   (kind.count and chart.line and not isLine(kind)) or
+                   (kind.count and chart.columns and not isBar(kind))
                 {
                     return {}
                 }
@@ -333,11 +391,41 @@ private func readLineChart(source: string)->Xlsx.WorksheetChart fail
                     series.curveMarker  = style.marker
                     series.curveVisible = style.stroke
                     series.curveWidth   = style.width
-                    series.color        = style.color
+                    series.color        = chart.columns ? style.fill : style.color
                     break
                 }
 
+                if not series.color
+                {
+                    series.color = SeriesPalette[chart.series.count % SeriesPalette.count]
+                }
+
                 chart.series.add(#move series)
+                pointIndex = 0
+            }
+            else if token.isElement("data-point") and chart.columns and not chart.series.isEmpty()
+            {
+                // Individually colored bars; points without a saved fill keep the series color.
+                let repeat = Math.min(catch StrConv.toU64(token.attribute("repeated") orelse "1") orelse 1, ChartPointLimit)
+                let name   = token.attribute("style-name") orelse ""
+                var fill   = 0_u32
+                for ref style in styles where style.name == name
+                {
+                    fill = style.fill
+                    break
+                }
+
+                if fill and pointIndex + repeat <= ChartPointLimit
+                {
+                    let colors = ref chart.series[chart.series.count - 1].pointColors
+                    colors.resize(Math.max(colors.count, pointIndex + repeat))
+                    for offset in repeat
+                    {
+                        colors[pointIndex + offset] = fill
+                    }
+                }
+
+                pointIndex += repeat
             }
             else if token.isElement("table") and serial and not token.empty and chart.series.count
             {
@@ -350,7 +438,7 @@ private func readLineChart(source: string)->Xlsx.WorksheetChart fail
     return cached ? #move chart : Xlsx.WorksheetChart{}
 }
 
-// Reads a package-local embedded line chart. The document's replacement preview is left inert.
+// Reads a package-local embedded line or column chart. The document's replacement preview is left inert.
 func readChartFrame(scan: *Package.Scanner, frame: *const Package.Token, parts: maybe *const Package.PartReader, anchor: Xlsx.Address)->Xlsx.WorksheetPicture
 {
     if frame.empty
@@ -385,13 +473,25 @@ func readChartFrame(scan: *Package.Scanner, frame: *const Package.Token, parts: 
         }
     }
 
-    if not parts or
-       not x.valid or
-       not y.valid or
-       not width.valid or
-       not height.valid or
-       width.pixels <= 0 or
-       height.pixels <= 0
+    // An end cell replaces the saved extent: Calc resizes the frame with its cells.
+    let endCell   = frame.attribute("end-cell-address") orelse ""
+    let endX      = chartLength(frame.attribute("end-x") orelse "0")
+    let endY      = chartLength(frame.attribute("end-y") orelse "0")
+    var last:       Xlsx.Address
+    var anchored  = false
+    let separator = Utf8.lastIndexOf(endCell, '.'_rune)
+    if separator != Swag.U64.Max and endX.valid and endY.valid
+    {
+        last     = catch Xlsx.referenceAddress(endCell[separator + 1 to]) orelse Xlsx.Address{Swag.U32.Max, Swag.U32.Max}
+        anchored = last.row != Swag.U32.Max and last.row >= anchor.row and last.column >= anchor.column
+    }
+
+    if not parts or not x.valid or not y.valid
+    {
+        return {}
+    }
+
+    if not anchored and (not width.valid or not height.valid or width.pixels <= 0 or height.pixels <= 0)
     {
         return {}
     }
@@ -409,10 +509,15 @@ func readChartFrame(scan: *Package.Scanner, frame: *const Package.Token, parts: 
 
     let path   = Format.toString("%/content.xml", directory)
     let source = catch parts.text(path, required: false, limit: 512 * 1024) orelse ""
-    var chart  = catch readLineChart(source) orelse Xlsx.WorksheetChart{}
+    var chart  = catch readEmbeddedChart(source) orelse Xlsx.WorksheetChart{}
     if chart.series.isEmpty()
     {
         return {}
+    }
+
+    if anchored
+    {
+        return Xlsx.WorksheetPicture.spanningChart(anchor, {x.pixels, y.pixels}, last, {endX.pixels, endY.pixels}, #move chart)
     }
 
     return Xlsx.WorksheetPicture.anchoredChart(anchor, {x.pixels, y.pixels}, {width.pixels, height.pixels}, #move chart)

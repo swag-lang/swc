@@ -7,13 +7,20 @@ private const BlankTailRows: u32    = 1024
 private const BlankTailColumns: u32 = 64
 private const CalcColumnWidth: f32  = 85 // Calc's default 0.889 in column at 96 dpi.
 
+private const FixedSplit: u32 = 2 // Calc's frozen split mode; mode 1 is a free split.
+
 private struct CalcSheetView
 {
-    cursorRow:    u32 = Swag.U32.Max
-    cursorColumn: u32 = Swag.U32.Max
-    firstRow:     u32 = Swag.U32.Max
-    firstColumn:  u32 = Swag.U32.Max
-    split:        bool
+    cursorRow:       u32 = Swag.U32.Max
+    cursorColumn:    u32 = Swag.U32.Max
+    firstRow:        u32 = Swag.U32.Max // Origin row of the bottom panes.
+    firstColumn:     u32 = Swag.U32.Max // Origin column of the left panes.
+    rightColumn:     u32 = Swag.U32.Max // Origin column of the right panes.
+    topRow:          u32 = Swag.U32.Max
+    horizontalMode:  u32
+    verticalMode:    u32
+    horizontalSplit: u32
+    verticalSplit:   u32
 }
 
 private impl CalcSheetView
@@ -27,7 +34,12 @@ private impl CalcSheetView
         case "CursorPositionY": .cursorRow = coordinate
         case "PositionLeft":    .firstColumn = coordinate
         case "PositionBottom":  .firstRow = coordinate
-        case "HorizontalSplitMode", "VerticalSplitMode": .split = .split or coordinate != 0
+        case "PositionRight":   .rightColumn = coordinate
+        case "PositionTop":     .topRow = coordinate
+        case "HorizontalSplitMode":     .horizontalMode = coordinate == Swag.U32.Max ? 0 : coordinate
+        case "VerticalSplitMode":       .verticalMode = coordinate == Swag.U32.Max ? 0 : coordinate
+        case "HorizontalSplitPosition": .horizontalSplit = coordinate == Swag.U32.Max ? 0 : coordinate
+        case "VerticalSplitPosition":   .verticalSplit = coordinate == Swag.U32.Max ? 0 : coordinate
         }
     }
 
@@ -54,11 +66,37 @@ private impl CalcSheetView
             sheet.savedView.selection.active = {.cursorRow, .cursorColumn}
         }
 
-        // An unsplit Calc sheet uses the bottom-left pane's stored origin.
-        if not .split and (.firstRow != Swag.U32.Max or .firstColumn != Swag.U32.Max)
+        // A free split has no counterpart in the shared grid. A frozen split keeps the rows and
+        // columns before it fixed only when it starts at the sheet origin, where its position
+        // counts them; the scrolled origin then belongs to the bottom-right pane.
+        let frozenColumns = .horizontalMode == FixedSplit
+        let frozenRows    = .verticalMode == FixedSplit
+        let free          = (.horizontalMode != 0 and not frozenColumns) or
+                            (.verticalMode != 0 and not frozenRows) or
+                            (frozenColumns and not .horizontalSplit) or
+                            (frozenRows and not .verticalSplit)
+        let atOrigin      = (not frozenColumns or (.firstColumn == 0 or .firstColumn == Swag.U32.Max)) and
+                            (not frozenRows or (.topRow == 0 or .topRow == Swag.U32.Max))
+        if free or not atOrigin
+        {
+            return
+        }
+
+        if frozenColumns and .horizontalSplit <= 255
+        {
+            sheet.frozenColumns = .horizontalSplit
+        }
+
+        if frozenRows and .verticalSplit <= 256
+        {
+            sheet.frozenRows = .verticalSplit
+        }
+
+        let originColumn = frozenColumns ? .rightColumn : .firstColumn
+        if .firstRow != Swag.U32.Max or originColumn != Swag.U32.Max
         {
             let row    = .firstRow == Swag.U32.Max ? 0 : .firstRow
-            let column = .firstColumn == Swag.U32.Max ? 0 : .firstColumn
+            let column = originColumn == Swag.U32.Max ? 0 : originColumn
             if row < sheet.rowCount and column < sheet.columns.count
             {
                 sheet.savedView.topLeft = {row, column}

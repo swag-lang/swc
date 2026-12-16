@@ -5026,7 +5026,23 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   At the opposite arcade, Scope's authored camera translated 5.98 m along +X shows a broad
   dark band at the wall and ceiling joint with a fixed 1 m probe pitch. It persists after
   three seconds at rest and disappears with automatic spacing in the same 1706 × 1121
-  viewport. Check which receivers are left to the outer cascade with the fixed pitch.
+  viewport. When Scope opens the scene at a fixed pitch and then resets the view to Auto,
+  the bands can persist across the floor, wall and ceiling. The upload had skipped the
+  scene bounds needed by the adaptive middle cascade. The renderer now retains those
+  bounds when probe lighting is enabled, regardless of the initial pitch. The Vulkan
+  Courtyard test checks that the reset can select a 1.5 m middle cascade instead of 1 m.
+  At 1320 × 840 on Intel Arc, the floor patch in that band rose from below 1 to 75–78
+  luma codes out of 255 after 95 frames for a direct move, a 36-step pan and a detour.
+  With the scene already loaded in Auto, the same settled poses changed by at most
+  1.6 mean absolute RGB codes. The direct arrival can still differ transiently.
+  At eye (-5.98, 1.45, -2.5) with the same heading and field of view, a narrow black band
+  remains where the floor meets the back wall after reopening Scope in Auto. Disabling
+  the screen-space passes leaves it visible. Disabling probe GI removes it. At the
+  1.5 m pitch, the depth filter mixes near-floor rays with rays that reach the wall. The
+  visibility variance now allows that spread for probes well in front of the receiver and
+  nearly normal to it. The limit at grazing angles and the default bias stay the same.
+  In a matched Scope GPU capture, the share of near-black pixels in the seam goes from
+  81% to 5%. The sealed-room and beam-edge controls retain their probe shadows.
 - Evidence: `render-benchmark/reports/light-well/report.html` compares the same room under
   three roofs. Fading probes behind the receiver reduced full-image RGB mean absolute
   error against Cycles from 9.42 to 5.08 with an opening, 9.00 to 4.69 with slats and

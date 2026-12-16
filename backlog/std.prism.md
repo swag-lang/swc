@@ -4581,6 +4581,18 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   a probe reflection. On the smooth floor of the vitrine, which reflects a bright sky, the noise of
   the occlusion and of its bent-normal cone at the foot of the plinth now flickers in the
   reflection: 4.8% of a band of pixels along that edge, none before it.
+- Evidence: Sponza's travel through the atrium flashed on 0.59% of the settled view after
+  aa1340b7 (limit 0.1%; 0.02% before it, bisected). Its last frame left the camera just behind a
+  one-sided surface. The focus rays hit its back at 6 to 13 cm, which the raster culls, and
+  asked for a near grid at 1.6 cm, five levels finer. The focus now ignores the back of one-sided
+  surfaces, as the probe traces do, and measures 0.83 m there.
+- Evidence: the travel still fails, now on 3.1%. The near level then changes from 0.5 m to 1 m two
+  frames after the stop (wanted 0.83 m against a coarsening threshold of 0.80 m). This is not
+  convergence: the view 47 and 247 frames after the stop agrees (no flash), and the first frame
+  after the stop differs from both on 2.8%. Converged lighting differs between the two pitches.
+  Freezing the level after the first placement gives 0.017%.
+- Next: decide whether a still view may change pitch. The options are rescaling only while the
+  view moves, a wider dead band toward coarser pitches, or a crossfade of the near cascade.
 - Next: settle that band, as a filtered near visibility for smooth reflections or a visibility
   the probe reflection reads from the denoised occlusion only.
 - Done when: the per-pixel deviation of sixteen still frames of the sphere grid, the vitrine

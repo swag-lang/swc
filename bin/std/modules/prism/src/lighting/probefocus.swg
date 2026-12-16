@@ -94,8 +94,9 @@ impl ProbeFocus
 
 private struct FocusRay
 {
-    closest: f32
-    budget:  u32 = 768
+    closest:  f32
+    budget:   u32 = 768
+    oneSided: bool      // The instance being traced draws no back faces.
 }
 
 private impl FocusRay
@@ -163,6 +164,7 @@ private impl FocusRay
                     continue
                 }
 
+                .oneSided = not (scene.materials[primitive.material].flags & RayScene.DoubleSidedFlag)
                 let rows = instance.toObject
                 let o = Vector4{origin.x, origin.y, origin.z, 1}
                 let d = Vector4{direction.x, direction.y, direction.z, 0}
@@ -173,9 +175,21 @@ private impl FocusRay
             }
 
             let triangle = scene.triangles[item]
-            let a = scene.vertices[triangle.a].position
-            let b = scene.vertices[triangle.b].position - a
-            let c = scene.vertices[triangle.c].position - a
+            let va = ref scene.vertices[triangle.a]
+            let vb = ref scene.vertices[triangle.b]
+            let vc = ref scene.vertices[triangle.c]
+
+            // The raster culls the back of a one-sided surface, so a camera that has just passed
+            // through one sees beyond it. Judge the side by the shading normal as the probe traces
+            // do. Object space keeps its sign under any instance transform.
+            if .oneSided and direction.dot(va.normal + vb.normal + vc.normal) > 0
+            {
+                continue
+            }
+
+            let a = va.position
+            let b = vb.position - a
+            let c = vc.position - a
             let p = direction.cross(c)
             let determinant = b.dot(p)
             if determinant == 0

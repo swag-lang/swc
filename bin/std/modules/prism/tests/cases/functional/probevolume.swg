@@ -106,6 +106,40 @@ using Core, Core.Math
     Swag.require(volume.origins[0][2] < origin[2])
 }
 
+// The raster culls the back of a one-sided wall. A camera that has just walked through one
+// sees the room beyond it, so the focus must not place the probes against that wall.
+#test
+{
+    var scene: RayScene
+    scene.materials.add(TracedMaterial{})
+    scene.primitives.add(TracedPrimitive{triangleCount: 2})
+    for z, index in [-0.5_f32, -10_f32]
+    {
+        let start = cast(u32, scene.vertices.count)
+        // The near wall faces away from the camera, the far wall toward it.
+        let facing = Vector3{0, 0, index == 0 ? -1.0_f32 : 1.0_f32}
+        scene.vertices.add(TracedVertex{position: {-100, -100, z}, normal: facing})
+        scene.vertices.add(TracedVertex{position: {100, -100, z}, normal: facing})
+        scene.vertices.add(TracedVertex{position: {0, 100, z}, normal: facing})
+        scene.triangles.add(TracedTriangle{start, start + 1, start + 2, 0})
+    }
+
+    let bounds = Bounds{min: {-100, -100, -10}, max: {100, 100, -0.5}}
+    let instance = TracedInstance{toObject: [{1, 0, 0, 0}, {0, 1, 0, 0}, {0, 0, 1, 0}]}
+    scene.instances.add(instance)
+    scene.ordered.add(instance)
+    scene.tlasNodes.add(BvhNode{bounds.min, 0, bounds.max, 1})
+    scene.blasNodes.add(BvhNode{bounds.min, 0, bounds.max, 2})
+
+    let projection = Matrix4x4.createPerspective(Math.ConstF32.Pi / 4, 1, 0.1, 100)
+    let beyond = ProbeFocus.measure(ref scene, projection)
+    Swag.require(Math.abs(beyond.center.z + 10) < 0.001)
+
+    scene.materials[0].flags = RayScene.DoubleSidedFlag
+    let against = ProbeFocus.measure(ref scene, projection)
+    Swag.require(Math.abs(against.center.z + 0.5) < 0.001)
+}
+
 // A narrow view down a deep hall must cover the far wall even with a small field of view.
 // The outer grid changes scale after a sustained move and invalidates only its own tiles.
 #test

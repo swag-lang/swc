@@ -12,7 +12,9 @@ using Core, Core.Math
 // bias of [[Prism.ShadowSettings]], masked materials tested against their cutoff, and skinned or
 // morphed instances deformed as the camera sees them. When the GPU culls the view's casters
 // ([[ShadowCulling]]), the pass then draws each of its buckets with one indirect draw, one item a
-// bucket.
+// bucket. When the GPU cuts the clusters of the view's dense casters ([[GpuClusterCut]]), the
+// pass then draws each bucket of the cut for the view with one indirect draw with a count, one
+// item a bucket.
 //
 // The pass takes the casters of its view when it is declared, so that the preparation of the
 // next frame may plan and cull the shadow views again while it records.
@@ -26,12 +28,15 @@ struct ShadowPass
     frame:    FrameRecord           // Constants of the frame, the view's transform in place of the camera's.
     atlas:    GraphResource         // Shadow atlas it draws into.
     culled:   ShadowCulledDraws     // The casters of the view culled on the GPU.
+    clusters: [..] const ShadowClusterBucket = []     // The buckets of the GPU cut that draw clusters of its casters,
+    cut:      CulledDraws                             // from the cut buffer of the frame.
 }
 
 impl ShadowPass
 {
-    // Returns the items of the pass: its casters, then the buckets of those culled on the GPU.
-    mtd const itemCount()->u32 => cast(u32, .keys.count + .culled.buckets.count)
+    // Returns the items of the pass: its casters, the buckets of those culled on the GPU, then
+    // the buckets of the clusters the GPU cuts.
+    mtd const itemCount()->u32 => cast(u32, .keys.count + .culled.buckets.count + .clusters.count)
 }
 
 impl IRenderPass for ShadowPass
@@ -44,10 +49,17 @@ impl IRenderPass for ShadowPass
         let first  = Math.min(cast(u64, items.first), keys)
         let end    = cast(u64, items.first) + items.count
         recordDraws(.renderer, .world, .keys[first until Math.min(end, keys)], .Shadow, commands, record, .slots + cast(u32, first))
-        if end > keys
+        let culled = keys + .culled.buckets.count
+        if end > keys and cast(u64, items.first) < culled
         {
-            let buckets = .culled.buckets[Math.max(cast(u64, items.first), keys) - keys until end - keys]
+            let buckets = .culled.buckets[Math.max(cast(u64, items.first), keys) - keys until Math.min(end, culled) - keys]
             recordShadowCulledDraws(.renderer, .culled, buckets, commands, record)
+        }
+
+        if end > culled
+        {
+            let buckets = .clusters[Math.max(cast(u64, items.first), culled) - culled until end - culled]
+            recordShadowClusterDraws(.renderer, .cut, buckets, commands, record)
         }
 
         commands.endPass()

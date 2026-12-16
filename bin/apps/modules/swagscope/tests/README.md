@@ -817,7 +817,7 @@ photograph from `pptx/pictures.pptx` and therefore keeps the source fixture's li
 | `epub/navigation-ncx.epub` | Repository-authored EPUB 2 with NCX navigation | `a4b5d524f005ed15a1f57453b44b2be16d4d315671e77a9c2df1d9633bb710ba` |
 | `xlsx/navigation.xlsx` | Repository-authored three-sheet workbook | `dc788b72c7b67c9ddd5224a24b8964c1b2ac9fffef7f18dfaa58c64536c3ce18` |
 | `xlsx/geometry.xlsx` | Repository-authored numeric-format workbook with geometry cases | `f305f27105ee1e14e825b9dd71f7d5fedf2c16cb4590e726c49e3ce3e4841b98` |
-| `xlsx/number-display.xlsx` | Repository-authored workbook of twelve display-format cases (accounting zero, digit masks, fractional seconds, German date, engineering notation) checked against LibreOffice 24.2 CSV export | `f56143e3a7105e7e9423aac3efbaf45589fd57306dce99e50493eab6be45d874` |
+| `xlsx/number-display.xlsx` | Repository-authored workbook of twelve display-format cases (accounting zero, digit masks, fractional seconds, German date, engineering notation) checked against LibreOffice 24.2 CSV export. Generated with Python `zipfile`: one sheet `Display`, column A 18 wide, row N holding one value formatted by custom format N. Parts are written in sorted name order, Deflate, timestamp 2026-12-16 00:00:00 | `f56143e3a7105e7e9423aac3efbaf45589fd57306dce99e50493eab6be45d874` |
 | `xlsx/styles.xlsx` | Repository-authored theme and cell-style workbook | `141cec209082b4e2a10bdb418111803975cb76398d369400c0d9d3b17f8a6756` |
 | `docx/styles.docx` | Repository-authored Word styles/theme package | `38c2fda16182ee68f4ad1b515fcb58d581edd5957cc5e4ea6f0d594af1c183a9` |
 | `rtf/styles.rtf` | Repository-authored RTF font, color and paragraph sample | `24395c59fd31147eb64e258f63d8c46e598b57643aba66b5fb28cc5712f0f936` |

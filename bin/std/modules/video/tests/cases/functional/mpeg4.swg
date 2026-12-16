@@ -213,10 +213,10 @@ func mpeg4VolChromaFormatBit(bytes: [..] const u8, bodyOffset: u64)->u64
 {
     func check(dc: s32)
     {
-        var block:   [64] s32
+        var block:   [64] s16
         var samples: [64] s16
-        block[0] = dc
-        Mpeg4.inverseTransform(ref block, ref samples)
+        block[0] = cast(s16, Math.clamp(dc, cast(s32, Swag.S16.Min), cast(s32, Swag.S16.Max)))
+        Mpeg4.inverseTransformPaired(ref block, ref samples)
         let actual = Mpeg4.dcSample(dc)
         for value in samples
         {
@@ -307,25 +307,17 @@ func mpeg4ReferencePass(values: [*] s32, stride: u64, shift: u32, rounding, bias
             mpeg4ReferencePass(cast([*] s32, ref expected[x]), 8, 20, 0, (1 << 19) / 16383)
         }
 
-        var samples: [64] s16
-        Mpeg4.inverseTransform(block, ref samples)
-        for index in 64_u64
-        {
-            Swag.require(cast(s32, samples[index]) == expected[index])
-        }
-
-        // The same block stored in pairs must give the same samples.
         var paired: [64] s16
         for index in 64_u64
         {
             paired[Mpeg4.pairedPosition(index & 7, index / 8)] = cast(s16, (deref block)[index])
         }
 
-        var fromPairs: [64] s16
-        Mpeg4.inverseTransformPaired(ref paired, ref fromPairs)
+        var samples: [64] s16
+        Mpeg4.inverseTransformPaired(ref paired, ref samples)
         for index in 64_u64
         {
-            Swag.require(fromPairs[index] == samples[index])
+            Swag.require(cast(s32, samples[index]) == expected[index])
         }
     }
 
@@ -397,45 +389,9 @@ func mpeg4ReferencePass(values: [*] s32, stride: u64, shift: u32, rounding, bias
     }
 }
 
-// The paired H.263 inverse quantiser must agree with the 32-bit one on every level and every
-// quantiser, and a paired block must spread back into the rows it was made from.
-#test
-{
-    var layer: Mpeg4.Layer
-    for quant in 1_u32 to 31_u32
-    {
-        var first = Mpeg4.CoefficientFloor
-        while first <= Mpeg4.CoefficientCeil
-        {
-            var wide:   [64] s32
-            var paired: [64] s16
-            for index in 64_u64
-            {
-                let level = Math.min(first + cast(s32, index), Mpeg4.CoefficientCeil)
-                wide[index] = level
-                paired[Mpeg4.pairedPosition(index & 7, index / 8)] = cast(s16, level)
-            }
-
-            var spread: [64] s32
-            Mpeg4.unpair(ref paired, ref spread)
-            for index in 64_u64
-            {
-                Swag.require(spread[index] == wide[index])
-            }
-
-            Mpeg4.dequantise(ref wide, ref layer, quant, true)
-            Mpeg4.dequantisePaired(ref paired, quant)
-            for index in 64_u64
-            {
-                Swag.require(cast(s32, paired[Mpeg4.pairedPosition(index & 7, index / 8)]) == wide[index])
-            }
-
-            first += 64
-        }
-    }
-}
-
-// Packed inverse quantization must preserve intra DC, signed truncation, clipping and mismatch.
+// Both inverse quantisers of a paired block must give what the clauses state for every level and
+// every quantiser: the intra direct current kept, truncation toward zero, the coefficient range,
+// and the parity repair of a predicted block under the MPEG method.
 #test
 {
     var layer: Mpeg4.Layer
@@ -445,58 +401,72 @@ func mpeg4ReferencePass(values: [*] s32, stride: u64, shift: u32, rounding, bias
         layer.interMatrix[index] = cast(u8, (255 - index * 4))
     }
 
-    let inputs = [-2048_s32, -201, -5, -1, 0, 1, 5, 201, 2047]
-    for quantType in 2_u32
+    layer.pairMatrices()
+
+    func check(layer: *const Mpeg4.Layer, quant: u32, first: s32, weighted, intra: bool)
     {
-        layer.quantType = quantType
-        for intra in [false, true]
+        var actual:   [64] s16
+        var expected: [64] s32
+        var sum = 0_s32
+        for index in 64_u64
         {
-            for quant in [1_u32, 2, 17, 31, 32]
+            let level = Math.min(first + cast(s32, index), Mpeg4.CoefficientCeil)
+            actual[Mpeg4.pairedPosition(index & 7, index / 8)] = cast(s16, level)
+            var value = 0_s32
+            if intra and not index
             {
-                for first in inputs.count
+                value = level
+            }
+            else if level
+            {
+                let sign = level < 0 ? -1 : 1
+                let step = cast(s32, quant)
+                if weighted
                 {
-                    var actual, expected: [64] s32
-                    var sum = 0_s32
-                    for index in 64_u64
-                    {
-                        let level = inputs[(first + index) % inputs.count]
-                        actual[index] = level
-                        var value = 0_s32
-                        if intra and not index
-                        {
-                            value = level
-                        }
-                        else if level
-                        {
-                            let sign = level < 0 ? -1 : 1
-                            let step = cast(s32, quant)
-                            if quantType
-                            {
-                                let weight = intra ? layer.intraMatrix[index] : layer.interMatrix[index]
-                                value = ((2 * level + (intra ? 0 : sign)) * step * cast(s32, weight)) / 16
-                            }
-                            else
-                            {
-                                value = sign * (step * (2 * Math.abs(level) + 1) - (quant & 1 ? 0 : 1))
-                            }
-                        }
-
-                        expected[index] = Math.clamp(value, Mpeg4.CoefficientFloor, Mpeg4.CoefficientCeil)
-                        sum += expected[index]
-                    }
-
-                    if quantType and not intra and not (sum & 1)
-                    {
-                        expected[63] ^= 1
-                    }
-
-                    Mpeg4.dequantise(ref actual, ref layer, quant, intra)
-                    for index in 64_u64
-                    {
-                        Swag.require(actual[index] == expected[index])
-                    }
+                    let weight = intra ? layer.intraMatrix[index] : layer.interMatrix[index]
+                    value = ((2 * level + (intra ? 0 : sign)) * step * cast(s32, weight)) / 16
+                }
+                else
+                {
+                    value = sign * (step * (2 * Math.abs(level) + 1) - (quant & 1 ? 0 : 1))
                 }
             }
+
+            expected[index] = Math.clamp(value, Mpeg4.CoefficientFloor, Mpeg4.CoefficientCeil)
+            sum += expected[index]
+        }
+
+        if weighted and not intra and not (sum & 1)
+        {
+            expected[63] ^= 1
+        }
+
+        if weighted
+        {
+            Mpeg4.dequantiseWeightedPaired(ref actual, intra ? ref layer.intraPairs : ref layer.interPairs, quant, intra)
+        }
+        else
+        {
+            Mpeg4.dequantisePaired(ref actual, quant)
+        }
+
+        for index in 64_u64
+        {
+            Swag.require(cast(s32, actual[Mpeg4.pairedPosition(index & 7, index / 8)]) == expected[index])
+        }
+    }
+
+    for quant in 1_u32 to 31_u32
+    {
+        var first = Mpeg4.CoefficientFloor
+        while first <= Mpeg4.CoefficientCeil
+        {
+            check(ref layer, quant, first, false, true)
+            check(ref layer, quant, first, true, true)
+            check(ref layer, quant, first, true, false)
+
+            // A step coprime with the block puts every level under every weight in turn.
+            first += 61
         }
     }
 }

@@ -690,7 +690,6 @@ func astcEndpoints(format: u32, values: [*] u32, endpoints: [*] s32)
 }
 
 // Unquantizes `count` coded endpoint values of a quantization level to eight bits.
-#[Swag.NoInline]
 func astcUnquantColors(level, count: u32, coded: [*] u32, colors: [*] u32)
 {
     var offset = 0_u32
@@ -699,11 +698,9 @@ func astcUnquantColors(level, count: u32, coded: [*] u32, colors: [*] u32)
         offset += AstcLevelValues[earlier]
     }
 
-    var index = 0_u32
-    while index < count
+    for index in count
     {
         colors[index] = AstcColorUnquant[offset + coded[index]]
-        index += 1
     }
 }
 

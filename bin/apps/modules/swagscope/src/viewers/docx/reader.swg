@@ -182,12 +182,131 @@ internal struct Reader
     bookmarkNames:             Array!{String}
     bookmarkReferences:        Array!{String}
     hyperlinkOpen:             bool
+    alternateDepth:            u32
+    alternateSkip:             u32
+    alternateTaken:            [8] bool
+    alternateImage:            [8] bool
+}
+
+// Markup Compatibility extension namespaces whose content this reader treats as the plain content it enhances.
+private const UnderstoodExtensions: [6] string = ["w14", "w15", "wp14", "a14", "w16se", "w16cid"]
+
+// Whether every namespace prefix of an `mc:Choice` `Requires` attribute names an extension that this reader reads.
+private func understandsRequirements(requires: string)->bool
+{
+    var start = 0_u64
+    while start < requires.count
+    {
+        while start < requires.count and requires[start] == ' '_u8
+        {
+            start += 1
+        }
+
+        var end = start
+        while end < requires.count and requires[end] != ' '_u8
+        {
+            end += 1
+        }
+
+        if end > start
+        {
+            var known = false
+            for name in UnderstoodExtensions where requires[start until end] == name
+            {
+                known = true
+            }
+
+            if not known
+            {
+                return false
+            }
+        }
+
+        start = end
+    }
+
+    return true
 }
 
 private impl Reader
 {
+    // `mc:AlternateContent` holds one object in several renditions. The first `mc:Choice` whose required
+    // extensions are read stands for it, else the `mc:Fallback`; the other branches are not read.
+    // Returns whether the token belongs to a branch that is skipped.
+    mtd skipAlternateBranch(token: *const Package.Token)->bool
+    {
+        if .alternateSkip
+        {
+            if token.kind == .Start
+            {
+                if token.isElement("drawing") or token.isElement("pict")
+                {
+                    .alternateImage[.alternateDepth - 1] = true
+                }
+
+                if not token.empty
+                {
+                    .alternateSkip += 1
+                }
+            }
+            else if token.kind == .End
+            {
+                .alternateSkip -= 1
+            }
+
+            return true
+        }
+
+        if token.kind == .Start and token.isElement("AlternateContent") and not token.empty
+        {
+            .alternateDepth += 1
+            if .alternateDepth <= 8
+            {
+                .alternateTaken[.alternateDepth - 1] = false
+                .alternateImage[.alternateDepth - 1] = false
+            }
+        }
+        else if token.kind == .Start and
+                .alternateDepth and
+                .alternateDepth <= 8 and
+                not token.empty and
+                (token.isElement("Choice") or token.isElement("Fallback"))
+        {
+            let level = .alternateDepth - 1
+            if not .alternateTaken[level] and
+               (token.isElement("Fallback") or understandsRequirements(token.attribute("Requires") orelse ""))
+            {
+                .alternateTaken[level] = true
+            }
+            else
+            {
+                .alternateSkip = 1
+                return true
+            }
+        }
+        else if token.kind == .End and token.isElement("AlternateContent") and .alternateDepth
+        {
+            // An object whose only renditions need unread extensions is still announced.
+            let level = .alternateDepth - 1
+            if level < 8 and not .alternateTaken[level] and .alternateImage[level]
+            {
+                .inImage = true
+                .finishImage()
+            }
+
+            .alternateDepth -= 1
+        }
+
+        return false
+    }
+
     internal mtd readBodyToken(token: *const Package.Token)
     {
+        if .skipAlternateBranch(token)
+        {
+            return
+        }
+
         if token.kind == .Start
         {
             if .textPreview and

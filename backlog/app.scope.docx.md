@@ -76,8 +76,10 @@ lives in `app.scope.viewers.003`.
   LibreOffice drawing the translucent rectangle at the paragraph origin, with both names over the
   normal body text flow.
   On page 1 of the WG3 and WG4 reports, Writer shows a translucent anchored rectangle behind the
-  title with four organization names. Scope shows two image notices and omits the fill and names in
-  both reports. Each rectangle is authored as DrawingML with a VML fallback for the same object.
+  title with four organization names. Scope shows one image notice, from the VML fallback of the
+  same object, and omits the fill and names in both reports. Each rectangle is authored as
+  DrawingML in an `mc:Choice` that requires `wps`, with that VML `mc:Fallback`. Scope reads the
+  first choice whose required extensions it reads, else the fallback.
   The 18F team charter’s final row in the “Our roles” table stores a 41.62 pt minimum height.
   At 96 dpi, that row measures 75 px in Writer and 36 px in Scope, below the 55.49 px minimum
   in the file. The reader currently sizes the row from content alone.
@@ -92,9 +94,9 @@ lives in `app.scope.viewers.003`.
   and percentage table widths and the cell padding against the page width. Verify the team
   charter's 41.62 pt row against the new minimum height. Start anchored drawing coverage with a
   behind-text `wp:anchor` rectangle carrying `wps:txbx/w:txbxContent`. Honor its position, extent,
-  fill opacity and text insets. Select one `mc:AlternateContent` branch so the four names appear
-  once and the title keeps its normal text flow. Identify unsupported shapes, charts and embedded
-  objects at their authored locations.
+  fill opacity and text insets. Read the paragraphs of its `w:txbxContent` once, from the branch
+  that carries them, so the four names appear and the title keeps its normal text flow. Identify
+  unsupported shapes, charts and embedded objects at their authored locations.
 - Done when: supported tables retain row/cell order, spans, widths, alignment and paint. Shared and
   outer edges follow border precedence. Supported inline and anchored drawings remain at their
   authored text locations, and unsupported structures have a visible local notice. Both report
@@ -159,8 +161,10 @@ lives in `app.scope.viewers.003`.
   LibreOffice drawing the translucent rectangle at the paragraph origin, with both names over the
   normal body text flow.
   On page 1 of the WG3 and WG4 reports, Writer shows a translucent anchored rectangle behind the
-  title with four organization names. Scope shows two image notices and omits the fill and names in
-  both reports. Each rectangle is authored as DrawingML with a VML fallback for the same object.
+  title with four organization names. Scope shows one image notice, from the VML fallback of the
+  same object, and omits the fill and names in both reports. Each rectangle is authored as
+  DrawingML in an `mc:Choice` that requires `wps`, with that VML `mc:Fallback`. Scope reads the
+  first choice whose required extensions it reads, else the fallback.
   The 18F team charter’s final row in the “Our roles” table stores a 41.62 pt minimum height.
   At 96 dpi, that row measures 75 px in Writer and 36 px in Scope, below the 55.49 px minimum
   in the file. The reader currently sizes the row from content alone.

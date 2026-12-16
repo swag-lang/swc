@@ -50,7 +50,9 @@ lives in [std.gui.pdf.md](std.gui.pdf.md).
   them. On physical page 1020 of the Adobe PDF Reference 1.5, Scope shows both authored boxes
   and retains `ArtBox [17.198 30.125002 405.802032 495.636017]` when copying. Poppler rounds those
   coordinates for display and also prints the `CropBox` fallback for the absent `BleedBox`.
-  Scope still lacks interactive clockwise/counter-clockwise rotation, a coordinate probe,
+  The engine already matches Poppler (`-cropbox`) on generated pages with a CropBox offset,
+  inherited `/Rotate 180`, and a reversed negative MediaBox with `/Rotate -90` (mean pixel
+  difference 1.3 to 5, antialiasing only). Scope still lacks interactive clockwise/counter-clockwise rotation, a coordinate probe,
   on-page box overlays, and a temporary crop-to-content view. PDF.js exposes both directions
   of non-destructive rotation.
   [Adobe PDF Reference 1.2](https://raw.githubusercontent.com/adobe/dc-acrobat-sdk-docs/master/docs/pdfstandards/pdfreference1.2.pdf)

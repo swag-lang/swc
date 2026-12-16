@@ -65,6 +65,10 @@ PDF-specific evidence, investigations, and intended outcomes stay together here.
 - Evidence: direct shadings cover a bounded Type 2 subset. Concentric radial shadings use the
   gradient brush for axis-aligned uniform transforms and two extended endpoints. Graphics-mask
   groups may flatten to image alpha on save, as on `perf_transparency_soft_masks.pdf`.
+  A page-sized probe against `pdftoppm -cropbox -r 72` shows a Type 3 stitching function
+  between two Type 2 pieces painting nothing, where a plain Type 2 axial shading matches, and a
+  `/PatternType 2` shading pattern selected by `scn` painting nothing; mean pixel difference
+  was 85 and 46 on those pages. Transparency groups with soft masks matched (mean 1.1).
 - Next: evaluate sampled and stitching functions, add nonconcentric and unextended radial
   shadings, and reuse shading paint in `scn` patterns. Preserve soft masks on shading marks in
   the renderer and writer.
@@ -76,6 +80,10 @@ PDF-specific evidence, investigations, and intended outcomes stay together here.
 
 - Evidence: `pdf.tiling.swg` covers bounded colored cells and uncolored Gray/RGB tints. The
   bounded PaintType 2 path accepts one or two filled rectangles; broader cells remain open.
+  `readRectangularTilingPattern` rejects any cell over 512 bytes or of other than one or two
+  rectangles, so a probe with a two-colour 10 pt checker cell and a stroked uncoloured cell
+  (`/Pattern cs /P1 scn`, pattern `Resources << >>`) painted nothing while Poppler tiled both
+  (mean difference 52 and 22 against `pdftoppm -cropbox`).
 - Next: reuse the content parser for general cells, then cover nonrectangular clips, overlapping
   tiles, and transforms outside the axis-aligned subset. Use `tiling_patterns_variations.pdf`
   and independent fixture rasters to check matrix and paint semantics.
@@ -123,7 +131,10 @@ PDF-specific evidence, investigations, and intended outcomes stay together here.
   the combined contours of a complete horizontal text object backed by embedded fonts, from
   `ET` until the graphics state restores its preceding clip. Unresolved, vertical and
   unembedded glyphs retain the previous rendering. Modes 4–6 still use the filled fallback.
-  Save and reopen preserve modes 0–3.
+  Save and reopen preserve modes 0–3. With a non-embedded standard-14 font, mode 7 followed by
+  `sh` applies no clip at all, so the shading floods the page and hides later content (97 percent
+  of pixels differ from `pdftoppm` on a generated fonts page); the substitute face in
+  `render.swg` could supply the outlines at the item's advances.
   [Adobe PDF Reference 1.0](https://raw.githubusercontent.com/adobe/dc-acrobat-sdk-docs/5dfd7142be9b37fdfcd3e6d223ff1aca4c1af170/docs/pdfstandards/pdfreference1.0.pdf)
 - Next: add clipping for modes 4–6, resolve substitute and vertical outlines, and extend stroke
   support. Preserve text clipping in the writer, including Type3 limitations.

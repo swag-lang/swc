@@ -3949,9 +3949,27 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   path with software raster in the forward path, the drawn and second-phase counts equal those
   of the hardware buffer at all 12 steps; with the pyramid reading the hardware depth alone,
   steps 7 to 9 drew 110 instances instead of 107 to 108. Cost was not measured.
+- Outcome (second lists in compute): in the forward path with occlusion, the second lists of
+  the software buckets leave the second phase of the visibility pass too. After the second phase
+  culled, "visibility raster, second phase" lays out the chunks of the second lists in one
+  invocation and rasterizes them through its own `dispatchIndirect` and hardware tail ("visibility
+  tail, second phase"), which the second phase of the visibility pass draws after its buckets.
+  The instances of a second list take chunks after those of the first list (a bucket of
+  instances takes twice the chunks of its capacity) and decode to the identifiers of the second
+  lists; a cluster of a second list, which the cut also appends to the first list, takes the
+  chunks of its place there. `VisibilityDraw` names the capacity, the count and the list of the
+  second list (flag `Second`), and the counts of both lists are clamped to the capacity, as the
+  cut counts the draws a full bucket refuses. The screen-space path keeps its second lists in the
+  G-buffer. On lavapipe under validation: `clusterocclusion.swg` gained a variant with software
+  raster through the visibility buffer, which keeps both lists of its 1 bucket in compute,
+  rejects 18 of 27 clusters in view with the sheet hidden and draws 7 of 25 by the second phase
+  after the move, and matches the hardware visibility buffer byte for byte in both frames;
+  `gpuocclusion.swg` requires the second raster pass in the forward software variants, and its
+  drawn and second-phase counts equal those of the hardware buffer at every step. Cost was not
+  measured.
 - Next (visibility buffer with GPU culling): replace the block lookup and the binary searches
-  over buckets with a tile classification. Rasterize the second lists of occlusion in compute
-  too, and size the tail of the buckets by what the lists hold instead of their capacity.
+  over buckets with a tile classification, and size the tails of the buckets by what the lists
+  hold instead of their capacity.
 - Next (software rasterization): measure it on a GPU and pick `smallPixels` there. The exact
   match rests on lavapipe's 8 subpixel bits and depth interpolation; check other drivers,
   whose subpixel precision and depth plane evaluation may differ by one bit, and read the

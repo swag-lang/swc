@@ -222,8 +222,10 @@ block before starting the next. Changing the target preserves cache keys.
 Allow extra memory for the primitive being prepared, simplification, queued
 transforms, the regional index and unfinished blocks that span several groups.
 
-New geometry stays in memory when local publication is disabled or fails.
-Older packs without a primitive count also stay in memory for the job.
+If local publication is disabled or fails, allow room for all new geometry
+until the regional file starts writing. The same applies to meshes restored
+from older packs without a primitive count. The writer releases each block
+after writing its geometry, before building the catalog of file ranges.
 
 If a block disappears or fails verification during export, Prism checks the
 remaining packs and discards the partial file. It retries through the cook

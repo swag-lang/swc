@@ -5,26 +5,26 @@ using Core, Core.Math
 // The push constants of `shaders/visibilityraster.comp`.
 struct VisibilityRasterConstants
 {
-    frameRecord: u32     // Buffer table entries of the frame record,
-    drawTable:   u32     // of the draw records,
-    draws:       u32     // of the draws of the visibility pass ([[VisibilityDraw]]),
-    chunks:      u32     // of the draw position of each chunk,
-    work:        u32     // of the chunks the software rasterization classifies,
-    texels:      u32     // of the 64-bit visibility buffer,
-    tail:        u32     // and of the hardware tail.
-    target:      u32     // Visibility texture of the visibility pass, for the merge.
-    depth:       u32     // Its depth.
-    width:       u32
-    height:      u32
-    workCount:   u32     // Chunks in `work`.
-    rowGroups:   u32     // Groups of one row of the dispatch.
-    smallPixels: u32     // Pixel centers a rasterized triangle's box may hold.
-    culledIds:   u32     // First identifier of the instances culled on the GPU, the CPU draws, after which come the bucket records ([[VisibilityPass]]).
-    culled:      u32     // Buffer table entries of the culled buffer,
-    dispatch:    u32     // and of the arguments of the dispatch of the buckets.
-    buckets:     u32     // Bucket records.
-    tailCapacity: u32    // Triangles the hardware tail holds, after which the first chunk of each bucket follows.
-    bucketDispatch: u32  // Whether the dispatch rasterizes the chunks of the buckets' first lists (1) or second lists (2).
+    frameRecord:    u32     // Buffer table entries of the frame record,
+    drawTable:      u32     // of the draw records,
+    draws:          u32     // of the draws of the visibility pass ([[VisibilityDraw]]),
+    chunks:         u32     // of the draw position of each chunk,
+    work:           u32     // of the chunks the software rasterization classifies,
+    texels:         u32     // of the 64-bit visibility buffer,
+    tail:           u32     // and of the hardware tail.
+    target:         u32     // Visibility texture of the visibility pass, for the merge.
+    depth:          u32     // Its depth.
+    width:          u32
+    height:         u32
+    workCount:      u32     // Chunks in `work`.
+    rowGroups:      u32     // Groups of one row of the dispatch.
+    smallPixels:    u32     // Pixel centers a rasterized triangle's box may hold.
+    culledIds:      u32     // First identifier of the instances culled on the GPU, the CPU draws, after which come the bucket records ([[VisibilityPass]]).
+    culled:         u32     // Buffer table entries of the culled buffer,
+    dispatch:       u32     // and of the arguments of the dispatch of the buckets.
+    buckets:        u32     // Bucket records.
+    tailCapacity:   u32     // Triangles the hardware tail holds, after which the first chunk of each bucket follows.
+    bucketDispatch: u32     // Whether the dispatch rasterizes the chunks of the buckets' first lists (1) or second lists (2).
 }
 
 #assert(#sizeof(VisibilityRasterConstants) == 80)
@@ -54,7 +54,7 @@ struct VisibilityDepthConstants
 // The buffers of the software rasterization of one frame, as its passes declare them.
 struct VisibilityRasterFrame
 {
-    texels: GraphResource     // The 64-bit visibility buffer, one texel per pixel.
+    texels:   GraphResource     // The 64-bit visibility buffer, one texel per pixel.
     tail:     GraphResource     // The hardware tail: draw arguments, a triangle per entry, then the first chunk of each bucket in the dispatch of the buckets.
     dispatch: GraphResource     // The arguments of the dispatch of the buckets.
     width:    u32
@@ -119,21 +119,21 @@ impl VisibilityRasterFrame
 // hardware's own plane evaluation in its last bits.
 struct VisibilityRaster
 {
-    active:       bool                   // Whether the current frame rasterizes in software.
-    chunks:       ElementArray           // Draw position of each chunk of the frame.
-    work:         ElementArray           // Chunks the software rasterization classifies.
-    chunkWords:   Array!{u32}            // Staging of `chunks`.
-    workWords:    Array!{u32}            // Staging of `work`.
-    tailCapacity: u64                    // Triangles of the chunks of `work` and of the first lists of the buckets.
-    secondTailCapacity: u64              // Triangles of the second lists of the buckets.
-    bucketChunkCount: u64                // Chunks of the buckets.
-    bucketTail:   u64                    // Triangles of the tails of the buckets.
-    bucketChunk:  u32                    // First chunk of the buckets, after those of the CPU draws.
-    buckets:      u32                    // Bucket records of the frame.
-    smallPixels:  u32 = SmallPixels      // Pixel centers a software triangle's box may hold.
-    pipelines:    [3] PipelineHandle     // `shaders/visibilityraster.comp`: clear, draw and merge.
-    tail:         PipelineHandle         // The hardware tail.
-    depth:        PipelineHandle         // The depth of the buffer into the scene color.
+    active:             bool                   // Whether the current frame rasterizes in software.
+    chunks:             ElementArray           // Draw position of each chunk of the frame.
+    work:               ElementArray           // Chunks the software rasterization classifies.
+    chunkWords:         Array!{u32}            // Staging of `chunks`.
+    workWords:          Array!{u32}            // Staging of `work`.
+    tailCapacity:       u64                    // Triangles of the chunks of `work` and of the first lists of the buckets.
+    secondTailCapacity: u64                    // Triangles of the second lists of the buckets.
+    bucketChunkCount:   u64                    // Chunks of the buckets.
+    bucketTail:         u64                    // Triangles of the tails of the buckets.
+    bucketChunk:        u32                    // First chunk of the buckets, after those of the CPU draws.
+    buckets:            u32                    // Bucket records of the frame.
+    smallPixels:        u32 = SmallPixels      // Pixel centers a software triangle's box may hold.
+    pipelines:          [3] PipelineHandle     // `shaders/visibilityraster.comp`: clear, draw and merge.
+    tail:               PipelineHandle         // The hardware tail.
+    depth:              PipelineHandle         // The depth of the buffer into the scene color.
 }
 
 // The passes of the software rasterization of a view, which its recorders read.
@@ -193,8 +193,8 @@ impl VisibilityRaster
         .secondTailCapacity = 0
         .bucketChunkCount   = 0
         .bucketTail         = 0
-        .bucketChunk      = 0
-        .buckets          = 0
+        .bucketChunk        = 0
+        .buckets            = 0
     }
 
     // Adds the chunks of a bucket of `capacity` instances or clusters a list, of `chunks` chunks
@@ -596,10 +596,10 @@ impl Renderer
         let tailBytes = (4 + software.secondTailCapacity + software.buckets + 1) * #sizeof(u32)
         let tail      = graph.createBuffer("visibility tail, second phase", {size: tailBytes, usage: .Storage | .Indirect})
         let dispatch  = graph.createBuffer("visibility raster dispatch, second phase", {size: 4 * #sizeof(u32), usage: .Storage | .Indirect})
-        passes.second              = passes.raster
-        passes.second.second       = true
-        passes.second.tail         = tail
-        passes.second.dispatch     = dispatch
+        passes.second          = passes.raster
+        passes.second.second   = true
+        passes.second.tail     = tail
+        passes.second.dispatch = dispatch
         passes.second.constants.tailCapacity = cast(u32, software.secondTailCapacity)
 
         let pass = graph.addPass("visibility raster, second phase", .Compute)

@@ -702,14 +702,14 @@ Result Match::ghosting(Sema& sema, const Symbol& sym)
         if (symbolDeclaredBefore(sym, *other))
         {
             auto* duplicateSymbol = const_cast<Symbol*>(other);
-            duplicateSymbol->setIgnored(sema.ctx());
+            SemaError::ignoreFailedSymbol(sema, *duplicateSymbol);
             SemaError::raiseAlreadyDefined(sema, duplicateSymbol, &sym);
             reportedLaterDuplicate = true;
 
             continue;
         }
 
-        const_cast<Symbol&>(sym).setIgnored(sema.ctx());
+        SemaError::ignoreFailedSymbol(sema, const_cast<Symbol&>(sym));
         return SemaError::raiseAlreadyDefined(sema, &sym, other);
     }
 

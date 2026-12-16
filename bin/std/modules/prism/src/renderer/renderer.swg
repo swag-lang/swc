@@ -56,16 +56,16 @@ struct Renderer
     public settings: RenderSettings     // Lighting, exposure, tone mapping and anti-aliasing of following frames.
 
     using viewState:     RenderViewState
-    frameJobs:           Threading.TaskGraph     // The frame of several views drawn in turn.
-    enteredView:         EnteredView             // The view of that frame whose state the renderer holds.
-    frameSlots:          [2] FrameSlot           // The frames of the renderer's own view: the last one and the one before.
-    frameSlot:           u32                     // Slot of the last frame.
-    lastMeasure:         FrameMeasure            // The frame the profiler published last, once the last frame joined.
-    dropRetainedShadows: bool                    // Whether the next frame draws the shadows it would retain again.
-    deviceThread:        maybe *Swag.Executor    // Runs the device jobs of a frame; null for the thread that renders.
-    viewPreparation:     ViewPreparation         // What the preparation of the view being drawn hands to its passes.
-    viewPasses:          maybe *ViewPasses       // The passes of the view being drawn, once a view was.
-    recordedDraws:       FrameDraws              // The draws the passes of that view record, until the next view declares its own.
+    frameJobs:           Threading.TaskGraph      // The frame of several views drawn in turn.
+    enteredView:         EnteredView              // The view of that frame whose state the renderer holds.
+    frameSlots:          [2] FrameSlot            // The frames of the renderer's own view: the last one and the one before.
+    frameSlot:           u32                      // Slot of the last frame.
+    lastMeasure:         FrameMeasure             // The frame the profiler published last, once the last frame joined.
+    dropRetainedShadows: bool                     // Whether the next frame draws the shadows it would retain again.
+    deviceThread:        maybe *Swag.Executor     // Runs the device jobs of a frame; null for the thread that renders.
+    viewPreparation:     ViewPreparation          // What the preparation of the view being drawn hands to its passes.
+    viewPasses:          maybe *ViewPasses        // The passes of the view being drawn, once a view was.
+    recordedDraws:       FrameDraws               // The draws the passes of that view record, until the next view declares its own.
     cameraFrames:        Array!{CameraFrame}
     graph:               RenderGraph     // Shared transient resources and pass recording.
     views:               Array!{RenderViewSlot}
@@ -81,7 +81,7 @@ struct Renderer
 
     device:                              IDevice
     pipelines:                           PipelineCache
-    meshPipelines:                       PipelineCache               // Mesh-stage permutations of `pipelines`, under the same keys ([[MeshClusterTable]]).
+    meshPipelines:                       PipelineCache     // Mesh-stage permutations of `pipelines`, under the same keys ([[MeshClusterTable]]).
     toneMapPipeline:                     PipelineHandle
     resolvePipeline:                     PipelineHandle     // Tone-mapped resolve of the multisampled scene color.
     backgroundPipeline:                  PipelineHandle
@@ -121,43 +121,43 @@ struct Renderer
     streamingProxyBound:                 f32  = -1
     probeSceneBounds:                    Bounds
     probeRayQueries:                     bool
-    defaultEntry:                        Descriptor                  // Sampler table entry of `defaultSampler`.
-    materialBuffers:                     [2] ElementArray            // `materialTable` on the GPU, read by the forward shaders, by table slot.
-    materialsDirty:                      [2] DirtyRecords            // Records of `materialTable` that each of `materialBuffers` does not hold yet.
-    drawTables:                          [2] DrawTable               // The draw table of the last frame, and the one the frame before may read.
-    drawTableSlot:                       u32                         // Which of `drawTables` and `materialBuffers` the last frame wrote.
-    cullPrimitives:                      Array!{bool}                // Whether the instance culling pass draws each primitive ([[CullFilter]]).
-    cullMeshes:                          Array!{bool}                // Whether it draws every primitive of each mesh.
-    cullRevision:                        u64                         // Changes with the two lists above.
-    cullInstancePrimitives:              u64                         // Most primitives the culling pass draws for one instance.
-    instanceCullPipelines:               [2] PipelineHandle          // `renderer/visibility/shaders/instancecull.comp`: reset and culling, created by the first frame that culls on the GPU.
-    occlusionPyramidPipeline:            PipelineHandle              // `renderer/visibility/shaders/hzb.comp` for the occlusion culling of instances, created by the first frame that occludes.
-    visibilityFrame:                     bool                        // Whether the frame draws its opaque surfaces into the visibility buffer.
-    meshFrame:                           bool                        // Whether the frame draws its opaque clusters through the mesh stages.
-    visibilityDraws:                     ElementArray                // What the resolve reads of each draw of the frame, by position.
-    visibilityBlocks:                    ElementArray                // The bucket of each block of identifiers past the CPU draws ([[VisibilityPass.LookupBlock]]).
-    visibilityBlockWords:                Array!{u32}                 // Staging of `visibilityBlocks`.
-    visibilityRecords:                   Array!{VisibilityDraw}      // Staging of `visibilityDraws`.
-    clusterVisibility:                   Array!{VisibilityStorage}   // Storage entries of the buffers of each chunk of the page pool, once a resolve shaded its clusters.
-    visibilityGroups:                    Array!{u32}                 // Pipelines of the resolve permutations of the frame.
-    visibilityRaster:                    VisibilityRaster            // Software rasterization of the small triangles of the visibility buffer.
-    visibilityTiles:                     VisibilityTiles             // Classification of the pixels of the visibility buffer by resolve permutation.
-    multisample:                         bool                        // Whether the resolved pipelines of `primitives` assume several samples.
-    deformation:                         DeformationResources        // Skinning and morphing data of the primitives and of the frame.
-    frames:                              FrameRing                   // Frames the GPU may still run, whose slot the overlays index.
-    overlayRecorders:                    Array!{OverlayRecorder}     // Recorders of the passes the overlays declared.
-    overlayOutput:                       OverlayLatePasses           // Draws of the overlays into the output color, after the upscale.
-    overlayScreen:                       OverlayLatePasses           // Draws of the overlays into the display, after the output pass.
-    lighting:                            bool                        // Whether the device reads the light grid: frames shade punctual lights.
-    lightGrid:                           LightGrid                   // Lights of the current frame, by cluster.
-    retainShadowAtlas:                   bool                        // A View owns the world and invalidates the atlas whenever it poses it.
-    punctualOnly:                        bool                        // The frame has only punctual lights and a black environment.
-    pointLightsOnly:                     bool                        // The frame has only punctual point lights and does not draw shadow maps.
-    thinShadows:                         bool                        // The uploaded scene includes casters that filter direct light.
-    rayStructures:                       RayTracingScene             // Acceleration structures of `rayScene`, on devices with ray queries.
-    postProcessing:                      bool                        // Whether the current frame runs `post`.
-    rayScene:                            RayScene                    // The uploaded scene for the traced passes, on devices with compute.
-    cookCache:                           maybe *Cook.Cache           // Where cooked results are kept; null when nothing is.
+    defaultEntry:                        Descriptor                    // Sampler table entry of `defaultSampler`.
+    materialBuffers:                     [2] ElementArray              // `materialTable` on the GPU, read by the forward shaders, by table slot.
+    materialsDirty:                      [2] DirtyRecords              // Records of `materialTable` that each of `materialBuffers` does not hold yet.
+    drawTables:                          [2] DrawTable                 // The draw table of the last frame, and the one the frame before may read.
+    drawTableSlot:                       u32                           // Which of `drawTables` and `materialBuffers` the last frame wrote.
+    cullPrimitives:                      Array!{bool}                  // Whether the instance culling pass draws each primitive ([[CullFilter]]).
+    cullMeshes:                          Array!{bool}                  // Whether it draws every primitive of each mesh.
+    cullRevision:                        u64                           // Changes with the two lists above.
+    cullInstancePrimitives:              u64                           // Most primitives the culling pass draws for one instance.
+    instanceCullPipelines:               [2] PipelineHandle            // `renderer/visibility/shaders/instancecull.comp`: reset and culling, created by the first frame that culls on the GPU.
+    occlusionPyramidPipeline:            PipelineHandle                // `renderer/visibility/shaders/hzb.comp` for the occlusion culling of instances, created by the first frame that occludes.
+    visibilityFrame:                     bool                          // Whether the frame draws its opaque surfaces into the visibility buffer.
+    meshFrame:                           bool                          // Whether the frame draws its opaque clusters through the mesh stages.
+    visibilityDraws:                     ElementArray                  // What the resolve reads of each draw of the frame, by position.
+    visibilityBlocks:                    ElementArray                  // The bucket of each block of identifiers past the CPU draws ([[VisibilityPass.LookupBlock]]).
+    visibilityBlockWords:                Array!{u32}                   // Staging of `visibilityBlocks`.
+    visibilityRecords:                   Array!{VisibilityDraw}        // Staging of `visibilityDraws`.
+    clusterVisibility:                   Array!{VisibilityStorage}     // Storage entries of the buffers of each chunk of the page pool, once a resolve shaded its clusters.
+    visibilityGroups:                    Array!{u32}                   // Pipelines of the resolve permutations of the frame.
+    visibilityRaster:                    VisibilityRaster              // Software rasterization of the small triangles of the visibility buffer.
+    visibilityTiles:                     VisibilityTiles               // Classification of the pixels of the visibility buffer by resolve permutation.
+    multisample:                         bool                          // Whether the resolved pipelines of `primitives` assume several samples.
+    deformation:                         DeformationResources          // Skinning and morphing data of the primitives and of the frame.
+    frames:                              FrameRing                     // Frames the GPU may still run, whose slot the overlays index.
+    overlayRecorders:                    Array!{OverlayRecorder}       // Recorders of the passes the overlays declared.
+    overlayOutput:                       OverlayLatePasses             // Draws of the overlays into the output color, after the upscale.
+    overlayScreen:                       OverlayLatePasses             // Draws of the overlays into the display, after the output pass.
+    lighting:                            bool                          // Whether the device reads the light grid: frames shade punctual lights.
+    lightGrid:                           LightGrid                     // Lights of the current frame, by cluster.
+    retainShadowAtlas:                   bool                          // A View owns the world and invalidates the atlas whenever it poses it.
+    punctualOnly:                        bool                          // The frame has only punctual lights and a black environment.
+    pointLightsOnly:                     bool                          // The frame has only punctual point lights and does not draw shadow maps.
+    thinShadows:                         bool                          // The uploaded scene includes casters that filter direct light.
+    rayStructures:                       RayTracingScene               // Acceleration structures of `rayScene`, on devices with ray queries.
+    postProcessing:                      bool                          // Whether the current frame runs `post`.
+    rayScene:                            RayScene                      // The uploaded scene for the traced passes, on devices with compute.
+    cookCache:                           maybe *Cook.Cache             // Where cooked results are kept; null when nothing is.
     internal activity:                   maybe *ViewActivityLog
     cooking:                             CookChoices             // What is cooked into `cookCache`.
     deferredPipelines:                   maybe *VulkanDevice     // Builds material permutations off the render thread.
@@ -206,17 +206,6 @@ struct Renderer
 
 impl Renderer
 {
-    // Layout of an opaque draw sort key, from the most significant bit: the pipeline, the
-    // material, then the index of the draw, which keeps the cull order within a material.
-    internal const PipelineShift  = 50_u64
-    internal const PipelineMask   = (1_u64 << 14) - 1
-    internal const PrimitiveShift = 32_u64
-    internal const PrimitiveMask  = (1_u64 << 18) - 1
-    internal const DrawIndexMask  = (1_u64 << 32) - 1
-
-    // Settings of the default studio environment: its light is smooth, so a small cube and few
-    // samples prefilter it without visible error, at a fraction of the Sample Viewer's cost.
-    internal const StudioOptions = EnvironmentOptions{cubeSize: 128, specularSize: 128, specularLowestSize: 4, specularSamples: 128, sheenSize: 64, sheenSamples: 64}
     // Creates a renderer on `device` and prepares its initial pipelines and environment BRDF table.
     //
     // [[Prism.RendererMode.Thumbnail]] starts with one sample per pixel, studio and headlight
@@ -583,48 +572,6 @@ impl Renderer
 
 internal impl Renderer
 {
-    const VertexShader     = #include("shaders/forward.vert")
-    const FragmentShader   = #include("shaders/forward.frag")
-    const MaterialSource   = #include("shaders/material.glsl")
-    const PreludeSource    = #include("shaders/prelude.glsl")
-    const BrdfSource       = #include("../lighting/shaders/brdf.glsl")
-    const BackgroundVertex = #include("shaders/background.vert")
-    const BackgroundShader = #include("shaders/background.frag")
-    const CopyShader       = #include("shaders/copy.frag")
-    const DownsampleShader = #include("shaders/downsample.comp")
-    const TransmissionRefreshShader = #include("shaders/transmissionrefresh.comp")
-    const FullScreenShader = #include("shaders/fullscreen.vert")
-    const ToneMapShader    = #include("shaders/tonemap.frag")
-    const ResolveShader    = #include("shaders/sceneresolve.frag")
-    const ProbesSource     = #include("../lighting/shaders/probes.glsl")
-    const ProbesForward    = #include("../lighting/shaders/probesforward.glsl")
-    const ForwardOcclusion = #include("shaders/forwardocclusion.glsl")
-    const ForwardGlass     = #include("shaders/glassreflections.glsl")
-    const ComposeVertex    = #include("shaders/compose.vert")
-    const ComposeShader    = #include("shaders/compose.frag")
-    const VisibilitySource = #include("shaders/visibility.glsl")
-    const MeshClustersSource = #include("shaders/meshclusters.glsl")
-    const TaskShader         = #include("shaders/forward.task")
-    const MeshShader         = #include("shaders/forward.mesh")
-
-    const ParallelSortDraws = 8192_u64
-
-    // Pipelines of a primitive before any is resolved.
-    const Unresolved: [PipelineSlots] u32 = [PipelineCache.Missing, PipelineCache.Missing, PipelineCache.Missing, PipelineCache.Missing,
-                                          PipelineCache.Missing, PipelineCache.Missing, PipelineCache.Missing, PipelineCache.Missing,
-                                          PipelineCache.Missing, PipelineCache.Missing, PipelineCache.Missing, PipelineCache.Missing,
-                                          PipelineCache.Missing, PipelineCache.Missing, PipelineCache.Missing, PipelineCache.Missing,
-                                          PipelineCache.Missing, PipelineCache.Missing, PipelineCache.Missing, PipelineCache.Missing,
-                                          PipelineCache.Missing, PipelineCache.Missing, PipelineCache.Missing, PipelineCache.Missing,
-                                          PipelineCache.Missing, PipelineCache.Missing, PipelineCache.Missing, PipelineCache.Missing,
-                                          PipelineCache.Missing, PipelineCache.Missing, PipelineCache.Missing, PipelineCache.Missing,
-                                          PipelineCache.Missing, PipelineCache.Missing, PipelineCache.Missing, PipelineCache.Missing,
-                                          PipelineCache.Missing, PipelineCache.Missing, PipelineCache.Missing, PipelineCache.Missing,
-                                          PipelineCache.Missing, PipelineCache.Missing, PipelineCache.Missing, PipelineCache.Missing]
-
-    const SolarOptions   = EnvironmentOptions{cubeSize: 32, specularSize: 32, specularLowestSize: 4, specularSamples: 32,
-                                                      irradianceSize: 16, sheenSize: 16, sheenSamples: 16}
-
     // Reports whether the device runs the upscalers, so that frames may render below the target's
     // size.
     mtd const supportsUpscaling()->bool => Upscaler.supports(.device.features())

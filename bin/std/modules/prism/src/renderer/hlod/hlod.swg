@@ -25,7 +25,7 @@ internal struct HlodOutput
     spoolOffset: u64
     spoolLength: u64
     partCount:   u64
-    remaining:   u64        // Primitive instances still needed before disk publication.
+    remaining:   u64     // Primitive instances still needed before disk publication.
     firstLayout: u64
     others:      HashTable!{u64, u64}
 }
@@ -103,8 +103,12 @@ private func readHlodSource(file: *const PrimitiveFile)->Primitive fail
 internal func hlodLayout(source: *const Primitive, material: u32)->u64 fail
 {
     let count = source.positions.count
-    if not count or not source.indices.count or source.indices.count % 3 or
-       source.influences.count or source.targets.count or source.texCoordSets.count > 29
+    if not count or
+       not source.indices.count or
+       source.indices.count % 3 or
+       source.influences.count or
+       source.targets.count or
+       source.texCoordSets.count > 29
     {
         fail Errors.BadParameterError{"HLOD requires indexed static triangles with at most 29 UV sets"}
     }
@@ -153,7 +157,7 @@ private struct HlodPrepared
 
 private func prepareHlod(item: *HlodPrepared, source: *const Primitive, ratio, maxError: f32)
 {
-    let wanted = Math.max(1_u64, cast(u64, cast(f64, source.triangleCount()) * ratio))
+    let wanted  = Math.max(1_u64, cast(u64, cast(f64, source.triangleCount()) * ratio))
     let indices = source.indices.toSlice()
     if wanted < source.triangleCount()
     {
@@ -210,6 +214,7 @@ private func trimHlod(item: *HlodPrepared)
 
     let decoded = ref item.decoded
     decoded.indices = {}
+
     // A full permutation still costs one index per vertex for every staged
     // source. Apply it once here, skipping the copies for identity order.
     let vertices = item.vertices.toSlice()
@@ -305,8 +310,8 @@ private func flushHlod(items: [..] HlodPrepared, outputs: [..] HlodOutput, diskC
     while not cursors.isEmpty()
     {
         let cursor = cursors.pop()
-        let item = ref items[cursor.source]
-        var count = 1_u64
+        let item   = ref items[cursor.source]
+        var count  = 1_u64
         while count < item.instances.count and item.instances[count].group == cursor.group
         {
             count += 1
@@ -318,13 +323,12 @@ private func flushHlod(items: [..] HlodPrepared, outputs: [..] HlodOutput, diskC
     }
 }
 
-private func emitHlod(outputs: [..] HlodOutput, item: *const HlodPrepared,
-                      instances: [..] const HlodInstance, diskCook: maybe *HlodCook) fail
+private func emitHlod(outputs: [..] HlodOutput, item: *const HlodPrepared, instances: [..] const HlodInstance, diskCook: maybe *HlodCook) fail
 {
-    let source = item.original orelse ref item.decoded
-    let vertices = item.vertices.toSlice()
+    let source      = item.original orelse ref item.decoded
+    let vertices    = item.vertices.toSlice()
     let vertexCount = vertices.count ? vertices.count : source.positions.count
-    let local = item.local.toSlice()
+    let local       = item.local.toSlice()
     var part: u64
     for instance, index in instances
     {
@@ -345,9 +349,9 @@ private func emitHlod(outputs: [..] HlodOutput, item: *const HlodPrepared,
             fail Errors.BadParameterError{"HLOD group exceeds the vertex index range"}
         }
 
-        let transform = instance.transform
-        let first = cast(u32, target.positions.count)
-        let mirrored = transform.determinant() < 0
+        let transform    = instance.transform
+        let first        = cast(u32, target.positions.count)
+        let mirrored     = transform.determinant() < 0
         let normalMatrix = transform.inverted().transposed()
         for ordinal in vertexCount
         {
@@ -361,7 +365,7 @@ private func emitHlod(outputs: [..] HlodOutput, item: *const HlodPrepared,
             if source.tangents.count
             {
                 let tangent = source.tangents[vertex]
-                let axis = transform.transformDirection(tangent.xyz()).normalized()
+                let axis    = transform.transformDirection(tangent.xyz()).normalized()
                 target.tangents.add({axis.x, axis.y, axis.z, mirrored ? -tangent.w : tangent.w})
             }
 
@@ -414,8 +418,7 @@ impl Scene
     // Run during asset preparation. Deferred primitives read their file ranges synchronously.
     // File and decode errors propagate. Invalid settings, empty groups, unknown meshes,
     // singular transforms, variants and animated geometry fail with `BadParameterError`.
-    mtd const buildHlod(placements: [..] const StreamCellPlacement, ratio: f32 = 0.25, maxError: f32 = Swag.F32.Max,
-                        cook: CookOptions = {}, cookStats: maybe *Cook.CacheStats = null)->Mesh fail
+    mtd const buildHlod(placements: [..] const StreamCellPlacement, ratio: f32 = 0.25, maxError: f32 = Swag.F32.Max, cook: CookOptions = {}, cookStats: maybe *Cook.CacheStats = null)->Mesh fail
     {
         var build: HlodBuild
         try build.addGroup(.meshes.count, placements)
@@ -435,11 +438,15 @@ internal impl HlodBuild
 
         for placement in placements
         {
-            let mesh = placement.mesh
+            let mesh        = placement.mesh
             let determinant = placement.transform.determinant()
-            if mesh >= meshCount or not Math.isFinite(determinant) or determinant == 0 or
-               placement.transform.m[0, 3] != 0 or placement.transform.m[1, 3] != 0 or
-               placement.transform.m[2, 3] != 0 or placement.transform.m[3, 3] != 1
+            if mesh >= meshCount or
+               not Math.isFinite(determinant) or
+               determinant == 0 or
+               placement.transform.m[0, 3] != 0 or
+               placement.transform.m[1, 3] != 0 or
+               placement.transform.m[2, 3] != 0 or
+               placement.transform.m[3, 3] != 1
             {
                 fail Errors.BadParameterError{"invalid HLOD placement"}
             }
@@ -457,9 +464,7 @@ internal impl HlodBuild
         .groups += 1
     }
 
-    mtd const finish(scene: *const Scene, ratio, maxError: f32, cook: CookOptions, cookStats: maybe *Cook.CacheStats,
-                     disk: bool = false, stagingBytes: u64 = 0, repair: [..] const bool = [],
-                     spool: maybe *HlodSpool = null)->Array!{HlodOutput} fail
+    mtd const finish(scene: *const Scene, ratio, maxError: f32, cook: CookOptions, cookStats: maybe *Cook.CacheStats, disk: bool = false, stagingBytes: u64 = 0, repair: [..] const bool = [], spool: maybe *HlodSpool = null)->Array!{HlodOutput} fail
     {
         if not (ratio > 0 and ratio <= 1) or not (maxError >= 0)
         {
@@ -476,7 +481,7 @@ internal impl HlodBuild
 
         let cache = session.cache
         session.onDemand = cache and cook.onDemand
-        session.spool = disk and (.groups > 1 or (spool and spool.standalone)) ? spool : null
+        session.spool    = disk and (.groups > 1 or (spool and spool.standalone)) ? spool : null
         if cache
         {
             try session.restore(scene, .batches.toSlice(), outputs.toSlice(), ratio, maxError, disk, repair)
@@ -495,8 +500,8 @@ internal impl HlodBuild
             }
         }
 
-        let diskCook: maybe *HlodCook = disk and (session.onDemand or session.spool) ? ref session : null
-        var pending: Array!{HlodPrepared}
+        let diskCook:     maybe *HlodCook = disk and (session.onDemand or session.spool) ? ref session : null
+        var pending:      Array!{HlodPrepared}
         var pendingBytes: u64
         for ref batch in .batches
         {
@@ -527,8 +532,8 @@ internal impl HlodBuild
                 if not primitive.deferred.isEmpty()
                 {
                     item.original = null
-                    item.decoded = try readHlodSource(ref primitive.deferred)
-                    source = ref item.decoded
+                    item.decoded  = try readHlodSource(ref primitive.deferred)
+                    source        = ref item.decoded
                 }
 
                 item.key = try hlodLayout(source, primitive.material)
@@ -554,7 +559,7 @@ internal impl HlodBuild
                     while count < pending.count and (count * 2 < pending.count or pendingBytes + size > stagingBytes)
                     {
                         pendingBytes -= stagedHlodSize(ref pending[count])
-                        count += 1
+                        count        += 1
                     }
 
                     try flushHlod(pending.toSlice()[0 until count], outputs.toSlice(), diskCook)

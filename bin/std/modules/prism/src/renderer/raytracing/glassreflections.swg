@@ -238,6 +238,7 @@ impl GlassReflectionPass
         {
             graph.read(pass, top)
         }
+
         if probes.irradiance.isValid()
         {
             graph.read(pass, probes.irradiance)

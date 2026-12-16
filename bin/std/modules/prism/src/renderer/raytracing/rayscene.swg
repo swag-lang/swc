@@ -452,23 +452,23 @@ struct RayScene
     keptTriangles:   u64
 
     // Placement and emissive tables are reusable across views of the same world.
-    preparedPlacement:  u64      // Placement revision the instance and light tables hold; zero to build them again.
+    preparedPlacement:  u64     // Placement revision the instance and light tables hold; zero to build them again.
     preparedOffsets:    bool
     unwrittenLights:    bool     // Whether the light tables wait to be copied to the GPU.
     unwrittenInstances: bool     // Whether the instance tables wait to be copied to the GPU.
-    tlasNodes:         Array!{BvhNode}
-    instances:         Array!{TracedInstance}
-    instanceBoxes:     Array!{Bounds}
-    instanceOrder:     Array!{u32}
-    instanceRevision:  u64     // Changes when the instance records or their leaf order may have changed.
-    ordered:           Array!{TracedInstance}     // `instances` in the order of the leaves of `tlasNodes`.
-    lights:            Array!{EmissiveTriangle}
-    lightWeights:      Array!{f32}
-    lightTable:        AliasTable
-    punctual:          Array!{TracedLight}
-    frameDirectionals: Array!{TracedLight}
-    frameLocalLights:  Array!{TracedLight}
-    frame:             TraceFrameData
+    tlasNodes:          Array!{BvhNode}
+    instances:          Array!{TracedInstance}
+    instanceBoxes:      Array!{Bounds}
+    instanceOrder:      Array!{u32}
+    instanceRevision:   u64     // Changes when the instance records or their leaf order may have changed.
+    ordered:            Array!{TracedInstance}     // `instances` in the order of the leaves of `tlasNodes`.
+    lights:             Array!{EmissiveTriangle}
+    lightWeights:       Array!{f32}
+    lightTable:         AliasTable
+    punctual:           Array!{TracedLight}
+    frameDirectionals:  Array!{TracedLight}
+    frameLocalLights:   Array!{TracedLight}
+    frame:              TraceFrameData
 
     // GPU copies.
     blasNodeArray:       ElementArray
@@ -532,7 +532,9 @@ impl RayScene
         return not material.unlit and
                material.volume.thickness > 0 and
                (material.volume.attenuationDistance == Swag.F32.Inf or
-                (material.volume.attenuationDistance > 0 and material.roughness == 0 and material.dispersion == 0 and
+                (material.volume.attenuationDistance > 0 and
+                 material.roughness == 0 and
+                 material.dispersion == 0 and
                  not material.texture(.Thickness).isPresent())) and
                material.transmission == 1 and
                material.alphaMode == .Opaque and
@@ -918,7 +920,7 @@ internal impl RayScene
                 .ordered.add(TracedInstance{})
             }
 
-            .instanceRevision += 1
+            .instanceRevision   += 1
             .unwrittenInstances = true
         }
 
@@ -1190,6 +1192,7 @@ private impl RayScene
         try .lightTableArray.write(device, elementsOf(.lightTable.entries.toSlice()))
         .unwrittenLights = false
     }
+
     // Authored nodes keep their identity when roots or siblings are submitted in another order.
     // Use the handle for placements created directly, which have no authored node.
     func placementCoverageSeeds(world: *const RenderWorld)->Array!{u32}
@@ -1439,7 +1442,7 @@ private impl RayScene
            material.diffuseTransmission.factor > 0
         {
             .hasDiffuseSheets = true
-            result.flags |= DiffuseTransmissionFlag
+            result.flags      |= DiffuseTransmissionFlag
             if renderer.materials[index].filtersLight
             {
                 result.flags |= ShadowFilterFlag

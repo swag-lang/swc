@@ -10,7 +10,7 @@ struct HlodSpool
     written:     u64
     limit:       u64
     pending:     Array!{u8}
-    standalone:  bool  // The last retry must survive further cache eviction.
+    standalone:  bool     // The last retry must survive further cache eviction.
 }
 
 impl HlodSpool
@@ -153,12 +153,11 @@ impl HlodCook
 
     // Follow the same order as geometry emission. A change to one source
     // invalidates only the groups containing it.
-    mtd restore(scene: *const Scene, batches: [..] const HlodBatch,
-                 outputs: [..] HlodOutput, ratio, maxError: f32, disk: bool, repair: [..] const bool) fail
+    mtd restore(scene: *const Scene, batches: [..] const HlodBatch, outputs: [..] HlodOutput, ratio, maxError: f32, disk: bool, repair: [..] const bool) fail
     {
         let cache = unwrap .cache
         cache.register(cooker())
-        var base = Cook.KeyBuilder.create(cooker())
+        var base  = Cook.KeyBuilder.create(cooker())
         let build = buildIdentity()
         base.add("build", build.toSlice())
         base.addNumber("ratio", cast #bit (u32, ratio))
@@ -235,8 +234,10 @@ impl HlodCook
     private func checkIndex(index: *const Streaming.Pack.Index, key: Cook.Key) fail
     {
         let resource = index.find(Resource)
-        if index.producer != cooker().producer() or index.key != key.value64() or
-           resource == Streaming.Pack.NoResource or index.resourceKind(resource) != cast(u32, CookedSection.Hlod)
+        if index.producer != cooker().producer() or
+           index.key != key.value64() or
+           resource == Streaming.Pack.NoResource or
+           index.resourceKind(resource) != cast(u32, CookedSection.Hlod)
         {
             fail Errors.InvalidFormatError{"invalid HLOD cook pack"}
         }
@@ -246,7 +247,7 @@ impl HlodCook
     {
         let index = try Streaming.Pack.Index.load(path)
         try checkIndex(ref index, key)
-        let resource = index.find(Resource)
+        let resource   = index.find(Resource)
         let descriptor = index.descriptor(resource)
         var count: u64
         if descriptor.count == #sizeof(u64)
@@ -301,9 +302,13 @@ impl HlodCook
         Memory.copy(entry, bytes.buffer + deref offset, #sizeof(HlodPart))
         deref offset += #sizeof(HlodPart)
         let start = deref offset
-        let size = hlodSize(entry.flags, entry.vertices, entry.indices)
-        if size > bytes.count - start or not entry.vertices or not entry.indices or
-           entry.sets > 29 or ((entry.flags >> 3) >> entry.sets) or entry.indices % 3
+        let size  = hlodSize(entry.flags, entry.vertices, entry.indices)
+        if size > bytes.count - start or
+           not entry.vertices or
+           not entry.indices or
+           entry.sets > 29 or
+           ((entry.flags >> 3) >> entry.sets) or
+           entry.indices % 3
         {
             fail Errors.InvalidFormatError{"invalid cooked HLOD layout"}
         }
@@ -320,7 +325,7 @@ impl HlodCook
             fail Errors.InvalidFormatError{"invalid HLOD primitive payload"}
         }
 
-        let start = geometry.count - cast(u64, entry.indices) * #sizeof(u32)
+        let start   = geometry.count - cast(u64, entry.indices) * #sizeof(u32)
         let indices = Swag.makeSlice(cast([*] const u32, geometry.buffer + start), entry.indices)
         for index in indices where index >= entry.vertices
         {
@@ -351,14 +356,14 @@ impl HlodCook
 
     func decode(bytes: [..] const u8)->Mesh fail
     {
-        var mesh: Mesh
+        var mesh:   Mesh
         var offset: u64
         while offset < bytes.count
         {
             var entry: HlodPart
             let geometry = try nextPart(bytes, ref offset, ref entry)
-            let file = PrimitiveFile{vertexCount: entry.vertices, indexCount: entry.indices,
-                                     hlod: true, hlodFlags: entry.flags, hlodSets: entry.sets, hlodDigest: entry.digest}
+            let file     = PrimitiveFile{vertexCount: entry.vertices, indexCount: entry.indices,
+                                         hlod: true, hlodFlags: entry.flags, hlodSets: entry.sets, hlodDigest: entry.digest}
             var ranges: [1] [..] const u8 = [geometry]
             var part = try file.decodeHlod(ranges)
             part.material = entry.material
@@ -386,8 +391,8 @@ impl HlodCook
         else if .onDemand
         {
             let cache = unwrap .cache
-            var pack = try publish(cache, output, consume: true)
-            let path = cache.localPath(cooker(), output.key)
+            var pack  = try publish(cache, output, consume: true)
+            let path  = cache.localPath(cooker(), output.key)
             if path.count and File.exists(path.toString())
             {
                 output.cachePath = path
@@ -416,8 +421,8 @@ impl HlodCook
         }
 
         output.partCount = count
-        output.mesh = {}
-        output.others = {}
+        output.mesh      = {}
+        output.others    = {}
     }
 
     // Encode directly after each header slot. Appending geometry can move
@@ -438,6 +443,7 @@ impl HlodCook
         var payload: Array!{u8}
         let count = output.mesh.primitives.count
         try encode(ref output.mesh, ref payload)
+
         // Disk exports only need the encoded bytes from this point on.
         // Release vertex buffers before the pack writer copies its input.
         if consume
@@ -454,10 +460,10 @@ impl HlodCook
         }
     }
 
-    func publish(cache: *Cook.Cache, output: *HlodOutput, consume: bool = false,
-                 snapshot: maybe *HlodSpool = null)->Array!{u8} fail
+    func publish(cache: *Cook.Cache, output: *HlodOutput, consume: bool = false, snapshot: maybe *HlodSpool = null)->Array!{u8} fail
     {
         var writer = Streaming.Pack.Writer.create(cooker().producer(), output.key.value64())
+
         // The writer owns its copy. Drop the staging buffer before compression.
         try addBlock(ref writer, output, consume, snapshot)
         var pack = writer.finish()

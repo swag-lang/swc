@@ -121,7 +121,11 @@ impl ShaderKey
     func forPass(materialAndPrimitive: u64, pass: ShadingPass, mirrored, multisample: bool)->ShaderKey
     {
         var bits = materialAndPrimitive
-        if pass == .Depth or pass == .Shadow or pass == .Picking or pass == .TransmissionDepth or pass == .Visibility
+        if pass == .Depth or
+           pass == .Shadow or
+           pass == .Picking or
+           pass == .TransmissionDepth or
+           pass == .Visibility
         {
             let alpha = (bits >> AlphaShift) & 3
             if alpha == cast(u64, AlphaMode.Mask) or (pass == .Picking and alpha == cast(u64, AlphaMode.Blend))
@@ -158,8 +162,9 @@ impl ShaderKey
         case .AlphaCapture:      bits |= AlphaCaptureBit
         case .Visibility:        bits |= VisibilityBit | (cast(u64, ShadingPass.Depth) << PassShift)
         case .VisibilityResolve: bits |= VisibilityBit | (cast(u64, ShadingPass.Opaque) << PassShift)
-        default:                 bits |= cast(u64, pass) << PassShift
+        default: bits |= cast(u64, pass) << PassShift
         }
+
         if mirrored
         {
             bits |= MirroredBit
@@ -244,9 +249,9 @@ impl ShaderKey
 #[Swag.NoCopy]
 struct PipelineCache
 {
-    indices: HashTable!{u64, u32}                          // Index of each key.
+    indices: HashTable!{u64, u32}     // Index of each key.
     blocks:  [PipelineCache.MaxBlocks] maybe *PipelineBlock     // Handles and keys by index.
-    used:    u32                                             // Pipelines added.
+    used:    u32     // Pipelines added.
 }
 
 // One block of a [[PipelineCache]].

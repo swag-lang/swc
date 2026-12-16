@@ -30,57 +30,6 @@ internal impl Renderer
         })
     }
 
-    private mtd measureViewDemand(world: *const RenderWorld, views: [..] const RenderView, frames: [..] const CameraFrame)
-    {
-        .imageStreaming?.resetDemand()
-        .meshStreaming?.resetCameraDemand()
-        var area = 0_f32
-        for frame in frames
-        {
-            area += cast(f32, frame.outputWidth) * frame.outputHeight
-        }
-
-        for request, index in views
-        {
-            let frame = ref frames[index]
-            let size  = cast(f32, frame.outputWidth) * frame.outputHeight
-            let state = .stateOf(request.view) orelse ref .viewState
-            state.occlusion.poll(.device, world, frame, request.camera)
-            var items: [..] const DrawItem = state.drawItems.toSlice()
-            if state.occlusion.usable
-            {
-                .streamVisible.clear()
-                for draw in items
-                {
-                    let box = world.isDeformed(draw.instance) ? world.boxes[draw.instance] :
-                              world.primitiveBoxes[draw.primitive].transformed(world.transforms[draw.instance])
-                    if state.occlusion.occludes(box)
-                    {
-                        state.occlusion.hidden += 1
-                        discard state.occlusion.candidates.add(draw.id())
-                    }
-                    else
-                    {
-                        .streamVisible.add(draw)
-                    }
-                }
-
-                items = .streamVisible.toSlice()
-            }
-
-            let eye   = request.camera.position()
-            let scale = viewPixels(request.camera, frame.outputHeight)
-            .viewSlots.clear()
-            for binding in request.textures
-            {
-                discard .viewSlots.add((cast(u64, binding.material) << 32) | cast(u32, binding.slot))
-            }
-
-            .measureImageDemand(world, items, eye, scale, size, size / area)
-            .measureMeshDemand(world, items, frame.viewProjection, eye, scale, size, size / area, ref state.gpuCulling)
-        }
-    }
-
     func viewPixels(camera: OrbitCamera, height: u32)->f32 => cast(f32, height) * 0.5 / Math.tan(camera.verticalFov.radians * 0.5)
 
     mtd prepareStreamingDepth(world: *const RenderWorld, frame: *const CameraFrame, camera: OrbitCamera)->maybe *StreamingDepthSlot fail
@@ -167,6 +116,7 @@ internal impl Renderer
                         prepared.shadowViews = renderer.shadows.viewCount
                     }
                 })
+
                 // The GPU culls the casters of the primitives it culls for the camera.
                 let onGpu = .cullFilter(ref request.settings, picking, world.slotCount()).active and request.settings.gpuShadowCulling
                 let cull  = jobs.pool(func|renderer, profiler, world, prepared, onGpu|(job)
@@ -262,6 +212,7 @@ internal impl Renderer
 
             let mark = profiler.beginJob("traced scene")
             defer profiler.endJob(mark)
+
             // The placement job has finished building the world hierarchy.
             // Sample it with the unjittered view before any probe pass reads it.
             if not neutral and renderer.globalIllumination.active
@@ -298,6 +249,57 @@ internal impl Renderer
 
 private impl Renderer
 {
+    mtd measureViewDemand(world: *const RenderWorld, views: [..] const RenderView, frames: [..] const CameraFrame)
+    {
+        .imageStreaming?.resetDemand()
+        .meshStreaming?.resetCameraDemand()
+        var area = 0_f32
+        for frame in frames
+        {
+            area += cast(f32, frame.outputWidth) * frame.outputHeight
+        }
+
+        for request, index in views
+        {
+            let frame = ref frames[index]
+            let size  = cast(f32, frame.outputWidth) * frame.outputHeight
+            let state = .stateOf(request.view) orelse ref .viewState
+            state.occlusion.poll(.device, world, frame, request.camera)
+            var items: [..] const DrawItem = state.drawItems.toSlice()
+            if state.occlusion.usable
+            {
+                .streamVisible.clear()
+                for draw in items
+                {
+                    let box = world.isDeformed(draw.instance) ? world.boxes[draw.instance] :
+                              world.primitiveBoxes[draw.primitive].transformed(world.transforms[draw.instance])
+                    if state.occlusion.occludes(box)
+                    {
+                        state.occlusion.hidden += 1
+                        discard state.occlusion.candidates.add(draw.id())
+                    }
+                    else
+                    {
+                        .streamVisible.add(draw)
+                    }
+                }
+
+                items = .streamVisible.toSlice()
+            }
+
+            let eye   = request.camera.position()
+            let scale = viewPixels(request.camera, frame.outputHeight)
+            .viewSlots.clear()
+            for binding in request.textures
+            {
+                discard .viewSlots.add((cast(u64, binding.material) << 32) | cast(u32, binding.slot))
+            }
+
+            .measureImageDemand(world, items, eye, scale, size, size / area)
+            .measureMeshDemand(world, items, frame.viewProjection, eye, scale, size, size / area, ref state.gpuCulling)
+        }
+    }
+
     mtd beginStreamingFrame(profiler: *FrameProfiler, viewDemandOnly: bool) fail
     {
         let streaming = profiler.beginJob("streaming")

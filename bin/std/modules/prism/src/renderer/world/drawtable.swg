@@ -14,13 +14,13 @@ using Core, Core.Math
 // before read the other, and frames drawn one after the other keep writing the same one.
 struct DrawTable
 {
-    buffer:   ElementArray                // Each instance's `DrawRecord`.
-    records:  Array!{DrawRecord}          // Staging of `buffer`, as last uploaded, kept between frames.
-    revision: u64                         // Transform revision mirrored by the table.
-    cursor:   ChangeCursor                // Change log of the world the table mirrors, read up to here.
-    changes:  Array!{u32}                 // Slots the world changed since `cursor`.
-    dirty:    DirtyRecords                // Records of `records` to write to `buffer`.
-    ranges:   Array!{DrawTableRange}      // Changed records reported by each update job.
+    buffer:   ElementArray               // Each instance's `DrawRecord`.
+    records:  Array!{DrawRecord}         // Staging of `buffer`, as last uploaded, kept between frames.
+    revision: u64                        // Transform revision mirrored by the table.
+    cursor:   ChangeCursor               // Change log of the world the table mirrors, read up to here.
+    changes:  Array!{u32}                // Slots the world changed since `cursor`.
+    dirty:    DirtyRecords               // Records of `records` to write to `buffer`.
+    ranges:   Array!{DrawTableRange}     // Changed records reported by each update job.
 
     // What the instance culling pass reads.
     cullBuffer:     ElementArray           // Each instance's `CullRecord`.

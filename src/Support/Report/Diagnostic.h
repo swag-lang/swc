@@ -10,6 +10,16 @@ class TaskContext;
 enum class DiagnosticId;
 enum class TokenId : uint16_t;
 
+// A replacement of one physical byte range of one on-disk source file. It is only offered for text
+// the compiler read as the file's own bytes, never for generated, expanded or imported source.
+struct DiagnosticEdit
+{
+    const SourceView* srcView = nullptr;
+    uint32_t          offset  = 0;
+    uint32_t          len     = 0;
+    Utf8              text;
+};
+
 class Diagnostic
 {
 public:
@@ -84,6 +94,11 @@ public:
     DiagnosticElement& addElement(DiagnosticId id);
     void               addNote(DiagnosticId id);
     void               addDidYouMeanNote(const std::optional<Utf8>& suggestion);
+
+    // Offers 'text' in place of the primary span, provided that span still reads exactly 'expected'
+    // in an on-disk source file; anything else leaves the diagnostic without an applicable edit.
+    void                              addReplaceEdit(std::string_view expected, const Utf8& text);
+    const std::vector<DiagnosticEdit>& edits() const { return edits_; }
     DiagnosticElement& last() const { return *(elements_.back().get()); }
     void               addArgument(std::string_view name, std::string_view arg);
     void               removeArgument(std::string_view name);
@@ -120,6 +135,7 @@ private:
 
     std::vector<std::shared_ptr<DiagnosticElement>> elements_;
     std::vector<Argument>                           arguments_;
+    std::vector<DiagnosticEdit>                     edits_;
     std::optional<WarningLevel>                     sourceBlanketWarningLevel_;
     std::optional<WarningLevel>                     sourceWarningLevel_;
     FileRef                                         fileOwner_ = FileRef::invalid();

@@ -100,13 +100,20 @@ namespace
         return &sema.moduleNamespace();
     }
 
+    // The scope a 'using' child names, or null once the error is reported: only namespaces,
+    // structs and enums own symbols that 'using' can bring into scope. Values such as variables
+    // and parameters are not symbol maps and must never be reinterpreted as one.
     SymbolMap* usingDeclChildSymMap(Sema& sema, AstNodeRef nodeRef)
     {
         const SemaNodeView view = sema.viewSymbol(nodeRef);
         SWC_ASSERT(view.sym());
-        SWC_ASSERT(view.sym()->isSymMap());
+        if (view.sym()->isSymMap())
+            return view.sym()->asSymMap();
 
-        return view.sym()->asSymMap();
+        auto diag = SemaError::report(sema, DiagnosticId::sema_err_using_not_scope, sema.node(nodeRef).codeRef());
+        SemaError::setReportArguments(sema, diag, view.sym());
+        diag.report(sema.ctx());
+        return nullptr;
     }
 }
 
@@ -235,6 +242,9 @@ Result AstUsingDecl::semaPostNode(Sema& sema) const
         for (const AstNodeRef& nodeRef : std::span(static_cast<const AstNodeRef*>(chunk->ptr), chunk->count))
         {
             SymbolMap* usingSymMap = usingDeclChildSymMap(sema, nodeRef);
+            if (!usingSymMap)
+                return Result::Error;
+
             SemaScope::addUsingSymMapIfMissing(sema.curScope(), usingSymMap);
 
             // Qualified lookups (for example `Enum.Value`) do not walk transient lexical scopes,
@@ -261,7 +271,11 @@ Result AstUsingDecl::semaPostNode(Sema& sema) const
 
 Result AstUsingDecl::semaPostNodeChild(Sema& sema, const AstNodeRef& childRef)
 {
-    SemaScope::addUsingSymMapIfMissing(sema.curScope(), usingDeclChildSymMap(sema, childRef));
+    SymbolMap* usingSymMap = usingDeclChildSymMap(sema, childRef);
+    if (!usingSymMap)
+        return Result::Error;
+
+    SemaScope::addUsingSymMapIfMissing(sema.curScope(), usingSymMap);
     return Result::Continue;
 }
 

@@ -420,7 +420,11 @@ void SemaCycle::check(TaskContext& ctx, JobClientId clientId)
                 std::erase(names, Utf8{name});
 
                 if (const std::optional<Utf8> suggestion = Utf8Helper::bestMatch(name, names))
+                {
                     diag.addArgument(Diagnostic::ARG_VALUE, *suggestion);
+                    if (const std::optional<Utf8> unique = Utf8Helper::uniqueBestMatch(name, names))
+                        diag.addReplaceEdit(name, *unique);
+                }
                 else if (const std::string_view swagType = swagTypeForForeignName(name); !swagType.empty())
                     diag.addArgument(Diagnostic::ARG_VALUE, swagType);
 

@@ -250,18 +250,19 @@ private const CookRgbMask = cast(Simd.U8x16, [255_u8, 255, 255, 0, 255, 255, 255
 // BC1 is only tried on images with fully opaque source pixels.
 private func opaqueRgba(image: *const Pixel.Image)->bool
 {
-    let bytes = image.pixels.toSlice()
-    let count = cast(u64, image.width) * cast(u64, image.height)
+    let bytes   = image.pixels.toSlice()
+    let count   = cast(u64, image.width) * cast(u64, image.height)
     let aligned = count - count % 16
+
     // Reduce the alpha lanes once per KiB. Keep four independent
     // accumulators so the loads do not form one dependency chain.
     const Groups = 16_u64
     for batch in (aligned / 16 + Groups - 1) / Groups
     {
-        var a = Simd.splat(255_u8)
-        var b = a
-        var c = a
-        var d = a
+        var a     = Simd.splat(255_u8)
+        var b     = a
+        var c     = a
+        var d     = a
         let begin = batch * Groups
         for group in begin until Math.min(begin + Groups, aligned / 16)
         {
@@ -342,6 +343,7 @@ private func withinBc1Error(source: *const Pixel.Image, encoded: Pixel.Compresse
     let b       = decoded.pixels.toSlice()
     let count   = cast(u64, source.width) * cast(u64, source.height)
     var squared = 0_u64
+
     // Evaluate four RGBA texels at a time, excluding alpha from both error bounds.
     // Reduce once per batch. Even 1024 * 12 * 255 squared fits in s32.
     const Groups = 1024_u64
@@ -353,8 +355,8 @@ private func withinBc1Error(source: *const Pixel.Image, encoded: Pixel.Compresse
         let first = batch * Groups
         for group in first until Math.min(first + Groups, aligned / 4)
         {
-            let x = Simd.load(a.buffer + group * 16)
-            let y = Simd.load(b.buffer + group * 16)
+            let x     = Simd.load(a.buffer + group * 16)
+            let y     = Simd.load(b.buffer + group * 16)
             let delta = (Simd.subSaturating(x, y) | Simd.subSaturating(y, x)) & CookRgbMask
             excess |= Simd.subSaturating(delta, Simd.splat(32_u8))
             let low  = cast #bit(Simd.S16x8, Simd.widenLow(delta))
@@ -453,6 +455,7 @@ private func filteredChannel(curve: *const SrgbCurve, a, b, c, d, shift: u32)->u
 {
     let sum = curve.toLinear[(a >> shift) & 255] + curve.toLinear[(b >> shift) & 255] +
               curve.toLinear[(c >> shift) & 255] + curve.toLinear[(d >> shift) & 255]
+
     // The table index is nonnegative and at most 4096. Adding half
     // before truncation rounds halfway cases away from zero.
     return cast(u32, curve.toCode[cast(u32, sum * 1024 + 0.5)]) << shift
@@ -483,10 +486,10 @@ private func filterRows(image: *const Pixel.Image, curve: maybe *const SrgbCurve
             {
                 // RGB averages in linear light. Alpha is already linear.
                 var pixel = ((a >> 24) + (b >> 24) + (c >> 24) + (d >> 24) + 2) >> 2
-                pixel <<= 24
-                pixel |= filteredChannel(curve, a, b, c, d, 0)
-                pixel |= filteredChannel(curve, a, b, c, d, 8)
-                pixel |= filteredChannel(curve, a, b, c, d, 16)
+                pixel  <<= 24
+                pixel  |= filteredChannel(curve, a, b, c, d, 0)
+                pixel  |= filteredChannel(curve, a, b, c, d, 8)
+                pixel  |= filteredChannel(curve, a, b, c, d, 16)
                 out[x] = pixel
             }
             else
@@ -550,6 +553,7 @@ struct CookedLevelDecode
 func decodeCookedLevels(context: *Streaming.DecodeContext, job: CookedLevelDecode) fail
 {
     let head = StreamedLevels{job.format, Math.max(job.width >> job.first, 1), Math.max(job.height >> job.first, 1), job.count, job.format == .Bc5}
+
     // The packed range changes level order but keeps every byte.
     context.output.reserve(#sizeof(StreamedLevels) + context.input.count)
     context.output.resize(#sizeof(StreamedLevels))

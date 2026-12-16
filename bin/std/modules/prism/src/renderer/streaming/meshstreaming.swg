@@ -226,19 +226,19 @@ internal struct MeshStreaming
     owners:          HashTable!{u64, u32}     // Streamed primitive of each held request, by request id.
     ready:           Array!{MeshDelivery}     // Deliveries not yet written.
     delivered:       Array!{Streaming.Request}
-    byPrimitive:     Array!{u32}                // Streamed primitive of each renderer primitive, `NotStreamed` for the others.
-    bytes:           u64                        // Bytes of geometry written since the upload.
-    wholeBytes:      u64                        // Bytes of the buffers of the primitives written whole, without levels.
-    levelError:      f32 = 1                    // Screen pixels a level's error may cover where it is drawn.
-    shadowError:     f32 = 1                    // Shadow texels a caster's level error may cover.
-    steps:           Array!{MeshPlanStep}       // Finer levels the plan weighs, kept between frames.
-    keys:            Array!{u64}                // `steps` by need, most needed first.
-    evicted:         u32                        // Levels dropped for the memory budget since the upload.
-    released:        u32                        // Levels dropped as finer than the screen needs since the upload.
-    residentRegions: u32                        // Clusters currently on the GPU.
-    loadedRegions:   u32                        // Clusters written since the upload.
-    releasedRegions: u32                        // Clusters dropped since the upload.
-    hasClusters:     bool                       // At least one pack supplies a cluster hierarchy.
+    byPrimitive:     Array!{u32}                   // Streamed primitive of each renderer primitive, `NotStreamed` for the others.
+    bytes:           u64                           // Bytes of geometry written since the upload.
+    wholeBytes:      u64                           // Bytes of the buffers of the primitives written whole, without levels.
+    levelError:      f32 = 1                       // Screen pixels a level's error may cover where it is drawn.
+    shadowError:     f32 = 1                       // Shadow texels a caster's level error may cover.
+    steps:           Array!{MeshPlanStep}          // Finer levels the plan weighs, kept between frames.
+    keys:            Array!{u64}                   // `steps` by need, most needed first.
+    evicted:         u32                           // Levels dropped for the memory budget since the upload.
+    released:        u32                           // Levels dropped as finer than the screen needs since the upload.
+    residentRegions: u32                           // Clusters currently on the GPU.
+    loadedRegions:   u32                           // Clusters written since the upload.
+    releasedRegions: u32                           // Clusters dropped since the upload.
+    hasClusters:     bool                          // At least one pack supplies a cluster hierarchy.
     clusterRevision: u64                           // Changes when a primitive's cluster hierarchy is read or the streaming is cleared.
     clusterDemand:   Array!{MeshClusterLoad}       // Clusters the views of the last batch need.
     shadowClusters:  Array!{MeshClusterDemand}     // Clusters the shadow views of the last frame need, for the next plan.
@@ -1174,7 +1174,7 @@ internal func aligned(size: u64)->u64 => (size + 15) & ~15_u64
 internal func encodeGeometry(output: *Array!{u8}, head: StreamedGeometry, view: GeometryView, vertexOf: [..] const u32 = [])
 {
     var counted = head
-    let stride = vertexOf.count ? view.extras.count / view.vertices.count : 0
+    let stride  = vertexOf.count ? view.extras.count / view.vertices.count : 0
     counted.vertexCount = vertexOf.count ? vertexOf.count : view.vertices.count
     counted.extraCount  = vertexOf.count ? vertexOf.count * stride : view.extras.count
     counted.indexCount  = view.indices.count
@@ -1188,7 +1188,7 @@ internal func encodeGeometry(output: *Array!{u8}, head: StreamedGeometry, view: 
     let vertexStart = aligned(#sizeof(StreamedGeometry))
     let extraStart  = aligned(vertexStart + vertexBytes)
     let indexStart  = aligned(extraStart + extraBytes)
-    let size = indexStart + indexBytes
+    let size        = indexStart + indexBytes
     if size >= 65536 and size <= Swag.U32.Max
     {
         // The streams overwrite the entire record except its alignment gaps.
@@ -1504,8 +1504,7 @@ internal impl Renderer
     // the scene places it largest.
     // Only a consumed catalog supplies its own mutable mesh slice. Uploaded
     // scenes and mounted packs keep ownership of their file ranges.
-    mtd startMeshStreaming(scene: *const Scene, bound: f32, primitiveFirst: u32 = 0,
-                           backing: maybe Streaming.ISource = null, ownedMeshes: [..] Mesh = [])
+    mtd startMeshStreaming(scene: *const Scene, bound: f32, primitiveFirst: u32 = 0, backing: maybe Streaming.ISource = null, ownedMeshes: [..] Mesh = [])
     {
         // The largest scale each mesh is placed at, one for a mesh no node places.
         func meshScales(scene: *const Scene)->Array!{f32}
@@ -1614,6 +1613,7 @@ internal impl Renderer
             let streamed = ref streaming.meshes[index]
             streamed.coverage = Math.min(streamed.coverage + view.coverage * weight, 1)
             streamed.seen     = true
+
             // The GPU's cut can switch such a draw to its classic level once the cut costs more
             // than that level, and the CPU learns it a few frames late: the draw keeps its classic
             // level within the error resident so the switch never draws a coarser one.
@@ -1887,10 +1887,10 @@ internal impl Renderer
             .meshLevelBytes -= slot.bytes
         }
 
-        slot.vertices   = {}
-        slot.extras     = {}
-        slot.indices    = {}
-        slot.bytes      = 0
+        slot.vertices = {}
+        slot.extras   = {}
+        slot.indices  = {}
+        slot.bytes    = 0
     }
 
     // Returns the bytes of GPU memory the streamed geometry holds: the levels of detail, and the

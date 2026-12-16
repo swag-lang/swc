@@ -7,11 +7,11 @@ using Core
 struct TargetReadbackSlot
 {
     buffer:  BufferHandle
-    size:    u64             // Bytes of `buffer`.
-    ticket:  SubmitTicket    // The copy of the frame read through the slot.
+    size:    u64     // Bytes of `buffer`.
+    ticket:  SubmitTicket     // The copy of the frame read through the slot.
     width:   u32
     height:  u32
-    pending: bool            // Whether a copy waits to be read.
+    pending: bool     // Whether a copy waits to be read.
 }
 
 // Reads the frames drawn into a target back without waiting for the GPU.

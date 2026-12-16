@@ -600,8 +600,13 @@ void SemaError::addUnknownMemberArguments(Sema& sema, Diagnostic& diag, Identifi
     for (const SymbolImpl* impl : impls)
         appendMemberNames(names, sema, *impl);
 
-    if (const std::optional<Utf8> suggestion = Utf8Helper::bestMatch(sema.idMgr().get(idRef).name, names))
+    const std::string_view name = sema.idMgr().get(idRef).name;
+    if (const std::optional<Utf8> suggestion = Utf8Helper::bestMatch(name, names))
+    {
         diag.addArgument(Diagnostic::ARG_VALUE, *suggestion);
+        if (const std::optional<Utf8> unique = Utf8Helper::uniqueBestMatch(name, names))
+            diag.addReplaceEdit(name, *unique);
+    }
 }
 
 // An imported struct publishes only its public methods: the others never reach the module API the

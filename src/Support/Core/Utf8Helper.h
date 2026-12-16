@@ -54,6 +54,9 @@ namespace Utf8Helper
     size_t              levenshtein(std::string_view a, std::string_view b);
     std::optional<Utf8> bestMatch(std::string_view query, const std::vector<Utf8>& candidates);
 
+    // The best match only when no other distinct candidate is as close: a repair that is not a choice.
+    std::optional<Utf8> uniqueBestMatch(std::string_view query, const std::vector<Utf8>& candidates);
+
     std::string_view  trimLeft(std::string_view s);
     std::string_view  trimRight(std::string_view s);
     std::string_view  trim(std::string_view s);

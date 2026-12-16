@@ -313,17 +313,24 @@ func mpeg4AssertTable(name: string, lengths: [..] const u8, codes: [..] const u1
     check(Mpeg4.DcChromaPrefixes, Mpeg4.DcChromaTree)
 }
 
-// The paired zigzag visits the positions of the zigzag, each where a paired block keeps it, and
-// no two of them share a place.
+// A paired scan visits the positions of its scan, each where a paired block keeps it, and no two
+// of them share a place.
 #test
 {
-    var seen: [64] bool
-    for index in 64_u64
+    func check(scan, pairedScan: [..] const u8)
     {
-        let position = cast(u64, Mpeg4.ScanZigzag[index])
-        let paired   = cast(u64, Mpeg4.ScanZigzagPaired[index])
-        Swag.require(paired == Mpeg4.pairedPosition(position & 7, position / 8))
-        Swag.require(not seen[paired])
-        seen[paired] = true
+        var seen: [64] bool
+        for index in 64_u64
+        {
+            let position = cast(u64, scan[index])
+            let paired   = cast(u64, pairedScan[index])
+            Swag.require(paired == Mpeg4.pairedPosition(position & 7, position / 8))
+            Swag.require(not seen[paired])
+            seen[paired] = true
+        }
     }
+
+    check(Mpeg4.ScanZigzag, Mpeg4.ScanZigzagPaired)
+    check(Mpeg4.ScanAlternateHorizontal, Mpeg4.ScanAlternateHorizontalPaired)
+    check(Mpeg4.ScanAlternateVertical, Mpeg4.ScanAlternateVerticalPaired)
 }

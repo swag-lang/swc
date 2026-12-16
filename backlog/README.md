@@ -94,6 +94,7 @@ file. Do not add status, dates, or progress summaries to the index.
 | [std.pixel.md](std.pixel.md) | `std/pixel` |
 | [std.prism.md](std.prism.md) | `std/prism` 3D rendering: device backends, renderer, scene and import |
 | [std.screen.md](std.screen.md) | `std/screen` live acquisition |
+| [std.softgpu.md](std.softgpu.md) | `std/softgpu` deterministic software GPU |
 | [std.truetype.md](std.truetype.md) | `std/truetype` |
 | [std.video.md](std.video.md) | `std/video` |
 

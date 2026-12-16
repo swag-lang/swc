@@ -166,9 +166,12 @@ internal func loadViewerState(window: *ViewerWindow, bytes: [..] const u8)
     Swag.require(Midi.g_ViewerSettings.pitchLabelMode == .MidiNumber and Midi.g_ViewerSettings.keyboardWidthMode == 2)
 }
 
-// Older profiles can still be read, and the next save omits all model rendering settings.
+// Model settings from older profiles survive the next save and a fresh load.
 #test
 {
+    let previous = Model.g_ModelMemory
+    defer Model.g_ModelMemory = previous
+    Model.g_ModelMemory = {}
     var host: Testing.HeadlessHost
     host.setup(880, 560)
     let window = ViewerWindow.create(ref host.surfaceWnd, createViewerPluginRegistry())
@@ -188,7 +191,13 @@ internal func loadViewerState(window: *ViewerWindow, bytes: [..] const u8)
     let wire = encodeTestState(fields)
     loadViewerState(window, cast(string, wire.toSlice()))
     Swag.require(window.textTabWidth == 8)
-    Swag.require(not Utf8.contains(saveViewerState(window), "ViewerWindow.model"))
+    Swag.require(Model.g_ModelMemory.settings.wireframeVisible and Model.g_ModelMemory.settings.exposureStops == -6)
+    Model.g_ModelMemory.settings.exposureStops = 2
+    let saved = saveViewerState(window)
+    Model.g_ModelMemory = {}
+    loadViewerState(window, saved.toSlice())
+    Swag.require(Model.g_ModelMemory.settings.wireframeVisible and Model.g_ModelMemory.settings.exposureStops == 2)
+    Swag.require(Model.g_ModelMemory.settings.solarMinute == 0)
 }
 
 // The window canonicalizes what it opens, so the fixture is spelled the way it will be read

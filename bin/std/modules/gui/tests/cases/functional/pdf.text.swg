@@ -66,10 +66,10 @@ using Core, Core.Math, Pdf
     Swag.require(roundtrip[2].textRenderMode == 2 and roundtrip[2].hasFill and roundtrip[2].hasStroke)
     Swag.require(roundtrip[3].textRenderMode == 3 and roundtrip[3].invisibleText)
 
-    // Clip modes currently use the decoder's visible-fill / invisible fallbacks on save.
-    Swag.require(roundtrip[4].textRenderMode == 0 and roundtrip[4].hasFill)
-    Swag.require(roundtrip[5].textRenderMode == 0 and roundtrip[5].hasFill)
-    Swag.require(roundtrip[6].textRenderMode == 0 and roundtrip[6].hasFill)
+    // The clip of modes 4 to 6 travels with the marks it cuts, so only their paint is written, as modes 0 to 2.
+    Swag.require(roundtrip[4].textRenderMode == 0 and roundtrip[4].hasFill and not roundtrip[4].hasStroke)
+    Swag.require(roundtrip[5].textRenderMode == 1 and roundtrip[5].hasStroke and not roundtrip[5].hasFill)
+    Swag.require(roundtrip[6].textRenderMode == 2 and roundtrip[6].hasFill and roundtrip[6].hasStroke)
     Swag.require(roundtrip[7].textRenderMode == 3 and roundtrip[7].invisibleText)
 }
 

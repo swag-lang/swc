@@ -124,3 +124,28 @@ func zoomWorkbook(view: string)->String
     let grid   = unwrap panel.grid
     Swag.require(grid.zoom == 1.3)
 }
+
+// The headers, the data area and a chart's metrics scale with the sheet, and a zoomed chart keeps the zoom it paints with.
+#test
+{
+    var host: HeadlessHost
+    let window = framedViewerWindow(ref host, scopeTestFixturePath("xlsx/chart-combos.xlsx"), true, 1000, 700)
+    let panel  = assume cast(*Xlsx.Panel, window.currentView)
+    let grid   = unwrap panel.grid
+    Swag.require(grid.headerWidth() == 64 and grid.headerHeight() == 28)
+    window.sendCommandEvent(Xlsx.WorkbookCommands.Zoom, ["--percent=150"])
+    Swag.require(grid.headerWidth() == 96 and grid.headerHeight() == 42)
+    Swag.require(grid.dataRect().x == 96 and grid.dataRect().y == 42)
+    let a1 = grid.cellRect({0, 0}, {0, 0})
+    Swag.require(a1.x == 96 and a1.y == 42 and grid.addressAt({a1.x + 2, a1.y + 2}).address == Xlsx.Address{0, 0})
+    Swag.require(grid.addressAt({90, 50}).found == false)
+    discard host.render(window)
+    let sheet = unwrap grid.sheet
+    var painted = false
+    for ref picture in sheet.pictures where not picture.chart.series.isEmpty() and picture.chart.zoom == 1.5
+    {
+        painted = true
+    }
+
+    Swag.require(painted)
+}

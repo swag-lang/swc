@@ -250,8 +250,14 @@ using Core, Gui, Viewers
     Swag.require(rows.name == "Rows" and rows.frozenColumns == 0 and rows.frozenRows == 1)
     Swag.require(rows.savedView.topLeft == Xlsx.Address{1, 0} and rows.savedView.selection.active == Xlsx.Address{5, 3})
 
-    // A free split stays an ordinary scrolled sheet.
+    // A free split fixes no row or column: it keeps Calc's bars at 300 and 200 pixels and the
+    // four pane origins, the lower-right one being the sheet's scrolled position.
     let free = ref workbook.sheets[2]
     Swag.require(free.name == "Free" and free.frozenColumns == 0 and free.frozenRows == 0)
-    Swag.require(free.savedView.topLeft == Xlsx.UnsetWorksheetAddress)
+    Swag.require(free.freeSplit.x == 300 and free.freeSplit.y == 200)
+    Swag.require(free.freeSplit.leftColumn == 0 and free.freeSplit.rightColumn == 2)
+    Swag.require(free.freeSplit.topRow == 0 and free.freeSplit.bottomRow == 8)
+    Swag.require(free.freeSplit.activeRight == false and free.freeSplit.activeBottom == false)
+    Swag.require(free.savedView.topLeft == Xlsx.Address{8, 2})
+    Swag.require(both.freeSplit.x == 0 and rows.freeSplit.y == 0)
 }

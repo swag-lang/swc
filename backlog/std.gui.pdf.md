@@ -62,33 +62,41 @@ PDF-specific evidence, investigations, and intended outcomes stay together here.
 
 ### std.gui.pdf.005 — Extend PDF shading functions, radial geometry, and soft masks
 
-- Evidence: direct shadings cover a bounded Type 2 subset. Concentric radial shadings use the
-  gradient brush for axis-aligned uniform transforms and two extended endpoints. Graphics-mask
-  groups may flatten to image alpha on save, as on `perf_transparency_soft_masks.pdf`.
-  A page-sized probe against `pdftoppm -cropbox -r 72` shows a Type 3 stitching function
-  between two Type 2 pieces painting nothing, where a plain Type 2 axial shading matches, and a
-  `/PatternType 2` shading pattern selected by `scn` painting nothing; mean pixel difference
-  was 85 and 46 on those pages. Transparency groups with soft masks matched (mean 1.1).
-- Next: evaluate sampled and stitching functions, add nonconcentric and unextended radial
-  shadings, and reuse shading paint in `scn` patterns. Preserve soft masks on shading marks in
-  the renderer and writer.
-- Done when: supported axial and radial cases honor clips and masks, shading patterns fill paths,
-  and the reader reports unsupported shadings by item.
+- Evidence: direct shadings cover Type 2 functions, Type 3 stitchings of Type 2 pieces (with
+  Encode reversal and hard steps), and sampled (Type 0), PostScript calculator (Type 4) and nested
+  stitching functions, which are approximated by up to 256 linear pieces split where a straight
+  line leaves the curve by a 256th (`synthetic-shading-functions.pdf`, within 6 levels of
+  `pdftoppm -r 72`; a saved copy writes the pieces, not the original function), and `/PatternType 2` patterns selected by `scn` paint their
+  shading through filled paths (`synthetic-shading-patterns.pdf`, mean pixel difference 1.8
+  against `pdftoppm -r 72`). Concentric radial shadings use the gradient brush for axis-aligned
+  uniform transforms, as a ring or disc when an end is not extended (`synthetic-pattern-text.pdf`);
+  a hard radial stitch step is aliased where Poppler is not. Text filled with a shading or tiling
+  pattern paints the pattern through the glyph outlines (modes 0 only, fonts whose outlines
+  resolve). Graphics-mask groups may flatten to image alpha on save, as on
+  `perf_transparency_soft_masks.pdf`. A shading pattern under a soft mask paints nothing.
+  Shading patterns are not applied to strokes, nor to text strokes or text in modes 1 to 6.
+- Next: add nonconcentric radial shadings (a two-circle brush in the CPU and OpenGL renderers, or a
+  baked image), antialias hard stitch steps, paint shading patterns for strokes, other text
+  modes and under soft masks (the gradient brush cannot be combined with the coverage texture),
+  and keep multi-input functions and the original function objects on save.
+- Done when: supported axial and radial cases honor clips and masks, shading patterns fill and
+  stroke paths and text, and the reader reports unsupported shadings by item.
 - Related: std.gui.pdf.006, std.gui.pdf.022
 
 ### std.gui.pdf.006 — Expand PDF tiling patterns beyond bounded rectangle cells
 
-- Evidence: `pdf.tiling.swg` covers bounded colored cells and uncolored Gray/RGB tints. The
-  bounded PaintType 2 path accepts one or two filled rectangles; broader cells remain open.
-  `readRectangularTilingPattern` rejects any cell over 512 bytes or of other than one or two
-  rectangles, so a probe with a two-colour 10 pt checker cell and a stroked uncoloured cell
-  (`/Pattern cs /P1 scn`, pattern `Resources << >>`) painted nothing while Poppler tiled both
-  (mean difference 52 and 22 against `pdftoppm -cropbox`).
-- Next: reuse the content parser for general cells, then cover nonrectangular clips, overlapping
-  tiles, and transforms outside the axis-aligned subset. Use `tiling_patterns_variations.pdf`
-  and independent fixture rasters to check matrix and paint semantics.
-- Done when: supported colored and uncolored cells preserve clip and paint semantics under the
-  pattern matrix and match the reference cases.
+- Evidence: `pdf.tiling.swg` covers bounded colored cells and uncolored Gray/RGB tints through
+  a rectangle fast path, and general content-stream cells (multi-color, stroked, uncolored,
+  overlapping XStep/YStep, turned matrices, non-rectangular fill paths) through a replay of the
+  cell per tile (`synthetic-tiling-patterns.pdf`, mean difference 11 against `pdftoppm -r 72`,
+  the rest being Poppler's one-pixel tile-grid shift and edge blending). A pattern needing more
+  than 4096 tiles in one content stream, or a very fine one, paints nothing instead of
+  degrading. Patterns fill text in mode 0 through its outlines but do not apply to strokes.
+- Next: bound very fine or large-count patterns by rendering the cell once into an image or a
+  retained form and repeating it, accept pattern strokes and text, and use
+  `tiling_patterns_variations.pdf` and independent rasters to check phase against the reference.
+- Done when: pattern fills of any tile count degrade gracefully, strokes and text accept
+  patterns, and the reference cases match.
 - Related: std.gui.pdf.005
 
 ### std.gui.pdf.007 — A soft-masked text run takes one coverage for the whole run
@@ -127,17 +135,19 @@ PDF-specific evidence, investigations, and intended outcomes stay together here.
 
 - Evidence: on physical page 167 of Adobe's PDF Reference 1.0, Figure 12.4 uses mode 7
   and an embedded Type 1C glyph to limit a red image to the contours of the letter L. Okular
-  renders the letter. Scope previously painted the entire red rectangle. Mode 7 now applies
-  the combined contours of a complete horizontal text object backed by embedded fonts, from
-  `ET` until the graphics state restores its preceding clip. Unresolved, vertical and
-  unembedded glyphs retain the previous rendering. Modes 4–6 still use the filled fallback.
-  Save and reopen preserve modes 0–3. With a non-embedded standard-14 font, mode 7 followed by
-  `sh` applies no clip at all, so the shading floods the page and hides later content (97 percent
-  of pixels differ from `pdftoppm` on a generated fonts page); the substitute face in
-  `render.swg` could supply the outlines at the item's advances.
+  renders the letter. Scope previously painted the entire red rectangle. Modes 4 to 7 now apply
+  the combined contours of a complete text object backed by embedded fonts, horizontal or
+  vertical (glyphs at the run's vertical origins), from `ET` until the graphics state restores
+  its preceding clip. Modes 5 and 6 draw their stroke over the outlines like modes 1 and 2
+  (`synthetic-text-modes.pdf`). Unresolved glyphs retain the previous rendering. Save writes the
+  paint of modes 4 to 6 as modes 0 to 2 and mode 7 as invisible text, because the marks the clip
+  cut keep their resolved clip path. With a non-embedded standard-14 font, mode 7 followed by
+  `sh` clips to the substitute face's outlines placed at the item's advances
+  (`synthetic-text-clip.pdf`, mean difference 2.1); a code without a substitute glyph, and a
+  vertical run without an embedded program, leave the clip unresolved.
   [Adobe PDF Reference 1.0](https://raw.githubusercontent.com/adobe/dc-acrobat-sdk-docs/5dfd7142be9b37fdfcd3e6d223ff1aca4c1af170/docs/pdfstandards/pdfreference1.0.pdf)
-- Next: add clipping for modes 4–6, resolve substitute and vertical outlines, and extend stroke
-  support. Preserve text clipping in the writer, including Type3 limitations.
+- Next: resolve vertical runs of substitute faces and unresolved substitute codes, Type3
+  glyphs, and write the text clip itself (the original mode) instead of lowering it.
 - Done when: clipping modes affect subsequent paint, supported strokes retain width and color,
   and save/reopen preserves those effects or reports the unsupported case.
 
@@ -511,3 +521,20 @@ PDF-specific evidence, investigations, and intended outcomes stay together here.
   in vector fills, images and exported page pixels, with a documented fallback for uncalibrated
   files and a DeviceRGB control that preserves its source colors.
 - Related: std.gui.pdf.044, std.gui.pdf.053, std.pixel.image.019
+
+### std.gui.pdf.055 — Match Poppler's image sampling phase and downscale coverage
+
+- Evidence: `synthetic-image-sampling.pdf`, `synthetic-image-smooth.pdf` and `pdf.interpolation.swg`
+  show the CPU path reproducing Poppler's Splash sampling: images with a soft mask, color key,
+  stencil mask or rotation replicate from a fourfold magnification (any upscale for stencils),
+  smaller enlargements and `/Interpolate true` sample at `i * source / device` with no half-pixel
+  offset, and turned images are point sampled with hard edges (or prescaled smoothly when they
+  ask for it), all within antialiasing differences of `pdftoppm -r 72`. A turned image's bounds
+  can differ from Poppler's by a pixel at the edge. The CPU export path reduces opaque images that
+  shrink on both axes with an area filter; the viewer's GPU path still samples bilinearly with
+  centered samples, so its smooth enlargements keep the half-pixel phase and a downscaled scan
+  thumbnail is aliased.
+- Next: apply coverage-correct reduction and the smooth phase on the GPU path, and decide what
+  turned images that shrink do.
+- Done when: thumbnails of scanned pages show their structure on every renderer path.
+- Related: std.gui.pdf.045

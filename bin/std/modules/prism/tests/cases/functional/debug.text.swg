@@ -211,8 +211,7 @@ using Core, Core.Math
     Swag.require(hud.badges.items.isEmpty())
 }
 
-// Cache hits are silent. Work opens a group with one row per kind of work, which closes into a
-// summary once nothing is queued or in progress.
+// Completed categories leave the active group immediately, including while another cook waits.
 #test
 {
     var hud: DebugDraw.Hud
@@ -229,22 +228,86 @@ using Core, Core.Math
 
     reportViewCook(ref activity, .Textures, .Finished)
     reportViewShaders(ref activity, 4, 3)
+    Swag.require(hud.hasGroup(PrepareGroup) and hud.groups[0].rows.count == 1)
+    reportViewCook(ref activity, .Environment, .Started)
     Swag.require(hud.hasGroup(PrepareGroup) and hud.groups[0].rows.count == 2)
+    reportViewCook(ref activity, .Environment, .Finished)
+    Swag.require(hud.groups[0].rows.count == 1 and hud.groups[0].rows[0].key == "textures")
     Swag.require(hud.groups[0].rows[0].progress.done == 1 and hud.groups[0].rows[0].progress.total == 2)
+    Swag.require(hud.lineCount(.BottomRight) == 0)
 
     // A queued cook whose request was released holds the group open until the streaming is idle.
     settleViewCooks(ref activity, false)
     Swag.require(hud.hasGroup(PrepareGroup))
     settleViewCooks(ref activity, true)
-    Swag.require(not hud.hasGroup(PrepareGroup) and hud.lineCount(.BottomRight) == 1)
-    Swag.require(not hud.logs[cast(u32, DebugDraw.HudAnchor.BottomRight)].lines[0].closable)
+    Swag.require(not hud.hasGroup(PrepareGroup) and hud.lineCount(.BottomRight) == 0)
 
-    // A new scene starts over; its failure leaves a summary to close, on the same line.
+    // A new scene starts over. Its failure leaves a line that can be closed.
     resetViewCooks(ref activity)
     reportViewCook(ref activity, .Meshes, .Started)
     reportViewCook(ref activity, .Meshes, .Failed)
     Swag.require(not hud.hasGroup(PrepareGroup) and hud.lineCount(.BottomRight) == 1)
-    Swag.require(hud.logs[cast(u32, DebugDraw.HudAnchor.BottomRight)].lines[0].closable)
+    let lines = ref hud.logs[cast(u32, DebugDraw.HudAnchor.BottomRight)].lines
+    Swag.require(lines[0].category == "Meshes" and lines[0].closable)
+}
+
+// Pipeline creation keeps its own activity and name even when it reads a cached shader.
+#test
+{
+    var hud: DebugDraw.Hud
+    var view: View
+    view.activity.hud = ref hud
+    let started = beginViewPipeline(ref view.activity, "Probe trace")
+    let active = view.cookStats()
+    Swag.require(active.shaders.cooking == 0 and active.pipelines.cooking == 1 and active.pipelineName == "Probe trace")
+    Swag.require(view.takeActivity() == .Shaders)
+    Swag.require(hud.groups[0].rows[0].label == "Probe trace")
+
+    reportViewCook(ref view.activity, .Environment, .Finished)
+    endViewPipeline(ref view.activity, started, true)
+    let completed = view.cookStats()
+    Swag.require(completed.pipelines.cooked == 1 and completed.pipelineName.isEmpty())
+    Swag.require(not hud.hasGroup(PrepareGroup) and hud.lineCount(.BottomRight) == 0)
+
+    let failed = beginViewPipeline(ref view.activity, "Reflection trace")
+    let pending = beginViewPipeline(ref view.activity, "Reflection resolve")
+    endViewPipeline(ref view.activity, failed, false)
+    let lines = ref hud.logs[cast(u32, DebugDraw.HudAnchor.BottomRight)].lines
+    Swag.require(hud.hasGroup(PrepareGroup) and lines.count == 1 and lines[0].category == "Reflection trace")
+    endViewPipeline(ref view.activity, pending, true)
+    Swag.require(not hud.hasGroup(PrepareGroup) and lines.count == 1 and lines[0].expires == DebugDraw.Hud.Forever)
+}
+
+// Pipeline preparations may overlap, including native work that outlives a scene upload.
+#test
+{
+    var hud: DebugDraw.Hud
+    var view: View
+    view.activity.hud = ref hud
+    let bvh = beginViewPipeline(ref view.activity, "Ray tracing acceleration structures")
+    let trace = beginViewPipeline(ref view.activity, "Probe trace")
+    Swag.require(bvh != trace and view.cookStats().pipelineName == "Probe trace")
+
+    let reflection = beginViewPipeline(ref view.activity, "Reflection trace")
+    let resolve = beginViewPipeline(ref view.activity, "Reflection resolve")
+    endViewPipeline(ref view.activity, trace, true)
+    Swag.require(view.cookStats().pipelineName == "Reflection resolve")
+    endViewPipeline(ref view.activity, resolve, true)
+    Swag.require(view.cookStats().pipelineName == "Reflection trace")
+    endViewPipeline(ref view.activity, reflection, true)
+    let active = view.cookStats()
+    Swag.require(active.pipelines.cooking == 1 and active.pipelines.cooked == 3)
+    Swag.require(active.pipelineName == "Ray tracing acceleration structures")
+    Swag.require(hud.groups[0].rows[0].label == active.pipelineName)
+
+    resetViewCooks(ref view.activity)
+    let reset = view.cookStats()
+    Swag.require(reset.pipelines.cooking == 1 and reset.pipelines.cooked == 0 and reset.pipelineName == active.pipelineName)
+
+    endViewPipeline(ref view.activity, bvh, true)
+    let completed = view.cookStats()
+    Swag.require(completed.pipelines.cooked == 1 and completed.pipelineName.isEmpty())
+    Swag.require(not hud.hasGroup(PrepareGroup) and hud.lineCount(.BottomRight) == 0)
 }
 
 // Close marks and the reset link react to the pointer: a badge reports its key, a log message its

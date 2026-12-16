@@ -57,9 +57,9 @@ private func isSvgExtension(extension: string)->bool => extension == ".svg" or e
 private func isRegionalExtension(extension: string)->bool =>
     extension == ".bmp" or extension == ".dib" or extension == ".tif" or extension == ".tiff"
 
-private func commandWidth(metrics: *const ThemeMetrics)->f32 => 2 * themeActionButtonSize(metrics) + 2 * themeDropDownButtonWidth(metrics) + 16
+private func commandWidth(metrics: *const ThemeMetrics)->f32 => 2 * themeActionButtonSize(metrics) + 2 * themeActionButtonSize(metrics) + 16
 private func imageSetCommandWidth(metrics: *const ThemeMetrics, animated: bool)->f32 =>
-    Viewer.pageControlWidth(metrics) + 2 * themeDropDownButtonWidth(metrics) + 16 +
+    Viewer.pageControlWidth(metrics) + 2 * themeActionButtonSize(metrics) + 16 +
     (animated ? 128 + 12 : ImageItemSelectorWidth + 12) +
     (animated ? themeActionButtonSize(metrics) + 10 : 0)
 
@@ -1880,12 +1880,11 @@ private impl Panel
             .sigPressed += func|view = me|(_) { view.sendCommandEvent("scope.image.tipNext") }
         }
 
-        with .transformButton = Viewer.createActionDropDown(.actions, .Redo)
+        with .transformButton = Viewer.createActionMenuButton(.actions, .Redo)
         {
             .dockStyle = .Left
             .margin.x  = 8
             .toolTip   = texts().ui_TipTransform
-            .setArrowPosition(.RightUpward)
             .sigPressed += func|view = me|(_) { view.sendCommandEvent("scope.image.transform") }
         }
 

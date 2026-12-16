@@ -3900,10 +3900,15 @@ private func cacheDecodedImage(parser: *PdfParser, nodeId, resourcesId: u32, dev
 
 private func cacheDecodedImage(parser: *PdfParser, nodeId, resourcesId: u32, deviceOnly: bool, image: #move Image, encoded: #move EncodedImageStream)->ImageReference
 {
+    // A small image with or without alpha can be magnified by pixel replication, as a reference
+    // renderer does once an image grows fourfold and does not ask for smooth sampling.
     let opaque = image.byteCount <= 256 * 1024 and
                  (image.pixelFormat == .RGB8 or
                   image.pixelFormat == .BGR8 or
-                  image.pixelFormat == .Gray8)
+                  image.pixelFormat == .Gray8 or
+                  image.pixelFormat == .RGBA8 or
+                  image.pixelFormat == .BGRA8 or
+                  image.pixelFormat == .GrayAlpha8)
     var source      = #move encoded
     let record      = parser.retainEncodedStreams and not source.interpolatePresent
     let hint        = opaque or record ? parser.dict(nodeId, "Interpolate") : InvalidNode
@@ -4398,7 +4403,8 @@ private func decodeStencil(parser: *PdfParser, nodeId, resourcesId: u32, fill: C
     }
 
     let size   = image.pixels.capacity + encoded.bytes.capacity + 4 * #sizeof(HashTableEntry!{StencilImageKey, ImageReference})
-    var result = #move ImageReference.create(#move image, #move encoded)
+    let sharp  = image.byteCount <= 256 * 1024 and not parser.boolean(parser.dict(nodeId, "Interpolate"))
+    var result = #move ImageReference.create(#move image, #move encoded, sharp, true)
     if cache and
        parser.tintedStencils.count < 128 and
        size <= ImageCacheBudget - parser.imageCacheBytes

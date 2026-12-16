@@ -380,7 +380,7 @@ internal impl Renderer
     // Ends the frame of a view whose passes are submitted.
     mtd finishView(world: *const RenderWorld, tracing: bool, screenSpace: bool)
     {
-        if tracing
+        if tracing and .rayScene.frame.hasTop()
         {
             .rayStructures.submitted()
         }
@@ -389,6 +389,17 @@ internal impl Renderer
         if screenSpace
         {
             .temporal.finish(world)
+        }
+
+        // The preview has its pipelines and has been submitted. Prepare hardware probe tracing
+        // now so the driver can finish the builder and this pipeline before the switch.
+        if .prepareHardwareProbes and .tracesProbes()
+        {
+            .prepareHardwareProbes = false
+            if not .globalIllumination.traceRayQuery
+            {
+                GlobalIllumination.prepareTracePipeline(unwrap .deferredPipelines, ref .rayScene, true)
+            }
         }
     }
 

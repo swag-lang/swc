@@ -215,6 +215,15 @@ func assertViewerPanelCorner(image: *const Image, panel: *Wnd)
     // The mark waits before it appears: a wait that has just begun shows nothing, and the one
     // that has lasted the delay shows the mark, faded in over the preserved document.
     window.instances[0].needsLoadingOverlay = func()->bool => true
+    window.instances[0].readLoadingProgress = func|loading|()->Viewer.LoadingProgress
+    {
+        if loading.retired
+        {
+            return {}
+        }
+
+        return {phase: .PreparingShaders}
+    }
     reportViewerLoadingChanged(loading)
     Swag.require(not window.loadingOverlay.isLocallyVisible() and
                  window.loadingWantedSince != 0 and
@@ -231,9 +240,18 @@ func assertViewerPanelCorner(image: *const Image, panel: *Wnd)
                  window.loadingOverlay.spinner.position.height == ViewerLoadingOverlay.SpinnerSize)
     Swag.require(window.loadingOverlay.card.isLocallyVisible())
     Swag.require(window.loadingOverlay.spinner.parent == window.loadingOverlay.card and
-                 window.loadingOverlay.label.parent == window.loadingOverlay.card)
+                 window.loadingOverlay.label.parent == window.loadingOverlay.card and
+                 window.loadingOverlay.detail.parent == window.loadingOverlay.card)
     Swag.require(window.loadingOverlay.label.position.width > 0 and window.loadingOverlay.label.position.height > 0)
-    Swag.require(Math.abs(window.loadingOverlay.label.position.center().y - window.loadingOverlay.spinner.position.center().y) <= 0.5)
+    let overlay = window.loadingOverlay
+    Swag.require(overlay.detail.text() == "Preparing shaders and graphics pipelines", overlay.detail.text())
+    Swag.require(overlay.detail.position.y > overlay.spinner.position.bottom())
+    Swag.require(overlay.detail.position.x >= overlay.themeMetrics().toast_DetailGap * 2)
+    Swag.require(overlay.card.clientRect().bottom() - overlay.detail.position.bottom() >= overlay.themeMetrics().toast_DetailGap)
+    Swag.require(Math.abs(overlay.spinner.position.center().y - overlay.label.position.center().y) <= 0.5)
+    let titleCenter = (overlay.spinner.position.x + overlay.label.position.right()) * 0.5
+    Swag.require(Math.abs(titleCenter - overlay.detail.position.center().x) <= 0.5)
+    Swag.require(overlay.detail.font().regular!.height < overlay.label.font().regular!.height)
     var image = host.render(window)
     Pixel.Testing.assertImageGolden(ref image, "loading")
 

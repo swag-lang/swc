@@ -856,6 +856,23 @@ private func appendShadingNumbers(result: *ConcatBuffer, values: [..] const f64)
     }
 }
 
+private func appendLinearShadingFunction(definition: *ConcatBuffer, source: *const LinearShadingFunction)
+{
+    definition.addBytes(" << /FunctionType 2 /N 1 /Domain [")
+    appendShadingNumbers(definition, source.domain)
+    definition.addBytes("] /C0 [")
+    appendShadingNumbers(definition, source.start[until source.channels])
+    definition.addBytes("] /C1 [")
+    appendShadingNumbers(definition, source.last[until source.channels])
+    if source.hasRange
+    {
+        definition.addBytes("] /Range [")
+        appendShadingNumbers(definition, source.range[until source.channels * 2])
+    }
+
+    definition.addBytes("] >>")
+}
+
 private func appendAxialMark(result: *String, page: *const Page, item: *const Item) fail
 {
     if item.hasMask
@@ -1108,10 +1125,10 @@ private func pageContent(page: *const Page, images: [..] const ImageObject, font
         {
         case .Text:
 
-            // Text clipping is not represented by Items yet. Preserve the supported
-            // paint modes 0–3; lower the visible clipping modes to the reader's fill
-            // fallback and mode 7 to invisible text.
-            let renderMode = item.invisibleText ? 3_u8 : item.textRenderMode <= 3 ? item.textRenderMode : 0_u8
+            // A text clip is not written as such: the marks it cut carry the resolved clip path
+            // themselves. The clipping modes 4 to 6 keep their fill and stroke as modes 0 to 2, and
+            // mode 7 is invisible text.
+            let renderMode = item.invisibleText ? 3_u8 : item.textRenderMode <= 3 ? item.textRenderMode : item.textRenderMode <= 6 ? item.textRenderMode - 4 : 0_u8
             let fillRgb    = item.fillColor.argb & 0x00FF_FFFF_u32
             let strokeRgb  = item.strokeColor.argb & 0x00FF_FFFF_u32
             let baseline   = item.transform.transformPoint(Math.Vector2{0, item.fontSize})
@@ -2877,19 +2894,29 @@ private impl Writer
                 definition.addBytes(" /AntiAlias true")
             }
 
-            definition.addBytes(" /Function << /FunctionType 2 /N 1 /Domain [")
-            appendShadingNumbers(ref definition, source.domain)
-            definition.addBytes("] /C0 [")
-            appendShadingNumbers(ref definition, source.start[until source.channels])
-            definition.addBytes("] /C1 [")
-            appendShadingNumbers(ref definition, source.last[until source.channels])
-            if source.hasRange
+            definition.addBytes(" /Function")
+            if shading.stitch.pieces.count
             {
-                definition.addBytes("] /Range [")
-                appendShadingNumbers(ref definition, source.range[until source.channels * 2])
+                definition.addBytes(" << /FunctionType 3 /Domain [")
+                appendShadingNumbers(ref definition, shading.stitch.domain)
+                definition.addBytes("] /Functions [")
+                for piece in shading.stitch.pieces
+                {
+                    appendLinearShadingFunction(ref definition, piece)
+                }
+
+                definition.addBytes("] /Bounds [")
+                appendShadingNumbers(ref definition, shading.stitch.bounds.toSlice())
+                definition.addBytes("] /Encode [")
+                appendShadingNumbers(ref definition, shading.stitch.encode.toSlice())
+                definition.addBytes("] >>")
+            }
+            else
+            {
+                appendLinearShadingFunction(ref definition, source)
             }
 
-            definition.addBytes("] >> >>")
+            definition.addBytes(" >>")
             .append(definition.toString())
         }
 

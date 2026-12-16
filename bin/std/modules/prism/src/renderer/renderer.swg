@@ -121,6 +121,7 @@ struct Renderer
     streamingProxyBound:                 f32  = -1
     probeSceneBounds:                    Bounds
     probeRayQueries:                     bool
+    prepareHardwareProbes:               bool     // The first software frame precedes native probe pipeline preparation.
     defaultEntry:                        Descriptor                    // Sampler table entry of `defaultSampler`.
     materialBuffers:                     [2] ElementArray              // `materialTable` on the GPU, read by the forward shaders, by table slot.
     materialsDirty:                      [2] DirtyRecords              // Records of `materialTable` that each of `materialBuffers` does not hold yet.
@@ -161,6 +162,7 @@ struct Renderer
     internal activity:                   maybe *ViewActivityLog
     cooking:                             CookChoices             // What is cooked into `cookCache`.
     deferredPipelines:                   maybe *VulkanDevice     // Builds material permutations off the render thread.
+    interactiveAccelerationWarmup:       bool                    // The view can present software-traced frames while Vulkan starts its builder.
     streamOnUpload:                      bool = true
     imageStreaming:                      maybe *ImageStreaming       // Images streamed from their files, created by the first upload that has one.
     imageUploadBudget:                   u64  = 64 * 1024 * 1024     // Bytes of streamed image levels a frame writes, beyond its first change.

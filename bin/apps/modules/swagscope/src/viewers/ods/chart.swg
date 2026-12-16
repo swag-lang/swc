@@ -28,6 +28,8 @@ private struct LineStyle
     vertical:     bool
     labels:       bool
     labelPlace:   u8
+    smooth:       bool
+    labelStyle:   bool // The labels carry a number style of their own instead of the source's.
 }
 
 // Calc's automatic series palette, used when a series has no saved color.
@@ -148,6 +150,8 @@ private func readLineStyle(scan: *Package.Scanner, first: *const Package.Token)-
             result.vertical     = token.attribute("vertical") == "true"
             result.stack        = token.attribute("percentage") == "true" ? .Percent : token.attribute("stacked") == "true" ? .Values : .None
             result.labels       = token.attribute("data-label-number") == "value"
+            result.smooth       = token.attribute("interpolation") == "cubic-spline" or token.attribute("interpolation") == "b-spline"
+            result.labelStyle   = token.attribute("link-data-style-to-source") == "false"
             switch token.attribute("label-position") orelse ""
             {
             case "outside":     result.labelPlace = 'o'_u8
@@ -294,6 +298,7 @@ private func applyBarSpacing(chart: *Xlsx.WorksheetChart, style: *const LineStyl
 private func readEmbeddedChart(source: string)->Xlsx.WorksheetChart fail
 {
     var chart:  Xlsx.WorksheetChart
+    chart.calcScale = true
     var styles: Array!{LineStyle}
     var data:   DataStyles
     data.read(source)
@@ -305,6 +310,7 @@ private func readEmbeddedChart(source: string)->Xlsx.WorksheetChart fail
     var axis:   String
     var serial = false
     var cached = false
+    var smooth = false // Calc's cubic-spline interpolation on the plot area smooths every line series.
     while scan.next(ref token)
     {
         if token.kind == .End and token.isElement("axis")
@@ -353,6 +359,7 @@ private func readEmbeddedChart(source: string)->Xlsx.WorksheetChart fail
                     }
 
                     applyBarSpacing(ref chart, style)
+                    smooth = style.smooth
                     if style.seriesInRows
                     {
                         serial = false
@@ -399,6 +406,10 @@ private func readEmbeddedChart(source: string)->Xlsx.WorksheetChart fail
             {
                 chart.gridLines = true
             }
+            else if token.isElement("subtitle")
+            {
+                chart.subtitle = try chartText(ref scan, ref token)
+            }
             else if token.isElement("title")
             {
                 let label = try chartText(ref scan, ref token)
@@ -413,7 +424,26 @@ private func readEmbeddedChart(source: string)->Xlsx.WorksheetChart fail
             else if token.isElement("legend")
             {
                 chart.legend         = true
-                chart.legendPosition = token.attribute("legend-position") == "bottom" ? 'b'_u8 : token.attribute("legend-position") == "top" ? 't'_u8 : 'r'_u8
+                switch token.attribute("legend-position")
+                {
+                case "bottom": chart.legendPosition = 'b'
+                case "top":    chart.legendPosition = 't'
+                case "start":  chart.legendPosition = 'l'
+                default:       chart.legendPosition = 'r'
+                }
+
+                if token.attribute("legend-expansion") == "custom"
+                {
+                    let x      = chartLength(token.attribute("x") orelse "")
+                    let y      = chartLength(token.attribute("y") orelse "")
+                    let width  = chartLength(token.attribute("width") orelse "")
+                    let height = chartLength(token.attribute("height") orelse "")
+                    if x.valid and y.valid and width.valid and height.valid and width.pixels > 0 and height.pixels > 0
+                    {
+                        chart.legendPosition = 'm'
+                        chart.legendBox      = {x.pixels, y.pixels, width.pixels, height.pixels}
+                    }
+                }
             }
             else if token.isElement("series")
             {
@@ -438,6 +468,12 @@ private func readEmbeddedChart(source: string)->Xlsx.WorksheetChart fail
                     series.color        = bars and not asLine ? style.fill : style.color
                     series.labels       = style.labels
                     series.labelPlace   = style.labelPlace
+                    series.smooth       = smooth and (not bars or asLine)
+                    if style.labels and style.labelStyle and style.dataStyle.count
+                    {
+                        series.labelFormat.code = data.code(style.dataStyle.toString())
+                    }
+
                     break
                 }
 

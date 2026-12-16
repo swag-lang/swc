@@ -110,3 +110,24 @@ using Core, Gui, Viewers
     var image = host.renderSettled(window)
     assertScopeImageGolden(ref image, "viewer.xlsx.styles.encre")
 }
+
+// Data bars, a color scale, an icon set and cell-is rules over saved values, with a note, links and a defined name, in Papier.
+#[Swag.TestTag("golden")]
+#test
+{
+    picturedViewer(scopeTestFixturePath("xlsx/rules-gallery.xlsx"), true, "viewer.xlsx.rules.paper")
+}
+
+// Line, column and win-loss sparklines with their marker roles, and a built-in medium table style, in Paper.
+#[Swag.TestTag("golden")]
+#test
+{
+    picturedViewer(scopeTestFixturePath("xlsx/sparklines-tables.xlsx"), true, "viewer.xlsx.sparklines.paper", 1000, 380)
+}
+
+// A saved `state="split"` pane keeps four panes on their own origins, with the cursor in the active one, in Encre.
+#[Swag.TestTag("golden")]
+#test
+{
+    picturedViewer(scopeTestFixturePath("xlsx/split-panes.xlsx"), false, "viewer.xlsx.splitpanes.encre", 900, 560)
+}

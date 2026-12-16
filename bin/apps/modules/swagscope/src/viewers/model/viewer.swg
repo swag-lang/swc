@@ -595,6 +595,7 @@ struct ModelView
     displayedCamera: u64
     paintedFrames:   u64
     preparing:       bool            // The imported model has yet to produce a frame.
+    loadingPhase:    Viewer.LoadingPhase = .PreparingGraphics
     framesShown:     u64             // Frames that came back and were shown.
     inFlight:        bool            // Whether a frame was asked for and has not come back yet.
     stale:           bool = true     // Whether the camera or the size changed since the last request.
@@ -674,12 +675,11 @@ impl ModelView
             }
 
             let size = themeActionButtonSize(.themeMetrics())
-            let menu = themeDropDownButtonWidth(.themeMetrics())
-            .info       = host.createInfoGroup(2 * size + menu)
+            .info       = host.createInfoGroup(3 * size)
             .info.owner = result
             .createReadingCommand(ModelCommands.Recenter, size)
             .createReadingCommand(ModelCommands.Grid, size)
-            .optionsButton = .createReadingCommand(ModelCommands.Options, menu, opensSheet: true)
+            .optionsButton = .createReadingCommand(ModelCommands.Options, size)
         }
 
         result.views.attach(debug)
@@ -691,6 +691,71 @@ impl ModelView
 
     // Keeps the host's loading indicator visible until the first frame is presented.
     mtd const isLoading()->bool => .load.isPending() or .preparing or .failure.kind != .None
+
+    // Reports the latest renderer stage even when the first frame is still unavailable.
+    mtd readLoadingProgress()->Viewer.LoadingProgress
+    {
+        if .load.isPending()
+        {
+            return {phase: .ReadingModel}
+        }
+
+        if not .preparing or not .view
+        {
+            return {}
+        }
+
+        return .rendererLoadingProgress(.view.takeActivity(), .view.cookStats())
+    }
+
+    mtd rendererLoadingProgress(activity: Prism.ViewActivity, cooks: Prism.ViewCookStats)->Viewer.LoadingProgress
+    {
+        if activity.has(.Upload) or cooks.pipelines.cooked or cooks.pipelines.failed
+        {
+            .loadingPhase = .PreparingFirstFrame
+        }
+        else if activity.has(.Shaders) and .loadingPhase == .PreparingGraphics
+        {
+            .loadingPhase = .PreparingShaders
+        }
+
+        if cooks.pipelines.cooking
+        {
+            .loadingPhase = .PreparingFirstFrame
+            let wording   = appStrings()
+            let name      = cooks.pipelineName.toString()
+            switch name
+            {
+            case "Probe trace (hardware)": return {phase: .PreparingShaders, detail: String.from(wording.ui_PreparingHardwareProbePipeline)}
+            case "Probe trace (software)": return {phase: .PreparingShaders, detail: String.from(wording.ui_PreparingSoftwareProbePipeline)}
+            case "Ray tracing acceleration structures": return {phase: .PreparingShaders, detail: String.from(wording.ui_PreparingAccelerationStructures)}
+            default:
+                if name.count
+                {
+                    return {phase: .PreparingShaders, detail: Format.toString(wording.ui_PreparingNamedPipeline, name)}
+                }
+
+                return {phase: .PreparingShaders}
+            }
+        }
+
+        if cooks.environment.cooking
+        {
+            return {phase: .PreparingEnvironment}
+        }
+
+        if cooks.meshes.cooking
+        {
+            return {phase: .PreparingMeshes}
+        }
+
+        if cooks.textures.cooking
+        {
+            return {phase: .PreparingTextures}
+        }
+
+        return {phase: .loadingPhase}
+    }
 
     // Stops unfinished opening in the background. A presented view keeps its image until
     // destruction, so the host can use it during the transition to the next document.
@@ -1266,17 +1331,13 @@ impl ModelView
     }
 
     #[Swag.Discardable]
-    mtd createReadingCommand(id: WndId, width: f32, opensSheet = false)->*IconButton
+    mtd createReadingCommand(id: WndId, width: f32)->*IconButton
     {
         let height      = themeActionButtonSize(.themeMetrics())
         with let button = IconButton.create(.info, {}, {0, 0, width, height}, id, flags: .IconOnly | .CenterContent)
         {
             .dockStyle = .Left
             .maxSize.y = height
-            if opensSheet
-            {
-                .setArrowPosition(.RightUpward)
-            }
         }
 
         return button
@@ -2140,7 +2201,9 @@ func createViewer(host: Viewer.Host)
         host.setLensSource(func|view|(entries) { view.describeLens(entries) })
         host.setCommandSource(func|view|(catalog, label) fail { try view.registerViewCommands(catalog, label) })
         let loading: Viewer.IsLoading = func|view|()->bool => view.isLoading()
-        host.setLifecycle({isLoading: loading, needsLoadingOverlay: loading, retire: func|view|()->bool => view.retire()})
+        host.setLifecycle({isLoading: loading, needsLoadingOverlay: loading,
+                           readLoadingProgress: func|view|()->Viewer.LoadingProgress => view.readLoadingProgress(),
+                           retire: func|view|()->bool => view.retire()})
     } as e
     {
         host.reject(Viewer.failureText(e))

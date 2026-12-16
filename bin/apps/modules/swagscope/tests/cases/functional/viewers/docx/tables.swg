@@ -477,8 +477,9 @@ private func requireFill(html, label, fill: string)
     Swag.require(Utf8.contains(cellTag(html, "P1A"), "width:296.27px;"), cellTag(html, "P1A"))
     Swag.require(Utf8.contains(cellTag(html, "P2A"), "padding:8.00px 24.00px 8.00px 24.00px;width:262.67px;"), cellTag(html, "P2A"))
 
-    // A cell margin replaces the table's side by side; a side it leaves out keeps the table's.
-    Swag.require(Utf8.contains(cellTag(html, "P3A"), "padding:0.00px 24.00px 0.00px 24.00px;"), cellTag(html, "P3A"))
+    // A cell margin replaces the table's side by side; a side it leaves out keeps the table's. P3A takes the top margin
+    // of P3B, the largest of its row.
+    Swag.require(Utf8.contains(cellTag(html, "P3A"), "padding:13.33px 24.00px 0.00px 24.00px;"), cellTag(html, "P3A"))
     Swag.require(Utf8.contains(cellTag(html, "P3B"), "padding:13.33px 48.00px 0.00px 0.00px;"), cellTag(html, "P3B"))
 
     // A table style supplies the margins of the tables that use it.
@@ -525,8 +526,36 @@ private func requireFill(html, label, fill: string)
     Swag.require(Utf8.contains(cellTag(html, "G12A"), "width:296.27px;"), cellTag(html, "G12A"))
     Swag.require(Utf8.contains(cellTag(html, "G13A"), "width:296.27px;"), cellTag(html, "G13A"))
 
-    // G9 and G10: without a grid, a percentage has no table width in pixels to resolve against.
-    Swag.require(not Utf8.contains(cellTag(html, "G9A"), "width"), cellTag(html, "G9A"))
-    Swag.require(not Utf8.contains(cellTag(html, "G10A"), "width"), cellTag(html, "G10A"))
-    Swag.require(document.stylesSimplified)
+    // G9 and G10: without a grid Writer shares the width equally, whatever the percentages say: half of the text width
+    // for a 50 percent table, all of it for a table without a width.
+    Swag.require(Utf8.contains(cellTag(html, "G9A"), "width:140.27px;"), cellTag(html, "G9A"))
+    Swag.require(Utf8.contains(cellTag(html, "G9B"), "width:138.93px;"), cellTag(html, "G9B"))
+    Swag.require(Utf8.contains(cellTag(html, "G10A"), "width:296.27px;"), cellTag(html, "G10A"))
+    Swag.require(Utf8.contains(cellTag(html, "G10B"), "width:294.93px;"), cellTag(html, "G10B"))
+    Swag.require(not document.stylesSimplified)
+}
+
+// Writer raises every cell of a row to the largest top margin that one of its cells declares, so the texts of the row
+// start at the same height; the next row keeps the table's margin. Cell margins and table indents leave an autofit
+// table where its indent puts it.
+#test
+{
+    let document = expect Docx.Document.load(scopeTestFixturePath("docx/table-margins.docx"))
+    let html     = document.html.toString()
+    Swag.require(document.tables == 11)
+    for label in ["M10A", "M10B", "M10C"]
+    {
+        Swag.require(Utf8.contains(cellTag(html, label), "padding:20.00px 7.20px 0.00px 7.20px;"), cellTag(html, label))
+    }
+
+    for label in ["M10D", "M10E", "M10F", "M1A", "M9A"]
+    {
+        Swag.require(not Utf8.contains(cellTag(html, label), "padding"), cellTag(html, label))
+    }
+
+    // The margin of a single cell raises that cell's whole row and a margin left out keeps the table's.
+    Swag.require(Utf8.contains(cellTag(html, "M11A"), "padding:20.00px 7.20px 13.33px 7.20px;"), cellTag(html, "M11A"))
+    Swag.require(Utf8.contains(cellTag(html, "M11B"), "padding:20.00px 7.20px 0.00px 7.20px;"), cellTag(html, "M11B"))
+    Swag.require(Utf8.contains(cellTag(html, "M5A"), "padding:0.00px 6.67px 0.00px 20.00px;"), cellTag(html, "M5A"))
+    Swag.require(Utf8.contains(cellTag(html, "M6A"), "padding:0.00px 7.20px 0.00px 16.67px;"), cellTag(html, "M6A"))
 }

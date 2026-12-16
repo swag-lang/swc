@@ -7,7 +7,8 @@ private const BlankTailRows: u32    = 1024
 private const BlankTailColumns: u32 = 64
 private const CalcColumnWidth: f32  = 85 // Calc's default 0.889 in column at 96 dpi.
 
-private const FixedSplit: u32 = 2 // Calc's frozen split mode; mode 1 is a free split.
+private const FreeSplitMode: u32 = 1 // Calc's free split mode.
+private const FixedSplit: u32     = 2 // Calc's frozen split mode.
 
 private struct CalcSheetView
 {
@@ -21,6 +22,7 @@ private struct CalcSheetView
     verticalMode:    u32
     horizontalSplit: u32
     verticalSplit:   u32
+    activePane:      u32 // Calc's split range: 0 top left, 1 top right, 2 bottom left, 3 bottom right.
     zoomType:        u32
     zoom:            u32 = 100
 }
@@ -42,9 +44,39 @@ private impl CalcSheetView
         case "VerticalSplitMode":       .verticalMode = coordinate == Swag.U32.Max ? 0 : coordinate
         case "HorizontalSplitPosition": .horizontalSplit = coordinate == Swag.U32.Max ? 0 : coordinate
         case "VerticalSplitPosition":   .verticalSplit = coordinate == Swag.U32.Max ? 0 : coordinate
+        case "ActiveSplitRange":        .activePane = coordinate == Swag.U32.Max ? 3 : coordinate
         case "ZoomType":                .zoomType = coordinate == Swag.U32.Max ? 0 : coordinate
         case "ZoomValue":               .zoom = coordinate == Swag.U32.Max ? 100 : Math.clamp(coordinate, Xlsx.MinSheetZoom, Xlsx.MaxSheetZoom)
         }
+    }
+
+    // The bars stay where Calc put them in pixels. The panes after a bar own the origin the grid
+    // keeps as its scrolled position, so the saved top left cell is the bottom-right pane's. An
+    // axis without a bar may be frozen, as Calc allows: its fixed rows or columns then lead every pane.
+    mtd const applyFreeSplit(sheet: *Xlsx.Sheet, columns, rows, frozenColumns, frozenRows: bool)
+    {
+        let leftColumn  = frozenColumns or .firstColumn == Swag.U32.Max ? 0 : .firstColumn
+        let rightColumn = columns or frozenColumns ? (.rightColumn == Swag.U32.Max ? 0 : .rightColumn) : leftColumn
+        let topRow      = frozenRows ? 0 : (rows ? (.topRow == Swag.U32.Max ? 0 : .topRow) : (.firstRow == Swag.U32.Max ? 0 : .firstRow))
+        let bottomRow   = .firstRow == Swag.U32.Max ? 0 : .firstRow
+        if topRow >= sheet.rowCount or bottomRow >= sheet.rowCount or leftColumn >= sheet.columns.count or rightColumn >= sheet.columns.count
+        {
+            return
+        }
+
+        sheet.freeSplit = {
+            x:            columns ? cast(f32, .horizontalSplit) : 0,
+            y:            rows ? cast(f32, .verticalSplit) : 0,
+            leftColumn:   leftColumn,
+            rightColumn:  rightColumn,
+            topRow:       topRow,
+            bottomRow:    bottomRow,
+            activeRight:  not columns or (.activePane & 1) != 0,
+            activeBottom: not rows or .activePane >= 2,
+        }
+        sheet.savedView.topLeft = {bottomRow, rightColumn}
+        sheet.frozenColumns     = frozenColumns ? .horizontalSplit : 0
+        sheet.frozenRows        = frozenRows ? .verticalSplit : 0
     }
 
     mtd const apply(sheet: *Xlsx.Sheet)
@@ -76,15 +108,28 @@ private impl CalcSheetView
             sheet.savedView.selection.active = {.cursorRow, .cursorColumn}
         }
 
-        // A free split has no counterpart in the shared grid. A frozen split keeps the rows and
+        // A free split gives each pane its own scroll origin. A frozen split keeps the rows and
         // columns before it fixed only when it starts at the sheet origin, where its position
         // counts them; the scrolled origin then belongs to the bottom-right pane.
         let frozenColumns = .horizontalMode == FixedSplit
         let frozenRows    = .verticalMode == FixedSplit
-        let free          = (.horizontalMode != 0 and not frozenColumns) or
-                            (.verticalMode != 0 and not frozenRows) or
-                            (frozenColumns and not .horizontalSplit) or
-                            (frozenRows and not .verticalSplit)
+        let freeColumns   = .horizontalMode == FreeSplitMode and .horizontalSplit > 0
+        let freeRows      = .verticalMode == FreeSplitMode and .verticalSplit > 0
+        // A free split may sit beside a frozen one on the other axis when that one starts at the origin.
+        let keptColumns = frozenColumns and freeRows and .horizontalSplit > 0 and .horizontalSplit <= 255 and
+                          (.firstColumn == 0 or .firstColumn == Swag.U32.Max)
+        let keptRows    = frozenRows and freeColumns and .verticalSplit > 0 and .verticalSplit <= 256 and
+                          (.topRow == 0 or .topRow == Swag.U32.Max)
+        if (freeColumns or freeRows) and (not frozenColumns or keptColumns) and (not frozenRows or keptRows)
+        {
+            .applyFreeSplit(sheet, freeColumns, freeRows, keptColumns, keptRows)
+            return
+        }
+
+        let free = (.horizontalMode != 0 and not frozenColumns) or
+                   (.verticalMode != 0 and not frozenRows) or
+                   (frozenColumns and not .horizontalSplit) or
+                   (frozenRows and not .verticalSplit)
         let atOrigin      = (not frozenColumns or (.firstColumn == 0 or .firstColumn == Swag.U32.Max)) and
                             (not frozenRows or (.topRow == 0 or .topRow == Swag.U32.Max))
         if free or not atOrigin

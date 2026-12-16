@@ -22,6 +22,13 @@ enum LoadingPhase
     ReadingImagePreview     // An early preview is being read.
     DecodingImage           // The image is being decoded.
     ExtractingResources     // The reader is preparing local resources from the document package.
+    ReadingModel            // The 3D model file is being imported.
+    PreparingGraphics       // The graphics device and renderer are opening.
+    PreparingShaders        // The renderer is preparing shaders and graphics pipelines.
+    PreparingEnvironment    // The renderer is baking the scene's lighting environment.
+    PreparingMeshes         // The renderer is cooking mesh resources.
+    PreparingTextures       // The renderer is cooking texture resources.
+    PreparingFirstFrame     // The renderer is preparing the scene and its first visible frame.
 }
 
 // The current opening phase and its known progress.
@@ -31,6 +38,7 @@ struct LoadingProgress
     {
         phase:   LoadingPhase     // The operation currently in progress.
         percent: s32 = -1         // Completed percentage from 0 to 100, or −1 without a known total.
+        detail:  String           // Localized viewer text to show below Loading, or empty to use the phase's text.
     }
 }
 

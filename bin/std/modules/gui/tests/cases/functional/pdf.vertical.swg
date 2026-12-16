@@ -109,3 +109,53 @@ private func checkGlyphOrigin(page: *const Page, itemIndex, codeIndex: u64, x, y
     checkGlyphOrigin(page, 0, 0, 17, 91.2)
     checkGlyphOrigin(page, 0, 1, 15, 81.2)
 }
+
+// Mode 7 on an embedded vertical run clips to the glyph outlines placed at the run's origins:
+// what a shading leaves is what the same run paints as ordinary text.
+#test
+{
+    const FontBytes = #include("../../../src/theme/inter-regular.ttf")
+    var objects: Array!{u8}
+    addObject(ref objects, 5, "<< /Type /Font /Subtype /Type0 /BaseFont /Inter /Encoding /Identity-V /DescendantFonts [6 0 R] >>")
+    addObject(ref objects, 6, "<< /Type /Font /Subtype /CIDFontType2 /BaseFont /Inter /CIDSystemInfo << /Registry (Adobe) /Ordering (Identity) /Supplement 0 >> /FontDescriptor 7 0 R /DW 750 /CIDToGIDMap 10 0 R >>")
+    addObject(ref objects, 7, "<< /Type /FontDescriptor /FontName /Inter /Flags 32 /FontBBox [-700 -350 2600 1200] /Ascent 968 /Descent -241 /CapHeight 728 /ItalicAngle 0 /StemV 80 /FontFile2 8 0 R >>")
+    var zlib: Compress.ZLib
+    let packed = expect zlib.compress(FontBytes, .BestSpeed)
+    addStreamObject(ref objects, 8, "/Filter /FlateDecode", packed.toSlice())
+    addStreamObject(ref objects, 10, "", [0_u8, 0, 0, 0, 0x01, 0x41, 0x04, 0x12])
+
+    const Painted = "BT /F0 40 Tf 1 0 0 1 80 170 Tm <00020003> Tj ET"
+    const Clipped = "q BT /F0 40 Tf 7 Tr 1 0 0 1 80 170 Tm <00020003> Tj ET 1 0 0 rg 0 0 200 200 re f Q"
+    var painted, clipped: Image
+    for content, index in [Painted, Clipped]
+    {
+        let bytes    = singlePagePdf("/Font << /F0 5 0 R >>", cast([..] const u8, content), objects.toSlice(), "[0 0 200 200]")
+        let document = #move expect Document.decode(bytes.toSlice())
+        let image    = expect document.editPage(0).render()
+        if index
+        {
+            clipped = image
+        }
+        else
+        {
+            painted = image
+        }
+    }
+
+    var inked, shared, outside: u64
+    for y in 200_s32
+    {
+        for x in 200_s32
+        {
+            let ink    = painted.pixelColor(x, y).g < 128
+            let red    = clipped.pixelColor(x, y).g < 128
+            inked      += ink ? 1 : 0
+            shared     += ink and red ? 1 : 0
+            outside    += red and not ink ? 1 : 0
+        }
+    }
+
+    Swag.require(inked > 300)
+    Swag.require(shared * 100 >= inked * 90)
+    Swag.require(outside * 100 <= inked * 10)
+}

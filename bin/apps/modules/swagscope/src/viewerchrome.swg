@@ -376,6 +376,7 @@ struct ViewerLoadingOverlay
         card:    *FloatingPanel
         spinner: *Spinner
         label:   *Label
+        detail:  *Label
     }
 
     fadeAni:  AnimationHandle
@@ -474,6 +475,10 @@ impl ViewerLoadingOverlay
             .spinner.backgroundStyle = .Transparent
             .label                   = Label.create(result.card, appStrings().ui_Loading, flags: .WordWrap)
             .label.setTextAlignment(.Center, .Center)
+            .detail = Label.create(result.card, "", flags: .SecondaryText | .WordWrap)
+            .detail.style.setFont(parent.theme().createDefaultFont(parent.themeMetrics().hintLine_FontSize), .Regular)
+            .detail.setTextAlignment(.Center, .Center)
+            .detail.hide()
             .hide()
         }
 
@@ -483,63 +488,110 @@ impl ViewerLoadingOverlay
     // Covers `rect`, expressed in the shared parent coordinates, with a centered activity card.
     mtd cover(rect: Math.Rectangle)
     {
-        let padding     = .themeMetrics().miniBar_Padding
+        let metrics     = .themeMetrics()
+        let padding     = metrics.miniBar_Padding
         let labelX      = padding * 2 + SpinnerSize
-        let available   = Math.clamp(rect.width - labelX - padding, 1, 512)
-        let labelDim    = .label.itf.measureContent({available, 0})
-        let labelWidth  = Math.min(labelDim.x, available)
-        let innerHeight = Math.max(SpinnerSize, labelDim.y)
-        let width       = labelX + labelWidth + padding
-        let height      = padding * 2 + innerHeight
+        let labelSpace  = Math.clamp(rect.width - labelX - padding, 1, 512)
+        let labelDim    = .label.itf.measureContent({labelSpace, 0})
+        let labelWidth  = Math.min(labelDim.x, labelSpace)
+        let rowWidth    = labelX + labelWidth + padding
+        let rowHeight   = Math.max(SpinnerSize, labelDim.y)
+        let hasDetail   = .detail.isLocallyVisible()
+        let detailGap   = hasDetail ? metrics.toast_DetailGap : 0
+        let detailInset = detailGap * 2
+        let detailSpace = Math.clamp(rect.width - detailInset * 2, 1, 512)
+        let detailDim   = hasDetail ? .detail.itf.measureContent({detailSpace, 0}) : Math.Point{}
+        let detailWidth = Math.min(detailDim.x + padding * 2, detailSpace)
+        let width       = Math.max(rowWidth, detailWidth + detailInset * 2)
+        let detailHeight = hasDetail ? .detail.itf.measureContent({width - detailInset * 2, 0}).y : 0
+        let height      = padding * 2 + rowHeight + detailGap * 2 + detailHeight
+        let rowX        = (width - rowWidth) * 0.5
         let x           = (rect.width - width) * 0.5
         let y           = (rect.height - height) * 0.5
 
         .setPosition(rect, computeLayout: false)
         .card.setPosition({x, y, width, height}, computeLayout: false)
-        .spinner.setPosition({padding, padding + (innerHeight - SpinnerSize) * 0.5, SpinnerSize, SpinnerSize}, computeLayout: false)
-        .label.setPosition({labelX, padding + (innerHeight - labelDim.y) * 0.5, labelWidth, labelDim.y}, computeLayout: false)
+        .spinner.setPosition({rowX + padding, padding + (rowHeight - SpinnerSize) * 0.5, SpinnerSize, SpinnerSize}, computeLayout: false)
+        .label.setPosition({rowX + labelX, padding + (rowHeight - labelDim.y) * 0.5, labelWidth, labelDim.y}, computeLayout: false)
+        if hasDetail
+        {
+            .detail.setPosition({detailInset, padding + rowHeight + detailGap, width - detailInset * 2, detailHeight}, computeLayout: false)
+        }
     }
 
     mtd setProgress(progress: Viewer.LoadingProgress)
     {
-        if .progress.phase == progress.phase and .progress.percent == progress.percent
+        if .progress.phase == progress.phase and .progress.percent == progress.percent and .progress.detail == progress.detail
         {
             return
         }
 
         .progress = progress
-        .updateLabel()
+        .updateDetail()
     }
 
-    private mtd updateLabel()
+    private mtd updateDetail()
     {
         let strings = appStrings()
         var message: string
         switch #complete .progress.phase
         {
-        case .Opening:             message = strings.ui_Loading
-        case .CopyingDocument:     message = strings.ui_CopyingDocument
-        case .IndexingDocument:    message = strings.ui_IndexingDocument
-        case .ExtractingResources: message = strings.ui_ExtractingResources
-        case .ReadingFirstPage:    message = strings.ui_ReadingFirstPage
-        case .ReadingImagePreview: message = strings.ui_ReadingImagePreview
-        case .DecodingImage:       message = strings.ui_DecodingImage
+        case .Opening:              message = ""
+        case .CopyingDocument:      message = strings.ui_CopyingDocument
+        case .IndexingDocument:     message = strings.ui_IndexingDocument
+        case .ExtractingResources:  message = strings.ui_ExtractingResources
+        case .ReadingFirstPage:     message = strings.ui_ReadingFirstPage
+        case .ReadingImagePreview:  message = strings.ui_ReadingImagePreview
+        case .DecodingImage:        message = strings.ui_DecodingImage
+        case .ReadingModel:         message = strings.ui_ReadingModel
+        case .PreparingGraphics:    message = strings.ui_PreparingGraphics
+        case .PreparingShaders:     message = strings.ui_PreparingShaders
+        case .PreparingEnvironment: message = strings.ui_PreparingEnvironment
+        case .PreparingMeshes:      message = strings.ui_PreparingMeshes
+        case .PreparingTextures:    message = strings.ui_PreparingTextures
+        case .PreparingFirstFrame:  message = strings.ui_PreparingFirstFrame
+        }
+
+        if not .progress.detail.isEmpty()
+        {
+            message = .progress.detail
+        }
+
+        // The title already signals an ongoing wait. Keep punctuation inside the detail intact.
+        if Utf8.endsWith(message, "…")
+        {
+            message = message[0 until message.count - "…".count]
+        }
+        else if Utf8.endsWith(message, "...")
+        {
+            message = message[0 until message.count - "...".count]
         }
 
         if .progress.percent >= 0
         {
             let percent = Viewer.zoomText(cast(u32, Math.min(.progress.percent, 100)))
-            .label.setText(Format.toString("% %", message, percent))
+            let line    = message.count ? Format.toString("% %", message, percent) : percent
+            .detail.setText(line)
+            .detail.show()
         }
         else
         {
-            .label.setText(message)
+            .detail.setText(message)
+            if not message.count
+            {
+                .detail.hide()
+            }
+            else
+            {
+                .detail.show()
+            }
         }
     }
 
     mtd retranslate()
     {
-        .updateLabel()
+        .label.setText(appStrings().ui_Loading)
+        .updateDetail()
         if .isLocallyVisible()
         {
             .cover(#copy .position)

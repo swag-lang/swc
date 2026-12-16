@@ -39,18 +39,12 @@ using Core, Viewers
     let html     = document.html
     Swag.require(document.paragraphs == 4)
     Swag.require(Utf8.contains(html, "<p>Cover</p></div></div><hr><div class=\"docx-section\""), html)
-    Swag.require(Utf8.contains(html, "display:flex;align-items:baseline;text-align:left;"), html)
-    Swag.require(Utf8.contains(html, "white-space:nowrap;margin-right:8px;\">I.</span>"), html)
-    Swag.require(Utf8.contains(html, "</span>&nbsp;<span style=\"flex-grow:1;min-width:0;width:70%;\">Introduction"), html)
-    Swag.require(Utf8.contains(html, "border-bottom:1px dotted currentColor"), html)
-    Swag.require(Utf8.contains(html, "margin-left:auto;\">1</span>"), html)
-    Swag.require(Utf8.contains(html, "Only one tab") and
-                 Utf8.contains(html, "flex-grow:1;min-width:8px;"),
-                 html)
-    Swag.require(Utf8.contains(html, "Tab heading text</h1>") and
+    Swag.require(Utf8.contains(html, "-swc-tab-stops:400.00pt right dot;\">I.\tIntroduction\t1</p>"), html)
+    Swag.require(Utf8.contains(html, "-swc-tab-stops:400.00pt right dot;\">Only one tab\t9</p>"), html)
+    Swag.require(Utf8.contains(html, "Tab heading\ttext</h1>") and
                  not Utf8.contains(html, "Tab heading&emsp;text"),
                  html)
-    Swag.require(Utf8.contains(html, "text-align:justify;font-size:inherit;text-align:left;"), html)
+    Swag.require(Utf8.contains(html, "text-align:justify;font-size:inherit;text-align:left;tab-size:35.45pt;"), html)
     Swag.require(Utf8.contains(html, "max-width:793.73px;min-height:1122.53px;"), html)
     Swag.require(not Utf8.contains(html, "data-docx-page-break"), html)
 }

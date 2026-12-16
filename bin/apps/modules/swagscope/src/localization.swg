@@ -372,6 +372,17 @@ struct AppStrings
     ui_ReadingFirstPage:               string = "Reading the first page…"                                           // Status while the reader decodes the first page.
     ui_ReadingImagePreview:            string = "Reading image preview…"                                            // Status while the reader looks for a small preview.
     ui_DecodingImage:                  string = "Decoding the image…"                                               // Status while the reader decodes the picture.
+    ui_ReadingModel:                   string = "Reading the 3D model…"                                              // Status while the reader imports a model.
+    ui_PreparingGraphics:              string = "Opening the 3D renderer…"                                          // Status while the renderer opens.
+    ui_PreparingShaders:               string = "Preparing shaders and graphics pipelines…"                         // Status while the renderer prepares its programs.
+    ui_PreparingNamedPipeline:         string = "Preparing the % pipeline…"                                         // Status while a named graphics pipeline is prepared.
+    ui_PreparingHardwareProbePipeline: string = "Preparing hardware ray tracing for lighting probes…"               // Status while the GPU probe pipeline is prepared.
+    ui_PreparingSoftwareProbePipeline: string = "Preparing software tracing for lighting probes…"                   // Status while the software probe pipeline is prepared.
+    ui_PreparingAccelerationStructures: string = "Building ray tracing acceleration structures…"                   // Status while the renderer builds ray tracing geometry.
+    ui_PreparingEnvironment:           string = "Preparing the lighting environment…"                               // Status while the renderer bakes the lighting environment.
+    ui_PreparingMeshes:                string = "Preparing meshes…"                                                 // Status while the renderer cooks mesh resources.
+    ui_PreparingTextures:              string = "Preparing textures…"                                               // Status while the renderer cooks texture resources.
+    ui_PreparingFirstFrame:            string = "Preparing the first frame…"                                       // Status while the renderer prepares its first visible frame.
     home_Invite:                       string = "Drop a file or a folder to look at it"                             // Invitation beside the home actions, with or without recent files.
     home_VacantInvite:                 string = "Choose what this cell shows"                                       // Faint sentence above the two direct actions of an empty cell in a tiled tab.
     home_Continue:                     string = "Continue"                                                          // Section label of the home card when the last file can be taken up again.

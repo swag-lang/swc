@@ -158,6 +158,26 @@ cross-reference table and a trailer, with no timestamps, so rerunning it reprodu
 | --- | --- | --- |
 | `partial-decode.pdf` | Two 240 × 220 pt pages. Page 1 mixes two filled rectangles and two Helvetica lines with an image using the unknown filter `/SwagUnknownDecode`, an image whose Flate stream is corrupt, and a form XObject whose Flate stream is corrupt. Page 2 holds one text line. | `b8dbec733ab542afbdb153a98520e85af178145f8ee111f641decee59d7ccfd5` |
 
+The `synthetic-*` fixtures below come from scripts of the same kind
+(`gen_fixtures.py`, standard library only: a minimal writer that numbers objects in creation
+order, writes a classic cross-reference table and no timestamps). Every page is 200 × 200 pt, uses
+only generated geometry, generated sample data and the standard Helvetica-Bold font, and carries no
+third-party content. Each was compared with `pdftoppm -png -r 72` (Poppler 24.02): the
+`pdf.reference.swg` tests assert the pixels both renderers agree on. Poppler places the cells of a
+tiling pattern on a bitmap grid, so a pattern row can sit one pixel away from the exact position
+this renderer draws; the tests avoid those pixels.
+
+| Local file | Coverage | SHA-256 |
+| --- | --- | --- |
+| `synthetic-shading-patterns.pdf` | `/PatternType 2` shading patterns selected with `scn` (axial in a rectangle, axial with a `/Matrix` in a triangle, a three-piece stitching function in a curved path, a radial pattern over a square) and an `sh` strip with a `/FunctionType 3` stitching function whose last piece runs backwards. | `69525e039ef29b728ec75dfc487dc50521d32f56cb13dde632beb4cbfe492713` |
+| `synthetic-tiling-patterns.pdf` | Tiling patterns: a four-color checker cell, an uncolored stroked cell tinted with `scn`, a cell under a turned `/Matrix`, and a diamond cell filling a triangle. | `11dd0de80e9c37aa0a301b0dc0a39cba06bd356f294e67227f3b99b5050505ab` |
+| `synthetic-text-clip.pdf` | Text render mode 7 in non-embedded Helvetica-Bold followed by `sh`, a second clipped word whose clip cuts two strips, and a line of unclipped text. | `695bb29b79682052ed2d0a8bae2516efb7d7caf210a51bab194c098323613b5d` |
+| `synthetic-image-sampling.pdf` | A 4 × 4 RGB image with an `/SMask`, with a colour-key `/Mask`, as a stencil mask and plain, at about 12 times its size and turned; a 64 × 64 image reduced to 50 and 20 points; an anisotropic enlargement. | `6ded43f52f89070ca24e01649a21e05bd9fbdb79b62bfa9cab47ff2c839862f3` |
+| `synthetic-image-smooth.pdf` | A 4 × 4 RGB image enlarged 3, 3.5 and 10 times, with `/Interpolate true` and anisotropically, and the same image turned by 20, 30 and 45 degrees, plain and with `/Interpolate true`. Written by `gen_smooth.py` (original work, standard library only, no timestamps), compared with `pdftoppm -png -r 72`. | `688e66d2e1b1866bfc48f4a0f6baa0983bb1fd3e79a3499ff684dce211bae61f` |
+| `synthetic-shading-functions.pdf` | Axial `sh` strips whose `/Function` is a five-sample `/FunctionType 0` ramp, a `/FunctionType 4` conditional with a hard step, a `/FunctionType 4` with sine curves, and a `/FunctionType 3` stitching of a stitching and a reversed sampled function, plus a radial `sh` using the sampled ramp. Written by `gen_funcs.py` (original work, standard library only, no timestamps), compared with `pdftoppm -png -r 72`. | `1e795da0fa09facefc9f74395273d8ba43f74bb7592931e21151fba36d8b6f36` |
+| `synthetic-pattern-text.pdf` | Two words in non-embedded Helvetica-Bold filled with an axial shading pattern and with a checker tiling pattern, and three concentric radial `sh` shadings with `/Extend` `[false false]`, `[true false]` and `[false true]`, each cut by a clip. Written by `gen_ptext.py` (original work, standard library only, no timestamps), compared with `pdftoppm -png -r 72`. | `7423132b301c86f27630cbe3a44cc8c18dd6f7474e5ee18de3e3948289aa1a95` |
+| `synthetic-text-modes.pdf` | Three lines of non-embedded Helvetica-Bold in render modes 4, 5 and 6, each with a red fill, a 4-point gray stroke and a clipped axial `sh` after `ET`. Written by `gen_modes.py` (original work, standard library only, no timestamps), compared with `pdftoppm -png -r 72`. | `65f4e2c5d10c2cb73c81ccb6ab1b5c1bece5d92b003508f662493cbc9c91a554` |
+
 `inventory.pdf` and `inventory-encrypted.pdf` come from one script of the same kind. It uses
 Pillow only for the 16 × 16 JPEG (quality 90, no subsampling) of `inventory.pdf`, and writes the
 RC4 128-bit standard security handler (revision 3, empty user password, `/P` clearing print, modify

@@ -567,3 +567,41 @@ using Core, Gui, Gui.Testing, Viewers
     Swag.require(relations.count == 1 and relations[0].path == "ppt/layouts/one.xml")
     Swag.require(Package.relationshipPath(relations.toSlice(), "/theme").isEmpty())
 }
+
+// A picture records its crop, translucency, rotation, vector alternative and tiling from the blip fill.
+#test
+{
+    var theme = Pptx.SlideTheme.defaults()
+    let picture = expect Pptx.SlideShape.parse("""<p:pic><p:blipFill><a:blip r:embed="rId2" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><a:alphaModFix amt="40000"/><a:extLst><a:ext uri="{96DAC541-7B7A-43D3-8B79-37D633B846F1}"><asvg:svgBlip r:embed="rId3" xmlns:asvg="http://schemas.microsoft.com/office/drawing/2016/SVG/main"/></a:ext></a:extLst></a:blip><a:srcRect l="-10000" t="20000" r="5000"/><a:stretch><a:fillRect/></a:stretch></p:blipFill><p:spPr><a:xfrm rot="1800000"><a:off x="0" y="0"/><a:ext cx="1905000" cy="952500"/></a:xfrm></p:spPr></p:pic>""", ref theme)
+    Swag.require(picture.blipId == "rId2" and picture.svgId == "rId3")
+    Swag.require(Math.abs(picture.blipAlpha - 0.4) < 0.001)
+    Swag.require(Math.abs(picture.blipCrop.x + 0.1) < 0.001 and Math.abs(picture.blipCrop.y - 0.2) < 0.001 and Math.abs(picture.blipCrop.z - 0.05) < 0.001)
+    Swag.require(not picture.blipTile)
+
+    let tiled = expect Pptx.SlideShape.parse("""<p:sp><p:spPr><a:blipFill xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><a:blip r:embed="rId4"/><a:tile tx="190500" ty="95250" sx="50000" sy="150000" flip="xy" algn="ctr"/></a:blipFill></p:spPr></p:sp>""", ref theme)
+    Swag.require(tiled.blipId == "rId4" and tiled.blipTile)
+    Swag.require(Math.abs(tiled.tileScale.x - 0.5) < 0.001 and Math.abs(tiled.tileScale.y - 1.5) < 0.001)
+    Swag.require(tiled.tileFlip == "xy" and tiled.tileAlign == "ctr")
+}
+
+// A rectangular callout bakes its body and pointer into one bitmap that reaches past the box, and a sized text run
+// sets the size its lines are measured by.
+#test
+{
+    var theme = Pptx.SlideTheme.defaults()
+    var images: Package.ImageCatalog
+    let page  = expect Pptx.SlidePage.parse("""
+        <p:sld><p:spTree><p:sp><p:nvSpPr><p:cNvPr id="2" name="Callout"/></p:nvSpPr><p:spPr>
+          <a:xfrm><a:off x="952500" y="952500"/><a:ext cx="1905000" cy="952500"/></a:xfrm>
+          <a:prstGeom prst="wedgeRectCallout"><a:avLst><a:gd name="adj1" fmla="val 56250"/><a:gd name="adj2" fmla="val 92856"/></a:avLst></a:prstGeom>
+          <a:solidFill><a:srgbClr val="196B24"/></a:solidFill>
+        </p:spPr><p:txBody><a:bodyPr/><a:lstStyle><a:lvl1pPr><a:defRPr sz="2400"/></a:lvl1pPr></a:lstStyle><a:p><a:r><a:rPr sz="2000"/><a:t>Pointer</a:t></a:r></a:p></p:txBody></p:sp></p:spTree></p:sld>
+        """, ref theme, ref images)
+    Swag.require(page.shapes.count == 1)
+    let callout = ref page.shapes[0]
+    Swag.require(callout.wedgeRectCallout and not callout.calloutImage.isEmpty())
+    Swag.require(callout.calloutBounds.x < 0.5 and callout.calloutBounds.y < 0.5)
+    Swag.require(callout.calloutBounds.x + callout.calloutBounds.width > callout.bounds.width * 1.05)
+    Swag.require(callout.calloutBounds.y + callout.calloutBounds.height > callout.bounds.height * 1.4)
+    Swag.require(callout.fontSize == 2000)
+}

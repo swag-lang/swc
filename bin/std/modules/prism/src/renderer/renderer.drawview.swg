@@ -481,7 +481,7 @@ internal impl Renderer
         with let graph           = ref .graph
         {
             // Import the traced scene and schedule any pending acceleration structure builds.
-            if d.emissive or d.reflects or d.traces
+            if (d.emissive or d.reflects or d.traces) and me.rayScene.frame.hasTop()
             {
                 d.top = me.rayStructures.declare(graph, recorders)
             }

@@ -247,14 +247,28 @@ impl Grid
         }
     }
 
+    // The button hangs on the cursor, which the active pane of a free split holds.
+    private mtd activeValidationButton(data: Math.Rectangle)->Math.Rectangle
+    {
+        let right  = .activeRight or .splitX() <= 0
+        let bottom = .activeBottom or .splitY() <= 0
+        let saved  = .enterPane(right, bottom)
+        defer .leavePane(right, bottom, saved)
+
+        var button = .validationButtonRect(data)
+        button.x += right ? .splitX() : 0
+        button.y += bottom ? .splitY() : 0
+        return button
+    }
+
     private mtd validationAnchor()->Math.Point
     {
         let data   = .dataRect()
-        var button = .validationButtonRect(data)
+        var button = .activeValidationButton(data)
         if button.width < 5
         {
             .selectAddress(.selected)
-            button = .validationButtonRect(data)
+            button = .activeValidationButton(data)
         }
 
         return .localToSurface(Math.Point{Math.max(data.x, button.x), Math.max(data.y, button.bottom() + 1)})

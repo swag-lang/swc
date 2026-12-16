@@ -1,6 +1,6 @@
 #global internal
 
-using Core, Vulkan
+using Core, Core.Math, Vulkan
 
 // The geometries of one build of an acceleration structure, and the primitive count of each.
 struct VulkanBuildInput
@@ -8,6 +8,23 @@ struct VulkanBuildInput
     geometries: Array!{VkAccelerationStructureGeometryKHR}
     ranges:     Array!{VkAccelerationStructureBuildRangeInfoKHR}
     counts:     Array!{u32}
+}
+
+// Owns a private command buffer and its inputs until the driver's first build barrier returns.
+// Recording primes the builder without submitting any GPU work.
+#[Swag.NoCopy]
+struct VulkanAccelerationWarmup
+{
+    work:      Swag.Work
+    pool:      VkCommandPool
+    commands:  VkCommandBuffer
+    vertices:  BufferHandle
+    indices:   BufferHandle
+    instances: BufferHandle
+    bottom:    AccelerationStructureHandle
+    top:       AccelerationStructureHandle
+    inputs:    [2] VulkanBuildInput
+    builds:    [2] VkAccelerationStructureBuildGeometryInfoKHR
 }
 
 // Returns the Vulkan format of the positions an acceleration structure reads.
@@ -23,6 +40,124 @@ func structureVertexFormat(format: VertexFormat)->VkFormat
 
 impl VulkanDevice
 {
+    // Starts the driver's first BLAS and TLAS recording away from the render thread.
+    mtd prepareAccelerationWarmup(activity: maybe *ViewActivityLog, preferFastBuild = false) fail
+    {
+        if not .warmAcceleration or .accelerationWarmupStarted or not .rayQuery or not Swag.workerCount()
+        {
+            return
+        }
+
+        .accelerationWarmupStarted = true
+        let warmup = Memory.new!{VulkanAccelerationWarmup}()
+        .accelerationWarmup = warmup
+        defer #fail .releaseAccelerationWarmup()
+
+        let device: IDevice = me
+        let vertices: [9] f32 = [0, 0, 0, 1, 0, 0, 0, 1, 0]
+        let bytes = Swag.makeSlice(cast([*] const u8, ref vertices[0]), #sizeof(vertices))
+        warmup.vertices = try device.createBuffer({size: bytes.count, usage: .AccelerationInput, memory: .Upload}, bytes)
+        let indices: [3] u32 = [0, 1, 2]
+        let indexBytes = Swag.makeSlice(cast([*] const u8, ref indices[0]), #sizeof(indices))
+        warmup.indices = try device.createBuffer({size: indexBytes.count, usage: .AccelerationInput, memory: .Upload}, indexBytes)
+        let geometries: [1] AccelerationGeometry = [{vertexBuffer: warmup.vertices, vertexCount: 3, indexBuffer: warmup.indices, indexCount: 3}]
+        warmup.bottom = try .createStructure({level: .Bottom, geometries: geometries, preferFastBuild: preferFastBuild})
+
+        let instance = AccelerationInstance.from(Matrix4x4.createTranslation({}), device.accelerationStructureAddress(warmup.bottom))
+        let placement = Swag.makeSlice(cast([*] const u8, ref instance), #sizeof(instance))
+        warmup.instances = try device.createBuffer({size: placement.count, usage: .AccelerationInput, memory: .Upload}, placement)
+        warmup.top = try .createStructure({level: .Top, instanceBuffer: warmup.instances, maxInstances: 1, preferFastBuild: true})
+
+        // Snapshot the build inputs before queueing work. The recording thread only reads the
+        // private command pool, these snapshots and the device's immutable Vulkan entry points.
+        for handle, index in [warmup.bottom, warmup.top]
+        {
+            let structure = try .structure(handle)
+            warmup.inputs[index] = try .buildInput(structure, 0, true)
+            let input = ref warmup.inputs[index]
+            with ref warmup.builds[index]
+            {
+                .type = index == 0 ? VkAccelerationStructureTypeKHR.VK_ACCELERATION_STRUCTURE_TYPE_BOTTOM_LEVEL_KHR : .VK_ACCELERATION_STRUCTURE_TYPE_TOP_LEVEL_KHR
+                .flags = structure.flags
+                .mode = .VK_BUILD_ACCELERATION_STRUCTURE_MODE_BUILD_KHR
+                .dstAccelerationStructure = structure.structure
+                .geometryCount = cast(u32, input.geometries.count)
+                .pGeometries = input.geometries.buffer
+                .scratchData.deviceAddress = structure.scratchAddress
+            }
+        }
+
+        var pool = VkCommandPoolCreateInfo{queueFamilyIndex: .queues[0].family}
+        try check(.vkd.vkCreateCommandPool(.device, ref pool, null, ref warmup.pool), "vkCreateCommandPool")
+        var allocate = VkCommandBufferAllocateInfo{commandPool: warmup.pool, level: .VK_COMMAND_BUFFER_LEVEL_PRIMARY, commandBufferCount: 1}
+        try check(.vkd.vkAllocateCommandBuffers(.device, ref allocate, ref warmup.commands), "vkAllocateCommandBuffers")
+
+        let vkd = ref .vkd
+        warmup.work.submit(func|warmup, vkd, activity|()
+        {
+            let started = beginViewPipeline(activity, "Ray tracing acceleration structures")
+            var recorded = false
+            defer endViewPipeline(activity, started, recorded)
+
+            var begin: VkCommandBufferBeginInfo
+            if vkd.vkBeginCommandBuffer(warmup.commands, ref begin) != .VK_SUCCESS
+            {
+                return
+            }
+
+            var barrier = VkMemoryBarrier2{srcStageMask: .VK_PIPELINE_STAGE_2_ACCELERATION_STRUCTURE_BUILD_BIT_KHR,
+                                          srcAccessMask: .VK_ACCESS_2_ACCELERATION_STRUCTURE_WRITE_BIT_KHR,
+                                          dstStageMask: .VK_PIPELINE_STAGE_2_ACCELERATION_STRUCTURE_BUILD_BIT_KHR,
+                                          dstAccessMask: .VK_ACCESS_2_ACCELERATION_STRUCTURE_READ_BIT_KHR}
+            var dependency = VkDependencyInfo{memoryBarrierCount: 1, pMemoryBarriers: ref barrier}
+            for index in 2
+            {
+                let ranges: [1] maybe *const VkAccelerationStructureBuildRangeInfoKHR = [warmup.inputs[index].ranges.buffer]
+                vkd.vkCmdBuildAccelerationStructuresKHR!(warmup.commands, 1, ref warmup.builds[index], ranges.buffer)
+                vkd.vkCmdPipelineBarrier2(warmup.commands, ref dependency)
+            }
+
+            recorded = vkd.vkEndCommandBuffer(warmup.commands) == .VK_SUCCESS
+        })
+    }
+
+    // Lets an interactive frame use the software hierarchy until hardware recording is ready.
+    mtd accelerationReady()->bool
+    {
+        if not .accelerationWarmup
+        {
+            return true
+        }
+
+        if .accelerationWarmup.work.isPending()
+        {
+            return false
+        }
+
+        .releaseAccelerationWarmup()
+        return true
+    }
+
+    mtd releaseAccelerationWarmup()
+    {
+        let warmup = .accelerationWarmup
+        if not warmup
+        {
+            return
+        }
+
+        warmup.work.wait()
+        .vkd.vkDestroyCommandPool(.device, warmup.pool, null)
+        let device: IDevice = me
+        device.destroyAccelerationStructure(warmup.top)
+        device.destroyAccelerationStructure(warmup.bottom)
+        device.destroyBuffer(warmup.instances)
+        device.destroyBuffer(warmup.indices)
+        device.destroyBuffer(warmup.vertices)
+        .accelerationWarmup = null
+        Memory.delete(warmup)
+    }
+
     mtd structure(handle: AccelerationStructureHandle)->*VulkanStructure fail
     {
         if not handle.id or handle.id > .structures.count or not .structures[handle.id - 1].live

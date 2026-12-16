@@ -104,10 +104,9 @@ impl ViewerWindow
             .hide()
         }
 
-        with .searchOptionsButton = Viewer.createActionDropDown(.searchGroup, .MatchWholeWord)
+        with .searchOptionsButton = Viewer.createActionMenuButton(.searchGroup, .MatchWholeWord)
         {
             .toolTip = appStrings().ui_SearchOptions
-            .setArrowPosition(.RightDownward)
             .sigPressed += func|window = me|(_) { window.showSearchOptionsMenu() }
         }
 

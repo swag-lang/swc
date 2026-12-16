@@ -152,7 +152,7 @@ internal impl Renderer
             try .prepareTracedFrame(world, traced, toLight)
         }
 
-        try .globalIllumination.prepareTrace(.device, ref .rayScene, .probeRayQueries, prepared)
+        try .globalIllumination.prepareTrace(.device, ref .rayScene, .probeRayQueries, prepared, .activity)
         try .globalIllumination.writeConstants(.device)
         return true
     }
@@ -307,7 +307,7 @@ private impl Renderer
         headlight.kind      = cast(u32, LightKind.Directional)
         headlight.radiance  = {.settings.headlight, .settings.headlight, .settings.headlight}
         try .rayScene.prepareFrame(.device, world, traced, unwrap .frameEnvironment, .clampSampler, .baker.brdfTable, headlight, .frameSun())
-        if .rayStructures.isBuilt()
+        if .rayStructures.isBuilt() and (not .deferredPipelines or .deferredPipelines.accelerationReady())
         {
             try .rayStructures.prepareFrame(.device, ref .rayScene)
             try .rayScene.useStructures(.device, .rayStructures.frameTopAddress())

@@ -38,3 +38,33 @@ using Core, Gui, Viewers
     var image = host.renderSettled(window)
     assertScopeImageGolden(ref image, "viewer.odt.narrow.fr.paper")
 }
+
+// Balanced text sections of two and three columns, and a section with an authored column break, on Encre.
+#[Swag.TestTag("golden")]
+#test
+{
+    picturedViewer(scopeTestFixturePath("odt/text-sections.odt"), false, "viewer.odt.sections.encre", 1000, 560)
+}
+
+// A paragraph flows from the first column into the second past a table, on Encre.
+#[Swag.TestTag("golden")]
+#test
+{
+    picturedViewer(scopeTestFixturePath("odt/column-flow.odt"), false, "viewer.odt.column-flow.encre", 1000, 560)
+}
+
+// Frames offset from their anchors: a wrapped note below the top of its paragraph, a frame
+// anchored to a character and one anchored to the page cover the text on Papier.
+#[Swag.TestTag("golden")]
+#test
+{
+    picturedViewer(scopeTestFixturePath("odt/frame-offsets.odt"), true, "viewer.odt.frame-offsets.paper", 1000, 760)
+}
+
+// A page of two columns that follows a single-column page, and the single-column page that the
+// next master page gives after its saved page break, on Papier.
+#[Swag.TestTag("golden")]
+#test
+{
+    picturedViewer(scopeTestFixturePath("odt/next-masters.odt"), true, "viewer.odt.next-masters.paper", 1000, 800)
+}

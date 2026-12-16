@@ -845,11 +845,66 @@ impl HtmlPainter
         .layout.theme.drawFocusRing(.painter, band)
     }
 
+    // Fills the width of a tab with its leader, in the glyphs the leader names, aligned to the end of the tab.
+    private mtd paintLeader(item: *const HtmlInlineItem, style: *const HtmlComputedStyle, alpha: f32, x, y: f32)
+    {
+        var glyph = "."
+        if item.leader == .Hyphen
+        {
+            glyph = "-"
+        }
+        else if item.leader == .Underscore
+        {
+            glyph = "_"
+        }
+
+        let step = .layout.measure(item.style, glyph)
+        if step <= 0 or item.width < step
+        {
+            return
+        }
+
+        let count = cast(u64, Math.floor(item.width / step))
+        var text: String
+        for count
+        {
+            text += glyph
+        }
+
+        let font = .layout.font(item.style)
+        .paintTextRun(text.toString(), style, font, HtmlPainter.withAlpha(style.color, alpha), x + item.width - cast(f32, count) * step, y)
+    }
+
+    // Draws the bar stops of a block: a vertical rule at each one, over the height of every line.
+    private mtd paintTabBars(target: *const HtmlBox, offset: Math.Point, alpha: f32)
+    {
+        let style = .layout.constStyle(target.style)
+        for stop in style.tabStops[0 until style.tabStopCount] where stop.kind == .Bar
+        {
+            for line in target.lines
+            {
+                let x = line.left + style.tabOrigin + stop.position + offset.x
+                let y = line.top + offset.y
+                if y > .visible.bottom() or y + line.height < .visible.y
+                {
+                    continue
+                }
+
+                .painter.fillRect(Math.Rectangle{x, y, Math.max(style.fontSize / 12, 1), line.height}, HtmlPainter.withAlpha(style.color, alpha))
+            }
+        }
+    }
+
     // Draws the inline content of one box.
     private mtd paintItems(box: u32, offset: Math.Point, alpha: f32)
     {
         let target = .layout.constBox(box)
         let range  = htmlLineItemRange(target, .visible.y - offset.y, .visible.bottom() - offset.y)
+        if .layout.constStyle(target.style).tabStopCount
+        {
+            .paintTabBars(target, offset, alpha)
+        }
+
         for index in range.first until range.last
         {
             let item = ref target.items[index]
@@ -933,6 +988,11 @@ impl HtmlPainter
 
             if item.kind == .Space or item.kind == .Tab
             {
+                if item.kind == .Tab and item.leader != .None
+                {
+                    .paintLeader(item, style, alpha, x, y)
+                }
+
                 .paintDecorationLines(item, style, alpha, x, y)
                 continue
             }

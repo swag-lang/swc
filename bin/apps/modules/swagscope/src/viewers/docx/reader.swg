@@ -924,6 +924,8 @@ private impl Reader
             var lastRow     = false
             var lastCell    = false
             var merged      = false
+            var rowTop      = 0_s32
+            var rowColumns  = 0_u64
             if table.ordinal < .tableShapes.count
             {
                 let shape = ref .tableShapes[table.ordinal]
@@ -931,7 +933,12 @@ private impl Reader
                 if table.rowIndex and table.rowIndex <= rows
                 {
                     let row = ref shape.rows[table.rowIndex - 1]
-                    cells = row.cells.count
+                    cells  = row.cells.count
+                    rowTop = row.topMargin
+                    for shape in row.cells
+                    {
+                        rowColumns += shape.span
+                    }
                     if .cellIndex < cells
                     {
                         deferRight  = row.cells[.cellIndex].deferRight
@@ -970,14 +977,16 @@ private impl Reader
                                     table.resolved.cellPadding(ref .cellPaint.paint, 1),
                                     table.resolved.cellPadding(ref .cellPaint.paint, 2),
                                     table.resolved.cellPadding(ref .cellPaint.paint, 3)]
+            // Every cell of a row takes the largest top margin that one of its cells declares, as in Writer.
+            let top  = Math.max(padding[0], cast(f32, rowTop) / 15)
             let padX = cast(f64, padding[1] + padding[3])
-            let padY = cast(f64, padding[0] + padding[2])
+            let padY = cast(f64, top + padding[2])
             let numbers: Globalization.NumberFormatInfo
-            if padding[0] != 0 or padding[1] != 7.2_f32 or padding[2] != 0 or padding[3] != 7.2_f32
+            if top != 0 or padding[1] != 7.2_f32 or padding[2] != 0 or padding[3] != 7.2_f32
             {
                 // The document's stylesheet carries Writer's default; only another padding is written on the cell.
                 .cellStyle += Format.toString("padding:%px %px %px %px;",
-                                              numbers.format(cast(f64, padding[0]), 2),
+                                              numbers.format(cast(f64, top), 2),
                                               numbers.format(cast(f64, padding[3]), 2),
                                               numbers.format(cast(f64, padding[2]), 2),
                                               numbers.format(cast(f64, padding[1]), 2))
@@ -991,8 +1000,10 @@ private impl Reader
                 cellPx = cast(f64, .cellWidthTwips) / 15
                 if .cellWidthPct
                 {
-                    // A percentage is a share of the table's width, which is only known once the table has a width in pixels.
-                    cellPx = table.widthPx * cast(f64, .cellWidthPct) / 5000
+                    // Writer ignores the percentages of a table without a grid and shares its width equally between
+                    // the columns of the row. A table without a width of its own takes the width of the text.
+                    let basis = table.widthPx > 0 ? table.widthPx : (table.widthSet ? 0.0 : .textWidthPx())
+                    cellPx = rowColumns ? basis * cast(f64, .cellColumnSpan) / cast(f64, rowColumns) : 0.0
                     if not cellPx
                     {
                         .document.stylesSimplified = true
@@ -1053,6 +1064,20 @@ private impl Reader
         {
             .tableRowColumns[.tableDepth - 1] += .cellColumnSpan
         }
+    }
+
+    // The width of the text area of the first section in pixels, which is known before the body is read.
+    // Zero tells that it is not: the section is a later one, whose page is only read where it ends.
+    mtd const textWidthPx()->f64
+    {
+        if .sectionIndex != 0 or .sectionLayout.width <= 0
+        {
+            return 0
+        }
+
+        let left  = .sectionLayout.marginMask & 8 ? .sectionLayout.marginLeft : 1440
+        let right = .sectionLayout.marginMask & 2 ? .sectionLayout.marginRight : 1440
+        return cast(f64, Math.max(.sectionLayout.width - left - right, 0)) / 15
     }
 
     mtd flushSection() => .flushSectionWithFootnotes(.pageFootnoteIds.count - .pageFootnoteCursor)
@@ -2244,6 +2269,7 @@ private impl Reader
             .document.usePaperColors = true
         }
 
+        format.resolveComplex(ref .theme)
         format.appendHtml(ref .paragraph, .run)
         .run.clear()
         .inRun  = false
@@ -2565,92 +2591,27 @@ private impl Reader
     mtd appendParagraphFragment(tag: string, css: String, content: string)
     {
         let firstTab = Utf8.indexOf(content, ParagraphTabMarker)
-        if firstTab != Swag.U64.Max and tag == "p" and .paragraphFormat.hasDotLeader()
-        {
-            let secondAt     = firstTab + ParagraphTabMarker.count
-            let secondOffset = Utf8.indexOf(content[secondAt to], ParagraphTabMarker)
-            if secondOffset != Swag.U64.Max and
-               Utf8.indexOf(content[secondAt + secondOffset + ParagraphTabMarker.count to], ParagraphTabMarker) == Swag.U64.Max
-            {
-                let secondTab = secondAt + secondOffset
-                .sectionHtml += "<"
-                .sectionHtml += tag
-                .sectionHtml += " style=\""
-                Package.appendHtmlEscaped(ref .sectionHtml, css)
-                .sectionHtml += "display:flex;align-items:baseline;text-align:left;width:100%;\">"
-                .sectionHtml += "<span style=\"white-space:nowrap;margin-right:8px;\">"
-                .sectionHtml += content[0 until firstTab]
-                .sectionHtml += "</span>&nbsp;<span style=\"flex-grow:1;min-width:0;width:70%;\">"
-                .sectionHtml += content[secondAt until secondTab]
-                .sectionHtml += "</span><span style=\"flex-grow:1;border-bottom:1px dotted currentColor;margin:0 6px;\"></span>"
-                .sectionHtml += "<span style=\"white-space:nowrap;margin-left:auto;\">"
-                .sectionHtml += content[secondTab + ParagraphTabMarker.count to]
-                .sectionHtml += "</span></"
-                .sectionHtml += tag
-                .sectionHtml += ">"
-                return
-            }
-
-            if secondOffset == Swag.U64.Max
-            {
-                .sectionHtml += "<"
-                .sectionHtml += tag
-                .sectionHtml += " style=\""
-                Package.appendHtmlEscaped(ref .sectionHtml, css)
-                .sectionHtml += "display:flex;align-items:baseline;text-align:left;width:100%;\"><span style=\"min-width:0;\">"
-                .sectionHtml += content[0 until firstTab]
-                .sectionHtml += "</span><span style=\"flex-grow:1;min-width:8px;border-bottom:1px dotted currentColor;margin:0 6px;\"></span><span style=\"white-space:nowrap;margin-left:auto;\">"
-                .sectionHtml += content[secondAt to]
-                .sectionHtml += "</span></"
-                .sectionHtml += tag
-                .sectionHtml += ">"
-                return
-            }
-
-            // Some Word contents rows contain extra tab markers before the page
-            // number. Keep the final tab right aligned and the earlier text intact.
-            let secondTab  = secondAt + secondOffset
-            var lastTab    = secondTab
-            var nextAt     = secondTab + ParagraphTabMarker.count
-            var nextOffset = Utf8.indexOf(content[nextAt to], ParagraphTabMarker)
-            while nextOffset != Swag.U64.Max
-            {
-                lastTab    = nextAt + nextOffset
-                nextAt     = lastTab + ParagraphTabMarker.count
-                nextOffset = Utf8.indexOf(content[nextAt to], ParagraphTabMarker)
-            }
-
-            if lastTab != secondTab
-            {
-                var middle = String.from(content[secondAt until lastTab])
-                middle.replace(ParagraphTabMarker, "&emsp;")
-                .sectionHtml += "<"
-                .sectionHtml += tag
-                .sectionHtml += " style=\""
-                Package.appendHtmlEscaped(ref .sectionHtml, css)
-                .sectionHtml += "display:flex;align-items:baseline;text-align:left;width:100%;\"><span style=\"white-space:nowrap;margin-right:8px;\">"
-                .sectionHtml += content[0 until firstTab]
-                .sectionHtml += "</span><span style=\"flex-grow:1;min-width:0;width:70%;\">"
-                .sectionHtml += middle
-                .sectionHtml += "</span><span style=\"flex:0 1 4em;border-bottom:1px dotted currentColor;margin:0 6px;\"></span><span style=\"white-space:nowrap;margin-left:auto;\">"
-                .sectionHtml += content[lastTab + ParagraphTabMarker.count to]
-                .sectionHtml += "</span></"
-                .sectionHtml += tag
-                .sectionHtml += ">"
-                return
-            }
-        }
-
-        // A tab of a paragraph stays a tab character: the HTML engine places it on the ruler, which measures the
-        // text before it. Other blocks keep a space.
+        // A tab of a paragraph or heading stays a tab character: the HTML engine places it on the ruler, which
+        // measures the text before it.
         var plainContent = String.from(content)
         var blockCss     = String.from(css)
-        if tag == "p" and firstTab != Swag.U64.Max
+        if firstTab != Swag.U64.Max
         {
-            blockCss += .paragraphFormat.tabRuler(.defaultTabStop)
+            // An item of a list starts where the list's padding puts it: 2em of the default size for the lists that draw
+            // their own markers, 40 px for the others.
+            var shift = 0.0_f64
+            for index in .openListMarkerStatics.count
+            {
+                let own = not .openListMarkerPrefixes[index].isEmpty() or
+                          not .openListMarkerSuffixes[index].isEmpty() or
+                          not .openListMarkerStatics[index].isEmpty()
+                shift += own ? 24.0_f64 : 30.0_f64
+            }
+
+            blockCss += .paragraphFormat.tabRuler(.defaultTabStop, shift)
         }
 
-        plainContent.replace(ParagraphTabMarker, tag == "p" ? "\t" : " ")
+        plainContent.replace(ParagraphTabMarker, "\t")
         .sectionHtml += "<"
         .sectionHtml += tag
         if not blockCss.isEmpty()
@@ -3078,6 +3039,12 @@ private impl Reader
                 }
                 else if kind == "pct" and width > 0 and width <= 50000
                 {
+                    // A table of the first section in the body is a share of its text width.
+                    if .tableDepth == 1
+                    {
+                        table.widthPx = .textWidthPx() * cast(f64, width) / 5000
+                    }
+
                     var percent = numbers.format(cast(f64, width) / 50, 2)
                     percent         += "%"
                     table.widthCss  += Format.toString("width:%;", percent)

@@ -44,9 +44,13 @@ Reading and inspecting OpenDocument text documents.
   print slicer repeats a `thead` above the rows of each later page, but Scope's Print command
   records the viewer image and does not use it, so a printed Writer table shows its header only
   once. Paragraph-anchored frames with `style:wrap="run-through"` cover their text at the
-  authored `svg:x` and `svg:y`, ahead of the paragraph. Run-through frames with another anchor
-  stay blocks, and a wrapped frame keeps its float and ignores its `svg:y` unless it leaves no
-  room for text beside it. Writer drops the columns of a `table:table-column-group` that nests
+  authored `svg:x` and `svg:y`, ahead of the paragraph. A run-through frame anchored to a
+  character or the page covers its text at the authored offsets (`odt/frame-offsets.odt`): a
+  page frame by the page margin and the estimated height above its paragraph, a character frame
+  by the estimated width of the text before it. A wrapped frame with an offset from its
+  paragraph floats ahead of the lines from that height down, which the estimate may place a line
+  from Writer's. The other anchors and offset references stay blocks, and a wrapped frame
+  ignores its `svg:y` unless it leaves no room for text beside it. Writer drops the columns of a `table:table-column-group` that nests
   `table:table-header-columns`, which Scope still shows. In the Extensions guide, the support
   title centers across its two columns, and the Draw guide uses a six-row merge for its map
   explanation. Scope reads embedded MathML with indices, exponents, fractions, roots and
@@ -64,8 +68,7 @@ Reading and inspecting OpenDocument text documents.
   [Math guide](https://github.com/codegouvfr/documentation-libreoffice/blob/95a4c84db7db6cd27822edbfbe54089b5359156a/Documentation/7.2/odt/libo_math_ecrire_une_formule_7.2.odt)
   [Base guide](https://github.com/codegouvfr/documentation-libreoffice/blob/95a4c84db7db6cd27822edbfbe54089b5359156a/Documentation/7.2/odt/libo_base_version_72-mode_d_emploi.odt).
 - Next: print ODT through the paged HTML layout so that header rows repeat where it splits a
-  table, and honor the authored offsets of wrapped frames and of run-through frames with a page
-  or character anchor. Project the remaining MathML elements of the Math guide and size fences
+  table, and honor the other anchors and offset references of frames. Project the remaining MathML elements of the Math guide and size fences
   to their rows. Render page 18 of the Base guide to confirm the A6 and A7 cells. Cover
   repeat-and-merge combinations that exceed 64 slots.
 - Done when: cell geometry, repeated headings on every printed page and drawing bounds follow the
@@ -85,14 +88,26 @@ Reading and inspecting OpenDocument text documents.
   its height, so Scope estimates the overflow from the characters, line height, spacing and
   frame heights it has laid out. On page 1 of the Base reference the estimate starts the third
   column about two paragraphs after Writer does, and Scope's own fonts make the rendered columns
-  taller than the estimate. Only the first page layout is read: a later master page with other
-  columns, a `text:section` with `style:columns` and a table taller than its column do not
-  change the flow, and a paragraph that crosses a column stays whole in the first one.
+  taller than the estimate. A paragraph whose style names a master page starts a page with that
+  master's layout, so a Standard page, a two-column page and a Standard page again flow as
+  Writer lays them out (`odt/master-pages.odt`, three pages in LibreOffice 24.2); the first
+  paragraph's master also gives the page the document opens with, as in `odt/sample.odt`, whose
+  first heading switches to the narrower HTML master. A `text:section` with `style:columns` lays
+  its paragraphs and tables out as whole blocks balanced over its columns, as Writer does
+  (`odt/text-sections.odt`: 3 and 3, 3, 3 and 1, and an authored break). A paragraph that overflows a
+  column continues in the next at a wrapped line, keeping two lines on each side (`odt/column-flow.odt`),
+  and a table adds the height of its estimated rows. The estimate wraps words with a fixed glyph
+  factor, so it can end a column a line from Writer's, a paragraph inside a balanced section is not
+  split between its columns, a table taller than its column stays whole, and a section inside a
+  column of a multi-column master page keeps one column. A master page's `style:next-style-name`
+  gives the page after a saved soft page break its layout (`odt/next-masters.odt`); a break that
+  Writer did not save, such as the one in an overflowing single-column page, does not switch.
   [Calc 7.2 quick reference](https://github.com/codegouvfr/documentation-libreoffice/blob/95a4c84db7db6cd27822edbfbe54089b5359156a/Memento/7.2/libo_calc_memento_7.2.odt)
   [Base 7.2 quick reference](https://github.com/codegouvfr/documentation-libreoffice/blob/95a4c84db7db6cd27822edbfbe54089b5359156a/Memento/7.2/libo_base_memento_7.2.odt).
-- Next: read the layout of each master page and count a master-page change between paragraphs as
-  a page break, lay out `text:section` columns, and measure table rows and text with the viewer's
-  fonts instead of the estimate.
+- Next: split the paragraphs of a balanced section and the rows of an overflowing table at line and
+  row boundaries, nest a section in a column, switch master pages on an overflow that Writer did
+  not save a break for, and measure table rows and text with the viewer's fonts instead of the
+  estimate.
 - Done when: documents that change columns by master page or section keep each part in its
   authored columns, and the overflow column starts at the paragraph Writer chose on the Base
   reference's first page.

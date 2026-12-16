@@ -3,11 +3,27 @@
 
 using Core, Gui, Pixel
 
-private const HeaderWidth = 64.0_f32
-const HeaderHeight        = 28.0_f32
+private const HeaderWidth = 64.0_f32 // The row header width at 100 percent; `headerWidth` scales it with the sheet.
+const HeaderHeight        = 28.0_f32 // The column header height at 100 percent.
 private const ScrollSpan  = 4_194_304.0_f32
 
 // Paints only the visible portion of an authored worksheet, independently of its row address span.
+// The origin of one scrolled axis pair, kept while a pane borrows the grid's origin.
+struct PaneOrigin
+{
+    x: f32
+    y: f64
+}
+
+// What the pointer is over in the pane that holds it.
+struct PointerAreas
+{
+    validation: bool
+    filter:     bool
+    note:       bool
+    shape:      u64 = Swag.U64.Max
+}
+
 struct Grid
 {
     using wnd: Wnd
@@ -21,6 +37,11 @@ struct Grid
     columnOffsets:        Array!{f32}
     originY:              f64
     originX:              f32
+    leftOriginX:          f32                     // Origin of the panes left of a free split bar; `originX` serves the right panes.
+    topOriginY:           f64                     // Origin of the panes above a free split bar; `originY` serves the bottom panes.
+    activeRight:          bool                    = true
+    activeBottom:         bool                    = true
+    cursorShown:          bool                    = true // False while a pane that does not hold the cursor paints.
     selected:             Address
     selectionAnchor:      Address
     selection:            MergedCells
@@ -119,6 +140,17 @@ impl Grid
         .pictures.measure(me)
         .originY = .frozenOffset()
         .originX = .frozenWidth()
+        if sheet.freeSplit.x > 0 or sheet.freeSplit.y > 0
+        {
+            let split = ref sheet.freeSplit
+            if split.leftColumn < .columnOffsets.count and split.topRow < .rowOffsets.count
+            {
+                .leftOriginX  = .columnOffsets[split.leftColumn]
+                .topOriginY   = .rowOffsets[split.topRow]
+                .activeRight  = split.activeRight
+                .activeBottom = split.activeBottom
+            }
+        }
         .selectAddress({}, reveal: false)
         .syncScroll()
     }
@@ -155,7 +187,7 @@ impl Grid
             }
 
             let font       = createCellFont(look.font, .theme(), .zoom)
-            let lineHeight = Math.round(cast(f32, font.height)) + 2
+            let lineHeight = Math.round(cast(f32, font.height)) + 2 * .zoom
             var lines      = 1.0_f32
             if look.alignment.wrap
             {
@@ -166,7 +198,7 @@ impl Grid
                 format.font.regular = font
                 format.flags        = .WordWrap
                 .scratch.compute()
-                Painter.computeLayout({0, 0, Math.max(width - 6 - cast(f32, look.alignment.indent) * 6, 1), 100000}, ref .scratch, format, .deviceScale())
+                Painter.computeLayout({0, 0, Math.max(width - (6 + cast(f32, look.alignment.indent) * 6) * .zoom, 1), 100000}, ref .scratch, format, .deviceScale())
                 lines = Math.max(Math.round(.scratch.boundRect.height / cast(f32, font.height)), 1)
             }
 
@@ -198,6 +230,8 @@ impl Grid
         let hadSelected = .hasSelection
         let originX     = .originX * ratio
         let originY     = .originY * cast(f64, ratio)
+        let leftOriginX = .leftOriginX * ratio
+        let topOriginY  = .topOriginY * cast(f64, ratio)
         sheet.zoom = bounded
         .zoom      = cast(f32, bounded) / 100
         .buildGeometry()
@@ -207,6 +241,8 @@ impl Grid
         .hasSelection    = hadSelected
         .originX         = originX
         .originY         = originY
+        .leftOriginX     = leftOriginX
+        .topOriginY      = topOriginY
         .syncScroll()
         .invalidate()
     }
@@ -214,10 +250,131 @@ impl Grid
     mtd totalHeight()->f64       => .rowOffsets.isEmpty() ? 0 : Math.max(.rowOffsets.back(), cast(f64, .pictures.extent.y))
     mtd totalWidth()->f32        => .columnOffsets.isEmpty() ? 0 : Math.max(.columnOffsets.back(), .pictures.extent.x)
     mtd const hasHeaders()->bool => not .sheet or not .sheet.chartSheet
-    mtd headerWidth()->f32       => .hasHeaders() ? HeaderWidth : 0
-    mtd headerHeight()->f32      => .hasHeaders() ? HeaderHeight : 0
-    mtd bodyHeight()->f64        => Math.max(cast(f64, .clientRect().height - .headerHeight()) - .frozenOffset(), 0)
+    mtd const headerWidth()->f32 => .hasHeaders() ? HeaderWidth * .zoom : 0
+    mtd const headerHeight()->f32 => .hasHeaders() ? HeaderHeight * .zoom : 0
+    mtd bodyHeight()->f64        => Math.max(cast(f64, .clientRect().height - .headerHeight() - .splitY()) - .frozenOffset(), 0)
     mtd maxOrigin()->f64         => Math.max(.totalHeight() - .bodyHeight(), .frozenOffset())
+
+    // A free split puts a bar at a fixed distance from the data area on each split axis; each
+    // side of a bar scrolls on its own origin, and the bottom-right pane owns `originX` and `originY`.
+    mtd hasFreeSplit()->bool
+    {
+        if not .sheet or .sheet.chartSheet
+        {
+            return false
+        }
+
+        return .sheet.freeSplit.x > 0 or .sheet.freeSplit.y > 0
+    }
+
+    mtd splitX()->f32 => .hasFreeSplit() ? .sheet!.freeSplit.x : 0
+    mtd splitY()->f32 => .hasFreeSplit() ? .sheet!.freeSplit.y : 0
+
+    // The width of the data area of a pane, which a pane before a bar shares with the bar's distance.
+    mtd paneWidth(right: bool)->f32
+    {
+        let split = .splitX()
+        let total = Math.max(.clientRect().width - .headerWidth(), 0)
+        return split > 0 ? (right ? Math.max(total - split, 0) : Math.min(split, total)) : total
+    }
+
+    mtd paneHeight(bottom: bool)->f64
+    {
+        let split = cast(f64, .splitY())
+        let total = Math.max(cast(f64, .clientRect().height - .headerHeight()), 0)
+        return split > 0 ? (bottom ? Math.max(total - split, 0) : Math.min(split, total)) : total
+    }
+
+    // The part of the client area one pane paints in, headers included on its outer sides.
+    mtd paneClip(right, bottom: bool)->Math.Rectangle
+    {
+        let client = .clientRect()
+        let splitX = .splitX()
+        let splitY = .splitY()
+        let left   = right and splitX > 0 ? .headerWidth() + splitX : 0
+        let top    = bottom and splitY > 0 ? .headerHeight() + splitY : 0
+        return {left, top, (right ? client.width : .headerWidth() + splitX) - left, (bottom ? client.height : .headerHeight() + splitY) - top}
+    }
+
+    mtd hasPane(right, bottom: bool)->bool => (right or .splitX() > 0) and (bottom or .splitY() > 0)
+
+    // Lends the grid's origin to a pane, whose cells then lie where an unsplit sheet would put them.
+    // The pane's screen position is the translation of its clip: `splitX` for a right pane,
+    // `splitY` for a bottom pane. Call [[leavePane]] with the result when done.
+    mtd enterPane(right, bottom: bool)->PaneOrigin
+    {
+        var saved: #returntype
+        saved.x = .originX
+        saved.y = .originY
+        if not right and .splitX() > 0
+        {
+            .originX = .leftOriginX
+        }
+
+        if not bottom and .splitY() > 0
+        {
+            .originY = .topOriginY
+        }
+
+        return saved
+    }
+
+    mtd leavePane(right, bottom: bool, saved: PaneOrigin)
+    {
+        if not right and .splitX() > 0
+        {
+            .leftOriginX = .originX
+            .originX     = saved.x
+        }
+
+        if not bottom and .splitY() > 0
+        {
+            .topOriginY = .originY
+            .originY    = saved.y
+        }
+    }
+
+    // Calc draws its cursor, and the validation button that hangs on it, in the active pane only.
+    mtd paneIsActive(right, bottom: bool)->bool
+    {
+        return (right == .activeRight or .splitX() <= 0) and (bottom == .activeBottom or .splitY() <= 0)
+    }
+
+    // Tests a client point against the buttons, markers and shapes of the pane that holds it. The
+    // pane lays its cells out from its own origin, shifted behind the bars before it.
+    mtd areasAt(local: Math.Point, found: bool, address: Address)->PointerAreas
+    {
+        var result: #returntype
+        let pane  = .paneAt(local)
+        let saved = .enterPane(pane.right, pane.bottom)
+        defer .leavePane(pane.right, pane.bottom, saved)
+
+        let inner = Math.Point{local.x - (pane.right ? .splitX() : 0), local.y - (pane.bottom ? .splitY() : 0)}
+        result.validation = .paneIsActive(pane.right, pane.bottom) and .validationButtonRect(.dataRect()).contains(inner)
+        result.filter     = found and .filterButtonRect(address).contains(inner)
+        result.note       = found and .noteMarkerAt(inner, address)
+        result.shape      = .pictures.shapeLinkAt(me, inner)
+        return result
+    }
+
+    // The pane under a client point.
+    mtd paneAt(point: Math.Point)->{right: bool, bottom: bool}
+    {
+        var result: #returntype
+        result.right  = .splitX() <= 0 or point.x >= .headerWidth() + .splitX()
+        result.bottom = .splitY() <= 0 or point.y >= .headerHeight() + .splitY()
+        return result
+    }
+
+    // Moves the origin of one pane by wheel steps and keeps it inside the sheet.
+    // An axis without a bar may keep rows or columns frozen, which the scrolled body starts after.
+    mtd scrollPane(right, bottom: bool, dx: f32, dy: f64)
+    {
+        let saved = .enterPane(right, bottom)
+        .originX = Math.clamp(.originX + dx, .frozenWidth(), Math.max(.totalWidth() - .paneWidth(right) + .frozenWidth(), .frozenWidth()))
+        .originY = Math.clamp(.originY + dy, .frozenOffset(), Math.max(.totalHeight() - .paneHeight(bottom) + .frozenOffset(), .frozenOffset()))
+        .leavePane(right, bottom, saved)
+    }
 
     mtd frozenOffset()->f64
     {
@@ -249,7 +406,7 @@ impl Grid
         return index < .sheet.frozenColumns
     }
 
-    mtd maxOriginX()->f32 => Math.max(.totalWidth() + .headerWidth() - .clientRect().width, .frozenWidth())
+    mtd maxOriginX()->f32 => Math.max(.totalWidth() + .headerWidth() + .splitX() - .clientRect().width, .frozenWidth())
 
     mtd syncScroll()
     {
@@ -262,8 +419,13 @@ impl Grid
         defer .syncing = false
         .originY = Math.clamp(.originY, .frozenOffset(), .maxOrigin())
         let span = cast(f32, Math.min(.totalHeight() + .headerHeight() + .frozenOffset(), cast(f64, ScrollSpan)))
-        .scroll.setScrollSize(.totalWidth() + .headerWidth(), span)
+        .scroll.setScrollSize(.totalWidth() + .headerWidth() + .splitX(), span)
         .originX = Math.clamp(.originX, .frozenWidth(), .maxOriginX())
+        if .hasFreeSplit()
+        {
+            .leftOriginX = Math.clamp(.leftOriginX, 0, Math.max(.totalWidth() - .paneWidth(false), 0))
+            .topOriginY  = Math.clamp(.topOriginY, 0, Math.max(.totalHeight() - .paneHeight(false), 0))
+        }
         let usable = Math.max(span - .clientRect().height, 0)
         let travel = Math.max(.maxOrigin() - .frozenOffset(), 0)
         let y      = travel > 0 ? cast(f32, (.originY - .frozenOffset()) / travel) * usable : 0
@@ -315,7 +477,7 @@ impl Grid
             return client
         }
 
-        return {HeaderWidth, HeaderHeight, Math.max(client.width - HeaderWidth, 0), Math.max(client.height - HeaderHeight, 0)}
+        return {.headerWidth(), .headerHeight(), Math.max(client.width - .headerWidth(), 0), Math.max(client.height - .headerHeight(), 0)}
     }
 
     mtd dataPane(address: Address, data: Math.Rectangle)->Math.Rectangle
@@ -333,8 +495,8 @@ impl Grid
 
     mtd cellRect(first, last: Address)->Math.Rectangle
     {
-        let x = HeaderWidth + cast(f32, .frozenColumn(first.column) ? .columnOffsets[first.column] : .columnOffsets[first.column] - .originX + .frozenWidth())
-        let y = HeaderHeight + cast(f32, first.row < .sheet!.frozenRows ? .rowOffsets[first.row] : .rowOffsets[first.row] - .originY + .frozenOffset())
+        let x = .headerWidth() + cast(f32, .frozenColumn(first.column) ? .columnOffsets[first.column] : .columnOffsets[first.column] - .originX + .frozenWidth())
+        let y = .headerHeight() + cast(f32, first.row < .sheet!.frozenRows ? .rowOffsets[first.row] : .rowOffsets[first.row] - .originY + .frozenOffset())
         return {x, y, .columnOffsets[last.column + 1] - .columnOffsets[first.column], cast(f32, .rowOffsets[last.row + 1] - .rowOffsets[first.row])}
     }
 
@@ -421,30 +583,34 @@ impl Grid
         }
 
         .keepSelectionVisible = reveal
-        if reveal
+        if reveal and .hasFreeSplit()
+        {
+            .revealInActivePane(range)
+        }
+        else if reveal
         {
             let rect   = .cellRect(range.first, range.last)
             let client = .clientRect()
-            if rect.width > client.width - HeaderWidth
+            if rect.width > client.width - .headerWidth()
             {
                 .originX = .columnOffsets[range.first.column]
             }
-            else if rect.x < HeaderWidth
+            else if rect.x < .headerWidth()
             {
-                .originX -= HeaderWidth - rect.x
+                .originX -= .headerWidth() - rect.x
             }
             else if rect.right() > client.width
             {
                 .originX += rect.right() - client.width
             }
 
-            if rect.height > client.height - HeaderHeight
+            if rect.height > client.height - .headerHeight()
             {
                 .originY = .rowOffsets[range.first.row]
             }
-            else if rect.y < HeaderHeight
+            else if rect.y < .headerHeight()
             {
-                .originY -= HeaderHeight - rect.y
+                .originY -= .headerHeight() - rect.y
             }
             else if rect.bottom() > client.height
             {
@@ -456,6 +622,45 @@ impl Grid
 
         .sigSelected.call(me)
         .invalidate()
+    }
+
+    // Scrolls the pane that has the focus, as Calc does, just far enough to show `range`.
+    private mtd revealInActivePane(range: MergedCells)
+    {
+        let right  = .activeRight or .splitX() <= 0
+        let bottom = .activeBottom or .splitY() <= 0
+        let saved  = .enterPane(right, bottom)
+        let rect   = .cellRect(range.first, range.last)
+        let width  = .paneWidth(right)
+        let height = .paneHeight(bottom)
+        if rect.width > width
+        {
+            .originX = .columnOffsets[range.first.column]
+        }
+        else if rect.x < .headerWidth()
+        {
+            .originX -= .headerWidth() - rect.x
+        }
+        else if rect.right() > .headerWidth() + width
+        {
+            .originX += rect.right() - .headerWidth() - width
+        }
+
+        if rect.height > height
+        {
+            .originY = .rowOffsets[range.first.row]
+        }
+        else if rect.y < .headerHeight()
+        {
+            .originY -= .headerHeight() - rect.y
+        }
+        else if rect.bottom() > .headerHeight() + height
+        {
+            .originY += rect.bottom() - .headerHeight() - height
+        }
+
+        .leavePane(right, bottom, saved)
+        .syncScroll()
     }
 
     private mtd expandSelectionMerges()
@@ -793,15 +998,20 @@ impl Grid
 
     mtd addressAt(point: Math.Point)->{address: Address, found: bool}
     {
-        if point.x < HeaderWidth or point.y < HeaderHeight or .rowOffsets.isEmpty()
+        if point.x < .headerWidth() or point.y < .headerHeight() or .rowOffsets.isEmpty()
         {
             return {Address{}, false}
         }
 
-        let localX  = point.x - HeaderWidth
+        let pane  = .paneAt(point)
+        let saved = .enterPane(pane.right, pane.bottom)
+        defer .leavePane(pane.right, pane.bottom, saved)
+
+        // A pane's cells lie as in an unsplit sheet, shifted by the bars before it.
+        let localX  = point.x - .headerWidth() - (pane.right ? .splitX() : 0)
         let frozenX = .frozenWidth()
         let x       = localX < frozenX ? localX : localX + .originX - frozenX
-        let localY  = cast(f64, point.y - HeaderHeight)
+        let localY  = cast(f64, point.y - .headerHeight() - (pane.bottom ? .splitY() : 0))
         let frozen  = .frozenOffset()
         let y       = localY < frozen ? localY : localY + .originY - frozen
         if x >= .columnOffsets.back() or y >= .rowOffsets.back()
@@ -1049,7 +1259,7 @@ impl Grid
             indent = cast(f32, look.alignment.indent) * Painter.measureStringSnapped("   ", normalFont, deviceScale: .deviceScale())
         }
 
-        let innerWidth       = available - 6
+        let innerWidth       = available - 6 * .zoom
         let singleLineNumber = cell.numeric and not look.alignment.wrap
         let canReduceIndent  = singleLineNumber or (reserved and indent > 0 and not look.alignment.wrap)
         var width            = Math.max(innerWidth - indent, 0)
@@ -1191,7 +1401,7 @@ impl Grid
                                        (horizontal == .Left) == rotateRight ? .Bottom : .Top
             }
 
-            let content = Math.Rectangle{box.x + 3 + (format.horzAlignment == .Right ? 0 : indent), box.y, width, box.height}
+            let content = Math.Rectangle{box.x + 3 * .zoom + (format.horzAlignment == .Right ? 0 : indent), box.y, width, box.height}
             let pivot   = painter.transform().transformPoint(Math.Vector2{rect.horzCenter(), rect.vertCenter()})
             painter.pushClippingRect(rect)
             painter.pushTransform()
@@ -1205,10 +1415,10 @@ impl Grid
         if available > rect.width and not .scratch.isEmpty()
         {
             let painted = Painter.measureStringSnapped(.scratch.text, font, deviceScale: deviceScale)
-            painter.fillRect(rect.x + 1, rect.y + 1, Math.max(Math.min(painted + 6, available) - 2, 0), Math.max(rect.height - 2, 0), Argb.White)
+            painter.fillRect(rect.x + 1, rect.y + 1, Math.max(Math.min(painted + 6 * .zoom, available) - 2, 0), Math.max(rect.height - 2, 0), Argb.White)
         }
 
-        var content = Math.Rectangle{rect.x + 3 + (format.horzAlignment == .Right ? 0 : indent), rect.y,
+        var content = Math.Rectangle{rect.x + 3 * .zoom + (format.horzAlignment == .Right ? 0 : indent), rect.y,
                                      width, rect.height}
         let accounting = hasFormat ? ref formatted.accounting : ref cell.accounting
         if singleLineNumber and
@@ -1549,6 +1759,433 @@ impl Grid
     }
 
     mtd openSelectedLink()->bool => .hasSelection and .openCellLink(.selected)
+
+    // Paints every pane of a free split with the cells it would show unsplit, shifted behind the
+    // bars and clipped to the pane, then draws the bars.
+    private mtd paintFreeSplit(painter: *Painter, client: Math.Rectangle)
+    {
+        for bottom in [false, true]
+        {
+            for right in [false, true] where .hasPane(right, bottom)
+            {
+                let saved = .enterPane(right, bottom)
+                .cursorShown = .paneIsActive(right, bottom)
+                painter.pushClippingRect(.paneClip(right, bottom))
+                painter.pushTransform()
+                painter.translateTransform(right ? .splitX() : 0, bottom ? .splitY() : 0)
+                .paintSheet(painter, client)
+                painter.popTransform()
+                painter.popClippingRect()
+                .cursorShown = true
+                .leavePane(right, bottom, saved)
+            }
+        }
+
+        let bar = .themeColors().softText
+        if .splitX() > 0
+        {
+            painter.fillRect(.headerWidth() + .splitX() - 1, 0, 2, client.height, bar)
+        }
+
+        if .splitY() > 0
+        {
+            painter.fillRect(0, .headerHeight() + .splitY() - 1, client.width, 2, bar)
+        }
+    }
+
+    // Paints the sheet as one scrolled view from the grid's current origin.
+    private mtd paintSheet(painter: *Painter, client: Math.Rectangle)
+    {
+        let sheet      = unwrap .sheet
+        let colors     = .themeColors()
+        let headerFont = .theme().createDefaultFont(cast(u32, Math.max(Math.round(12 * .zoom), 1)))
+        let paper      = Color.fromArgb(0xFFFFFFFF)
+        let rule       = Color.fromArgb(0xFFE1E5E8)
+        let data       = .dataRect()
+        painter.pushClippingRect(data)
+        let firstRow    = .rowAt(.originY)
+        let lastRow     = .rowAt(.originY + Math.max(cast(f64, client.height - .headerHeight()) - .frozenOffset(), 0))
+        var firstColumn = 0_u32
+        while firstColumn + 1 < .columnOffsets.count and .columnOffsets[firstColumn + 1] <= .originX
+        {
+            firstColumn += 1
+        }
+
+        var lastColumn = firstColumn
+        while lastColumn + 1 < .columnOffsets.count and .columnOffsets[lastColumn] < .originX + client.width
+        {
+            lastColumn += 1
+        }
+
+        lastColumn = Math.min(lastColumn, cast(u32, sheet.columns.count - 1))
+        var row = firstRow
+        if sheet.showGridLines
+        {
+            row = firstRow
+            while row <= lastRow
+            {
+                let y = .headerHeight() + cast(f32, row < sheet.frozenRows ? .rowOffsets[row] : .rowOffsets[row] - .originY + .frozenOffset())
+                painter.drawLine(.headerWidth(), y, Math.min(.headerWidth() + .totalWidth() - .originX, client.width), y, rule)
+                let next = .nextRow(row)
+                if next <= row
+                {
+                    break
+                }
+
+                row = next
+            }
+
+            let bottom = .headerHeight() + cast(f32, lastRow < sheet.frozenRows ? .rowOffsets[lastRow + 1] : .rowOffsets[lastRow + 1] - .originY + .frozenOffset())
+            painter.drawLine(.headerWidth(), bottom, Math.min(.headerWidth() + .totalWidth() - .originX, client.width), bottom, rule)
+            for column in firstColumn until lastColumn + 2
+            {
+                let x = .headerWidth() + (.frozenColumn(column) ? .columnOffsets[column] : .columnOffsets[column] - .originX + .frozenWidth())
+                painter.drawLine(x, .headerHeight(), x, Math.min(.headerHeight() + cast(f32, .totalHeight() - .originY + .frozenOffset()), client.height), rule)
+            }
+        }
+
+        .paintFills(painter, firstRow, lastRow, firstColumn, lastColumn)
+        .paintBorders(painter, firstRow, lastRow, firstColumn, lastColumn)
+
+        row = firstRow
+        while row <= lastRow
+        {
+            let index = sheet.findRow(row)
+            if index < sheet.rows.count and sheet.rows[index].index == row
+            {
+                let cells = ref sheet.rows[index].cells
+                for ref cell, position in deref cells where cell.column >= firstColumn and
+                                                            cell.column <= lastColumn and
+                                                            cell.merge == Swag.U32.Max
+                {
+                    let rect      = .cellRect({row, cell.column}, {row, cell.column})
+                    var available = rect.width
+                    let look      = sheet.namedLook({row, cell.column}, cell.style, .styles, includeFont: false)
+                    if not cell.numeric and
+                       cell.text.count and
+                       not look.alignment.wrap and
+                       not look.alignment.rotation and
+                       (look.alignment.horizontal == .General or look.alignment.horizontal == .Left) and
+                       not look.fill and
+                       not look.hasBorder()
+                    {
+                        var right = Math.max(.totalWidth(), .originX + client.width - .headerWidth())
+                        var next  = position + 1
+                        while next < cells.count
+                        {
+                            let nextLook = sheet.namedLook({row, cells[next].column}, cells[next].style, .styles, includeFont: false)
+                            if cells[next].text.count or
+                               cells[next].merge != Swag.U32.Max or
+                               nextLook.fill or
+                               nextLook.hasBorder()
+                            {
+                                right = .columnOffsets[cells[next].column]
+                                break
+                            }
+
+                            next += 1
+                        }
+
+                        available = Math.max(right - .columnOffsets[cell.column], rect.width)
+                    }
+
+                    .drawCell(painter, rect, cell, available, ref sheet.rows[index], position)
+                }
+            }
+
+            let next = .nextRow(row)
+            if next <= row
+            {
+                break
+            }
+
+            row = next
+        }
+
+        for range in sheet.intersectingMerges({{firstRow, firstColumn}, {lastRow, lastColumn}})
+        {
+            let rect = .cellRect(range.first, range.last)
+            if let cell = sheet.cellAt(range.first)
+            {
+                .drawCell(painter, rect, cell, addressRow: range.first.row)
+            }
+        }
+
+        if .cursorShown and .hasSelection and not .hasRectangle()
+        {
+            let range = .mergedRange(.selected)
+            let rect  = .cellRect(range.first, range.last)
+            painter.drawRect(rect, colors.arc, 2)
+        }
+
+        // Redraw the authored frozen header rows over the scrolling body.  The range is bounded
+        // by the workbook's one-million-row limit, but only the small frozen prefix is visited.
+        if sheet.frozenRows
+        {
+            painter.pushClippingRect(data)
+            let visibleFrozenRows = Math.min(Math.min(sheet.frozenRows, sheet.rowCount), .rowAt(cast(f64, Math.max(client.height - .headerHeight(), 0))) + 1)
+            let bottom = .headerHeight() + cast(f32, .rowOffsets[visibleFrozenRows])
+            painter.fillRect(.headerWidth(), .headerHeight(), data.width, bottom - .headerHeight(), paper)
+            if sheet.showGridLines
+            {
+                for row in 0 until visibleFrozenRows + 1
+                {
+                    let y = .headerHeight() + cast(f32, .rowOffsets[row])
+                    painter.drawLine(.headerWidth(), y, client.width, y, rule)
+                }
+
+                for boundary in 1 until sheet.frozenColumns + 1
+                {
+                    let x = .headerWidth() + .columnOffsets[boundary]
+                    painter.drawLine(x, .headerHeight(), x, bottom, rule)
+                }
+
+                for boundary in Math.max(firstColumn, sheet.frozenColumns + 1) until lastColumn + 2
+                {
+                    let x = .headerWidth() + .columnOffsets[boundary] - .originX + .frozenWidth()
+                    if x >= .headerWidth() + .frozenWidth()
+                    {
+                        painter.drawLine(x, .headerHeight(), x, bottom, rule)
+                    }
+                }
+            }
+
+            // The scrolling columns of the frozen rows stay right of the frozen band, and the
+            // frozen columns are painted last inside it, so no scrolled cell shows through.
+            let bandHeight  = bottom - .headerHeight()
+            let firstScroll = Math.max(firstColumn, sheet.frozenColumns)
+            painter.pushClippingRect({.headerWidth() + .frozenWidth(), .headerHeight(), Math.max(data.width - .frozenWidth(), 0), bandHeight})
+            .paintFills(painter, 0, visibleFrozenRows - 1, firstScroll, lastColumn)
+            .paintBorders(painter, 0, visibleFrozenRows - 1, firstScroll, lastColumn)
+            for row in 0 until visibleFrozenRows
+            {
+                let index = sheet.findRow(row)
+                if index < sheet.rows.count and sheet.rows[index].index == row
+                {
+                    let cells = ref sheet.rows[index].cells
+                    for ref cell, position in deref cells where cell.merge == Swag.U32.Max and
+                                                                cell.column >= firstScroll and
+                                                                cell.column <= lastColumn
+                    {
+                        .drawCell(painter, .cellRect({row, cell.column}, {row, cell.column}), cell, row: ref sheet.rows[index], position: position)
+                    }
+                }
+            }
+
+            painter.popClippingRect()
+            if sheet.frozenColumns
+            {
+                // A border on the split line keeps its half inside the scrolling pane.
+                painter.pushClippingRect({.headerWidth(), .headerHeight(), .frozenWidth() + 1, bandHeight})
+                .paintFills(painter, 0, visibleFrozenRows - 1, 0, Math.min(sheet.frozenColumns, lastColumn + 1) - 1)
+                .paintBorders(painter, 0, visibleFrozenRows - 1, 0, Math.min(sheet.frozenColumns, lastColumn + 1) - 1)
+                for row in 0 until visibleFrozenRows
+                {
+                    let index = sheet.findRow(row)
+                    if index < sheet.rows.count and sheet.rows[index].index == row
+                    {
+                        let cells = ref sheet.rows[index].cells
+                        for ref cell, position in deref cells where cell.merge == Swag.U32.Max and cell.column < sheet.frozenColumns
+                        {
+                            .drawCell(painter, .cellRect({row, cell.column}, {row, cell.column}), cell, row: ref sheet.rows[index], position: position)
+                        }
+                    }
+                }
+
+                painter.popClippingRect()
+            }
+
+            if .cursorShown and .hasSelection and not .hasRectangle() and .selected.row < sheet.frozenRows
+            {
+                let range = .mergedRange(.selected)
+                painter.drawRect(.cellRect(range.first, range.last), colors.arc, 2)
+            }
+
+            painter.popClippingRect()
+        }
+
+        // Fixed columns are painted after the scrolling body, just like frozen header rows.
+        if sheet.frozenColumns
+        {
+            // The frozen rows already painted the intersection of both panes.
+            let top        = .headerHeight() + cast(f32, .frozenOffset())
+            let frozenBand = Math.Rectangle{.headerWidth(), top, .frozenWidth(), Math.max(client.height - top, 0)}
+            painter.pushClippingRect({.headerWidth(), top, data.width, frozenBand.height})
+            painter.fillRect(frozenBand, paper)
+            if sheet.showGridLines
+            {
+                for boundary in 1 until sheet.frozenColumns + 1
+                {
+                    let x = .headerWidth() + .columnOffsets[boundary]
+                    painter.drawLine(x, top, x, client.height, rule)
+                }
+
+                row = firstRow
+                while row <= lastRow
+                {
+                    let y = .cellRect({row, 0}, {row, 0}).bottom()
+                    if y >= top
+                    {
+                        painter.drawLine(.headerWidth(), y, frozenBand.right(), y, rule)
+                    }
+
+                    let next = .nextRow(row)
+                    if next <= row
+                    {
+                        break
+                    }
+
+                    row = next
+                }
+            }
+
+            .paintFills(painter, firstRow, lastRow, 0, sheet.frozenColumns - 1)
+            .paintBorders(painter, firstRow, lastRow, 0, sheet.frozenColumns - 1)
+            row = firstRow
+            while row <= lastRow
+            {
+                let index = sheet.findRow(row)
+                if index < sheet.rows.count and sheet.rows[index].index == row
+                {
+                    for ref cell in sheet.rows[index].cells where cell.column < sheet.frozenColumns and cell.merge == Swag.U32.Max
+                    {
+                        let address = Address{row, cell.column}
+                        .drawCell(painter, .cellRect(address, address), cell, filterHeader: .hasFilterControl(address), addressRow: address.row)
+                    }
+                }
+
+                let next = .nextRow(row)
+                if next <= row
+                {
+                    break
+                }
+
+                row = next
+            }
+
+            if .cursorShown and .hasSelection and not .hasRectangle() and .frozenColumn(.selected.column)
+            {
+                let range = .mergedRange(.selected)
+                painter.drawRect(.cellRect(range.first, range.last), colors.arc, 2)
+            }
+
+            painter.popClippingRect()
+        }
+
+        if .hasSelection and .hasRectangle()
+        {
+            .paintRectangle(painter, data, colors.arc)
+        }
+
+        if not sheet.sparklines.isEmpty()
+        {
+            if sheet.frozenRows
+            {
+                .paintSparklines(painter, data, 0, sheet.frozenRows - 1, firstColumn, lastColumn)
+            }
+
+            .paintSparklines(painter, data, Math.max(firstRow, sheet.frozenRows), lastRow, firstColumn, lastColumn)
+        }
+
+        .pictures.paint(me, painter, data)
+        .paintFilterHeaders(painter, data)
+        if .cursorShown
+        {
+            .paintValidationButton(painter, data)
+        }
+
+        if not sheet.notes.isEmpty()
+        {
+            .paintNotes(painter, data)
+        }
+
+        painter.popClippingRect()
+
+        painter.fillRect(0, 0, client.width, .headerHeight(), colors.view_Bk)
+        painter.fillRect(0, .headerHeight(), .headerWidth(), client.height - .headerHeight(), colors.view_Bk)
+        painter.pushClippingRect({.headerWidth() + .frozenWidth(), 0, Math.max(client.width - .headerWidth() - .frozenWidth(), 0), .headerHeight()})
+        for column in firstColumn until lastColumn + 1
+        {
+            let rect = .cellRect({0, column}, {0, column})
+            if rect.width <= 0
+            {
+                continue
+            }
+
+            if .hasSelection and column == .selected.column
+            {
+                painter.fillRect(rect.x, 0, rect.width, .headerHeight(), colors.selection)
+            }
+
+            painter.drawStringCenter(rect.x + rect.width / 2, .headerHeight() / 2, columnName(column), headerFont, colors.softText)
+        }
+
+        painter.popClippingRect()
+        if sheet.frozenColumns
+        {
+            painter.pushClippingRect({.headerWidth(), 0, Math.max(client.width - .headerWidth(), 0), .headerHeight()})
+            for frozenColumn in 0 until Math.min(sheet.frozenColumns, cast(u32, sheet.columns.count))
+            {
+                let rect = .cellRect({0, frozenColumn}, {0, frozenColumn})
+                if .hasSelection and frozenColumn == .selected.column
+                {
+                    painter.fillRect(rect.x, 0, rect.width, .headerHeight(), colors.selection)
+                }
+
+                painter.drawStringCenter(rect.x + rect.width / 2, .headerHeight() / 2, columnName(frozenColumn), headerFont, colors.softText)
+            }
+
+            painter.popClippingRect()
+        }
+
+        let frozenTop = cast(f32, .frozenOffset())
+        painter.pushClippingRect({0, .headerHeight() + frozenTop, .headerWidth(), Math.max(client.height - .headerHeight() - frozenTop, 0)})
+        row = firstRow
+        while row <= lastRow
+        {
+            let rect = .cellRect({row, 0}, {row, 0})
+            if rect.height > 0
+            {
+                if .hasSelection and row == .selected.row
+                {
+                    painter.fillRect(0, rect.y, .headerWidth(), rect.height, colors.selection)
+                }
+
+                let text  = Format.toString("%", row + 1)
+                let width = Painter.measureStringSnapped(text, headerFont, deviceScale: .deviceScale())
+                painter.drawString(.headerWidth() - width - 8 * .zoom, headerFont.opticalLineTop(rect.y + rect.height / 2), text, headerFont, colors.softText)
+            }
+
+            let next = .nextRow(row)
+            if next <= row
+            {
+                break
+            }
+
+            row = next
+        }
+
+        painter.popClippingRect()
+        if sheet.frozenRows
+        {
+            painter.pushClippingRect({0, .headerHeight(), .headerWidth(), Math.max(client.height - .headerHeight(), 0)})
+            let visibleFrozenRows = Math.min(Math.min(sheet.frozenRows, sheet.rowCount), .rowAt(cast(f64, Math.max(client.height - .headerHeight(), 0))) + 1)
+            for frozenRow in 0 until visibleFrozenRows
+            {
+                let rect = .cellRect({frozenRow, 0}, {frozenRow, 0})
+                if .hasSelection and frozenRow == .selected.row
+                {
+                    painter.fillRect(0, rect.y, .headerWidth(), rect.height, colors.selection)
+                }
+
+                let text  = Format.toString("%", frozenRow + 1)
+                let width = Painter.measureStringSnapped(text, headerFont, deviceScale: .deviceScale())
+                painter.drawString(.headerWidth() - width - 8 * .zoom, headerFont.opticalLineTop(rect.y + rect.height / 2), text, headerFont, colors.softText)
+            }
+
+            painter.popClippingRect()
+        }
+    }
 }
 
 impl IWnd for Grid
@@ -1587,6 +2224,20 @@ impl IWnd for Grid
 
         let local = .surfaceToLocal(evt.surfacePos)
         let hit   = .hasHeaders() ? .addressAt(local) : {address: Address{}, found: false}
+        var areas: PointerAreas
+        if .hasHeaders()
+        {
+            areas = .areasAt(local, hit.found, hit.address)
+        }
+
+        if evt.kind == .Pressed and evt.button == .Left and .hasFreeSplit() and hit.found
+        {
+            // The pane that was pressed takes the keyboard, so the keys scroll it.
+            let pane = .paneAt(local)
+            .activeRight  = pane.right
+            .activeBottom = pane.bottom
+        }
+
         switch evt.kind
         {
         case .Pressed where evt.button == .Left:
@@ -1598,13 +2249,13 @@ impl IWnd for Grid
                 return
             }
 
-            if hit.found and .filterButtonRect(hit.address).contains(local)
+            if areas.filter
             {
                 .editHeaderFilter(hit.address)
                 return
             }
 
-            .pressedShapeLink = .pictures.shapeLinkAt(me, local)
+            .pressedShapeLink = areas.shape
             if .pressedShapeLink != Swag.U64.Max
             {
                 .setFocus()
@@ -1613,7 +2264,7 @@ impl IWnd for Grid
             }
 
             // The marker opens the note on release, as the hyperlink does for a control-click.
-            if hit.found and .noteMarkerAt(local, hit.address)
+            if areas.note
             {
                 .selectAddress(hit.address, reveal: false)
                 .pressedNote = hit.address
@@ -1659,7 +2310,7 @@ impl IWnd for Grid
                 .releaseMouse()
             }
 
-            if pressed == .pictures.shapeLinkAt(me, local)
+            if pressed == areas.shape
             {
                 let target = .sheet!.pictures[pressed].shape.link.toString()
                 .sigDocumentLink.call(me, target, false)
@@ -1673,7 +2324,7 @@ impl IWnd for Grid
                 .releaseMouse()
             }
 
-            if hit.found and hit.address == pressed and .noteMarkerAt(local, pressed)
+            if hit.address == pressed and areas.note
             {
                 .showSelectedNote()
             }
@@ -1709,7 +2360,7 @@ impl IWnd for Grid
                 return
             }
 
-            let filterHot = hit.found and .filterButtonRect(hit.address).contains(local)
+            let filterHot = areas.filter
             if filterHot != .filterHot or (filterHot and (hit.address.column != .hovered.column or hit.address.row != .hovered.row))
             {
                 .filterHot = filterHot
@@ -1743,6 +2394,24 @@ impl IWnd for Grid
             }
 
             .keepSelectionVisible = false
+            if .hasFreeSplit() and local.x >= .headerWidth() and local.y >= .headerHeight()
+            {
+                // The pane under the pointer scrolls, as in Calc.
+                let pane = .paneAt(local)
+                let step = evt.delta.y > 0 ? -1.0 : 1.0
+                if evt.modifiers.has(.Shift)
+                {
+                    .scrollPane(pane.right, pane.bottom, cast(f32, step * 64), 0)
+                }
+                else
+                {
+                    .scrollPane(pane.right, pane.bottom, 0, step * 60)
+                }
+
+                .syncScroll()
+                return
+            }
+
             if evt.modifiers.has(.Shift)
             {
                 .originX = Math.max(.originX + (evt.delta.y > 0 ? -64 : 64), 0)
@@ -1828,6 +2497,17 @@ impl IWnd for Grid
 
         case .PageUp, .PageDown where evt.modifiers == .None:
             let direction = evt.key == .PageUp ? -1.0 : 1.0
+            if .hasFreeSplit()
+            {
+                let bottom = .activeBottom or .splitY() <= 0
+                let saved  = .enterPane(.activeRight or .splitX() <= 0, bottom)
+                .originY = Math.clamp(.originY + direction * Math.max(.paneHeight(bottom) - .frozenOffset(), 1), .frozenOffset(), Math.max(.totalHeight() - .paneHeight(bottom) + .frozenOffset(), .frozenOffset()))
+                .selectAddress({.rowAt(.originY), .selected.column}, reveal: false)
+                .leavePane(.activeRight or .splitX() <= 0, bottom, saved)
+                .syncScroll()
+                return
+            }
+
             .originY = Math.clamp(.originY + direction * Math.max(.bodyHeight(), 1), 0, .maxOrigin())
             .selectAddress({Math.max(.rowAt(.originY), .sheet!.frozenRows), .selected.column}, reveal: false)
             .syncScroll()
@@ -1857,398 +2537,22 @@ impl IWnd for Grid
             return
         }
 
-        let painter    = evt.paintContext.painter
-        let client     = .clientRect()
-        let colors     = .themeColors()
-        let headerFont = .theme().createDefaultFont(12)
-        let paper      = Color.fromArgb(0xFFFFFFFF)
-        let rule       = Color.fromArgb(0xFFE1E5E8)
-        painter.fillRect(client, paper)
+        let painter = evt.paintContext.painter
+        let client  = .clientRect()
+        painter.fillRect(client, Color.fromArgb(0xFFFFFFFF))
         if sheet.chartSheet
         {
             .pictures.paint(me, painter, client)
             return
         }
 
-        let data = .dataRect()
-        painter.pushClippingRect(data)
-        let firstRow    = .rowAt(.originY)
-        let lastRow     = .rowAt(.originY + .bodyHeight())
-        var firstColumn = 0_u32
-        while firstColumn + 1 < .columnOffsets.count and .columnOffsets[firstColumn + 1] <= .originX
+        if .hasFreeSplit()
         {
-            firstColumn += 1
+            .paintFreeSplit(painter, client)
         }
-
-        var lastColumn = firstColumn
-        while lastColumn + 1 < .columnOffsets.count and .columnOffsets[lastColumn] < .originX + client.width
+        else
         {
-            lastColumn += 1
-        }
-
-        lastColumn = Math.min(lastColumn, cast(u32, sheet.columns.count - 1))
-        var row = firstRow
-        if sheet.showGridLines
-        {
-            row = firstRow
-            while row <= lastRow
-            {
-                let y = HeaderHeight + cast(f32, row < sheet.frozenRows ? .rowOffsets[row] : .rowOffsets[row] - .originY + .frozenOffset())
-                painter.drawLine(HeaderWidth, y, Math.min(HeaderWidth + .totalWidth() - .originX, client.width), y, rule)
-                let next = .nextRow(row)
-                if next <= row
-                {
-                    break
-                }
-
-                row = next
-            }
-
-            let bottom = HeaderHeight + cast(f32, lastRow < sheet.frozenRows ? .rowOffsets[lastRow + 1] : .rowOffsets[lastRow + 1] - .originY + .frozenOffset())
-            painter.drawLine(HeaderWidth, bottom, Math.min(HeaderWidth + .totalWidth() - .originX, client.width), bottom, rule)
-            for column in firstColumn until lastColumn + 2
-            {
-                let x = HeaderWidth + (.frozenColumn(column) ? .columnOffsets[column] : .columnOffsets[column] - .originX + .frozenWidth())
-                painter.drawLine(x, HeaderHeight, x, Math.min(HeaderHeight + cast(f32, .totalHeight() - .originY + .frozenOffset()), client.height), rule)
-            }
-        }
-
-        .paintFills(painter, firstRow, lastRow, firstColumn, lastColumn)
-        .paintBorders(painter, firstRow, lastRow, firstColumn, lastColumn)
-
-        row = firstRow
-        while row <= lastRow
-        {
-            let index = sheet.findRow(row)
-            if index < sheet.rows.count and sheet.rows[index].index == row
-            {
-                let cells = ref sheet.rows[index].cells
-                for ref cell, position in deref cells where cell.column >= firstColumn and
-                                                            cell.column <= lastColumn and
-                                                            cell.merge == Swag.U32.Max
-                {
-                    let rect      = .cellRect({row, cell.column}, {row, cell.column})
-                    var available = rect.width
-                    let look      = sheet.namedLook({row, cell.column}, cell.style, .styles, includeFont: false)
-                    if not cell.numeric and
-                       cell.text.count and
-                       not look.alignment.wrap and
-                       not look.alignment.rotation and
-                       (look.alignment.horizontal == .General or look.alignment.horizontal == .Left) and
-                       not look.fill and
-                       not look.hasBorder()
-                    {
-                        var right = Math.max(.totalWidth(), .originX + client.width - HeaderWidth)
-                        var next  = position + 1
-                        while next < cells.count
-                        {
-                            let nextLook = sheet.namedLook({row, cells[next].column}, cells[next].style, .styles, includeFont: false)
-                            if cells[next].text.count or
-                               cells[next].merge != Swag.U32.Max or
-                               nextLook.fill or
-                               nextLook.hasBorder()
-                            {
-                                right = .columnOffsets[cells[next].column]
-                                break
-                            }
-
-                            next += 1
-                        }
-
-                        available = Math.max(right - .columnOffsets[cell.column], rect.width)
-                    }
-
-                    .drawCell(painter, rect, cell, available, ref sheet.rows[index], position)
-                }
-            }
-
-            let next = .nextRow(row)
-            if next <= row
-            {
-                break
-            }
-
-            row = next
-        }
-
-        for range in sheet.intersectingMerges({{firstRow, firstColumn}, {lastRow, lastColumn}})
-        {
-            let rect = .cellRect(range.first, range.last)
-            if let cell = sheet.cellAt(range.first)
-            {
-                .drawCell(painter, rect, cell, addressRow: range.first.row)
-            }
-        }
-
-        if .hasSelection and not .hasRectangle()
-        {
-            let range = .mergedRange(.selected)
-            let rect  = .cellRect(range.first, range.last)
-            painter.drawRect(rect, colors.arc, 2)
-        }
-
-        // Redraw the authored frozen header rows over the scrolling body.  The range is bounded
-        // by the workbook's one-million-row limit, but only the small frozen prefix is visited.
-        if sheet.frozenRows
-        {
-            painter.pushClippingRect(data)
-            let visibleFrozenRows = Math.min(Math.min(sheet.frozenRows, sheet.rowCount), .rowAt(cast(f64, Math.max(client.height - HeaderHeight, 0))) + 1)
-            let bottom = HeaderHeight + cast(f32, .rowOffsets[visibleFrozenRows])
-            painter.fillRect(HeaderWidth, HeaderHeight, data.width, bottom - HeaderHeight, paper)
-            if sheet.showGridLines
-            {
-                for row in 0 until visibleFrozenRows + 1
-                {
-                    let y = HeaderHeight + cast(f32, .rowOffsets[row])
-                    painter.drawLine(HeaderWidth, y, client.width, y, rule)
-                }
-
-                for boundary in 1 until sheet.frozenColumns + 1
-                {
-                    let x = HeaderWidth + .columnOffsets[boundary]
-                    painter.drawLine(x, HeaderHeight, x, bottom, rule)
-                }
-
-                for boundary in Math.max(firstColumn, sheet.frozenColumns + 1) until lastColumn + 2
-                {
-                    let x = HeaderWidth + .columnOffsets[boundary] - .originX + .frozenWidth()
-                    if x >= HeaderWidth + .frozenWidth()
-                    {
-                        painter.drawLine(x, HeaderHeight, x, bottom, rule)
-                    }
-                }
-            }
-
-            // The scrolling columns of the frozen rows stay right of the frozen band, and the
-            // frozen columns are painted last inside it, so no scrolled cell shows through.
-            let bandHeight  = bottom - HeaderHeight
-            let firstScroll = Math.max(firstColumn, sheet.frozenColumns)
-            painter.pushClippingRect({HeaderWidth + .frozenWidth(), HeaderHeight, Math.max(data.width - .frozenWidth(), 0), bandHeight})
-            .paintFills(painter, 0, visibleFrozenRows - 1, firstScroll, lastColumn)
-            .paintBorders(painter, 0, visibleFrozenRows - 1, firstScroll, lastColumn)
-            for row in 0 until visibleFrozenRows
-            {
-                let index = sheet.findRow(row)
-                if index < sheet.rows.count and sheet.rows[index].index == row
-                {
-                    let cells = ref sheet.rows[index].cells
-                    for ref cell, position in deref cells where cell.merge == Swag.U32.Max and
-                                                                cell.column >= firstScroll and
-                                                                cell.column <= lastColumn
-                    {
-                        .drawCell(painter, .cellRect({row, cell.column}, {row, cell.column}), cell, row: ref sheet.rows[index], position: position)
-                    }
-                }
-            }
-
-            painter.popClippingRect()
-            if sheet.frozenColumns
-            {
-                // A border on the split line keeps its half inside the scrolling pane.
-                painter.pushClippingRect({HeaderWidth, HeaderHeight, .frozenWidth() + 1, bandHeight})
-                .paintFills(painter, 0, visibleFrozenRows - 1, 0, Math.min(sheet.frozenColumns, lastColumn + 1) - 1)
-                .paintBorders(painter, 0, visibleFrozenRows - 1, 0, Math.min(sheet.frozenColumns, lastColumn + 1) - 1)
-                for row in 0 until visibleFrozenRows
-                {
-                    let index = sheet.findRow(row)
-                    if index < sheet.rows.count and sheet.rows[index].index == row
-                    {
-                        let cells = ref sheet.rows[index].cells
-                        for ref cell, position in deref cells where cell.merge == Swag.U32.Max and cell.column < sheet.frozenColumns
-                        {
-                            .drawCell(painter, .cellRect({row, cell.column}, {row, cell.column}), cell, row: ref sheet.rows[index], position: position)
-                        }
-                    }
-                }
-
-                painter.popClippingRect()
-            }
-
-            if .hasSelection and not .hasRectangle() and .selected.row < sheet.frozenRows
-            {
-                let range = .mergedRange(.selected)
-                painter.drawRect(.cellRect(range.first, range.last), colors.arc, 2)
-            }
-
-            painter.popClippingRect()
-        }
-
-        // Fixed columns are painted after the scrolling body, just like frozen header rows.
-        if sheet.frozenColumns
-        {
-            // The frozen rows already painted the intersection of both panes.
-            let top        = HeaderHeight + cast(f32, .frozenOffset())
-            let frozenBand = Math.Rectangle{HeaderWidth, top, .frozenWidth(), Math.max(client.height - top, 0)}
-            painter.pushClippingRect({HeaderWidth, top, data.width, frozenBand.height})
-            painter.fillRect(frozenBand, paper)
-            if sheet.showGridLines
-            {
-                for boundary in 1 until sheet.frozenColumns + 1
-                {
-                    let x = HeaderWidth + .columnOffsets[boundary]
-                    painter.drawLine(x, top, x, client.height, rule)
-                }
-
-                row = firstRow
-                while row <= lastRow
-                {
-                    let y = .cellRect({row, 0}, {row, 0}).bottom()
-                    if y >= top
-                    {
-                        painter.drawLine(HeaderWidth, y, frozenBand.right(), y, rule)
-                    }
-
-                    let next = .nextRow(row)
-                    if next <= row
-                    {
-                        break
-                    }
-
-                    row = next
-                }
-            }
-
-            .paintFills(painter, firstRow, lastRow, 0, sheet.frozenColumns - 1)
-            .paintBorders(painter, firstRow, lastRow, 0, sheet.frozenColumns - 1)
-            row = firstRow
-            while row <= lastRow
-            {
-                let index = sheet.findRow(row)
-                if index < sheet.rows.count and sheet.rows[index].index == row
-                {
-                    for ref cell in sheet.rows[index].cells where cell.column < sheet.frozenColumns and cell.merge == Swag.U32.Max
-                    {
-                        let address = Address{row, cell.column}
-                        .drawCell(painter, .cellRect(address, address), cell, filterHeader: .hasFilterControl(address), addressRow: address.row)
-                    }
-                }
-
-                let next = .nextRow(row)
-                if next <= row
-                {
-                    break
-                }
-
-                row = next
-            }
-
-            if .hasSelection and not .hasRectangle() and .frozenColumn(.selected.column)
-            {
-                let range = .mergedRange(.selected)
-                painter.drawRect(.cellRect(range.first, range.last), colors.arc, 2)
-            }
-
-            painter.popClippingRect()
-        }
-
-        if .hasSelection and .hasRectangle()
-        {
-            .paintRectangle(painter, data, colors.arc)
-        }
-
-        if not sheet.sparklines.isEmpty()
-        {
-            if sheet.frozenRows
-            {
-                .paintSparklines(painter, data, 0, sheet.frozenRows - 1, firstColumn, lastColumn)
-            }
-
-            .paintSparklines(painter, data, Math.max(firstRow, sheet.frozenRows), lastRow, firstColumn, lastColumn)
-        }
-
-        .pictures.paint(me, painter, data)
-        .paintFilterHeaders(painter, data)
-        .paintValidationButton(painter, data)
-        if not sheet.notes.isEmpty()
-        {
-            .paintNotes(painter, data)
-        }
-
-        painter.popClippingRect()
-
-        painter.fillRect(0, 0, client.width, HeaderHeight, colors.view_Bk)
-        painter.fillRect(0, HeaderHeight, HeaderWidth, client.height - HeaderHeight, colors.view_Bk)
-        painter.pushClippingRect({HeaderWidth + .frozenWidth(), 0, Math.max(client.width - HeaderWidth - .frozenWidth(), 0), HeaderHeight})
-        for column in firstColumn until lastColumn + 1
-        {
-            let rect = .cellRect({0, column}, {0, column})
-            if rect.width <= 0
-            {
-                continue
-            }
-
-            if .hasSelection and column == .selected.column
-            {
-                painter.fillRect(rect.x, 0, rect.width, HeaderHeight, colors.selection)
-            }
-
-            painter.drawStringCenter(rect.x + rect.width / 2, HeaderHeight / 2, columnName(column), headerFont, colors.softText)
-        }
-
-        painter.popClippingRect()
-        if sheet.frozenColumns
-        {
-            painter.pushClippingRect({HeaderWidth, 0, Math.max(client.width - HeaderWidth, 0), HeaderHeight})
-            for frozenColumn in 0 until Math.min(sheet.frozenColumns, cast(u32, sheet.columns.count))
-            {
-                let rect = .cellRect({0, frozenColumn}, {0, frozenColumn})
-                if .hasSelection and frozenColumn == .selected.column
-                {
-                    painter.fillRect(rect.x, 0, rect.width, HeaderHeight, colors.selection)
-                }
-
-                painter.drawStringCenter(rect.x + rect.width / 2, HeaderHeight / 2, columnName(frozenColumn), headerFont, colors.softText)
-            }
-
-            painter.popClippingRect()
-        }
-
-        let frozenTop = cast(f32, .frozenOffset())
-        painter.pushClippingRect({0, HeaderHeight + frozenTop, HeaderWidth, Math.max(client.height - HeaderHeight - frozenTop, 0)})
-        row = firstRow
-        while row <= lastRow
-        {
-            let rect = .cellRect({row, 0}, {row, 0})
-            if rect.height > 0
-            {
-                if .hasSelection and row == .selected.row
-                {
-                    painter.fillRect(0, rect.y, HeaderWidth, rect.height, colors.selection)
-                }
-
-                let text  = Format.toString("%", row + 1)
-                let width = Painter.measureStringSnapped(text, headerFont, deviceScale: .deviceScale())
-                painter.drawString(HeaderWidth - width - 8, headerFont.opticalLineTop(rect.y + rect.height / 2), text, headerFont, colors.softText)
-            }
-
-            let next = .nextRow(row)
-            if next <= row
-            {
-                break
-            }
-
-            row = next
-        }
-
-        painter.popClippingRect()
-        if sheet.frozenRows
-        {
-            painter.pushClippingRect({0, HeaderHeight, HeaderWidth, Math.max(client.height - HeaderHeight, 0)})
-            let visibleFrozenRows = Math.min(Math.min(sheet.frozenRows, sheet.rowCount), .rowAt(cast(f64, Math.max(client.height - HeaderHeight, 0))) + 1)
-            for frozenRow in 0 until visibleFrozenRows
-            {
-                let rect = .cellRect({frozenRow, 0}, {frozenRow, 0})
-                if .hasSelection and frozenRow == .selected.row
-                {
-                    painter.fillRect(0, rect.y, HeaderWidth, rect.height, colors.selection)
-                }
-
-                let text  = Format.toString("%", frozenRow + 1)
-                let width = Painter.measureStringSnapped(text, headerFont, deviceScale: .deviceScale())
-                painter.drawString(HeaderWidth - width - 8, headerFont.opticalLineTop(rect.y + rect.height / 2), text, headerFont, colors.softText)
-            }
-
-            painter.popClippingRect()
+            .paintSheet(painter, client)
         }
     }
 }

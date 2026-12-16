@@ -88,7 +88,7 @@ adapt Khronos samples. Each adds a camera. The upstream licenses apply to the so
   remove the factor map (`-constant`) or use a black transmission tint (`-black`). All use
   `teacup.bin`. Poly Haven tea_set_01, edited by Eric Chadwick, [CC0](https://creativecommons.org/publicdomain/zero/1.0/).
 
-The following four [glass scenes](fixtures/glb/rendering) add only a camera. They are licensed
+The following [glass scenes](fixtures/glb/rendering) add comparison cameras. They are licensed
 under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), excluding logos and associated
 [Khronos trademarks](https://github.com/KhronosGroup/glTF-Sample-Assets/blob/main/LICENSES/LicenseRef-LegalMark-Khronos.txt).
 
@@ -101,6 +101,8 @@ under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), excluding logos
   by Loic Norgeot, refraction by Sketchfab, © 2018 and 2019 Sketchfab.
 - `usd-shader-ball` uses [USD Shader Ball for glTF](https://github.com/KhronosGroup/glTF-Sample-Assets/tree/main/Models/USDShaderBallForGltf)
   by Chris Rydalch, André Mazzone and Thomas Anagnostou, converted by Eric Chadwick.
+- `olive-dish` adds three views to [Iridescent Dish with Olives](https://github.com/KhronosGroup/glTF-Sample-Assets/tree/main/Models/IridescentDishWithOlives),
+  © 2021 Wayfair LLC. Camera zero is the original view.
 
 ## Repository-generated fixtures
 

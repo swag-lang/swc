@@ -542,6 +542,32 @@ to 32.6 px, where Excel's one-line step of the font height plus two pixels gives
 
 - SHA-256: `0248dc479a63a8ed1bf0e527dc7927ca77715fd46b717ae6fbed96d48275cbb2`
 
+`xlsx/chart-combos.xlsx` is an original one-sheet workbook, `Combo`, of fictional monthly figures
+(A1:E7: Month, Sales, Costs, Profit and Margin for January to June) that carries three charts at
+G2, G18 and G34, each 14 x 7.5 cm. An openpyxl 3.1.5 script writes it: a clustered `BarChart`
+(Sales) plus a `LineChart` (Profit, circle markers, not smoothed) on the shared axis pair with the
+legend at the bottom; a stacked `BarChart` (Sales and Costs, `$#,##0` value axis) plus a
+`LineChart` (Margin, diamond markers, `0%` axis titled `Margin`, axis identifier 200 crossing at
+the maximum) on a secondary value axis; and a horizontal percent-stacked `BarChart` of Sales and
+Costs with value labels and the legend at the top. The core properties carry the creator `Swag
+Scope tests` and the fixed date 2026-12-16, and a second script re-zips every member in sorted
+order, Deflate, with a 2026-12-16 00:00:00 timestamp and mode 0644. It is covered by this
+repository's licence. LibreOffice 24.2.7.2 converts the same workbook to PDF for the comparison:
+it draws both groups, the right-hand `0%` axis with its title, centered labels in the stacked
+and percent bars, and the legend above the plot.
+
+- SHA-256: `eb9db278c1ca29d00f382d56485a420f8169ff5d74029747967c66db0e46fc95`
+
+`ods/chart-combos.ods` is the LibreOffice 24.2.7.2 conversion of local `xlsx/chart-combos.xlsx`
+(`soffice --headless --convert-to ods chart-combos.xlsx`), unmodified. It is covered by this
+repository's licence. Its three embedded `chart:bar` objects store the same groups as Calc's own
+combined chart types: a `chart:class="chart:line"` series among bar series, a series attached to
+`secondary-y`, `chart:stacked`, `chart:percentage` and `chart:vertical` on the plot-area style, and
+value-axis number styles. Calc draws the stacked chart's primary axis as `$4,000` at the top,
+where its empty `number:currency-symbol` carries no `$` for the shared format engine.
+
+- SHA-256: `fa52952375a491c2a469f0dcc4586959147a05eb2caf3980d31c641d64e3bf5f`
+
 `ods/number-styles.ods` is an original single-sheet ODF 1.3 spreadsheet of 50 rows. Column A holds
 a label and column B a number-styled value without any cached display text. A Python 3 zipfile
 script writes `mimetype` (stored), `META-INF/manifest.xml`, `content.xml` and `styles.xml` with
@@ -1087,6 +1113,40 @@ whose second tab lies past the only stop. LibreOffice 24.2 rendered the same inp
 reference: every value starts 208 px from the text margin at 96 dpi, the indented and the leading
 tab reach the same stop, and the second value of a two-stop line is at 400 px.
 SHA-256 `2000d5cbcf3d9060d589c8831fd542311fe3f9f6a07e01dcd15bd9f258515570`.
+
+## docx/bidi-table.docx
+
+`docx/bidi-table.docx` is a repository-authored WordprocessingML package written for Swag Scope tests
+and covered by this repository's licence; its text is original and Latin only. A deterministic Python 3
+`zipfile` script emitted it with a fixed 2020-01-01 member timestamp, Deflate compression, mode 0644
+and the member order of `docx/tab-stops.docx`, with the same `w:sectPr` and default styles. The body
+holds a caption and a two-row fixed-layout table of 1500, 3000 and 4860 twips with single borders and
+`w:bidiVisual` (the first cells carry fills `D9E2F3` and `FBE4D5`); the same table without
+`w:bidiVisual`; a `w:bidiVisual` table of the same grid whose first row has a two-column `w:gridSpan`
+cell and whose first column has a `w:vMerge` restart over a continuation; and three paragraphs with
+`w:bidi`: one without alignment, one with `w:jc` right and one with a `w:ind` left of 720 twips.
+LibreOffice 24.2 rendered the same input as the reference: the 4860-twip column is at the left edge of
+the first table, the spanning cell is at the right, the merged cell is the rightmost column, the
+unmarked paragraph ends at the right edge, `w:jc` right moves the second to the left edge and the
+indent of 720 twips is a margin on the right.
+SHA-256 `9019a57afe7757531c3d177ab2819860b4ee8f85133bdabb5c435a038705ef16`.
+
+## docx/fields.docx
+
+`docx/fields.docx` is a repository-authored WordprocessingML package written for Swag Scope tests and
+covered by this repository's licence; its text is original. A deterministic Python 3 `zipfile` script
+emitted it with the members, timestamp, page and default styles of `docx/tab-stops.docx`. The body
+holds thirteen paragraphs: a caption; a `w:fldSimple` `DATE` with a saved result; complex `PAGE`
+and `NUMPAGES` fields (`w:fldChar` begin, `w:instrText`, separate, result, end); an `AUTHOR` field
+with no separator and no result; a bookmarked paragraph and a `REF \h` field that points to it; a
+`w:hyperlink` to the bookmark that holds a tab and a `PAGEREF \h` field; an `INCLUDETEXT` field whose
+instruction names a file path; an `IF` field whose instruction holds a nested `PAGE` field; a
+block `w:sdt` with `w:showingPlcHdr` and a text placeholder; an inline `w:sdt` drop-down list with a
+saved value; an inline `w:sdt` with empty `w:sdtContent`; and a block `w:sdt` of the Table of Contents
+gallery. LibreOffice 24.2 rendered the same input as the reference: it recomputes `DATE`, `PAGE`,
+`NUMPAGES` and `PAGEREF`, shows the saved `REF` and `INCLUDETEXT` results, draws the placeholder as
+ordinary text and leaves the nested `IF` paragraph empty, where Scope keeps every saved result.
+SHA-256 `8b69057c0f99e5950643a88b5faef17401ae08449eccd20406860495f9345b92`.
 
 ## odt/table-columns.odt
 

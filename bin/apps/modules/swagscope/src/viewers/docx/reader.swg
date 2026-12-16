@@ -43,12 +43,70 @@ private func bookmarkFragment(name: string)->String
     return Format.toString("docx-bookmark-%", name)
 }
 
+// The bookmark that a `REF`, `PAGEREF` or `NOTEREF` field with the `\h` switch links to, else nothing. The instruction
+// stays inert: it is read for that target only.
+private func fieldLinkTarget(instruction: string)->String
+{
+    var words:  Array!{String}
+    var at      = 0_u64
+    while at < instruction.count and words.count < 32
+    {
+        while at < instruction.count and instruction[at] == ' '_u8
+        {
+            at += 1
+        }
+
+        let start = at
+        while at < instruction.count and instruction[at] != ' '_u8
+        {
+            at += 1
+        }
+
+        if at > start
+        {
+            words.add(String.from(instruction[start until at]))
+        }
+    }
+
+    if not words.count
+    {
+        return {}
+    }
+
+    let kind = words[0].toString()
+    if Utf8.compare(kind, "REF", .Latin1NoCase) != 0 and
+       Utf8.compare(kind, "PAGEREF", .Latin1NoCase) != 0 and
+       Utf8.compare(kind, "NOTEREF", .Latin1NoCase) != 0
+    {
+        return {}
+    }
+
+    var name:  String
+    var click = false
+    for index in 1 until words.count
+    {
+        let word = words[index].toString()
+        if word == "\\h"
+        {
+            click = true
+        }
+        else if not name.count and word[0] != '\\'_u8
+        {
+            name = String.from(word)
+        }
+    }
+
+    return click ? name : String{}
+}
+
 private struct TablePaintState
 {
     styleId:       String
     reader:        TablePaintReader
     resolved:      TablePaint
     tagCloseAt:    u64
+    mirrorFrom:    u64      // Where the table starts in the section HTML that is still open.
+    bidi:          bool     // `w:bidiVisual`: the first stored column is the rightmost.
     rows:          u64      // Rows opened in the current HTML table, which a page break restarts.
     rowIndex:      u64      // Rows opened since the table began.
     rowCellIndex:  u64
@@ -256,6 +314,14 @@ internal struct Reader
     bookmarkNames:             Array!{String}
     bookmarkReferences:        Array!{String}
     hyperlinkOpen:             bool
+    fieldDepth:                u32
+    fieldInstruction:          [8] String
+    fieldResult:               [8] bool    // The field has passed its separator, so the runs are its saved result.
+    fieldLink:                 [8] bool    // The saved result is a link to the field's bookmark.
+    inInstruction:             bool
+    sdtDepth:                  u32
+    sdtPlaceholder:            [8] bool    // The content control shows its placeholder text.
+    placeholderText:           u32         // Content-control placeholders that are open, whose text Word draws gray.
     alternateDepth:            u32
     alternateSkip:             u32
     alternateTaken:            [8] bool
@@ -402,7 +468,18 @@ private impl Reader
         {
             .end(token)
         }
-        else if .inBody and .inText
+        else if .inBody and .inInstruction
+        {
+            if .fieldDepth and .fieldDepth <= 8
+            {
+                let field = .fieldDepth - 1
+                if not .fieldResult[field] and .fieldInstruction[field].count < 512
+                {
+                    .fieldInstruction[field] += token.text
+                }
+            }
+        }
+        else if .inBody and .inText and not .inFieldInstruction()
         {
             if Latin1.trim(token.text).count != 0
             {
@@ -624,6 +701,116 @@ private impl Reader
         let table = ref .tablePaint[0]
         .sectionHtml += table.widthCss.count ? Format.toString("<table style=\"%\">", table.widthCss) : String.from("<table>")
         table.rows   = 0
+        table.mirrorFrom = 0
+    }
+
+    // The left and right sides of a cell, its borders and its padding, change places when its table is mirrored.
+    mtd mirroredCell(cell: string)->String
+    {
+        var result = String.from(cell)
+        let close  = Utf8.indexOf(cell, ">")
+        if close == Swag.U64.Max
+        {
+            return result
+        }
+
+        var tag = String.from(cell[0 until close])
+        tag.replace("border-left:", "border-@@:")
+        tag.replace("border-right:", "border-left:")
+        tag.replace("border-@@:", "border-right:")
+        let at = Utf8.indexOf(tag, "padding:")
+        if at != Swag.U64.Max
+        {
+            let valuesAt  = at + 8
+            let valuesEnd = valuesAt + Utf8.indexOf(tag[valuesAt to], ";")
+            let values    = tag[valuesAt until valuesEnd]
+            let first     = Utf8.indexOf(values, " ")
+            let second    = first == Swag.U64.Max ? Swag.U64.Max : first + 1 + Utf8.indexOf(values[first + 1 to], " ")
+            let third     = second == Swag.U64.Max ? Swag.U64.Max : second + 1 + Utf8.indexOf(values[second + 1 to], " ")
+            if third != Swag.U64.Max
+            {
+                var swapped = String.from(tag[0 until valuesAt])
+                swapped     += values[0 until first]
+                swapped     += " "
+                swapped     += values[third + 1 to]
+                swapped     += " "
+                swapped     += values[second + 1 until third]
+                swapped     += " "
+                swapped     += values[first + 1 until second]
+                swapped     += tag[valuesEnd to]
+                tag         = swapped
+            }
+        }
+
+        result = tag
+        result += cell[close to]
+        return result
+    }
+
+    // Writer mirrors a right-to-left table: the cells of every row keep their widths and spans but run from the
+    // right edge. The HTML table lays its cells out from the left, so each row of the table is written reversed.
+    mtd mirrorTable(from: u64)
+    {
+        let html      = .sectionHtml.toString()
+        var result    = String.from(html[0 until from])
+        var cells:    Array!{u64}
+        var tables    = 0
+        var rowBody   = 0_u64
+        var cellStart = 0_u64
+        var copied    = from
+        var at        = from
+        while at < html.count
+        {
+            if html[at] != '<'_u8
+            {
+                at += 1
+                continue
+            }
+
+            let rest = html[at to]
+            if Utf8.startsWith(rest, "<table")
+            {
+                tables += 1
+            }
+            else if Utf8.startsWith(rest, "</table>")
+            {
+                tables -= 1
+            }
+            else if tables == 1
+            {
+                if Utf8.startsWith(rest, "<tr>")
+                {
+                    rowBody = at + 4
+                    cells.clear()
+                }
+                else if Utf8.startsWith(rest, "<td")
+                {
+                    cellStart = at
+                }
+                else if Utf8.startsWith(rest, "</td>")
+                {
+                    cells.add(cellStart)
+                    cells.add(at + 5)
+                }
+                else if Utf8.startsWith(rest, "</tr>") and cells.count and cells[0] == rowBody and cells[cells.count - 1] == at
+                {
+                    result += html[copied until rowBody]
+                    var index = cells.count
+                    while index
+                    {
+                        index  -= 2
+                        result += .mirroredCell(html[cells[index] until cells[index + 1]])
+                    }
+
+                    copied = at
+                }
+            }
+
+            at += 1
+        }
+
+        result      += html[copied to]
+        .sectionHtml = result
     }
 
     mtd closeCellTag()
@@ -1363,13 +1550,18 @@ private impl Reader
             return
         }
 
-        let name     = token.attribute("anchor") orelse ""
+        discard .openBookmarkLink(token.attribute("anchor") orelse "")
+    }
+
+    // Opens a link to a bookmark of the document, or names the omission when the bookmark cannot be a fragment.
+    mtd openBookmarkLink(name: string)->bool
+    {
         let fragment = bookmarkFragment(name)
         if fragment.isEmpty() or .hyperlinkOpen
         {
             .document.linksSimplified = true
             .appendInline(texts().ui_LinkOmitted)
-            return
+            return false
         }
 
         .hyperlinkOpen = true
@@ -1389,6 +1581,75 @@ private impl Reader
         }
 
         .appendInline(Format.toString("<a href=\"#%\">", fragment))
+        return true
+    }
+
+    // Text between a field's begin and its separator is part of the instruction, such as a nested field's result.
+    mtd const inFieldInstruction()->bool
+    {
+        let count = Math.min(.fieldDepth, 8)
+        for index in count where not .fieldResult[index]
+        {
+            return true
+        }
+
+        return false
+    }
+
+    mtd startField(instruction: string, result: bool)
+    {
+        if .fieldDepth >= 8
+        {
+            .fieldDepth += 1
+            return
+        }
+
+        let field = .fieldDepth
+        .fieldDepth                  += 1
+        .fieldInstruction[field]     = String.from(instruction)
+        .fieldResult[field]          = result
+        .fieldLink[field]            = false
+        if result
+        {
+            .linkField(field)
+        }
+    }
+
+    // The saved result of a cross-reference with the `\h` switch is a link, as it is in Word.
+    mtd linkField(field: u32)
+    {
+        let target = fieldLinkTarget(.fieldInstruction[field].toString())
+        if target.count and not .hyperlinkOpen
+        {
+            .finishRun()
+            .fieldLink[field] = .openBookmarkLink(target.toString())
+        }
+    }
+
+    mtd finishField()
+    {
+        if not .fieldDepth
+        {
+            return
+        }
+
+        .fieldDepth -= 1
+        if .fieldDepth >= 8
+        {
+            return
+        }
+
+        let field = .fieldDepth
+        .finishRun()
+        if .fieldLink[field]
+        {
+            .finishHyperlink()
+        }
+        else if not .fieldResult[field] and .inParagraph
+        {
+            .document.fieldsSimplified = true
+            .paragraph += texts().ui_FieldNoResult
+        }
     }
 
     mtd finishHyperlink()
@@ -1970,6 +2231,11 @@ private impl Reader
         if format.limited
         {
             .document.stylesSimplified = true
+        }
+
+        if .placeholderText and (format.color.isEmpty() or format.color == "auto")
+        {
+            format.color = "808080"
         }
 
         if not format.color.isEmpty() or not format.highlight.isEmpty()
@@ -2805,7 +3071,7 @@ private impl Reader
             .tableDepth += 1
             if .tableDepth <= 8
             {
-                .tablePaint[.tableDepth - 1] = {tagCloseAt: .sectionHtml.count - 1, ordinal: .tablesSeen}
+                .tablePaint[.tableDepth - 1] = {tagCloseAt: .sectionHtml.count - 1, mirrorFrom: .sectionHtml.count - 7, ordinal: .tablesSeen}
             }
 
             .tablesSeen += 1
@@ -2856,6 +3122,11 @@ private impl Reader
                 {
                     .document.stylesSimplified = true
                 }
+            }
+            else if token.isElement("bidiVisual")
+            {
+                let state = token.attribute("val") orelse "1"
+                table.bidi = state != "0" and state != "false" and state != "off"
             }
             else if token.isElement("tblInd")
             {
@@ -3144,6 +3415,53 @@ private impl Reader
         {
             .inRunProperties = not token.empty
         }
+        else if token.isElement("sdt")
+        {
+            if .sdtDepth < 8
+            {
+                .sdtPlaceholder[.sdtDepth] = false
+            }
+
+            .sdtDepth += 1
+        }
+        else if token.isElement("showingPlcHdr") and .sdtDepth and .sdtDepth <= 8
+        {
+            .sdtPlaceholder[.sdtDepth - 1] = true
+        }
+        else if token.isElement("sdtContent") and .sdtDepth and .sdtDepth <= 8 and .sdtPlaceholder[.sdtDepth - 1]
+        {
+            .placeholderText += token.empty ? 0 : 1
+        }
+        else if .inParagraph and token.isElement("fldChar")
+        {
+            let kind = token.attribute("fldCharType") orelse ""
+            if kind == "begin"
+            {
+                .startField("", false)
+            }
+            else if kind == "separate" and .fieldDepth and .fieldDepth <= 8
+            {
+                let field = .fieldDepth - 1
+                .fieldResult[field] = true
+                .linkField(field)
+            }
+            else if kind == "end"
+            {
+                .finishField()
+            }
+        }
+        else if .inParagraph and token.isElement("instrText")
+        {
+            .inInstruction = not token.empty
+        }
+        else if .inParagraph and token.isElement("fldSimple")
+        {
+            .startField(token.attribute("instr") orelse "", true)
+            if token.empty
+            {
+                .finishField()
+            }
+        }
         else if .inParagraph and token.isElement("footnoteReference")
         {
             .readFootnoteReference(token)
@@ -3270,6 +3588,28 @@ private impl Reader
         {
             .inText = false
         }
+        else if token.isElement("instrText")
+        {
+            .inInstruction = false
+        }
+        else if token.isElement("sdtContent") and .sdtDepth and .sdtDepth <= 8 and .sdtPlaceholder[.sdtDepth - 1]
+        {
+            if .placeholderText
+            {
+                .placeholderText -= 1
+            }
+        }
+        else if token.isElement("sdt")
+        {
+            if .sdtDepth
+            {
+                .sdtDepth -= 1
+            }
+        }
+        else if token.isElement("fldSimple")
+        {
+            .finishField()
+        }
         else if token.isElement("rPr")
         {
             .inRunProperties = false
@@ -3343,6 +3683,11 @@ private impl Reader
             if .tableDepth == 1 and .pendingTablePageBreak
             {
                 .sectionHtml += "</table>"
+                if .tablePaint[0].bidi
+                {
+                    .mirrorTable(.tablePaint[0].mirrorFrom)
+                }
+
                 .flushSectionWithFootnotes(.pendingTableFootnoteCount - .pageFootnoteCursor)
                 .document.html += "<hr>"
                 .reopenStyledTable()
@@ -3353,6 +3698,11 @@ private impl Reader
         else if token.isElement("tbl")
         {
             .sectionHtml += "</table>"
+            if .tableDepth and .tableDepth <= 8 and .tablePaint[.tableDepth - 1].bidi
+            {
+                .mirrorTable(.tablePaint[.tableDepth - 1].mirrorFrom)
+            }
+
             if .tableDepth
             {
                 .tableDepth -= 1

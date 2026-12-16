@@ -45,3 +45,10 @@ using Core, Gui, Viewers
 {
     picturedViewer(scopeTestFixturePath("ods/column-charts.ods"), true, "viewer.ods.columncharts.paper", 1300, 640)
 }
+
+// Calc's combined column and line groups, secondary value axis, stacked and percent bars read in Papier.
+#[Swag.TestTag("golden")]
+#test
+{
+    picturedViewer(scopeTestFixturePath("ods/chart-combos.ods"), true, "viewer.ods.chartcombos.paper", 1300, 1200)
+}

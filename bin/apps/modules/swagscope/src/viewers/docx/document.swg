@@ -345,6 +345,7 @@ struct Document
     endnotesSimplified:      bool
     commentsSimplified:      bool
     linksSimplified:         bool
+    fieldsSimplified:        bool
     properties:              Package.DocumentProperties     // What the package says of the document.
     sectionElements:         Array!{SectionPageElements}
 }
@@ -445,6 +446,11 @@ impl Document
         if .linksSimplified
         {
             result += texts().ui_LinksSimplified
+        }
+
+        if .fieldsSimplified
+        {
+            result += texts().ui_FieldsSimplified
         }
 
         return result

@@ -107,3 +107,18 @@ using Core, Gui, Pixel, Viewers
 {
     picturedViewer(scopeTestFixturePath("docx/tab-stops.docx"), true, "viewer.docx.tab-stops.paper", 960, 560)
 }
+
+// A right-to-left table runs its columns from the right edge, with their fills, spans and borders, in Encre.
+#[Swag.TestTag("golden")]
+#test
+{
+    picturedViewer(scopeTestFixturePath("docx/bidi-table.docx"), false, "viewer.docx.bidi-table.encre", 960, 600)
+}
+
+// Saved field results stay readable, a cross-reference is a link, a field without a result is named and a content
+// control that shows its placeholder is gray, in Papier.
+#[Swag.TestTag("golden")]
+#test
+{
+    picturedViewer(scopeTestFixturePath("docx/fields.docx"), true, "viewer.docx.fields.paper", 960, 560)
+}

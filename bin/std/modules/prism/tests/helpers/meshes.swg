@@ -432,3 +432,73 @@ func lathePrimitive(segments: u32)->Primitive
     result.texCoordSets.add(#move uvs)
     return result
 }
+
+// Units apart along X of the pieces of `writeTurnedDocument`.
+const TurnedSpacing = 2.6_f32
+
+// Writes a glTF document of `count` turned pieces ([[lathePrimitive]] of `segments` around their
+// axis), each its own mesh with its positions, normals and indices in one buffer file, placed
+// `TurnedSpacing` units apart along X; returns its path. A piece of a few thousand triangles
+// cooks to levels from its full detail down to a few tens of triangles.
+func writeTurnedDocument(files: *DocumentFiles, count, segments: u32)->String
+{
+    let piece = lathePrimitive(segments)
+    var positions, normals: Array!{f32}
+    var low  = Vector3{Swag.F32.Max, Swag.F32.Max, Swag.F32.Max}
+    var high = Vector3{-Swag.F32.Max, -Swag.F32.Max, -Swag.F32.Max}
+    for point, index in piece.positions
+    {
+        positions.add(point.x)
+        positions.add(point.y)
+        positions.add(point.z)
+        normals.add(piece.normals[index].x)
+        normals.add(piece.normals[index].y)
+        normals.add(piece.normals[index].z)
+        low  = Vector3{Math.min(low.x, point.x), Math.min(low.y, point.y), Math.min(low.z, point.z)}
+        high = Vector3{Math.max(high.x, point.x), Math.max(high.y, point.y), Math.max(high.z, point.z)}
+    }
+
+    let vertexBytes = positions.count * #sizeof(f32)
+    let indexBytes  = piece.indices.count * #sizeof(u32)
+    let stride      = vertexBytes * 2 + indexBytes
+    var bytes:     Array!{u8}
+    var nodes:     String
+    var meshes:    String
+    var accessors: String
+    var views:     String
+    var roots:     String
+    for index in count
+    {
+        bytes.add(bytesOf(positions.toSlice()))
+        bytes.add(bytesOf(normals.toSlice()))
+        bytes.add(Swag.makeSlice(cast([*] const u8, piece.indices.storage()), indexBytes))
+        let separator = index ? ", " : ""
+        let first     = index * 3
+        nodes     += separator
+        nodes     += Format.toString("{\"mesh\": %, \"translation\": [%, 0, 0]}", index, cast(f32, index) * TurnedSpacing)
+        meshes    += separator
+        meshes    += Format.toString("{\"primitives\": [{\"attributes\": {\"POSITION\": %, \"NORMAL\": %}, \"indices\": %}]}", first, first + 1, first + 2)
+        roots     += separator
+        roots     += Format.toString("%", index)
+        accessors += separator
+        accessors += Format.toString("{\"bufferView\": %, \"componentType\": 5126, \"count\": %, \"type\": \"VEC3\", \"min\": [%, %, %], \"max\": [%, %, %]}, ",
+                                     first, piece.positions.count, low.x, low.y, low.z, high.x, high.y, high.z)
+        accessors += Format.toString("{\"bufferView\": %, \"componentType\": 5126, \"count\": %, \"type\": \"VEC3\"}, ", first + 1, piece.positions.count)
+        accessors += Format.toString("{\"bufferView\": %, \"componentType\": 5125, \"count\": %, \"type\": \"SCALAR\"}", first + 2, piece.indices.count)
+        let base = index * stride
+        views += separator
+        views += Format.toString("{\"buffer\": 0, \"byteOffset\": %, \"byteLength\": %}, ", base, vertexBytes)
+        views += Format.toString("{\"buffer\": 0, \"byteOffset\": %, \"byteLength\": %}, ", base + vertexBytes, vertexBytes)
+        views += Format.toString("{\"buffer\": 0, \"byteOffset\": %, \"byteLength\": %}", base + vertexBytes * 2, indexBytes)
+    }
+
+    discard files.write("turned.bin", bytes.toSlice())
+    let json = Format.toString("{\"asset\": {\"version\": \"2.0\"}, \"scenes\": [{\"nodes\": [%]}], \"nodes\": [%], \"meshes\": [%], \"accessors\": [%], \"bufferViews\": [%], \"buffers\": [{\"byteLength\": %, \"uri\": \"turned.bin\"}]}",
+                               roots,
+                               nodes,
+                               meshes,
+                               accessors,
+                               views,
+                               bytes.count)
+    return files.write("turned.gltf", json.toSlice())
+}

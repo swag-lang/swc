@@ -35,8 +35,11 @@ func rendererRow(grid: *PropertiesCtrl, data: *void)->*PropertiesItem
 
     let options = ref Viewers.Model.g_RendererDefaults
     Swag.require(options.quality == .High)
+    Swag.require(options.globalIllumination.probeSpacing == 0)
     Swag.require(rendererRow(grid, ref options.toneMapper).line.isVisible())
     Swag.require(rendererRow(grid, ref options.autoExposure.localStrength).line.isVisible())
+    Swag.require(rendererRow(grid, ref options.autoExposure.lowPercentile).line.isVisible())
+    Swag.require(rendererRow(grid, ref options.autoExposure.highPercentile).line.isVisible())
     Swag.require(not rendererRow(grid, ref options.solarSky.hour).line.isVisible())
     Swag.require(rendererRow(grid, ref options.solarSky.atmosphere).line.isVisible())
     Swag.require(rendererRow(grid, ref options.samples).line.isVisible())
@@ -53,14 +56,19 @@ func rendererRow(grid: *PropertiesCtrl, data: *void)->*PropertiesItem
     Swag.require(frame.samples == 1 and not frame.shadows.enabled)
     Swag.require(frame.toneMapper == .Aces and not frame.solarSky.enabled)
     Swag.require(frame.autoExposure.enabled and frame.autoExposure.localStrength == 0)
+    Swag.require(frame.autoExposure.lowPercentile == options.autoExposure.lowPercentile and
+                 frame.autoExposure.highPercentile == options.autoExposure.highPercentile)
 
     options.toneMapper = .AgxPunchy
     options.autoExposure.localStrength = 0.3
+    options.autoExposure.lowPercentile = 0.2
+    options.autoExposure.highPercentile = 0.8
     settings.environmentBackground = true
     settings.solarSky = true
     let daylight = Viewers.Model.renderSettings(options.render, ref settings, true, .None)
     Swag.require(daylight.solarSky.enabled and daylight.toneMapper == .AgxPunchy)
     Swag.require(daylight.autoExposure.localStrength == 0.3)
+    Swag.require(daylight.autoExposure.lowPercentile == 0.2 and daylight.autoExposure.highPercentile == 0.8)
 }
 
 // The built-in HDR fill follows visible directional lighting. A local fixture or a hidden sun

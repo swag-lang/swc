@@ -42,6 +42,8 @@ impl Renderer
             compute(device, cast(string, StreamingOcclusion.Source))
         }
 
+        prepareVisibilityPipelines(device)
+
         if features.compute and features.storageBuffers
         {
             compute(device, cast(string, DeformationResources.PaletteSource))

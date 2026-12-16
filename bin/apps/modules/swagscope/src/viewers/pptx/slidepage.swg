@@ -668,7 +668,7 @@ impl SlidePage
 
             if not shape.fill.isEmpty() and not shape.wedgeRectCallout
             {
-                result += Format.toString("background-color:#%;", shape.fill)
+                result += Format.toString("background-color:%;", alphaColor(shape.fill.toString(), shape.fillAlpha))
             }
             if not shape.fillGradient.isEmpty() and not shape.wedgeRectCallout
             {
@@ -687,8 +687,8 @@ impl SlidePage
                         let yInset   = shape.bounds.width / diagonal * halfLine / shape.bounds.height * 100
                         if shape.connectorReverse
                         {
-                            result += Format.toString("background-color:#%;clip-path:polygon(%{f2}%% %{f2}%%,%{f2}%% %{f2}%%,%{f2}%% %{f2}%%,%{f2}%% %{f2}%%);",
-                                                      shape.line,
+                            result += Format.toString("background-color:%;clip-path:polygon(%{f2}%% %{f2}%%,%{f2}%% %{f2}%%,%{f2}%% %{f2}%%,%{f2}%% %{f2}%%);",
+                                                      alphaColor(shape.line.toString(), shape.lineAlpha),
                                                       xInset,
                                                       100 + yInset,
                                                       100 + xInset,
@@ -700,8 +700,8 @@ impl SlidePage
                         }
                         else
                         {
-                            result += Format.toString("background-color:#%;clip-path:polygon(%{f2}%% %{f2}%%,%{f2}%% %{f2}%%,%{f2}%% %{f2}%%,%{f2}%% %{f2}%%);",
-                                                      shape.line,
+                            result += Format.toString("background-color:%;clip-path:polygon(%{f2}%% %{f2}%%,%{f2}%% %{f2}%%,%{f2}%% %{f2}%%,%{f2}%% %{f2}%%);",
+                                                      alphaColor(shape.line.toString(), shape.lineAlpha),
                                                       -xInset,
                                                       yInset,
                                                       100 - xInset,
@@ -714,17 +714,17 @@ impl SlidePage
                     }
                     else if shape.bounds.height == 0
                     {
-                        result += Format.toString("border-top:%{f4}vw % #%;", shape.lineWidth / width * 100, shape.lineStyle, shape.line)
+                        result += Format.toString("border-top:%{f4}vw % %;", shape.lineWidth / width * 100, shape.lineStyle, alphaColor(shape.line.toString(), shape.lineAlpha))
                     }
                     else
                     {
-                        result += Format.toString("border-left:%{f4}vw % #%;", shape.lineWidth / width * 100, shape.lineStyle, shape.line)
+                        result += Format.toString("border-left:%{f4}vw % %;", shape.lineWidth / width * 100, shape.lineStyle, alphaColor(shape.line.toString(), shape.lineAlpha))
                     }
                 }
             }
             else if not shape.line.isEmpty() and not shape.wedgeRectCallout and not shape.rightBrace
             {
-                result += Format.toString("border:%{f4}vw % #%;", shape.lineWidth / width * 100, shape.lineStyle, shape.line)
+                result += Format.toString("border:%{f4}vw % %;", shape.lineWidth / width * 100, shape.lineStyle, alphaColor(shape.line.toString(), shape.lineAlpha))
             }
 
             if shape.ellipse
@@ -849,6 +849,7 @@ impl SlidePage
 
             result += "\">"
             result += shape.fillLayers
+            result += shape.strokeHtml
             if (shape.connector or shape.lineShape) and not shape.line.isEmpty()
             {
                 let angle = Math.toDegrees(Math.atan2(shape.bounds.height, shape.bounds.width))
@@ -941,7 +942,7 @@ impl SlidePage
                     html.replace("font-size:2.7778vw", "font-size:2.0000vw")
                 }
 
-                if not shape.fillLayers.isEmpty()
+                if not shape.fillLayers.isEmpty() or not shape.strokeHtml.isEmpty()
                 {
                     // Positioned layers paint above plain text, so the text rises above them.
                     html = Format.toString("<div style=\"position:relative;z-index:1\">%</div>", html)

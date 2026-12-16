@@ -56,6 +56,71 @@ using Core, Core.Math
     Swag.require(warm > 40 and cool > 40, "the probe grids miss the hidden ceiling lights")
 }
 
+// A sealed area light must reach the aisle through the diffuser alone.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    let gpu: IDevice = device
+    if not GlobalIllumination.isSupported(gpu)
+    {
+        return
+    }
+
+    let target = expect gpu.createTarget({width: 128, height: 96})
+    defer gpu.destroyTarget(target)
+    for name, index in ["shade-warm.glb", "shade-cool.glb", "shade-black.glb"]
+    {
+        let scene = expect Scene.load(testFixturePath(name))
+        var camera: OrbitCamera
+        Swag.require(camera.fitScene(ref scene, 0))
+        var world: RenderWorld
+        world.extract(ref scene)
+        var renderer = expect Renderer.create(gpu)
+        with ref renderer.settings
+        {
+            .globalIllumination.enabled = true
+            .environmentIntensity       = 0
+            .headlight                  = 0
+            .solarSky.enabled           = false
+            .screenSpace.enabled        = false
+            .toneMapper                 = .Clamp
+            .samples                    = 1
+        }
+
+        expect renderer.upload(ref scene)
+        for 48
+        {
+            expect renderer.render(ref world, camera, target, {})
+        }
+
+        let image = expect gpu.readTarget(target)
+        var red, blue: f32
+        for y in 72_u32 until 90_u32
+        {
+            for x in 52_u32 until 76_u32
+            {
+                let pixel = image.pixelColor(x, y)
+                red += cast(f32, pixel.r)
+                blue += cast(f32, pixel.b)
+            }
+        }
+
+        red /= 18 * 24
+        blue /= 18 * 24
+        Console.printf("diffuser %: red %, blue %\n", name, red, blue)
+        if index == 2
+        {
+            Swag.require(red < 3 and blue < 3, "the opaque cover leaks light")
+        }
+        else
+        {
+            Swag.require(index == 0 ? red > blue + 25 : blue > red + 25, "missing transmitted light in the aisle")
+        }
+    }
+}
+
 // The silver panel must redirect blue light from a visible strip, a spot or a cove.
 #[Swag.TestTag("integration.renderer.vulkan")]
 #test

@@ -5244,3 +5244,18 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   14.48 and 5.35. The middle pitch returns to 1 m after a sustained close-up.
 - Done when: preserve the colored ceiling while recovering the front of the
   exhibits and avoid brightening the closed light well.
+
+### std.prism.081 — Show the lit diffuser on enclosed area lights
+
+- Next: reconstruct the transmitted radiance on the visible sheet. The probes
+  behind it cannot fit inside a shallow light box. Avoid reusing the radiance
+  of another fixture across walls or after moving the light.
+- Evidence: `render-benchmark/reports/shades/report.html` compares four closed
+  ceiling boxes with amber, blue and opaque covers. Tracing a cosine-weighted
+  segment behind diffuse transmission hits lowered mean RGB error against
+  Cycles from 68.06 to 28.15 for amber and 66.81 to 28.93 for blue. The opaque
+  control stayed at 0.22. The Vulkan test measured red and blue of 142 and 44
+  on the amber floor, 46 and 127 on blue, and below 1 with opaque covers.
+  The six paper and open panel controls remained byte-identical.
+- Done when: both covers glow with their transmitted tint while the floor keeps
+  its color, the opaque boxes stay black and the room stays dark with lights off.

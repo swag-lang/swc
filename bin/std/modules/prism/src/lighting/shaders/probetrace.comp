@@ -153,17 +153,13 @@ vec3 probeMeshBounce(TraceSurface s, vec3 reflectance, vec3 transmittance, inout
     return (cosine >= 0.0 ? reflectance : transmittance) * flux * (abs(cosine) / TracePi);
 }
 
-// A polished conductor redirects sky, mesh light and directly lit surfaces into the probe.
-// Keep the first hit for probe visibility and trace only the reflected segment.
-vec3 probeReflectedLight(TraceSurface s, vec3 incident, inout TraceRandom random, out vec3 bounced)
+// Keep the first hit for probe visibility. A polished reflector and a backlit
+// diffuser each launch one extra segment without recursing into further hits.
+vec3 probeSecondaryLight(TraceSurface s, vec3 direction, vec3 weight, inout TraceRandom random, out vec3 bounced)
 {
     bounced = vec3(0.0);
-    vec3 direction = reflect(incident, s.normal);
-    if (dot(direction, s.geometric) <= 0.0)
-        return vec3(0.0);
     vec3 sky = traceEnvironmentRadiance(direction);
     vec3 origin = traceOffset(s.position, s.geometric, direction);
-    vec3 fresnel = traceFresnel(s.baseColor, dot(-incident, s.normal));
     traceBeginThinGlass(ProbeMissDistance);
     TraceHit hit = traceClosest(origin, direction, ProbeMissDistance);
     traceThroughGlass = false;
@@ -175,13 +171,13 @@ vec3 probeReflectedLight(TraceSurface s, vec3 incident, inout TraceRandom random
         {
             // A diffuse sheet filters the sky even when other meshes emit light.
             if ((traceMaterialFlags(material) & TraceShadowFilter) != 0u && any(greaterThan(sky, vec3(0.0))))
-                return fresnel * sky * probeLightVisibility(origin, direction, ProbeMissDistance, TraceNone);
+                return weight * sky * probeLightVisibility(origin, direction, ProbeMissDistance, TraceNone);
         }
         TraceSurface light = traceSurface(hit, direction);
         if (light.backface)
             return vec3(0.0);
         // Save the pane tint before the punctual shadow rays reuse the glass hits.
-        vec3 tint = fresnel * traceThinGlassTransmission(hit.t, direction);
+        vec3 tint = weight * traceThinGlassTransmission(hit.t, direction);
         if (light.unlit)
             return tint * light.baseColor;
         vec3 diffuse, transmitted;
@@ -196,7 +192,7 @@ vec3 probeReflectedLight(TraceSurface s, vec3 incident, inout TraceRandom random
         bounced = tint * diffuse * irradiance.rgb * (irradiance.a / TracePi);
         return tint * direct;
     }
-    return fresnel * sky * traceThinGlassTransmission(hit.t, direction);
+    return weight * sky * traceThinGlassTransmission(hit.t, direction);
 }
 
 void main()
@@ -304,13 +300,32 @@ void main()
             if (s.metallic > 0.0 && s.roughness < 0.3 && (traceFrame.environment.x > 0.0 || traceFrame.counts.x != 0u || traceFrame.counts.y != 0u))
             {
                 float polish = (1.0 - s.roughness) * (1.0 - smoothstep(0.1, 0.3, s.roughness));
-                vec3 bounced;
-                emission += s.metallic * polish * probeReflectedLight(s, direction, random, bounced);
-                outgoing += s.metallic * polish * bounced;
+                vec3 reflected = reflect(direction, s.normal);
+                if (dot(reflected, s.geometric) > 0.0)
+                {
+                    vec3 bounced;
+                    vec3 weight = s.metallic * polish * traceFresnel(s.baseColor, dot(-direction, s.normal));
+                    emission += probeSecondaryLight(s, reflected, weight, random, bounced);
+                    outgoing += bounced;
+                }
             }
+            bool scatter = any(greaterThan(transmittance, vec3(0.0)));
             if (directMesh)
-                emission += probeMeshBounce(s, reflectance, transmittance, random);
-            if (any(greaterThan(transmittance, vec3(0.0))))
+                emission += probeMeshBounce(s, reflectance, vec3(0.0), random);
+            if (scatter && traceFrame.counts.x != 0u)
+            {
+                // A light box may have no probes between its diffuser and emitter.
+                // Cosine sampling cancels the Lambertian cosine and 1/pi factors.
+                float u = traceNext(random);
+                vec3 behind = traceCosineDirection(-s.normal, u, 2.0 * TracePi * traceNext(random));
+                if (dot(behind, s.geometric) < 0.0)
+                {
+                    vec3 bounced;
+                    emission += probeSecondaryLight(s, behind, transmittance, random, bounced);
+                    outgoing += bounced;
+                }
+            }
+            else if (scatter)
             {
                 vec4 back = sampleProbeIrradiance(s.position, -s.geometric, -s.normal);
                 vec3 transmitted = back.rgb * back.a / TracePi;

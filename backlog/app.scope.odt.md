@@ -85,14 +85,18 @@ Reading and inspecting OpenDocument text documents.
   its height, so Scope estimates the overflow from the characters, line height, spacing and
   frame heights it has laid out. On page 1 of the Base reference the estimate starts the third
   column about two paragraphs after Writer does, and Scope's own fonts make the rendered columns
-  taller than the estimate. Only the first page layout is read: a later master page with other
-  columns, a `text:section` with `style:columns` and a table taller than its column do not
-  change the flow, and a paragraph that crosses a column stays whole in the first one.
+  taller than the estimate. A paragraph whose style names a master page starts a page with that
+  master's layout, so a Standard page, a two-column page and a Standard page again flow as
+  Writer lays them out (`odt/master-pages.odt`, three pages in LibreOffice 24.2); the first
+  paragraph's master also gives the page the document opens with, as in `odt/sample.odt`, whose
+  first heading switches to the narrower HTML master. A `text:section` with `style:columns`
+  and a table taller than its column do not change the flow, and a paragraph that crosses a
+  column stays whole in the first one.
   [Calc 7.2 quick reference](https://github.com/codegouvfr/documentation-libreoffice/blob/95a4c84db7db6cd27822edbfbe54089b5359156a/Memento/7.2/libo_calc_memento_7.2.odt)
   [Base 7.2 quick reference](https://github.com/codegouvfr/documentation-libreoffice/blob/95a4c84db7db6cd27822edbfbe54089b5359156a/Memento/7.2/libo_base_memento_7.2.odt).
-- Next: read the layout of each master page and count a master-page change between paragraphs as
-  a page break, lay out `text:section` columns, and measure table rows and text with the viewer's
-  fonts instead of the estimate.
+- Next: lay out `text:section` columns, switch master pages on a `style:next-style-name` or a
+  `text:soft-page-break` that Writer saved at a master change, and measure table rows and text
+  with the viewer's fonts instead of the estimate.
 - Done when: documents that change columns by master page or section keep each part in its
   authored columns, and the overflow column starts at the paragraph Writer chose on the Base
   reference's first page.

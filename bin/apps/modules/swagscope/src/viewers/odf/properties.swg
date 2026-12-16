@@ -13,6 +13,7 @@ struct Properties
     relWidth:    f64        // The share of the table a column owns, from `style:rel-column-width`.
     exact:       bool       // A row height the content cannot exceed.
     columnBreak: bool       // The paragraph starts a new column.
+    masterPage:  String     // The master page the paragraph starts a page with: `style:master-page-name`.
     wrap:        String     // How text flows around a frame: `style:wrap`.
     placement:   String     // Where a frame sits horizontally: `style:horizontal-pos`.
     placeFrom:   String     // What its offset measures from: `style:horizontal-rel`.
@@ -68,6 +69,7 @@ impl Properties
         .relWidth    = other.relWidth > 0 ? other.relWidth : .relWidth
         .exact       = .exact or other.exact
         .columnBreak = .columnBreak or other.columnBreak
+        .masterPage  = other.masterPage.isEmpty() ? .masterPage : other.masterPage
         .wrap        = other.wrap.isEmpty() ? .wrap : other.wrap
         .placement   = other.placement.isEmpty() ? .placement : other.placement
         .placeFrom   = other.placeFrom.isEmpty() ? .placeFrom : other.placeFrom

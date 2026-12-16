@@ -1555,3 +1555,25 @@ the side note before the text flows beside it, the character box 3 cm after the 
 "Character anchor " on the same line, and the page box 9 cm from the left edge and 12 cm from the
 top of the page.
 SHA-256 `87740065127d088ff754bea3c41004e48013c1c0f90d12fee20909d1318e7d80`.
+
+## docx/tab-leaders.docx
+
+`docx/tab-leaders.docx` is a repository-authored WordprocessingML package written for Swag Scope
+tests and covered by this repository's licence; its text is original. A deterministic Python 3
+`zipfile` script emitted it: members `[Content_Types].xml`, `_rels/.rels`, `word/document.xml`,
+`word/_rels/document.xml.rels`, `word/styles.xml`, `word/numbering.xml`, `word/footnotes.xml`,
+`word/header1.xml` and `word/footer1.xml` (Deflate), each with the fixed timestamp 2020-01-01 00:00:00
+and mode 0644. The page is Letter with 1 inch margins and the default font is Liberation Serif 12 pt.
+The body holds a `Heading1` paragraph whose style has a left stop at 3000 twips with a dot leader;
+two lines with a right stop at 9000 twips and a dot leader (`Chapter one` and `Chapter two with a
+longer title`, ending `p12` and `p128`); a left stop at 4000 twips with a hyphen leader (`Name`); a left
+stop at 5000 twips with an underscore leader (`Signature`); a bar stop at 3000 twips and a left stop at
+4000 (`Bar one`, `Bar two`); a bullet list item with a left stop at 4320 twips and a dot leader; and a
+paragraph that references a footnote. The `Header` style has center and right stops at 4680 and 9360
+twips, the `Footer` style a right stop at 9360 twips with an underscore leader and the `FootnoteText`
+style a left stop at 2000 twips with a hyphen leader. LibreOffice 24.2 rendered the same input as the
+reference: every leader fills its tab, the right-aligned values end at 9000 twips (`p12`, `p128`) and
+9360 twips (the header's `Right`, the footer's `F7`), and it centers the header text on 4680 twips. It draws
+no rule for the bar stop and puts `Bar two` at 3000 twips, as it does for a left stop; the Open XML
+specification, which Scope follows, makes a bar a rule that is not a tab position.
+SHA-256 `8c9a92f948c83e1c3e9ad4b717fb3a8d074ba61b78abf8dce8fffafbcd9a834a`.

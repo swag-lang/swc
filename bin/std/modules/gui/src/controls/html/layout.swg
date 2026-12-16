@@ -2800,17 +2800,26 @@ private impl HtmlLayout
         let position = offset - style.tabOrigin
         var stop     = -1.0_f32
         var kind     = HtmlTabKind.Left
+        var leader   = HtmlTabLeader.None
         var last     = 0.0_f32
         for at in style.tabStopCount
         {
             let candidate = style.tabStops[at]
+            if candidate.kind == .Bar
+            {
+                continue
+            }
+
             last = Math.max(last, candidate.position)
             if candidate.position > position + 0.01 and (stop < 0 or candidate.position < stop)
             {
-                stop = candidate.position
-                kind = candidate.kind
+                stop   = candidate.position
+                kind   = candidate.kind
+                leader = candidate.leader
             }
         }
+
+        .boxes[box].items[index].leader = leader
 
         if stop < 0
         {
@@ -2829,7 +2838,7 @@ private impl HtmlLayout
         case .Right:   width -= .tabFollowWidth(box, index, false)
         case .Center:  width -= .tabFollowWidth(box, index, false) * 0.5
         case .Decimal: width -= .tabFollowWidth(box, index, true)
-        case .Left:    break
+        case .Left, .Bar: break
         }
 
         return Math.clamp(width, 0, Math.max(room, 0))

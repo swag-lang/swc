@@ -89,3 +89,37 @@ func itemOf(view: *HtmlView, id, text: string)->{ x: f32, right: f32 }
     Swag.require(Math.abs(itemOf(view, "a", "ONE").x - origin - 60) < 1)
     Swag.require(Math.abs(itemOf(view, "a", "TWO").x - origin - 160) < 1)
 }
+
+// A stop carries the leader that fills the tab up to it, a stop of another kind leaves it empty, and a bar stop is not
+// a tab position.
+#test
+{
+    var host: Testing.HeadlessHost
+    host.setup(600, 300)
+    var source = String.from("<style>p { margin: 0; font-size: 16px }</style>")
+    source += "<p id='d' style='-swc-tab-stops: 200px bar, 300px right dot'>Entry\t12</p>"
+    source += "<p id='h' style='-swc-tab-stops: 300px left hyphen'>Entry\tvalue</p>"
+    source += "<p id='u' style='-swc-tab-stops: 300px left underscore'>Entry\tvalue</p>"
+    source += "<p id='n' style='-swc-tab-stops: 300px left'>Entry\tvalue</p>"
+    let view = HtmlView.createText(ref host.root, source.toString())
+    view.resize(600, 300)
+    view.applyLayout()
+    var found = 0
+    let ids     = ["d", "h", "u", "n"]
+    let leaders = [HtmlTabLeader.Dot, HtmlTabLeader.Hyphen, HtmlTabLeader.Underscore, HtmlTabLeader.None]
+    for index in 4
+    {
+        let box = view.layout.constBox(view.boxOfNode(view.elementById(ids[index])))
+        for item in box.items where item.kind == .Tab
+        {
+            Swag.require(item.leader == leaders[index])
+            Swag.require(item.width > 100)
+            found += 1
+        }
+    }
+
+    // The bar at 200 px is no stop: the tab of the first paragraph goes to its right stop.
+    let origin = itemOf(view, "d", "Entry").x
+    Swag.require(found == 4)
+    Swag.require(Math.abs(itemOf(view, "d", "12").right - origin - 300) < 1.5)
+}

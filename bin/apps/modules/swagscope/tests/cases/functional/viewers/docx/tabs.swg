@@ -113,3 +113,44 @@ func near(value, expected: f32, tolerance = 2.0_f32)->bool => Math.abs(value - e
     Swag.require(Math.abs(label.bottom() - value.bottom()) < 0.5)
     Swag.require(Math.abs(label.y - value.y) < 0.5)
 }
+
+// A stop keeps the leader that fills its tab (dot, hyphen or underscore), whatever the kind of the stop, in
+// headings, list paragraphs, header and footer paragraphs and notes; a bar stop is a rule on every line and
+// not a tab position (`docx/tab-leaders.docx`, whose tab positions LibreOffice 24.2 places within 2 px).
+#test
+{
+    var host: Testing.HeadlessHost
+    let view   = tabView(ref host, "docx/tab-leaders.docx")
+    let margin = marginOf(view, "Chapter one")
+    Swag.require(near(boundsOf(view, "p12").right() - margin, 600))
+    Swag.require(near(boundsOf(view, "p128").right() - margin, 600))
+    Swag.require(near(boundsOf(view, "Value after hyphens").x - margin, 266.67))
+    Swag.require(near(boundsOf(view, "end of the line").x - margin, 333.33))
+
+    // The bar at 3000 twips is no stop: the tab goes to the left stop at 4000 twips.
+    Swag.require(near(boundsOf(view, "Bar two").x - margin, 266.67))
+
+    // The list item's stop measures from the text margin.
+    Swag.require(near(boundsOf(view, "list value").x - margin, 288))
+
+    // The header's center and right stops, the footer's right stop and the note's left stop.
+    Swag.require(near(boundsOf(view, "Center").horzCenter() - margin, 312))
+    Swag.require(near(boundsOf(view, "Right").right() - margin, 624))
+    Swag.require(near(boundsOf(view, "F7").right() - margin, 624))
+    Swag.require(near(boundsOf(view, "text after the tab").x - margin, 133.33))
+}
+
+// The leaders and the bar reach the engine as parts of the ruler, and the heading takes the ruler of its style.
+#test
+{
+    let document = expect Docx.Document.load(scopeTestFixturePath("docx/tab-leaders.docx"))
+    let html     = document.html
+    Swag.require(Utf8.contains(html, "-swc-tab-stops:450.00pt right dot;"), html)
+    Swag.require(Utf8.contains(html, "-swc-tab-stops:200.00pt left hyphen;"), html)
+    Swag.require(Utf8.contains(html, "-swc-tab-stops:250.00pt left underscore;"), html)
+    Swag.require(Utf8.contains(html, "-swc-tab-stops:150.00pt bar,200.00pt left;"), html)
+    Swag.require(Utf8.contains(html, "-swc-tab-stops:150.00pt left dot;"), html)
+    Swag.require(Utf8.contains(html, "-swc-tab-stops:216.00pt left dot;"), html)
+    Swag.require(Utf8.contains(html, "-swc-tab-stops:100.00pt left hyphen;"), html)
+    Swag.require(Utf8.contains(html, "-swc-tab-stops:468.00pt right underscore;"), html)
+}

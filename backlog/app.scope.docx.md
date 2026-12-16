@@ -223,14 +223,19 @@ lives in `app.scope.viewers.003`.
   hanging indent stops at the indent, `clear` stops remove inherited ones, and the label and the text
   after it share a baseline. Generated probes (`docx/tab-stops.docx`, `docx/tab-alignment.docx`) match
   LibreOffice 24.2 within 2 px at 96 dpi, which includes a 208 px and 400 px column pair, the 1000-twip
-  grid counted from the margin past the last stop and the right, center and decimal stops. Leaders
-  other than the dotted leader of a right stop (the flex row of a table of contents line) are not
-  drawn, bar stops are ignored, a paragraph holds at most eight stops, the margin of a bidirectional
-  paragraph is not mirrored, and tabs of headings, header and footer paragraphs, notes and comments
-  still advance by a fixed em space.
-- Next: draw leaders of every kind between the tab's start and the stop in the engine, give headings,
-  list paragraphs, header and footer paragraphs and notes the same ruler, and compare the protocol
-  with Writer.
+  grid counted from the margin past the last stop and the right, center and decimal stops. The engine
+  draws the dot, hyphen and underscore leaders of any stop in the glyphs of the tab's font, aligned to the
+  stop, and a bar stop as a rule on each line of its paragraph; the table-of-contents flex row is gone, so
+  a dotted right stop ends at its position and not at the margin. Headings, list items (offset by the
+  padding the reader gives the list), header and footer paragraphs with stops and footnotes take the same
+  ruler (`docx/tab-leaders.docx`). LibreOffice 24.2 draws no rule for a bar stop and treats it as a left
+  stop; Scope follows the Open XML definition. A paragraph holds at most eight stops, a bar included, the
+  margin of a bidirectional paragraph is not mirrored, the header and footnote rulers use the 709-twip
+  default grid whatever the settings part says, and the tabs of endnotes, comments and the margin tabs
+  (`w:ptab`) of headers still advance by a fixed em space.
+- Next: give endnotes, comments and the settings' default stop to every ruler, take the list
+  indent from the numbering level in place of the reader's estimate, and compare the protocol with
+  Writer.
 - Done when: the protocol's five values share the saved left alignment on the real document,
   including the lines that advance through two stops, and tabs past the last stop land on the
   default grid. The document text keeps its logical reading and selection order.

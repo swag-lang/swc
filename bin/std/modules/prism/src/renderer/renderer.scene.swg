@@ -178,6 +178,7 @@ impl Renderer
         var proxyBound = -1_f32
         .probeSceneBounds = {}
         .probeRayQueries  = false
+        .prepareHardwareProbes = false
         if RayScene.isSupported(.device)
         {
             for index in viewSettings.count + 1
@@ -236,8 +237,9 @@ impl Renderer
 
             if let vulkan = .deferredPipelines where probesUsed
             {
-                let rayQueries = .probeRayQueries and .rayStructures.isBuilt() and vulkan.accelerationReady()
-                GlobalIllumination.prepareTracePipeline(vulkan, ref .rayScene, rayQueries)
+                let rayQueries = .probeRayQueries and .rayStructures.isBuilt()
+                .prepareHardwareProbes = rayQueries and not vulkan.accelerationReady()
+                GlobalIllumination.prepareTracePipeline(vulkan, ref .rayScene, rayQueries and not .prepareHardwareProbes)
             }
         }
 

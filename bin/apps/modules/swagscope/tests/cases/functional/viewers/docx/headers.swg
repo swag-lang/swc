@@ -32,7 +32,7 @@ using Core, Gui, Viewers
     var theme  = Package.OfficeTheme.defaults()
     let styles = expect Docx.StyleCatalog.parse("""<styles><style type="paragraph" styleId="Header"><pPr><tabs><tab pos="4153" val="center"/><tab pos="8306" val="right"/></tabs></pPr></style></styles>""", ref theme)
     let header = expect Docx.HeaderFooterReader.parseWithStyles("""<w:hdr><w:p><w:pPr><w:pStyle w:val="Header"/></w:pPr><w:r><w:tab/><w:tab/><w:t>Title</w:t></w:r></w:p></w:hdr>""", ref styles)
-    Swag.require(Utf8.contains(header.html, "<p style=\"display:flex;justify-content:space-between;\"><span></span><span></span><span>Title</span></p>"), header.html)
+    Swag.require(Utf8.contains(header.html, "<p style=\"tab-size:35.45pt;-swc-tab-origin:0.00pt;-swc-tab-stops:207.65pt center,415.30pt right;\">\t\tTitle</p>"), header.html)
     Swag.require(not header.limited)
 }
 

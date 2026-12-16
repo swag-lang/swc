@@ -1487,6 +1487,17 @@ internal impl Renderer
         return (unwrap .meshStreaming).byPrimitive.toSlice()[.meshFirst[mesh] until .meshFirst[next]]
     }
 
+    mtd ensureMeshStreaming()->*MeshStreaming
+    {
+        if not .meshStreaming
+        {
+            .meshStreaming = MeshStreaming.create(.cooking.meshes ? .cookCache : null, .cooking.onDemand)
+            .meshStreaming.activity = .activity
+        }
+
+        return .meshStreaming
+    }
+
     // Starts streaming the primitives the importer left in their files: called by `upload` once
     // every primitive is listed, so that each streamed one has its index. When the scene is
     // traced, each takes the proxy level whose error stays below `proxyError` world units where
@@ -1533,12 +1544,7 @@ internal impl Renderer
             {
                 if not primitive.deferred.isEmpty()
                 {
-                    if not .meshStreaming
-                    {
-                        .meshStreaming = MeshStreaming.create(.cooking.meshes ? .cookCache : null, .cooking.onDemand)
-                        .meshStreaming.activity = .activity
-                    }
-
+                    let streaming = .ensureMeshStreaming()
                     if bound >= 0 and scales.isEmpty()
                     {
                         scales = meshScales(scene)
@@ -1551,7 +1557,7 @@ internal impl Renderer
                                      not .materials[.primitives[index].material].transparent
                     let file = Memory.new!{PrimitiveFile}()
                     deref file = primitive.deferred
-                    .meshStreaming.meshes.add(StreamedMesh{primitive: index, file: file, backing: backing, proxyBound: proxyBound, cook: {paged: paged}})
+                    streaming.meshes.add(StreamedMesh{primitive: index, file: file, backing: backing, proxyBound: proxyBound, cook: {paged: paged}})
                 }
 
                 index += 1

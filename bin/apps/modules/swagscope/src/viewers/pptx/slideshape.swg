@@ -158,6 +158,9 @@ struct SlideShape
     fill:                    String
     fillGradient:            String // A CSS background gradient that replaces the solid `fill`.
     fillLayers:              String // Stacked polygon boxes that paint a fill CSS cannot, below the text.
+    strokeHtml:              String // An image of a dashed or translucent stroke that CSS cannot draw, below the text.
+    fillAlpha:               f32 = 1
+    lineAlpha:               f32 = 1
     hasFill:                 bool
     line:                    String
     lineWidth:               f32
@@ -205,6 +208,18 @@ struct SlideShape
     omissionOnly:            bool
     hidden:                  bool
     omittedImages:           u64
+}
+
+// A CSS color for an `RRGGBB` value, translucent when `alpha` is below one.
+func alphaColor(rgb: string, alpha: f32)->String
+{
+    if alpha >= 1
+    {
+        return Format.toString("#%", rgb)
+    }
+
+    let value = catch StrConv.toU32(Format.toString("0x%", rgb)) orelse 0
+    return Format.toString("rgba(%,%,%,%{f4})", (value >> 16) & 255, (value >> 8) & 255, value & 255, alpha)
 }
 
 private func emuValue(token: *const Package.Token, name: string)->f32

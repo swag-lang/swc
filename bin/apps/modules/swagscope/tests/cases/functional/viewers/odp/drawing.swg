@@ -33,4 +33,23 @@ using Core, Viewers
     Swag.require(near(group.shapes[2].bounds.x, group.shapes[0].bounds.x, 0.01))
 }
 
+// Dashes, markers and opacity stay on the fitted canvas: a decorated line is an SVG picture, and a
+// translucent fill or stroke keeps its alpha.
+#test
+{
+    let deck = expect Odp.load(scopeTestFixturePath("odp/drawing-paint.odp"))
+    let page = ref deck.slides[3]
+    Swag.require(not page.simplified and page.shapes.count == 8)
+    for i in 5
+    {
+        Swag.require(page.shapes[i].picture and Utf8.contains(page.shapes[i].html, "data:image/svg+xml"))
+        Swag.require(page.shapes[i].line.isEmpty() and not page.shapes[i].unsupported)
+    }
+
+    Swag.require(near(page.shapes[6].fillAlpha, 0.4, 0.001) and near(page.shapes[6].lineAlpha, 1, 0.001))
+    Swag.require(page.shapes[6].strokeHtml.isEmpty() and not page.shapes[6].line.isEmpty())
+    Swag.require(near(page.shapes[7].lineAlpha, 0.4, 0.001) and not page.shapes[7].strokeHtml.isEmpty())
+    Swag.require(page.shapes[7].line.isEmpty())
+}
+
 func near(value, expected: f32, tolerance: f32 = 0.05)->bool => Math.abs(value - expected) <= tolerance

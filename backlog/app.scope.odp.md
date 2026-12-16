@@ -41,7 +41,12 @@ Reading and inspecting OpenDocument presentations.
 - Evidence: slide 2 of Linux Terminal for Beginners now keeps the named JPEG’s centered crop,
   its two option columns and illustrations on the fitted canvas, and readable automatic ink.
   Impress still preserves the centered title, authored paragraph spacing and the thought
-  cloud’s curved outline and tail. Scope simplifies embedded charts, objects and other paint. Square, rectangular, radial and
+  cloud’s curved outline and tail. Scope simplifies embedded charts, objects and other paint.
+  Dashes, line markers and solid fill and stroke opacity draw as Impress 24.2 does on straight
+  lines, plain boxes and ellipses (`drawing-paint.odp` page 4: lines are SVG pictures and box
+  strokes SVG overlays centered on the outline). Dashed outlines on rounded or polygonal shapes,
+  markers on paths and polylines, gradient and hatch transparency and round line caps remain
+  simplified, and a plain solid border is still drawn inside the box where Impress centers it. Square, rectangular, radial and
   ellipsoid gradients and hatches, including hatch page backgrounds, draw as stepped polygons
   because HtmlView paints only `linear-gradient(`, with no radial or repeating gradient and no
   CSS transform.
@@ -50,8 +55,7 @@ Reading and inspecting OpenDocument presentations.
   generic black bullets in Scope, where Impress keeps the section gaps and gray list markers.
   [Published presentation](https://github.com/open-organization/open-decision-framework/blob/b825bc97a3788dabbb796c23f52e69c2720b04b5/ODF-community.odp).
 - Next: preserve paragraph spacing, list marker styling and cloud
-  callout geometry. Add dash, line markers and fill and stroke transparency (shapes using them are
-  still simplified), smaller repeating bitmap tiles, authored offsets and automatic ink for
+  callout geometry. Smaller repeating bitmap tiles, authored offsets and automatic ink for
   other bitmap formats. Cover a style-inherited table, an embedded chart and an authored poster
   on the fitted canvas.
 - Done when: representative fills, callouts, chart/table content and posters preserve

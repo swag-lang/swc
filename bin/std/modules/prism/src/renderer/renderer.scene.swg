@@ -194,7 +194,9 @@ impl Renderer
                 if tracedLighting or usesProbes
                 {
                     let probes = settings.globalIllumination
-                    if usesProbes and probes.probeSpacing <= 0 and .probeSceneBounds.isEmpty()
+                    // Auto may be selected after upload. Keep the scene fit even when
+                    // the uploaded view starts with a fixed spacing.
+                    if usesProbes and .probeSceneBounds.isEmpty()
                     {
                         .probeSceneBounds = scene.placedBounds(meshBoxes.toSlice())
                     }

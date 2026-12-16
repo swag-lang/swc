@@ -76,6 +76,9 @@ impl CpuDevice
     // Returns the SPIR-V of `source`: found in a tier, else compiled on the calling thread.
     mtd loadStage(source: Vulkan.Shader.Source)->Array!{u32} fail
     {
+        var clock: Time.Stopwatch
+        clock.start()
+        defer .counters.loadMicros += clock.elapsedMicroseconds()
         var cooked = .shaderCache.cook(source)
         if cooked.origin == .Missing
         {
@@ -86,8 +89,11 @@ impl CpuDevice
     }
 
     // Parses the words of a stage into a module and finds its entry point.
-    func parseStage(words: [..] const u32, module: *SoftGpu.Spirv.Module, entry: *u32) fail
+    func parseStage(words: [..] const u32, module: *SoftGpu.Spirv.Module, entry: *u32, counters: *CpuDeviceStats) fail
     {
+        var clock: Time.Stopwatch
+        clock.start()
+        defer counters.parseMicros += clock.elapsedMicroseconds()
         deref module = try SoftGpu.Spirv.Module.parse(words)
         for point, index in module.entryPoints
         {
@@ -217,8 +223,8 @@ impl CpuDevice
 
         let result = try .makePipeline(desc)
         defer #fail .pipelines.release(result)
-        try parseStage(vertex.toSlice(), ref result.vertex, ref result.vertexEntry)
-        try parseStage(fragment.toSlice(), ref result.fragment, ref result.fragmentEntry)
+        try parseStage(vertex.toSlice(), ref result.vertex, ref result.vertexEntry, ref .counters)
+        try parseStage(fragment.toSlice(), ref result.fragment, ref result.fragmentEntry, ref .counters)
         readFragmentTraits(result)
         return {.pipelines.idOf(result)}
     }
@@ -241,7 +247,7 @@ impl CpuDevice
         defer #fail .pipelines.release(result)
         result.compute   = true
         result.pushBytes = desc.pushConstantBytes
-        try parseStage(words.toSlice(), ref result.compiled, ref result.compiledEntry)
+        try parseStage(words.toSlice(), ref result.compiled, ref result.compiledEntry, ref .counters)
         return {.pipelines.idOf(result)}
     }
 }

@@ -206,7 +206,7 @@ impl CpuDevice
         result.images = shape.images
         result.texture = try SoftGpu.Image.Texture.create({format: softFormat(desc.format), dimension: softDimension(desc.dimension),
                                                      width: desc.width, height: desc.height, depth: shape.slices,
-                                                     layers: shape.images, levels: shape.levels, samples: 1})
+                                                     layers: desc.dimension == .Array2D ? shape.images : 1_u32, levels: shape.levels, samples: 1})
         return result
     }
 

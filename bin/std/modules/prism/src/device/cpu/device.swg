@@ -46,6 +46,8 @@ struct CpuDeviceStats
         passes:         u64     // Passes run.
         shaderCompiles: u64     // Shaders compiled.
         shadersFound:   u64     // Shader lookups a cook tier answered.
+        loadMicros:     u64     // Microseconds spent finding or compiling the SPIR-V of stages.
+        parseMicros:    u64     // Microseconds spent decoding SPIR-V into modules.
     }
 }
 

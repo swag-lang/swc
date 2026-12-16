@@ -1597,8 +1597,12 @@ internal impl Renderer
             let streamed = ref streaming.meshes[index]
             streamed.coverage = Math.min(streamed.coverage + view.coverage * weight, 1)
             streamed.seen     = true
+            // The GPU's cut can switch such a draw to its classic level once the cut costs more
+            // than that level, and the CPU learns it a few frames late: the draw keeps its classic
+            // level within the error resident so the switch never draws a coarser one.
             if cut and cut.demanding.contains(item.id())
             {
+                streamed.scale = Math.max(streamed.scale, view.scale)
                 continue
             }
 

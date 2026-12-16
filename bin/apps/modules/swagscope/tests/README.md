@@ -301,6 +301,33 @@ unmirrored after `flipH` and turns it upside down after `flipV`.
 
 - SHA-256: `cab89a1164f60dce1fd2ca37035c84f322b848dc436a831e2e41d3a2ef7fb3d7`
 
+`pptx/text-anchor.pptx` is a generated three-slide 4:3 deck (python-pptx 1.0.2 default template) for
+vertical text anchoring and shape paint precedence. A deterministic Python script (fixed core
+properties, zip entries sorted with the fixed timestamp 2026-01-01, the thumbnail and its
+relationship removed) writes slide 1 from the Title Slide layout and slide 2 from Title and Content,
+both with text only so the title, subtitle and body take their anchors from the layout and master.
+Slide 3 uses the Blank layout: three text boxes and three rectangles of the same size filled with
+solid colors, no outline, 20 pt text and `anchor` top, middle and bottom with wrapping on and
+autofit off, and an unanchored text box. The content is fictional, has no external resources and is
+covered by this repository's licence. LibreOffice 24.2 headless PDF export is the reference: it
+centers the Title Slide title at 42 percent of the slide height and the Title and Content title in
+its band, anchors the body at the top, honors each explicit anchor, and lets an explicit fill and an
+explicit `noFill` outline win over the shape style's `fillRef` and `lnRef`.
+
+- SHA-256: `de7481af4d52e39dd7bafad8a8fbd2098fda58a714d920c8e1b444f3967adeec`
+
+`odp/text-anchor.odp` is a generated two-page 28 x 15.75 cm presentation for `draw:textarea-vertical-align`.
+A deterministic Python script (standard `zipfile`, uncompressed `mimetype` first, entries
+`content.xml`, `styles.xml` and `META-INF/manifest.xml` with the fixed timestamp 2020-01-02 03:04)
+writes it. Page 1 holds a `draw:rect`, a rectangular `draw:custom-shape` and a `draw:ellipse` for each
+of `top`, `middle` and `bottom`, 18 pt text, with automatic growth off. Page 2 holds a presentation title
+frame (`middle`, centered) and outline frame (`top`) from the presentation styles, and a rectangle and
+a custom shape without any anchor. The content is fictional, has no external resources and is covered
+by this repository's licence. LibreOffice 24.2 headless PDF export is the reference: it honors each
+anchor and puts text at the top when none is authored.
+
+- SHA-256: `6cae32891c567484faf81755edf2a3cceb937dbf200bc38d941537b17cee1462`
+
 `odp/drawing-paint.odp` is a generated five-page 28 x 15.75 cm presentation for ODP gradient, hatch
 and group paint. A deterministic Python script (standard `zipfile`, uncompressed `mimetype` first,
 entries `content.xml`, `styles.xml` and `META-INF/manifest.xml` with the fixed timestamp

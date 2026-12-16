@@ -3268,7 +3268,9 @@ private impl HtmlLayout
         return Math.max(y - contentY, 0)
     }
 
-    // Shares a column's extra minimum height with growing items and moves later items down.
+    // Shares a column's extra height with growing items and moves later items down. Without a
+    // growing item the column's main axis keeps its items packed as `justify-content` asks, which is
+    // how a shape anchors its text at the middle or the bottom of its box.
     mtd expandFlexColumn(box: u32, extra: f32)
     {
         if extra <= 0
@@ -3276,14 +3278,17 @@ private impl HtmlLayout
             return
         }
 
-        var grow = 0.0_f32
+        var grow  = 0.0_f32
+        var count = 0_u32
         for child in .boxes[box].children where not .styles[.boxes[child].style].isOutOfFlow()
         {
-            grow += .styles[.boxes[child].style].flexGrow
+            grow  += .styles[.boxes[child].style].flexGrow
+            count += 1
         }
 
         if grow <= 0
         {
+            .justifyFlexColumn(box, extra, count)
             return
         }
 
@@ -3303,6 +3308,49 @@ private impl HtmlLayout
                 .boxes[child].content.height += addition
                 shift += addition
             }
+        }
+    }
+
+    // Packs the items of a column that has room to spare along its main axis.
+    mtd justifyFlexColumn(box: u32, extra: f32, count: u32)
+    {
+        var shift   = 0.0_f32
+        var between = 0.0_f32
+        switch .styles[.boxes[box].style].justifyContent
+        {
+        case .End:
+            shift = extra
+
+        case .Center:
+            shift = extra * 0.5
+
+        case .SpaceBetween:
+            if count > 1
+            {
+                between = extra / cast(f32, count - 1)
+            }
+
+        case .SpaceAround:
+            between = extra / cast(f32, count)
+            shift   = between * 0.5
+
+        case .SpaceEvenly:
+            between = extra / cast(f32, count + 1)
+            shift   = between
+
+        case .Start:
+            break
+        }
+
+        var offset = shift
+        for child in .boxes[box].children where not .styles[.boxes[child].style].isOutOfFlow()
+        {
+            if offset > 0
+            {
+                .translate(child, 0, offset)
+            }
+
+            offset += between
         }
     }
 

@@ -244,6 +244,8 @@ impl SlideShape
         var inStyleFill           = false
         var inStyleFont           = false
         var inFill                = false
+        var explicitFill          = false // The shape properties already chose a fill, which a style reference must not replace.
+        var explicitLine          = false
         var inFillColor           = false
         var inText                = false
         var inTextDefaults        = false
@@ -653,16 +655,16 @@ impl SlideShape
                 {
                     result.textColor = theme.color(token.attribute("val") orelse "")
                 }
-                else if inStyleLine and (token.isElement("schemeClr") or token.isElement("srgbClr"))
+                else if inStyleLine and not explicitLine and (token.isElement("schemeClr") or token.isElement("srgbClr"))
                 {
                     let value = token.attribute("val") orelse ""
                     result.line = token.isElement("schemeClr") ? theme.color(value) : String.from(value)
                 }
-                else if inStyleLine and (token.isElement("tint") or token.isElement("shade"))
+                else if inStyleLine and not explicitLine and (token.isElement("tint") or token.isElement("shade"))
                 {
                     result.line = theme.transformColorElement(result.line, ref token)
                 }
-                else if inStyleFill and (token.isElement("schemeClr") or token.isElement("srgbClr"))
+                else if inStyleFill and not explicitFill and (token.isElement("schemeClr") or token.isElement("srgbClr"))
                 {
                     let value = token.attribute("val") orelse ""
                     result.fill    = token.isElement("schemeClr") ? theme.color(value) : String.from(value)
@@ -699,16 +701,19 @@ impl SlideShape
                     if inLine
                     {
                         result.line.clear()
+                        explicitLine = true
                     }
                     else
                     {
                         result.fill.clear()
                         result.hasFill = true
+                        explicitFill   = true
                     }
                 }
                 else if inProperties and not inLine and token.isElement("gradFill")
                 {
                     result.hasFill = true
+                    explicitFill   = true
                     if token.empty
                     {
                         result.unsupported = true
@@ -724,6 +729,11 @@ impl SlideShape
                     if not inLine
                     {
                         result.hasFill = true
+                        explicitFill   = true
+                    }
+                    else
+                    {
+                        explicitLine = true
                     }
                 }
                 else if inFill and (token.isElement("srgbClr") or token.isElement("schemeClr"))

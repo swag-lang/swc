@@ -1320,7 +1320,7 @@ impl Decoder
     //
     // Nothing predicts from the levels of such a block, so the H.263 quantiser scales them as
     // they are read and a sparse block pays for the coefficients it holds, not for sixty-four.
-    // They are also placed a column at a time, the order the transform takes them in.
+    // They are also placed in the sixteen-bit pairs the transform takes.
     private mtd decodeInterBlock(reader: *BitReader, mbX, mbY: s32, block: u64, coded: bool) fail
     {
         let mbIndex = cast(u64, mbY) * cast(u64, .layer.mbWidth) + cast(u64, mbX)
@@ -1330,19 +1330,20 @@ impl Decoder
             return
         }
 
-        var levels:  [64] s32
         var samples: [64] s16
         if .layer.quantType
         {
+            var levels: [64] s32
             try readCoefficients(reader, true, ScanZigzag.buffer, 0, levels.buffer, 1, 0)
             dequantise(ref levels, ref .layer, .quant, false)
             inverseTransform(ref levels, ref samples)
         }
         else
         {
+            var levels: [64] s16
             let quant = cast(s32, .quant)
-            try readCoefficients(reader, true, ScanZigzagTransposed.buffer, 0, levels.buffer, quant * 2, quant - (quant & 1 ? 0 : 1))
-            inverseTransformTransposed(ref levels, ref samples)
+            try readCoefficients(reader, true, ScanZigzagPaired.buffer, 0, levels.buffer, quant * 2, quant - (quant & 1 ? 0 : 1))
+            inverseTransformPaired(ref levels, ref samples)
         }
 
         .writeBlock(mbX, mbY, block, ref samples, false)

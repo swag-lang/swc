@@ -313,12 +313,17 @@ func mpeg4AssertTable(name: string, lengths: [..] const u8, codes: [..] const u1
     check(Mpeg4.DcChromaPrefixes, Mpeg4.DcChromaTree)
 }
 
-// The transposed zigzag visits the same positions with rows and columns exchanged.
+// The paired zigzag visits the positions of the zigzag, each where a paired block keeps it, and
+// no two of them share a place.
 #test
 {
+    var seen: [64] bool
     for index in 64_u64
     {
-        let position = Mpeg4.ScanZigzag[index]
-        Swag.require(Mpeg4.ScanZigzagTransposed[index] == (position & 7) * 8 + position / 8)
+        let position = cast(u64, Mpeg4.ScanZigzag[index])
+        let paired   = cast(u64, Mpeg4.ScanZigzagPaired[index])
+        Swag.require(paired == Mpeg4.pairedPosition(position & 7, position / 8))
+        Swag.require(not seen[paired])
+        seen[paired] = true
     }
 }

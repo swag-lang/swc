@@ -314,18 +314,18 @@ func mpeg4ReferencePass(values: [*] s32, stride: u64, shift: u32, rounding, bias
             Swag.require(cast(s32, samples[index]) == expected[index])
         }
 
-        // The same block stored a column at a time must give the same samples.
-        var transposed: [64] s32
+        // The same block stored in pairs must give the same samples.
+        var paired: [64] s16
         for index in 64_u64
         {
-            transposed[(index & 7) * 8 + index / 8] = (deref block)[index]
+            paired[Mpeg4.pairedPosition(index & 7, index / 8)] = cast(s16, (deref block)[index])
         }
 
-        var fromColumns: [64] s16
-        Mpeg4.inverseTransformTransposed(ref transposed, ref fromColumns)
+        var fromPairs: [64] s16
+        Mpeg4.inverseTransformPaired(ref paired, ref fromPairs)
         for index in 64_u64
         {
-            Swag.require(fromColumns[index] == samples[index])
+            Swag.require(fromPairs[index] == samples[index])
         }
     }
 

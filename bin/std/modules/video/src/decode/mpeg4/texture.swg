@@ -156,7 +156,7 @@ func readCoefficientPrefix(reader: *BitReader, prefixes: *const CoefficientPrefi
 // A level is stored as `level * step`, moved `bias` further from zero: the H.263 inverse
 // quantiser of clause 7.4.4.2 when the caller passes its step and bias, and the level itself for a
 // step of one and no bias.
-func readCoefficients(reader: *BitReader, inter: bool, scan: [*] const u8, first: u64, levels: [*] s32, step, bias: s32) fail
+func readCoefficients!{Level}(reader: *BitReader, inter: bool, scan: [*] const u8, first: u64, levels: [*] Level, step, bias: s32) fail
 {
     let prefixes = coefficientPrefixes(inter)
     let bitEnd   = reader.bitEnd
@@ -193,7 +193,7 @@ func readCoefficients(reader: *BitReader, inter: bool, scan: [*] const u8, first
             // No table level reaches past the coefficient range once scaled.
             let level = cast #bit(s32, code) >> 16
             let sign  = level >> 31
-            levels[cast(u64, scan[at])] = level * step + ((bias ^ sign) - sign)
+            levels[cast(u64, scan[at])] = cast(Level, level * step + ((bias ^ sign) - sign))
             at += 1
             if code & 0x400
             {
@@ -216,7 +216,7 @@ func readCoefficients(reader: *BitReader, inter: bool, scan: [*] const u8, first
         // can state, so it changes nothing while the level stands unscaled.
         let sign   = event.level >> 31
         let scaled = event.level * step + ((bias ^ sign) - sign)
-        levels[cast(u64, scan[at])] = Math.clamp(scaled, CoefficientFloor, CoefficientCeil)
+        levels[cast(u64, scan[at])] = cast(Level, Math.clamp(scaled, CoefficientFloor, CoefficientCeil))
         at += 1
         if event.last
         {

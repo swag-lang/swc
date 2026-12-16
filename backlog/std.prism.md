@@ -4741,6 +4741,15 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   lose light in the last view. On the original walk's stationary controls, the gallery
   moved from 4.08 to 4.53 and the vestibule from 1.18 to 1.21. Terrace error fell from
   4.72 to 4.66. Check these transitions in motion as well.
+  Two 401-frame round trips exposed a separate sky flash on startup. Merging
+  the first measured occlusion into the environment fallback reduced the largest
+  frame-to-frame change in mean RGB from 48.89 to 2.35 in the vestibule and 38.97
+  to 5.72 at the entrance to the court. See `render-benchmark/reports/startup/report.html`.
+  The fourth frame of the sealed light well test dropped from 102.97 to 1.29 green
+  while the settled value stayed at 0.12. Small bright patches remain where no probe
+  has reported yet. The exterior terrace's first twelve frames averaged 5.33 error
+  against Cycles, up from 5.15. After the return to the vestibule, error rose from
+  1.24 to 1.26 and the initial settled view improved from 1.14 to 1.10.
 - Done when: the return no longer brightens the vestibule compared with the initial view,
   while the gallery and the chessboard on the 20 m floor retain their indirect light.
 

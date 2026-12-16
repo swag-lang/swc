@@ -23,7 +23,22 @@ using Core, Core.Math
 
     let target = expect gpu.createTarget({width: 128, height: 96})
     defer gpu.destroyTarget(target)
+    func meanGreen(image: Pixel.Image)->f32
+    {
+        var sum = 0_f32
+        for y in 96_u32
+        {
+            for x in 128_u32
+            {
+                sum += cast(f32, image.pixelColor(x, y).g)
+            }
+        }
+
+        return sum / (128 * 96)
+    }
+
     var means: [2] f32
+    var startup = 0_f32
     for name, index in ["light-well-blackout.glb", "light-well-oculus.glb"]
     {
         let scene = expect Scene.load(testFixturePath(name))
@@ -45,23 +60,19 @@ using Core, Core.Math
         expect renderer.setEnvironment(sky, {cubeSize: 16, specularSize: 16, specularLowestSize: 4, specularSamples: 16,
                                              irradianceSize: 8, sheenSize: 8, sheenSamples: 8})
         expect renderer.upload(ref scene)
-        for 48
+        for frame in 48
         {
             expect renderer.render(ref world, camera, target, {})
-        }
-
-        let image = expect gpu.readTarget(target)
-        for y in 96_u32
-        {
-            for x in 128_u32
+            if index == 0 and frame == 3
             {
-                means[index] += cast(f32, image.pixelColor(x, y).g)
+                startup = meanGreen(expect gpu.readTarget(target))
             }
         }
 
-        means[index] /= 128 * 96
+        means[index] = meanGreen(expect gpu.readTarget(target))
     }
 
-    Console.printf("light well: sealed %, open %\n", means[0], means[1])
+    Console.printf("light well: startup %, sealed %, open %\n", startup, means[0], means[1])
+    Swag.require(startup < means[1] * 0.5, "the sky lights the sealed room while probes warm up")
     Swag.require(means[1] > 10 and means[0] < means[1] * 0.05)
 }

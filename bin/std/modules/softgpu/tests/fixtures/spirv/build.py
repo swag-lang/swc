@@ -515,6 +515,163 @@ case("composite", 8, """    uint k[8];
      ref_comp, [[u32(x) for x in CI[i]] for i in range(LANES)])
 
 
+# ---------------------------------------------------------------- control flow
+CF_EXTRA = """
+uint collatz(uint n) { uint s = 0u; while (n != 1u && s < 500u) { n = (n & 1u) != 0u ? 3u * n + 1u : n >> 1u; s++; } return s; }
+int nested(int n)
+{
+    int t = 0;
+    for (int i = 0; i < n; i++)
+    {
+        for (int j = 0; j <= i; j++)
+        {
+            if (((i ^ j) & 1) == 1) continue;
+            if (i * j > 30) break;
+            t += i * j;
+        }
+    }
+    return t;
+}
+int sw(int x)
+{
+    switch (x & 7)
+    {
+    case 0: return 10;
+    case 1:
+    case 2: x += 5; break;
+    case 3: x *= 2;
+    case 4: x -= 1; break;
+    default: x = -x;
+    }
+    return x;
+}
+float early(float a)
+{
+    if (a < 0.0) return -1.0;
+    for (int i = 0; i < 10; i++) { a *= 1.5; if (a > 20.0) return a; }
+    return 0.0;
+}
+void swapIO(inout int a, inout int b, out int s) { int t = a; a = b; b = t; s = a + b; }
+uint gcd(uint a, uint b) { while (b != 0u) { uint t = a % b; a = b; b = t; } return a; }
+int dowhile(int n) { int c = 0; do { c += n; n -= 3; } while (n > 0); return c; }
+bool tick(inout int c, bool v) { c++; return v; }
+"""
+
+
+def ref_cf(w):
+    n = w[0]
+    out = []
+    # collatz
+    m, s_ = n, 0
+    while m != 1 and s_ < 500:
+        m = u32(3 * m + 1) if m & 1 else m >> 1
+        s_ += 1
+    out.append(s_)
+    # nested
+    ni, t = s32(n), 0
+    for i in range(ni):
+        for j in range(i + 1):
+            if (i ^ j) & 1:
+                continue
+            if i * j > 30:
+                break
+            t += i * j
+    out.append(u32(t))
+    # switch
+    x = s32(n)
+    k = x & 7
+    if k == 0:
+        r = 10
+    elif k in (1, 2):
+        r = x + 5
+    elif k == 3:
+        r = x * 2 - 1
+    elif k == 4:
+        r = x - 1
+    else:
+        r = -x
+    out.append(u32(r))
+    # early return
+    a = f32(float(n)) - f32(3.0)
+    res = None
+    if a < 0:
+        res = f32(-1.0)
+    else:
+        for _ in range(10):
+            a = f32(a * f32(1.5))
+            if a > 20.0:
+                res = a
+                break
+        if res is None:
+            res = f32(0.0)
+    out.append(fb(res))
+    # inout / out parameters
+    p, q = s32(n), 7
+    p, q = q, p
+    out += [u32(p), u32(q), u32(p + q)]
+    # gcd
+    a_, b_ = u32(n * 12), n + 18
+    while b_:
+        a_, b_ = b_, a_ % b_
+    out.append(a_)
+    # do/while
+    c, nn = 0, s32(n)
+    while True:
+        c += nn
+        nn -= 3
+        if not nn > 0:
+            break
+    out.append(u32(c))
+    # short circuit with side effects
+    cnt = 0
+    def tick(v):
+        nonlocal cnt
+        cnt += 1
+        return v
+    r = (tick(n > 1) and tick(n > 5)) or tick(False)
+    out += [int(r), cnt]
+    # phi swap
+    x, y = s32(n), 3
+    for i in range(5):
+        x, y = y, x + i
+    out += [u32(x), u32(y)]
+    return out
+
+
+case("controlflow", 1, """    uint n = inU(0u);
+    put(o, collatz(n)); put(o, nested(int(n))); put(o, sw(int(n))); put(o, early(float(n) - 3.0));
+    int p = int(n), q = 7, s;
+    swapIO(p, q, s);
+    put(o, p); put(o, q); put(o, s);
+    put(o, gcd(n * 12u, n + 18u)); put(o, dowhile(int(n)));
+    int c = 0;
+    bool r = (tick(c, n > 1u) && tick(c, n > 5u)) || tick(c, false);
+    put(o, r); put(o, c);
+    int x = int(n), y = 3;
+    for (int i = 0; i < 5; i++) { int t = x; x = y; y = t + i; }
+    put(o, x); put(o, y);""", ref_cf, [[x] for x in [1, 6, 7, 27, 97, 0, 3, 12]], extra=CF_EXTRA)
+
+# ---------------------------------------------------------------- transcendental functions (reproducible math is
+# provided by SoftGpu.Det; until then they are checked against float64 within a tolerance)
+TA = [0.1, 0.5, 1.0, 2.0, 3.5, 0.75, 10.0, 0.01]
+TB = [0.2, 0.9, -0.5, 1.5, 2.0, -0.25, 0.5, 4.0]
+
+
+def ref_trans(w):
+    a, b = np.float64(bf(w[0])), np.float64(bf(w[1]))
+    o = [np.sin(a), np.cos(a), np.tan(a), np.arcsin(b), np.arccos(b), np.arctan(a), np.arctan2(b, a), np.sinh(b), np.cosh(b),
+         np.tanh(a), np.arcsinh(a), np.arccosh(a + 1), np.arctanh(b / 4), np.exp(b), np.exp2(a), np.log(a), np.log2(a),
+         np.power(a, b), np.sqrt(a)]
+    return [fb(x) for x in o]
+
+
+case("trans", 2, """    float a = inF(0u), b = inF(1u);
+    put(o, sin(a)); put(o, cos(a)); put(o, tan(a)); put(o, asin(b)); put(o, acos(b)); put(o, atan(a)); put(o, atan(b, a));
+    put(o, sinh(b)); put(o, cosh(b)); put(o, tanh(a)); put(o, asinh(a)); put(o, acosh(a + 1.0)); put(o, atanh(b / 4.0));
+    put(o, exp(b)); put(o, exp2(a)); put(o, log(a)); put(o, log2(a)); put(o, pow(a, b)); put(o, sqrt(a));""",
+     ref_trans, [[fb(TA[i]), fb(0.0 if False else [0.2, 0.9, -0.5, 0.5, 0.75, -0.25, 0.5, 0.1][i])] for i in range(LANES)], tolerance=3.0e-5)
+
+
 # ---------------------------------------------------------------- driver
 def hexlist(words, per=8):
     rows = []

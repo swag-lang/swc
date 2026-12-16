@@ -82,10 +82,13 @@ This file owns lexer, parser, semantic analysis, type resolution, and diagnostic
 - Evidence: a Windows Swag Capture build raised a host exception while diagnosing a closure with
   a by-reference `let String` capture. The nearby implicit-receiver alias now resolves in the
   enclosing context, and generic value-capture and valid `.main` cases have native regressions.
-  The by-reference rejection has its own diagnostic fixture; that fixture has yet to account for
-  the host exception in the application path.
-- Next: reduce the original by-reference capture with its application types and report both its
-  source diagnostic and the compiler frame if the host exception recurs.
+  The by-reference rejection has its own diagnostic fixture, and
+  `errors/sema/closure_capture_let_by_ref_lifecycle.swg` adds a lifecycle type captured from a
+  free function, a method that names its receiver and a returning closure. On Linux, both
+  compilers diagnose those shapes and 13 variants over the real `String` (inferred type,
+  `catch` result, loop variable, renamed capture, nested closure) without a host exception.
+- Next: reproduce on Windows only: build Swag Capture with the DevMode compiler, restore a
+  by-reference `let` capture in a journey helper, and report the compiler frame of the exception.
 - Done when: the reduced build rejects the invalid capture without a host exception in both
   compiler configurations, and valid enclosing-context captures still compile.
 

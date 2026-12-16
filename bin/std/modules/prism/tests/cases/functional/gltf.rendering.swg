@@ -80,6 +80,27 @@ using Core, Core.Math
     }
 }
 
+// The skylight swaps two sheets at fixed heights. The control keeps just the lower pane.
+#test
+{
+    for name, index in ["canopy-amberfirst.glb", "canopy-cyanfirst.glb", "canopy-single.glb"]
+    {
+        let scene = expect Scene.load(testFixturePath(name))
+        let single = index == 2
+        requireCounts(scene, single ? 96 : 97, single ? 5 : 6, single ? 5 : 6, 0, single ? 1130 : 1132)
+        Swag.require(scene.nodes[94].mesh == (index == 1 ? 5 : 4))
+        if not single
+        {
+            Swag.require(scene.nodes[95].mesh == (index == 1 ? 4 : 5))
+        }
+
+        for material, slot in scene.materials where slot >= 4
+        {
+            Swag.require(material.ior == 1 and material.transmission == 1 and material.roughness == 0)
+        }
+    }
+}
+
 // The same arcades stay visible at all three stops between the vestibule and the court.
 #test
 {

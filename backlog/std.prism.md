@@ -5040,3 +5040,20 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   The reflected segment only gathers the environment. The mirror image still shows
   bands and the bright lines at both sides of the ceiling persist in the black control.
 - Done when: remove the lines without losing the tinted ceiling or lighting the sealed well.
+
+### std.prism.077 — Round out the contact shadow under the foliage pot
+
+- Next: inspect the floor where the fine grid blends into the camera grid. The angular
+  shadow remains with screen-space effects disabled and disappears without probes.
+- Evidence: `render-benchmark/reports/foliage/report.html` compares a backlit plant,
+  side lighting and daylight. Cycles uses a translucent lobe with the leaf tint map,
+  cutout and 0.1 transmission factor. Keeping the camera grid at scene spacing when the
+  finest pitch drops to a quarter reduced mean RGB errors from 4.61 to 3.71, 2.91 to
+  2.59 and 4.62 to 3.67. The daylight floor crop improved from 11.31 to 9.26.
+  The chair, silk and leather rooms improved from 1.83 to 1.26, 2.37 to 1.93 and
+  1.50 to 1.34. Switching after the first halving also changed the paper screen
+  from 5.16 to 6.83, so the first halving retains the old pitch. Matched builds
+  retained all three olive views. Since the earlier glass board their full-frame
+  errors have risen from 4.41, 4.18 and 8.24 to 4.61, 4.28 and 8.56.
+- Done when: the tabletop darkens smoothly under the pot without a corner pointing
+  toward the camera or a dark line where the rear wall meets the floor.

@@ -20,3 +20,74 @@ func makeTexture2D(format: Image.Format, width, height: u32, levels: u32 = 1)->T
 
 // Returns the float bits of a value, to compare floats exactly.
 func bitsOf(value: f32)->u32 => cast #bit (u32, value)
+
+// Creates a float texture whose texel `(x, y)` of level zero holds `x + 10 * y` in every channel
+// but alpha, and a constant `100 * (level + 1)` in the deeper levels.
+func makeRamp(width, height, levels: u32)->Texture
+{
+    var texture = makeTexture2D(.Rgba32Float, width, height, levels)
+    for y in height
+    {
+        for x in width
+        {
+            let value = cast(f32, x) + 10 * cast(f32, y)
+            texture.storeFloat(cast(s32, x), cast(s32, y), 0, 0, 0, 0, {value, value, value, 1})
+        }
+    }
+
+    for level in 1 until levels
+    {
+        let value = 100 * cast(f32, level + 1)
+        texture.clear(level, 0, {value, value, value, 1})
+    }
+
+    return texture
+}
+
+// Samples at normalized coordinates with an explicit level of detail and returns the first channel.
+func sampleLod(texture: *const Texture, sampler: *const Sampler, u, v: f32, lod: f32 = 0)->f32
+{
+    let request: SampleRequest = {coord: {u, v, 0}, lodMode: .Explicit, lod: lod}
+    return Sampling.sample(texture, sampler, request).x
+}
+
+// Decodes known-answer blocks. `cases` holds, for each case, the bytes of one block of `blockBytes`
+// bytes followed by the 16 expected RGBA texels as bytes, row by row. An sRGB format decodes its
+// color through the exact 8-bit curve and keeps alpha linear.
+func requireBlocks(format: Image.Format, blockBytes: u32, cases: [..] const u8)
+{
+    let stride  = cast(u64, blockBytes) + 64
+    let srgb    = format.isSrgb()
+    var texture = makeTexture2D(format, 4, 4)
+    var wrong   = 0
+    for index in cases.count / stride
+    {
+        let start = index * stride
+        expect texture.upload(0, 0, cases[start to start + blockBytes - 1])
+        for texel in 16
+        {
+            let value   = texture.fetchFloat(cast(s32, texel & 3), cast(s32, texel >> 2), 0, 0, 0, 0)
+            let offset  = start + blockBytes + cast(u64, texel) * 4
+            let channel = [value.x, value.y, value.z, value.w]
+            var bad     = false
+            for c in 4
+            {
+                let byte = cast(u32, cases[offset + cast(u64, c)])
+                let expected = (srgb and c < 3) ? srgbToLinear(byte) : cast(f32, byte) / 255
+                if bitsOf(channel[c]) != bitsOf(expected)
+                {
+                    bad = true
+                }
+            }
+
+            if bad
+            {
+                Console.printf("block % texel % got % % % % expected % % % %\n", index, texel, value.x, value.y, value.z, value.w,
+                               cases[offset], cases[offset + 1], cases[offset + 2], cases[offset + 3])
+                wrong += 1
+            }
+        }
+    }
+
+    Swag.require(wrong == 0)
+}

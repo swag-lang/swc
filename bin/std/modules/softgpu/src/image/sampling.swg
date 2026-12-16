@@ -35,10 +35,11 @@ struct SampleRequest
 
 // Reads textures the way a shader does, following the Vulkan 1.3 sampling rules.
 //
-// Every float operation is an add, subtract, multiply, divide, square root or comparison on
-// `f32`, plus the logarithm of [[SoftGpu.Image.log2F]]-free helpers private to the module, so a result
-// is the same on every host. Texel weights are exact `f32` fractions, not the 8-bit fixed-point
-// weights of a GPU.
+// Every float operation is an add, subtract, multiply, divide, square root, comparison or
+// conversion on `f32`, plus a logarithm and an exponential private to the module, and every sum of
+// products rounds the product first, so a result is bit-identical on every host and in every
+// compiler configuration. Texel weights are exact `f32` fractions, not the 8-bit fixed-point
+// weights of a GPU. The derivatives of a request are those of the normalized coordinates.
 namespace Sampling
 {
     // Samples a texture at the coordinates of a request.

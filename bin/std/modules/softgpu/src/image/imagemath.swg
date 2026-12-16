@@ -132,7 +132,7 @@ func log2F(x: f32)->f32
     p = Swag.mulAdd(p, s2, 1.0_f32 / 5)
     p = Swag.mulAdd(p, s2, 1.0_f32 / 3)
     p = Swag.mulAdd(p, s2, 1)
-    return cast(f32, e) + (s * p) * 2.88539008177793_f32
+    return Swag.mulAdd(s * p, 2.88539008177793_f32, cast(f32, e))
 }
 
 // Returns `2^x`, saturating to zero below -126 and to the largest finite value above 127.

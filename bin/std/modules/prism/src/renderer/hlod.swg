@@ -22,6 +22,8 @@ internal struct HlodOutput
     key:         Cook.Key
     cached:      bool
     cachePath:   String     // Disk exports defer cache hits until their turn to write.
+    spoolOffset: u64
+    spoolLength: u64
     partCount:   u64
     remaining:   u64        // Primitive instances still needed before disk publication.
     firstLayout: u64
@@ -257,7 +259,7 @@ private func stagedHlodSize(item: *const HlodPrepared)->u64
 
 // Merge sparse instance lists without scanning every source for every block.
 // Source order breaks ties so the geometry still follows the cook key.
-private func flushHlod(items: [..] HlodPrepared, outputs: [..] HlodOutput, diskCache: maybe *Cook.Cache) fail
+private func flushHlod(items: [..] HlodPrepared, outputs: [..] HlodOutput, diskCook: maybe *HlodCook) fail
 {
     func compare(left, right: *const HlodCursor)->s32
     {
@@ -288,7 +290,7 @@ private func flushHlod(items: [..] HlodPrepared, outputs: [..] HlodOutput, diskC
 
     if items.count == 1
     {
-        try emitHlod(outputs, ref items[0], items[0].instances, diskCache)
+        try emitHlod(outputs, ref items[0], items[0].instances, diskCook)
         return
     }
 
@@ -310,14 +312,14 @@ private func flushHlod(items: [..] HlodPrepared, outputs: [..] HlodOutput, diskC
             count += 1
         }
 
-        try emitHlod(outputs, item, item.instances[0 until count], diskCache)
+        try emitHlod(outputs, item, item.instances[0 until count], diskCook)
         item.instances = item.instances[count until item.instances.count]
         queueNext(ref cursors, item, cursor.source, outputs)
     }
 }
 
 private func emitHlod(outputs: [..] HlodOutput, item: *const HlodPrepared,
-                      instances: [..] const HlodInstance, diskCache: maybe *Cook.Cache) fail
+                      instances: [..] const HlodInstance, diskCook: maybe *HlodCook) fail
 {
     let source = item.original orelse ref item.decoded
     let vertices = item.vertices.toSlice()
@@ -382,12 +384,12 @@ private func emitHlod(outputs: [..] HlodOutput, item: *const HlodPrepared,
             target.indices.add(first + local[start + (mirrored ? 1 : 2)])
         }
 
-        if diskCache
+        if diskCook
         {
             output.remaining -= 1
             if not output.remaining
             {
-                try HlodCook.publishBlock(diskCache, output)
+                try diskCook.finishBlock(output)
             }
         }
     }
@@ -456,7 +458,8 @@ internal impl HlodBuild
     }
 
     mtd const finish(scene: *const Scene, ratio, maxError: f32, cook: CookOptions, cookStats: maybe *Cook.CacheStats,
-                     disk: bool = false, stagingBytes: u64 = 0, repair: [..] const bool = [])->Array!{HlodOutput} fail
+                     disk: bool = false, stagingBytes: u64 = 0, repair: [..] const bool = [],
+                     spool: maybe *HlodSpool = null)->Array!{HlodOutput} fail
     {
         if not (ratio > 0 and ratio <= 1) or not (maxError >= 0)
         {
@@ -477,7 +480,9 @@ internal impl HlodBuild
             try HlodCook.restore(cache, scene, .batches.toSlice(), outputs.toSlice(), ratio, maxError, disk, repair)
         }
 
-        let diskCache: maybe *Cook.Cache = disk and cook.onDemand ? cache : null
+        session.onDemand = cook.onDemand
+        session.spool = .groups > 1 ? spool : null
+        let diskCook: maybe *HlodCook = disk and cache and (cook.onDemand or session.spool) ? ref session : null
         var pending: Array!{HlodPrepared}
         var pendingBytes: u64
         for ref batch in .batches
@@ -515,9 +520,9 @@ internal impl HlodBuild
 
                 item.key = try hlodLayout(source, primitive.material)
                 prepareHlod(ref item, source, ratio, maxError)
-                if not diskCache or .groups == 1 or not stagingBytes
+                if not diskCook or .groups == 1 or not stagingBytes
                 {
-                    try emitHlod(outputs.toSlice(), ref item, item.instances, diskCache)
+                    try emitHlod(outputs.toSlice(), ref item, item.instances, diskCook)
                     continue
                 }
 
@@ -539,7 +544,7 @@ internal impl HlodBuild
                         count += 1
                     }
 
-                    try flushHlod(pending.toSlice()[0 until count], outputs.toSlice(), diskCache)
+                    try flushHlod(pending.toSlice()[0 until count], outputs.toSlice(), diskCook)
                     pending.remove(0, count)
                 }
 
@@ -547,14 +552,14 @@ internal impl HlodBuild
                 pendingBytes += size
                 if size >= stagingBytes
                 {
-                    try flushHlod(pending.toSlice(), outputs.toSlice(), diskCache)
+                    try flushHlod(pending.toSlice(), outputs.toSlice(), diskCook)
                     pending.clear()
                     pendingBytes = 0
                 }
             }
         }
 
-        try flushHlod(pending.toSlice(), outputs.toSlice(), diskCache)
+        try flushHlod(pending.toSlice(), outputs.toSlice(), diskCook)
         pending.clear()
         for ref output in outputs where not output.partCount and output.mesh.primitives.isEmpty()
         {

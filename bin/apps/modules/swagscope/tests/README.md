@@ -1235,6 +1235,28 @@ row without margins starts, the next row keeps the normal height, and the last t
 that moves 8 px left of the text margin.
 SHA-256 `ba5a21e22ff1db612d9a8d07bec81261d76730e9bdcf95ff713fb9840f527e05`.
 
+## docx/complex-runs.docx
+
+`docx/complex-runs.docx` is a repository-authored WordprocessingML package written for Swag Scope tests
+and covered by this repository's licence; its text is original (a Latin caption and one short Arabic and one
+Hebrew greeting). A deterministic Python 3 `zipfile` script emitted it with a fixed 2020-01-01 member
+timestamp, Deflate compression, mode 0644 and the member order `[Content_Types].xml`, `_rels/.rels`,
+`word/_rels/document.xml.rels`, `word/document.xml`, `word/styles.xml`, `word/theme/theme1.xml`, with
+the `w:sectPr` of `docx/tab-stops.docx`. `word/styles.xml` sets Liberation Sans 11 pt for the Latin and
+complex-script slots (`w:rFonts` ascii, hAnsi and cs, `w:sz` and `w:szCs` 22). The theme (a minimal
+`a:theme` with a `clrScheme`, a `fontScheme` and an empty `fmtScheme`) names Liberation Sans, an empty
+`a:cs` and an `a:font` of script `Arab` (both sets) and `Hebr` (minor) with DejaVu Sans. The body holds
+seven paragraphs: a caption; an Arabic word in a `w:rtl` run with `w:rFonts w:cs="DejaVu Sans"`, `w:bCs`,
+`w:iCs`, `w:szCs` 40 and `w:lang w:bidi="ar-SA"` between Latin runs; an Arabic word in a `w:rtl` run whose
+`w:csTheme` is `minorBidi`, `w:szCs` 36 and `w:bidi` `ar-SA`; a run without `w:rtl` that holds Latin
+text, an Arabic word and more Latin text with `w:szCs` 40, `w:bCs` and `w:cs`; a Hebrew word in a `w:rtl`
+run with `w:szCs` 32, `w:i` and `w:iCs`; a Latin run flagged `w:cs` with `w:szCs` 40; and a Latin run
+with only `w:szCs` 60. LibreOffice 24.2 rendered the same input as the reference: the Arabic and Hebrew
+words are 20, 18, 20 and 16 pt tall and use DejaVu Sans (bold only where `w:bCs` is set), the Latin
+words around them, including those of the flagged run and of the run with `w:szCs` 60, stay 11 pt in
+Liberation Sans.
+SHA-256 `ddd1b5bc902605536f77d9e5639b6ab6b2683f827cd043e6e82d75fb05146f51`.
+
 ## docx/bidi-table.docx
 
 `docx/bidi-table.docx` is a repository-authored WordprocessingML package written for Swag Scope tests

@@ -2269,6 +2269,7 @@ private impl Reader
             .document.usePaperColors = true
         }
 
+        format.resolveComplex(ref .theme)
         format.appendHtml(ref .paragraph, .run)
         .run.clear()
         .inRun  = false

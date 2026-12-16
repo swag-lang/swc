@@ -27,7 +27,63 @@ struct RunFormat
     family:         String
     color:          String
     highlight:      String
+    csFamily:       String       // The complex-script face (`w:cs`, `w:csTheme`), for runs of Arabic, Hebrew and the like.
+    csTheme:        String       // `major` or `minor` while the theme has not given the face yet.
+    csSize:         u32          // `w:szCs`, in half-points.
+    csBold:         FormatSwitch // `w:bCs`
+    csItalic:       FormatSwitch // `w:iCs`
+    rtl:            FormatSwitch // `w:rtl`: the run is right to left and takes its complex-script formatting.
+    complexScript:  FormatSwitch // `w:cs`: the run takes its complex-script formatting.
+    bidiLang:       String       // `w:lang w:bidi`, which picks the theme's face for the script.
     limited:        bool
+}
+
+// A character of a script that Word formats with the complex-script properties of a run: Hebrew, Arabic, Syriac, Thaana and
+// their presentation forms.
+func isComplexScript(c: rune)->bool
+{
+    return (c >= 0x0590 and c <= 0x08FF) or (c >= 0xFB1D and c <= 0xFDFF) or (c >= 0xFE70 and c <= 0xFEFF)
+}
+
+// The script tag of a theme `a:font` entry that a language of `w:lang w:bidi` is written in.
+func themeScriptOf(language: string)->string
+{
+    var primary = language
+    for byte, index in language where byte == '-'_u8
+    {
+        primary = language[0 until index]
+        break
+    }
+
+    switch primary
+    {
+    case "ar", "fa", "ur", "ps", "sd", "ug", "ku", "ckb": return "Arab"
+    case "he", "yi":                                    return "Hebr"
+    case "syr":                                         return "Syrc"
+    case "dv":                                          return "Thaa"
+    }
+
+    return ""
+}
+
+// Whether a font name is plain enough to put in a style declaration.
+func safeFontName(name: string)->bool
+{
+    if name.count > 256
+    {
+        return false
+    }
+
+    for byte in name where byte < 128 and
+                           not Latin1.isLetterOrDigit(byte) and
+                           byte != ' '_u8 and
+                           byte != '-'_u8 and
+                           byte != '.'_u8
+    {
+        return false
+    }
+
+    return true
 }
 
 impl RunFormat
@@ -54,6 +110,26 @@ impl RunFormat
             .hidden = other.hidden
         }
 
+        if other.csBold != .Inherit
+        {
+            .csBold = other.csBold
+        }
+
+        if other.csItalic != .Inherit
+        {
+            .csItalic = other.csItalic
+        }
+
+        if other.rtl != .Inherit
+        {
+            .rtl = other.rtl
+        }
+
+        if other.complexScript != .Inherit
+        {
+            .complexScript = other.complexScript
+        }
+
         .copyDisplay(other)
     }
 
@@ -78,6 +154,26 @@ impl RunFormat
         if other.hidden == .On
         {
             .hidden = .hidden == .On ? .Off : .On
+        }
+
+        if other.csBold == .On
+        {
+            .csBold = .csBold == .On ? .Off : .On
+        }
+
+        if other.csItalic == .On
+        {
+            .csItalic = .csItalic == .On ? .Off : .On
+        }
+
+        if other.rtl != .Inherit
+        {
+            .rtl = other.rtl
+        }
+
+        if other.complexScript != .Inherit
+        {
+            .complexScript = other.complexScript
         }
 
         .copyDisplay(other)
@@ -121,6 +217,27 @@ impl RunFormat
         if not other.highlight.isEmpty()
         {
             .highlight = other.highlight
+        }
+
+        if other.csSize
+        {
+            .csSize = other.csSize
+        }
+
+        if not other.csFamily.isEmpty()
+        {
+            .csFamily = other.csFamily
+            .csTheme.clear()
+        }
+        else if not other.csTheme.isEmpty()
+        {
+            .csTheme = other.csTheme
+            .csFamily.clear()
+        }
+
+        if not other.bidiLang.isEmpty()
+        {
+            .bidiLang = other.bidiLang
         }
 
         .limited = .limited or other.limited
@@ -177,6 +294,42 @@ impl RunFormat
                 }
             }
         }
+        else if token.isElement("bCs")
+        {
+            .csBold = enabled ? .On : .Off
+        }
+        else if token.isElement("iCs")
+        {
+            .csItalic = enabled ? .On : .Off
+        }
+        else if token.isElement("rtl")
+        {
+            .rtl = enabled ? .On : .Off
+        }
+        else if token.isElement("cs")
+        {
+            .complexScript = enabled ? .On : .Off
+        }
+        else if token.isElement("lang")
+        {
+            let language = token.attribute("bidi") orelse ""
+            if language.count <= 16
+            {
+                .bidiLang = language
+            }
+        }
+        else if token.isElement("szCs")
+        {
+            let size = catch StrConv.toU32(value) orelse 0
+            if size >= 1 and size <= 800
+            {
+                .csSize = size
+            }
+            else
+            {
+                .limited = true
+            }
+        }
         else if token.isElement("sz")
         {
             let size = catch StrConv.toU32(value) orelse 0
@@ -220,23 +373,44 @@ impl RunFormat
             let named  = token.attribute("ascii") orelse token.attribute("hAnsi")
             let themed = token.attribute("asciiTheme") orelse token.attribute("hAnsiTheme") orelse ""
             let name   = named orelse (Utf8.startsWith(themed, "major") ? theme.majorFont.toString() : Utf8.startsWith(themed, "minor") ? theme.minorFont.toString() : "")
-            var safe   = name.count <= 256
-            for byte in name where byte < 128 and
-                                   not Latin1.isLetterOrDigit(byte) and
-                                   byte != ' '_u8 and
-                                   byte != '-'_u8 and
-                                   byte != '.'_u8
-            {
-                safe = false
-            }
-
-            if safe
+            if safeFontName(name)
             {
                 .family = name
             }
             else
             {
                 .limited = true
+            }
+
+            // The complex-script slot: an explicit face, else the theme's slot, which `resolveComplex` completes.
+            let complex      = token.attribute("cs") orelse ""
+            let complexTheme = token.attribute("cstheme") orelse token.attribute("csTheme") orelse ""
+            if complex.count
+            {
+                if safeFontName(complex)
+                {
+                    .csFamily = complex
+                    .csTheme.clear()
+                }
+                else
+                {
+                    .limited = true
+                }
+            }
+            else if complexTheme.count
+            {
+                let major = Utf8.startsWith(complexTheme, "major")
+                let face  = major ? theme.majorCs.toString() : theme.minorCs.toString()
+                if face.count and safeFontName(face)
+                {
+                    .csFamily = face
+                    .csTheme.clear()
+                }
+                else
+                {
+                    .csFamily.clear()
+                    .csTheme = major ? "major" : "minor"
+                }
             }
         }
         else if token.isElement("color")
@@ -427,7 +601,48 @@ impl RunFormat
         return result
     }
 
-    // Content has already been escaped, or is trusted embedded-image markup.
+    // Completes the complex-script face from the theme once the whole run is read: the language of `w:lang w:bidi` picks
+    // the face the theme names for its script when the theme's `a:cs` slot is empty.
+    mtd resolveComplex(theme: *const Package.OfficeTheme)
+    {
+        if .csTheme.isEmpty()
+        {
+            return
+        }
+
+        let face = theme.complexFont(.csTheme == "major", themeScriptOf(.bidiLang.toString()))
+        if not face.isEmpty() and safeFontName(face.toString())
+        {
+            .csFamily = face
+        }
+
+        .csTheme.clear()
+    }
+
+    // The format that the characters of a complex script take: the face, size, weight and slant of their own properties,
+    // where Word ignores the Latin ones.
+    mtd const complexView()->RunFormat
+    {
+        var view = deref me
+        if not .csFamily.isEmpty()
+        {
+            view.family = .csFamily
+        }
+
+        if .csSize
+        {
+            view.size = .csSize
+        }
+
+        view.bold   = .csBold == .On ? .On : .Off
+        view.italic = .csItalic == .On ? .On : .Off
+        return view
+    }
+
+    // Content has already been escaped, or is trusted embedded-image markup. The characters of a complex script take
+    // the complex-script formatting and the others keep the Latin one, as in Writer, which leaves the Latin letters of a
+    // run flagged `w:rtl` or `w:cs` alone. Neutral characters and markup stay with the text around them; a flagged run
+    // starts in the complex-script formatting for the neutral characters before its first letter.
     mtd const appendHtml(output: *String, content: string)
     {
         if .hidden == .On
@@ -435,6 +650,82 @@ impl RunFormat
             return
         }
 
+        let view = .complexView()
+        if view.size == .size and view.family == .family and view.bold == .bold and view.italic == .italic
+        {
+            .appendRun(output, content)
+            return
+        }
+
+        var complex  = .rtl == .On or .complexScript == .On
+        var start    = 0_u64
+        var at       = 0_u64
+        var inMarkup = false
+        while at < content.count
+        {
+            let byte = content[at]
+            if inMarkup
+            {
+                inMarkup = byte != '>'_u8
+                at       += 1
+                continue
+            }
+
+            if byte == '<'_u8
+            {
+                inMarkup = true
+                at       += 1
+                continue
+            }
+
+            // An ASCII letter is strong Latin text, a character of a complex script is strong complex text and
+            // everything else is neutral.
+            var strong = 0
+            var eat    = 1_u64
+            if byte < 0x80
+            {
+                strong = Latin1.isLetter(byte) ? 1 : 0
+            }
+            else
+            {
+                let {c, eat: length} = Utf8.decodeRune(content[at to])
+                eat    = Math.max(length, 1)
+                strong = isComplexScript(c) ? 2 : 1
+            }
+
+            if strong and (strong == 2) != complex
+            {
+                if at > start
+                {
+                    if complex
+                    {
+                        view.appendRun(output, content[start until at])
+                    }
+                    else
+                    {
+                        .appendRun(output, content[start until at])
+                    }
+                }
+
+                start   = at
+                complex = strong == 2
+            }
+
+            at += eat
+        }
+
+        if complex
+        {
+            view.appendRun(output, content[start to])
+        }
+        else
+        {
+            .appendRun(output, content[start to])
+        }
+    }
+
+    private mtd const appendRun(output: *String, content: string)
+    {
         let css = .css()
         if not css.isEmpty()
         {

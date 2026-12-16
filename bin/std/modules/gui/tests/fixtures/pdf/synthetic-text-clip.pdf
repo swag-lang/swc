@@ -1,0 +1,44 @@
+%PDF-1.7
+%‚„œ”
+1 0 obj
+<< /Type /Pages /Kids [6 0 R] /Count 1 >>
+endobj
+2 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold >>
+endobj
+3 0 obj
+<< /FunctionType 2 /Domain [0 1] /C0 [1 0 0] /C1 [0 0 1] /N 1 >>
+endobj
+4 0 obj
+<< /ShadingType 2 /ColorSpace /DeviceRGB /Coords [0 0 200 0] /Function 3 0 R /Extend [true true] >>
+endobj
+5 0 obj
+<<  /Length 200 >>
+stream
+q BT /F1 48 Tf 7 Tr 10 130 Td (Clip) Tj ET /Sh1 sh Q
+q BT /F1 40 Tf 7 Tr 10 70 Td (Text) Tj ET 0 0.6 0 rg 0 60 200 12 re f 0 0 0 rg 0 80 200 12 re f Q
+BT /F1 14 Tf 0 g 10 20 Td (After the clip) Tj ET
+
+endstream
+endobj
+6 0 obj
+<< /Type /Page /Parent 1 0 R /MediaBox [0 0 200 200] /Resources << /Font << /F1 2 0 R >> /Shading << /Sh1 4 0 R >> >> /Contents 5 0 R >>
+endobj
+7 0 obj
+<< /Type /Catalog /Pages 1 0 R >>
+endobj
+xref
+0 8
+0000000000 65535 f 
+0000000015 00000 n 
+0000000072 00000 n 
+0000000147 00000 n 
+0000000227 00000 n 
+0000000342 00000 n 
+0000000594 00000 n 
+0000000746 00000 n 
+trailer
+<< /Size 8 /Root 7 0 R   >>
+startxref
+795
+%%EOF

@@ -99,7 +99,7 @@ impl WorksheetChart
             return
         }
 
-        var stack = ChartStackLayout.create(.series.toSlice(), count, .stack)
+        var stack = ChartStackLayout.create(.series.toSlice(), count, .stack, false)
         var stacked: Array!{Array!{f64}}
         if .stack != .None
         {

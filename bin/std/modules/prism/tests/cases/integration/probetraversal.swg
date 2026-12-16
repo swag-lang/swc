@@ -47,6 +47,7 @@ using Core, Core.Math
     expect renderer.upload(ref scene)
     expect renderer.render(ref world, camera, target, {})
     Swag.require(not renderer.globalIllumination.traceRayQuery)
+    Swag.require(renderer.globalIllumination.traceVariant == .DiffuseSoftware)
 
     scene.materials.add(Material{alphaMode: .Blend, baseColor: {1, 1, 1, 0.5}})
     if TracedReflections.supports(gpu.features())
@@ -57,6 +58,8 @@ using Core, Core.Math
         Swag.require(renderer.rayStructures.isBuilt() == gpu.features().rayQuery)
         expect renderer.render(ref world, camera, target, {})
         Swag.require(renderer.globalIllumination.traceRayQuery == gpu.features().rayQuery)
+        let variant = gpu.features().rayQuery ? ProbeTraceVariant.DiffuseHardware : .DiffuseSoftware
+        Swag.require(renderer.globalIllumination.traceVariant == variant)
         renderer.settings.tracedReflections.enabled = false
     }
 
@@ -64,4 +67,37 @@ using Core, Core.Math
     expect renderer.render(ref world, camera, target, {})
     Swag.require(renderer.rayStructures.isBuilt() == RayTracingScene.isSupported(gpu))
     Swag.require(not renderer.globalIllumination.traceRayQuery, "a blended material switched the probe traversal")
+    Swag.require(renderer.globalIllumination.traceVariant == .DiffuseSoftware)
+
+    scene.materials[0].metallic = 1
+    expect renderer.upload(ref scene)
+    expect renderer.render(ref world, camera, target, {})
+    Swag.require(renderer.globalIllumination.traceVariant == .Software)
+}
+
+// The first native build is recorded on a private command buffer. The device remains usable
+// while the job owns those inputs and can release them before normal hardware tracing.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    let gpu: IDevice = device
+    if not gpu.features().rayQuery or not Swag.workerCount()
+    {
+        return
+    }
+
+    device.warmAcceleration = true
+    expect device.prepareAccelerationWarmup(null, preferFastBuild: true)
+    let warmup = unwrap device.accelerationWarmup
+    let target = expect gpu.createTarget({width: 8, height: 8})
+    defer gpu.destroyTarget(target)
+
+    warmup.work.wait()
+    let ready = device.accelerationReady()
+    Swag.require(ready)
+    Swag.require(not device.accelerationWarmup)
+    expect device.prepareAccelerationWarmup(null)
+    Swag.require(not device.accelerationWarmup, "the native builder was primed more than once")
 }

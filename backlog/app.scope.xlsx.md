@@ -101,8 +101,14 @@ Reading and inspecting Excel workbooks in XLSX format.
 ### app.scope.xlsx.010 — Match automatic scatter bounds and smooth curves
 
 - Evidence: the automatic horizontal axis in [SimpleScatterChart.xlsx](https://github.com/apache/poi/blob/0d74b63842846bab98681fba664a9153bdd288ae/test-data/spreadsheet/SimpleScatterChart.xlsx)
-  ends at 1 in Scope and 1.2 in Calc; the bottom legend and automatic title already agree.
-- Next: compare the bounds with a reference reader and add a saved scatter series with smoothing.
+  ends at 1 in Scope and 1.2 in Calc (and 7 against 6 on its other data); the bottom legend and
+  automatic title already agree. Calc leaves a margin of 5 percent of the data span beyond an
+  automatic end, which Scope applies to ODS charts only (`WorksheetChart.calcScale`). Microsoft's
+  published rule for Excel's automatic maximum (data maximum plus 5 percent of the span, rounded
+  up to a major unit) reads the same, which would make 4,000 and 1.2 right for XLSX too; no
+  Excel render was available to confirm it, so XLSX axes keep the exact-unit ends.
+- Next: confirm Excel's automatic bounds on a workbook rendered by Excel, then enable the margin
+  for XLSX charts, and add a saved scatter series with smoothing.
 - Done when: fixtures cover automatic XY bounds and smooth curves while authored bounds stay fixed.
 - Related: app.scope.xlsx.001
 
@@ -212,17 +218,19 @@ Reading and inspecting Excel workbooks in XLSX format.
 - Evidence: a column group with a line group on the same or on a secondary value axis, stacked and
   percent-stacked columns, horizontal bars, data labels at saved positions and a legend above or
   below the plot agree with Calc 24.2 on the generated `xlsx/chart-combos.xlsx`. Scope still
-  skips every other group beyond the first (an area, scatter or second column group, or a line
-  group over horizontal bars) without a notice. A column group on the secondary axis stacks with
-  the primary columns instead of keeping its own cluster. Calc extends a 3,350 stacked maximum to
+  skips every other group beyond the first (an area, scatter, pie or other group, or a line
+  group over horizontal bars) but now names those families in the chart's top left corner
+  (`xlsx/chart-groups.xlsx`); a column group on the secondary axis clusters, and stacks, on its
+  own as in Calc, while a second group over horizontal bars or with another bar direction is
+  still named as not drawn. Calc extends a 3,350 stacked maximum to
   $4,000 where Scope and Excel stop at $3,500. A left or top legend, `c:smooth` on line and scatter series
   (an Excel Bezier curve, where Calc draws a cubic spline that overshoots more) and series-level
   or group-level data-label formats agree with Calc on the generated `xlsx/chart-legends.xlsx`;
   a manually placed legend (`c:layout`) is not read. The Sales US dashboard's chart at H3:R13 (Sales
   columns, Profit line with markers, twelve months) was not reopened after the rework.
   [Published Sales US workbook](https://github.com/ihablallo/Sales-US.Xlsx/blob/f253396373633d33ddc0939a719fce4702efeb70/Sales%20US.xlsx).
-- Next: reopen Sales US and compare its H3:R13 chart with Calc. Give an unsupported additional
-  group a local notice and give a secondary column group its own cluster.
+- Next: reopen Sales US and compare its H3:R13 chart with Calc. Draw the area and scatter groups
+  behind a column group instead of naming them.
 - Done when: Sales US shows twelve bars, twelve Profit markers joined by a line and both legend
   entries in the saved January-December order, and every group Scope cannot draw is named beside
   the chart.

@@ -25,6 +25,8 @@ struct ViewCookStats
         environment: ViewCookCount     // Environment bakes.
         meshes:      ViewCookCount     // Mesh level cooks.
         textures:    ViewCookCount     // Image level cooks.
+        pipelines:   ViewCookCount     // Observed native pipeline preparations, counted separately from shader-source compilation.
+        pipelineName: String           // Name of the most recently started pipeline still being prepared, empty when none is active.
         bc1:         u32               // Successful image cooks that selected BC1, excluding cache hits.
         bc5:         u32               // Successful image cooks that selected BC5, excluding cache hits.
     }
@@ -52,6 +54,13 @@ enum ViewActivity
     Textures    = 16     // Cooking levels of a texture.
 }
 
+private struct ViewPipelineWork
+{
+    ticket:    u64
+    startedAt: u64
+    name:      String
+}
+
 internal struct ViewActivityLog
 {
     mutex:   Swag.Mutex
@@ -60,8 +69,24 @@ internal struct ViewActivityLog
     logs:    bool = true     // Follows [[Prism.ViewHud]]: the HUD shows, with its log.
     bc1:     u32
     bc5:     u32
-    cooks:   [4] ViewCookCount     // Per [[Prism.ViewCook]], since the scene was set.
+    cooks:   [ViewCookKinds] ViewCookCount     // Per [[Prism.ViewCook]], since the scene was set.
     group:   ViewPrepareGroup      // The log group of the work, while it lasts.
+    pipelineWork: Array!{ViewPipelineWork}
+    pipelineTicket: u64
+}
+
+internal impl ViewActivityLog
+{
+    // Both operations read the work under the caller's activity lock.
+    mtd const activePipeline()->string => .pipelineWork.isEmpty() ? "" : .pipelineWork.backPtr().name.toString()
+
+    private mtd showCooks()
+    {
+        if .logs and .hud
+        {
+            logViewCooks(.hud, ref .group, .cooks, .activePipeline())
+        }
+    }
 }
 
 internal func reportViewActivity(log: maybe *ViewActivityLog, activity: ViewActivity)
@@ -107,10 +132,7 @@ internal func reportViewCook(log: maybe *ViewActivityLog, kind: ViewCook, event:
         count.failed  += 1
     }
 
-    if log.logs and log.hud
-    {
-        logViewCooks(log.hud, ref log.group, log.cooks)
-    }
+    log.showCooks()
 }
 
 // Logs successful shader compilations since `base`. Cache hits are silent.
@@ -125,9 +147,68 @@ internal func reportViewShaders(log: *ViewActivityLog, compiled, base: u64)
     }
 
     count.cooked = cooked
+    log.showCooks()
+}
+
+// Records the native pipeline work separately from the shader-source cache counter.
+internal func beginViewPipeline(log: maybe *ViewActivityLog, name: string)->u64
+{
+    if not log
+    {
+        return 0
+    }
+
+    Sync.scopedLock(ref log.mutex)
+    log.pending |= .Shaders
+    log.pipelineTicket += 1
+    log.pipelineWork.add({log.pipelineTicket, Time.monotonicMilliseconds(), String.from(name)})
+    log.cooks[cast(u32, ViewCook.Pipelines)].cooking += 1
+    log.showCooks()
+
+    return log.pipelineTicket
+}
+
+internal func endViewPipeline(log: maybe *ViewActivityLog, ticket: u64, succeeded: bool)
+{
+    if not log
+    {
+        return
+    }
+
+    Sync.scopedLock(ref log.mutex)
+    for work, index in log.pipelineWork where work.ticket == ticket
+    {
+        log.group.pipeline   = work.name
+        log.group.pipelineMs = Time.monotonicMilliseconds() - work.startedAt
+        log.pipelineWork.removeAtOrdered(index)
+        let count = ref log.cooks[cast(u32, ViewCook.Pipelines)]
+        count.cooking -= 1
+        if succeeded
+        {
+            count.cooked += 1
+        }
+        else
+        {
+            count.failed += 1
+        }
+
+        log.showCooks()
+        return
+    }
+}
+
+internal func presentViewCooks(log: *ViewActivityLog)
+{
+    Sync.scopedLock(ref log.mutex)
+    if log.group.presented
+    {
+        return
+    }
+
+    log.group.presented = true
     if log.logs and log.hud
     {
-        logViewCooks(log.hud, ref log.group, log.cooks)
+        log.group.summarize(log.hud, log.cooks, fromStart: true)
     }
 }
 
@@ -148,13 +229,13 @@ internal func settleViewCooks(log: *ViewActivityLog, streamingIdle: bool)
         dropped      = true
     }
 
-    if dropped and log.logs and log.hud
+    if dropped
     {
-        logViewCooks(log.hud, ref log.group, log.cooks)
+        log.showCooks()
     }
 }
 
-// Forgets the counts of the previous scene.
+// Forgets the counts of the previous scene. Native work on this device can still be active.
 internal func resetViewCooks(log: *ViewActivityLog)
 {
     Sync.scopedLock(ref log.mutex)
@@ -166,4 +247,6 @@ internal func resetViewCooks(log: *ViewActivityLog)
     }
 
     log.group.reset(log.hud)
+    log.cooks[cast(u32, ViewCook.Pipelines)].cooking = cast(u32, log.pipelineWork.count)
+    log.showCooks()
 }

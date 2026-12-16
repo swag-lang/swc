@@ -398,6 +398,24 @@ its own palette rules.
 
 - SHA-256: `b0530c10d490c55a720c2971478234a561fc30a05de913e07a11a6404f328ee3`
 
+## pptx/pictures-layout.pptx
+
+`pptx/pictures-layout.pptx` is a generated five-slide 16:9 deck (12192000 x 6858000 EMU) for DrawingML pictures
+and picture fills. A deterministic Python script (python-pptx 1.0.2, Pillow and `lxml`, blank layout, fixed core
+properties, zip entries sorted with `[Content_Types].xml` first and the fixed timestamp 2026-01-01, the thumbnail
+removed) draws a 200 x 100 gradient test PNG (coloured corner blocks, a diagonal, a disc and a black frame) and a
+two-colour checker tile with Pillow, and writes: slide 1, `srcRect` crops (positive, negative padded, with
+lines); slide 2, `rot` with `flipH` and `flipV` combined with crops and lines; slide 3, `alphaModFix` at 100, 50
+and 20 percent, ellipse, rounded rectangle and diamond geometry, a line, and a tiled shape fill strip; slide 4,
+non-picture shapes with `blipFill` as stretch, `fillRect` insets, `tile` at 100 and 50 percent and a mirrored 150
+percent tile with offsets; slide 5, an SVG picture (`asvg:svgBlip` extension with a PNG fallback), plain and
+rotated with a line. The content is generated, original, has no external resources and is covered by this
+repository's licence. LibreOffice 24.2 headless PDF export is the reference: it honors crops (negative crops pad),
+rotation and flips, `alphaModFix`, geometry masks, lines and the SVG alternative, and paints a shape's picture
+fill whole over its frame, ignoring `fillRect` and `srcRect`.
+
+- SHA-256: `9ec5ff80345ef8a95e428a589ab8f91c6d15f7f0f3f44eabe04aba39fb0eaa6f`
+
 `odp/text-anchor.odp` is a generated two-page 28 x 15.75 cm presentation for `draw:textarea-vertical-align`.
 A deterministic Python script (standard `zipfile`, uncompressed `mimetype` first, entries
 `content.xml`, `styles.xml` and `META-INF/manifest.xml` with the fixed timestamp 2020-01-02 03:04)
@@ -622,6 +640,24 @@ Excel's Bezier curves.
 
 - SHA-256: `397730de09f3d337d264497ee29ae4f9784230d507cbd1d920239ec69fbdc789`
 
+`xlsx/chart-groups.xlsx` is an original one-sheet workbook, `Groups`, of fictional monthly figures
+(A1:E7: Month, Sales, Costs, Profit and Share for January to June) that carries two charts at G2
+and G18, each 14 x 7.5 cm. An openpyxl 3.1.5 script writes it: a clustered `BarChart` of Sales and
+Costs combined with a second clustered `BarChart` of Share whose value axis has the identifier
+200, the `0%` format and crosses at the maximum (a secondary column group, titled `Sales and
+share`, legend at the bottom); and a clustered `BarChart` of Sales combined with an `AreaChart` of
+Costs on the shared axes (titled `Sales with a cost area`). The sheet is fitted to one landscape
+page for the comparison. The core properties carry the creator `Swag Scope tests` and the fixed
+date 2026-12-16, and a second script re-zips every member in sorted order, Deflate, with a
+2026-12-16 00:00:00 timestamp and mode 0644. It is covered by this repository's licence.
+LibreOffice 24.2.7.2 converts the workbook to PDF for the comparison: it draws the Share columns
+as a cluster of their own, one column wide as the slot allows, centered on the category and in
+front of the Sales and Costs pair, against the right-hand axis from -10% to 50%, and draws the
+area behind the columns. Scope draws the columns the same way and names the area group it leaves
+out in the chart.
+
+- SHA-256: `5d30014940b65cdc3d24c0082651d9e9571e389872197d8cd21b6a4cc71b421a`
+
 `xlsx/rules-gallery.xlsx` is an original three-sheet workbook of fictional figures. `Rules` holds
 seven rows of data over columns B to H, each with its own conditional format: a data bar, a three
 color scale, `3Arrows` icons with thresholds 0, 33 and 67, two cell-is rules (greater than 40 in
@@ -636,6 +672,26 @@ comparison: it draws the rules as Scope does, including the between rule, underl
 (Excel does not unless the cell style does) and draws no table style at all.
 
 - SHA-256: `c547f9db3b0e9532581ca2f505007d0abdb8473707522a657cde5583a8cf3cb4`
+
+`ods/chart-styles.ods` is an original one-sheet spreadsheet, `Styles`, of fictional monthly figures
+(A1:C7: Month, Sales and Costs for January to June) with two embedded charts at E2 and E18, each
+14 x 7.5 cm. An openpyxl 3.1.5 script writes an `xlsx` source (a `LineChart` of Sales with circle
+markers and Costs, both `c:smooth`, titled `Smooth sales`, with a manual legend layout; and a
+`BarChart` of Sales titled `Labelled sales` whose data labels show only the value in the number
+format `$#,##0` with `sourceLinked="0"`), and LibreOffice 24.2.7.2 converts it
+(`soffice --headless --convert-to ods`). A Python 3 script then edits `Object 1/content.xml`: it
+adds an automatic style `ch2s` (10 pt, `#595959`) and, after `chart:title`, the element
+`<chart:subtitle svg:x="4.7cm" svg:y="1.15cm" chart:style-name="ch2s"><text:p>Fictional monthly
+figures</text:p></chart:subtitle>` (the converter writes no subtitle), and re-zips every member in
+the original order with a 2026-12-16 00:00:00 timestamp, mode 0644, Deflate (`mimetype` stored).
+It is covered by this repository's licence. Calc reads the converted package and draws the
+subtitle under the title, the legend inside the chart at the saved box (`style:legend-expansion`
+custom, 8.68 cm, 0.9 cm, 2.8 x 1.5 cm) with its entries spread over the box, the line series as
+cubic splines (`chart:interpolation="cubic-spline"` on the plot-area style), and `$1,200` data
+labels from the series style's own currency number style (`chart:link-data-style-to-source`
+false).
+
+- SHA-256: `296e48ead4859ff203bbd1bc9f91f6ad456a0e1ade3effb6f2d89604279aee25`
 
 `ods/chart-combos.ods` is the LibreOffice 24.2.7.2 conversion of local `xlsx/chart-combos.xlsx`
 (`soffice --headless --convert-to ods chart-combos.xlsx`), unmodified. It is covered by this

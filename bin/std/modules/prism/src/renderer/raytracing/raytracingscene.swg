@@ -45,6 +45,7 @@ struct RayTracingScene
     instanceBuffer:   BufferHandle             // An AccelerationInstance per placement.
     top:              AccelerationStructureHandle
     topAddress:       u64            // Device address of the top level.
+    preferFastBuild:  bool           // Whether small bottom levels favor build latency.
     capacity:         u32            // Instances the top level and its buffer hold.
     rebuild:          bool           // Whether the next frame builds the top level.
     bottomsPass:      RayTracingScenePass
@@ -86,6 +87,9 @@ impl IRenderPass for RayTracingScenePass
 
 impl RayTracingScene
 {
+    // Keep the cheaper constructor to small workloads on devices that need it.
+    const FastBuildTriangleLimit = 4096
+
     // Reports whether `device` traces acceleration structures with ray queries.
     func isSupported(device: IDevice)->bool => device.features().rayQuery
 
@@ -127,10 +131,11 @@ impl RayTracingScene
     }
 
     // Creates the bottom levels of the primitives of `scene`, which the next frame builds.
-    mtd build(device: IDevice, scene: *const RayScene) fail
+    mtd build(device: IDevice, scene: *const RayScene, preferFastBuild = false) fail
     {
         .release(device)
         defer #fail .release(device)
+        .preferFastBuild = preferFastBuild
 
         var positions: Array!{f32}
         positions.reserve(scene.vertices.count * 3)
@@ -167,7 +172,7 @@ impl RayTracingScene
                                                          indexOffset: cast(u64, primitive.firstTriangle) * 12,
                                                          indexCount: primitive.triangleCount * 3,
                                                          opaque: not testsHit}]
-            .bottoms.add(try device.createAccelerationStructure({level: .Bottom, geometries: geometries}))
+            .bottoms.add(try device.createAccelerationStructure({level: .Bottom, geometries: geometries, preferFastBuild: preferFastBuild}))
             .building.add(cast(u32, index))
         }
     }
@@ -218,7 +223,8 @@ impl RayTracingScene
                                                      indexBuffer: inputs.indices,
                                                      indexCount: record.triangleCount * 3,
                                                      opaque: not testsHit}]
-        .bottoms[primitive] = try device.createAccelerationStructure({level: .Bottom, geometries: geometries})
+        let fastBuild = .preferFastBuild and record.triangleCount <= FastBuildTriangleLimit
+        .bottoms[primitive] = try device.createAccelerationStructure({level: .Bottom, geometries: geometries, preferFastBuild: fastBuild})
         .building.add(primitive)
         .placements.clear()     // The new bottom replaces a masked placeholder.
     }

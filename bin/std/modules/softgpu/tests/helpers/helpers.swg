@@ -2,7 +2,6 @@
 
 using Swag, Core
 
-<<<<<<< HEAD
 // Returns the number of representable binary32 values between `a` and `b`.
 //
 // Two NaNs are at distance 0, and so are equal infinities. A NaN or an infinity against a
@@ -112,12 +111,12 @@ impl Lcg
 }
 
 // Folds bit patterns into a 64-bit FNV-1a hash, mapping every NaN to the canonical one.
-struct Hash
+struct FnvHash
 {
     state: u64 = 0xCBF29CE484222325
 }
 
-impl Hash
+impl FnvHash
 {
     // Mixes a 32-bit value into the hash, least significant byte first.
     #[Swag.Safety(.Overflow, false)]
@@ -142,7 +141,7 @@ impl Hash
 func hashUnary(f: func(f32)->f32, count: u32, seed: u32)->u64
 {
     var lcg = Lcg{seed}
-    var hash: Hash
+    var hash: FnvHash
     for i in 0 until count
     {
         var x: f32
@@ -167,7 +166,7 @@ func hashUnary(f: func(f32)->f32, count: u32, seed: u32)->u64
 func hashBinary(f: func(f32, f32)->f32, count: u32, seed: u32)->u64
 {
     var lcg = Lcg{seed}
-    var hash: Hash
+    var hash: FnvHash
     for i in 0 until count
     {
         var a: f32
@@ -212,7 +211,8 @@ func hex64(value: u64)->String
     }
 
     return text
-=======
+}
+
 // An attachment kept in memory, for exercising the rasterizer without a texture module.
 //
 // Normalized classes quantize to eight bits with round-to-nearest-even, so a stored value
@@ -446,5 +446,4 @@ func depthTarget(size, samples: u32, clear: f32 = 1)->MemoryAttachment
     var depth = MemoryAttachment.create(size, size, samples)
     Raster.clearDepth(cast(IAttachment, depth), {}, clear)
     return depth
->>>>>>> worktree-agent-ad7916cdab24a8c26
 }

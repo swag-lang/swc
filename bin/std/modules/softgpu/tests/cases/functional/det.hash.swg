@@ -52,8 +52,8 @@ func requireHash(mismatches: *u32, name: string, got, expected: u64)
 // A binary32 value that is not a number must hash like any other NaN.
 #test
 {
-    var a: Hash
-    var b: Hash
+    var a: FnvHash
+    var b: FnvHash
     a.mixFloat(Det.f32FromBits(0x7FC00000))
     b.mixFloat(Det.f32FromBits(0xFFC12345))
     Swag.require(a.state == b.state)

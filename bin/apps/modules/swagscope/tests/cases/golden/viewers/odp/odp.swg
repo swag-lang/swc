@@ -84,3 +84,31 @@ using Core, Gui, Viewers
     var image = host.renderSettled(window)
     assertScopeImageGolden(ref image, "viewer.odp.lines.paper")
 }
+
+// Rectangles, custom shapes and ellipses anchor their text at the top, middle and bottom as authored,
+// in Encre.
+#[Swag.TestTag("golden")]
+#test
+{
+    var host: Testing.HeadlessHost
+    let window = framedViewerWindow(ref host, scopeTestFixturePath("odp/text-anchor.odp"), false, 1100, 700)
+    let panel  = assume cast(*Pptx.Panel, window.currentView)
+    panel.showSlide(0)
+    window.applyLayout()
+    var image = host.renderSettled(window)
+    assertScopeImageGolden(ref image, "viewer.odp.anchor.shapes.encre")
+}
+
+// Presentation placeholders keep their centered and top anchors, and an unset anchor stays at the top,
+// in Papier.
+#[Swag.TestTag("golden")]
+#test
+{
+    var host: Testing.HeadlessHost
+    let window = framedViewerWindow(ref host, scopeTestFixturePath("odp/text-anchor.odp"), true, 1100, 700)
+    let panel  = assume cast(*Pptx.Panel, window.currentView)
+    panel.showSlide(1)
+    window.applyLayout()
+    var image = host.renderSettled(window)
+    assertScopeImageGolden(ref image, "viewer.odp.anchor.placeholders.paper")
+}

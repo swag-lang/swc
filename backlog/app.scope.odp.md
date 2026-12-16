@@ -6,7 +6,9 @@ Reading and inspecting OpenDocument presentations.
 
 - Evidence: page dimensions, basic master backgrounds and shapes, style inheritance, fitted
   canvas and speaker notes work. Master placeholder samples stay hidden. Presentation-style
-  paragraph alignment, gradient and hatch fills and backgrounds, and rotated shapes work.
+  paragraph alignment, gradient and hatch fills and backgrounds, rotated shapes and
+  `draw:textarea-vertical-align` (`top`, `middle` and `bottom` on rectangles, custom shapes,
+  ellipses and presentation placeholders, `text-anchor.odp`) work.
   LibreOffice 24.2 collapses a frame that omits its geometry instead of inheriting the master's,
   while Scope deliberately reads its text in the reading layout. Impress ignores
   `draw:transform` on `draw:g` and never writes it, and so does Scope. The reader simplifies

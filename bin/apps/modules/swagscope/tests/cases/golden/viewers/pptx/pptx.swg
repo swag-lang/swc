@@ -268,3 +268,43 @@ using Core, Gui, Pixel, Viewers
     var image = host.renderSettled(window)
     assertScopeImageGolden(ref image, "viewer.pptx.groups.scale.encre")
 }
+
+// Titles and bodies take their vertical anchor from the layout and master, and the layout's centered
+// title and subtitle sit where Impress puts them, in Papier.
+#[Swag.TestTag("golden")]
+#test
+{
+    var host: Testing.HeadlessHost
+    let window = framedViewerWindow(ref host, scopeTestFixturePath("pptx/text-anchor.pptx"), true, 1100, 700)
+    let view   = assume cast(*Pptx.Panel, window.currentView)
+    view.showSlide(0)
+    window.applyLayout()
+    var image = host.renderSettled(window)
+    assertScopeImageGolden(ref image, "viewer.pptx.anchor.layout.paper")
+}
+
+// A title and a body placeholder keep the master's anchors in Encre.
+#[Swag.TestTag("golden")]
+#test
+{
+    var host: Testing.HeadlessHost
+    let window = framedViewerWindow(ref host, scopeTestFixturePath("pptx/text-anchor.pptx"), false, 1100, 700)
+    let view   = assume cast(*Pptx.Panel, window.currentView)
+    view.showSlide(1)
+    window.applyLayout()
+    var image = host.renderSettled(window)
+    assertScopeImageGolden(ref image, "viewer.pptx.anchor.inherited.encre")
+}
+
+// Text boxes and shapes anchor their text at the top, middle and bottom as authored, in Papier.
+#[Swag.TestTag("golden")]
+#test
+{
+    var host: Testing.HeadlessHost
+    let window = framedViewerWindow(ref host, scopeTestFixturePath("pptx/text-anchor.pptx"), true, 1100, 700)
+    let view   = assume cast(*Pptx.Panel, window.currentView)
+    view.showSlide(2)
+    window.applyLayout()
+    var image = host.renderSettled(window)
+    assertScopeImageGolden(ref image, "viewer.pptx.anchor.boxes.paper")
+}

@@ -144,6 +144,9 @@ struct VulkanDevice
     storageImages:        bool         // Storage images in the tables: `storageTextures`.
     externalImages:       bool         // Platform memory and semaphore exports are available.
     rayQuery:             bool         // Acceleration structures and ray queries: `rayQuery`.
+    warmAcceleration:     bool         // The Intel Arc driver can compile its BVH builder at the first build barrier.
+    accelerationWarmupStarted: bool
+    accelerationWarmup:   maybe *VulkanAccelerationWarmup
     meshShaders:          bool         // Task and mesh stages: `meshShaders`.
     meshLimits:           VkPhysicalDeviceMeshShaderPropertiesEXT     // Limits of the task and mesh stages, with `meshShaders`.
     blockFormats:         [3] bool     // Sampled BC, ASTC 4x4 and ETC2 textures: `bcTextures`, `astcTextures`, `etc2Textures`.
@@ -253,6 +256,7 @@ impl VulkanDevice
 
     mtd opDrop()
     {
+        .releaseAccelerationWarmup()
         .stopCooking()
         if .device != cast(VkDevice, 0)
         {
@@ -464,6 +468,10 @@ internal impl VulkanDevice
         .timestampPeriod = cast(f64, properties.limits.timestampPeriod)
         .name            = Format.toString("Vulkan %.% (%)", apiVersionMajor(properties.apiVersion), apiVersionMinor(properties.apiVersion), toString(properties.deviceName))
         .identity        = Format.toString("Vulkan %:%:% %", properties.vendorID, properties.deviceID, properties.driverVersion, toString(properties.deviceName))
+        #static if #os == Swag.TargetOs.Windows
+        {
+            .warmAcceleration = properties.vendorID == 0x8086 and properties.deviceID == 0x7D55
+        }
 
         var familyCount: u32
         .vki.vkGetPhysicalDeviceQueueFamilyProperties(.physical, ref familyCount, null)

@@ -639,6 +639,48 @@ impl Renderer
 {
     private const InstanceCullSource     = #include("shaders/instancecull.comp")
     private const OcclusionPyramidSource = #include("shaders/hzb.comp")
+    private const InstanceCullModes: [2] string = ["INSTANCE_CULL_RESET", "INSTANCE_CULL_TEST"]
+
+    func supportsInstanceCulling(features: DeviceFeatures)->bool
+    {
+        return features.compute and features.indirect and features.storageBuffers and
+               features.maxPushConstantBytes >= #sizeof(InstanceCullConstants)
+    }
+
+    func instanceCullSource(mode: string)->String
+    {
+        var source = String.from("#version 450\n#define ")
+        source += mode
+        source += "\n"
+        source += cast(string, InstanceCullSource)
+        return source
+    }
+
+    func occlusionPyramidSource()->String
+    {
+        return ScreenSpaceLighting.source(cast(string, OcclusionPyramidSource), "#define HZB_OCCLUSION\n")
+    }
+
+    func prepareVisibilityPipelines(device: *VulkanDevice)
+    {
+        let features = device.caps
+        if not supportsInstanceCulling(features)
+        {
+            return
+        }
+
+        for mode in InstanceCullModes
+        {
+            let source = instanceCullSource(mode)
+            device.prepareComputePipeline({shaders: {glslCompute: source}, pushConstantBytes: cast(u32, #sizeof(InstanceCullConstants))})
+        }
+
+        if features.storageTextures and features.sampledDepth
+        {
+            let source = occlusionPyramidSource()
+            device.prepareComputePipeline({shaders: {glslCompute: source}, pushConstantBytes: ScreenDispatch.PushConstantBytes})
+        }
+    }
 
     // Returns what the camera culling of a frame with `settings` of a world of `slots` instance
     // slots leaves to the GPU: nothing when the settings or the device do not cull on the GPU,
@@ -652,10 +694,7 @@ impl Renderer
         let active   = settings.gpuCulling and
                        not picking and
                        named and
-                       features.compute and
-                       features.indirect and
-                       features.storageBuffers and
-                       features.maxPushConstantBytes >= #sizeof(InstanceCullConstants) and
+                       supportsInstanceCulling(features) and
                        not .imageStreaming and
                        not .meshStreaming and
                        not .cullPrimitives.isEmpty()
@@ -945,7 +984,7 @@ impl Renderer
     {
         if occludes and not .occlusionPyramidPipeline.isValid()
         {
-            let source = ScreenSpaceLighting.source(cast(string, OcclusionPyramidSource), "#define HZB_OCCLUSION\n")
+            let source = occlusionPyramidSource()
             .occlusionPyramidPipeline = try .device.createComputePipeline({shaders: {glslCompute: source}, pushConstantBytes: ScreenDispatch.PushConstantBytes})
         }
 
@@ -963,13 +1002,9 @@ impl Renderer
             }
         }
 
-        let modes: [2] string = ["INSTANCE_CULL_RESET", "INSTANCE_CULL_TEST"]
-        for mode, index in modes
+        for mode, index in InstanceCullModes
         {
-            var source = String.from("#version 450\n#define ")
-            source += mode
-            source += "\n"
-            source += cast(string, InstanceCullSource)
+            let source = instanceCullSource(mode)
             .instanceCullPipelines[index] = try .device.createComputePipeline({shaders: {glslCompute: source}, pushConstantBytes: cast(u32, #sizeof(InstanceCullConstants))})
         }
     }

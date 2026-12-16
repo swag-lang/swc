@@ -257,6 +257,14 @@ impl SlidePage
                         result.omittedImages += shape.omittedImages
                     }
 
+                    if images
+                    {
+                        for ref groupShape in group.shapes
+                        {
+                            groupShape.bakePicture(images)
+                        }
+                    }
+
                     result.shapes.add(group.shapes.toSlice())
                     if result.shapes.count > 2048
                     {
@@ -308,6 +316,11 @@ impl SlidePage
                     result.simplified = result.simplified or
                                         (shape.unsupported and (shape.positioned or not shape.html.isEmpty()))
                     result.omittedImages += shape.omittedImages
+                    if images
+                    {
+                        shape.bakePicture(images)
+                    }
+
                     result.shapes.add(shape)
                     if result.shapes.count > 2048
                     {
@@ -854,6 +867,14 @@ impl SlidePage
 
             result += "\">"
             result += shape.fillLayers
+            if not shape.fillImage.isEmpty()
+            {
+                result += Format.toString("<img alt=\"\" style=\"position:absolute;left:0;top:0;width:%{f4}vw;height:%{f4}vh;max-width:none\" src=\"data:image/png;base64,%\">",
+                                          bounds.width / width * 100,
+                                          bounds.height / height * 100,
+                                          shape.fillImage)
+            }
+
             result += shape.strokeHtml
             if (shape.connector or shape.lineShape) and not shape.line.isEmpty()
             {

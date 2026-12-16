@@ -43,6 +43,7 @@ private struct ModelState
 {
     path:              String
     status:            String
+    loadingDetail:     String     // The detail currently shown below the loading label.
     commandTarget:     String
     cameraRevision:    u64
     displayedRevision: u64
@@ -305,6 +306,11 @@ private func getMcpCamera(_: string)->String fail
             }
 
             state.status = "loading"
+        }
+
+        if state.status == "loading" and document.loadingOverlay.isLocallyVisible()
+        {
+            state.loadingDetail = document.loadingOverlay.detail.text()
         }
 
         return try Mcp.encode(state)

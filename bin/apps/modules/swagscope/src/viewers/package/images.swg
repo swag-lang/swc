@@ -72,6 +72,60 @@ impl ImageCatalog
         return result
     }
 
+    // The encoded bytes of a bitmap or vector picture and its media type, within the catalog's bounds.
+    internal mtd encoded(id: string, mediaType: *string)->Array!{u8}
+    {
+        var result: #returntype
+        if not id.count or .archive == null
+        {
+            return result
+        }
+
+        for ref link in .links where link.id == id
+        {
+            let path      = link.path.toString()
+            let extension = Path.lowercaseExtension(path)
+            if extension == ".png"
+            {
+                deref mediaType = "image/png"
+            }
+            else if extension == ".jpg" or extension == ".jpeg"
+            {
+                deref mediaType = "image/jpeg"
+            }
+            else if extension == ".gif"
+            {
+                deref mediaType = "image/gif"
+            }
+            else if extension == ".webp"
+            {
+                deref mediaType = "image/webp"
+            }
+            else if extension == ".svg"
+            {
+                deref mediaType = "image/svg+xml"
+            }
+            else
+            {
+                return result
+            }
+
+            let entry = .archive.tryFindEntry(path)
+            if not entry or
+               entry.uncompressedSize > 2 * 1024 * 1024 or
+               .encodedBytes + entry.uncompressedSize > 8 * 1024 * 1024
+            {
+                return result
+            }
+
+            let bytes = catch Archive.Zip.loadEntry(.fileName, entry) { return result; }
+            .encodedBytes += bytes.count
+            return bytes
+        }
+
+        return result
+    }
+
     // Produces a self-contained image only after a bounded metadata decode succeeds.
     internal mtd html(id: string, width, height: u32, description: string)->String
     {

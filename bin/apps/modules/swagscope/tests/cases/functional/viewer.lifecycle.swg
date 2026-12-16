@@ -53,6 +53,24 @@ struct SnapshotRetirementGate
     cancelled: u32
 }
 
+// The 3D viewer reports actual cook activity and returns to the first-frame wait when it ends.
+#test
+{
+    var model: Viewers.Model.ModelView
+    Swag.require(model.rendererLoadingProgress(.None, {}).phase == .PreparingGraphics)
+    Swag.require(model.rendererLoadingProgress(.Shaders, {}).phase == .PreparingShaders)
+    Swag.require(model.rendererLoadingProgress(.Upload, {environment: {cooking: 1}}).phase == .PreparingEnvironment)
+
+    let hardware = model.rendererLoadingProgress(.None, {pipelines: {cooking: 1}, pipelineName: String.from("Probe trace (hardware)")})
+    Swag.require(hardware.percent == -1 and hardware.detail == appStrings().ui_PreparingHardwareProbePipeline)
+    let bvh = model.rendererLoadingProgress(.None, {pipelines: {cooking: 1}, pipelineName: String.from("Ray tracing acceleration structures")})
+    Swag.require(bvh.detail == appStrings().ui_PreparingAccelerationStructures)
+    let other = model.rendererLoadingProgress(.None, {pipelines: {cooking: 1}, pipelineName: String.from("material depth")})
+    Swag.require(other.detail == Format.toString(appStrings().ui_PreparingNamedPipeline, "material depth"))
+    let rendering = model.rendererLoadingProgress(.None, {pipelines: {cooked: 2}})
+    Swag.require(rendering.phase == .PreparingFirstFrame and rendering.percent == -1 and rendering.detail.isEmpty())
+}
+
 // A PDF publishes its real phase. Replacement retires its worker and clears the old wait.
 #test
 {
@@ -95,29 +113,38 @@ struct SnapshotRetirementGate
     gate.entered.wait()
 
     var reads: u32
-    active.readLoadingProgress = func|ref reads|()->Viewer.LoadingProgress
+    var detail: String
+    active.readLoadingProgress = func|ref reads, ref detail|()->Viewer.LoadingProgress
     {
         reads += 1
-        return {phase: .CopyingDocument, percent: 42}
+        return {phase: .CopyingDocument, percent: 42, detail}
     }
 
     window.updateLoadingIndicator()
     expireViewerLoadingDelay(window)
     let overlay = window.loadingOverlay
     Swag.require(overlay.isLocallyVisible())
-    Swag.require(overlay.label.text() == Format.toString("% %", appStrings().ui_CopyingDocument, Viewer.zoomText(42)))
-    Swag.require(overlay.label.position.right() <= overlay.card.clientRect().right())
+    Swag.require(overlay.label.text() == appStrings().ui_Loading)
+    Swag.require(overlay.detail.text() == Format.toString("Copying the file %", Viewer.zoomText(42)))
+    Swag.require(overlay.detail.isLocallyVisible() and overlay.detail.position.y > overlay.label.position.bottom())
+    Swag.require(overlay.detail.position.right() <= overlay.card.clientRect().right())
     expect window.appearanceButton.setAppearanceLanguage("fr", notify: true)
-    Swag.require(overlay.label.text() == "Copie du fichier… 42 %", overlay.label.text())
+    Swag.require(overlay.label.text() == appStrings().ui_Loading)
+    Swag.require(overlay.detail.text() == "Copie du fichier 42 %", overlay.detail.text())
+    detail = "Ouverture de la copie du fichier..."
+    window.updateLoadingIndicator()
+    Swag.require(overlay.detail.text() == "Ouverture de la copie du fichier 42 %", overlay.detail.text())
     overlay.cover({0, 0, 144, 120})
     Swag.require(overlay.card.position.x >= 0 and overlay.card.position.right() <= 144)
-    Swag.require(overlay.label.position.right() <= overlay.card.clientRect().right())
+    Swag.require(overlay.detail.position.right() <= overlay.card.clientRect().right())
+    Swag.require(overlay.detail.position.bottom() <= overlay.card.clientRect().bottom())
     expect window.appearanceButton.setAppearanceLanguage(ReferenceLanguage, notify: true)
 
     let polls = reads
     window.openFile(scopeTestFixturePath("md/sample.md"), remember: false)
     window.updateLoadingIndicator()
     Swag.require(reads == polls and overlay.label.text() == appStrings().ui_Loading)
+    Swag.require(not overlay.detail.text().count and not overlay.detail.isLocallyVisible())
 
     host.fireTimer(window.startupTimer)
     window.choiceLoad.task.wait()

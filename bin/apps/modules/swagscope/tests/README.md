@@ -859,3 +859,15 @@ converted with LibreOffice 24.2 (`soffice --headless --convert-to pdf`) as the r
 | `docx/table-style-banding.docx` | Table style with first-row, last-row, first-column and both band regions; two tables whose rows carry no `w:cnfStyle`, one with header and first-column switches and one with bands only | `5cbfc6ad8e46a0637ebb65537d1f2d12a791697267ed67f0937d74e4dbc9d4a6` |
 | `docx/table-shading-patterns.docx` | `w:shd` patterns `clear`, `solid`, `pct5` through `pct75` and stripes over a coloured and an automatic fill | `1c691992b3a989bc218cf53e1b439fb1832e4792d5a01090b494a718b9918c36` |
 | `docx/table-row-heights.docx` | `w:trHeight` rows with `atLeast`, `exact` and `auto` rules and a row whose text exceeds its minimum | `efa537d53bee07fa4be9caece22c82ab4b3ae2bc44cf8f8871f7a94fbd334604` |
+
+## odt/table-columns.odt
+
+`odt/table-columns.odt` is a repository-authored OpenDocument text package written for Swag Scope
+tests. A deterministic Python 3 `zipfile` script emitted it with a fixed 2020-01-01 member timestamp,
+a stored `mimetype` first and Deflate for the remaining parts. It holds a 12 cm table with
+2 cm, 6 cm and 4 cm column styles, a header row, a horizontal and a vertical merge with covered
+cells and a 1.5 cm minimum row height, followed by a table with one repeated column definition. The
+text is original and the file is covered by this repository's licence. LibreOffice 24.2 rendered the
+same input as the reference: the columns measure 2, 6 and 4 cm, the minimum-height row 1.5 cm, and
+the repeated 3 x 2 cm columns stretch to the 12 cm table width.
+SHA-256 `73c425d9577acce1642ef253e09bd52e6d6bf40fce6c2aa2c9ff9f5edc6e4e42`.

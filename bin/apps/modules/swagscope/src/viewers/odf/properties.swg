@@ -280,6 +280,51 @@ impl Properties
         }
     }
 
+    // A column style carries the authored column width for the table's column hints.
+    mtd readColumn(token: *const Package.Token)
+    {
+        let numbers: Globalization.NumberFormatInfo
+        if let value = token.attribute("column-width")
+        {
+            let width = points(value)
+            if width.valid and width.value > 0
+            {
+                .cellCss += Format.toString("width:%pt;", numbers.format(width.value, 3))
+                return
+            }
+        }
+
+        if token.attribute("rel-column-width") != null
+        {
+            .limited = true
+        }
+    }
+
+    // A row style carries a height the row's content can exceed. The border box counts the
+    // cell padding and rules that the authored height includes.
+    mtd readRow(token: *const Package.Token)
+    {
+        let numbers: Globalization.NumberFormatInfo
+        var value = token.attribute("min-row-height") orelse ""
+        if not value.count
+        {
+            value = token.attribute("row-height") orelse ""
+        }
+
+        if value.count
+        {
+            let height = points(value)
+            if height.valid and height.value > 0
+            {
+                .cellCss += Format.toString("box-sizing:border-box;min-height:%pt;", numbers.format(height.value, 3))
+            }
+            else
+            {
+                .limited = true
+            }
+        }
+    }
+
     // Carries the authored table measure and alignment into the HTML reading projection.
     mtd readTable(token: *const Package.Token)
     {

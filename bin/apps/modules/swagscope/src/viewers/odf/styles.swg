@@ -3,7 +3,7 @@
 
 using Core
 
-enum StyleFamily { Other, Paragraph, Text, Table, Cell, Graphic, Presentation }
+enum StyleFamily { Other, Paragraph, Text, Table, Cell, Column, Row, Graphic, Presentation }
 
 private func familyOf(value: string)->StyleFamily
 {
@@ -13,6 +13,8 @@ private func familyOf(value: string)->StyleFamily
     case "text":         return .Text
     case "table":        return .Table
     case "table-cell":   return .Cell
+    case "table-column": return .Column
+    case "table-row":    return .Row
     case "presentation": return .Presentation
     case "graphic":      return .Graphic
     default:             return .Other
@@ -98,7 +100,7 @@ struct StyleCatalog
     fonts:     HashTable!{String, String}
     styles:    Array!{NamedStyle}
     index:     HashTable!{String, u64}
-    defaults:  [7] Properties
+    defaults:  [StyleFamily.count] Properties
     lists:     HashTable!{String, bool}
     pageColor: String
     page:      PageGeometry
@@ -179,6 +181,14 @@ impl StyleCatalog
                     else if token.isElement("table-properties") and current.family == .Table
                     {
                         current.properties.readTable(ref token)
+                    }
+                    else if token.isElement("table-column-properties")
+                    {
+                        current.properties.readColumn(ref token)
+                    }
+                    else if token.isElement("table-row-properties")
+                    {
+                        current.properties.readRow(ref token)
                     }
                     else if token.isElement("table-cell-properties") or token.isElement("table-properties")
                     {

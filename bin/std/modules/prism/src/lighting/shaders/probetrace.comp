@@ -11,15 +11,14 @@
 layout(local_size_x = 32, local_size_y = 1) in;
 
 // Each shadow ray walks the BVH once. An opaque hit blocks all channels. Otherwise the
-// closest diffuse sheet and the closest clear pane filter the light along the ray.
+// closest diffuse sheet and up to two clear panes filter the light along the ray.
 vec3 probeLightVisibility(vec3 origin, vec3 direction, float distance, uint sourceSheet)
 {
     probeSourceSheet = sourceSheet;
     probeShadowSheet.t = distance;
     probeShadowSheet.instance = TraceNone;
     float reach = distance * (1.0 - 1e-3);
-    traceGlassSheet = TraceHit(reach, TraceNone, 0u, vec2(0.0));
-    traceThroughGlass = true;
+    traceBeginThinGlass(reach);
     bool blocked = traceAny(origin, direction, reach);
     traceThroughGlass = false;
     if (blocked)
@@ -115,7 +114,7 @@ void main()
     // A trace starting exactly on a wall skips the wall at t=0. Extend the placement ray
     // behind its origin so it also finds an intersection at the probe itself.
     float contactRange = placing ? 0.002 * probeCascadeSpacing(probe / probesPerCascade()).x : 0.0;
-    traceGlassSheet = TraceHit(ProbeMissDistance, TraceNone, 0u, vec2(0.0));
+    traceBeginThinGlass(ProbeMissDistance);
     traceThroughGlass = !placing;
     TraceHit hit       = traceClosest(origin - direction * contactRange, direction, ProbeMissDistance);
     traceThroughGlass = false;

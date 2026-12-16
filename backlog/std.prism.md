@@ -4894,7 +4894,7 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   34.34, 26.58 to 21.00 and 41.82 to 36.02. The four glass controls were byte-identical
   before and after this change. The rim still looks uniformly gold and the lid reflection
   lacks detail. Check the masked leaf layer and the normal map separately. Probe rays
-  still approximate stacked shells with the nearest one and omit caustics.
+  now retain two clear layers (std.prism.078) and still omit caustics.
 - Done when: both the base and silhouette of the ball approach Cycles without losing the
   amber improvement or showing sky through a wall.
 
@@ -5041,3 +5041,18 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   errors have risen from 4.41, 4.18 and 8.24 to 4.61, 4.28 and 8.56.
 - Done when: the tabletop darkens smoothly under the pot without a corner pointing
   toward the camera or a dark line where the rear wall meets the floor.
+
+### std.prism.078 — Check the brightness of light transmitted through tinted glazing
+
+- Next: compare the linear transmittance of an isolated sheet with its glTF base
+  color before tone mapping. Check the Cycles material conversion independently.
+- Evidence: `render-benchmark/reports/canopy/report.html` compares the same sky through
+  two sheets with unit IOR. Probe rays previously applied only the nearest tint. Keeping
+  two layers reduced RGB mean absolute error from 29.11 to 15.44 with amber first and
+  27.78 to 15.46 with cyan first. The single-sheet control was byte-identical. Under a
+  uniform sky the Vulkan floor sample is (18, 61, 20) in both orders and (79, 66, 22)
+  under amber alone. The room remains darker and more saturated than Cycles. The Lumen
+  import shows no tint on the floor. Probe rays still ignore layers beyond the second
+  and treat one clear volume instance as one layer, including its exit.
+- Done when: explain the linear color difference and preserve the order-independent
+  floor tint without brightening surfaces behind opaque walls.

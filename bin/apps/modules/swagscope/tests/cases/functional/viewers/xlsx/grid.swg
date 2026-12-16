@@ -624,3 +624,51 @@ using Core, Gui, Gui.Testing, Viewers
 
     Swag.require(same)
 }
+
+// A free split scrolls each pane on its own origin: the pane under the pointer takes the wheel, and
+// the pane that was last pressed, or Calc's saved active pane, takes the keys.
+#test
+{
+    var host: HeadlessHost
+    let window = framedViewerWindow(ref host, scopeTestFixturePath("ods/frozen-panes.ods"), true, 900, 600)
+    let panel  = assume cast(*Xlsx.Panel, window.currentView)
+    panel.showSheet(2)
+    let grid = unwrap panel.grid
+    Swag.require(grid.hasFreeSplit() and grid.splitX() == 300 and grid.splitY() == 200)
+    Swag.require(grid.leftOriginX == 0 and grid.topOriginY == 0)
+    Swag.require(grid.originX == grid.columnOffsets[2] and grid.originY == grid.rowOffsets[8])
+    Swag.require(not grid.activeRight and not grid.activeBottom)
+
+    // Each pane maps a point to the cell its own origin shows.
+    let left   = grid.headerWidth() + 10
+    let right  = grid.headerWidth() + grid.splitX() + 10
+    let top    = grid.headerHeight() + 10
+    let bottom = grid.headerHeight() + grid.splitY() + 10
+    Swag.require(grid.addressAt({left, top}).address == Xlsx.Address{0, 0})
+    Swag.require(grid.addressAt({right, top}).address == Xlsx.Address{0, 2})
+    Swag.require(grid.addressAt({left, bottom}).address == Xlsx.Address{8, 0})
+    Swag.require(grid.addressAt({right, bottom}).address == Xlsx.Address{8, 2})
+
+    // The wheel moves the pane under the pointer on its axis and leaves the others alone.
+    var down = MouseEvent{kind: .Wheel, delta: Math.Point{0, -120}, surfacePos: grid.localToSurface(Math.Point{right, top})}
+    grid.sendEvent(ref down)
+    Swag.require(grid.topOriginY == 60 and grid.leftOriginX == 0)
+    Swag.require(grid.originX == grid.columnOffsets[2] and grid.originY == grid.rowOffsets[8])
+    down.surfacePos = grid.localToSurface(Math.Point{left, bottom})
+    grid.sendEvent(ref down)
+    Swag.require(grid.topOriginY == 60 and grid.originY == grid.rowOffsets[8] + 60)
+    var across = MouseEvent{kind: .Wheel, delta: Math.Point{0, -120}, modifiers: .Shift, surfacePos: grid.localToSurface(Math.Point{left, bottom})}
+    grid.sendEvent(ref across)
+    Swag.require(grid.leftOriginX == 64 and grid.originX == grid.columnOffsets[2])
+    Swag.require(grid.addressAt({right, top}).address.row == grid.rowAt(60 + 10))
+
+    // A cell selected from the keyboard scrolls the active pane, and a press changes the active pane.
+    let rowOrigin = grid.originY
+    grid.selectAddress({30, 0})
+    Swag.require(grid.originY == rowOrigin and grid.topOriginY > 60)
+    var press = MouseEvent{kind: .Pressed, button: .Left, surfacePos: grid.localToSurface(Math.Point{right, bottom})}
+    grid.sendEvent(ref press)
+    Swag.require(grid.activeRight and grid.activeBottom)
+    grid.selectAddress({38, 0})
+    Swag.require(grid.originY > rowOrigin)
+}

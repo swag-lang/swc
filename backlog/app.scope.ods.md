@@ -34,8 +34,14 @@ Reading and inspecting OpenDocument spreadsheets.
   [Published contribution organizer](https://github.com/getupmarca-wq/contribution-tracking-spreadsheet/blob/6ae6fe4d48c884328764f051c1b23905e793e2f1/planlha%20de%20contribi%C3%A7%C3%A3o.ods).
 - Next: isolate locale-dependent number formats and condition-dependent styles beyond the
   translated subset, and add accounting fill and reserved-width styles. Retain a message-form
-  cell's paragraph spacing at its saved row height. Extend the shared workbook view to free
-  splits, which Scope reads as an unsplit sheet; frozen splits are read. Saved zoom
+  cell's paragraph spacing at its saved row height. Free splits are read (the `Free` sheet of
+  `ods/frozen-panes.ods`: bars at 300 and 200 pixels, one origin per pane) and the shared grid
+  paints four panes, scrolls the one under the pointer and keeps the keys in the active pane.
+  Still missing there: Calc's cursor appears in the active pane only (Scope draws it in every
+  pane that shows the cell), and the filter button, note marker and validation button hit
+  areas use the bottom-right pane's origin. The bars are drawn as 2 px rules; Calc's own bar
+  was not captured because a PDF export has no view. A free split on one axis next to a frozen
+  split on the other axis is still read as unsplit, as are XLSX `state="split"` panes. Saved zoom
   (`ZoomValue` with `ZoomType` 0, and the XLSX `zoomScale` of the normal view) scales column
   widths, row heights, cell fonts and drawing frames by the same factor, which the keyboard, the
   wheel and `scope.xlsx.setZoom` change; the row and column headers, cell padding, shape text,

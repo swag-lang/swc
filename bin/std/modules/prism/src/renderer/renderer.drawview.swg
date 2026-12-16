@@ -689,21 +689,15 @@ internal impl Renderer
         }
     }
 
-    // Declares the opaque shading, the screen-space passes and the traced reflections.
-    mtd declareViewOpaque(d: *ViewDraw) fail
+    // Declares the opaque depth, from the G-buffer or the visibility buffer, and the streaming depth reduction.
+    mtd declareViewOpaqueDepth(d: *ViewDraw) fail
     {
         let passes = unwrap d.passes
         let depthFeedback = ref passes.depthFeedback
         let depthPass = ref passes.depthPass
         let depthReadback = ref passes.depthReadback
-        let filterTargets = ref passes.filterTargets
-        let forwardPass = ref passes.forwardPass
-        let glassHistory = ref passes.glassHistory
-        let glassReflections = ref passes.glassReflections
-        let glassSpatial = ref passes.glassSpatial
         let recorders = ref passes.recorders
         let secondDepthPass = ref passes.secondDepthPass
-        let transparentPass = ref passes.transparentPass
         with let graph = ref .graph
         {
             // Opaque: visibility first, then shading of what stays visible. A single-sampled scene
@@ -764,7 +758,21 @@ internal impl Renderer
                 deref depthReadback = {output, target: readbackTarget, slot: d.depthSlot, copy: true}
                 recorders.add(depthReadback)
             }
+        }
+    }
 
+    // Declares the screen-space passes that read the G-buffer and feed the shading.
+    mtd declareViewScreenSpace(d: *ViewDraw) fail
+    {
+        let passes = unwrap d.passes
+        let forwardPass = ref passes.forwardPass
+        let glassHistory = ref passes.glassHistory
+        let glassReflections = ref passes.glassReflections
+        let glassSpatial = ref passes.glassSpatial
+        let recorders = ref passes.recorders
+        let transparentPass = ref passes.transparentPass
+        with let graph = ref .graph
+        {
             // Then the screen-space passes that read the G-buffer, whose results the forward pass
             // shades with.
             if d.screenSpace
@@ -829,7 +837,17 @@ internal impl Renderer
                     recorders.add(glassSpatial)
                 }
             }
+        }
+    }
 
+    // Declares the traced reflections, composed with the screen-space ones into the shading input.
+    mtd declareViewTracedReflections(d: *ViewDraw) fail
+    {
+        let passes = unwrap d.passes
+        let forwardPass = ref passes.forwardPass
+        let recorders = ref passes.recorders
+        with let graph = ref .graph
+        {
             // Traced reflections (std.prism.023): rays through the traced scene for the rough
             // lobes and for the rays the screen misses, composed with the screen-space reflections
             // into the reflection input of the shading.
@@ -863,7 +881,18 @@ internal impl Renderer
                     recorders.add(dispatch)
                 }
             }
+        }
+    }
 
+    // Declares the forward pass that shades the opaque scene.
+    mtd declareViewForward(d: *ViewDraw) fail
+    {
+        let passes = unwrap d.passes
+        let filterTargets = ref passes.filterTargets
+        let forwardPass = ref passes.forwardPass
+        let recorders = ref passes.recorders
+        with let graph = ref .graph
+        {
             forwardPass.color            = d.sceneColor
             forwardPass.visibility       = d.visibility
             forwardPass.visibilityRaster = d.raster
@@ -936,7 +965,6 @@ internal impl Renderer
             .write(shaded, d.sceneColor)
             .splitPass(shaded, forwardPass.itemCount())
             recorders.add(forwardPass)
-
         }
     }
 
@@ -1494,7 +1522,10 @@ internal impl Renderer
         try .declareViewShadows(ref d)
         try .declareViewTracing(ref d)
         try .declareViewVisibility(ref d)
-        try .declareViewOpaque(ref d)
+        try .declareViewOpaqueDepth(ref d)
+        try .declareViewScreenSpace(ref d)
+        try .declareViewTracedReflections(ref d)
+        try .declareViewForward(ref d)
         try .declareViewOverlays(ref d)
         try .declareViewTransmission(ref d)
         try .declareViewTransparency(ref d)

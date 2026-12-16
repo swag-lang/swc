@@ -50,6 +50,22 @@ internal func saveViewerTabWidthState(textWidth, codeWidth: s32)->String
     return String.from(cast(string, wire.toSlice()))
 }
 
+internal func saveLegacyRendererState(options: Prism.RenderOptions)->String
+{
+    var fields:     Serialization.Value
+    var serializer: Serialization.Serializer
+    expect serializer.startNamed(ref fields, true)
+    expect serializer.beginSection(.Unordered)
+    var saved = options
+    var filmDefaults = true
+    expect serializer.serialize("ViewerWindow.renderer", ref saved)
+    expect serializer.serialize("ViewerWindow.rendererFilmDefaults", ref filmDefaults)
+    expect serializer.endSection()
+    expect serializer.end()
+    let wire = encodeTestState(fields)
+    return String.from(cast(string, wire.toSlice()))
+}
+
 // Reports whether the lens of `window` shows an entry titled `title`.
 internal func lensHasEntry(window: *ViewerWindow, title: string)->bool
 {
@@ -74,6 +90,38 @@ internal func loadViewerState(window: *ViewerWindow, bytes: [..] const u8)
     expect window.serializeState(ref serializer)
     expect serializer.endSection()
     expect serializer.end()
+}
+
+// Only the old factory spacing is migrated. A fixed value written by this version survives.
+#test
+{
+    using Viewers.Model
+
+    let previous = g_RendererDefaults.options
+    defer g_RendererDefaults.options = previous
+    var host: Testing.HeadlessHost
+    host.setup(640, 480)
+    defer host.shutdown()
+    let window = ViewerWindow.create(ref host.surfaceWnd, createViewerPluginRegistry())
+    var options = previous
+    options.globalIllumination.probeSpacing = 1
+    options.shadows.normalOffset = 1.5
+
+    let legacy = saveLegacyRendererState(options)
+    loadViewerState(window, cast([..] const u8, legacy.toString()))
+    Swag.check(g_RendererDefaults.globalIllumination.probeSpacing == 0)
+    Swag.check(g_RendererDefaults.shadows.normalOffset == 1.5)
+
+    options.globalIllumination.probeSpacing = 0.75
+    let custom = saveLegacyRendererState(options)
+    loadViewerState(window, cast([..] const u8, custom.toString()))
+    Swag.check(g_RendererDefaults.globalIllumination.probeSpacing == 0.75)
+
+    g_RendererDefaults.globalIllumination.probeSpacing = 1
+    let current = saveViewerState(window)
+    g_RendererDefaults.globalIllumination.probeSpacing = 0
+    loadViewerState(window, cast([..] const u8, current.toString()))
+    Swag.check(g_RendererDefaults.globalIllumination.probeSpacing == 1)
 }
 
 // The Markdown scale round-trips with the window preferences and rejects out-of-range state.

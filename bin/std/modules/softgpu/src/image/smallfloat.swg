@@ -82,7 +82,7 @@ func decodeSmallFloat(bits: u32, mantissaBits: u32)->f32
 // zero and everything above the largest finite value, infinity included, saturates to it.
 func encodePackedChannel(value: f32, mantissaBits: u32)->u32
 {
-    if not (value > 0)
+    if isNanF(value) or value <= 0
     {
         return 0
     }

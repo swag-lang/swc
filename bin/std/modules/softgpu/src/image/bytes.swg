@@ -31,7 +31,7 @@ func writeU32(destination: [*] u8, value: u32)
 // Converts a float to a texture integer: negative and NaN values become zero and large ones saturate.
 func toUint(value: f32)->u32
 {
-    if not (value > 0)
+    if isNanF(value) or value <= 0
     {
         return 0
     }

@@ -65,7 +65,7 @@ func projectCube(direction, dx, dy: Math.Vector3)->CubeCoord
     let tc        = tsign * r[tAxis]
 
     var result: CubeCoord = {face: face, s: 0.5, t: 0.5}
-    if not (magnitude > 0)
+    if isNanF(magnitude) or magnitude <= 0
     {
         return result
     }
@@ -80,8 +80,8 @@ func projectCube(direction, dx, dy: Math.Vector3)->CubeCoord
         let dm = msign * derivatives[index][mAxis]
         let ds = ssign * derivatives[index][sAxis]
         let dt = tsign * derivatives[index][tAxis]
-        let dsdx = (ds * magnitude - sc * dm) / squared * 0.5
-        let dtdx = (dt * magnitude - tc * dm) / squared * 0.5
+        let dsdx = Swag.mulAdd(ds, magnitude, -(sc * dm)) / squared * 0.5
+        let dtdx = Swag.mulAdd(dt, magnitude, -(tc * dm)) / squared * 0.5
         if index == 0
         {
             result.ds.x = dsdx
@@ -156,8 +156,8 @@ func makePlan(texture: *const Texture, sampler: *const Sampler, request: SampleR
         let muy    = dudy * width
         let mvy    = dvdy * height
         let mwy    = dwdy * depth
-        let rhoX   = Swag.sqrt(mux * mux + mvx * mvx + mwx * mwx)
-        let rhoY   = Swag.sqrt(muy * muy + mvy * mvy + mwy * mwy)
+        let rhoX   = Swag.sqrt(Swag.mulAdd(mwx, mwx, Swag.mulAdd(mvx, mvx, mux * mux)))
+        let rhoY   = Swag.sqrt(Swag.mulAdd(mwy, mwy, Swag.mulAdd(mvy, mvy, muy * muy)))
         let rhoMax = rhoX > rhoY ? rhoX : rhoY
         let rhoMin = rhoX > rhoY ? rhoY : rhoX
         let planar = texture.dimension == .Texture2D or texture.dimension == .Array2D

@@ -209,8 +209,8 @@ impl Probe
             return .tap(level, floorS(u * width) + .offsetX, floorS(v * height) + .offsetY, k)
         }
 
-        let fx = u * width - 0.5
-        let fy = v * height - 0.5
+        let fx = Swag.mulAdd(u, width, -0.5)
+        let fy = Swag.mulAdd(v, height, -0.5)
         let x0 = floorS(fx)
         let y0 = floorS(fy)
         let ax = fx - cast(f32, x0)
@@ -222,7 +222,7 @@ impl Probe
             return .bilinear(level, i0, j0, 0, ax, ay)
         }
 
-        let fz = w * depth - 0.5
+        let fz = Swag.mulAdd(w, depth, -0.5)
         let z0 = floorS(fz)
         let az = fz - cast(f32, z0)
         let k0 = z0 + .offsetZ
@@ -245,8 +245,8 @@ impl Probe
             return .cubeTap(level, clampS(floorS(s * size), 0, last), clampS(floorS(t * size), 0, last))
         }
 
-        let fx = s * size - 0.5
-        let fy = t * size - 0.5
+        let fx = Swag.mulAdd(s, size, -0.5)
+        let fy = Swag.mulAdd(t, size, -0.5)
         let i0 = floorS(fx)
         let j0 = floorS(fy)
         let ax = fx - cast(f32, i0)

@@ -66,7 +66,7 @@ namespace Sampling
         for index in 1 to plan.count
         {
             let step  = cast(f32, index) / (count + 1) - 0.5
-            let texel = plan.probe.mip(plan.u + plan.du * step, plan.v + plan.dv * step, plan.w, plan.lod)
+            let texel = plan.probe.mip(Swag.mulAdd(plan.du, step, plan.u), Swag.mulAdd(plan.dv, step, plan.v), plan.w, plan.lod)
             sum.x += texel.x
             sum.y += texel.y
             sum.z += texel.z
@@ -94,8 +94,8 @@ namespace Sampling
         }
 
         let ul     = cast(u32, level)
-        let fx     = plan.u * cast(f32, texture.levelWidth(ul)) - 0.5
-        let fy     = plan.v * cast(f32, texture.levelHeight(ul)) - 0.5
+        let fx     = Swag.mulAdd(plan.u, cast(f32, texture.levelWidth(ul)), -0.5)
+        let fy     = Swag.mulAdd(plan.v, cast(f32, texture.levelHeight(ul)), -0.5)
         let i0     = floorS(fx) + plan.probe.offsetX
         let j0     = floorS(fy) + plan.probe.offsetY
         let taps: [4] Math.Vector4 = [

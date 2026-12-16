@@ -5,8 +5,8 @@
 
 Requires numpy, Pillow (BC1-BC5 and BC7 reference), texture2ddecoder (ETC2 reference) and
 astc-encoder-py (ASTC reference, the Arm astcenc decoder). Random blocks are seeded, so the output
-is reproducible. BC6H has no external 8-bit oracle that is exact, so its tables come from
-bc6h_reference() below, a direct transcription of the Direct3D 11 functional specification.
+is reproducible. BC6H has no external exact oracle, so its tables come from bc6h_reference.py, a
+transcription of the Direct3D 11 functional specification checked against Pillow.
 """
 import io
 import struct
@@ -127,6 +127,79 @@ def main():
         bgra = np.frombuffer(t2d.decode_etc2a8(b, 4, 4), dtype=np.uint8).reshape(16, 4)
         expected.append(bgra[:, [2, 1, 0, 3]].copy())
     text['Etc2Rgba'] = emit('Etc2RgbaBlocks', blocks, expected, 16)
+
+    # ASTC 4x4: blocks of encoded test images (flat, noisy, smooth, edged, gray, correlated) at three
+    # speeds, plus random blocks the reference accepts. Each case of `Astc` is the block and the 16 RGBA
+    # texels the reference decodes as half-floats; each case of `AstcSrgb` is the block and the 16 RGB
+    # bytes of its sRGB profile.
+    import astc_encoder as astc
+    swizzle = astc.ASTCSwizzle.from_str('RGBA')
+
+    def astc_decode(data, profile, kind):
+        context = astc.ASTCContext(astc.ASTCConfig(profile, 4, 4, 1, astc.ASTCQualityPreset.FASTEST))
+        out = astc.ASTCImage(kind, 4, 4, 1)
+        context.decompress(data, out, swizzle)
+        return out.data
+
+    rng7 = np.random.default_rng(7)
+
+    def picture(kind, size=64):
+        grid = np.mgrid[0:size, 0:size].astype(np.float64) / size
+        noise = rng7.integers(0, 256, (size, size, 4)).astype(np.float64)
+        if kind == 'noise':
+            img = noise
+        elif kind == 'opaque':
+            img = noise.copy()
+            img[..., 3] = 255
+        elif kind == 'smooth':
+            img = np.stack([grid[0] * 255, grid[1] * 255, (grid[0] + grid[1]) * 127, 255 - grid[0] * 255], -1)
+            img = img + noise * 0.05
+        elif kind == 'edges':
+            img = np.zeros((size, size, 4))
+            a, b, c = (rng7.integers(0, 256, 4) for _ in range(3))
+            for y in range(size):
+                for x in range(size):
+                    k = ((x * 5 + y * 3) // 7 + (x // 9) * (y // 11)) % 3
+                    img[y, x] = (a, b, c)[k]
+            img = img + noise * 0.03
+        elif kind == 'gray':
+            g = rng7.integers(0, 256, (size, size, 1)).astype(np.float64)
+            img = np.concatenate([g, g, g, noise[..., 3:]], -1)
+        elif kind == 'correlated':
+            g = noise[..., 0:1]
+            img = np.concatenate([g, 255 - g, noise[..., 2:3] * 0.1 + g * 0.5, g * 0.8 + 20], -1)
+        else:
+            img = np.tile(rng7.integers(0, 256, 4).astype(np.float64), (size, size, 1))
+            img[8:16, 8:24] = rng7.integers(0, 256, 4)
+        return np.clip(img, 0, 255).astype(np.uint8)
+
+    seen = set()
+    astc_blocks = []
+    for kind in ('noise', 'opaque', 'smooth', 'edges', 'gray', 'correlated', 'flat'):
+        for preset in (astc.ASTCQualityPreset.FASTEST, astc.ASTCQualityPreset.MEDIUM, astc.ASTCQualityPreset.EXHAUSTIVE):
+            image = picture(kind)
+            context = astc.ASTCContext(astc.ASTCConfig(astc.ASTCProfile.LDR, 4, 4, 1, preset))
+            data = context.compress(astc.ASTCImage(astc.ASTCType.U8, 64, 64, 1, image.tobytes()), swizzle)
+            for start in range(0, len(data), 16)[::14 if kind != 'flat' else 4]:
+                block = data[start:start + 16]
+                if block not in seen:
+                    seen.add(block)
+                    astc_blocks.append(block)
+    target = len(astc_blocks) + 120
+    while len(astc_blocks) < target:
+        block = random_blocks(1, 16)[0]
+        decoded = np.frombuffer(astc_decode(block, astc.ASTCProfile.LDR, astc.ASTCType.F32), dtype=np.float32)
+        if not np.isnan(decoded).any() and block not in seen:
+            seen.add(block)
+            astc_blocks.append(block)
+    flat = []
+    flat_srgb = []
+    for block in astc_blocks:
+        flat += list(block) + list(astc_decode(block, astc.ASTCProfile.LDR, astc.ASTCType.F16))
+        pixels = np.frombuffer(astc_decode(block, astc.ASTCProfile.LDR_SRGB, astc.ASTCType.U8), dtype=np.uint8)
+        flat_srgb += list(block) + list(pixels.reshape(16, 4)[:, :3].reshape(-1))
+    text['Astc'] = f'const AstcBlocks: [{len(flat)}] u8 = [\n{swag_array(flat)}\n]\n'
+    text['AstcSrgb'] = f'const AstcSrgbBlocks: [{len(flat_srgb)}] u8 = [\n{swag_array(flat_srgb)}\n]\n'
 
     # BC6H: reference decoder, four blocks per defined mode and one per reserved mode.
     import bc6h_reference

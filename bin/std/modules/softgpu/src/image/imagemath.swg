@@ -7,13 +7,21 @@
 // `f32` plus integer operations, so each result is the same on every host. The integrator can
 // swap the logarithm and exponential for `SoftGpu.Det` by editing this file only.
 
+// The release compiler fuses a product and a sum into one rounding and assumes no NaN or infinity,
+// so every sum of products below goes through `Swag.mulAdd`, which rounds the product first, and
+// finiteness is read from the exponent bits, never from a comparison.
+func isNanF(x: f32)->bool
+{
+    return (cast #bit (u32, x) & 0x7FFFFFFF) > 0x7F800000
+}
+
 // Largest magnitude below which every `f32` has a fractional part.
 const FloatIntegerLimit = 8388608.0_f32
 
 // Returns the largest integer value not above `x`; NaN reads as zero.
 func floorF(x: f32)->f32
 {
-    if not (x == x)
+    if isNanF(x)
     {
         return 0
     }
@@ -30,7 +38,7 @@ func floorF(x: f32)->f32
 // Returns `floor(x)` as an integer, saturated to plus or minus 2^30; NaN reads as zero.
 func floorS(x: f32)->s32
 {
-    if not (x == x)
+    if isNanF(x)
     {
         return 0
     }
@@ -69,7 +77,7 @@ func roundEvenS(x: f32)->s32
 // Clamps `x` to the zero to one range; NaN reads as zero.
 func saturateF(x: f32)->f32
 {
-    if not (x > 0)
+    if isNanF(x) or x <= 0
     {
         return 0
     }
@@ -85,8 +93,8 @@ func clampF(x, low, high: f32)->f32 => x < low ? low : (x > high ? high : x)
 
 func clampS(x, low, high: s32)->s32 => x < low ? low : (x > high ? high : x)
 
-// Returns `a + (b - a) * t` as `a * (1 - t) + b * t`: two products and one sum, in this order.
-func mixF(a, b, t: f32)->f32 => a * (1 - t) + b * t
+// Returns `a * (1 - t) + b * t`: two rounded products and one sum, in this order.
+func mixF(a, b, t: f32)->f32 => Swag.mulAdd(a, 1 - t, b * t)
 
 // Returns `log2(x)` for a finite positive `x`, within about 1e-7 absolute error.
 //
@@ -120,11 +128,11 @@ func log2F(x: f32)->f32
     let s  = (m - 1) / (m + 1)
     let s2 = s * s
     var p  = 1.0_f32 / 9
-    p = p * s2 + 1.0_f32 / 7
-    p = p * s2 + 1.0_f32 / 5
-    p = p * s2 + 1.0_f32 / 3
-    p = p * s2 + 1
-    return cast(f32, e) + s * p * 2.88539008177793_f32
+    p = Swag.mulAdd(p, s2, 1.0_f32 / 7)
+    p = Swag.mulAdd(p, s2, 1.0_f32 / 5)
+    p = Swag.mulAdd(p, s2, 1.0_f32 / 3)
+    p = Swag.mulAdd(p, s2, 1)
+    return cast(f32, e) + (s * p) * 2.88539008177793_f32
 }
 
 // Returns `2^x`, saturating to zero below -126 and to the largest finite value above 127.
@@ -133,7 +141,7 @@ func log2F(x: f32)->f32
 // Taylor series of `exp(f * ln(2))` to the eleventh degree.
 func exp2F(x: f32)->f32
 {
-    if not (x == x)
+    if isNanF(x)
     {
         return 0
     }
@@ -151,16 +159,16 @@ func exp2F(x: f32)->f32
     let n = floorS(x)
     let f = (x - cast(f32, n)) * 0.693147180559945_f32
     var p = 1.0_f32 / 39916800
-    p = p * f + 1.0_f32 / 3628800
-    p = p * f + 1.0_f32 / 362880
-    p = p * f + 1.0_f32 / 40320
-    p = p * f + 1.0_f32 / 5040
-    p = p * f + 1.0_f32 / 720
-    p = p * f + 1.0_f32 / 120
-    p = p * f + 1.0_f32 / 24
-    p = p * f + 1.0_f32 / 6
-    p = p * f + 0.5
-    p = p * f + 1
-    p = p * f + 1
+    p = Swag.mulAdd(p, f, 1.0_f32 / 3628800)
+    p = Swag.mulAdd(p, f, 1.0_f32 / 362880)
+    p = Swag.mulAdd(p, f, 1.0_f32 / 40320)
+    p = Swag.mulAdd(p, f, 1.0_f32 / 5040)
+    p = Swag.mulAdd(p, f, 1.0_f32 / 720)
+    p = Swag.mulAdd(p, f, 1.0_f32 / 120)
+    p = Swag.mulAdd(p, f, 1.0_f32 / 24)
+    p = Swag.mulAdd(p, f, 1.0_f32 / 6)
+    p = Swag.mulAdd(p, f, 0.5)
+    p = Swag.mulAdd(p, f, 1)
+    p = Swag.mulAdd(p, f, 1)
     return p * cast #bit (f32, cast(u32, n + 127) << 23)
 }

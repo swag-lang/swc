@@ -50,7 +50,7 @@ func srgbToLinear(code: u32)->f32 => cast #bit (f32, SrgbDecodeBits[code])
 // Returns the 8-bit sRGB code nearest to a linear value.
 func linearToSrgb(value: f32)->u32
 {
-    if not (value > 0)
+    if isNanF(value) or value <= 0
     {
         return 0
     }

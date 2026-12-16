@@ -124,3 +124,44 @@ func requireHalfBlocks(format: Image.Format, cases: [..] const u8)
 
     Swag.require(wrong == 0)
 }
+
+// Decodes known-answer ASTC blocks in the sRGB format. `cases` holds, for each case, the 16 bytes of
+// a block followed by the 16 RGB bytes of the reference. Color decodes through the exact 8-bit curve;
+// alpha is linear and must equal what the same block gives in the linear format.
+func requireAstcSrgb(cases: [..] const u8)
+{
+    let stride = 16 + 48
+    var srgb   = makeTexture2D(.Astc4x4Srgb, 4, 4)
+    var linear = makeTexture2D(.Astc4x4, 4, 4)
+    var wrong  = 0
+    for index in cases.count / stride
+    {
+        let start = index * stride
+        expect srgb.upload(0, 0, cases[start to start + 15])
+        expect linear.upload(0, 0, cases[start to start + 15])
+        for texel in 16
+        {
+            let value = srgb.fetchFloat(cast(s32, texel & 3), cast(s32, texel >> 2), 0, 0, 0, 0)
+            let alpha = linear.fetchFloat(cast(s32, texel & 3), cast(s32, texel >> 2), 0, 0, 0, 0).w
+            let offset = start + 16 + cast(u64, texel) * 3
+            let channel = [value.x, value.y, value.z]
+            var bad = bitsOf(value.w) != bitsOf(alpha)
+            for c in 3
+            {
+                if bitsOf(channel[c]) != bitsOf(srgbToLinear(cast(u32, cases[offset + cast(u64, c)])))
+                {
+                    bad = true
+                }
+            }
+
+            if bad
+            {
+                Console.printf("block % texel % got % % % % expected % % %\n", index, texel, value.x, value.y, value.z, value.w,
+                               cases[offset], cases[offset + 1], cases[offset + 2])
+                wrong += 1
+            }
+        }
+    }
+
+    Swag.require(wrong == 0)
+}

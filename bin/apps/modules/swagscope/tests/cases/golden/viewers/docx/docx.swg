@@ -93,3 +93,10 @@ using Core, Gui, Pixel, Viewers
 {
     picturedViewer(scopeTestFixturePath("docx/table-merge-edges.docx"), false, "viewer.docx.table-merge-edges.encre", 960, 760)
 }
+
+// Anchored rectangles carry their text boxes: a translucent one behind the title and an outlined one in front of the text.
+#[Swag.TestTag("golden")]
+#test
+{
+    picturedViewer(scopeTestFixturePath("docx/anchored-text-box.docx"), false, "viewer.docx.anchored-text-box.encre", 960, 700)
+}

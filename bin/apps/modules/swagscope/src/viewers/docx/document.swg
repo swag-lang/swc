@@ -546,6 +546,7 @@ impl Document
                                  commentsLimited: commentsReadError.value() != null or commentsParseError.value() != null}
         reader.sectionLayout = firstLayout
         reader.tableShapes   = scanTableShapes(source)
+        reader.sourceText    = source
         while scan.next(ref token)
         {
             reader.readBodyToken(ref token)

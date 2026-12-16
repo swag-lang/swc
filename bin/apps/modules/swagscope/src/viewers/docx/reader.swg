@@ -95,6 +95,46 @@ impl TablePaintState
     }
 }
 
+// The DrawingML shape of a `wp:anchor` that a text box or a filled rectangle is drawn from.
+private struct AnchoredShape
+{
+    isAnchor:        bool
+    isShape:         bool     // A `wps:wsp` inside the drawing.
+    behind:          bool
+    axis:            u8       // 1 inside `wp:positionH` and 2 inside `wp:positionV`.
+    field:           u8       // 1 for the `wp:posOffset` and 2 for the `wp:align` text that follows.
+    horizontalFrom:  String
+    verticalFrom:    String
+    horizontalAlign: String
+    verticalAlign:   String
+    horizontal:      s64      // EMU.
+    vertical:        s64
+    geometry:        String   // The preset geometry, which is a rectangle when absent.
+    fill:            String
+    fillAlpha:       u32 = 100000
+    fillNone:        bool
+    inLine:          bool
+    inFill:          bool
+    lineColor:       String
+    lineWidth:       u32      // EMU.
+    insetLeft:       s32 = 91440
+    insetTop:        s32 = 45720
+    insetRight:      s32 = 91440
+    insetBottom:     s32 = 45720
+    anchored:        bool     // A text anchor other than the top, which is not drawn.
+    boxDepth:        u64      // Nesting of `w:txbxContent`, whose markup is not read as part of the drawing.
+    boxStart:        u64
+    html:            String
+    limited:         bool
+}
+
+// The pixels of a length in English metric units.
+private func emuPixels(emu: s64)->String
+{
+    let numbers: Globalization.NumberFormatInfo
+    return numbers.format(cast(f64, emu) / 9525, 2)
+}
+
 // A paragraph and its formatted runs are assembled before their HTML tags are chosen.
 internal struct Reader
 {
@@ -159,6 +199,8 @@ internal struct Reader
     imageDescription:          String
     imageWidth:                u32
     imageHeight:               u32
+    shape:                     AnchoredShape
+    sourceText:                String       // The document part being read, for the markup of a text box.
     headerId:                  String
     footerId:                  String
     currentSectionRefs:        SectionReferences
@@ -221,7 +263,7 @@ internal struct Reader
 }
 
 // Markup Compatibility extension namespaces whose content this reader treats as the plain content it enhances.
-private const UnderstoodExtensions: [6] string = ["w14", "w15", "wp14", "a14", "w16se", "w16cid"]
+private const UnderstoodExtensions: [7] string = ["w14", "w15", "wp14", "a14", "w16se", "w16cid", "wps"]
 
 // Whether every namespace prefix of an `mc:Choice` `Requires` attribute names an extension that this reader reads.
 private func understandsRequirements(requires: string)->bool
@@ -335,6 +377,11 @@ private impl Reader
     internal mtd readBodyToken(token: *const Package.Token)
     {
         if .skipAlternateBranch(token)
+        {
+            return
+        }
+
+        if .inImage and not .textPreview and .readShapeToken(token)
         {
             return
         }
@@ -844,17 +891,18 @@ private impl Reader
             .pageIndex        += 1
             .sectionPageIndex += 1
             let pageStyle = .sectionLayout.css(true)
-            .document.html += "<div class=\"docx-section\""
-            if not pageStyle.isEmpty()
-            {
-                .document.html += " style=\""
-                Package.appendHtmlEscaped(ref .document.html, pageStyle)
-                .document.html += "\""
-            }
-
-            .document.html += ">"
+            .document.html += "<div class=\"docx-section\" style=\"position:relative;"
+            Package.appendHtmlEscaped(ref .document.html, pageStyle)
+            .document.html += "\">"
             .document.html += Format.toString("<!--swagscope:docx-header:%:%:%-->", .sectionIndex, .sectionPageIndex, .pageIndex)
             .document.html += "<div class=\"docx-page-body\" style=\"width:100%;box-sizing:border-box;flex:1 0 auto;\">"
+            if Utf8.contains(.sectionHtml, "{{SWAGSCOPE_MARGIN_TOP}}")
+            {
+                let numbers: Globalization.NumberFormatInfo
+                let top = .sectionLayout.marginMask & 1 ? .sectionLayout.marginTop : 1440
+                .sectionHtml.replace("{{SWAGSCOPE_MARGIN_TOP}}", Format.toString("%px", numbers.format(cast(f64, top) / 15, 2)))
+            }
+
             .document.html += .sectionHtml
             .document.html += "</div>"
             if .footnoteHtml.count
@@ -1457,6 +1505,324 @@ private impl Reader
         return result
     }
 
+    // Reads the parts of an anchored DrawingML shape that place and paint a rectangle with a text box.
+    // Returns whether the token is consumed, which is the case for all the markup of the text box.
+    mtd readShapeToken(token: *const Package.Token)->bool
+    {
+        let shape = ref .shape
+        if token.kind == .Text
+        {
+            if shape.boxDepth
+            {
+                return true
+            }
+
+            if shape.field == 1
+            {
+                let value = catch StrConv.toS32(Latin1.trim(token.text.toString())) orelse 0
+                if shape.axis == 1
+                {
+                    shape.horizontal = value
+                }
+                else
+                {
+                    shape.vertical = value
+                }
+            }
+            else if shape.field == 2
+            {
+                if shape.axis == 1
+                {
+                    shape.horizontalAlign = Latin1.trim(token.text.toString())
+                }
+                else
+                {
+                    shape.verticalAlign = Latin1.trim(token.text.toString())
+                }
+            }
+
+            return false
+        }
+
+        if token.kind == .End
+        {
+            if token.isElement("txbxContent") and shape.boxDepth
+            {
+                shape.boxDepth -= 1
+                if not shape.boxDepth
+                {
+                    .readTextBox(token.nameStart)
+                }
+
+                return true
+            }
+
+            if shape.boxDepth
+            {
+                return true
+            }
+
+            if token.isElement("positionH") or token.isElement("positionV")
+            {
+                shape.axis = 0
+            }
+            else if token.isElement("posOffset") or token.isElement("align")
+            {
+                shape.field = 0
+            }
+            else if token.isElement("ln")
+            {
+                shape.inLine = false
+            }
+            else if token.isElement("solidFill")
+            {
+                shape.inFill = false
+            }
+
+            return false
+        }
+
+        if token.isElement("txbxContent")
+        {
+            if not token.empty
+            {
+                if not shape.boxDepth
+                {
+                    // The markup of the text box is the source between its start tag and its end tag.
+                    shape.boxStart = Utf8.indexOf(.sourceText.toString(), '>'_rune, token.nameStart) + 1
+                }
+
+                shape.boxDepth += 1
+            }
+
+            return true
+        }
+
+        if shape.boxDepth
+        {
+            return true
+        }
+
+        if token.isElement("anchor")
+        {
+            shape.isAnchor = true
+            let behind     = token.attribute("behindDoc") orelse "0"
+            shape.behind   = behind == "1" or behind == "true"
+        }
+        else if token.isElement("wsp")
+        {
+            shape.isShape = true
+        }
+        else if token.isElement("positionH") or token.isElement("positionV")
+        {
+            shape.axis = token.isElement("positionH") ? 1 : 2
+            let from   = token.attribute("relativeFrom") orelse ""
+            if shape.axis == 1
+            {
+                shape.horizontalFrom = from
+            }
+            else
+            {
+                shape.verticalFrom = from
+            }
+        }
+        else if shape.axis and (token.isElement("posOffset") or token.isElement("align"))
+        {
+            shape.field = token.isElement("posOffset") ? 1 : 2
+        }
+        else if token.isElement("prstGeom")
+        {
+            shape.geometry = token.attribute("prst") orelse ""
+        }
+        else if token.isElement("ln")
+        {
+            shape.inLine    = not token.empty
+            shape.lineWidth = catch StrConv.toU32(token.attribute("w") orelse "") orelse 0
+        }
+        else if token.isElement("noFill")
+        {
+            if not shape.inLine
+            {
+                shape.fillNone = true
+            }
+        }
+        else if token.isElement("solidFill")
+        {
+            shape.inFill = not token.empty
+        }
+        else if token.isElement("gradFill") or token.isElement("blipFill") or token.isElement("pattFill")
+        {
+            shape.limited = true
+        }
+        else if shape.inFill and (token.isElement("srgbClr") or token.isElement("schemeClr"))
+        {
+            var color = token.attribute("val") orelse ""
+            if token.isElement("schemeClr")
+            {
+                color = .theme.color(color).toString()
+            }
+
+            if Package.isRgbHex(color)
+            {
+                if shape.inLine
+                {
+                    shape.lineColor = color
+                }
+                else
+                {
+                    shape.fill = color
+                }
+            }
+            else
+            {
+                shape.limited = true
+            }
+        }
+        else if shape.inFill and not shape.inLine and token.isElement("alpha")
+        {
+            shape.fillAlpha = catch StrConv.toU32(token.attribute("val") orelse "") orelse 100000
+        }
+        else if token.isElement("bodyPr")
+        {
+            shape.insetLeft   = catch StrConv.toS32(token.attribute("lIns") orelse "") orelse 91440
+            shape.insetTop    = catch StrConv.toS32(token.attribute("tIns") orelse "") orelse 45720
+            shape.insetRight  = catch StrConv.toS32(token.attribute("rIns") orelse "") orelse 91440
+            shape.insetBottom = catch StrConv.toS32(token.attribute("bIns") orelse "") orelse 45720
+            shape.anchored    = (token.attribute("anchor") orelse "t") != "t"
+        }
+
+        return false
+    }
+
+    // Reads the paragraphs of the text box that ended at `end`, with the tables they sit in read cell by cell.
+    mtd readTextBox(end: u64)
+    {
+        let start = .shape.boxStart
+        let source = .sourceText.toString()
+        if end < start + 2 or end > source.count
+        {
+            .shape.limited = true
+            return
+        }
+
+        // The end tag begins two bytes before its name.
+        let markup = Format.toString("<w:hdr xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\">%</w:hdr>",
+                                     source[start until end - 2])
+        var parseError: Swag.Error
+        var content = catch HeaderFooterReader.parseWithStyles(markup.toString(), ref .styles, true) into parseError orelse {}
+        if parseError.value() != null
+        {
+            .shape.limited = true
+            return
+        }
+
+        // A paragraph is not allowed to open inside the paragraph that holds the drawing.
+        content.html.replace("<p>", "<div>")
+        content.html.replace("<p style=", "<div style=")
+        content.html.replace("</p>", "</div>")
+        .shape.html    += content.html
+        .shape.limited = .shape.limited or content.limited
+    }
+
+    // The absolutely positioned rectangle that an anchored shape draws, with the paragraphs of its text box.
+    mtd shapeHtml()->String
+    {
+        var result: String
+        let shape = ref .shape
+        let numbers: Globalization.NumberFormatInfo
+        let width  = cast(f64, .imageWidth)
+        let height = cast(f64, .imageHeight)
+        var css    = String.from("position:absolute;display:block;box-sizing:border-box;")
+        css += shape.behind ? "z-index:-1;" : "z-index:1;"
+        if .imageWidth
+        {
+            css += Format.toString("width:%px;height:%px;", numbers.format(width, 2), numbers.format(height, 2))
+        }
+
+        // Writer anchors against the page or the paragraph the drawing sits in. The page is the positioned section;
+        // the paragraph is where the flow puts the drawing, which an automatic inset keeps.
+        let pageLeft = shape.horizontalFrom == "page"
+        if pageLeft
+        {
+            if shape.horizontalAlign == "left"
+            {
+                css += "left:0px;"
+            }
+            else if shape.horizontalAlign == "right"
+            {
+                css += "right:0px;"
+            }
+            else if shape.horizontalAlign == "center"
+            {
+                css += Format.toString("left:50%;margin-left:-%px;", numbers.format(width / 2, 2))
+            }
+            else
+            {
+                css += Format.toString("left:%px;", emuPixels(shape.horizontal))
+            }
+        }
+        else
+        {
+            if shape.horizontalAlign.count and shape.horizontalAlign != "left"
+            {
+                shape.limited = true
+            }
+
+            css += Format.toString("margin-left:%px;", emuPixels(shape.horizontal))
+        }
+
+        let pageTop = shape.verticalFrom == "page"
+        if pageTop or shape.verticalFrom == "margin" or shape.verticalFrom == "topMargin"
+        {
+            let origin = pageTop ? "0px" : "{{SWAGSCOPE_MARGIN_TOP}}"
+            if shape.verticalAlign == "top"
+            {
+                css += Format.toString("top:%;", origin)
+            }
+            else if shape.verticalAlign.count
+            {
+                shape.limited = true
+            }
+            else
+            {
+                css += pageTop ? Format.toString("top:%px;", emuPixels(shape.vertical)) : Format.toString("top:calc(% + %px);", origin, emuPixels(shape.vertical))
+            }
+        }
+        else
+        {
+            if shape.verticalAlign.count and shape.verticalAlign != "top"
+            {
+                shape.limited = true
+            }
+
+            css += Format.toString("margin-top:%px;", emuPixels(shape.vertical))
+        }
+
+        if shape.fill.count and not shape.fillNone
+        {
+            let rgb = catch StrConv.toU32(Format.toString("0x%", shape.fill)) orelse 0
+            css += Format.toString("background-color:rgba(%,%,%,%);",
+                                   (rgb >> 16) & 255,
+                                   (rgb >> 8) & 255,
+                                   rgb & 255,
+                                   numbers.format(cast(f64, Math.min(shape.fillAlpha, 100000)) / 100000, 2))
+        }
+
+        if shape.lineColor.count
+        {
+            css += Format.toString("border:%px solid #%;", emuPixels(Math.max(cast(s64, shape.lineWidth), 9525)), shape.lineColor)
+        }
+
+        css += Format.toString("padding:%px %px %px %px;", emuPixels(shape.insetTop), emuPixels(shape.insetRight), emuPixels(shape.insetBottom), emuPixels(shape.insetLeft))
+        result += Format.toString("<div style=\"%\">%</div>", css, shape.html)
+        if shape.limited or shape.anchored
+        {
+            .document.stylesSimplified = true
+        }
+
+        return result
+    }
+
     mtd finishImage()
     {
         if not .inImage
@@ -1469,6 +1835,19 @@ private impl Reader
         {
             return
         }
+
+        // A rectangle anchored in the page is drawn with the text box it holds; other shapes stay an omitted object.
+        if .shape.isAnchor and .shape.isShape and (not .shape.geometry.count or .shape.geometry == "rect") and not .imageId.count
+        {
+            .appendInline(.shapeHtml())
+            .shape = {}
+            .imageDescription.clear()
+            .imageWidth  = 0
+            .imageHeight = 0
+            return
+        }
+
+        .shape = {}
 
         let image = .images.html(.imageId, .imageWidth, .imageHeight, .imageDescription)
         if image.isEmpty()
@@ -2354,6 +2733,7 @@ private impl Reader
         if token.isElement("drawing") or token.isElement("pict")
         {
             .inImage = true
+            .shape   = {}
             if token.empty
             {
                 .finishImage()

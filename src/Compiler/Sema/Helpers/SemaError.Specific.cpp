@@ -174,6 +174,13 @@ namespace
     }
 }
 
+void SemaError::ignoreFailedSymbol(Sema& sema, Symbol& symbol)
+{
+    if (!sema.ctx().silentDiagnostic())
+        sema.compiler().recordErrorDiagnostic();
+    symbol.setIgnored(sema.ctx());
+}
+
 Result SemaError::raiseAlreadyDefined(Sema& sema, const Symbol* symbol, const Symbol* otherSymbol)
 {
     return raiseSymbolConflict(sema, DiagnosticId::sema_err_already_defined, symbol, otherSymbol);

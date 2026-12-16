@@ -140,6 +140,9 @@ app.scope.model.001 tracks its validation on Windows, and later entries build on
 
 ### app.scope.model.010 — Check temporal lighting in the live model viewer
 
+- Reproduction: use the [Prism comparison archive](../docs/reports/prism/quality-replay.md)
+  for the exact Bistro inputs, sky, camera and two continuous probe paths. Match the
+  archived lighting explicitly before comparing a viewer default with a bench capture.
 - Evidence: a window capture at 2104×1548 showed trails behind the limbs of
   `rigged-figure.glb` and temporally unstable shading in Crytek Sponza. Captures below the
   High preset's pixel cap exercised a different temporal resolve and did not reveal the

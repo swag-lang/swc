@@ -4837,6 +4837,10 @@ Entries after std.prism.008 describe the modern engine that the first slice must
 
 ### std.prism.064 — Settle the temporal noise left by the high preset
 
+- Reproduction: the [quality regression map](../docs/reports/prism/quality-replay.md)
+  links the original boards, commits, fixed inputs, camera paths and remaining checks
+  for 064–081. Compare the candidate with the previous Prism image and with Cycles.
+  Keep the archived controls unchanged when isolating a temporal difference.
 - Evidence: after the noise reduction of the anti-aliasing, its thin-feature locks, the
   screen-space denoiser and the probe bootstrap, still frames of the Khronos sphere grid keep a
   speckle of the half-resolution ambient occlusion on the far sides of the spheres, and objects
@@ -4923,6 +4927,10 @@ Entries after std.prism.008 describe the modern engine that the first slice must
 
 ### std.prism.066 — Reduce residual light in the vestibule after returning from outside
 
+- Control: the two continuous 401-frame paths in the [replay protocol](../docs/reports/prism/quality-replay.md)
+  differ by 0.36 and 1.55 RGB units out of 255 between settled stops in Vestibule
+  and Atrium. Examine the moving frames as well. A small end-to-end difference
+  cannot exclude a flash during a probe grid transition.
 - Next: in the companion benchmark's `render-benchmark/reports/night/report.html`, compare
   frames 48 and 400 with probe coverage and irradiance displayed at the inner door. Separate
   the light stored by the middle cascade from the contribution of the newly positioned grid.
@@ -5247,6 +5255,9 @@ Entries after std.prism.008 describe the modern engine that the first slice must
 
 ### std.prism.081 — Show the lit diffuser on enclosed area lights
 
+- Control: compare ShadeWarm and ShadeBlack with the [fixed-frame replay](../docs/reports/prism/quality-replay.md).
+  Check frames 49–53 in `convergence.csv` before attributing a small difference to a
+  lighting change. The opaque control must stay dark as the warm diffuser converges.
 - Next: check the faint mottling on the diffuser edges in motion, curved
   sheets and scenes with many overlapping leaves competing for cache slots.
 - Evidence: `render-benchmark/reports/shades/report.html` compares four closed

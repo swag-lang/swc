@@ -751,6 +751,24 @@ creation and modification dates of `meta.xml` with `2026-12-16T00:00:00`. The sa
 
 - SHA-256: `7de20995e492de0f563108eff2d6b3aa541feb1ebfa1730728063897c0a4cc79`
 
+`ods/mixed-splits.ods` is an original two-sheet workbook, `Cols` and `Rows`, covered by this
+repository's licence. GENERATION METHOD: a Python 3 script starts a headless LibreOffice 24.2.7.2,
+creates a spreadsheet through the UNO API, renames the first sheet `Cols` and adds `Rows`, writes
+`Col 1` to `Col 12` into row 1 and the number `row * 100 + column` into rows 2 to 40 of columns A to
+L on both, calls `splitAtPosition(0, 200)` on `Cols` and `freezeAtPosition(0, 1)` on `Rows`, and
+stores the document with filter `calc8`. Calc's UNO API cannot combine a frozen axis with a free one,
+so a second script rewrites the saved `settings.xml` by hand to the combination Calc also saves from
+its window: `Cols` gets `HorizontalSplitMode` 2 and position 2 (two frozen columns) beside
+`VerticalSplitMode` 1 at 200 pixels, `PositionRight` 4, `PositionTop` 1, `PositionBottom` 12, cursor
+G15; `Rows` gets `VerticalSplitMode` 2 and position 1 (one frozen row) beside `HorizontalSplitMode` 1
+at 300 pixels, `PositionLeft` 1, `PositionRight` 5, `PositionBottom` 6, active range 2, cursor C8.
+LibreOffice 24.2 loads the patched file and stores the same modes, positions and origins again. The
+script then re-zips the package with `zipfile`, keeping the member order, with a fixed 2026-12-16
+00:00:00 timestamp, mode 0644 and Deflate (`mimetype` stored), and sets the `meta.xml` dates to
+`2026-12-16T00:00:00`.
+
+- SHA-256: `cbd4949e1e55338647b79b5fc5c9f63539998850f39079e8f681f72712a7f0f8`
+
 `ods/number-locales.ods` is an original single-sheet ODF 1.3 spreadsheet named `Names` of 19 rows
 and 13 columns. A Python 3 zipfile script writes `mimetype` (stored), `META-INF/manifest.xml`,
 `content.xml` and `styles.xml` with a fixed 2026-12-16 00:00:00 timestamp, mode 0644 and Deflate.
@@ -1444,6 +1462,8 @@ column.
 SHA-256 `0b9b3e66d5a1cfcf3ed2f5f97f5960f8635c0a1bc5e049ff5aee516fd1d491a6`.
 
 `xlsx/sparklines-tables.xlsx` is an original two-sheet workbook of fictional regional figures, covered by this repository's licence. GENERATION METHOD: a deterministic Python 3 script builds the base with openpyxl 3.1.5 (sheet `Trends`: header `Region`, `Q1` to `Q5`, `Line`, `Column`, `Win/Loss`, four rows of integers with negatives, row heights 28, table `Trend` over `A1:I5` styled `TableStyleMedium2` with row stripes; sheet `Light`: table `Supplies` over `A1:C5` styled `TableStyleLight9` with a first-column mark). openpyxl cannot write sparklines, so the script inserts by hand, before `</worksheet>` of the first sheet, an `extLst` with `x14:sparklineGroups` holding three groups over `Trends!B2:F5`: a line group in `G2:G5` (markers, high, low, line weight 1.5), a column group in `H2:H5` (negative points, x axis) and a `stacked` win-loss group in `I2:I5`. Members are re-zipped in sorted order with the fixed timestamp 2020-01-01 00:00:00 and mode 0644. LibreOffice 24.2 drew the column and win-loss sparklines like the viewer (blue positive, red negative); its PDF export draws line sparklines as bare markers and draws no table style, so the line and the table style have no Calc reference. SHA-256 `aea1abfcb0a3bcf66dee4acf2127d4412f4c7cb805d4631677e7b9479933c19a`.
+
+`xlsx/split-panes.xlsx` is an original two-sheet workbook, `Both` and `Across`, covered by this repository's licence. GENERATION METHOD: a deterministic Python 3 script builds it with openpyxl 3.1.5. Both sheets hold `Col 1` to `Col 12` in row 1 and the number `row * 100 + column` in rows 2 to 40 of columns A to L. On `Both` the sheet view starts at B1 with a `pane` of `state="split"`, `xSplit` 4500, `ySplit` 3000 (300 and 200 pixels at 96 dpi), `topLeftCell` D12 and `activePane` `bottomRight`, with a selection per pane (F15 in the bottom-right one); an auto filter covers `A1:L40`, E3 carries the note `Checked against the ledger.` by `Reviewer` and F15 a list validation `Low,Medium,High`. On `Across` the view starts at A5 with `xSplit` 3750, `topLeftCell` E5 and `activePane` `topRight`, and G8 selected. The script fixes the workbook creation and modification dates to 2026-12-16T00:00:00Z and re-zips the members in sorted order with the fixed timestamp 2026-12-16 00:00:00 and mode 0644. LibreOffice 24.2 imports the origins as `PositionLeft` 1, `PositionRight` 3, `PositionTop` 0, `PositionBottom` 11 on `Both` and 0, 4, 4, 4 on `Across`; its bars land at 291 and 201 pixels (and 242 on `Across`), since Calc scales twips by its own pixel ratio where the viewer divides them by 15. SHA-256 `b190d1bcdbdad6121a0ce256485947b3ff3dde7a92b507fd1517228eb2207610`.
 
 ## odt/text-sections.odt
 

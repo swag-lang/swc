@@ -41,7 +41,12 @@ func effectGolden(name: string, change: func||(*RenderSettings), run: GraphRun =
 #[Swag.TestTag("golden")]
 #test
 {
-    effectGolden("graph/effect.fog", func(settings: *RenderSettings) { settings.volumetricFog.enabled = true })
+    effectGolden("graph/effect.fog", func(settings: *RenderSettings)
+    {
+        // A fog without a medium costs nothing: give the height profile a density.
+        settings.volumetricFog.enabled = true
+        settings.volumetricFog.density = 0.025
+    })
 }
 
 #[Swag.TestTag("golden")]

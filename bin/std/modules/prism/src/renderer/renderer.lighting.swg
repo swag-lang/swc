@@ -307,11 +307,67 @@ private impl Renderer
         headlight.kind      = cast(u32, LightKind.Directional)
         headlight.radiance  = {.settings.headlight, .settings.headlight, .settings.headlight}
         try .rayScene.prepareFrame(.device, world, traced, unwrap .frameEnvironment, .clampSampler, .baker.brdfTable, headlight, .frameSun())
-        if .rayStructures.isBuilt() and (not .deferredPipelines or .deferredPipelines.accelerationReady())
+        if not .rayStructures.isBuilt()
         {
-            try .rayStructures.prepareFrame(.device, ref .rayScene)
-            try .rayScene.useStructures(.device, .rayStructures.frameTopAddress())
+            return
         }
+
+        if let vulkan = .deferredPipelines
+        {
+            let cook = ref .rayStructures.cook
+            if not cook.bytes.isEmpty()
+            {
+                try .rayStructures.prepareFrame(.device, ref .rayScene)
+                let started = catch .rayStructures.startAccelerationCookRestore(vulkan, ref .rayScene, .activity) orelse false
+                if started
+                {
+                    // A driver with its copy kernels cached can restore before the first frame.
+                    // A cold compiler must not hold that frame.
+                    let restore = unwrap cook.pending
+                    let ready = catch restore.ready.waitFor(Time.Duration.fromMilliseconds(20)) orelse false
+                    if ready
+                    {
+                        restore.work.wait()
+                    }
+                }
+                else
+                {
+                    catch vulkan.prepareAccelerationWarmup(.activity, .rayStructures.preferFastBuild)
+                }
+            }
+
+            if let restore = cook.pending
+            {
+                if restore.work.isPending()
+                {
+                    return
+                }
+
+                let restored = catch .rayStructures.finishAccelerationCookRestore(vulkan, ref .rayScene) orelse false
+                if restored
+                {
+                    reportViewAccelerationRestore(.activity)
+                    try .rayScene.useStructures(.device, .rayStructures.frameTopAddress())
+                    return
+                }
+
+                catch vulkan.prepareAccelerationWarmup(.activity, .rayStructures.preferFastBuild)
+            }
+
+            if cook.restored and .rayStructures.instanceRevision != .rayScene.instanceRevision
+            {
+                cook.restored = false
+                catch vulkan.prepareAccelerationWarmup(.activity, .rayStructures.preferFastBuild)
+            }
+
+            if not vulkan.accelerationReady() and not cook.restored
+            {
+                return
+            }
+        }
+
+        try .rayStructures.prepareFrame(.device, ref .rayScene)
+        try .rayScene.useStructures(.device, .rayStructures.frameTopAddress())
     }
 
     // Whether the probe volume of the frame traces the scene: when it is on and the scene was

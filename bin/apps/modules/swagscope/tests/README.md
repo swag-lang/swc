@@ -769,6 +769,29 @@ script then re-zips the package with `zipfile`, keeping the member order, with a
 
 - SHA-256: `cbd4949e1e55338647b79b5fc5c9f63539998850f39079e8f681f72712a7f0f8`
 
+`ods/scatter-charts.ods` is an original single-sheet workbook named `Points` covered by this
+repository's licence. GENERATION METHOD: a Python 3 script starts a headless LibreOffice 24.2.7.2,
+creates a spreadsheet through the UNO API, renames the first sheet `Points`, writes the headers
+`Dose`, `Response` and `Control` into row 1 and seven rows of numbers into A2:C8, and inserts three
+XY charts through `Charts.addNewByName` at fixed sheet positions: `Dose` (lines and symbols, two
+series, titles `Dose response`, `Dose (mg)` and `Response`), `Points` (symbols only) and `Curve`
+(`CurveStyle` cubic spline). The package is re-zipped with `zipfile`, keeping the member order, with
+a fixed 2026-12-16 00:00:00 timestamp, mode 0644 and Deflate (`mimetype` stored), and the
+`meta.xml` dates set to `2026-12-16T00:00:00`.
+
+- SHA-256: `895aa363aa8dd813ddd519f5cf217a35aab87743433cadf5da15be62d1f34723`
+
+`ods/chart-callouts.ods` is an original single-sheet workbook named `Releases` covered by this
+repository's licence. GENERATION METHOD: a Python 3 script starts a headless LibreOffice 24.2.7.2,
+writes `Month` and `Downloads` with seven months into A1:B8, inserts the line chart `Callout`
+titled `Release downloads` without a legend at A:B from 3.5 cm, and adds to its draw page through
+the chart document's UNO API a `TextShape` reading `1.8 released` (3.6 by 1.3 cm at 8 cm, 0.9 cm;
+red border, light yellow fill, text centered) and a `LineShape` from 7.2 cm, 1.5 cm to 8 cm, 3.2 cm
+with the `Arrow` end marker. Calc saves them after the plot area as `draw:frame` with a
+`draw:text-box` and a `draw:line`. The package is re-zipped as above.
+
+- SHA-256: `e9f27b1f1168fe73b7fff114ece34088ddf82fecdc03b33b6faf8c014a6f4865`
+
 `ods/number-locales.ods` is an original single-sheet ODF 1.3 spreadsheet named `Names` of 19 rows
 and 13 columns. A Python 3 zipfile script writes `mimetype` (stored), `META-INF/manifest.xml`,
 `content.xml` and `styles.xml` with a fixed 2026-12-16 00:00:00 timestamp, mode 0644 and Deflate.
@@ -1554,3 +1577,22 @@ reference: every leader fills its tab, the right-aligned values end at 9000 twip
 no rule for the bar stop and puts `Bar two` at 3000 twips, as it does for a left stop; the Open XML
 specification, which Scope follows, makes a bar a rule that is not a tab position.
 SHA-256 `8c9a92f948c83e1c3e9ad4b717fb3a8d074ba61b78abf8dce8fffafbcd9a834a`.
+
+## docx/tracked-changes.docx
+
+`docx/tracked-changes.docx` is a repository-authored WordprocessingML package written for Swag Scope
+tests and covered by this repository's licence; its text is original. A deterministic Python 3
+`zipfile` script emitted it: members `[Content_Types].xml`, `_rels/.rels`, `word/document.xml`,
+`word/_rels/document.xml.rels` and `word/styles.xml` (Deflate), each with the fixed timestamp
+2020-01-01 00:00:00 and mode 0644, from hand-written XML. The page is Letter with 1 inch margins and the
+default font is Liberation Serif 12 pt. Three authors (Alice Author, Bob Reviewer, Carol Checker) record 16
+changes: an insertion and a deletion in one paragraph, a `w:rPrChange`, a `w:pPrChange`, a `w:moveFrom` and
+`w:moveTo` pair, an inserted and a deleted whole paragraph (mark and content), a deleted paragraph mark that
+joins two paragraphs, a `w:tblPrChange` and a table row inserted with its content. LibreOffice 24.2 exported
+the same input to PDF with the markup shown by default: insertions underlined and deletions struck out in
+the author's colour (Alice `#C69200`, Bob `#0646A2`, Carol `#579D1C`), moved text in `#008000`, attribute
+changes bold in the author's colour, the inserted row tinted `#E1F2FA` and a change bar in the margin. It draws
+no mark for the deleted paragraph mark and none for property changes of paragraphs and tables. Scope shows the
+markup by default as well and adds numbered markers for property changes, a pilcrow for paragraph marks and a
+change list.
+SHA-256 `bc7703b114547620f96fc5cc3172c030c17c8b4d335fa2ae95bcb6067c420f63`.

@@ -130,3 +130,10 @@ using Core, Gui, Pixel, Viewers
 {
     picturedViewer(scopeTestFixturePath("docx/tab-leaders.docx"), false, "viewer.docx.tab-leaders.encre", 960, 640)
 }
+
+// Tracked changes are drawn as markup in the colour of their author, with the change list after the text, in Papier.
+#[Swag.TestTag("golden")]
+#test
+{
+    picturedViewer(scopeTestFixturePath("docx/tracked-changes.docx"), true, "viewer.docx.tracked-changes.paper", 960, 900)
+}

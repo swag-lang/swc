@@ -14,6 +14,10 @@ struct RichDocumentPage!{T}
     outline:   maybe *DocumentOutline
     openLinks: bool
 
+    // The reader's own commands: a prefix naming them, and the callback that lists them for the lens.
+    commandPrefix: String
+    lensSource:    maybe func||(*RichDocumentPage!{T}, *Viewer.LensEntries)
+
     late
     {
         status:   *Label
@@ -23,6 +27,14 @@ struct RichDocumentPage!{T}
 
 impl IWnd for RichDocumentPage
 {
+    mtd impl onCommandEvent(evt: *CommandEvent)
+    {
+        evt.accepted = .lensSource != null and
+                       not .commandPrefix.isEmpty() and
+                       Utf8.startsWith(evt.id, .commandPrefix.toString()) and
+                       Viewer.executeCommand(func|page = me|(entries) { page.describeLens(entries) }, .theme(), evt)
+    }
+
     mtd impl onTaskEvent(evt: *TaskEvent)
     {
         if not .load.claim(evt)
@@ -74,6 +86,24 @@ impl IWnd for RichDocumentPage
 impl RichDocumentPage
 {
     mtd retire()->bool => .load.retire()
+
+    // Lists the commands of the reader for the lens and for the controls that send them.
+    mtd describeLens(entries: *Viewer.LensEntries)
+    {
+        if .lensSource
+        {
+            .lensSource(me, entries)
+        }
+    }
+
+    // Shows `source` in place of the document's text, keeping the view, its outline and its links.
+    mtd showHtml(source: string)
+    {
+        if .view
+        {
+            .view.setText(source)
+        }
+    }
 
     func create(host: Viewer.Host, id: string, preparing: *const string, styleFor: func(*const T)->HtmlStyle, withOutline = true)->*RichDocumentPage!{T}
     {

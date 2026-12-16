@@ -27,6 +27,7 @@ struct ViewCookStats
         textures:    ViewCookCount     // Image level cooks.
         pipelines:   ViewCookCount     // Observed native pipeline preparations, counted separately from shader-source compilation.
         pipelineName: String           // Name of the most recently started pipeline still being prepared, empty when none is active.
+        accelerationRestored: bool     // Whether the initial static ray structures came from the local cook cache.
         bc1:         u32               // Successful image cooks that selected BC1, excluding cache hits.
         bc5:         u32               // Successful image cooks that selected BC5, excluding cache hits.
     }
@@ -68,6 +69,7 @@ internal struct ViewActivityLog
     logs:    bool = true     // Follows [[Prism.ViewHud]]: the HUD shows, with its log.
     bc1:     u32
     bc5:     u32
+    accelerationRestored: bool
     cooks:   [ViewCookKinds] ViewCookCount     // Per [[Prism.ViewCook]], since the scene was set.
     group:   ViewPrepareGroup      // The log group of the work, while it lasts.
     pipelineWork: Array!{ViewPipelineWork}
@@ -94,6 +96,15 @@ internal func reportViewActivity(log: maybe *ViewActivityLog, activity: ViewActi
     {
         Sync.scopedLock(ref log.mutex)
         log.pending |= activity
+    }
+}
+
+internal func reportViewAccelerationRestore(log: maybe *ViewActivityLog)
+{
+    if log
+    {
+        Sync.scopedLock(ref log.mutex)
+        log.accelerationRestored = true
     }
 }
 
@@ -229,6 +240,7 @@ internal func resetViewCooks(log: *ViewActivityLog)
     Sync.scopedLock(ref log.mutex)
     log.bc1 = 0
     log.bc5 = 0
+    log.accelerationRestored = false
     for index in log.cooks.count
     {
         log.cooks[index] = {}

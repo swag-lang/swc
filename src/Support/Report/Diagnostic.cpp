@@ -270,6 +270,37 @@ void Diagnostic::addDidYouMeanNote(const std::optional<Utf8>& suggestion)
     note.addArgument(ARG_VALUE, suggestion.value());
 }
 
+void Diagnostic::addReplaceEdit(const std::string_view expected, const Utf8& text)
+{
+    if (elements_.empty() || text.empty() || expected.empty())
+        return;
+
+    const DiagnosticElement& primary = *elements_.front();
+    if (!primary.hasSpans())
+        return;
+
+    const SourceView& srcView = *primary.srcView();
+    const SourceFile* file    = srcView.file();
+    if (!file || file->hasFlag(FileFlagsE::ImportedApi) || srcView.fileRef().isInvalid())
+        return;
+
+    // A view that is not the file's own bytes (generated, appended or expanded code) has offsets
+    // no editor can apply.
+    if (srcView.sourceStartOffset() != 0 || srcView.lineOffset() != 0)
+        return;
+    if (srcView.ownerFileRef().isValid() && srcView.ownerFileRef() != srcView.fileRef())
+        return;
+
+    const DiagnosticSpan& span = primary.span(0);
+    const std::string_view source = srcView.stringView();
+    if (span.len != expected.size() || static_cast<size_t>(span.offset) + span.len > source.size())
+        return;
+    if (source.substr(span.offset, span.len) != expected)
+        return;
+
+    edits_.push_back({.srcView = &srcView, .offset = span.offset, .len = span.len, .text = text});
+}
+
 void Diagnostic::addArgument(std::string_view name, std::string_view arg)
 {
     setDiagnosticArgument(arguments_, name, arg);

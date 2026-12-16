@@ -198,6 +198,7 @@ A line that starts in column one is a record. An indented line belongs to the re
     <line>:<column>-<end>: <span label>
 <path>:<line>:<column>-<end>: note: <message>
 help: <message>
+<path>:<line>:<column>-<end>: edit: replace bytes <begin>-<end> of source <digest> with '<text>'
 <stage> <outcome>: <part>, <part>
 command <outcome>: <command> <target>, <part>, <duration>
 <Title>:
@@ -207,6 +208,12 @@ command <outcome>: <command> <target>, <part>, <duration>
 - A diagnostic is its elements in order: the `error` or `warning`, then its `note` and `help`
   elements. Every element keeps its whole message; an `error` or a `warning` always carries its
   identifier in brackets.
+- An `edit` record offers one replacement for the span it locates. `<begin>-<end>` is the physical
+  byte range in the file, `<digest>` the first 16 hexadecimal digits of the SHA-256 of the file
+  the range was measured on, and `<text>` the replacement. It follows the `help` of its diagnostic
+  and appears only for an on-disk source file, a unique repair and a span that still reads the
+  misspelled name; a tie, generated, expanded or imported source gets none. Apply it only when
+  the file still hashes to the digest.
 - A path is relative to the directory `swc` was launched from when the file lies under it, and
   absolute otherwise. No option changes it.
 - A located element starts with the location of its first span. Each further span, and each span

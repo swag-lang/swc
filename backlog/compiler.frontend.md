@@ -128,12 +128,14 @@ This file owns lexer, parser, semantic analysis, type resolution, and diagnostic
 
 ### compiler.frontend.017 — Attach precise source replacements to actionable diagnostics
 
-- Evidence: `Diagnostic` carries located elements and can append a did-you-mean note. Neither the
-  note nor the spans encode an actual insertion, removal or replacement. [Clang attaches bounded
-  edits through `FixItHint`](https://github.com/llvm/llvm-project/blob/main/clang/include/clang/Basic/Diagnostic.h#L78).
-- Next: represent a diagnostic edit with its originating source version and physical byte range.
-  Start with an unambiguous parser correction and a uniquely resolved misspelled identifier.
-  Connect suggestions to explicit preview or an editor action using the existing output grammar.
+- Evidence: a diagnostic now carries `DiagnosticEdit` (view, physical byte range, replacement) and
+  prints it as an `edit` record with a digest of the source it was measured on. A uniquely
+  resolved misspelled name (an unknown name, an unknown member) offers one; a tie between names
+  and generated, expanded or imported source offer none. [Clang attaches bounded edits through
+  `FixItHint`](https://github.com/llvm/llvm-project/blob/main/clang/include/clang/Basic/Diagnostic.h#L78).
+- Next: offer edits for the unambiguous parser corrections (`func` for `mtd` in an interface,
+  a missing closing token), then add a command that previews or applies the `edit` records of a
+  run after checking each digest against the file on disk.
 - Done when: selecting a suggestion repairs the diagnosed source span on the matching version,
-  and ambiguous, stale or generated-only ranges do not produce a misleading applicable edit.
+  and a stale file is refused.
 - Related: compiler.query.003, compiler.query.004, compiler.command.002.

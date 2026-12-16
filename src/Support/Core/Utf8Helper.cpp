@@ -378,6 +378,23 @@ std::optional<Utf8> Utf8Helper::bestMatch(const std::string_view query, const st
     return *best;
 }
 
+std::optional<Utf8> Utf8Helper::uniqueBestMatch(const std::string_view query, const std::vector<Utf8>& candidates)
+{
+    const std::optional<Utf8> best = bestMatch(query, candidates);
+    if (!best)
+        return std::nullopt;
+
+    // Another distinct name as close as the best one makes the repair a choice.
+    const size_t bestDist = levenshtein(query, *best);
+    for (const Utf8& candidate : candidates)
+    {
+        if (candidate != *best && levenshtein(query, candidate) == bestDist)
+            return std::nullopt;
+    }
+
+    return best;
+}
+
 // whitespace helpers
 std::string_view Utf8Helper::trimLeft(std::string_view s)
 {

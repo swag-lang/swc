@@ -34,6 +34,7 @@ private:
     static SmallVector<Part>             parseParts(std::string_view msg);
 
     void writeLocation(const DiagnosticElement& el);
+    void writeEdit(const DiagnosticEdit& edit);
     void writeSpans(const DiagnosticElement& el);
     void writeElement(DiagnosticSeverity severity, const DiagnosticElement* element, std::string_view message);
 

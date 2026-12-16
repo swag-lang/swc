@@ -8,6 +8,7 @@
 #include "Main/FileSystem.h"
 #include "Main/TaskContext.h"
 #include "Support/Core/Utf8Helper.h"
+#include "Support/Math/Sha256.h"
 #include "Support/Report/Assert.h"
 #include "Support/Report/Diagnostic.h"
 #include "Support/Report/DiagnosticElement.h"
@@ -260,6 +261,9 @@ Utf8 DiagnosticBuilder::build()
     for (const PendingHelp& help : helps)
         writeElement(DiagnosticSeverity::Help, help.element, help.message);
 
+    for (const DiagnosticEdit& edit : diag_->edits())
+        writeEdit(edit);
+
     return out_;
 }
 
@@ -405,6 +409,27 @@ void DiagnosticBuilder::writeElement(DiagnosticSeverity severity, const Diagnost
 
     if (element && element->hasSpans())
         writeSpans(*element);
+}
+
+// One record per applicable replacement: the location of the replaced span, its physical byte
+// range, a digest of the source that range was measured on, and the replacement text. A consumer
+// applies it only when the file still hashes to that digest.
+void DiagnosticBuilder::writeEdit(const DiagnosticEdit& edit)
+{
+    DiagnosticElement location(DiagnosticId::cmd_note_did_you_mean);
+    location.setSrcView(edit.srcView);
+    location.addSpan(edit.srcView, edit.offset, edit.len);
+
+    const std::string_view source = edit.srcView->stringView();
+    const auto             digest = sha256(std::as_bytes(std::span{source.data(), source.size()}));
+    Utf8                   version;
+    for (size_t i = 0; i < 8; ++i)
+        version += std::format("{:02x}", digest[i]);
+
+    writeLocation(location);
+    out_ += std::format(": edit: replace bytes {}-{} of source {} with '", edit.offset, edit.offset + edit.len, version);
+    appendDiagnosticText(out_, edit.text);
+    out_ += "'\n";
 }
 
 // Two different types that print the same short name ('Foo' declared in two namespaces) would make

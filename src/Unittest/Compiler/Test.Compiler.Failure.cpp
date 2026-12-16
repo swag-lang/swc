@@ -1067,6 +1067,53 @@ SWC_FILESYSTEM_TEST_BEGIN(Compiler_ScriptPanicIdentifiesTheExecutionPhase)
 }
 SWC_TEST_END()
 
+SWC_FILESYSTEM_TEST_BEGIN(Compiler_DiagnosticOffersReplacementOnlyForUniqueOnDiskRepair)
+{
+    const RecoveryTestDirectory directory;
+    struct Case
+    {
+        std::string_view name;
+        std::string_view source;
+        bool             offersEdit;
+    };
+
+    const Case cases[] = {
+        {"unique.swg", "#global private\nfunc counterValue()->s32 => 1\nfunc f()->s32 => counterValu()\n", true},
+        {"tie.swg", "#global private\nfunc counterValueA()->s32 => 1\nfunc counterValueB()->s32 => 1\nfunc f()->s32 => counterValueC()\n", false},
+        {"generated.swg", "#global private\n#ast \"func counterValue()->s32 => 1\"\n#ast \"func g()->s32 => counterValu()\"\n", false},
+    };
+
+    for (const Case& test : cases)
+    {
+        const fs::path sourcePath = directory.path() / std::string(test.name);
+        SWC_RESULT(CompilerTestFile::writeText(sourcePath, std::string(test.source)));
+        const std::vector<Utf8>     args = {"sema", "--num-cores", std::to_string(Unittest::compilerWorkerCount(ctx)), "--file", Utf8(sourcePath)};
+        std::string                 output;
+        uint32_t                    exitCode = 0;
+        const Os::ProcessRunOptions options{.capturedOutput = &output, .forwardOutput = false};
+        const auto                  result = Os::runProcess(exitCode, Os::getExeFullName(), args, directory.path(), &options);
+        const bool                  offered = output.contains(": edit: replace bytes ");
+        if (result != Os::ProcessRunResult::Ok || offered != test.offersEdit)
+        {
+            std::println(stderr, "[edit {}] result={}, exit={}\n{}", test.name, static_cast<uint32_t>(result), exitCode, output);
+            return Result::Error;
+        }
+
+        // The edit replaces exactly the misspelled name, measured on the file it digests.
+        if (test.offersEdit)
+        {
+            const size_t begin = test.source.find("counterValu()");
+            const Utf8   expected = std::format(": edit: replace bytes {}-{} of source ", begin, begin + 11);
+            if (!output.contains(expected) || !output.contains("with 'counterValue'"))
+            {
+                std::println(stderr, "[edit {}] wrong range\n{}", test.name, output);
+                return Result::Error;
+            }
+        }
+    }
+}
+SWC_TEST_END()
+
 SWC_END_NAMESPACE();
 
 #endif

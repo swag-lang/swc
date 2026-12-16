@@ -115,6 +115,24 @@ using Core, Core.Math
     }
 }
 
+// The exposed area shrinks at constant flux, including the four edges of each panel.
+#test
+{
+    let widths = [0.96_f32, 0.24, 0.06]
+    for name, index in ["hall-broad.glb", "hall-small.glb", "hall-pin.glb"]
+    {
+        let scene = expect Scene.load(testFixturePath(name))
+        requireCounts(scene, 94, 7, 7, 0, 1116)
+        Swag.require(scene.cameras.count == 1 and scene.lights.count == 0)
+        let w = widths[index]
+        for i in 5 until 7
+        {
+            let power = scene.materials[i].emissiveStrength * w * (w + 0.008)
+            Swag.require(power > 5.999 and power < 6.001)
+        }
+    }
+}
+
 // The panels redirect the two hidden strips into an otherwise unlit gallery.
 #test
 {

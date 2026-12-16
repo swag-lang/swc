@@ -1,4 +1,4 @@
 #test
 {
-    Swag.assert(SoftGpu.ContractVersion == 1)
+    Swag.require(SoftGpu.ContractVersion == 1)
 }

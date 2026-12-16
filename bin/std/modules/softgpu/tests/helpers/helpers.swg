@@ -128,7 +128,11 @@ impl IFragmentRunner for SolidRunner
                 color = Math.Vector4{cast(f32, quad.primitiveId + 1), l.frontFacing ? 1 : 0, cast(f32, quad.sampleId), 1}
             }
 
-            result.lanes[lane].colors[0] = color
+            for output in 4
+            {
+                result.lanes[lane].colors[output] = color
+            }
+
             result.lanes[lane].sampleMask = .sampleMask
             if .discardOdd and (lane & 1)
             {
@@ -213,4 +217,22 @@ func countingBlend()->Raster.BlendState
 func drawChecked(state: *const RasterState, vertices: [..] const VertexOutput, attachments: *const Attachments, runner: *SolidRunner)
 {
     expect Raster.draw(state, vertices, attachments, cast(IFragmentRunner, runner))
+}
+
+// Returns two triangles covering the pixel rectangle from (`x0`, `y0`) to (`x1`, `y1`) of a `size` target at depth `z`.
+func rectangle(size, x0, y0, x1, y1, z: f32, color: Math.Vector4 = {0, 0, 0, 0})->[6] VertexOutput
+{
+    let a = pixelVertex(x0, y0, size, z, color)
+    let b = pixelVertex(x1, y0, size, z, color)
+    let c = pixelVertex(x1, y1, size, z, color)
+    let d = pixelVertex(x0, y1, size, z, color)
+    return [a, b, c, a, c, d]
+}
+
+// Returns a target of `size` pixels with a depth attachment cleared to `clear`.
+func depthTarget(size, samples: u32, clear: f32 = 1)->MemoryAttachment
+{
+    var depth = MemoryAttachment.create(size, size, samples)
+    Raster.clearDepth(cast(IAttachment, depth), {}, clear)
+    return depth
 }

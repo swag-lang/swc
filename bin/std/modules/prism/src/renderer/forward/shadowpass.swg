@@ -29,7 +29,7 @@ struct ShadowPass
     atlas:    GraphResource         // Shadow atlas it draws into.
     culled:   ShadowCulledDraws     // The casters of the view culled on the GPU.
     clusters: [..] const ShadowClusterBucket = []     // The buckets of the GPU cut that draw clusters of its casters,
-    cut:      CulledDraws                             // from the cut buffer of the frame.
+    cut:      CulledDraws           // from the cut buffer of the frame.
 }
 
 impl ShadowPass

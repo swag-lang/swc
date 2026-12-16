@@ -364,56 +364,56 @@ struct TracedShadowConstants
 #[Swag.NoCopy]
 struct ScreenSpaceLighting
 {
-    prepared:             bool
-    hzbPipeline:          PipelineHandle
-    gtaoPipeline:         PipelineHandle
-    temporalPipelines:    [3] PipelineHandle
-    cutPipeline:          PipelineHandle
-    opaqueCopyPipeline:   PipelineHandle
-    guidePipeline:        PipelineHandle
-    fogPipelines:         [6] PipelineHandle     // Column depths and the two fog paths selected by the slice budget.
-    fogDispatches:        [4] ScreenDispatch
-    fogComposePipeline:   PipelineHandle     // Full-screen blend of the volumetric fog over the opaque scene.
-    fogCompose:           FogComposePass
-    fogClock:             Time.Stopwatch         // Time since the previous fogged frame, which the wind moves the medium by.
-    fogDrift:             Vector3                // Distance the wind has carried the medium's noise.
-    fogIrradiance:        TextureHandle          // Environment irradiance the fog reads its sky light from.
-    fogIrradianceEntry:   Descriptor             // Its descriptor in the texture table.
-    fogVolumeBuffer:      BufferHandle           // The fog volumes of the frame, FogVolumeTexels each.
-    fogVolumeEntry:       Descriptor             // Its descriptor in the buffer table.
-    fogVolumeCapacity:    u64                    // Bytes of the buffer.
-    fogVolumeTexels:      Array!{Vector4}        // The fog volumes as uploaded.
-    tracePipelines:       [2] PipelineHandle     // Reflections, then diffuse light.
-    resolvePipelines:     [2] PipelineHandle
-    debugPipeline:        PipelineHandle
-    depthCopyPipeline:    PipelineHandle
-    antiAliasingPipeline: PipelineHandle
-    nearestSampler:       SamplerHandle
-    linearSampler:        SamplerHandle
-    nearest:              Descriptor
-    linear:               Descriptor
-    views:                BufferHandle     // The view record of the frame.
-    viewDescriptor:       Descriptor
-    dispatches:           Array!{ScreenDispatch}     // Compute passes of the frame, in order, kept between frames.
-    litCopy:              TransmissionCopyPass       // Copy of the lit scene into its history.
-    debugPass:            ScreenDebugPass
-    depthCopy:            ScreenDepthCopyPass     // Depth of the G-buffer into a single-sampled scene color.
-    antiAliasing:         ScreenDispatch          // Temporal anti-aliasing of the lit scene color.
-    opaqueCopy:           ScreenDispatch          // Copy of the scene color before the transparent pass, for the anti-aliasing.
-    wroteMask:            bool     // Last native resolve wrote a reactive mask.
-    opaque:               GraphResource           // That copy; invalid when the frame has no transparent draw.
-    gbuffer:              GraphResource           // G-buffer of the frame.
-    cut:                  GraphResource           // Camera cut flag of the frame; invalid when the frame does not test it.
-    lit:                  GraphResource           // Current image of the lit history.
-    previousDepth:        GraphResource           // Previous frame's linear depth, for temporal rejection.
-    previousDepthValid:   bool
-    history:              {occlusion: GraphResource, reflections: GraphResource, diffuse: GraphResource}
-    guides:               [2] GraphResource     // Guide of each signal scale of the frame, full then half; invalid until a pass needs it.
-    probes:               ScreenProbes          // Probe volume that lights diffuse ray hits, set each frame; none by default.
-    occlusionTracing:     ScreenOcclusionTracing     // The traced scene the ambient occlusion traces, set each frame; none by default.
+    prepared:                bool
+    hzbPipeline:             PipelineHandle
+    gtaoPipeline:            PipelineHandle
+    temporalPipelines:       [3] PipelineHandle
+    cutPipeline:             PipelineHandle
+    opaqueCopyPipeline:      PipelineHandle
+    guidePipeline:           PipelineHandle
+    fogPipelines:            [6] PipelineHandle     // Column depths and the two fog paths selected by the slice budget.
+    fogDispatches:           [4] ScreenDispatch
+    fogComposePipeline:      PipelineHandle     // Full-screen blend of the volumetric fog over the opaque scene.
+    fogCompose:              FogComposePass
+    fogClock:                Time.Stopwatch         // Time since the previous fogged frame, which the wind moves the medium by.
+    fogDrift:                Vector3                // Distance the wind has carried the medium's noise.
+    fogIrradiance:           TextureHandle          // Environment irradiance the fog reads its sky light from.
+    fogIrradianceEntry:      Descriptor             // Its descriptor in the texture table.
+    fogVolumeBuffer:         BufferHandle           // The fog volumes of the frame, FogVolumeTexels each.
+    fogVolumeEntry:          Descriptor             // Its descriptor in the buffer table.
+    fogVolumeCapacity:       u64                    // Bytes of the buffer.
+    fogVolumeTexels:         Array!{Vector4}        // The fog volumes as uploaded.
+    tracePipelines:          [2] PipelineHandle     // Reflections, then diffuse light.
+    resolvePipelines:        [2] PipelineHandle
+    debugPipeline:           PipelineHandle
+    depthCopyPipeline:       PipelineHandle
+    antiAliasingPipeline:    PipelineHandle
+    nearestSampler:          SamplerHandle
+    linearSampler:           SamplerHandle
+    nearest:                 Descriptor
+    linear:                  Descriptor
+    views:                   BufferHandle     // The view record of the frame.
+    viewDescriptor:          Descriptor
+    dispatches:              Array!{ScreenDispatch}     // Compute passes of the frame, in order, kept between frames.
+    litCopy:                 TransmissionCopyPass       // Copy of the lit scene into its history.
+    debugPass:               ScreenDebugPass
+    depthCopy:               ScreenDepthCopyPass     // Depth of the G-buffer into a single-sampled scene color.
+    antiAliasing:            ScreenDispatch          // Temporal anti-aliasing of the lit scene color.
+    opaqueCopy:              ScreenDispatch          // Copy of the scene color before the transparent pass, for the anti-aliasing.
+    wroteMask:               bool     // Last native resolve wrote a reactive mask.
+    opaque:                  GraphResource           // That copy; invalid when the frame has no transparent draw.
+    gbuffer:                 GraphResource           // G-buffer of the frame.
+    cut:                     GraphResource           // Camera cut flag of the frame; invalid when the frame does not test it.
+    lit:                     GraphResource           // Current image of the lit history.
+    previousDepth:           GraphResource           // Previous frame's linear depth, for temporal rejection.
+    previousDepthValid:      bool
+    history:                 {occlusion: GraphResource, reflections: GraphResource, diffuse: GraphResource}
+    guides:                  [2] GraphResource          // Guide of each signal scale of the frame, full then half; invalid until a pass needs it.
+    probes:                  ScreenProbes               // Probe volume that lights diffuse ray hits, set each frame; none by default.
+    occlusionTracing:        ScreenOcclusionTracing     // The traced scene the ambient occlusion traces, set each frame; none by default.
     tracedOcclusionPipeline: PipelineHandle
-    tracedShadowPipeline: PipelineHandle
-    shadowToward:         Vector3     // Direction toward the light of the previous traced shadow, whose history a move of the light drops.
+    tracedShadowPipeline:    PipelineHandle
+    shadowToward:            Vector3     // Direction toward the light of the previous traced shadow, whose history a move of the light drops.
 }
 
 impl ScreenSpaceLighting
@@ -424,22 +424,22 @@ impl ScreenSpaceLighting
     const MotionFormat      = TextureFormat.Rgba16Float
     const ReflectanceFormat = TextureFormat.Rgba8Srgb
 
-    private const CommonSource    = #include("shaders/screenspace.glsl")
-    private const HzbSource       = #include("../visibility/shaders/hzb.comp")
-    private const GtaoSource      = #include("shaders/gtao.comp")
-    private const TemporalSource  = #include("shaders/temporal.comp")
+    private const CommonSource         = #include("shaders/screenspace.glsl")
+    private const HzbSource            = #include("../visibility/shaders/hzb.comp")
+    private const GtaoSource           = #include("shaders/gtao.comp")
+    private const TemporalSource       = #include("shaders/temporal.comp")
     private const OcclusionTraceSource = #include("shaders/tracedocclusion.comp")
     private const ShadowTraceSource    = #include("shaders/tracedshadow.comp")
-    private const CutSource       = #include("shaders/cut.comp")
-    private const OpaqueSource    = #include("shaders/opaquecopy.comp")
-    private const GuideSource     = #include("shaders/guide.comp")
-    private const TaaSource       = #include("shaders/taa.comp")
-    private const TraceSource     = #include("shaders/trace.comp")
-    private const ResolveSource   = #include("shaders/resolve.comp")
-    private const ProbeGlueSource = #include("shaders/screenprobes.glsl")
-    private const ProbesSource    = #include("../../lighting/shaders/probes.glsl")
-    private const DebugSource     = #include("shaders/debugview.frag")
-    private const DepthCopySource = #include("shaders/depthcopy.frag")
+    private const CutSource            = #include("shaders/cut.comp")
+    private const OpaqueSource         = #include("shaders/opaquecopy.comp")
+    private const GuideSource          = #include("shaders/guide.comp")
+    private const TaaSource            = #include("shaders/taa.comp")
+    private const TraceSource          = #include("shaders/trace.comp")
+    private const ResolveSource        = #include("shaders/resolve.comp")
+    private const ProbeGlueSource      = #include("shaders/screenprobes.glsl")
+    private const ProbesSource         = #include("../../lighting/shaders/probes.glsl")
+    private const DebugSource          = #include("shaders/debugview.frag")
+    private const DepthCopySource      = #include("shaders/depthcopy.frag")
 
     // Definitions of the variants of the temporal filter, the resolve and the trace.
     private const OcclusionTemporal  = "#define TEMPORAL_COLORS false\n#define TEMPORAL_FILTER true\n"
@@ -1043,8 +1043,11 @@ impl ScreenSpaceLighting
     {
         let history = graph.createHistory("anti-aliased scene", {width: width, height: height, format: .Rgba16Float, mipmaps: false, storage: true})
         let samples = graph.createHistory("anti-aliasing samples", {width: width, height: height, format: .Rgba16Float, mipmaps: false, storage: true})
-        let valid   = historyValid and .previousDepthValid and graph.isHistoryValid(history.previous) and graph.isHistoryValid(samples.previous)
-        var flags   = valid ? ScreenAntiAliasingFlags.HistoryValid : .None
+        let valid   = historyValid and
+                      .previousDepthValid and
+                      graph.isHistoryValid(history.previous) and
+                      graph.isHistoryValid(samples.previous)
+        var flags = valid ? ScreenAntiAliasingFlags.HistoryValid : .None
         if .cut.isValid()
         {
             flags |= .CutTested
@@ -1282,7 +1285,7 @@ private impl ScreenSpaceLighting
         let raw       = graph.createTexture("ambient occlusion", {width: size.width, height: size.height, format: .Rgba16Float, mipmaps: false, storage: true})
         let occlusion = settings.occlusion
         let dispatch  = .occlusionTracing.active ? .tracedOcclusion(occlusion, raw, size) : .horizonOcclusion(occlusion, raw, size)
-        let pass = graph.addPass(.occlusionTracing.active ? "traced occlusion" : "ambient occlusion", .Compute)
+        let pass      = graph.addPass(.occlusionTracing.active ? "traced occlusion" : "ambient occlusion", .Compute)
         .readGBuffer(graph, pass)
         if .occlusionTracing.top.isValid()
         {

@@ -54,6 +54,7 @@ impl GlassRefractionPass
         {
             graph.read(pass, top)
         }
+
         if .paneDepth.isValid()
         {
             graph.read(pass, .paneDepth)

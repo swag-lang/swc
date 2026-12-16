@@ -27,8 +27,8 @@ struct HlodReservation
 {
     public
     {
-        meshes:     u32 // Additional meshes.
-        primitives: u32 // Additional primitive descriptors across those meshes.
+        meshes:     u32     // Additional meshes.
+        primitives: u32     // Additional primitive descriptors across those meshes.
     }
 }
 
@@ -331,7 +331,7 @@ impl WorldStreaming
         }
 
         let renderer = unwrap .renderer
-        var cell = StreamCell{onGrid: onGrid, coordinate: coordinate}
+        var cell     = StreamCell{onGrid: onGrid, coordinate: coordinate}
         var meshes: HashSet!{u32}
         var images: HashSet!{u32}
         for placement in placements
@@ -565,8 +565,11 @@ impl WorldStreaming
     // A group without a visible starting representation switches as soon as ready.
     mtd advanceDetail(proxy: u64, children: [..] const u64, detailed: bool, elapsedSeconds: f32, durationSeconds: f32 = 0.25)->bool
     {
-        if not children.count or elapsedSeconds < 0 or durationSeconds < 0 or
-           not Math.isFinite(elapsedSeconds) or not Math.isFinite(durationSeconds)
+        if not children.count or
+           elapsedSeconds < 0 or
+           durationSeconds < 0 or
+           not Math.isFinite(elapsedSeconds) or
+           not Math.isFinite(durationSeconds)
         {
             return false
         }
@@ -604,7 +607,7 @@ impl WorldStreaming
         if step > 0
         {
             let share = detailed ? step : 1 - step
-            var fade = DetailFade{share: share}
+            var fade  = DetailFade{share: share}
             fade.children.add(children)
             .fades.add(proxy, #move fade)
             .applyFade(proxy, children, share)
@@ -629,7 +632,10 @@ impl WorldStreaming
         for child in children
         {
             let found = .cells.tryFind(child)
-            if child == proxy or not found or found.value.fading or not .cellReady(ref found.value) or
+            if child == proxy or
+               not found or
+               found.value.fading or
+               not .cellReady(ref found.value) or
                found.value.visible == detailed
             {
                 return false
@@ -670,7 +676,7 @@ impl WorldStreaming
     {
         .setVisible(id, true)
         let found = unwrap .cells.tryFind(id)
-        let cell = ref found.value
+        let cell  = ref found.value
 
         cell.fading    = coverage != 0
         cell.fadeProxy = proxy

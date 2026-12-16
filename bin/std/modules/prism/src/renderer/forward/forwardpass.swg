@@ -211,20 +211,20 @@ struct Vertex
 // passes record from these.
 internal struct FrameDraws
 {
-    items:           [..] const DrawItem = []
-    pipelines:       [..] const DrawPipelines = []     // Pipelines of each of `items`.
-    keys:            [..] const u64 = []               // Opaque draws, sorted.
-    transparentKeys: [..] const u64 = []               // Transparent draws, sorted.
-    constants:       ForwardConstants             // The tables the draws read.
-    drawSlots:       u32                          // Entry of the frame's draw slot table, or zero.
-    deformation:     DeformationFrame             // The joint matrices and morph weights the deformed draws read.
-    culled:          CulledDraws                  // The opaque draws culled on the GPU, drawn after `keys` ([[GpuCulling]]).
-    visibilityDraws: u32 = 0                     // Entry of what the visibility-buffer resolve reads of each draw, zero for none.
-    visibilityBlocks: u32 = 0                    // Entry of the bucket of each block of the identifiers past the CPU draws ([[VisibilityPass]]).
-    visibilityGroups: [..] const u32 = []        // Pipelines of the resolve permutations of the visibility buffer.
-    visibilityChunks: u32 = 0                    // Entry of the draw position of each chunk of a software-rasterized visibility buffer.
-    softwareRaster:   bool                       // Whether the visibility buffer rasterizes its small triangles in software ([[VisibilityRaster]]).
-    meshClusters:    u32 = 0                     // Entry of the frame's clusters drawn through the mesh stages ([[MeshClusterTable]]), zero for none.
+    items:            [..] const DrawItem      = []
+    pipelines:        [..] const DrawPipelines = []     // Pipelines of each of `items`.
+    keys:             [..] const u64           = []     // Opaque draws, sorted.
+    transparentKeys:  [..] const u64           = []     // Transparent draws, sorted.
+    constants:        ForwardConstants                  // The tables the draws read.
+    drawSlots:        u32                               // Entry of the frame's draw slot table, or zero.
+    deformation:      DeformationFrame                  // The joint matrices and morph weights the deformed draws read.
+    culled:           CulledDraws                       // The opaque draws culled on the GPU, drawn after `keys` ([[GpuCulling]]).
+    visibilityDraws:  u32                      = 0      // Entry of what the visibility-buffer resolve reads of each draw, zero for none.
+    visibilityBlocks: u32                      = 0      // Entry of the bucket of each block of the identifiers past the CPU draws ([[VisibilityPass]]).
+    visibilityGroups: [..] const u32           = []     // Pipelines of the resolve permutations of the visibility buffer.
+    visibilityChunks: u32                      = 0      // Entry of the draw position of each chunk of a software-rasterized visibility buffer.
+    softwareRaster:   bool                              // Whether the visibility buffer rasterizes its small triangles in software ([[VisibilityRaster]]).
+    meshClusters:     u32                      = 0      // Entry of the frame's clusters drawn through the mesh stages ([[MeshClusterTable]]), zero for none.
 }
 
 // Records the draws listed in `keys` with the pipeline each draw has for one pass.
@@ -258,10 +258,10 @@ func recordDraws(renderer: *const Renderer, world: *const RenderWorld, keys: [..
             continue
         }
 
-        let index     = key & Renderer.DrawIndexMask
-        let item      = draws.items[index]
-        let gpu       = ref renderer.primitives[item.primitive]
-        let state     = draws.pipelines[index]
+        let index = key & Renderer.DrawIndexMask
+        let item  = draws.items[index]
+        let gpu   = ref renderer.primitives[item.primitive]
+        let state = draws.pipelines[index]
 
         // A draw the visibility buffer resolves is not shaded again, and one it rasterizes in
         // software is not drawn into it.
@@ -285,10 +285,10 @@ func recordDraws(renderer: *const Renderer, world: *const RenderWorld, keys: [..
         var drawn     = depthOnly ? state.depth : state.shading
         switch pass
         {
-        case .GBuffer: drawn = state.gbuffer
-        case .Picking: drawn = state.picking
+        case .GBuffer:    drawn = state.gbuffer
+        case .Picking:    drawn = state.picking
         case .Visibility: drawn = state.visibility
-        default:       break
+        default:          break
         }
 
         if drawn != pipeline
@@ -447,7 +447,7 @@ struct DepthPrepass
     world:    *const RenderWorld
     frame:    FrameRecord
     color:    GraphResource     // Scene color whose depth it writes.
-    second:   bool              // Whether it draws the second lists of the buckets alone.
+    second:   bool     // Whether it draws the second lists of the buckets alone.
 }
 
 impl DepthPrepass

@@ -139,7 +139,7 @@ impl Renderer
                 // Listed before its buffers exist, so that a failure releases the ones created. A
                 // deferred primitive is not drawn until its geometry arrives.
                 let material = primitive.material < .defaultMaterial ? primitive.material : .defaultMaterial
-                let bounds = primitive.bounds()
+                let bounds   = primitive.bounds()
                 box.add(bounds)
                 .primitives.add(GpuPrimitive{material: material, center: bounds.center()})
                 .primitives.backPtr().pipelines = Unresolved
@@ -190,7 +190,7 @@ impl Renderer
                                    settings.screenSpace.occlusion.radius > 0
                 let tracedLighting = settings.emissiveLights or (settings.tracedReflections.enabled and reflectionsSupported)
                 .probeRayQueries = .probeRayQueries or (tracedLighting and features.rayQuery)
-                hardware = hardware or tracedLighting or blendShadows
+                hardware         = hardware or tracedLighting or blendShadows
                 if tracedLighting or usesProbes
                 {
                     let probes = settings.globalIllumination
@@ -199,7 +199,7 @@ impl Renderer
                         .probeSceneBounds = scene.placedBounds(meshBoxes.toSlice())
                     }
 
-                    let bound  = Math.max(probes.proxyError, 0) * sceneProbeSpacing(probes, .probeSceneBounds)
+                    let bound = Math.max(probes.proxyError, 0) * sceneProbeSpacing(probes, .probeSceneBounds)
                     proxyBound = proxyBound < 0 ? bound : Math.min(proxyBound, bound)
                 }
             }
@@ -329,8 +329,7 @@ impl Renderer
 
     // Pack meshes use the new materials of the pack. HLOD regions bind to the
     // original scene's material slots and read ordinary file ranges.
-    internal mtd appendStreamedMeshes(scene: *const Scene, firstMaterial: u32, materialCount: u64,
-                                      source: maybe Streaming.ISource, ownedMeshes: [..] Mesh = [])
+    internal mtd appendStreamedMeshes(scene: *const Scene, firstMaterial: u32, materialCount: u64, source: maybe Streaming.ISource, ownedMeshes: [..] Mesh = [])
     {
         let firstPrimitive = cast(u32, .primitives.count)
         discard .meshFirst.popBack()
@@ -391,8 +390,8 @@ impl Renderer
         let extraBytes  = geometry.extras.count * #sizeof(f32)
 
         // A visibility-buffer resolve fetches the triangles it shades from storage.
-        let storage      = .device.features().storageBuffers ? BufferUsage.Storage : BufferUsage.None
-        let vertexUsage  = BufferUsage.Vertex | storage
+        let storage     = .device.features().storageBuffers ? BufferUsage.Storage : BufferUsage.None
+        let vertexUsage = BufferUsage.Vertex | storage
         result.vertices = try .device.createBuffer(BufferDesc{size: Math.max(vertexBytes, 4), usage: vertexUsage}, Swag.makeSlice(cast([*] const u8, geometry.vertices.buffer), vertexBytes))
         result.indices  = try .device.createBuffer(BufferDesc{size: Math.max(indexBytes, 4), usage: BufferUsage.Index | storage}, Swag.makeSlice(cast([*] const u8, geometry.indices.buffer), indexBytes))
         if extraBytes
@@ -578,6 +577,19 @@ internal impl Renderer
 
 private impl Renderer
 {
+    // Pipelines of a primitive before any is resolved.
+    const Unresolved: [PipelineSlots] u32 = [PipelineCache.Missing, PipelineCache.Missing, PipelineCache.Missing, PipelineCache.Missing,
+                                             PipelineCache.Missing, PipelineCache.Missing, PipelineCache.Missing, PipelineCache.Missing,
+                                             PipelineCache.Missing, PipelineCache.Missing, PipelineCache.Missing, PipelineCache.Missing,
+                                             PipelineCache.Missing, PipelineCache.Missing, PipelineCache.Missing, PipelineCache.Missing,
+                                             PipelineCache.Missing, PipelineCache.Missing, PipelineCache.Missing, PipelineCache.Missing,
+                                             PipelineCache.Missing, PipelineCache.Missing, PipelineCache.Missing, PipelineCache.Missing,
+                                             PipelineCache.Missing, PipelineCache.Missing, PipelineCache.Missing, PipelineCache.Missing,
+                                             PipelineCache.Missing, PipelineCache.Missing, PipelineCache.Missing, PipelineCache.Missing,
+                                             PipelineCache.Missing, PipelineCache.Missing, PipelineCache.Missing, PipelineCache.Missing,
+                                             PipelineCache.Missing, PipelineCache.Missing, PipelineCache.Missing, PipelineCache.Missing,
+                                             PipelineCache.Missing, PipelineCache.Missing, PipelineCache.Missing, PipelineCache.Missing]
+
     // Adds `material` of `scene` to the materials and to the material table.
     mtd addMaterial(scene: *const Scene, material: Material, imageFirst: u32 = 0, samplerFirst: u32 = 0)
     {
@@ -651,7 +663,8 @@ private impl Renderer
                                (material.metallic < 1 or material.texture(.MetallicRoughness).isPresent())
         result.filtersLight = (material.alphaMode == .Blend and material.baseColor.w > 0) or
                               thinTransmission or
-                              RayScene.isThinGlass(material) or RayScene.isClearShell(material)
+                              RayScene.isThinGlass(material) or
+                              RayScene.isClearShell(material)
         return result
     }
 }

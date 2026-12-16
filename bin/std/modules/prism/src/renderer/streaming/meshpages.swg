@@ -299,7 +299,7 @@ impl MeshClusterDag
                 continue
             }
 
-            let next = resident[number] == 0
+            let next  = resident[number] == 0
             let group = .groups[number]
             for child in group.firstChild until group.firstChild + group.childCount
             {

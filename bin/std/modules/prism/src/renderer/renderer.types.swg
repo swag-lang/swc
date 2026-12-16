@@ -16,7 +16,7 @@ internal struct GpuPrimitive
     key:         u64         // Shader key bits of the material and the vertex streams.
     center:      Vector3     // Center of the local box, for sorting transparent draws.
     drawBounds:  WorldBox
-    occluder:    OccluderSurface     // A small part of the actual opaque geometry.
+    occluder:    OccluderSurface         // A small part of the actual opaque geometry.
     pipelines:   [PipelineSlots] u32     // Pipeline cache index by pass, mirroring and deformation, once resolved.
     visibility:  VisibilityStorage       // Storage entries of its buffers, once a visibility-buffer resolve shaded it.
 
@@ -48,12 +48,12 @@ internal struct GpuMaterial
 // Pipelines of one kept draw, as pipeline cache indices, and the level of detail it draws.
 internal struct DrawPipelines
 {
-    depth:        u32     // In the depth prepass for opaque and masked draws, in a shadow view for casters.
-    shading:      u32     // In the pass that shades it.
-    gbuffer:      u32     // In the G-buffer pass for opaque and masked draws, when the frame has one.
-    level:        u32     // Entry of `Renderer.meshLevels` it draws, `NoLevel` for the buffers of its primitive.
-    fade:         f32     // Its share of a crossfade between two levels, as `ForwardConstants.levelFade` takes it.
-    casterOffset: f32     // How far a caster moves away from the light, as `ForwardConstants.casterOffset` takes it.
+    depth:        u32                             // In the depth prepass for opaque and masked draws, in a shadow view for casters.
+    shading:      u32                             // In the pass that shades it.
+    gbuffer:      u32                             // In the G-buffer pass for opaque and masked draws, when the frame has one.
+    level:        u32                             // Entry of `Renderer.meshLevels` it draws, `NoLevel` for the buffers of its primitive.
+    fade:         f32                             // Its share of a crossfade between two levels, as `ForwardConstants.levelFade` takes it.
+    casterOffset: f32                             // How far a caster moves away from the light, as `ForwardConstants.casterOffset` takes it.
     picking:      u32 = PipelineCache.Missing     // In the optional editor pass.
     visibility:   u32 = PipelineCache.Missing     // In the visibility buffer, for opaque and masked draws, when the frame has one.
     resolve:      u32 = PipelineCache.Missing     // In the resolve of the visibility buffer that shades it, instead of the forward pass.
@@ -173,12 +173,12 @@ internal struct ViewPreparation
     mipBias:         f32
     shadowViews:     u64     // Shadow views planned for the frame.
     streamingMeshes: bool
-    retainShadows:   bool    // Whether the frame's shadow views stay valid for the next frame.
+    retainShadows:   bool     // Whether the frame's shadow views stay valid for the next frame.
     emissive:        bool
     traces:          bool
     reflects:        bool
-    tracesShadow:    bool    // Whether the brightest directional light's shadow is traced in place of its shadow map.
-    fogShadows:      bool    // Whether the volumetric fog reads the shadow maps of the frame.
+    tracesShadow:    bool     // Whether the brightest directional light's shadow is traced in place of its shadow map.
+    fogShadows:      bool     // Whether the volumetric fog reads the shadow maps of the frame.
 }
 
 // The passes of the view being drawn, and their recorders in declaration order. The renderer keeps
@@ -241,7 +241,7 @@ internal struct EnteredView
 {
     state:   maybe *RenderViewState     // Where the view's state goes back; null when no view is held.
     request: maybe *const RenderView
-    bound:   u64                        // Textures of `request` bound to materials.
+    bound:   u64     // Textures of `request` bound to materials.
 }
 
 // Where the jobs of a stage of a frame go: into a graph the caller runs, or spawned by a running
@@ -249,8 +249,8 @@ internal struct EnteredView
 internal struct FrameJobs
 {
     graph:    *Threading.TaskGraph
-    parent:   Threading.TaskJob          // The job that spawns the stage; names nothing for a graph of its own.
-    executor: maybe *Swag.Executor       // The device thread, for spawned device jobs.
+    parent:   Threading.TaskJob        // The job that spawns the stage; names nothing for a graph of its own.
+    executor: maybe *Swag.Executor     // The device thread, for spawned device jobs.
 }
 
 internal impl FrameJobs
@@ -292,19 +292,19 @@ internal struct PreparationJobs
 #[Swag.NoCopy]
 internal struct FrameSlot
 {
-    jobs:      Threading.TaskGraph
-    request:   RenderView
-    overlays:  Array!{IRenderOverlay}     // The overlays of `request`, held by the slot.
-    camera:    CameraFrame
-    features:  DeviceFeatures
-    bounds:    Bounds
-    culled:    Array!{DrawItem}         // The camera draws culling keeps, until the frame's preparation takes them.
-    completed: maybe func||(string)     // Told once the frame is submitted, with why it failed.
-    pending:   bool                     // Whether the graph started and was not joined since.
-    early:     bool                     // Whether the preparation runs beside the passes of the frame before.
-    table:     u32                      // The renderer's draw table the frame writes: another than the frame before's when early.
-    dropShadows: bool                   // Whether the frame draws the shadows it would retain again.
-    declared:  Swag.AtomicFlag          // Raised once the frame's passes are declared and its lists held.
+    jobs:        Threading.TaskGraph
+    request:     RenderView
+    overlays:    Array!{IRenderOverlay}     // The overlays of `request`, held by the slot.
+    camera:      CameraFrame
+    features:    DeviceFeatures
+    bounds:      Bounds
+    culled:      Array!{DrawItem}         // The camera draws culling keeps, until the frame's preparation takes them.
+    completed:   maybe func||(string)     // Told once the frame is submitted, with why it failed.
+    pending:     bool                     // Whether the graph started and was not joined since.
+    early:       bool                     // Whether the preparation runs beside the passes of the frame before.
+    table:       u32                      // The renderer's draw table the frame writes: another than the frame before's when early.
+    dropShadows: bool                     // Whether the frame draws the shadows it would retain again.
+    declared:    Swag.AtomicFlag          // Raised once the frame's passes are declared and its lists held.
 
     // The draw lists of the frame while its passes record ([[Prism.Renderer.holdDraws]]).
     items:           Array!{DrawItem}

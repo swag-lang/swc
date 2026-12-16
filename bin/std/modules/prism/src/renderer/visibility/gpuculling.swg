@@ -123,7 +123,11 @@ impl CpuCullSlots
         if slot < count
         {
             let mesh = world.meshes[slot]
-            wants = mesh != NoMesh and (world.isDeformed(slot) or world.cellFades[slot] != 0 or mesh >= filter.meshes.count or not filter.meshes[mesh])
+            wants = mesh != NoMesh and
+                    (world.isDeformed(slot) or
+                     world.cellFades[slot] != 0 or
+                     mesh >= filter.meshes.count or
+                     not filter.meshes[mesh])
         }
 
         if slot >= .position.count
@@ -162,28 +166,28 @@ impl CpuCullSlots
 // holds them too, after the first phase's, for the passes that shade.
 struct CullBucket
 {
-    primitive:       u32
-    depth:           u32     // Pipeline cache index in the depth prepass.
-    shading:         u32     // In the opaque forward pass.
-    gbuffer:         u32     // In the G-buffer pass, `PipelineCache.Missing` without one.
-    visibility:      u32 = PipelineCache.Missing     // In the visibility pass; none without a visibility buffer.
-    resolve:         u32 = PipelineCache.Missing     // In the resolve of the visibility buffer that shades it instead of the forward pass.
-    position:        u32     // Word of the frame's culled buffer where its instances start.
-    arguments:       u32     // Word where its indirect arguments start.
-    secondPosition:  u32     // Word where the instances of its second list start, with occlusion.
-    secondArguments: u32     // Word where the arguments of its second list start, with occlusion.
-    chunk:           u32 = ClusterPagePool.NoChunk     // For clusters the GPU cut, the chunk of the page pool they draw from.
-    count:           u32     // For clusters, the word holding the count of its draws.
-    capacity:        u32     // The most instances or clusters a list of it holds.
-    meshRecord:      u32     // For clusters, the word of the arguments of its mesh task draw.
-    secondCount:     u32     // With occlusion, for clusters, the word holding the count of the draws of its second list,
-    secondMeshRecord: u32    // and the word of their mesh task arguments.
-    meshDepth:       u32 = PipelineCache.Missing     // For clusters drawn through the mesh stages, in `Renderer.meshPipelines`, in the depth prepass,
-    meshShading:     u32 = PipelineCache.Missing     // and in the opaque forward pass,
-    meshBuffers:     [3] u32                         // with the storage entries of the chunk's vertices, indices and extras for the frame.
-    entry:           u32     // First identifier of its instances, or of its clusters, among those the visibility buffer names past the CPU draws ([[VisibilityPass]]).
-    software:        bool    // Whether the software rasterization draws its first list instead of the visibility pass ([[VisibilityRaster]]),
-    secondSoftware:  bool    // and its second list instead of the second phase of the visibility pass.
+    primitive:        u32
+    depth:            u32                               // Pipeline cache index in the depth prepass.
+    shading:          u32                               // In the opaque forward pass.
+    gbuffer:          u32                               // In the G-buffer pass, `PipelineCache.Missing` without one.
+    visibility:       u32 = PipelineCache.Missing       // In the visibility pass; none without a visibility buffer.
+    resolve:          u32 = PipelineCache.Missing       // In the resolve of the visibility buffer that shades it instead of the forward pass.
+    position:         u32                               // Word of the frame's culled buffer where its instances start.
+    arguments:        u32                               // Word where its indirect arguments start.
+    secondPosition:   u32                               // Word where the instances of its second list start, with occlusion.
+    secondArguments:  u32                               // Word where the arguments of its second list start, with occlusion.
+    chunk:            u32 = ClusterPagePool.NoChunk     // For clusters the GPU cut, the chunk of the page pool they draw from.
+    count:            u32                               // For clusters, the word holding the count of its draws.
+    capacity:         u32                               // The most instances or clusters a list of it holds.
+    meshRecord:       u32                               // For clusters, the word of the arguments of its mesh task draw.
+    secondCount:      u32                               // With occlusion, for clusters, the word holding the count of the draws of its second list,
+    secondMeshRecord: u32                               // and the word of their mesh task arguments.
+    meshDepth:        u32 = PipelineCache.Missing       // For clusters drawn through the mesh stages, in `Renderer.meshPipelines`, in the depth prepass,
+    meshShading:      u32 = PipelineCache.Missing       // and in the opaque forward pass,
+    meshBuffers:      [3] u32                           // with the storage entries of the chunk's vertices, indices and extras for the frame.
+    entry:            u32                               // First identifier of its instances, or of its clusters, among those the visibility buffer names past the CPU draws ([[VisibilityPass]]).
+    software:         bool                              // Whether the software rasterization draws its first list instead of the visibility pass ([[VisibilityRaster]]),
+    secondSoftware:   bool                              // and its second list instead of the second phase of the visibility pass.
 }
 
 // The draws a frame culls on the GPU, as its passes record them ([[FrameDraws]]).
@@ -300,17 +304,17 @@ struct GpuCulling
 
     // The cut of cluster hierarchies on the GPU, whose buckets replace those of the instances when
     // the frame cuts (std.prism.012).
-    clusters:     bool     // Whether the buckets of the current frame are those of the cut.
-    cut:          GpuClusterCut
-    cutPass:      ClusterCutPass
-    cutOcclusion: ClusterOcclusionPass     // The second phase of the cut, when the frame occludes.
-    clusterViews: Array!{ClusterCutView}     // The views the current frame cuts,
-    clusterItems: Array!{ClusterCutItem}     // and the draw of each.
-    cutsOnGpu:     bool                          // Whether the current frame cuts its clusters on the GPU, the casters of its shadow views included.
-    cutDeclared:   bool                          // Whether the graph of the current frame declared the cut.
-    shadowBuckets: Array!{ShadowClusterBucket}   // The buckets of the cut that draw casters, view by view.
-    gate:         HashTable!{u64, bool}      // Whether each draw cut before draws clusters rather than its classic level.
-    demanding:    HashTable!{u64, bool}      // The draws whose clusters the last cut asks for, which the CPU does not measure.
+    clusters:      bool     // Whether the buckets of the current frame are those of the cut.
+    cut:           GpuClusterCut
+    cutPass:       ClusterCutPass
+    cutOcclusion:  ClusterOcclusionPass            // The second phase of the cut, when the frame occludes.
+    clusterViews:  Array!{ClusterCutView}          // The views the current frame cuts,
+    clusterItems:  Array!{ClusterCutItem}          // and the draw of each.
+    cutsOnGpu:     bool                            // Whether the current frame cuts its clusters on the GPU, the casters of its shadow views included.
+    cutDeclared:   bool                            // Whether the graph of the current frame declared the cut.
+    shadowBuckets: Array!{ShadowClusterBucket}     // The buckets of the cut that draw casters, view by view.
+    gate:          HashTable!{u64, bool}           // Whether each draw cut before draws clusters rather than its classic level.
+    demanding:     HashTable!{u64, bool}           // The draws whose clusters the last cut asks for, which the CPU does not measure.
 }
 
 // The buffers of one frame slot: the culling input, in upload memory, which the CPU writes, and
@@ -602,6 +606,7 @@ func recordCulledDraws(renderer: *const Renderer, buckets: [..] const CullBucket
             }
 
             commands.setIndexBuffer(pages.indices, .U32)
+
             // A draw of a second list names the place of the cluster in the first list as its
             // first instance, whose slot and identifier it takes.
             constants.drawIndex      = bucket.position

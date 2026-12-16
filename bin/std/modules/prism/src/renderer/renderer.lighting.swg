@@ -91,7 +91,7 @@ internal impl Renderer
     {
         if .wantsGlobalIllumination()
         {
-            var settings = .settings.globalIllumination
+            var settings  = .settings.globalIllumination
             let automatic = settings.probeSpacing <= 0
             if .globalIllumination.active and .globalIllumination.volume.automatic != automatic
             {
@@ -253,12 +253,17 @@ private impl Renderer
 
             // A dense primitive casts the clusters of a cut of its hierarchy where that is cheaper,
             // cut on the GPU when the frame cuts there.
-            if not filters and not deformed and .gpuCulling.cutsOnGpu and .queueShadowClusterCut(world, view, index, deref item, pipeline)
+            if not filters and
+               not deformed and
+               .gpuCulling.cutsOnGpu and
+               .queueShadowClusterCut(world, view, index, deref item, pipeline)
             {
                 continue
             }
 
-            if not filters and not .gpuCulling.cutsOnGpu and .shadowMeshClusters(world, view, deref item)
+            if not filters and
+               not .gpuCulling.cutsOnGpu and
+               .shadowMeshClusters(world, view, deref item)
             {
                 let worldScale = largestScale(world.transforms[item.instance])
                 let dag        = ref (unwrap .meshStreaming).meshes[.meshStreaming.byPrimitive[item.primitive]].clusters

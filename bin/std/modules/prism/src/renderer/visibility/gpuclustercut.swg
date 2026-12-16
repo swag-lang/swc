@@ -356,8 +356,8 @@ struct GpuClusterCut
 
     visibility:           BufferHandle     // The visibility of the views of the last frame that occluded.
     visibilityDescriptor: Descriptor
-    visibilityCapacity:   u64      // Words.
-    stamp:                u32      // Of the last frame that occluded.
+    visibilityCapacity:   u64     // Words.
+    stamp:                u32     // Of the last frame that occluded.
 }
 
 // How the cut of a frame splits its draws in two phases against the depth pyramid of the first
@@ -369,8 +369,8 @@ struct ClusterOcclusion
     viewProjection: Matrix4x4     // The camera's transform to clip, for row vectors.
     width:          u32           // Pixels of the depth the pyramid reduces.
     height:         u32
-    sampler:        u32           // Sampler table entry the pyramid is read with.
-    buckets:        u32           // Buckets of the first lists; their second lists follow, then the buckets of the shadow views.
+    sampler:        u32     // Sampler table entry the pyramid is read with.
+    buckets:        u32     // Buckets of the first lists; their second lists follow, then the buckets of the shadow views.
 }
 
 // The buffers of the cut of one frame slot.
@@ -402,16 +402,16 @@ struct ClusterGateEntry
 // The push constants of `shaders/clustercut.comp`.
 struct ClusterCutConstants
 {
-    tables:       u32
-    residency:    u32
-    views:        u32
-    output:       u32
-    viewCount:    u32     // Views, one workgroup each.
-    listBase:     u32     // Word of the cut buffer where the drawn list starts.
-    listCapacity: u32
-    bucketTable:  u32     // Word of the views where the bucket table starts.
-    resetWords:   u32     // Words the reset zeroes.
-    meshRecords:  u32     // Word of the cut buffer where the mesh task arguments of the buckets start.
+    tables:          u32
+    residency:       u32
+    views:           u32
+    output:          u32
+    viewCount:       u32     // Views, one workgroup each.
+    listBase:        u32     // Word of the cut buffer where the drawn list starts.
+    listCapacity:    u32
+    bucketTable:     u32     // Word of the views where the bucket table starts.
+    resetWords:      u32     // Words the reset zeroes.
+    meshRecords:     u32     // Word of the cut buffer where the mesh task arguments of the buckets start.
     occlusion:       u32     // One when the draws split in two phases.
     visibility:      u32     // Buffer table entry of the visibility of the views.
     visibilityTable: u32     // Word of the views where the first visibility word of each view starts, then the rows of the camera's transform.
@@ -816,14 +816,14 @@ impl ClusterCutItem
 // caster moves away from the light, the error of the cluster's level in world units.
 struct ShadowClusterBucket
 {
-    view:      u32     // The shadow view.
-    primitive: u32
-    pipeline:  u32     // Its shadow pipeline.
-    chunk:     u32
-    position:  u32     // Word of the cut buffer where the instance slots of its draws start.
-    arguments: u32     // Word of their indexed arguments.
-    count:     u32     // Word of the count of its draws,
-    capacity:  u32     // and the most draws it holds.
+    view:         u32     // The shadow view.
+    primitive:    u32
+    pipeline:     u32     // Its shadow pipeline.
+    chunk:        u32
+    position:     u32         // Word of the cut buffer where the instance slots of its draws start.
+    arguments:    u32         // Word of their indexed arguments.
+    count:        u32         // Word of the count of its draws,
+    capacity:     u32         // and the most draws it holds.
     meshRecord:   u32 = 0     // Word of the arguments of its mesh task draw.
     meshPipeline: u32 = PipelineCache.Missing     // In `Renderer.meshPipelines`, when its clusters draw through the mesh stages,
     meshBuffers:  [3] u32     // with the storage entries of the chunk's vertices, indices and extras for the frame.
@@ -1459,6 +1459,7 @@ impl Renderer
             graph.read(pass, culling.cutPass.visibility)
             graph.write(pass, culling.cutPass.visibility)
         }
+
         recorders.add(ref culling.cutPass)
         return culling.cutPass.output
     }

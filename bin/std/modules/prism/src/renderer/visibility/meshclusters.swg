@@ -263,7 +263,9 @@ func recordMeshClusters(renderer: *const Renderer, keys: [..] const u64, first: 
     let material = materialOf(renderer, keys[first])
     let pipeline = pipelineOf(draws, keys[first], pass)
     var next     = first + 1
-    while next < keys.count and pipelineOf(draws, keys[next], pass) == pipeline and materialOf(renderer, keys[next]) == material
+    while next < keys.count and
+          pipelineOf(draws, keys[next], pass) == pipeline and
+          materialOf(renderer, keys[next]) == material
     {
         next += 1
     }
@@ -275,7 +277,7 @@ func recordMeshClusters(renderer: *const Renderer, keys: [..] const u64, first: 
     push.forward.drawSlots     = 0
     push.forward.levelFade     = 0
     push.forward.casterOffset  = 0
-    push.clusters              = [draws.meshClusters, position, count, 0]
+    push.clusters = [draws.meshClusters, position, count, 0]
     commands.setPushConstants(push)
     commands.drawMeshTasks((count + MeshClusterTable.TaskClusters - 1) / MeshClusterTable.TaskClusters)
     return next - first
@@ -298,10 +300,10 @@ func recordCutClusters(renderer: *const Renderer, bucket: CullBucket, constants:
     var push  = MeshForwardConstants{forward: constants}
     push.forward.materialIndex = gpu.material
     let count = second ? bucket.secondCount : bucket.count
-    push.forward.drawIndex     = second ? bucket.secondPosition : bucket.position
-    push.forward.drawSlots     = 0
-    push.clusters              = [draws.culled.entry, second ? bucket.secondArguments : bucket.arguments, bucket.capacity, count]
-    push.cut                   = [bucket.meshBuffers[0], bucket.meshBuffers[1], bucket.meshBuffers[2], gpu.extraStride / cast(u32, #sizeof(f32))]
+    push.forward.drawIndex = second ? bucket.secondPosition : bucket.position
+    push.forward.drawSlots = 0
+    push.clusters          = [draws.culled.entry, second ? bucket.secondArguments : bucket.arguments, bucket.capacity, count]
+    push.cut               = [bucket.meshBuffers[0], bucket.meshBuffers[1], bucket.meshBuffers[2], gpu.extraStride / cast(u32, #sizeof(f32))]
     commands.setPushConstants(push)
     let record = cast(u64, second ? bucket.secondMeshRecord : bucket.meshRecord) * #sizeof(u32)
     if renderer.device.features().indirectCount

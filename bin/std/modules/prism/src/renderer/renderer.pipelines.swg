@@ -4,32 +4,6 @@ using Core, Core.Math, Assets
 
 impl Renderer
 {
-    // Returns the description of the resolve of the exact alpha layers.
-    private func alphaResolveDesc(vertex, fragment: string)->PipelineDesc
-    {
-        return {shaders: {vertex, fragment},
-                cullMode: .None, depthTest: false, depthWrite: false, blend: .Alpha,
-                attachments: {color: .Rgba16Float, samples: 1},
-                pushConstantBytes: cast(u32, #sizeof(AlphaResolveConstants))}
-    }
-
-    // Returns the stages of the exact alpha layers: the compute stage that clears them, then the
-    // vertex and fragment stages of their resolve.
-    private func alphaShaders()->{clear, resolveVertex, resolveFragment: String}
-    {
-        var header = String.from(AlphaShaderHeader)
-        header += cast(string, AlphaLayerSource)
-        var clear = header
-        clear += cast(string, #include("shaders/alphaclear.comp"))
-        var resolveVertex = String.from("#version 450\n")
-        resolveVertex += AlphaResolveConstants.ShaderLayout
-        resolveVertex += cast(string, #include("shaders/alpharesolve.vert"))
-        var resolveFragment = #move header
-        resolveFragment += AlphaResolveConstants.ShaderLayout
-        resolveFragment += cast(string, #include("shaders/alpharesolve.frag"))
-        return {#move clear, #move resolveVertex, #move resolveFragment}
-    }
-
     // Starts building the pipelines of every fixed pass the device runs on its shared task pool,
     // whatever the settings of the frames select: the passes of the renderer, of its environment
     // baker, screen-space lighting, upscaling, post-processing, probe lighting, traces and joint
@@ -112,6 +86,12 @@ impl Renderer
 
 internal impl Renderer
 {
+    const DownsampleShader = #include("shaders/downsample.comp")
+
+    const TransmissionRefreshShader = #include("shaders/transmissionrefresh.comp")
+
+    const FullScreenShader = #include("shaders/fullscreen.vert")
+
     // Returns the fragment stage of the environment drawn behind the scene.
     func backgroundShader()->String
     {
@@ -188,7 +168,10 @@ internal impl Renderer
         }
 
         var key    = ShaderKey.forPass(bits, pass, mirrored, .multisample)
-        let shades = pass == .Opaque or pass == .Transparent or pass == .AlphaCapture or pass == .VisibilityResolve
+        let shades = pass == .Opaque or
+                     pass == .Transparent or
+                     pass == .AlphaCapture or
+                     pass == .VisibilityResolve
         if textures and shades
         {
             key.bits |= ShaderKey.ViewTexturesBit
@@ -413,13 +396,83 @@ internal impl Renderer
 
 private impl Renderer
 {
+    // Returns the description of the resolve of the exact alpha layers.
+    func alphaResolveDesc(vertex, fragment: string)->PipelineDesc
+    {
+        return {shaders: {vertex, fragment},
+                cullMode: .None, depthTest: false, depthWrite: false, blend: .Alpha,
+                attachments: {color: .Rgba16Float, samples: 1},
+                pushConstantBytes: cast(u32, #sizeof(AlphaResolveConstants))}
+    }
+
+    // Returns the stages of the exact alpha layers: the compute stage that clears them, then the
+    // vertex and fragment stages of their resolve.
+    func alphaShaders()->{clear, resolveVertex, resolveFragment: String}
+    {
+        var header = String.from(AlphaShaderHeader)
+        header += cast(string, AlphaLayerSource)
+        var clear = header
+        clear += cast(string, #include("shaders/alphaclear.comp"))
+        var resolveVertex = String.from("#version 450\n")
+        resolveVertex += AlphaResolveConstants.ShaderLayout
+        resolveVertex += cast(string, #include("shaders/alpharesolve.vert"))
+        var resolveFragment = #move header
+        resolveFragment += AlphaResolveConstants.ShaderLayout
+        resolveFragment += cast(string, #include("shaders/alpharesolve.frag"))
+        return {#move clear, #move resolveVertex, #move resolveFragment}
+    }
+
+    const VertexShader = #include("shaders/forward.vert")
+
+    const FragmentShader = #include("shaders/forward.frag")
+
+    const MaterialSource = #include("shaders/material.glsl")
+
+    const PreludeSource = #include("shaders/prelude.glsl")
+
+    const BrdfSource = #include("../lighting/shaders/brdf.glsl")
+
+    const BackgroundVertex = #include("shaders/background.vert")
+
+    const BackgroundShader = #include("shaders/background.frag")
+
+    const CopyShader = #include("shaders/copy.frag")
+
+    const ToneMapShader = #include("shaders/tonemap.frag")
+
+    const ResolveShader = #include("shaders/sceneresolve.frag")
+
+    const ProbesSource = #include("../lighting/shaders/probes.glsl")
+
+    const ProbesForward = #include("../lighting/shaders/probesforward.glsl")
+
+    const ForwardOcclusion = #include("shaders/forwardocclusion.glsl")
+
+    const ForwardGlass = #include("shaders/glassreflections.glsl")
+
+    const ComposeVertex = #include("shaders/compose.vert")
+
+    const ComposeShader = #include("shaders/compose.frag")
+
+    const VisibilitySource = #include("shaders/visibility.glsl")
+
+    const MeshClustersSource = #include("shaders/meshclusters.glsl")
+
+    const TaskShader = #include("shaders/forward.task")
+
+    const MeshShader = #include("shaders/forward.mesh")
+
     // Returns the forward shaders of `key`, with task and mesh stages instead of the vertex stage
     // when `mesh` is set.
     mtd forwardShaders(key: ShaderKey, mesh = false)->ShaderTexts
     {
         // The shading passes read the light grid from a storage buffer of the bindless table.
-        let pass    = key.pass()
-        let lights  = .lighting and (pass == .Opaque or pass == .Transparent or pass == .AlphaCapture or pass == .VisibilityResolve)
+        let pass   = key.pass()
+        let lights = .lighting and
+                     (pass == .Opaque or
+                      pass == .Transparent or
+                      pass == .AlphaCapture or
+                      pass == .VisibilityResolve)
         let header  = pass == .AlphaCapture ? AlphaShaderHeader : "#version 450\n"
         var defines = String.from(cast(string, PreludeSource))
         if lights
@@ -458,7 +511,7 @@ private impl Renderer
         {
             // A resolve covers the tiles of its permutation and fetches the surface of each pixel
             // the classification decoded (shaders/visibility.glsl).
-            result.vertex = String.from(cast(string, VisibilityTiles.VertexSource))
+            result.vertex   = String.from(cast(string, VisibilityTiles.VertexSource))
             result.fragment = String.from(header)
             result.fragment += "#define PRISM_VISIBILITY_PUSH\n"
             result.fragment += defines
@@ -481,15 +534,15 @@ private impl Renderer
                 stage += "#define MIRRORED_INSTANCE\n"
             }
 
-            stage += cast(string, MeshClustersSource)
-            result.task = String.from(header)
-            result.task += "#define PRISM_FORWARD_TASK\n"
-            result.task += stage
-            result.task += cast(string, TaskShader)
-            result.mesh = String.from(header)
-            result.mesh += "#define PRISM_FORWARD_MESH\n"
-            result.mesh += stage
-            result.mesh += cast(string, MeshShader)
+            stage           += cast(string, MeshClustersSource)
+            result.task     = String.from(header)
+            result.task     += "#define PRISM_FORWARD_TASK\n"
+            result.task     += stage
+            result.task     += cast(string, TaskShader)
+            result.mesh     = String.from(header)
+            result.mesh     += "#define PRISM_FORWARD_MESH\n"
+            result.mesh     += stage
+            result.mesh     += cast(string, MeshShader)
             result.fragment = String.from(header)
             result.fragment += "#define PRISM_FORWARD_FRAGMENT\n"
             result.fragment += "#define PRISM_MESH_PUSH\n"
@@ -515,11 +568,12 @@ private impl Renderer
                 result.vertex += cast(string, DeformationResources.VertexSource)
             }
 
-            result.vertex += cast(string, VertexShader)
+            result.vertex   += cast(string, VertexShader)
             result.fragment = String.from(header)
             result.fragment += "#define PRISM_FORWARD_FRAGMENT\n"
             result.fragment += defines
         }
+
         if pass == .AlphaCapture
         {
             result.fragment += cast(string, AlphaLayerSource)

@@ -6,64 +6,67 @@ using Core, Core.Math, Assets
 // resources its graph declares. The phases of [[Prism.Renderer.drawView]] read and write it in order.
 internal struct ViewDraw
 {
-    world:       *const RenderWorld
-    request:     *const RenderView
-    cameraFrame: *const CameraFrame
-    picking:     TargetHandle
-    job:         Threading.TaskJob
-    neutral:                bool
-    camera:                 OrbitCamera
-    target:                 TargetHandle
-    background:             Vector4
-    overlays:               [..] const IRenderOverlay = []
-    eye:                    Vector3
-    outputWidth:            u32
-    outputHeight:           u32
-    width:                  u32
-    height:                 u32
-    upscaling:              bool
-    frame:                  FrameRecord
-    outputViewProjection:   Matrix4x4
-    exposure:               f32
-    probeDebug:             ProbeDebugView
-    screenSpace:            bool
-    temporalUpscaling:      bool
-    antiAliasing:           bool
-    streamingMeshes:        bool
-    retainShadows:          bool
-    shadowViews:            u64
-    emissive:               bool
-    traces:                 bool
-    reflects:               bool
-    tracesShadow:           bool
-    contactDirection:       Vector3
-    contactRadius:          f32
-    contactDirectionalSlot: u32
-    blendVisibility:        TransmissionRegion
-    glassBounds:            Bounds
-    transmission:           {needed: bool, backgroundDraws: u32, glossy: bool}
-    transmits:              bool
-    opaqueCopy:             bool
-    sharpness:              f32
-    slot:                   u32
-    declaring:              ProfileJob
-    passes:                 maybe *ViewPasses
-    depthSlot:              maybe *StreamingDepthSlot
-    sceneColorDesc:         TargetDesc
-    sceneColor:             GraphResource
-    display:                GraphResource
-    inputs:                 Array!{GraphResource}
-    atlas:                  GraphResource
-    top:                    GraphResource
-    probes:                 ProbeResources
-    emissiveRadiance:       GraphResource
-    culled:                 GraphResource
-    gbuffer:                GraphResource
-    visibility:             GraphResource
-    raster:                 VisibilityRasterFrame
-    tiles:                  VisibilityTileFrame
-    alphaStages:            [6] bool
-    overlap:                TransmissionRegion
+    world:       *const RenderWorld     // The scene the view draws.
+    request:     *const RenderView      // What the caller asked the view to show.
+    cameraFrame: *const CameraFrame     // The camera, sizes and effects the frame was planned with.
+    picking:     TargetHandle           // The pick target, when the frame also draws picking.
+    job:         Threading.TaskJob      // The running job of the frame graph, or an invalid one when the passes record at once.
+
+    neutral:                bool                   // Whether the frame draws without lighting.
+    camera:                 OrbitCamera            // The camera of the view.
+    target:                 TargetHandle           // The display the view draws to.
+    background:             Vector4                // The color behind the scene.
+    overlays:               [..] const IRenderOverlay = []     // The overlays the view adds to the frame.
+    eye:                    Vector3                // The camera position.
+    outputWidth:            u32                    // Width of the display, in pixels.
+    outputHeight:           u32                    // Height of the display, in pixels.
+    width:                  u32                    // Width of the scene color, in pixels.
+    height:                 u32                    // Height of the scene color, in pixels.
+    upscaling:              bool                   // Whether the scene is drawn smaller than the display.
+    frame:                  FrameRecord            // The frame record the passes read.
+    outputViewProjection:   Matrix4x4              // World to clip space without jitter.
+    exposure:               f32                    // Exposure scale of the scene color.
+    probeDebug:             ProbeDebugView         // The probe debug view the frame shows.
+    screenSpace:            bool                   // Whether the frame draws the screen-space passes.
+    temporalUpscaling:      bool                   // Whether a temporal upscaler resolves the frame.
+    antiAliasing:           bool                   // Whether temporal anti-aliasing resolves the frame.
+    streamingMeshes:        bool                   // Whether meshes stream into the frame.
+    retainShadows:          bool                   // Whether the shadow views stay valid for the next frame.
+    shadowViews:            u64                    // Shadow views planned for the frame.
+    emissive:               bool                   // Whether the frame traces emissive lighting.
+    traces:                 bool                   // Whether the frame traces the probes.
+    reflects:               bool                   // Whether the frame traces reflections.
+    tracesShadow:           bool                   // Whether the brightest directional light is traced instead of mapped.
+    contactDirection:       Vector3                // Direction of the light that casts contact shadows or traced shadows.
+    contactRadius:          f32                    // Angular radius of that light.
+    contactDirectionalSlot: u32                    // Slot of that light among the directional lights.
+    blendVisibility:        TransmissionRegion     // The region where blended draws share indirect visibility.
+    glassBounds:            Bounds                 // Bounds of the glass that reflects.
+    transmission:           {needed: bool, backgroundDraws: u32, glossy: bool}     // The transmissive draws of the frame.
+    transmits:              bool                   // Whether the frame has transmissive draws.
+    opaqueCopy:             bool                   // Whether the reactive mask needs a copy of the opaque color.
+    sharpness:              f32                    // Sharpening of the resolved scene.
+
+    slot:      u32                           // Frame slot the view draws in.
+    declaring: ProfileJob                    // The profiler job that times the declaration of the passes.
+    passes:    maybe *ViewPasses             // The passes of the view, once created.
+    depthSlot: maybe *StreamingDepthSlot     // The streaming depth the frame reduces, when it needs one.
+
+    sceneColorDesc:   TargetDesc                // Format and size of the scene color.
+    sceneColor:       GraphResource             // The scene color in the graph.
+    display:          GraphResource             // The display in the graph.
+    inputs:           Array!{GraphResource}     // The textures of other views that passes read.
+    atlas:            GraphResource             // The shadow atlas in the graph.
+    top:              GraphResource             // The traced scene in the graph.
+    probes:           ProbeResources            // The probe volume in the graph.
+    emissiveRadiance: GraphResource             // The emissive lighting in the graph.
+    culled:           GraphResource             // The instances culled on the GPU.
+    gbuffer:          GraphResource             // The G-buffer in the graph.
+    visibility:       GraphResource             // The visibility buffer in the graph.
+    raster:           VisibilityRasterFrame     // The visibility raster results.
+    tiles:            VisibilityTileFrame       // The visibility tile classification.
+    alphaStages:      [6] bool                  // Which transparent stages draw.
+    overlap:          TransmissionRegion        // The region where blended draws overlap panes.
 }
 
 internal impl Renderer
@@ -75,33 +78,33 @@ internal impl Renderer
 
         d.neutral = .settings.neutralLighting
 
-        d.camera = d.request.camera
-        d.target = d.request.target
+        d.camera     = d.request.camera
+        d.target     = d.request.target
         d.background = d.request.background
-        d.overlays = d.request.overlays
-        d.eye = d.camera.position()
-        let forward    = (d.camera.target - d.eye).normalized()
+        d.overlays   = d.request.overlays
+        d.eye        = d.camera.position()
+        let forward = (d.camera.target - d.eye).normalized()
 
-        d.outputWidth = d.cameraFrame.outputWidth
+        d.outputWidth  = d.cameraFrame.outputWidth
         d.outputHeight = d.cameraFrame.outputHeight
-        d.width = d.cameraFrame.width
-        d.height = d.cameraFrame.height
-        d.upscaling = d.width != d.outputWidth or d.height != d.outputHeight
+        d.width        = d.cameraFrame.width
+        d.height       = d.cameraFrame.height
+        d.upscaling    = d.width != d.outputWidth or d.height != d.outputHeight
 
-        d.frame = prepared.frame
+        d.frame                = prepared.frame
         d.outputViewProjection = d.cameraFrame.outputProjection
-        d.exposure = d.neutral ? 1_f32 : .settings.exposure.scale
-        d.probeDebug = d.cameraFrame.probeDebug
-        d.screenSpace = d.cameraFrame.screenSpace
-        d.temporalUpscaling = d.cameraFrame.temporalUpscaling
-        d.antiAliasing = d.cameraFrame.antiAliasing
-        let mipBias              = prepared.mipBias
+        d.exposure             = d.neutral ? 1_f32 : .settings.exposure.scale
+        d.probeDebug           = d.cameraFrame.probeDebug
+        d.screenSpace          = d.cameraFrame.screenSpace
+        d.temporalUpscaling    = d.cameraFrame.temporalUpscaling
+        d.antiAliasing         = d.cameraFrame.antiAliasing
+        let mipBias = prepared.mipBias
         d.streamingMeshes = prepared.streamingMeshes
-        d.retainShadows = prepared.retainShadows
-        d.shadowViews = prepared.shadowViews
+        d.retainShadows   = prepared.retainShadows
+        d.shadowViews     = prepared.shadowViews
 
         d.emissive = prepared.emissive
-        d.traces = prepared.traces
+        d.traces   = prepared.traces
         d.reflects = prepared.reflects
 
         // The brightest directional light gets contact shadows, or a traced shadow in place of its
@@ -109,12 +112,12 @@ internal impl Renderer
         d.tracesShadow = prepared.tracesShadow
         Swag.assert(not d.tracesShadow or d.emissive or d.reflects or d.traces, "the frame traces the shadow without a traced scene")
         let contacts = d.screenSpace and
-           .lighting and
-           .settings.contactShadows.enabled and
-           .settings.contactShadows.strength > 0 and
-           .settings.contactShadows.maxDistance > 0
-        d.contactDirection = Vector3{}
-        d.contactRadius = 0_f32
+                       .lighting and
+                       .settings.contactShadows.enabled and
+                       .settings.contactShadows.strength > 0 and
+                       .settings.contactShadows.maxDistance > 0
+        d.contactDirection       = Vector3{}
+        d.contactRadius          = 0_f32
         d.contactDirectionalSlot = Swag.U32.Max
         if d.tracesShadow or contacts
         {
@@ -160,17 +163,17 @@ internal impl Renderer
             d.transmission = .transmissionDraws(d.world, d.eye, forward, d.reflects ? ref d.glassBounds : null)
         }
 
-        d.transmits = d.transmission.needed
+        d.transmits  = d.transmission.needed
         d.opaqueCopy = (d.antiAliasing or d.temporalUpscaling) and
-                         .transparentKeys.count and
-                         .settings.screenSpace.antiAliasing.transparencyResponse > 0
+                       .transparentKeys.count and
+                       .settings.screenSpace.antiAliasing.transparencyResponse > 0
         if d.screenSpace
         {
             try .screenSpace.prepareEffects(.device, cast(string, FullScreenShader), ref .settings, d.antiAliasing, d.reflects, d.opaqueCopy)
         }
 
         // Sharpening and output overlays run at the resolved size.
-        let resolved  = d.antiAliasing or d.upscaling
+        let resolved = d.antiAliasing or d.upscaling
         d.sharpness = resolved ? .settings.resolution.sharpness : 0
         if d.upscaling
         {
@@ -221,43 +224,42 @@ internal impl Renderer
     {
         let profiler = ref .frameProfiler
 
-
         d.declaring = profiler.beginJob("declare passes")
 
         // The passes and their recorders live in the renderer: the jobs that record them may run
         // after this function returns.
         let passes = .resetViewPasses()
         d.passes = passes
-        let palettePass          = ref passes.palettePass
-        let clusterPass          = ref passes.clusterPass
-        let depthPass            = ref passes.depthPass
-        let gbufferPass          = ref passes.gbufferPass
-        let forwardPass          = ref passes.forwardPass
-        let visibilityPass       = ref passes.visibilityPass
-        let overlayContext       = ref passes.overlayContext
-        let copyPass             = ref passes.copyPass
-        let transparentPass      = ref passes.transparentPass
-        let overlappingBack      = ref passes.overlappingBack
-        let overlappingFront     = ref passes.overlappingFront
-        let betweenPanes         = ref passes.betweenPanes
-        let rearPane             = ref passes.rearPane
-        let paneDepthPass        = ref passes.paneDepthPass
-        let outputPass           = ref passes.outputPass
-        deref palettePass      = JointPalettePass{.deformation.palettePipeline, .deformation.captured()}
-        deref clusterPass      = LightClusterPass.of(ref .lightGrid)
-        deref depthPass        = DepthPrepass{renderer: me, world: d.world, frame: d.frame}
-        deref gbufferPass      = GBufferPass{renderer: me, world: d.world, frame: d.frame, temporal: {.temporal.viewProjection, .temporal.previousViewProjection}}
-        deref forwardPass      = ForwardPass{renderer: me, world: d.world, frame: d.frame}
-        deref visibilityPass   = VisibilityPass{renderer: me, world: d.world, frame: d.frame}
-        deref copyPass         = TransmissionCopyPass{pipeline: .copyPipeline, downsample: .downsamplePipeline, sampler: .clampEntry}
-        copyPass.constants.background = backgroundRadiance(d.background, .settings.background == .Environment)
-        deref transparentPass  = TransparentPass{renderer: me, world: d.world, frame: d.frame, background: copyPass.constants.background}
-        deref overlappingBack  = deref transparentPass
-        deref overlappingFront = deref transparentPass
-        deref betweenPanes     = deref transparentPass
-        deref rearPane         = deref transparentPass
-        deref paneDepthPass    = TransmissionDepthPass{renderer: me, world: d.world, frame: d.frame}
-        deref outputPass       = ToneMapPass{pipeline: .toneMapPipeline, sampler: .clampEntry.index}
+        let palettePass      = ref passes.palettePass
+        let clusterPass      = ref passes.clusterPass
+        let depthPass        = ref passes.depthPass
+        let gbufferPass      = ref passes.gbufferPass
+        let forwardPass      = ref passes.forwardPass
+        let visibilityPass   = ref passes.visibilityPass
+        let overlayContext   = ref passes.overlayContext
+        let copyPass         = ref passes.copyPass
+        let transparentPass  = ref passes.transparentPass
+        let overlappingBack  = ref passes.overlappingBack
+        let overlappingFront = ref passes.overlappingFront
+        let betweenPanes     = ref passes.betweenPanes
+        let rearPane         = ref passes.rearPane
+        let paneDepthPass    = ref passes.paneDepthPass
+        let outputPass       = ref passes.outputPass
+        deref palettePass               = JointPalettePass{.deformation.palettePipeline, .deformation.captured()}
+        deref clusterPass               = LightClusterPass.of(ref .lightGrid)
+        deref depthPass                 = DepthPrepass{renderer: me, world: d.world, frame: d.frame}
+        deref gbufferPass               = GBufferPass{renderer: me, world: d.world, frame: d.frame, temporal: {.temporal.viewProjection, .temporal.previousViewProjection}}
+        deref forwardPass               = ForwardPass{renderer: me, world: d.world, frame: d.frame}
+        deref visibilityPass            = VisibilityPass{renderer: me, world: d.world, frame: d.frame}
+        deref copyPass                  = TransmissionCopyPass{pipeline: .copyPipeline, downsample: .downsamplePipeline, sampler: .clampEntry}
+        copyPass.constants.background   = backgroundRadiance(d.background, .settings.background == .Environment)
+        deref transparentPass           = TransparentPass{renderer: me, world: d.world, frame: d.frame, background: copyPass.constants.background}
+        deref overlappingBack           = deref transparentPass
+        deref overlappingFront          = deref transparentPass
+        deref betweenPanes              = deref transparentPass
+        deref rearPane                  = deref transparentPass
+        deref paneDepthPass             = TransmissionDepthPass{renderer: me, world: d.world, frame: d.frame}
+        deref outputPass                = ToneMapPass{pipeline: .toneMapPipeline, sampler: .clampEntry.index}
         outputPass.constants.background = d.background
         outputPass.constants.toneMapper = cast(s32, .settings.toneMapper)
         outputPass.constants.dither     = displayStep(try .device.targetDesc(d.target).format)
@@ -287,14 +289,14 @@ internal impl Renderer
 
         // Every reader of the scene color reads its samples resolved with tone-mapped weights,
         // so bright edges ramp as they do once tone mapped (shaders/sceneresolve.frag).
-        let samples        = Math.max(.settings.samples, 1)
+        let samples = Math.max(.settings.samples, 1)
         d.sceneColorDesc = TargetDesc{width: d.width,
-                                        height: d.height,
-                                        samples: samples,
-                                        format: .Rgba16Float,
-                                        sampled: true,
-                                        sampledDepth: (d.depthSlot != null or .gpuCulling.occludes) and not d.screenSpace,
-                                        resolve: samples > 1 ? .resolvePipeline : PipelineHandle{}}
+                                      height: d.height,
+                                      samples: samples,
+                                      format: .Rgba16Float,
+                                      sampled: true,
+                                      sampledDepth: (d.depthSlot != null or .gpuCulling.occludes) and not d.screenSpace,
+                                      resolve: samples > 1 ? .resolvePipeline : PipelineHandle{}}
         overlayContext.sceneAttachments = {color: d.sceneColorDesc.format, samples: d.sceneColorDesc.samples}
 
         // One recorder per declared pass, in order: the shadow views first, as the shading passes
@@ -302,7 +304,7 @@ internal impl Renderer
         let shadowPasses = ref passes.shadowPasses
         for index in d.shadowViews where not .shadows.views[index].retained
         {
-            let view = ref .shadows.views[index]
+            let view        = ref .shadows.views[index]
             var shadowFrame = d.frame
             shadowFrame.viewProjection = view.viewProjection
             shadowPasses.add(ShadowPass{renderer: me, world: d.world, keys: view.keys.toSlice(), slots: view.keySlots, tile: view.tile, frame: shadowFrame, culled: .viewState.shadowCulling.drawsOf(index),
@@ -315,7 +317,7 @@ internal impl Renderer
             filterPasses.reserve(2 * shadowPasses.count)
         }
 
-        let recorders     = ref passes.recorders
+        let recorders = ref passes.recorders
 
         // The previous frame predicts the number of passes without keeping borrowed pointers.
         recorders.reserve(.graph.passes.count)
@@ -334,27 +336,26 @@ internal impl Renderer
             .itemsPerList = me.settings.drawsPerList
             .balancing    = me.settings.balanceLists
             .aliasing     = me.settings.aliasTransients
-            d.sceneColor = .createTarget("scene color", d.sceneColorDesc, descriptors: true)
-            d.display = .importTarget("display", d.target)
+            d.sceneColor  = .createTarget("scene color", d.sceneColorDesc, descriptors: true)
+            d.display     = .importTarget("display", d.target)
             var inputTargets: Array!{TargetHandle}
             for input in me.targetTextures where not inputTargets.contains(input.target)
             {
                 inputTargets.add(input.target)
                 d.inputs.add(.importTarget("view texture", input.target))
             }
-
         }
     }
 
     // Declares the joint poses, the light clusters and the picking pass.
     mtd declareViewSetupPasses(d: *ViewDraw) fail
     {
-        let passes = unwrap d.passes
+        let passes      = unwrap d.passes
         let clusterPass = ref passes.clusterPass
         let palettePass = ref passes.palettePass
         let pickingPass = ref passes.pickingPass
-        let recorders = ref passes.recorders
-        with let graph = ref .graph
+        let recorders   = ref passes.recorders
+        with let graph  = ref .graph
         {
             // Joint poses become joint matrices before any pass draws them.
             if palettePass.frame.pending
@@ -384,19 +385,18 @@ internal impl Renderer
                 .write(pass, pickingPass.target)
                 recorders.add(pickingPass)
             }
-
         }
     }
 
     // Declares the shadow passes that refresh the tiles of the atlas.
     mtd declareViewShadows(d: *ViewDraw) fail
     {
-        let passes = unwrap d.passes
-        let filterPasses = ref passes.filterPasses
+        let passes        = unwrap d.passes
+        let filterPasses  = ref passes.filterPasses
         let filterTargets = ref passes.filterTargets
-        let recorders = ref passes.recorders
-        let shadowPasses = ref passes.shadowPasses
-        with let graph = ref .graph
+        let recorders     = ref passes.recorders
+        let shadowPasses  = ref passes.shadowPasses
+        with let graph    = ref .graph
         {
             // Refresh the tiles that need drawing before the shading passes sample the atlas.
             if d.shadowViews
@@ -412,7 +412,7 @@ internal impl Renderer
                     for layer in layers
                     {
                         let filterTarget = layer == 0 ? view.filterTarget : view.secondFilter
-                        let filter = .importTarget("shadow transmission", filterTarget, .ShaderRead)
+                        let filter       = .importTarget("shadow transmission", filterTarget, .ShaderRead)
                         filterTargets.add(filter)
                         if view.retained
                         {
@@ -422,6 +422,7 @@ internal impl Renderer
                         var lightFrame = d.frame
                         lightFrame.viewProjection        = view.viewProjection
                         lightFrame.inverseViewProjection = view.viewProjection.inverted()
+
                         // The filter pass uses the spare pair for the layer to peel.
                         lightFrame.emissiveLighting[2] = layer == 0 ? 0 : view.filterEntry.index
                         lightFrame.emissiveLighting[3] = me.clampEntry.index
@@ -465,20 +466,19 @@ internal impl Renderer
                     recorders.add(pass)
                 }
             }
-
         }
     }
 
     // Imports the traced scene, then declares the probes, the glass reflections and the emissive lighting.
     mtd declareViewTracing(d: *ViewDraw) fail
     {
-        let passes = unwrap d.passes
-        let blendOcclusion = ref passes.blendOcclusion
+        let passes               = unwrap d.passes
+        let blendOcclusion       = ref passes.blendOcclusion
         let blendOcclusionFilter = ref passes.blendOcclusionFilter
-        let glassReflections = ref passes.glassReflections
-        let recorders = ref passes.recorders
-        let transparentPass = ref passes.transparentPass
-        with let graph = ref .graph
+        let glassReflections     = ref passes.glassReflections
+        let recorders            = ref passes.recorders
+        let transparentPass      = ref passes.transparentPass
+        with let graph           = ref .graph
         {
             // Import the traced scene and schedule any pending acceleration structure builds.
             if d.emissive or d.reflects or d.traces
@@ -594,20 +594,19 @@ internal impl Renderer
                 d.emissiveRadiance = lighting.pass.buffers[4]
                 recorders.add(ref lighting.pass)
             }
-
         }
     }
 
     // Declares the instance culling, the G-buffer and the visibility buffer.
     mtd declareViewVisibility(d: *ViewDraw) fail
     {
-        let passes = unwrap d.passes
-        let gbufferPass = ref passes.gbufferPass
-        let recorders = ref passes.recorders
-        let secondGBufferPass = ref passes.secondGBufferPass
+        let passes               = unwrap d.passes
+        let gbufferPass          = ref passes.gbufferPass
+        let recorders            = ref passes.recorders
+        let secondGBufferPass    = ref passes.secondGBufferPass
         let secondVisibilityPass = ref passes.secondVisibilityPass
-        let visibilityPass = ref passes.visibilityPass
-        with let graph = ref .graph
+        let visibilityPass       = ref passes.visibilityPass
+        with let graph           = ref .graph
         {
             // The instances culled on the GPU, before any pass draws them.
             d.culled = me.declareInstanceCulling(graph, recorders)
@@ -628,7 +627,7 @@ internal impl Renderer
                 // The instances the second phase of occlusion culling finds visible.
                 if me.declareInstanceOcclusion(graph, recorders, d.gbuffer, d.width, d.height, 1)
                 {
-                    deref secondGBufferPass = deref gbufferPass
+                    deref secondGBufferPass  = deref gbufferPass
                     secondGBufferPass.second = true
                     let second = .addPass("g-buffer, second phase")
                     readViewTextures(graph, second, d.inputs.toSlice())
@@ -644,8 +643,8 @@ internal impl Renderer
             // opaque pixel (std.prism.028).
             if me.visibilityFrame and d.sceneColorDesc.samples == 1
             {
-                d.visibility            = .createTarget("visibility buffer", VisibilityPass.targetDesc(d.width, d.height), descriptors: true)
-                d.raster                = try me.declareVisibilityRaster(graph, recorders, ref passes.visibilityRaster, d.frame, d.culled, d.width, d.height)
+                d.visibility          = .createTarget("visibility buffer", VisibilityPass.targetDesc(d.width, d.height), descriptors: true)
+                d.raster              = try me.declareVisibilityRaster(graph, recorders, ref passes.visibilityRaster, d.frame, d.culled, d.width, d.height)
                 visibilityPass.target = d.visibility
                 visibilityPass.tail   = d.raster.tail
                 let drawn = .addPass("visibility")
@@ -660,7 +659,7 @@ internal impl Renderer
                 // occlusion culling finds visible; the G-buffer drew them in the screen-space path.
                 if not d.gbuffer.isValid() and me.declareInstanceOcclusion(graph, recorders, d.visibility, d.width, d.height, 1, d.raster.texels)
                 {
-                    deref secondVisibilityPass = deref visibilityPass
+                    deref secondVisibilityPass  = deref visibilityPass
                     secondVisibilityPass.second = true
                     secondVisibilityPass.tail   = try me.declareVisibilitySecondRaster(graph, recorders, ref passes.visibilityRaster, d.culled, d.raster)
                     let second = .addPass("visibility, second phase")
@@ -685,20 +684,19 @@ internal impl Renderer
 
                 d.tiles = try me.declareVisibilityTiles(graph, recorders, ref passes.visibilityClassify, d.visibility, d.raster, d.culled, d.width, d.height)
             }
-
         }
     }
 
     // Declares the opaque depth, from the G-buffer or the visibility buffer, and the streaming depth reduction.
     mtd declareViewOpaqueDepth(d: *ViewDraw) fail
     {
-        let passes = unwrap d.passes
-        let depthFeedback = ref passes.depthFeedback
-        let depthPass = ref passes.depthPass
-        let depthReadback = ref passes.depthReadback
-        let recorders = ref passes.recorders
+        let passes          = unwrap d.passes
+        let depthFeedback   = ref passes.depthFeedback
+        let depthPass       = ref passes.depthPass
+        let depthReadback   = ref passes.depthReadback
+        let recorders       = ref passes.recorders
         let secondDepthPass = ref passes.secondDepthPass
-        with let graph = ref .graph
+        with let graph      = ref .graph
         {
             // Opaque: visibility first, then shading of what stays visible. A single-sampled scene
             // color takes the depth the G-buffer or the visibility buffer drew instead of drawing
@@ -729,7 +727,7 @@ internal impl Renderer
                 // The instances the second phase of occlusion culling finds visible.
                 if me.declareInstanceOcclusion(graph, recorders, d.sceneColor, d.width, d.height, d.sceneColorDesc.samples)
                 {
-                    deref secondDepthPass = deref depthPass
+                    deref secondDepthPass  = deref depthPass
                     secondDepthPass.second = true
                     let second = .addPass("depth prepass, second phase")
                     readViewTextures(graph, second, d.inputs.toSlice())
@@ -743,10 +741,10 @@ internal impl Renderer
 
             if d.depthSlot
             {
-                let depth  = d.gbuffer.isValid() ? d.gbuffer : d.sceneColor
-                let output = .importBuffer("streaming depth tiles", d.depthSlot.output)
+                let depth          = d.gbuffer.isValid() ? d.gbuffer : d.sceneColor
+                let output         = .importBuffer("streaming depth tiles", d.depthSlot.output)
                 let readbackTarget = .importBuffer("streaming depth readback", d.depthSlot.readback, .CopyDest)
-                let reduce = .addPass("streaming depth tiles", .Compute)
+                let reduce         = .addPass("streaming depth tiles", .Compute)
                 .use(reduce, depth, .DepthRead)
                 .write(reduce, output)
                 deref depthFeedback = {pipeline: me.streamDepth, sampler: me.defaultEntry, depth, output, slot: d.depthSlot}
@@ -764,26 +762,26 @@ internal impl Renderer
     // Declares the screen-space passes that read the G-buffer and feed the shading.
     mtd declareViewScreenSpace(d: *ViewDraw) fail
     {
-        let passes = unwrap d.passes
-        let forwardPass = ref passes.forwardPass
-        let glassHistory = ref passes.glassHistory
+        let passes           = unwrap d.passes
+        let forwardPass      = ref passes.forwardPass
+        let glassHistory     = ref passes.glassHistory
         let glassReflections = ref passes.glassReflections
-        let glassSpatial = ref passes.glassSpatial
-        let recorders = ref passes.recorders
-        let transparentPass = ref passes.transparentPass
-        with let graph = ref .graph
+        let glassSpatial     = ref passes.glassSpatial
+        let recorders        = ref passes.recorders
+        let transparentPass  = ref passes.transparentPass
+        with let graph       = ref .graph
         {
             // Then the screen-space passes that read the G-buffer, whose results the forward pass
             // shades with.
             if d.screenSpace
             {
                 let screenSettings = me.globalIllumination.active ? nearFieldSettings(me.settings.screenSpace, me.globalIllumination.volume.spacing[0]) : me.settings.screenSpace
-                me.screenSpace.probes      = d.probes.irradiance.isValid() ? ScreenProbes{me.globalIllumination.probeVolumeIndex(), me.globalIllumination.probeDataIndex(), d.probes} : ScreenProbes{}
+                me.screenSpace.probes = d.probes.irradiance.isValid() ? ScreenProbes{me.globalIllumination.probeVolumeIndex(), me.globalIllumination.probeDataIndex(), d.probes} : ScreenProbes{}
 
                 // The occlusion traces the scene only in frames that prepared it for another pass.
                 let tracesOcclusion = screenSettings.occlusion.traced and (d.emissive or d.reflects or d.traces)
                 me.screenSpace.occlusionTracing = tracesOcclusion ? ScreenOcclusionTracing{true, me.rayScene.constants(), d.top} : ScreenOcclusionTracing{}
-                forwardPass.screenLighting = me.screenSpace.declare(ref me.graph, screenSettings, d.gbuffer, d.width, d.height, me.temporal.valid)
+                forwardPass.screenLighting      = me.screenSpace.declare(ref me.graph, screenSettings, d.gbuffer, d.width, d.height, me.temporal.valid)
                 if d.contactDirectionalSlot != Swag.U32.Max and d.tracesShadow
                 {
                     let tracing = ScreenShadowTracing{true, me.rayScene.constants(), d.top, d.contactDirection, d.contactRadius}
@@ -843,10 +841,10 @@ internal impl Renderer
     // Declares the traced reflections, composed with the screen-space ones into the shading input.
     mtd declareViewTracedReflections(d: *ViewDraw) fail
     {
-        let passes = unwrap d.passes
+        let passes      = unwrap d.passes
         let forwardPass = ref passes.forwardPass
-        let recorders = ref passes.recorders
-        with let graph = ref .graph
+        let recorders   = ref passes.recorders
+        with let graph  = ref .graph
         {
             // Traced reflections (std.prism.023): rays through the traced scene for the rough
             // lobes and for the rays the screen misses, composed with the screen-space reflections
@@ -887,11 +885,11 @@ internal impl Renderer
     // Declares the forward pass that shades the opaque scene.
     mtd declareViewForward(d: *ViewDraw) fail
     {
-        let passes = unwrap d.passes
+        let passes        = unwrap d.passes
         let filterTargets = ref passes.filterTargets
-        let forwardPass = ref passes.forwardPass
-        let recorders = ref passes.recorders
-        with let graph = ref .graph
+        let forwardPass   = ref passes.forwardPass
+        let recorders     = ref passes.recorders
+        with let graph    = ref .graph
         {
             forwardPass.color            = d.sceneColor
             forwardPass.visibility       = d.visibility
@@ -905,6 +903,7 @@ internal impl Renderer
             {
                 .read(shaded, d.visibility)
             }
+
             if d.raster.isValid()
             {
                 .read(shaded, d.raster.texels)
@@ -917,6 +916,7 @@ internal impl Renderer
                 .use(shaded, d.tiles.arguments, .IndirectArgument)
                 .read(shaded, d.tiles.arguments)
             }
+
             if d.atlas.isValid()
             {
                 .read(shaded, d.atlas)
@@ -971,11 +971,11 @@ internal impl Renderer
     // Declares the medium in front of the opaque scene, the overlays and the reactive mask.
     mtd declareViewOverlays(d: *ViewDraw) fail
     {
-        let passes = unwrap d.passes
-        let overlayContext = ref passes.overlayContext
-        let recorders = ref passes.recorders
+        let passes          = unwrap d.passes
+        let overlayContext  = ref passes.overlayContext
+        let recorders       = ref passes.recorders
         let transparentPass = ref passes.transparentPass
-        with let graph = ref .graph
+        with let graph      = ref .graph
         {
             // The medium in front of the opaque scene, blended over it before the overlays and the
             // transparent surfaces, which apply it at their own depth.
@@ -1040,32 +1040,31 @@ internal impl Renderer
             {
                 recorders.add(me.screenSpace.declareOpaqueCopy(graph, d.sceneColor, d.width, d.height))
             }
-
         }
     }
 
     // Declares the blends behind the glass and the panes that split the alpha fragments.
     mtd declareViewTransmission(d: *ViewDraw) fail
     {
-        let passes = unwrap d.passes
-        let behindGlass = ref passes.behindGlass
-        let betweenPanes = ref passes.betweenPanes
-        let blendKeys = ref passes.blendKeys
-        let gbufferPass = ref passes.gbufferPass
-        let glassRefraction = ref passes.glassRefraction
-        let overlappingBack = ref passes.overlappingBack
+        let passes           = unwrap d.passes
+        let behindGlass      = ref passes.behindGlass
+        let betweenPanes     = ref passes.betweenPanes
+        let blendKeys        = ref passes.blendKeys
+        let gbufferPass      = ref passes.gbufferPass
+        let glassRefraction  = ref passes.glassRefraction
+        let overlappingBack  = ref passes.overlappingBack
         let overlappingFront = ref passes.overlappingFront
-        let paneDepthPass = ref passes.paneDepthPass
-        let paneKeys = ref passes.paneKeys
-        let rearDepthPass = ref passes.rearDepthPass
-        let rearPane = ref passes.rearPane
-        let recorders = ref passes.recorders
-        let transparentPass = ref passes.transparentPass
-        with let graph = ref .graph
+        let paneDepthPass    = ref passes.paneDepthPass
+        let paneKeys         = ref passes.paneKeys
+        let rearDepthPass    = ref passes.rearDepthPass
+        let rearPane         = ref passes.rearPane
+        let recorders        = ref passes.recorders
+        let transparentPass  = ref passes.transparentPass
+        with let graph       = ref .graph
         {
             // Draw the blends wholly behind the glass before capturing the transmission source.
             let transparent = me.transparentKeys.toSlice()
-            deref behindGlass = deref transparentPass
+            deref behindGlass         = deref transparentPass
             behindGlass.keys          = transparent[0 until d.transmission.backgroundDraws]
             behindGlass.reflections   = {}
             behindGlass.filteredGlass = {}
@@ -1116,12 +1115,12 @@ internal impl Renderer
                     {
                         overlappingBack.unclipped = behindGlass.keys
                         behindGlass.keys = []
-                        d.alphaStages[1]   = true
-                        d.alphaStages[5]   = true
+                        d.alphaStages[1] = true
+                        d.alphaStages[5] = true
                     }
                 }
 
-                deref overlappingFront = deref behindGlass
+                deref overlappingFront     = deref behindGlass
                 overlappingFront.keys      = blendKeys.toSlice()
                 overlappingFront.paneDepth = paneDepth
                 overlappingBack.keys       = overlappingFront.keys
@@ -1135,8 +1134,8 @@ internal impl Renderer
                 var rearDepth: GraphResource
                 if splitsAlpha
                 {
-                    rearDepth             = .createTexture("second pane depth", {d.width, d.height, format: .Depth32Float, renderable: true, mipmaps: false})
-                    deref rearDepthPass = deref paneDepthPass
+                    rearDepth = .createTexture("second pane depth", {d.width, d.height, format: .Depth32Float, renderable: true, mipmaps: false})
+                    deref rearDepthPass   = deref paneDepthPass
                     rearDepthPass.depth   = rearDepth
                     rearDepthPass.nearest = paneDepth
                     let rearDepthDecl = .addPass("second transmission depth")
@@ -1146,10 +1145,10 @@ internal impl Renderer
                     recorders.add(rearDepthPass)
 
                     overlappingBack.rearDepth = rearDepth
-                    deref betweenPanes = deref overlappingFront
+                    deref betweenPanes        = deref overlappingFront
                     betweenPanes.rearDepth    = rearDepth
                     betweenPanes.paneClip     = .AlphaBetween
-                    d.alphaStages[3]            = true
+                    d.alphaStages[3]          = true
                 }
 
                 // The second copy includes the rear refraction and any alpha in front of it.
@@ -1201,26 +1200,25 @@ internal impl Renderer
                     recorders.add(glassRefraction)
                 }
             }
-
         }
     }
 
     // Declares the transparent stages, each with its alpha capture and resolve.
     mtd declareViewTransparency(d: *ViewDraw) fail
     {
-        let passes = unwrap d.passes
-        let behindGlass = ref passes.behindGlass
-        let betweenPanes = ref passes.betweenPanes
-        let copyPass = ref passes.copyPass
-        let filterTargets = ref passes.filterTargets
-        let glassRefraction = ref passes.glassRefraction
-        let overlappingBack = ref passes.overlappingBack
+        let passes           = unwrap d.passes
+        let behindGlass      = ref passes.behindGlass
+        let betweenPanes     = ref passes.betweenPanes
+        let copyPass         = ref passes.copyPass
+        let filterTargets    = ref passes.filterTargets
+        let glassRefraction  = ref passes.glassRefraction
+        let overlappingBack  = ref passes.overlappingBack
         let overlappingFront = ref passes.overlappingFront
-        let rearCopyPass = ref passes.rearCopyPass
-        let rearPane = ref passes.rearPane
-        let recorders = ref passes.recorders
-        let transparentPass = ref passes.transparentPass
-        with let graph = ref .graph
+        let rearCopyPass     = ref passes.rearCopyPass
+        let rearPane         = ref passes.rearPane
+        let recorders        = ref passes.recorders
+        let transparentPass  = ref passes.transparentPass
+        with let graph       = ref .graph
         {
             let stages       = [behindGlass, overlappingBack, rearPane, betweenPanes, transparentPass, overlappingFront]
             let stageNames   = ["transparent behind glass", "alpha behind pane", "rear glass", "alpha between panes", "transparent", "alpha in front of pane"]
@@ -1398,17 +1396,16 @@ internal impl Renderer
                     recorders.add(ref passes.alphaResolvePasses[index])
                 }
             }
-
         }
     }
 
     // Declares the history, the upscale, the output and the post-processing.
     mtd declareViewOutput(d: *ViewDraw) fail
     {
-        let passes = unwrap d.passes
-        let copyPass = ref passes.copyPass
+        let passes     = unwrap d.passes
+        let copyPass   = ref passes.copyPass
         let outputPass = ref passes.outputPass
-        let recorders = ref passes.recorders
+        let recorders  = ref passes.recorders
         with let graph = ref .graph
         {
             // The lit scene, kept for the next frame's screen-space rays.
@@ -1511,7 +1508,7 @@ internal impl Renderer
     {
         defer #fail .shadows.retainedViews = 0
 
-        var d = ViewDraw{world: world, request: request, cameraFrame: cameraFrame, picking: picking, job: job}
+        var d        = ViewDraw{world: world, request: request, cameraFrame: cameraFrame, picking: picking, job: job}
         let profiler = ref .frameProfiler
 
         try .setupViewDraw(ref d)
@@ -1534,7 +1531,7 @@ internal impl Renderer
 
         // The passes record the draws as they are now, and the shadow views the frame draws stay
         // valid for the next frame unless it fails, which the next frame's planning reads.
-        .recordedDraws = .capturedDraws()
+        .recordedDraws         = .capturedDraws()
         .shadows.retainedViews = d.retainShadows ? d.shadowViews : 0
 
         let passes      = unwrap d.passes

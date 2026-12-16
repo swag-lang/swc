@@ -24,8 +24,8 @@ func displayStep(format: TextureFormat)->f32
     switch format
     {
     case .Rgba8, .Rgba8Srgb: return 1.0 / 255.0
-    case .Rgb10A2:           return 1.0 / 1023.0
-    default:                 return 0
+    case .Rgb10A2: return 1.0 / 1023.0
+    default:       return 0
     }
 }
 

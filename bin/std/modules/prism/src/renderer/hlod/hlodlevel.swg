@@ -7,10 +7,10 @@ struct HlodCell
 {
     public
     {
-        origin:     WorldCell                     // Lowest X and Z in base cells, aligned to the node width.
-        level:      u8                            // Width is two to this power in base cells. Leaves start at zero.
-        placements: Array!{StreamCellPlacement}   // Mesh placements relative to the node origin.
-        children:   Array!{u64}                   // Indices into the level used to generate this node.
+        origin:     WorldCell       // Lowest X and Z in base cells, aligned to the node width.
+        level:      u8              // Width is two to this power in base cells. Leaves start at zero.
+        placements: Array!{StreamCellPlacement}     // Mesh placements relative to the node origin.
+        children:   Array!{u64}     // Indices into the level used to generate this node.
     }
 }
 
@@ -28,8 +28,8 @@ private func collectHlodPlacements(parent: *const HlodCell, cells: [..] const Hl
     for index in parent.children
     {
         let child = ref cells[index]
-        let dx = cast(f32, child.origin.x - parent.origin.x) * cast(f32, cellSize)
-        let dz = cast(f32, child.origin.z - parent.origin.z) * cast(f32, cellSize)
+        let dx    = cast(f32, child.origin.x - parent.origin.x) * cast(f32, cellSize)
+        let dz    = cast(f32, child.origin.z - parent.origin.z) * cast(f32, cellSize)
         for placement in child.placements
         {
             var local = StreamCellPlacement{placement.mesh, placement.transform}
@@ -74,10 +74,7 @@ impl Scene
     // Fails with BadParameterError for empty input, repeated or misaligned origins,
     // mixed levels, levels above 30 or an exhausted mesh index range. Geometry settings
     // and errors follow [[Prism.Scene.buildHlod]]. A failure leaves the scene unchanged.
-    mtd buildHlodLevel(cells: [..] const HlodCell, cellSize: u32, ratio: f32 = 0.25, maxError: f32 = Swag.F32.Max,
-                       storagePath: string = "", maxIndexBytes: u64 = 64 * 1024 * 1024,
-                       cook: CookOptions = {}, cookStats: maybe *Cook.CacheStats = null,
-                       stagingBytes: u64 = 8 * 1024 * 1024)->Array!{HlodCell} fail
+    mtd buildHlodLevel(cells: [..] const HlodCell, cellSize: u32, ratio: f32 = 0.25, maxError: f32 = Swag.F32.Max, storagePath: string = "", maxIndexBytes: u64 = 64 * 1024 * 1024, cook: CookOptions = {}, cookStats: maybe *Cook.CacheStats = null, stagingBytes: u64 = 8 * 1024 * 1024)->Array!{HlodCell} fail
     {
         if not cells.count or not cellSize or cells[0].level > 30
         {
@@ -87,7 +84,7 @@ impl Scene
         let level = cells[0].level
         let width = 1_u32 << level
         let mask  = width - 1
-        var groups: HashTable!{u64, u64}
+        var groups:  HashTable!{u64, u64}
         var parents: Array!{HlodCell}
         for ref cell, index in cells
         {
@@ -99,7 +96,7 @@ impl Scene
             }
 
             let origin = WorldCell{cast #bit (s32, x & ~width), cast #bit (s32, z & ~width)}
-            let key = origin.id()
+            let key    = origin.id()
             if let found = groups.tryFind(key)
             {
                 // Aligned siblings have only four possible origins. Check the
@@ -126,10 +123,11 @@ impl Scene
         }
 
         groups = {}
+
         // Keep only a representative parent index per layout. Reconstruct its
         // local transforms on a hash hit to verify equality without retaining a
         // second copy of the entire level. Collisions can only miss a reuse.
-        var build: HlodBuild
+        var build:   HlodBuild
         var layouts: HashTable!{u64, u64}
         var placements, candidate: Array!{StreamCellPlacement}
         for index in parents.count
@@ -170,31 +168,42 @@ impl Scene
         }
 
         // The cook and any retry only need the grouped instances.
-        layouts = {}
+        layouts    = {}
         placements = {}
-        candidate = {}
-        var spool = HlodSpool{destination: storagePath, limit: Math.min(stagingBytes, 8_u64 * 1024 * 1024)}
+        candidate  = {}
+        var spool     = HlodSpool{destination: storagePath, limit: Math.min(stagingBytes, 8_u64 * 1024 * 1024)}
         var generated = try build.finish(me, ratio, maxError, cook, cookStats, storagePath.count != 0, stagingBytes, spool: ref spool)
         if storagePath.count
         {
             var descriptors: Array!{Mesh}
-            var repair: Array!{bool}
-            if not try writeHlodLevel(storagePath, cellSize, me, parents.toSlice(), ref generated,
-                                      maxIndexBytes, ref repair, ref descriptors, ref spool)
+            var repair:      Array!{bool}
+            if not try writeHlodLevel(storagePath, cellSize, me, parents.toSlice(), ref generated, maxIndexBytes, ref repair, ref descriptors, ref spool)
             {
                 // Recheck failed blocks through the normal cooker. Keep healthy
                 // blocks deferred and use the same staging budget for rebuilds.
                 spool.reset()
                 generated = try build.finish(me, ratio, maxError, cook, cookStats, true, stagingBytes, repair.toSlice(), ref spool)
-                if not try writeHlodLevel(storagePath, cellSize, me, parents.toSlice(), ref generated,
-                                          maxIndexBytes, descriptors: ref descriptors, spool: ref spool)
+                if not try writeHlodLevel(storagePath,
+                                          cellSize,
+                                          me,
+                                          parents.toSlice(),
+                                          ref generated,
+                                          maxIndexBytes,
+                                          descriptors: ref descriptors,
+                                          spool: ref spool)
                 {
                     // Snapshot each hit and rebuilt block before another eviction.
                     spool.reset()
                     spool.standalone = true
-                    generated = try build.finish(me, ratio, maxError, cook, cookStats, true, stagingBytes, spool: ref spool)
-                    discard try writeHlodLevel(storagePath, cellSize, me, parents.toSlice(), ref generated,
-                                               maxIndexBytes, descriptors: ref descriptors, spool: ref spool)
+                    generated        = try build.finish(me, ratio, maxError, cook, cookStats, true, stagingBytes, spool: ref spool)
+                    discard try writeHlodLevel(storagePath,
+                                               cellSize,
+                                               me,
+                                               parents.toSlice(),
+                                               ref generated,
+                                               maxIndexBytes,
+                                               descriptors: ref descriptors,
+                                               spool: ref spool)
                 }
             }
 

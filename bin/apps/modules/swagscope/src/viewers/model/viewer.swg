@@ -675,12 +675,11 @@ impl ModelView
             }
 
             let size = themeActionButtonSize(.themeMetrics())
-            let menu = themeDropDownButtonWidth(.themeMetrics())
-            .info       = host.createInfoGroup(2 * size + menu)
+            .info       = host.createInfoGroup(3 * size)
             .info.owner = result
             .createReadingCommand(ModelCommands.Recenter, size)
             .createReadingCommand(ModelCommands.Grid, size)
-            .optionsButton = .createReadingCommand(ModelCommands.Options, menu, opensSheet: true)
+            .optionsButton = .createReadingCommand(ModelCommands.Options, size)
         }
 
         result.views.attach(debug)
@@ -1332,17 +1331,13 @@ impl ModelView
     }
 
     #[Swag.Discardable]
-    mtd createReadingCommand(id: WndId, width: f32, opensSheet = false)->*IconButton
+    mtd createReadingCommand(id: WndId, width: f32)->*IconButton
     {
         let height      = themeActionButtonSize(.themeMetrics())
         with let button = IconButton.create(.info, {}, {0, 0, width, height}, id, flags: .IconOnly | .CenterContent)
         {
             .dockStyle = .Left
             .maxSize.y = height
-            if opensSheet
-            {
-                .setArrowPosition(.RightUpward)
-            }
         }
 
         return button

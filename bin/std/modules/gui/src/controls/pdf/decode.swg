@@ -2092,7 +2092,25 @@ impl TextClip
     }
 }
 
-private func appendText(parser: *PdfParser, page: *Page, resourcesId: u32, state: *GraphicsState, bytes: string, depth: u32, decode: PageDecode, textClip: *TextClip)
+// Fills the glyphs of a run with the pattern the fill color space selected, and returns whether it did.
+//
+// The pattern paints through the outlines of the glyphs, so a run whose outlines cannot all be
+// resolved keeps its flat fill.
+private func appendPatternText(parser: *PdfParser, page: *Page, resourcesId: u32, state: *const GraphicsState, font: *const FontResource, item: *const Item, base: Transform2, opaqueBase: bool, cache: *HashTable!{u32, RectangularTilingPattern}, remaining: *u64, depth: u32, decode: PageDecode)->bool
+{
+    var outlines: TextClip
+    var complete: bool
+    catch { complete = try outlines.append(font, item) }
+    if not complete or not outlines.path.count()
+    {
+        return false
+    }
+
+    catch { try appendPatternFill(parser, page, resourcesId, state, base, ref outlines.path, false, opaqueBase, cache, remaining, depth, decode) }
+    return true
+}
+
+private func appendText(parser: *PdfParser, page: *Page, resourcesId: u32, state: *GraphicsState, bytes: string, depth: u32, decode: PageDecode, textClip: *TextClip, patternCtm: Transform2, opaquePatternBase: bool, tilingPatterns: *HashTable!{u32, RectangularTilingPattern}, remainingTiles: *u64)
 {
     let index = fontIndex(parser, page, resourcesId, state.fontName.toString())
     let font  = index < page.fonts.count ? ref page.fonts[index] : null
@@ -2170,6 +2188,19 @@ private func appendText(parser: *PdfParser, page: *Page, resourcesId: u32, state
             }
 
             textClip.incomplete = not complete
+        }
+
+        // A pattern fill paints through the glyphs; the run stays, unpainted, for search and selection.
+        if decode == .Complete and
+           renderMode == 0 and
+           state.fillPattern != InvalidNode and
+           font and
+           not type3 and
+           item.textCodes.count and
+           appendPatternText(parser, page, resourcesId, state, font, ref item, patternCtm, opaquePatternBase, tilingPatterns, remainingTiles, depth, decode)
+        {
+            item.invisibleText = true
+            item.hasFill       = false
         }
 
         if keepRun
@@ -3684,14 +3715,14 @@ private func interpretContent!{Replay: bool}(parser: *PdfParser, page: *Page, re
         case "Tj":
             if ops.count
             {
-                appendText(parser, page, resourcesId, ref state, content.stringValue(ops[ops.count - 1].node), depth, decode, ref textClip)
+                appendText(parser, page, resourcesId, ref state, content.stringValue(ops[ops.count - 1].node), depth, decode, ref textClip, patternCtm, opaquePatternBase, ref tilingPatterns, ref remainingTiles)
             }
 
         case "'":
             if ops.count
             {
                 moveTextLine(ref state, 0, -state.leading)
-                appendText(parser, page, resourcesId, ref state, content.stringValue(ops[ops.count - 1].node), depth, decode, ref textClip)
+                appendText(parser, page, resourcesId, ref state, content.stringValue(ops[ops.count - 1].node), depth, decode, ref textClip, patternCtm, opaquePatternBase, ref tilingPatterns, ref remainingTiles)
             }
 
         case "\"":
@@ -3700,7 +3731,7 @@ private func interpretContent!{Replay: bool}(parser: *PdfParser, page: *Page, re
                 state.wordSpacing = operandNumber(ref content, ops, ops.count - 3)
                 state.charSpacing = operandNumber(ref content, ops, ops.count - 2)
                 moveTextLine(ref state, 0, -state.leading)
-                appendText(parser, page, resourcesId, ref state, content.stringValue(ops[ops.count - 1].node), depth, decode, ref textClip)
+                appendText(parser, page, resourcesId, ref state, content.stringValue(ops[ops.count - 1].node), depth, decode, ref textClip, patternCtm, opaquePatternBase, ref tilingPatterns, ref remainingTiles)
             }
 
         case "TJ":
@@ -3721,7 +3752,7 @@ private func interpretContent!{Replay: bool}(parser: *PdfParser, page: *Page, re
                         let id = content.resolve(value)
                         if id != InvalidNode and content.nodes[id].kind == .String
                         {
-                            appendText(parser, page, resourcesId, ref state, content.nodes[id].text.toString(), depth, decode, ref textClip)
+                            appendText(parser, page, resourcesId, ref state, content.nodes[id].text.toString(), depth, decode, ref textClip, patternCtm, opaquePatternBase, ref tilingPatterns, ref remainingTiles)
                         }
                         else if id != InvalidNode
                         {

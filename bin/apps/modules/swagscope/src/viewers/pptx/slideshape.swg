@@ -175,7 +175,9 @@ struct SlideShape
     octagon:                 bool
     rightBrace:              bool
     wedgeRectCallout:        bool
-    calloutTailLeft:         bool
+    calloutAdjust:           Math.Vector2 = {-20833, 62500} // `adj1` and `adj2` of a rectangular callout.
+    calloutImage:            String // Base64 PNG of the callout body and pointer.
+    calloutBounds:           Math.Rectangle // Where that bitmap lies, relative to the shape.
     lineShape:               bool
     lineHead:                bool
     lineTail:                bool
@@ -294,6 +296,9 @@ impl SlideShape
         var gradientStart         = Swag.U64.Max
         var inBlipFill            = false
         var inBlip                = false
+        var runCount              = 0
+        var sizedRuns             = 0
+        var largestRun            = 0_u32
         while scan.next(ref token)
         {
             if token.kind == .Start and token.isElement("extLst")
@@ -595,6 +600,19 @@ impl SlideShape
                         }
                     }
                 }
+                else if inText and token.isElement("r")
+                {
+                    runCount += 1
+                }
+                else if inText and token.isElement("rPr")
+                {
+                    let size = catch StrConv.toU32(token.attribute("sz") orelse "") orelse 0
+                    if size
+                    {
+                        sizedRuns += 1
+                        largestRun = Math.max(largestRun, size)
+                    }
+                }
                 else if inText and token.isElement("defRPr")
                 {
                     let size = catch StrConv.toU32(token.attribute("sz") orelse "") orelse 0
@@ -674,12 +692,6 @@ impl SlideShape
                         result.bentConnector = number >= 2 and number <= 5 ? number : 0
                     }
 
-                    if result.wedgeRectCallout
-                    {
-                        // The negative horizontal adjustment places this deck's second pointer to the left.
-                        result.calloutTailLeft = false
-                    }
-
                     if kind != "rect" and
                        kind != "roundRect" and
                        kind != "ellipse" and
@@ -702,10 +714,18 @@ impl SlideShape
                 else if inProperties and
                         token.isElement("gd") and
                         result.wedgeRectCallout and
-                        token.attribute("name") == "adj1"
+                        (token.attribute("name") == "adj1" or token.attribute("name") == "adj2")
                 {
                     let formula = token.attribute("fmla") orelse ""
-                    result.calloutTailLeft = Utf8.startsWith(formula, "val -")
+                    let value   = Utf8.startsWith(formula, "val ") ? catch StrConv.toS64(formula[4 to]) orelse 0 : 0
+                    if token.attribute("name") == "adj1"
+                    {
+                        result.calloutAdjust.x = cast(f32, value)
+                    }
+                    else
+                    {
+                        result.calloutAdjust.y = cast(f32, value)
+                    }
                 }
                 else if inProperties and result.bentConnector and token.isElement("gd")
                 {
@@ -1037,6 +1057,12 @@ impl SlideShape
             }
 
             result.unsupported = result.unsupported or result.clipPolygon.isEmpty()
+        }
+
+        // Lines follow the text that is drawn: when every run states its size, the largest one replaces the list default.
+        if runCount and runCount == sizedRuns
+        {
+            result.fontSize = largestRun
         }
 
         return result

@@ -62,17 +62,23 @@ PDF-specific evidence, investigations, and intended outcomes stay together here.
 
 ### std.gui.pdf.005 — Extend PDF shading functions, radial geometry, and soft masks
 
-- Evidence: direct shadings cover Type 2 and Type 3 stitching functions of Type 2 pieces (with
-  Encode reversal and hard steps), and `/PatternType 2` patterns selected by `scn` paint their
+- Evidence: direct shadings cover Type 2 functions, Type 3 stitchings of Type 2 pieces (with
+  Encode reversal and hard steps), and sampled (Type 0), PostScript calculator (Type 4) and nested
+  stitching functions, which are approximated by up to 256 linear pieces split where a straight
+  line leaves the curve by a 256th (`synthetic-shading-functions.pdf`, within 6 levels of
+  `pdftoppm -r 72`; a saved copy writes the pieces, not the original function), and `/PatternType 2` patterns selected by `scn` paint their
   shading through filled paths (`synthetic-shading-patterns.pdf`, mean pixel difference 1.8
   against `pdftoppm -r 72`). Concentric radial shadings use the gradient brush for axis-aligned
-  uniform transforms and two extended endpoints; a hard radial stitch step is aliased where
-  Poppler is not. Graphics-mask groups may flatten to image alpha on save, as on
+  uniform transforms, as a ring or disc when an end is not extended (`synthetic-pattern-text.pdf`);
+  a hard radial stitch step is aliased where Poppler is not. Text filled with a shading or tiling
+  pattern paints the pattern through the glyph outlines (modes 0 only, fonts whose outlines
+  resolve). Graphics-mask groups may flatten to image alpha on save, as on
   `perf_transparency_soft_masks.pdf`. A shading pattern under a soft mask paints nothing.
-  Shading patterns are not applied to text fills or to strokes.
-- Next: evaluate sampled (Type 0) and PostScript functions and stitching of stitching, add
-  nonconcentric and unextended radial shadings, antialias hard stitch steps, and paint shading
-  patterns for text and strokes and under soft masks.
+  Shading patterns are not applied to strokes, nor to text strokes or text in modes 1 to 6.
+- Next: add nonconcentric radial shadings (a two-circle brush in the CPU and OpenGL renderers, or a
+  baked image), antialias hard stitch steps, paint shading patterns for strokes, other text
+  modes and under soft masks (the gradient brush cannot be combined with the coverage texture),
+  and keep multi-input functions and the original function objects on save.
 - Done when: supported axial and radial cases honor clips and masks, shading patterns fill and
   stroke paths and text, and the reader reports unsupported shadings by item.
 - Related: std.gui.pdf.006, std.gui.pdf.022
@@ -85,7 +91,7 @@ PDF-specific evidence, investigations, and intended outcomes stay together here.
   cell per tile (`synthetic-tiling-patterns.pdf`, mean difference 11 against `pdftoppm -r 72`,
   the rest being Poppler's one-pixel tile-grid shift and edge blending). A pattern needing more
   than 4096 tiles in one content stream, or a very fine one, paints nothing instead of
-  degrading. Patterns do not apply to text fills or strokes.
+  degrading. Patterns fill text in mode 0 through its outlines but do not apply to strokes.
 - Next: bound very fine or large-count patterns by rendering the cell once into an image or a
   retained form and repeating it, accept pattern strokes and text, and use
   `tiling_patterns_variations.pdf` and independent rasters to check phase against the reference.
@@ -516,17 +522,17 @@ PDF-specific evidence, investigations, and intended outcomes stay together here.
 
 ### std.gui.pdf.055 — Match Poppler's image sampling phase and downscale coverage
 
-- Evidence: `synthetic-image-sampling.pdf` and `pdf.interpolation.swg` show images with a
-  soft mask, color key, stencil mask or rotation replicated like Poppler's Splash from a
-  fourfold magnification (any upscale for stencils), pixel-exact on the replicated cells with
-  device placement `floor(x)` to `floor(x_end)+1`. Between 1 and 4 times, and with
-  `/Interpolate true`, Poppler's bilinear phase samples at `i * source / device` with no
-  half-pixel offset, while the renderer's center-aligned sampling differs by a mean of 11 to
-  25 in those cells. Rotated images show antialiased edges where Poppler is hard-edged. The
-  CPU export path reduces opaque images that shrink on both axes with an area filter; the
-  viewer's GPU path still samples bilinearly, so a downscaled scan thumbnail is aliased.
-- Next: reproduce the sampling phase of the smooth path, apply coverage-correct reduction on
-  every renderer path, and decide whether rotated images keep antialiased edges.
-- Done when: the smooth and rotated cells of the sampling fixtures stay within antialiasing
-  differences of the reference, and thumbnails of scanned pages show their structure.
+- Evidence: `synthetic-image-sampling.pdf`, `synthetic-image-smooth.pdf` and `pdf.interpolation.swg`
+  show the CPU path reproducing Poppler's Splash sampling: images with a soft mask, color key,
+  stencil mask or rotation replicate from a fourfold magnification (any upscale for stencils),
+  smaller enlargements and `/Interpolate true` sample at `i * source / device` with no half-pixel
+  offset, and turned images are point sampled with hard edges (or prescaled smoothly when they
+  ask for it), all within antialiasing differences of `pdftoppm -r 72`. A turned image's bounds
+  can differ from Poppler's by a pixel at the edge. The CPU export path reduces opaque images that
+  shrink on both axes with an area filter; the viewer's GPU path still samples bilinearly with
+  centered samples, so its smooth enlargements keep the half-pixel phase and a downscaled scan
+  thumbnail is aliased.
+- Next: apply coverage-correct reduction and the smooth phase on the GPU path, and decide what
+  turned images that shrink do.
+- Done when: thumbnails of scanned pages show their structure on every renderer path.
 - Related: std.gui.pdf.045

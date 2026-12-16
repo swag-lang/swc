@@ -325,3 +325,95 @@ impl SlideShape
         return result
     }
 }
+
+impl SlideShape
+{
+    // Draws a rectangular callout, the body and its pointer, into one bitmap that may extend beyond the box.
+    mtd bakeCallout()
+    {
+        if not .wedgeRectCallout or .fill.isEmpty() or not .positioned or .bounds.width < 1 or .bounds.height < 1
+        {
+            return
+        }
+
+        let w   = cast(f64, .bounds.width)
+        let h   = cast(f64, .bounds.height)
+        let dx  = w * cast(f64, .calloutAdjust.x) / 100000
+        let dy  = h * cast(f64, .calloutAdjust.y) / 100000
+        let tipX = w / 2 + dx
+        let tipY = h / 2 + dy
+        let verticalTail = Math.abs(dy) > Math.abs(dx * h / w)
+
+        // The pointer base spans 7/12 to 10/12 of the near edge when the tip lies past the centre, 2/12 to 5/12 otherwise.
+        let nearX1 = w * (dx > 0 ? 7.0 : 2.0) / 12
+        let nearX2 = w * (dx > 0 ? 10.0 : 5.0) / 12
+        let nearY1 = h * (dy > 0 ? 7.0 : 2.0) / 12
+        let nearY2 = h * (dy > 0 ? 10.0 : 5.0) / 12
+        var path   = String{}
+        path += "M0 0"
+        if verticalTail and dy < 0
+        {
+            path += Format.toString("L%{f3} 0L%{f3} %{f3}L%{f3} 0", nearX1, tipX, tipY, nearX2)
+        }
+
+        path += Format.toString("L%{f3} 0", w)
+        if not verticalTail and dx > 0
+        {
+            path += Format.toString("L%{f3} %{f3}L%{f3} %{f3}L%{f3} %{f3}", w, nearY1, tipX, tipY, w, nearY2)
+        }
+
+        path += Format.toString("L%{f3} %{f3}", w, h)
+        if verticalTail and dy > 0
+        {
+            path += Format.toString("L%{f3} %{f3}L%{f3} %{f3}L%{f3} %{f3}", nearX2, h, tipX, tipY, nearX1, h)
+        }
+
+        path += Format.toString("L0 %{f3}", h)
+        if not verticalTail and dx < 0
+        {
+            path += Format.toString("L0 %{f3}L%{f3} %{f3}L0 %{f3}", nearY2, tipX, tipY, nearY1)
+        }
+
+        path += "Z"
+
+        let line   = cast(f64, .line.isEmpty() ? 0.0_f32 : .lineWidth)
+        let margin = Math.ceil(line / 2) + 1
+        let left   = Math.min(0.0, tipX) - margin
+        let top    = Math.min(0.0, tipY) - margin
+        let right  = Math.max(w, tipX) + margin
+        let bottom = Math.max(h, tipY) + margin
+        let boxW   = right - left
+        let boxH   = bottom - top
+        if boxW > PictureLongestSide or boxH > PictureLongestSide
+        {
+            return
+        }
+
+        var source = String{}
+        source += Format.toString("<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"%{f3}\" height=\"%{f3}\" viewBox=\"0 0 %{f3} %{f3}\">", boxW, boxH, boxW, boxH)
+        source += Format.toString("<path transform=\"translate(%{f3},%{f3})\" d=\"%\" fill=\"#%\"%", -left, -top, path, .fill, .fillAlpha < 1 ? Format.toString(" fill-opacity=\"%{f3}\"", .fillAlpha) : String{})
+        if not .line.isEmpty()
+        {
+            source += Format.toString(" stroke=\"#%\" stroke-width=\"%{f3}\" stroke-linejoin=\"miter\"", .line, line)
+        }
+
+        source += "/></svg>"
+        let drawing = catch Svg.Drawing.parse(source) { return; }
+        let raster  = drawing.rasterize(cast(s32, Math.ceil(boxW * 2)), cast(s32, Math.ceil(boxH * 2)), 2)
+        if not raster.isValid()
+        {
+            return
+        }
+
+        var png = catch Png.encode(raster) { return; }
+        png.makeLinear()
+        let bytes = unwrap png.toSlice()
+        if bytes.count > PicturePngLimit
+        {
+            return
+        }
+
+        .calloutImage  = Base64.encode(bytes)
+        .calloutBounds = {cast(f32, left), cast(f32, top), cast(f32, boxW), cast(f32, boxH)}
+    }
+}

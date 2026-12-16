@@ -4813,6 +4813,13 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   to 9.75 on amber and 36.00 to 30.87 on the candle holder. The shader ball edges brighten
   too much (40.84 to 42.56 out of 255). Sunglasses change from 36.12 to 36.20 and retain a
   separate iridescence hue discrepancy. Their coated lenses have no volume thickness.
+- Clear shells: `render-benchmark/reports/olive-dish/report.html` compares the Wayfair
+  dish at three angles. Passing probe rays straight through the nearest fully transmitting
+  nonabsorbing shell with two Fresnel losses reduces foreground error from 41.06 to
+  34.34, 26.58 to 21.00 and 41.82 to 36.02. The four glass controls were byte-identical
+  before and after this change. The rim still looks uniformly gold and the lid reflection
+  lacks detail. Check the masked leaf layer and the normal map separately. Probe rays
+  still approximate stacked shells with the nearest one and omit caustics.
 - Done when: both the base and silhouette of the ball approach Cycles without losing the
   amber improvement or showing sky through a wall.
 

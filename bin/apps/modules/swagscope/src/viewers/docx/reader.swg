@@ -2591,92 +2591,27 @@ private impl Reader
     mtd appendParagraphFragment(tag: string, css: String, content: string)
     {
         let firstTab = Utf8.indexOf(content, ParagraphTabMarker)
-        if firstTab != Swag.U64.Max and tag == "p" and .paragraphFormat.hasDotLeader()
-        {
-            let secondAt     = firstTab + ParagraphTabMarker.count
-            let secondOffset = Utf8.indexOf(content[secondAt to], ParagraphTabMarker)
-            if secondOffset != Swag.U64.Max and
-               Utf8.indexOf(content[secondAt + secondOffset + ParagraphTabMarker.count to], ParagraphTabMarker) == Swag.U64.Max
-            {
-                let secondTab = secondAt + secondOffset
-                .sectionHtml += "<"
-                .sectionHtml += tag
-                .sectionHtml += " style=\""
-                Package.appendHtmlEscaped(ref .sectionHtml, css)
-                .sectionHtml += "display:flex;align-items:baseline;text-align:left;width:100%;\">"
-                .sectionHtml += "<span style=\"white-space:nowrap;margin-right:8px;\">"
-                .sectionHtml += content[0 until firstTab]
-                .sectionHtml += "</span>&nbsp;<span style=\"flex-grow:1;min-width:0;width:70%;\">"
-                .sectionHtml += content[secondAt until secondTab]
-                .sectionHtml += "</span><span style=\"flex-grow:1;border-bottom:1px dotted currentColor;margin:0 6px;\"></span>"
-                .sectionHtml += "<span style=\"white-space:nowrap;margin-left:auto;\">"
-                .sectionHtml += content[secondTab + ParagraphTabMarker.count to]
-                .sectionHtml += "</span></"
-                .sectionHtml += tag
-                .sectionHtml += ">"
-                return
-            }
-
-            if secondOffset == Swag.U64.Max
-            {
-                .sectionHtml += "<"
-                .sectionHtml += tag
-                .sectionHtml += " style=\""
-                Package.appendHtmlEscaped(ref .sectionHtml, css)
-                .sectionHtml += "display:flex;align-items:baseline;text-align:left;width:100%;\"><span style=\"min-width:0;\">"
-                .sectionHtml += content[0 until firstTab]
-                .sectionHtml += "</span><span style=\"flex-grow:1;min-width:8px;border-bottom:1px dotted currentColor;margin:0 6px;\"></span><span style=\"white-space:nowrap;margin-left:auto;\">"
-                .sectionHtml += content[secondAt to]
-                .sectionHtml += "</span></"
-                .sectionHtml += tag
-                .sectionHtml += ">"
-                return
-            }
-
-            // Some Word contents rows contain extra tab markers before the page
-            // number. Keep the final tab right aligned and the earlier text intact.
-            let secondTab  = secondAt + secondOffset
-            var lastTab    = secondTab
-            var nextAt     = secondTab + ParagraphTabMarker.count
-            var nextOffset = Utf8.indexOf(content[nextAt to], ParagraphTabMarker)
-            while nextOffset != Swag.U64.Max
-            {
-                lastTab    = nextAt + nextOffset
-                nextAt     = lastTab + ParagraphTabMarker.count
-                nextOffset = Utf8.indexOf(content[nextAt to], ParagraphTabMarker)
-            }
-
-            if lastTab != secondTab
-            {
-                var middle = String.from(content[secondAt until lastTab])
-                middle.replace(ParagraphTabMarker, "&emsp;")
-                .sectionHtml += "<"
-                .sectionHtml += tag
-                .sectionHtml += " style=\""
-                Package.appendHtmlEscaped(ref .sectionHtml, css)
-                .sectionHtml += "display:flex;align-items:baseline;text-align:left;width:100%;\"><span style=\"white-space:nowrap;margin-right:8px;\">"
-                .sectionHtml += content[0 until firstTab]
-                .sectionHtml += "</span><span style=\"flex-grow:1;min-width:0;width:70%;\">"
-                .sectionHtml += middle
-                .sectionHtml += "</span><span style=\"flex:0 1 4em;border-bottom:1px dotted currentColor;margin:0 6px;\"></span><span style=\"white-space:nowrap;margin-left:auto;\">"
-                .sectionHtml += content[lastTab + ParagraphTabMarker.count to]
-                .sectionHtml += "</span></"
-                .sectionHtml += tag
-                .sectionHtml += ">"
-                return
-            }
-        }
-
-        // A tab of a paragraph stays a tab character: the HTML engine places it on the ruler, which measures the
-        // text before it. Other blocks keep a space.
+        // A tab of a paragraph or heading stays a tab character: the HTML engine places it on the ruler, which
+        // measures the text before it.
         var plainContent = String.from(content)
         var blockCss     = String.from(css)
-        if tag == "p" and firstTab != Swag.U64.Max
+        if firstTab != Swag.U64.Max
         {
-            blockCss += .paragraphFormat.tabRuler(.defaultTabStop)
+            // An item of a list starts where the list's padding puts it: 2em of the default size for the lists that draw
+            // their own markers, 40 px for the others.
+            var shift = 0.0_f64
+            for index in .openListMarkerStatics.count
+            {
+                let own = not .openListMarkerPrefixes[index].isEmpty() or
+                          not .openListMarkerSuffixes[index].isEmpty() or
+                          not .openListMarkerStatics[index].isEmpty()
+                shift += own ? 24.0_f64 : 30.0_f64
+            }
+
+            blockCss += .paragraphFormat.tabRuler(.defaultTabStop, shift)
         }
 
-        plainContent.replace(ParagraphTabMarker, tag == "p" ? "\t" : " ")
+        plainContent.replace(ParagraphTabMarker, "\t")
         .sectionHtml += "<"
         .sectionHtml += tag
         if not blockCss.isEmpty()

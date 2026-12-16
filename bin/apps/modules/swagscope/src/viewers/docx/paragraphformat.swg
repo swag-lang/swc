@@ -136,12 +136,13 @@ impl ParagraphFormat
 
     // The tab ruler of the paragraph as properties of the HTML engine: the explicit stops and, for a hanging
     // indent, the stop at the indent, measured from the text margin, then the default grid. A cleared stop leaves
-    // no stop, and a bar stop is not a tab position.
-    mtd const tabRuler(defaultStop: s32)->String
+    // no stop, a stop keeps the leader that fills its tab, and a bar stop is a rule on every line.
+    // `shift` is the distance in points between the text margin and the block, which a list gives its items.
+    mtd const tabRuler(defaultStop: s32, shift = 0.0_f64)->String
     {
         var result:  #returntype
         let numbers: Globalization.NumberFormatInfo
-        result += Format.toString("tab-size:%pt;-swc-tab-origin:%pt;", numbers.format(cast(f64, defaultStop) / 20, 2), numbers.format(cast(f64, -.left) / 20, 2))
+        result += Format.toString("tab-size:%pt;-swc-tab-origin:%pt;", numbers.format(cast(f64, defaultStop) / 20, 2), numbers.format(cast(f64, -.left) / 20 - shift, 2))
 
         var stops = String{}
         var count = 0
@@ -155,13 +156,22 @@ impl ParagraphFormat
                 continue
             }
 
-            if stop.alignment == "bar"
-            {
-                continue
-            }
-
             stops += count > 0 ? "," : ""
             stops += Format.toString("%pt %", numbers.format(cast(f64, stop.position) / 20, 2), stop.alignment)
+            let leader = stop.leader.toString()
+            if leader == "dot" or leader == "middleDot"
+            {
+                stops += " dot"
+            }
+            else if leader == "hyphen"
+            {
+                stops += " hyphen"
+            }
+            else if leader == "underscore" or leader == "heavy"
+            {
+                stops += " underscore"
+            }
+
             count += 1
         }
 
@@ -178,20 +188,6 @@ impl ParagraphFormat
         }
 
         return result
-    }
-
-    mtd const hasDotLeader()->bool
-    {
-        for index in .tabCount
-        {
-            let stop = .tabs[index]
-            if stop.alignment == "right" and stop.leader == "dot"
-            {
-                return true
-            }
-        }
-
-        return false
     }
 
     mtd read(token: *const Package.Token)

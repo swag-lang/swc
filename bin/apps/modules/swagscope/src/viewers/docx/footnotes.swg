@@ -31,6 +31,8 @@ private struct FootnoteReader
     currentId:                String
     currentType:              String
     paragraphStyle:           String
+    paragraphTabs:            ParagraphFormat     // The tab stops the paragraph's style and properties declare.
+    paragraphHasTab:          bool
     runStyle:                 String
     paragraphRunCss:          String
     paragraphBold:            bool
@@ -64,6 +66,7 @@ private impl FootnoteReader
     mtd applyParagraphStyle(style: *const ResolvedStyle)
     {
         .paragraphStyle     += style.paragraph.css()
+        .paragraphTabs.overlay(ref style.paragraph)
         .paragraphRunCss    += style.run.css()
         .paragraphBold      = style.run.bold == .On
         .paragraphItalic    = style.run.italic == .On
@@ -166,6 +169,10 @@ private impl FootnoteReader
         var css = String.from(.paragraphStyle)
         css += .paragraphRunCss
         css += "margin:0 0 2pt;"
+        if .paragraphHasTab
+        {
+            css += .paragraphTabs.tabRuler(709)
+        }
         .currentHtml += " style=\""
         Package.appendHtmlEscaped(ref .currentHtml, css.toString())
         .currentHtml += "\""
@@ -175,6 +182,8 @@ private impl FootnoteReader
         .paragraph.clear()
         .paragraphStyle.clear()
         .paragraphRunCss.clear()
+        .paragraphTabs      = {}
+        .paragraphHasTab    = false
         .paragraphBold      = false
         .paragraphItalic    = false
         .paragraphUnderline = false
@@ -480,6 +489,10 @@ impl FootnoteCatalog
                         reader.limited = true
                     }
                 }
+                else if reader.inFootnote and reader.inParagraphProperties and token.isElement("tab")
+                {
+                    reader.paragraphTabs.read(ref token)
+                }
                 else if reader.inFootnote and reader.inParagraphProperties and token.isElement("jc")
                 {
                     let value = token.attribute("val") orelse ""
@@ -602,7 +615,9 @@ impl FootnoteCatalog
                 }
                 else if reader.inFootnote and reader.inParagraph and token.isElement("tab")
                 {
-                    reader.appendInline("&emsp;")
+                    // The ruler of the note's paragraph places the tab.
+                    reader.paragraphHasTab = true
+                    reader.appendInline("\t")
                 }
                 else if reader.inFootnote and reader.inParagraph and token.isElement("br")
                 {

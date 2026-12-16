@@ -461,8 +461,8 @@ impl RenderWorld
         Swag.assert(.contains(instance), "the instance was removed")
         let slot = instance.slot
         .cellFades[slot] = 0
-        .meshes[slot] = NoMesh
-        .boxes[slot]  = WorldBox.from({})
+        .meshes[slot]    = NoMesh
+        .boxes[slot]     = WorldBox.from({})
         .logChange(slot)
         .pushFreeSlot(slot)
         .liveCount -= 1

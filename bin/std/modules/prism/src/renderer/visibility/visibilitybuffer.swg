@@ -77,7 +77,9 @@ impl VisibilityStorage
             .extras = catch device.createBufferDescriptor(extras, 0, 0) orelse Descriptor{}
         }
 
-        if not .vertices.isValid() or not .indices.isValid() or (extras.isValid() and not .extras.isValid())
+        if not .vertices.isValid() or
+           not .indices.isValid() or
+           (extras.isValid() and not .extras.isValid())
         {
             .release(device)
             return false
@@ -130,7 +132,7 @@ struct VisibilityPass
     frame:    FrameRecord
     target:   GraphResource     // The visibility buffer and its depth.
     tail:     GraphResource     // The hardware tail of a software-rasterized frame ([[VisibilityRaster]]).
-    second:   bool              // Whether it draws the second lists of the buckets alone.
+    second:   bool     // Whether it draws the second lists of the buckets alone.
 }
 
 impl VisibilityPass
@@ -221,12 +223,12 @@ func recordVisibilityResolve(renderer: *const Renderer,
         return
     }
 
-    let draws = ref renderer.recordedDraws
+    let draws     = ref renderer.recordedDraws
     var constants = VisibilityResolveConstants{forward: draws.constants}
     constants.forward.frameRecord = frameRecord
-    constants.visibility          = [graph.bufferDescriptor(tiles.decoded).index, draws.visibilityDraws, 0, 0]
-    constants.tiles               = [graph.bufferDescriptor(tiles.lists).index, tiles.tiles, tiles.tilesPerRow, 0]
-    constants.size                = [tiles.width, tiles.height, 0, 0]
+    constants.visibility = [graph.bufferDescriptor(tiles.decoded).index, draws.visibilityDraws, 0, 0]
+    constants.tiles      = [graph.bufferDescriptor(tiles.lists).index, tiles.tiles, tiles.tilesPerRow, 0]
+    constants.size       = [tiles.width, tiles.height, 0, 0]
     let arguments = graph.buffer(tiles.arguments)
     for pipeline, group in draws.visibilityGroups
     {
@@ -389,13 +391,13 @@ impl Renderer
                 {
                     draw.firstChunk = first
                     draw.live       = clusters ? bucket.count : bucket.arguments + 1
-                    draw.flags |= VisibilityDraw.Software
+                    draw.flags      |= VisibilityDraw.Software
                     bucket.software = true
                     if second
                     {
-                        draw.secondLive = clusters ? bucket.secondCount : bucket.secondArguments + 1
-                        draw.secondList = clusters ? bucket.secondArguments : bucket.secondPosition
-                        draw.flags |= VisibilityDraw.Second
+                        draw.secondLive       = clusters ? bucket.secondCount : bucket.secondArguments + 1
+                        draw.secondList       = clusters ? bucket.secondArguments : bucket.secondPosition
+                        draw.flags            |= VisibilityDraw.Second
                         bucket.secondSoftware = true
                     }
                 }

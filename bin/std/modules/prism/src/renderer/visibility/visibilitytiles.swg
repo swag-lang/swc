@@ -76,7 +76,7 @@ impl VisibilityTiles
     const GroupSize = 64_u32
 
     // Vertex stage of the resolves.
-    const VertexSource           = #include("shaders/visibilitytiles.vert")
+    const VertexSource = #include("shaders/visibilitytiles.vert")
     private const ClassifySource = #include("shaders/visibilityclassify.comp")
 
     // Creates the pipelines, once.
@@ -124,9 +124,9 @@ impl IRenderPass for VisibilityClassifyPass
 {
     mtd impl record(graph: *const RenderGraph, commands: *CommandList, _: GraphItems)
     {
-        let draws  = ref .renderer.recordedDraws
-        let culled = ref draws.culled
-        let frame  = .frame
+        let draws     = ref .renderer.recordedDraws
+        let culled    = ref draws.culled
+        let frame     = .frame
         var constants = VisibilityTileConstants{target: graph.textureDescriptor(.target).index,
                                                 texels: .raster.isValid() ? graph.bufferDescriptor(.raster.texels).index : 0,
                                                 chunks: draws.visibilityChunks,
@@ -150,6 +150,7 @@ impl IRenderPass for VisibilityClassifyPass
 
         // Each step reads what the one before wrote.
         let buffers: [2] BufferHandle = [graph.buffer(frame.masks), graph.buffer(frame.arguments)]
+
         func written(commands: *CommandList, buffers: [2] BufferHandle)
         {
             for buffer in buffers

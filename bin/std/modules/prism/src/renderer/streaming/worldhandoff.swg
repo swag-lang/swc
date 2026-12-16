@@ -36,24 +36,24 @@ internal struct SlotRecord
 // of the source's log that name them, so that the reader continues that log.
 internal struct WorldChanges
 {
-    serial:           u64      // Order of the hand-off.
-    full:             bool     // Whether `world` holds a whole copy, applied before the records.
-    world:            RenderWorld
-    records:          Array!{SlotRecord}
-    deformation:      Array!{Vector4}     // Joint matrices and weights of the records, back to back.
-    slotCount:        u64
-    liveCount:        u64
-    deformElements:   u64
-    lights:           Array!{RenderLight}
-    lightGenerations: Array!{u32}
-    lightCount:       u64
-    fogVolumes:       WorldFogVolumes
-    placementRevision: u64           // Revisions of the source once the packet is applied.
+    serial:            u64      // Order of the hand-off.
+    full:              bool     // Whether `world` holds a whole copy, applied before the records.
+    world:             RenderWorld
+    records:           Array!{SlotRecord}
+    deformation:       Array!{Vector4}     // Joint matrices and weights of the records, back to back.
+    slotCount:         u64
+    liveCount:         u64
+    deformElements:    u64
+    lights:            Array!{RenderLight}
+    lightGenerations:  Array!{u32}
+    lightCount:        u64
+    fogVolumes:        WorldFogVolumes
+    placementRevision: u64     // Revisions of the source once the packet is applied.
     depthRevision:     u64
-    logOrigin:         u64           // Change log of the source the entries belong to.
-    logStart:          u64           // First serial the log of `world` answers for, when `full`.
-    logFirst:          u64           // Serial of the first of `log`.
-    log:               Array!{u32}   // Entries of the source's log from `logFirst`, in order.
+    logOrigin:         u64             // Change log of the source the entries belong to.
+    logStart:          u64             // First serial the log of `world` answers for, when `full`.
+    logFirst:          u64             // Serial of the first of `log`.
+    log:               Array!{u32}     // Entries of the source's log from `logFirst`, in order.
 }
 
 internal impl WorldChanges
@@ -110,7 +110,7 @@ internal impl WorldChanges
         if .full
         {
             // The copy keeps the ring of the source, whose entries stay valid under its log.
-            deref target = #move .world
+            deref target        = #move .world
             target.changeOrigin = .logOrigin
             target.changeStart  = .logStart
         }

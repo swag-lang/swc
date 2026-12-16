@@ -4,6 +4,8 @@ using Core, Core.Math, Assets
 
 internal impl Renderer
 {
+    const ParallelSortDraws = 8192_u64
+
     // Writes the instance of every position of the sorted opaque and shadow lists into the draw
     // slot table of frame slot `slot`, which instanced draws read: the camera's opaque draws
     // first, then the casters and the thin casters of each shadow view.
@@ -105,7 +107,7 @@ internal impl Renderer
         .pointLightsOnly = pointLightsOnly
         .visibilityFrame = .supportsVisibilityBuffer()
         let softwareRaster = .visibilityFrame and .softwareRasterFor(ref .settings)
-        .meshFrame       = .meshClustersFor(ref .settings, screenSpace)
+        .meshFrame = .meshClustersFor(ref .settings, screenSpace)
 
         .drawKeys.clear()
         .transparentKeys.clear()
@@ -148,6 +150,7 @@ internal impl Renderer
 
             let choice = pageLevel == NoLevel ? .cameraLevels(world, item.instance, item.primitive, advanceLevels) : LevelChoice{level: pageLevel}
             let level  = choice.level
+
             // Use one complementary screen mask per group. Nested mesh transitions
             // keep advancing but draw only one of their levels during a cell fade.
             let fading = choice.next != NoLevel and cellFade == 0
@@ -189,7 +192,8 @@ internal impl Renderer
             if visibility != PipelineCache.Missing and
                not deformed and
                level == NoLevel and
-               not fading and cellFade == 0 and
+               not fading and
+               cellFade == 0 and
                .visibilityStorage(gpu)
             {
                 let resolve = try .pipelineFor(gpu, .VisibilityResolve, mirrored, false)
@@ -413,4 +417,19 @@ internal func orderedBits(value: f32)->u32
 {
     let bits = cast #bit (u32, value)
     return (bits & 0x8000_0000) ? ~bits : bits | 0x8000_0000
+}
+
+impl Renderer
+{
+    // Layout of an opaque draw sort key, from the most significant bit: the pipeline, the
+    // material, then the index of the draw, which keeps the cull order within a material.
+    internal const PipelineShift = 50_u64
+
+    internal const PipelineMask = (1_u64 << 14) - 1
+
+    internal const PrimitiveShift = 32_u64
+
+    internal const PrimitiveMask = (1_u64 << 18) - 1
+
+    internal const DrawIndexMask = (1_u64 << 32) - 1
 }

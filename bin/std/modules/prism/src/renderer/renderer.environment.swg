@@ -4,6 +4,10 @@ using Core, Core.Math, Assets
 
 impl Renderer
 {
+    // Settings of the default studio environment: its light is smooth, so a small cube and few
+    // samples prefilter it without visible error, at a fraction of the Sample Viewer's cost.
+    internal const StudioOptions = EnvironmentOptions{cubeSize: 128, specularSize: 128, specularLowestSize: 4, specularSamples: 128, sheenSize: 64, sheenSamples: 64}
+
     // Lights following frames with the environment of an equirectangular radiance image.
     //
     // The image is laid out as [[Prism.EnvironmentBaker.bake]] reads it, such as a Radiance `.hdr`
@@ -152,4 +156,10 @@ internal func backgroundRadiance(background: Vector4, environment: bool)->Vector
     }
 
     return {decode(background.x), decode(background.y), decode(background.z), 1}
+}
+
+private impl Renderer
+{
+    const SolarOptions = EnvironmentOptions{cubeSize: 32, specularSize: 32, specularLowestSize: 4, specularSamples: 32,
+                                            irradianceSize: 16, sheenSize: 16, sheenSamples: 16}
 }

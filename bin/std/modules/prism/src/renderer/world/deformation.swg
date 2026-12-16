@@ -252,11 +252,11 @@ struct DeformationArray
 struct DeformationFrame
 {
     buffer:   BufferHandle     // The joint matrices and weights of the frame.
-    frame:    u32              // Buffer table entry of `buffer`.
-    previous: u32              // Buffer table entry of the previous frame's array, or `frame` when its layout differs.
-    palettes: u32              // Buffer table entry of the records of the palette pass.
-    binds:    u32              // Buffer table entry of the inverse bind matrices.
-    pending:  u32              // Records the palette pass completes in `buffer`.
+    frame:    u32     // Buffer table entry of `buffer`.
+    previous: u32     // Buffer table entry of the previous frame's array, or `frame` when its layout differs.
+    palettes: u32     // Buffer table entry of the records of the palette pass.
+    binds:    u32     // Buffer table entry of the inverse bind matrices.
+    pending:  u32     // Records the palette pass completes in `buffer`.
 }
 
 // Completes the joint poses of the frame array in place, before the passes that draw.

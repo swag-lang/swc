@@ -242,15 +242,15 @@ func geometryHead(primitive: *const Primitive, streams: GeometryStreams)->Stream
 // For page groups, vertexOf maps the local positions back to the source.
 func weldedSimplifier(positions: [..] const Vector3, streams: GeometryView, locked: [..] const bool, vertexOf: [..] const u32 = [])->MeshSimplifier
 {
-    var mesh = MeshSimplifier.withPositions(positions)
+    var mesh   = MeshSimplifier.withPositions(positions)
     let stride = streams.vertices.count ? streams.extras.count / streams.vertices.count : 0
-    var remap: Array!{u32}
+    var remap:     Array!{u32}
     var alternate: Array!{u32}
     const MaxAlternates = 7_u32
     for first, vertex in mesh.canonical where first != vertex
     {
-        let a = vertexOf.count ? vertexOf[first] : first
-        let b = vertexOf.count ? vertexOf[vertex] : cast(u32, vertex)
+        let a     = vertexOf.count ? vertexOf[first] : first
+        let b     = vertexOf.count ? vertexOf[vertex] : cast(u32, vertex)
         var match = first
         if not sameVertex(streams, a, b, stride)
         {
@@ -276,14 +276,14 @@ func weldedSimplifier(positions: [..] const Vector3, streams: GeometryView, lock
                     break
                 }
 
-                match = alternate[match]
+                match   = alternate[match]
                 checked += 1
             }
 
             if not match
             {
                 alternate[vertex] = alternate[first]
-                alternate[first] = cast(u32, vertex)
+                alternate[first]  = cast(u32, vertex)
                 continue
             }
 
@@ -333,7 +333,7 @@ func attributeRemap(streams: GeometryView, vertexOf: [..] const u32, extraStride
     remap.resize(count)
     for vertex in count
     {
-        let source = vertexOf.count ? vertexOf[vertex] : cast(u32, vertex)
+        let source     = vertexOf.count ? vertexOf[vertex] : cast(u32, vertex)
         let attributes = Swag.makeSlice(cast([*] const u8, ref streams.vertices[source]), #sizeof(Vertex))
         var hash       = Hash.xxHash64(attributes)
         if extraStride
@@ -350,7 +350,7 @@ func attributeRemap(streams: GeometryView, vertexOf: [..] const u32, extraStride
         else
         {
             let firstIndex = found.value - 1
-            let previous = vertexOf.count ? vertexOf[firstIndex] : firstIndex
+            let previous   = vertexOf.count ? vertexOf[firstIndex] : firstIndex
             if sameVertex(streams, previous, source, extraStride)
             {
                 remap[vertex] = found.value
@@ -426,7 +426,7 @@ func decodeCookedMesh(context: *Streaming.DecodeContext, file: *const PrimitiveF
 func appendCookedMesh(output: *Array!{u8}, cooked: CookedMesh, published: bool)
 {
     let descriptor = MeshCook.descriptorOf(cooked)
-    var end = output.count + descriptor.count
+    var end        = output.count + descriptor.count
     for index in cooked.levels.count
     {
         end = aligned(end) + cooked.levels[cooked.levels.count - 1 - index].count

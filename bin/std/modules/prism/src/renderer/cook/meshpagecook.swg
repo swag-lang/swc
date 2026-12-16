@@ -190,7 +190,7 @@ namespace MeshPageCook
 
             leaf.center = box.center()
             leaf.radius = box.radius()
-            ids[run] = cast(u32, run)
+            ids[run]    = cast(u32, run)
         }
 
         // Each pass groups the frontier, then simplifies the groups in parallel; the results are
@@ -358,6 +358,7 @@ namespace MeshPageCook
         }
 
         indices.reserve(indexCount)
+
         // Store one-based local IDs. Even a group of disjoint triangles
         // leaves at least half the slots empty, and vertexOf holds the keys.
         #assert((GroupClusters + MinGroupClusters) * ClusterTriangles * 3 <= Swag.U16.Max)
@@ -386,6 +387,7 @@ namespace MeshPageCook
                 if not local[slot]
                 {
                     positions.add(source.vertices[vertex].position)
+
                     // Distinct source IDs that are all first at their position
                     // cannot share a position within this group.
                     let first = canonical[vertex]
@@ -476,7 +478,7 @@ namespace MeshPageCook
                 // Distinct ordered endpoints imply high is never zero.
                 if not row.high[i]
                 {
-                    row.high[i] = high
+                    row.high[i]   = high
                     row.owners[i] = slot
                     return slot
                 }
@@ -515,6 +517,7 @@ namespace MeshPageCook
         // Count the edges each pair of frontier clusters shares, by position.
         var edges: HashTable!{Edge, u32}
         var pairs: HashTable!{Edge, u32}
+
         // Keep direct rows through the first reductions, up to two rows
         // per triangle of frontier capacity. Coarser levels use sparse edges.
         var rows: Array!{EdgeOwners}
@@ -750,9 +753,9 @@ namespace MeshPageCook
 
     private func mortonCode(offset: Vector3, scale: f64)->u32
     {
-        let x      = cast(u32, Math.clamp(cast(f64, offset.x) * scale, 0, 1023))
-        let y      = cast(u32, Math.clamp(cast(f64, offset.y) * scale, 0, 1023))
-        let z      = cast(u32, Math.clamp(cast(f64, offset.z) * scale, 0, 1023))
+        let x = cast(u32, Math.clamp(cast(f64, offset.x) * scale, 0, 1023))
+        let y = cast(u32, Math.clamp(cast(f64, offset.y) * scale, 0, 1023))
+        let z = cast(u32, Math.clamp(cast(f64, offset.z) * scale, 0, 1023))
         return spread(x) | (spread(y) << 1) | (spread(z) << 2)
     }
 
@@ -784,6 +787,7 @@ namespace MeshPageCook
     {
         var result: #returntype
         let count = indices.count ? indices.count / 3 : points.count
+
         // Use the longest axis for all points to keep thin surfaces compact.
         let box   = bounds.size()
         let side  = Math.max(box.x, Math.max(box.y, box.z))
@@ -825,6 +829,7 @@ namespace MeshPageCook
     private func encodeCluster(output: *Array!{u8}, head: StreamedGeometry, source: GeometryView, indices: [..] const u32)->Bounds
     {
         var result: #returntype
+
         // Every triangle can contribute three distinct source IDs.
         // Store one-based slots and verify collisions against the source list.
         const Capacity = 1024_u64
@@ -844,8 +849,8 @@ namespace MeshPageCook
             if not slots[slot]
             {
                 vertexOf[count] = vertex
-                count += 1
-                slots[slot] = cast(u16, count)
+                count           += 1
+                slots[slot]     = cast(u16, count)
                 result.add(source.vertices[vertex].position)
             }
 

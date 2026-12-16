@@ -64,8 +64,8 @@ func showModelFrame(host: *Testing.HeadlessHost, window: *ViewerWindow, view: *V
     Swag.require(view.nodeCount == 2 and view.meshCount == 2 and view.triangleCount == 20)
     let openingLight = Viewers.Model.renderSettings(view.prism.render, ref view.settings, view.hasSceneLights, .None)
     Swag.require(not openingLight.solarSky.enabled and
-                 openingLight.background == .Color and
-                 openingLight.environmentIntensity == 1)
+                 openingLight.background == .Environment and
+                 openingLight.environmentIntensity > 0)
 
     // The frame-rate reading is available once the renderer measured its first frame.
     view.view!.setHud({style: {veil: {0.25, 0.07, 0.4, 1}}})
@@ -97,7 +97,8 @@ func showModelFrame(host: *Testing.HeadlessHost, window: *ViewerWindow, view: *V
     Swag.require(covered > 20, Format.toString("model viewer covers % sampled pixels", covered))
 
     view.setSolarTime(18 * 60)
-    view.restoreSceneLighting()
+    view.useNormalLighting()
+    Swag.require(view.settings.solarSky and view.settings.environmentBackground and not view.settings.neutralLighting)
     view.stepExposure(-8)
     view.setQuality(.Low)
     host.clickWnd(grid)
@@ -217,12 +218,12 @@ func showModelFrame(host: *Testing.HeadlessHost, window: *ViewerWindow, view: *V
     Swag.require(view.flyVelocity.lengthSquared() == 0)
 
     // The next model opens with the settings the reader left, and a reset returns them all.
-    Swag.require(not view.settings.solarSky and
+    Swag.require(view.settings.solarSky and view.settings.environmentBackground and
                  view.settings.solarMinute == 18 * 60 and
                  view.settings.gridVisible)
     let fresh = openTestViewer(viewerPlugin(), ref host.root, path)
     let other = assume cast(*ModelView, fresh.view)
-    Swag.require(not other.settings.solarSky and other.settings.solarMinute == 18 * 60)
+    Swag.require(other.settings.solarSky and other.settings.environmentBackground and other.settings.solarMinute == 18 * 60)
     Swag.require(other.settings.exposureStops == 0 and
                  other.prism.quality == .High and
                  other.settings.gridVisible)

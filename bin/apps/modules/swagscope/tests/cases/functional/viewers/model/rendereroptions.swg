@@ -56,6 +56,7 @@ func rendererRow(grid: *PropertiesCtrl, data: *void)->*PropertiesItem
 
     options.toneMapper = .AgxPunchy
     options.autoExposure.localStrength = 0.3
+    settings.environmentBackground = true
     settings.solarSky = true
     let daylight = Viewers.Model.renderSettings(options.render, ref settings, true, .None)
     Swag.require(daylight.solarSky.enabled and daylight.toneMapper == .AgxPunchy)
@@ -82,6 +83,7 @@ func rendererRow(grid: *PropertiesCtrl, data: *void)->*PropertiesItem
     let sun = directionalIlluminance(ref scene)
     Swag.require(Math.abs(sun - 150) < 1e-4)
     var settings: ViewerSettings
+    settings.environmentBackground = true
     let fill = renderSettings({}, ref settings, true, .None, sunlight: sun)
     Swag.require(Math.abs(fill.environmentIntensity - 10.5) < 1e-5)
     let custom = renderSettings({}, ref settings, true, .None, customSky: true, sunlight: sun)

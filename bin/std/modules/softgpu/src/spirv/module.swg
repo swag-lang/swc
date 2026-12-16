@@ -71,7 +71,7 @@ private impl Module
 impl Machine
 {
     // Runs the lanes to completion, executing the instructions that need the whole group together.
-    mtd schedule(mod: *const Module)
+    mtd schedule(mod: *const Module, bindings: IBindings)
     {
         let code = mod.code.storage()
         while true
@@ -83,7 +83,7 @@ impl Machine
                 {
                     continue
                 }
-                discard .exec(mod, lane)
+                discard .exec(mod, bindings, lane)
             }
 
             var best = NoValue
@@ -121,7 +121,7 @@ impl Machine
                     let lane = ref .lanes[i]
                     if lane.blocked and lane.pc == best
                     {
-                        execImage(mod, me, lane, i, code + best)
+                        execImage(mod, bindings, me, lane, i, code + best)
                     }
                 }
             default:
@@ -231,7 +231,7 @@ public impl Module
                         }
                     }
 
-                    .machine.schedule(me)
+                    .machine.schedule(me, bindings)
                 }
             }
         }
@@ -274,7 +274,7 @@ public impl Module
             .setLeaf(lane, leaf, value.buffer)
         }
 
-        .machine.schedule(me)
+        .machine.schedule(me, bindings)
 
         deref outputs = {}
         outputs.pointSize = 1.0
@@ -371,7 +371,7 @@ public impl Module
             }
         }
 
-        .machine.schedule(me)
+        .machine.schedule(me, bindings)
 
         for l in 4
         {

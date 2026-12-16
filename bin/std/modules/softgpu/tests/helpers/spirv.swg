@@ -1,0 +1,179 @@
+#global internal
+
+using Swag, Core
+
+// A buffer that a test binds to a descriptor.
+struct TestBuffer
+{
+    set, binding, index: u32
+    data:                Array!{u8}
+}
+
+// A test implementation of the bindings of a shader run: buffers by descriptor and push constants.
+struct TestBindings
+{
+    buffers:   Array!{TestBuffer}
+    push:      Array!{u8}
+    boundTexture: maybe *SoftGpu.Texture
+    boundSampler: maybe *SoftGpu.Sampler
+    empty:     Array!{u8}
+}
+
+impl TestBindings
+{
+    // Binds `words` to the buffer at `set`, `binding` and array `index`, and returns its position.
+    mtd addBuffer(set, binding, index: u32, words: [..] const u32)->u32
+    {
+        var buffer: TestBuffer
+        buffer.set     = set
+        buffer.binding = binding
+        buffer.index   = index
+        buffer.data.resize(cast(u64, words.count) * 4)
+        for i in words.count
+        {
+            let value = words[i]
+            buffer.data[i * 4 + 0] = cast(u8, value & 0xFF)
+            buffer.data[i * 4 + 1] = cast(u8, (value >> 8) & 0xFF)
+            buffer.data[i * 4 + 2] = cast(u8, (value >> 16) & 0xFF)
+            buffer.data[i * 4 + 3] = cast(u8, (value >> 24) & 0xFF)
+        }
+
+        .buffers.add(#move buffer)
+        return cast(u32, .buffers.count - 1)
+    }
+
+    // Binds `count` zeroed words.
+    mtd addZeroBuffer(set, binding, index, count: u32)->u32
+    {
+        var buffer: TestBuffer
+        buffer.set     = set
+        buffer.binding = binding
+        buffer.index   = index
+        buffer.data.resize(cast(u64, count) * 4)
+        .buffers.add(#move buffer)
+        return cast(u32, .buffers.count - 1)
+    }
+
+    // Reads word `i` of buffer number `position`.
+    mtd const word(position, i: u32)->u32
+    {
+        let data = ref .buffers[position].data
+        return cast(u32, data[i * 4 + 0]) | (cast(u32, data[i * 4 + 1]) << 8) | (cast(u32, data[i * 4 + 2]) << 16) | (cast(u32, data[i * 4 + 3]) << 24)
+    }
+
+    // Writes the push constants.
+    mtd setPush(words: [..] const u32)
+    {
+        .push.resize(cast(u64, words.count) * 4)
+        for i in words.count
+        {
+            let value = words[i]
+            .push[i * 4 + 0] = cast(u8, value & 0xFF)
+            .push[i * 4 + 1] = cast(u8, (value >> 8) & 0xFF)
+            .push[i * 4 + 2] = cast(u8, (value >> 16) & 0xFF)
+            .push[i * 4 + 3] = cast(u8, (value >> 24) & 0xFF)
+        }
+    }
+}
+
+impl SoftGpu.Spirv.IBindings for TestBindings
+{
+    mtd impl bufferBytes(set, binding, index: u32)->[..] u8
+    {
+        for ref buffer in .buffers
+        {
+            if buffer.set == set and buffer.binding == binding and buffer.index == index
+            {
+                return buffer.data.toSlice()
+            }
+        }
+
+        return .empty.toSlice()
+    }
+
+    mtd impl texture(set, binding, index: u32)->*SoftGpu.Texture
+    {
+        discard set
+        discard binding
+        discard index
+        return unwrap .boundTexture
+    }
+
+    mtd impl sampler(set, binding, index: u32)->*SoftGpu.Sampler
+    {
+        discard set
+        discard binding
+        discard index
+        return unwrap .boundSampler
+    }
+
+    mtd impl pushConstants()->[..] const u8
+    {
+        return .push.toSlice()
+    }
+}
+
+// Returns the root of the tests, the folder that holds `cases` and `fixtures`.
+func testSourceRoot(loc: Swag.SourceCodeLocation = #callerlocation)->String
+{
+    var directory = Path.directoryName(loc.fileName)
+    while directory != null
+    {
+        if Path.fileName(directory) == "cases" or Path.fileName(directory) == "helpers"
+        {
+            return unwrap Path.directoryName(directory)
+        }
+
+        directory = Path.directoryName(directory)
+    }
+
+    Swag.require(false)
+    return String.from("")
+}
+
+// Loads and decodes the SPIR-V fixture `name`.
+func loadModule(name: string, loc: Swag.SourceCodeLocation = #callerlocation)->SoftGpu.Spirv.Module
+{
+    let path  = Path.combine(Path.combine(Path.combine(testSourceRoot(loc), "fixtures"), "spirv"), name)
+    let bytes = expect File.readAllBytes(path)
+    Swag.require(bytes.count % 4 == 0)
+    var words: Array!{u32}
+    words.resize(bytes.count / 4)
+    Memory.copy(words.storage(), bytes.storage(), bytes.count)
+    return expect SoftGpu.Spirv.Module.parse(words.toSlice())
+}
+
+// Runs the compute fixture `name` with one input buffer at binding 0 and one zeroed output buffer
+// at binding 1, and returns the words of the output.
+func runWords(name: string, input: [..] const u32, outputWords: u32, groups: u32 = 1, loc: Swag.SourceCodeLocation = #callerlocation)->Array!{u32}
+{
+    var module = loadModule(name, loc)
+    let entry  = unwrap module.entry("main")
+    var binds = TestBindings{}
+    discard binds.addBuffer(0, 0, 0, input)
+    let out = binds.addZeroBuffer(0, 1, 0, outputWords)
+    let itf: SoftGpu.Spirv.IBindings = ref binds
+    module.runCompute(entry, itf, [groups, 1, 1])
+    var result: Array!{u32}
+    for i in outputWords
+    {
+        result.add(binds.word(out, i))
+    }
+
+    return result
+}
+
+// Requires that `got` holds exactly the words of `expected`, reporting the first difference.
+func requireWords(got: [..] const u32, expected: [..] const u32, loc: Swag.SourceCodeLocation = #callerlocation)
+{
+    Swag.require(got.count == expected.count)
+    for i in expected.count
+    {
+        if got[i] != expected[i]
+        {
+            Console.println(Format.toString("mismatch at word {}: got {x} expected {x} ({})", i, got[i], expected[i], loc.fileName))
+        }
+
+        Swag.require(got[i] == expected[i])
+    }
+}

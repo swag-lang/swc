@@ -44,7 +44,7 @@ func quadDerivative(m: *Machine, laneIndex, slot: u32, vertical: bool)->f32
 // `laneIndex` is the position of the lane in its quad, used to find the neighbors that an
 // implicit level of detail compares.
 #[Swag.Safety(.All, false)]
-func execImage(mod: *const Module, m: *Machine, lane: *Lane, laneIndex: u32, rec: [*] u32)
+func execImage(mod: *const Module, bindings: IBindings, m: *Machine, lane: *Lane, laneIndex: u32, rec: [*] u32)
 {
     let mem = lane.mem.storage()
     let f   = asF32(mem)
@@ -65,7 +65,7 @@ func execImage(mod: *const Module, m: *Machine, lane: *Lane, laneIndex: u32, rec
     let dstWords = rec[ImgDstWords]
 
     let imageRes = ref mod.resources[handle[0] >> 4]
-    let texture  = m.bindings!.texture(imageRes.set, imageRes.binding, handle[1])
+    let texture  = bindings.texture(imageRes.set, imageRes.binding, handle[1])
     switch op
     {
     case SpvOp.ImageSampleImplicitLod, SpvOp.ImageSampleExplicitLod, SpvOp.ImageSampleDrefImplicitLod,
@@ -73,7 +73,7 @@ func execImage(mod: *const Module, m: *Machine, lane: *Lane, laneIndex: u32, rec
          SpvOp.ImageSampleProjDrefImplicitLod, SpvOp.ImageSampleProjDrefExplicitLod, SpvOp.ImageGather,
          SpvOp.ImageDrefGather:
         let samplerRes = ref mod.resources[handle[2] >> 4]
-        let sampler    = m.bindings.sampler(samplerRes.set, samplerRes.binding, handle[3])
+        let sampler    = bindings.sampler(samplerRes.set, samplerRes.binding, handle[3])
         let coord      = rec[ImgCoord]
         let mask       = rec[ImgMask]
         var req: SampleRequest

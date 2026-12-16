@@ -46,7 +46,6 @@ struct Machine
     cacheGen:  u64
     pushBase:  maybe [*] u8
     pushSize:  u64
-    bindings:  maybe IBindings
     tmp:       Array!{u32}
     sink:      u32                           // Target of the stores that are dropped.
     quad:      bool                          // The lanes are a 2 by 2 quad: derivatives are defined.
@@ -57,7 +56,6 @@ impl Machine
     // Prepares a run of `count` invocations of `mod`.
     mtd begin(mod: *const Module, bindings: IBindings, count: u32, quad: bool)
     {
-        .bindings  = bindings
         .quad      = quad
         .cacheGen += 1
         .laneCount = count
@@ -112,7 +110,7 @@ impl Machine
     }
 
     // Returns the slot of the buffer bound to an element of a descriptor array variable.
-    mtd resolveBuffer(mod: *const Module, variable, index: u32)->u32
+    mtd resolveBuffer(mod: *const Module, bindings: IBindings, variable, index: u32)->u32
     {
         let key  = (cast(u64, variable) << 32) | index | (.cacheGen << 48)
         let hash = cast(u32, ((cast(u64, variable) * 0x9E3779B1) ^ (cast(u64, index) * 0x85EBCA77)) & 255)
@@ -122,7 +120,7 @@ impl Machine
         }
 
         let res   = ref mod.resources[variable]
-        let bytes = .bindings!.bufferBytes(res.set, res.binding, index)
+        let bytes = bindings.bufferBytes(res.set, res.binding, index)
         let slot  = cast(u32, .bufs.count)
         .bufs.add({cast #unconst(maybe [*] u8, bytes.buffer), bytes.count})
         .cacheKey[hash]  = key + 1
@@ -436,7 +434,7 @@ impl Machine
     // Runs a lane until its entry function returns or it reaches an instruction that needs the
     // other lanes of its group.
     #[Swag.Safety(.All, false)]
-    mtd exec(mod: *const Module, lane: *Lane)->u32
+    mtd exec(mod: *const Module, bindings: IBindings, lane: *Lane)->u32
     {
         let code  = mod.code.storage()
         let mem   = lane.mem.storage()
@@ -1361,7 +1359,7 @@ impl Machine
                 pc += 5
             case Ins.DescBuf:
                 let d = code[pc + 1]
-                let slot = me.resolveBuffer(mod, code[pc + 2], mem[code[pc + 3]])
+                let slot = me.resolveBuffer(mod, bindings, code[pc + 2], mem[code[pc + 3]])
                 mem[d]     = SpaceBuffer | (slot << 4)
                 mem[d + 1] = 0
                 pc += 4
@@ -1620,7 +1618,7 @@ impl Machine
                     return LaneBlocked
                 }
 
-                execImage(mod, me, lane, NoValue, code + pc)
+                execImage(mod, bindings, me, lane, NoValue, code + pc)
                 pc += ImgLen
             default:
                 lane.pc   = pc

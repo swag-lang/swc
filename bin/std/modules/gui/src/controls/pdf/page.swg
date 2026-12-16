@@ -62,6 +62,10 @@ struct Page
 
         readonly items: Array!{Item}         // Page content in paint order.
         readonly links: Array!{PageLink}     // Passive link annotations in page order.
+
+        // Constructs the page does not show, in the order the decoder met them. Only a page
+        // read with [[Gui.Pdf.Reader.loadPage]]'s `allowPartial` option can have any.
+        readonly omissions: Array!{PageOmission}
     }
 
     internal
@@ -115,6 +119,18 @@ impl Page
         result.width  = width
         result.height = height
         return result
+    }
+
+    // Records a construct the decoder skipped, keeping the rest of the page.
+    internal mtd addOmission(kind: PageOmissionKind, name: string, outcome: *const Swag.Error)
+    {
+        let error = outcome.value()
+        var entry: PageOmission
+        entry.kind    = kind
+        entry.cause   = error is Core.Errors.UnsupportedFormatError ? .Unsupported : .Damaged
+        entry.name    = name
+        entry.message = Errors.message(error)
+        .omissions.add(#move entry)
     }
 
     // Appends one UTF-8 text run.

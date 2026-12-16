@@ -41,7 +41,7 @@ private func loadThumbnail(fileName: string, maxSide: u32)->Image fail
 // Renders a page with the same pixel bound for a tile or a selection preview.
 func renderPreviewPage(reader: *Pdf.Reader, index: u64, maxSide: u32)->Image fail
 {
-    var page = try reader.loadPage(index)
+    var page = try reader.loadPage(index, allowPartial: true)
     if Swag.isCancelled()
     {
         return {}
@@ -250,7 +250,7 @@ internal func loadThumbnailBatch(fileName: string, first, end: u64)->ThumbnailBa
             break
         }
 
-        let page = catch reader.loadPage(index) orelse Pdf.Page{}
+        let page = catch reader.loadPage(index, allowPartial: true) orelse Pdf.Page{}
 
         if page.width <= 0 or page.height <= 0
         {
@@ -344,7 +344,10 @@ private func loadViewerContent(fileName: string, progress: *PdfLoadingProgress)-
     }
 
     progress.publish(.ReadingFirstPage)
-    result.page = #move try result.reader.loadPage(0, includeLinks: true)
+
+    // A first page that cannot be read leaves the view to decode and report it, so the other
+    // pages stay reachable.
+    result.page = #move catch result.reader.loadPage(0, includeLinks: true, allowPartial: true) orelse {}
 
     let metadata = result.reader.metadata()
     with result.facts
@@ -447,6 +450,7 @@ struct Panel
     pageExportDpi:    u32 = PageExportDpi
     pageExportRange:  bool
     pageExportToast:  maybe *Toast
+    omissionNoticed:  bool     // Whether the one notice about content left out of a page was shown.
     previewTextures:  Array!{Texture}
     thumbnailStart:   u64
     using navigation: DocumentPageNavigation
@@ -1506,9 +1510,21 @@ private impl Panel
                 view.outline?.followOpenReading()
             }
 
-            .sigRenderError += func|view = me|(_, message)
+            // A page that cannot be drawn leaves the document readable, so the viewer keeps
+            // the other pages and states the gap in the information sheet.
+            .sigRenderError += func|view = me|(_, _)
             {
-                view.services.failed(view, message)
+                view.services.informationChanged(view)
+            }
+
+            .sigPageOmitted += func|view = me|(_, _)
+            {
+                view.services.informationChanged(view)
+                if not view.omissionNoticed
+                {
+                    view.omissionNoticed = true
+                    view.showExportNotice(texts().ui_OmissionNotice, .None)
+                }
             }
         }
     }
@@ -1517,6 +1533,50 @@ private impl Panel
 // Creates the integrated PDF view.
 impl Panel
 {
+    // States what the page in view could not show, in terms a reader can act on.
+    //
+    // The decoder's own messages stay out of the sheet: each reading names the kind of content
+    // and whether this viewer lacks support for it or the file is damaged.
+    mtd describeOmissions(sheet: *InfoSheet)
+    {
+        let labels = texts()
+        let index  = .pdfView.pageIndex
+        if .pdfView.isPageUnreadable(index)
+        {
+            sheet.addSection(labels.ui_OmittedContent)
+            sheet.addReading(labels.ui_OmittedPage, labels.ui_PageUnreadable)
+            return
+        }
+
+        let omissions = .pdfView.pageOmissions(index)
+        if omissions.isEmpty()
+        {
+            return
+        }
+
+        sheet.addSection(labels.ui_OmittedContent)
+        for omission in omissions
+        {
+            var label: String
+            switch omission.kind
+            {
+            case .Image:       label = String.from(labels.ui_OmittedImage)
+            case .InlineImage: label = String.from(labels.ui_OmittedInlineImage)
+            case .Form:        label = String.from(labels.ui_OmittedForm)
+            case .Font:        label = String.from(labels.ui_OmittedFont)
+            case .Content:     label = String.from(labels.ui_OmittedPageContent)
+            case .Annotation:  label = String.from(labels.ui_OmittedAnnotations)
+            }
+
+            if not omission.name.isEmpty()
+            {
+                label = Format.toString("% %", label, omission.name)
+            }
+
+            sheet.addReading(label, omission.cause == .Unsupported ? labels.ui_OmissionUnsupported : labels.ui_OmissionDamaged)
+        }
+    }
+
     // Describes the document in the information sheet: its pages and their size, then its title,
     // author and bookmarks when it records them.
     mtd describeInformation(sheet: *InfoSheet)
@@ -1555,6 +1615,8 @@ impl Panel
             addPageBoxReading(sheet, "TrimBox", geometry.trimBox)
             addPageBoxReading(sheet, "ArtBox", geometry.artBox)
         }
+
+        .describeOmissions(sheet)
 
         data.add(.Document, group: true)
         if not .facts.title.isEmpty()

@@ -793,3 +793,65 @@ using Core, Gui, Gui.Testing, Pixel, Viewers
     let deleted = Xlsx.WorksheetChart.parse(Format.toString("%\n%", "<c:chart><c:title/><c:autoTitleDeleted val='1'/>", Series), [], 0, ref theme)
     Swag.require(enabled.title == "Revenue" and deleted.title.isEmpty())
 }
+
+// Counts the pixels of one color inside the frame of a sheet picture.
+func chartInk(frame: Pixel.Image, grid: *Xlsx.Grid, color: u32, index: u64)->u64
+{
+    let bounds = grid.sheet!.pictures[index].bounds(grid)
+    let first  = grid.localToSurface(Math.Point{bounds.x, bounds.y})
+    let last   = grid.localToSurface(Math.Point{bounds.right(), bounds.bottom()})
+    var result = 0_u64
+    for y in cast(s32, Math.max(first.y, 0)) until cast(s32, Math.min(last.y, cast(f32, frame.height)))
+    {
+        for x in cast(s32, Math.max(first.x, 0)) until cast(s32, Math.min(last.x, cast(f32, frame.width)))
+        {
+            if frame.pixelColor(x, y).argb == color
+            {
+                result += 1
+            }
+        }
+    }
+
+    return result
+}
+
+// Column and line groups share the category axis; a group on other axis identifiers keeps its own scale.
+#test
+{
+    let path     = scopeTestFixturePath("xlsx/chart-combos.xlsx")
+    let workbook = expect Xlsx.Workbook.load(path)
+    let pictures = ref workbook.sheets[0].pictures
+    Swag.require(pictures.count == 3)
+
+    // Sales columns and a Profit line on the same axis pair keep both legend entries.
+    let shared = ref pictures[0].chart
+    Swag.require(shared.columns and not shared.line and not shared.secondaryAxis and shared.legendPosition == 'b')
+    Swag.require(shared.series.count == 2 and shared.categories.count == 6)
+    Swag.require(shared.series[0].name == "Sales" and not shared.series[0].asLine)
+    Swag.require(shared.series[1].name == "Profit" and shared.series[1].asLine and not shared.series[1].secondary)
+    Swag.require(shared.series[1].curveMarker.kind == .Circle and shared.series[1].curveVisible)
+    Swag.require(shared.series[1].values.count == 6 and shared.series[1].values[2] == -50)
+
+    // Stacked columns keep the line out of their totals; the margin axis has its own title and format.
+    let stacked = ref pictures[1].chart
+    Swag.require(stacked.columns and stacked.stack == .Values and stacked.secondaryAxis and not stacked.secondaryHidden)
+    Swag.require(stacked.series.count == 3 and not stacked.series[0].secondary and not stacked.series[1].secondary)
+    Swag.require(stacked.series[2].name == "Margin" and stacked.series[2].asLine and stacked.series[2].secondary)
+    Swag.require(stacked.axisFormat.code == "$#,##0" and stacked.secondaryFormat.code == "0%" and stacked.secondaryTitle == "Margin")
+    Swag.require(stacked.valueTitle.isEmpty())
+    let layout = Xlsx.ChartStackLayout.create(stacked.series.toSlice(), 6, stacked.stack)
+    Swag.require(layout.maximum == 3350 and layout.minimum == 0)
+
+    let share = ref pictures[2].chart
+    Swag.require(share.horizontal and share.stack == .Percent and share.legendPosition == 't')
+    Swag.require(share.series.count == 2 and share.series[0].labels and share.series[1].labels)
+
+    var host: HeadlessHost
+    let window = framedViewerWindow(ref host, path, true, width: 1300, height: 1000)
+    let panel  = assume cast(*Xlsx.Panel, window.currentView)
+    let grid   = unwrap panel.grid
+    let frame  = host.render(window)
+
+    Swag.require(chartInk(frame, grid, shared.series[0].color, 0) > 600 and chartInk(frame, grid, shared.series[1].color, 0) > 100)
+    Swag.require(chartInk(frame, grid, stacked.series[1].color, 1) > 300 and chartInk(frame, grid, stacked.series[2].color, 1) > 100)
+}

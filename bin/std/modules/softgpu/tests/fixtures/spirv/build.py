@@ -362,6 +362,159 @@ case("vec", 6, """    vec3 a = vec3(inF(0u), inF(1u), inF(2u)), b = vec3(inF(3u)
      ref_vec, [[fb(x) for x in VA[i] + VB[i]] for i in range(LANES)])
 
 
+# ---------------------------------------------------------------- matrices
+rng = np.random.RandomState(7)
+
+
+def rmat(n, boost=3.0):
+    m = (rng.randint(-8, 9, size=(n, n)) / 4.0).astype(np.float64)
+    m += np.eye(n) * boost
+    return m  # m[row][col]
+
+
+def flat_cols(m):
+    # Column-major float words.
+    return [fb(m[r][c]) for c in range(m.shape[1]) for r in range(m.shape[0])]
+
+
+def lane_mat4_inputs():
+    lanes = []
+    for l in range(LANES):
+        m = rmat(4)
+        m2 = rmat(4, 1.0)
+        v = rng.randint(-8, 9, size=4) / 2.0
+        lanes.append(flat_cols(m) + flat_cols(m2) + [fb(x) for x in v])
+    return lanes
+
+
+def cols(w, n, base=0):
+    return [[bf(w[base + c * n + r]) for r in range(n)] for c in range(n)]
+
+
+def matvec(m, v):
+    n = len(v)
+    out = []
+    for r in range(len(m[0])):
+        s = f32(m[0][r] * v[0])
+        for c in range(1, n):
+            s = f32(s + f32(m[c][r] * v[c]))
+        out.append(s)
+    return out
+
+
+def vecmat(v, m):
+    return [vdot(v, m[c]) for c in range(len(m))]
+
+
+def ref_mat(w):
+    m = cols(w, 4, 0)
+    m2 = cols(w, 4, 16)
+    v = [bf(x) for x in w[32:36]]
+    out = [fb(x) for x in matvec(m, v)]
+    out += [fb(x) for x in vecmat(v, m)]
+    for c in range(4):
+        out += [fb(x) for x in matvec(m, m2[c])]
+    for c in range(4):
+        out += [fb(m[c][r]) for r in range(4)] if False else []
+    out += [fb(m[c][1]) for c in range(4)]  # transpose(m)[1]
+    out += [fb(f32(x * f32(2))) for c in range(4) for x in m[c]]
+    out += [fb(f32(x + y)) for c in range(4) for x, y in zip(m[c], m2[c])]
+    out += [fb(f32(x - y)) for c in range(4) for x, y in zip(m[c], m2[c])]
+    out += [fb(f32(x * y)) for c in range(4) for x, y in zip(m[c], m2[c])]
+    out += [fb(f32(v[r] * v[c])) for c in range(4) for r in range(4)]
+    m3 = [m[c][:3] for c in range(3)]
+    out += [fb(x) for x in matvec(m3, v[:3])]
+    out += [fb(m[2][3]), fb(v[w[36 - 4 + 0] & 3 if False else 1])]
+    return out
+
+
+case("mat", 36, """    mat4 m = mat4(inF(0u), inF(1u), inF(2u), inF(3u), inF(4u), inF(5u), inF(6u), inF(7u),
+                  inF(8u), inF(9u), inF(10u), inF(11u), inF(12u), inF(13u), inF(14u), inF(15u));
+    mat4 m2 = mat4(inF(16u), inF(17u), inF(18u), inF(19u), inF(20u), inF(21u), inF(22u), inF(23u),
+                   inF(24u), inF(25u), inF(26u), inF(27u), inF(28u), inF(29u), inF(30u), inF(31u));
+    vec4 v = vec4(inF(32u), inF(33u), inF(34u), inF(35u));
+    put(o, m * v); put(o, v * m); put(o, m * m2); put(o, transpose(m)[1]); put(o, m * 2.0); put(o, m + m2);
+    put(o, m - m2); put(o, matrixCompMult(m, m2)); put(o, outerProduct(v, v));
+    put(o, mat3(m) * v.xyz); put(o, m[2][3]); put(o, v[int(inU(0u) & 0u) + 1]);""", ref_mat, lane_mat4_inputs())
+
+
+def ref_inv(w):
+    a = np.array(cols(w, 4, 0), dtype=np.float64).T  # a[row][col]
+    out = []
+    out.append(fb(np.linalg.det(a)))
+    out += flat_cols(np.linalg.inv(a))
+    a3 = a[:3, :3]
+    out.append(fb(np.linalg.det(a3)))
+    out += flat_cols(np.linalg.inv(a3))
+    a2 = a[:2, :2]
+    out.append(fb(np.linalg.det(a2)))
+    out += flat_cols(np.linalg.inv(a2))
+    return out
+
+
+case("inv", 16, """    mat4 m = mat4(inF(0u), inF(1u), inF(2u), inF(3u), inF(4u), inF(5u), inF(6u), inF(7u),
+                  inF(8u), inF(9u), inF(10u), inF(11u), inF(12u), inF(13u), inF(14u), inF(15u));
+    put(o, determinant(m)); put(o, inverse(m));
+    mat3 m3 = mat3(m);
+    put(o, determinant(m3)); put(o, inverse(m3));
+    mat2 m2 = mat2(m);
+    put(o, determinant(m2)); put(o, inverse(m2));""", ref_inv,
+     [lane_mat4_inputs()[l][:16] for l in range(LANES)], tolerance=2.0e-4)
+
+# ---------------------------------------------------------------- composites, arrays, structs
+CI = [[3, 1, 4, 1, 5, 9, 2, 6], [0, 0, 0, 0, 0, 0, 0, 0], [7, 7, 7, 7, 7, 7, 7, 7], [1, 2, 3, 4, 5, 6, 7, 8],
+      [9, 8, 7, 6, 5, 4, 3, 2], [2, 7, 1, 8, 2, 8, 1, 8], [5, 5, 0, 0, 5, 5, 0, 0], [8, 6, 4, 2, 1, 3, 5, 7]]
+
+
+def ref_comp(w):
+    k = w[0:8]
+    arr = [0] * 8
+    for i in range(8):
+        arr[(i * 3) & 7] = k[i] + i
+    acc = 0
+    for i in range(8):
+        acc = u32(acc * 31 + arr[i])
+    sidx = k[2] & 3
+    pts = [[k[i] + j for j in range(3)] for i in range(4)]
+    sel = pts[sidx]
+    swapped = [pts[3], pts[2], pts[1], pts[0]]
+    tot = sum(sum(p) for p in swapped[:2]) + u32(0)
+    ba = (k[0] > k[1], k[2] < k[3], k[4] == k[5])
+    out = [acc, arr[k[1] & 7], arr[7], sel[0], sel[1], sel[2], tot,
+           int(any(ba)), int(all(ba)), int(not ba[0]), u32(k[3]) if ba[1] else u32(k[4]),
+           u32(k[0] + k[1]) if ba[0] else u32(k[0] - k[1])]
+    # vector select
+    sv = [u32(k[0]) if ba[0] else u32(k[4]), u32(k[1]) if ba[1] else u32(k[5]), u32(k[2]) if ba[2] else u32(k[6])]
+    out += sv
+    # swizzles of a constructed ivec4 / nested constructors
+    v = [k[0], k[1], k[2], k[3]]
+    out += [v[3], v[2], v[1], v[0], v[1], v[1], k[4], v[0], v[2]]
+    return [u32(x) for x in out]
+
+
+case("composite", 8, """    uint k[8];
+    for (uint i = 0u; i < 8u; i++) k[i] = inU(i);
+    uint arr[8];
+    for (uint i = 0u; i < 8u; i++) arr[0u] = 0u;
+    for (uint i = 0u; i < 8u; i++) arr[(i * 3u) & 7u] = k[i] + i;
+    uint acc = 0u;
+    for (uint i = 0u; i < 8u; i++) acc = acc * 31u + arr[i];
+    uint sidx = k[2] & 3u;
+    uvec3 pts[4];
+    for (uint i = 0u; i < 4u; i++) pts[i] = uvec3(k[i], k[i] + 1u, k[i] + 2u);
+    uvec3 sel = pts[sidx];
+    uvec3 swapped[4] = uvec3[4](pts[3], pts[2], pts[1], pts[0]);
+    uint tot = swapped[0].x + swapped[0].y + swapped[0].z + swapped[1].x + swapped[1].y + swapped[1].z;
+    bvec3 ba = bvec3(k[0] > k[1], k[2] < k[3], k[4] == k[5]);
+    put(o, acc); put(o, arr[k[1] & 7u]); put(o, arr[7]); put(o, sel); put(o, tot);
+    put(o, any(ba)); put(o, all(ba)); put(o, !ba.x); put(o, ba.y ? k[3] : k[4]);
+    put(o, ba.x ? k[0] + k[1] : k[0] - k[1]);
+    put(o, mix(uvec3(k[4], k[5], k[6]), uvec3(k[0], k[1], k[2]), ba));
+    uvec4 v = uvec4(k[0], k[1], k[2], k[3]);
+    put(o, v.wzyx); put(o, v.yy); put(o, k[4]); put(o, uvec2(v.x, v.z));""",
+     ref_comp, [[u32(x) for x in CI[i]] for i in range(LANES)])
+
+
 # ---------------------------------------------------------------- driver
 def hexlist(words, per=8):
     rows = []
@@ -393,9 +546,9 @@ def main():
     var expected: [%d] u32 = [
 %s]
     let got = runWords("%s.spv", input, %d)
-    requireWords(got.toSlice(), expected)
+    %s
 }
-""" % (name, LANES, m, len(flat_in), hexlist(flat_in), len(flat_out), hexlist(flat_out), name, len(flat_out)))
+""" % (name, LANES, m, len(flat_in), hexlist(flat_in), len(flat_out), hexlist(flat_out), name, len(flat_out), ("requireClose(got.toSlice(), expected, %s)" % c["tol"] if c["tol"] else "requireWords(got.toSlice(), expected)")))
     out = os.path.join(HERE, "..", "..", "cases", "functional", "spirv.generated.swg")
     open(out, "w").write("#global namespace SoftGpuTests\n\nusing Swag, Core\n\n// Generated by tests/fixtures/spirv/build.py; do not edit by hand.\n\n" + "\n".join(tests))
 

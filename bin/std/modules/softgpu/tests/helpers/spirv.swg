@@ -182,3 +182,27 @@ func requireWords(got: [..] const u32, expected: [..] const u32, loc: Swag.Sourc
 
     Swag.require(mismatches == 0)
 }
+
+// Requires that `got` holds the floats of `expected` within a relative tolerance `rel` (or an
+// absolute one of `rel` near zero), reporting the differences.
+func requireClose(got: [..] const u32, expected: [..] const u32, rel: f32, loc: Swag.SourceCodeLocation = #callerlocation)
+{
+    Swag.require(got.count == expected.count)
+    var mismatches = 0
+    for i in expected.count
+    {
+        let g = cast #bit (f32, got[i])
+        let e = cast #bit (f32, expected[i])
+        let tolerance = rel * Math.max(1.0, Swag.abs(e))
+        if not (Swag.abs(g - e) <= tolerance)
+        {
+            mismatches += 1
+            if mismatches <= 24
+            {
+                Console.println(Format.toString("close mismatch at word %: got % expected % (%)", i, g, e, Path.fileName(loc.fileName)))
+            }
+        }
+    }
+
+    Swag.require(mismatches == 0)
+}

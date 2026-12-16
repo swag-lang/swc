@@ -303,7 +303,7 @@ func execExtInst(mod: *const Module, m: *Machine, lane: *Lane, rec: [*] u32)
         }
     case GlslOp.Determinant:
         let w = rec[6]
-        if w == 4
+        if w == 16
         {
             f[d] = determinant4(f + a)
         }

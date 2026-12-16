@@ -69,7 +69,7 @@ func renderSquare(gpu: Prism.IDevice, scene: *const Prism.Scene, size: u32, fram
     world.extract(scene)
 
     var camera: Prism.OrbitCamera
-    camera.fit(scene.bounds())
+    discard camera.fitScene(scene)
 
     let target = try gpu.createTarget({width: size, height: size})
     defer gpu.destroyTarget(target)
@@ -107,4 +107,27 @@ func renderSquare(gpu: Prism.IDevice, scene: *const Prism.Scene, size: u32, fram
     Swag.require(frames[0].pixels.count == frames[2].pixels.count)
     Swag.require(Memory.compare(frames[0].pixels.storage(), frames[2].pixels.storage(), frames[0].pixels.count) == 0)
     Swag.require(Memory.compare(frames[0].pixels.storage(), frames[1].pixels.storage(), frames[0].pixels.count) != 0)
+}
+
+// A glTF cube renders through the CPU device at 96 by 96 pixels, twice, with the same bytes.
+#test
+{
+    let device = expect openCpuTestDevice()
+    defer closeCpuTestDevice(device)
+    let gpu: IDevice = device
+
+    var scene = expect Prism.Scene.load(testFixturePath("cube.glb"))
+    var frames: Array!{Pixel.Image}
+    expect renderSquare(gpu, ref scene, 96, ref frames)
+    Swag.require(Memory.compare(frames[0].pixels.storage(), frames[2].pixels.storage(), frames[0].pixels.count) == 0)
+    var hash = 0_u64
+    for byte in frames[0].pixels
+    {
+        hash = (hash ^ byte) * 1099511628211
+    }
+
+    Console.println(Format.toString("cube hash %", hash))
+    Pixel.Testing.assertImageGolden(ref frames[0], "scratch/cpu.cube")
+    let center = frames[0].pixelColor(48, 48)
+    Console.println(Format.toString("center % % % %", center.r, center.g, center.b, center.a))
 }

@@ -437,7 +437,7 @@ internal impl HlodBuild
     }
 
     mtd const finish(scene: *const Scene, ratio, maxError: f32, cook: CookOptions, cookStats: maybe *Cook.CacheStats,
-                     disk: bool = false, stagingBytes: u64 = 0)->Array!{HlodOutput} fail
+                     disk: bool = false, stagingBytes: u64 = 0, repair: [..] const bool = [])->Array!{HlodOutput} fail
     {
         if not (ratio > 0 and ratio <= 1) or not (maxError >= 0)
         {
@@ -455,7 +455,7 @@ internal impl HlodBuild
         let cache = session.cache
         if cache
         {
-            try HlodCook.restore(cache, scene, .batches.toSlice(), outputs.toSlice(), ratio, maxError, disk)
+            try HlodCook.restore(cache, scene, .batches.toSlice(), outputs.toSlice(), ratio, maxError, disk, repair)
         }
 
         let diskCache: maybe *Cook.Cache = disk and cook.onDemand ? cache : null

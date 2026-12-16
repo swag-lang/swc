@@ -196,6 +196,12 @@ As soon as a new block receives its last primitive, the builder publishes it
 to the cook cache and releases its geometry if a local pack is available.
 This trades a read per new block for lower peak memory on a cold export.
 
+For disk exports, `maxIndexBytes` defaults to 64 MiB. Before cooking, Prism
+checks that the index can hold the header, all parent nodes and at least one
+primitive per distinct mesh. Nodes sharing a mesh share its primitive records.
+Additional primitives can still exceed the limit, so Prism checks the complete
+index before writing the file. Geometry is outside this budget.
+
 During a cached disk build, Prism processes the placements of each group of
 source primitives one block at a time. The `stagingBytes` target defaults to
 8 MiB for decoded geometry, vertex remapping and bookkeeping. Before grouping
@@ -211,9 +217,13 @@ Allow extra memory for the primitive being prepared, simplification, queued
 transforms, the regional index and unfinished blocks that span several groups.
 
 New geometry stays in memory when local publication is disabled or fails.
-Older packs without a primitive count also stay in memory for the job. If a
-cached block disappears or fails verification during export, the builder retries
-once with all meshes in memory and repairs the cache when publishing is enabled.
+Older packs without a primitive count also stay in memory for the job.
+
+If a block disappears or fails verification during export, Prism checks the
+remaining packs and discards the partial file. It retries through the cook
+cache, keeping healthy blocks on disk and rebuilding missing geometry with
+the same staging target. If another deferred read fails during this retry,
+Prism makes one final attempt with all meshes in memory.
 
 Each distinct mesh is stored once, with one contiguous range per primitive.
 The file contains the grid nodes, child indices, bounds and static geometry.

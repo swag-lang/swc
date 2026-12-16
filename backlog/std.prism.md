@@ -229,8 +229,9 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   "fewer than two thirds of the classic level's indices" rule uses wanted indices the GPU counts
   and the CPU reads back when the frame slot completes, so it lags by the frames in flight; an
   instance not yet measured draws clusters, and one keeping its classic level is still measured.
-  Deformed instances, page demand (`measureMeshDemand`), shadow casters, picking and the
-  visibility buffer keep the CPU cut. On lavapipe, `clustercut.swg` compares 168 views of the
+  Deformed instances, page demand (`measureMeshDemand`), shadow casters and picking keep the
+  CPU cut; the visibility buffer takes the GPU cut since the outcome of std.prism.028 that names
+  cluster draws in the buffer. On lavapipe, `clustercut.swg` compares 168 views of the
   waves under 5 residency patterns with the CPU: in devmode all 47,040 group values are
   bit-equal; in release 360 differ by at most about 1e-6 relative, because the release preset
   contracts the CPU's multiply-adds, and all 30,402 drawn clusters and the 136 mixed cuts are
@@ -420,12 +421,40 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   38.5 ms); from afar, 119.3 against 143.7 ms (prepass 33.2 against 43.6 ms, forward 73.7
   against 89.4 ms). Recorded draws were 5 per frame either way. Lavapipe runs the task and mesh
   stages on the CPU, so these say nothing about GPU hardware.
-- Next: mesh shaders. The task stage reads no depth pyramid: per-cluster occlusion in two phases
-  against `gpuOcclusion`'s pyramid is not done. The cooked clusters carry no normal cone, so there
-  is no backface cone test. Frames with screen-space lighting or a visibility buffer, deformed and
-  crossfading draws, shadow views and the G-buffer pass keep indexed draws. Measure on hardware
-  with more clusters in view; the larger-view run on lavapipe did not settle within the test's
-  time and was stopped.
+- Outcome: with `gpuCulling` and `gpuOcclusion` (on by default), the GPU cluster cut occludes
+  per cluster in two phases, in `clustercut.comp`, so the indexed and mesh-task draws of the cut
+  both get it. The cut of a view that draws keeps for the first phase the clusters in view that
+  the view's visibility bits mark visible in the frame before, and lists every cluster in view
+  for the second phase. The bits persist in one buffer, per view: the instance slot, mesh and
+  frame stamp that wrote them, then one bit per cluster; a view whose header does not name the
+  same slot and mesh in the frame before draws every cluster in view in the first phase, so the
+  history decides only how much the first phase draws. After the depth pyramid of the first phase
+  (the instances' `hzb.comp` passes), a "cluster occlusion" dispatch tests each listed cluster's
+  box, placed by the instance transform, as `instancecull.comp` tests an instance (8 projected
+  corners, never hidden when a corner reaches the near plane, a margin of one pixel around the
+  rectangle, nearest depth against the farthest of the pyramid texels). It sets the bits of the
+  visible clusters and appends those the first phase did not draw to their bucket and to the
+  bucket's second list, which the second-phase depth prepass, G-buffer pass or visibility pass
+  draws; a second-list draw names the place of the same cluster in the first list as its first
+  instance, so its slot and visibility-buffer identifier are those of the first list. Measured on
+  lavapipe with the validation layer (`clusterocclusion.swg`, 96x96, a 288-cell sheet of waves
+  over another 0.3 below it, level error 1): the images with and without occlusion are
+  byte-identical in the forward path (4 samples), the screen-space path, the mesh stages and the
+  visibility buffer; of 27 clusters in view, 18 are drawn (9 rejected). The test is conservative:
+  with 144 cells, whose coarse clusters cover 50 to 95 of the 96 pixels, 5 of 18 were rejected,
+  though the hidden sheet changed no pixel. Moving the hidden sheet above the other, the next
+  frame draws 25 of 25, 7 of them in the second phase, again byte-identical. Measured on lavapipe
+  (shared cores, load about 8.5), the same scene at 640x480, mean of 40 frames, twice: GPU 128.6
+  and 125.1 ms without occlusion against 108.0 and 112.4 ms with it (prepass 33.5 and 31.8 against
+  22.9 and 23.6 ms; forward 86.5 and 83.7 against 53.8 and 54.6 ms; with occlusion, pyramid 13.5
+  and 13.9 ms, second prepass 8.8 and 9.3 ms, cluster test 0.27 and 0.46 ms);
+  recorded draws 5 against 7 a frame. Lavapipe is a CPU implementation, so these say nothing
+  about GPU hardware. Cluster occlusion does not reach shadow views.
+- Next: mesh shaders. The task stage reads no depth pyramid itself; the cut's two phases occlude
+  clusters before it. The cooked clusters carry no normal cone, so there is no backface cone test.
+  Frames with screen-space lighting or a visibility buffer, deformed and crossfading draws, shadow
+  views and the G-buffer pass keep indexed draws. Measure on hardware with more clusters in view;
+  the larger-view run on lavapipe did not settle within the test's time and was stopped.
 - Done when: a scene of at least 50 million triangles stays interactive in Scope on a mid-range
   GPU, and the CPU frame cost does not grow with object count.
 - Evidence (lavapipe, 4 shared cores, load 10 to 14, 640x360, [report](../docs/reports/prism/lavapipe-clusters.md),
@@ -3888,10 +3917,26 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   raster with CPU-drawn cubes among the buckets: byte-identical among the three, and 6 to 26 of
   24,576 pixels off the forward frame by 1 code, as the buffer was before; with history the
   first phase drew 13 of 173 instances and the second phase 3 to 54.
-- Next (visibility buffer with GPU culling): the GPU cluster cut still turns off for visibility
-  frames (`CullFilter.clusters`); name cluster draws in the buffer too. Replace the per-pixel
-  binary search over buckets with a tile classification. Rasterize the small triangles of the
-  buckets in compute and build the occlusion pyramid from the merged 64-bit depth.
+- Outcome (GPU cluster cut in the visibility buffer): `CullFilter.clusters` no longer turns off
+  for visibility frames. Each cut bucket (primitive, mirroring, pool chunk) gets the visibility
+  pipeline and, when its chunk's buffers can be read as storage
+  (`Renderer.clusterVisibilityStorage`), the resolve pipeline; it takes its capacity of
+  identifiers after the CPU draws (`CullBucket.entry`), and a frame whose CPU draws and cut
+  capacity overflow `VisibilityPass.MaxIds` leaves the buffer. A cluster's identifier is its
+  draw in the bucket: the resolve reads the instance from the slot and the cluster's first
+  index from the indirect arguments (`VisibilityDraw.commands`), then the triangle from the
+  pool chunk's index and vertex buffers. The per-pixel binary search over buckets is replaced by
+  a table of the bucket of the first identifier of each block of 64 (`VisibilityPass.LookupBlock`),
+  from which the resolve walks the few buckets starting in the block. On lavapipe under
+  validation, `clusterdraws.swg` draws the waves at two cameras after streaming settles with
+  the CPU cut through the buffer, the GPU cut forward and the GPU cut through the buffer, all
+  single-sampled: the three images are byte-identical, the buffer frame has one visibility pass
+  and no depth prepass, and every cut bucket is resolved. `visibilitybuffer.swg`,
+  `visibilityraster.swg`, `clustercut.swg`, `gpuculling.swg` and `gpuocclusion.swg` pass with the
+  block lookup. Cost was not measured.
+- Next (visibility buffer with GPU culling): replace the block lookup with a tile
+  classification. Rasterize the small triangles of the buckets in compute and build the
+  occlusion pyramid from the merged 64-bit depth.
 - Next (software rasterization): measure it on a GPU and pick `smallPixels` there. The exact
   match rests on lavapipe's 8 subpixel bits and depth interpolation; check other drivers,
   whose subpixel precision and depth plane evaluation may differ by one bit, and read the
@@ -4727,6 +4772,22 @@ Entries after std.prism.008 describe the modern engine that the first slice must
 - Evidence: on the same 16 m walk, the vestibule at rest after the return has a mean absolute
   RGB error against Cycles of 2.38 with automatic placement and 1.56 at a fixed meter
   (0–255, images reduced to 240 × 180). The gallery improves from 4.56 to 4.24 on the way out.
+  The separate `render-benchmark/reports/courtyard/report.html` compares three stationary
+  960 × 720 views. Widening the intermediate grid and tracking the visible receivers
+  restored indirect light along the arcades. Error fell from 7.33 to 3.41 in the court,
+  9.12 to 4.99 under the pergola and 5.27 to 5.04 inside. The distant columns still
+  lose light in the last view. On the original walk's stationary controls, the gallery
+  moved from 4.08 to 4.53 and the vestibule from 1.18 to 1.21. Terrace error fell from
+  4.72 to 4.66. Check these transitions in motion as well.
+  Two 401-frame round trips exposed a separate sky flash on startup. Merging
+  the first measured occlusion into the environment fallback reduced the largest
+  frame-to-frame change in mean RGB from 48.89 to 2.35 in the vestibule and 38.97
+  to 5.72 at the entrance to the court. See `render-benchmark/reports/startup/report.html`.
+  The fourth frame of the sealed light well test dropped from 102.97 to 1.29 green
+  while the settled value stayed at 0.12. Small bright patches remain where no probe
+  has reported yet. The exterior terrace's first twelve frames averaged 5.33 error
+  against Cycles, up from 5.15. After the return to the vestibule, error rose from
+  1.24 to 1.26 and the initial settled view improved from 1.14 to 1.10.
 - Done when: the return no longer brightens the vestibule compared with the initial view,
   while the gallery and the chessboard on the 20 m floor retain their indirect light.
 
@@ -4762,6 +4823,13 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   to 9.75 on amber and 36.00 to 30.87 on the candle holder. The shader ball edges brighten
   too much (40.84 to 42.56 out of 255). Sunglasses change from 36.12 to 36.20 and retain a
   separate iridescence hue discrepancy. Their coated lenses have no volume thickness.
+- Clear shells: `render-benchmark/reports/olive-dish/report.html` compares the Wayfair
+  dish at three angles. Passing probe rays straight through the nearest fully transmitting
+  nonabsorbing shell with two Fresnel losses reduces foreground error from 41.06 to
+  34.34, 26.58 to 21.00 and 41.82 to 36.02. The four glass controls were byte-identical
+  before and after this change. The rim still looks uniformly gold and the lid reflection
+  lacks detail. Check the masked leaf layer and the normal map separately. Probe rays
+  still approximate stacked shells with the nearest one and omit caustics.
 - Done when: both the base and silhouette of the ball approach Cycles without losing the
   amber improvement or showing sky through a wall.
 
@@ -4790,6 +4858,15 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   Limiting depth variance subsequently lowered the three room errors to 4.35, 3.85 and
   1.72. The sealed room still has isolated bright corners. The lattice improved to 0.30,
   while the side-lit silk control moved from 2.27 to 2.34.
+    In `render-benchmark/reports/sky-visibility/report.html`, giving sky misses one
+    eighth of the weight of measured distances brought these errors to 3.54, 2.94 and
+    0.44. Under the Forge skylight with traced reflections the polished, satin and
+    matte views moved from 4.62, 4.71 and 5.29 to 3.42, 3.24 and 3.92. A thin blue
+    line remains in the sealed room and the slats look too dark. The chair moved
+    from 1.75 to 1.83, silk from 2.34 to 2.37, gallery from 4.05 to 4.08, terrace
+    from 4.70 to 4.72 and lanterns from 4.13 to 4.14. The three emissive salon views
+    were unchanged to two decimals. Subtracting half a standard deviation from all
+    depths raised the vertical strip error to 16.41 and produced dark wedges.
 - Done when: the sealed room remains dark under the exterior HDRI at the ceiling and
   along both side walls without losing indirect lighting through the open roof.
 
@@ -4840,6 +4917,16 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   error against Cycles fell from 75.04 to 4.62 for polished metal, 76.42 to 4.71
   for satin and 71.64 to 5.29 for matte. With traced reflections off the original
   errors were 7.85, 6.78 and 4.98. The software experiment still shows bright seams
-  under the roof and noise on satin. It is not enabled in the renderer.
+  under the roof and noise on satin.
+- Workaround: on Windows with Intel 8086:7D55 and driver 101.8860, even the isolated
+  triangle test left both output vectors at zero, including the miss sentinel. The
+  query-free shader wrote its controls. Disable queries on that exact combination.
+  The hardware test takes its unsupported branch here until the driver changes.
+  Traced reflections now walk the software BVH where queries are unavailable, including
+  film coverage and glass exits. The default still leaves traced reflections off.
+  `render-benchmark/reports/forge-arc/report.html` reproduces the software results on
+  the shipping path. At 960 × 720, GPU medians were 14.83, 16.37 and 13.02 ms versus
+  7.87, 8.31 and 8.02 ms with screen-space reflections alone. The driver issue remains
+  open. Test the triangle again on a newer driver before broadening any workaround.
 - Done when: hardware traversal preserves the room shadows and reflected panels on
   all three fixtures and agrees with software on the first hit of controlled rays.

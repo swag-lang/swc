@@ -59,7 +59,8 @@ impl Scene
     //
     // With a nonempty storagePath, writes a new regional file and appends only
     // file-backed mesh descriptors. The destination must not exist. The index
-    // budget defaults to 64 MiB, excluding geometry. Reopen it with
+    // budget defaults to 64 MiB, excluding geometry. Prism checks the minimum
+    // index size before cooking and the actual size before writing. Reopen with
     // [[Prism.Scene.loadHlodLevel]] in a later session. File errors propagate.
     //
     // For disk exports with on-demand cooking, `stagingBytes` targets the memory
@@ -100,6 +101,11 @@ impl Scene
             let key = origin.id()
             if not groups.contains(key)
             {
+                if storagePath.count
+                {
+                    try checkHlodIndex(parents.count + 1, 1, maxIndexBytes)
+                }
+
                 groups.add(key, parents.count)
                 parents.add(HlodCell{origin, level + 1})
             }
@@ -135,6 +141,12 @@ impl Scene
                 layouts.add(key, index)
             }
 
+            // Each distinct layout needs at least one primitive record.
+            if storagePath.count
+            {
+                try checkHlodIndex(parents.count, build.groups + 1, maxIndexBytes)
+            }
+
             if .meshes.count + build.groups >= NoMesh
             {
                 fail Errors.BadParameterError{"too many HLOD meshes"}
@@ -148,13 +160,20 @@ impl Scene
         var generated = try build.finish(me, ratio, maxError, cook, cookStats, storagePath.count != 0, stagingBytes)
         if storagePath.count
         {
-            if not try writeHlodLevel(storagePath, cellSize, me, parents.toSlice(), generated.toSlice(), maxIndexBytes)
+            var repair: Array!{bool}
+            if not try writeHlodLevel(storagePath, cellSize, me, parents.toSlice(), generated.toSlice(), maxIndexBytes, ref repair)
             {
-                // Retry once with owned geometry. The normal cache reader
-                // repairs corrupt entries and rebuilds those evicted meanwhile.
+                // Recheck failed blocks through the normal cooker. Keep healthy
+                // blocks deferred and use the same staging budget for rebuilds.
                 generated.clear()
-                generated = try build.finish(me, ratio, maxError, cook, cookStats)
-                discard try writeHlodLevel(storagePath, cellSize, me, parents.toSlice(), generated.toSlice(), maxIndexBytes)
+                generated = try build.finish(me, ratio, maxError, cook, cookStats, true, stagingBytes, repair.toSlice())
+                if not try writeHlodLevel(storagePath, cellSize, me, parents.toSlice(), generated.toSlice(), maxIndexBytes)
+                {
+                    // Continued eviction must not prevent a standalone export.
+                    generated.clear()
+                    generated = try build.finish(me, ratio, maxError, cook, cookStats)
+                    discard try writeHlodLevel(storagePath, cellSize, me, parents.toSlice(), generated.toSlice(), maxIndexBytes)
+                }
             }
 
             generated.clear()

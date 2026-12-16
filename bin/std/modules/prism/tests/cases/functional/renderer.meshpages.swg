@@ -877,24 +877,31 @@ func streamClusters(dag: *MeshClusterDag, view: MeshClusterView, budget: u64, ru
             renderer.destroyView(views[0].view)
         }
 
+        // Temporary ancestors can bring the count to the target before the
+        // requested clusters arrive. Wait for the exact union of both views.
+        var ready = false
         for 500
         {
             expect renderer.renderViews(ref world, views)
-            let stats = renderer.meshStreamingStats()
-            if stats.residentRegions == combined
+            if renderer.meshStreamingStats().residentRegions == combined
             {
-                break
+                ready = true
+                for cluster, number in dag.clusters where cluster.resident != expected[number]
+                {
+                    ready = false
+                    break
+                }
+
+                if ready
+                {
+                    break
+                }
             }
 
             Threading.Thread.sleep(1_ms)
         }
 
-        Swag.require(renderer.meshStreamingStats().residentRegions == combined)
-        for cluster, number in dag.clusters
-        {
-            Swag.require(cluster.resident == expected[number])
-        }
-
+        Swag.require(ready)
         settleClusters(ref renderer, ref world, moved, target)
         Swag.require(renderer.meshStreamingStats().residentRegions == resident)
 

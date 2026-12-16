@@ -700,7 +700,7 @@ func unpackFilteredAmbient(packed: f32)->Vector4
     let target = expect gpu.createTarget({width: CorridorSize, height: CorridorSize})
     defer gpu.destroyTarget(target)
 
-    func wall(gpu: IDevice, target: TargetHandle, tint: Vector3, blocked: bool, blendOpacity = -1_f32, rayQueries = false, glass = false)->Pixel.Color fail
+    func wall(gpu: IDevice, target: TargetHandle, tint: Vector3, blocked: bool, blendOpacity = -1_f32, rayQueries = false, glass = false, thickness = 0_f32, absorbing = false)->Pixel.Color fail
     {
         var scene = glowingCorridor()
         scene.materials[1] = Material{metallic: 0, roughness: 1, baseColor: {0, 0, 0, 1},
@@ -714,7 +714,15 @@ func unpackFilteredAmbient(packed: f32)->Vector4
             if glass
             {
                 material = cast(u32, scene.materials.count)
-                scene.materials.add(Material{baseColor: {0.1, 0.9, 0.1, 1}, metallic: 0, roughness: 0, transmission: 1})
+                var pane = Material{baseColor: {0.1, 0.9, 0.1, 1}, metallic: 0, roughness: 0, transmission: 1}
+                pane.volume.thickness = thickness
+                if absorbing
+                {
+                    pane.volume.attenuationColor    = {0, 0, 0}
+                    pane.volume.attenuationDistance = 0.001
+                }
+
+                scene.materials.add(pane)
             }
             else if blendOpacity >= 0
             {
@@ -785,6 +793,14 @@ func unpackFilteredAmbient(packed: f32)->Vector4
     Console.printf("corridor wall RGB through thin glass: % % %\n", throughGlass.r, throughGlass.g, throughGlass.b)
     Swag.require(throughGlass.g > throughGlass.r + 10 and throughGlass.g > dark.g + 20,
                  "a thin glass pane should tint the sunlight that reaches the probes")
+    let shell = expect wall(gpu, target, white, true, glass: true, thickness: 0.01)
+    let dense = expect wall(gpu, target, white, true, glass: true, thickness: 0.01, absorbing: true)
+    Console.printf("corridor shell RGB % % %, absorbing % % %\n", shell.r, shell.g, shell.b, dense.r, dense.g, dense.b)
+    // Both volumes receive the same direct light. Isolate the green bounce from the probes.
+    let greenGain = cast(s32, shell.g) - dense.g
+    let redGain   = cast(s32, shell.r) - dense.r
+    Swag.require(greenGain > 10 and greenGain > redGain + 10,
+                 "the probes transmit the green tint through clear glass")
     if gpu.features().rayQuery
     {
         let rayRed  = expect wall(gpu, target, {1, 0, 0}, false, rayQueries: true)

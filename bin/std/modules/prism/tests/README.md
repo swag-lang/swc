@@ -64,6 +64,9 @@ Camera coordinates are in metres with Y up. Angles are vertical fields of view i
 | `macro-maquette` | Small-scale probe coverage |
 | `salon-panels`, `salon-cove`, `salon-ribbons` | Identical lounge with ceiling panels, concealed uplights or vertical strips. Turn off the environment and headlight to isolate emission and diffuse bounces. |
 | `forge-mirror`, `forge-satin`, `forge-matte` | Three twisted stacks below a skylight. Compare polished and rough metal against a diffuse control with the same camera and exterior HDRI. |
+| `courtyard-atrium`, `courtyard-porch`, `courtyard-patio` | Walk out of a dark vestibule, under a slatted pergola and into a courtyard. Check light under the side arcades as the visible depth changes. |
+| `studio-open`, `studio-shutters`, `studio-slit` | Original Prism workshop lit through a single side window. Compare diffuse bounces on the workbenches as the opening narrows from 5 m to 2 m and then 0.45 m. Use only environment lighting. |
+| `workshop-tungsten`, `workshop-bounce`, `workshop-wall` | Original Prism display room with a single 36 cd point light in the open, above a suspended panel or behind a partition. Disable the environment and headlight to isolate the reflected light. |
 | `depot-model`, `depot`, `depot-hangar` | The same side-lit storage hall at 0.1×, 1× and 10× scale. Each camera keeps the same framing at 58°. Use an HDR environment without local lights to compare indirect lighting across scales. |
 | `light-well-oculus`, `light-well-colonnade`, `light-well-blackout` | Same gallery under an open, slatted or sealed roof. The camera looks down -Z from (0, 1.45, 3.55) at 58°. Use only environment lighting to check for leaks at the ceiling. |
 | `probe-vestibule`, `probe-gallery`, `probe-terrace` | Same geometry, looking down -Z from (0, 1.45, z) at 58°. Move z from 3 through -5 to -13 in one scene to test temporal adaptation. |
@@ -87,7 +90,7 @@ adapt Khronos samples. Each adds a camera. The upstream licenses apply to the so
   remove the factor map (`-constant`) or use a black transmission tint (`-black`). All use
   `teacup.bin`. Poly Haven tea_set_01, edited by Eric Chadwick, [CC0](https://creativecommons.org/publicdomain/zero/1.0/).
 
-The following four [glass scenes](fixtures/glb/rendering) add only a camera. They are licensed
+The following [glass scenes](fixtures/glb/rendering) add comparison cameras. They are licensed
 under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), excluding logos and associated
 [Khronos trademarks](https://github.com/KhronosGroup/glTF-Sample-Assets/blob/main/LICENSES/LicenseRef-LegalMark-Khronos.txt).
 
@@ -100,6 +103,8 @@ under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), excluding logos
   by Loic Norgeot, refraction by Sketchfab, © 2018 and 2019 Sketchfab.
 - `usd-shader-ball` uses [USD Shader Ball for glTF](https://github.com/KhronosGroup/glTF-Sample-Assets/tree/main/Models/USDShaderBallForGltf)
   by Chris Rydalch, André Mazzone and Thomas Anagnostou, converted by Eric Chadwick.
+- `olive-dish` adds three views to [Iridescent Dish with Olives](https://github.com/KhronosGroup/glTF-Sample-Assets/tree/main/Models/IridescentDishWithOlives),
+  © 2021 Wayfair LLC. Camera zero is the original view.
 
 ## Repository-generated fixtures
 

@@ -50,7 +50,10 @@ impl GlassRefractionPass
         .output = graph.createTexture("glass refraction", {width: spanX, height: spanY, format: .Rgba16Float, storage: true})
         .constants.passParams = [width, height, .region.left | (.region.top << 16), cast #bit (u32, .nearest)]
         let pass = graph.addPass("glass refraction", .Compute)
-        graph.read(pass, top)
+        if top.isValid()
+        {
+            graph.read(pass, top)
+        }
         if .paneDepth.isValid()
         {
             graph.read(pass, .paneDepth)

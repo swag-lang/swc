@@ -104,3 +104,16 @@ using Core, Gui, Viewers
     var image = host.renderSettled(window)
     assertScopeImageGolden(ref image, "viewer.ods.mixedsplit.rows.encre")
 }
+
+// Calc's scatter charts with symbols, lines and a spline, and the plot below the subtitle, in Encre.
+#[Swag.TestTag("golden")]
+#test
+{
+    picturedViewer(scopeTestFixturePath("ods/scatter-charts.ods"), false, "viewer.ods.scatter.encre", 1100, 1000)
+}
+
+// Calc's text frame and arrow floating over a line chart, in Papier.
+#test
+{
+    picturedViewer(scopeTestFixturePath("ods/chart-callouts.ods"), true, "viewer.ods.callouts.paper", 900, 700)
+}

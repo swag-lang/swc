@@ -502,6 +502,7 @@ private impl Reader
         var table       = Swag.U64.Max
         var row         = Swag.U64.Max
         var skip        = Swag.U64.Max
+        var shapes      = Swag.U64.Max // The sheet-level shapes, which Calc anchors to the sheet instead of a cell.
         while scan.next(ref token)
         {
             if .thumbnail and Swag.isCancelled()
@@ -539,7 +540,26 @@ private impl Reader
                 }
                 else if skip == Swag.U64.Max and spreadsheet != Swag.U64.Max
                 {
-                    if token.isElement("frame") and
+                    if token.isElement("shapes") and table != Swag.U64.Max and row == Swag.U64.Max and not .thumbnail and not token.empty
+                    {
+                        shapes = depth
+                    }
+                    else if token.isElement("frame") and shapes != Swag.U64.Max and depth == shapes + 1
+                    {
+                        var picture = readChartFrame(ref scan, ref token, .chartAttempts < 64 ? .parts : null, {}, absolute: true)
+                        .chartAttempts = Math.min(.chartAttempts + 1, 64)
+                        let bytes   = picture.chart.retainedBytes() + #sizeof(Xlsx.WorksheetPicture)
+                        if not picture.chart.series.isEmpty() and bytes <= 32 * 1024 * 1024 - .readingBytes - .sheet.readingBytes - .rowBytes
+                        {
+                            .sheet.readingBytes += bytes
+                            .sheet.pictures.add(#move picture)
+                        }
+
+                        .sheet.simplifiedStyles = true
+                        depth -= 1
+                        continue
+                    }
+                    else if token.isElement("frame") and
                        table != Swag.U64.Max and
                        row != Swag.U64.Max and
                        .cellPresent and
@@ -741,6 +761,11 @@ private impl Reader
 
                         table = Swag.U64.Max
                     }
+                }
+
+                if shapes == depth
+                {
+                    shapes = Swag.U64.Max
                 }
 
                 if spreadsheet == depth

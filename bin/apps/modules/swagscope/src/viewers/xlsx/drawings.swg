@@ -362,6 +362,12 @@ impl WorksheetPicture
                                 chart: #move chart}
     }
 
+    // Projects a chart frame Calc anchors to the sheet: its position counts from the sheet's corner.
+    func absoluteChart(position, size: Math.Vector2, chart: #move WorksheetChart)->WorksheetPicture
+    {
+        return WorksheetPicture{anchor: {kind: .Absolute, position: position, size: size}, chart: #move chart}
+    }
+
     // Projects a stored chart frame that ends at another cell, so it follows their authored sizes.
     func spanningChart(cell: Address, offset: Math.Vector2, last: Address, lastOffset: Math.Vector2, chart: #move WorksheetChart)->WorksheetPicture
     {

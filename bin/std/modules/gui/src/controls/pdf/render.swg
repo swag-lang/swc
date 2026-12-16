@@ -441,7 +441,7 @@ private func paintTextOutline(painter: *Painter, item: *const Item, outline: *Li
         painter.fillPath(outline, item.fillColor, .NonZero)
     }
 
-    if item.hasStroke and not item.textStrokeFallback and not item.textClips
+    if item.hasStroke and not item.textStrokeFallback
     {
         // The contour is in 1000-unit font space. Undo that local font scaling for
         // the pen so PDF's line width remains in text/user space.
@@ -760,7 +760,7 @@ private func drawTextItem(painter: *Painter, fonts: *RenderFontCache, cache: *Fo
 
     // Large or transformed glyphs can draw their contours directly on the CPU.
     let vertical             = item.verticalOffsets.hasValues()
-    let preserveTextFallback = item.textClips or (item.hasStroke and item.textStrokeFallback)
+    let preserveTextFallback = item.hasStroke and item.textStrokeFallback
     let preferOutline        = not measureBounds and
                                not preserveTextFallback and
                                (item.hasStroke or

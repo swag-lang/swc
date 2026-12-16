@@ -79,6 +79,18 @@ private func frozenCellCount(source: string, maximum: u32)->u32 fail
     return cast(u32, value)
 }
 
+// A split pane stores its bar distance in twentieths of a point, 15 of which make a pixel at 96 dpi.
+private func splitDistance(source: string)->f32
+{
+    let value = catch StrConv.toF64(source) orelse 0.0
+    if not Math.isFinite(value) or value <= 0
+    {
+        return 0
+    }
+
+    return cast(f32, Math.min(value / 15, 32767))
+}
+
 impl Sheet
 {
     mtd readSavedWorksheetView(scan: *Package.Scanner, view: *const Package.Token) fail
@@ -121,6 +133,10 @@ impl Sheet
                     try .readFrozenWorksheetPane(ref token)
                     .savedView.topLeft = catch Address.parse(token.attribute("topLeftCell") orelse "") orelse .savedView.topLeft
                 }
+                else if state == "split"
+                {
+                    .readSplitWorksheetPane(ref token, activePane)
+                }
             }
             else if token.isElement("selection")
             {
@@ -147,6 +163,33 @@ impl Sheet
         {
             .savedView.selection = fallback
         }
+    }
+
+    // A split pane is Calc's free split: the sheet view's top left cell starts the panes before
+    // a bar, and the pane's own top left cell starts the bottom-right pane, whose origin the grid keeps
+    // as its scrolled position. An axis without a bar has the pane's cell as its only origin.
+    private mtd readSplitWorksheetPane(token: *const Package.Token, activePane: string)
+    {
+        let x = splitDistance(token.attribute("xSplit") orelse "")
+        let y = splitDistance(token.attribute("ySplit") orelse "")
+        if x <= 0 and y <= 0
+        {
+            return
+        }
+
+        let view = .savedView.topLeft == UnsetWorksheetAddress ? Address{} : .savedView.topLeft
+        let pane = catch Address.parse(token.attribute("topLeftCell") orelse "") orelse view
+        .freeSplit = {
+            x:            x,
+            y:            y,
+            leftColumn:   x > 0 ? view.column : pane.column,
+            rightColumn:  pane.column,
+            topRow:       y > 0 ? view.row : pane.row,
+            bottomRow:    pane.row,
+            activeRight:  x <= 0 or activePane == "topRight" or activePane == "bottomRight",
+            activeBottom: y <= 0 or activePane == "bottomLeft" or activePane == "bottomRight",
+        }
+        .savedView.topLeft = pane
     }
 
     private mtd readFrozenWorksheetPane(token: *const Package.Token) fail

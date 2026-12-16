@@ -2588,8 +2588,8 @@ internal impl HtmlView
         return result
     }
 
-    // Replaces the source state and begins one progressive local-file load.
-    private mtd loadFile(fileName: string, fragment: string = "", resourceRoot: string = "")
+    // Replaces the source state with an empty document that names `fileName` and a fragment to reveal.
+    private mtd resetSource(fileName: string, fragment: string, resourceRoot: string)
     {
         // A local link's fragment can point into the current document's attribute storage, which
         // is released below. Own it before clearing the document.
@@ -2643,7 +2643,12 @@ internal impl HtmlView
         .failureReason.clear()
         .scroll.setScrollPos(0, 0)
         .sigDocumentChanged.call(me)
+    }
 
+    // Replaces the source state and begins one progressive local-file load.
+    private mtd loadFile(fileName: string, fragment: string = "", resourceRoot: string = "")
+    {
+        .resetSource(fileName, fragment, resourceRoot)
         .stream = catch File.openReadLive(fileName) as e
         {
             .reportLoadFailure(Errors.message(e))
@@ -2683,6 +2688,21 @@ internal impl HtmlView
         result.bytesRead  = source.count
         result.rebuild()
         return result
+    }
+
+    // Replaces the document with the complete in-memory HTML `source`, as [[Gui.HtmlView.createText]] renders it.
+    //
+    // The view keeps its style, size and signals. Its scroll position returns to the top, the selection and search
+    // are cleared, and [[Gui.HtmlView.sigDocumentChanged]] is emitted for the new document.
+    public mtd setText(source: string)
+    {
+        .resetSource("", "", "")
+        .document.reserveForSource(source.count)
+        .parser.feed(source)
+        .parser.finish()
+        .sourceDone = true
+        .bytesRead  = source.count
+        .rebuild()
     }
 
     // Extracts parsed text content from HTML source without creating a view.

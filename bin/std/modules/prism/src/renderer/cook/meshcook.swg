@@ -60,6 +60,9 @@ impl MeshCook
     // Largest error of a collapse, as a share of the radius of the primitive's box.
     const MaxRelativeError = 0.5_f32
 
+    // Vertices of the source whose distance to a level's surface is measured, evenly spread.
+    const MeasuredSamples = 512_u64
+
     // Returns the cooker of the mesh packs.
     func cooker()->Cook.Cooker => cookerOf("prism-mesh")
 
@@ -179,9 +182,20 @@ impl MeshCook
                 break
             }
 
+            // The quadric error is a mean distance to the planes a vertex absorbed: it can fall short
+            // of how far the surface strayed. The level reports the larger of it and how far the
+            // vertices of the source lie from its surface, never less than the level before, and is
+            // dropped when that goes beyond what a cook may cost.
+            let strayed = sampledDeviation(positions.toSlice(), positions.toSlice(), indices, MeasuredSamples)
+            let error   = Math.max(Math.max(simplifier.error(), strayed), result.infos[result.infos.count - 1].error)
+            if error > maxError
+            {
+                break
+            }
+
             var level: Array!{u8}
             encodeLevel(ref level, head, streams, indices)
-            result.infos.add(CookedMeshLevel{level.count, cast(u32, indices.count), simplifier.error()})
+            result.infos.add(CookedMeshLevel{level.count, cast(u32, indices.count), error})
             result.levels.add(#move level)
             previous = indices.count
 

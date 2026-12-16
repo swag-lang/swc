@@ -363,6 +363,9 @@ private struct PausedParagraph
     inlines:   Array!{Inline}
     floats:    String
     start:     u64
+    below:     String
+    lateAt:    f64
+    measures:  [7] f64     // The line height, indent, spacings, characters and frame bottoms of the paused paragraph.
 }
 
 private struct Repeated
@@ -396,6 +399,8 @@ private struct Reader
     paused:       Array!{PausedParagraph}
     pageFrames:   Array!{PageFrame}
     floats:       String     // Frames the open paragraph lets text flow around.
+    lateFloats:   String     // A frame that starts below the top of the paragraph, where the text before it runs full width.
+    lateAt:       f64        // The distance of that frame from the top of the paragraph, in points.
     paragraphAt:  u64        // Where the open paragraph starts in the projection.
     heldBytes:    u64
     pageNumber:   u32    = 1
@@ -643,6 +648,21 @@ private impl Reader
         }
 
         .flushRun()
+        if not .lateFloats.isEmpty()
+        {
+            .splitAtFloat()
+        }
+
+        .emitParagraph()
+        .paragraph.clear()
+        .tag.clear()
+        .inlines.clear()
+        .lineHeight = 0
+    }
+
+    // Appends the open paragraph to the projection, with the frames that float beside it.
+    mtd emitParagraph()
+    {
         .flowParagraph()
         .document.html += .paragraph.isEmpty() ? "<br>" : .paragraph.toString()
         .document.html += Format.toString("</%>", .tag)
@@ -653,9 +673,42 @@ private impl Reader
         }
 
         .document.paragraphs += 1
-        .paragraph.clear()
-        .tag.clear()
-        .inlines.clear()
+    }
+
+    // A frame whose offset from the paragraph is below its top lets the lines above it run the full width, so the
+    // paragraph is cut at the line the frame reaches and the frame floats at the top of the rest.
+    mtd splitAtFloat()
+    {
+        let below = String.from(.lateFloats.toString())
+        let at   = .lateAt
+        .lateFloats.clear()
+        .lateAt = 0
+        let text    = .paragraph.toString()
+        let wrapped = wrapText(text, .charactersPerLine())
+        let line    = cast(u64, Math.round(at / Math.max(.lineHeight, 1)))
+        if .lineHeight <= 0 or line < 1 or line >= wrapped.lines
+        {
+            .floats += below
+            return
+        }
+
+        let cut     = wrapped.breaks[line - 1]
+        let tags    = openTags(text, cut)
+        var opening = .openingTag()
+        var head    = String.from(text[until cut])
+        head        += tags.closing
+        var tail    = tags.reopening
+        tail        += text[cut to]
+        .paragraph = head
+        .emitParagraph()
+        .document.paragraphs -= 1
+        opening.removeBack(2)
+        opening += "text-indent:0;\">"
+        .paragraphAt = .document.html.count
+        .document.html += opening
+        .paragraph   = tail
+        .floats      = below
+        .spaceBefore = 0
     }
 
     // The columns of a page fill by estimated height: Writer does not save where text overflows
@@ -687,11 +740,6 @@ private impl Reader
 
     mtd beginMeasure(properties: *const Odf.Properties)
     {
-        if not .measuring()
-        {
-            return
-        }
-
         let size   = cast(f64, .run.size ? .run.size : 24) * 0.5
         let format = properties.paragraph
         .lineHeight  = size * LineFactor
@@ -702,6 +750,8 @@ private impl Reader
         .textChars   = 0
         .frameBelow  = 0
         .frameBeside = 0
+        .lateFloats.clear()
+        .lateAt      = 0
     }
 
     // The opening tag of the open paragraph, as startParagraph wrote it.
@@ -830,7 +880,6 @@ private impl Reader
             .fill += height
         }
 
-        .lineHeight = 0
     }
 
     // A paragraph that does not leave room for one more line starts the next column, unless the
@@ -1274,6 +1323,16 @@ private impl Reader
         .layout = section.outer
     }
 
+    // A page that ends a column layout leaves a rule before the single column that follows it.
+    mtd pageRule(changed: bool)
+    {
+        if changed and .columnsOpen and .layout.columns <= 1 and .rows.isEmpty() and .tables.isEmpty()
+        {
+            .closeColumns()
+            .document.html += "<hr>"
+        }
+    }
+
     mtd closeColumns()
     {
         if .columnsOpen
@@ -1392,6 +1451,9 @@ private impl Reader
         paused.inlines   = #move .inlines
         paused.floats    = #move .floats
         paused.start     = .paragraphAt
+        paused.below      = #move .lateFloats
+        paused.lateAt    = .lateAt
+        paused.measures  = [.lineHeight, .indent, .spaceBefore, .spaceAfter, cast(f64, .textChars), .frameBelow, .frameBeside]
         .heldBytes       += paused.html.count + paused.paragraph.count
         .paused.add(#move paused)
         .document.html.clear()
@@ -1419,6 +1481,15 @@ private impl Reader
         .inlines       = #move paused.inlines
         .floats        = #move paused.floats
         .paragraphAt   = paused.start
+        .lateFloats    = #move paused.below
+        .lateAt        = paused.lateAt
+        .lineHeight    = paused.measures[0]
+        .indent        = paused.measures[1]
+        .spaceBefore   = paused.measures[2]
+        .spaceAfter    = paused.measures[3]
+        .textChars     = cast(u64, paused.measures[4])
+        .frameBelow    = paused.measures[5]
+        .frameBeside   = paused.measures[6]
     }
 
     // The side a frame floats to, or empty when its text does not flow beside it. `offset` is
@@ -1487,11 +1558,13 @@ private impl Reader
         return page.columns - 1
     }
 
-    // A run-through frame of a paragraph covers its text at the authored offsets from the
-    // paragraph. The other anchors keep their flow, which has no page to measure against.
+    // A run-through frame covers its text at the authored offsets from the paragraph, from the character it is
+    // anchored to, or from the page, which the first paragraph of that page and column stands for.
     mtd const runsThrough(frame: *const Frame)->bool
     {
-        if frame.style.wrap != "run-through" or frame.anchor != "paragraph" or frame.measure <= 0
+        if frame.style.wrap != "run-through" or
+           (frame.anchor != "paragraph" and frame.anchor != "char" and frame.anchor != "page") or
+           frame.measure <= 0
         {
             return false
         }
@@ -1500,14 +1573,44 @@ private impl Reader
         return across and frame.placed and .fromParagraphTop(frame)
     }
 
-    // The frame's vertical offset, when there is none, or when it measures from its paragraph.
+    // The frame's vertical offset, when there is none, or when it measures from its paragraph or, for a frame
+    // anchored to a page, from the page or its text area.
     mtd const fromParagraphTop(frame: *const Frame)->bool
     {
-        return not frame.placedUp or
-               frame.style.placeUp == "from-top" and
-               (frame.style.placeUpFrom.isEmpty() or
-                frame.style.placeUpFrom == "paragraph" or
-                frame.style.placeUpFrom == "paragraph-content")
+        if not frame.placedUp
+        {
+            return true
+        }
+
+        let from = frame.style.placeUpFrom
+        if frame.style.placeUp != "from-top"
+        {
+            return false
+        }
+
+        if frame.anchor == "page"
+        {
+            return from.isEmpty() or from == "page" or from == "page-content"
+        }
+
+        return from.isEmpty() or from == "paragraph" or from == "paragraph-content" or from == "char" or from == "line"
+    }
+
+    // The distance of a covering frame from the top of the paragraph that releases it: its authored offset, less the
+    // margin of the page for an offset from the page edge, and a line for each full line of text before its character.
+    mtd const coverTop(frame: *const Frame, perLine, lineHeight: f64)->f64
+    {
+        var top = frame.placedUp ? frame.y : 0
+        if frame.anchor == "page" and (frame.style.placeUpFrom.isEmpty() or frame.style.placeUpFrom == "page")
+        {
+            top -= .layout.valid ? .layout.top : 0
+        }
+        else if frame.anchor == "char" and perLine > 0
+        {
+            top += Math.floor(cast(f64, .textChars + .runText.count) / perLine) * lineHeight
+        }
+
+        return top
     }
 
     // Projects an anchored frame as a block that text flows around, or as a block of its own.
@@ -1533,6 +1636,31 @@ private impl Reader
         }
 
         let over = .runsThrough(frame)
+
+        // A page frame whose page and column are those of the open paragraph sits with that paragraph. The others wait
+        // for the first paragraph of their page and column.
+        let here = onPage and over and not .tag.isEmpty() and (frame.page == 0 or frame.page == .pageNumber) and column == Math.min(.pageColumn, page.columns - 1)
+        var coverLeft = offset
+        var coverUp   = 0.0_f64
+        if over
+        {
+            let size    = cast(f64, .run.size ? .run.size : 24) * 0.5
+            let perLine = Math.max(area / (size * GlyphFactor), 1)
+            coverUp = .coverTop(frame, perLine, size * LineFactor)
+            if here and .measuring()
+            {
+                // The estimate of the text above the paragraph gives its distance from the top of the column.
+                coverUp -= .fill
+            }
+
+            if frame.anchor == "char" and (frame.style.placeFrom == "char" or frame.style.placeFrom.isEmpty())
+            {
+                // The text before the character pushes the frame along the line.
+                let before = cast(f64, .textChars + .runText.count)
+                coverLeft  += (before - Math.floor(before / perLine) * perLine) * size * GlyphFactor
+            }
+        }
+
         if not over and not onPage and .measuring()
         {
             let bottom = (frame.placedUp ? frame.y : 0) + frame.extent
@@ -1563,8 +1691,8 @@ private impl Reader
         {
             // The frame ignores the text and covers it, at the offsets its file records.
             css += Format.toString("position:absolute;left:%pt;top:%pt;",
-                                   numbers.format(offset, 3),
-                                   numbers.format(frame.placedUp ? frame.y : 0, 3))
+                                   numbers.format(coverLeft, 3),
+                                   numbers.format(coverUp, 3))
         }
         else if side.count
         {
@@ -1600,7 +1728,7 @@ private impl Reader
         }
 
         .document.simplified = .document.simplified or (frame.style.wrap == "run-through" and not over) or frame.style.limited
-        if onPage and .pageFrames.count < 512
+        if onPage and not here and .pageFrames.count < 512
         {
             .pageFrames.add({frame.page ? frame.page : .pageNumber, column, box})
         }
@@ -1612,6 +1740,12 @@ private impl Reader
         {
             // The covering frames come first, so that the offsets measure from the paragraph's top.
             .floats.insert(0, box.toString())
+        }
+        else if side.count and frame.anchor == "paragraph" and frame.placedUp and frame.y > 0 and .fromParagraphTop(frame) and .lateFloats.isEmpty()
+        {
+            // The text above the frame runs the full width, so the frame waits for the line it reaches.
+            .lateFloats = box
+            .lateAt     = frame.y
         }
         else
         {
@@ -1679,6 +1813,7 @@ private impl Reader
     {
         .document.html = ""
         .layout        = .styles.page
+        .masterName    = .styles.first
         var scan    = Package.Scanner.create(source)
         var token: Package.Token
         var depth   = 0_u64
@@ -1844,17 +1979,37 @@ private impl Reader
                     else if token.isElement("soft-page-break") and .paused.isEmpty()
                     {
                         .advancePage()
+
+                        // Writer saved the break where a page ended, and the next page takes the master that follows.
+                        var changed   = false
+                        let following = .styles.nextOf(.masterName.toString())
+                        if not following.isEmpty() and not .section.active
+                        {
+                            let found = .styles.layoutOf(following.toString())
+                            if found.found
+                            {
+                                changed     = found.page.columns != .layout.columns
+                                .layout     = found.page
+                                .masterName = following
+                            }
+                        }
+
                         if .tag.isEmpty()
                         {
+                            .pageRule(changed)
                             .syncColumns()
                             .releasePageFrames(ref .document.html)
                         }
                         else if .paragraph.isEmpty() and .runText.isEmpty()
                         {
                             // The break opens the paragraph, so all of it belongs to the new page.
+                            let opening = .openingTag()
+                            .document.html.removeBack(.document.html.count - .paragraphAt)
+                            .pageRule(changed)
                             .syncColumns()
                             .releasePageFrames(ref .document.html)
                             .paragraphAt = .document.html.count
+                            .document.html += opening
                         }
                         else
                         {

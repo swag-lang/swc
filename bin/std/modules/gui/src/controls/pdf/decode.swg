@@ -972,10 +972,15 @@ private func appendRectangularTiling(parser: *PdfParser, page: *Page, state: *co
             right <= MaxTileIndex and
             bottom <= MaxTileIndex and
             left < right and
-            top < bottom) or
-       (right - left) * (bottom - top) > Math.min(MaxFillTiles, deref remaining)
+            top < bottom)
     {
         return true
+    }
+
+    // More tiles than one path can hold go to the general pattern, which replays or averages them.
+    if (right - left) * (bottom - top) > Math.min(MaxFillTiles, deref remaining)
+    {
+        return false
     }
 
     var item = #move makePathMark(state, true, false, false)
@@ -1126,6 +1131,79 @@ private func appendShadingPattern(parser: *PdfParser, page: *Page, resourcesId: 
     appendShadingItem(parser, page, ref local, resourcesId, parser.dict(id, "Shading"), matrix, depth)
 }
 
+// Fills `path` with the color one cell of a tiling pattern averages to, over the share of its area
+// the cell paints.
+//
+// This is what a pattern too fine or too large in tile count paints instead of its tiles: at the
+// scale where a cell is a few pixels, the pattern is that color. The cell is rendered once, small,
+// from its content stream. Returns false when the cell cannot be rendered.
+private func appendAveragedTiling(parser: *PdfParser, page: *Page, resourcesId: u32, state: *const GraphicsState, path: *const LinePathList, evenOdd: bool, paintType: s64, left, bottom, right, top, xStep, yStep: f64, depth: u32)->bool fail
+{
+    const Side = 16.0_f32
+    let width  = cast(f32, right - left)
+    let height = cast(f32, top - bottom)
+    if not Math.isFinite(width) or not Math.isFinite(height) or width <= 0 or height <= 0
+    {
+        return false
+    }
+
+    let id           = state.fillPattern
+    let ownResources = parser.dict(id, "Resources")
+    let resources    = ownResources != InvalidNode ? ownResources : resourcesId
+    var scratch      = Page.create(width, height)
+    if resources != InvalidNode
+    {
+        try decodeFonts(parser, ref scratch, resources, .Complete)
+    }
+
+    var cell: GraphicsState
+    cell.ctm         = Transform2.createTranslation(cast(f32, -left), cast(f32, -bottom))
+    cell.fillAlpha   = 1
+    cell.strokeAlpha = 1
+    if paintType == 2
+    {
+        cell.fillColor   = state.fillColor
+        cell.strokeColor = state.fillColor
+    }
+
+    var owned: Array!{u8}
+    let bytes = try formContent(parser, id, ref owned)
+    try parseContent(parser, ref scratch, resources, bytes, .Complete, ref cell, depth + 1)
+    // The cell over white and over black gives each pixel's coverage and its premultiplied color.
+    let scale = Side / Math.max(width, height)
+    let onWhite = try renderPage(ref scratch, {scale: scale, background: Color.fromArgb(Argb.White)})
+    let onBlack = try renderPage(ref scratch, {scale: scale, background: Color.fromArgb(Argb.Black)})
+    var weight, red, green, blue: f64
+    for y in onBlack.height
+    {
+        for x in onBlack.width
+        {
+            let light = onWhite.pixelColor(cast(s32, x), cast(s32, y))
+            let dark  = onBlack.pixelColor(cast(s32, x), cast(s32, y))
+            weight += 255.0 - cast(f64, cast(s32, light.g) - cast(s32, dark.g))
+            red    += cast(f64, dark.r)
+            green  += cast(f64, dark.g)
+            blue   += cast(f64, dark.b)
+        }
+    }
+
+    if weight <= 0
+    {
+        // A cell that paints nothing leaves the shape unpainted.
+        return true
+    }
+
+    // Cells that do not touch leave their gaps unpainted; cells that overlap cover the shape.
+    let spacing  = xStep * yStep
+    let share    = spacing > 0 ? Math.min(1.0, cast(f64, width) * cast(f64, height) / spacing) : 1.0
+    let coverage = cast(f32, weight / (255.0 * cast(f64, onBlack.width) * cast(f64, onBlack.height)) * share)
+    var item     = #move makePathMark(state, true, false, evenOdd)
+    item.fillColor = dimmed(Color.fromArgb(255, cast(u8, Math.min(red / weight * 255.0 + 0.5, 255.0)), cast(u8, Math.min(green / weight * 255.0 + 0.5, 255.0)), cast(u8, Math.min(blue / weight * 255.0 + 0.5, 255.0))), coverage * state.fillAlpha)
+    item.path      = deref path
+    appendPaintedItem(parser, page, state, #move item, depth, .Complete)
+    return true
+}
+
 // Paints the cell of a tiling pattern once for each tile the filled shape reaches.
 //
 // Each tile is the pattern's content stream interpreted again under that tile's translation of
@@ -1136,7 +1214,7 @@ private func appendTilingPattern(parser: *PdfParser, page: *Page, resourcesId: u
     const MaxPatternTiles = 4096_u64
     let id        = state.fillPattern
     let paintType = parser.integer(parser.dict(id, "PaintType"))
-    if (paintType != 1 and paintType != 2) or not parser.nodes[id].stream.count or not deref remaining
+    if (paintType != 1 and paintType != 2) or not parser.nodes[id].stream.count
     {
         return
     }
@@ -1230,6 +1308,10 @@ private func appendTilingPattern(parser: *PdfParser, page: *Page, resourcesId: u
     let tiles = (last - first) * (upper - lower)
     if tiles > cast(f64, Math.min(MaxPatternTiles, deref remaining))
     {
+        // Too many tiles to replay: the shape takes the color the cell averages to.
+        var outcome: Swag.Error
+        catch { discard try appendAveragedTiling(parser, page, resourcesId, state, path, evenOdd, paintType, left, bottom, right, top, xStep, yStep, depth) } into outcome
+        try omitOrRaise(parser, page, .Form, "pattern", ref outcome)
         return
     }
 
@@ -1972,17 +2054,19 @@ impl TextClip
         const ReferenceSize = 64_u32
         const GlyphLimit    = 4096_u64
         const SegmentLimit  = 65536_u64
-        if resource.usesVerticalText() or
-           item.textCodes.isEmpty() or
+        let vertical = resource.usesVerticalText()
+        if item.textCodes.isEmpty() or
            item.textCodes.count > GlyphLimit - .glyphs or
-           item.textCodes.count != item.textAdvances.count
+           item.textCodes.count != item.textAdvances.count or
+           (vertical and item.verticalOffsets.toSlice().count != item.textCodes.count)
         {
             return false
         }
 
+        // A substitute face has no vertical placement, so such a run stays unresolved.
         if resource.programBytes().count == 0
         {
-            return try .appendSubstitute(resource, item)
+            return vertical ? false : try .appendSubstitute(resource, item)
         }
 
         let face  = try TypeFace.create(resource.programKey(), resource.programBytes())
@@ -1997,8 +2081,16 @@ impl TextClip
                 return false
             }
 
-            let shape  = try face.buildGlyphOutline(glyph.index, ReferenceSize)
+            let shape = try face.buildGlyphOutline(glyph.index, ReferenceSize)
+
+            // A vertical run states the origin of each glyph, with the baseline one em below the top.
             var placed = Transform2{scale, 0, 0, scale, position, item.fontSize}
+            if vertical
+            {
+                let origin = item.verticalOffsets.toSlice()[index]
+                placed = {scale, 0, 0, scale, origin.x, item.fontSize + origin.y}
+            }
+
             placed.multiply(item.transform)
             for contour in shape.outline.toSlice()
             {
@@ -2092,7 +2184,25 @@ impl TextClip
     }
 }
 
-private func appendText(parser: *PdfParser, page: *Page, resourcesId: u32, state: *GraphicsState, bytes: string, depth: u32, decode: PageDecode, textClip: *TextClip)
+// Fills the glyphs of a run with the pattern the fill color space selected, and returns whether it did.
+//
+// The pattern paints through the outlines of the glyphs, so a run whose outlines cannot all be
+// resolved keeps its flat fill.
+private func appendPatternText(parser: *PdfParser, page: *Page, resourcesId: u32, state: *const GraphicsState, font: *const FontResource, item: *const Item, base: Transform2, opaqueBase: bool, cache: *HashTable!{u32, RectangularTilingPattern}, remaining: *u64, depth: u32, decode: PageDecode)->bool
+{
+    var outlines: TextClip
+    var complete: bool
+    catch { complete = try outlines.append(font, item) }
+    if not complete or not outlines.path.count()
+    {
+        return false
+    }
+
+    catch { try appendPatternFill(parser, page, resourcesId, state, base, ref outlines.path, false, opaqueBase, cache, remaining, depth, decode) }
+    return true
+}
+
+private func appendText(parser: *PdfParser, page: *Page, resourcesId: u32, state: *GraphicsState, bytes: string, depth: u32, decode: PageDecode, textClip: *TextClip, patternCtm: Transform2, opaquePatternBase: bool, tilingPatterns: *HashTable!{u32, RectangularTilingPattern}, remainingTiles: *u64)
 {
     let index = fontIndex(parser, page, resourcesId, state.fontName.toString())
     let font  = index < page.fonts.count ? ref page.fonts[index] : null
@@ -2144,8 +2254,7 @@ private func appendText(parser: *PdfParser, page: *Page, resourcesId: u32, state
         item.textClips          = renderMode >= 4
         item.hasFill            = renderMode == 0 or renderMode == 2 or renderMode == 4 or renderMode == 6
         item.hasStroke          = renderMode == 1 or renderMode == 2 or renderMode == 5 or renderMode == 6
-        item.textStrokeFallback = item.textClips or
-                                  (item.hasStroke and (vertical or not font or not font.hasStandard))
+        item.textStrokeFallback = item.hasStroke and (vertical or not font or not font.hasStandard)
         item.fontSize    = state.fontSize
         item.fillColor   = dimmed(state.fillColor, state.fillAlpha)
         item.strokeColor = dimmed(state.strokeColor, state.strokeAlpha)
@@ -2164,12 +2273,25 @@ private func appendText(parser: *PdfParser, page: *Page, resourcesId: u32, state
         if clippingRun and not textClip.incomplete
         {
             var complete: bool
-            if renderMode == 7 and font
+            if font
             {
                 catch { complete = try textClip.append(font, ref item) }
             }
 
             textClip.incomplete = not complete
+        }
+
+        // A pattern fill paints through the glyphs; the run stays, unpainted, for search and selection.
+        if decode == .Complete and
+           renderMode == 0 and
+           state.fillPattern != InvalidNode and
+           font and
+           not type3 and
+           item.textCodes.count and
+           appendPatternText(parser, page, resourcesId, state, font, ref item, patternCtm, opaquePatternBase, tilingPatterns, remainingTiles, depth, decode)
+        {
+            item.invisibleText = true
+            item.hasFill       = false
         }
 
         if keepRun
@@ -3684,14 +3806,14 @@ private func interpretContent!{Replay: bool}(parser: *PdfParser, page: *Page, re
         case "Tj":
             if ops.count
             {
-                appendText(parser, page, resourcesId, ref state, content.stringValue(ops[ops.count - 1].node), depth, decode, ref textClip)
+                appendText(parser, page, resourcesId, ref state, content.stringValue(ops[ops.count - 1].node), depth, decode, ref textClip, patternCtm, opaquePatternBase, ref tilingPatterns, ref remainingTiles)
             }
 
         case "'":
             if ops.count
             {
                 moveTextLine(ref state, 0, -state.leading)
-                appendText(parser, page, resourcesId, ref state, content.stringValue(ops[ops.count - 1].node), depth, decode, ref textClip)
+                appendText(parser, page, resourcesId, ref state, content.stringValue(ops[ops.count - 1].node), depth, decode, ref textClip, patternCtm, opaquePatternBase, ref tilingPatterns, ref remainingTiles)
             }
 
         case "\"":
@@ -3700,7 +3822,7 @@ private func interpretContent!{Replay: bool}(parser: *PdfParser, page: *Page, re
                 state.wordSpacing = operandNumber(ref content, ops, ops.count - 3)
                 state.charSpacing = operandNumber(ref content, ops, ops.count - 2)
                 moveTextLine(ref state, 0, -state.leading)
-                appendText(parser, page, resourcesId, ref state, content.stringValue(ops[ops.count - 1].node), depth, decode, ref textClip)
+                appendText(parser, page, resourcesId, ref state, content.stringValue(ops[ops.count - 1].node), depth, decode, ref textClip, patternCtm, opaquePatternBase, ref tilingPatterns, ref remainingTiles)
             }
 
         case "TJ":
@@ -3721,7 +3843,7 @@ private func interpretContent!{Replay: bool}(parser: *PdfParser, page: *Page, re
                         let id = content.resolve(value)
                         if id != InvalidNode and content.nodes[id].kind == .String
                         {
-                            appendText(parser, page, resourcesId, ref state, content.nodes[id].text.toString(), depth, decode, ref textClip)
+                            appendText(parser, page, resourcesId, ref state, content.nodes[id].text.toString(), depth, decode, ref textClip, patternCtm, opaquePatternBase, ref tilingPatterns, ref remainingTiles)
                         }
                         else if id != InvalidNode
                         {

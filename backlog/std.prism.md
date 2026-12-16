@@ -1441,6 +1441,12 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   An interactive renderer now primes this driver on a private command buffer and can display
   frames with software traversal while it finishes. Probe passes compile only the selected
   traversal and can omit coverage, transmission and glossy sampling for an opaque diffuse scene.
+  The first build still stalls in the Intel compiler with indirect builds, a dedicated compute
+  queue, or a single AABB or unindexed triangle. This device has no host build capability.
+  A local BLAS and TLAS cook for small static scenes bypasses construction, including address
+  relocation and Vulkan compatibility checks. With a cold driver cache, Intel still compiles the
+  deserialization kernels when the first copy is recorded. Prism can show a software preview while
+  it does so. Diagnose where that compile can be avoided when the driver has not cached it.
 - Next: state the attachments of the fixed graphics passes (output, copy, background, the
   environment filters), which still specialize their variant at the first draw: 7 variant misses
   on the Sponza first frame. Material permutations that depend on the frame's state (fog,

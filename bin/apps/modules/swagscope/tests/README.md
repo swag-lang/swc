@@ -769,6 +769,47 @@ creation and modification dates of `meta.xml` with `2026-12-16T00:00:00`. The sa
 
 - SHA-256: `7de20995e492de0f563108eff2d6b3aa541feb1ebfa1730728063897c0a4cc79`
 
+`ods/mixed-splits.ods` is an original two-sheet workbook, `Cols` and `Rows`, covered by this
+repository's licence. GENERATION METHOD: a Python 3 script starts a headless LibreOffice 24.2.7.2,
+creates a spreadsheet through the UNO API, renames the first sheet `Cols` and adds `Rows`, writes
+`Col 1` to `Col 12` into row 1 and the number `row * 100 + column` into rows 2 to 40 of columns A to
+L on both, calls `splitAtPosition(0, 200)` on `Cols` and `freezeAtPosition(0, 1)` on `Rows`, and
+stores the document with filter `calc8`. Calc's UNO API cannot combine a frozen axis with a free one,
+so a second script rewrites the saved `settings.xml` by hand to the combination Calc also saves from
+its window: `Cols` gets `HorizontalSplitMode` 2 and position 2 (two frozen columns) beside
+`VerticalSplitMode` 1 at 200 pixels, `PositionRight` 4, `PositionTop` 1, `PositionBottom` 12, cursor
+G15; `Rows` gets `VerticalSplitMode` 2 and position 1 (one frozen row) beside `HorizontalSplitMode` 1
+at 300 pixels, `PositionLeft` 1, `PositionRight` 5, `PositionBottom` 6, active range 2, cursor C8.
+LibreOffice 24.2 loads the patched file and stores the same modes, positions and origins again. The
+script then re-zips the package with `zipfile`, keeping the member order, with a fixed 2026-12-16
+00:00:00 timestamp, mode 0644 and Deflate (`mimetype` stored), and sets the `meta.xml` dates to
+`2026-12-16T00:00:00`.
+
+- SHA-256: `cbd4949e1e55338647b79b5fc5c9f63539998850f39079e8f681f72712a7f0f8`
+
+`ods/scatter-charts.ods` is an original single-sheet workbook named `Points` covered by this
+repository's licence. GENERATION METHOD: a Python 3 script starts a headless LibreOffice 24.2.7.2,
+creates a spreadsheet through the UNO API, renames the first sheet `Points`, writes the headers
+`Dose`, `Response` and `Control` into row 1 and seven rows of numbers into A2:C8, and inserts three
+XY charts through `Charts.addNewByName` at fixed sheet positions: `Dose` (lines and symbols, two
+series, titles `Dose response`, `Dose (mg)` and `Response`), `Points` (symbols only) and `Curve`
+(`CurveStyle` cubic spline). The package is re-zipped with `zipfile`, keeping the member order, with
+a fixed 2026-12-16 00:00:00 timestamp, mode 0644 and Deflate (`mimetype` stored), and the
+`meta.xml` dates set to `2026-12-16T00:00:00`.
+
+- SHA-256: `895aa363aa8dd813ddd519f5cf217a35aab87743433cadf5da15be62d1f34723`
+
+`ods/chart-callouts.ods` is an original single-sheet workbook named `Releases` covered by this
+repository's licence. GENERATION METHOD: a Python 3 script starts a headless LibreOffice 24.2.7.2,
+writes `Month` and `Downloads` with seven months into A1:B8, inserts the line chart `Callout`
+titled `Release downloads` without a legend at A:B from 3.5 cm, and adds to its draw page through
+the chart document's UNO API a `TextShape` reading `1.8 released` (3.6 by 1.3 cm at 8 cm, 0.9 cm;
+red border, light yellow fill, text centered) and a `LineShape` from 7.2 cm, 1.5 cm to 8 cm, 3.2 cm
+with the `Arrow` end marker. Calc saves them after the plot area as `draw:frame` with a
+`draw:text-box` and a `draw:line`. The package is re-zipped as above.
+
+- SHA-256: `e9f27b1f1168fe73b7fff114ece34088ddf82fecdc03b33b6faf8c014a6f4865`
+
 `ods/number-locales.ods` is an original single-sheet ODF 1.3 spreadsheet named `Names` of 19 rows
 and 13 columns. A Python 3 zipfile script writes `mimetype` (stored), `META-INF/manifest.xml`,
 `content.xml` and `styles.xml` with a fixed 2026-12-16 00:00:00 timestamp, mode 0644 and Deflate.
@@ -1463,6 +1504,8 @@ SHA-256 `0b9b3e66d5a1cfcf3ed2f5f97f5960f8635c0a1bc5e049ff5aee516fd1d491a6`.
 
 `xlsx/sparklines-tables.xlsx` is an original two-sheet workbook of fictional regional figures, covered by this repository's licence. GENERATION METHOD: a deterministic Python 3 script builds the base with openpyxl 3.1.5 (sheet `Trends`: header `Region`, `Q1` to `Q5`, `Line`, `Column`, `Win/Loss`, four rows of integers with negatives, row heights 28, table `Trend` over `A1:I5` styled `TableStyleMedium2` with row stripes; sheet `Light`: table `Supplies` over `A1:C5` styled `TableStyleLight9` with a first-column mark). openpyxl cannot write sparklines, so the script inserts by hand, before `</worksheet>` of the first sheet, an `extLst` with `x14:sparklineGroups` holding three groups over `Trends!B2:F5`: a line group in `G2:G5` (markers, high, low, line weight 1.5), a column group in `H2:H5` (negative points, x axis) and a `stacked` win-loss group in `I2:I5`. Members are re-zipped in sorted order with the fixed timestamp 2020-01-01 00:00:00 and mode 0644. LibreOffice 24.2 drew the column and win-loss sparklines like the viewer (blue positive, red negative); its PDF export draws line sparklines as bare markers and draws no table style, so the line and the table style have no Calc reference. SHA-256 `aea1abfcb0a3bcf66dee4acf2127d4412f4c7cb805d4631677e7b9479933c19a`.
 
+`xlsx/split-panes.xlsx` is an original two-sheet workbook, `Both` and `Across`, covered by this repository's licence. GENERATION METHOD: a deterministic Python 3 script builds it with openpyxl 3.1.5. Both sheets hold `Col 1` to `Col 12` in row 1 and the number `row * 100 + column` in rows 2 to 40 of columns A to L. On `Both` the sheet view starts at B1 with a `pane` of `state="split"`, `xSplit` 4500, `ySplit` 3000 (300 and 200 pixels at 96 dpi), `topLeftCell` D12 and `activePane` `bottomRight`, with a selection per pane (F15 in the bottom-right one); an auto filter covers `A1:L40`, E3 carries the note `Checked against the ledger.` by `Reviewer` and F15 a list validation `Low,Medium,High`. On `Across` the view starts at A5 with `xSplit` 3750, `topLeftCell` E5 and `activePane` `topRight`, and G8 selected. The script fixes the workbook creation and modification dates to 2026-12-16T00:00:00Z and re-zips the members in sorted order with the fixed timestamp 2026-12-16 00:00:00 and mode 0644. LibreOffice 24.2 imports the origins as `PositionLeft` 1, `PositionRight` 3, `PositionTop` 0, `PositionBottom` 11 on `Both` and 0, 4, 4, 4 on `Across`; its bars land at 291 and 201 pixels (and 242 on `Across`), since Calc scales twips by its own pixel ratio where the viewer divides them by 15. SHA-256 `b190d1bcdbdad6121a0ce256485947b3ff3dde7a92b507fd1517228eb2207610`.
+
 ## odt/text-sections.odt
 
 `odt/text-sections.odt` is a repository-authored OpenDocument text package written for Swag Scope
@@ -1494,3 +1537,80 @@ alphabet; and "Tail paragraph 1" to "8". LibreOffice 24.2 put the intro, the tab
 lines of the long paragraph in the first column and continued that paragraph at the top of the second
 column, followed by the eight tail paragraphs.
 SHA-256 `fc4e8b97c4fd1b96ff1005992103e79a769ee4bff37b4bb1d2120ebf39a81e8d`.
+
+## odt/next-masters.odt
+
+`odt/next-masters.odt` is a repository-authored OpenDocument text package written for Swag Scope
+tests and covered by this repository's licence; its text is original. A deterministic Python 3
+`zipfile` script emitted it: members `mimetype` (stored, first), `META-INF/manifest.xml`,
+`styles.xml` and `content.xml` (Deflate), each with the fixed timestamp 2020-01-01 00:00:00 and mode
+0644. `styles.xml` declares a 12 pt Liberation Serif default font, a master page Standard (21 x 14
+cm, margins 1 cm and 4 cm at the sides, one column) and a master page First (21 x 14 cm, 1 cm
+margins, two columns separated by 1 cm) with `style:next-style-name="Standard"`. `content.xml`
+holds 70 one-line paragraphs "Line 01" to "Line 70"; "Line 11" has a style with
+`style:master-page-name="First"` and "Line 59" starts with a `text:soft-page-break`, as Writer
+saves it. LibreOffice 24.2 rendered three pages: lines 1 to 10 on Standard, lines 11 to 34 and 35 to
+58 in the two columns of First, and lines 59 to 70 on Standard again, which First's next master
+gives with no authored break.
+SHA-256 `bece05d407f4a71642d0685f66c6e6c5aede6f7b56b48f3a58b8219075fac4c5`.
+
+## odt/frame-offsets.odt
+
+`odt/frame-offsets.odt` is a repository-authored OpenDocument text package written for Swag Scope
+tests and covered by this repository's licence; its text is original. A deterministic Python 3
+`zipfile` script emitted it: members `mimetype` (stored, first), `META-INF/manifest.xml`,
+`styles.xml` and `content.xml` (Deflate), each with the fixed timestamp 2020-01-01 00:00:00 and mode
+0644. `styles.xml` declares an A4 page with 2 cm margins and a 12 pt Liberation Serif default font.
+`content.xml` holds, in order: "Frame offsets", whose paragraph anchors a 5 x 1 cm text box ("Run on
+page") with `text:anchor-type="page"`, `style:wrap="run-through"`, `svg:x="9cm"` and `svg:y="12cm"`
+from the page; a paragraph with a 5 x 1.2 cm text box ("Side note offset down", `style:wrap="parallel"`,
+`style:horizontal-pos="right"`, `svg:y="1cm"` from the paragraph) before five repetitions of one
+sentence; a paragraph "Character anchor" with a 4 x 0.8 cm run-through text box ("Run at character",
+`text:anchor-type="char"`, `style:horizontal-rel="char"`, `svg:x="3cm"`, `svg:y="0.4cm"` from the
+paragraph); and "Filler line 01" to "30". The boxes use a 1 pt `#1F4E79` border, 0.1 cm padding and a
+solid fill. LibreOffice 24.2 rendered the same input as the reference: two full-width lines above
+the side note before the text flows beside it, the character box 3 cm after the start of
+"Character anchor " on the same line, and the page box 9 cm from the left edge and 12 cm from the
+top of the page.
+SHA-256 `87740065127d088ff754bea3c41004e48013c1c0f90d12fee20909d1318e7d80`.
+
+## docx/tab-leaders.docx
+
+`docx/tab-leaders.docx` is a repository-authored WordprocessingML package written for Swag Scope
+tests and covered by this repository's licence; its text is original. A deterministic Python 3
+`zipfile` script emitted it: members `[Content_Types].xml`, `_rels/.rels`, `word/document.xml`,
+`word/_rels/document.xml.rels`, `word/styles.xml`, `word/numbering.xml`, `word/footnotes.xml`,
+`word/header1.xml` and `word/footer1.xml` (Deflate), each with the fixed timestamp 2020-01-01 00:00:00
+and mode 0644. The page is Letter with 1 inch margins and the default font is Liberation Serif 12 pt.
+The body holds a `Heading1` paragraph whose style has a left stop at 3000 twips with a dot leader;
+two lines with a right stop at 9000 twips and a dot leader (`Chapter one` and `Chapter two with a
+longer title`, ending `p12` and `p128`); a left stop at 4000 twips with a hyphen leader (`Name`); a left
+stop at 5000 twips with an underscore leader (`Signature`); a bar stop at 3000 twips and a left stop at
+4000 (`Bar one`, `Bar two`); a bullet list item with a left stop at 4320 twips and a dot leader; and a
+paragraph that references a footnote. The `Header` style has center and right stops at 4680 and 9360
+twips, the `Footer` style a right stop at 9360 twips with an underscore leader and the `FootnoteText`
+style a left stop at 2000 twips with a hyphen leader. LibreOffice 24.2 rendered the same input as the
+reference: every leader fills its tab, the right-aligned values end at 9000 twips (`p12`, `p128`) and
+9360 twips (the header's `Right`, the footer's `F7`), and it centers the header text on 4680 twips. It draws
+no rule for the bar stop and puts `Bar two` at 3000 twips, as it does for a left stop; the Open XML
+specification, which Scope follows, makes a bar a rule that is not a tab position.
+SHA-256 `8c9a92f948c83e1c3e9ad4b717fb3a8d074ba61b78abf8dce8fffafbcd9a834a`.
+
+## docx/tracked-changes.docx
+
+`docx/tracked-changes.docx` is a repository-authored WordprocessingML package written for Swag Scope
+tests and covered by this repository's licence; its text is original. A deterministic Python 3
+`zipfile` script emitted it: members `[Content_Types].xml`, `_rels/.rels`, `word/document.xml`,
+`word/_rels/document.xml.rels` and `word/styles.xml` (Deflate), each with the fixed timestamp
+2020-01-01 00:00:00 and mode 0644, from hand-written XML. The page is Letter with 1 inch margins and the
+default font is Liberation Serif 12 pt. Three authors (Alice Author, Bob Reviewer, Carol Checker) record 16
+changes: an insertion and a deletion in one paragraph, a `w:rPrChange`, a `w:pPrChange`, a `w:moveFrom` and
+`w:moveTo` pair, an inserted and a deleted whole paragraph (mark and content), a deleted paragraph mark that
+joins two paragraphs, a `w:tblPrChange` and a table row inserted with its content. LibreOffice 24.2 exported
+the same input to PDF with the markup shown by default: insertions underlined and deletions struck out in
+the author's colour (Alice `#C69200`, Bob `#0646A2`, Carol `#579D1C`), moved text in `#008000`, attribute
+changes bold in the author's colour, the inserted row tinted `#E1F2FA` and a change bar in the margin. It draws
+no mark for the deleted paragraph mark and none for property changes of paragraphs and tables. Scope shows the
+markup by default as well and adds numbered markers for property changes, a pilcrow for paragraph marks and a
+change list.
+SHA-256 `bc7703b114547620f96fc5cc3172c030c17c8b4d335fa2ae95bcb6067c420f63`.

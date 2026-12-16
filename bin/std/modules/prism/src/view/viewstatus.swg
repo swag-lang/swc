@@ -27,6 +27,7 @@ struct ViewCookStats
         textures:    ViewCookCount     // Image level cooks.
         pipelines:   ViewCookCount     // Observed native pipeline preparations, counted separately from shader-source compilation.
         pipelineName: String           // Name of the most recently started pipeline still being prepared, empty when none is active.
+        accelerationRestored: bool     // Whether the initial static ray structures came from the local cook cache.
         bc1:         u32               // Successful image cooks that selected BC1, excluding cache hits.
         bc5:         u32               // Successful image cooks that selected BC5, excluding cache hits.
     }
@@ -56,9 +57,8 @@ enum ViewActivity
 
 private struct ViewPipelineWork
 {
-    ticket:    u64
-    startedAt: u64
-    name:      String
+    ticket: u64
+    name:   String
 }
 
 internal struct ViewActivityLog
@@ -69,6 +69,7 @@ internal struct ViewActivityLog
     logs:    bool = true     // Follows [[Prism.ViewHud]]: the HUD shows, with its log.
     bc1:     u32
     bc5:     u32
+    accelerationRestored: bool
     cooks:   [ViewCookKinds] ViewCookCount     // Per [[Prism.ViewCook]], since the scene was set.
     group:   ViewPrepareGroup      // The log group of the work, while it lasts.
     pipelineWork: Array!{ViewPipelineWork}
@@ -80,11 +81,11 @@ internal impl ViewActivityLog
     // Both operations read the work under the caller's activity lock.
     mtd const activePipeline()->string => .pipelineWork.isEmpty() ? "" : .pipelineWork.backPtr().name.toString()
 
-    private mtd showCooks()
+    mtd showCooks(failedPipeline: string = "")
     {
         if .logs and .hud
         {
-            logViewCooks(.hud, ref .group, .cooks, .activePipeline())
+            logViewCooks(.hud, ref .group, .cooks, .activePipeline(), failedPipeline)
         }
     }
 }
@@ -95,6 +96,15 @@ internal func reportViewActivity(log: maybe *ViewActivityLog, activity: ViewActi
     {
         Sync.scopedLock(ref log.mutex)
         log.pending |= activity
+    }
+}
+
+internal func reportViewAccelerationRestore(log: maybe *ViewActivityLog)
+{
+    if log
+    {
+        Sync.scopedLock(ref log.mutex)
+        log.accelerationRestored = true
     }
 }
 
@@ -135,7 +145,7 @@ internal func reportViewCook(log: maybe *ViewActivityLog, kind: ViewCook, event:
     log.showCooks()
 }
 
-// Logs successful shader compilations since `base`. Cache hits are silent.
+// Counts shader compilations since `base` for cook diagnostics.
 internal func reportViewShaders(log: *ViewActivityLog, compiled, base: u64)
 {
     Sync.scopedLock(ref log.mutex)
@@ -161,7 +171,7 @@ internal func beginViewPipeline(log: maybe *ViewActivityLog, name: string)->u64
     Sync.scopedLock(ref log.mutex)
     log.pending |= .Shaders
     log.pipelineTicket += 1
-    log.pipelineWork.add({log.pipelineTicket, Time.monotonicMilliseconds(), String.from(name)})
+    log.pipelineWork.add({log.pipelineTicket, String.from(name)})
     log.cooks[cast(u32, ViewCook.Pipelines)].cooking += 1
     log.showCooks()
 
@@ -178,8 +188,12 @@ internal func endViewPipeline(log: maybe *ViewActivityLog, ticket: u64, succeede
     Sync.scopedLock(ref log.mutex)
     for work, index in log.pipelineWork where work.ticket == ticket
     {
-        log.group.pipeline   = work.name
-        log.group.pipelineMs = Time.monotonicMilliseconds() - work.startedAt
+        var failedName: String
+        if not succeeded
+        {
+            failedName = work.name
+        }
+
         log.pipelineWork.removeAtOrdered(index)
         let count = ref log.cooks[cast(u32, ViewCook.Pipelines)]
         count.cooking -= 1
@@ -192,23 +206,8 @@ internal func endViewPipeline(log: maybe *ViewActivityLog, ticket: u64, succeede
             count.failed += 1
         }
 
-        log.showCooks()
+        log.showCooks(failedName)
         return
-    }
-}
-
-internal func presentViewCooks(log: *ViewActivityLog)
-{
-    Sync.scopedLock(ref log.mutex)
-    if log.group.presented
-    {
-        return
-    }
-
-    log.group.presented = true
-    if log.logs and log.hud
-    {
-        log.group.summarize(log.hud, log.cooks, fromStart: true)
     }
 }
 
@@ -241,6 +240,7 @@ internal func resetViewCooks(log: *ViewActivityLog)
     Sync.scopedLock(ref log.mutex)
     log.bc1 = 0
     log.bc5 = 0
+    log.accelerationRestored = false
     for index in log.cooks.count
     {
         log.cooks[index] = {}

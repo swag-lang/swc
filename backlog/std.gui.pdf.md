@@ -62,17 +62,23 @@ PDF-specific evidence, investigations, and intended outcomes stay together here.
 
 ### std.gui.pdf.005 — Extend PDF shading functions, radial geometry, and soft masks
 
-- Evidence: direct shadings cover Type 2 and Type 3 stitching functions of Type 2 pieces (with
-  Encode reversal and hard steps), and `/PatternType 2` patterns selected by `scn` paint their
+- Evidence: direct shadings cover Type 2 functions, Type 3 stitchings of Type 2 pieces (with
+  Encode reversal and hard steps), and sampled (Type 0), PostScript calculator (Type 4) and nested
+  stitching functions, which are approximated by up to 256 linear pieces split where a straight
+  line leaves the curve by a 256th (`synthetic-shading-functions.pdf`, within 6 levels of
+  `pdftoppm -r 72`; a saved copy writes the pieces, not the original function), and `/PatternType 2` patterns selected by `scn` paint their
   shading through filled paths (`synthetic-shading-patterns.pdf`, mean pixel difference 1.8
   against `pdftoppm -r 72`). Concentric radial shadings use the gradient brush for axis-aligned
-  uniform transforms and two extended endpoints; a hard radial stitch step is aliased where
-  Poppler is not. Graphics-mask groups may flatten to image alpha on save, as on
+  uniform transforms, as a ring or disc when an end is not extended (`synthetic-pattern-text.pdf`);
+  a hard radial stitch step is aliased where Poppler is not. Text filled with a shading or tiling
+  pattern paints the pattern through the glyph outlines (modes 0 only, fonts whose outlines
+  resolve). Graphics-mask groups may flatten to image alpha on save, as on
   `perf_transparency_soft_masks.pdf`. A shading pattern under a soft mask paints nothing.
-  Shading patterns are not applied to text fills or to strokes.
-- Next: evaluate sampled (Type 0) and PostScript functions and stitching of stitching, add
-  nonconcentric and unextended radial shadings, antialias hard stitch steps, and paint shading
-  patterns for text and strokes and under soft masks.
+  Shading patterns are not applied to strokes, nor to text strokes or text in modes 1 to 6.
+- Next: add nonconcentric radial shadings (a two-circle brush in the CPU and OpenGL renderers, or a
+  baked image), antialias hard stitch steps, paint shading patterns for strokes, other text
+  modes and under soft masks (the gradient brush cannot be combined with the coverage texture),
+  and keep multi-input functions and the original function objects on save.
 - Done when: supported axial and radial cases honor clips and masks, shading patterns fill and
   stroke paths and text, and the reader reports unsupported shadings by item.
 - Related: std.gui.pdf.006, std.gui.pdf.022
@@ -83,11 +89,12 @@ PDF-specific evidence, investigations, and intended outcomes stay together here.
   a rectangle fast path, and general content-stream cells (multi-color, stroked, uncolored,
   overlapping XStep/YStep, turned matrices, non-rectangular fill paths) through a replay of the
   cell per tile (`synthetic-tiling-patterns.pdf`, mean difference 11 against `pdftoppm -r 72`,
-  the rest being Poppler's one-pixel tile-grid shift and edge blending). A pattern needing more
-  than 4096 tiles in one content stream, or a very fine one, paints nothing instead of
-  degrading. Patterns do not apply to text fills or strokes.
-- Next: bound very fine or large-count patterns by rendering the cell once into an image or a
-  retained form and repeating it, accept pattern strokes and text, and use
+  the rest being Poppler's one-pixel tile-grid shift and edge blending). A colored pattern needing more
+  than 4096 tiles in one content stream, or a very fine one, paints the color its cell averages
+  to (`synthetic-tiling-fine.pdf`, within 1 level of `pdftoppm -r 72` on average); an uncolored
+  fine pattern still paints nothing, which the white-and-black cell render does not explain yet. Patterns fill text in mode 0 through its outlines but do not apply to strokes.
+- Next: find why an uncolored cell renders empty in the averaging step, repeat a rasterized cell
+  instead of one flat color for mid-size patterns, accept pattern strokes and text, and use
   `tiling_patterns_variations.pdf` and independent rasters to check phase against the reference.
 - Done when: pattern fills of any tile count degrade gracefully, strokes and text accept
   patterns, and the reference cases match.
@@ -129,17 +136,19 @@ PDF-specific evidence, investigations, and intended outcomes stay together here.
 
 - Evidence: on physical page 167 of Adobe's PDF Reference 1.0, Figure 12.4 uses mode 7
   and an embedded Type 1C glyph to limit a red image to the contours of the letter L. Okular
-  renders the letter. Scope previously painted the entire red rectangle. Mode 7 now applies
-  the combined contours of a complete horizontal text object backed by embedded fonts, from
-  `ET` until the graphics state restores its preceding clip. Unresolved, vertical and
-  unembedded glyphs retain the previous rendering. Modes 4–6 still use the filled fallback.
-  Save and reopen preserve modes 0–3. With a non-embedded standard-14 font, mode 7 followed by
-  `sh` now clips to the substitute face's outlines placed at the item's advances
-  (`synthetic-text-clip.pdf`, mean difference 2.1); a code without a substitute glyph leaves
-  the clip unresolved.
+  renders the letter. Scope previously painted the entire red rectangle. Modes 4 to 7 now apply
+  the combined contours of a complete text object backed by embedded fonts, horizontal or
+  vertical (glyphs at the run's vertical origins), from `ET` until the graphics state restores
+  its preceding clip. Modes 5 and 6 draw their stroke over the outlines like modes 1 and 2
+  (`synthetic-text-modes.pdf`). Unresolved glyphs retain the previous rendering. Save writes the
+  paint of modes 4 to 6 as modes 0 to 2 and mode 7 as invisible text, because the marks the clip
+  cut keep their resolved clip path. With a non-embedded standard-14 font, mode 7 followed by
+  `sh` clips to the substitute face's outlines placed at the item's advances
+  (`synthetic-text-clip.pdf`, mean difference 2.1); a code without a substitute glyph, and a
+  vertical run without an embedded program, leave the clip unresolved.
   [Adobe PDF Reference 1.0](https://raw.githubusercontent.com/adobe/dc-acrobat-sdk-docs/5dfd7142be9b37fdfcd3e6d223ff1aca4c1af170/docs/pdfstandards/pdfreference1.0.pdf)
-- Next: add clipping for modes 4–6, resolve vertical outlines and unresolved substitute codes, and extend stroke
-  support. Preserve text clipping in the writer, including Type3 limitations.
+- Next: resolve vertical runs of substitute faces and unresolved substitute codes, Type3
+  glyphs, and write the text clip itself (the original mode) instead of lowering it.
 - Done when: clipping modes affect subsequent paint, supported strokes retain width and color,
   and save/reopen preserves those effects or reports the unsupported case.
 

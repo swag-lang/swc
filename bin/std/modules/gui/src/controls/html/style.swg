@@ -329,6 +329,16 @@ enum HtmlTabKind
     Right
     Center
     Decimal
+    Bar     // Not a tab position: a vertical rule on every line of the block.
+}
+
+// What fills the space a tab leaves.
+enum HtmlTabLeader
+{
+    None
+    Dot
+    Hyphen
+    Underscore
 }
 
 // One tab stop of a block, measured from the origin of its tab ruler.
@@ -336,6 +346,7 @@ struct HtmlTabStop
 {
     position: f32
     kind:     HtmlTabKind
+    leader:   HtmlTabLeader
 }
 
 const HtmlTabStopLimit = 8
@@ -1976,6 +1987,17 @@ impl HtmlComputedStyle
                     case "right":   stop.kind = .Right
                     case "center":  stop.kind = .Center
                     case "decimal": stop.kind = .Decimal
+                    case "bar":     stop.kind = .Bar
+                    }
+                }
+
+                if words.count > 2
+                {
+                    switch words[2].toString()
+                    {
+                    case "dot":        stop.leader = .Dot
+                    case "hyphen":     stop.leader = .Hyphen
+                    case "underscore": stop.leader = .Underscore
                     }
                 }
 

@@ -37,11 +37,17 @@ Reading and inspecting OpenDocument spreadsheets.
   cell's paragraph spacing at its saved row height. Free splits are read (the `Free` sheet of
   `ods/frozen-panes.ods`: bars at 300 and 200 pixels, one origin per pane) and the shared grid
   paints four panes, scrolls the one under the pointer and keeps the keys in the active pane.
-  Still missing there: Calc's cursor appears in the active pane only (Scope draws it in every
-  pane that shows the cell), and the filter button, note marker and validation button hit
-  areas use the bottom-right pane's origin. The bars are drawn as 2 px rules; Calc's own bar
-  was not captured because a PDF export has no view. A free split on one axis next to a frozen
-  split on the other axis is still read as unsplit, as are XLSX `state="split"` panes. Saved zoom
+  The cursor and the validation button hang on the active pane only, while the filter button,
+  note marker, validation button and shape link are hit where the pane under the pointer draws
+  them. A free split may sit beside a frozen split on the other axis (`ods/mixed-splits.ods`;
+  Calc's UNO API cannot produce that mix, so its settings were patched by hand, and Calc loads and
+  saves them again), and an XLSX `state="split"` pane reads as a free split
+  (`xlsx/split-panes.xlsx`): its twips divide by 15 into pixels, the sheet view's top left cell
+  starts the panes before a bar and the pane's own cell the bottom-right one. Calc scales the same
+  twips by about 0.97 horizontally, and whether Excel measures a bar from the header edge or the
+  first cell was not captured. The bars are drawn as 2 px rules; Calc's own bar was not captured
+  because a PDF export has no view, nor was whether Calc paints a selected range in every pane
+  (Scope does). Saved zoom
   (`ZoomValue` with `ZoomType` 0, and the XLSX `zoomScale` of the normal view) scales column
   widths, row heights, cell fonts and drawing frames by the same factor, which the keyboard, the
   wheel and `scope.xlsx.setZoom` change. The row and column headers, their font, the cell
@@ -90,17 +96,21 @@ Reading and inspecting OpenDocument spreadsheets.
   cubic splines and the number style of data labels now follow `ods/chart-styles.ods`, and an
   automatic axis keeps Calc's margin of 5 percent of the data span (a stacked total of 3,350 ends
   at 4,000, an exact major unit adds one more); that rule is fitted to the combos chart and to
-  the two scatter axes of `SimpleScatterChart.xlsx`, and applies to ODS charts only. Calc moves
-  the plot top down under a subtitle where Scope keeps its fixed top margin, places line points
-  at the category centers (Scope joins the end ticks) and draws its spline with more overshoot
-  than Scope's Bezier curve. Chart types other than line and bar are still omitted.
+  the two scatter axes of `SimpleScatterChart.xlsx`, and applies to ODS charts only. Line points
+  sit at the category centers when the axis saves `loext:major-origin` 0.5, splines are Calc's
+  natural cubic spline (sampled 20 steps per segment, matched to its PDF paths within 0.05 pt),
+  the plot top sits below a subtitle, `chart:scatter` charts with one shared `chart:domain` are
+  read (`ods/scatter-charts.ods`), sheet-level `table:shapes` frames anchor absolutely, and the
+  lines and text frames saved after the plot area are floating callouts painted over the chart
+  without moving the plot (`ods/chart-callouts.ods`; Calc's shadow, the paragraph padding and
+  the arrow size are not read). The title and subtitle positions are approximations of Calc's
+  automatic layout, Scope omits the gray plot wall and chooses its own value tick step (1 where
+  Calc picks 2). Chart types other than line, bar and scatter are still omitted.
   [QGIS download statistics](https://github.com/qgis/QGIS/blob/12b5a43ac32e71cb4f34a543da7097d489d87f4d/doc/qgis-download-stats.ods)
   [Employee Attrition Analysis](https://github.com/shark090604/Employee-Attrition-Analysis/blob/4f65584ffd0a5222c1f2e57fb206837597180e58/Employee_Attrition_Analysis.ods).
-- Next: preserve marker direction, callouts (their ODF form was not isolated; the QGIS frame
-  has them), the plot layout (`chart:coordinate-region`) and the subtitle position, align line
-  points with Calc's category centers, read scatter charts through the XLSX projection (the
-  automatic-bounds rule already exists for them), and read sheet-level `table:shapes` anchors.
-  Check previews for unsupported types.
+- Next: preserve marker direction, the plot layout (`chart:coordinate-region`), scatter series
+  with their own domains, the callout shadow and padding, and Calc's x labels at the axis
+  crossing. Check previews for unsupported types.
 - Done when: annotation dates and Calc's own note markers match, style
   and view transforms place supported drawings and charts, and omissions do not alter cell text.
 - Related: app.scope.odg.001, app.scope.xlsx.008, app.scope.viewers.009

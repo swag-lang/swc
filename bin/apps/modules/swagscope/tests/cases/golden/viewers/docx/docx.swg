@@ -122,3 +122,18 @@ using Core, Gui, Pixel, Viewers
 {
     picturedViewer(scopeTestFixturePath("docx/fields.docx"), true, "viewer.docx.fields.paper", 960, 560)
 }
+
+// Dot, hyphen and underscore leaders, a bar stop and the ruler of a heading, a list item, the header, the footer and a
+// note, in Encre.
+#[Swag.TestTag("golden")]
+#test
+{
+    picturedViewer(scopeTestFixturePath("docx/tab-leaders.docx"), false, "viewer.docx.tab-leaders.encre", 960, 640)
+}
+
+// Tracked changes are drawn as markup in the colour of their author, with the change list after the text, in Papier.
+#[Swag.TestTag("golden")]
+#test
+{
+    picturedViewer(scopeTestFixturePath("docx/tracked-changes.docx"), true, "viewer.docx.tracked-changes.paper", 960, 900)
+}

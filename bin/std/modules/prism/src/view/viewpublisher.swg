@@ -234,10 +234,6 @@ internal impl ViewOutput
         .hudState.updateReadings(ref view.hud, ref record.stats, record.failure.isEmpty())
         reportViewShaders(ref view.activity, shaderCompileCount(renderer.device), .shaderBase)
         settleViewCooks(ref view.activity, streamingIdle(renderer))
-        if record.failure.isEmpty()
-        {
-            presentViewCooks(ref view.activity)
-        }
 
         // The device thread publishes the frame before, whose copy the GPU has had the time of
         // this frame to complete, then copies this frame into a readback buffer. With a later

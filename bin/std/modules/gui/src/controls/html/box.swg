@@ -42,6 +42,7 @@ struct HtmlInlineItem
     sourceStart: u64
     sourceEnd:   u64
     width:       f32
+    leader:      HtmlTabLeader     // What fills a tab, up to its stop.
     ascent:      f32
     descent:     f32
     x:           f32

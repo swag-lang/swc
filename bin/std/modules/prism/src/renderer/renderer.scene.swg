@@ -178,6 +178,7 @@ impl Renderer
         var proxyBound = -1_f32
         .probeSceneBounds = {}
         .probeRayQueries  = false
+        .prepareHardwareProbes = false
         if RayScene.isSupported(.device)
         {
             for index in viewSettings.count + 1
@@ -226,7 +227,15 @@ impl Renderer
                     // For a small scene, favor construction latency over BVH traversal throughput.
                     let fastBuild = .rayScene.triangles.count <= RayTracingScene.FastBuildTriangleLimit
                     try .rayStructures.build(.device, ref .rayScene, fastBuild)
-                    catch vulkan.prepareAccelerationWarmup(.activity, fastBuild)
+                    if let cache = .cookCache where fastBuild and not .meshStreaming and scene.skins.isEmpty() and scene.animations.isEmpty()
+                    {
+                        .rayStructures.readAccelerationCook(cache, vulkan, scene, ref .rayScene, .cooking.onDemand)
+                    }
+
+                    if .rayStructures.cook.bytes.isEmpty()
+                    {
+                        catch vulkan.prepareAccelerationWarmup(.activity, fastBuild)
+                    }
                 }
                 else
                 {
@@ -236,8 +245,9 @@ impl Renderer
 
             if let vulkan = .deferredPipelines where probesUsed
             {
-                let rayQueries = .probeRayQueries and .rayStructures.isBuilt() and vulkan.accelerationReady()
-                GlobalIllumination.prepareTracePipeline(vulkan, ref .rayScene, rayQueries)
+                let rayQueries = .probeRayQueries and .rayStructures.isBuilt()
+                .prepareHardwareProbes = rayQueries and not vulkan.accelerationReady()
+                GlobalIllumination.prepareTracePipeline(vulkan, ref .rayScene, rayQueries and not .prepareHardwareProbes)
             }
         }
 

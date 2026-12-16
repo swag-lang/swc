@@ -383,12 +383,27 @@ internal impl Renderer
         if tracing and .rayScene.frame.hasTop()
         {
             .rayStructures.submitted()
+            if let vulkan = .deferredPipelines where .rayStructures.cook.save
+            {
+                catch .rayStructures.publishAccelerationCook(vulkan, ref .rayScene)
+            }
         }
 
         .frameProfiler.endFrame(.device, .graph.submissions())
         if screenSpace
         {
             .temporal.finish(world)
+        }
+
+        // The preview has its pipelines and has been submitted. Prepare hardware probe tracing
+        // now so the driver can finish the builder and this pipeline before the switch.
+        if .prepareHardwareProbes and .tracesProbes()
+        {
+            .prepareHardwareProbes = false
+            if not .globalIllumination.traceRayQuery
+            {
+                GlobalIllumination.prepareTracePipeline(unwrap .deferredPipelines, ref .rayScene, true)
+            }
         }
     }
 

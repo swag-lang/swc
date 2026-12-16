@@ -82,6 +82,14 @@ struct HtmlPageSlice
 {
     top:    f32
     bottom: f32
+
+    // The header rows of a table that continues on this page, as a source interval and the
+    // horizontal extent of the table. A print page draws them above the slice. Empty when the
+    // page starts outside a table that has header rows.
+    headerTop:    f32
+    headerBottom: f32
+    headerLeft:   f32
+    headerWidth:  f32
 }
 
 struct HtmlTableCellPlacement

@@ -368,7 +368,7 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   occlusion-culled, `shadowTriangles` counts only CPU casters, and a frame whose draw table lacks
   the culling records draws no GPU caster, as for the camera.
 - Next: bring the remaining draws to the GPU: LOD selection and crossfades, deformed instances,
-  streamed meshes and their residency demand, LOD and cluster shadow casters, and transparent
+  streamed meshes and their residency demand, LOD shadow casters, and transparent
   meshes, whose order would need a GPU sort. Visible lists fill in atomic order, not slot order, so coplanar
   overlapping surfaces of one bucket can resolve differently from frame to frame. Triangle counts
   in frame statistics cover only the CPU draws when GPU culling is on.
@@ -441,6 +441,28 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   and 13.9 ms, second prepass 8.8 and 9.3 ms, cluster test 0.27 and 0.46 ms);
   recorded draws 5 against 7 a frame. Lavapipe is a CPU implementation, so these say nothing
   about GPU hardware. Cluster occlusion does not reach shadow views.
+- Outcome: when a frame cuts its clusters on the GPU (`gpuCulling` while meshes stream), the
+  casters of dense undeformed primitives in the shadow views are cut there too, in place of the
+  CPU's shadow cut (`shadowMeshClusters`, which such frames no longer call). `addShadowDraws`
+  queues one shadow cut view per caster and view (`queueShadowClusterCut`): the view's texel
+  metric (clip w as distance), `setMeshShadowLevelError`, the instance's frustum in the view, and
+  the resident cut. The decision between clusters and the classic level and the streaming demand
+  of those clusters come from the cut's readback as for the camera, the decision keyed by the
+  draw and the shadow view. The cut sorts the casters into buckets per shadow view, primitive and
+  pool chunk, after the camera's buckets, and writes after each draw's instance slot the distance
+  its caster moves away from the light: the error of the group that produced its cluster times
+  the instance's largest scale, as the CPU moves a cluster caster. Each shadow pass draws its
+  view's buckets with one indexed indirect draw with a count and the primitive's shadow pipeline;
+  `forward.vert` reads the distance when the caster offset pushed is negative. The cut is declared
+  before the shadow passes when they draw from it. Shadow views do not occlude, and a frame with
+  more than 255 shadow views keeps the classic level for the casters of the rest. Measured on
+  lavapipe with the validation layer (`clustershadows.swg`, 96x96, the 144-cell waves at
+  amplitude 0.06 under a directional light, level error 1 for the camera and the casters): the
+  frame equals the CPU's shadow cut byte for byte, settled; the GPU's cut drew 60 caster clusters
+  in 4 shadow buckets, and the CPU listed 1 caster against 61 with the CPU's cut (which caster
+  stayed on the CPU was not looked into). Shadows change 408 pixels of the frame against the same
+  renderer without shadows, and turning the casters' distances off changes 2,494, so the
+  distances the cut writes reach the image.
 - Next: mesh shaders. The task stage reads no depth pyramid itself; the cut's two phases occlude
   clusters before it. The cooked clusters carry no normal cone, so there is no backface cone test.
   Frames with screen-space lighting or a visibility buffer, deformed and crossfading draws, shadow

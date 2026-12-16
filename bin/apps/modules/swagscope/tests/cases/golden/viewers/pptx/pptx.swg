@@ -308,3 +308,29 @@ using Core, Gui, Pixel, Viewers
     var image = host.renderSettled(window)
     assertScopeImageGolden(ref image, "viewer.pptx.anchor.boxes.paper")
 }
+
+// Dashed straight connectors of every preset pattern keep their marks and gaps in Papier.
+#[Swag.TestTag("golden")]
+#test
+{
+    var host: Testing.HeadlessHost
+    let window = framedViewerWindow(ref host, scopeTestFixturePath("pptx/connector-dashes.pptx"), true, 1100, 700)
+    let view   = assume cast(*Pptx.Panel, window.currentView)
+    view.showSlide(0)
+    window.applyLayout()
+    var image = host.renderSettled(window)
+    assertScopeImageGolden(ref image, "viewer.pptx.connectors.dashes.paper")
+}
+
+// Dashed elbow connectors follow their preset path with the dash pattern running along it in Encre.
+#[Swag.TestTag("golden")]
+#test
+{
+    var host: Testing.HeadlessHost
+    let window = framedViewerWindow(ref host, scopeTestFixturePath("pptx/connector-dashes.pptx"), false, 1100, 700)
+    let view   = assume cast(*Pptx.Panel, window.currentView)
+    view.showSlide(1)
+    window.applyLayout()
+    var image = host.renderSettled(window)
+    assertScopeImageGolden(ref image, "viewer.pptx.connectors.dashes.elbow.encre")
+}

@@ -11,8 +11,8 @@ const ZoomStep = 25_u32
 
 // The zoom button of an information group: its width, the inset on each side, and the slot
 // both take in the group.
-const ZoomButtonWidth = 60.0
-const ZoomButtonInset = 8.0
+const ZoomButtonWidth = 46.0
+const ZoomButtonInset = 6.0
 const ZoomSlotWidth   = ZoomButtonWidth + 2 * ZoomButtonInset
 
 // Returns the label of a zoom level, as the information bar shows it.

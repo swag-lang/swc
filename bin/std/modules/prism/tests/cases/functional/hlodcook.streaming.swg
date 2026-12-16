@@ -547,3 +547,106 @@ func checkStagedHlodAttributes(indices: [..] const u32)
     let leftovers = expect Directory.enumerateFiles(files.directory, ".tmp")
     Swag.require(leftovers.isEmpty() and not File.exists(path.toString()))
 }
+
+// The second block finishes first and the third is already in the cache.
+// A read-only export must preserve block order without publishing the misses.
+#test
+{
+    var files = documentFiles()
+    let path = Path.combine(files.directory, "readonly.hlod")
+    let reference = Path.combine(files.directory, "published.hlod")
+    files.names.add("readonly.hlod")
+    files.names.add("published.hlod")
+    let cache = cookDirectory()
+    defer catch Directory.delete(cache, true)
+    var scene = texturedSquares(2, {})
+    var leaves: [3] HlodCell
+    for ref leaf, index in leaves
+    {
+        leaf.origin.x = cast(s32, index * 2)
+        leaf.placements.add(StreamCellPlacement{0, Matrix4x4.createTranslation({cast(f32, index), 0, 0})})
+    }
+
+    leaves[0].placements.add(StreamCellPlacement{1, Matrix4x4.createIdentity()})
+    discard expect scene.buildHlod(leaves[2].placements.toSlice(), ratio: 1, cook: {directory: cache})
+    var stats: Cook.CacheStats
+    let blocks = expect scene.buildHlodLevel(leaves, 128, ratio: 1, storagePath: path.toString(),
+                                             cook: {directory: cache, onDemand: false}, cookStats: ref stats, stagingBytes: 0)
+    Swag.require(stats.localHits == 1 and stats.misses == 2 and not stats.published)
+    let entries = expect Directory.enumerateFiles(cache, ".swagpack")
+    Swag.require(entries.count == 1)
+    let leftovers = expect Directory.enumerateFiles(files.directory, ".tmp")
+    Swag.require(leftovers.isEmpty())
+    let mesh = expect scene.buildHlod(blocks[0].placements.toSlice(), ratio: 1, cook: {enabled: false})
+    Swag.require(mesh.primitives.count == 2 and mesh.primitives[1].material == 1)
+    discard expect scene.buildHlodLevel(leaves, 128, ratio: 1, storagePath: reference.toString(), cook: {directory: cache})
+    let a = expect File.readAllBytes(path.toString())
+    let b = expect File.readAllBytes(reference.toString())
+    Swag.require(a.toSlice() == b.toSlice())
+}
+
+// A failure after staging must discard both temporary files.
+#test
+{
+    var files = documentFiles()
+    let path = Path.combine(files.directory, "failed.hlod")
+    files.names.add("failed.hlod")
+    let cache = cookDirectory()
+    defer catch Directory.delete(cache, true)
+    var scene = texturedSquares(2, {})
+    scene.meshes[1].primitives[0].material = 2
+    var leaves: [2] HlodCell
+    leaves[1].origin = {2, 0}
+    leaves[0].placements.add(StreamCellPlacement{0, Matrix4x4.createIdentity()})
+    leaves[1].placements.add(StreamCellPlacement{1, Matrix4x4.createIdentity()})
+    var failed: Swag.Error
+    discard catch scene.buildHlodLevel(leaves, 128, ratio: 1, storagePath: path.toString(),
+                                       cook: {directory: cache, onDemand: false}, stagingBytes: 0) into failed
+    Swag.require(not failed.isEmpty() and scene.meshes.count == 2 and not File.exists(path.toString()))
+    let leftovers = expect Directory.enumerateFiles(files.directory, ".tmp")
+    Swag.require(leftovers.isEmpty())
+}
+
+// Two encoded squares fill the first batch. The third stays in memory.
+// Reusing the temporary stream for a repair must forget the previous tail.
+#test
+{
+    var files = documentFiles()
+    let path = Path.combine(files.directory, "batches.hlod")
+    let cache = cookDirectory()
+    defer catch Directory.delete(cache, true)
+    var scene = texturedSquares(1, {})
+    var build: HlodBuild
+    for index in 3
+    {
+        let placement: [1] StreamCellPlacement = [{0, Matrix4x4.createTranslation({cast(f32, index), 0, 0})}]
+        expect build.addGroup(scene.meshes.count, placement)
+    }
+
+    let options = CookOptions{directory: cache, onDemand: false}
+    scope
+    {
+        var spool = HlodSpool{destination: path.toString(), limit: 400}
+        for pass in 2
+        {
+            if pass
+            {
+                spool.reset()
+                scene.meshes[0].primitives[0].positions[0].y = -5
+            }
+
+            let outputs = expect build.finish(ref scene, 1, Swag.F32.Max, options, null, disk: true, spool: ref spool)
+            Swag.require(spool.written > 0 and spool.pending.count > 0)
+            for ref output, index in outputs
+            {
+                Swag.require(output.mesh.primitives.isEmpty() and output.partCount == 1 and output.spoolLength > 0)
+                let mesh = expect spool.read(output.spoolOffset, output.spoolLength)
+                let point = mesh.primitives[0].positions[0]
+                Swag.require(point.x == cast(f32, index) - 1 and point.y == (pass ? -5 : -1))
+            }
+        }
+    }
+
+    let leftovers = expect Directory.enumerateFiles(files.directory, ".tmp")
+    Swag.require(leftovers.isEmpty())
+}

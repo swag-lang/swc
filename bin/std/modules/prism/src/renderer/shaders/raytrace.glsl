@@ -128,8 +128,10 @@ uint probeSourceSheet = TraceNone;
 // Keep the nearest clear pane separately from the opaque hit.
 bool traceThroughGlass = false;
 TraceHit traceGlassSheet;
-#ifdef TRACE_GLASS_REFLECTION
+#if defined(TRACE_GLASS_REFLECTION) || defined(PROBE_TRACES)
 TraceHit traceSecondGlassSheet;
+#endif
+#ifdef TRACE_GLASS_REFLECTION
 float traceThirdGlassDistance;
 #endif
 #endif
@@ -397,8 +399,10 @@ bool traceEarlier(uint instance, uint triangle, TraceHit hit)
 void traceBeginThinGlass(float distance)
 {
     traceGlassSheet = TraceHit(distance, TraceNone, 0u, vec2(0.0));
-#ifdef TRACE_GLASS_REFLECTION
+#if defined(TRACE_GLASS_REFLECTION) || defined(PROBE_TRACES)
     traceSecondGlassSheet = traceGlassSheet;
+#endif
+#ifdef TRACE_GLASS_REFLECTION
     traceThirdGlassDistance = distance;
 #endif
     traceThroughGlass = true;
@@ -418,14 +422,26 @@ void traceKeepNearerGlass(inout TraceHit nearest, inout TraceHit candidate)
 bool traceRememberGlass(TraceHit candidate)
 {
     traceKeepNearerGlass(traceGlassSheet, candidate);
-#ifdef TRACE_GLASS_REFLECTION
-    // Keep the distance of the first omitted sheet for closest hits. Any-hit shadow rays can
-    // stop on a third sheet because every candidate is between the surface and its light.
+#if defined(TRACE_GLASS_REFLECTION) || defined(PROBE_TRACES)
     if (candidate.instance == TraceNone ||
         (candidate.instance == traceGlassSheet.instance && candidate.t == traceGlassSheet.t))
         return false;
 
+#ifdef PROBE_TRACES
+    // The shell approximation already includes its exit. A separate pane in
+    // the same thin mesh, however, still contributes its own transmission.
+    if (candidate.instance == traceGlassSheet.instance)
+    {
+        uint primitive = floatBitsToUint(traceInstance(candidate.instance * 7u + 6u).x);
+        if ((traceMaterialFlags(tracePrimitive(primitive).z) & TraceProbeGlass) != 0u)
+            return false;
+    }
+#endif
     traceKeepNearerGlass(traceSecondGlassSheet, candidate);
+#endif
+#ifdef TRACE_GLASS_REFLECTION
+    // Keep the distance of the first omitted sheet for closest hits. Any-hit shadow rays can
+    // stop on a third sheet because every candidate is between the surface and its light.
     if (candidate.instance != TraceNone &&
         (candidate.instance != traceSecondGlassSheet.instance || candidate.t != traceSecondGlassSheet.t))
     {
@@ -984,7 +1000,7 @@ vec3 traceThinGlassTransmission(float distance, vec3 direction)
     if (traceGlassSheet.instance == TraceNone || traceGlassSheet.t >= distance)
         return vec3(1.0);
 
-#ifdef TRACE_GLASS_REFLECTION
+#if defined(TRACE_GLASS_REFLECTION) || defined(PROBE_TRACES)
     vec3 transmission = vec3(1.0);
     int total = traceSecondGlassSheet.t < distance ? 2 : 1;
     for (int layer = 0; layer < total; layer++)

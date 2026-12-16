@@ -222,8 +222,18 @@ block before starting the next. Changing the target preserves cache keys.
 Allow extra memory for the primitive being prepared, simplification, queued
 transforms, the regional index and unfinished blocks that span several groups.
 
-New geometry stays in memory when local publication is disabled or fails.
-Older packs without a primitive count also stay in memory for the job.
+When a cook cache is open but a new block has no local pack, a multi-mesh
+export stages that block in the same format as a cook payload. This also
+works with `onDemand: false` and does not publish the misses. A separate
+buffer collects finished blocks until it reaches `stagingBytes` or 8 MiB,
+whichever is smaller. Zero writes each block immediately.
+
+Allow space for the last block added to the buffer and for one temporary file
+beside the destination. That file can grow to the size of the uncompressed
+blocks without local packs. Prism reads them in regional order and removes
+the temporary file on success or failure. With no cook cache, or when reading
+older packs without a primitive count, allow memory for the generated meshes
+until the regional file starts writing.
 
 If a block disappears or fails verification during export, Prism checks the
 remaining packs and discards the partial file. It retries through the cook

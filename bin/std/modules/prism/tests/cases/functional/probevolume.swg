@@ -106,6 +106,40 @@ using Core, Core.Math
     Swag.require(volume.origins[0][2] < origin[2])
 }
 
+// The raster culls the back of a one-sided wall. A camera that has just walked through one
+// sees the room beyond it, so the focus must not place the probes against that wall.
+#test
+{
+    var scene: RayScene
+    scene.materials.add(TracedMaterial{})
+    scene.primitives.add(TracedPrimitive{triangleCount: 2})
+    for z, index in [-0.5_f32, -10_f32]
+    {
+        let start = cast(u32, scene.vertices.count)
+        // The near wall faces away from the camera, the far wall toward it.
+        let facing = Vector3{0, 0, index == 0 ? -1.0_f32 : 1.0_f32}
+        scene.vertices.add(TracedVertex{position: {-100, -100, z}, normal: facing})
+        scene.vertices.add(TracedVertex{position: {100, -100, z}, normal: facing})
+        scene.vertices.add(TracedVertex{position: {0, 100, z}, normal: facing})
+        scene.triangles.add(TracedTriangle{start, start + 1, start + 2, 0})
+    }
+
+    let bounds = Bounds{min: {-100, -100, -10}, max: {100, 100, -0.5}}
+    let instance = TracedInstance{toObject: [{1, 0, 0, 0}, {0, 1, 0, 0}, {0, 0, 1, 0}]}
+    scene.instances.add(instance)
+    scene.ordered.add(instance)
+    scene.tlasNodes.add(BvhNode{bounds.min, 0, bounds.max, 1})
+    scene.blasNodes.add(BvhNode{bounds.min, 0, bounds.max, 2})
+
+    let projection = Matrix4x4.createPerspective(Math.ConstF32.Pi / 4, 1, 0.1, 100)
+    let beyond = ProbeFocus.measure(ref scene, projection)
+    Swag.require(Math.abs(beyond.center.z + 10) < 0.001)
+
+    scene.materials[0].flags = RayScene.DoubleSidedFlag
+    let against = ProbeFocus.measure(ref scene, projection)
+    Swag.require(Math.abs(against.center.z + 0.5) < 0.001)
+}
+
 // In a small room, adding an emitter changes the camera grid even at a fixed view.
 // The old irradiance must not be reused at the new spacing.
 #test
@@ -124,6 +158,30 @@ using Core, Core.Math
     volume.adapt(room)
     volume.fillConstants(ref after, {}, 3)
     Swag.require(volume.spacing[1] == 1.5 and before.cascades[14] == after.cascades[14])
+}
+
+// In a close-up the camera grid bridges the gap to the fine grid. Change both
+// pitches together once the wider view has persisted through the dead band.
+#test
+{
+    var volume: ProbeVolume
+    volume.setLayout({probeSpacing: 0.5})
+    volume.adapt({{0, 0, -2}, 2, 0.75, 2})
+    Swag.require(volume.spacing[0] == 0.125 and volume.spacing[1] == 0.5)
+    volume.follow({})
+    var close, wide: GpuProbeVolume
+    volume.fillConstants(ref close, {}, 1)
+    let room = ProbeFocus{{0, 0, -3}, 4, 1.5, 3}
+    for 5
+    {
+        volume.adapt(room)
+        Swag.require(volume.spacing[0] == 0.125 and volume.spacing[1] == 0.5)
+    }
+
+    volume.adapt(room)
+    volume.fillConstants(ref wide, {}, 7)
+    Swag.require(volume.spacing[0] == 0.25 and volume.spacing[1] == 1)
+    Swag.require(close.cascades[14] != wide.cascades[14] and close.cascades[22] == wide.cascades[22])
 }
 
 // In a courtyard, the middle grid follows the arcade but keeps the eye inside.

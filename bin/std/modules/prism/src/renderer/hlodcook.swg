@@ -1,11 +1,85 @@
 using Core, Core.Math, Assets
 
+// A single temporary stream for finished blocks without a local cook pack.
+// The regional index fixes the final offsets only after all counts are known.
+#[Swag.NoCopy]
+struct HlodSpool
+{
+    destination: string
+    file:        File.FileStream
+    written:     u64
+    limit:       u64
+    pending:     Array!{u8}
+}
+
+impl HlodSpool
+{
+    mtd opDrop()
+    {
+        if .file.isOpen()
+        {
+            .file.close()
+            catch File.delete(.file.name.toString())
+        }
+    }
+
+    mtd reset()
+    {
+        .pending = {}
+        .written = 0
+    }
+
+    mtd store(output: *HlodOutput) fail
+    {
+        let start = .pending.count
+        try HlodCook.encode(ref output.mesh, ref .pending)
+        output.spoolOffset = .written + start
+        output.spoolLength = .pending.count - start
+
+        // Batch small blocks. The last batch can be read straight from memory.
+        if .pending.count < .limit
+        {
+            return
+        }
+
+        if not .file.isOpen()
+        {
+            let path = Format.toString("%.%{X016}.tmp", .destination, Guid64.random().value)
+            .file = try File.open(path.toString(), .CreateNew, .ReadWrite, .Zero)
+        }
+
+        try .file.writeAllAt(.written, .pending.toSlice())
+        .written += .pending.count
+        .pending = {}
+    }
+
+    mtd read(offset, length: u64)->Mesh fail
+    {
+        if offset >= .written
+        {
+            let start = offset - .written
+            return try HlodCook.decode(.pending.toSlice()[start until start + length])
+        }
+
+        var payload: Array!{u8}
+        payload.resize(length)
+        if not try .file.readExactAt(offset, payload.toSlice())
+        {
+            fail Errors.InvalidFormatError{"truncated HLOD cook pack"}
+        }
+
+        return try HlodCook.decode(payload.toSlice())
+    }
+}
+
 // A cache entry holds the local geometry of one unique block. Cell IDs, parent
 // origins and child lists are rebuilt by the grid and never enter a cached mesh.
 #[Swag.NoCopy]
 struct HlodCook
 {
-    cache: maybe *Cook.Cache
+    cache:    maybe *Cook.Cache
+    spool:    maybe *HlodSpool
+    onDemand: bool
 }
 
 impl HlodCook
@@ -171,7 +245,11 @@ impl HlodCook
     func read(path: string, key: Cook.Key)->Mesh fail
     {
         let payload = try readPayload(path, key)
-        let bytes = payload.toSlice()
+        return try decode(payload.toSlice())
+    }
+
+    func decode(bytes: [..] const u8)->Mesh fail
+    {
         var mesh: Mesh
         var offset: u64
         while offset < bytes.count
@@ -207,36 +285,54 @@ impl HlodCook
         return mesh
     }
 
-    // A shared source can finish thousands of blocks. Release each completed
-    // mesh before processing the next instance. Cache writes are best effort,
-    // so retain owned geometry when there is no local pack to read back.
-    func publishBlock(cache: *Cook.Cache, output: *HlodOutput) fail
+    // Prefer the normal cache. Only stage a block when publication is
+    // disabled or failed and this export has a temporary stream available.
+    mtd finishBlock(output: *HlodOutput) fail
     {
-        try publish(cache, output)
-        output.cached = true
-        let path = cache.localPath(cooker(), output.key)
-        if path.count and File.exists(path.toString())
+        if .onDemand
         {
-            output.cachePath = path
-            output.partCount = output.mesh.primitives.count
-            output.mesh = {}
-            output.others = {}
+            let cache = unwrap .cache
+            try publish(cache, output)
+            let path = cache.localPath(cooker(), output.key)
+            if path.count and File.exists(path.toString())
+            {
+                output.cachePath = path
+            }
         }
+
+        output.cached = true
+        if not output.cachePath.count
+        {
+            if not .spool
+            {
+                return
+            }
+
+            try .spool.store(output)
+        }
+
+        output.partCount = output.mesh.primitives.count
+        output.mesh = {}
+        output.others = {}
     }
 
     // Encode directly after each header slot. Appending geometry can move
     // the allocation, so keep only the offset until the digest is available.
-    private func addBlock(writer: *Streaming.Pack.Writer, mesh: *const Mesh) fail
+    func encode(mesh: *const Mesh, payload: *Array!{u8}) fail
     {
-        var payload: Array!{u8}
         for ref part in mesh.primitives
         {
             let offset = payload.count
             payload.resize(offset + #sizeof(HlodPart))
-            let entry = try appendHlodPart(part, 0, ref payload)
+            let entry = try appendHlodPart(part, 0, payload)
             Memory.copy(payload.storage() + offset, ref entry, #sizeof(HlodPart))
         }
+    }
 
+    private func addBlock(writer: *Streaming.Pack.Writer, mesh: *const Mesh) fail
+    {
+        var payload: Array!{u8}
+        try encode(mesh, ref payload)
         var parts: [1] [..] const u8 = [payload.toSlice()]
         let count = mesh.primitives.count
         let descriptor = Swag.makeSlice(cast([*] const u8, ref count), #sizeof(u64))

@@ -224,11 +224,13 @@ internal impl ProbeVolume
     mtd adapt(focus: ProbeFocus, hasEmitters: bool = false, bounds: Bounds = {})
     {
         .focus = focus
+        .adaptFocus(focus)
         if .cascadeCount >= 3
         {
             // A focused grid can end below a ceiling fixture. Keep a scene-scale
-            // grid over small emitters so their light reaches the room as it moves.
-            .spacing[1] = .baseSpacing == 1 or hasEmitters ? .baseSpacing : 2 * .baseSpacing
+            // grid over small emitters. When the focus pitch drops to a quarter
+            // of the scene pitch, avoid an eightfold jump to the camera grid.
+            .spacing[1] = .baseSpacing == 1 or hasEmitters or .level >= 2 ? .baseSpacing : 2 * .baseSpacing
             // At the one-meter cap the camera and focus grids can have identical
             // footprints. Bridge the gap to the four-meter grid in wide scenes.
             .wideGrid = false
@@ -245,7 +247,10 @@ internal impl ProbeVolume
                 }
             }
         }
+    }
 
+    private mtd adaptFocus(focus: ProbeFocus)
+    {
         if focus.width <= 0 or .counts[0] <= 4
         {
             .stableFrames = 0

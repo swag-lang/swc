@@ -15,7 +15,7 @@ enum ShadingPass: u64
     TransmissionDepth     // Depth of the nearest pane that participates in the transmission copy.
     AlphaCapture          // Exact nearest alpha layers and weighted color behind them.
     Visibility            // Depth, draw and triangle of opaque and masked draws, for the visibility buffer.
-    VisibilityResolve     // Shading of the visibility buffer's pixels whose draw has this permutation, full screen.
+    VisibilityResolve     // Shading of the visibility buffer's pixels whose draw has this permutation, over the tiles that hold them.
 }
 
 // Selects one permutation of the forward shaders and the pipeline state it is drawn with.

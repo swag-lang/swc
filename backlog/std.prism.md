@@ -472,11 +472,50 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   stayed on the CPU was not looked into). Shadows change 408 pixels of the frame against the same
   renderer without shadows, and turning the casters' distances off changes 2,494, so the
   distances the cut writes reach the image.
+- Outcome: with `meshShaders` on a device with mesh shaders, the shadow cluster buckets of the GPU
+  cut draw through the task and mesh stages: each takes the mesh permutation of its shadow
+  pipeline and one `drawMeshTasksIndirectCount` from the cut's mesh task arguments, as the
+  camera's buckets do, whether or not the camera's clusters take the mesh stages (screen-space
+  and visibility-buffer frames are not excluded, but only forward frames were tested). The mesh stage reads each caster's
+  distance from the light after its instance slot when the pushed caster offset is negative, and
+  moves the caster as `forward.vert` does. Measured on lavapipe with the validation layer
+  (`clustershadows.swg`, the scene of the indexed shadow test): the frame equals the indexed
+  shadow cluster draws byte for byte, settled, with 60 caster clusters in 4 shadow buckets, all
+  taking the mesh stages; turning the casters' distances off changes 2,494 pixels through the mesh
+  stages as through the indexed draws. Measured on lavapipe (load about 5), the same scene at
+  640x480 with camera and casters cut on the GPU, mean of 40 frames, twice: the shadow passes
+  took 11.2 and 13.5 ms indexed against 14.9 and 17.5 ms through the mesh stages (GPU 66.5 and
+  76.2 against 88.2 and 93.2 ms, the camera's clusters also taking the mesh stages in the second
+  case); 13 recorded draws a frame either way. Lavapipe runs the task and mesh stages on the CPU,
+  so these say nothing about GPU hardware.
 - Next: mesh shaders. The task stage reads no depth pyramid itself; the cut's two phases occlude
   clusters before it. The cooked clusters carry no normal cone, so there is no backface cone test.
-  Frames with screen-space lighting or a visibility buffer, deformed and crossfading draws, shadow
-  views and the G-buffer pass keep indexed draws. Measure on hardware with more clusters in view;
+  Frames with screen-space lighting or a visibility buffer, deformed and crossfading draws, the
+  CPU's shadow casters and the G-buffer pass keep indexed draws. Measure on hardware with more clusters in view;
   the larger-view run on lavapipe did not settle within the test's time and was stopped.
+- Next: measure the classic-level draws on the GPU cut too. In a frame that cuts on the GPU, the
+  CPU still runs `measureMeshDemand` for every streamed camera draw that is not in
+  `GpuCulling.demanding`: the views the gate gave the classic level (`Measure` in
+  `queueClusterCut`) and the views of primitives whose pipelines are not ready (demoted to
+  `Measure` in `prepareClusterDraws`). For them it computes `screenMeasure` (coverage and the
+  level scale) and `measureMeshClusters` (the wanted cut against the classic limit), then raises
+  either `streamed.scale` or `streaming.clusterDemand`. Skipping them needs four pieces, not
+  started because they exceed about an hour. (1) A level scale per streamed mesh: the cut
+  computes the `screenMeasure` scale of each `Measure` view (box nearest point of
+  `primitiveBoxes[primitive]` under the instance transform, the same radius and distance
+  formula) and merges it with `atomicMax` on the float bits into one word per mesh, read back
+  with the demand words; the CPU raises `streamed.scale` from it in place of the measure.
+  (2) Cluster demand of `Measure` views: the CPU adds it only when the wanted indices are within
+  the limit, a test made after the whole view is counted, so the shader cannot fold it into the
+  per-cluster `atomicMax` demand the `Resident` views write. Either a second pass after the
+  counts writes demand for the views under their limit, or the cut keeps the demand per view and
+  the CPU merges the views that pass. (3) Coverage stays on the CPU (`screenMeasure` also feeds
+  `streamed.coverage` and `seen`), so the CPU keeps a cheaper measure that skips only the scale and the
+  cluster cut. (4) Timing: the readback arrives frames after the cut, while the CPU measure acts
+  in the same frame, so equality with the CPU measure can only hold once settled. Done when
+  `clusterdraws.swg` and `meshstreaming.swg` gain a case where classic-level and pipeline-pending
+  draws settle on the same `streamed.scale`, resident levels and cluster demand as the CPU
+  measure, and `measureMeshDemand` runs `measureMeshClusters` for no draw of a GPU-cut frame.
 - Done when: a scene of at least 50 million triangles stays interactive in Scope on a mid-range
   GPU, and the CPU frame cost does not grow with object count.
 - Evidence (lavapipe, 4 shared cores, load 10 to 14, 640x360, [report](../docs/reports/prism/lavapipe-clusters.md),
@@ -4011,9 +4050,25 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   `gpuocclusion.swg` requires the second raster pass in the forward software variants, and its
   drawn and second-phase counts equal those of the hardware buffer at every step. Cost was not
   measured.
-- Next (visibility buffer with GPU culling): replace the block lookup and the binary searches
-  over buckets with a tile classification, and size the tails of the buckets by what the lists
-  hold instead of their capacity.
+- Outcome (tile classification): the resolve no longer decodes the visibility buffer. A compute
+  pass, "visibility classify", runs after the visibility pass and the merge
+  (`visibilitytiles.swg`, `shaders/visibilityclassify.comp`). It decodes each pixel once, through
+  the 64-bit buffer's chunks, the bucket chunks' binary search and the block lookup of identifiers,
+  into 16 bytes: the record of the draw or bucket, the instance's draw record, the first index of
+  the triangle, and the permutation with the face. It then marks the permutation in a mask per
+  tile of 8 by 8 pixels, and lists each tile once per permutation of its mask in the indirect
+  draw arguments of that permutation. Each resolve permutation draws, with one `drawIndirect`,
+  two triangles per tile of its list (`shaders/visibilitytiles.vert`) instead of one triangle over
+  the view, and reads the decoded pixel. A pixel is thus decoded once, and read only by the
+  resolves of the permutations present in its tile. The frame adds 16 bytes per pixel, a mask word
+  per 32 permutations per tile, a list of every tile per permutation, and 16 bytes of arguments
+  per permutation. On lavapipe under validation, `visibilitybuffer.swg`, `visibilityraster.swg`,
+  `clusterocclusion.swg`, `clusterdraws.swg` and `gpuocclusion.swg` pass unchanged: their images
+  stay byte-identical to the hardware visibility buffer and to the forward path where they compare
+  them. The tile count per permutation was not read back, and cost was not measured.
+- Next (visibility buffer with GPU culling): size the tails of the buckets by what the lists
+  hold instead of their capacity. The counts are only known on the GPU after culling, so the CPU
+  would need last frame's counts or a GPU-sized tail. Resolve in compute over the tile lists.
 - Next (software rasterization): measure it on a GPU and pick `smallPixels` there. The exact
   match rests on lavapipe's 8 subpixel bits and depth interpolation; check other drivers,
   whose subpixel precision and depth plane evaluation may differ by one bit, and read the
@@ -4823,6 +4878,18 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   a probe reflection. On the smooth floor of the vitrine, which reflects a bright sky, the noise of
   the occlusion and of its bent-normal cone at the foot of the plinth now flickers in the
   reflection: 4.8% of a band of pixels along that edge, none before it.
+- Evidence: Sponza's travel through the atrium flashed on 0.59% of the settled view after
+  aa1340b7 (limit 0.1%; 0.02% before it, bisected). Its last frame left the camera just behind a
+  one-sided surface. The focus rays hit its back at 6 to 13 cm, which the raster culls, and
+  asked for a near grid at 1.6 cm, five levels finer. The focus now ignores the back of one-sided
+  surfaces, as the probe traces do, and measures 0.83 m there.
+- Evidence: the travel still fails, now on 3.1%. The near level then changes from 0.5 m to 1 m two
+  frames after the stop (wanted 0.83 m against a coarsening threshold of 0.80 m). This is not
+  convergence: the view 47 and 247 frames after the stop agrees (no flash), and the first frame
+  after the stop differs from both on 2.8%. Converged lighting differs between the two pitches.
+  Freezing the level after the first placement gives 0.017%.
+- Next: decide whether a still view may change pitch. The options are rescaling only while the
+  view moves, a wider dead band toward coarser pitches, or a crossfade of the near cascade.
 - Next: settle that band, as a filtered near visibility for smooth reflections or a visibility
   the probe reflection reads from the denoised occlusion only.
 - Done when: the per-pixel deviation of sixteen still frames of the sphere grid, the vitrine
@@ -4906,7 +4973,7 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   34.34, 26.58 to 21.00 and 41.82 to 36.02. The four glass controls were byte-identical
   before and after this change. The rim still looks uniformly gold and the lid reflection
   lacks detail. Check the masked leaf layer and the normal map separately. Probe rays
-  still approximate stacked shells with the nearest one and omit caustics.
+  now retain two clear layers (std.prism.078) and still omit caustics.
 - Done when: both the base and silhouette of the ball approach Cycles without losing the
   amber improvement or showing sky through a wall.
 
@@ -5033,6 +5100,56 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   metallic hits lowered mean RGB error against Cycles from 12.82 to 7.23 on silver
   and 11.39 to 6.43 on copper. The polished forge improved from 6.79 to 5.78.
   The black panel, satin and matte controls were byte-identical across the change.
-  The reflected segment only gathers the environment. The mirror image still shows
-  bands and the bright lines at both sides of the ceiling persist in the black control.
+  The mirror image still shows bands and the bright lines at both sides of the
+  ceiling persist in the black control.
+- Mesh light: `render-benchmark/reports/arcade/report.html` isolates the same
+  effect without a sky. Gathering emission at the first reflected hit lowered
+  mean RGB error from 18.18 to 11.97 on silver and 15.59 to 10.40 on gold.
+  The black panel stayed at 7.37. The ceiling blue channel measured 93, 57 and
+  48 respectively in the Vulkan test. The sculptures remain too bright, and
+  the reflected segment still misses diffuse light from non-emissive walls.
 - Done when: remove the lines without losing the tinted ceiling or lighting the sealed well.
+
+### std.prism.077 — Round out the contact shadow under the foliage pot
+
+- Next: inspect the floor where the fine grid blends into the camera grid. The angular
+  shadow remains with screen-space effects disabled and disappears without probes.
+- Evidence: `render-benchmark/reports/foliage/report.html` compares a backlit plant,
+  side lighting and daylight. Cycles uses a translucent lobe with the leaf tint map,
+  cutout and 0.1 transmission factor. Keeping the camera grid at scene spacing when the
+  finest pitch drops to a quarter reduced mean RGB errors from 4.61 to 3.71, 2.91 to
+  2.59 and 4.62 to 3.67. The daylight floor crop improved from 11.31 to 9.26.
+  The chair, silk and leather rooms improved from 1.83 to 1.26, 2.37 to 1.93 and
+  1.50 to 1.34. Switching after the first halving also changed the paper screen
+  from 5.16 to 6.83, so the first halving retains the old pitch. Matched builds
+  retained all three olive views. Since the earlier glass board their full-frame
+  errors have risen from 4.41, 4.18 and 8.24 to 4.61, 4.28 and 8.56.
+- Done when: the tabletop darkens smoothly under the pot without a corner pointing
+  toward the camera or a dark line where the rear wall meets the floor.
+
+### std.prism.078 — Check the brightness of light transmitted through tinted glazing
+
+- Next: check the corners of the filter shadow under the pendant, where direct
+  and indirect light meet. Test multiple raster casters at distinct depths.
+- Evidence: `render-benchmark/reports/canopy/report.html` compares the same sky through
+  two sheets with unit IOR. Probe rays previously applied only the nearest tint. Keeping
+  two layers reduced RGB mean absolute error from 29.11 to 15.44 with amber first and
+  27.78 to 15.46 with cyan first. The single-sheet control was byte-identical. Under a
+  uniform sky the Vulkan floor sample is (18, 61, 20) in both orders and (79, 66, 22)
+  under amber alone. The room remains darker and more saturated than Cycles. The Lumen
+  import shows no tint on the floor. Probe rays still ignore layers beyond the second
+  and treat one clear volume instance as one layer, including its exit.
+- Calibration: in Blender 5.3.1 an isolated Principled interface with unit IOR and
+  a white world returned 0.291548 in linear blue for a glTF input of 0.085. It takes
+  the square root of the tint. Squaring the input for single sheets restored 0.085
+  and the two-pane product (0.06, 0.6003, 0.0816) in both orders. The calibrated
+  Cycles board in `render-benchmark/reports/canopy-linear/report.html` retains the
+  same Prism captures. Their errors are 4.86 and 4.71. The original board is intact.
+- Direct light: `render-benchmark/reports/pendant/report.html` compares a 26 cd bulb
+  behind a clear volume. Using both interface losses in the raster shadow filter
+  lowered the ruby error from 16.54 to 7.40 and blue from 14.21 to 7.59. The white
+  control was byte-identical. For this closed, unit-IOR filter Cycles uses a straight
+  transparent shader with a square root per face. The raster map still retains only
+  the nearest filtering surface and approximates the angle at the exit by the entry.
+- Done when: preserve the order-independent floor tint for two raster filters
+  without brightening surfaces behind opaque walls or tinting receivers in front.

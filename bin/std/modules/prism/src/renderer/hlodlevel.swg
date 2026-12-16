@@ -63,10 +63,13 @@ impl Scene
     // index size before cooking and the actual size before writing. Reopen with
     // [[Prism.Scene.loadHlodLevel]] in a later session. File errors propagate.
     //
-    // For disk exports with on-demand cooking, `stagingBytes` targets the memory
+    // For disk exports with an open cook cache, `stagingBytes` targets the memory
     // used to group source primitives (8 MiB by default). Zero processes one
     // primitive at a time. A larger primitive runs alone. The target excludes
     // unfinished output meshes, temporary work and the regional index.
+    // When several meshes are generated, finished blocks without local packs
+    // use a separate buffer flushed to a temporary file beside the destination
+    // at the smaller of stagingBytes and 8 MiB. Zero writes each block at once.
     //
     // Fails with BadParameterError for empty input, repeated or misaligned origins,
     // mixed levels, levels above 30 or an exhausted mesh index range. Geometry settings
@@ -166,25 +169,29 @@ impl Scene
             parents[index].placements.add(StreamCellPlacement{mesh, Matrix4x4.createIdentity()})
         }
 
-        var generated = try build.finish(me, ratio, maxError, cook, cookStats, storagePath.count != 0, stagingBytes)
+        // The cook and any retry only need the grouped instances.
+        layouts = {}
+        placements = {}
+        candidate = {}
+        var spool = HlodSpool{destination: storagePath, limit: Math.min(stagingBytes, 8_u64 * 1024 * 1024)}
+        var generated = try build.finish(me, ratio, maxError, cook, cookStats, storagePath.count != 0, stagingBytes, spool: ref spool)
         if storagePath.count
         {
             var descriptors: Array!{Mesh}
             var repair: Array!{bool}
-            if not try writeHlodLevel(storagePath, cellSize, me, parents.toSlice(), generated.toSlice(),
-                                      maxIndexBytes, ref repair, ref descriptors)
+            if not try writeHlodLevel(storagePath, cellSize, me, parents.toSlice(), ref generated,
+                                      maxIndexBytes, ref repair, ref descriptors, ref spool)
             {
                 // Recheck failed blocks through the normal cooker. Keep healthy
                 // blocks deferred and use the same staging budget for rebuilds.
-                generated.clear()
-                generated = try build.finish(me, ratio, maxError, cook, cookStats, true, stagingBytes, repair.toSlice())
-                if not try writeHlodLevel(storagePath, cellSize, me, parents.toSlice(), generated.toSlice(),
-                                          maxIndexBytes, descriptors: ref descriptors)
+                spool.reset()
+                generated = try build.finish(me, ratio, maxError, cook, cookStats, true, stagingBytes, repair.toSlice(), ref spool)
+                if not try writeHlodLevel(storagePath, cellSize, me, parents.toSlice(), ref generated,
+                                          maxIndexBytes, descriptors: ref descriptors, spool: ref spool)
                 {
                     // Continued eviction must not prevent a standalone export.
-                    generated.clear()
                     generated = try build.finish(me, ratio, maxError, cook, cookStats)
-                    discard try writeHlodLevel(storagePath, cellSize, me, parents.toSlice(), generated.toSlice(),
+                    discard try writeHlodLevel(storagePath, cellSize, me, parents.toSlice(), ref generated,
                                                maxIndexBytes, descriptors: ref descriptors)
                 }
             }

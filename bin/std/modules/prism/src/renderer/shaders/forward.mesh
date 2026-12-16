@@ -47,8 +47,9 @@ uint meshIndex(uint entry, uint index)
     return prismBuffer(prismMeshIndices, entry).values[index];
 }
 
-// Emits vertex `vertex` of the cluster's page as output `slot`.
-void emitVertex(uint slot, uint vertex, MeshClusterRecord cluster, DrawRecord draw)
+// Emits vertex `vertex` of the cluster's page as output `slot`, a shadow caster moved
+// `casterOffset` away from the light as forward.vert moves it.
+void emitVertex(uint slot, uint vertex, MeshClusterRecord cluster, DrawRecord draw, float casterOffset)
 {
     uint entry = cluster.buffers.y;
     uint first = vertex * MeshVertexFloats;
@@ -57,6 +58,15 @@ void emitVertex(uint slot, uint vertex, MeshClusterRecord cluster, DrawRecord dr
     vec4 tangent  = vec4(meshFloat(entry, first + 8u), meshFloat(entry, first + 9u), meshFloat(entry, first + 10u), meshFloat(entry, first + 11u));
 
     precise vec4 world = draw.model * vec4(position, 1.0);
+#if defined(PASS_SHADOW) || defined(PASS_SHADOW_FILTER)
+    if (casterOffset != 0.0)
+    {
+        vec3 away = vec3(viewProjection[0][3], viewProjection[1][3], viewProjection[2][3]);
+        if (dot(away, away) == 0.0)
+            away = vec3(viewProjection[0][2], viewProjection[1][2], viewProjection[2][2]);
+        world.xyz += normalize(away) * casterOffset;
+    }
+#endif
     precise vec4 clip  = viewProjection * world;
     gl_MeshVerticesEXT[slot].gl_Position = clip;
     worldPosition[slot] = world.xyz;
@@ -99,6 +109,12 @@ void main()
     uint firstIndex           = cluster.range.x + firstTriangle * 3u;
     uint lane                 = gl_LocalInvocationIndex;
 
+    // A negative caster offset marks a bucket of the GPU cut whose casters each move by the
+    // distance that lies that many words after their instance slot (Prism.ShadowClusterBucket).
+    float casterOffset = prismPush.casterOffset;
+    if (casterOffset < 0.0 && meshCutRun())
+        casterOffset = uintBitsToFloat(prismBuffer(prismMeshCutWords, prismPush.meshClusters.x).words[prismPush.drawIndex + uint(-casterOffset) + (task >> 2)]);
+
     // The run of vertices the meshlet's triangles reference.
     if (lane == 0u)
     {
@@ -126,6 +142,6 @@ void main()
     for (uint slot = lane; slot < vertices; slot += gl_WorkGroupSize.x)
     {
         uint vertex = compact ? meshLowest + slot : meshIndex(cluster.buffers.z, firstIndex + slot);
-        emitVertex(slot, vertex, cluster, draw);
+        emitVertex(slot, vertex, cluster, draw, casterOffset);
     }
 }

@@ -55,3 +55,59 @@ using Core, Core.Math
     Console.printf("cove ceiling: warm %, cool %\n", warm, cool)
     Swag.require(warm > 40 and cool > 40, "the probe grids miss the hidden ceiling lights")
 }
+
+// A blue strip reflected in the silver panel lights the ceiling above the central plinth.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    let gpu: IDevice = device
+    if not GlobalIllumination.isSupported(gpu)
+    {
+        return
+    }
+
+    let target = expect gpu.createTarget({width: 128, height: 96})
+    defer gpu.destroyTarget(target)
+    var blue: [3] f32
+    for name, index in ["arcade-glow.glb", "arcade-gold.glb", "arcade-dark.glb"]
+    {
+        let scene = expect Scene.load(testFixturePath(name))
+        var camera: OrbitCamera
+        Swag.require(camera.fitScene(ref scene, 0))
+        var world: RenderWorld
+        world.extract(ref scene)
+        var renderer = expect Renderer.create(gpu)
+        with ref renderer.settings
+        {
+            .globalIllumination.enabled = true
+            .environmentIntensity       = 0
+            .headlight                  = 0
+            .solarSky.enabled           = false
+            .screenSpace.enabled        = false
+            .toneMapper                 = .Clamp
+            .samples                    = 1
+        }
+
+        expect renderer.upload(ref scene)
+        for 48
+        {
+            expect renderer.render(ref world, camera, target, {})
+        }
+
+        let image = expect gpu.readTarget(target)
+        for y in 12_u32
+        {
+            for x in 24_u32
+            {
+                blue[index] += cast(f32, image.pixelColor(64 + x, y).b)
+            }
+        }
+
+        blue[index] /= 24 * 12
+    }
+
+    Console.printf("arcade ceiling blue: silver %, gold %, black %\n", blue[0], blue[1], blue[2])
+    Swag.require(blue[0] > blue[1] + 10 and blue[0] > blue[2] + 10, "missing reflected strip light")
+}

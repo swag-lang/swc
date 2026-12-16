@@ -39,7 +39,10 @@ using Core, Core.Math
 
     var means: [4] f32
     var startup = 0_f32
-    for name, index in ["light-well-blackout.glb", "light-well-oculus.glb", "periscope-black.glb", "periscope-silver.glb"]
+    var floor: [3] Pixel.Color
+    let scenes = ["light-well-blackout.glb", "light-well-oculus.glb", "periscope-black.glb", "periscope-silver.glb",
+                  "canopy-amberfirst.glb", "canopy-cyanfirst.glb", "canopy-single.glb"]
+    for name, index in scenes
     {
         let scene = expect Scene.load(testFixturePath(name))
         var camera: OrbitCamera
@@ -74,7 +77,7 @@ using Core, Core.Math
         {
             means[index] = meanGreen(image)
         }
-        else
+        else if index < 4
         {
             // Sample only the matte ceiling above the reflector, outside the mirror itself.
             for y in 8_u32 until 20
@@ -87,6 +90,10 @@ using Core, Core.Math
 
             means[index] /= 12 * 40
         }
+        else
+        {
+            floor[index - 4] = image.pixelColor(64, 86)
+        }
     }
 
     Console.printf("light well: startup %, sealed %, open %\n", startup, means[0], means[1])
@@ -94,4 +101,17 @@ using Core, Core.Math
     Swag.require(means[1] > 10 and means[0] < means[1] * 0.05)
     Console.printf("ceiling above the reflector: black %, silver %\n", means[2], means[3])
     Swag.require(means[3] > means[2] + 8, "polished metal must redirect skylight onto the ceiling")
+    // Sample the floor, away from the panes themselves. The amber sheet cuts
+    // blue and the cyan sheet cuts red, regardless of which one is nearer.
+    for sample in floor
+    {
+        Console.printf("skylight floor RGB % % %\n", sample.r, sample.g, sample.b)
+    }
+
+    for index in 2
+    {
+        let sample = floor[index]
+        Swag.require(sample.g > sample.r + 10 and sample.g > sample.b + 10)
+        Swag.require(floor[2].r > sample.r + 10, "both clear panes must filter the sky")
+    }
 }

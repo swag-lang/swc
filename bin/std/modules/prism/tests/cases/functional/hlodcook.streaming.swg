@@ -127,7 +127,7 @@ using Core, Core.Math, Assets
     {
         var build: HlodBuild
         expect build.addGroup(scene.meshes.count, leaves[0].placements.toSlice())
-        let planned = expect build.finish(ref scene, 1, Swag.F32.Max, options, ref stats, disk: true)
+        var planned = expect build.finish(ref scene, 1, Swag.F32.Max, options, ref stats, disk: true)
         Swag.require(planned[0].partCount == 2 and planned[0].mesh.primitives.isEmpty())
     }
 
@@ -333,7 +333,8 @@ func checkStagedHlodAttributes(indices: [..] const u32)
     let cache = cookDirectory()
     defer catch Directory.delete(cache, true)
     var scene = texturedSquares(1, {})
-    var generated: [1] HlodOutput
+    var generated: Array!{HlodOutput}
+    generated.resize(1)
     generated[0].mesh = scene.meshes[0]
     let part = ref generated[0].mesh.primitives[0]
     part.indices.clear()
@@ -352,7 +353,8 @@ func checkStagedHlodAttributes(indices: [..] const u32)
     nodes[0].level = 1
     nodes[0].children.add(0)
     nodes[0].placements.add(StreamCellPlacement{1, Matrix4x4.createIdentity()})
-    Swag.require(expect writeHlodLevel(source.toString(), 128, ref scene, nodes, generated, 4096))
+    Swag.require(expect writeHlodLevel(source.toString(), 128, ref scene, nodes, ref generated, 4096))
+    Swag.require(generated.isEmpty())
     discard expect scene.loadHlodLevel(source.toString(), 128)
     var leaves: [2] HlodCell
     for ref leaf, index in leaves
@@ -413,7 +415,7 @@ func checkStagedHlodAttributes(indices: [..] const u32)
         parent.placements.add(StreamCellPlacement{cast(u32, index + 1), Matrix4x4.createIdentity()})
     }
 
-    let planned = expect build.finish(ref scene, 1, Swag.F32.Max, {directory: cache}, ref stats, disk: true)
+    var planned = expect build.finish(ref scene, 1, Swag.F32.Max, {directory: cache}, ref stats, disk: true)
     Swag.require(stats.published == 4)
     let damaged = planned[1].cachePath.toString()
     let index = expect Streaming.Pack.Index.load(damaged)
@@ -423,11 +425,11 @@ func checkStagedHlodAttributes(indices: [..] const u32)
     expect File.delete(planned[3].cachePath.toString())
 
     var repair: Array!{bool}
-    let written = expect writeHlodLevel(path.toString(), 128, ref scene, parents, planned.toSlice(), 4096, ref repair)
-    Swag.require(not written and not File.exists(path.toString()))
+    let written = expect writeHlodLevel(path.toString(), 128, ref scene, parents, ref planned, 4096, ref repair)
+    Swag.require(not written and planned.isEmpty() and not File.exists(path.toString()))
     Swag.require(repair.count == 4 and not repair[0] and repair[1] and not repair[2] and repair[3])
     let options = CookOptions{directory: cache, onDemand: false}
-    let retry = expect build.finish(ref scene, 1, Swag.F32.Max, options, ref stats, disk: true, repair: repair.toSlice())
+    var retry = expect build.finish(ref scene, 1, Swag.F32.Max, options, ref stats, disk: true, repair: repair.toSlice())
     Swag.require(not stats.published)
     for ref block, group in retry
     {
@@ -435,7 +437,8 @@ func checkStagedHlodAttributes(indices: [..] const u32)
         Swag.require(block.partCount == (repair[group] ? 0 : 1))
     }
 
-    Swag.require(expect writeHlodLevel(path.toString(), 128, ref scene, parents, retry.toSlice(), 4096))
+    Swag.require(expect writeHlodLevel(path.toString(), 128, ref scene, parents, ref retry, 4096))
+    Swag.require(retry.isEmpty())
     let loaded = expect scene.loadHlodLevel(path.toString(), 128)
     for ref block, group in loaded
     {
@@ -513,4 +516,137 @@ func checkStagedHlodAttributes(indices: [..] const u32)
     Swag.require(Hash.xxHash64(combined.toSlice()[0 until split]) == a.digest)
     Swag.require(combined.toSlice()[split until combined.count] == standalone.toSlice())
     Swag.require(b.digest == single.digest and b.digest == Hash.xxHash64(standalone.toSlice()))
+}
+
+// A late failure must release the written block and the remaining geometry,
+// discard the partial file and leave the caller's catalog untouched.
+#test
+{
+    var files = documentFiles()
+    let path = Path.combine(files.directory, "partial.hlod")
+    files.names.add("partial.hlod")
+    var scene = texturedSquares(1, {})
+    var generated: Array!{HlodOutput}
+    generated.resize(3)
+    var nodes: [3] HlodCell
+    for ref node, index in nodes
+    {
+        generated[index].mesh = scene.meshes[0]
+        node.origin.x = cast(s32, index * 2)
+        node.level = 1
+        node.children.add(index)
+        node.placements.add(StreamCellPlacement{cast(u32, index + 1), Matrix4x4.createIdentity()})
+    }
+
+    generated[1].mesh.primitives[0].material = 1
+    var descriptors: Array!{Mesh}
+    var failed: Swag.Error
+    discard catch writeHlodLevel(path.toString(), 128, ref scene, nodes, ref generated, 4096, descriptors: ref descriptors) into failed
+    Swag.require(not failed.isEmpty() and generated.isEmpty() and descriptors.isEmpty())
+    Swag.require(scene.meshes.count == 1 and scene.meshes[0].primitives[0].material == 0)
+    let leftovers = expect Directory.enumerateFiles(files.directory, ".tmp")
+    Swag.require(leftovers.isEmpty() and not File.exists(path.toString()))
+}
+
+// The second block finishes first and the third is already in the cache.
+// A read-only export must preserve block order without publishing the misses.
+#test
+{
+    var files = documentFiles()
+    let path = Path.combine(files.directory, "readonly.hlod")
+    let reference = Path.combine(files.directory, "published.hlod")
+    files.names.add("readonly.hlod")
+    files.names.add("published.hlod")
+    let cache = cookDirectory()
+    defer catch Directory.delete(cache, true)
+    var scene = texturedSquares(2, {})
+    var leaves: [3] HlodCell
+    for ref leaf, index in leaves
+    {
+        leaf.origin.x = cast(s32, index * 2)
+        leaf.placements.add(StreamCellPlacement{0, Matrix4x4.createTranslation({cast(f32, index), 0, 0})})
+    }
+
+    leaves[0].placements.add(StreamCellPlacement{1, Matrix4x4.createIdentity()})
+    discard expect scene.buildHlod(leaves[2].placements.toSlice(), ratio: 1, cook: {directory: cache})
+    var stats: Cook.CacheStats
+    let blocks = expect scene.buildHlodLevel(leaves, 128, ratio: 1, storagePath: path.toString(),
+                                             cook: {directory: cache, onDemand: false}, cookStats: ref stats, stagingBytes: 0)
+    Swag.require(stats.localHits == 1 and stats.misses == 2 and not stats.published)
+    let entries = expect Directory.enumerateFiles(cache, ".swagpack")
+    Swag.require(entries.count == 1)
+    let leftovers = expect Directory.enumerateFiles(files.directory, ".tmp")
+    Swag.require(leftovers.isEmpty())
+    let mesh = expect scene.buildHlod(blocks[0].placements.toSlice(), ratio: 1, cook: {enabled: false})
+    Swag.require(mesh.primitives.count == 2 and mesh.primitives[1].material == 1)
+    discard expect scene.buildHlodLevel(leaves, 128, ratio: 1, storagePath: reference.toString(), cook: {directory: cache})
+    let a = expect File.readAllBytes(path.toString())
+    let b = expect File.readAllBytes(reference.toString())
+    Swag.require(a.toSlice() == b.toSlice())
+}
+
+// A failure after staging must discard both temporary files.
+#test
+{
+    var files = documentFiles()
+    let path = Path.combine(files.directory, "failed.hlod")
+    files.names.add("failed.hlod")
+    let cache = cookDirectory()
+    defer catch Directory.delete(cache, true)
+    var scene = texturedSquares(2, {})
+    scene.meshes[1].primitives[0].material = 2
+    var leaves: [2] HlodCell
+    leaves[1].origin = {2, 0}
+    leaves[0].placements.add(StreamCellPlacement{0, Matrix4x4.createIdentity()})
+    leaves[1].placements.add(StreamCellPlacement{1, Matrix4x4.createIdentity()})
+    var failed: Swag.Error
+    discard catch scene.buildHlodLevel(leaves, 128, ratio: 1, storagePath: path.toString(),
+                                       cook: {directory: cache, onDemand: false}, stagingBytes: 0) into failed
+    Swag.require(not failed.isEmpty() and scene.meshes.count == 2 and not File.exists(path.toString()))
+    let leftovers = expect Directory.enumerateFiles(files.directory, ".tmp")
+    Swag.require(leftovers.isEmpty())
+}
+
+// Two encoded squares fill the first batch. The third stays in memory.
+// Reusing the temporary stream for a repair must forget the previous tail.
+#test
+{
+    var files = documentFiles()
+    let path = Path.combine(files.directory, "batches.hlod")
+    let cache = cookDirectory()
+    defer catch Directory.delete(cache, true)
+    var scene = texturedSquares(1, {})
+    var build: HlodBuild
+    for index in 3
+    {
+        let placement: [1] StreamCellPlacement = [{0, Matrix4x4.createTranslation({cast(f32, index), 0, 0})}]
+        expect build.addGroup(scene.meshes.count, placement)
+    }
+
+    let options = CookOptions{directory: cache, onDemand: false}
+    scope
+    {
+        var spool = HlodSpool{destination: path.toString(), limit: 400}
+        for pass in 2
+        {
+            if pass
+            {
+                spool.reset()
+                scene.meshes[0].primitives[0].positions[0].y = -5
+            }
+
+            let outputs = expect build.finish(ref scene, 1, Swag.F32.Max, options, null, disk: true, spool: ref spool)
+            Swag.require(spool.written > 0 and spool.pending.count > 0)
+            for ref output, index in outputs
+            {
+                Swag.require(output.mesh.primitives.isEmpty() and output.partCount == 1 and output.spoolLength > 0)
+                let mesh = expect spool.read(output.spoolOffset, output.spoolLength)
+                let point = mesh.primitives[0].positions[0]
+                Swag.require(point.x == cast(f32, index) - 1 and point.y == (pass ? -5 : -1))
+            }
+        }
+    }
+
+    let leftovers = expect Directory.enumerateFiles(files.directory, ".tmp")
+    Swag.require(leftovers.isEmpty())
 }

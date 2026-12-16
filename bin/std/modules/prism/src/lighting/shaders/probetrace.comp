@@ -11,15 +11,14 @@
 layout(local_size_x = 32, local_size_y = 1) in;
 
 // Each shadow ray walks the BVH once. An opaque hit blocks all channels. Otherwise the
-// closest diffuse sheet and the closest clear pane filter the light along the ray.
+// closest diffuse sheet and up to two clear panes filter the light along the ray.
 vec3 probeLightVisibility(vec3 origin, vec3 direction, float distance, uint sourceSheet)
 {
     probeSourceSheet = sourceSheet;
     probeShadowSheet.t = distance;
     probeShadowSheet.instance = TraceNone;
     float reach = distance * (1.0 - 1e-3);
-    traceGlassSheet = TraceHit(reach, TraceNone, 0u, vec2(0.0));
-    traceThroughGlass = true;
+    traceBeginThinGlass(reach);
     bool blocked = traceAny(origin, direction, reach);
     traceThroughGlass = false;
     if (blocked)
@@ -78,18 +77,41 @@ vec3 probeSkyRadiance(vec3 position, vec3 geometric, vec3 normal, uint sourceShe
     return sky * probeLightVisibility(origin, direction, ProbeMissDistance, sourceSheet);
 }
 
-// A polished conductor redirects the sky instead of scattering it diffusely.
+// A polished conductor redirects sky and mesh light into the probe.
 // Keep the first hit for probe visibility and trace only the reflected segment.
-vec3 probeReflectedSky(TraceSurface s, vec3 incident)
+vec3 probeReflectedLight(TraceSurface s, vec3 incident)
 {
     vec3 direction = reflect(incident, s.normal);
     if (dot(direction, s.geometric) <= 0.0)
         return vec3(0.0);
     vec3 sky = traceEnvironmentRadiance(direction);
-    if (all(equal(sky, vec3(0.0))))
-        return sky;
     vec3 origin = traceOffset(s.position, s.geometric, direction);
     vec3 fresnel = traceFresnel(s.baseColor, dot(-incident, s.normal));
+    if (traceFrame.counts.x != 0u)
+    {
+        traceBeginThinGlass(ProbeMissDistance);
+        TraceHit hit = traceClosest(origin, direction, ProbeMissDistance);
+        traceThroughGlass = false;
+        if (hit.instance != TraceNone)
+        {
+            uvec4 info = floatBitsToUint(traceInstance(hit.instance * 7u + 6u));
+            uint material = tracePrimitive(info.x).z;
+            if (all(equal(traceMaterialEmission(material).rgb, vec3(0.0))))
+            {
+                // A diffuse sheet filters the sky even when other meshes emit light.
+                if ((traceMaterialFlags(material) & TraceShadowFilter) != 0u && any(greaterThan(sky, vec3(0.0))))
+                    return fresnel * sky * probeLightVisibility(origin, direction, ProbeMissDistance, TraceNone);
+                return vec3(0.0);
+            }
+            TraceSurface light = traceSurface(hit, direction);
+            if (light.backface)
+                return vec3(0.0);
+            return fresnel * light.emission * traceThinGlassTransmission(hit.t, direction);
+        }
+        return fresnel * sky * traceThinGlassTransmission(hit.t, direction);
+    }
+    if (all(equal(sky, vec3(0.0))))
+        return sky;
     return fresnel * sky * probeLightVisibility(origin, direction, ProbeMissDistance, TraceNone);
 }
 
@@ -115,7 +137,7 @@ void main()
     // A trace starting exactly on a wall skips the wall at t=0. Extend the placement ray
     // behind its origin so it also finds an intersection at the probe itself.
     float contactRange = placing ? 0.002 * probeCascadeSpacing(probe / probesPerCascade()).x : 0.0;
-    traceGlassSheet = TraceHit(ProbeMissDistance, TraceNone, 0u, vec2(0.0));
+    traceBeginThinGlass(ProbeMissDistance);
     traceThroughGlass = !placing;
     TraceHit hit       = traceClosest(origin - direction * contactRange, direction, ProbeMissDistance);
     traceThroughGlass = false;
@@ -179,10 +201,10 @@ void main()
             vec3 reflectance = s.baseColor * mix(1.0 - thin.a, s.roughness, s.metallic);
             // The broad metallic approximation already accounts for the roughness
             // fraction. Fade the remaining mirror lobe as its angular spread grows.
-            if (s.metallic > 0.0 && s.roughness < 0.3 && traceFrame.environment.x > 0.0)
+            if (s.metallic > 0.0 && s.roughness < 0.3 && (traceFrame.environment.x > 0.0 || traceFrame.counts.x != 0u))
             {
                 float polish = (1.0 - s.roughness) * (1.0 - smoothstep(0.1, 0.3, s.roughness));
-                emission += s.metallic * polish * probeReflectedSky(s, direction);
+                emission += s.metallic * polish * probeReflectedLight(s, direction);
             }
             vec3 transmittance = thin.rgb * thin.a * (1.0 - s.metallic);
             vec3 outgoing = reflectance * indirect / TracePi;

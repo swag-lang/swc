@@ -40,6 +40,11 @@ PRISM_BUFFER(VisibilityWords) { uint values[]; } PRISM_BUFFER_INSTANCE(prismVisi
 // words: the payload in X, the depth bits in Y. The smallest texel is the nearest surface.
 PRISM_BUFFER(VisibilityTexels) { uvec2 texels[]; } PRISM_BUFFER_INSTANCE(prismVisibilityTexels);
 
+// The surface of each pixel as the classification decodes it (Prism.VisibilityTiles): the
+// position of its draw or bucket record, the draw record of its instance, the first index of its
+// triangle, then its resolve permutation above the bit of the face seen, zero for none.
+PRISM_BUFFER(VisibilityDecoded) { uvec4 pixels[]; } PRISM_BUFFER_INSTANCE(prismVisibilityDecoded);
+
 // Floats of one vertex of the first stream: position, normal, first coordinates, tangent.
 const uint VisibilityVertexFloats = 12u;
 

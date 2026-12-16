@@ -88,7 +88,8 @@ impl VisibilityRasterFrame
 // one indirect draw, the hardware tail, after its own draws. Masked draws keep the hardware: their
 // coverage needs their material's alpha. A compute pass then merges what the visibility pass drew
 // into the buffer ([[VisibilityMergePass]]), whose depth goes to the scene color
-// ([[VisibilityDepthPass]]) and which the resolve reads instead of the visibility texture.
+// ([[VisibilityDepthPass]]) and which the classification of the pixels reads instead of the
+// visibility texture ([[VisibilityTiles]]).
 //
 // The first lists of the buckets of instances culled ([[GpuCulling]]) or clusters cut on the GPU
 // that the resolve shades and that are not masked are rasterized the same way, out of the
@@ -108,9 +109,9 @@ impl VisibilityRasterFrame
 //
 // The visibility pass draws the buckets kept on the hardware, and the merge marks the pixels
 // where they or the tails' triangles of buckets are nearest with the last payload, for which the
-// resolve reads the visibility texture. The depth pyramid of occlusion takes at each pixel the
-// nearer of the hardware's depth and the 64-bit buffer's, which the visibility raster pass wrote
-// before the first phase.
+// classification reads the visibility texture. The depth pyramid of occlusion takes at each pixel
+// the nearer of the hardware's depth and the 64-bit buffer's, which the visibility raster pass
+// wrote before the first phase.
 //
 // The rasterization matches a Vulkan rasterizer: the same transform without fused multiplies,
 // positions snapped to 8 bits of subpixel precision, pixel centers, the top-left rule. Depth

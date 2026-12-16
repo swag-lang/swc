@@ -197,6 +197,7 @@ internal struct ViewPasses
     visibilityPass:       VisibilityPass
     secondVisibilityPass: VisibilityPass     // The second phase of occlusion culling, with `visibilityPass`.
     visibilityRaster:     VisibilityRasterPasses
+    visibilityClassify:   VisibilityClassifyPass
     overlayContext:       OverlayContext
     copyPass:             TransmissionCopyPass
     transparentPass:      TransparentPass
@@ -452,6 +453,7 @@ struct Renderer
     clusterVisibility:                   Array!{VisibilityStorage}   // Storage entries of the buffers of each chunk of the page pool, once a resolve shaded its clusters.
     visibilityGroups:                    Array!{u32}                 // Pipelines of the resolve permutations of the frame.
     visibilityRaster:                    VisibilityRaster            // Software rasterization of the small triangles of the visibility buffer.
+    visibilityTiles:                     VisibilityTiles             // Classification of the pixels of the visibility buffer by resolve permutation.
     multisample:                         bool                        // Whether the resolved pipelines of `primitives` assume several samples.
     deformation:                         DeformationResources        // Skinning and morphing data of the primitives and of the frame.
     frames:                              FrameRing                   // Frames the GPU may still run, whose slot the overlays index.
@@ -943,6 +945,7 @@ impl Renderer
 
         .clusterVisibility.clear()
         .visibilityRaster.release(.device)
+        .visibilityTiles.release(.device)
         .device.destroyDescriptor(.clampEntry)
         .device.destroySampler(.clampSampler)
         .deformation.destroy(.device)
@@ -2843,6 +2846,7 @@ impl Renderer
             // opaque pixel (std.prism.028).
             var visibility: GraphResource
             var raster:     VisibilityRasterFrame
+            var tiles:      VisibilityTileFrame
             if me.visibilityFrame and sceneColorDesc.samples == 1
             {
                 visibility            = .createTarget("visibility buffer", VisibilityPass.targetDesc(width, height), descriptors: true)
@@ -2883,6 +2887,8 @@ impl Renderer
                 {
                     me.declareVisibilityMerge(graph, recorders, ref passes.visibilityRaster, visibility, raster)
                 }
+
+                tiles = try me.declareVisibilityTiles(graph, recorders, ref passes.visibilityClassify, visibility, raster, culled, width, height)
             }
 
             // Opaque: visibility first, then shading of what stays visible. A single-sampled scene
@@ -3046,6 +3052,7 @@ impl Renderer
             forwardPass.color            = sceneColor
             forwardPass.visibility       = visibility
             forwardPass.visibilityRaster = raster
+            forwardPass.visibilityTiles  = tiles
             let shaded = .addPass("forward")
             readViewTextures(graph, shaded, inputs.toSlice())
             readCulledDraws(graph, shaded, culled)
@@ -3057,6 +3064,14 @@ impl Renderer
             if raster.isValid()
             {
                 .read(shaded, raster.texels)
+            }
+
+            if tiles.isValid()
+            {
+                .read(shaded, tiles.decoded)
+                .read(shaded, tiles.lists)
+                .use(shaded, tiles.arguments, .IndirectArgument)
+                .read(shaded, tiles.arguments)
             }
             if atlas.isValid()
             {
@@ -4510,7 +4525,7 @@ private impl Renderer
                                (material.metallic < 1 or material.texture(.MetallicRoughness).isPresent())
         result.filtersLight = (material.alphaMode == .Blend and material.baseColor.w > 0) or
                               thinTransmission or
-                              RayScene.isThinGlass(material)
+                              RayScene.isThinGlass(material) or RayScene.isClearShell(material)
         return result
     }
 
@@ -4647,9 +4662,9 @@ private impl Renderer
         var result: #returntype
         if pass == .VisibilityResolve
         {
-            // A resolve covers the view with one triangle and fetches the surface of each pixel
-            // itself (shaders/visibility.glsl).
-            result.vertex = String.from(cast(string, FullScreenShader))
+            // A resolve covers the tiles of its permutation and fetches the surface of each pixel
+            // the classification decoded (shaders/visibility.glsl).
+            result.vertex = String.from(cast(string, VisibilityTiles.VertexSource))
             result.fragment = String.from(header)
             result.fragment += "#define PRISM_VISIBILITY_PUSH\n"
             result.fragment += defines

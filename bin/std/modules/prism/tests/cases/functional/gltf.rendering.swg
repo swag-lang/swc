@@ -80,6 +80,55 @@ using Core, Core.Math
     }
 }
 
+// The skylight swaps two sheets at fixed heights. The control keeps just the lower pane.
+#test
+{
+    for name, index in ["canopy-amberfirst.glb", "canopy-cyanfirst.glb", "canopy-single.glb"]
+    {
+        let scene = expect Scene.load(testFixturePath(name))
+        let single = index == 2
+        requireCounts(scene, single ? 96 : 97, single ? 5 : 6, single ? 5 : 6, 0, single ? 1130 : 1132)
+        Swag.require(scene.nodes[94].mesh == (index == 1 ? 5 : 4))
+        if not single
+        {
+            Swag.require(scene.nodes[95].mesh == (index == 1 ? 4 : 5))
+        }
+
+        for material, slot in scene.materials where slot >= 4
+        {
+            Swag.require(material.ior == 1 and material.transmission == 1 and material.roughness == 0)
+        }
+    }
+}
+
+// The pendant contains a closed filter. Its two faces bound a single volume.
+#test
+{
+    for name in ["pendant-ruby.glb", "pendant-blue.glb", "pendant-white.glb"]
+    {
+        let scene = expect Scene.load(testFixturePath(name))
+        requireCounts(scene, 90, 5, 5, 0, 1056)
+        Swag.require(scene.lights.count == 1 and scene.lights[0].intensity == 26)
+        let filter = ref scene.materials[4]
+        Swag.require(filter.volume.thickness == 0.04 and filter.volume.attenuationDistance == Swag.F32.Inf)
+        Swag.require(filter.ior == 1 and filter.transmission == 1 and filter.roughness == 0)
+    }
+}
+
+// The panels redirect the two hidden strips into an otherwise unlit gallery.
+#test
+{
+    for name, index in ["arcade-glow.glb", "arcade-gold.glb", "arcade-dark.glb"]
+    {
+        let scene = expect Scene.load(testFixturePath(name))
+        requireCounts(scene, 99, 8, 8, 0, 1176)
+        Swag.require(scene.cameras.count == 1 and scene.lights.count == 0)
+        Swag.require(scene.materials[5].metallic == (index == 2 ? 0 : 1))
+        Swag.require(scene.materials[5].roughness == 0.06)
+        Swag.require(scene.materials[6].emissiveStrength == 5 and scene.materials[7].emissiveStrength == 5)
+    }
+}
+
 // The same arcades stay visible at all three stops between the vestibule and the court.
 #test
 {

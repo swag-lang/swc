@@ -61,17 +61,24 @@ lives in `app.scope.viewers.003`.
   `w:hRule="auto"` as a minimum while Scope keeps the content height, and that LibreOffice does not
   fit a fixed-layout table whose grid (14400 twips) exceeds the 9360-twip text width, but lets it run
   past the page edge with the authored column widths. Scope sizes a table from `w:tblW` (dxa and
-  percentage), `w:tblInd` and, for an auto width, the saved `w:tblGrid`, and a cell's `w:tcW` is the
-  width of its column, so the last column ends on the table's right border as in Writer. A cell
+  percentage), `w:tblInd` and, for an auto width, the saved `w:tblGrid`. Writer lays a table out on
+  its saved grid whatever the cells prefer (generated probes: percentage `w:tcW` over equal grid
+  columns, a fixed layout whose cells disagree with the grid, autofit auto cells, dxa cells that
+  differ from the grid), scaling the grid to a `w:tblW` that differs from its sum. Scope sizes each
+  cell from the grid columns it spans, scaled the same way, and falls back to the cell's `w:tcW`
+  only where the grid does not cover it, so the last column ends on the table's right border as in
+  Writer. Cell padding follows `w:tcMar`, else `w:tblCellMar` from the table or its style, else
+  Writer's 108 twips left and right and nothing above and below. A cell
   border on the table's outer edge replaces the table border there, a `double` border beats a
   `single` one of any width, `dashed` and `dotted` borders lose to a `single` one, a `nil` cell
   edge gives way to the border its neighbour declares or inherits from the table, and the left
   edge of a vertically merged cell shows no border that neither cell declares. Scope draws
-  `double`, `dashed` and `dotted` borders on the HTML canvas. Widths still differ from Writer in four ways: a
-  percentage `w:tcW` resolves only in a table whose width is known in pixels (otherwise it is
-  disclosed and ignored), a fixed layout takes its widths from the cells rather than the grid,
-  an auto-width table of auto cells takes the saved grid where Word fits its content, and the
-  cell padding stays at one pixel where Writer uses the 108-twip `w:tblCellMar` default.
+  `double`, `dashed` and `dotted` borders on the HTML canvas. Widths still differ from Writer in three ways: a
+  percentage `w:tcW` in a table without a grid resolves only where the table's width is known in
+  pixels (otherwise it is disclosed and ignored, where Writer shares the columns equally), the
+  pixel width of a percentage `w:tblW` is unknown until the page's section properties are read, so
+  its grid is not scaled but left to the canvas, and Writer moves some autofit tables left by their
+  left cell margin and raises every cell of a row to its largest top margin, which Scope does not.
   Striped and crossed `w:shd` patterns are painted as a
   half-coverage blend and disclosed; LibreOffice shows horizontal stripes closer to a 35 percent mix. Floating drawings,
   text boxes, shapes, charts and embedded objects still differ from Writer. A probe with a
@@ -92,10 +99,8 @@ lives in `app.scope.viewers.003`.
   [WG3 report](https://github.com/pkrishnakishore/pkrishnakishore.github.io/blob/eb9508432ad3e84b937bf87dd09b6dd090e03cfb/ESIC/WG3_AI_Report%204b%20Report_For%20Open%20Consultation.docx)
   [WG4 report](https://github.com/pkrishnakishore/pkrishnakishore.github.io/blob/eb9508432ad3e84b937bf87dd09b6dd090e03cfb/ESIC/WG4_Methods_Report%204b_for%20open%20consultation.docx)
   [18F team charter](https://github.com/18F/handbook/blob/c220f93896b39e9e4ab0f486a1d5bf346ac06e3e/downloads/TEMPLATE_Team_charter.docx).
-- Next: Read `w:tblCellMar` and `w:tcMar` for the cell padding and size cells with them. Resolve
-  percentage cell widths against a percentage table. Compare the team charter's last row with Writer's
-  75 px. Read fractional twips in the other measures that Word writes (`w:tcW`, `w:gridCol`).
-  Start anchored drawing coverage with a
+- Next: Compare the team charter's last row with Writer's 75 px. Read fractional twips in the
+  other measures that Word writes (`w:tcW`). Start anchored drawing coverage with a
   behind-text `wp:anchor` rectangle carrying `wps:txbx/w:txbxContent`. Honor its position, extent,
   fill opacity and text insets. Read the paragraphs of its `w:txbxContent` once, from the branch
   that carries them, so the four names appear and the title keeps its normal text flow. Identify

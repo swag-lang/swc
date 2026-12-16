@@ -62,6 +62,8 @@ private struct TablePaintState
     widthSet:      bool
     widthPx:       f64      // The width the table is known to have in pixels, which percentage cells resolve against.
     gridTwips:     u64      // The sum of the `w:gridCol` widths.
+    gridColumns:   [63] u32 // The `w:gridCol` widths in twips.
+    gridCount:     u64
     gridDone:      bool
     inProperties:  bool
     ready:         bool
@@ -69,6 +71,28 @@ private struct TablePaintState
     aboveCarry:    [63] TableEdgeCarry
     nextCarry:     [63] TableEdgeCarry
     mergeCarry:    [63] TableEdgeCarry   // The edge a vertically merged cell hands to the cell after it, per column.
+}
+
+impl TablePaintState
+{
+    // The pixel width of `span` grid columns from `column`, fitted to the table's width when it has one in pixels.
+    // Zero tells that the saved grid does not cover them.
+    mtd const gridWidth(column, span: u64)->f64
+    {
+        if not .gridCount or column + span > .gridCount
+        {
+            return 0
+        }
+
+        var twips = 0_u64
+        for index in column until column + span
+        {
+            twips += .gridColumns[index]
+        }
+
+        let scale = .widthPx > 0 ? .widthPx / (cast(f64, .gridTwips) / 15) : 1.0
+        return cast(f64, twips) / 15 * scale
+    }
 }
 
 // A paragraph and its formatted runs are assembled before their HTML tags are chosen.
@@ -706,22 +730,45 @@ private impl Reader
                                                      lastRow,
                                                      lastCell,
                                                      merged)
-            var cellPx = cast(f64, .cellWidthTwips) / 15
-            if .cellWidthPct
+            // Each side of the padding is the cell's margin, else the table's, else Writer's default.
+            let padding: [4] f32 = [table.resolved.cellPadding(ref .cellPaint.paint, 0),
+                                    table.resolved.cellPadding(ref .cellPaint.paint, 1),
+                                    table.resolved.cellPadding(ref .cellPaint.paint, 2),
+                                    table.resolved.cellPadding(ref .cellPaint.paint, 3)]
+            let padX = cast(f64, padding[1] + padding[3])
+            let padY = cast(f64, padding[0] + padding[2])
+            let numbers: Globalization.NumberFormatInfo
+            if padding[0] != 0 or padding[1] != 7.2_f32 or padding[2] != 0 or padding[3] != 7.2_f32
             {
-                // A percentage is a share of the table's width, which is only known once the table has a width in pixels.
-                cellPx = table.widthPx * cast(f64, .cellWidthPct) / 5000
-                if not cellPx
+                // The document's stylesheet carries Writer's default; only another padding is written on the cell.
+                .cellStyle += Format.toString("padding:%px %px %px %px;",
+                                              numbers.format(cast(f64, padding[0]), 2),
+                                              numbers.format(cast(f64, padding[3]), 2),
+                                              numbers.format(cast(f64, padding[2]), 2),
+                                              numbers.format(cast(f64, padding[1]), 2))
+            }
+
+            // Writer lays a table out on its saved grid, whatever the cells prefer, and fits the grid to a table
+            // that has a width. Cells fall back to their own widths where the grid does not cover them.
+            var cellPx = table.gridWidth(cast(u64, .cellColumn), cast(u64, .cellColumnSpan))
+            if not cellPx
+            {
+                cellPx = cast(f64, .cellWidthTwips) / 15
+                if .cellWidthPct
                 {
-                    .document.stylesSimplified = true
+                    // A percentage is a share of the table's width, which is only known once the table has a width in pixels.
+                    cellPx = table.widthPx * cast(f64, .cellWidthPct) / 5000
+                    if not cellPx
+                    {
+                        .document.stylesSimplified = true
+                    }
                 }
             }
 
             if cellPx > 0
             {
-                // The reading canvas adds a one-pixel padding and the painted borders to a cell's width.
-                let numbers: Globalization.NumberFormatInfo
-                .cellStyle += Format.toString("width:%px;", numbers.format(Math.max(cellPx - 2 - cast(f64, edges.borderX), 0), 2))
+                // The reading canvas adds the padding and the painted borders to a cell's width.
+                .cellStyle += Format.toString("width:%px;", numbers.format(Math.max(cellPx - padX - cast(f64, edges.borderX), 0), 2))
             }
 
             table.rightCarry = edges.right
@@ -739,9 +786,8 @@ private impl Reader
 
             if table.rowHeight
             {
-                let numbers: Globalization.NumberFormatInfo
-                // The reading canvas gives every cell a one-pixel padding inside its content box.
-                .cellStyle += Format.toString("min-height:%px;", numbers.format(Math.max(cast(f64, table.rowHeight) / 15 - 2, 0), 2))
+                // The reading canvas adds the padding to a cell's height.
+                .cellStyle += Format.toString("min-height:%px;", numbers.format(Math.max(cast(f64, table.rowHeight) / 15 - padY, 0), 2))
             }
             .document.stylesSimplified = .document.stylesSimplified or .cellPaint.paint.limited
         }
@@ -2409,10 +2455,18 @@ private impl Reader
         }
         else if token.isElement("gridCol") and .tableDepth and .tableDepth <= 8 and not .tablePaint[.tableDepth - 1].gridDone
         {
-            let width = catch StrConv.toU32(token.attribute("w") orelse "") orelse 0
-            if width <= 432000
+            // Word writes fractional twips for some measures.
+            let measure = catch StrConv.toF64(token.attribute("w") orelse "") orelse 0.0
+            let width   = measure > 0 and measure <= 432000 ? cast(u32, Math.round(measure)) : 0_u32
+            if width
             {
-                .tablePaint[.tableDepth - 1].gridTwips += width
+                let table = ref .tablePaint[.tableDepth - 1]
+                table.gridTwips += width
+                if table.gridCount < 63
+                {
+                    table.gridColumns[table.gridCount] = width
+                    table.gridCount += 1
+                }
             }
         }
         else if token.isElement("trPr") and not token.empty and .tableDepth and .tableDepth <= 8

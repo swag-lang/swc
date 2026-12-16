@@ -381,6 +381,33 @@ change was not kept. In the same run the CPU cut drew 103.2 px of cluster error 
 where the earlier run drew 1.7 px, with nothing in that path changed: the CPU path's frame
 errors vary from run to run.
 
+Printing, for each classic draw above 1.05 px of the GPU run, the state the renderer held showed
+the cause. In the orbit frames, the root of the instance's hierarchy was resident in the GPU
+tables and on the CPU, and the streaming occlusion did not hide the instance's box. The GPU had
+chosen the classic level (its gate said classic), and rightly: the wanted cut of each instance
+drew 32,400 to 36,000 indices against a limit of 5,904 to 23,616. But the classic levels of
+those primitives were not resident (level 6 of 7, the coarsest), and the demand of the frame
+that switched held no scale for them. While the GPU drew clusters, the CPU skipped the measure
+of those draws, so their classic levels were never asked for and were released; the switch then
+waited for them for 2 frames (frames 12 and 13 for 6 instances of primitive 16, 24 and 25 for 7
+instances of primitive 14, 32 and 33 for one of primitive 22).
+
+The draws the GPU cut asks clusters for now still ask for their classic level within the error.
+One run on 9ab6d9ba merged with origin/master:
+
+| Path total, `clusters-gpu` | Before | Classic level kept |
+| --- | ---: | ---: |
+| Frames with classic draws above 1.05 px | 12 | 4 |
+| Worst classic draw in the orbit | 41.0 px | 0.97 px or less |
+| Bytes read over 48 frames | 103.8 MB | 97.0 MB |
+| Bytes read in the orbit (frames 12–35) | 43.4 MB | 28.7 MB |
+| Most resident geometry | 79.7 MB | 101.7 MB |
+
+The 4 frames left are those of the approach (3 and 6 to 8, 504 px at frame 8), as on the classic
+path. The jump to the close view still draws the coarse board for 3 frames (4,656 px) and now
+settles in 6 frames against 4. The CPU path of the same run is unchanged: 15 frames above
+1.05 px, worst 9.0 px.
+
 ## Findings
 
 - The cut does what it is meant to do once settled. At the close chessboard view it draws 45%

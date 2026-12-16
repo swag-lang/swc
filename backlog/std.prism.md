@@ -546,8 +546,15 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   the jump (4,656 px, the coarse board). The test cannot see the error of the clusters the GPU
   draws. Asking for the classic level of every undeformed draw the GPU cut does not ask clusters
   for (tried on 767e5276, not kept) gave 11 frames and a 2-frame coarse jump, but left the orbit
-  frames unchanged (17.4 to 41.0 px at level 6 of 7) for 12 MB more read: their cause is still
-  open.
+  frames unchanged (17.4 to 41.0 px at level 6 of 7) for 12 MB more read.
+- Outcome: the orbit frames were draws the GPU rightly switched to their classic level (their
+  cut drew 32,400 to 36,000 indices against limits of 5,904 to 23,616) while that level was
+  released: the CPU skipped measuring draws the GPU cut asked clusters for, so their classic
+  levels got no demand. Root residency and streaming occlusion were ruled out. Those draws now
+  ask for their classic level within the error too. The `clusters-gpu` run then exceeds 1.05 px
+  in 4 frames, the approach as on the classic path, against 12; it reads 97.0 MB against
+  103.8 MB (orbit 28.7 against 43.4 MB) and holds at most 101.7 MB against 79.7 MB. The jump
+  still draws the coarse board for 3 frames and settles in 6 frames against 4.
 - Evidence (same report, 86 instances, plain upload): `gpuCulling` with and without
   `gpuOcclusion` draws images identical to the CPU path on all 48 frames, but records more draws
   (375.5 and 335.5 against 260 at the median). The second occlusion phase adds 28 instances over

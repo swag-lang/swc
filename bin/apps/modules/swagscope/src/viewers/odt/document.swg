@@ -30,6 +30,52 @@ private struct Frame
     description: String
     formula:     String
     paths:       Array!{String}
+    anchor:      String
+    page:        u32                // The authored page of a page-anchored frame, or 0.
+    style:       Odf.Properties     // What the frame's graphic style says of its box.
+    x:           f64                // The authored offset from its anchor.
+    measure:     f64                // The authored width, in points.
+    extent:      f64                // The authored height, in points.
+    placed:      bool               // The frame has an authored `svg:x`.
+    text:        String             // The projection of its text box.
+    boxOpen:     bool
+}
+
+private struct ColumnHint
+{
+    css:   String
+    share: f64
+    count: u32     // The column definition repeats this many times.
+}
+
+// The columns of one open table wait here for the first row, so that relative shares can be
+// resolved against all of them.
+private struct TableColumns
+{
+    hints:   Array!{ColumnHint}
+    columns: u32
+    flushed: bool
+}
+
+// A frame waiting for the page and column its anchor names.
+private struct PageFrame
+{
+    page:   u32
+    column: u32
+    html:   String
+}
+
+// The paragraph state an open text box pauses while its own paragraphs are projected.
+private struct PausedParagraph
+{
+    html:      String
+    paragraph: String
+    tag:       String
+    runText:   String
+    run:       Docx.RunFormat
+    inlines:   Array!{Inline}
+    floats:    String
+    start:     u64
 }
 
 private struct Repeated
@@ -58,7 +104,15 @@ private struct Reader
     frames:       Array!{Frame}
     cells:        Array!{Repeated}
     rows:         Array!{Repeated}
-    rowStyles:    Array!{String}      // The style each open row passes to its cells.
+    rowStyles:    Array!{String}     // The style each open row passes to its cells.
+    tables:       Array!{TableColumns}
+    paused:       Array!{PausedParagraph}
+    pageFrames:   Array!{PageFrame}
+    floats:       String     // Frames the open paragraph lets text flow around.
+    paragraphAt:  u64        // Where the open paragraph starts in the projection.
+    heldBytes:    u64
+    pageNumber:   u32    = 1
+    pageColumn:   u32
     lists:        Array!{bool}
     listNames:    Array!{String}
     titleDepth:   u64    = Swag.U64.Max
@@ -177,7 +231,8 @@ private impl Reader
     mtd checkSize() fail
     {
         let htmlLimit = .textPreview ? RichThumbnailHtmlLimit : 32 * 1024 * 1024_u64
-        if .document.html.count + .paragraph.count + .runText.count + .specialText.count > htmlLimit or .document.paragraphs > 100_000
+        let held      = .heldBytes + .floats.count + .document.html.count + .paragraph.count + .runText.count + .specialText.count
+        if held > htmlLimit or .document.paragraphs > 100_000
         {
             fail Errors.UnsupportedFormatError{texts().err_TooLarge}
         }
@@ -190,7 +245,9 @@ private impl Reader
             return
         }
 
-        .tag                 = "p"
+        .tag = "p"
+        .releasePageFrames(ref .document.html)
+        .paragraphAt         = .document.html.count
         .document.html       += "<p>"
         .run                 = {}
         .run.size            = 24
@@ -249,8 +306,14 @@ private impl Reader
         }
 
         .flushRun()
-        .document.html       += .paragraph.isEmpty() ? "<br>" : .paragraph.toString()
-        .document.html       += Format.toString("</%>", .tag)
+        .document.html += .paragraph.isEmpty() ? "<br>" : .paragraph.toString()
+        .document.html += Format.toString("</%>", .tag)
+        if not .floats.isEmpty()
+        {
+            .document.html.insert(.paragraphAt, .floats.toString())
+            .floats.clear()
+        }
+
         .document.paragraphs += 1
         .paragraph.clear()
         .tag.clear()
@@ -276,7 +339,15 @@ private impl Reader
         if properties.paragraph.pageBefore == .On and .document.paragraphs
         {
             .document.html += "<hr>"
+            .advancePage()
         }
+        else if properties.columnBreak and .document.paragraphs
+        {
+            .advanceColumn()
+        }
+
+        .releasePageFrames(ref .document.html)
+        .paragraphAt = .document.html.count
 
         var css = properties.paragraph.css()
         css += .run.css()
@@ -339,28 +410,110 @@ private impl Reader
         .document.html += "\">"
     }
 
-    // Each column becomes a column-group entry, in authored order, so the table can lay its
-    // columns out by their saved widths.
+    // Each column joins the open table's hints, in authored order. The first row lays them out.
     mtd readColumn(token: *const Package.Token)
     {
+        if .tables.isEmpty()
+        {
+            return
+        }
+
         let properties = .styles.lookup(token.attribute("style-name") orelse "", .Column)
         var count      = catch StrConv.toU32(token.attribute("number-columns-repeated") orelse "1") orelse 1
-        if count > 256
+        let table      = .tables.backPtr()
+        if count > 256 or table.columns + count > 1024
         {
-            count                = 256
+            count                = Math.min(count, Math.max(1024 - Math.min(table.columns, 1024), 1))
+            count                = Math.min(count, 256)
             .document.simplified = true
         }
 
         .document.simplified = .document.simplified or properties.limited
-        .document.html       += "<colgroup>"
-        for count
+        table.columns        += count
+        table.hints.add({properties.cellCss, properties.relWidth, count})
+    }
+
+    // Writer lays the columns out by their relative shares when every column has one, and by
+    // their saved widths otherwise.
+    mtd flushColumns()
+    {
+        if .tables.isEmpty() or .tables.back().flushed
         {
-            .document.html += "<col style=\""
-            Package.appendHtmlEscaped(ref .document.html, properties.cellCss)
-            .document.html += "\">"
+            return
         }
 
-        .document.html += "</colgroup>"
+        let numbers: Globalization.NumberFormatInfo
+        let table = .tables.backPtr()
+        table.flushed = true
+        var total  = 0.0_f64
+        var shared = not table.hints.isEmpty()
+        for hint in table.hints
+        {
+            total  += hint.share * cast(f64, hint.count)
+            shared = shared and hint.share > 0
+        }
+
+        for hint in table.hints
+        {
+            .document.html += "<colgroup>"
+            for hint.count
+            {
+                .document.html += "<col style=\""
+                if shared
+                {
+                    .document.html += Format.toString("width:%", numbers.format(hint.share * 100 / total, 3))
+                    .document.html += "%;"
+                }
+                else
+                {
+                    Package.appendHtmlEscaped(ref .document.html, hint.css.toString())
+                }
+
+                .document.html += "\">"
+            }
+
+            .document.html += "</colgroup>"
+        }
+    }
+
+    mtd advancePage()
+    {
+        .pageNumber += 1
+        .pageColumn = 0
+    }
+
+    // A column break in the last column continues on the next page.
+    mtd advanceColumn()
+    {
+        .pageColumn += 1
+        if .pageColumn >= .styles.page.columns
+        {
+            .advancePage()
+        }
+    }
+
+    // Appends the frames whose page and column the text has reached to `target`.
+    mtd releasePageFrames(target: *String)
+    {
+        if .pageFrames.isEmpty() or not .rows.isEmpty() or not .paused.isEmpty()
+        {
+            return
+        }
+
+        var waiting: Array!{PageFrame}
+        for frame in .pageFrames
+        {
+            if frame.page < .pageNumber or (frame.page == .pageNumber and frame.column <= .pageColumn)
+            {
+                target.append(frame.html.toString())
+            }
+            else
+            {
+                waiting.add(frame)
+            }
+        }
+
+        .pageFrames = #move waiting
     }
 
     mtd repeated(token: *const Package.Token, attribute: string)->Repeated fail
@@ -408,6 +561,178 @@ private impl Reader
         return Odf.imageHtml(.fileName, .archive, path, width, height, description, ref .encodedBytes)
     }
 
+    // A text box pauses the anchor paragraph and projects its own paragraphs on their own.
+    mtd openBox()
+    {
+        var paused: PausedParagraph
+        paused.html      = #move .document.html
+        paused.paragraph = #move .paragraph
+        paused.tag       = #move .tag
+        paused.runText   = #move .runText
+        paused.run       = .run
+        paused.inlines   = #move .inlines
+        paused.floats    = #move .floats
+        paused.start     = .paragraphAt
+        .heldBytes       += paused.html.count + paused.paragraph.count
+        .paused.add(#move paused)
+        .document.html.clear()
+        .paragraph.clear()
+        .tag.clear()
+        .runText.clear()
+        .inlines.clear()
+        .floats.clear()
+        .frames.backPtr().boxOpen = true
+    }
+
+    mtd closeBox()
+    {
+        .finishParagraph()
+        var paused = .paused.popBack()
+        let frame  = .frames.backPtr()
+        frame.text     = #move .document.html
+        frame.boxOpen  = false
+        .heldBytes     -= Math.min(.heldBytes, paused.html.count + paused.paragraph.count)
+        .document.html = #move paused.html
+        .paragraph     = #move paused.paragraph
+        .tag           = #move paused.tag
+        .runText       = #move paused.runText
+        .run           = paused.run
+        .inlines       = #move paused.inlines
+        .floats        = #move paused.floats
+        .paragraphAt   = paused.start
+    }
+
+    // The side a frame floats to, or empty when its text does not flow beside it. `offset` is
+    // the frame's distance from the left of the `area` it sits in.
+    mtd const floatSide(frame: *const Frame, offset, area: f64)->string
+    {
+        let wrap = frame.style.wrap
+        if wrap != "parallel" and
+           wrap != "dynamic" and
+           wrap != "biggest" and
+           wrap != "left" and
+           wrap != "right"
+        {
+            return ""
+        }
+
+        // The text flows on the side of the wrap, so the frame takes the opposite one.
+        if wrap == "left"
+        {
+            return "right"
+        }
+
+        if wrap == "right"
+        {
+            return "left"
+        }
+
+        if frame.style.placement == "right"
+        {
+            return "right"
+        }
+
+        if frame.style.placement == "left"
+        {
+            return "left"
+        }
+
+        if frame.style.placement == "center"
+        {
+            return ""
+        }
+
+        return offset + frame.measure * 0.5 > area * 0.5 ? "right" : "left"
+    }
+
+    // The column of a page whose text area holds the horizontal offset.
+    mtd const columnAt(offset: f64)->u32
+    {
+        let page    = .styles.page
+        let columns = cast(f64, page.columns)
+        if page.columns <= 1
+        {
+            return 0
+        }
+
+        let width = (page.width - page.left - page.right - page.gap * (columns - 1)) / columns
+        if width <= 0
+        {
+            return 0
+        }
+
+        return cast(u32, Math.clamp(Math.floor(offset / (width + page.gap)), 0, columns - 1))
+    }
+
+    // Projects an anchored frame as a block that text flows around, or as a block of its own.
+    // A page-anchored frame waits for the paragraph that starts its page and column.
+    mtd placeFrame(frame: *const Frame, content: string)
+    {
+        let numbers: Globalization.NumberFormatInfo
+        let page      = .styles.page
+        let textWidth = page.valid ? page.width - page.left - page.right : 480
+        let onPage    = frame.anchor == "page"
+        var offset    = frame.placed ? frame.x : 0
+        if frame.style.placeFrom == "page" or (onPage and frame.style.placeFrom.isEmpty())
+        {
+            offset -= page.valid ? page.left : 0
+        }
+
+        let columns = cast(f64, page.valid ? page.columns : 1)
+        let area    = (textWidth - page.gap * (columns - 1)) / columns
+        let column  = onPage ? .columnAt(offset) : 0
+        offset -= cast(f64, column) * (area + page.gap)
+
+        var css: String = "box-sizing:border-box;max-width:100%;"
+        css += frame.style.cellCss
+        if frame.measure > 0
+        {
+            css += Format.toString("width:%pt;", numbers.format(frame.measure, 3))
+        }
+
+        if frame.extent > 0 and not frame.text.isEmpty()
+        {
+            css += Format.toString("min-height:%pt;", numbers.format(frame.extent, 3))
+        }
+
+        let side = .floatSide(frame, offset, area)
+        if side.count
+        {
+            css += Format.toString("float:%;", side)
+        }
+        else if frame.style.placement == "center"
+        {
+            css += "margin-left:auto;margin-right:auto;"
+        }
+        else if frame.style.placement == "right"
+        {
+            css += "margin-left:auto;"
+        }
+        else if offset > 0
+        {
+            css += Format.toString("margin-left:%pt;", numbers.format(Math.min(offset, area), 3))
+        }
+
+        var box: String = "<div style=\""
+        Package.appendHtmlEscaped(ref box, css.toString())
+        box += "\">"
+        box += content
+        box += "</div>"
+        .document.simplified = .document.simplified or frame.style.wrap == "run-through" or frame.style.limited
+        if onPage and .pageFrames.count < 512
+        {
+            .pageFrames.add({frame.page ? frame.page : .pageNumber, column, box})
+        }
+        else if .tag.isEmpty()
+        {
+            .document.html += box
+        }
+        else
+        {
+            .floats += box
+        }
+    }
+
     mtd finishFrame()
     {
         if .frames.isEmpty()
@@ -416,7 +741,14 @@ private impl Reader
         }
 
         let frame       = .frames.popBack()
+        let floating    = frame.anchor != "as-char"
         let description = frame.description.isEmpty() ? String.from(texts().ui_ImageDescription) : frame.description
+        if floating and not frame.text.isEmpty()
+        {
+            .placeFrame(ref frame, frame.text.toString())
+            return
+        }
+
         for path in frame.paths
         {
             let html = .image(path.toString(), frame.width, frame.height, description)
@@ -425,7 +757,15 @@ private impl Reader
                 continue
             }
 
-            .appendTrusted(html)
+            if floating
+            {
+                .placeFrame(ref frame, html.toString())
+            }
+            else
+            {
+                .appendTrusted(html)
+            }
+
             .document.images += 1
             return
         }
@@ -577,20 +917,41 @@ private impl Reader
                     else if token.isElement("frame")
                     {
                         var frame: Frame
-                        if (token.attribute("anchor-type") orelse "as-char") != "as-char"
-                        {
-                            .document.simplified = true
-                        }
-
+                        frame.anchor = token.attribute("anchor-type") orelse "as-char"
+                        frame.style  = .styles.lookup(token.attribute("style-name") orelse "", .Graphic)
+                        frame.page   = catch StrConv.toU32(token.attribute("anchor-page-number") orelse "0") orelse 0
                         let width  = Odf.points(token.attribute("width") orelse "")
-                        let height = Odf.points(token.attribute("height") orelse "")
+                        let height = Odf.points(token.attribute("height") orelse token.attribute("min-height") orelse "")
+                        let offset = Odf.points(token.attribute("x") orelse "")
                         if width.valid and height.valid and width.value > 0 and height.value > 0
                         {
                             frame.width  = cast(u32, Math.round(width.value * 4 / 3))
                             frame.height = cast(u32, Math.round(height.value * 4 / 3))
                         }
 
-                        .frames.add(frame)
+                        frame.measure = width.valid ? width.value : 0
+                        frame.extent  = height.valid ? height.value : 0
+                        frame.x       = offset.valid ? offset.value : 0
+                        frame.placed  = offset.valid
+                        .frames.add(#move frame)
+                    }
+                    else if token.isElement("text-box") and
+                            not .frames.isEmpty() and
+                            .frames.back().anchor != "as-char"
+                    {
+                        .openBox()
+                    }
+                    else if token.isElement("soft-page-break") and .paused.isEmpty()
+                    {
+                        .advancePage()
+                        if .tag.isEmpty()
+                        {
+                            .releasePageFrames(ref .document.html)
+                        }
+                        else
+                        {
+                            .releasePageFrames(ref .floats)
+                        }
                     }
                     else if token.isElement("image")
                     {
@@ -632,7 +993,8 @@ private impl Reader
                         let properties = .styles.lookup(token.attribute("style-name") orelse "", .Table)
                         .document.html += "<table style=\""
                         Package.appendHtmlEscaped(ref .document.html, properties.cellCss)
-                        .document.html       += "\">"
+                        .document.html += "\">"
+                        .tables.add({})
                         .document.tables     += 1
                         .document.simplified = .document.simplified or properties.limited
                     }
@@ -640,9 +1002,15 @@ private impl Reader
                     {
                         .readColumn(ref token)
                     }
+                    else if token.isElement("table-header-rows")
+                    {
+                        .flushColumns()
+                        .document.html += "<thead>"
+                    }
                     else if token.isElement("table-row")
                     {
                         .finishParagraph()
+                        .flushColumns()
                         let properties = .styles.lookup(token.attribute("style-name") orelse "", .Row)
                         .rows.add(try .repeated(ref token, "number-rows-repeated"))
                         .rowStyles.add(properties.cellCss)
@@ -737,6 +1105,10 @@ private impl Reader
 
                         .run = item.run
                     }
+                    else if token.isElement("text-box") and not .frames.isEmpty() and .frames.back().boxOpen
+                    {
+                        .closeBox()
+                    }
                     else if token.isElement("frame")
                     {
                         .finishFrame()
@@ -754,9 +1126,15 @@ private impl Reader
                         discard .rowStyles.popBack()
                         try .repeatContent(.rows.popBack())
                     }
-                    else if token.isElement("table")
+                    else if token.isElement("table-header-rows")
+                    {
+                        .document.html += "</thead>"
+                    }
+                    else if token.isElement("table") and not .tables.isEmpty()
                     {
                         .finishParagraph()
+                        .flushColumns()
+                        discard .tables.popBack()
                         .document.html += "</table>"
                     }
                     else if token.isElement("list-item")
@@ -786,15 +1164,31 @@ private impl Reader
             }
 
             try .checkSize()
-            if .textPreview and .document.paragraphs >= RichThumbnailParagraphLimit and .tag.isEmpty()
+            if .textPreview and
+               .document.paragraphs >= RichThumbnailParagraphLimit and
+               .tag.isEmpty() and
+               .paused.isEmpty()
             {
                 return #move .document
             }
         }
 
         .finishParagraph()
+        if not .pageFrames.isEmpty()
+        {
+            // A frame whose page the projection never reaches keeps its content, after the text.
+            .document.simplified = true
+            for frame in .pageFrames
+            {
+                .document.html += frame.html
+            }
+
+            .pageFrames.clear()
+        }
+
         if scan.damaged or
            not sawBody or
+           not .paused.isEmpty() or
            not .inlines.isEmpty() or
            not .frames.isEmpty() or
            not .rows.isEmpty() or

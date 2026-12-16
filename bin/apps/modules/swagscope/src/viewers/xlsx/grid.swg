@@ -99,6 +99,11 @@ impl Grid
                 actualRow += 1
             }
 
+            if row and row.autoHeight and not hidden
+            {
+                height = Math.max(height, .fitRowHeight(row))
+            }
+
             if .showHidden and height == 0
             {
                 height = Math.max(sheet.defaultRowHeight, 20)
@@ -113,6 +118,59 @@ impl Grid
         .originX = .frozenWidth()
         .selectAddress({}, reveal: false)
         .syncScroll()
+    }
+
+    // Excel and Calc size a row without a stored height to its tallest wrapped or enlarged text,
+    // one line being the font's height plus two pixels of padding.
+    mtd fitRowHeight(row: *const Row)->f32
+    {
+        let sheet = unwrap .sheet
+        var fit   = 0.0_f32
+        for cell in row.cells where not cell.covered and cell.text.count
+        {
+            let address = Address{row.index, cell.column}
+            let look    = sheet.namedLook(address, cell.style, .styles)
+            if cell.column >= sheet.columns.count or look.alignment.rotation
+            {
+                continue
+            }
+
+            var width = sheet.columns[cell.column].width
+            if cell.merge != Swag.U32.Max
+            {
+                let range = sheet.merges[cell.merge]
+                if range.last.row != range.first.row
+                {
+                    continue
+                }
+
+                width = 0
+                for column in range.first.column until range.last.column + 1 where column < sheet.columns.count
+                {
+                    width += sheet.columns[column].width
+                }
+            }
+
+            let font       = createCellFont(look.font, .theme())
+            let lineHeight = Math.round(cast(f32, font.height)) + 2
+            var lines      = 1.0_f32
+            if look.alignment.wrap
+            {
+                let richIndex = sheet.richCellIndex(address)
+                let rich      = richIndex < .richText.count ? ref .richText[richIndex] : null
+                .setCellText(cell.text, rich, ref look.font)
+                var format: RichStringFormat
+                format.font.regular = font
+                format.flags        = .WordWrap
+                .scratch.compute()
+                Painter.computeLayout({0, 0, Math.max(width - 6 - cast(f32, look.alignment.indent) * 6, 1), 100000}, ref .scratch, format, .deviceScale())
+                lines = Math.max(Math.round(.scratch.boundRect.height / cast(f32, font.height)), 1)
+            }
+
+            fit = Math.max(fit, Math.round(lines * lineHeight))
+        }
+
+        return fit
     }
 
     mtd totalHeight()->f64       => .rowOffsets.isEmpty() ? 0 : Math.max(.rowOffsets.back(), cast(f64, .pictures.extent.y))

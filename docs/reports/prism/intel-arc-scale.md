@@ -159,7 +159,7 @@ $env:SWAG_PATH = Join-Path $root 'bin'
   --module-file "$root/tools/benchmarks/render-benchmark/module.swg" -n prismscale -bc release `
   --out-dir "$bench/out" --work-dir "$bench/work"
 $driver = "$bench/out/prismscale.exe"
-$fox = "$root/bin/std/modules/prism/tests/fixtures/glb/khronos/fox.glb"
+$fox = "$root/../filesamples/samples/scene3d/Prism/ComparisonInputs/ImportedScenes/Khronos/fox.glb"
 & $driver characters 150 1000 $fox
 & $driver lights 150 10000
 & $driver terrain 150 10 100

@@ -27,24 +27,13 @@ using Core, Core.Math, Gui, Pixel
     }
 }
 
-// The cold Khronos gallery renders models through the workspace worker and keeps going past
-// a damaged scene encountered before the other files.
+// The cold local gallery keeps going past a damaged scene and renders its generated model.
 #[Swag.TestTag("integration.renderer.vulkan")]
 #test
 {
     let folder = Path.combine(Testing.tempFilePath("scope-model-gallery-", ""), "khronos")
     expect Directory.create(folder, recurse: true)
     defer discard catch Directory.delete(unwrap Path.directoryName(folder), recurse: true)
-
-    let fixtures = Path.combine(testSourceRoot(#curlocation), "fixtures", "glb/khronos")
-    let models   = expect Directory.enumerate(fixtures, {})
-    Swag.require(models.count == 18)
-    for ref model in models
-    {
-        let name  = unwrap Path.fileName(model.fullName)
-        let bytes = expect File.readAllBytes(model.fullName)
-        expect File.writeAllBytes(Path.combine(folder, name), bytes.toSlice())
-    }
 
     expect File.writeAllText(Path.combine(folder, "00-broken.gltf"), "{")
     expect File.writeAllText(Path.combine(folder, "zz-triangle.obj"), "v -1 -1 0\nv 1 -1 0\nv 0 1 0\nf 1 2 3\n")
@@ -60,7 +49,8 @@ using Core, Core.Math, Gui, Pixel
     let explorer = unwrap window.explorer
     explorer.setMode(.Names)
     completeExplorer(ref host, explorer)
-    Swag.require(explorer.entries.count == models.count + 2)
+    const ModelCount = 1
+    Swag.require(explorer.entries.count == ModelCount + 2)
     for ref entry in explorer.entries
     {
         let key = expect ThumbnailCache.key(entry.path, settings: ThumbnailSettings.cacheIdentity("", entry.path))
@@ -112,7 +102,7 @@ using Core, Core.Math, Gui, Pixel
         }
     }
 
-    Swag.require(rendered >= models.count, Format.toString("only % model thumbnails rendered", rendered))
+    Swag.require(rendered >= ModelCount, Format.toString("only % model thumbnails rendered", rendered))
 }
 
 // Explorer's dispatcher renders the placed geometry of both built-in scene formats.

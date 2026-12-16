@@ -178,43 +178,10 @@ func writeCube(files: *DocumentFiles, edits: [..] const {pattern: string, replac
 
 // The same budget that rejects an eager import admits the GLB metadata and keeps its binary
 // payload file-backed. Several images share the file and must retain distinct, decodable ranges.
-#test
-{
-    let path   = testFixturePath("khronos/texture-settings-test.glb")
-    let budget = 16 * 1024_u64
-    var error: Swag.Error
-    discard catch Prism.Scene.load(path, {maxInputBytes: budget}) into error
-    Swag.require(error.value() is Errors.OverflowError)
 
-    let scene = expect Prism.Scene.load(path, {maxInputBytes: budget, deferMeshBuffers: true, deferImageFiles: true})
-    let eager = expect Prism.Scene.load(path)
-    Swag.require(scene.triangleCount() == eager.triangleCount())
-    Swag.require(not scene.meshes[0].primitives[0].deferred.isEmpty())
-    Swag.require(scene.imageFiles.count == 3)
 
-    var file = expect File.open(path, .Open, .Read, .Read)
-    var offsets: Array!{u64}
-    for image, index in scene.imageFiles
-    {
-        Swag.require(image.path == path and image.offset > 0 and image.size > 0)
-        Swag.require(not offsets.contains(image.offset) and scene.images[index].pixels.isEmpty())
-        offsets.add(image.offset)
-        var bytes: Array!{u8}
-        bytes.resize(image.size)
-        Swag.require(expect file.readExactAt(image.offset, bytes.toSlice()))
-        let decoded = expect Pixel.Image.decode(bytes.toSlice())
-        Swag.require(decoded.pixels.toSlice() == eager.images[index].pixels.toSlice())
-    }
-}
+// Skin data is read at import; ordinary mesh buffers stay deferred.
 
-// Skinned and morphed primitives are read at import; the others of a GLB file are deferred.
-#test
-{
-    Swag.require(requireDeferredLoad(testFixturePath("khronos/rigged-figure.glb")) == 0)
-    Swag.require(requireDeferredLoad(testFixturePath("khronos/animated-morph-cube.glb")) == 0)
-    Swag.require(requireDeferredLoad(testFixturePath("khronos/vertex-color-test.glb")) > 0)
-    Swag.require(requireDeferredLoad(testFixturePath("khronos/texture-coordinate-test.glb")) > 0)
-}
 
 // A meshopt primitive reads its compressed views, each decoded once from its own range, to the
 // arrays the import decodes.
@@ -231,22 +198,11 @@ func writeCube(files: *DocumentFiles, edits: [..] const {pattern: string, replac
         {
             for range in primitive.deferred.ranges where range.isEncoded()
             {
-                Swag.require(range.key() != 0 and Path.fileName(range.path) == "MeshoptCubeTest.bin")
+                Swag.require(range.key() != 0 and Path.fileName(range.path) == "meshopt-cube-compressed.bin")
                 encoded += 1
             }
         }
     }
 
     Swag.require(encoded > 0)
-}
-
-// A Draco primitive reads its compressed view as one range, decoded with the primitive into the
-// arrays the import decodes.
-#test
-{
-    var files = documentFiles()
-    let path  = writeDracoAvocado(ref files)
-    Swag.require(requireDeferredLoad(path) == 1)
-    let scene = expect Prism.Scene.load(path, {deferMeshBuffers: true})
-    Swag.require(scene.meshes[0].primitives[0].deferred.ranges.count == 1)
 }

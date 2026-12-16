@@ -4,7 +4,7 @@
 
 - Intel Core Ultra 9 185H with integrated Intel Arc Graphics (PCI `8086:7d55`), Windows 11 build 26300, Intel graphics driver `32.0.101.8860`.
 - Release `prismbench` built with the checkout's Release `swc.exe`. The preset sweep used source revision `123f6a6eec928769c68e42d143129dd38f6e9172`. The resolution, sky, fog and exposure runs used the same revision plus the benchmark controls and the local Vulkan profiler changes under validation in the same campaign.
-- Crytek Sponza is the checked-in `crytek-sponza.glb` (262,267 triangles, 381 meshes, 3 lights, SHA-256 `f899d1eb9ff0694f8912534a3ded9555431c9d63d3a53ff9b3ff5d2412c8016`). Cameras 0 and 1 are the atrium and upper gallery.
+- Crytek Sponza is the local comparison input `crytek-sponza.glb` (262,267 triangles, 381 meshes, 3 lights, SHA-256 `f899d1eb9ff0694f8912534a3ded9555431c9d63d3a53ff9b3ff5d2412c8016`). Cameras 0 and 1 are the atrium and upper gallery.
 - Pass times come from Vulkan timestamps. Each steady-state case requests 125 frames so shader setup and scene upload at startup fall outside the 120-frame profiler window. Each table cell gives median / p95 in milliseconds. Profiling ran without the Vulkan validation layer.
 - [Per-pass and per-job measurements](intel-arc-pixel-cost.csv) include the steady-state Sponza and transparency profiles and the LOD transition summaries. The driver used for the initial preset sweep leaves sample counts blank.
 

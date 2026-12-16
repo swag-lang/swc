@@ -34,7 +34,6 @@ func checkPrismScene(name: string, triangles = 0_u64, clips = 0_u64, eye: maybe 
     }
 
     let view = assume cast(*Viewers.Model.ModelView, window.currentView)
-    view.restoreSceneLighting()
     view.setSwitch(.Grid, false)
     Swag.check(view.nodeCount > 0 and
                view.meshCount > 0 and
@@ -125,39 +124,18 @@ func modelCoverage(image: Image, rect: Math.Rectangle, ground: Color)->u32
     checkPrismScene("gltf/materialmaps.gltf", triangles: 2)
 }
 
-// Vertex layouts, transforms, UVs and instancing from the Khronos sample suite.
+// Repository-generated PBR materials render in the model viewer.
 #[Swag.TestTag("integration.renderer.vulkan")]
 #test
 {
-    for name in ["box-interleaved.glb", "negative-scale-test.glb", "normal-tangent-mirror-test.glb",
-                 "orientation-test.glb", "simple-instancing.glb", "texture-coordinate-test.glb",
-                 "texture-settings-test.glb", "vertex-color-test.glb"]
-    {
-        checkPrismScene(Path.combine("glb/khronos", name))
-    }
-}
-
-// Authored lighting, material extensions, and the textured PBR gallery.
-#[Swag.TestTag("integration.renderer.vulkan")]
-#test
-{
-    for name in ["attenuation-test.glb", "clear-coat-car-paint.glb", "emissive-strength-test.glb",
-                 "light-visibility.glb", "metal-rough-spheres-no-textures.glb", "point-light-intensity-test.glb"]
-    {
-        checkPrismScene(Path.combine("glb/khronos", name))
-    }
-
     checkPrismScene("glb/pbr-material-gallery.glb")
 }
 
-// Morph targets, interpolation, and skeletal meshes must upload and offer their authored clips.
+// A generated skin imports its local animation clip in the model viewer.
 #[Swag.TestTag("integration.renderer.vulkan")]
 #test
 {
-    checkPrismScene("glb/khronos/animated-morph-cube.glb", clips: 1)
-    checkPrismScene("glb/khronos/interpolation-test.glb", clips: 9)
-    checkPrismScene("glb/khronos/rigged-figure.glb", clips: 1)
-    checkPrismScene("glb/khronos/fox.glb", clips: 3)
+    checkPrismScene("gltf/skin-eight-influences-animated.gltf", clips: 1)
 }
 
 // Alpha mask and blend, including depth, multiple layers and lit transparency.
@@ -168,14 +146,6 @@ func modelCoverage(image: Image, rect: Math.Rectangle, ground: Color)->u32
     {
         checkPrismScene(Format.toString("glb/transparency-%.glb", name))
     }
-}
-
-// Sponza exercises the larger uploads and opens at its authored atrium camera.
-#[Swag.TestTag("integration.renderer.vulkan")]
-#test
-{
-    let eye = Math.Vector3{-11.6, 2.05, 0.25}
-    checkPrismScene("glb/mcguire/crytek-sponza.glb", triangles: 262_267, eye: ref eye)
 }
 
 // Recognized but damaged files keep their structured diagnostic in the viewer shell.

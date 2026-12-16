@@ -160,7 +160,7 @@ func compare(a, b: Pixel.Image)->{difference: s32, covered: u32}
     Swag.require(result.difference <= 2)
 }
 
-// An animated character renders differently at two times of its clip, and every frame of it
+// An generated skinned scene renders differently at two times of its clip, and every frame of it
 // keeps pixels covered: culling never drops it.
 #[Swag.TestTag("integration.renderer.vulkan")]
 #test
@@ -169,7 +169,7 @@ func compare(a, b: Pixel.Image)->{difference: s32, covered: u32}
     defer closeTestDevice(device)
     let gpu: Prism.IDevice = device
 
-    let scene    = expect Prism.Scene.load(testFixturePath("khronos/fox.glb"))
+    let scene    = expect Prism.Scene.load(testFixturePath("skin-eight-influences-animated.gltf"))
     let rig      = Prism.AnimationRig.create(ref scene)
     var renderer = expect Prism.Renderer.create(gpu)
     renderer.settings.screenSpace.enabled = false
@@ -178,7 +178,7 @@ func compare(a, b: Pixel.Image)->{difference: s32, covered: u32}
     world.extract(ref scene)
     var instance = Prism.AnimationInstance.create(ref rig)
     instance.bind(ref world)
-    instance.players.add(Prism.AnimationPlayer{clip: 2})
+    instance.players.add(Prism.AnimationPlayer{clip: 0})
 
     var camera: Prism.OrbitCamera
     camera.yaw   = Angle.fromDegrees(90)
@@ -248,7 +248,7 @@ func expectedPalettes(renderer: *const Prism.Renderer, world: *const Prism.Rende
     let gpu: Prism.IDevice = device
     Swag.require(gpu.features().compute)
 
-    let scene    = expect Prism.Scene.load(testFixturePath("khronos/fox.glb"))
+    let scene    = expect Prism.Scene.load(testFixturePath("skin-eight-influences-animated.gltf"))
     let rig      = Prism.AnimationRig.create(ref scene)
     var renderer = expect Prism.Renderer.create(gpu)
     renderer.settings.screenSpace.enabled = false
@@ -257,13 +257,13 @@ func expectedPalettes(renderer: *const Prism.Renderer, world: *const Prism.Rende
 
     var world: Prism.RenderWorld
     world.extract(ref scene)
-    var foxes: [3] Prism.AnimationInstance
-    for ref fox, index in foxes
+    var instances: [3] Prism.AnimationInstance
+    for ref instance, index in instances
     {
-        deref fox = Prism.AnimationInstance.create(ref rig)
-        fox.root  = Matrix4x4.createTranslation({cast(f32, index) * 120 - 120, 0, 0})
-        fox.players.add(Prism.AnimationPlayer{clip: cast(u32, index), time: 0.3 + cast(f32, index) * 0.25})
-        fox.attach(ref world)
+        deref instance = Prism.AnimationInstance.create(ref rig)
+        instance.root  = Matrix4x4.createTranslation({cast(f32, index) * 120 - 120, 0, 0})
+        instance.players.add(Prism.AnimationPlayer{clip: 0, time: 0.3 + cast(f32, index) * 0.25})
+        instance.attach(ref world)
     }
 
     var camera: Prism.OrbitCamera
@@ -308,10 +308,10 @@ func expectedPalettes(renderer: *const Prism.Renderer, world: *const Prism.Rende
         }
     }
 
-    Swag.require(position == 3 * 24 * 3)
+    Swag.require(position == 3 * 8 * 3)
     Console.printf("joint palettes: largest difference from the CPU reference %\n", largest)
 
-    // The fox at rest holds joint matrices, which the pass leaves alone.
+    // The instance at rest holds joint matrices, which the pass leaves alone.
     var restNode = Swag.U32.Max
     for node, index in scene.nodes where node.mesh != Prism.NoMesh
     {
@@ -327,7 +327,7 @@ func expectedPalettes(renderer: *const Prism.Renderer, world: *const Prism.Rende
     }
 }
 
-// A picking frame and a picked pixel both see an animated fox where the palette pass puts it:
+// A picking frame and a picked pixel both see an animated instance where the palette pass puts it:
 // the frame's graph and the single-pixel submission both complete its joint poses first.
 #[Swag.TestTag("integration.renderer.vulkan")]
 #test
@@ -336,7 +336,7 @@ func expectedPalettes(renderer: *const Prism.Renderer, world: *const Prism.Rende
     defer closeTestDevice(device)
     let gpu: Prism.IDevice = device
 
-    let scene    = expect Prism.Scene.load(testFixturePath("khronos/fox.glb"))
+    let scene    = expect Prism.Scene.load(testFixturePath("skin-eight-influences-animated.gltf"))
     let rig      = Prism.AnimationRig.create(ref scene)
     var renderer = expect Prism.Renderer.create(gpu)
     renderer.settings.neutralLighting = true
@@ -344,10 +344,10 @@ func expectedPalettes(renderer: *const Prism.Renderer, world: *const Prism.Rende
     expect renderer.upload(ref scene)
     var world: Prism.RenderWorld
     world.extract(ref scene)
-    var fox = Prism.AnimationInstance.create(ref rig)
-    fox.bind(ref world)
-    fox.players.add(Prism.AnimationPlayer{clip: 2, time: 0.4})
-    fox.evaluate(ref world)
+    var instance = Prism.AnimationInstance.create(ref rig)
+    instance.bind(ref world)
+    instance.players.add(Prism.AnimationPlayer{clip: 0, time: 0.4})
+    instance.evaluate(ref world)
 
     var meshNode = Swag.U32.Max
     for node, index in scene.nodes where node.mesh != Prism.NoMesh

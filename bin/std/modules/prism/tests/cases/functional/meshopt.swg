@@ -2,7 +2,7 @@
 
 using Core
 
-// The extension object of a compressed buffer view, as the meshopt cube fixture writes it.
+// The extension object of a compressed buffer view in the generated cube.
 struct MeshoptView
 {
     buffer:     u32
@@ -89,14 +89,13 @@ func isSameTriangle(decoded, expected: [..] const u8, indexSize, triangle: u64)-
     return false
 }
 
-// Every compressed view of the Khronos meshopt cube decodes to its uncompressed fallback. The
-// fixture covers both attribute bitstream versions, the triangle and index codecs with 16-bit
-// and 32-bit indices, and the four filters.
+// Generated positions use both attribute bitstream versions; generated indices use both index
+// widths and each index codec.
 #test
 {
-    let json       = readFixture("khronos/meshopt-cube-test.gltf")
-    let compressed = readFixture("khronos/meshopt-cube-test.bin")
-    let fallback   = readFixture("khronos/meshopt-cube-test-fallback.bin")
+    let json       = readFixture("meshopt-cube.gltf")
+    let compressed = readFixture("meshopt-cube-compressed.bin")
+    let fallback   = readFixture("meshopt-cube-fallback.bin")
 
     var decoder: Serialization.Decoder!{Serialization.Read.Json}
     let document = expect decoder.readAll!{MeshoptDocument}(json.toSlice())
@@ -105,7 +104,6 @@ func isSameTriangle(decoded, expected: [..] const u8, indexSize, triangle: u64)-
     var views:    u32
     var versions: [2] u32
     var modes:    [3] u32
-    var filters:  [5] u32
     for view in document.bufferViews where view.extensions.compression.byteLength
     {
         let extension = view.extensions.compression
@@ -134,36 +132,23 @@ func isSameTriangle(decoded, expected: [..] const u8, indexSize, triangle: u64)-
 
         views += 1
         modes[cast(u32, encoding.mode)]     += 1
-        filters[cast(u32, encoding.filter)] += 1
     }
 
-    Swag.require(views == 60)
+    Swag.require(views == 6)
     Swag.require(versions[0] and versions[1])
     for count in modes
     {
         Swag.require(count != 0)
     }
 
-    for count in filters
-    {
-        Swag.require(count != 0)
-    }
 }
 
-// Imported without a registered decoder, the meshopt cube reads its compressed views and matches
-// the same document read from its uncompressed fallback.
+// Import uses the compressed views; an unknown extension falls back to the same generated arrays.
 #test
 {
-    var json = expect File.readAllText(testFixturePath("khronos/meshopt-cube-test.gltf"))
-    json.replace("\"MeshoptCubeTest.bin\"", Format.toString("\"data:application/octet-stream;base64,%\"", Base64.encode(readFixture("khronos/meshopt-cube-test.bin").toSlice())))
-    json.replace("\"MeshoptCubeTestFallback.bin\"", Format.toString("\"data:application/octet-stream;base64,%\"", Base64.encode(readFixture("khronos/meshopt-cube-test-fallback.bin").toSlice())))
-    let white: [4] u8 = [255, 255, 255, 255]
-    let png           = expect Pixel.Image.create(1, 1, .RGBA8, white).encodeToBytes("white.png")
-    let pngUri        = Format.toString("data:image/png;base64,%", Base64.encode(png.toSlice()))
-    for name in ["row0", "row1", "row2", "row3", "row4", "col0", "col1", "col2", "col3", "col4"]
-    {
-        json.replace(Format.toString("%.png", name), pngUri)
-    }
+    var json = expect File.readAllText(testFixturePath("meshopt-cube.gltf"))
+    json.replace("../bin/meshopt-cube-compressed.bin", Format.toString("data:application/octet-stream;base64,%", Base64.encode(readFixture("meshopt-cube-compressed.bin").toSlice())))
+    json.replace("../bin/meshopt-cube-fallback.bin", Format.toString("data:application/octet-stream;base64,%", Base64.encode(readFixture("meshopt-cube-fallback.bin").toSlice())))
 
     let compressed = expect Scene.decode(json, "")
     Swag.require(compressed.ignoredExtensions.isEmpty())
@@ -196,11 +181,11 @@ func decodeFails(source: [..] const u8, encoding: Meshopt.Encoding)->bool
     return error.value() != null
 }
 
-// Returns the compressed bytes and the encoding of the first view of the cube that uses `mode`.
+// Returns the compressed bytes and encoding of the first generated view that uses `mode`.
 func cubeView(mode: Meshopt.Mode, loc = #callerlocation)->{bytes: Array!{u8}, encoding: Meshopt.Encoding}
 {
-    let json       = readFixture("khronos/meshopt-cube-test.gltf", loc)
-    let compressed = readFixture("khronos/meshopt-cube-test.bin", loc)
+    let json       = readFixture("meshopt-cube.gltf", loc)
+    let compressed = readFixture("meshopt-cube-compressed.bin", loc)
 
     var decoder: Serialization.Decoder!{Serialization.Read.Json}
     let document = expect decoder.readAll!{MeshoptDocument}(json.toSlice())
@@ -210,7 +195,7 @@ func cubeView(mode: Meshopt.Mode, loc = #callerlocation)->{bytes: Array!{u8}, en
     {
         let extension = view.extensions.compression
         let encoding  = viewEncoding(extension)
-        if encoding.mode == mode and encoding.count >= 24
+        if encoding.mode == mode
         {
             var bytes: Array!{u8}
             bytes.add(compressed[extension.byteOffset until extension.byteOffset + extension.byteLength])

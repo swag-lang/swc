@@ -2,16 +2,15 @@
 
 using Core, Core.Math
 
-// A thousand skinned foxes, each playing one of the three clips at its own time, evaluated as
-// task graph jobs into one render world: every frame poses 26 nodes and writes 24 joint poses
-// and a culling box per fox. The frame times of the jobs and of one thread are printed.
+// A thousand instances of a generated eight-joint rig are evaluated as task graph jobs into one
+// render world. The frame times of the jobs and of one thread are printed.
 #[Swag.TestTag("stress")]
 #test
 {
     const Count  = 1000
     const Frames = 30
 
-    let scene = expect Scene.load(testFixturePath("khronos/fox.glb"))
+    let scene = expect Scene.load(testFixturePath("skin-eight-influences-animated.gltf"))
     let rig   = AnimationRig.create(ref scene)
     var world: RenderWorld
     world.extract(ref scene)
@@ -32,7 +31,7 @@ using Core, Core.Math
         let column = cast(f32, index % 32)
         let row    = cast(f32, index / 32)
         instance.root = Matrix4x4.createTranslation({column * 150, 0, row * 150})
-        instance.players.add(AnimationPlayer{clip: cast(u32, index % 3), time: cast(f32, index) * 0.013})
+        instance.players.add(AnimationPlayer{clip: 0, time: cast(f32, index) * 0.013})
         instance.attach(ref world)
         instances.add(instance)
     }
@@ -71,7 +70,7 @@ using Core, Core.Math
     let sequential = cast(f64, watch.elapsedMicroseconds()) / Frames / 1000
     Console.printf("animation of % skinned instances: % ms per frame in jobs, % ms on one thread\n", Count, inJobs, sequential)
 
-    // Every fox stays inside the boxes culling sees.
+    // Every instance stays inside the boxes culling sees.
     let joint = rig.skins[0].joints[0]
     let box   = world.bounds()
     for instance in instances

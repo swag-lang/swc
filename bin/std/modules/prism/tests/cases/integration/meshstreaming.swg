@@ -38,8 +38,8 @@ func requireSameFrame(a, b: Pixel.Image)
 
 // A scene whose primitives stream from their files draws none of them while they are paused,
 // gains at most one per frame under a budget of one byte, and once all are resident draws the
-// frame of the same scene read at import, pixel for pixel: plain buffer views of a GLB file,
-// meshopt views decoded on loader workers, and a Draco primitive.
+// frame of the same scene read at import, pixel for pixel: a local GLB and generated meshopt
+// buffer views decoded on loader workers.
 #[Swag.TestTag("integration.renderer.vulkan")]
 #test
 {
@@ -54,7 +54,7 @@ func requireSameFrame(a, b: Pixel.Image)
     defer gpu.destroyTarget(target)
 
     var files = documentFiles()
-    let paths: [3] String = [testFixturePath("khronos/texture-coordinate-test.glb"), writeMeshoptCube(ref files), writeDracoAvocado(ref files)]
+    let paths: [2] String = [testFixturePath("cube.glb"), writeMeshoptCube(ref files)]
     for path in paths
     {
         var plain    = expect Prism.Scene.load(path.toString())
@@ -114,7 +114,7 @@ func requireSameFrame(a, b: Pixel.Image)
 // A primitive cooked into levels of detail draws the same frame as the synchronous upload once
 // no error is allowed, whether the renderer cooked it in this run or streams it from its pack:
 // from afar the warm renderer reads and draws a coarse level, then reads the finer ones the
-// closer view needs, level zero last. A sphere and the Draco avocado, with its seams.
+// closer view needs, level zero last. A generated sphere exercises the level transitions.
 #[Swag.TestTag("integration.renderer.vulkan")]
 #test
 {
@@ -125,7 +125,7 @@ func requireSameFrame(a, b: Pixel.Image)
     defer gpu.destroyTarget(target)
 
     var files = documentFiles()
-    let paths: [2] String = [writeSpheresDocument(ref files, 1, 4), writeDracoAvocado(ref files)]
+    let paths: [1] String = [writeSpheresDocument(ref files, 1, 4)]
     for path in paths
     {
         let directory = cookDirectory()

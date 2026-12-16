@@ -195,14 +195,14 @@ func differentPixels(a, b: Pixel.Image)->u32
     defer Prism.View.close(view)
     view.setRenderSettings(frameEqualitySettings())
 
-    var scene = expect Prism.Scene.load(testFixturePath("khronos/fox.glb"))
+    var scene = expect Prism.Scene.load(testFixturePath("skin-eight-influences-animated.gltf"))
     var camera: Prism.OrbitCamera
     camera.yaw = Angle.fromDegrees(90)
     camera.fit(scene.bounds())
     view.setScene(#move scene)
     let rest = expect view.render(camera, 64, 64, {0, 0, 0, 1})
 
-    let players: [1] Prism.AnimationPlayer = [{clip: 2, time: 0.4}]
+    let players: [1] Prism.AnimationPlayer = [{clip: 0, time: 0.4}]
     view.setAnimation(players)
     let posed = expect view.render(camera, 64, 64, {0, 0, 0, 1})
     Swag.require(differentPixels(rest, posed) > 50)

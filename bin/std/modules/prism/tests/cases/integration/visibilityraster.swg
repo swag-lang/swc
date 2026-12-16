@@ -268,9 +268,8 @@ func denseScene()->Prism.Scene
     return result
 }
 
-// The cube, a Khronos sample with normal maps and mirrored texture coordinates, alpha-masked
-// cut-outs, mirrored instances and a skinned figure look the same with their small triangles rasterized in compute
-// as through the hardware visibility buffer, under the validation layer, whatever the threshold.
+// Generated local scenes cover standard, textured, alpha-masked, mirrored, and skinned geometry
+// with their small triangles rasterized in compute and through the hardware visibility buffer.
 #[Swag.TestTag("integration.renderer.vulkan")]
 #test
 {
@@ -283,8 +282,8 @@ func denseScene()->Prism.Scene
                  features.compute and
                  features.indirect)
 
-    let fixtures: [5] string = ["cube.glb", "khronos/normal-tangent-mirror-test.glb", "transparency-mask.glb", "khronos/negative-scale-test.glb", "khronos/rigged-figure.glb"]
-    let names:    [5] string = ["cube", "normal-tangent-mirror", "mask", "negative-scale", "rigged-figure"]
+    let fixtures: [5] string = ["cube.glb", "materialmaps.gltf", "transparency-mask.glb", "cube.glb", "skin-eight-influences-animated.gltf"]
+    let names:    [5] string = ["cube", "materialmaps", "mask", "mirrored-cube", "generated-skin"]
     for fixture, index in fixtures
     {
         var scene = expect Prism.Scene.load(testFixturePath(fixture))

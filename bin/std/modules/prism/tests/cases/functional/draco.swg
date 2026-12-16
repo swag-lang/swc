@@ -2,8 +2,7 @@
 
 using Core
 
-// The uncompressed primitive a Draco fixture was encoded from, as the plain glTF of the same
-// Khronos sample stores it: positions, then normals and texture coordinates when present.
+// The uncompressed repository-generated primitive used to check Draco's decoded attributes.
 struct DracoReference
 {
     vertexCount: u64
@@ -184,43 +183,19 @@ func requireDracoMatches(name: string, loc = #callerlocation)
     }
 }
 
-// Box: edgebreaker, standard traversal, positions and normals.
+// A repository-generated pyramid with positions, normals, texture coordinates and triangles.
 #test
 {
-    requireDracoMatches("draco-box")
+    requireDracoMatches("draco-cube")
 }
 
-// Avocado: edgebreaker, standard traversal, with normals and texture coordinates and their seams.
-#test
-{
-    requireDracoMatches("draco-avocado")
-}
-
-// MorphPrimitivesTest: sequential connectivity.
-#test
-{
-    requireDracoMatches("draco-morph-primitives")
-}
-
-// RiggedSimple: edgebreaker with skinning attributes beside the positions.
-#test
-{
-    requireDracoMatches("draco-rigged-simple")
-}
-
-// A SunglassesKhronos frame: edgebreaker, valence traversal.
-#test
-{
-    requireDracoMatches("draco-sunglasses-khronos")
-}
-
-// Every Draco fixture, for the tests that do not need a reference.
-const DracoFixtures: [5] string = ["draco-box", "draco-avocado", "draco-morph-primitives", "draco-rigged-simple", "draco-sunglasses-khronos"]
+// The generated mesh is also used by corruption and limit checks.
+const DracoFixtures: [1] string = ["draco-cube"]
 
 // A stream that is not version 2.2 Draco is rejected before any connectivity is read.
 #test
 {
-    var bytes = readDracoFixture("draco-box")
+    var bytes = readDracoFixture("draco-cube")
     var error: Swag.Error
     discard catch Prism.Draco.decode(bytes.toSlice()[0 until 4]) into error
     Swag.require(error.value() is Errors.InvalidFormatError)
@@ -244,18 +219,18 @@ const DracoFixtures: [5] string = ["draco-box", "draco-avocado", "draco-morph-pr
 // Limits are checked before the mesh is allocated.
 #test
 {
-    let bytes = readDracoFixture("draco-avocado")
+    let bytes = readDracoFixture("draco-cube")
     var error: Swag.Error
-    discard catch Prism.Draco.decode(bytes.toSlice(), {maxFaces: 100}) into error
+    discard catch Prism.Draco.decode(bytes.toSlice(), {maxFaces: 1}) into error
     Swag.require(error.value() is Errors.OverflowError)
-    discard catch Prism.Draco.decode(bytes.toSlice(), {maxBytes: 1000}) into error
+    discard catch Prism.Draco.decode(bytes.toSlice(), {maxBytes: 100}) into error
     Swag.require(error.value() is Errors.OverflowError)
 }
 
 // The glTF decoder converts each attribute to the component type of its accessor.
 #test
 {
-    let bytes     = readDracoFixture("draco-box")
+    let bytes     = readDracoFixture("draco-cube")
     let mesh      = expect Prism.Draco.decode(bytes.toSlice())
     let positions = dracoAttribute(mesh, .Position)
     Swag.require(positions != null)

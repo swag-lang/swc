@@ -178,7 +178,7 @@ WebGL capture exercises the renderer's material path. Measure frame rate on a GP
 
 ## Forward transparency
 
-[Vitrine](../../../bin/std/modules/prism/tests/fixtures/glb/transparency-vitrine.glb)
+[Vitrine](../../../../filesamples/samples/scene3d/Prism/ComparisonInputs/ImportedScenes/transparency-vitrine.glb)
 assembles five public models behind overlapping clear and tinted glass, translucent film
 and a reflective metal frame. Three orbit views exercise intersections between independently
 placed props and windows. The [fixture sources and licenses](../../../bin/std/modules/prism/tests/README.md#vitrine-transparency-scene)
@@ -214,7 +214,7 @@ and fills the exposed background, as in the Cycles view.
 
 ~~~sh
 bench=$(mktemp -d)
-fixture=bin/std/modules/prism/tests/fixtures/glb/transparency-vitrine.glb
+fixture=../filesamples/samples/scene3d/Prism/ComparisonInputs/ImportedScenes/transparency-vitrine.glb
 for yaw in -28 0 28; do
   "$prismbench" "$fixture" "$bench/vitrine-$yaw.png" 768 480 28 \
     -target 0 1.05 0 -distance 3.8 -radius 3.1 -yaw "$yaw" -pitch 8 -fov 46 \
@@ -299,11 +299,11 @@ py -3.12 "$root/tools/benchmarks/render-benchmark/run.py" run --corpus "$bench/c
   --cache "$bench/cache" --driver "$bench/out/prismbench.exe" --output "$bench/report" --frames 150
 ```
 
-The checked-in Crytek Sponza also runs without an external corpus. From the repository
-root, render its first authored camera after 48 steady frames:
+The local Crytek Sponza comparison input runs from the sibling filesamples corpus. From the
+repository root, render its first authored camera after 48 steady frames:
 
 ```sh
-"$bench/out/prismbench" "$PWD/bin/std/modules/prism/tests/fixtures/glb/mcguire/crytek-sponza.glb" \
+"$bench/out/prismbench" "$PWD/../filesamples/samples/scene3d/crytek-sponza.glb" \
   "$bench/sponza-atrium.png" 800 450 48 -camera-index 0 -gi true -environment-intensity 0 -screen-space true
 ```
 

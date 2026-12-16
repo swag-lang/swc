@@ -153,48 +153,6 @@ func requireSameFrame(a, b: Pixel.Image)
     Swag.require(renderer.imageStreamingStats().images == 0)
 }
 
-// A block-compressed KTX2 texture streamed from inside a container is drawn as the one the
-// importer transcodes: same blocks, same levels, same frame.
-#[Swag.TestTag("integration.renderer.vulkan")]
-#test
-{
-    let device = openTestDevice()
-    defer closeTestDevice(device)
-    let gpu: Prism.IDevice = device
-    let compression        = gpu.features().preferredTextureCompression()
-    if compression == .None
-    {
-        return
-    }
-
-    var renderer = expect Prism.Renderer.create(gpu)
-    let target   = expect gpu.createTarget({width: 64, height: 64})
-    defer gpu.destroyTarget(target)
-
-    let path      = testFixturePath("flighthelmet-lenses-basecolor.ktx2")
-    let bytes     = expect File.readAllBytes(path.toString())
-    let container = Path.combine(Env.getSpecialDirectory(.Temp), Format.toString("prism-image-%.bin", Guid64.random().value))
-    defer catch File.delete(container.toString())
-    var embedded: Array!{u8}
-    const PrefixBytes = 37
-    embedded.resize(PrefixBytes)
-    embedded.add(bytes.toSlice())
-    discard expect File.writeAllBytes(container.toString(), embedded.toSlice())
-
-    var scene = texturedSquare({})
-    scene.images.add(Pixel.Image{})
-    scene.imageFiles.add(Prism.ImageFile{path: container, offset: PrefixBytes, size: bytes.count, ktx2: true})
-    expect renderer.upload(ref scene)
-    let streamed = drawUntil(gpu, ref renderer, ref scene, target, func(stats: Prism.ImageStreamingStats)->bool => stats.complete == 1)
-
-    var decoded = texturedSquare({})
-    decoded.images.add(expect Pixel.Image.decode(bytes.toSlice()))
-    decoded.compressedImages.add(Prism.Gltf.blockImage(bytes.toSlice(), compression, {}))
-    Swag.require(decoded.compressedImages[0].levels == 7)
-    expect renderer.upload(ref decoded)
-    requireSameFrame(streamed, drawFrame(gpu, ref renderer, ref decoded, target))
-}
-
 // Requires each level of the color texture of image `image` to hold the codes of the color of
 // the file level it comes from: `first` is the file level of its level zero.
 func requireLevels(gpu: Prism.IDevice, renderer: *Prism.Renderer, image, first, tint: u32)

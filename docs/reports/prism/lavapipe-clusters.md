@@ -9,10 +9,8 @@ times only compare modes measured in the same run, and even then they are noisy.
 
 ## Method
 
-The tagged test
-[vitrinemeasure.swg](../../../bin/std/modules/prism/tests/cases/integration/vitrinemeasure.swg)
-(tag `integration.renderer.vulkan.vitrine`, not in the functional suite) loads
-[transparency-vitrine.glb](../../../bin/std/modules/prism/tests/fixtures/glb/transparency-vitrine.glb).
+The historical tagged measurement test loaded the local comparison input
+[transparency-vitrine.glb](../../../../filesamples/samples/scene3d/Prism/ComparisonInputs/ImportedScenes/transparency-vitrine.glb). That benchmark-only test and scene are no longer part of Prism tests.
 It renders 640x360 frames with one sample, shadows on (one directional sun, four cascades),
 screen-space effects and the solar sky off, and validation off. To fit the host memory, every
 image is reduced to at most 512 pixels on a side before upload. The full set decodes to about

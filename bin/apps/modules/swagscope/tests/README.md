@@ -729,48 +729,13 @@ Other explicitly licensed public documents and font/comic assets are listed indi
 other `viewer.*` files in the matrix are generated or repository-authored probes.
 
 
-## Prism scene fixtures
+## Model viewer scenes
 
-The model viewer's Prism scene tests open copies of Prism's own scene fixtures. Each copy keeps
-the name it has under `bin/std/modules/prism/tests/fixtures`, so a glTF file still finds its
-sidecar buffer beside it, and the bytes are identical. Sources, authors, licences and changes are
-recorded in `bin/std/modules/prism/tests/README.md`.
-
-| Swag Scope and Prism fixture | SHA-256 |
-| --- | --- |
-| `glb/cube.glb` | `a58021e9229bbae7b5e167095e06bc7792d9d2c2ed75359ae2135e59b0381e57` |
-| `glb/khronos/animated-morph-cube.glb` | `214ee56160a50dbf22543a1d66dbf860986e87f0efac3d89feac1359d0e6aeab` |
-| `glb/khronos/attenuation-test.glb` | `7ca161b7f8a9e4b2ac1f7f75816b5848bb31f3b4c226c4cb731b487c8809b756` |
-| `glb/khronos/box-interleaved.glb` | `b2ae631f118f1d13f829cdf9d9dc0fe7cb582de20b8c51d17f81f77a1cbf290c` |
-| `glb/khronos/clear-coat-car-paint.glb` | `4d4b32f2ef6d341191f6b6d6834f2b192762c878cd25d44e6b4b14514cd4be93` |
-| `glb/khronos/emissive-strength-test.glb` | `074898ec4c3636230faffe0cacac7403c3f6135db61f943da28ffaa88ca2a39f` |
-| `glb/khronos/fox.glb` | `d97044e701822bac5a62696459b27d7b375aada5de8574ed4362edbba94771f7` |
-| `glb/khronos/interpolation-test.glb` | `a86eb331b4a083715e75fe19a1f747eac5692d5b9ff120f1eaa457c23ba72bca` |
-| `glb/khronos/light-visibility.glb` | `0295dadb5467f4b24d2ebe255c2957446e83c1eea5510e23f22fcedc96330267` |
-| `glb/khronos/metal-rough-spheres-no-textures.glb` | `5e677f260ec0f366967a6e9545de2f3dab2a160e307b9bcb9d050cd2028f63f8` |
-| `glb/khronos/negative-scale-test.glb` | `ea8c41fd0630f03adcf7a5c06bf86d7b850fa510b6f07cc51eb1fccc205a50f2` |
-| `glb/khronos/normal-tangent-mirror-test.glb` | `31ce5f3c873fc55531a17ccacf001e3d1d482a508695aa826fa79cc196e0ce78` |
-| `glb/khronos/orientation-test.glb` | `a91cf448f37de06ab61bc615e123692dd29ac185e6c69e1fdbf1cf53e41045b2` |
-| `glb/khronos/point-light-intensity-test.glb` | `025ea8e44840a88ded75fe0665f693a14558d345c2955b054aec4edbaa23a341` |
-| `glb/khronos/rigged-figure.glb` | `d6be85417d3e256861ee733eea6916093a7af7c79c16366181fd8abcaeb38cf5` |
-| `glb/khronos/simple-instancing.glb` | `1c9425627481346a8c226118f7000db7cd7f80198e9f54331f8b664d16726f3f` |
-| `glb/khronos/texture-coordinate-test.glb` | `fe75a63a0423c9a682bf46c3045b6328ae9c55abefc9a50adf3ec1d6dc6ea3b9` |
-| `glb/khronos/texture-settings-test.glb` | `44013a0602cbbdcaf703905ed47cc6b6fb49f067d7de0e1a0a568a5bbfa9d769` |
-| `glb/khronos/vertex-color-test.glb` | `58006bdcff8084339da0f6e24400160890638c16dbcb83c362ccaf150e8c6e10` |
-| `glb/mcguire/crytek-sponza.glb` | `f899d1eb9ff0694f8912534a3dded9555431c9d63d3a53ff9b3ff5d2412c8016` |
-| `glb/pbr-material-gallery.glb` | `28f02ab0ab086de8487bcce30604cce93a05d7c24bc7794c7bf191803b8ce103` |
-| `glb/transparency-depth.glb` | `c472910e3e943bbaf8c96e131aff87595238b4c4b1b8eaa2ea810e6f04395610` |
-| `glb/transparency-intersection.glb` | `fb70fb2e2819b29c240da539d5d14ec9bed410a4ec7f46f2520c0db327ca3db2` |
-| `glb/transparency-layering.glb` | `74eaf65ed5bd38cdf0d40da22e563c7d869128d6be16bd3047818e3f4572e8b5` |
-| `glb/transparency-lighting.glb` | `d27d94fec1bae4d34d9b1da7eeed65b10fff808c0bb377c801866bd55d692d47` |
-| `glb/transparency-mask.glb` | `942023c26f8ce8cf76780fa3e8593bd01083de1715f11e023403beb3b21501f7` |
-| `glb/transparency-overdraw.glb` | `088df0bad2b641ba95a1574941768787a272a737cb3bf92d6f3dc59d7795efa4` |
-| `gltf/badaccessor.gltf` | `b32e5c569f03c53b4574e866e6e35a8ce6c43b16c4eedd99a132815e21832f12` |
-| `gltf/cube.gltf` | `56e93b6a9a6d346192915627a2ee51df2db34607c3ab59597998712d25994638` |
-| `gltf/materialmaps.gltf` | `7dec8f4296d67ba021287acdbbc88c8f107ce8d7bd4f7556834152b4ac5f27aa` |
-| `gltf/nodes.bin` | `7ac179a3d7bef84949400dabb3e0f51b95f9228d1c30d153fcacbae1c8c1901c` |
-| `gltf/nodes.gltf` | `32c05974dae852f097f3e46babfc309c8cd6064722ef9c71718952a20cb522e7` |
-| `gltf/shortbuffer.gltf` | `9190d59604e022f5a35ee331ccd908f991509fc2d5fa0a072447543927696cb9` |
+The model viewer integration cases use generated local scenes stored under this module's own
+`tests/fixtures/` directory. They cover basic GLB/glTF import, external-buffer resolution,
+material maps, an animated eight-joint skin, malformed documents, a procedural PBR gallery,
+and six standalone transparency scenes. The public comparison models formerly mirrored here
+were removed; viewer tests remain self-contained.
 
 ## Generated minimal office and EPUB package fixtures
 

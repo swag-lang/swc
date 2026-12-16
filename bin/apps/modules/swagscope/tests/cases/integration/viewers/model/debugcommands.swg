@@ -61,9 +61,8 @@ func runModelLensRow(host: *Testing.HeadlessHost, view: *Viewers.Model.ModelView
     Swag.require(view.gridSettings().visible and view.settings.gridVisible)
 
     discard runModelLensRow(ref host, view, strings.cmd_EnableSolarSky)
-    discard runModelLensRow(ref host, view, strings.cmd_RestoreSceneLighting)
-    discard runModelLensRow(ref host, view, strings.cmd_ShowEnvironmentBackground)
-    Swag.require(view.settings.environmentBackground)
+    discard runModelLensRow(ref host, view, strings.cmd_EnableTextureSky)
+    Swag.require(view.settings.environmentBackground and not view.settings.solarSky)
     discard runModelLensRow(ref host, view, strings.cmd_IncreaseExposure)
     Swag.require(view.settings.exposureStops == 0.5)
 
@@ -73,7 +72,7 @@ func runModelLensRow(host: *Testing.HeadlessHost, view: *Viewers.Model.ModelView
     Swag.require(rows.count == 7)
     Swag.require(rows[0].kind == .Link and
                  rows[0].label.text == strings.ui_Light and
-                 rows[0].value.text == strings.ui_SceneLighting)
+                 rows[0].value.text == Format.toString("% · %", strings.ui_NaturalLighting, strings.ui_BuiltInSky))
     Swag.require(rows[1].kind == .Link and
                  rows[1].label.text == strings.ui_Inspect and
                  rows[1].value.text == strings.ui_Normals)
@@ -107,18 +106,18 @@ func runModelLensRow(host: *Testing.HeadlessHost, view: *Viewers.Model.ModelView
     var light: OptionSheet.Page
     rows[0].buildLink(ref light)
     let lightRows = light.rows.toSlice()
-    Swag.require(lightRows.count == 7 and
+    Swag.require(lightRows.count == 9 and
                  lightRows[0].kind == .Choice and lightRows[0].checked and
-                 lightRows[0].label.text == strings.ui_SceneLighting and
+                 lightRows[0].label.text == strings.ui_NaturalLighting and
                  lightRows[1].kind == .Choice and not lightRows[1].checked and
-                 lightRows[1].label.text == strings.ui_Daylight and
-                 lightRows[2].kind == .Choice and not lightRows[2].checked and
-                 lightRows[2].label.text == strings.ui_NeutralLighting and
-                 lightRows[3].kind == .Stepper and
-                 lightRows[4].kind == .Action and lightRows[4].closesSheet and
-                 lightRows[4].label.text == strings.cmd_LoadSky and
-                 lightRows[5].kind == .Toggle and lightRows[5].checked and
-                 lightRows[6].kind == .Stepper)
+                 lightRows[1].label.text == strings.ui_NeutralLighting and
+                 lightRows[2].label.text == strings.ui_Sky and
+                 lightRows[3].label.text == strings.ui_Off and not lightRows[3].checked and
+                 lightRows[4].label.text == strings.ui_ProceduralSky and not lightRows[4].checked and
+                 lightRows[5].label.text == strings.ui_TextureSky and lightRows[5].checked and
+                 lightRows[6].kind == .Link and lightRows[6].label.text == strings.ui_Panorama and
+                 lightRows[7].kind == .Stepper and lightRows[7].label.text == strings.ui_EnvironmentRotation and
+                 lightRows[8].kind == .Stepper and lightRows[8].label.text == strings.ui_Exposure)
 
     var quality: OptionSheet.Page
     rows[4].buildLink(ref quality)
@@ -147,9 +146,9 @@ func runModelLensRow(host: *Testing.HeadlessHost, view: *Viewers.Model.ModelView
         let labels = Viewers.Model.texts()
         sheet.afterChoice = .Stay
         Swag.require(sheet.activateRow(labels.ui_Light))
-        Swag.require(sheet.activateRow(labels.ui_Daylight) and sheet.page.rows[1].checked)
-        Swag.require(sheet.page.rows[3].value.text == "12:00")
-        Swag.require(sheet.activateRow(labels.ui_SolarTime, 1) and sheet.page.rows[3].value.text == "12:30")
+        Swag.require(sheet.activateRow(labels.ui_ProceduralSky) and sheet.page.rows[4].checked)
+        Swag.require(sheet.page.rows[6].value.text == "12:00")
+        Swag.require(sheet.activateRow(labels.ui_SolarTime, 1) and sheet.page.rows[6].value.text == "12:30")
         let daylight = Viewers.Model.renderSettings(view.prism.render, ref view.settings, false, .None)
         Swag.require(daylight.solarSky.enabled and
                      daylight.solarSky.hour == 12.5 and
@@ -159,19 +158,19 @@ func runModelLensRow(host: *Testing.HeadlessHost, view: *Viewers.Model.ModelView
             Swag.require(sheet.activateRow(labels.ui_SolarTime, -1))
         }
 
-        Swag.require(sheet.page.rows[3].value.text == "7:30")
+        Swag.require(sheet.page.rows[6].value.text == "7:30")
         for 3
         {
             Swag.require(sheet.activateRow(labels.ui_SolarTime, -1))
         }
 
-        Swag.require(sheet.page.rows[3].value.text == "6:00")
-        Swag.require(not sheet.page.rows[3].canDecrease)
-        Swag.require(sheet.activateRow(labels.ui_SceneLighting) and sheet.page.rows[0].checked)
+        Swag.require(sheet.page.rows[6].value.text == "6:00")
+        Swag.require(not sheet.page.rows[6].canDecrease)
+        Swag.require(sheet.activateRow(labels.ui_TextureSky) and sheet.page.rows[5].checked)
         host.keyPress(.D0, .Shift)
         Swag.require(view.showsNeutralLighting() and
-                     sheet.page.rows[2].checked and
-                     sheet.page.rows.count == 3)
+                     sheet.page.rows[1].checked and
+                     sheet.page.rows.count == 8)
         host.keyPress(.NumPad1)
         Swag.require(not view.showsNeutralLighting() and sheet.page.rows[0].checked)
         Swag.require(sheet.activateRow(labels.ui_NeutralLighting) and view.showsNeutralLighting())
@@ -186,7 +185,7 @@ func runModelLensRow(host: *Testing.HeadlessHost, view: *Viewers.Model.ModelView
 
         sheet.back()
         Swag.require(sheet.activateRow(labels.ui_Light))
-        Swag.require(sheet.activateRow(labels.ui_SceneLighting))
+        Swag.require(sheet.activateRow(labels.ui_NaturalLighting))
         sheet.back()
         Swag.require(sheet.activateRow(labels.ui_RenderQuality))
         Swag.require(sheet.activateRow(labels.ui_QualityMedium) and view.prism.quality == .Medium)
@@ -200,7 +199,7 @@ func runModelLensRow(host: *Testing.HeadlessHost, view: *Viewers.Model.ModelView
     discard runModelLensRow(ref host, view, strings.cmd_EnableSolarSky)
     discard runModelLensRow(ref host, view, strings.cmd_LaterSolarTime)
     Swag.require(view.settings.solarSky and view.settings.solarMinute == 390)
-    discard runModelLensRow(ref host, view, strings.cmd_RestoreSceneLighting)
+    discard runModelLensRow(ref host, view, strings.cmd_EnableTextureSky)
     Swag.require(not view.settings.solarSky and
                  view.settings.solarMinute == 390 and
                  view.settings.environmentBackground)
@@ -209,7 +208,7 @@ func runModelLensRow(host: *Testing.HeadlessHost, view: *Viewers.Model.ModelView
     discard runModelLensRow(ref host, view, strings.cmd_ResetModelOptions)
     Swag.require(not view.settings.solarSky and view.settings.solarMinute == 720)
     Swag.require(view.settings.exposureStops == 0 and
-                 not view.settings.environmentBackground and
+                 view.settings.environmentBackground and
                  view.prism.quality == .High)
     Swag.require(not view.settings.gridVisible and not view.settings.normalsVisible)
     Swag.require((view.camera.position() - view.initialCamera.position()).length() < 1e-5)

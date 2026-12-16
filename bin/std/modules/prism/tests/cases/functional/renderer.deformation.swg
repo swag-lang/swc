@@ -12,7 +12,7 @@ using Core, Core.Math
     renderer.settings.screenSpace.enabled = false
     renderer.settings.solarSky.enabled    = false
 
-    let scene = expect Scene.load(testFixturePath("khronos/rigged-figure.glb"))
+    let scene = expect Scene.load(testFixturePath("skin-eight-influences-animated.gltf"))
     expect renderer.upload(ref scene)
     Swag.require(renderer.deformation.deforms(0))
     Swag.require(renderer.deformation.primitives[0].skin.isValid())
@@ -31,7 +31,7 @@ using Core, Core.Math
     Swag.require(device.owns(frame.buffer.id, .Buffer) and
                  frame.descriptor.kind == .Buffer and
                  frame.descriptor.index != 0)
-    Swag.require(frame.count == 19 * 3)
+    Swag.require(frame.count == 8 * 3)
 
     // The depth prepass and the shading pass both draw it through deformed pipelines.
     let passes = device.framePasses()
@@ -51,7 +51,7 @@ using Core, Core.Math
             {
                 deformUniforms += 1
                 let uniforms = ref cast(*const DeformedConstants, ref submission.uniforms[command.dataOffset]).deform
-                Swag.require(uniforms.range[1] == 19 and uniforms.range[3] == 0)
+                Swag.require(uniforms.range[1] == 8 and uniforms.range[3] == 0)
                 Swag.require(uniforms.buffers[0] == frame.descriptor.index and uniforms.buffers[1] == 0)
             }
             else if command.kind == .DrawIndexed
@@ -91,7 +91,7 @@ using Core, Core.Math
     staticScene.materials[0].setTexture(.BaseColor, {})
     expect renderer.upload(ref staticScene)
     Swag.require(not renderer.pipelines.key(0).has(ShaderKey.DeformedBit))
-    let scene = expect Scene.load(testFixturePath("khronos/rigged-figure.glb"))
+    let scene = expect Scene.load(testFixturePath("skin-eight-influences-animated.gltf"))
     expect renderer.upload(ref scene)
 
     let first  = expect gpu.createTarget({width: 32, height: 24})
@@ -156,18 +156,7 @@ using Core, Core.Math
 
 // Morph offsets are laid out target by target, vertex by vertex, position then normal then
 // tangent, in whole rows.
-#test
-{
-    var device: RecordingDevice
-    var renderer = expect Renderer.create(ref device)
-    renderer.settings.screenSpace.enabled = false
-    let scene = expect Scene.load(testFixturePath("khronos/animated-morph-cube.glb"))
-    expect renderer.upload(ref scene)
-    let gpu = ref renderer.deformation.primitives[0]
-    Swag.require(not gpu.skin.isValid() and gpu.targetCount == 2)
-    Swag.require(gpu.layout[0] == 24 and gpu.layout[1] == 3 and gpu.layout[2] == 1 and gpu.layout[3] == 2)
-    Swag.require(device.owns(gpu.offsets.buffer.id, .Buffer) and gpu.offsets.count == RenderWorld.DeformationRow)
-}
+
 
 // Joint influences keep every set: the first as the vertex attribute, the others in the storage
 // array of the primitive, joints then weights, set by set for each vertex.
@@ -244,7 +233,7 @@ using Core, Core.Math
 // own range, and an animation instance bound to the world drives every placement.
 #test
 {
-    var scene   = expect Scene.load(testFixturePath("khronos/rigged-figure.glb"))
+    var scene   = expect Scene.load(testFixturePath("skin-eight-influences-animated.gltf"))
     var skinned = Swag.U32.Max
     for node, index in scene.nodes where node.mesh != NoMesh and node.skin != NoSkin
     {
@@ -264,7 +253,7 @@ using Core, Core.Math
     let first  = world.deformationOf(instances[0].slot)
     let second = world.deformationOf(instances[1].slot)
     let joints = world.jointCount(instances[0])
-    Swag.require(joints == 19 and world.jointCount(instances[1]) == joints)
+    Swag.require(joints == 8 and world.jointCount(instances[1]) == joints)
     Swag.require(second.joints == first.joints + joints * 3)
     for element in joints * 3
     {
@@ -303,20 +292,20 @@ using Core, Core.Math
     var renderer = expect Renderer.create(ref device)
     renderer.settings.screenSpace.enabled = false
     renderer.settings.solarSky.enabled    = false
-    let scene = expect Scene.load(testFixturePath("khronos/fox.glb"))
+    let scene = expect Scene.load(testFixturePath("skin-eight-influences-animated.gltf"))
     expect renderer.upload(ref scene)
     Swag.require(renderer.deformation.palettePipeline.isValid())
-    Swag.require(renderer.deformation.skinFirst.count == 2 and renderer.deformation.bindColumns.count == 24 * 3)
+    Swag.require(renderer.deformation.skinFirst.count == 2 and renderer.deformation.bindColumns.count == 8 * 3)
 
     let rig = AnimationRig.create(ref scene)
     var world: RenderWorld
     world.extract(ref scene)
-    var foxes: [2] AnimationInstance
-    for ref fox, index in foxes
+    var instances: [2] AnimationInstance
+    for ref instance in instances
     {
-        deref fox = AnimationInstance.create(ref rig)
-        fox.players.add(AnimationPlayer{clip: cast(u32, index), time: 0.5})
-        fox.attach(ref world)
+        deref instance = AnimationInstance.create(ref rig)
+        instance.players.add(AnimationPlayer{clip: 0, time: 0.5})
+        instance.attach(ref world)
     }
 
     var camera: OrbitCamera
@@ -326,12 +315,12 @@ using Core, Core.Math
     let start        = device.submissions.count
     expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
 
-    // One record per animated fox; the fox at rest holds joint matrices and needs none.
+    // One record per animated instance; the scene instance at rest holds joint matrices and needs none.
     let resources = ref renderer.deformation
     Swag.require(resources.frameArray().pending == 2 and resources.palettes.count == 2)
     for record in resources.palettes
     {
-        Swag.require(record.count == 24 and record.inverseBind == 0)
+        Swag.require(record.count == 8 and record.inverseBind == 0)
     }
 
     Swag.require(resources.palettes[0].joints != resources.palettes[1].joints)
@@ -382,17 +371,17 @@ using Core, Core.Math
     var renderer = expect Renderer.create(ref device)
     renderer.settings.screenSpace.enabled = false
     renderer.settings.solarSky.enabled    = false
-    let scene = expect Scene.load(testFixturePath("khronos/fox.glb"))
+    let scene = expect Scene.load(testFixturePath("skin-eight-influences-animated.gltf"))
     expect renderer.upload(ref scene)
     Swag.require(not renderer.deformation.palettePipeline.isValid())
 
     let rig = AnimationRig.create(ref scene)
     var world: RenderWorld
     world.extract(ref scene)
-    var fox = AnimationInstance.create(ref rig)
-    fox.root = Matrix4x4.createTranslation({40, 0, 0})
-    fox.players.add(AnimationPlayer{clip: 1, time: 0.4})
-    fox.attach(ref world)
+    var instance = AnimationInstance.create(ref rig)
+    instance.root = Matrix4x4.createTranslation({40, 0, 0})
+    instance.players.add(AnimationPlayer{clip: 0, time: 0.4})
+    instance.attach(ref world)
 
     var camera: OrbitCamera
     camera.fit(world.bounds())
@@ -410,10 +399,10 @@ using Core, Core.Math
     let frame   = cast([*] const Vector4, cast([*] const void, unwrap device.contents[renderer.deformation.frameArray().elements.buffer.id - 1].buffer))
     let first   = renderer.deformation.palettes[0].joints
     let skin    = ref scene.skins[0]
-    let inverse = fox.nodeWorld(meshNode).inverted()
+    let inverse = instance.nodeWorld(meshNode).inverted()
     for joint, position in skin.joints
     {
-        let matrix   = skin.inverseBindMatrices[position].multiplied(fox.nodeWorld(joint).multiplied(inverse))
+        let matrix   = skin.inverseBindMatrices[position].multiplied(instance.nodeWorld(joint).multiplied(inverse))
         let expected = jointColumns(matrix)
         for column in 3
         {

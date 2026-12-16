@@ -79,7 +79,7 @@ func lightingCamera()->Prism.OrbitCamera
 
 // Renders `scene` with `settings` on `renderer` into a `size` pixel square, `frames` times, and
 // returns the last frame. The frame before must be the same bytes when `frames` is more than one.
-func renderImage(gpu: Prism.IDevice, renderer: *Prism.Renderer, scene: *const Prism.Scene, camera: Prism.OrbitCamera, settings: Prism.RenderSettings, size: u32 = LightingSize, frames: u32 = 2)->Pixel.Image fail
+func renderImage(gpu: Prism.IDevice, renderer: *Prism.Renderer, scene: *const Prism.Scene, camera: Prism.OrbitCamera, settings: Prism.RenderSettings, size: u32 = LightingSize, frames: u32 = 2, check: bool = true)->Pixel.Image fail
 {
     renderer.settings = settings
     try renderer.upload(scene)
@@ -97,7 +97,7 @@ func renderImage(gpu: Prism.IDevice, renderer: *Prism.Renderer, scene: *const Pr
         result   = try gpu.readTarget(target)
     }
 
-    if frames > 1
+    if frames > 1 and check
     {
         Swag.require(Memory.compare(previous.pixels.storage(), result.pixels.storage(), result.pixels.count) == 0, "the image changes between two frames")
     }

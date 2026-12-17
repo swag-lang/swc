@@ -2,6 +2,13 @@
 
 using Core, Core.Math, Assets
 
+impl Renderer
+{
+    // Returns the counters of the virtual shadow maps of the directional lights for the last
+    // frame ([[Prism.VirtualShadowSettings]]); zero when the frame shadowed them through cascades.
+    mtd const virtualShadowStats()->VirtualShadowStats => .shadows.virtual.stats
+}
+
 internal impl Renderer
 {
     // Depth bias is pipeline state, not a shader permutation. Preserve the

@@ -360,6 +360,8 @@ impl Renderer
                 .constants.seedCapacity = cut.cut.constants.seedCapacity
                 .constants.cutViews     = cut.cut.constants.viewCount
                 .constants.seeds        = cut.cut.frames[cut.cut.current].outputDescriptor.index
+                .constants.cutTable     = cut.cut.constants.views
+                .constants.cutFrame     = cut.cut.constants.frameTable
             }
         }
 

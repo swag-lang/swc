@@ -331,7 +331,8 @@ func seededShadowViews(renderer: *const Renderer)->{views: u32, pages: u32, cpuC
 // The casters of a grid of rippled grounds are seeded from the shadow culling (std.prism.098): in
 // every shadow view, no view of the cut is queued on the CPU and the CPU lists no caster, the
 // casters whose classic level is cheaper drawing it from the GPU, yet the frame equals the CPU's,
-// which cuts and draws each caster one by one.
+// which cuts and draws each caster one by one. No code of the CPU runs for a streamed draw, and
+// the room of the casters shrinks from every cluster of a few instances to what they ask for.
 #[Swag.TestTag("integration.renderer.vulkan")]
 #test
 {
@@ -377,6 +378,29 @@ func seededShadowViews(renderer: *const Renderer)->{views: u32, pages: u32, cpuC
                    culling.cut.constants.viewCount,
                    cpuCasters(ref onGpu),
                    cpuCasters(ref cpu))
+
+    // No code of the CPU measures, cuts or queues a streamed draw, of the camera or of a caster.
+    let before = onGpu.viewState.gpuCulling.cpuClusterDraws
+    for 12
+    {
+        expect onGpu.render(ref world, camera, target, {0, 0, 0, 1})
+    }
+
+    Swag.require(onGpu.viewState.gpuCulling.cpuClusterDraws == before, "the CPU measures, cuts or queues streamed draws in a frame the GPU cuts")
+
+    // The room of the casters' clusters starts with every cluster of a few instances per view, and
+    // shrinks to what they ask for after a few frames ([[MeasuredRoom.DecayFrames]]).
+    let streaming = unwrap onGpu.meshStreaming
+    let clusters  = cast(u64, streaming.meshes[streaming.byPrimitive[0]].clusters.clusters.count)
+    let start     = clusters * onGpu.viewState.gpuCulling.startCasters
+    let room      = onGpu.viewState.gpuCulling.casterRooms[0].room
+    Console.printf("seeded cluster shadows: % CPU cluster draws over 12 frames against % on the CPU; room for % caster clusters per view at first, % once settled\n",
+                   onGpu.viewState.gpuCulling.cpuClusterDraws - before,
+                   cpu.viewState.gpuCulling.cpuClusterDraws,
+                   start,
+                   room)
+    Swag.require(room < start, "the room of the casters does not shrink with what they ask for")
+    Swag.require(onGpu.viewState.gpuCulling.overflowCasters == 0, "the room of the casters shrinks below what they ask for")
 }
 
 // Draws every page of the virtual shadow maps of `renderer` again, until a frame draws none, and
@@ -598,13 +622,13 @@ func settlePages(gpu: IDevice, renderer: *Renderer, world: *const RenderWorld, c
 
     let image = settlePages(gpu, ref onGpu, ref waves.world, waves.camera, target)
     Swag.require(onGpu.viewState.gpuCulling.overflowCasters == 0, "the room of the casters does not grow to what they ask for")
-    Swag.require(onGpu.viewState.gpuCulling.casterPool != GpuCulling.NoRoom and onGpu.viewState.gpuCulling.casterRooms.count > 0, "the room of the casters was not measured")
+    Swag.require(onGpu.viewState.gpuCulling.casterPool.measured() and onGpu.viewState.gpuCulling.casterRooms.count > 0, "the room of the casters was not measured")
 
     var cpu      = shadowClusterRenderer(gpu, ref waves.scene, directory.toString(), false, virtual: true)
     let expected = settlePages(gpu, ref cpu, ref waves.world, waves.camera, target)
     Swag.require(image.image.pixels.toSlice() == expected.image.pixels.toSlice(), "the casters once short of room shadow other pixels than the CPU's")
-    Console.printf("cluster caster room: % casters short of room drew their classic level, % frames lacked room, then % words of values and the CPU's pixels\n",
+    Console.printf("cluster caster room: % casters short of room drew their classic level, % frames lacked room, then room for % percent of the casters' values and the CPU's pixels\n",
                    short,
                    onGpu.viewState.gpuCulling.overflows,
-                   onGpu.viewState.gpuCulling.casterPool)
+                   onGpu.viewState.gpuCulling.casterPool.room * 100 / MeasuredRoom.Whole)
 }

@@ -46,7 +46,12 @@
 // to cover it after the `cutViews` views the CPU wrote. The cut builds the instance's view from
 // the seed and tests its clusters, against the depth pyramid too for the camera, so the first
 // phase of occlusion seeds every instance in the frustum and the second none, and the seeds are
-// measured in the first phase only.
+// measured in the first phase only. The seeds the cut holds are sized from what earlier frames
+// appended: an instance that finds none draws the finest resident classic level of its primitive
+// instead, appended to the classic bucket of that level that the cut's views name for the camera
+// or the shadow view (`cutTable`, from word `cutFrame`), a caster moved away from the light by the
+// level's error, and counts in word 9 of the cut buffer. A primitive without classic buckets has
+// room for every seed.
 //
 // With `demand`, each primitive an instance keeps is measured for streaming as
 // Prism.Renderer.screenMeasure measures a camera draw: the pixels one local unit
@@ -83,6 +88,8 @@ PRISM_PUSH_CONSTANTS
     uint  seedCapacity;    // Seeds it holds; zero when the frame seeds none.
     uint  cutViews;        // Views of the cut the CPU wrote, which the seeded views follow.
     uint  seeds;           // Buffer table entry of the cut buffer.
+    uint  cutTable;        // Buffer table entry of the views of the cut,
+    uint  cutFrame;        // and the word where its frame's camera starts.
 } push;
 
 PRISM_BUFFER(CullElements) { vec4 elements[]; } PRISM_BUFFER_INSTANCE(prismCullElements);
@@ -248,13 +255,76 @@ void measure(uint primitive, mat4 model, vec3 center, vec3 extent)
     atomicAdd(WORD(push.outputs, word + 1u), uint(coverage * CoverageUnit + 0.5));
 }
 
+// Words of the views of the cut (Prism.GpuClusterCut): in the frame's camera, the records of the
+// seeded shadow views, the seeding of each primitive and the bucket table; in the seeding of a
+// primitive, the first of its buckets in a shadow view and the gate records of its casters and
+// of its camera views, then its camera's first classic bucket unmirrored and mirrored; in the
+// record of a shadow view, its first classic bucket; in a gate record, the finest resident
+// level, the first of its classic buckets in a shadow view's classic run, and the words of each
+// level: its error, then the indices and first index its draw takes. Then the word of the cut
+// buffer that counts the instances that found no seed.
+const uint FrameShadows    = 33u;
+const uint FrameSeedTable  = 40u;
+const uint FrameBuckets    = 41u;
+const uint PrimitiveWords  = 12u;
+const uint ShadowWords     = 28u;
+const uint ShadowClassic   = 23u;
+const uint GateWords       = 12u;
+const uint GateLevelWords  = 4u;
+const uint NoGate          = 0xFFFFFFFFu;
+const uint UnseededWord    = 9u;
+
+// Draws the finest resident classic level of primitive `primitive` for the instance in slot
+// `slot`, mirrored or not, in view `view`, which found no seed: one draw of the level's indices
+// appended to its classic bucket, as the cut appends a gated view's (clustercut.comp).
+void appendClassic(uint slot, uint primitive, uint mirrored, uint view)
+{
+    uint entry  = WORD(push.cutTable, push.cutFrame + FrameSeedTable) + primitive * PrimitiveWords;
+    uint gate   = WORD(push.cutTable, entry + (view == 0u ? 8u : 7u));
+    uint bucket = view == 0u ? WORD(push.cutTable, entry + 9u + mirrored) : WORD(push.cutTable, entry + 6u);
+    if (gate == NoGate || bucket == NoBucket)
+        return;
+
+    float offset = 0.0;
+    uint  level  = WORD(push.cutTable, gate + 1u);
+    uint  words  = gate + GateWords + level * GateLevelWords;
+    if (view != 0u)
+    {
+        uint shadow = WORD(push.cutTable, push.cutFrame + FrameShadows) + (view - 1u) * ShadowWords;
+        bucket = WORD(push.cutTable, shadow + ShadowClassic) + WORD(push.cutTable, gate + 2u);
+        uint record = slot * 8u;
+        vec4 rows[3] = vec4[3](ELEMENT(push.drawTable, record), ELEMENT(push.drawTable, record + 1u), ELEMENT(push.drawTable, record + 2u));
+        offset = uintBitsToFloat(WORD(push.cutTable, words)) * max(length(rows[0].xyz), max(length(rows[1].xyz), length(rows[2].xyz)));
+    }
+
+    atomicAdd(WORD(push.seeds, UnseededWord), 1u);
+    uint table    = WORD(push.cutTable, push.cutFrame + FrameBuckets) + (bucket + level) * 4u;
+    uint capacity = WORD(push.cutTable, table + 3u);
+    uint draw     = atomicAdd(WORD(push.seeds, WORD(push.cutTable, table)), 1u);
+    if (draw >= capacity)
+        return;
+
+    uint arguments = WORD(push.cutTable, table + 1u) + draw * 5u;
+    WORD(push.seeds, arguments)      = WORD(push.cutTable, words + 2u);
+    WORD(push.seeds, arguments + 1u) = 1u;
+    WORD(push.seeds, arguments + 2u) = WORD(push.cutTable, words + 3u);
+    WORD(push.seeds, arguments + 3u) = 0u;
+    WORD(push.seeds, arguments + 4u) = draw;
+    WORD(push.seeds, WORD(push.cutTable, table + 2u) + draw)            = slot;
+    WORD(push.seeds, WORD(push.cutTable, table + 2u) + capacity + draw) = floatBitsToUint(offset);
+}
+
 // Appends the seed of primitive `primitive` of the instance in slot `slot`, mirrored or not, in
-// view `view`, to the work block of the cut, and raises the cut's setup dispatch to cover it.
+// view `view`, to the work block of the cut, and raises the cut's setup dispatch to cover it; an
+// instance that finds no seed draws its classic level.
 void appendSeed(uint slot, uint primitive, uint mirrored, uint view)
 {
     uint seed = atomicAdd(WORD(push.seeds, push.seedBase), 1u);
     if (seed >= push.seedCapacity)
+    {
+        appendClassic(slot, primitive, mirrored, view);
         return;
+    }
 
     uint at = push.seedBase + SeedHeader + seed * SeedWords;
     WORD(push.seeds, at)      = slot;

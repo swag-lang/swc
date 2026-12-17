@@ -449,15 +449,15 @@ func wavesRenderer(gpu: Prism.IDevice, scene: *const Prism.Scene, directory: str
 }
 
 // Requires the frame of `renderer` to have cut the waves' clusters and culled the cubes on the GPU
-// in two phases, the cubes in one bucket of their own after those of the cut, which drew some of
-// them, and to have drawn no cube on the CPU.
+// in two phases, the cubes in one bucket of their own after those of the cut, its clusters and
+// its classic levels, which drew some of them, and to have drawn no cube on the CPU.
 func requireCutAndCulled(gpu: Prism.IDevice, renderer: *Prism.Renderer, mesh: u32, what: string)
 {
     let culling = ref renderer.viewState.gpuCulling
     Swag.require(culling.clusters and culling.instanceSecond, Format.toString("%: the GPU does not cut clusters and cull instances in two phases", what))
     requireCulledOnGpu(renderer, what, false)
     var cubes = 0
-    for bucket, index in culling.buckets where bucket.chunk == Prism.ClusterPagePool.NoChunk
+    for bucket, index in culling.buckets where bucket.chunk == Prism.ClusterPagePool.NoChunk and bucket.level == Prism.NoLevel
     {
         Swag.require(bucket.primitive == renderer.meshFirst[mesh] and index == culling.buckets.count - 1, Format.toString("%: the instance bucket is not the cubes' after the cut", what))
         Swag.require(culledCubes(gpu, renderer, bucket) > 0, Format.toString("%: the GPU kept no cube", what))

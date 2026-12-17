@@ -456,3 +456,234 @@ func settleViews(renderer: *Renderer, world: *RenderWorld, views: [..] const Ren
 
     Console.printf("seeded multi-view cut: 2 views of % instances, % groups visited, the same pixels as the CPU for each camera\n", world.instanceCount(), visited)
 }
+
+// Returns the draws the last cut of `renderer` appended to the camera's buckets: the clusters,
+// then the instances drawn at their classic level.
+func cameraCutDraws(gpu: IDevice, renderer: *Renderer)->{clusters: u64, classic: u64}
+{
+    let culling  = ref renderer.viewState.gpuCulling
+    let cut      = ref culling.cut
+    let output   = cut.output()
+    let size     = cut.frames[cut.current].outputCapacity * #sizeof(u32)
+    let readback = expect gpu.createBuffer(BufferDesc{size: size, usage: .CopyDest, memory: .Readback}, [])
+    defer gpu.destroyBuffer(readback)
+
+    var commands: CommandList
+    commands.barrier(Barrier.ofBuffer(output, .AnyRead, .CopySource))
+    commands.copyBuffer(output, 0, readback, 0, size)
+    commands.barrier(Barrier.ofBuffer(output, .CopySource, .AnyRead))
+    let ticket = expect submitList(gpu, ref commands)
+    expect gpu.wait(ticket)
+    expect gpu.invalidateBuffer(readback, 0, size)
+    let bytes = expect gpu.mapBuffer(readback)
+    let words = cast([*] const u32, bytes.buffer)
+
+    var result: #returntype
+    for bucket in culling.buckets
+    {
+        if bucket.level != NoLevel
+        {
+            result.classic += Math.min(words[bucket.count], bucket.capacity)
+        }
+        else if bucket.chunk != ClusterPagePool.NoChunk
+        {
+            result.clusters += Math.min(words[bucket.count], bucket.capacity)
+        }
+    }
+
+    return result
+}
+
+// Returns a world of `scene` with 144 more instances of its first mesh in 12 rows and columns 3
+// units apart, none over the first one.
+func clusterGrid(scene: *Scene)->RenderWorld
+{
+    var result: RenderWorld
+    result.extract(scene)
+    for row in 12
+    {
+        for column in 12
+        {
+            let x = cast(f32, column) * 3 - 16.5
+            let z = cast(f32, row) * 3 - 16.5
+            discard result.add(0, Matrix4x4.createTranslation({x, 0, z}))
+        }
+    }
+
+    return result
+}
+
+// Returns the seeds and the words of the camera's values the current frame of `renderer` holds.
+func cameraRooms(renderer: *const Renderer)->{seeds: u64, words: u64}
+{
+    let cut = ref renderer.viewState.gpuCulling.cut
+    return {cut.frames[cut.current].seedCapacity, cut.frames[cut.current].poolWords}
+}
+
+// Returns how many pixels of `image` are not black.
+func coveredPixels(image: Pixel.Image)->u32
+{
+    var result = 0_u32
+    for y in image.height
+    {
+        for x in image.width
+        {
+            let color = image.pixelColor(x, y)
+            if color.r or color.g or color.b
+            {
+                result += 1
+            }
+        }
+    }
+
+    return result
+}
+
+// The camera's seeded instances of a grid seen from afar decide on the GPU between their clusters
+// and their classic level (std.prism.098), as the shadow casters do: the instances whose classic
+// level is cheaper draw it from the cut's classic buckets, no code of the CPU measures, cuts or
+// queues a camera draw of the streamed primitive in a frame, and the frame matches the one whose
+// clusters and classic levels the CPU decides instance by instance.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    let gpu: IDevice = device
+    if not gpu.features().indirectCount
+    {
+        Console.printf("gated camera cut: no indirect draws with a count, nothing to compare\n")
+        return
+    }
+
+    let target = expect gpu.createTarget({width: 96, height: 96})
+    defer gpu.destroyTarget(target)
+    var files     = documentFiles()
+    let directory = cookDirectory()
+    defer catch Directory.delete(directory, true)
+    let path  = writeWavesDocument(ref files, 144, 0.025)
+    var scene = expect Scene.load(path.toString(), {deferMeshBuffers: true})
+    var world = clusterGrid(ref scene)
+
+    let camera   = OrbitCamera{target: {0, 0, 0}, distance: 24, sceneRadius: 60, pitch: Angle.fromDegrees(35)}
+    var cpu      = clusterRenderer(gpu, ref scene, directory.toString(), false, 1)
+    let expected = drawClusters(gpu, ref cpu, ref world, camera, target, 4, func(renderer: *Renderer)->bool => renderer.meshStreamingStats().drawnRegions > 0)
+
+    var onGpu  = clusterRenderer(gpu, ref scene, directory.toString(), true, 1)
+    let image  = drawClusters(gpu, ref onGpu, ref world, camera, target, 4, func(renderer: *Renderer)->bool => renderer.viewState.gpuCulling.buckets.count > 0)
+    let before = onGpu.viewState.gpuCulling.cpuClusterDraws
+    for 4
+    {
+        expect onGpu.render(ref world, camera, target, {0, 0, 0, 1})
+    }
+
+    let draws = cameraCutDraws(gpu, ref onGpu)
+    Swag.require(onGpu.viewState.gpuCulling.clusters and
+                 onGpu.viewState.gpuCulling.seeded and
+                 onGpu.viewState.gpuCulling.cut.constants.viewCount == 0,
+                 "the instance culling seeds no view of the cut")
+    Swag.require(cameraDrawsOf(ref onGpu, 0) == 0, "camera draws of the seeded primitive reach the CPU")
+    Swag.require(onGpu.viewState.gpuCulling.cpuClusterDraws == before, "the CPU measures, cuts or queues camera draws of the streamed primitive")
+    Swag.require(draws.classic > 0 and onGpu.viewState.gpuCulling.classicCameras > 0, "no seeded instance draws its classic level: the test shows nothing of the gate")
+    Swag.require(onGpu.viewState.gpuCulling.overflowCameras == 0 and onGpu.viewState.gpuCulling.overflowSeeds == 0, "a settled frame still lacks room for the camera's clusters")
+    Swag.require(image.pixels.toSlice() == expected.pixels.toSlice(), "the gated camera views draw other pixels than the CPU's")
+    Console.printf("gated camera cut: % instances, % clusters and % classic instances drawn by the GPU's cut, % CPU cluster draws over 4 frames against % on the CPU, the same pixels as the CPU's\n",
+                   world.instanceCount(),
+                   draws.clusters,
+                   draws.classic,
+                   onGpu.viewState.gpuCulling.cpuClusterDraws - before,
+                   cpu.viewState.gpuCulling.cpuClusterDraws)
+}
+
+// The seeds of the camera's instances, the room of their cluster buckets and the words of their
+// values come from what earlier frames asked for once every seeded primitive is gated (std.prism.098).
+// With room for one seed, one cluster draw and one value, the instances short of it draw their
+// finest resident classic level, so the frame keeps nearly every pixel it covers; the frames that
+// read it back grow the room, and the renderer settles on the CPU's pixels. The room of the
+// cluster buckets shrinks from every cluster of every instance to what the views ask for, and when
+// the camera turns to a corner of the grid, the seeds and values shrink too.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    let gpu: IDevice = device
+    if not gpu.features().indirectCount
+    {
+        Console.printf("camera cut room: no indirect draws with a count, nothing to compare\n")
+        return
+    }
+
+    let target = expect gpu.createTarget({width: 96, height: 96})
+    defer gpu.destroyTarget(target)
+    var files     = documentFiles()
+    let directory = cookDirectory()
+    defer catch Directory.delete(directory, true)
+    let path  = writeWavesDocument(ref files, 144, 0.025)
+    var scene = expect Scene.load(path.toString(), {deferMeshBuffers: true})
+    var world = clusterGrid(ref scene)
+
+    let near     = OrbitCamera{target: {0, 0, 0}, distance: 24, sceneRadius: 60, pitch: Angle.fromDegrees(35)}
+    var cpu      = clusterRenderer(gpu, ref scene, directory.toString(), false, 1)
+    let expected = drawClusters(gpu, ref cpu, ref world, near, target, 4, func(renderer: *Renderer)->bool => renderer.meshStreamingStats().drawnRegions > 0)
+
+    var onGpu = clusterRenderer(gpu, ref scene, directory.toString(), true, 1)
+    discard drawClusters(gpu, ref onGpu, ref world, near, target, 4, func(renderer: *Renderer)->bool => renderer.viewState.gpuCulling.buckets.count > 0)
+    Swag.require(onGpu.viewState.gpuCulling.seedRoom.measured() and
+                 onGpu.viewState.gpuCulling.cameraPool.measured() and
+                 onGpu.viewState.gpuCulling.cameraRooms.count > 0,
+                 "the rooms of the camera's views were not measured")
+
+    // Frames that find room for one seed, one cluster and one value, each read back.
+    var seeds, cameras = 0_u32
+    for 16
+    {
+        onGpu.viewState.gpuCulling.seedRoom.room      = 1
+        onGpu.viewState.gpuCulling.cameraPool.room    = 1
+        onGpu.viewState.gpuCulling.cameraRoom(0).room = 1
+        expect onGpu.render(ref world, near, target, {0, 0, 0, 1})
+        seeds   = Math.max(seeds, onGpu.viewState.gpuCulling.overflowSeeds)
+        cameras = Math.max(cameras, onGpu.viewState.gpuCulling.overflowCameras)
+    }
+
+    let short   = expect gpu.readTarget(target)
+    let covered = coveredPixels(expected)
+    let kept    = coveredPixels(short)
+    Swag.require(seeds > 0 and onGpu.viewState.gpuCulling.overflows > 0, "no frame lacked room: the test shows nothing")
+    Swag.require(kept * 10 >= covered * 9, "the instances short of room go missing")
+
+    let image = drawClusters(gpu, ref onGpu, ref world, near, target, 12, func(renderer: *Renderer)->bool => renderer.viewState.gpuCulling.buckets.count > 0)
+    Swag.require(onGpu.viewState.gpuCulling.overflowSeeds == 0 and onGpu.viewState.gpuCulling.overflowCameras == 0, "the room of the camera's views does not grow to what they ask for")
+    Swag.require(image.pixels.toSlice() == expected.pixels.toSlice(), "the instances once short of room draw other pixels than the CPU's")
+
+    // Over a corner of the grid, the views ask for far less: the rooms shrink after a few frames,
+    // as the room of the cluster buckets already shrank from every cluster of every instance.
+    let streaming = unwrap onGpu.meshStreaming
+    let clusters  = cast(u64, streaming.meshes[streaming.byPrimitive[0]].clusters.clusters.count)
+    let seedRoom  = onGpu.viewState.gpuCulling.seedRoom.room
+    let poolRoom  = onGpu.viewState.gpuCulling.cameraPool.room
+    let grid      = cameraRooms(ref onGpu)
+    let room      = onGpu.viewState.gpuCulling.cameraRoom(0).room
+    let corner    = OrbitCamera{target: {16.5, 0, 16.5}, distance: 6, sceneRadius: 60, pitch: Angle.fromDegrees(35)}
+    for 24
+    {
+        expect onGpu.render(ref world, corner, target, {0, 0, 0, 1})
+    }
+
+    let afar = cameraRooms(ref onGpu)
+    Console.printf("camera cut room: room for 1 seed left % instances without one and % gated views short of clusters, % of % pixels kept; then % seeds, % cluster draws of % instances of % clusters and % words of values over the grid, % seeds and % words over a corner\n",
+                   seeds,
+                   cameras,
+                   kept,
+                   covered,
+                   grid.seeds,
+                   room,
+                   world.instanceCount(),
+                   clusters,
+                   grid.words,
+                   afar.seeds,
+                   afar.words)
+    Swag.require(onGpu.viewState.gpuCulling.overflowSeeds == 0 and onGpu.viewState.gpuCulling.overflowCameras == 0, "the rooms shrink below what the views ask for")
+    Swag.require(room < world.instanceCount() * clusters, "the room of the cluster buckets does not shrink from every cluster of every instance")
+    Swag.require(onGpu.viewState.gpuCulling.seedRoom.room < seedRoom and onGpu.viewState.gpuCulling.cameraPool.room < poolRoom, "the rooms of the camera's views do not shrink with what they ask for")
+}

@@ -596,6 +596,7 @@ private impl Renderer
     // through its resident ancestors.
     mtd measureMeshClusters(world: *const RenderWorld, item: DrawItem, viewProjection: Matrix4x4, meshIndex: u32, scale: f32, eye: Vector3, pixels: f32, draw: bool = false)->bool
     {
+        .gpuCulling.cpuClusterDraws += 1
         let streaming = unwrap .meshStreaming
         let transform = world.transforms[item.instance]
         let view      = MeshClusterView{frustum: Frustum3.fromMatrix(transform.multiplied(viewProjection)),
@@ -670,6 +671,7 @@ private impl Renderer
     // same error is cheaper, or when the root cannot refine: the caster draws a classic level.
     mtd shadowMeshClusters(world: *const RenderWorld, view: *const ShadowView, item: DrawItem)->bool
     {
+        .gpuCulling.cpuClusterDraws += 1
         let streaming = .meshStreaming
         if not streaming or not streaming.hasClusters or item.primitive >= streaming.byPrimitive.count
         {

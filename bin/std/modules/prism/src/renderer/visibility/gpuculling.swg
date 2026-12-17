@@ -191,6 +191,7 @@ struct CullBucket
     entry:            u32                               // First identifier of its instances, or of its clusters, among those the visibility buffer names past the CPU draws ([[VisibilityPass]]).
     software:         bool                              // Whether the software rasterization draws its first list instead of the visibility pass ([[VisibilityRaster]]),
     secondSoftware:   bool                              // and its second list instead of the second phase of the visibility pass.
+    level:            u32 = NoLevel                     // For the camera's seeded instances that draw a classic level instead of their clusters, the entry of `Renderer.meshLevels` it draws ([[ClusterSeeding]]).
 }
 
 // The draws a frame culls on the GPU, as its passes record them ([[FrameDraws]]).
@@ -229,10 +230,12 @@ struct InstanceCullConstants
     seedBase:     u32         // Word of the cut buffer where the work block of the cut starts ([[ClusterSeeding]]),
     seedCapacity: u32         // the seeds it holds, zero when the frame seeds none,
     cutViews:     u32         // the views of the cut the CPU wrote, which the seeded views follow,
-    seeds:        u32         // and the buffer table entry of the cut buffer.
+    seeds:        u32         // the buffer table entry of the cut buffer,
+    cutTable:     u32         // and that of the views of the cut, where a seed that finds no room finds the classic bucket it draws instead,
+    cutFrame:     u32         // from the word where the frame's camera starts.
 }
 
-#assert(#sizeof(InstanceCullConstants) == 108)
+#assert(#sizeof(InstanceCullConstants) == 116)
 
 impl InstanceCullConstants
 {
@@ -349,29 +352,47 @@ struct GpuCulling
     clusters:      bool     // Whether the buckets of the current frame are those of the cut.
     cut:           GpuClusterCut
     cutPass:       ClusterCutPass
-    cutReset:      ClusterCutPass                   // The reset of the cut, before the instance culling, when it seeds views.
-    seeds:         Array!{ClusterSeedPrimitive}     // The seeding of each primitive in the current frame ([[ClusterSeeding]]).
-    cutOcclusion:  ClusterOcclusionPass             // The second phase of the cut, when the frame occludes.
-    clusterViews:  Array!{ClusterCutView}           // The views the current frame cuts,
-    clusterItems:  Array!{ClusterCutItem}           // and the draw of each.
-    cutsOnGpu:     bool                             // Whether the current frame cuts its clusters on the GPU, the casters of its shadow views included.
-    cutDeclared:   bool                             // Whether the graph of the current frame declared the cut.
-    shadowBuckets: Array!{ShadowClusterBucket}      // The buckets of the cut that draw casters, view by view.
+    cutReset:      ClusterCutPass                       // The reset of the cut, before the instance culling, when it seeds views.
+    seeds:         Array!{ClusterSeedPrimitive}         // The seeding of each primitive in the current frame ([[ClusterSeeding]]).
+    cutOcclusion:  ClusterOcclusionPass                 // The second phase of the cut, when the frame occludes.
+    clusterViews:  Array!{ClusterCutView}               // The views the current frame cuts,
+    clusterItems:  Array!{ClusterCutItem}               // and the draw of each.
+    cutsOnGpu:     bool                                 // Whether the current frame cuts its clusters on the GPU, the casters of its shadow views included.
+    cutDeclared:   bool                                 // Whether the graph of the current frame declared the cut.
+    shadowBuckets: Array!{ShadowClusterBucket}          // The buckets of the cut that draw casters, view by view.
     gate:          HashTable!{ClusterGateKey, bool}     // Whether each draw cut before draws clusters rather than its classic level.
-    demanding:     HashTable!{u64, bool}            // The draws whose clusters the last cut asks for, which the CPU does not measure.
+    demanding:     HashTable!{u64, bool}                // The draws whose clusters the last cut asks for, which the CPU does not measure.
 
-    // The room of the seeded casters in the cut (std.prism.098), from what earlier frames asked
-    // for: the draws each cluster bucket of a primitive holds in a shadow view, `NoRoom` until a
-    // frame asks, and the words of their value pool. Before a frame asks, a primitive has room
-    // for every cluster of `startCasters` instances in each view. The last frame read back drew
-    // `classicCasters` seeded casters at their classic level, `overflowCasters` of them for lack
-    // of room; `overflows` counts the frames read back that lacked room.
-    casterRooms:     Array!{u32}
-    casterPool:      u64 = GpuCulling.NoRoom
+    // The room of the seeded views in the cut (std.prism.098), from what earlier frames asked
+    // for ([[MeasuredRoom]]): the draws each cluster bucket of a primitive holds in a shadow view,
+    // and the words of the casters' value pool; the draws each cluster bucket of a primitive holds
+    // for the camera, beyond those of its queued views, and the words of the camera's value pool;
+    // the seeds the instance culling may append, which bound the views the cut resolves. Before a
+    // frame asks, a primitive has room for every cluster of `startCasters` instances in each
+    // shadow view, and the camera for every cluster and seed of every instance slot. The last
+    // frame read back drew `classicCasters` seeded casters at their classic level,
+    // `overflowCasters` of them for lack of room, and `classicCameras` of the camera's seeded
+    // instances at their classic level, `overflowCameras` of them for lack of room;
+    // `overflowSeeds` instances found no seed and drew their finest resident classic level.
+    // `overflows` counts the frames read back that lacked room.
+    casterRooms:     Array!{MeasuredRoom}
+    casterPool:      MeasuredRoom
+    cameraRooms:     Array!{MeasuredRoom}
+    cameraPool:      MeasuredRoom
+    seedRoom:        MeasuredRoom
     startCasters:    u32 = 4
     classicCasters:  u32
     overflowCasters: u32
+    classicCameras:  u32
+    overflowCameras: u32
+    overflowSeeds:   u32
     overflows:       u64
+
+    // Streamed draws whose clusters CPU code cut, measured or queued, camera draws and casters
+    // alike ([[Renderer.measureMeshClusters]], [[Renderer.shadowMeshClusters]],
+    // [[Renderer.queueClusterCut]], [[Renderer.queueShadowClusterCut]]); none in a frame whose
+    // instance culling seeds every streamed draw.
+    cpuClusterDraws: u64
 
     instanced:        bool     // Whether the current frame culls instances, beside a cut or alone.
     instanceSecond:   bool     // Whether it culls them in two phases.
@@ -446,9 +467,6 @@ impl GpuCulling
     // Marks a primitive of the culling input whose instances seed the views of the cluster cut
     // ([[ClusterSeeding]]).
     const Seed = Swag.U32.Max - 2
-
-    // Marks a room of the seeded casters no frame has asked for yet.
-    const NoRoom = Swag.U32.Max
 
     // Words of the demand of one primitive in the culled buffer, and the units of its coverage.
     const DemandWords  = 2_u64
@@ -557,7 +575,10 @@ impl GpuCulling
         .gate.clear()
         .demanding.clear()
         .casterRooms.clear()
-        .casterPool = NoRoom
+        .cameraRooms.clear()
+        .casterPool = {}
+        .cameraPool = {}
+        .seedRoom   = {}
     }
 
     // Returns the draws each cluster bucket of primitive `primitive`, of `clusters` clusters, holds
@@ -565,28 +586,135 @@ impl GpuCulling
     // of `startCasters` instances before any did.
     mtd const casterRoomOf(primitive: u32, clusters: u64)->u64
     {
-        if primitive < .casterRooms.count and .casterRooms[primitive] != NoRoom
-        {
-            return .casterRooms[primitive]
-        }
-
-        return clusters * .startCasters
+        let start = clusters * .startCasters
+        return primitive < .casterRooms.count ? .casterRooms[primitive].of(start) : start
     }
 
-    // Grows the room of the cluster buckets of primitive `primitive` past `asked` draws, which a
-    // frame asked for.
-    mtd growCasterRoom(primitive, asked: u32)
+    // Returns the draws each cluster bucket of primitive `primitive` holds for the camera's seeded
+    // instances: what earlier frames asked for, or `start`, every cluster of every instance slot
+    // that places it, before any did.
+    mtd const cameraRoomOf(primitive: u32, start: u64)->u64
+    {
+        return primitive < .cameraRooms.count ? .cameraRooms[primitive].of(start) : start
+    }
+
+    // Returns the room of the cluster buckets of primitive `primitive` in a seeded shadow view,
+    // made for it when it has none.
+    mtd casterRoom(primitive: u32)->*MeasuredRoom
     {
         while .casterRooms.count <= primitive
         {
-            .casterRooms.add(NoRoom)
+            .casterRooms.add({})
         }
 
-        let grown = cast(u32, Math.min(cast(u64, asked) + asked / 2, cast(u64, Swag.U32.Max - 1)))
-        if .casterRooms[primitive] == NoRoom or .casterRooms[primitive] < grown
+        return ref .casterRooms[primitive]
+    }
+
+    // Returns the room of the cluster buckets of primitive `primitive` for the camera's seeded
+    // instances, made for it when it has none.
+    mtd cameraRoom(primitive: u32)->*MeasuredRoom
+    {
+        while .cameraRooms.count <= primitive
         {
-            .casterRooms[primitive] = grown
+            .cameraRooms.add({})
         }
+
+        return ref .cameraRooms[primitive]
+    }
+}
+
+// A room of the cluster cut measured from what earlier frames asked for (std.prism.098): seeds,
+// words of a value pool, or the draws of a run of buckets. A frame that asks for more than the
+// room it was given grows the room past what it asked; frames that ask for less than half of it
+// `DecayFrames` times in a row shrink it to half again what the last one asked, never below the
+// floor its caller names. Between the two, the room stays, so that a demand near a bound does not
+// make it switch back and forth.
+struct MeasuredRoom
+{
+    room: u64 = MeasuredRoom.Unmeasured
+    low:  u32     // Frames in a row that asked for less than half the room.
+}
+
+impl MeasuredRoom
+{
+    // Marks a room no frame has asked for yet.
+    const Unmeasured = Swag.U64.Max
+
+    // Frames in a row that must ask for less than half the room before it shrinks.
+    const DecayFrames = 8_u32
+
+    // Returns the room, `start` before a frame asked.
+    mtd const of(start: u64)->u64 => .room == Unmeasured ? start : .room
+
+    // Reports whether a frame measured the room.
+    mtd const measured()->bool => .room != Unmeasured
+
+    // Takes what a frame given `given` asked for, `asked`, and reports whether it lacked room.
+    // The room never shrinks below `floor`.
+    mtd observe(asked, given: u64, floor: u64 = 0)->bool => .take(asked, asked > given, given, floor)
+
+    // Parts of a whole in a share ([[ofShare]]).
+    const Whole = 65536_u64
+
+    // Returns the room as a share of `full`, the room that holds everything a frame may ask for,
+    // which changes with the views it seeds; `start` before a frame asked. Never more than `full`,
+    // never none of a room that is not empty.
+    mtd const ofShare(full: u64, start: u64 = Swag.U64.Max)->u64
+    {
+        if .room == Unmeasured
+        {
+            return Math.min(full, start)
+        }
+
+        return Math.min(full, Math.max((full * .room + Whole - 1) / Whole, 1))
+    }
+
+    // Takes what a frame given `given` of `full` asked for, `asked`, as a share of `full`
+    // ([[ofShare]]), and reports whether it lacked room.
+    mtd observeShare(asked, given, full: u64)->bool
+    {
+        if not full
+        {
+            return false
+        }
+
+        let share = (asked * Whole + full - 1) / full
+        return .take(share, asked > given, given * Whole / full, 0)
+    }
+
+    // Takes what a frame asked for, `asked`, whether it lacked room, `short`, and the room it was
+    // given, `given`, in the units of the room: grows the room past what it asked for when it
+    // lacked room, and shrinks it to that when `DecayFrames` frames in a row asked for less than
+    // half of it, never below `floor`.
+    private mtd take(asked: u64, short: bool, given, floor: u64)->bool
+    {
+        let grown = asked + asked / 2
+        if short
+        {
+            .room = .room == Unmeasured ? grown : Math.max(.room, grown)
+            .low  = 0
+            return true
+        }
+
+        if .room == Unmeasured
+        {
+            .room = given
+        }
+
+        if asked * 2 >= .room
+        {
+            .low = 0
+            return false
+        }
+
+        .low += 1
+        if .low >= DecayFrames
+        {
+            .room = Math.max(grown, floor)
+            .low  = 0
+        }
+
+        return false
     }
 }
 
@@ -766,85 +894,118 @@ func recordCulledDraws(renderer: *const Renderer, buckets: [..] const CullBucket
     constants.drawSlots    = draws.culled.entry
     constants.levelFade    = 0
     constants.casterOffset = 0
-    for bucket in buckets
+
+    // The buckets of instances draw first: a draw whose count comes from the GPU can leave that
+    // count to the indexed indirect draws after it on some drivers (lavapipe), which would draw
+    // none of their instances after a bucket that drew nothing.
+    for round in 2
     {
-        if pass == .Opaque and bucket.resolve != PipelineCache.Missing
+        for bucket in buckets where (round == 0) == (bucket.chunk == ClusterPagePool.NoChunk and bucket.level == NoLevel)
         {
-            continue
-        }
+            if pass == .Opaque and bucket.resolve != PipelineCache.Missing
+            {
+                continue
+            }
 
-        // The software rasterization draws the lists of a software bucket ([[VisibilityRaster]]).
-        if pass == .Visibility and (second ? bucket.secondSoftware : bucket.software)
-        {
-            continue
-        }
+            // The software rasterization draws the lists of a software bucket ([[VisibilityRaster]]).
+            if pass == .Visibility and (second ? bucket.secondSoftware : bucket.software)
+            {
+                continue
+            }
 
-        var drawn = bucket.shading
-        switch pass
-        {
-        case .Depth:      drawn = bucket.depth
-        case .GBuffer:    drawn = bucket.gbuffer
-        case .Visibility: drawn = bucket.visibility
-        default:          break
-        }
+            if second and bucket.level != NoLevel
+            {
+                continue
+            }
 
-        // Clusters the mesh stages draw read the cut's draws themselves.
-        var meshed = PipelineCache.Missing
-        switch pass
-        {
-        case .Depth:      meshed = bucket.meshDepth
-        case .Opaque:     meshed = bucket.meshShading
-        case .GBuffer:    meshed = bucket.meshGBuffer
-        case .Visibility: meshed = bucket.meshVisibility
-        default:          break
-        }
+            var drawn = bucket.shading
+            switch pass
+            {
+            case .Depth:      drawn = bucket.depth
+            case .GBuffer:    drawn = bucket.gbuffer
+            case .Visibility: drawn = bucket.visibility
+            default:          break
+            }
 
-        if bucket.chunk != ClusterPagePool.NoChunk and meshed != PipelineCache.Missing
-        {
-            commands.setPipeline(renderer.meshPipelines.handle(meshed))
-            pipeline = Swag.U32.Max
-            constants.visibilityDraw = cast(u32, draws.keys.count) + bucket.entry
-            recordCutClusters(renderer, bucket, constants, commands, second)
-            continue
-        }
+            // Clusters the mesh stages draw read the cut's draws themselves.
+            var meshed = PipelineCache.Missing
+            switch pass
+            {
+            case .Depth:      meshed = bucket.meshDepth
+            case .Opaque:     meshed = bucket.meshShading
+            case .GBuffer:    meshed = bucket.meshGBuffer
+            case .Visibility: meshed = bucket.meshVisibility
+            default:          break
+            }
 
-        if drawn != pipeline
-        {
-            commands.setPipeline(renderer.pipelines.handle(drawn))
-            pipeline = drawn
-        }
+            if bucket.chunk != ClusterPagePool.NoChunk and meshed != PipelineCache.Missing
+            {
+                commands.setPipeline(renderer.meshPipelines.handle(meshed))
+                pipeline = Swag.U32.Max
+                constants.visibilityDraw = cast(u32, draws.keys.count) + bucket.entry
+                recordCutClusters(renderer, bucket, constants, commands, second)
+                continue
+            }
 
-        let gpu = ref renderer.primitives[bucket.primitive]
-        if bucket.chunk != ClusterPagePool.NoChunk
-        {
-            // Each cluster is one draw of the corners of its page, from the corner address of the
-            // page, whose first instance is its place in the slots of the bucket.
-            commands.setIndexBuffer(renderer.clusterPages.corners, .U32)
+            if drawn != pipeline
+            {
+                commands.setPipeline(renderer.pipelines.handle(drawn))
+                pipeline = drawn
+            }
 
-            // A draw of a second list names the place of the cluster in the first list as its
-            // first instance, whose slot and identifier it takes.
-            constants.drawIndex      = bucket.position
+            // The classic level of the camera's seeded instances that draw it: one draw of its
+            // indices each, whose first instance is its place in the slots of the bucket. They draw
+            // in the first phase of occlusion alone.
+            let gpu = ref renderer.primitives[bucket.primitive]
+            if bucket.level != NoLevel
+            {
+                let level = ref renderer.meshLevels[bucket.level]
+                commands.setVertexBuffer(0, level.vertices, cast(u32, #sizeof(Vertex)))
+                if level.extras.isValid()
+                {
+                    commands.setVertexBuffer(1, level.extras, gpu.extraStride)
+                }
+
+                commands.setIndexBuffer(level.indices, .U32)
+                constants.drawIndex      = bucket.position
+                constants.materialIndex  = gpu.material
+                constants.visibilityDraw = cast(u32, draws.keys.count) + bucket.entry
+                commands.setPushConstants(constants)
+                commands.drawIndexedIndirectCount(draws.culled.buffer, cast(u64, bucket.arguments) * #sizeof(u32), draws.culled.buffer, cast(u64, bucket.count) * #sizeof(u32), bucket.capacity)
+                continue
+            }
+
+            if bucket.chunk != ClusterPagePool.NoChunk
+            {
+                // Each cluster is one draw of the corners of its page, from the corner address of the
+                // page, whose first instance is its place in the slots of the bucket.
+                commands.setIndexBuffer(renderer.clusterPages.corners, .U32)
+
+                // A draw of a second list names the place of the cluster in the first list as its
+                // first instance, whose slot and identifier it takes.
+                constants.drawIndex      = bucket.position
+                constants.materialIndex  = gpu.material
+                constants.visibilityDraw = cast(u32, draws.keys.count) + bucket.entry
+                commands.setPushConstants(PagedConstants{constants, [renderer.clusterPages.chunks[bucket.chunk].storage.index, 0, 0, 0]})
+                let arguments = cast(u64, second ? bucket.secondArguments : bucket.arguments) * #sizeof(u32)
+                let count     = cast(u64, second ? bucket.secondCount : bucket.count) * #sizeof(u32)
+                commands.drawIndexedIndirectCount(draws.culled.buffer, arguments, draws.culled.buffer, count, bucket.capacity)
+                continue
+            }
+
+            commands.setVertexBuffer(0, gpu.vertices, cast(u32, #sizeof(Vertex)))
+            if gpu.extras.isValid()
+            {
+                commands.setVertexBuffer(1, gpu.extras, gpu.extraStride)
+            }
+
+            commands.setIndexBuffer(gpu.indices, .U32)
+            constants.drawIndex      = second ? bucket.secondPosition : bucket.position
             constants.materialIndex  = gpu.material
-            constants.visibilityDraw = cast(u32, draws.keys.count) + bucket.entry
-            commands.setPushConstants(PagedConstants{constants, [renderer.clusterPages.chunks[bucket.chunk].storage.index, 0, 0, 0]})
-            let arguments = cast(u64, second ? bucket.secondArguments : bucket.arguments) * #sizeof(u32)
-            let count     = cast(u64, second ? bucket.secondCount : bucket.count) * #sizeof(u32)
-            commands.drawIndexedIndirectCount(draws.culled.buffer, arguments, draws.culled.buffer, count, bucket.capacity)
-            continue
+            constants.visibilityDraw = cast(u32, draws.keys.count) + bucket.entry + (second ? draws.culled.entries : 0)
+            commands.setPushConstants(constants)
+            commands.drawIndexedIndirect(draws.culled.buffer, cast(u64, second ? bucket.secondArguments : bucket.arguments) * #sizeof(u32), 1)
         }
-
-        commands.setVertexBuffer(0, gpu.vertices, cast(u32, #sizeof(Vertex)))
-        if gpu.extras.isValid()
-        {
-            commands.setVertexBuffer(1, gpu.extras, gpu.extraStride)
-        }
-
-        commands.setIndexBuffer(gpu.indices, .U32)
-        constants.drawIndex      = second ? bucket.secondPosition : bucket.position
-        constants.materialIndex  = gpu.material
-        constants.visibilityDraw = cast(u32, draws.keys.count) + bucket.entry + (second ? draws.culled.entries : 0)
-        commands.setPushConstants(constants)
-        commands.drawIndexedIndirect(draws.culled.buffer, cast(u64, second ? bucket.secondArguments : bucket.arguments) * #sizeof(u32), 1)
     }
 }
 
@@ -1279,6 +1440,8 @@ impl Renderer
                 .constants.seedCapacity = culling.cut.constants.seedCapacity
                 .constants.cutViews     = culling.cut.constants.viewCount
                 .constants.seeds        = descriptor
+                .constants.cutTable     = culling.cut.constants.views
+                .constants.cutFrame     = culling.cut.constants.frameTable
             }
 
             if occludes

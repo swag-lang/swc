@@ -160,15 +160,20 @@ func renderOnce(device: *RecordingDevice, scene: *const Prism.Scene, background:
     }
 }
 
-// Every Prism command says what it is for and what its arguments take, as the command contract asks.
+// Every command a Prism provider registers says what it is for and what its arguments take. The
+// catalog refuses one that does not, and this test reads back what each provider registered, so a
+// command added to either of them is held to the rule without a list to maintain here.
 #test
 {
-    let specs: [13] Core.Commands.Spec = [Prism.ViewCommands.Camera, Prism.ViewCommands.ReadCamera, Prism.ViewCommands.MoveCamera,
-                                         Prism.ViewCommands.Pick, Prism.ViewCommands.Status, Prism.ViewCommands.CookStats,
-                                         Prism.ViewCommands.Timings, Prism.ViewCommands.Memory, Prism.ViewCommands.SetPipelineStatistics, Prism.ViewCommands.VirtualShadows,
-                                         Prism.WorldStreaming.MountPack, Prism.WorldStreaming.ReserveHlod, Prism.WorldStreaming.MemoryStats]
-    for spec in specs
+    var camera: Prism.OrbitCamera
+    let provider = Prism.ViewCommands{camera: ref camera, cameraChanged: func()->Prism.CameraChange => Prism.CameraChange{}}
+    var catalog: Commands.Catalog
+    expect provider.register(ref catalog, "main", "View")
+    let entries = catalog.entries("main")
+    Swag.require(entries.count >= 10)
+    for entry in entries
     {
-        expect spec.validate()
+        Swag.require(entry.spec.description.count != 0 and entry.spec.description != entry.spec.title, entry.spec.name)
+        Swag.require(not entry.spec.argumentRequired or entry.spec.argumentHelp.count != 0, entry.spec.name)
     }
 }

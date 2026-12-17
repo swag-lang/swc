@@ -5566,17 +5566,30 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   `tests/cases/integration/virtualshadows.swg` shows on lavapipe a first frame identical to the
   cascades, a settled static frame drawing zero pages, a moved box redrawing only the 10 of 26
   pages it touches, and, at Reference and High quality (no cascade drawn), images within 53 and
-  2 pixels of the cascades with no darkened lit ground across levels.
-- Next: test a streamed cluster scene (std.prism.012) through the pages and check the cut each
-  page draws; shadow single-sampled frames only today, so take MSAA scenes (mark from the
-  resolved or per-sample depth) and multi-view renderers (the marks and snapshot are per
-  renderer, `activeView` disables them); allocate and draw marked pages in the same frame on the
-  GPU instead of the one-frame readback latency, which a camera cut falls back to cascades for;
-  blend across levels where a finer page ends; widen soft shadows past the 6-texel cap of the
-  border or sample neighbor pages; draw light-filtering casters (tinted shadows) into pages;
-  invalidate pages on streamed level changes of a mesh, not only on instance moves; bound the
-  culled-item arrays that each page view keeps with GPU shadow culling; let the fog sample the
-  pages instead of keeping a cascade.
+  2 pixels of the cascades with no darkened lit ground across levels. The pixel level blends
+  into the next coarser one over the last quarter of its range (`VirtualShadowMaps.levelBlend`),
+  and `virtualmark.comp` marks the pages of both. A light whose penumbra exceeds the 6-texel
+  border samples a level up to 3 coarser (record texel +7 holds the widest penumbra, the wide
+  levels, the blend and the sun radius, `RecordTexels` 8), chosen from a blocker search on the
+  coarse level. Streamed meshes whose resident levels, index count or cluster residency
+  (`MeshClusterDag.residency`) change list their instances in `VirtualShadowFrame.streamed`,
+  which invalidates their pages, and `setMeshShadowLevelError` redraws all pages. Multisampled
+  scenes mark from every depth sample, and each `RenderView` keeps its own pages. The integration
+  test adds a level seam (1 pixel off by 9 at most blended, 83 by 74 without), a 24-degree sun
+  whose paged penumbra follows the soft cascades (73 pixels differ, 122 within the border), a
+  4-sample scene, two render views settling to zero drawn pages each, and a streamed waves cluster
+  scene whose 120 invalidations redraw 10 pages with clusters cut at levels 8 to 10.
+- Next: allocate and draw marked pages in the same frame on the GPU (mark, allocate from a GPU
+  LRU and free list, build per-page indirect draw lists, draw) and keep the readback for the
+  counters only; today a page drawn from marks of frame N appears in frame N+1 and a camera cut
+  falls back to cascades. Draw light-filtering casters (tinted shadows) into pages: the filter
+  pass renders whole color targets, so it needs a region-limited color pass or a reduced-size
+  filter pool beside the depth pool. Let the volumetric fog read the pages
+  (`volumetricfog.comp` has its own light code and the fog positions are not marked; mark a coarse
+  level along the volume or keep the coarsest level resident) and let transparent surfaces mark
+  and read pages, so `prepareVirtualShadows` drops the one fog cascade and the full cascades kept
+  with transparency. Bound the culled-item arrays that each page view keeps with GPU shadow
+  culling.
 - Done when: a sun-lit cluster scene shadows through virtual pages with no cascade seam, static
   frames redraw no page, a moving instance invalidates only its pages, and the cascade path stays
   available as the fallback.

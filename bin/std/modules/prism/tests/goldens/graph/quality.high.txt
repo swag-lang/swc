@@ -4,7 +4,7 @@ graph: 75 resources, 53 passes (53 live, 0 dropped)
 resources
   scene color target 96x96 Rgba16Float s1 sampled sampled-depth, transient
   display target 96x96 Rgba8 s1, imported
-  light data buffer 88224 bytes Storage | CopySource, imported
+  light data buffer 88240 bytes Storage | CopySource, imported
   virtual shadow pool texture 4096x4096 Depth32Float levels 1 renderable, imported
   shadow atlas texture 4096x4096 Depth32Float levels 1 renderable, imported
   shadow culling input buffer 4096 bytes Storage, imported

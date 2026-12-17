@@ -285,6 +285,20 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   A cold close view of the waves reads the pages of its refined groups, 829,304 bytes, against
   104,408. `renderer.meshpages.swg` requires the resident cut of each new view of a sliding
   camera to keep every group both views refine before the plan reads anything.
+- Outcome: a static opaque primitive of at least one group of clusters (`MeshPageCook.MinTriangles`,
+  8 x 192 = 1,536 triangles, down from 32,768) cooks a hierarchy, and its pack holds the
+  hierarchy alone (recipe "regions" 5). Its levels of detail are fixed cuts of it
+  (`ClusterLevel`): the cut at a threshold refines every group whose error is above it, so it is
+  closed toward the root and watertight. Level zero is the original clusters, then cuts each
+  holding at most half the triangles of the previous one, down to the children of the root, at
+  most 8 levels. A level is read as the clusters it draws, sharing their loads with the views'
+  cuts, and merged on a loader worker; a cold cook merges them in memory and skips the classic
+  simplification. The camera before its clusters arrive, the "two thirds" fallback, shadow
+  casters, the traced proxy, picking and the CPU device all read these cuts. On a
+  5,120-triangle sphere the cuts hold 15,360 to 480 indices with errors 0.011 to 0.24 against
+  0.006 to 0.26 for 8 classic levels down to 120 indices: group errors accumulate, so a cut
+  reports about twice the classic error at the same size. The close shadow cascades of the waves
+  now cast 25,438 triangles, 13,440 from clusters.
 - Next: weigh retention against the budget instead of a fixed plan count, and keep the children
   out of view of a refined group only within reach of the camera's motion. Measure
   chunk compression on resources of one cluster, compact pool chunks when merged draws split,
@@ -293,7 +307,8 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   then gave a cut with an edge shared by three triangles, with the old cut as with the new one,
   before the edge-hash fix of the cook; retest, and find the group that produces it if it stays. Share the vertices of
   a page between its clusters in the pack too: level-zero clusters take 1.84 MB against 1.51 MB
-  for the classic finest level. The pack still holds both the classic chain and the hierarchy.
+  for the classic finest level, and the levels of detail merged from them keep the vertices
+  shared between clusters apart.
   Merge cluster draws of a page across instances and pages (one arena per primitive and
   multi-draw indirect) once the forward cluster path meets the GPU-culled draw list.
   Measure cut error and page residency under camera motion on the close chessboard view of
@@ -5560,14 +5575,3 @@ Entries after std.prism.008 describe the modern engine that the first slice must
 - Done when: the default budgets scale with the device memory, an explicit setter wins, and a
   device without the extension gets budgets from its heap size.
 - Related: std.prism.012, std.prism.024
-
-### std.prism.097 — Cook a cluster hierarchy for every dense static mesh
-
-- Evidence: `MeshPageCook.MinTriangles` is 32,768, so a mesh below it keeps the classic level
-  chain: the castles of Vitrine, 30,528 triangles, miss it (std.prism.012). Virtualized geometry
-  in current engines applies to any static opaque mesh past a few clusters.
-- Next: lower the threshold to a few groups of clusters (`GroupClusters` times
-  `ClusterTriangles`), and stop packing the classic chain for meshes that cook a hierarchy.
-- Done when: every static opaque mesh past the new threshold draws through the cluster cut, and
-  its pack holds no classic chain.
-- Related: std.prism.012

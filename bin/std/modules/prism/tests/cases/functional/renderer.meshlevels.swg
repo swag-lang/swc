@@ -71,13 +71,16 @@ func streamedMesh(renderer: *Renderer, index: u32)->*StreamedMesh => ref (unwrap
 // the camera comes close. A second renderer reads the index of the pack, then only the levels
 // the screen needs: the coarsest from afar, drawing its triangles alone, then each finer one as
 // the camera comes close, until the frame draws level zero. With no error allowed, the finest
-// level is read. Levels switch at once here, without a crossfade.
-#test
+// level is read. Levels switch at once here, without a crossfade, and without shadows, whose
+// views ask for finer levels than the far camera. A sphere of `subdivisions` 3 cooks classic
+// levels; one of 4, past `MeshPageCook.MinTriangles`, cooks a cluster hierarchy whose cuts are
+// its levels, read from the clusters they draw (std.prism.097).
+func checkCookedLevels(subdivisions: u32)
 {
     var files     = documentFiles()
     let directory = cookDirectory()
     defer catch Directory.delete(directory, true)
-    let path  = writeSpheresDocument(ref files, 1, 4)
+    let path  = writeSpheresDocument(ref files, 1, subdivisions)
     var scene = expect Scene.load(path.toString(), {deferMeshBuffers: true})
     var world: RenderWorld
     world.extract(ref scene)
@@ -92,16 +95,19 @@ func streamedMesh(renderer: *Renderer, index: u32)->*StreamedMesh => ref (unwrap
     far.distance    = 2000
     far.sceneRadius = 2000
 
-    let fullTriangles = cast(u64, icosphere(4).indices.count / 3)
+    let fullTriangles = cast(u64, icosphere(subdivisions).indices.count / 3)
+    let paged         = fullTriangles >= MeshPageCook.MinTriangles
     var levelCount    = 0_u32
     scope
     {
         var renderer = expect Renderer.create(ref device, {quality: .Reference, cook: {directory: directory, racyWindow: 0}})
+        renderer.settings.shadows.enabled = false
         renderer.setMeshLevelFade(0)
         expect renderer.upload(ref scene)
         drawMeshesUntil(ref renderer, ref world, far, target, func(renderer: *Renderer)->bool => renderer.meshStreamingStats().resident == 1)
         let stats = renderer.meshStreamingStats()
         Swag.require(stats.cooked == 1 and stats.levels >= 4 and stats.residentLevels < stats.levels)
+        Swag.require(streamedMesh(ref renderer, 0).cook.paged == paged)
         levelCount = stats.levels
         Swag.require(File.exists(renderer.cookCache!.localPath(MeshCook.cooker(), streamedMesh(ref renderer, 0).cook.key)))
 
@@ -120,6 +126,7 @@ func streamedMesh(renderer: *Renderer, index: u32)->*StreamedMesh => ref (unwrap
     }
 
     var renderer = expect Renderer.create(ref device, {quality: .Reference, cook: {directory: directory, racyWindow: 0}})
+    renderer.settings.shadows.enabled = false
     renderer.setMeshLevelFade(0)
     expect renderer.upload(ref scene)
     drawMeshesUntil(ref renderer, ref world, far, target, func(renderer: *Renderer)->bool => renderer.meshStreamingStats().resident == 1)
@@ -127,7 +134,8 @@ func streamedMesh(renderer: *Renderer, index: u32)->*StreamedMesh => ref (unwrap
     let streamed = streamedMesh(ref renderer, 0)
     let coarsest = streamed.levels.back().indexCount / 3
     Swag.require(stats.cooked == 1 and stats.levels == levelCount and stats.residentLevels == 1)
-    Swag.require(stats.drawnTriangles == coarsest and stats.loader.bytesRead < streamed.levels[0].part.size)
+    Swag.require(stats.drawnTriangles == coarsest and stats.loader.bytesRead < streamed.levels[0].bytes)
+    Swag.require(streamed.cuts == paged)
 
     // Closer, finer levels: each frame draws its finest resident level within the error allowed.
     var previous = cast(u64, coarsest)
@@ -148,6 +156,12 @@ func streamedMesh(renderer: *Renderer, index: u32)->*StreamedMesh => ref (unwrap
     drawMeshesUntil(ref renderer, ref world, far, target, func(renderer: *Renderer)->bool => renderer.meshStreamingStats().residentLevels == renderer.meshStreamingStats().levels)
     expect renderer.render(ref world, far, target, {0, 0, 0, 1})
     Swag.require(renderer.meshStreamingStats().drawnTriangles == fullTriangles)
+}
+
+#test
+{
+    checkCookedLevels(3)
+    checkCookedLevels(4)
 }
 
 // The frame measures the share of the screen each streamed primitive covers and the pixels its

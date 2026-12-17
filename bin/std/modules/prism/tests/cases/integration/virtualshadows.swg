@@ -131,15 +131,24 @@ func spuriousShadow(image, expected, open: Pixel.Image, tolerance: s32)->u32
     return result
 }
 
+// Renders a frame of `world` through `camera` into `target`, waits for it, and returns the
+// counters of the virtual shadow maps of `renderer` for it.
+func renderVirtualFrame(renderer: *Prism.Renderer, world: *Prism.RenderWorld, camera: Prism.OrbitCamera, target: TargetHandle)->Prism.VirtualShadowStats
+{
+    expect renderer.render(world, camera, target, {0, 0, 0, 1})
+    discard expect renderer.device.readTarget(target)
+    return renderer.virtualShadowStats()
+}
+
 // Renders frames of `world` through `camera` until the pages of the virtual shadow maps of
-// `renderer` serve a frame that draws none, at most `limit`, and returns the frames it took.
+// `renderer` serve a frame that draws none and leaves none waiting, at most `limit`, and returns
+// the frames it took. The pages the fog and the transparent surfaces mark come a frame late.
 func settleVirtualShadows(renderer: *Prism.Renderer, world: *Prism.RenderWorld, camera: Prism.OrbitCamera, target: TargetHandle, limit: u32)->u32
 {
     for frame in limit
     {
-        expect renderer.render(world, camera, target, {0, 0, 0, 1})
-        let stats = renderer.virtualShadowStats()
-        if stats.primed != 0 and stats.drawn == 0
+        let stats = renderVirtualFrame(renderer, world, camera, target)
+        if stats.primed != 0 and stats.drawn == 0 and stats.waiting == 0
         {
             return cast(u32, frame + 1)
         }
@@ -148,11 +157,14 @@ func settleVirtualShadows(renderer: *Prism.Renderer, world: *Prism.RenderWorld, 
     return limit
 }
 
-// A sunlit scene shadows its ground through the pages of a virtual shadow map once the depth of a
-// frame marked them: the first frame keeps the cascades, a later one draws the pages it marked,
-// and a static frame after it draws none, every page cached. The image matches the cascades but
-// along the shadow edges, which the finer pages draw sharper, and over the lit ground, whose
-// pages at several levels shadow none of it, the same.
+// A sunlit scene shadows its ground through the pages of a virtual shadow map from its first
+// frame: the GPU allocates and draws the pages the depth of the frame marks before the shading
+// reads them, with no cascade, and a static frame after it draws none, every page cached, through
+// no page slot. The image matches the cascades but along the shadow edges, which the finer pages
+// draw sharper, and over the lit ground, whose pages at several levels shadow none of it, the
+// same. The pages asked for and the pixels are those the allocator of the CPU, which drew the
+// marked pages a frame later, settled on: 26 pages, 766 pixels shadowed, 76 differing from the
+// cascades and 19 darkened by the pages alone.
 #[Swag.TestTag("integration.renderer.vulkan")]
 #test
 {
@@ -186,20 +198,34 @@ func settleVirtualShadows(renderer: *Prism.Renderer, world: *Prism.RenderWorld, 
     expect unshadowed.render(ref world, camera, target, {0, 0, 0, 1})
     let open = expect gpu.readTarget(target)
 
-    var virtual = virtualShadowRenderer(gpu, ref scene, true)
-    expect virtual.render(ref world, camera, target, {0, 0, 0, 1})
-    let first = virtual.virtualShadowStats()
-    Console.printf("virtual shadows: first frame % lights, % drawn, % primed, % requested\n", first.lights, first.drawn, first.primed, first.requested)
-    Swag.require(first.lights == 1 and first.drawn == 0 and first.primed == 0, "the first frame draws pages before any frame marked them")
-    let firstImage = expect gpu.readTarget(target)
-    Swag.require(differingPixels(firstImage, expected, 2) == 0, "the first frame, without pages, differs from the cascades")
+    var virtual      = virtualShadowRenderer(gpu, ref scene, true)
+    let first        = renderVirtualFrame(ref virtual, ref world, camera, target)
+    let firstImage   = expect gpu.readTarget(target)
+    var cascadeViews = 0_u32
+    for view in virtual.shadows.views.toSlice()[0 until virtual.shadows.viewCount] where not view.paged
+    {
+        cascadeViews += 1
+    }
+
+    Console.printf("virtual shadows: first frame % lights, % requested, % drawn, % waiting, % slots, % primed, % cascade views\n",
+                   first.lights,
+                   first.requested,
+                   first.drawn,
+                   first.waiting,
+                   first.slots,
+                   first.primed,
+                   cascadeViews)
+    Swag.require(first.lights == 1 and first.primed == 1 and cascadeViews == 0, "the first frame shadows through cascades")
+    Swag.require(first.requested > 0 and first.drawn == first.requested and first.waiting == 0, "the first frame does not draw every page it marks")
 
     let frames = settleVirtualShadows(ref virtual, ref world, camera, target, 8)
     let stats  = virtual.virtualShadowStats()
-    Swag.require(stats.drawn == 0 and stats.requested > 0 and stats.cached == stats.requested, "a static frame draws pages again")
+    Swag.require(frames == 1 and stats.drawn == 0 and stats.slots == 0, "a static frame after the first draws pages")
+    Swag.require(stats.requested == first.requested and stats.cached == stats.requested, "a static frame does not keep every page cached")
     Swag.require(stats.primed == 1, "the pages do not serve the frame")
-    Swag.require(stats.resident >= stats.requested, "the pool holds fewer pages than the frame asked for")
+    Swag.require(stats.resident >= stats.requested and stats.evicted == 0, "the pool holds fewer pages than the frame asked for")
     let image = expect gpu.readTarget(target)
+    Swag.require(differingPixels(firstImage, image, 2) == 0, "the first frame shadows otherwise than the frames after it")
 
     let shadowed = differingPixels(expected, open, 8)
     let differs  = differingPixels(image, expected, 24)
@@ -246,8 +272,7 @@ func settleVirtualShadows(renderer: *Prism.Renderer, world: *Prism.RenderWorld, 
 
     let box = world.instanceOf(2)
     world.setTransform(box, Matrix4x4.createTranslation({0.25, 0, 0}))
-    expect virtual.render(ref world, camera, target, {0, 0, 0, 1})
-    let moved = virtual.virtualShadowStats()
+    let moved = renderVirtualFrame(ref virtual, ref world, camera, target)
     Console.printf("virtual shadows: % pages resident, moving a box invalidated %, drew %, kept % cached\n",
                    settled.resident,
                    moved.invalidated,
@@ -256,10 +281,55 @@ func settleVirtualShadows(renderer: *Prism.Renderer, world: *Prism.RenderWorld, 
     Swag.require(moved.invalidated > 0, "moving a box invalidates no page")
     Swag.require(moved.drawn > 0 and moved.drawn <= moved.invalidated, "the frame draws other pages than those the box invalidated")
     Swag.require(moved.cached > moved.drawn, "moving a small box redraws most of the pages")
+    Swag.require(moved.slots < settled.requested, "moving a small box records a page slot for most of the pages")
 
     // The frames after it settle again: the box's new place may mark a few new pages.
     let frames = settleVirtualShadows(ref virtual, ref world, camera, target, 8)
     Swag.require(frames < 8 and virtual.virtualShadowStats().drawn == 0, "the frames after the move keep drawing pages")
+}
+
+// A pool too small for the pages a frame asks for keeps those it holds: each frame asks for every
+// page it holds again, so no page it samples loses its room. The pages left without room wait,
+// the frame shadowed by the coarser levels, which hold theirs first, and a static frame draws
+// none.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    let gpu: IDevice = device
+    if not gpu.features().compute or not gpu.features().sampledDepth
+    {
+        return
+    }
+
+    let target = expect gpu.createTarget({width: VirtualSize, height: VirtualSize})
+    defer gpu.destroyTarget(target)
+    var scene = virtualShadowScene()
+    var world: Prism.RenderWorld
+    world.extract(ref scene)
+    let camera  = virtualShadowCamera()
+    var virtual = virtualShadowRenderer(gpu, ref scene, true)
+    virtual.settings.shadows.virtual.poolSize = 512
+    let first = renderVirtualFrame(ref virtual, ref world, camera, target)
+    Console.printf("virtual shadows: a pool of % pages, the first frame asks for %, draws %, leaves % waiting\n",
+                   first.poolPages,
+                   first.requested,
+                   first.drawn,
+                   first.waiting)
+    Swag.require(first.poolPages == 16 and first.requested > first.poolPages, "the frame fits the small pool: the test shows nothing")
+    Swag.require(first.drawn == first.poolPages and
+                 first.resident == first.poolPages and
+                 first.waiting == first.requested - first.drawn,
+                 "the first frame does not fill the pool")
+
+    for 3
+    {
+        let stats = renderVirtualFrame(ref virtual, ref world, camera, target)
+        Swag.require(stats.evicted == 0 and stats.drawn == 0, "a full pool evicts a page the frame asks for")
+        Swag.require(stats.cached == stats.poolPages and stats.resident == stats.poolPages, "a full pool loses a page the frame samples")
+        Swag.require(stats.waiting == first.waiting, "the pages without room change while nothing moves")
+    }
 }
 
 // At High quality, which draws the opaque surfaces through the visibility buffer and culls on the
@@ -298,8 +368,16 @@ func settleVirtualShadows(renderer: *Prism.Renderer, world: *Prism.RenderWorld, 
 
     var virtual = virtualShadowRenderer(gpu, ref scene, true, .High)
     virtual.settings.volumetricFog.enabled = false
-    let frames       = settleVirtualShadows(ref virtual, ref world, camera, target, 8)
-    let stats        = virtual.virtualShadowStats()
+    let frames = settleVirtualShadows(ref virtual, ref world, camera, target, 8)
+
+    // The temporal resolve of High quality converges over as many frames as the cascades took.
+    var stats = virtual.virtualShadowStats()
+    for frames until 3
+    {
+        stats = renderVirtualFrame(ref virtual, ref world, camera, target)
+        Swag.require(stats.drawn == 0, "a static frame at High quality draws pages")
+    }
+
     let image        = expect gpu.readTarget(target)
     let differs      = differingPixels(image, expected, 24)
     var cascadeViews = 0_u32
@@ -400,15 +478,28 @@ func reddish(image: Pixel.Image, margin: s32)->u32
     var virtual = virtualShadowRenderer(gpu, ref scene, true, .High)
     virtual.settings.volumetricFog.enabled = false
     let frames = settleVirtualShadows(ref virtual, ref world, camera, target, 12)
-    let stats  = virtual.virtualShadowStats()
-    let image  = expect gpu.readTarget(target)
+
+    // The temporal resolve of High quality converges over as many frames as the cascades took.
+    var stats = virtual.virtualShadowStats()
+    for frames until 3
+    {
+        stats = renderVirtualFrame(ref virtual, ref world, camera, target)
+    }
+
+    let image = expect gpu.readTarget(target)
 
     let shadowed = differingPixels(expected, open, 8)
     let tinted   = reddish(expected, 16)
     let paged    = reddish(image, 16)
     let differs  = differingPixels(image, expected, 24)
     Console.printf("virtual shadows: tinted slab settled after % frames, % pages, % cascade views, % pixels shadowed by the cascades, % tinted by them, % by the pages, % differ\n",
-                   frames, stats.requested, cascadeViewsOf(ref virtual), shadowed, tinted, paged, differs)
+                   frames,
+                   stats.requested,
+                   cascadeViewsOf(ref virtual),
+                   shadowed,
+                   tinted,
+                   paged,
+                   differs)
     Swag.require(frames < 12 and stats.primed == 1 and stats.drawn == 0, "the pages of a scene with a light-filtering caster do not settle")
     Swag.require(virtual.shadows.virtual.filterPool.isValid(), "a scene with a light-filtering caster has no filter pool")
     Swag.require(cascadeViewsOf(ref virtual) == 0, "a settled frame with a light-filtering caster draws cascades")
@@ -446,7 +537,9 @@ func foggyShadowRenderer(gpu: IDevice, scene: *const Prism.Scene, virtual: bool)
     let device = openTestDevice()
     defer closeTestDevice(device)
     let gpu: IDevice = device
-    if not gpu.features().compute or not gpu.features().sampledDepth or not gpu.features().volumeTextures
+    if not gpu.features().compute or
+       not gpu.features().sampledDepth or
+       not gpu.features().volumeTextures
     {
         return
     }
@@ -470,21 +563,27 @@ func foggyShadowRenderer(gpu: IDevice, scene: *const Prism.Scene, virtual: bool)
     let clear = expect gpu.readTarget(target)
 
     var virtual = foggyShadowRenderer(gpu, ref scene, true)
-    let frames = settleVirtualShadows(ref virtual, ref world, camera, target, 12)
-    let stats  = virtual.virtualShadowStats()
-    let image  = expect gpu.readTarget(target)
-    let views  = cascadeViewsOf(ref virtual)
+    let frames  = settleVirtualShadows(ref virtual, ref world, camera, target, 12)
+    let stats   = virtual.virtualShadowStats()
+    let image   = expect gpu.readTarget(target)
+    let views   = cascadeViewsOf(ref virtual)
 
     // Without its shadows, the fog scatters the sun in front of the shadowed ground as well.
     virtual.settings.shadows.enabled = false
     expect virtual.render(ref world, camera, target, {0, 0, 0, 1})
     let unshadowed = expect gpu.readTarget(target)
 
-    let fogged   = differingPixels(expected, clear, 8)
-    let shafts   = differingPixels(image, unshadowed, 8)
-    let differs  = differingPixels(image, expected, 16)
+    let fogged  = differingPixels(expected, clear, 8)
+    let shafts  = differingPixels(image, unshadowed, 8)
+    let differs = differingPixels(image, expected, 16)
     Console.printf("virtual shadows: fog settled after % frames, % pages, % cascade views, % pixels fogged, % shadowed, % differ from the fog of the cascades, by % at most\n",
-                   frames, stats.requested, views, fogged, shafts, differs, largestDifference(image, expected))
+                   frames,
+                   stats.requested,
+                   views,
+                   fogged,
+                   shafts,
+                   differs,
+                   largestDifference(image, expected))
     Swag.require(frames < 12 and stats.primed == 1 and stats.drawn == 0, "the pages of a foggy frame do not settle")
     Swag.require(views == 0, "a settled foggy frame draws a cascade for the fog")
     Swag.require(fogged > 0.5 * VirtualSize * VirtualSize, "the fog shows too little: the test shows nothing")
@@ -502,7 +601,9 @@ func foggyShadowRenderer(gpu: IDevice, scene: *const Prism.Scene, virtual: bool)
     let device = openTestDevice()
     defer closeTestDevice(device)
     let gpu: IDevice = device
-    if not gpu.features().compute or not gpu.features().sampledDepth or not gpu.features().fragmentStores
+    if not gpu.features().compute or
+       not gpu.features().sampledDepth or
+       not gpu.features().fragmentStores
     {
         return
     }
@@ -551,7 +652,7 @@ func foggyShadowRenderer(gpu: IDevice, scene: *const Prism.Scene, virtual: bool)
         expect cascades.render(ref world, camera, target, {0, 0, 0, 1})
     }
 
-    let expected = expect gpu.readTarget(target)
+    let expected   = expect gpu.readTarget(target)
     var unshadowed = virtualShadowRenderer(gpu, ref scene, false, .High)
     unshadowed.settings.volumetricFog.enabled = false
     unshadowed.settings.shadows.enabled       = false
@@ -568,7 +669,13 @@ func foggyShadowRenderer(gpu: IDevice, scene: *const Prism.Scene, virtual: bool)
     let unlike   = differingPixelsOver(image, open, 8, bare)
     let differs  = differingPixelsOver(image, expected, 24, bare)
     Console.printf("virtual shadows: blended slab settled after % frames, % pages, % without the slab, % cascade views, % pixels shadowed by the cascades, % by the pages, % differ\n",
-                   frames, stats.requested, boxPages, views, shadowed, unlike, differs)
+                   frames,
+                   stats.requested,
+                   boxPages,
+                   views,
+                   shadowed,
+                   unlike,
+                   differs)
     Swag.require(frames < 12 and stats.primed == 1 and stats.drawn == 0, "the pages of a frame with a blended slab do not settle")
     Swag.require(stats.requested > boxPages, "the blended slab marks no page of its own")
     Swag.require(views == 0, "a settled frame with a blended slab draws cascades")
@@ -813,9 +920,15 @@ func largestDifference(a, b: Pixel.Image)->s32
     for 12
     {
         expect renderer.renderViews(ref world, views)
-        frames    += 1
-        nearStats = renderer.stateOf(views[0].view)!.shadows.virtual.stats
-        farStats  = renderer.stateOf(views[1].view)!.shadows.virtual.stats
+        discard expect gpu.readTarget(first)
+        discard expect gpu.readTarget(second)
+        frames += 1
+        let nearMaps = ref renderer.stateOf(views[0].view)!.shadows.virtual
+        let farMaps  = ref renderer.stateOf(views[1].view)!.shadows.virtual
+        nearMaps.poll(gpu)
+        farMaps.poll(gpu)
+        nearStats = nearMaps.stats
+        farStats  = farMaps.stats
         if nearStats.primed != 0 and
            nearStats.drawn == 0 and
            farStats.primed != 0 and
@@ -878,6 +991,7 @@ func settleStreamedShadows(renderer: *Prism.Renderer, world: *const Prism.Render
     for frame in limit
     {
         expect renderer.render(world, camera, target, {0, 0, 0, 1})
+        discard expect renderer.device.readTarget(target)
         result.frames      = cast(u32, frame + 1)
         result.invalidated += renderer.virtualShadowStats().invalidated
         let streaming = renderer.meshStreamingStats()
@@ -953,22 +1067,21 @@ func settleStreamedShadows(renderer: *Prism.Renderer, world: *const Prism.Render
                  "the pages of the streamed scene do not settle")
     Swag.require(settled.invalidated > 0, "the clusters that came invalidate no page")
 
-    // The pages drawn again list the clusters of their cut, from the finest level to the coarsest.
+    // The page slots drawn again draw the clusters of the cut of their level, from the finest
+    // level to the coarsest.
     virtual.shadows.virtual.invalidateDrawn()
     expect virtual.render(ref world, camera, target, {0, 0, 0, 1})
     let maps         = ref virtual.shadows.virtual
-    let first        = cast(u64, virtual.shadows.viewCount) - maps.draws.count
     var finest       = Swag.U32.Max
     var coarsest     = 0_u32
     var finestError:   f32
     var coarsestError: f32
     var clusterPages = 0_u32
     var coarser      = 0_u32
-    for physical, index in maps.draws
+    for group in maps.groups
     {
-        let page     = maps.pages[physical]
-        let texel    = Prism.VirtualShadowMaps.levelTexel(ref maps.lights[page.light], page.level)
-        let view     = ref virtual.shadows.views[first + index]
+        let texel    = Prism.VirtualShadowMaps.levelTexel(ref maps.lights[group.light], group.level)
+        let view     = ref virtual.shadows.views[group.view]
         var error    = 0_f32
         var clusters = 0_u32
         for key in view.keys
@@ -992,15 +1105,15 @@ func settleStreamedShadows(renderer: *Prism.Renderer, world: *const Prism.Render
             coarser += 1
         }
 
-        if page.level < finest
+        if group.level < finest
         {
-            finest      = page.level
+            finest      = group.level
             finestError = error
         }
 
-        if page.level >= coarsest
+        if group.level >= coarsest
         {
-            coarsest      = page.level
+            coarsest      = group.level
             coarsestError = error
         }
     }
@@ -1011,7 +1124,7 @@ func settleStreamedShadows(renderer: *Prism.Renderer, world: *const Prism.Render
     let shadowed = differingPixels(expected, open, 24)
     let unlike   = differingPixels(image, open, 24)
     let differs  = differingPixels(image, expected, 48)
-    Console.printf("virtual shadows: streamed clusters settled after % frames, % pages invalidated by the clusters that came, % pages, % drawn again with clusters, levels % to % of errors % to %, % with a cluster coarser than a texel; % pixels shadowed by the cascades, % by the pages, % differ\n",
+    Console.printf("virtual shadows: streamed clusters settled after % frames, % pages invalidated by the clusters that came, % pages, % levels drawn again with clusters, levels % to % of errors % to %, % with a cluster coarser than a texel; % pixels shadowed by the cascades, % by the pages, % differ\n",
                    settled.frames,
                    settled.invalidated,
                    stats.requested,
@@ -1024,7 +1137,7 @@ func settleStreamedShadows(renderer: *Prism.Renderer, world: *const Prism.Render
                    shadowed,
                    unlike,
                    differs)
-    Swag.require(clusterPages > 1 and finest < coarsest and finestError < coarsestError, "the pages of finer levels do not cast finer clusters")
+    Swag.require(clusterPages > 1 and finest < coarsest and finestError < coarsestError, "the page slots of finer levels do not cast finer clusters")
     Swag.require(shadowed > 500 and Math.abs(cast(f32, unlike) - cast(f32, shadowed)) < 0.25 * shadowed, "the pages shadow the streamed clusters otherwise than the cascades")
     Swag.require(cast(f32, differs) < 0.1 * shadowed, "the pages of the streamed clusters shadow other pixels than the cascades")
 }

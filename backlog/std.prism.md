@@ -5578,7 +5578,9 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   CPU caster in the waves and the grid of 145 waves, 172 classic casters drawn from the GPU, the
   CPU's pixels). Pages of a virtual shadow map carry a key that outlives their view index
   (`ShadowView.key`, `ShadowView.pageKey`: light, clipmap level and page coordinate); 267 pages
-  over 24 frames of a moving camera keep unique keys and the CPU's pixels. The room of each
+  over 24 frames of a moving camera keep unique keys and the CPU's pixels. Since the GPU allocates
+  the pages (std.prism.100), one view draws the casters of each level and takes the key of the
+  level's page 0, 0: 264 such views over the same 24 frames use 11 keys. The room of each
   seeded primitive's casters and the value pool of the seeded casters come from what earlier
   frames asked for (`GpuCulling.casterRoomOf`, `casterPool`, starting at `startCasters`
   clusters per caster): a frame short of room draws the short casters' classic level, so nothing
@@ -5603,33 +5605,57 @@ Entries after std.prism.008 describe the modern engine that the first slice must
 - Evidence: `shadows.virtual` (`VirtualShadowSettings`, on in High and UltraHigh) shadows up to two
   directional lights through virtual shadow maps (`src/lighting/virtualshadows.swg`): clipmap
   levels of 128 by 128 pages of 112 texels plus an 8-texel border around the camera, a pool of
-  128-texel physical pages, marks written by `virtualmark.comp` from the opaque depth and read
-  back one frame later, LRU allocation that never evicts a page the frame asks for, the coarsest
-  level drawn first within `pagesPerFrame`, and invalidation from the world change log, a depth
-  range overflow, a turned light, a bias change or a failed frame. Pages are extra shadow views
-  drawn into the pool, so the existing caster culling and the cluster cut measure them at the
-  page's texel. `lightCasterVisibility` reads the page table before the cascades, in the forward,
-  visibility-resolve and screen-space paths, with the existing PCF and soft filtering, and falls
-  back to coarser levels then to the cascades. A light keeps its cascades before its first marks,
-  after a camera cut, and for transparent surfaces on a device whose fragment shaders cannot
-  write (`DeviceFeatures.fragmentStores`). The volumetric fog (`volumetricfog.comp`) and the
-  forward transparent shaders include the page code of `lights.glsl` (between its `virtual
-  pages` markers, `LightGrid.virtualPagesSource`): the fog marks the pages of its injection cells
-  at the level of a cell and the next coarser, and blended or alpha-capture fragments mark the
-  pages they read, so neither needs a cascade. Light-filtering casters draw into an `Rgba16Float`
-  filter pool of 32-texel tiles beside the depth pool (a second pool peels overlapping casters),
-  through region-limited passes (`CommandList.beginRegionPass`); the record's texel +8 holds the
-  two filter entries, the clamp sampler and the marks buffer (`RecordTexels` 9). Counters are
-  in `Renderer.virtualShadowStats`, `View.virtualShadowStats` and `prism.view.virtualShadows`.
-  `tests/cases/functional/virtualshadows.pages.swg` covers page logic;
-  `tests/cases/integration/virtualshadows.swg` shows on lavapipe a first frame identical to the
-  cascades, a settled static frame drawing zero pages, a moved box redrawing only the 10 of 26
-  pages it touches, and, at Reference and High quality (no cascade drawn), images within 53 and
-  2 pixels of the cascades with no darkened lit ground across levels. The pixel level blends
+  128-texel physical pages, and marks written by `virtualmark.comp` from the opaque depth. The GPU
+  allocates and draws the marked pages in the same frame (`virtualpages.comp`, state kept across
+  frames in one buffer): it frees pages out of their window or of a dropped light, makes
+  invalidated pages stale, takes the marks (a drawn page is cached), gives each miss a free page or
+  the one asked for the longest ago, coarsest level first, never one the frame asks for, then fills
+  page slots, writes each slot's frame record (the page's transform and its inverse) and the page
+  tables of the light data. The CPU sends only what it knows (windows, events of a light,
+  invalidated rectangles from the world change log, streamed geometry, a depth range overflow, a
+  turned light, a bias change or a failed frame) and sizes the slots per level: every page the
+  frame's frustum may ask for at that level after an event, otherwise the pages gained as the
+  camera moves, those invalidated and those the newest completed frame left waiting. Each level
+  with slots is one proxy shadow view covering those pages, keyed by light and level
+  (`ShadowView.key`, std.prism.098), so the existing caster culling and the cluster cut measure it
+  at the level's texel; each slot draws the proxy's casters into a staging tile through its
+  GPU-written record, an empty slot drawing nothing, and a copy pass writes the tiles into the
+  pool. The readback serves only the counters and the waiting pages. `lightCasterVisibility` reads
+  the page table before the cascades, in the forward, visibility-resolve and screen-space paths,
+  with the existing PCF and soft filtering, and falls back to coarser levels. A light keeps its
+  cascades only for transparent surfaces on a device whose fragment shaders cannot write
+  (`DeviceFeatures.fragmentStores`). The volumetric fog (`volumetricfog.comp`) and the forward
+  transparent shaders include the page code of `lights.glsl` (between its `virtual pages`
+  markers, `LightGrid.virtualPagesSource`): the fog marks the pages of its injection cells at the
+  level of a cell and two levels coarser, and blended or alpha-capture fragments mark the pages they
+  read, so neither needs a cascade. They run after the allocation, so they write late marks
+  (record texel +8 names the buffer), which the next frame's allocation takes with its own depth
+  marks and clears; a late mark counts only where the level's window at the frame that wrote it
+  held the same page, the light kept its pages and the state did not start over, and the frame's
+  level regions reach `lateReach` more levels (the fog's tile, `log2(tileSize)`) so the slots can
+  cover the fog's coarser cells. Light-filtering casters tint an `Rgba16Float` filter pool of
+  32-texel tiles beside the depth pool (a second pool peels overlapping casters): each slot draws
+  its proxy's light-filtering casters into its tile of a staging filter through region-limited
+  passes (`CommandList.beginRegionPass`) and a second set of GPU-written records (the peel reads
+  the first staging filter), the staging filters start clear each frame, and the copy pass writes
+  the tiles of every slot that drew a page into the filter pools, so the tints follow the pages
+  the GPU chooses and a page drawn without such casters clears its tint. Record texel +8 holds
+  the two filter entries, the clamp sampler and the late marks (`RecordTexels` 9). Counters are in
+  `Renderer.virtualShadowStats` (newest completed frame), `View.virtualShadowStats` and
+  `prism.view.virtualShadows`. `tests/cases/functional/virtualshadows.pages.swg` runs the page
+  shaders on the CPU device (allocation, slot records and their inverses, budget and waiting
+  pages, full pool, invalidation, streamed geometry, window scroll, frustum bounds, out-of-bounds
+  fallback, late marks, record texel +8); `tests/cases/integration/virtualshadows.swg` shows on
+  lavapipe a first frame that draws all 26 marked pages with no cascade and equals the settled
+  image, a static frame drawing zero pages through zero slots, a moved box redrawing only the 10
+  of 26 pages it touches, a 16-page pool asked for 26 that never evicts a sampled page, and, at
+  Reference and High quality (no cascade drawn), images matching the cascades as the earlier CPU
+  allocator did (Reference: 766 pixels shadowed, 76 differ, 19 darkened by pages alone; High: 827
+  shadowed against 839 by the cascades, 5 differ). The pixel level blends
   into the next coarser one over the last quarter of its range (`VirtualShadowMaps.levelBlend`),
   and `virtualmark.comp` marks the pages of both. A light whose penumbra exceeds the 6-texel
   border samples a level up to 3 coarser (record texel +7 holds the widest penumbra, the wide
-  levels, the blend and the sun radius, `RecordTexels` 8), chosen from a blocker search on the
+  levels, the blend and the sun radius), chosen from a blocker search on the
   coarse level. Streamed meshes whose resident levels, index count or cluster residency
   (`MeshClusterDag.residency`) change list their instances in `VirtualShadowFrame.streamed`,
   which invalidates their pages, and `setMeshShadowLevelError` redraws all pages. Multisampled
@@ -5637,20 +5663,28 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   test adds a level seam (1 pixel off by 9 at most blended, 83 by 74 without), a 24-degree sun
   whose paged penumbra follows the soft cascades (73 pixels differ, 122 within the border), a
   4-sample scene, two render views settling to zero drawn pages each, and a streamed waves cluster
-  scene whose 120 invalidations redraw 10 pages with clusters cut at levels 8 to 10. With no
-  cascade drawn, a tinted slab tints 1398 pixels through the pages where the cascades tint 1386
-  (97 differ), the fog over shadowed boxes matches the cascade fog (0 pixels off by more than 16,
-  14 at most), and a blended slab with no ground under it marks 8 pages of its own and takes 259
-  shadowed pixels where the cascades shadow 263 (1 differs).
-- Next: allocate and draw marked pages in the same frame on the GPU (mark, allocate from a GPU
-  LRU and free list, build per-page indirect draw lists, draw) and keep the readback for the
-  counters only; today a page drawn from marks of frame N appears in frame N+1 and a camera cut
-  falls back to cascades. Bound the culled-item arrays that each page view keeps with GPU shadow
-  culling.
+  scene whose 216 invalidations redraw pages of 3 levels with clusters cut at levels 6 to 8. With
+  no cascade drawn, a tinted slab tints 1398 pixels through the pages where the cascades tint 1386
+  (173 differ, against 97 when the pages came a frame late: the temporal resolve no longer starts
+  from cascade frames), the fog over shadowed boxes settles after 4 frames on 28 pages and matches
+  the cascade fog (0 pixels off by more than 16, 14 at most), and a blended slab with no ground
+  under it marks 8 pages of its own and takes 314 shadowed pixels where the cascades shadow 329
+  (19 differ). `clustershadows.swg` checks that the view of a level keeps its key while the camera
+  moves (264 views under 11 keys over 24 frames).
+- Next: Bound the culled-item arrays that each page view keeps with GPU shadow culling. Each page
+  slot draws every caster of its level's proxy view, clipped to its tile, and the CPU sizes the
+  slots from the frustum, not the marks (136 slots for the 26 pages of the integration scene's
+  first frame); every slot of a level with light-filtering casters also draws them once per filter
+  pool: cull the casters per slot on the GPU, or skip empty slots through indirect draws with a
+  count. The pages only late marks ask for (fog, transparent surfaces) come a frame later than
+  those of the depth, and the CPU learns of those beyond the frame's slots only as waiting pages
+  through the counters' readback, a few frames later; mark them before the allocation (a fog
+  pre-pass over the injection cells) or keep a slot reserve for them. `lateReach` widens the
+  regions, and with them the slots after an event, whenever the fog has a medium.
 - Done when: a sun-lit cluster scene shadows through virtual pages with no cascade seam, static
   frames redraw no page, a moving instance invalidates only its pages, and the cascade path stays
   available as the fallback.
-- Related: std.prism.012, std.prism.022, std.prism.038
+- Related: std.prism.012, std.prism.022, std.prism.038, std.prism.098
 
 ### std.prism.105 — Carry emitter light through every indirect path
 

@@ -389,6 +389,7 @@ func drawPagesAgain(gpu: IDevice, renderer: *Renderer, world: *const RenderWorld
     {
         expect renderer.render(world, camera, target, {0, 0, 0, 1})
         result.seeded = Math.max(result.seeded, seededShadowViews(renderer).pages)
+        discard expect gpu.readTarget(target)
         let stats = renderer.virtualShadowStats()
         if stats.primed != 0 and stats.drawn == 0
         {
@@ -471,11 +472,12 @@ func settlePages(gpu: IDevice, renderer: *Renderer, world: *const RenderWorld, c
                    seeded.seeded)
 }
 
-// A page of a virtual shadow map is known by its light, level and page ([[ShadowView.key]]), not by
-// its index among the frame's views, which changes as the camera moves and pages come and go.
-// While the camera moves over the rippled ground, a page drawn in two frames keeps its key under
-// another index, no two pages of a frame share a key, and every frame's pages seed their casters,
-// none queued on the CPU; once the camera stops, the frame equals the CPU's.
+// The view of a group of page slots of a virtual shadow map, which draws the casters of a level,
+// is known by its light and level ([[ShadowView.key]]), not by its index among the frame's views,
+// which changes as levels gain or lose slots. While the camera moves over the rippled ground, a
+// level drawn in several frames keeps its key, no two views of a frame share a key, and every
+// frame's views seed their casters, none queued on the CPU; once the camera stops, the frame
+// equals the CPU's.
 #[Swag.TestTag("integration.renderer.vulkan")]
 #test
 {
@@ -512,8 +514,8 @@ func settlePages(gpu: IDevice, renderer: *Renderer, world: *const RenderWorld, c
         for index in onGpu.shadows.viewCount where onGpu.shadows.views[index].paged
         {
             let key = onGpu.shadows.views[index].key
-            Swag.require(key & ShadowView.PageKey != 0, "a page is keyed as a view of the atlas")
-            Swag.require(not frame.contains(key), "two pages of a frame share a key")
+            Swag.require(key & ShadowView.PageKey != 0, "a view of a level is keyed as a view of the atlas")
+            Swag.require(not frame.contains(key), "two views of levels of a frame share a key")
             frame.add(key, true)
             if let found = keys.tryFind(key) where found.value != index
             {
@@ -531,11 +533,11 @@ func settlePages(gpu: IDevice, renderer: *Renderer, world: *const RenderWorld, c
         Swag.require(onGpu.viewState.gpuCulling.cut.constants.viewCount == 0, "the CPU queues views of the cut while the camera moves")
     }
 
-    Swag.require(pages > 0 and seeded == pages, "a page of the moving camera does not seed its casters")
-    Swag.require(moved > 0, "no page kept its key under another index: the test shows nothing")
+    Swag.require(pages > 0 and seeded == pages, "a view of a level of the moving camera does not seed its casters")
+    Swag.require(cast(u64, pages) > keys.count, "no view of a level kept its key across frames: the test shows nothing")
 
-    let image    = drawPagesAgain(gpu, ref onGpu, ref waves.world, camera, target)
-    var cpu      = shadowClusterRenderer(gpu, ref waves.scene, directory.toString(), false, virtual: true)
+    let image = drawPagesAgain(gpu, ref onGpu, ref waves.world, camera, target)
+    var cpu   = shadowClusterRenderer(gpu, ref waves.scene, directory.toString(), false, virtual: true)
     discard settlePages(gpu, ref cpu, ref waves.world, waves.camera, target)
     var path = waves.camera
     for step in 24
@@ -546,7 +548,7 @@ func settlePages(gpu: IDevice, renderer: *Renderer, world: *const RenderWorld, c
 
     let expected = drawPagesAgain(gpu, ref cpu, ref waves.world, camera, target)
     Swag.require(image.image.pixels.toSlice() == expected.image.pixels.toSlice(), "the pages of the moved camera shadow other pixels than the CPU's")
-    Console.printf("cluster page keys: % pages drawn over 24 frames, % kept their key under another index, all seeded, the same pixels as the CPU's once the camera stops\n", pages, moved)
+    Console.printf("cluster page keys: % views of levels drawn over 24 frames under % keys, % kept their key under another index, all seeded, the same pixels as the CPU's once the camera stops\n", pages, keys.count, moved)
 }
 
 // The room of the seeded casters in the cut comes from what earlier frames asked for. With none

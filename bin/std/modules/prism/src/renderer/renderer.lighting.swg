@@ -4,11 +4,17 @@ using Core, Core.Math, Assets
 
 impl Renderer
 {
-    // Returns the counters of the virtual shadow maps for the last frame.
+    // Returns the counters of the virtual shadow maps for the newest frame the GPU completed.
     //
-    // The counters are zero when the frame shadowed its directional lights through cascades
+    // The GPU allocates and draws the pages in the frame that asks for them; the counters reach
+    // the CPU once that frame completed, which waiting for its output ensures. They are zero
+    // when the frame shadowed its directional lights through cascades
     // ([[Prism.VirtualShadowSettings]]).
-    mtd const virtualShadowStats()->VirtualShadowStats => .shadows.virtual.stats
+    mtd virtualShadowStats()->VirtualShadowStats
+    {
+        .shadows.virtual.poll(.device)
+        return .shadows.virtual.stats
+    }
 }
 
 internal impl Renderer
@@ -71,16 +77,20 @@ internal impl Renderer
         }
 
         try .shadows.virtual.prepare(.device, .settings.shadows.virtual)
-        try .shadows.virtual.prepareMarking(.device)
+        try .shadows.virtual.prepareGpu(.device)
         try .shadows.virtual.prepareFilters(.device, .thinShadows)
         .shadows.virtual.filterSampler = .clampEntry.index
         .shadows.virtual.poll(.device)
         .streamedGeometryChanges(world)
 
         // The volumetric fog reads and marks the pages, and so do the transparent surfaces where
-        // fragment shaders write; elsewhere they keep the cascades.
+        // fragment shaders write; elsewhere they keep the cascades. Their marks come after the
+        // allocation, for the next frame, and a cell of the fog asks for the level of its tile of
+        // pixels.
         let cascades: u32 = not .transparentKeys.isEmpty() and not .device.features().fragmentStores ? Swag.U32.Max : 0
-        return {active: true, world: world, cascades: cascades, streamed: .shadows.virtual.streamed.toSlice()}
+        let fog           = .settings.volumetricFog
+        let lateReach     = fog.hasMedium(world.fogVolumeCount()) ? cast(u32, Math.ceil(Math.log2(cast(f32, Math.clamp(fog.tileSize, 4_u32, 32_u32))))) : 0
+        return {active: true, world: world, cascades: cascades, lateReach: lateReach, streamed: .shadows.virtual.streamed.toSlice()}
     }
 
     // Lists in `shadows.virtual.streamed` the instances of `world` whose streamed geometry changed

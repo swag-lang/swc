@@ -1185,7 +1185,8 @@ impl VulkanEncoder
         .enterPass(width, height, formats, 1, hasDepth, readOnlyDepth: hasDepth)
     }
 
-    // Begins a pass that draws depth only into a region of a depth texture, after clearing it.
+    // Begins a pass that draws depth only into a region of a depth texture, after clearing it
+    // unless the command keeps its depths.
     mtd beginDepthPass(command: Command, index: u64) fail
     {
         let device = .device
@@ -1214,7 +1215,7 @@ impl VulkanEncoder
         {
             .imageView   = passView
             .imageLayout = .VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL
-            .loadOp      = .VK_ATTACHMENT_LOAD_OP_CLEAR
+            .loadOp      = command.keep ? .VK_ATTACHMENT_LOAD_OP_LOAD : .VK_ATTACHMENT_LOAD_OP_CLEAR
             .storeOp     = .VK_ATTACHMENT_STORE_OP_STORE
         }
 

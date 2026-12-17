@@ -1,0 +1,486 @@
+// Allocates the pages of the virtual shadow maps on the GPU, in the frame whose depth marks them
+// (Prism.VirtualShadowMaps). Prism.VirtualShadowMaps.pageSource defines the layout constants
+// below and the mode of one pipeline: VIRTUAL_CLEAR, VIRTUAL_UPDATE, VIRTUAL_REQUEST,
+// VIRTUAL_ALLOCATE, VIRTUAL_SLOTS or VIRTUAL_TABLES. The functional tests run them on the CPU
+// device.
+//
+// The state lives across frames, in words:
+//   VSM_ENTRIES  per light, level and page of the window modulo its size: zero, or one plus the
+//                physical page, with VSM_DRAWN once its depths are those of the page;
+//   VSM_PAGES    per physical page: one plus its light times 16 plus its level (zero when free),
+//                its page across and down, and the serial of the last frame that asked for it;
+//   VSM_COUNTERS the counters of the frame (Prism.VirtualShadowMaps.Counter), then per light and
+//                level its misses, its requests, the slots it filled and the pages it left waiting;
+//   VSM_MISSES   per light and level, the pages asked for without a physical page;
+//   VSM_REQUESTS per light and level, the physical pages asked for and not drawn;
+//   VSM_VICTIMS  the physical pages a miss may take, free ones first, then the ones asked for the
+//                longest ago;
+//   VSM_SLOTS    per page slot: one plus the physical page it draws (zero for none), its light and
+//                level, then its page across and down.
+// The input of a frame, written by the CPU (Prism.VirtualShadowMaps.writeInput), holds a header
+// (serial, pool pages, pool columns, slot count, first template record, rectangles, templates,
+// whether the late marks are valid), then per light its levels, events, exponent, the window of
+// each level, the slot group of each level (first slot, slots, rectangle of pages its casters
+// cover, invalidated rectangles), the transform of a page of each level centered on the light's
+// axis and the window of each level at the frame before, which wrote the late marks.
+
+PRISM_PUSH_CONSTANTS
+{
+    uvec4 buffers;     // State, input, marks, and the slot records or the light data.
+    uvec4 params;      // VIRTUAL_CLEAR: first word and count; VIRTUAL_REQUEST: the late marks.
+} prismPush;
+
+PRISM_BUFFER(VirtualWords) { uint words[]; } PRISM_BUFFER_INSTANCE(virtualWords);
+
+#define vsmState  prismBuffer(virtualWords, prismPush.buffers.x).words
+#define vsmInput  prismBuffer(virtualWords, prismPush.buffers.y).words
+#define vsmMarks  prismBuffer(virtualWords, prismPush.buffers.z).words
+#define vsmOutput prismBuffer(virtualWords, prismPush.buffers.w).words
+
+const uint VsmLevelWords = 8u;
+
+uint vsmLight(uint light)                   { return VSM_HEADER_WORDS + light * VSM_LIGHT_WORDS; }
+uint vsmLevels(uint light)                  { return vsmInput[vsmLight(light)]; }
+ivec2 vsmWindow(uint light, uint level)     { uint at = vsmLight(light) + 4u + level * 2u; return ivec2(int(vsmInput[at]), int(vsmInput[at + 1u])); }
+uint vsmGroup(uint light, uint level)       { return vsmLight(light) + VSM_GROUP_WORD + level * VsmLevelWords; }
+ivec2 vsmEarlier(uint light, uint level)    { uint at = vsmLight(light) + VSM_EARLIER_WORD + level * 2u; return ivec2(int(vsmInput[at]), int(vsmInput[at + 1u])); }
+uint vsmCounter(uint index)                 { return VSM_COUNTERS + index; }
+uint vsmGroupCounter(uint group, uint word) { return VSM_COUNTERS + VSM_GROUP_COUNTERS + group * 4u + word; }
+
+uint vsmEntry(uint light, uint level, ivec2 page)
+{
+    uint local = uint(page.y & (VSM_PAGES_ACROSS - 1)) * uint(VSM_PAGES_ACROSS) + uint(page.x & (VSM_PAGES_ACROSS - 1));
+    return VSM_ENTRIES + (light * VSM_MAX_LEVELS + level) * VSM_LEVEL_PAGES + local;
+}
+
+// Returns the page of the window of level `level` of `light` whose entry is `local`.
+ivec2 vsmPageOf(uint light, uint level, uint local)
+{
+    ivec2 window = vsmWindow(light, level);
+    ivec2 cell   = ivec2(int(local % uint(VSM_PAGES_ACROSS)), int(local / uint(VSM_PAGES_ACROSS)));
+    return window + ((cell - window) & (VSM_PAGES_ACROSS - 1));
+}
+
+bool vsmInside(ivec2 page, uint at)
+{
+    ivec4 rect = ivec4(int(vsmInput[at]), int(vsmInput[at + 1u]), int(vsmInput[at + 2u]), int(vsmInput[at + 3u]));
+    return page.x >= rect.x && page.y >= rect.y && page.x <= rect.z && page.y <= rect.w;
+}
+
+#ifdef VIRTUAL_CLEAR
+layout(local_size_x = 64) in;
+void main()
+{
+    if (gl_GlobalInvocationID.x < prismPush.params.y)
+        vsmState[prismPush.params.x + gl_GlobalInvocationID.x] = 0u;
+}
+#endif
+
+// Frees the pages of a light that dropped them, of a level it no longer has or out of their
+// window, and makes stale the drawn pages of a light whose depths changed or that an invalidated
+// rectangle of their level holds.
+#ifdef VIRTUAL_UPDATE
+layout(local_size_x = 64) in;
+void main()
+{
+    uint physical = gl_GlobalInvocationID.x;
+    if (physical >= vsmInput[1])
+        return;
+
+    uint at    = VSM_PAGES + physical * 4u;
+    uint owner = vsmState[at];
+    if (owner == 0u)
+        return;
+
+    uint  light = (owner - 1u) >> 4u;
+    uint  level = (owner - 1u) & 15u;
+    ivec2 page  = ivec2(int(vsmState[at + 1u]), int(vsmState[at + 2u]));
+    uint  entry = vsmEntry(light, level, page);
+    uint  flags = vsmInput[vsmLight(light) + 1u];
+    ivec2 local = page - vsmWindow(light, level);
+    if ((flags & VSM_RESET) != 0u || level >= vsmLevels(light) || any(lessThan(local, ivec2(0))) || any(greaterThanEqual(local, ivec2(VSM_PAGES_ACROSS))))
+    {
+        vsmState[entry] = 0u;
+        vsmState[at]    = 0u;
+        return;
+    }
+
+    if ((vsmState[entry] & VSM_DRAWN) == 0u)
+        return;
+
+    bool stale = (flags & VSM_STALE) != 0u;
+    uint group = vsmGroup(light, level);
+    uint first = vsmInput[group + 6u];
+    for (uint rect = 0u; rect < vsmInput[group + 7u] && !stale; rect++)
+        stale = vsmInside(page, vsmInput[5] + (first + rect) * 4u);
+
+    if (stale)
+    {
+        vsmState[entry] &= ~VSM_DRAWN;
+        atomicAdd(vsmState[vsmCounter(VSM_COUNT_INVALIDATED)], 1u);
+    }
+}
+#endif
+
+// Takes the marks of the frame, and the late marks of the frame before, which it clears for the
+// passes of this frame: a drawn page is cached, a page with a physical page not drawn is listed
+// among the requests of its level, any other page among its misses. Each page asked for is used
+// by the frame, so that no miss takes its room. A late mark asks for its page only where the
+// window of the frame before held it, the light kept its pages, and the state did not start over.
+#ifdef VIRTUAL_REQUEST
+layout(local_size_x = 64) in;
+
+#define vsmLate prismBuffer(virtualWords, prismPush.params.x).words
+
+void main()
+{
+    uint word = gl_GlobalInvocationID.x;
+    uint lightWords = VSM_MARK_BITS / 32u;
+    if (word >= VSM_MAX_LIGHTS * lightWords)
+        return;
+
+    uint bits = vsmMarks[word];
+    uint light = word / lightWords;
+    uint first = (word % lightWords) * 32u;
+    uint level = first / VSM_LEVEL_PAGES;
+    uint late  = vsmLate[word];
+    if (late != 0u)
+    {
+        vsmLate[word] = 0u;
+        bool valid = vsmInput[7] != 0u && (vsmInput[vsmLight(light) + 1u] & VSM_RESET) == 0u && level < vsmLevels(light);
+        while (valid && late != 0u)
+        {
+            uint  bit   = uint(findLSB(late));
+            ivec2 local = vsmPageOf(light, level, first % VSM_LEVEL_PAGES + bit) - vsmEarlier(light, level);
+            late &= late - 1u;
+            if (all(greaterThanEqual(local, ivec2(0))) && all(lessThan(local, ivec2(VSM_PAGES_ACROSS))))
+                bits |= 1u << bit;
+        }
+    }
+
+    if (bits == 0u || level >= vsmLevels(light))
+        return;
+
+    uint serial = vsmInput[0];
+    uint group  = light * VSM_MAX_LEVELS + level;
+    while (bits != 0u)
+    {
+        uint local = first % VSM_LEVEL_PAGES + uint(findLSB(bits));
+        bits &= bits - 1u;
+        atomicAdd(vsmState[vsmCounter(VSM_COUNT_REQUESTED)], 1u);
+        uint entry = vsmState[VSM_ENTRIES + (light * VSM_MAX_LEVELS + level) * VSM_LEVEL_PAGES + local];
+        if (entry == 0u)
+        {
+            uint index = atomicAdd(vsmState[vsmGroupCounter(group, 0u)], 1u);
+            if (index < VSM_LIST_CAPACITY)
+                vsmState[VSM_MISSES + group * VSM_LIST_CAPACITY + index] = local;
+            continue;
+        }
+
+        uint physical = (entry & 0xFFFFu) - 1u;
+        vsmState[VSM_PAGES + physical * 4u + 3u] = serial;
+        if ((entry & VSM_DRAWN) != 0u)
+        {
+            atomicAdd(vsmState[vsmCounter(VSM_COUNT_CACHED)], 1u);
+            continue;
+        }
+
+        uint index = atomicAdd(vsmState[vsmGroupCounter(group, 1u)], 1u);
+        if (index < VSM_LIST_CAPACITY)
+            vsmState[VSM_REQUESTS + group * VSM_LIST_CAPACITY + index] = physical;
+    }
+}
+#endif
+
+// One workgroup gives a physical page to each miss, the coarsest level first, taking the free
+// pages then those asked for the longest ago and not by this frame, so that a full pool never
+// evicts a page the frame samples; then fills the slots of each level with its requests, within
+// the rectangle its casters cover, and counts the resident pages. A request past the slots of its
+// level, or out of its rectangle, waits for a later frame.
+#ifdef VIRTUAL_ALLOCATE
+layout(local_size_x = 256) in;
+
+shared uint vsmScan[256];
+shared uint vsmFirsts[33];
+shared uint vsmOrder[32];
+
+// Returns the bucket of the victims a physical page falls in: zero when free, one for the pages
+// asked for the longest ago through 31 for those asked for by the frame before, 32 when the frame
+// asks for it.
+uint vsmBucket(uint physical, uint serial)
+{
+    uint at = VSM_PAGES + physical * 4u;
+    if (vsmState[at] == 0u)
+        return 0u;
+
+    uint age = serial - vsmState[at + 3u];
+    if (age == 0u)
+        return 32u;
+    return 31u - min(uint(findMSB(age)), 30u);
+}
+
+// Returns the inclusive sum of `value` over the threads up to this one.
+uint vsmInclusiveSum(uint value)
+{
+    uint thread = gl_LocalInvocationIndex;
+    vsmScan[thread] = value;
+    barrier();
+    for (uint offset = 1u; offset < 256u; offset <<= 1u)
+    {
+        uint add = thread >= offset ? vsmScan[thread - offset] : 0u;
+        barrier();
+        vsmScan[thread] += add;
+        barrier();
+    }
+
+    return vsmScan[thread];
+}
+
+void main()
+{
+    uint thread = gl_LocalInvocationIndex;
+    uint serial = vsmInput[0];
+    uint pages  = vsmInput[1];
+    for (uint slot = thread; slot < VSM_MAX_SLOTS * 4u; slot += 256u)
+        vsmState[VSM_SLOTS + slot] = 0u;
+
+    // The victims, bucket by bucket, each in the order of the physical pages.
+    uint share = (pages + 255u) / 256u;
+    uint begin = min(thread * share, pages);
+    uint end   = min(begin + share, pages);
+    uint available = 0u;
+    for (uint bucket = 0u; bucket < 32u; bucket++)
+    {
+        uint count = 0u;
+        for (uint physical = begin; physical < end; physical++)
+            count += vsmBucket(physical, serial) == bucket ? 1u : 0u;
+
+        uint sum = vsmInclusiveSum(count);
+        uint at  = available + sum - count;
+        for (uint physical = begin; physical < end; physical++)
+        {
+            if (vsmBucket(physical, serial) == bucket)
+                vsmState[VSM_VICTIMS + at++] = physical;
+        }
+
+        available += vsmScan[255];
+        barrier();
+    }
+
+    // The misses, the coarsest level first, then the first light first.
+    if (thread == 0u)
+    {
+        uint total = 0u;
+        for (uint order = 0u; order < 32u; order++)
+        {
+            uint group = (order & 1u) * VSM_MAX_LEVELS + (VSM_MAX_LEVELS - 1u - order / 2u);
+            vsmOrder[order]  = group;
+            vsmFirsts[order] = total;
+            total += min(vsmState[vsmGroupCounter(group, 0u)], VSM_LIST_CAPACITY);
+        }
+
+        vsmFirsts[32] = total;
+        vsmState[vsmCounter(VSM_COUNT_AVAILABLE)] = available;
+    }
+
+    memoryBarrierBuffer();
+    barrier();
+
+    uint misses = vsmFirsts[32];
+    for (uint index = thread; index < misses; index += 256u)
+    {
+        uint order = 0u;
+        while (vsmFirsts[order + 1u] <= index)
+            order++;
+
+        uint group = vsmOrder[order];
+        uint light = group / VSM_MAX_LEVELS;
+        uint level = group % VSM_MAX_LEVELS;
+        if (index >= available)
+        {
+            atomicAdd(vsmState[vsmCounter(VSM_COUNT_UNPLACED)], 1u);
+            continue;
+        }
+
+        uint  local    = vsmState[VSM_MISSES + group * VSM_LIST_CAPACITY + index - vsmFirsts[order]];
+        ivec2 page     = vsmPageOf(light, level, local);
+        uint  physical = vsmState[VSM_VICTIMS + index];
+        uint  at       = VSM_PAGES + physical * 4u;
+        uint  owner    = vsmState[at];
+        if (owner != 0u)
+        {
+            uint entry = vsmEntry((owner - 1u) >> 4u, (owner - 1u) & 15u, ivec2(int(vsmState[at + 1u]), int(vsmState[at + 2u])));
+            if ((vsmState[entry] & VSM_DRAWN) != 0u)
+                atomicAdd(vsmState[vsmCounter(VSM_COUNT_EVICTED)], 1u);
+            vsmState[entry] = 0u;
+        }
+
+        vsmState[at]      = 1u + light * 16u + level;
+        vsmState[at + 1u] = uint(page.x);
+        vsmState[at + 2u] = uint(page.y);
+        vsmState[at + 3u] = serial;
+        vsmState[vsmEntry(light, level, page)] = physical + 1u;
+        uint request = atomicAdd(vsmState[vsmGroupCounter(group, 1u)], 1u);
+        if (request < VSM_LIST_CAPACITY)
+            vsmState[VSM_REQUESTS + group * VSM_LIST_CAPACITY + request] = physical;
+    }
+
+    memoryBarrierBuffer();
+    barrier();
+
+    // The slots of each level, for its requests within the rectangle its casters cover.
+    for (uint group = 0u; group < VSM_MAX_LIGHTS * VSM_MAX_LEVELS; group++)
+    {
+        uint light    = group / VSM_MAX_LEVELS;
+        uint level    = group % VSM_MAX_LEVELS;
+        uint ranges   = vsmGroup(light, level);
+        uint requests = min(vsmState[vsmGroupCounter(group, 1u)], VSM_LIST_CAPACITY);
+        for (uint index = thread; index < requests; index += 256u)
+        {
+            uint  physical = vsmState[VSM_REQUESTS + group * VSM_LIST_CAPACITY + index];
+            uint  at       = VSM_PAGES + physical * 4u;
+            ivec2 page     = ivec2(int(vsmState[at + 1u]), int(vsmState[at + 2u]));
+            if (!vsmInside(page, ranges + 2u))
+            {
+                atomicAdd(vsmState[vsmCounter(VSM_COUNT_OUTSIDE)], 1u);
+                atomicAdd(vsmState[vsmGroupCounter(group, 3u)], 1u);
+                continue;
+            }
+
+            uint rank = atomicAdd(vsmState[vsmGroupCounter(group, 2u)], 1u);
+            if (rank >= vsmInput[ranges + 1u])
+            {
+                atomicAdd(vsmState[vsmGroupCounter(group, 3u)], 1u);
+                continue;
+            }
+
+            uint slot = vsmInput[ranges] + rank;
+            vsmState[VSM_SLOTS + slot * 4u]      = physical + 1u;
+            vsmState[VSM_SLOTS + slot * 4u + 1u] = group;
+            vsmState[VSM_SLOTS + slot * 4u + 2u] = uint(page.x);
+            vsmState[VSM_SLOTS + slot * 4u + 3u] = uint(page.y);
+            vsmState[vsmEntry(light, level, page)] |= VSM_DRAWN;
+            atomicAdd(vsmState[vsmCounter(VSM_COUNT_DRAWN)], 1u);
+        }
+    }
+
+    memoryBarrierBuffer();
+    barrier();
+
+    uint resident = 0u;
+    for (uint physical = thread; physical < pages; physical += 256u)
+    {
+        uint at    = VSM_PAGES + physical * 4u;
+        uint owner = vsmState[at];
+        if (owner != 0u && (vsmState[vsmEntry((owner - 1u) >> 4u, (owner - 1u) & 15u, ivec2(int(vsmState[at + 1u]), int(vsmState[at + 2u])))] & VSM_DRAWN) != 0u)
+            resident++;
+    }
+
+    if (resident != 0u)
+        atomicAdd(vsmState[vsmCounter(VSM_COUNT_RESIDENT)], resident);
+}
+#endif
+
+// Writes the frame record of each page slot: the template of the frame, with the transform from
+// the world to the clip space of the page the slot draws and its inverse, or one that leaves every
+// caster out;
+// with two templates, the record of the slot for the second filter pool too, VSM_MAX_SLOTS records
+// further.
+#ifdef VIRTUAL_SLOTS
+layout(local_size_x = 64) in;
+void main()
+{
+    uint slot      = gl_WorkGroupID.x;
+    uint thread    = gl_LocalInvocationIndex;
+    uint templates = max(vsmInput[6], 1u);
+    for (uint copy = 0u; copy < templates; copy++)
+    {
+        uint target = (copy * VSM_MAX_SLOTS + slot) * VSM_RECORD_WORDS;
+        uint source = vsmInput[4] + copy * VSM_RECORD_WORDS;
+        for (uint word = 32u + thread; word < VSM_RECORD_WORDS; word += 64u)
+            vsmOutput[target + word] = vsmInput[source + word];
+    }
+
+    if (thread >= 32u)
+        return;
+
+    uint physical = vsmState[VSM_SLOTS + slot * 4u];
+    float value;
+    if (physical == 0u)
+    {
+        // Clip X four times W: no caster reaches the tile. Z grows along world Z, the direction a
+        // caster moves away from the light by (forward.vert).
+        uint element = thread & 15u;
+        value = element == 10u || element == 15u ? 1.0 : element == 12u && thread < 16u ? 4.0 : element == 0u || element == 5u ? 1.0 : 0.0;
+    }
+    else
+    {
+        uint  group = vsmState[VSM_SLOTS + slot * 4u + 1u];
+        uint  light = group / VSM_MAX_LEVELS;
+        uint  level = group % VSM_MAX_LEVELS;
+        float texel = exp2(float(int(vsmInput[vsmLight(light) + 2u]) + int(level)));
+        float half_ = texel * float(VSM_PAGE_TEXELS) * 0.5;
+        float size  = texel * float(VSM_PAGE_INTERIOR);
+        vec2  page  = vec2(float(int(vsmState[VSM_SLOTS + slot * 4u + 2u])), float(int(vsmState[VSM_SLOTS + slot * 4u + 3u])));
+        vec2  center = (page + 0.5) * size;
+        if (thread < 16u)
+        {
+            // The centered page moves along clip X and Y to the page.
+            value = uintBitsToFloat(vsmInput[vsmLight(light) + VSM_MATRIX_WORD + level * 16u + thread]);
+            if (thread == 12u)
+                value -= center.x / half_;
+            else if (thread == 13u)
+                value -= center.y / half_;
+        }
+        else
+        {
+            // Its inverse starts by moving clip X and Y back.
+            uint inverse = vsmLight(light) + VSM_INVERSE_WORD + level * 16u;
+            uint element = thread - 16u;
+            value = uintBitsToFloat(vsmInput[inverse + element]);
+            if (element >= 12u)
+            {
+                uint column = element - 12u;
+                value += center.x / half_ * uintBitsToFloat(vsmInput[inverse + column]) + center.y / half_ * uintBitsToFloat(vsmInput[inverse + 4u + column]);
+            }
+        }
+    }
+
+    for (uint copy = 0u; copy < templates; copy++)
+        vsmOutput[(copy * VSM_MAX_SLOTS + slot) * VSM_RECORD_WORDS + thread] = floatBitsToUint(value);
+}
+#endif
+
+// Writes the page tables of the frame into the light data: per light and level, one 16-bit entry
+// per page of the window, two per word, one plus the physical page of a drawn page, zero
+// otherwise; each thread writes one texel of eight entries (lights.glsl).
+#ifdef VIRTUAL_TABLES
+layout(local_size_x = 64) in;
+void main()
+{
+    uint texel = gl_GlobalInvocationID.x % VSM_TABLE_TEXELS;
+    uint level = (gl_GlobalInvocationID.x / VSM_TABLE_TEXELS) % VSM_MAX_LEVELS;
+    uint light = gl_GlobalInvocationID.x / (VSM_TABLE_TEXELS * VSM_MAX_LEVELS);
+    if (light >= VSM_MAX_LIGHTS || light >= vsmOutput[2u * 4u + 3u])
+        return;
+
+    uint record = vsmOutput[(4u + light) * 4u + 3u];
+    if (record == 0u || level >= vsmOutput[(record + 4u) * 4u + 1u])
+        return;
+
+    uint table = vsmOutput[(record + VSM_RECORD_TEXELS + level) * 4u + 2u];
+    if (table == 0xFFFFFFFFu)
+        return;
+
+    uint first = VSM_ENTRIES + (light * VSM_MAX_LEVELS + level) * VSM_LEVEL_PAGES + texel * 8u;
+    uint at    = (record + table + texel) * 4u;
+    for (uint word = 0u; word < 4u; word++)
+    {
+        uint low  = vsmState[first + word * 2u];
+        uint high = vsmState[first + word * 2u + 1u];
+        low  = (low & VSM_DRAWN) != 0u ? low & 0xFFFFu : 0u;
+        high = (high & VSM_DRAWN) != 0u ? high & 0xFFFFu : 0u;
+        vsmOutput[at + word] = low | (high << 16u);
+    }
+}
+#endif

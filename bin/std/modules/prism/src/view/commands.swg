@@ -91,6 +91,11 @@ struct ViewCommands
         late cameraChanged:   func||()->CameraChange     // Called after updating the camera to request or schedule a frame.
         cameraReady:          bool = true      // Whether the camera is usable when the target is registered.
         samplePresentedFrame: maybe func||(x: u32, y: u32, expectedFrame: u64)->ViewPick     // Picks from the host's presented frame. Defaults to [[Prism.View.pickFrame]].
+
+        // The settings of the view, when the host edits them through [[Prism.ViewOptions]]. When set,
+        // [[Prism.ViewCommands.register]] adds `prism.view.render.get` and `prism.view.render.set`, which read
+        // and change every rendering setting of the view; see [[Prism.ViewOptions.registerCommands]].
+        options: maybe *ViewOptions
     }
 }
 
@@ -295,6 +300,10 @@ impl ViewCommands
                     }
                 }}]
         try catalog.add(target, label, bindings)
+        if let options = .options
+        {
+            try options.registerCommands(catalog, target, label)
+        }
     }
 }
 

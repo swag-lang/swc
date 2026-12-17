@@ -177,3 +177,49 @@ func renderOnce(device: *RecordingDevice, scene: *const Prism.Scene, background:
         Swag.require(not entry.spec.argumentRequired or entry.spec.argumentHelp.count != 0, entry.spec.name)
     }
 }
+
+// The render settings of a view are read and changed by command: one setting at a time, a nested
+// one through its struct, and the quality preset on its own.
+#test
+{
+    var camera: Prism.OrbitCamera
+    var changes: u32
+    var options: Prism.ViewOptions
+    options.sigChanged.add(func|ref changes|(_) { changes += 1 })
+    let provider = Prism.ViewCommands{camera: ref camera, cameraChanged: func()->Prism.CameraChange => Prism.CameraChange{}, options: ref options}
+    var catalog: Commands.Catalog
+    expect provider.register(ref catalog, "main", "View")
+    var names: Array!{String}
+    for entry in catalog.entries("main")
+    {
+        names.add(String.from(entry.spec.name))
+        Swag.require(entry.spec.description.count != 0 and entry.spec.description != entry.spec.title, entry.spec.name)
+        Swag.require(not entry.spec.argumentRequired or entry.spec.argumentHelp.count != 0, entry.spec.name)
+    }
+
+    var listed = false
+    for name in names where name.toString() == "prism.view.render.set"
+    {
+        listed = true
+    }
+
+    Swag.require(listed)
+
+    expect catalog.run("main", "prism.view.render.set", ["--render.toneMapper", "Aces", "--render.bloom.intensity", "0.1"])
+    Swag.require(options.options.render.toneMapper == .Aces and options.options.render.bloom.intensity == 0.1 and changes == 1)
+
+    var read: String
+    expect catalog.run("main", "prism.view.render.get", [], func|ref read|(value) fail { read = Format.toString("%", value) })
+    Swag.require(Utf8.contains(read.toString(), "Aces"))
+
+    var invalid: Swag.Error
+    catch catalog.run("main", "prism.view.render.set", ["--render.volumetricFog.density", "-1"]) into invalid
+    Swag.require(invalid.value() != null and changes == 1)
+
+    var mixed: Swag.Error
+    catch catalog.run("main", "prism.view.render.set", ["--quality", "Reference", "--render.toneMapper", "Clamp"]) into mixed
+    Swag.require(mixed.value() != null and options.options.render.toneMapper == .Aces and changes == 1)
+
+    expect catalog.run("main", "prism.view.render.set", ["--quality", "Reference"])
+    Swag.require(options.options.quality == .Reference and changes == 2)
+}

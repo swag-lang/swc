@@ -5541,15 +5541,34 @@ Entries after std.prism.008 describe the modern engine that the first slice must
 
 ### std.prism.100 — Shadow the sun through virtual shadow maps fed by the clusters
 
-- Evidence: directional shadows use cascades in a fixed atlas (`shadows.cascadeCount`,
-  `cascadeSize`), redrawn each frame, with resolution that drops with distance and seams between
-  cascades. Nanite pairs its clusters with virtual shadow maps: a sparse 16K page table per light,
-  pages marked from the visible depth, drawn from the cluster cut at the page's texel error and
-  cached while nothing moves in them. std.prism.022 names the technique without an entry.
-- Next: allocate a physical page pool and a page table per directional light, mark the pages the
-  visible depth samples, draw the cluster cut of each dirty page at its texel error through the
-  visibility or software raster, cache static pages across frames and invalidate those moving
-  instances touch, and sample the table in the shading passes with the existing filtering.
+- Evidence: `shadows.virtual` (`VirtualShadowSettings`, on in High and UltraHigh) shadows up to two
+  directional lights through virtual shadow maps (`src/lighting/virtualshadows.swg`): clipmap
+  levels of 128 by 128 pages of 112 texels plus an 8-texel border around the camera, a pool of
+  128-texel physical pages, marks written by `virtualmark.comp` from the opaque depth and read
+  back one frame later, LRU allocation that never evicts a page the frame asks for, the coarsest
+  level drawn first within `pagesPerFrame`, and invalidation from the world change log, a depth
+  range overflow, a turned light, a bias change or a failed frame. Pages are extra shadow views
+  drawn into the pool, so the existing caster culling and the cluster cut measure them at the
+  page's texel. `lightCasterVisibility` reads the page table before the cascades, in the forward,
+  visibility-resolve and screen-space paths, with the existing PCF and soft filtering, and falls
+  back to coarser levels then to the cascades. A light keeps its cascades before its first marks,
+  after a camera cut, for transparent surfaces (all of them) and for the fog (one). Counters are
+  in `Renderer.virtualShadowStats`, `View.virtualShadowStats` and `prism.view.virtualShadows`.
+  `tests/cases/functional/virtualshadows.pages.swg` covers page logic;
+  `tests/cases/integration/virtualshadows.swg` shows on lavapipe a first frame identical to the
+  cascades, a settled static frame drawing zero pages, a moved box redrawing only the 10 of 26
+  pages it touches, and, at Reference and High quality (no cascade drawn), images within 53 and
+  2 pixels of the cascades with no darkened lit ground across levels.
+- Next: test a streamed cluster scene (std.prism.012) through the pages and check the cut each
+  page draws; shadow single-sampled frames only today, so take MSAA scenes (mark from the
+  resolved or per-sample depth) and multi-view renderers (the marks and snapshot are per
+  renderer, `activeView` disables them); allocate and draw marked pages in the same frame on the
+  GPU instead of the one-frame readback latency, which a camera cut falls back to cascades for;
+  blend across levels where a finer page ends; widen soft shadows past the 6-texel cap of the
+  border or sample neighbor pages; draw light-filtering casters (tinted shadows) into pages;
+  invalidate pages on streamed level changes of a mesh, not only on instance moves; bound the
+  culled-item arrays that each page view keeps with GPU shadow culling; let the fog sample the
+  pages instead of keeping a cascade.
 - Done when: a sun-lit cluster scene shadows through virtual pages with no cascade seam, static
   frames redraw no page, a moving instance invalidates only its pages, and the cascade path stays
   available as the fallback.

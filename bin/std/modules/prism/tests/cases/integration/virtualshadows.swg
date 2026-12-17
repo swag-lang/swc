@@ -22,12 +22,12 @@ func virtualShadowScene()->Prism.Scene
     return scene
 }
 
-// Returns a renderer of `scene` with hard shadows, a single-sampled scene and linear output,
-// without environment, sky or contact shadows, its directional shadows through virtual shadow
-// maps with `virtual`, through cascades otherwise.
-func virtualShadowRenderer(gpu: IDevice, scene: *const Prism.Scene, virtual: bool)->Prism.Renderer
+// Returns a renderer of `scene` at `quality` with hard shadows, a single-sampled scene and linear
+// output, without environment, sky or contact shadows, its directional shadows through virtual
+// shadow maps with `virtual`, through cascades otherwise.
+func virtualShadowRenderer(gpu: IDevice, scene: *const Prism.Scene, virtual: bool, quality: Prism.RenderQuality = .Reference)->Prism.Renderer
 {
-    var result = expect Prism.Renderer.create(gpu, {quality: .Reference})
+    var result = expect Prism.Renderer.create(gpu, {quality: quality})
     result.settings.samples                   = 1
     result.settings.toneMapper                = .Clamp
     result.settings.environmentIntensity      = 0
@@ -64,6 +64,31 @@ func differingPixels(a, b: Pixel.Image, tolerance: s32)->u32
             if Math.abs(cast(s32, p.r) - cast(s32, q.r)) > tolerance or
                Math.abs(cast(s32, p.g) - cast(s32, q.g)) > tolerance or
                Math.abs(cast(s32, p.b) - cast(s32, q.b)) > tolerance
+            {
+                result += 1
+            }
+        }
+    }
+
+    return result
+}
+
+// Returns the pixels `image` darkens by more than `tolerance` from `open` that `expected` leaves
+// within `tolerance` of it: shadow where the reference has none, as a seam between levels or acne
+// would cast.
+func spuriousShadow(image, expected, open: Pixel.Image, tolerance: s32)->u32
+{
+    var result = 0_u32
+    for y in image.height
+    {
+        for x in image.width
+        {
+            let p = image.pixelColor(cast(s32, x), cast(s32, y))
+            let e = expected.pixelColor(cast(s32, x), cast(s32, y))
+            let o = open.pixelColor(cast(s32, x), cast(s32, y))
+            let darkened = cast(s32, o.r) + cast(s32, o.g) + cast(s32, o.b) - cast(s32, p.r) - cast(s32, p.g) - cast(s32, p.b)
+            let shadowed = cast(s32, o.r) + cast(s32, o.g) + cast(s32, o.b) - cast(s32, e.r) - cast(s32, e.g) - cast(s32, e.b)
+            if darkened > 3 * tolerance and shadowed <= 3 * tolerance
             {
                 result += 1
             }
@@ -146,11 +171,15 @@ func settleVirtualShadows(renderer: *Prism.Renderer, world: *Prism.RenderWorld, 
     let shadowed = differingPixels(expected, open, 8)
     let differs  = differingPixels(image, expected, 24)
     let unlike   = differingPixels(image, open, 8)
-    Console.printf("virtual shadows: settled after % frames, % pages asked for, % resident, % pixels shadowed by the cascades, % by the pages, % differ\n",
-                   frames, stats.requested, stats.resident, shadowed, unlike, differs)
+    let spurious = spuriousShadow(image, expected, open, 8)
+    Console.printf("virtual shadows: settled after % frames, % pages asked for, % resident, % pixels shadowed by the cascades, % by the pages, % differ, % shadowed only by the pages\n",
+                   frames, stats.requested, stats.resident, shadowed, unlike, differs, spurious)
     Swag.require(shadowed > 200, "the cascades shadow too little of the image: the test shows nothing")
     Swag.require(cast(f32, differs) < 0.15 * shadowed, "the virtual shadow maps shadow other pixels than the cascades")
     Swag.require(cast(f32, unlike) > 0.85 * shadowed, "the virtual shadow maps shadow less than the cascades")
+
+    // The lit ground spans several levels: a seam between them or acne would darken it.
+    Swag.require(cast(f32, spurious) < 0.05 * shadowed, "the virtual shadow maps darken lit ground: a seam between levels or acne")
 }
 
 // Moving one box invalidates the pages its old and new footprints touch: the next frame draws
@@ -189,4 +218,106 @@ func settleVirtualShadows(renderer: *Prism.Renderer, world: *Prism.RenderWorld, 
     // The frames after it settle again: the box's new place may mark a few new pages.
     let frames = settleVirtualShadows(ref virtual, ref world, camera, target, 8)
     Swag.require(frames < 8 and virtual.virtualShadowStats().drawn == 0, "the frames after the move keep drawing pages")
+}
+
+// At High quality, which draws the opaque surfaces through the visibility buffer and culls on the
+// GPU, the pages alone shadow the frame through the visibility resolve once settled: without fog
+// or transparent surfaces no cascade is drawn, and the image matches the cascades of the same
+// quality.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    let gpu: IDevice = device
+    if not gpu.features().compute or not gpu.features().sampledDepth
+    {
+        return
+    }
+
+    let target = expect gpu.createTarget({width: VirtualSize, height: VirtualSize})
+    defer gpu.destroyTarget(target)
+    var scene = virtualShadowScene()
+    var world: Prism.RenderWorld
+    world.extract(ref scene)
+    let camera = virtualShadowCamera()
+
+    var cascades = virtualShadowRenderer(gpu, ref scene, false, .High)
+    cascades.settings.volumetricFog.enabled = false
+    for 3
+    {
+        expect cascades.render(ref world, camera, target, {0, 0, 0, 1})
+    }
+
+    let expected = expect gpu.readTarget(target)
+    cascades.settings.shadows.enabled = false
+    expect cascades.render(ref world, camera, target, {0, 0, 0, 1})
+    let open = expect gpu.readTarget(target)
+
+    var virtual = virtualShadowRenderer(gpu, ref scene, true, .High)
+    virtual.settings.volumetricFog.enabled = false
+    let frames   = settleVirtualShadows(ref virtual, ref world, camera, target, 8)
+    let stats    = virtual.virtualShadowStats()
+    let image    = expect gpu.readTarget(target)
+    let differs  = differingPixels(image, expected, 24)
+    var cascadeViews = 0_u32
+    for view in virtual.shadows.views.toSlice()[0 until virtual.shadows.viewCount] where not view.paged
+    {
+        cascadeViews += 1
+    }
+
+    let shadowed = differingPixels(expected, open, 8)
+    let unlike   = differingPixels(image, open, 8)
+    let spurious = spuriousShadow(image, expected, open, 8)
+    Console.printf("virtual shadows: high quality settled after % frames, % pages, % cascade views, % pixels shadowed by the cascades, % by the pages, % differ, % shadowed only by the pages\n",
+                   frames, stats.requested, cascadeViews, shadowed, unlike, differs, spurious)
+    Swag.require(frames < 8 and stats.primed == 1 and stats.drawn == 0 and stats.cached == stats.requested, "the pages do not settle at High quality")
+    Swag.require(cascadeViews == 0, "a settled frame without fog or transparent surfaces draws cascades")
+    // The filtered edge of a finer page is narrower than that of a cascade: fewer pixels darken
+    // past the threshold along the edges, none differs much.
+    Swag.require(shadowed > 200 and cast(f32, unlike) > 0.8 * shadowed, "the virtual shadow maps shadow less than the cascades at High quality")
+    Swag.require(cast(f32, differs) < 0.15 * shadowed, "the virtual shadow maps shadow other pixels than the cascades at High quality")
+    Swag.require(cast(f32, spurious) < 0.05 * shadowed, "the virtual shadow maps darken lit ground at High quality: a seam between levels or acne")
+}
+
+// A view reports the pages of its virtual shadow maps through its command, as a tool reads them.
+#[Swag.TestTag("integration.renderer.vulkan.commands")]
+#test
+{
+    let view = expect Prism.View.open(shaderFallbacks: false)
+    defer Prism.View.close(view)
+    view.setScene(virtualShadowScene())
+    var camera = virtualShadowCamera()
+    for 6
+    {
+        discard expect view.render(camera, VirtualSize, VirtualSize, {0, 0, 0, 1})
+    }
+
+    let provider = Prism.ViewCommands{view: view, camera: ref camera,
+                                      cameraChanged: func|view, ref camera|()->Prism.CameraChange
+                                      {
+                                          return {frameRequest: view.request(camera, VirtualSize, VirtualSize, {0, 0, 0, 1})}
+                                      }}
+    var catalog: Core.Commands.Catalog
+    expect provider.register(ref catalog, "main", "Headless View")
+
+    var stats: Prism.VirtualShadowStats
+    expect catalog.run("main",
+                       Prism.ViewCommands.VirtualShadows.name,
+                       receive: func|ref stats|(value) fail
+                       {
+                           if value is Prism.VirtualShadowStats as result
+                           {
+                               stats = deref result
+                           }
+                       })
+    Console.printf("virtual shadows: the view's command reads % lights, % pages asked for, % cached, % primed\n",
+                   stats.lights, stats.requested, stats.cached, stats.primed)
+    Swag.require(stats.lights == 1 and stats.poolPages > 0 and stats.requested > 0, "the view's command reads no virtual shadow page")
+
+    var invalid: Swag.Error
+    catch catalog.run("main", Prism.ViewCommands.VirtualShadows.name, ["--extra"]) into invalid
+    Swag.require(invalid.value() != null)
+    let json = expect Core.Mcp.runTargetCommand(ref catalog, #raw """{"target":"main","name":"prism.view.virtualShadows"}""")
+    Swag.require(Utf8.contains(json, "requested") and Utf8.contains(json, "invalidated"))
 }

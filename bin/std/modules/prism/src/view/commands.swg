@@ -151,6 +151,12 @@ impl ViewCommands
         title: "Memory Budgets",
         description: "Read the GPU memory used against its budget, the streamed geometry and images against theirs, and the budget warnings."}
 
+    // Reads the [[Prism.VirtualShadowStats]] of the last frame completed.
+    const VirtualShadows = Commands.Spec{
+        name: "prism.view.virtualShadows",
+        title: "Virtual Shadow Maps",
+        description: "Read the pages the virtual shadow maps of the directional lights asked for, kept cached, drew, invalidated and evicted in the last completed frame."}
+
     // Changes whether the view captures per-pass pipeline counters on future frames.
     const SetPipelineStatistics = Commands.Spec{
         name: "prism.view.pipelineStatistics.set",
@@ -167,7 +173,7 @@ impl ViewCommands
     {
         let cameraDisabled = not .cameraReady
         let cameraReason   = cameraDisabled ? "The view's camera is unavailable" : ""
-        let bindings: [9] Commands.Binding = [
+        let bindings: [10] Commands.Binding = [
             {spec: Camera, disabled: cameraDisabled, reason: cameraReason,
              invoke: func|provider = me|(_, arguments, receive) fail
              {
@@ -239,6 +245,14 @@ impl ViewCommands
                     if receive
                     {
                         try receive(ViewMemoryReport{memory: provider.view.memoryReport(), warnings: provider.view.warnings()})
+                    }
+                }},
+            {spec: VirtualShadows, invoke: func|provider = me|(name, arguments, receive) fail
+                {
+                    try requireNoArguments(name, arguments)
+                    if receive
+                    {
+                        try receive(provider.view.virtualShadowStats())
                     }
                 }},
             {spec: SetPipelineStatistics, invoke: func|provider = me|(_, arguments, receive) fail

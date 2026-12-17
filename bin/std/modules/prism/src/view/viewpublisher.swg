@@ -235,6 +235,7 @@ internal impl ViewOutput
         .hudState.updateWarnings(ref view.hud, memory, Time.monotonicMilliseconds())
         .hudState.updateReadings(ref view.hud, ref record.stats, memory, record.failure.isEmpty())
         view.publishMemory(memory, ref .hudState.budgets)
+        view.publishVirtualShadows(renderer.virtualShadowStats())
         reportViewShaders(ref view.activity, shaderCompileCount(renderer.device), .shaderBase)
         settleViewCooks(ref view.activity, streamingIdle(renderer))
 

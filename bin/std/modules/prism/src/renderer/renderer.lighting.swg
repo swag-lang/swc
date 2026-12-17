@@ -4,8 +4,10 @@ using Core, Core.Math, Assets
 
 impl Renderer
 {
-    // Returns the counters of the virtual shadow maps of the directional lights for the last
-    // frame ([[Prism.VirtualShadowSettings]]); zero when the frame shadowed them through cascades.
+    // Returns the counters of the virtual shadow maps for the last frame.
+    //
+    // The counters are zero when the frame shadowed its directional lights through cascades
+    // ([[Prism.VirtualShadowSettings]]).
     mtd const virtualShadowStats()->VirtualShadowStats => .shadows.virtual.stats
 }
 

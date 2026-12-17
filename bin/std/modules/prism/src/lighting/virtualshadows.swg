@@ -2,8 +2,9 @@
 
 using Core, Core.Math
 
-// Counters of the virtual shadow maps of a [[Prism.Renderer]] ([[Prism.VirtualShadowSettings]])
-// for its last frame.
+// Counters of the virtual shadow maps of a [[Prism.Renderer]] for its last frame.
+//
+// [[Prism.VirtualShadowSettings]] describes the pages these counters count.
 public struct VirtualShadowStats
 {
     public
@@ -57,6 +58,15 @@ struct VirtualLight
 }
 
 // What one directional light brings to the virtual shadow maps of a frame.
+// A page a frame asks for that has no physical page yet.
+struct VirtualMiss
+{
+    slot:  u32
+    level: u32
+    x:     s32
+    y:     s32
+}
+
 struct VirtualLightInput
 {
     slot:      u32         // Position among the directional lights of the light grid.
@@ -125,6 +135,7 @@ struct VirtualShadowMaps
     draws:      Array!{u32}     // Physical pages the frame draws, coarsest level first.
     requests:   Array!{u32}     // Physical pages the frame asked for and has to draw.
     victims:    Array!{u32}     // Physical pages that may be evicted, the least recently asked first.
+    misses:     Array!{VirtualMiss}     // Pages the frame asks for without a physical page.
     victimNext: u64
 
     // The world as the last update saw it.
@@ -378,6 +389,7 @@ impl VirtualShadowMaps
         .draws.clear()
         .requests.clear()
         .victims.clear()
+        .misses.clear()
         .victimNext = 0
         .stats = {poolPages: cast(u32, .pages.count)}
         .pixelScale = camera.pixelScale
@@ -806,12 +818,30 @@ private impl VirtualShadowMaps
 
             light.primed = asked != 0 and not .cut
         }
+
+        // Every page the frame asks for is kept before any room is given to the others, the
+        // coarsest level first, so that a full pool never evicts a page the frame samples.
+        .misses.sort(func(a, b: VirtualMiss)->s32 => a.level > b.level ? -1 : a.level < b.level ? 1 : 0)
+        for miss in .misses
+        {
+            let physical = .allocatePage()
+            if physical == NoLight
+            {
+                .stats.waiting += 1
+                continue
+            }
+
+            .pages[physical] = {miss.slot, miss.level, miss.x, miss.y, false, .serial}
+            .lights[miss.slot].entries[entryIndex(miss.level, miss.x, miss.y)] = physical + 1
+            .requests.add(physical)
+        }
     }
 
     // Returns `value` modulo `modulus`, from zero to `modulus` minus one.
     func floorModulo(value, modulus: s32)->s32 => ((value % modulus) + modulus) % modulus
 
-    // Takes page `x`, `y` of level `level` of the light of slot `slot` for the current frame.
+    // Takes page `x`, `y` of level `level` of the light of slot `slot` for the current frame, or
+    // lists it in `misses` when it has no physical page.
     mtd request(slot, level: u32, x, y: s32)
     {
         .stats.requested += 1
@@ -834,16 +864,7 @@ private impl VirtualShadowMaps
             return
         }
 
-        let physical = .allocatePage()
-        if physical == NoLight
-        {
-            .stats.waiting += 1
-            return
-        }
-
-        .pages[physical] = {slot, level, x, y, false, .serial}
-        light.entries[index] = physical + 1
-        .requests.add(physical)
+        .misses.add({slot, level, x, y})
     }
 
     // Returns a free physical page, or the room of the drawn page asked for the longest ago and

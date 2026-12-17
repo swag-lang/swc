@@ -163,9 +163,9 @@ func renderOnce(device: *RecordingDevice, scene: *const Prism.Scene, background:
 // Every Prism command says what it is for and what its arguments take, as the command contract asks.
 #test
 {
-    let specs: [11] Core.Commands.Spec = [Prism.ViewCommands.Camera, Prism.ViewCommands.ReadCamera, Prism.ViewCommands.MoveCamera,
+    let specs: [12] Core.Commands.Spec = [Prism.ViewCommands.Camera, Prism.ViewCommands.ReadCamera, Prism.ViewCommands.MoveCamera,
                                          Prism.ViewCommands.Pick, Prism.ViewCommands.Status, Prism.ViewCommands.CookStats,
-                                         Prism.ViewCommands.Timings, Prism.ViewCommands.SetPipelineStatistics,
+                                         Prism.ViewCommands.Timings, Prism.ViewCommands.SetPipelineStatistics, Prism.ViewCommands.VirtualShadows,
                                          Prism.WorldStreaming.MountPack, Prism.WorldStreaming.ReserveHlod, Prism.WorldStreaming.MemoryStats]
     for spec in specs
     {

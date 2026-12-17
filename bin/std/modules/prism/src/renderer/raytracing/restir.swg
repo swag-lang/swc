@@ -30,8 +30,8 @@ struct EmissiveLighting
     previousViewProjection: Matrix4x4
     previousJitter:         Vector2     // Sub-pixel offset of the previous frame, in clip units.
 
-    // Recorder of the current frame's pass.
-    pass: EmissiveLightingPass
+    // Recorders of the current frame: the choice of the samples, their shading and the filter.
+    passes: [3] EmissiveLightingPass
 }
 
 impl EmissiveLighting
@@ -106,21 +106,30 @@ impl EmissiveLighting
         .frame  = 0
     }
 
-    // Returns the constants of this frame's dispatches over `scene`, and moves to the next
-    // surface and reservoir buffers.
+    // Moves to the next surface, reservoir and light buffers, and prepares the recorders of this
+    // frame's dispatches over `scene`.
     mtd advance(scene: *const RayScene, viewProjection: Matrix4x4, jitter: Vector2)
     {
-        .current                = 1 - .current
-        .pass.pipeline          = .pipeline
-        .pass.constants         = scene.constants()
-        .pass.surfaces          = [.entries[.current].index, .entries[1 - .current].index]
-        .pass.reservoirs        = [.entries[2 + .current].index, .entries[3 - .current].index]
-        .pass.light             = .entries[4].index
-        .pass.past              = [.entries[5 + .current].index, .entries[6 - .current].index]
-        .pass.radiance          = .entries[BufferCount - 1].index
-        .pass.width             = .width
-        .pass.height            = .height
-        .pass.frame             = .frame
+        .current = 1 - .current
+        let last = 1 - .current
+        let surfaces:   [2] u32 = [.entries[.current].index, .entries[last].index]
+        let reservoirs: [2] u32 = [.entries[2 + .current].index, .entries[2 + last].index]
+        let light               = .entries[4].index
+        let past: [2] u32       = [.entries[5 + .current].index, .entries[5 + last].index]
+        for ref pass in .passes
+        {
+            pass.pipeline                   = .pipeline
+            pass.constants.trace            = scene.constants()
+            pass.constants.trace.passParams = [.width, .height, .frame, reservoirs[0]]
+            pass.constants.extra            = [past[1], past[0], light, 0]
+            pass.groupsX                    = (.width + 7) / 8
+            pass.groupsY                    = (.height + 7) / 8
+        }
+
+        .passes[0].constants.trace.passTables = [surfaces[0], surfaces[1], reservoirs[1], 0]
+        .passes[1].constants.trace.passTables = [surfaces[0], light, reservoirs[0], 1]
+        .passes[1].groupsX                    = (.width + 15) / 16     // One pixel in two of each row.
+        .passes[2].constants.trace.passTables = [surfaces[0], surfaces[1], .radianceEntry(), 2]
         .previousViewProjection = viewProjection
         .previousJitter         = jitter
         .frame                  += 1
@@ -201,60 +210,21 @@ struct EmissiveLightingConstants
     extra: [4] u32     // Filtered light of the previous frame and of this one, then the light to filter.
 }
 
-// Records the three dispatches of the emissive lighting.
+// Records one dispatch of the emissive lighting.
 struct EmissiveLightingPass
 {
-    pipeline:   PipelineHandle
-    constants:  TraceConstants
-    surfaces:   [2] u32     // Entries of this frame's and the previous frame's surfaces.
-    reservoirs: [2] u32     // Entries of this frame's and the previous frame's reservoirs.
-    light:      u32
-    past:       [2] u32     // Entries of this frame's and the previous frame's filtered light.
-    radiance:   u32
-    width:      u32
-    height:     u32
-    frame:      u32
-    buffers:    [EmissiveLighting.BufferCount] GraphResource     // The buffers of the frame, in the order of [[EmissiveLighting.buffers]].
+    pipeline:  PipelineHandle
+    constants: EmissiveLightingConstants
+    groupsX:   u32
+    groupsY:   u32
 }
 
 impl IRenderPass for EmissiveLightingPass
 {
-    mtd impl record(graph: *const RenderGraph, commands: *CommandList, _: GraphItems)
+    mtd impl record(_: *const RenderGraph, commands: *CommandList, _: GraphItems)
     {
         commands.setPipeline(.pipeline)
-        var constants = EmissiveLightingConstants{trace: .constants}
-        let groupsX   = (.width + 7) / 8
-        let groupsY   = (.height + 7) / 8
-
-        constants.trace.passTables = [.surfaces[0], .surfaces[1], .reservoirs[1], 0]
-        constants.trace.passParams = [.width, .height, .frame, .reservoirs[0]]
-        commands.setPushConstants(constants)
-        commands.dispatch(groupsX, groupsY)
-
-        // The second dispatch reads the surfaces and reservoirs of the first, and the third the light of
-        // the second; the graph orders the rest.
-        .order(graph, commands, 0)
-        .order(graph, commands, 2)
-        constants.trace.passTables = [.surfaces[0], .light, .reservoirs[0], 1]
-        commands.setPushConstants(constants)
-        commands.dispatch((.width + 15) / 16, groupsY)
-
-        .order(graph, commands, 4)
-        constants.trace.passTables = [.surfaces[0], .surfaces[1], .radiance, 2]
-        constants.extra            = [.past[1], .past[0], .light, 0]
-        commands.setPushConstants(constants)
-        commands.dispatch(groupsX, groupsY)
-    }
-}
-
-private impl EmissiveLightingPass
-{
-    // Orders the writes of a dispatch to buffer `index` before the reads of the next one.
-    mtd const order(graph: *const RenderGraph, commands: *CommandList, index: u64)
-    {
-        var barrier = Barrier.ofBuffer(graph.buffer(.buffers[index]), .ShaderWrite, .ShaderWrite)
-        barrier.beforeStages = .Compute
-        barrier.afterStages  = .Compute
-        commands.barrier(barrier)
+        commands.setPushConstants(.constants)
+        commands.dispatch(.groupsX, .groupsY)
     }
 }

@@ -641,21 +641,45 @@ internal impl Renderer
                                                                     "emissive light", "emissive past light", "emissive previous past light",
                                                                     "emissive radiance"]
                 let lighting = ref me.emissiveLighting
-                let buffers  = lighting.buffers()
-                let traced   = .addPass("emissive lighting", .Compute)
-                if d.top.isValid()
-                {
-                    .read(traced, d.top)
-                }
-
+                let handles  = lighting.buffers()
+                var buffers: [EmissiveLighting.BufferCount] GraphResource
                 for i in EmissiveLighting.BufferCount
                 {
-                    lighting.pass.buffers[i] = .importBuffer(names[i], buffers[i])
-                    .write(traced, lighting.pass.buffers[i])
+                    buffers[i] = .importBuffer(names[i], handles[i])
                 }
 
-                d.emissiveRadiance = lighting.pass.buffers[EmissiveLighting.BufferCount - 1]
-                recorders.add(ref lighting.pass)
+                let sampled = .addPass("emissive samples", .Compute)
+                .write(sampled, buffers[0])
+                .read(sampled, buffers[1])
+                .write(sampled, buffers[2])
+                .read(sampled, buffers[3])
+                if d.top.isValid()
+                {
+                    .read(sampled, d.top)
+                }
+
+                recorders.add(ref lighting.passes[0])
+
+                let shaded = .addPass("emissive shading", .Compute)
+                .read(shaded, buffers[0])
+                .read(shaded, buffers[2])
+                .write(shaded, buffers[4])
+                if d.top.isValid()
+                {
+                    .read(shaded, d.top)
+                }
+
+                recorders.add(ref lighting.passes[1])
+
+                let filtered = .addPass("emissive filter", .Compute)
+                .read(filtered, buffers[0])
+                .read(filtered, buffers[1])
+                .read(filtered, buffers[4])
+                .write(filtered, buffers[5])
+                .read(filtered, buffers[6])
+                .write(filtered, buffers[7])
+                recorders.add(ref lighting.passes[2])
+                d.emissiveRadiance = buffers[7]
             }
         }
     }

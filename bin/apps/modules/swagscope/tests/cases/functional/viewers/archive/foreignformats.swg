@@ -139,6 +139,24 @@ func codeBytes()->Array!{u8}
     Swag.require(big.count == 90000 and Utf8.startsWith(big.toString(), "The quick brown fox"))
 }
 
+// CAB LZX: verbatim, aligned and uncompressed blocks across frames, with the E8 call translation.
+#test
+{
+    let path    = scopeTestFixturePath("cab/field-kit-lzx.cab")
+    let archive = expect Archive.Zip.load(path)
+    Swag.require(archive.entries.count == 3)
+    let code = expect Archive.Zip.loadEntry(path, unwrap archive.tryFindEntry("bin/code.bin"))
+    Swag.require(Slice.equals(code.toSlice(), codeBytes().toSlice()))
+    let text = expect Archive.Zip.loadEntry(path, unwrap archive.tryFindEntry("data/mixed.txt"))
+    var hash = 0x811C9DC5_u32
+    for byte in text
+    {
+        hash = (hash ^ cast(u32, byte)) * 0x0100_0193
+    }
+
+    Swag.require(text.count == 49655 and hash == 0x286904AF)
+}
+
 // RAR5 and RAR4 list their members and extract the stored ones.
 #test
 {

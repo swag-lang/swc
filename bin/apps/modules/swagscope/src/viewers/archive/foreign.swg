@@ -675,7 +675,7 @@ impl Zip
 
     private func readCabMember(file: *File.MappedFile, entry: *const ZipEntry)->Array!{u8} fail
     {
-        if entry.method > 1
+        if entry.method == 2 or entry.method > 3
         {
             fail Errors.UnsupportedFormatError{texts().err_ForeignMethod}
         }
@@ -697,6 +697,12 @@ impl Zip
         let record = try readRange(file, at + entry.localOffset * (8 + folderReserve), 8)
         var cursor = cast(u64, try readU32(record.toSlice(), 0))
         let blocks = cast(u64, try readU16(record.toSlice(), 4))
+        var lzx: Compress.Lzx.Decoder
+        if entry.method == 3
+        {
+            try lzx.reset(cast(u32, (try readU16(record.toSlice(), 6)) >> 8) & 0x1F)
+        }
+
         let wanted = entry.dataOffset + entry.uncompressedSize
         var folder: Array!{u8}
         for blocks
@@ -715,6 +721,10 @@ impl Zip
             if entry.method == 0
             {
                 folder.add(body.toSlice())
+            }
+            else if entry.method == 3
+            {
+                try lzx.decodeFrame(ref folder, body.toSlice(), plain)
             }
             else
             {

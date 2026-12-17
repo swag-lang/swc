@@ -457,20 +457,21 @@ internal impl CpuDevice
         .identity = Format.toString("SoftGpu CPU contract %", SoftGpu.ContractVersion)
         with ref .caps
         {
-            .name                       = "SoftGpu CPU"
-            .identity                   = me.identity
-            .compute                    = true
-            .fragmentInt64Atomics       = true
-            .primitiveIds               = true
-            .storageBuffers             = true
-            .maxStorageBufferBytes      = cast(u64, Swag.U32.Max)
-            .indirect                   = true
-            .indirectCount              = true
-            .timestamps                 = true
-            .calibratedTimestamps       = true
-            .pipelineStatistics         = true
-            .deviceAddress              = true
-            .maxPushConstantBytes       = MaxPushConstantBytes
+            .name                  = "SoftGpu CPU"
+            .identity              = me.identity
+            .compute               = true
+            .fragmentInt64Atomics  = true
+            .fragmentStores        = true
+            .primitiveIds          = true
+            .storageBuffers        = true
+            .maxStorageBufferBytes = cast(u64, Swag.U32.Max)
+            .indirect              = true
+            .indirectCount         = true
+            .timestamps            = true
+            .calibratedTimestamps  = true
+            .pipelineStatistics    = true
+            .deviceAddress         = true
+            .maxPushConstantBytes  = MaxPushConstantBytes
             .maxBindlessTextures        = CpuTableEntries
             .maxBindlessSamplers        = CpuSamplerEntries
             .maxBindlessBuffers         = CpuTableEntries

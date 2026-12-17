@@ -645,6 +645,21 @@ impl CpuEncoder
         let desc         = target.desc
         let resumed      = index == .resumedBegin
         let multisampled = desc.samples > 1
+
+        // A region pass clears and draws the region alone.
+        var region = PassRegion{0, 0, desc.width, desc.height}
+        var clear  = PassRegion{}
+        if command.region.width
+        {
+            if multisampled or command.region.x + command.region.width > desc.width or command.region.y + command.region.height > desc.height
+            {
+                fail Errors.BadParameterError{"a region pass draws into a region of a single-sample target"}
+            }
+
+            region = command.region
+            clear  = command.region
+        }
+
         .pass = {}
         with .pass
         {
@@ -654,7 +669,7 @@ impl CpuEncoder
             .height     = desc.height
             .samples    = desc.samples
             .colorCount = desc.colorCount
-            .region     = {0, 0, desc.width, desc.height}
+            .region     = region
             .hasDepth   = true
             .depth      = {ref target.depth, 0, 0}
         }
@@ -665,13 +680,13 @@ impl CpuEncoder
             .pass.colors[color] = {image, 0, 0}
             if not resumed and not command.keep
             {
-                try device.clearImage(image, 0, 0, desc.width, desc.height, colorOf(command.clearColor), {})
+                try device.clearImage(image, 0, 0, desc.width, desc.height, colorOf(command.clearColor), clear)
             }
         }
 
         if not resumed and (not command.keep or command.clearKeptDepth)
         {
-            try device.clearImage(ref target.depth, 0, 0, desc.width, desc.height, [command.clearDepth, 0, 0, 1], {})
+            try device.clearImage(ref target.depth, 0, 0, desc.width, desc.height, [command.clearDepth, 0, 0, 1], clear)
         }
 
         device.counters.passes += 1

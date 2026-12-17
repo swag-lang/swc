@@ -616,6 +616,13 @@ private impl Renderer
         result.fragment += Environment.glslSource()
         if lights
         {
+            // The transparent surfaces, which no depth marks, mark the pages of the virtual shadow
+            // maps they read, where fragment shaders can write.
+            if (pass == .Transparent or pass == .AlphaCapture) and .device.features().fragmentStores
+            {
+                result.fragment += "#define PRISM_VIRTUAL_MARKS\n#define PRISM_SURFACE_MARKS\n"
+            }
+
             result.fragment += LightGrid.glslSource()
         }
 

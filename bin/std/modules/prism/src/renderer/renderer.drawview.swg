@@ -59,6 +59,10 @@ internal struct ViewDraw
     inputs:           Array!{GraphResource}     // The textures of other views that passes read.
     atlas:            GraphResource             // The shadow atlas in the graph.
     virtualPool:      GraphResource             // The pool of the virtual shadow maps in the graph.
+    virtualMarks:     GraphResource             // The marks of the frame's virtual shadow maps, which the passes that read pages write.
+    virtualReadback:  GraphResource             // Their copy for the frames after.
+    filterPool:       GraphResource             // The filter pools of the virtual shadow maps in the graph.
+    secondPool:       GraphResource             // The second filter pool, for the casters past the nearest.
     top:              GraphResource             // The traced scene in the graph.
     probes:           ProbeResources            // The probe volume in the graph.
     emissiveRadiance: GraphResource             // The emissive lighting in the graph.
@@ -203,8 +207,19 @@ internal impl Renderer
         try .prepareCulledDraws(d.world, d.cameraFrame, d.slot, d.screenSpace)
         try .prepareShadowCulledDraws(d.world, d.slot, d.shadowViews)
         profiler.endJob(slotting)
+        // The pages of the virtual shadow maps the frame samples are marked from its depth, and
+        // by the transparent surfaces and the fog, which find the buffer of the marks in the light
+        // data.
+        if .shadows.virtual.marking and not d.neutral
+        {
+            d.virtualSlot = try .shadows.virtual.capture(.device)
+        }
+
+        .shadows.virtual.marking = false
         if .lighting and not d.neutral
         {
+            let marks = d.virtualSlot != VirtualShadowMaps.NoSlot ? .shadows.virtual.slots[d.virtualSlot].entry.index : 0
+            .shadows.virtual.patchRecords(ref .lightGrid, marks)
             let writing = profiler.beginJob("light data")
             try .writeLightData(d.slot)
             profiler.endJob(writing)
@@ -288,14 +303,6 @@ internal impl Renderer
         }
 
         d.depthSlot = try .prepareStreamingDepth(d.world, d.cameraFrame, d.camera)
-
-        // The pages of the virtual shadow maps the frame samples are marked from its depth.
-        if .shadows.virtual.marking and not d.neutral
-        {
-            d.virtualSlot = try .shadows.virtual.capture(.device)
-        }
-
-        .shadows.virtual.marking = false
 
         // Every reader of the scene color reads its samples resolved with tone-mapped weights,
         // so bright edges ramp as they do once tone mapped (shaders/sceneresolve.frag).
@@ -424,7 +431,7 @@ internal impl Renderer
                 // The atlas returns to shader read between views and frames.
                 d.atlas = .importTexture("shadow atlas", me.shadows.atlas, .ShaderRead)
 
-                for index in d.shadowViews where me.shadows.views[index].filtered
+                for index in d.shadowViews where me.shadows.views[index].filtered and not me.shadows.views[index].paged
                 {
                     let view   = ref me.shadows.views[index]
                     var previous: GraphResource
@@ -456,10 +463,12 @@ internal impl Renderer
                         .write(pass, filter)
                         previous = filter
                         .splitPass(pass, cast(u32, view.filterKeys.count))
-                        filterPasses.add(ShadowFilterPass{me, d.world, view.filterKeys.toSlice(), view.filterSlots, lightFrame, filter})
+                        filterPasses.add(ShadowFilterPass{me, d.world, view.filterKeys.toSlice(), view.filterSlots, lightFrame, filter, {}})
                         recorders.add(filterPasses.backPtr())
                     }
                 }
+
+                me.declareVirtualFilters(d)
 
                 // The cut of the clusters on the GPU comes before the shadow passes when they draw
                 // some of its buckets; the culling of the shadow views runs within it when it
@@ -486,6 +495,72 @@ internal impl Renderer
                     .use(shadow, pass.atlas, .DepthTarget)
                     .splitPass(shadow, pass.itemCount())
                     recorders.add(pass)
+                }
+            }
+        }
+    }
+
+    // Declares the passes that tint the tiles of the pages the frame draws in the filter pools of
+    // the virtual shadow maps: the light-filtering casters of each page into the first pool, then,
+    // past the nearest, into the second, as the filter maps of the cascades peel them. A page drawn
+    // without such casters clears the tint a former page left in its tiles.
+    mtd declareVirtualFilters(d: *ViewDraw)
+    {
+        let virtual = ref .shadows.virtual
+        if not virtual.filterPool.isValid() or not d.virtualPool.isValid()
+        {
+            return
+        }
+
+        let passes        = unwrap d.passes
+        let filterPasses  = ref passes.filterPasses
+        let recorders     = ref passes.recorders
+        let layers        = virtual.secondPool.isValid() ? 2 : 1
+        with let graph    = ref .graph
+        {
+            d.filterPool = .importTarget("virtual shadow transmission", virtual.filterPool, .ShaderRead)
+            if layers == 2
+            {
+                d.secondPool = .importTarget("virtual shadow second transmission", virtual.secondPool, .ShaderRead)
+            }
+
+            for layer in layers
+            {
+                let pool = layer == 0 ? d.filterPool : d.secondPool
+                let bit  = layer == 0 ? VirtualShadowMaps.TintedFirst : VirtualShadowMaps.TintedSecond
+                for index in d.shadowViews where me.shadows.views[index].paged
+                {
+                    let view  = ref me.shadows.views[index]
+                    let draws = layer == 0 ? view.filterKeys.count != 0 : view.filterKeys.count > 1
+                    let tint  = ref virtual.tinted[view.page]
+                    if not draws and (deref tint & bit) == 0
+                    {
+                        continue
+                    }
+
+                    var lightFrame = d.frame
+                    lightFrame.viewProjection        = view.viewProjection
+                    lightFrame.inverseViewProjection = view.viewProjection.inverted()
+                    lightFrame.emissiveLighting[2]   = layer == 0 ? 0 : virtual.filterEntry.index
+                    lightFrame.emissiveLighting[3]   = me.clampEntry.index
+                    let keys = draws ? view.filterKeys.toSlice() : view.filterKeys.toSlice()[0 until 0]
+                    let pass = .addPass(draws ? "virtual shadow transmission" : "virtual shadow transmission clear")
+                    readViewTextures(graph, pass, d.inputs.toSlice())
+                    if layer != 0
+                    {
+                        .read(pass, d.filterPool)
+                    }
+
+                    .read(pass, pool)
+                    .write(pass, pool)
+                    if draws
+                    {
+                        .splitPass(pass, cast(u32, keys.count))
+                    }
+
+                    filterPasses.add(ShadowFilterPass{me, d.world, keys, view.filterSlots, lightFrame, pool, virtual.filterRegion(view.page)})
+                    recorders.add(filterPasses.backPtr())
+                    deref tint = draws ? deref tint | bit : deref tint & ~bit
                 }
             }
         }
@@ -793,13 +868,8 @@ internal impl Renderer
                                        lightData: me.lightGrid.descriptor.index, sampler: me.defaultEntry.index, width: d.width, height: d.height, samples: d.sceneColorDesc.samples,
                                        inverseViewProjection: d.frame.inverseViewProjection, depth: d.sceneColor, marks: marks, readback: readback}
                 recorders.add(ref passes.virtualMarks)
-
-                let copy = .addPass("virtual shadow readback", .Copy)
-                .use(copy, marks, .CopySource)
-                .use(copy, readback, .CopyDest)
-                passes.virtualReadback      = passes.virtualMarks
-                passes.virtualReadback.copy = true
-                recorders.add(ref passes.virtualReadback)
+                d.virtualMarks    = marks
+                d.virtualReadback = readback
             }
 
             if d.depthSlot
@@ -1001,6 +1071,16 @@ internal impl Renderer
                 .read(shaded, d.virtualPool)
             }
 
+            if d.filterPool.isValid()
+            {
+                .read(shaded, d.filterPool)
+            }
+
+            if d.secondPool.isValid()
+            {
+                .read(shaded, d.secondPool)
+            }
+
             for filter in filterTargets
             {
                 .read(shaded, filter)
@@ -1075,6 +1155,9 @@ internal impl Renderer
                         lighting.atlas      = d.atlas
                         lighting.atlasEntry = me.shadows.atlasEntry.index
                     }
+
+                    lighting.virtualPool  = d.virtualPool
+                    lighting.virtualMarks = d.virtualMarks
                 }
                 else
                 {
@@ -1427,6 +1510,22 @@ internal impl Renderer
                     .read(blended, d.virtualPool)
                 }
 
+                // The transparent surfaces mark the pages they read, where fragment shaders write.
+                if d.virtualMarks.isValid() and me.device.features().fragmentStores
+                {
+                    .write(blended, d.virtualMarks)
+                }
+
+                if d.filterPool.isValid()
+                {
+                    .read(blended, d.filterPool)
+                }
+
+                if d.secondPool.isValid()
+                {
+                    .read(blended, d.secondPool)
+                }
+
                 for filter in filterTargets
                 {
                     .read(blended, filter)
@@ -1492,6 +1591,18 @@ internal impl Renderer
         let recorders  = ref passes.recorders
         with let graph = ref .graph
         {
+            // The marks of the virtual shadow maps go to their readback once every pass that reads
+            // pages marked them: the opaque depth, the fog and the transparent surfaces.
+            if d.virtualMarks.isValid()
+            {
+                let copy = .addPass("virtual shadow readback", .Copy)
+                .use(copy, d.virtualMarks, .CopySource)
+                .use(copy, d.virtualReadback, .CopyDest)
+                passes.virtualReadback      = passes.virtualMarks
+                passes.virtualReadback.copy = true
+                recorders.add(ref passes.virtualReadback)
+            }
+
             // The lit scene, kept for the next frame's screen-space rays.
             if d.screenSpace and me.screenSpace.lit.isValid()
             {

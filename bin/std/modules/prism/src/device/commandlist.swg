@@ -189,6 +189,17 @@ impl CommandList
         .commands.add(Command{kind: .BeginPass, target: target, clearColor: clearColor, clearDepth: clearDepth})
     }
 
+    // Starts drawing into `region` of a single-sample `target`, after clearing the color and depth
+    // of that region; the rest of the target keeps what earlier passes left in it.
+    //
+    // The viewport covers the region, and draws are clipped to it, so that several views draw
+    // into the tiles of one target.
+    mtd beginRegionPass(target: TargetHandle, region: PassRegion, clearColor: Vector4, clearDepth: f32 = 1)
+    {
+        Swag.assert(region.width != 0 and region.height != 0, "a region pass draws into a region of at least one texel")
+        .commands.add(Command{kind: .BeginPass, target: target, clearColor: clearColor, clearDepth: clearDepth, region: region})
+    }
+
     // Starts drawing into `target`, keeping the color and depth earlier passes left in it.
     mtd resumePass(target: TargetHandle)
     {

@@ -497,7 +497,8 @@ impl ScreenSpaceLighting
     }
 
     // Returns the body of the volumetric fog variant `variant` of [[Prism.FogVariants]]: the
-    // injections read the probe volume, as the diffuse trace does.
+    // injections read the probe volume, as the diffuse trace does, and the pages of the virtual
+    // shadow maps, which they mark, through the light data they declare after them.
     private func fogBody(variant: u64)->String
     {
         let injection = variant == FogInjectPipeline or variant == FogCachedInjectPipeline
@@ -505,6 +506,8 @@ impl ScreenSpaceLighting
         if injection
         {
             result += cast(string, ProbesSource)
+            result += "#define PRISM_VIRTUAL_MARKS\nuvec4 lightTexel(uint index);\n"
+            result += LightGrid.virtualPagesSource()
         }
 
         result += cast(string, VolumetricFogSource)

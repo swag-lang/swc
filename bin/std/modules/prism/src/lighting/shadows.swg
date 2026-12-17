@@ -233,6 +233,7 @@ internal struct ShadowView
     retained:       bool                 // The last frame already drew this projection into this tile.
     paged:          bool                 // The view draws a page of a virtual shadow map, into the pool of [[VirtualShadowMaps]].
     key:            u64                  // What the view draws, steadier than its index ([[ShadowView.pageKey]]); never zero.
+    page:           u32                  // The physical page a paged view draws.
     items:          Array!{DrawItem}     // Casters kept by culling, kept between frames.
     filterTarget:   TargetHandle         // RGB absorption and its depth at the nearest thin caster.
     filterEntry:    Descriptor
@@ -834,6 +835,7 @@ private impl ShadowMaps
             {
                 .retained       = false
                 .paged          = true
+                .page           = physical
                 .viewProjection = page.viewProjection
                 .planes         = CullPlanes.from(page.viewProjection)
                 .tile           = page.tile

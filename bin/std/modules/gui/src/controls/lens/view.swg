@@ -137,6 +137,23 @@ const PictureRow = Swag.U64.Max - 1
 // The `entry` of the [[Gui.Lens.Row]] holding every row of an inline section, as segments.
 const InlineRow = Swag.U64.Max - 2
 
+// Starts a paragraph of a section note that says what a command is for.
+const NoteAbout = 1_u8
+
+// Starts a paragraph of a section note that says what the arguments of a command take.
+const NoteArguments = 2_u8
+
+// Starts a paragraph of a section note that spells a command line.
+const NoteCommand = 3_u8
+
+// A wrapped line of a section note, and the role of the paragraph it belongs to.
+struct NoteLine
+{
+    text:    string
+    role:    u8       // 0 for a plain line, or the marker that started its paragraph.
+    opening: bool     // Whether it is the first line of its paragraph.
+}
+
 // The `entry` of the [[Gui.Lens.Row]] holding the note of a section, under its label.
 const NoteRow = Swag.U64.Max - 3
 
@@ -2018,27 +2035,45 @@ private impl View
 
     // Returns the lines of the note of `section`, wrapped between the insets of the lens.
     //
-    // A line feed ends a line, so a note may list one item per line. The lines borrow the note. A
-    // word wider than the lens stands alone on its line.
-    mtd noteLines(section: *Section)->Array!{string}
+    // A line feed ends a paragraph, so a note may list one item per paragraph. A paragraph that
+    // starts with [[Gui.Lens.NoteAbout]], [[Gui.Lens.NoteArguments]] or [[Gui.Lens.NoteCommand]] gives
+    // its role to its lines and to the paragraphs after it, until another marker. The lines borrow
+    // the note. A word wider than the lens stands alone on its line.
+    mtd noteLines(section: *Section)->Array!{NoteLine}
     {
         var result: #returntype
-        let note  = section.note.toString()
-        let font  = .noteFont().font
-        let width = .body().width - 2 * .themeMetrics().lens_TextInset
-        var first = 0_u64
+        let note   = section.note.toString()
+        let font   = .noteFont().font
+        let metric = .themeMetrics()
+        var role   = 0_u8
+        var first  = 0_u64
         for stop in 0 to note.count where stop == note.count or note[stop] == '\n'
         {
-            // One paragraph, from `first` to `stop`, wrapped at its spaces.
-            var start = first
-            var end   = first
-            for i in first to stop where i == stop or note[i] == ' '
+            var begin = first
+            if begin < stop and note[begin] >= NoteAbout and note[begin] <= NoteCommand
+            {
+                role  = note[begin]
+                begin += 1
+            }
+
+            var width = .body().width - 2 * metric.lens_TextInset
+            if role != 0
+            {
+                width -= .noteGutter()
+            }
+
+            // One paragraph, from `begin` to `stop`, wrapped at its spaces.
+            var start    = begin
+            var end      = begin
+            var opening  = true
+            for i in begin to stop where i == stop or note[i] == ' '
             {
                 let candidate = Swag.makeString(note.buffer + start, i - start)
                 if end > start and Painter.measureString(candidate, font).width > width
                 {
-                    result.add(Swag.makeString(note.buffer + start, end - start))
-                    start = end + 1
+                    result.add(NoteLine{Swag.makeString(note.buffer + start, end - start), role, opening})
+                    opening = false
+                    start   = end + 1
                 }
 
                 end = i
@@ -2046,7 +2081,7 @@ private impl View
 
             if end > start
             {
-                result.add(Swag.makeString(note.buffer + start, end - start))
+                result.add(NoteLine{Swag.makeString(note.buffer + start, end - start), role, opening})
             }
 
             first = stop + 1
@@ -2055,23 +2090,66 @@ private impl View
         return result
     }
 
-    // Returns the height of the note of `section`: its lines, and the air under them.
-    mtd noteHeight(section: *Section)->f32
+    // Returns the width taken by the icon that marks the role of a note line, and its air.
+    mtd noteGutter()->f32 => .themeMetrics().menuPopup_IconSize + .themeMetrics().iconText_Margin * 2
+
+    // Returns the air above the first line of a note paragraph, so that the roles read apart.
+    mtd noteGap(lines: [..] const NoteLine, index: u64)->f32
     {
-        let lines = .noteLines(section)
-        return cast(f32, lines.count) * .noteFont().lineHeight + .themeMetrics().lens_RowInset
+        if index == 0 or not lines[index].opening or lines[index - 1].role == lines[index].role
+        {
+            return 0
+        }
+
+        return Math.round(.noteFont().lineHeight * 0.45)
     }
 
-    // Paints the note of `section` in the faint ink, aligned with its label.
+    // Returns the height of the note of `section`: its lines, the air between roles, and the air under them.
+    mtd noteHeight(section: *Section)->f32
+    {
+        let lines  = .noteLines(section)
+        var result = cast(f32, lines.count) * .noteFont().lineHeight + .themeMetrics().lens_RowInset
+        for index in lines.count
+        {
+            result += .noteGap(lines.toSlice(), index)
+        }
+
+        return result
+    }
+
+    // Paints the note of `section`: what the command is for in the ink of the text, what its
+    // arguments take in the soft ink, the command line in Arc and in mono, each under its own
+    // icon, and any other line in the faint ink, aligned with the label.
     mtd paintNoteRow(painter: *Painter, rect: Math.Rectangle, section: *Section)
     {
         let metrics = .themeMetrics()
+        let colors  = .themeColors()
         let note    = .noteFont()
+        let mono    = .theme().createDefaultFontFs(metrics.defaultFontSize)
         let left    = rect.x + metrics.lens_TextInset
-        for line, index in .noteLines(section)
+        let lines   = .noteLines(section)
+        var y       = rect.y
+        for line, index in lines
         {
-            let centerY = rect.y + (cast(f32, index) + 0.5) * note.lineHeight
-            discard paintTextLine(painter, left, centerY, line, note.font, .themeColors().faintText)
+            y += .noteGap(lines.toSlice(), index)
+            let centerY = y + note.lineHeight * 0.5
+            y += note.lineHeight
+            if line.role == 0
+            {
+                discard paintTextLine(painter, left, centerY, line.text, note.font, colors.faintText)
+                continue
+            }
+
+            let ink = line.role == NoteAbout ? colors.text : (line.role == NoteArguments ? colors.softText : colors.arc)
+            if line.opening
+            {
+                let size = metrics.menuPopup_IconSize
+                var icon = .theme().icon(line.role == NoteAbout ? .Information : (line.role == NoteArguments ? .Options : .ChevronRight), size)
+                icon.sizeX, icon.sizeY = size
+                icon.paint(painter, left, Math.round(centerY - size * 0.5), line.role == NoteAbout ? colors.softText : (line.role == NoteArguments ? colors.faintText : colors.arc))
+            }
+
+            discard paintTextLine(painter, left + .noteGutter(), centerY, line.text, line.role == NoteCommand ? mono : note.font, ink)
         }
     }
 

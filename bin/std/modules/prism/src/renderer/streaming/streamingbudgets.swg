@@ -89,7 +89,7 @@ impl Renderer
     {
         .meshBudgetSet  = false
         .imageBudgetSet = false
-        .followDeviceMemory()
+        .followDeviceMemory(settle: false)
     }
 
     // Returns the memory of the device when the last frame began, and what the streamed geometry
@@ -116,8 +116,9 @@ impl Renderer
 internal impl Renderer
 {
     // Reads the memory of the device and moves the budgets that no setter chose toward what it
-    // gives them.
-    mtd followDeviceMemory()
+    // gives them: by a sixteenth or more with `settle`, as a frame does, or exactly to it, as a
+    // renderer that starts or goes back to the device does.
+    mtd followDeviceMemory(settle = true)
     {
         .deviceMemory = .device.memoryStatus()
         if .meshBudgetSet and .imageBudgetSet
@@ -128,7 +129,7 @@ internal impl Renderer
         let streamed = .meshResidentBytes() + (.imageStreaming ? .imageStreaming.residentBytes : 0)
         let derived  = StreamingBudgets.fromDevice(.deviceMemory, streamed)
         let current  = StreamingBudgets{.meshMemoryBudget, .imageMemoryBudget}
-        let followed = current.follow(derived)
+        let followed = settle ? current.follow(derived) : derived
         if not .meshBudgetSet
         {
             .meshMemoryBudget = followed.mesh

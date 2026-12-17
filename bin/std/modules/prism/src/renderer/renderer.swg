@@ -296,7 +296,7 @@ impl Renderer
             try result.lightGrid.prepare(device)
         }
 
-        result.followDeviceMemory()
+        result.followDeviceMemory(settle: false)
         result.release()
         return result
     }

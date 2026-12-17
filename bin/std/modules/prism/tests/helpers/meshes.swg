@@ -127,8 +127,8 @@ func writeSpheresDocument(files: *DocumentFiles, count: u32, levels: u32)->Strin
 // Writes a glTF document of one square of 2 by 2 units in the XZ plane, cut into `cells` by
 // `cells` squares, its height rippled by waves of `height` units, with its normals, in one buffer
 // file; returns its path. Its levels of detail flatten the waves, so a coarse level lies above
-// the valleys of the finest one.
-func writeWavesDocument(files: *DocumentFiles, cells: u32, height: f32)->String
+// the valleys of the finest one. A nonzero `triangles` keeps that many of its first triangles.
+func writeWavesDocument(files: *DocumentFiles, cells: u32, height: f32, triangles: u32 = 0)->String
 {
     const Frequency = 6_f32
     let side = cells + 1
@@ -160,6 +160,11 @@ func writeWavesDocument(files: *DocumentFiles, cells: u32, height: f32)->String
             let a = row * side + column
             indices.add([a, a + side, a + 1, a + 1, a + side, a + side + 1])
         }
+    }
+
+    if triangles
+    {
+        indices.resize(cast(u64, triangles) * 3)
     }
 
     let vertexBytes = positions.count * #sizeof(f32)

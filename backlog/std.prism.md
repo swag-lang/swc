@@ -5573,3 +5573,48 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   frames redraw no page, a moving instance invalidates only its pages, and the cascade path stays
   available as the fallback.
 - Related: std.prism.012, std.prism.022, std.prism.038
+
+### std.prism.101 — Stop re-cooking a damaged mesh pack forever in one renderer
+
+- Evidence: a pack at the key of a paged primitive that parses with the right producer and key
+  but holds no hierarchy, or that does not parse, sends `MeshStreaming.readHeader` to `recook`.
+  The cook publishes a good pack over it (`Cook.Cache.put` replaces the file), then the primitive
+  reopens the pack, but `Streaming.FileSource` keeps each file it read last open and reads the
+  replaced file again: the header is still the damaged one, so the primitive cooks again, about
+  every third frame, for as long as the renderer lives, and never streams its clusters. Found
+  while testing std.prism.097 (`renderer.clusterlevels.swg`, the stale-pack case writes an empty
+  pack of the right key, or eight bytes, at `cookCache.localPath`). A pack of another key is
+  rejected by the lookup before the source opens it, and is replaced and read correctly.
+- Next: have the file source reopen a path whose file was replaced (compare the identity of the
+  file it holds open, or let the cache tell the source which paths it rewrote), or have the mesh
+  stream keep the levels it just cooked (`keepCookedLevels`) when the reopened pack is the one it
+  already rejected, and remove the damaged result from the cache before cooking again
+  (`Cook.Cache.remove`). Check the image streams for the same loop.
+- Done when: `renderer.clusterlevels.swg` covers an empty pack of the right key and a pack that
+  does not parse, each cooked once and then streamed by cluster from the pack published in its
+  place, in the same renderer.
+- Related: std.prism.097
+
+### std.prism.102 — Draw mirrored instances through the mesh stages as their indexed draws do
+
+- Evidence: the waves of 144 cells (`writeWavesDocument(files, 144, 0.25)`) under the scale
+  {-1, 1, 1}, quality Reference, drawn by the CPU-recorded cluster draws (`gpuCulling` false,
+  `visibilityBuffer` false), give a frame through the mesh stages that differs from the indexed
+  draws and from the CPU path in 775 of 4096 pixels at 4 samples (517 at one sample), with 2018
+  pixels covered by the indexed draws and 1853 by the mesh draws from above, 730 against 1336
+  from below; a double-sided material under the same mirror covers the same pixels but shades
+  about 1700 of them otherwise. A translation, a uniform scale of 1.5 and the rotation of scale
+  {-1, -1, 1} match the indexed draws pixel for pixel. Ruled out: the cone test of the task stage
+  (disabling it for `MIRRORED_INSTANCE` changes nothing), multisampling, the front face of the mesh
+  pipelines (they are `Clockwise` for the mirrored key, as the indexed ones; making them
+  `CounterClockwise` raises the difference to 1197 pixels), and the device (the facing test of
+  `integration/meshshaders.swg` shows a mesh and a task-and-mesh pipeline take each front face and
+  cull mode as a vertex pipeline does on lavapipe). Found while testing std.prism.095.
+- Next: compare, for the mirrored instance, the depth prepass and the opaque pass of the mesh run
+  separately against the indexed ones (the opaque pass tests depth `Equal`), then the frustum and
+  occlusion tests of `forward.task`, and the records `writeMeshClusters` builds; then check the
+  GPU-cut buckets, which key their runs by mirroring as well.
+- Done when: the cones test of `integration/meshshaders.swg` covers the mirrored waves again, with
+  the frame of the mesh stages equal to that of the indexed draws and clusters culled by their
+  cones, on the CPU-recorded draws and on the GPU cut.
+- Related: std.prism.095

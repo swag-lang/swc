@@ -145,6 +145,15 @@ uint drawInstance()
 {
     return prismDrawInstance;
 }
+#elif defined(PRISM_VISIBILITY_PUSH)
+// A visibility-buffer resolve shades every draw at once and names the one of its pixel
+// (visibility.glsl).
+uint resolveInstance;
+
+uint drawInstance()
+{
+    return resolveInstance;
+}
 #else
 uint drawInstance()
 {

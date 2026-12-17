@@ -4367,7 +4367,7 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   rooms of the [quality archive](../bench/render-benchmark/reports/quality-replay.md) is 6.7 codes,
   against 22.7 for the archived Lumen captures. Only SunBlind, Slit and Blackout score worse than
   Lumen. The emissive rooms lead the list of errors and of noise.
-- Order: std.prism.103 and 104 first, since they correct visible errors. Then the savings that keep the
+- Order: std.prism.104 first, since it corrects visible errors. Then the savings that keep the
   image (108, 110, 111), the noise of emitters (107), edits and cache (115, 114), and last the
   changes that spend the time recovered (105, 112, 120, 121). std.prism.128 gives the measures.
 - Next: isolate small emissive sources in ArcadeGlow and HallSmall with the cascaded DDGI
@@ -4396,7 +4396,7 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   when changing probe visibility or coverage limits.
 - Done when: Sponza's indirect light is closer to the path-traced reference than probes plus
   screen in every view, without the arcades' dark bias, at a cost a mid-range GPU affords.
-- Related: std.prism.023, std.prism.031, std.prism.038, std.prism.103 to std.prism.128
+- Related: std.prism.023, std.prism.031, std.prism.038, std.prism.104 to std.prism.128
 
 ### std.prism.037 — Light scenes with global illumination on devices without ray queries
 
@@ -5652,23 +5652,6 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   available as the fallback.
 - Related: std.prism.012, std.prism.022, std.prism.038
 
-### std.prism.103 — Show the glow of diffuser covers through the visibility buffer
-
-- Evidence: in ShadeWarm the covers of the four light boxes draw brown instead of glowing.
-  With `RenderSettings.visibilityBuffer` off, mean RGB error against Cycles falls from 27.91
-  to 7.17 and the bias from -17.23 to +5.36. Turning `emissiveLights` or the virtual shadow maps
-  off changes nothing (27.84 and 27.91), so this is not a transport error.
-- Evidence: a `.VisibilityResolve` pipeline defines neither `PRISM_FORWARD_FRAGMENT` nor a draw
-  instance of its own, so `drawInstance()` (`prelude.glsl`) returns `prismPush.drawIndex`, one
-  value for every pixel. `drawRecord()` then reads the transform of another object. The key of
-  `sheetRadiance` holds that translation, so the lookup finds no sample. `modelScale` and
-  `volumeTransmissionRay` (`material.glsl`) read the same record.
-- Next: keep `surface.y` of the decoded pixel as the draw instance in `resolveVisibility`
-  (`visibility.glsl`), and return it from `drawInstance()` in that permutation.
-- Done when: ShadeWarm and ShadeBlack match with the visibility buffer on and off, and a Vulkan
-  test compares a lit diffuser sheet through both paths.
-- Related: std.prism.081
-
 ### std.prism.104 — Aim emitter shadow rays at the sampled point
 
 - Evidence: `visible()` in `restir.comp` starts its ray at the normal-offset origin but keeps the
@@ -6185,3 +6168,21 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   Canopy is not among the 59 archived views), and one command compares two builds on them for
   error, bias, noise, response and time per pass.
 - Related: std.prism.018, std.prism.036, std.prism.061
+
+### std.prism.129 — Clear the Prism tests that fail on master
+
+- Evidence: on master 421e3788a4, in Release on Windows with an Intel Arc, 9 of the 59 Prism tests
+  with the `golden` tag fail, with 30 images that differ from their golden: 11 arcade, relay,
+  uplink and salon rooms, 2 light wells, 2 periscopes and `forge-mirror` in `cpu/gi`; 3 canopies,
+  3 probe images and `sky-noon` in `cpu/lights`; 3 images in `cpu/lod`; `msaa4` in `cpu/materials`;
+  4 images in `cpu/screenspace`. The largest channel difference goes from 1 to 255. These tests use
+  the CPU renderer. The cause is not known: nothing shows whether the images or the goldens are
+  wrong.
+- Evidence: on the same commit, the Vulkan test at `integration/transmission.swg:619` fails: the image
+  after a `transmission refresh` pass differs from the one after a full `transmission copy`.
+- Next: find the commit that changed each group of images, look at each pair, and correct the code or
+  accept the new golden with its reason. For the transmission test, print how many pixels differ
+  and by how much, then test the change of the commit that first fails.
+- Done when: the `golden` tests and `transmission.swg` pass on master, and each accepted golden names
+  the change that moved it.
+- Related: std.prism.036, std.prism.104

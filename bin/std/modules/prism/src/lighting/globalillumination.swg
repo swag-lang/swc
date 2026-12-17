@@ -49,6 +49,7 @@ struct GlobalIllumination
     active:          bool           // Whether the shading of the frame reads the probes.
     lightingHash:    u64            // Hash of the lights and environment of the last frame.
     lightingKnown:   bool           // Whether `lightingHash` holds a frame's lighting.
+    gridFrame:       u32            // Last frame that introduced a new cascade layout.
     lightingFrame:   u32            // Frame of the last edit of the lighting, zero before any.
     placementHash:   u64            // Rigid geometry, instance transforms and material coverage used by the fixed rays.
     placementFrame:  u32            // First frame that can supply a current placement for that geometry.
@@ -155,6 +156,8 @@ struct ProbeResources
 
 impl GlobalIllumination
 {
+    // Three placement and scheduling texels, then two directional radiance texels per probe.
+    private const ProbeBytes = 80_u64
     private const ProbeCommonSource = #include("shaders/probecommon.glsl")
     private const ProbesSource      = #include("shaders/probes.glsl")
     private const ScheduleSource    = #include("shaders/probeschedule.comp")
@@ -277,7 +280,7 @@ impl GlobalIllumination
                 let visibility = .volume.atlasSize(ProbeVolume.VisibilityTexels)
                 let bytes      = cast(u64, irradiance.width) * irradiance.height * 8 +
                                  cast(u64, visibility.width) * visibility.height * 4 +
-                                 cast(u64, .volume.storageCount()) * 48
+                                 cast(u64, .volume.storageCount()) * ProbeBytes
                 if visibility.width > limit or visibility.height > limit or bytes > vulkan.memory.available()
                 {
                     .volume.storageCounts = .volume.counts
@@ -301,7 +304,7 @@ impl GlobalIllumination
         // The data and the schedule start at zero: device memory is uninitialized and could hold
         // a valid-looking old probe, or cursors beyond the probes.
         // Eight frames of transmitted light, two texels per cell (probes.glsl).
-        let dataSize = cast(u64, .volume.storageCount()) * 48 + 8 * 1024 * 32
+        let dataSize = cast(u64, .volume.storageCount()) * ProbeBytes + 8 * 1024 * 32
         if zeros.count < dataSize
         {
             zeros.resize(dataSize)
@@ -408,10 +411,32 @@ impl GlobalIllumination
     {
         .volume.follow(eye, bounds)
         .volume.frame += 1
+
+        let previous = .constants.cascades
         .volume.fillConstants(ref .constants, settings, .volume.frame)
+        if .volume.frame == 1 or previous != .constants.cascades
+        {
+            .gridFrame = .volume.frame
+        }
+
         .constants.atlases  = [.irradianceEntry.index, .visibilityEntry.index, .samplerEntry.index, .dataEntry.index]
         .constants.schedule = [.scheduleEntry.index, 0, 0, 0]
         .active = true
+    }
+
+    // Leave the full budget to new cells and lighting changes. Once a
+    // stable layout has had time for an initial sweep and six more to
+    // propagate bounces, spend half the budget on background refresh.
+    // Count every slot as active so inactive probes cannot shorten the ramp.
+    mtd limitSettledUpdates()
+    {
+        let last     = Math.max(.gridFrame, Math.max(.lightingFrame, .placementFrame))
+        let perFrame = .volume.rayBudget / .volume.raysPerProbe
+        let sweep    = (.volume.probeCount() + perFrame - 1) / perFrame
+        if .volume.frame > last and .volume.frame - last >= 7 * sweep
+        {
+            .constants.rays[2] = Math.max(.volume.raysPerProbe, .volume.rayBudget / 2)
+        }
     }
 
     // Sends the constants of the frame to the device.
@@ -463,7 +488,7 @@ impl GlobalIllumination
         }
 
         .constants.schedule[1] = .placementFrame
-        .constants.schedule[2] = cast(u32, directMesh)
+        .constants.schedule[2] = cast(u32, directMesh or scene.frame.counts[0] == 0)
         .constants.schedule[3] = cast(u32, scene.hasDiffuseSheets and scene.frame.counts[0] != 0)
         let hash = Hash.xxHash64(geometry, Hash.xxHash64(environment, Hash.xxHash64(worldToEnvironment, Hash.xxHash64(lights, cast(u64, directMesh)))))
         if .lightingKnown and hash != .lightingHash

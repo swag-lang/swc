@@ -97,7 +97,7 @@ entries 166 to 172.
 
 The kernels, in C, Rust, Go and Swag, the runner that builds and times them all, and the generator for
 the compile-time test are in
-[`tools/benchmarks/codegen-benchmark`](https://github.com/swag-lang/swc/tree/master/tools/benchmarks/codegen-benchmark).
+[`bench/codegen-benchmark`](https://github.com/swag-lang/swc/tree/master/bench/codegen-benchmark).
 The build commands are the ordinary ones:
 
 ```text
@@ -112,8 +112,8 @@ Absolute times depend on the host. Read the ratios, and treat any result as vali
 compiler versions and inputs recorded above.
 
 The repository also carries harnesses that compare whole subsystems with established libraries:
-[`tools/benchmarks/pdf-benchmark`](https://github.com/swag-lang/swc/tree/master/tools/benchmarks/pdf-benchmark) against PDFium,
+[`bench/pdf-benchmark`](https://github.com/swag-lang/swc/tree/master/bench/pdf-benchmark) against PDFium,
 [`tools/crypto-benchmark`](https://github.com/swag-lang/swc/tree/master/tools/crypto-benchmark) against
 OpenSSL and ISA-L, and
-[`tools/benchmarks/serialization-benchmark`](https://github.com/swag-lang/swc/tree/master/tools/benchmarks/serialization-benchmark)
+[`bench/serialization-benchmark`](https://github.com/swag-lang/swc/tree/master/bench/serialization-benchmark)
 against Protobuf and FlatBuffers.

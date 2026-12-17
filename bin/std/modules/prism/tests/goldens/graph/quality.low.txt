@@ -8,7 +8,7 @@ resources
   top level acceleration structure, imported
   probe irradiance texture 3200x1728 Rgba16Float levels 1 storage, imported
   probe distances texture 5760x1728 Rg16Float levels 1 storage, imported
-  probe data buffer 1736704 bytes Storage | CopySource, imported
+  probe data buffer 2719744 bytes Storage | CopySource, imported
   probe rays buffer 524288 bytes Storage, imported
   probe schedule buffer 24672 bytes Storage | Indirect | CopySource, imported
   instance culling input buffer 4096 bytes Storage, imported

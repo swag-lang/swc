@@ -86,7 +86,7 @@ being compiled by it.
 
 - Evidence: Capture and Scope have native document journeys. Vault's tagged Windows resident
   journey checks the hub, while its container and privileged mount tests use separate boundaries.
-  [Application scenarios](../tools/application-scenarios.md)
+  [Application scenarios](../docs/testing/application-scenarios.md)
 - Next: drive Vault's normal create, close and reopen commands over a temporary vault, with real
   services, presentation checkpoints and stage deadlines. Keep driver, mount and elevation checks
   in the privileged integration campaign.

@@ -2,7 +2,7 @@
 
 using Swag, Core.Errors
 
-// Matches tools/tagbin-reference/golden_vectors.json exactly.
+// Matches bench/reference/tagbin/golden_vectors.json exactly.
 #[Serialization.TagBinTypeId("00010203-0405-0607-0809-0a0b0c0d0e0f")]
 #[Serialization.Version(1)]
 struct TagBinPythonGolden

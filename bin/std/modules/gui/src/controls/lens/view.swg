@@ -23,12 +23,19 @@ using Core, Pixel
 //   captures. A source answers the unprefixed query and the one of its [[Gui.Lens.Prefix]];
 //   commands answer the unprefixed query and `>`.
 //
-// After `>`, a first word that spells the stable name of a command of the window turns the query
-// into a command line, as a console reads one: the words that follow are its argument tokens,
-// split by [[Core.CommandLine.tokenize]], and Enter runs it through [[Gui.Lens.View.runCommand]],
+// After `>`, first words that name a command of the window turn the query into a command line, as
+// a console reads one. The stable name does, and so does a shorter handle followed by arguments,
+// such as `screen area` or `raw` for `capture.screen.recordActiveWindow`, as
+// [[Gui.Lens.NameResolution]] reads it. The words that follow are its argument tokens; for a command
+// that declares its options they may be written `name:value`, as bare values, as a bool name or with
+// a shortened option name, as [[Gui.Lens.ArgumentResolution]] reads them, and the line spells them
+// as `--name=value`. Tokens are split by [[Core.CommandLine.tokenize]], and Enter runs it through [[Gui.Lens.View.runCommand]],
 // the route MCP uses. The lens shows the command, its argument help and the examples of the
-// window, and `>` alone lists the command lines run last. `Tab` writes the chosen command, with its
-// arguments, into the input to be completed.
+// window, and `>` alone lists the command lines run last. A line that runs lists in faint type the
+// options it can still be given, such as `[column:u32] [descending]`. From a search, `Tab` writes
+// what the stable names of the commands listed share, when that goes further than what is typed,
+// else the chosen command, and pressed again goes through the others. From a command line, it writes
+// the chosen row with its arguments, then the options the line can go on with.
 //
 // Opened with nothing typed, the lens is a palette of what can be done here and now, not a list
 // of everything: the sections of the rest sources ([[Gui.Lens.View.addRestSource]]) — the actions
@@ -92,6 +99,9 @@ struct View
     menuFamilies:      Array!{MenuLabelResolver}     // Root families of the command menu placed ahead of the others.
     recent:            Array!{String}                // Commands chosen last, the latest first.
     history:           Array!{String}                // Command lines run last, without their `>`, the latest first.
+    tabCycle:          Array!{String}                // Queries `Tab` goes through while it is pressed again, one per command the search listed.
+    tabAt:             u64                           // Query of `tabCycle` written last.
+    tabWritten:        String                        // What `Tab` wrote last, which tells a repeated `Tab` from a key after an edit.
     catalogSources:    Array!{CatalogSource}         // Live command targets the lens lists and runs with its own commands.
     resultToast:       maybe *Toast                  // Shows what a command of a catalog target answered, created when first needed.
     sectionOrder:      Array!{u64}                   // Sections in the order they show, by index into the results.
@@ -1991,30 +2001,38 @@ private impl View
 
     // Returns the lines of the note of `section`, wrapped between the insets of the lens.
     //
-    // The lines borrow the note. A word wider than the lens stands alone on its line.
+    // A line feed ends a line, so a note may list one item per line. The lines borrow the note. A
+    // word wider than the lens stands alone on its line.
     mtd noteLines(section: *Section)->Array!{string}
     {
         var result: #returntype
         let note  = section.note.toString()
         let font  = .noteFont().font
         let width = .body().width - 2 * .themeMetrics().lens_TextInset
-        var start = 0_u64
-        var end   = 0_u64
-        for i in 0 to note.count where i == note.count or note[i] == ' '
+        var first = 0_u64
+        for stop in 0 to note.count where stop == note.count or note[stop] == '\n'
         {
-            let candidate = Swag.makeString(note.buffer + start, i - start)
-            if end > start and Painter.measureString(candidate, font).width > width
+            // One paragraph, from `first` to `stop`, wrapped at its spaces.
+            var start = first
+            var end   = first
+            for i in first to stop where i == stop or note[i] == ' '
             {
-                result.add(Swag.makeString(note.buffer + start, end - start))
-                start = end + 1
+                let candidate = Swag.makeString(note.buffer + start, i - start)
+                if end > start and Painter.measureString(candidate, font).width > width
+                {
+                    result.add(Swag.makeString(note.buffer + start, end - start))
+                    start = end + 1
+                }
+
+                end = i
             }
 
-            end = i
-        }
+            if end > start
+            {
+                result.add(Swag.makeString(note.buffer + start, end - start))
+            }
 
-        if end > start
-        {
-            result.add(Swag.makeString(note.buffer + start, end - start))
+            first = stop + 1
         }
 
         return result

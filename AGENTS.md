@@ -31,7 +31,9 @@ update cannot be done safely, preserve all changes and ask the user before repos
 The compiler lives in [src/](src): `src/Compiler/` handles the language pipeline, `src/Backend/`
 handles JIT/native execution and artifacts, and `src/Main/`, `src/Doc/`, and `src/Format/` own
 orchestration, documentation, and formatting. The consumer workspaces live in [bin/](bin):
-runtime, standard modules, examples, applications, and language-reference tests.
+runtime, standard modules, examples, applications, and language-reference tests. Benchmarks and
+their measurement reports live in [bench/](bench/README.md), repository tooling in
+[tools/](tools/README.md), and design specifications in [docs/](docs/design/README.md).
 
 `swc` is a compiler launched by an AI agent, and everything it prints is written for the program
 that reads it: plain ASCII lines, no color, no animation, no layout. Its output has one form and

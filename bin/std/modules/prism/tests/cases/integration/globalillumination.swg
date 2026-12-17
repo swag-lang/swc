@@ -1235,6 +1235,18 @@ func scheduledFrame(gpu: IDevice, renderer: *Renderer, world: *RenderWorld, came
     Swag.require(changed.full.count and
                  changed.full[0] == LastProbe and
                  changed.status[LastProbe].sweep().sweep == 1)
+
+    // Exercise the last packed priority and the first grid too large to
+    // cache. The second frame must classify the entire grid again, including
+    // the inactive probes that only need their fixed rays.
+    for layers in [32_u32, 33]
+    {
+        var large = expect giRenderer(gpu, [16, 16, layers], 1)
+        expect large.upload(scene)
+        discard scheduledFrame(gpu, ref large, ref world, camera, target)
+        let next = scheduledFrame(gpu, ref large, ref world, camera, target)
+        Swag.require(next.full.count + next.partial.count == 16 * 16 * layers)
+    }
 }
 
 // A probe layout of the timed room: probes along each axis, their spacing, rays per probe.

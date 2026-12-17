@@ -25,9 +25,9 @@ The root contains the command runner and its host helpers. Other tools are group
 | `help/` | Generate website assets and audit published API pages. |
 | `design/` | Refresh charter images from approved application goldens. |
 | `compiler/` | Check workspace dependency tracking and build determinism. |
-| `benchmarks/` | Benchmark programs and inputs. Measurement results live in [docs/reports/](../docs/reports/README.md). |
-| `tagbin-reference/` | Independent TagBin reference codec and vectors. |
 | `tests/` | Test the repository tools. |
+
+Benchmarks, their measurement reports and the TagBin reference codec live in [bench/](../bench/README.md), outside this directory.
 
 Generated outputs stay with the module or application that consumes them. Run source generators
 from the repository root unless their usage says otherwise.
@@ -619,7 +619,7 @@ if later commands depend on its result. This also applies to the WSLg phases run
 `python tools/tool.py apps smoke` is the bounded startup check of the shipped executable. User journeys belong
 in `<application>/tests/cases/journeys/<plan>.swg`, tagged `integration.application.journey`. They use the ordinary
 test runner; integration tags keep them out of default headless tests. See
-[the scenario contract](application-scenarios.md) for fixtures, checkpoints, and coverage limits.
+[the scenario contract](../docs/testing/application-scenarios.md) for fixtures, checkpoints, and coverage limits.
 Simulated native pointer and keyboard plans live in `tests/cases/desktop/<plan>.swg` and use
 the `integration.desktop.input` tag.
 
@@ -689,7 +689,7 @@ consumer. Runner option routing, failure propagation, and fixture ordering are c
 | `python tools/tool.py goldens accept` | Promote every reviewed pending `.actual.txt` and `.actual.png` under `bin/` |
 | `python tools/tool.py setup` | Configure the user environment for this checkout |
 | `python3 tools/tool.py package-linux` | Stage built Capture or Scope ELF, sibling libraries, desktop entry and icon in a tar archive |
-| `benchmarks/edit-build-benchmark/run.py` | Compare compilers on clean, unchanged and one-edit `core` builds: wall time, peak memory, identity and an unchanged-compiler noise floor |
+| `../bench/edit-build-benchmark/run.py` | Compare compilers on clean, unchanged and one-edit `core` builds: wall time, peak memory, identity and an unchanged-compiler noise floor |
 | `std/prism/fit-ltc.py fit` / `std/prism/fit-ltc.py check` | Fit Prism's GGX table of linearly transformed cosines, or check one against brute-force integration (needs numpy and scipy); provenance in `bin/std/modules/prism/src/lighting/tables/README.md` |
 
 The golden campaign discovers `golden` tags in module case sources under `tests/cases/` and skips workspaces

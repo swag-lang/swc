@@ -92,9 +92,14 @@ enum FinalGatherMode
 // The screen trace uses `thickness`, `distance`, `iterations` and `samples`.
 //
 // With [[Prism.FinalGatherMode.Adaptive]], each 16 by 16 pixel tile selects up to four surface
-// probes from candidates four pixels apart. A single probe traces sixteen rays. Two to four
-// probes trace eight rays each, for at most 32 cosine-weighted rays through the scene per tile.
-// Rays reach off-screen geometry. World probes supply indirect light at the hits.
+// probes from candidates four pixels apart. Each traces eight rays. Variation in local
+// irradiance can assign spare groups of eight to those probes, up to 32 rays per tile.
+// The directional radiance stored in the world cascades guides sampling. Software rays
+// test nearby screen surfaces before tracing missing or uncertain hits. Hardware rays
+// trace the scene directly. With punctual lights, a surface cache reuses shaded hits
+// across frames. World probes supply indirect light at the hits. After seven sweeps
+// with stable lighting, geometry and cascade placement, the volume can refresh with
+// half the configured ray budget. A change restores the full budget.
 // Where world probe support is weak, the local estimate can replace it completely. The
 // `resolution` controls reconstruction before temporal upsampling. This path can run from
 // the first frame and keeps a separate history.

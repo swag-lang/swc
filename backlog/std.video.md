@@ -244,7 +244,7 @@ lifetimes. `Video.IDecoder` and `Video.IEncoder` define the module's stream inte
 
 ### std.video.039 — Reduce MPEG-4 Part 2 decode cost and isolate QPEL differences
 
-- Evidence: `tools/benchmarks/video-benchmark` measures four noisy 1080p I/P/B streams, one
+- Evidence: `bench/video-benchmark` measures four noisy 1080p I/P/B streams, one
   thread, in milliseconds per picture, against FFmpeg 6.1 twice: the `ffmpeg` command, and a bare
   libavcodec loop that sends packets held in memory and discards the frames. The command spends
   0.3 to 1 ms per picture outside the decoder, so the loop is the stricter reference.

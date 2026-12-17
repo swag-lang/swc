@@ -25,6 +25,12 @@ shared uint sharedFixed;
 shared uint sharedRejected;
 shared uint sharedHasItems;
 
+// Each lane classifies up to 32 probes in the first sweep. The next
+// sweeps start at different cursors but can reuse the same two-bit codes.
+// Larger grids fall back to classifying on demand.
+const uint CachedProbes = ProbeScheduleGroup * 32u;
+shared uvec2 sharedClasses[ProbeScheduleGroup];
+
 // Returns the sweep that lists probe `probe`, and in `fixedOnly` whether it traces its fixed rays
 // only.
 uint probeSweep(uint probe, ivec3 grid, out bool fixedOnly)
@@ -91,6 +97,7 @@ void main()
         sharedHasItems = 0u;
     }
 
+    uvec2 classes = uvec2(0u);
     for (uint sweep = 0u; sweep < 3u; sweep++)
     {
         uint cursor = cursors[sweep];
@@ -110,9 +117,30 @@ void main()
             if (rank < probes)
             {
                 ivec3 grid;
-                slot = probeActiveIndex(probe, grid);
-                if (probeSweep(slot, grid, fixedOnly) == sweep)
-                    item = fixedOnly ? 0x10000u : 1u;
+                if (sweep == 0u || probes > CachedProbes)
+                {
+                    slot = probeActiveIndex(probe, grid);
+                    uint priority = probeSweep(slot, grid, fixedOnly);
+                    if (probes <= CachedProbes)
+                    {
+                        uint block = start / ProbeScheduleGroup;
+                        classes[block / 16u] |= (fixedOnly ? 3u : priority) << (2u * (block % 16u));
+                    }
+                    if (priority == sweep)
+                        item = fixedOnly ? 0x10000u : 1u;
+                }
+                else
+                {
+                    uint firstRank = probe >= cursors.x ? probe - cursors.x : probe + probes - cursors.x;
+                    uint block = firstRank / ProbeScheduleGroup;
+                    uint code = (sharedClasses[firstRank % ProbeScheduleGroup][block / 16u] >> (2u * (block % 16u))) & 3u;
+                    fixedOnly = code == 3u;
+                    if (min(code, 2u) == sweep)
+                    {
+                        slot = probeActiveIndex(probe, grid);
+                        item = fixedOnly ? 0x10000u : 1u;
+                    }
+                }
             }
 
             // Fold two binary scan steps into each round. The halves alternate so one
@@ -170,6 +198,10 @@ void main()
                     cursors[sweep] = (cursor + start + sharedRejected) % probes;
             }
         }
+        // The barrier at the start of the next sweep publishes the codes.
+        // A rejected probe ends all sweeps before they can read a partial cache.
+        if (sweep == 0u && probes <= CachedProbes)
+            sharedClasses[local] = classes;
     }
 
     barrier();

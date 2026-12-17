@@ -151,14 +151,14 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   many thousands of objects, which a 3D viewer meets with scans and CAD exports.
 - Evidence: on Intel Arc at 1280x720, 50–51 million visible triangles took 38–52 ms at the
   median with 100 and 1,024 terrain tiles. Culling, draw preparation and command recording cost
-  more CPU time with 1,024 tiles. [Scale report](../docs/reports/prism/intel-arc-scale.md)
+  more CPU time with 1,024 tiles. [Scale report](../bench/render-benchmark/reports/intel-arc-scale.md)
 - Evidence: a single-pass opaque terrain prototype took 25.9–26.7 ms at the median for 50 million
   triangles, against 47.6–47.7 ms with the prepass. Fixed and moving camera captures matched byte
   for byte under Vulkan validation.
-  [Terrain experiments](../docs/reports/prism/intel-arc-scale.md#terrain-geometry-experiments)
+  [Terrain experiments](../bench/render-benchmark/reports/intel-arc-scale.md#terrain-geometry-experiments)
 - Evidence: two overlapping opaque layers drawn far to near made single pass slower on Arc.
   A rule for skipping the prepass needs to identify views with little shaded overdraw.
-  [Overdraw crossover](../docs/reports/prism/intel-arc-scale.md#opaque-overdraw-crossover)
+  [Overdraw crossover](../bench/render-benchmark/reports/intel-arc-scale.md#opaque-overdraw-crossover)
 - Outcome: opaque draw keys sort by pipeline, then primitive. `recordDraws` draws a run of keys
   that differ only by their instance (same primitive, level, crossfade and caster offset) as one
   instanced draw; the vertex stage reads each instance from a per-view, per-frame-slot upload
@@ -213,7 +213,7 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   searching each ring brought the whole hierarchy to 0.37 s with the same hash. The stress test
   `renderer.meshcook.swg` times the hierarchy and the classic levels separately. Stable
   byte passes and reuse of triangle adjacency reduced them further to 308 ms and 387 ms
-  respectively. See [CPU cooking measurements](../docs/reports/prism/cooking.md).
+  respectively. See [CPU cooking measurements](../bench/render-benchmark/reports/cooking.md).
 - Outcome: with `RenderSettings.gpuCulling` while meshes stream, the camera's cluster cut runs on
   the GPU (`gpuclustercut.swg`, `shaders/clustercut.comp`). `ClusterCutTables` holds every
   hierarchy as flat group, parent and cluster records, and per mesh one residency word per group
@@ -532,7 +532,7 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   measure, and `measureMeshDemand` runs `measureMeshClusters` for no draw of a GPU-cut frame.
 - Done when: a scene of at least 50 million triangles stays interactive in Scope on a mid-range
   GPU, and the CPU frame cost does not grow with object count.
-- Evidence (lavapipe, 4 shared cores, load 10 to 14, 640x360, [report](../docs/reports/prism/lavapipe-clusters.md),
+- Evidence (lavapipe, 4 shared cores, load 10 to 14, 640x360, [report](../bench/render-benchmark/reports/lavapipe-clusters.md),
   test `vitrinemeasure.swg`, tag `integration.renderer.vulkan.vitrine`): 11 of the 53 streamed
   primitives of Vitrine cook a hierarchy (the castles, 30,528 triangles, miss the threshold);
   the hierarchies take 89.9 MB against 68.6 MB for the classic chains, and the chessboard's root
@@ -728,7 +728,7 @@ Entries after std.prism.008 describe the modern engine that the first slice must
 
 ### std.prism.018 — Measure Prism against a ladder of reference scenes and other engines
 
-- Evidence: `tools/benchmarks/render-benchmark` pins 90 scenes of the Khronos glTF-Sample-Assets
+- Evidence: `bench/render-benchmark` pins 90 scenes of the Khronos glTF-Sample-Assets
   repository in `scenes.json` (commit, SHA-256 of every file, licences, required extensions,
   reference image) in seven tiers: conformance, assets, animation, materials, lighting,
   showcase and streaming. `run.py prepare` fetches them into an external corpus. `run.py run`
@@ -886,16 +886,16 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   has none. Add Filament and Babylon.js as further references. Add an optional tier for large
   published environments (Intel's Sponza with its curtains and ivy, Amazon Lumberyard Bistro,
   other NVIDIA ORCA scenes, McGuire's San Miguel). The benchmark README lists
-  [external sources and Cloud import steps](../tools/benchmarks/render-benchmark/README.md#external-scenes).
+  [external sources and Cloud import steps](../bench/render-benchmark/README.md#external-scenes).
   Add a repeatable forward-transparency campaign for Vitrine, Bistro, Commercial Refrigerator,
   A Beautiful Game, Stained Glass Lamp and ChronographWatch. Pin the original assets, camera
   paths, daylight or punctual-light rigs, exposure and reference settings beside each scene
-  in the [benchmark documentation](../tools/benchmarks/render-benchmark/README.md#forward-transparency).
+  in the [benchmark documentation](../bench/render-benchmark/README.md#forward-transparency).
   Score the affected regions as well as the whole image. Check reversed submission, motion
   and disocclusion. Use Cycles for transport and a real-time reference that supports the
   effect being scored, including off-screen reflections for the glass tests. Record importer
   and reference limitations with the captures. Keep the large assets in the external cache.
-  The [Intel Arc corpus](../docs/reports/prism/intel-arc-corpus.md) scored all 90 scenes and gives
+  The [Intel Arc corpus](../bench/render-benchmark/reports/intel-arc-corpus.md) scored all 90 scenes and gives
   the median and p95 of each active pass. Repeat this configuration on comparable desktop NVIDIA,
   AMD and Intel GPUs, and capture the glass ray passes with traced lighting enabled.
 - Done when: one command produces, on a GPU machine, a report with an image score and frame
@@ -1286,7 +1286,7 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   gold numerals are visible under the glass in the hybrid path. At 640x400, whole-frame FLIP falls
   from 0.0495 to 0.0449 on the plain GLB and from 0.0495 to 0.0456 on the KTX-BasisU variant. The
   vase, hurricane candle holder and commercial refrigerator have the same scores.
-  [ChronographWatch GLB and reference image](../tools/benchmarks/render-benchmark/README.md#modern-material-references)
+  [ChronographWatch GLB and reference image](../bench/render-benchmark/README.md#modern-material-references)
 - The forward glass reflection accumulates the tint and Fresnel transmission of up to two
   thin sheets on the reflected leg. The off-screen panel control retains 79 percent of its
   green radiance through one sheet against 83 percent in Cycles, and 44 percent through two
@@ -1498,11 +1498,11 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   their far side, which a front-lit sun rightly shadows.
 - Evidence: on Intel Arc at 1280x720, 10,000 point lights over a 100 m square took 1.07 ms
   median for CPU clustering and 49.20 ms for forward shading. The cluster build is a smaller
-  cost than shading at this density. [Scale report](../docs/reports/prism/intel-arc-scale.md)
+  cost than shading at this density. [Scale report](../bench/render-benchmark/reports/intel-arc-scale.md)
 - Evidence: finer screen tiles for dense, compact lights cut the forward median by 60–65% at
   1,000 lights and the 10,000-light forward p95 from 92–103 to about 54 ms on Intel Arc. The
   two grids produce identical images at two exposures.
-  [Paired runs](../docs/reports/prism/intel-arc-scale.md#adaptive-tiles-for-dense-lighting)
+  [Paired runs](../bench/render-benchmark/reports/intel-arc-scale.md#adaptive-tiles-for-dense-lighting)
 - Evidence: on Intel Arc the Vulkan point-light share assertion in `integration/lights.swg`
   fails on both the clustered-light change and its `9d5e403e5d` baseline. Isolate the cause
   before using that assertion as a hardware photometry reference.
@@ -2551,7 +2551,7 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   lobe at the same camera and sky, including sky misses and the light returned by second hits.
   The original GLB's black material occlusion maps expose gaps in traced coverage wherever the
   renderer falls back to the environment.
-  [Bistro fixture and public renders](../tools/benchmarks/render-benchmark/README.md#external-scenes)
+  [Bistro fixture and public renders](../bench/render-benchmark/README.md#external-scenes)
   Keep the Vitrine floor under the tabletop as a near-field visibility control in the same
   campaign. Run the existing probe-lit recipe at all three angles and check the same patches
   with probes disabled and after a camera cut. Compare the occluded floor and exposed floor
@@ -3364,10 +3364,10 @@ Entries after std.prism.008 describe the modern engine that the first slice must
 - Evidence: on Intel Arc, an eight-frame geometry fade in a warm streamed grid reduced the
   largest 8 × 8 mean channel change from 60.73 to 8.55 codes. The seven active frames cost
   about 0.45 ms at the median, compared with 0.25–0.27 ms during immediate replacement.
-  [LOD measurement](../docs/reports/prism/intel-arc-pixel-cost.md#geometry-lod-fade)
+  [LOD measurement](../bench/render-benchmark/reports/intel-arc-pixel-cost.md#geometry-lod-fade)
 - Evidence: on the same adapter with warm Crytek Sponza, a larger GI proxy batch cut the number
   of updates from four to two. The default had the shorter median proxy load time in the warm
-  runs. [GPU measurements](../docs/reports/prism/intel-arc-ray-queries.md)
+  runs. [GPU measurements](../bench/render-benchmark/reports/intel-arc-ray-queries.md)
 - Done when: every streaming-tier scene loads, the first frame of every showcase scene appears
   within a fixed time from its coarsest data whatever the scene size, and GPU memory stays within
   the configured budget while the camera moves through Sponza and traverses the cell route.
@@ -3410,7 +3410,7 @@ Entries after std.prism.008 describe the modern engine that the first slice must
 - Evidence: on Intel Arc, packing 1,000 Fox palettes in one storage buffer cut the upload from
   16,384,000 to 1,152,000 bytes per frame and its median from 0.98–0.99 to 0.066–0.069 ms. The
   median frame period at 1280x720 fell from 5.64–5.74 to 4.57–4.64 ms.
-  [Scale report](../docs/reports/prism/intel-arc-scale.md#packed-joint-palettes-and-morph-weights)
+  [Scale report](../bench/render-benchmark/reports/intel-arc-scale.md#packed-joint-palettes-and-morph-weights)
 - Evidence: the joint palette compute pass, measured on the `stress` test (Release, four shared
   cores, load average 11 to 14) in three alternating runs before and after: 7.57, 5.28 and
   6.05 ms per frame in jobs (9.11, 7.14, 9.02 on one thread) against 5.71, 6.90 and 6.38 (7.53,
@@ -3423,7 +3423,7 @@ Entries after std.prism.008 describe the modern engine that the first slice must
 - Evidence: opaque depth, shading and shadow passes can batch deformed instances of one
   primitive. At 1,000 Fox on Arc, the repeat's median CPU submission fell from 0.37–0.40 to
   0.13–0.14 ms and the median frame period from 5.18–5.30 to 4.69–4.75 ms.
-  [Scale report](../docs/reports/prism/intel-arc-scale.md#instanced-skinned-and-morphed-draws)
+  [Scale report](../bench/render-benchmark/reports/intel-arc-scale.md#instanced-skinned-and-morphed-draws)
 - Evidence: benchmark of 2026-12-11 (std.prism.018), each scene posed with the clips the Sample
   Viewer selects at time zero: the animation tier scores a mean FLIP of 0.0131 with IoU 0.994
   (0.692 at rest pose in the first run); Fox 0.0033, MorphStressTest 0.0046, InterpolationTest
@@ -3651,7 +3651,7 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   arguments per frame and reduced the debug draw median from 0.38–0.40 to 0.02 ms, plus 0.016 ms
   for the cull pass. In the same report a fractional glyph layout offset varied the integrated
   luminance of the 5 px text by 35%, with the anchor fixed. A snapped-anchor control kept luminance
-  stable. [Measurements and workloads](../docs/reports/prism/intel-arc-pixel-cost.md#debug-draw-culling-and-glyph-sampling)
+  stable. [Measurements and workloads](../bench/render-benchmark/reports/intel-arc-pixel-cost.md#debug-draw-culling-and-glyph-sampling)
 - Evidence: on lavapipe, 5, 7 and 9 px text anchored in the scene keeps exactly the same coverage
   while the camera moves by quarter pixels over three pixels: the snapped anchor moves the glyphs
   by whole pixels, so the atlas needs no mipmaps for camera motion (`integration/debug.swg`).
@@ -3673,7 +3673,7 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   orbit see transparent fragments from at least two of the nine object groups. A pixel sees up to
   five groups and nine fragments. Babylon.js shows both films through the front pane. The
   original Prism capture missed them in this layout. The [checked-in fixture and reference
-  views](../tools/benchmarks/render-benchmark/README.md#forward-transparency) cover three orbit angles
+  views](../bench/render-benchmark/README.md#forward-transparency) cover three orbit angles
   with the same daylight panorama and display enclosure in Prism, Babylon.js and Cycles.
 - Measured at one sample per pixel, the original Bistro has up to 223 alpha fragments in the
   oblique street view and 234 in the front view at 640x360. The Stained Glass Lamp has up to six
@@ -3907,7 +3907,7 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   from 1.29 to 0.70 ms and matches with reversed submission.
 - Evidence: Intel Arc crossed the 32 MiB alpha-layer and 8 MiB mixed-depth budgets and used
   the expected fallback passes under MSAA. The three-pane control matched after reversing
-  submission. [Transparency measurements](../docs/reports/prism/intel-arc-pixel-cost.md#transparency-budget-boundaries)
+  submission. [Transparency measurements](../bench/render-benchmark/reports/intel-arc-pixel-cost.md#transparency-budget-boundaries)
 - Evidence: projected bounds restrict the clear and resolve of each exact-alpha stage. At
   1080p on Intel Arc, the AlphaBlendModeTest GPU median fell from 1.32 to 0.58 ms. The two-pane
   mixed control fell from 1.90 to 0.97 ms and the full-view control kept its timing. Every
@@ -4118,7 +4118,7 @@ Entries after std.prism.008 describe the modern engine that the first slice must
 - Done when: the transparency and transmission scenes of the benchmark match the reference
   within the benchmark thresholds, and the opaque pass shades each covered sample once.
 - Evidence (visibility buffer on Vitrine, lavapipe, 4 shared cores, load 10 to 14, 640x360,
-  48 frames, [report](../docs/reports/prism/lavapipe-clusters.md)): the visibility pass took
+  48 frames, [report](../bench/render-benchmark/reports/lavapipe-clusters.md)): the visibility pass took
   237 to 340 ms plus 3 ms of depth copy against 180 to 189 ms for the depth prepass, and the
   forward pass fell from 363 to 365 ms to 75 to 108 ms. Against forward, a median frame differs
   in 87,804 of 230,400 pixels (mean 0.36 codes per channel), and the worst in 107,428 pixels,
@@ -4185,7 +4185,7 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   The trace shader traverses either the GPU buffers or acceleration structures where supported.
 - Evidence: on Intel Arc, the ray-query configuration with 8,192 emissive triangles took
   0.81–0.93 ms at 640x360 and 9.61 ms at 1920x1080 for the emissive pass.
-  [Ray-query measurements](../docs/reports/prism/intel-arc-ray-queries.md#emissive-lighting)
+  [Ray-query measurements](../bench/render-benchmark/reports/intel-arc-ray-queries.md#emissive-lighting)
 - Next: verify occlusion against an opaque blocker on hardware after isolating std.prism.037.
   Sample punctual, sun and area lights through the same reservoirs where that wins. Evaluate the
   full forward material shading on the kept sample, denoise the radiance and extend the pass to
@@ -4232,9 +4232,9 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   28 at UltraHigh, the probe ambient and the distant medium included.
 - Evidence: on Intel Arc at 1280x720 High, the median times of Sponza's four fog passes add to
   1.57 ms. The solar sky is sampled inside lighting and output passes.
-  [Pixel cost report](../docs/reports/prism/intel-arc-pixel-cost.md#solar-sky-fog-and-local-exposure)
+  [Pixel cost report](../bench/render-benchmark/reports/intel-arc-pixel-cost.md#solar-sky-fog-and-local-exposure)
   The cube background control kept the output pass near 0.11 ms when switching from a clear
-  color to the procedural sky. [Sky measurement](../docs/reports/prism/intel-arc-shader-experiments.md#procedural-sky-in-the-background)
+  color to the procedural sky. [Sky measurement](../bench/render-benchmark/reports/intel-arc-shader-experiments.md#procedural-sky-in-the-background)
 - Next: add atmospheric transmittance, multiple scattering and aerial perspective after Hillaire
   (2020). Fog the reflections of transmissive glass, and blended surfaces past `maxDistance`,
   which read only the volume. Return the light the medium scatters to the surfaces it dims. Measure
@@ -4251,7 +4251,7 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   arcades at once.
 - Evidence: at 1280x720 High on Intel Arc, local exposure strength 0.25 costs 0.031 ms median
   and 0.039 ms p95 in Sponza's clear noon atrium. Halo evaluation and afternoon views remain open.
-  [Pixel cost report](../docs/reports/prism/intel-arc-pixel-cost.md#solar-sky-fog-and-local-exposure)
+  [Pixel cost report](../bench/render-benchmark/reports/intel-arc-pixel-cost.md#solar-sky-fog-and-local-exposure)
 - Next: compare local strengths on the noon and afternoon Sponza views with exposure compensation
   fixed; tune the bilateral radius and luminance range to preserve highlight and shadow detail
   without halos, then measure the pass on GPU. Add a color grading lookup table after AgX once the
@@ -4288,7 +4288,7 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   recorded the moving Sponza and emissive-strength fixtures in the Release viewer.
 - Evidence: at 67% linear scale on Intel Arc, the atrium's median forward pass cost fell 36–47%
   across two pairs; p95 varied and mean FLIP against the native frames was about 0.046.
-  [Pixel cost report](../docs/reports/prism/intel-arc-pixel-cost.md#lighting-at-reduced-render-resolution)
+  [Pixel cost report](../bench/render-benchmark/reports/intel-arc-pixel-cost.md#lighting-at-reduced-render-resolution)
 - Next: repeat the lighting-pass comparison along the Sponza camera path on a GPU, measure
   temporal quality there, and measure the cost of the still-texel depth test of the upscaler,
   which gathers the previous depth of every still texel and searches the neighborhood of those
@@ -4346,7 +4346,7 @@ Entries after std.prism.008 describe the modern engine that the first slice must
 - Evidence: on Intel Arc in the Crytek Sponza atrium, using the optional cache with 65,536
   software probe rays raised GPU median time by 0.42–1.01 ms. The cache update pass took about
   0.12 ms and the image changed, so quality needs a transport-reference comparison.
-  [Shader experiment](../docs/reports/prism/intel-arc-shader-experiments.md#sponza-probe-radiance-cache)
+  [Shader experiment](../bench/render-benchmark/reports/intel-arc-shader-experiments.md#sponza-probe-radiance-cache)
 - Next: add a final gather with adaptive screen-space probes placed every 8 to 16 pixels, traced
   through the screen first and the traced scene beyond, importance-sampled from the previous
   frame's radiance, and interpolated per pixel with ReSTIR GI resampling of their hits. Measure
@@ -4377,7 +4377,7 @@ Entries after std.prism.008 describe the modern engine that the first slice must
 - Evidence: on Intel Arc, Sponza with hardware ray queries matched the GI-off image at all three
   tested ray budgets. Software traversal produced diffuse bounce. The Cornell comparison failed
   on the same adapter, and the isolated one-triangle query returned a zero result.
-  [Ray-query measurements](../docs/reports/prism/intel-arc-ray-queries.md#sponza-diffuse-gi)
+  [Ray-query measurements](../bench/render-benchmark/reports/intel-arc-ray-queries.md#sponza-diffuse-gi)
 - Evidence: compiling only software traversal for frames without a top-level acceleration
   structure reduced Sponza's median probe trace by 6.6–7.1% on Intel Arc across two cameras
   and two ray budgets. The renderer selects the traversal pipeline from the acceleration
@@ -4564,7 +4564,7 @@ Entries after std.prism.008 describe the modern engine that the first slice must
 - Evidence: an Intel Arc prototype overlapped the G-buffer with probe relocation and atlas blends
   by 0.65–0.69 ms in the recorded frames, with clean synchronization validation. Its image varied
   between compute runs while the graphics controls matched.
-  [Queue experiment](../docs/reports/prism/intel-arc-ray-queries.md#queue-and-linux-capability-checks)
+  [Queue experiment](../bench/render-benchmark/reports/intel-arc-ray-queries.md#queue-and-linux-capability-checks)
 - Evidence: the built-in passes use the graphics queue. The pool reuses lifetimes in declaration
   order, and the first use of a resource assumes the queue of that pass. Moving compute to a
   separate queue requires dependencies for pool reuse, histories across frames and graphics
@@ -4594,9 +4594,9 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   point-shadow kernel. The ray budget, atlas sizes, render scale and sample counts are unchanged.
   The native Sponza test measured temporal luminance error of 0.0032 at rest, 0.0084 after
   rotation and 0.0072 after travel. The forward pass alone still exceeds the 16.67 ms frame budget.
-- Evidence: the [Arc preset sweep](../docs/reports/prism/intel-arc-pixel-cost.md#forward-and-depth-at-each-preset)
+- Evidence: the [Arc preset sweep](../bench/render-benchmark/reports/intel-arc-pixel-cost.md#forward-and-depth-at-each-preset)
   measures both Sponza views and shows forward is the largest median pass at every preset. An
-  [FP16 trial](../docs/reports/prism/intel-arc-shader-experiments.md#fp16-in-the-opaque-forward-shader)
+  [FP16 trial](../bench/render-benchmark/reports/intel-arc-shader-experiments.md#fp16-in-the-opaque-forward-shader)
   using half-precision diffuse dots and Schlick weight kept both Low and High timings within
   the two FP32 runs. Low also produced localized image differences.
 - Next: test a device-gated shading-rate or subgroup optimization where the visual tradeoff fits.
@@ -4860,7 +4860,7 @@ Entries after std.prism.008 describe the modern engine that the first slice must
 
 ### std.prism.064 — Settle the temporal noise left by the high preset
 
-- Reproduction: the [quality regression map](../docs/reports/prism/quality-replay.md)
+- Reproduction: the [quality regression map](../bench/render-benchmark/reports/quality-replay.md)
   links the original boards, commits, fixed inputs, camera paths and remaining checks
   for 064–081. Compare the candidate with the previous Prism image and with Cycles.
   Keep the archived controls unchanged when isolating a temporal difference.
@@ -4979,7 +4979,7 @@ Entries after std.prism.008 describe the modern engine that the first slice must
 
 ### std.prism.066 — Reduce residual light in the vestibule after returning from outside
 
-- Control: the two continuous 401-frame paths in the [replay protocol](../docs/reports/prism/quality-replay.md)
+- Control: the two continuous 401-frame paths in the [replay protocol](../bench/render-benchmark/reports/quality-replay.md)
   differ by 0.36 and 1.55 RGB units out of 255 between settled stops in Vestibule
   and Atrium. Examine the moving frames as well. A small end-to-end difference
   cannot exclude a flash during a probe grid transition.
@@ -5356,7 +5356,7 @@ Entries after std.prism.008 describe the modern engine that the first slice must
 
 ### std.prism.081 — Show the lit diffuser on enclosed area lights
 
-- Control: compare ShadeWarm and ShadeBlack with the [fixed-frame replay](../docs/reports/prism/quality-replay.md).
+- Control: compare ShadeWarm and ShadeBlack with the [fixed-frame replay](../bench/render-benchmark/reports/quality-replay.md).
   Check frames 49–53 in `convergence.csv` before attributing a small difference to a
   lighting change. The opaque control must stay dark as the warm diffuser converges.
 - Next: check the faint mottling on the diffuser edges in motion, curved

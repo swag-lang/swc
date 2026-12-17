@@ -29,7 +29,7 @@ backends are the supported architecture. Refresh measurements before using them 
 - Done when: a body-only edit regenerates only the changed function and the functions whose
   code depends on it, for native and JIT builds, including debug and unwind metadata. Clean
   and warm builds produce byte-identical cache entries and reject compiler, target,
-  configuration, ABI, API and optimization changes. The `tools/benchmarks/edit-build-benchmark`
+  configuration, ABI, API and optimization changes. The `bench/edit-build-benchmark`
   workloads show a material win with no measurable clean-build regression.
 - Related: compiler.build.120, compiler.build.119, compiler.build.030.
 

@@ -193,8 +193,13 @@ are also available.
 - `PDF` displays pages progressively as they enter the viewport, with text selection, shared
   document search and zoom. The optional outline opens to the document’s bookmarks, or to page
   thumbnails when it has none. Choose **Pages** to browse the thumbnails with the wheel and click
-  one to read that page. The grid adapts to the width of the pane. Encrypted documents are
-  unsupported, and embedded actions are ignored rather than executed.
+  one to read that page. The grid adapts to the width of the pane. Standard-handler documents
+  encrypted with RC4 or AES-128 open when their user password is empty; there is no password
+  prompt, and AES-256 documents are unsupported. Annotation appearances are painted, and the
+  information sheet inventories annotations, form fields and values, attachments, layers,
+  signature fields and restrictions. Attachments and page images can be extracted, a region can
+  be copied as a picture, and a presentation mode and link history are available. Embedded actions
+  and scripts are ignored rather than executed.
 - `EPUB` reads the package manifest and spine, presents XHTML chapters in their declared order,
   keeps local CSS and images available, and offers a filterable EPUB 2/3 table of contents,
   EPUB 3 landmarks, previous/next chapter navigation and text zoom. Contents entries and local
@@ -202,7 +207,11 @@ are also available.
   footnote and endnote references can open their local note page; Back/Forward returns to the
   reference position. Books without authored contents fall back to their spine order. The book is
   extracted to a bounded temporary folder while it is open. Script and remote resources do not
-  execute or load.
+  execute or load. A Flow or Paged layout can be chosen for reflowable chapters; fixed-layout
+  pages use their authored viewport and a mixed spine returns to Flow for reflowable chapters.
+  Book and chapter search, a session bookmark, same-book reading-position resume and authored
+  Media Overlay audio are available. Two-page spreads, visual cue tracking and print-page labels
+  are not.
   The lens also selects compact (520 px), comfortable (680 px) and wide (900 px) default
   reading columns. Zoom and column changes retain the visible text passage instead of its old
   pixel scroll position; authored CSS keeps priority. These choices last for the open book.
@@ -210,8 +219,10 @@ are also available.
   and fragment visits at the previous text passage. History keeps up to 128 visits in each
   direction for the open book; a new destination clears the forward branch.
 - `Comic book` reads image members of CBZ archives in natural filename order, including nested
-  folders, and offers previous/next page navigation. Other archive members remain available in
-  the Archive alternative.
+  folders, and offers previous/next page navigation and a direct page jump. It reads
+  `ComicInfo.xml`, honors or toggles right-to-left manga order, resumes the page and direction
+  for the same archive revision, and supplies the Explorer thumbnail. CBR, spreads and continuous
+  scroll are not offered. Other archive members remain available in the Archive alternative.
 - `Word document` reads DOCX paragraphs, numbered and bulleted lists, nested tables, grid-spanned
   cells, vertical merges, bounded inline raster pictures, and default header/footer text. Paragraph
   and character styles inherit document defaults, named parent styles and basic theme fonts/colors;
@@ -222,23 +233,28 @@ are also available.
   navigate, while unsafe or missing links show a notice. Authored colors use paper contrast;
   unavailable fonts use the GUI's fallback. Broken optional parts keep prose readable with a
   simplification notice; unsupported pictures are named and external image relationships are not
-  loaded. Section pagination and geometry, repeated header/footer variants, authored
-  footnote placement, exact comment ranges, floating drawings, charts and complex table styling are
-  not reproduced.
+  loaded. Per-section page geometry is kept, and first, even and default headers and footers
+  are rendered on each page. Tracked changes show their markup or their accepted projection, with
+  next and previous change navigation, and comments return to their authored ranges. Multi-column
+  sections, odd/even section starts, automatic footnote overflow, revisions inside headers,
+  footnotes and comments, charts and complex table or drawing fidelity are not reproduced.
 - `OpenDocument Text` reads ODT paragraphs, styled headings, nested lists, simple tables and
   bounded embedded raster pictures. Common and automatic styles preserve inherited typography,
   relative sizes, spacing, indents and paper colors; headings populate the filterable outline.
   Bookmarks and internal links stay within the document. Repeated table cells/rows retain their
   reading order. Unsupported pictures, footnotes and embedded objects are labelled. External
-  resources, macros and revision records never load or execute. Page/section geometry, headers,
-  footers, comments, floating drawings and complex table layout are not reproduced; encrypted
+  resources, macros and revision records never load or execute. Master-page columns, column and
+  soft page breaks, text sections with balanced columns, anchored frames (wrapped, run-through
+  or inline) and math formulas are laid out. Repeated headers and footers, notes joined to their
+  source ranges, tracked changes and complex table layout are not reproduced; encrypted
   packages report that a password is required. Archive remains available as an alternative.
 - `Rich text document` reads RTF paragraphs, common character styles, alignment, Unicode escapes,
   tabs and simple tables. Bounded embedded PNG and JPEG pictures appear inline; modern pictures
   and their compatibility fallbacks are shown once. Unsupported pictures and embedded objects are
   labelled. Bounded font/color tables preserve faces, sizes, foreground colors, highlights and
-  paragraph spacing/indents. Unsupported style references are reported. Only Windows-1252 encoded
-  text is supported; named styles, page geometry, complex tables and fields are not reproduced.
+  paragraph spacing/indents. Unsupported style references are reported. Windows-1250, 1251, 1252
+  and 1253 text is supported, including a font-local code page; named styles and lists, headers,
+  footers, notes, fields, page geometry, complex tables and EMF/WMF pictures are not reproduced.
 - `Workbook` opens one XLSX sheet at a time, respecting the saved active sheet. Arrows,
   Ctrl+Page Up/Down and the filterable outline switch sheets in workbook order. Hidden and
   very-hidden sheets require the explicit Show Hidden Sheets command. It presents shared or inline text, numbers,
@@ -256,7 +272,11 @@ are also available.
   while selection and copy retain the value. Saved cells without a direct style inherit the
   row's custom format, then the column default; explicit cell styles, including Normal, win.
   Unsaved blank regions do not synthesize cell paint. The reading grid is capped at 512 columns.
-  It does not calculate formulas or reproduce frozen panes, charts or images.
+  Frozen panes, the autofilter and its picker, bar, line, area, pie, scatter, stacked, 3D and
+  combined charts, drawings, shapes and pictures, conditional formats with data bars and icon
+  sets, sparklines, pivot tables, data validation, cell notes, cell search and printing are
+  supported. Formulas are not calculated, and defined names, print areas and titles, and
+  formula search are not reproduced.
 - `OpenDocument Spreadsheet` opens ODS in the same native grid, sheet outline and text mode.
   Saved display strings retain the producer's number/date formatting; when only a typed value is
   present, its stored value is shown with a number-format limitation notice. Cached formula
@@ -265,16 +285,20 @@ are also available.
   disjoint merges and saved visibility survive. Row/column default cell styles apply before direct
   cell styles. Empty repeated tails stay sparse; populated content is capped at 100,000 cells,
   512 columns and one million row addresses. The grid shares its selection, copy, navigation and
-  explicit hidden-range reveal with XLSX. Formulas and external links never run. Charts, drawings,
-  annotations, exact font metrics and advanced ODF number-style reconstruction are not reproduced.
+  explicit hidden-range reveal with XLSX. Formulas and external links never run. Column, bar,
+  line and scatter charts, combinations, secondary axes and labels, number styles in seven
+  languages, frozen splits and cell annotations (kept as searchable notes) are supported.
+  Database ranges, named ranges, stored filter criteria, other drawing objects and exact font
+  metrics are not reproduced.
 - `OpenDocument Presentation` reads ODP through the same fitted canvas, title outline, slide
   navigation and text mode. Authored page dimensions, common graphic/presentation/text style
   inheritance, basic master backgrounds/static shapes, positioned text boxes, rectangles and
   bounded raster pictures survive. Master placeholder samples and speaker notes stay out of the
   slide; hidden slides are labelled. The slide can hide master objects or its background.
   Unsupported transforms and drawings use an explicit simplified reading layout; unavailable
-  images and embedded objects are named. Animations, media, charts, gradients, advanced shapes,
-  full master placeholder geometry and exact font reproduction are not supported. Macros,
+  images and embedded objects are named. Gradients, hatches, dashes, line markers and paths are
+  drawn. Animations, media, charts, static tables, full master placeholder geometry and exact font
+  reproduction are not supported. Macros,
   actions and external links never execute or fetch resources.
   Read Speaker Notes in the lens opens the slide's text notes separately, retaining emphasis
   in a theme-aware reading flow. Notes-page counters, thumbnails, dates and footers stay out.
@@ -309,15 +333,22 @@ are also available.
   breaks, keeps the first row as a fixed header, and participates in shared search. A click on a
   header sorts the rows by that column, quantities as numbers and words in natural order, with
   empty cells last; columns of quantities are aligned on the right. Ctrl+C copies the selected
-  rows with their complete values, tab-separated, ready to paste into a spreadsheet. Source files
+  rows with their complete values, tab-separated, ready to paste into a spreadsheet. The first
+  row can be toggled between header and data, column frequencies and a type profile appear in the
+  information sheet, and Go to Row addresses a row directly. Source files
   are capped at 32 MiB; larger tables retain the bounded streamed basic-text alternative.
 - `Image` maps encoded raster and SVG input read-only, so decoding does not first allocate a
-  second file-sized heap buffer. It uses Pixel decoders for BMP, DDS, EXR, GIF, ICO, JPEG, KTX2,
-  PNG, PSD, QOI, TGA, TIFF, and WebP, plus Pixel's SVG parser. It plays GIF, APNG, and WebP
+  second file-sized heap buffer. Its selectors follow the registered decoders: among others BMP,
+  DDS, EXR, GIF, ICO, JPEG, JPEG 2000, JPEG XL, JPEG XR, KTX2, PNG, PSD, QOI, TGA, TIFF and WebP
+  from Pixel, HEIF and AVIF (`.heic`, `.heif`, `.hif`, `.avif`) from Video, and camera RAW files
+  (CR2, CR3, NEF, ARW, RAF, ORF, RW2, DNG and other vendor formats) through their embedded
+  preview or a sensor decoder, plus Pixel's SVG parser. It plays GIF, APNG, and WebP
   animations and navigates TIFF pages, icon variants, PSD raster layers, texture subresources,
   and EXR parts within Pixel's supported subsets. A photograph stands upright as the EXIF
   orientation its camera recorded asks, in the viewer and in its thumbnail. Ctrl+C, or Copy image in
-  the orientation menu, puts the upright picture on the clipboard. PSD layer effects and masks are not rendered;
+  the orientation menu, puts the upright picture on the clipboard. A pixel probe reads values under
+  the pointer, a reduced preview appears while a large image is still decoding, and the
+  information sheet identifies an embedded ICC profile. PSD layer effects and masks are not rendered;
   unsupported compression and image layouts report a decoder error. Its centered lower group
   provides sibling navigation, orientation commands, and playback. Image sets use the shared page
   arrows and current/total readout. Like every viewer, the panel stays visible in a window and follows
@@ -338,28 +369,35 @@ are also available.
   hints leave after three playback gestures and can be shown again through the options or lens.
   It indexes packets without decoding the file up front and keeps bounded picture and audio
   queues alongside codec reference buffers.
+  A-B loops, chapter marks, frame export and ISO-BMFF and AVC color declarations are available.
   AVI accepts Motion JPEG, MPEG-4 Part 2, or uncompressed picture tracks and integer PCM or MPEG Layer III sound.
   MP4, M4V, and MOV accept Motion JPEG, H.264, or H.265 picture tracks and AAC-LC mono/stereo
-  sound. MKV accepts H.264, H.265, or MPEG-4 Part 2 pictures and every AAC-LC, AC-3, independent
+  sound. MKV and WebM accept H.264, H.265, MPEG-4 Part 2, or VP8 pictures (VP9 and AV1 streams are
+  not decoded) and every AAC-LC, AC-3, independent
   E-AC-3, DTS Core, FLAC, MPEG Layer III, Vorbis, or Opus track, chosen among the options when
   several are present. The decoded run-ahead targets a 64 MiB budget, with a two-picture floor for
   high-resolution streams.
   The output-device sample cursor is the master clock: slow picture decoding drops to a clean
   video sync frame without moving or stretching sound.
 - `Sound` uses the Audio module to stream WAV (PCM, float, and ADPCM), FLAC, MP3, AAC, AC-3, E-AC-3, DTS,
-  Ogg FLAC, Ogg Vorbis, and Opus files. Its transport provides the same
+  Ogg FLAC, Ogg Vorbis, and Opus files; audio-only MP4 and Matroska (`.m4a`, `.mka`) are not
+  opened. A loop can be set, and ID3, FLAC, Vorbis and Opus tags and artwork are shown. Its transport provides the same
   basic time, seek, mute, volume, and keyboard controls as video, and names the recording by the title,
   artist, album, and year of its ID3 or Vorbis tags. Playback does not retain the
   complete payload, and a low-priority worker builds the waveform from bounded blocks.
-- `Font` renders TrueType fonts and the first face of a TrueType collection as a live specimen.
-  Its paged character map walks mapped Unicode scalars without materializing the whole map; the
-  current range opens shortcuts to common Unicode blocks.
+- `Font` renders TrueType and CFF OpenType fonts as a live specimen with editable sample text;
+  a face chooser lists every readable face of a collection. Its paged character map walks mapped
+  Unicode scalars without materializing the whole map; the current range opens shortcuts to
+  common Unicode blocks, and a glyph can be found by identifier or glyph name. Variable-axis
+  controls, shaping and kerning are not offered, and WOFF is not registered.
 - `MIDI` parses Standard MIDI Files into a dedicated piano roll. It shows musical duration,
-  tempo, meter, key signature, named tracks and note ranges; its options choose an all-tracks or
+  tempo changes, meter, key signature, General MIDI instrument and percussion names, named tracks
+  with channel and key ranges, and note ranges; notes can be selected from the keyboard. Its options choose an all-tracks or
   per-track view, the pitch names and the keyboard width, and it provides horizontal zoom through the common zoom control without
   synthesizing or executing file content.
 - `Archive` opens ZIP and ZIP64 containers, including JAR, APK, EPUB, office and package formats,
-  in the common folder explorer, as quiet rows: glyph, name, a thin Arc bar of how well the member
+  as well as TAR (ustar and PAX, with link targets), GZIP, `.tar.gz`, `.tar.zst` (up to 64 MiB of
+  input) and the outer members of Debian `.deb` packages, in the common folder explorer, as quiet rows: glyph, name, a thin Arc bar of how well the member
   packed, its size and date in mono. EPUB, CBZ, DOCX, ODT, XLSX, ODS, PPTX and ODP offer their reading viewers first;
   Archive remains available to inspect their package members. The count in the bottom line adds the packed and extracted
   weights; the information sheet gives a member's sizes, compression and CRC-32, and opens it.
@@ -373,7 +411,8 @@ are also available.
   meaning. Its bounded 64 MiB prefix is read through a mapping and scanned pages are released from
   the process working set once the owned report is built. It recognizes Windows images, COFF and
   `ar` libraries, ELF, Mach-O, WebAssembly, ZIP, RIFF, Standard MIDI Files, sfnt fonts, Windows
-  icons, and Swag Chunk Containers. Unknown files still receive signature, size, and entropy
+  icons, PNG, compound files, SQLite databases, DICOM (with a pixel preview), DjVu, DXF, `.eml`
+  messages, XPS, Visio VSDX, Project MSPDI, and Swag Chunk Containers. Unknown files still receive signature, size, and entropy
   analysis. Shared search indexes every decoded report column and reveals folded matches by
   outlining only the matching text. A compact centered lower
   group walks visited rows backward or forward and opens the structure-command menu for copying,
@@ -409,7 +448,8 @@ are also available.
   string or either occurrence of a repeated block. The repeat scan retains at most 256 distinct
   block copies and 256 repeated pairs, and labels results when either limit omits later findings.
   Analyze reruns on the live selection instead of replaying the range that originally opened the
-  panel.
+  panel. CRC-32, CRC-64, MD5, SHA-1, SHA-256 and SHA-512 digests can be computed, and the grid
+  publishes a bounded accessibility tree of rows, bytes and the selection.
 
 Text-oriented viewers handle normal keyboard and scrollbar navigation while content is streaming.
 Home, End, distant scrollbar jumps, and search open a bounded resident window near the requested

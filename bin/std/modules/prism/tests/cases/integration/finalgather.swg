@@ -27,15 +27,43 @@
     let target = expect gpu.createTarget({width: 193, height: 145})
     defer gpu.destroyTarget(target)
 
+    func boundResource(screen: *const ScreenSpaceLighting, pipeline: PipelineHandle, offset: u64, kind: ScreenBindingKind = .Texture)->GraphResource
+    {
+        for ref dispatch in screen.dispatches where dispatch.pipeline == pipeline
+        {
+            for i in dispatch.bindingCount
+            {
+                let binding = dispatch.bindings[i]
+                if binding.word == offset / 4 and binding.kind == kind
+                {
+                    return binding.resource
+                }
+            }
+        }
+
+        return {}
+    }
+
     const Modes: [5] FinalGatherMode = [.Adaptive, .Confidence, .VisibilityError, .Adaptive, .Off]
     var cache: BufferHandle
     for mode in Modes
     {
         renderer.settings.screenSpace.diffuse.finalGather = mode
         let stamp = renderer.viewState.screenSpace.surfaceFrame
-        for 4
+        for frame in 4
         {
             expect renderer.render(ref world, camera, target, {})
+            if mode == .Adaptive
+            {
+                // Both the first frame and a return from diagnostics must
+                // seed a new atlas before the filter can read any probes.
+                let lighting = ref renderer.viewState.screenSpace
+                const Atlas = #sizeof(TraceConstants) + 16
+                let previous = boundResource(lighting, lighting.gatherPipeline, Atlas)
+                let current  = boundResource(lighting, lighting.gatherPipeline, Atlas + 4, .Storage)
+                Swag.check(current.isValid() and previous.id != current.id)
+                Swag.check(previous.isValid() == (frame != 0))
+            }
         }
 
         // The two banks belong to the view. Switching to diagnostics,
@@ -61,25 +89,8 @@
             let gather = screen.temporalPipelines[cast(u32, ScreenTemporalSignal.Gather)]
             // The extra rays after a pan must use the previous state
             // of this view, never the texture being written this frame.
-            func sampledState(screen: *const ScreenSpaceLighting, pipeline: PipelineHandle, offset: u64)->GraphResource
-            {
-                for ref dispatch in screen.dispatches where dispatch.pipeline == pipeline
-                {
-                    for i in dispatch.bindingCount
-                    {
-                        let binding = dispatch.bindings[i]
-                        if binding.word == offset / 4 and binding.kind == .Texture
-                        {
-                            return binding.resource
-                        }
-                    }
-                }
-
-                return {}
-            }
-
-            let rayState    = sampledState(screen, screen.gatherPipeline, #offsetof(TraceConstants.passParams) + 12)
-            let filterState = sampledState(screen, gather, #offsetof(ScreenTemporalConstants.previousLength))
+            let rayState    = boundResource(screen, screen.gatherPipeline, #offsetof(TraceConstants.passParams) + 12)
+            let filterState = boundResource(screen, gather, #offsetof(ScreenTemporalConstants.previousLength))
             Swag.check(rayState.isValid() and rayState.id == filterState.id)
             var found = false
             for ref dispatch in screen.dispatches where dispatch.pipeline == gather

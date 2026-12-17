@@ -47,11 +47,11 @@ resources
   reflection history length texture 96x96 Rg32Float storage, history
   reflection history length#2 texture 96x96 Rg32Float storage, history previous
   adaptive final gather texture 48x48 Rgba16Float storage, transient
+  gather history length texture 96x96 Rgba16Float storage, history
+  gather history length#2 texture 96x96 Rgba16Float storage, history previous
   gather surface cache buffer 2097152 bytes Storage, imported
   gather history texture 96x96 Rgba16Float storage, history
   gather history#2 texture 96x96 Rgba16Float storage, history previous
-  gather history length texture 96x96 Rgba16Float storage, history
-  gather history length#2 texture 96x96 Rgba16Float storage, history previous
   contact shadows texture 48x48 Rg16Float storage, transient
   traced reflection rays texture 48x48 Rgba32Float storage, transient
   traced reflection light texture 48x48 Rgba16Float storage, transient
@@ -270,7 +270,7 @@ passes
     push constants 1, bytes 128, sizes 128
     P30: 1 dispatches
   pass 35 "adaptive final gather" Compute, queue Graphics
-    uses g-buffer:Sampled, g-buffer:DepthRead, top level:AccelerationRead, probe irradiance:Sampled, probe distances:Sampled, probe data:StorageRead, adaptive final gather:StorageWrite, gather surface cache:StorageWrite
+    uses g-buffer:Sampled, g-buffer:DepthRead, top level:AccelerationRead, probe irradiance:Sampled, probe distances:Sampled, probe data:StorageRead, adaptive final gather:StorageWrite, gather history length#2:Sampled, gather surface cache:StorageWrite
     dispatches 1 (groups 49), indirect dispatches 0
     push constants 1, bytes 128, sizes 128
     P31: 1 dispatches

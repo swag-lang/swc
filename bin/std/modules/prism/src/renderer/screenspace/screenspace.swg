@@ -895,13 +895,16 @@ impl ScreenSpaceLighting
 
     // Declares the shared temporal denoiser for `signal`, at full resolution, and returns its
     // history image. A separate depth history rejects samples from a different surface.
-    mtd declareTemporal(graph: *RenderGraph, settings: ScreenSpaceSettings, name, lengthName: string, signal, hitDistance: GraphResource, size: {width: u32, height: u32, scale: u32}, width, height: u32, kind: ScreenTemporalSignal, previousDepth: GraphResource, depthValid: bool, dispatches: *Array!{ScreenDispatch})->GraphResource
+    mtd declareTemporal(graph: *RenderGraph, settings: ScreenSpaceSettings, name, lengthName: string, signal, hitDistance: GraphResource, size: {width: u32, height: u32, scale: u32}, width, height: u32, kind: ScreenTemporalSignal, previousDepth: GraphResource, depthValid: bool, dispatches: *Array!{ScreenDispatch}, gatherState: {current: GraphResource, previous: GraphResource} = {{}, {}})->GraphResource
     {
         let guide   = .guide(graph, size, dispatches)
         let history = graph.createHistory(name, {width: width, height: height, format: .Rgba16Float, mipmaps: false, storage: true})
-        // The gather also tracks signed lighting changes and recent motion in the same eight bytes.
-        let stateFormat = kind == .Gather ? TextureFormat.Rgba16Float : TextureFormat.Rg32Float
-        let length  = graph.createHistory(lengthName, {width: width, height: height, format: stateFormat, mipmaps: false, storage: true})
+        var length = gatherState
+        if kind != .Gather
+        {
+            length = graph.createHistory(lengthName, {width: width, height: height, format: .Rg32Float, mipmaps: false, storage: true})
+        }
+
         let valid   = depthValid and
                       graph.isHistoryValid(history.previous) and
                       graph.isHistoryValid(length.previous)
@@ -1457,6 +1460,15 @@ private impl ScreenSpaceLighting
             return {}
         }
 
+        // The gather reads the recent motion recorded by its temporal
+        // filter. Only the previous image is visible to the ray pass.
+        let state = graph.createHistory("gather history length", {width: width, height: height, format: .Rgba16Float, mipmaps: false, storage: true})
+        if .previousDepthValid and graph.isHistoryValid(state.previous)
+        {
+            dispatch.bind(#offsetof(TraceConstants.passParams) + 12, state.previous, .Texture)
+            graph.read(pass, state.previous)
+        }
+
         // passExtra in raytrace.glsl follows TraceConstants. Importing the persistent buffer
         // orders storage reads and writes across dispatches, including frames in flight.
         const Extra = #sizeof(TraceConstants)
@@ -1488,7 +1500,8 @@ private impl ScreenSpaceLighting
                                 .Gather,
                                 .previousDepth,
                                 .previousDepthValid,
-                                ref .dispatches)
+                                ref .dispatches,
+                                state)
     }
 
     // Declares a traced signal: the rays, their resolve at the same resolution, then the accumulation,

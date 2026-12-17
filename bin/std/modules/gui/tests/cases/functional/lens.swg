@@ -780,7 +780,7 @@ func lensDynamicCommandState(_: *Wnd, evt: IEvent)->bool
     let line = unwrap lens.results.sections[0]
     Swag.require(lens.results.sections.count == 1)
     Swag.require(line.label == strings().lens_CommandLine and line.invocation)
-    Swag.require(Utf8.startsWith(line.note, "Open a document in this window.") and Utf8.contains(line.note, "Use the absolute document path"))
+    Swag.require(Utf8.contains(line.note, "Open a document in this window.") and Utf8.contains(line.note, "Use the absolute document path"))
     Swag.require(line.entries.count == 1 and line.entries[0].title == "Open Document")
     Swag.require(line.entries[0].disabled and line.entries[0].detail == strings().lens_NeedsArguments)
     Swag.require(lens.rows[1].entry == Lens.NoteRow and lens.rows[1].height > 0)

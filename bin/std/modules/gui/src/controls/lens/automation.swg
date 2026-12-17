@@ -753,6 +753,7 @@ private func helpText(title, description, argumentHelp: string)->String
     var result: String
     if description.count and description != title
     {
+        result.append(NoteAbout)
         result.append(description)
     }
 
@@ -763,6 +764,7 @@ private func helpText(title, description, argumentHelp: string)->String
             result.append('\n'_u8)
         }
 
+        result.append(NoteArguments)
         result.append(argumentHelp)
     }
 
@@ -1073,7 +1075,12 @@ impl View
         var note: String = help
         if hint.count
         {
-            note.append("\n")
+            if not note.isEmpty()
+            {
+                note.append("\n")
+            }
+
+            note.append(NoteCommand)
             note.append(hint)
         }
 

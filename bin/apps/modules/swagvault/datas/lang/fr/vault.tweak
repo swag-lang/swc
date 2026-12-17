@@ -244,3 +244,8 @@ help_UnmountAll  Démonter tous les coffres montés.
 help_Quit  Démonter tous les coffres et quitter Swag Vault.
 help_UnmountOnIdle  Démonter les lecteurs protégés inutilisés après une période d’inactivité.
 help_Shortcuts  Ouvrir l’éditeur des raccourcis clavier.
+help_OpenFile  Ouvrir un conteneur avec la procédure d’accès habituelle de Swag Vault.
+help_SelectVault  Sélectionner un conteneur connu dans la fenêtre de Swag Vault.
+args_OpenFile  Le chemin absolu d’un conteneur. Sans argument, Swag Vault ouvre le sélecteur de fichier.
+args_SelectVault  Le chemin absolu d’un conteneur déjà listé dans Swag Vault.
+args_IdleTimeout  Utiliser --minutes avec 5, 15, 30 ou 60.

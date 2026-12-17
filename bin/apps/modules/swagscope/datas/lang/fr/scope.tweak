@@ -567,3 +567,270 @@ help_PlayShuffle  À la fin du fichier, jouer un fichier du dossier au hasard.
 help_About  Afficher la version et les crédits de Swag Scope.
 help_Quit  Quitter Swag Scope.
 help_Encoding  Lire le texte du fichier avec cet encodage de caractères.
+
+# What each command of the other viewers is for.
+help_Outline  Afficher le plan du document et aller à un titre.
+help_OutlineGoToHeading  Aller à un titre du document.
+help_CodeSetZoom  Régler le zoom du code sur un pourcentage.
+help_CodeZoomMenu  Ouvrir le menu des niveaux de zoom.
+help_CodeLanguageSwag  Lire le fichier comme du code source Swag.
+help_CodeMatchingDelimiter  Aller au délimiteur qui correspond à celui du curseur.
+help_CodeWrap  Retourner à la ligne les lignes longues selon la largeur de la fenêtre, ou arrêter.
+help_CodeNumbers  Afficher ou masquer les numéros de ligne.
+help_CodeBlanks  Afficher ou masquer les espaces et les tabulations.
+help_CodeOptions  Ouvrir les options d’affichage du code.
+help_TableGoToRow  Aller à une ligne du tableau par son numéro.
+help_TableSortColumn  Trier les lignes du tableau selon une colonne.
+help_TableFirstRecord  Traiter la première ligne comme un enregistrement plutôt que comme les en-têtes, ou l’inverse.
+help_TableColumnFrequencies  Compter la fréquence de chaque valeur d’une colonne.
+help_TableCopyRows  Copier les lignes sélectionnées dans le presse-papiers.
+help_TableCopyRowsNames  Copier les lignes sélectionnées avec les noms de colonnes dans le presse-papiers.
+help_MarkdownConfigure  Choisir la largeur, le thème et le zoom de la page de lecture.
+help_MarkdownZoomMenu  Ouvrir le menu des niveaux de zoom.
+help_MarkdownBack  Revenir à l’endroit précédent du document.
+help_MarkdownForward  Avancer à l’endroit suivant du document.
+help_MarkdownOptions  Ouvrir les options de lecture.
+help_HtmlSetZoom  Régler le zoom de la page sur un pourcentage.
+help_HtmlReaderView  Afficher seulement l’article de la page, sans son environnement, ou la page entière.
+help_HtmlZoomMenu  Ouvrir le menu des niveaux de zoom.
+help_ImageOptions  Ouvrir les options d’affichage de l’image.
+help_ImageTipPrevious  Afficher l’image précédente du dossier.
+help_ImageTipNext  Afficher l’image suivante du dossier.
+help_ImageTransform  Ouvrir le menu qui fait pivoter et retourne l’image.
+help_ImageRotateCounterClockwise  Faire pivoter l’image d’un quart de tour vers la gauche.
+help_ImageRotateClockwise  Faire pivoter l’image d’un quart de tour vers la droite.
+help_ImageMirrorHorizontal  Retourner l’image de gauche à droite.
+help_ImageMirrorVertical  Retourner l’image de haut en bas.
+help_ImageResetTransform  Annuler toute rotation et tout retournement de l’image.
+help_ImageCopyImage  Copier l’image dans le presse-papiers.
+help_ImageTipFit  Ajuster l’image à la fenêtre.
+help_ImageZoom25  Afficher l’image à 25 %.
+help_ImageZoom50  Afficher l’image à 50 %.
+help_ImageZoom100  Afficher l’image à sa taille réelle.
+help_ImageZoom200  Afficher l’image à 200 %.
+help_ImageZoomIn  Agrandir l’image.
+help_ImageZoomOut  Réduire l’image.
+help_ImagePanLeft  Déplacer la vue de l’image vers la gauche.
+help_ImagePanRight  Déplacer la vue de l’image vers la droite.
+help_ImagePanUp  Déplacer la vue de l’image vers le haut.
+help_ImagePanDown  Déplacer la vue de l’image vers le bas.
+help_ImageGoToPage  Aller à une page ou à une image par son numéro.
+help_ImagePreviousPage  Afficher la page ou l’image précédente.
+help_ImageNextPage  Afficher la page ou l’image suivante.
+help_ImageZoomMenu  Ouvrir le menu des niveaux de zoom.
+help_ImagePlayPause  Lancer ou mettre en pause l’animation.
+help_ImagePlayMode  Choisir comment l’animation se répète.
+help_MidiConfigure  Choisir comment les notes sont dessinées.
+help_MidiZoom25  Afficher la partition à 25 %.
+help_MidiZoom50  Afficher la partition à 50 %.
+help_MidiZoom100  Afficher la partition à sa taille réelle.
+help_MidiZoom200  Afficher la partition à 200 %.
+help_MidiOptions  Ouvrir les options d’affichage de la partition.
+help_MidiZoomIn  Agrandir l’axe du temps.
+help_MidiZoomOut  Réduire l’axe du temps.
+help_MidiZoomReset  Remettre les deux axes de zoom à leur valeur par défaut.
+help_MidiZoomPitchIn  Agrandir l’axe des hauteurs.
+help_MidiZoomPitchOut  Réduire l’axe des hauteurs.
+help_MidiFit  Ajuster tout le morceau à la fenêtre.
+help_MidiZoomMenu  Ouvrir le menu des niveaux de zoom.
+help_MidiTempoMarks  Afficher ou masquer les changements de tempo.
+help_SoundGoToLandmark  Aller à un repère du son.
+help_SoundGoToTime  Aller à un instant du son.
+help_SoundPlayPause  Lancer ou mettre en pause le son.
+help_SoundStop  Arrêter le son et revenir à son début.
+help_SoundSeekBackward  Reculer de quelques secondes.
+help_SoundSeekForward  Avancer de quelques secondes.
+help_SoundGoToBeginning  Aller au début du son.
+help_SoundGoToSampleFrame  Aller à une trame d’échantillons du son par son numéro.
+help_SoundWaveformRange  Choisir la partie du son que montre la forme d’onde.
+help_SoundNavigationBack  Revenir à la position précédente du son.
+help_SoundNavigationForward  Avancer à la position suivante du son.
+help_SoundPreviousLandmark  Aller au repère précédent.
+help_SoundNextLandmark  Aller au repère suivant.
+help_SoundAddMarker  Ajouter un marqueur à l’instant courant.
+help_SoundMute  Couper ou rétablir le son.
+help_SoundVolumeUp  Augmenter le volume.
+help_SoundVolumeDown  Baisser le volume.
+help_SoundOptions  Ouvrir les options de lecture.
+help_SoundPlayMode  Choisir comment le son se répète.
+help_SoundFaster  Lire plus vite.
+help_SoundSlower  Lire plus lentement.
+help_SoundCopyTime  Copier l’instant courant dans le presse-papiers.
+help_SoundLoopStart  Commencer une boucle à l’instant courant.
+help_SoundLoopEnd  Terminer la boucle à l’instant courant.
+help_SubtitleGoToTime  Aller au sous-titre affiché à un instant donné.
+help_SubtitleGoToCue  Aller à un sous-titre par son numéro.
+help_SubtitleCopyCue  Copier le sous-titre sélectionné dans le presse-papiers.
+help_SubtitleInspectCue  Afficher le détail du sous-titre sélectionné.
+help_SubtitleCopyDialogue  Copier le texte prononcé du sous-titre sélectionné dans le presse-papiers.
+help_SubtitleCopySelectedCues  Copier les sous-titres sélectionnés dans le presse-papiers.
+help_SubtitleCopyNormalized  Copier les sous-titres en texte normalisé.
+help_SubtitleExportNormalized  Enregistrer les sous-titres dans un fichier normalisé.
+help_SubtitleFilterDuration  Masquer les sous-titres plus courts qu’une durée minimale, ou tous les afficher.
+help_SubtitlePreviousCue  Sélectionner le sous-titre précédent.
+help_SubtitleNextCue  Sélectionner le sous-titre suivant.
+help_SubtitleFirstCue  Sélectionner le premier sous-titre.
+help_SubtitleLastCue  Sélectionner le dernier sous-titre.
+help_XlsxGoToSheet  Aller à une feuille du classeur.
+help_XlsxMoreSheets  Ouvrir la liste des feuilles qui ne tiennent pas dans la barre d’onglets.
+help_XlsxFilter  Filtrer les lignes d’une colonne par valeur.
+help_XlsxGoToCell  Aller à une cellule, une plage ou un nom défini.
+help_XlsxGoToPivot  Aller à un tableau croisé dynamique de la feuille.
+help_XlsxPivotGroup  Limiter un tableau croisé à un groupe de lignes, ou les afficher tous.
+help_XlsxPivotColumn  Limiter un tableau croisé à un groupe de colonnes.
+help_XlsxPivotStatus  Lire comment un tableau croisé est actuellement filtré.
+help_XlsxChoosePivotValues  Choisir les valeurs qu’affiche un tableau croisé.
+help_XlsxPivotPage  Choisir le filtre de page d’un tableau croisé.
+help_XlsxGoToPage  Aller à une page imprimée de la feuille.
+help_XlsxPrevious  Aller à la feuille précédente.
+help_XlsxNext  Aller à la feuille suivante.
+help_XlsxGrid  Afficher ou masquer le quadrillage.
+help_XlsxReadText  Lire à voix haute la cellule sélectionnée.
+help_XlsxSetZoom  Régler le zoom de la feuille sur un pourcentage.
+help_XlsxCopyCell  Copier la cellule sélectionnée dans le presse-papiers.
+help_PdfZoom50  Afficher les pages à 50 %.
+help_PdfZoomActual  Afficher les pages à leur taille réelle.
+help_PdfZoom125  Afficher les pages à 125 %.
+help_PdfZoom150  Afficher les pages à 150 %.
+help_PdfZoom200  Afficher les pages à 200 %.
+help_PdfGoToPage  Aller à une page par son numéro.
+help_PdfPrevious  Aller à la page précédente.
+help_PdfNext  Aller à la page suivante.
+help_PdfThumbnails  Afficher ou masquer la bande de miniatures des pages.
+help_PdfExportMenu  Ouvrir le menu qui enregistre des parties du document.
+help_PdfExportPage  Enregistrer la page courante comme document à part.
+help_PdfExportRange  Enregistrer une plage de pages comme document à part.
+help_PdfExportXmpPacket  Enregistrer le paquet de métadonnées XMP du document.
+help_PdfExtractAttachments  Enregistrer les fichiers joints au document.
+help_PdfExtractImages  Enregistrer les images du document.
+help_PdfBack  Revenir à l’endroit précédent du document.
+help_PdfForward  Avancer à l’endroit suivant du document.
+help_PdfZoomIn  Agrandir les pages.
+help_PdfZoomOut  Réduire les pages.
+help_PdfFit  Ajuster une page entière à la fenêtre.
+help_PdfFitWidth  Ajuster la largeur de la page à la fenêtre.
+help_PdfLayoutContinuous  Faire défiler les pages les unes après les autres.
+help_PdfLayoutSingle  Afficher une page à la fois.
+help_PdfPresentation  Afficher les pages en plein écran, une à la fois.
+help_PdfZoomMenu  Ouvrir le menu des niveaux de zoom.
+help_PdfCopyText  Copier le texte sélectionné dans le presse-papiers.
+help_PdfSelectPage  Sélectionner tout le texte de la page courante.
+help_PdfCopyRegionImage  Copier la région sélectionnée comme image dans le presse-papiers.
+help_FontShowCharacter  Afficher un caractère de la police par son code.
+help_FontChooseFace  Choisir une fonte de la collection.
+help_FontGoToPage  Aller à une page de la grille de glyphes par son numéro.
+help_FontTables  Ouvrir les tables du fichier de police.
+help_FontRange  Choisir le bloc de caractères que montre la grille.
+help_FontEditSample  Saisir votre propre texte d’exemple pour l’aperçu dans la police.
+help_FontPreviousPage  Afficher la page précédente de glyphes.
+help_FontNextPage  Afficher la page suivante de glyphes.
+help_FontBack  Revenir à l’endroit précédent de la police.
+help_FontForward  Avancer à l’endroit suivant de la police.
+help_PptxGoToPage  Aller à une diapositive par son numéro.
+help_PptxPrevious  Aller à la diapositive précédente.
+help_PptxNext  Aller à la diapositive suivante.
+help_PptxFirst  Aller à la première diapositive.
+help_PptxLast  Aller à la dernière diapositive.
+help_PptxThumbnails  Afficher ou masquer la bande de miniatures des diapositives.
+help_PptxShowSlides  Afficher les diapositives plutôt que leur plan.
+help_PptxReadText  Lire à voix haute le texte de la diapositive.
+help_PptxReadNotes  Lire à voix haute les notes de l’orateur de la diapositive.
+help_DocxSetMarkup  Afficher ou masquer les modifications suivies du document.
+help_DocxNextChange  Aller à la modification suivie suivante.
+help_DocxPreviousChange  Aller à la modification suivie précédente.
+help_DocxGoToChange  Aller à une modification suivie par son numéro.
+help_ExploreUp  Remonter au dossier parent.
+help_ExploreRefresh  Relire le dossier.
+help_ExploreLocation  Saisir le chemin du dossier à afficher.
+help_ExploreMode0  Lister les fichiers avec leurs détails.
+help_ExploreMode1  Afficher les fichiers en petites icônes.
+help_ExploreMode2  Afficher les fichiers en miniatures moyennes.
+help_ExploreMode3  Afficher les fichiers en grandes miniatures.
+help_ExploreMode4  Afficher les fichiers en galerie.
+help_ExploreBack  Revenir au dossier précédent.
+help_ExploreForward  Avancer au dossier suivant.
+help_ExploreClearCaches  Oublier les miniatures et les détails gardés pour les dossiers.
+help_ExploreChooseFolder  Choisir le dossier à afficher.
+help_ExploreLocationCopy  Copier le chemin du dossier dans le presse-papiers.
+help_ExploreLocationRevealArchive  Afficher l’archive qui contient ce dossier.
+help_ExploreSortName  Trier les fichiers par nom.
+help_ExploreSortType  Trier les fichiers par type.
+help_ExploreSortSize  Trier les fichiers par taille.
+help_ExploreSortModified  Trier les fichiers par date de modification.
+help_ExploreSortAscending  Trier par ordre croissant.
+help_ExploreSortDescending  Trier par ordre décroissant.
+help_ExploreFilterAll  Afficher tous les types de fichiers.
+help_ExploreFilterVideos  Afficher seulement les vidéos.
+help_ExploreFilterImages  Afficher seulement les images.
+help_ExploreFilterAudio  Afficher seulement les sons.
+help_ExploreFilterDocuments  Afficher seulement les documents.
+help_ExploreFilterSubtitles  Afficher seulement les sous-titres.
+help_ExploreFilterArchives  Afficher seulement les archives.
+help_ExploreFilterFolders  Afficher seulement les dossiers.
+help_ExploreChooseMusic  Choisir le dossier de musique à afficher.
+help_ExploreOpenChosen  Ouvrir le fichier choisi.
+help_ExploreExtractAll  Extraire tous les éléments de l’archive dans un dossier.
+help_ExploreExtractChosen  Extraire les éléments choisis de l’archive dans un dossier.
+help_CodeLanguage  Lire le fichier comme du code source du langage choisi.
+help_CodeEncoding  Lire le fichier dans l’encodage de texte choisi.
+help_CodeTabWidth  Définir le nombre d’espaces que représente une tabulation.
+help_FontBlock  Afficher les glyphes du bloc de caractères choisi.
+help_ComicGoToPage  Aller à une page de la bande dessinée par son numéro.
+help_ComicPrevious  Aller à la page précédente.
+help_ComicNext  Aller à la page suivante.
+help_ComicFirst  Aller à la première page.
+help_ComicLast  Aller à la dernière page.
+help_ComicRightToLeft  Lire les pages de droite à gauche, ou de gauche à droite.
+help_EpubSetZoom  Régler le zoom du livre sur un pourcentage.
+help_EpubGoToPage  Aller à une page du livre par son numéro.
+help_EpubBack  Revenir à l’endroit précédent du livre.
+help_EpubForward  Avancer à l’endroit suivant du livre.
+help_EpubFlow  Faire défiler le livre en continu.
+help_EpubPaged  Afficher le livre une page à la fois.
+help_EpubSetBookmark  Garder l’endroit courant du livre comme signet.
+help_EpubPrevious  Aller à la page précédente.
+help_EpubNext  Aller à la page suivante.
+help_EpubZoomMenu  Ouvrir le menu des niveaux de zoom.
+help_EpubCompactColumn  Composer le texte dans une colonne étroite.
+help_EpubComfortableColumn  Composer le texte dans une colonne confortable.
+help_EpubWideColumn  Composer le texte dans une colonne large.
+help_BinaryMenuGoTo  Aller à un endroit de la structure du fichier.
+help_BinaryToggleStructure  Afficher ou masquer la structure du fichier.
+help_BinaryMenuBack  Revenir à l’endroit précédent de la structure.
+help_BinaryMenuForward  Avancer à l’endroit suivant de la structure.
+help_BinaryMenuCopyAll  Copier toute la structure dans le presse-papiers.
+help_BinaryMenuCopyLine  Copier la ligne sélectionnée de la structure dans le presse-papiers.
+help_BinaryMenuExpand  Déplier le nœud sélectionné de la structure.
+help_BinaryMenuCollapse  Replier le nœud sélectionné de la structure.
+help_SearchModeSearch  Chercher le texte en gardant toutes les lignes, avec les correspondances marquées.
+help_SearchModeFilter  Ne garder que les lignes qui correspondent au texte.
+help_VideoSetSpeed  Régler la vitesse de lecture de la vidéo.
+help_VideoSelectAudioTrack  Choisir la piste audio à lire.
+help_VideoSelectSubtitle  Choisir les sous-titres à afficher.
+help_VideoSetVolume  Régler le volume de la vidéo.
+help_VideoSubtitleStyle  Choisir l’apparence des sous-titres et leur délai.
+help_VideoPlayPause  Lancer ou mettre en pause la vidéo.
+help_VideoStop  Arrêter la vidéo et revenir à son début.
+help_VideoSeekBackward  Reculer de quelques secondes.
+help_VideoSeekForward  Avancer de quelques secondes.
+help_VideoPreviousFrame  Reculer d’une image.
+help_VideoNextFrame  Avancer d’une image.
+help_VideoMute  Couper ou rétablir le son de la vidéo.
+help_VideoSubtitles  Afficher ou masquer les sous-titres.
+help_VideoLoadSubtitles  Charger un fichier de sous-titres pour la vidéo.
+help_VideoGoToTime  Aller à un instant de la vidéo.
+help_VideoGoToFrame  Aller à une image de la vidéo par son numéro.
+help_VideoCopyTime  Copier l’instant courant dans le presse-papiers.
+help_VideoCopyFrame  Copier l’image courante dans le presse-papiers.
+help_VideoSaveFrame  Enregistrer l’image courante dans un fichier image.
+help_VideoInspectFrame  Afficher le détail de l’image courante.
+help_VideoLoopStart  Commencer une boucle à l’instant courant.
+help_VideoLoopEnd  Terminer la boucle à l’instant courant.
+help_VideoEditLoopRange  Saisir le début et la fin de la boucle.
+help_VideoUndoSeek  Revenir à l’instant d’avant le dernier saut.
+help_VideoPlaybackHelp  Afficher les touches qui commandent la lecture.
+help_VideoAudioTrack  Ouvrir la liste des pistes audio.
+help_VideoTracks  Ouvrir la liste des pistes audio et des sous-titres.
+help_VideoSpeed  Ouvrir la liste des vitesses de lecture.
+help_VideoOptions  Ouvrir les options de lecture.
+help_SoundWaveformChannels  Choisir les canaux audio que montre la forme d’onde.

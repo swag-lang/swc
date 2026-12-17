@@ -52,3 +52,38 @@ using Core, Gui, Viewers
         Swag.require(not info.description.isEmpty() and info.description != info.title, info.name.toString())
     }
 }
+
+// Whatever the reader, every command of its window says what it is for: each family of viewer
+// is opened, and the commands it adds are held to the same rule as those of the text reader.
+#test
+{
+    let fixtures: [..] const string = ["json/sample.json", "csv/sample.csv", "md/comprehensive.md", "html/page.html",
+                                       "xml/sample.xml", "gif/animation.gif", "jpg/icc-profile.jpg", "mid/groove.mid",
+                                       "mp3/sample.mp3", "srt/sample.srt", "xlsx/chart-groups.xlsx", "pdf/document-outline.pdf",
+                                       "gltf/cube.gltf", "ttf/arabic.ttf", "pptx/area-chart.pptx", "zip/archive.zip",
+                                       "hex/sample.hex", "docx/anchored-text-box.docx", "cbz/comic.cbz", "epub/christmas-carol.epub",
+                                       "exe/console.exe", "ipynb/field-display.ipynb", "eml/sample.eml", "dcm/deflated.dcm",
+                                       "glb/avocado.glb", "mp4/ffmpeg-h264-baseline.mp4", "ass/sample.ass", "lrc/sample.lrc",
+                                       "dxf/north-basin.dxf", "djvu/survey-bundle.djvu", "dds/imageset-array.dds", "svg/dense-solid.svg",
+                                       "odt/christmas-carol.odt", "ods/chart-callouts.ods", "odp/drawing-paint.odp", "psd/imageset-layers-0.psd",
+                                       "rtf/alternate-picture.rtf", "vsdx/north-basin.vsdx", "tar/field-kit.tar", "wav/field-station.wav",
+                                       "ogg/sample.ogg", "tif/sample.tif"]
+    var missing: String
+    for fixture in fixtures
+    {
+        var host: Testing.HeadlessHost
+        let window = framedViewerWindow(ref host, scopeTestFixturePath(fixture), true)
+        for info in window.lens.commandInfos()
+        {
+            if info.description.isEmpty() or info.description == info.title
+            {
+                missing.append(info.name.toString())
+                missing.append(" ")
+            }
+        }
+
+        host.shutdown()
+    }
+
+    Swag.require(missing.isEmpty(), missing.toString())
+}

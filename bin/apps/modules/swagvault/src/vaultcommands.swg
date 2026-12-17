@@ -268,15 +268,15 @@ impl MainWindow
             disabled = (not .canOpenVaultFile() or .resident.batch)
 
         case VaultCommands.OpenFile:
-            evt.help         = "Open a container using Vault's normal access workflow."
-            evt.argumentHelp = "An absolute container path. With an empty argument, Vault opens the file picker."
+            evt.help         = texts.help_OpenFile
+            evt.argumentHelp = texts.args_OpenFile
             name             = texts.ui_OpenFile
             icon             = .OpenFile
             disabled         = (not .canOpenVaultFile() or .resident.batch)
 
         case VaultCommands.SelectVault:
-            evt.help             = "Select a known container in the Vault window."
-            evt.argumentHelp     = "The absolute path of a container already listed in Vault."
+            evt.help             = texts.help_SelectVault
+            evt.argumentHelp     = texts.args_SelectVault
             evt.argumentRequired = true
             name                 = texts.lens_Vaults
             icon                 = .Folder
@@ -453,7 +453,7 @@ impl MainWindow
             checked = .autoUnmount.onIdle
 
         case VaultCommands.IdleTimeout:
-            evt.argumentHelp = "Use --minutes with 5, 15, 30 or 60."
+            evt.argumentHelp = texts.args_IdleTimeout
             name             = texts.ui_IdleTimeout
             icon             = .HourGlass
             disabled         = not .autoUnmount.onIdle

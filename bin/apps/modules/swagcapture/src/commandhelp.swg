@@ -116,6 +116,17 @@ func commandHelp(id: string)->string
     case "capture.tool.step": return appStrings().help_ToolStep
     case "capture.tool.img": return appStrings().help_ToolImg
     case "capture.tool.favorites": return appStrings().help_ToolFavorites
+    case "capture.inPlace.tool": return appStrings().help_InPlaceTool
+    case "capture.inPlace.color": return appStrings().help_InPlaceColor
+    case "capture.inPlace.kind": return appStrings().help_InPlaceKind
+    case "capture.inPlace.pin": return appStrings().help_InPlacePin
+    case "capture.inPlace.editor": return appStrings().help_InPlaceEditor
+    case "capture.inPlace.save": return appStrings().help_InPlaceSave
+    case "capture.inPlace.copy": return appStrings().help_InPlaceCopy
+    case "capture.inPlace.record": return appStrings().help_InPlaceRecord
+    case "capture.inPlace.followTarget": return appStrings().help_InPlaceFollowTarget
+    case "capture.inPlace.cancel": return appStrings().help_InPlaceCancel
+    case "capture.inPlace.lens": return appStrings().help_InPlaceLens
     case "capture.view.inspector": return appStrings().help_ViewInspector
     case "capture.view.recent": return appStrings().help_ViewRecent
     case "capture.view.clip": return appStrings().help_ViewClip

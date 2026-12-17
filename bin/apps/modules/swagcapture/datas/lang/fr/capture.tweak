@@ -710,6 +710,17 @@ help_ToolCallout  Ajouter une bulle de texte qui désigne un élément.
 help_ToolStep  Numéroter les étapes d’une procédure avec des repères.
 help_ToolImg  Placer une image, un flou, une pixellisation ou un zoom sur la capture.
 help_ToolFavorites  Choisir l’un des outils les plus utilisés.
+help_InPlaceTool  Choisir ce que fait l’éditeur sur place avec la zone : dessiner, sélectionner ou déplacer.
+help_InPlaceColor  Définir la couleur des annotations dessinées sur place.
+help_InPlaceKind  Basculer la zone entre une image et un enregistrement.
+help_InPlacePin  Garder la zone capturée épinglée à l’écran.
+help_InPlaceEditor  Envoyer la capture vers l’éditeur complet.
+help_InPlaceSave  Enregistrer la capture dans un fichier.
+help_InPlaceCopy  Copier la capture dans le presse-papiers.
+help_InPlaceRecord  Démarrer l’enregistrement de la zone.
+help_InPlaceFollowTarget  Faire suivre à la zone la fenêtre sur laquelle elle a été tracée.
+help_InPlaceCancel  Quitter l’éditeur sur place sans garder la capture.
+help_InPlaceLens  Ouvrir le Lens de commandes de l’éditeur sur place.
 help_ViewInspector  Afficher ou masquer le panneau des propriétés.
 help_ViewRecent  Afficher ou masquer la bande des captures récentes.
 help_ViewClip  Masquer ce qui dépasse du cadre de la capture.

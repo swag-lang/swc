@@ -169,6 +169,7 @@ impl InPlaceEditWnd
         with .lens = Lens.View.create(me)
         {
             .addCommands(func()->string => appStrings().ui_MenuCapture, ActionInPlace.OutputIds)
+            .addHelp(func(id)->string => commandHelp(id))
             .addSource(.Action, func|editor = me|(results) { editor.describeInPlaceTools(results) })
         }
     }

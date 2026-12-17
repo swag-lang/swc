@@ -471,3 +471,59 @@ using Swag, Core
         Swag.require(not info.description.isEmpty() and info.description != info.title, info.name.toString())
     }
 }
+
+// The in-place editor has a lens of its own, whose commands say what they are for as well.
+#test
+{
+    var host: Gui.Testing.HeadlessHost
+    let editor = testSetupInPlace(ref host, dark: false)
+    defer
+    {
+        g_Main?.libWnd.requestClose()
+        host.shutdown()
+        g_Main = null
+    }
+
+    var count = 0
+    let lens = unwrap editor.lens
+    for info in lens.commandInfos()
+    {
+        Swag.require(not info.description.isEmpty() and info.description != info.title, info.name.toString())
+        count += 1
+    }
+
+    Swag.require(count > 0)
+}
+
+// With a shape selected the window offers the commands of its properties as well, and they say
+// what they are for like the others.
+#test
+{
+    var host: Gui.Testing.HeadlessHost
+    let main = testSetupEditorSurface(ref host, dark: false, text: false)
+    defer
+    {
+        main.libWnd.requestClose()
+        host.shutdown()
+        g_Main = null
+    }
+
+    let capture = unwrap main.getCapture()
+    discard testAddShape(capture, 0, 100, 48, 24)
+    capture.selection.add(0)
+    capture.selectionHasChanged()
+    main.updateState()
+    host.finishAnimations()
+
+    var count = 0
+    for info in main.lens.commandInfos()
+    {
+        Swag.require(not info.description.isEmpty() and info.description != info.title, info.name.toString())
+        if Utf8.startsWith(info.name.toString(), "capture.properties.")
+        {
+            count += 1
+        }
+    }
+
+    Swag.require(count > 0)
+}

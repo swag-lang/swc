@@ -260,6 +260,11 @@ struct AppStrings
     help_Quit:          string = "Unmount every vault and quit Swag Vault."
     help_UnmountOnIdle: string = "Unmount the protected drives that are not in use after a period without activity."
     help_Shortcuts:     string = "Open the keyboard shortcuts editor."
+    help_OpenFile:      string = "Open a container with the normal access workflow of Swag Vault."
+    help_SelectVault:   string = "Select a known container in the Swag Vault window."
+    args_OpenFile:      string = "An absolute container path. With an empty argument, Swag Vault opens the file picker."
+    args_SelectVault:   string = "The absolute path of a container already listed in Swag Vault."
+    args_IdleTimeout:   string = "Use --minutes with 5, 15, 30 or 60."
 }
 
 private const FrenchStringsName = "lang/fr/vault.tweak"

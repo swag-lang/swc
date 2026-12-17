@@ -14,14 +14,17 @@ Reference product: [7-Zip](https://www.7-zip.org/). It is feature evidence for t
   `.tar.zst` and `.tzst` support a 64 MiB input and 128 MiB expanded TAR.
   On the RustDesk 1.4.0 Arch package, Scope and GNU tar agree on 124 records and the 449-byte
   `.PKGINFO` payload.
-  TAR+Zstandard members carry their own decoded size and the enclosing compression method. Standalone `.zst`,
-  xz, 7z and RAR still use Binary identification. Libarchive handles compressed TAR through
-  separate stream filters and supports 7z and RAR/RAR5.
+  TAR+Zstandard members carry their own decoded size and the enclosing compression method. Standalone `.zst`
+  still uses Binary identification. Archive now also reads `.tar.bz2`, `.tar.xz`, bare `.bz2` and `.xz`
+  (bounded Core bzip2, LZMA/LZMA2 and xz decoders; xz integrity checks are not verified), 7z (copy, LZMA, LZMA2,
+  Deflate and bzip2 single-coder folders, encoded headers, CRC-32 verified) and RAR/RAR5 listings with stored members.
+  Libarchive handles compressed TAR through separate stream filters and supports 7z and RAR/RAR5.
   [RustDesk 1.4.0 release](https://github.com/rustdesk/rustdesk/releases/tag/1.4.0) ·
   [Libarchive 3.8.1 release TAR.GZ](https://github.com/libarchive/libarchive/releases/download/v3.8.1/libarchive-3.8.1.tar.gz) ·
   [Libarchive formats](https://github.com/libarchive/libarchive#supported-formats)
-- Next: add a bounded xz decoder and standalone Zstandard inspection, then reuse the entry
-  model for 7z and RAR. Use streaming filters for larger compressed TAR files. Track
+- Next: add standalone Zstandard inspection, a RAR decompressor (RAR3/RAR5 LZ and PPMd), 7z filter
+  chains (BCJ, Delta, ARM) and PPMd, AES-encrypted and multi-volume archives, xz BCJ filters and
+  integrity checks. Use streaming filters for larger compressed TAR files. Track
   whole-archive integrity checking in app.scope.archive.002.
 - Done when: the new formats share entry provenance and the resource budget for nested previews
   and extraction. Solid and multi-volume variants report whether listing and member reads are
@@ -73,10 +76,11 @@ Reference product: [7-Zip](https://www.7-zip.org/). It is feature evidence for t
 
 ### app.scope.archive.005 — Cover common package and alternate archive families
 
-- Evidence: `.bz2`, `.tbz2`, `.cab` and `.msi` are Binary selectors and the Archive reader has no
-  cpio reader. [Libarchive](https://github.com/libarchive/libarchive#supported-formats) lists CAB,
+- Evidence: Archive reads bzip2, TAR.BZ2, CAB (stored and MSZIP folders) and ISO 9660 with Joliet names.
+  `.msi` stays a Binary selector, LZX and Quantum CAB folders and multi-cabinet sets are listed but not decoded,
+  and the Archive reader has no cpio reader. [Libarchive](https://github.com/libarchive/libarchive#supported-formats) lists CAB,
   cpio and bzip2 filtering, covering formats commonly encountered in system packages and TAR files.
-- Next: add bounded bzip2/TAR.BZ2, then cpio and CAB as independently tested archive readers.
+- Next: add cpio, CAB LZX and Quantum, ISO Rock Ridge and El Torito, and UDF as independently tested archive readers.
   Evaluate MSI storage separately from CAB so an embedded cabinet is never mistaken for the
   complete installer.
 - Done when: each added family lists real paths and supports bounded member preview and integrity

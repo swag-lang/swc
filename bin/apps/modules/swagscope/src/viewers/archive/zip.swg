@@ -39,6 +39,8 @@ struct ZipEntry
     isGzip:           bool              // Payload must first be decoded from a GZIP stream.
     isZstdTar:        bool              // Payload belongs to a Zstandard-compressed TAR stream.
     isDebian:         bool              // Stored member of a read-only Debian package.
+    codec:            u8                // Whole-stream codec of a non-GZIP compressed file: 0 Zstandard, 1 bzip2, 2 xz.
+    container:        u8                // Foreign container: 0 none, 1 7z, 2 RAR, 3 CAB, 4 ISO 9660.
     sourceVersion:    File.Version      // Source revision for compressed TAR and Debian member offsets.
     modified:         Time.DateTime     // Recorded modification as local wall time; zero if unavailable.
 }
@@ -315,6 +317,25 @@ impl Zip
                     return try loadZstdTar(fileName, pool)
                 }
             }
+
+            if streamCodec(bytes) != 0 or
+               (bytes.count == 4 and
+                bytes[0] == 0xFD and
+                bytes[1] == 0x37 and
+                bytes[2] == 0x7A and
+                bytes[3] == 0x58)
+            {
+                return try loadZstdTar(fileName, pool)
+            }
+
+            if fileSize >= 32
+            {
+                let foreign = try loadForeign(fileName, file, fileSize, version)
+                if foreign.entries.count
+                {
+                    return foreign
+                }
+            }
         }
 
         // TAR has no end directory. Its first header begins at byte zero; it shares the same
@@ -477,13 +498,33 @@ impl Zip
             return try loadDebianMember(archiveFileName, entry, sourceRange, expectedVersion)
         }
 
+        if entry.container
+        {
+            return try loadForeignMember(archiveFileName, entry, sourceRange, expectedVersion)
+        }
+
         if entry.isZstdTar
         {
             var file    = try File.open(archiveFileName, .Open, .Read, .ReadWrite | .Delete)
             let version = try file.version()
             try checkArchiveVersion(entry.sourceVersion, version)
             try checkArchiveVersion(expectedVersion, version)
-            let decoded = try decodeZstdTarFile(ref file, version)
+            var decoded = try decodeZstdTarFile(ref file, version)
+            if not entry.isTar
+            {
+                if decoded.count != entry.uncompressedSize
+                {
+                    fail Errors.InvalidFormatError{texts().err_SizeMismatch}
+                }
+
+                if sourceRange
+                {
+                    deref sourceRange = {offset: 0, length: entry.compressedSize, known: true}
+                }
+
+                return #move decoded
+            }
+
             return try loadDecodedTarEntry(decoded.toSlice(), entry, sourceRange)
         }
 
@@ -1260,18 +1301,26 @@ private impl Zip
     {
         let packed = try readCompressedFile(file, version, ZstdTarInputLimit, texts().err_ZstdTarTooLarge, texts().err_ArchiveChanged)
         try checkArchiveCancellation()
-        let decoded = try Compress.Zstd.decompress(packed.toSlice(), ZstdTarOutputLimit)
+        var decoded: Array!{u8}
+        switch streamCodec(packed.toSlice())
+        {
+        case 1:  decoded = #move try Compress.Bzip2.decompress(packed.toSlice(), ZstdTarOutputLimit)
+        case 2:  decoded = #move try Compress.Xz.decompress(packed.toSlice(), ZstdTarOutputLimit)
+        default: decoded = #move try Compress.Zstd.decompress(packed.toSlice(), ZstdTarOutputLimit)
+        }
+
         try checkArchiveCancellation()
         return decoded
     }
 
-    func indexCompressedTar(decoded: *Array!{u8}, size: u64, version: File.Version, zstd: bool, pool: maybe *PreviewPool, generation: u64)->Zip fail
+    func indexCompressedTar(decoded: *Array!{u8}, size: u64, version: File.Version, zstd: bool, pool: maybe *PreviewPool, generation: u64, codec: u8 = 0)->Zip fail
     {
         var result = try loadTarBytes(decoded.toSlice())
         for ref entry in result.entries
         {
             entry.isGzip        = not zstd
             entry.isZstdTar     = zstd
+            entry.codec         = codec
             entry.sourceVersion = version
         }
 
@@ -1301,12 +1350,75 @@ private impl Zip
         defer pool?.releaseListingWork(ZstdTarWorkLimit)
         let size    = try file.size()
         var decoded = try decodeZstdTarFile(ref file, version)
+        let codec   = try streamCodecOfFile(fileName)
         if not isTarHeader(decoded.toSlice(), decoded.count)
         {
-            fail Errors.UnsupportedFormatError{texts().err_ZstdTarExpected}
+            if codec == 0
+            {
+                fail Errors.UnsupportedFormatError{texts().err_ZstdTarExpected}
+            }
+
+            // A bare bzip2 or xz file exposes its one decoded payload.
+            var path = Path.fileName(fileName) orelse "content"
+            for suffix in [".bz2", ".xz", ".BZ2", ".XZ"]
+            {
+                if Utf8.endsWith(path, suffix)
+                {
+                    path = path[0 until path.count - suffix.count]
+                }
+            }
+
+            var entry: ZipEntry
+            entry.path             = String.from(path.count == 0 ? "content" : path)
+            entry.compressedSize   = size
+            entry.uncompressedSize = decoded.count
+            entry.isZstdTar        = true
+            entry.codec            = codec
+            entry.sourceVersion    = version
+            var single: Zip
+            single.compressedSize   = size
+            single.uncompressedSize = decoded.count
+            single.sourceVersion    = version
+            single.entries.add(#move entry)
+            return single
         }
 
-        return try indexCompressedTar(ref decoded, size, version, true, pool, generation)
+        return try indexCompressedTar(ref decoded, size, version, true, pool, generation, codec)
+    }
+
+    // 0 Zstandard, 1 bzip2, 2 xz, recognised from the stream signature.
+    func streamCodec(packed: [..] const u8)->u8
+    {
+        if packed.count >= 3 and packed[0] == 0x42 and packed[1] == 0x5A and packed[2] == 0x68
+        {
+            return 1
+        }
+
+        if packed.count >= 6 and
+           packed[0] == 0xFD and
+           packed[1] == 0x37 and
+           packed[2] == 0x7A and
+           packed[3] == 0x58 and
+           packed[4] == 0x5A and
+           packed[5] == 0
+        {
+            return 2
+        }
+
+        return 0
+    }
+
+    func streamCodecOfFile(fileName: string)->u8 fail
+    {
+        var file = try File.MappedFile.open(fileName)
+        let size = try file.size()
+        if size < 6
+        {
+            return 0
+        }
+
+        let first = try file.map(0, 6)
+        return streamCodec(first.bytes())
     }
 
     // Exposes a single compressed file or the members of a TAR.GZ through the archive model.

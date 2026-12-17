@@ -46,7 +46,7 @@ struct TraceFrameData
     mat4  environmentRotation;     // Turns world directions into environment directions.
     vec4  cameraPosition;          // Exposure scale in W.
     vec4  environment;             // Intensity, then cube, sampler and BRDF table entries packed as bits.
-    uvec4 counts;                  // Emissive triangles, all punctual lights, directional prefix.
+    uvec4 counts;                  // Emissive triangles, all punctual lights, directional prefix, one when an instance is a proxy.
     uvec2 topAddress;              // Low and high words of the top-level address, zero for none.
     uvec2 padding;
 };
@@ -805,10 +805,11 @@ TraceHit traceHardware(vec3 origin, vec3 direction, float tMax, bool anyHit)
     hit.barycentrics = vec2(0.0);
 
     // The software walk takes unnormalized directions with parameters along them; so does this.
-    // A guarded ray sees every candidate, opaque or not, to test it against the guard.
+    // Where the scene has proxies, a guarded ray sees every candidate, opaque or not, to test it
+    // against the guard.
     rayQueryEXT query;
     uint flags = anyHit ? gl_RayFlagsTerminateOnFirstHitEXT : gl_RayFlagsNoneEXT;
-    if (traceGuard.w > 0.0)
+    if (traceGuard.w > 0.0 && traceFrame.counts.w != 0u)
         flags |= gl_RayFlagsNoOpaqueEXT;
 #ifdef PROBE_TRACES
     const uint mask = 1u; // Persistent probe lighting excludes deforming instances (bit 1).

@@ -11,7 +11,8 @@
 // The output is the mean light of the hits, which estimates the light the BRDF lobe gathers (the
 // prefiltered radiance a split-sum shading multiplies), in RGB, and the share of the lobe the hits
 // cover in A: shading mixes the fallback toward this light by that share, so that screen-space
-// light replaces the fallback where it is valid and the fallback lights the rest. With
+// light replaces the fallback where it is valid and the fallback lights the rest. A is -1 on a
+// surface too rough for a reflection ray. With
 // INDIRECT_DIFFUSE the lobe is the cosine of a Lambertian surface.
 //
 // With a probe volume (std.prism.023), a diffuse hit brings the light the probes
@@ -68,7 +69,11 @@ void main()
 #endif
     if (!eligible)
     {
+#ifdef INDIRECT_DIFFUSE
         imageStore(IMAGE_RGBA16F(pc.destination), cell, vec4(0.0));
+#else
+        imageStore(IMAGE_RGBA16F(pc.destination), cell, vec4(0.0, 0.0, 0.0, surface.depth > 0.0 && centerRay.w < 0.0 ? -1.0 : 0.0));
+#endif
         imageStore(IMAGE_R32F(pc.hitDistance), cell, vec4(0.0));
         return;
     }

@@ -1126,11 +1126,7 @@ vec3 shadeEnvironment(MaterialInfo m, vec3 position, vec3 v)
     if (prismPush.probeVolumeIndex != 0u)
     {
 #ifdef PASS_OPAQUE
-        // The probe lobe is more stable for broad reflections. Fade out the
-        // per-pixel gather as roughness grows, over a higher range for conductors
-        // whose lighting depends on the reflected lobe alone.
-        float roughness = m.perceptualRoughness - 0.15 * m.metallic;
-        float probeShare = smoothstep(0.5, 0.75, roughness);
+        float probeShare = probeReflectionShare(m.perceptualRoughness, m.metallic);
         needsSpecular = needsSpecular || probeShare > 0.0;
 #endif
         probes = sampleProbeLobes(position, m.ng, diffuseNormal, reflection, needsSpecular, true, reflected);

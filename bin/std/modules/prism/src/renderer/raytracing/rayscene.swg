@@ -149,7 +149,7 @@ struct TraceFrameData
     environmentRotation:    Matrix4x4     // Turns world directions into environment directions.
     cameraPosition:         Vector4       // Exposure scale in W.
     environment:            Vector4       // Intensity, then cube, sampler and BRDF table entries packed as bits.
-    counts:                 [4] u32       // Emissive triangles, all punctual lights, directional prefix.
+    counts:                 [4] u32       // Emissive triangles, all punctual lights, directional prefix, one when an instance is a proxy.
     topAddress:             [2] u32       // Low and high words of the top-level device address, zero for none.
     padding:                [2] u32
 }
@@ -460,6 +460,7 @@ struct RayScene
     // Placement and emissive tables are reusable across views of the same world.
     preparedPlacement:  u64     // Placement revision the instance and light tables hold; zero to build them again.
     preparedOffsets:    bool
+    hasProxies:         bool     // Whether a placed instance stands for a finer mesh, at an offset.
     unwrittenLights:    bool     // Whether the light tables wait to be copied to the GPU.
     unwrittenInstances: bool     // Whether the instance tables wait to be copied to the GPU.
     tlasNodes:          Array!{BvhNode}
@@ -763,7 +764,7 @@ impl RayScene
             directionals = 1
         }
 
-        .frame.counts = [cast(u32, .lightWeights.count), cast(u32, .punctual.count), directionals, 0]
+        .frame.counts = [cast(u32, .lightWeights.count), cast(u32, .punctual.count), directionals, cast(u32, .hasProxies)]
         if .punctual.isEmpty()
         {
             .punctual.add(TracedLight{})
@@ -845,6 +846,7 @@ internal impl RayScene
         // Compare both inputs exactly: a rotation can preserve the box but change the hit.
         var changed = .tlasNodes.isEmpty()
         var count   = 0_u64
+        .hasProxies = false
         .lights.clear()
         .lightWeights.clear()
         var coverageSeeds: Array!{u32}
@@ -882,6 +884,7 @@ internal impl RayScene
                 if .offsets and .errors[primitive] > 0
                 {
                     instance.offset = .errors[primitive] * largestScale(transform)
+                    .hasProxies     = true
                 }
 
                 instance.lightAndPose = cast(u32, (.deformation[primitive] & (skin | morph)) != 0)

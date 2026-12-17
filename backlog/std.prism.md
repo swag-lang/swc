@@ -4367,9 +4367,9 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   rooms of the [quality archive](../bench/render-benchmark/reports/quality-replay.md) is 6.7 codes,
   against 22.7 for the archived Lumen captures. Only SunBlind, Slit and Blackout score worse than
   Lumen. The emissive rooms lead the list of errors and of noise.
-- Order: first the savings that keep the image (108, 110, 111). Then the noise of emitters (107),
-  edits and cache (115, 114), and last the changes that spend the time recovered (105, 112, 120,
-  121). std.prism.128 gives the measures.
+- Order: the light that indirect paths still miss (105, 112), then the cost and the noise of emitters
+  (107), edits and cache (115, 114), and last the changes that spend the time recovered (120, 121).
+  std.prism.128 gives the measures.
 - Next: isolate small emissive sources in ArcadeGlow and HallSmall with the cascaded DDGI
   volume and the directional screen probes. Three spatial passes with adaptive elevation
   barely changed convergence at higher cost. Test how the rays acquire light before adding
@@ -5734,28 +5734,6 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   0.1 code, and the shadow edges of the halls are no softer.
 - Related: std.prism.031, std.prism.038, std.prism.079, std.prism.106
 
-### std.prism.108 — Skip the reflection rays that the composition discards
-
-- Evidence: `shadeEnvironment` multiplies the traced reflection by `1 - probeShare * probes.a`, with
-  `probeShare = smoothstep(0.5, 0.75, roughness - 0.15 * metallic)`. A dielectric at roughness 0.75
-  or more discards it wherever probes cover the surface, but `tracedreflections.trace.comp`
-  rejects only roughness above `maxRoughness`, which is 1. Seven of eight benchmark rooms checked
-  have a single roughness of 0.77 and no metal. Their trace, resolve, history and composition
-  take 2.2 to 3.9 ms and change nothing.
-- Next: move the expression to one function shared with `material.glsl`. Skip the ray when
-  `probeShare * coverage` reaches 0.99, where coverage is the probe alpha at the receiver:
-  roughness alone would open holes while probes warm up. Keep a margin for the 2-bit metallic
-  of the G-buffer. Return early in the trace, the resolve, the temporal pass and the
-  composition, then build indirect tile lists. Widen kept tiles by the reach of the resolve
-  and the history, about five ray texels. Clear the history of skipped tiles. Keep the rays
-  when the optional radiance cache is on, because they feed it.
-- Next: do not apply this test to the screen-space reflection passes: their trace already rejects
-  roughness above 0.6 (`ReflectionSettings.maxRoughness`), where `probeShare` is at most 0.35, so it
-  would skip no ray. Build their tile lists from that roughness limit instead.
-- Done when: matte rooms spend under 0.3 ms on reflections with an identical image, and the
-  polished arcades and relays are unchanged.
-- Related: std.prism.023, std.prism.109
-
 ### std.prism.109 — Resolve one reflection signal instead of two
 
 - Evidence: at High, screen-space and traced reflections each have a trace, a resolve and a history.
@@ -5776,41 +5754,33 @@ Entries after std.prism.008 describe the modern engine that the first slice must
 - Next: in `reflectedIndirectLight`, replace the two probe walks by one `sampleProbeLobes` call. Its
   specular result is `ProbePi` times the value of `sampleProbeRadiance`.
 - Done when: one reflection history runs per frame and the glossy scenes score no worse.
-- Related: std.prism.023, std.prism.038, std.prism.108
+- Related: std.prism.023, std.prism.038, std.prism.125
 
-### std.prism.110 — Let the hardware commit opaque triangles
+### std.prism.110 — Let the hardware commit opaque triangles in streamed scenes
 
-- Evidence: `traceHardware` adds `gl_RayFlagsNoOpaqueEXT` whenever `traceGuard.w` is positive. The
-  gather and the traced reflections set it for the ray that leaves the pixel, and clear it before
-  the shadow and sky rays of the hit. Every candidate triangle of a guarded ray then returns to the
-  shader, where `traceCandidateGuarded` accepts it unless its instance is a streamed proxy. The
-  gain is not measured; removing unused traversal code gave 6.6 to 7.1 % on software probe rays.
-- Next: write whether any instance has a proxy offset in the free word `counts[3]` of
-  `TraceFrameData` (`traceFrame.counts.w` in the shaders) and clear the guard when none has.
-  `transparentvisibility.comp` already tests such a flag. The image must be identical.
-- Next: for streamed scenes, try `AccelerationInstanceFlags.ForceNoOpaque` on the proxy instances
-  alone in place of the ray flag. It acts on every ray: probe, shadow and sky rays, which have no
-  guard, would then return each proxy triangle to the shader too. Keep it only if the probe, gather
-  and reflection passes gain together. Then compile the software walk out of the pipelines used
-  with a top-level structure.
-- Done when: Porch, Cove and a streamed Bistro give identical images with a measured gain in the
-  gather and reflection passes.
+- Evidence: `traceHardware` adds `gl_RayFlagsNoOpaqueEXT` to a guarded ray when an instance of the
+  scene stands for a finer mesh (`traceFrame.counts.w`). Every candidate triangle of the ray that
+  leaves the pixel then returns to the shader, even where it meets no proxy. Scenes without proxies
+  no longer pay for it.
+- Next: try `AccelerationInstanceFlags.ForceNoOpaque` on the proxy instances alone in place of the
+  ray flag. It acts on every ray: probe, shadow and sky rays, which have no guard, would then return
+  each proxy triangle to the shader too. Keep it only if the probe, gather and reflection passes gain
+  together. Then compile the software walk out of the pipelines used with a top-level structure.
+- Done when: a streamed Bistro gives an identical image with a measured gain in the gather and
+  reflection passes.
 - Related: std.prism.023, std.prism.036
 
-### std.prism.111 — Trace no gather ray toward a light that adds nothing
+### std.prism.111 — Scale and vary the light of unlit and uncovered gather hits
 
-- Evidence: at each hit, `finalgather.comp` tests only the cosine before it traces a shadow ray.
-  `tracePunctual` returns zero outside the range or the cone of a light, and the probes and the
-  reflections skip that case. Where probes do not fully cover the hit, it also traces the sky ray
-  before reading the sky, which costs a full-length ray in scenes with a black environment.
-- Next: skip a punctual light whose radiance is zero and every light when the hit reflects nothing.
-  Read `traceEnvironmentRadiance` first and skip the ray when it is black, as `probetrace.comp` does.
-- Next: at unlit hits, multiply the light by `GlobalIlluminationSettings.intensity` as the other
-  branches do. Duplicated receivers now draw the same sky directions: add the slot to the pixel
-  given to `sampleNoise` there. Do not add it to the index, which already runs from 0 to 23 over
-  the rays of one slot: index plus slot is the index of another ray.
-- Done when: the first two changes give identical images and a lower gather time with 32 ranged
-  lights.
+- Evidence: by reading, `finalgather.comp` does not multiply the light of an unlit hit by
+  `GlobalIlluminationSettings.intensity`, as its other branches do. The slots of a tile that repeat a
+  receiver draw the same sky directions where probes do not cover their hits.
+- Next: multiply the unlit branch. Add the slot to the pixel given to `sampleNoise` for the sky ray.
+  Do not add it to the index, which already runs from 0 to 23 over the rays of one slot: index plus
+  slot is the index of another ray.
+- Next: skip every light when the hit reflects nothing.
+- Done when: an intensity of 2 doubles the light an unlit panel gives through the gather, and the
+  noise of a scene under the open sky falls.
 - Related: std.prism.036, std.prism.126
 
 ### std.prism.112 — Shade the hits of probes, gather and reflections alike
@@ -6093,6 +6063,12 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   large, evaluate the probe terms at half resolution and upsample them with the gather.
 - Next: merge the occlusion and gather histories, with their constants in the view buffer. Expect 0.2
   to 0.35 ms. std.prism.023 rejected a merge of three signals, measured on lavapipe only.
+- Evidence: a reflection whose whole share the probes give traces no ray (`TracedProbeShare`). On a quiet
+  machine this saved 1.8 ms in RelaySilver and 1.9 ms in ShadeWarm, but each pass still visits
+  every tile: 0.40 ms of trace, 0.10 of resolve and 0.2 for each of the two histories.
+- Next: build indirect lists of the tiles that trace reflections. Widen them by the reach of the
+  resolve and the history, about five ray texels, and clear the history of the others. Build the
+  lists of the screen reflections from their own roughness limit of 0.6.
 - Next: store the guide as depth plus the 10:10:10 bits of the G-buffer in Rg32Uint, lengths in
   Rg16F, and the screen depth pyramid in R32F. Dispatch only the cells the view covers in the
   pyramid.
@@ -6102,8 +6078,7 @@ Entries after std.prism.008 describe the modern engine that the first slice must
 ### std.prism.126 — Trace one shadow ray per hit among many lights
 
 - Evidence: at every hit, probes and reflections trace one shadow ray per contributing punctual
-  light, and the gather one per light that faces the hit, even out of range (std.prism.111), unless
-  its cache holds the hit. With 16 lights without a range, one probe update goes from 96 rays to
+  light, and so does the gather unless its cache holds the hit. With 16 lights without a range, one probe update goes from 96 rays to
   1,632 at most, when every light faces every hit. The ray budget counts only the primary rays.
 - Next: above two contributing lights, keep one by weighted reservoir on its unshadowed light, and
   trace only that one. Leave the sun out of the reservoir. In the probe version, keep the side of
@@ -6112,7 +6087,7 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   the clusters of `LightGrid` cover only the view frustum, and these hits are often outside it.
 - Done when: the GI passes cost within 30 % of the two-light scene with 64 lights, with the same mean
   light and no more noise after settling.
-- Related: std.prism.111, std.prism.114
+- Related: std.prism.114
 
 ### std.prism.127 — Explain six large benchmark errors
 

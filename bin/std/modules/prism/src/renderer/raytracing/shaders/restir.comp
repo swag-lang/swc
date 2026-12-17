@@ -158,7 +158,7 @@ float evaluateSample(TraceSurface s, vec3 wo, uint light, vec2 barycentrics, out
 
 bool visible(TraceSurface s, vec3 direction, float distance)
 {
-    return !traceAny(traceOffset(s.position, s.geometric, direction), direction, distance * (1.0 - 1e-3));
+    return traceMeshVisible(s.position, s.geometric, s.position + direction * distance);
 }
 
 // Reports whether a neighbor's surface is close enough to share its reservoir.

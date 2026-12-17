@@ -1212,6 +1212,16 @@ vec3 traceOffset(vec3 position, vec3 geometric, vec3 direction)
     return position + geometric * (dot(geometric, direction) >= 0.0 ? TraceEpsilon : -TraceEpsilon) * max(1.0, length(position));
 }
 
+// Reports whether a surface point sees `target`, a point on an emissive triangle. The ray aims
+// from its offset origin: shifted in parallel, it would cross a near triangle before `target`.
+bool traceMeshVisible(vec3 position, vec3 geometric, vec3 target)
+{
+    vec3  origin   = traceOffset(position, geometric, target - position);
+    vec3  ray      = target - origin;
+    float distance = length(ray);
+    return distance <= 1e-6 || !traceAny(origin, ray / distance, distance * (1.0 - 1e-3));
+}
+
 // Returns the primary ray through the given pixel coordinates.
 void traceCameraRay(vec2 pixel, out vec3 origin, out vec3 direction)
 {

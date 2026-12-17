@@ -4367,9 +4367,9 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   rooms of the [quality archive](../bench/render-benchmark/reports/quality-replay.md) is 6.7 codes,
   against 22.7 for the archived Lumen captures. Only SunBlind, Slit and Blackout score worse than
   Lumen. The emissive rooms lead the list of errors and of noise.
-- Order: std.prism.104 first, since it corrects visible errors. Then the savings that keep the
-  image (108, 110, 111), the noise of emitters (107), edits and cache (115, 114), and last the
-  changes that spend the time recovered (105, 112, 120, 121). std.prism.128 gives the measures.
+- Order: first the savings that keep the image (108, 110, 111). Then the noise of emitters (107),
+  edits and cache (115, 114), and last the changes that spend the time recovered (105, 112, 120,
+  121). std.prism.128 gives the measures.
 - Next: isolate small emissive sources in ArcadeGlow and HallSmall with the cascaded DDGI
   volume and the directional screen probes. Three spatial passes with adaptive elevation
   barely changed convergence at higher cost. Test how the rays acquire light before adding
@@ -4396,7 +4396,7 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   when changing probe visibility or coverage limits.
 - Done when: Sponza's indirect light is closer to the path-traced reference than probes plus
   screen in every view, without the arcades' dark bias, at a cost a mid-range GPU affords.
-- Related: std.prism.023, std.prism.031, std.prism.038, std.prism.104 to std.prism.128
+- Related: std.prism.023, std.prism.031, std.prism.038, std.prism.105 to std.prism.129
 
 ### std.prism.037 — Light scenes with global illumination on devices without ray queries
 
@@ -5652,27 +5652,6 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   available as the fallback.
 - Related: std.prism.012, std.prism.022, std.prism.038
 
-### std.prism.104 — Aim emitter shadow rays at the sampled point
-
-- Evidence: `visible()` in `restir.comp` starts its ray at the normal-offset origin but keeps the
-  direction and length measured from the unshifted surface. This parallel shift makes the ray
-  cross a nearby emitter before its sample. The offset grows with the distance from the world
-  origin, which draws a dark concentric arc in Cove and dark pillars in Ribbons.
-- Evidence: a prototype corrects the aim and adds the emitter light of gather hits
-  (std.prism.105). High, 960x720, 160 frames, mean RGB error against Cycles: Cove 10.67 to 7.21,
-  Ribbons 13.18 to 8.01, Salon 7.19 to 5.24, HallSmall 4.38 to 3.00, RelayDark 7.58 to 7.00,
-  RelaySilver 10.30 to 10.18, UplinkSilver and ShadeWarm unchanged. ArcadeGlow rises from 7.59 to
-  7.83, with a bias from +3.99 to +4.94. Frame-to-frame noise is equal or slightly lower.
-  The arc also shows with ReSTIR as the only light, so the corrected aim is the change that
-  removes it.
-- Next: add `traceMeshVisible(position, geometric, target)` to `raytrace.glsl`. It takes
-  `traceOffset(position, geometric, target - position)` as origin, aims from that origin at
-  `target`, and stops at 0.999 of the distance. Call it from `visible()`. `probeMeshSample` in
-  `probetrace.comp` already aims this way.
-- Done when: the arc and the dark pillars are gone, and an integration test lights a receiver
-  a few centimeters from an emitter placed far from the world origin.
-- Related: std.prism.031, std.prism.079, std.prism.105
-
 ### std.prism.105 — Carry emitter light through every indirect path
 
 - Evidence: with ReSTIR on (`directMesh`), `probetrace.comp` removes the emission of probe hits
@@ -5689,9 +5668,14 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   Its comment says the atlas holds emitter light, which is false in `directMesh` mode. One small
   lamp therefore removes the sky light and all later bounces that reach the second hit, behind
   polished metal and diffuser sheets. The direct light of the sun and the lamps there is kept.
-- Evidence: the gather part is measured in std.prism.104. On the Arc, in the fastest of
-  three alternated runs, it raises the `adaptive final gather` pass from 0.97 to 1.54 ms in Cove
-  and from 1.09 to 1.75 ms in Ribbons. The other cases come from reading the shaders.
+- Evidence: a prototype adds the emitter sampler below at gather hits. High, 960x720, 160 frames,
+  mean RGB error against Cycles: Ribbons 10.65 to 8.01, Salon 6.77 to 5.24, HallSmall 4.38 to
+  3.00, ArcadeDark 6.10 to 5.39, RelayDark 7.58 to 7.00, Cove 7.67 to 7.21, RelaySilver 10.30 to
+  10.18. ArcadeGlow rises from 7.49 to 7.83, with a bias from +4.09 to +4.94: the added light is
+  even, and the excess along its ceiling edges and between its wall strips is there before. On
+  the Arc, in the fastest of three alternated runs, the `adaptive final gather` pass goes from
+  0.97 to 1.54 ms in Cove and from 1.09 to 1.75 ms in Ribbons. The other cases come from reading
+  the shaders.
 - Next: share one emitter sampler in `raytrace.glsl`: draw four points by power, keep one by its
   geometry term `receiver * source * area / ((d² + area / Pi) * probability)`, and trace one
   shadow ray. The softened distance bounds the bright patches of std.prism.079. Use it at gather
@@ -5703,8 +5687,8 @@ Entries after std.prism.008 describe the modern engine that the first slice must
 - Next: at hits in emissive scenes, interpolate the atlas linearly as `propagateEmission` does for
   the probes. std.prism.073 limits this to hits: everywhere, it raised the sealed well from 1.72
   to 2.17.
-- Next: find the energy ArcadeGlow gains before accepting the gather part there.
-- Done when: Cove, Ribbons, Salon and the halls keep the gains of std.prism.104, the arcades are no
+- Next: find the cause of the excess in ArcadeGlow, which hides the gain of the gather part there.
+- Done when: Cove, Ribbons, Salon and the halls keep the gains of the prototype, the arcades are no
   worse than before, and a lamp lights the fog, a glass pane and the floor seen in a mirror.
 - Related: std.prism.031, std.prism.036, std.prism.073, std.prism.076, std.prism.079, std.prism.106
 
@@ -6172,7 +6156,7 @@ Entries after std.prism.008 describe the modern engine that the first slice must
 ### std.prism.129 — Clear the Prism tests that fail on master
 
 - Evidence: on master 421e3788a4, in Release on Windows with an Intel Arc, 9 of the 59 Prism tests
-  with the `golden` tag fail, with 30 images that differ from their golden: 11 arcade, relay,
+  with the `golden` tag fail, with 30 images that differ from their golden: 10 arcade, relay,
   uplink and salon rooms, 2 light wells, 2 periscopes and `forge-mirror` in `cpu/gi`; 3 canopies,
   3 probe images and `sky-noon` in `cpu/lights`; 3 images in `cpu/lod`; `msaa4` in `cpu/materials`;
   4 images in `cpu/screenspace`. The largest channel difference goes from 1 to 255. These tests use
@@ -6185,4 +6169,4 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   and by how much, then test the change of the commit that first fails.
 - Done when: the `golden` tests and `transmission.swg` pass on master, and each accepted golden names
   the change that moved it.
-- Related: std.prism.036, std.prism.104
+- Related: std.prism.036

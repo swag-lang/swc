@@ -88,8 +88,15 @@ private func putFacet(bytes: *Array!{u8}, a, b, c: Vector3, normal: Vector3)
     var error: Swag.Error
     discard catch Scene.decode(broken, "scan.ply") into error
     Swag.require(error.value() != null)
-    let cloud = "ply\nformat ascii 1.0\nelement vertex 1\nproperty float x\nproperty float y\nproperty float z\nend_header\n0 0 0\n"
-    discard catch Scene.decode(cloud, "scan.ply") into error
+
+    // A cloud without faces is drawn as a small tetrahedron on each point, with the point's color.
+    let cloud = "ply\nformat ascii 1.0\nelement vertex 2\nproperty float x\nproperty float y\nproperty float z\nproperty uchar red\nproperty uchar green\nproperty uchar blue\nend_header\n0 0 0 255 0 0\n10 0 0 0 255 0\n"
+    let marked = expect Scene.decode(cloud, "scan.ply")
+    let points = marked.meshes[0].primitives[0]
+    Swag.require(marked.triangleCount() == 8 and points.positions.count == 8 and points.colors.count == 8)
+    Swag.require(points.colors[0].x == 1 and points.colors[7].y == 1)
+    Swag.require(Math.abs(points.positions[0].x) < 1 and Math.abs(points.positions[4].x - 10) < 1)
+    discard catch Scene.decode("ply\nformat ascii 1.0\nelement vertex 0\nproperty float x\nproperty float y\nproperty float z\nend_header\n", "scan.ply") into error
     Swag.require(error.value() != null)
 }
 

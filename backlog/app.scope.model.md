@@ -87,8 +87,9 @@ app.scope.model.001 tracks its validation on Windows, and later entries build on
 - Evidence: STL and PLY are common for scans, 3D printing, and exchange. Prism now imports ASCII
   and binary STL and ASCII and binary (either byte order) PLY triangle meshes, with PLY normals,
   vertex colors and texture coordinates; the model viewer derives its selectors from them.
-- Next: render point clouds (a PLY without faces is refused today), read the STL per-facet colors
-  and the PLY quads and other elements beyond vertices and faces, and show counts in the inspector.
+- Next: draw point clouds as points of a screen-space size (a PLY without faces is drawn today as
+  a tetrahedron per point, which costs four vertices each), read the STL per-facet colors and
+  the PLY elements beyond vertices and faces, and show counts in the inspector.
 - Done when: published STL and PLY fixtures open with correct geometry, materials where present,
   and counts in the inspector.
 - Related: app.scope.model.001, app.scope.model.003, std.prism.006

@@ -5370,20 +5370,22 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   free (fog only where a medium exists, emissive lighting only where a surface emits, the GPU
   culling and light clusters only on a device with compute), `High` and `UltraHigh` add temporal
   anti-aliasing and traced reflections, and `RenderQuality.Reference` turns every history, clock
-  and GPU-only path off for tests and captures. Five things still belong to no level. The traced
+  and GPU-only path off for tests and captures. Two things still belong to no level. The traced
   sun shadow (std.prism.038) restarts its single ray per pixel on uncovered surfaces, 0.0170
   against the 0.016 limit of the Sponza regression. Dynamic resolution follows the clock, so a
   level that enabled it would make frames depend on the machine. `visibilityBuffer`,
-  `softwareRaster` and `meshShaders` have lavapipe timings only. Two costs of an enabled fog
+  `softwareRaster` and `meshShaders` go to the levels through std.prism.093 and std.prism.095,
+  not through a measurement. Two costs of an enabled fog
   without a medium remain: the fog pipelines are prepared when the setting is enabled
   (`ScreenSpaceLighting.prepareEffects`), and `fogShadows` plans a single shadow cascade for it
   when the traced sun shadow is on, because neither reads the world's fog volumes. The G-buffer is
   drawn for fog when the screen-space passes are off, for the same reason.
 - Next: make `prepareEffects` and the fog shadow planning wait for the first frame that holds a
-  medium, then measure the traced sun shadow and the three experimental modes on a GPU with
-  hardware ray queries and mesh shaders, and give each the level where it wins.
-- Done when: every technique is enabled by the levels where it wins on a GPU, or removed.
-- Related: std.prism.012, std.prism.023, std.prism.028, std.prism.038
+  medium, then bring the traced sun shadow under the Sponza limit and give it the `High` and
+  `UltraHigh` levels.
+- Done when: every technique is enabled by a level, or removed.
+- Related: std.prism.012, std.prism.023, std.prism.028, std.prism.038, std.prism.093,
+  std.prism.095
 
 ### std.prism.083 — Cook the CPU-device shaders so a golden needs no shaderc
 
@@ -5501,3 +5503,71 @@ Entries after std.prism.008 describe the modern engine that the first slice must
 - Done when: the CPU sky-illumination goldens pass and agree with the
   corresponding Vulkan lighting behavior.
 - Related: std.prism.086
+
+### std.prism.093 — Draw the High and UltraHigh levels through the visibility buffer
+
+- Evidence: `RenderSettings.setQuality` gives `High` 4 samples and `UltraHigh` 8, both with
+  temporal anti-aliasing. `visibilityBuffer` needs a single-sampled scene and `softwareRaster`
+  needs the visibility buffer, so neither can run at these levels, and the screen-space path
+  with MSAA loses `gpuOcclusion`. Both modes match the forward path on lavapipe
+  (std.prism.028). Current engines draw single-sampled through a visibility buffer and leave
+  anti-aliasing to the temporal pass and the upscaler.
+- Next: set `samples = 1`, `visibilityBuffer = true` and `softwareRaster = true` in `High` and
+  `UltraHigh`, keep temporal anti-aliasing and the upscaler as the anti-aliasing, fall back to
+  the forward path per frame when `DeviceFeatures.primitiveIds` or `fragmentInt64Atomics` is
+  missing, and update the references of the two levels.
+- Done when: on a device with these features, `High` and `UltraHigh` shade opaque draws once per
+  pixel from the visibility buffer, rasterize small triangles in compute, and occlusion-cull in
+  both the forward and the screen-space paths.
+- Related: std.prism.012, std.prism.028, std.prism.034, std.prism.082
+
+### std.prism.094 — Keep GPU instance culling while images and meshes stream
+
+- Evidence: `GpuCulling.cullFilter` (`src/renderer/visibility/gpuculling.swg`) turns instance
+  culling off whenever `.imageStreaming` or `.meshStreaming` is set, because streaming reads the
+  camera's draws for its demand. Only the cluster cut of hierarchy meshes stays on the GPU. A
+  real scene streams its images, so its camera instances are culled on the CPU in exactly the
+  case GPU culling exists for.
+- Next: derive the image demand (finest wanted mip per image) and the mesh level demand from the
+  GPU-culled visible lists, merged with `atomicMax` and read back like the cluster demand, then
+  remove the two conditions from `cullFilter`.
+- Done when: a scene with image and mesh streaming culls its camera instances on the GPU, and
+  its residency settles on the same images, levels and clusters as the CPU path.
+- Related: std.prism.012, std.prism.024
+
+### std.prism.095 — Draw mesh-shader clusters into the visibility buffer and the G-buffer
+
+- Evidence: with `meshShaders`, frames with screen-space lighting or a visibility buffer keep
+  indexed draws, so mesh shaders never run in the paths of `High` and `UltraHigh`. The task
+  stage reads no depth pyramid, and the cooked clusters carry no normal cone (std.prism.012).
+- Next: add task and mesh variants of the visibility pass, writing the draw and the triangle
+  from the mesh stage instead of `gl_PrimitiveID`, and of the G-buffer pass; cook a normal cone
+  per cluster and test it with the depth pyramid in the task stage.
+- Done when: with `meshShaders`, the visibility buffer and screen-space lighting together, the
+  streamed clusters are drawn through task and mesh stages, and `High` and `UltraHigh` enable
+  `meshShaders` on devices that have them.
+- Related: std.prism.012, std.prism.028, std.prism.082, std.prism.093
+
+### std.prism.096 — Size the geometry and image budgets from the device memory
+
+- Evidence: `Renderer` defaults `meshMemoryBudget` to 512 MiB and `imageMemoryBudget` to 1 GiB
+  (`src/renderer/renderer.swg`) on every device. Prism reads neither the device-local heap size
+  nor `VK_EXT_memory_budget`, so a 4 GB card and a 24 GB card stream the same amount.
+- Next: expose the device-local heap size and, where `VK_EXT_memory_budget` exists, its current
+  budget through the device; derive both default budgets from what remains after the fixed
+  allocations, follow budget changes between frames, and keep `setMeshMemoryBudget` and the
+  image budget setter as overrides.
+- Done when: the default budgets scale with the device memory, an explicit setter wins, and a
+  device without the extension gets budgets from its heap size.
+- Related: std.prism.012, std.prism.024
+
+### std.prism.097 — Cook a cluster hierarchy for every dense static mesh
+
+- Evidence: `MeshPageCook.MinTriangles` is 32,768, so a mesh below it keeps the classic level
+  chain: the castles of Vitrine, 30,528 triangles, miss it (std.prism.012). Virtualized geometry
+  in current engines applies to any static opaque mesh past a few clusters.
+- Next: lower the threshold to a few groups of clusters (`GroupClusters` times
+  `ClusterTriangles`), and stop packing the classic chain for meshes that cook a hierarchy.
+- Done when: every static opaque mesh past the new threshold draws through the cluster cut, and
+  its pack holds no classic chain.
+- Related: std.prism.012

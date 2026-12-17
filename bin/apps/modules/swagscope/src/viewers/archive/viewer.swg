@@ -57,6 +57,25 @@ private func pluginProbe(content: Viewer.ProbeContent)->bool
         return true
     }
 
+    if content.startsWith("BZh") or
+       content.startsWith("7z") or
+       content.startsWith("Rar!") or
+       content.startsWith("MSCF")
+    {
+        return true
+    }
+
+    if content.head.count >= 6 and
+       content.head[0] == 0xFD and
+       content.head[1] == 0x37 and
+       content.head[2] == 0x7A and
+       content.head[3] == 0x58 and
+       content.head[4] == 0x5A and
+       content.head[5] == 0
+    {
+        return true
+    }
+
     if not content.startsWith("PK") or content.head.count < 4
     {
         return false
@@ -83,7 +102,7 @@ func viewerPlugin()->Viewer.Plugin
         .showReadingLine = false
         .probe           = ref pluginProbe
         .smokeFixture    = "zip/archive.zip"
-        .addSelectors(".zip;.tar;.gz;.tgz;.tar.gz;.tar.zst;.tzst;.deb;.jar;.war;.apk;.aar;.epub;.cbz;.whl;.nupkg;.vsix;.crx;.xpi;.docx;.xlsx;.pptx;.odt;.ods;.odp;.odg;.fodg")
+        .addSelectors(".zip;.tar;.gz;.tgz;.tar.gz;.tar.zst;.tzst;.tar.bz2;.tbz2;.tbz;.tar.xz;.txz;.bz2;.xz;.7z;.rar;.cab;.iso;.deb;.jar;.war;.apk;.aar;.epub;.cbz;.whl;.nupkg;.vsix;.crx;.xpi;.docx;.xlsx;.pptx;.odt;.ods;.odp;.odg;.fodg")
     }
 
     return result

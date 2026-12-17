@@ -18,7 +18,7 @@ func requireFieldKit(fileName: string)
 {
     let archive = expect Archive.Zip.load(fileName)
     var files   = 0
-    for entry in archive.entries where not entry.isDirectory and entry.path != "data/big.txt"
+    for entry in archive.entries where not entry.isDirectory and not entry.isLink() and entry.path != "data/big.txt"
     {
         files += 1
     }
@@ -104,6 +104,7 @@ func codeBytes()->Array!{u8}
 #test
 {
     var packed = expect File.readAllBytes(scopeTestFixturePath("xz/code-delta-crc64.xz"))
+
     // The last byte of the block check sits before the 8-byte index and the 12-byte footer.
     packed[packed.count - 12 - 4 - 8 - 1] ^= 1
     let path = Testing.tempFilePath("scope-xz-check-", ".xz")
@@ -157,6 +158,33 @@ func codeBytes()->Array!{u8}
     Swag.require(text.count == 49655 and hash == 0x286904AF)
 }
 
+// cpio (newc and odc) lists directories, files and symbolic links, and ISO Rock Ridge supplies names and links.
+#test
+{
+    for name in ["cpio/field-kit-newc.cpio", "cpio/field-kit-odc.cpio", "iso/field-kit-rockridge.iso"]
+    {
+        let path = scopeTestFixturePath(name)
+        requireFieldKit(path)
+        let archive = expect Archive.Zip.load(path)
+        let link    = unwrap archive.tryFindEntry("readme-link")
+        Swag.require(link.isLink())
+        Swag.require(expect Archive.Zip.loadLinkTarget(path, link) == "notes/README.txt")
+        Swag.require(archive.tryFindEntry("notes/README.txt")!.unixModeKnown)
+    }
+}
+
+// A 7z written by libarchive and a bare Zstandard file are read too.
+#test
+{
+    requireFieldKit(scopeTestFixturePath("7z/field-kit-libarchive.7z"))
+    let path    = scopeTestFixturePath("zst/field-note.txt.zst")
+    let archive = expect Archive.Zip.load(path)
+    Swag.require(archive.entries.count == 1 and
+                 archive.entries[0].path == "field-note.txt" and
+                 archive.entries[0].codec == 0)
+    Swag.require(Utf8.startsWith(memberText(path, "field-note.txt").toString(), "A single Zstandard frame"))
+}
+
 // RAR5 and RAR4 list their members and extract the stored ones.
 #test
 {
@@ -180,7 +208,7 @@ func codeBytes()->Array!{u8}
 #test
 {
     let registry = createViewerPluginRegistry()
-    for name in ["a.7z", "a.rar", "a.cab", "a.iso", "a.tar.bz2", "a.tbz2", "a.tar.xz", "a.txz"]
+    for name in ["a.7z", "a.rar", "a.cab", "a.iso", "a.tar.bz2", "a.tbz2", "a.tar.xz", "a.txz", "a.cpio"]
     {
         let choices = registry.choices(name)
         Swag.require(choices.count and choices[0].key == "archive")

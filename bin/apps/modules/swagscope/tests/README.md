@@ -1055,15 +1055,13 @@ as `text/plain`, with inert HTML and SVG sibling MIME values. It contains no ext
 `bz2/`, `xz/`, `7z/`, `iso/`, `cab/` and `rar/` hold synthetic archives of the same fictional field kit as the
 GZIP fixtures (`data/observations.csv` 45 bytes, `notes/README.txt` 29 bytes, `src/sensor.cpp` 28 bytes). A
 deterministic Python 3 script wrote them with the standard `bz2`, `lzma`, `zlib` and `tarfile` modules (`.tar.bz2`,
-`.tar.xz`, `.txt.bz2`, `.txt.xz`), py7zr 1.1.4 (`7z/`, whose member timestamps are the generation time; `field-kit-bcj.7z`
-chains a BCJ x86 filter before LZMA2 and must list but not extract), and hand-written container writers for the rest:
+`.tar.xz`, `.txt.bz2`, `.txt.xz`), py7zr 1.1.4 (`7z/`, whose member timestamps are the generation time), and hand-written container writers for the rest:
 `iso/field-kit.iso` carries a primary tree with `;1` names plus a Joliet tree; `cab/field-kit.cab` is stored and
 `cab/field-kit-mszip.cab` adds a 90,000-byte `data/big.txt` so the deflate window crosses 32 KiB blocks;
 `rar/field-kit.rar` (RAR5) and `rar/field-kit-v4.rar` store every member, and `rar/field-kit-packed.rar` marks one RAR5
 member as compressed (method 3, payload not decodable) to exercise the unsupported-method report. All are covered by this
 repository's licence and contain no third-party material.
 
-- SHA-256 `7z/field-kit-bcj.7z`: `e64267f95abe053be2a94798e509aee484c83fe2fed88d06c5940283675de080`
 - SHA-256 `7z/field-kit-bzip2.7z`: `299eab57474a15e8f586572700c9e59cef5108d23648878b55be805f04f222ff`
 - SHA-256 `7z/field-kit-copy.7z`: `800599eccdd96cf184f5f017c7906562a0f31732b2bd0cd3402eec563dcc09c8`
 - SHA-256 `7z/field-kit-deflate.7z`: `399a05c96e0da5bcd6d612c94a4e21234df762049d2e31963f6583aa88195a86`
@@ -1074,10 +1072,32 @@ repository's licence and contain no third-party material.
 - SHA-256 `cab/field-kit.cab`: `58c4665f35468df27633e4ee04820b1f8419a0cbdd198351afe1d6240026eb55`
 - SHA-256 `iso/field-kit.iso`: `5c9790b661aefad19f79af22739b5d87ad439aad41f836749d53b56a8f349bd4`
 - SHA-256 `rar/field-kit-packed.rar`: `3a720232e97e20a6db90136918ae22d6780bd419c20f096418973806942fcaa6`
-- SHA-256 `rar/field-kit-v4.rar`: `2fdfd7c1cc96b7face631510247616f720d1c642d3680d3088f15385cba37c8c`
 - SHA-256 `rar/field-kit.rar`: `4e0c696d0b81be184b855b24362b496f27ad0dd3539d200061e198017bf0243b`
 - SHA-256 `xz/field-kit.tar.xz`: `c3b4764bc75df7a41e3cae47c8d744673b4ad1dea54d4dde03732a72deb2d062`
 - SHA-256 `xz/field-notes.txt.xz`: `ed9db6133aa8134c186e206f166a26ecaea9a7d07f9ef5ea8ea9df8117ae8cc3`
+
+Further fixtures extend the field kit. `7z/code-*.7z` and `xz/code-*.xz` hold 4,096 bytes of synthetic x86-like
+code (256 blocks with CALL and JMP operands) behind BCJ, ARM and delta filters (py7zr 1.1.4 and Python `lzma`;
+the xz files use SHA-256, CRC-64 and CRC-32 checks). `7z/field-kit-libarchive.7z`, `cpio/*.cpio` (newc and odc, with
+a symbolic link) and `iso/field-kit-rockridge.iso` (Rock Ridge, no Joliet) were written by bsdtar 3.7 and
+genisoimage. `cab/field-kit-lzx.cab` was written by a small LZX encoder (verbatim, aligned and uncompressed blocks, E8
+translation, window 2^16) and extracted with cabextract 1.11 to confirm the encoder; the same tool confirmed the MSZIP
+and stored cabinets. `rar/field-kit-v4.rar` and `rar/field-kit.rar` were read back by bsdtar. `zst/field-note.txt.zst` is
+one Zstandard frame with a single raw block. The fixtures carry no third-party material.
+
+- SHA-256 `7z/code-bcj.7z`: `464b8dc456e5d6a0bcf52ebabd77a7fe94c7ea8f40cc3a8e4d53c361a29c98d2`
+- SHA-256 `7z/code-arm.7z`: `48fdcfa92781c9ae7acccdf02f9c01e091fb5eac4235691e941511bbd5eb1f2a`
+- SHA-256 `7z/code-delta.7z`: `3204414deb761846902c743c8b317d3f62f7ad82a71bb9f62c583b98441db2c5`
+- SHA-256 `7z/field-kit-libarchive.7z`: `50d8aca1af04102413eb7fde9eb7b5fa4f0fe7e0c3861e3c7699c7bd6b8fbf0b`
+- SHA-256 `xz/code-bcj-sha256.xz`: `ece4cd98c84c8cf7960ce9620635345dc902dd03eb22c0658e0beca0a8fb1d13`
+- SHA-256 `xz/code-delta-crc64.xz`: `202c6d55005981716b1eeadc78685fa0b051d4c2fdcd027c9a8556670adafecc`
+- SHA-256 `xz/code-arm.xz`: `88ee55f2109672f5a46cb0c096ec2c9d3ddb7adbecb25087087f24ebae2f552c`
+- SHA-256 `cab/field-kit-lzx.cab`: `6fd9c3cc15c1d310a2d98b1ec9fe1e20109c2ed4e8bb699e54744c2c904dab23`
+- SHA-256 `cpio/field-kit-newc.cpio`: `2095bce1feaac6bf6fcbbab755c46b1b543501af706a14cecfe82a71a19dbfd9`
+- SHA-256 `cpio/field-kit-odc.cpio`: `840d17ffa2f73c21eebce25371e194cccdc2718e5eb7110228f38b9a84ec453f`
+- SHA-256 `iso/field-kit-rockridge.iso`: `881fb3cbae2206aa87eb66d8452684ffb28ddcb65ee7ddb9dba489844ad25fea`
+- SHA-256 `zst/field-note.txt.zst`: `3323ac842caab53a5be3c54acdf41bc89b8b13a5eaebbcb5352eac3871b7d9b9`
+- SHA-256 `rar/field-kit-v4.rar`: `9cd247b5786a31df4f7acf39bdee7ed52810cfb58ea60223fdcf25623775440a`
 
 `gz/field-notes.txt.gz` and `gz/field-kit.tar.gz` are synthetic GZIP files.
 They contain fictional text and CSV/source files only, with no third-party material, and are covered

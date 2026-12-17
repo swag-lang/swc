@@ -21,10 +21,10 @@ Reference product: [OpenComic](https://github.com/ollm/OpenComic). It is feature
   [Downloaded Pepper&Carrot book](https://github.com/vincentarelbundock/pulpit/blob/f9f895850a3344345ad7efa96ee0f4131b2021e5/examples/peppercarrot.cbz)
 - Next: add a bounded page index with thumbnails and stable positions, then single/spread/continuous
   layouts, right-to-left spreads, cover alignment and per-page fit/zoom. Reuse the same index for
-  CBR once Archive can read RAR members.
+  CBR once Archive can decode compressed RAR members (app.scope.archive.012).
 - Done when: thumbnail navigation restores stable page positions; single, spread and continuous
   layouts handle manga direction and tall pages; damaged or unsupported pages stay navigable and are
-  named in place; page changes decode only the needed images. Once RAR member reading lands, apply
+  named in place; page changes decode only the needed images. Once compressed RAR members decode, apply
   the same checks to CBR.
 - Related: app.scope.image.005, app.scope.viewers.003, app.scope.archive.001
 

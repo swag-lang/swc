@@ -464,7 +464,7 @@ impl Zip
                         expectedVersion: File.Version = {})->String fail
     {
         Swag.assert(entry.isLink())
-        if entry.isTar
+        if entry.isTar or entry.container >= 4
         {
             if sourceRange
             {
@@ -1353,14 +1353,9 @@ private impl Zip
         let codec   = try streamCodecOfFile(fileName)
         if not isTarHeader(decoded.toSlice(), decoded.count)
         {
-            if codec == 0
-            {
-                fail Errors.UnsupportedFormatError{texts().err_ZstdTarExpected}
-            }
-
-            // A bare bzip2 or xz file exposes its one decoded payload.
+            // A bare Zstandard, bzip2 or xz file exposes its one decoded payload.
             var path = Path.fileName(fileName) orelse "content"
-            for suffix in [".bz2", ".xz", ".BZ2", ".XZ"]
+            for suffix in [".bz2", ".xz", ".zst", ".BZ2", ".XZ", ".ZST"]
             {
                 if Utf8.endsWith(path, suffix)
                 {

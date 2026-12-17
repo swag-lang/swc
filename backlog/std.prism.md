@@ -5505,3 +5505,52 @@ Entries after std.prism.008 describe the modern engine that the first slice must
 - Done when: the CPU sky-illumination goldens pass and agree with the
   corresponding Vulkan lighting behavior.
 - Related: std.prism.086
+
+### std.prism.098 — Traverse the cluster hierarchies on the GPU in proportion to what is visible
+
+- Evidence: `clustercut.comp` runs one workgroup per (instance, view) that the CPU queues
+  (`queueClusterCut`, one per draw item), and each workgroup measures every group and tests every
+  cluster of the instance's hierarchy. The cost grows with the clusters of every instance in the
+  frustum, and the CPU still walks every streamed draw, where Nanite walks a bounding hierarchy
+  of groups from a GPU work queue and touches only the nodes it refines. GPU-cut buckets also get
+  no normal-cone test (std.prism.012).
+- Next: cook a bounding hierarchy over the groups of each mesh, traverse it in a persistent-thread
+  compute pass from a GPU queue seeded by the GPU-culled instance list, emit the clusters of the
+  cut and their buckets from the traversal, test the cooked normal cone and the depth pyramid
+  there, and stop queueing cut views on the CPU.
+- Done when: the GPU cut gives the same clusters as today on the existing cluster tests, its work
+  is bounded by the refined nodes rather than the total clusters, and no CPU code runs per streamed
+  draw in a GPU-cut frame.
+- Related: std.prism.012, std.prism.094
+
+### std.prism.099 — Quantize and share the geometry of cluster pages
+
+- Evidence: cluster pages store full-precision vertices per cluster: level-zero clusters take
+  1.84 MB against 1.51 MB for the classic finest level, and the levels merged from cuts are about
+  20 % larger than the old chain because border vertices repeat (std.prism.012, std.prism.097).
+  Nanite stores positions quantized to a per-mesh grid, normals octahedral and attributes
+  bit-packed, about 14 bytes per triangle on disk.
+- Next: quantize positions to a per-mesh grid with a cook-time precision bound by the cluster
+  error, encode normals and tangents octahedrally and UVs relative to the cluster's range, pack
+  indices as bytes per cluster, decode in the vertex, mesh and software-raster stages and in the
+  CPU paths, and share vertices between the clusters of a page.
+- Done when: the cooked and resident bytes per triangle of the cluster tests drop by at least half,
+  images stay within the existing tolerances, and the CPU, indexed, mesh-shader and software
+  paths read the same packed pages.
+- Related: std.prism.012, std.prism.090
+
+### std.prism.100 — Shadow the sun through virtual shadow maps fed by the clusters
+
+- Evidence: directional shadows use cascades in a fixed atlas (`shadows.cascadeCount`,
+  `cascadeSize`), redrawn each frame, with resolution that drops with distance and seams between
+  cascades. Nanite pairs its clusters with virtual shadow maps: a sparse 16K page table per light,
+  pages marked from the visible depth, drawn from the cluster cut at the page's texel error and
+  cached while nothing moves in them. std.prism.022 names the technique without an entry.
+- Next: allocate a physical page pool and a page table per directional light, mark the pages the
+  visible depth samples, draw the cluster cut of each dirty page at its texel error through the
+  visibility or software raster, cache static pages across frames and invalidate those moving
+  instances touch, and sample the table in the shading passes with the existing filtering.
+- Done when: a sun-lit cluster scene shadows through virtual pages with no cascade seam, static
+  frames redraw no page, a moving instance invalidates only its pages, and the cascade path stays
+  available as the fallback.
+- Related: std.prism.012, std.prism.022, std.prism.038

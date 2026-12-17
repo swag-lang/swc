@@ -98,6 +98,47 @@ struct AnimationReport
     }
 }
 
+// What a host remembers of its scene so that commands can answer without holding it: the counts, the
+// nodes, the clips and the two ways to frame it. The host builds it with [[Prism.SceneSummary.of]]
+// before it hands the scene to its view.
+struct SceneSummary
+{
+    public
+    {
+        counts:      SceneCounts                  // What the scene holds.
+        nodes:       Array!{SceneNodeInfo}        // Every node, by index.
+        clips:       Array!{AnimationClipInfo}    // Every clip.
+        bounds:      Bounds                       // The bounds of the scene.
+        authored:    OrbitCamera                  // The view of the first camera of the scene, when it has one.
+        hasAuthored: bool                         // Whether `authored` is the view of a camera of the scene.
+    }
+}
+
+impl SceneSummary
+{
+    // Returns the summary of `scene`.
+    func of(scene: *const Scene)->SceneSummary
+    {
+        var result: #returntype
+        result.counts = sceneCounts(scene)
+        result.bounds = scene.bounds()
+        for node, index in scene.nodes
+        {
+            result.nodes.add({index, node.name, node.mesh == NoMesh ? -1 : cast(s64, node.mesh),
+                              node.light == NoLight ? -1 : cast(s64, node.light),
+                              node.camera == NoCamera ? -1 : cast(s64, node.camera), node.visible, node.children.count})
+        }
+
+        for clip, index in scene.animations
+        {
+            result.clips.add({index + 1, clip.name, clip.duration()})
+        }
+
+        result.hasAuthored = result.authored.fitScene(scene)
+        return result
+    }
+}
+
 private struct FovArguments { degrees: f32 }
 private struct PresetArguments { view: CameraPreset }
 private struct FitArguments { authored: bool }
@@ -168,9 +209,9 @@ impl ViewCommands
     // Registers the commands that follow the camera, the scene and the animation of the host, as far
     // as it gave them, on `target`.
     //
-    // The camera commands need the camera, the scene commands `scene`, and the animation commands
-    // `scene` and `players`, which the host advances itself; each change is handed to the view with
-    // [[Prism.View.setAnimation]].
+    // The camera commands need the camera, the scene commands `summary`, and the animation commands
+    // `summary` and `players`, which the host advances itself; each change is offered to
+    // `acceptPlayers`, then handed to the view with [[Prism.View.setAnimation]].
     internal mtd const registerScene(catalog: *Commands.Catalog, target, label: string) fail
     {
         let cameraDisabled = not .cameraReady
@@ -226,24 +267,26 @@ impl ViewCommands
                           }
                       }})
 
-        if .scene
+        if .summary
         {
             bindings.add(Commands.Binding{spec: FitScene, disabled: cameraDisabled, reason: cameraReason,
                           invoke: func|provider = me|(_, arguments, receive) fail
                           {
                               var input: FitArguments
                               discard try CommandLine.parse(ref input, arguments)
-                              let scene = unwrap provider.scene
+                              let summary = unwrap provider.summary
                               if input.authored
                               {
-                                  if not provider.camera.fitScene(scene)
+                                  if not summary.hasAuthored
                                   {
                                       fail BadParameterError{"The scene has no camera of its own"}
                                   }
+
+                                  deref provider.camera = summary.authored
                               }
                               else
                               {
-                                  provider.camera.fit(scene.bounds())
+                                  provider.camera.fit(summary.bounds)
                               }
 
                               let change = provider.cameraChanged()
@@ -258,7 +301,7 @@ impl ViewCommands
                               try requireNoArguments(name, arguments)
                               if receive
                               {
-                                  try receive(sceneCounts(unwrap provider.scene))
+                                  try receive((unwrap provider.summary).counts)
                               }
                           }})
             bindings.add(Commands.Binding{spec: SceneNodes,
@@ -273,12 +316,12 @@ impl ViewCommands
 
                               if receive
                               {
-                                  try receive(sceneNodeList(unwrap provider.scene, input.offset, input.count))
+                                  try receive(sceneNodeList(unwrap provider.summary, input.offset, input.count))
                               }
                           }})
         }
 
-        if .scene and .players
+        if .summary and .players
         {
             bindings.add(Commands.Binding{spec: AnimationState,
                           invoke: func|provider = me|(name, arguments, receive) fail
@@ -286,13 +329,13 @@ impl ViewCommands
                               try requireNoArguments(name, arguments)
                               if receive
                               {
-                                  try receive(animationReport(unwrap provider.scene, unwrap provider.players))
+                                  try receive(animationReport(unwrap provider.summary, unwrap provider.players))
                               }
                           }})
             bindings.add(Commands.Binding{spec: SetAnimation,
                           invoke: func|provider = me|(_, arguments, receive) fail
                           {
-                              let scene   = unwrap provider.scene
+                              let summary = unwrap provider.summary
                               let players = unwrap provider.players
                               var input: AnimationArguments
                               let parsed = try CommandLine.parse(ref input, arguments)
@@ -301,7 +344,7 @@ impl ViewCommands
                                   fail BadParameterError{"The player must be from 1 to the next free number"}
                               }
 
-                              if parsed.isSet.clip and input.clip > scene.animations.count
+                              if parsed.isSet.clip and input.clip > summary.clips.count
                               {
                                   fail BadParameterError{"The scene has no such clip"}
                               }
@@ -321,12 +364,15 @@ impl ViewCommands
                                   fail BadParameterError{"The speed must be a number"}
                               }
 
-                              if input.player == players.count + 1
+                              // The change is made on a copy, which the host may refuse, and kept only when it is accepted.
+                              var next: Array!{AnimationPlayer}
+                              next.add(players.toSlice())
+                              if input.player == next.count + 1
                               {
-                                  players.add(AnimationPlayer{})
+                                  next.add(AnimationPlayer{})
                               }
 
-                              let player = ref players[input.player - 1]
+                              let player = ref next[input.player - 1]
                               if parsed.isSet.clip
                               {
                                   player.clip = input.clip == 0 ? NoAnimation : cast(u32, input.clip - 1)
@@ -361,10 +407,17 @@ impl ViewCommands
                                   player.paused = input.paused
                               }
 
+                              if provider.acceptPlayers
+                              {
+                                  try provider.acceptPlayers(next.toSlice())
+                              }
+
+                              players.clear()
+                              players.add(next.toSlice())
                               provider.view.setAnimation(players.toSlice())
                               if receive
                               {
-                                  try receive(animationReport(scene, players))
+                                  try receive(animationReport(summary, players))
                               }
                           }})
         }
@@ -406,31 +459,24 @@ private func sceneCounts(scene: *const Scene)->SceneCounts
     return result
 }
 
-private func sceneNodeList(scene: *const Scene, offset, count: u64)->SceneNodeList
+private func sceneNodeList(summary: *const SceneSummary, offset, count: u64)->SceneNodeList
 {
     var result: #returntype
-    result.total = scene.nodes.count
+    result.total = summary.nodes.count
     var index = offset
-    while index < scene.nodes.count and result.nodes.count < count
+    while index < summary.nodes.count and result.nodes.count < count
     {
-        let node = ref scene.nodes[index]
-        result.nodes.add({index, node.name, node.mesh == NoMesh ? -1 : cast(s64, node.mesh),
-                          node.light == NoLight ? -1 : cast(s64, node.light),
-                          node.camera == NoCamera ? -1 : cast(s64, node.camera), node.visible, node.children.count})
+        result.nodes.add(summary.nodes[index])
         index += 1
     }
 
     return result
 }
 
-private func animationReport(scene: *const Scene, players: *const Array!{AnimationPlayer})->AnimationReport
+private func animationReport(summary: *const SceneSummary, players: *const Array!{AnimationPlayer})->AnimationReport
 {
     var result: #returntype
-    for clip, index in scene.animations
-    {
-        result.clips.add({index + 1, clip.name, clip.duration()})
-    }
-
+    result.clips.add(summary.clips.toSlice())
     for player, index in deref players
     {
         result.players.add({index + 1, player.clip == NoAnimation ? 0 : cast(u64, player.clip) + 1, player.time, player.speed,

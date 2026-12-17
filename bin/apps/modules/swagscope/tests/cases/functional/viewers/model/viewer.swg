@@ -371,3 +371,32 @@ func showModelFrame(host: *Testing.HeadlessHost, window: *ViewerWindow, view: *V
     window.lens.runChosen()
     Swag.require(view.prism.quality == .Low and view.prism.samples == 1)
 }
+
+// The scene, camera and animation commands of Prism drive the model that is open.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    var host: Testing.HeadlessHost
+    let window = openFramedViewerWindow(ref host, scopeTestFixturePath("glb/avocado.glb"), false)
+    defer host.shutdown()
+    let view = assume cast(*ModelView, window.currentView)
+
+    let stats = expect window.lens.runMcpCommand(#raw """{"name":"prism.scene.stats"}""")
+    Swag.require(Utf8.contains(stats, #raw """"meshes":"""))
+    let nodes = expect window.lens.runMcpCommand(#raw """{"name":"prism.scene.node.list"}""")
+    Swag.require(Utf8.contains(nodes, #raw """"nodes":"""))
+    discard expect window.lens.runMcpCommand(#raw """{"name":"prism.view.camera.fov.set","arguments":["40"]}""")
+    discard expect window.lens.runMcpCommand(#raw """{"name":"prism.view.camera.fit"}""")
+
+    let animation = expect window.lens.runMcpCommand(#raw """{"name":"prism.animation.get"}""")
+    Swag.require(Utf8.contains(animation, #raw """"clips":"""))
+    if not view.clipNames.isEmpty()
+    {
+        discard expect window.lens.runMcpCommand(#raw """{"name":"prism.animation.set","arguments":["--paused","true"]}""")
+        Swag.require(view.player.paused)
+    }
+
+    var failure: Swag.Error
+    discard catch window.lens.runMcpCommand(#raw """{"name":"prism.animation.set","arguments":["--player","2","--clip","1"]}""") into failure
+    Swag.require(failure.value() != null)
+}

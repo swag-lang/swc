@@ -97,11 +97,15 @@ struct ViewCommands
         // and change every rendering setting of the view; see [[Prism.ViewOptions.registerCommands]].
         options: maybe *ViewOptions
 
-        // What the host shows, when it lets commands read and drive it: its scene, which the scene and
-        // camera-fit commands read, and its animation players, which the host advances and the
-        // animation commands change. See [[Prism.ViewCommands.registerScene]].
-        scene:   maybe *const Scene
+        // What the host shows, when it lets commands read and drive it: the summary of its scene,
+        // which the scene and camera-fit commands read, and its animation players, which the host
+        // advances and the animation commands change. See [[Prism.ViewCommands.registerScene]].
+        summary: maybe *const SceneSummary
         players: maybe *Array!{AnimationPlayer}
+
+        // Called with the players a command would set, before it sets them, so that the host can
+        // take them over or refuse them by failing. Without it any list of players is accepted.
+        acceptPlayers: maybe func||(players: [..] const AnimationPlayer) fail
     }
 }
 

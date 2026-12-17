@@ -22,6 +22,12 @@ impl ModelView
         if .view
         {
             .commandProvider.cameraReady = .paintedFrames != 0
+            .commandPlayers.clear()
+            if .player.clip != Prism.NoAnimation
+            {
+                .commandPlayers.add(.player)
+            }
+
             try .commandProvider.register(catalog, .commandTarget, label)
         }
 

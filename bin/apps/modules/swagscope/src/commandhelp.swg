@@ -205,6 +205,7 @@ func commandHelp(id: string)->string
     case "scope.pdf.exportPage": return appStrings().help_PdfExportPage
     case "scope.pdf.exportRange": return appStrings().help_PdfExportRange
     case "scope.pdf.exportXmpPacket": return appStrings().help_PdfExportXmpPacket
+    case "scope.binary.extractAttachments": return appStrings().help_PdfExtractAttachments
     case "scope.pdf.extractAttachments": return appStrings().help_PdfExtractAttachments
     case "scope.pdf.extractImages": return appStrings().help_PdfExtractImages
     case "scope.pdf.back": return appStrings().help_PdfBack

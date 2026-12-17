@@ -553,6 +553,8 @@ struct ModelView
     }
 
     commandProvider: Prism.ViewCommands
+    summary:         Prism.SceneSummary                 // What the scene commands answer from; the view owns the scene.
+    commandPlayers:  Array!{Prism.AnimationPlayer}      // `player` as the animation commands see it.
     view:            maybe *Prism.View
     settings:        ViewerSettings                     // Controls of this model, from `g_ModelMemory`.
     prism:           Prism.ViewOptions                  // Renderer settings of this view, from `g_RendererDefaults`.
@@ -663,6 +665,9 @@ impl ModelView
             }, samplePresentedFrame: func|owner = result|(x, y, expected)->Prism.ViewPick
             {
                 return owner.pickPresentedFrame(x, y, expected)
+            }, summary: ref .summary, players: ref .commandPlayers, acceptPlayers: func|owner = result|(players) fail
+            {
+                try owner.adoptCommandPlayers(players)
             }}
             .registerAction!{ModelCommands}()
             for option in ModelCommands.Switches
@@ -796,6 +801,7 @@ impl ModelView
         .triangleCount  = scene.triangleCount()
         .hasSceneLights = not scene.lights.isEmpty()
         .sunlight       = directionalIlluminance(scene)
+        .summary = Prism.SceneSummary.of(scene)
         .camera.fitScene(scene)
         .initialCamera = .camera
         .orbitPivot    = .camera.target
@@ -2088,6 +2094,26 @@ impl ModelView
         if not .clipNames.isEmpty()
         {
             .player.clip = 0
+        }
+
+        .applyAnimation()
+    }
+
+    // Takes over the players an animation command asks for: this viewer plays one clip at a time.
+    mtd adoptCommandPlayers(players: [..] const Prism.AnimationPlayer) fail
+    {
+        if players.count > 1
+        {
+            fail Errors.BadParameterError{"This viewer plays one animation at a time"}
+        }
+
+        if players.count == 0
+        {
+            .player = {}
+        }
+        else
+        {
+            .player = players[0]
         }
 
         .applyAnimation()

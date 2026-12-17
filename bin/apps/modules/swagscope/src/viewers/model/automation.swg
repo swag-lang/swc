@@ -15,8 +15,8 @@ private struct AnimationRequest
 impl ModelView
 {
     // Registers the commands of the view on `catalog`: those of its Prism view, once it has one,
-    // then the two that read and change its settings and the two that read and change its
-    // renderer options.
+    // then the two that read and change its settings and the two of Prism that read and change
+    // its renderer options, which the view has before its Prism view is ready.
     mtd registerViewCommands(catalog: *Commands.Catalog, label: string) fail
     {
         if .view
@@ -27,7 +27,7 @@ impl ModelView
 
         let strings = texts()
         try Commands.addSettings(catalog, .commandTarget, label, "scope.model.settings", ref .settings, me, strings.cmd_ShowSettings, strings.cmd_ChangeSettings)
-        try Commands.addSettings(catalog, .commandTarget, label, "scope.model.renderer", ref .prism.options, me, strings.cmd_ShowRendererOptions, strings.cmd_ChangeRendererOptions)
+        try .prism.registerCommands(catalog, .commandTarget, label)
         let reset = Commands.Binding{spec: {name: ModelCommands.Reset, title: strings.cmd_ResetModelOptions,
                                            description: "Restore the default model and renderer options."},
                                      invoke: func|view = me|(_, _, _) fail { view.resetOptions() }}

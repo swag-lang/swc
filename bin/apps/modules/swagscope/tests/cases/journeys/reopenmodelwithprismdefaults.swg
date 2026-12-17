@@ -47,7 +47,7 @@ func waitForModel(app: *Application, workspace: *ViewerWorkspace)->*ModelView
         Swag.check(upload.valid and upload.settings.globalIllumination.probeSpacing == 0 and view.prism.toneMapper == .Clamp,
                    "the legacy profile opened the model with fixed probe spacing")
 
-        expect view.runViewCommand("scope.model.renderer.set", ["--render.globalIllumination.probeSpacing=2"])
+        expect view.runViewCommand("prism.view.render.set", ["--render.globalIllumination.probeSpacing=2"])
         view.sendCommandEvent(ModelCommands.Reset)
         Swag.require(view.prism.globalIllumination.probeSpacing == 0 and view.prism.toneMapper == .Aces)
         Swag.require(workspace.activeDocument().runCommand(ViewerCommands.Reload))

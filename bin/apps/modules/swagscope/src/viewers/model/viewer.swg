@@ -2325,26 +2325,6 @@ impl Commands.IAdoptSettings for ModelView
             return
         }
 
-        // A new quality preset sets every setting it governs, over the other values of the
-        // command: change the preset first, then the settings to adjust.
-        if changed is Prism.RenderOptions as next
-        {
-            if next.volumetricFog.density < 0
-            {
-                fail Errors.BadParameterError{"The fog density cannot be negative"}
-            }
-
-            var adopted = deref next
-            if adopted.quality != .prism.quality
-            {
-                adopted.select(adopted.quality)
-            }
-
-            .prism.options = adopted
-            .prism.apply()
-            return
-        }
-
         fail Errors.BadParameterError{"Model settings expected"}
     }
 }

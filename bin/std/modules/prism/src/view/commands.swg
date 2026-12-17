@@ -96,6 +96,12 @@ struct ViewCommands
         // [[Prism.ViewCommands.register]] adds `prism.view.render.get` and `prism.view.render.set`, which read
         // and change every rendering setting of the view; see [[Prism.ViewOptions.registerCommands]].
         options: maybe *ViewOptions
+
+        // What the host shows, when it lets commands read and drive it: its scene, which the scene and
+        // camera-fit commands read, and its animation players, which the host advances and the
+        // animation commands change. See [[Prism.ViewCommands.registerScene]].
+        scene:   maybe *const Scene
+        players: maybe *Array!{AnimationPlayer}
     }
 }
 
@@ -300,6 +306,7 @@ impl ViewCommands
                     }
                 }}]
         try catalog.add(target, label, bindings)
+        try .registerScene(catalog, target, label)
         if let options = .options
         {
             try options.registerCommands(catalog, target, label)

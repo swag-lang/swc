@@ -713,6 +713,7 @@ impl View
             // The words after the name are read as the options of the command, and spelled as such.
             var line    = spelled
             var problem: String
+            var hint:    String
             if let type = entry.spec.argumentType
             {
                 var typedTokens: Array!{String}
@@ -730,6 +731,7 @@ impl View
                     let normalized = ArgumentResolution.resolve(typedTokens.toSlice(), type)
                     line    = commandLineText(name, normalized.tokens.toSlice())
                     problem = normalized.problem
+                    hint    = normalized.hint
                 }
             }
 
@@ -754,6 +756,13 @@ impl View
                     {
                         .disabled = true
                         .detail   = Format.toString(strings().lens_InvalidValue, invalid)
+                    }
+
+                    // A line that runs says what it can still be given.
+                    if not .disabled and not hint.isEmpty()
+                    {
+                        .detail     = hint
+                        .monoDetail = true
                     }
                 }
             }
@@ -834,8 +843,10 @@ impl View
         }
 
         // An option is being named, or the line waits for one.
-        let naming = count and not ended and isOptionToken(last)
-        if not naming and not ended and count
+        // An option given with its value attached is complete: the line waits for the next one.
+        let attached = count and isOptionToken(last) and (Utf8.contains(last, '='_u8) or Utf8.contains(last, ':'_u8))
+        let naming   = count and not ended and not attached and isOptionToken(last)
+        if not naming and not ended and not attached and count
         {
             return
         }
@@ -1218,14 +1229,15 @@ impl View
     // nothing when the row names no command.
     mtd chosenCompletion()->String
     {
+        let entry = .chosenEntry()
+        return entry ? .completionOf(entry) : String{}
+    }
+
+    // Returns the query `Tab` writes for `entry`, as [[Gui.Lens.View.chosenCompletion]] does.
+    mtd completionOf(entry: *const Entry)->String
+    {
         var result: #returntype
         if .results.prefix != .Action
-        {
-            return result
-        }
-
-        let entry = .chosenEntry()
-        if not entry
         {
             return result
         }
@@ -1258,16 +1270,144 @@ impl View
         return not completion.isEmpty() and Latin1.trim(completion) != Latin1.trim(.input.text())
     }
 
-    // Writes the chosen command and its arguments into the input, to be completed, and reports
-    // whether there was one to write.
+    // Writes into the input what `Tab` completes, and reports whether it wrote anything.
+    //
+    // From a search, the first `Tab` writes the longest prefix the stable names of the commands
+    // listed share, when it goes further than what is typed, else the chosen command; the next ones
+    // go through the commands listed, as the menu of a shell does. From a command line, it writes
+    // the chosen row, or else the first option or value the line can go on with.
     mtd completeCommandLine()->bool
     {
-        if not .chosenIsCompletable()
+        if .results.prefix != .Action
         {
             return false
         }
 
-        .setQuery(.chosenCompletion())
+        if not .tabCycle.isEmpty() and .tabWritten.toString() == .input.text()
+        {
+            .tabAt = (.tabAt + 1) % .tabCycle.count
+            .writeCompletion(.tabCycle[.tabAt])
+            return true
+        }
+
+        .tabCycle.clear()
+        if not .showsCommandLine()
+        {
+            return .completeSearch()
+        }
+
+        if .chosenIsCompletable()
+        {
+            .setQuery(.chosenCompletion())
+            return true
+        }
+
+        for section in .results.sections where section!.invocation and (section.label == strings().lens_Options or section.label == strings().lens_Values)
+        {
+            for ref entry in section.entries
+            {
+                let completion = .completionOf(entry)
+                if not completion.isEmpty() and Latin1.trim(completion.toString()) != Latin1.trim(.input.text())
+                {
+                    .setQuery(completion)
+                    return true
+                }
+            }
+        }
+
+        return false
+    }
+
+    // Completes a search of commands: see [[Gui.Lens.View.completeCommandLine]].
+    mtd completeSearch()->bool
+    {
+        var ids:    Array!{String}
+        var chosen = 0_u64
+        for row, index in .rows where row.entry < NoteRow
+        {
+            let entry      = ref row.section.entries[row.entry]
+            let completion = .completionOf(entry)
+            if completion.isEmpty()
+            {
+                continue
+            }
+
+            var known = false
+            for other in .tabCycle where other == completion
+            {
+                known = true
+            }
+
+            if known
+            {
+                continue
+            }
+
+            if index == .chosen
+            {
+                chosen = .tabCycle.count
+            }
+
+            .tabCycle.add(completion)
+            ids.add(String.from(entry.commandId() orelse entry.bindId.toString()))
+        }
+
+        if .tabCycle.isEmpty()
+        {
+            return false
+        }
+
+        // Several commands: what they all start with, when that goes further than what is typed.
+        if .tabCycle.count > 1
+        {
+            var common = ids[0].toString()
+            for id in ids
+            {
+                var n = 0_u64
+                while n < common.count and n < id.count and common[n] == id.toString()[n]
+                {
+                    n += 1
+                }
+
+                common = common[0 until n]
+            }
+
+            let typed = Latin1.trim(.input.text()[1 to])
+            if common.count > typed.count and Utf8.startsWith(common, typed, .Latin1NoCase)
+            {
+                var text = String.from(prefixText(.Action))
+                text.append(common)
+                .tabAt = (chosen + .tabCycle.count - 1) % .tabCycle.count
+                .writeCompletion(text)
+                return true
+            }
+        }
+
+        .tabAt = chosen
+        .writeCompletion(.tabCycle[chosen])
+        if .tabCycle.count == 1
+        {
+            .tabCycle.clear()
+        }
+
         return true
+    }
+
+    // Reports whether the results hold the command line of the query, rather than a search.
+    mtd showsCommandLine()->bool
+    {
+        for section in .results.sections where section!.invocation and section.label == strings().lens_CommandLine
+        {
+            return true
+        }
+
+        return false
+    }
+
+    // Writes `text` into the input and remembers it, to tell a repeated `Tab` from an edit.
+    mtd writeCompletion(text: String)
+    {
+        .tabWritten = text
+        .setQuery(text)
     }
 }

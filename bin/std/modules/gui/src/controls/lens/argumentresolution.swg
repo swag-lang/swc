@@ -25,6 +25,7 @@ struct ArgumentResolution
     {
         tokens:  Array!{String}     // The tokens, each option with its value attached as `--name=value`.
         problem: String             // The typed option name that starts several options, or empty.
+        hint:    String             // What the line can still go on with, as `[column:u32] [descending]`, or empty.
     }
 }
 
@@ -162,9 +163,42 @@ impl ArgumentResolution
             result.tokens.add(spellOption(options[taker].name, enumSpelling(options[taker].type, word)))
         }
 
+        // The options the line has not given yet, the bool ones by their name alone.
+        var shown = 0
+        for option, index in options where (given & bit(index)) == 0
+        {
+            if shown == MaxHints
+            {
+                result.hint.append(" ...")
+                break
+            }
+
+            if shown
+            {
+                result.hint.append(' '_u8)
+            }
+
+            result.hint.append('['_u8)
+            result.hint.append(option.name)
+            if not Reflection.isBool(option.type)
+            {
+                result.hint.append(':'_u8)
+                result.hint.append(option.type == #typeof(Core.String) ? String.from("text") : valueHint(option.type))
+            }
+
+            result.hint.append(']'_u8)
+            shown += 1
+        }
+
         return result
     }
 }
+
+// Most options a hint names before it ends with an ellipsis.
+private const MaxHints = 5
+
+// Writes the type of an option as a hint: the values of an enum, else the name of its type.
+private func valueHint(type: typeinfo)->String => CommandLine.valueHelp(type)
 
 // What kind of option a name may designate.
 private enum OptionKind

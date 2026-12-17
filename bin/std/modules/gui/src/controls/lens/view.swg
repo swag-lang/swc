@@ -31,8 +31,11 @@ using Core, Pixel
 // a shortened option name, as [[Gui.Lens.ArgumentResolution]] reads them, and the line spells them
 // as `--name=value`. Tokens are split by [[Core.CommandLine.tokenize]], and Enter runs it through [[Gui.Lens.View.runCommand]],
 // the route MCP uses. The lens shows the command, its argument help and the examples of the
-// window, and `>` alone lists the command lines run last. `Tab` writes the chosen command, with its
-// arguments, into the input to be completed.
+// window, and `>` alone lists the command lines run last. A line that runs lists in faint type the
+// options it can still be given, such as `[column:u32] [descending]`. From a search, `Tab` writes
+// what the stable names of the commands listed share, when that goes further than what is typed,
+// else the chosen command, and pressed again goes through the others. From a command line, it writes
+// the chosen row with its arguments, then the options the line can go on with.
 //
 // Opened with nothing typed, the lens is a palette of what can be done here and now, not a list
 // of everything: the sections of the rest sources ([[Gui.Lens.View.addRestSource]]) — the actions
@@ -96,6 +99,9 @@ struct View
     menuFamilies:      Array!{MenuLabelResolver}     // Root families of the command menu placed ahead of the others.
     recent:            Array!{String}                // Commands chosen last, the latest first.
     history:           Array!{String}                // Command lines run last, without their `>`, the latest first.
+    tabCycle:          Array!{String}                // Queries `Tab` goes through while it is pressed again, one per command the search listed.
+    tabAt:             u64                           // Query of `tabCycle` written last.
+    tabWritten:        String                        // What `Tab` wrote last, which tells a repeated `Tab` from a key after an edit.
     catalogSources:    Array!{CatalogSource}         // Live command targets the lens lists and runs with its own commands.
     resultToast:       maybe *Toast                  // Shows what a command of a catalog target answered, created when first needed.
     sectionOrder:      Array!{u64}                   // Sections in the order they show, by index into the results.

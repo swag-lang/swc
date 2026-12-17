@@ -1117,3 +1117,32 @@ enum LensSortMode
     lens.setQuery(">settings set --render")
     Swag.require(lens.results.sections[0]!.entries[0].disabled)
 }
+
+// `Tab` completes a search to what the commands it lists share, then goes through them; from a
+// command line it writes the normalized line, then the options the line can go on with. A line
+// that runs says what it can still be given.
+#test
+{
+    var owner: LensSettingsOwner
+    var host:  Testing.HeadlessHost
+    host.setup(800, 600)
+    let lens = Lens.View.create(ref host.root)
+    lensSettingsSource(lens, ref owner)
+
+    lens.open(">test.settings")
+    Swag.require(lens.completeCommandLine() and lens.query() == ">test.settings.")
+    Swag.require(lens.completeCommandLine())
+    let first = String.from(lens.query())
+    Swag.require(Utf8.startsWith(first.toString(), ">test.settings.") and first != ">test.settings.")
+    Swag.require(lens.completeCommandLine())
+    let second = String.from(lens.query())
+    Swag.require(Utf8.startsWith(second.toString(), ">test.settings.") and second != first)
+    Swag.require(lens.completeCommandLine() and lens.query() == first)
+
+    // The line says what it can still be given, and Tab goes on to its options.
+    lens.setQuery(">settings set grid")
+    let line = unwrap lens.chosenEntry()
+    Swag.require(not line.disabled and line.detail == "[render.globalIllumination] [render.volumetricFog] [render.fogQuality:Low|High]")
+    Swag.require(lens.completeCommandLine() and lens.query() == ">test.settings.set --gridVisible=true")
+    Swag.require(lens.completeCommandLine() and Utf8.startsWith(lens.query(), ">test.settings.set --gridVisible=true --render."))
+}

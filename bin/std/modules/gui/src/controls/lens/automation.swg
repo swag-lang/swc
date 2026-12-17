@@ -641,40 +641,76 @@ private func commandLineText(name: string, arguments: [..] const String)->String
 // Reports whether `word` can be the stable name of a command, which has dot-separated segments.
 private func isStableName(word: string)->bool => Utf8.contains(word, '.'_u8)
 
-// The command line of the lens: `>`, the stable name of a command, and its argument tokens.
+// The command line of the lens: `>`, the name of a command, and its argument tokens.
 impl View
 {
-    // Shows `line`, typed after `>`, as a command line when its first word is the stable name of a
-    // command of the window or of a catalog target, and reports whether it did.
+    // Shows `line`, typed after `>`, as a command line when its first words name a command of the
+    // window or of a catalog target, and reports whether it did.
     //
-    // A first word without a dot stays a search, and costs no discovery of the commands.
+    // The words name a command by its stable name or by any shorter handle that cannot mean
+    // another command, as [[Gui.Lens.NameResolution]] reads them, but a handle alone stays a search. The commands of the window answer
+    // before those of the catalog targets. The line shown, and the one the history keeps, spell the
+    // stable name. Words that name no command, or two commands equally well, stay a search.
     mtd addCommandLine(line: string)->bool
     {
         let typed = Latin1.trim(line)
-        var end   = 0_u64
-        while end < typed.count and typed[end] != ' ' and typed[end] != '\t'
-        {
-            end += 1
-        }
-
-        let name = Swag.makeString(typed.buffer, end)
-        if not isStableName(name)
+        if typed.count == 0
         {
             return false
         }
 
-        let routes = .commandRoutes("", examples: true)
+        let routes  = .commandRoutes("", examples: true)
+        let catalog = catch .moduleCatalog() orelse Commands.Catalog{}
+        let entries = catalog.entries()
+        var names: Array!{string}
+        for route in routes
+        {
+            names.add(route.info.name.toString())
+        }
+
+        var resolved = NameResolution.resolve(typed, names.toSlice())
+        if resolved.status == .None
+        {
+            names.clear()
+            for entry in entries
+            {
+                names.add(entry.spec.name.toString())
+            }
+
+            resolved = NameResolution.resolve(typed, names.toSlice())
+        }
+
+        if resolved.status != .Found
+        {
+            return false
+        }
+
+        // A handle alone is a search, which lists the commands it may mean with their shortcuts;
+        // it becomes a command line once the stable name is typed, a space follows it or arguments do.
+        let ended = line[line.count - 1] == ' ' or line[line.count - 1] == '\t'
+        if resolved.rest.count == 0 and not ended and resolved.name != typed
+        {
+            return false
+        }
+
+        // The line as the stable name spells it, whatever the handle typed.
+        let name = resolved.name
+        var spelled = String.from(name)
+        if resolved.rest.count
+        {
+            spelled.append(" ")
+            spelled.append(resolved.rest)
+        }
+
         for route in routes where route.info.name == name
         {
-            .addWindowInvocation(route, typed)
+            .addWindowInvocation(route, spelled.toString())
             return true
         }
 
-        let catalog = catch .moduleCatalog() orelse Commands.Catalog{}
-        let entries = catalog.entries()
         for entry in entries where entry.spec.name == name
         {
-            let row = .addInvocation(typed, entry.spec.title, entry.spec.argumentHelp, entry.spec.argumentRequired, entry.disabled, entry.reason)
+            let row = .addInvocation(spelled.toString(), entry.spec.title, entry.spec.argumentHelp, entry.spec.argumentRequired, entry.disabled, entry.reason)
             with row
             {
                 .bindId        = entry.spec.name
@@ -696,7 +732,6 @@ impl View
 
             if let type = entry.spec.argumentType
             {
-                let ended = line.count != 0 and (line[line.count - 1] == ' ' or line[line.count - 1] == '\t')
                 .addOptionCompletions(row, type, ended)
             }
 

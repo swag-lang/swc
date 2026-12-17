@@ -23,8 +23,10 @@ using Core, Pixel
 //   captures. A source answers the unprefixed query and the one of its [[Gui.Lens.Prefix]];
 //   commands answer the unprefixed query and `>`.
 //
-// After `>`, a first word that spells the stable name of a command of the window turns the query
-// into a command line, as a console reads one: the words that follow are its argument tokens,
+// After `>`, first words that name a command of the window turn the query into a command line, as
+// a console reads one. The stable name does, and so does a shorter handle followed by arguments,
+// such as `screen area` or `raw` for `capture.screen.recordActiveWindow`, as
+// [[Gui.Lens.NameResolution]] reads it. The words that follow are its argument tokens: the words that follow are its argument tokens,
 // split by [[Core.CommandLine.tokenize]], and Enter runs it through [[Gui.Lens.View.runCommand]],
 // the route MCP uses. The lens shows the command, its argument help and the examples of the
 // window, and `>` alone lists the command lines run last. `Tab` writes the chosen command, with its

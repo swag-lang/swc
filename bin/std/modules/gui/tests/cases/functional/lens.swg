@@ -808,9 +808,17 @@ func lensDynamicCommandState(_: *Wnd, evt: IEvent)->bool
     Swag.require(lens.results.sections[0]!.entries[0].disabled)
     Swag.require(lens.results.sections[0]!.entries[0].detail == strings().lens_UnclosedQuote)
 
-    // A word without a dot, or a name no command has, stays a search.
+    // A handle alone, or a name no command has, stays a search.
     lens.setQuery(">open")
     Swag.require(not lens.results.sections[0]!.invocation)
+
+    // A handle followed by arguments is read as the stable name, which the line then spells.
+    lens.setQuery(">open /tmp/a.txt --read-only")
+    Swag.require(lens.results.sections[0]!.invocation)
+    Swag.require(lens.chosenEntry()!.bindId == "test.open" and lens.chosenEntry()!.arguments.count == 2)
+    lens.runChosen()
+    host.pumpPostedEvents()
+    Swag.require(received.count == 2 and received[0] == "/tmp/a.txt")
     lens.setQuery(">test.missing")
     Swag.require(lens.results.sections.isEmpty() or not lens.results.sections[0]!.invocation)
 }
@@ -828,7 +836,7 @@ func lensDynamicCommandState(_: *Wnd, evt: IEvent)->bool
     lens.addCommand("File", "test.open")
     lensConsoleExamples(lens, ref host.root)
 
-    lens.open(">open doc")
+    lens.open(">open")
     Swag.require(lens.chosenEntry()!.id == "test.open")
     host.keyPress(.Tab)
     Swag.require(lens.query() == ">test.open ")
@@ -994,4 +1002,37 @@ func lensDynamicCommandState(_: *Wnd, evt: IEvent)->bool
     Swag.require(owner.adopted == 2 and
                  owner.settings.render.volumetricFog and
                  owner.settings.render.fogQuality == .High)
+}
+
+// The words that begin a console line name a command by its last segments, by prefixes of them,
+// or by the humps of a camel-case one; the longest run of words that answers one command is its
+// name, and an equal answer from two commands names none.
+#test
+{
+    let names = ["capture.screen.area", "capture.screen.recordActiveWindow", "scope.viewer.sort", "scope.viewer.copy", "capture.screen.copy"]
+
+    let area = Lens.NameResolution.resolve("area --delay 2", names)
+    Swag.require(area.status == .Found and area.name == "capture.screen.area" and area.rest == "--delay 2")
+    Swag.require(Lens.NameResolution.resolve("screen area", names).name == "capture.screen.area")
+    Swag.require(Lens.NameResolution.resolve("screen.area", names).name == "capture.screen.area")
+    Swag.require(Lens.NameResolution.resolve("capture area", names).name == "capture.screen.area")
+    Swag.require(Lens.NameResolution.resolve("capture.screen.area", names).rest == "")
+
+    // Humps, with the app prefix optional.
+    Swag.require(Lens.NameResolution.resolve("raw", names).name == "capture.screen.recordActiveWindow")
+    Swag.require(Lens.NameResolution.resolve("recAW", names).name == "capture.screen.recordActiveWindow")
+    Swag.require(Lens.NameResolution.resolve("rec", names).name == "capture.screen.recordActiveWindow")
+
+    // The arguments are the words that name no command.
+    let sort = Lens.NameResolution.resolve("sort 2 desc", names)
+    Swag.require(sort.name == "scope.viewer.sort" and sort.rest == "2 desc")
+    Swag.require(Lens.NameResolution.resolve("sort column:2", names).rest == "column:2")
+
+    // Two commands answer equally well, so none is guessed; a prefix is told apart by its app.
+    Swag.require(Lens.NameResolution.resolve("copy", names).status == .Ambiguous)
+    Swag.require(Lens.NameResolution.resolve("screen copy", names).name == "capture.screen.copy")
+    Swag.require(Lens.NameResolution.resolve("viewer copy", names).name == "scope.viewer.copy")
+    Swag.require(Lens.NameResolution.resolve("--area", names).status == .None)
+    Swag.require(Lens.NameResolution.resolve("unknown 2", names).status == .None)
+    Swag.require(Lens.NameResolution.resolve("", names).status == .None)
 }

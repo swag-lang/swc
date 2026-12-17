@@ -30,6 +30,7 @@ struct MeshClusterGroup
     center:      Vector3     // Sphere enclosing those of the groups below it, for a cut deciding each group alone.
     radius:      f32
     bounds:      Bounds     // Box of its children, where the clusters it produced lie.
+    reach:       Bounds     // Box of its children and of every group below it ([[CookedClusterGroup.reach]]).
     error:       f32        // Error of the clusters it produced, in the primitive's local units.
     firstChild:  u32
     childCount:  u32
@@ -360,6 +361,8 @@ func readMeshClusters(pack: *const Streaming.Pack.Index, indexCount: u32)->MeshC
            record.childCount == 0 or
            record.childCount > head.clusters - record.firstChild or
            record.reserved != 0 or
+           record.reach.isEmpty() or
+           not Math.isFinite(record.reach.radius()) or
            not Math.isFinite(record.radius) or
            not Math.isFinite(record.error) or
            record.radius < 0 or
@@ -371,7 +374,7 @@ func readMeshClusters(pack: *const Streaming.Pack.Index, indexCount: u32)->MeshC
             return {}
         }
 
-        var group = MeshClusterGroup{center: record.center, radius: record.radius, error: record.error,
+        var group = MeshClusterGroup{center: record.center, radius: record.radius, reach: record.reach, error: record.error,
                                      firstChild: record.firstChild, childCount: record.childCount}
         for index in record.childCount
         {
@@ -397,13 +400,20 @@ func readMeshClusters(pack: *const Streaming.Pack.Index, indexCount: u32)->MeshC
             // What the cluster stands for lies within its parent, and is not coarser than it.
             var center = cluster.bounds.center()
             var radius = cluster.bounds.radius()
+            if not encloses(record.reach, cluster.bounds)
+            {
+                return {}
+            }
+
             if cluster.source == MeshPageCook.NoGroup
             {
                 indices += cluster.indexCount
             }
             else
             {
-                if cluster.source >= number or groups[cluster.source].error > record.error
+                if cluster.source >= number or
+                   groups[cluster.source].error > record.error or
+                   not encloses(record.reach, groups[cluster.source].reach)
                 {
                     return {}
                 }
@@ -475,6 +485,17 @@ func readMeshClusters(pack: *const Streaming.Pack.Index, indexCount: u32)->MeshC
     }
 
     return result
+}
+
+// Reports whether box `outer` contains box `inner`.
+private func encloses(outer, inner: Bounds)->bool
+{
+    return outer.min.x <= inner.min.x and
+           outer.min.y <= inner.min.y and
+           outer.min.z <= inner.min.z and
+           outer.max.x >= inner.max.x and
+           outer.max.y >= inner.max.y and
+           outer.max.z >= inner.max.z
 }
 
 // Requests the resource of `cluster` from `pack` at `priority`. Requests of one cluster, by the

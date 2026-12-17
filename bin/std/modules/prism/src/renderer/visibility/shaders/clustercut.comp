@@ -2,25 +2,45 @@
 // rule of Prism.MeshClusterDag.cut and Prism.MeshClusterDag.drawn.
 //
 // - CLUSTER_CUT_RESET: one invocation per word zeroes the counters of the output: the length of
-//   the drawn list, the wanted indices of each view and the draw count of each bucket.
-// - CLUSTER_CUT_TEST: one workgroup per cut view, that is per instance and view. The workgroup
-//   measures every group of the instance's hierarchy, raises the groups each refined group's
-//   products belong to, level by level, then tests every cluster.
+//   the drawn list, the wanted indices of each view, the draw count of each bucket and the values
+//   of the views the CPU wrote; it also opens the seed block of the views the instance culling
+//   seeds.
+// - CLUSTER_CUT_TEST: one workgroup per cut view, that is per instance and view. The first views
+//   are those the CPU wrote; the instance culling (instancecull.comp) appends a seed, an instance
+//   slot and a primitive, for every camera instance of a hierarchy it keeps, and raises the groups
+//   of the indirect dispatch to cover them, so that no CPU code runs per instance (std.prism.098).
+//   The workgroup of a seed builds the view of its instance from the draw table, as the CPU builds
+//   a Prism.MeshClusterView.
+// - CLUSTER_CUT_OCCLUSION: the second phase of occlusion, below.
 //
 // A group asks to be refined when the error of what it produced covers more pixels than the view
 // allows at the point of its children nearest to the view; the root always is. What a group asks
 // raises every group its products are children of, so the refined groups are closed toward the
-// root. The level of a group is one more than the levels of the groups that produced its children,
-// so that a group's value is final when its level comes. The values are those of the CPU, the
-// largest of the group's own and of the groups below, written as float bits: positive floats order
-// as their bits do.
+// root. The values are those of the CPU, the largest of the group's own and of the groups below,
+// written as float bits: positive floats order as their bits do.
+//
+// The workgroup traverses the hierarchy from the root rather than measuring every group. Each group
+// reaches a box that holds its children and every group below it (Prism.CookedClusterGroup.reach),
+// and its error is at least that of every group below. A group whose reach lies out of view, or
+// whose error covers no more than the view allows at the nearest point of its reach, has no group
+// below it that asks: its value is zero and the traversal does not go below it. Every other group
+// is measured, and the groups that produced its children are visited next, once each, so the work
+// follows the groups the cut refines and their boundary, not the size of the hierarchy. The test
+// of the reach is widened for rounding, so that it never skips a group that asks. Then, level by
+// level over the groups visited, what each asks raises the groups its products belong to; the
+// level of a group is one more than the levels of the groups that produced its children, so a
+// group's value is final when its level comes. A group the traversal never reaches has the value
+// zero: the values of the views the CPU wrote are zeroed by the reset, and the traversal reads no
+// other value of a group it did not reach. A group is visited when its stamp word holds the stamp
+// of this frame; header word 2 counts the groups the views visited, and word 3 the clusters their
+// normal cones left out.
 //
 // With residency, a group of the wanted cut stays refined while every group its products belong to
 // does, and each child of it in view is resident or replaced by its refined producer, as
 // Prism.MeshClusterDag.keepResident decides: the residency table holds one bit per cluster
-// (Prism.GpuClusterCut). Passes over the groups remove those that fail until one removes none; the
-// set they leave, the largest that holds, is the CPU's whatever the order of the removals. Whether
-// the resident cut refines each group follows the values of the view.
+// (Prism.GpuClusterCut). Passes over the refined groups remove those that fail until one removes
+// none; the set they leave, the largest that holds, is the CPU's whatever the order of the
+// removals. Whether the resident cut refines each group follows the values of the view.
 //
 // A cluster is drawn when its parent group is refined, its producing group is not, and its box
 // meets the frustum. The workgroup counts the indices of the clusters the wanted cut draws, and
@@ -29,7 +49,9 @@
 // the bucket of the cluster's chunk of the page pool, with the instance slot of each: the draw of
 // entry `e` reads its instance at `e`, its first instance. Lists fill in the order of the GPU's
 // atomics. Each bucket also has the arguments of one mesh task draw, which the task stage of the
-// forward cluster path reads (Prism.MeshClusterTable): one task workgroup per 32 of its draws.
+// forward cluster path reads (Prism.MeshClusterTable): one task workgroup per 32 of its draws. A
+// camera view of a primitive whose back faces are culled leaves out a cluster whose triangles all
+// face away from the camera, by its normal cone, as the task stage tests it (forward.task).
 //
 // With occlusion (Prism.RenderSettings.gpuOcclusion), the draws of a view that draws split in two
 // phases, as the instances of Prism.GpuCulling do. The cut keeps for the first phase the clusters
@@ -55,15 +77,15 @@ PRISM_PUSH_CONSTANTS
     uint residency;    // Of the residency bit of each group.
     uint views;        // Of the frame's cut views.
     uint outputs;      // Of the frame's cut buffer.
-    uint viewCount;    // Views, one workgroup each; words the reset zeroes.
+    uint viewCount;    // Views the CPU wrote, one workgroup each; the seeded views follow.
     uint listBase;     // Word of the output where the drawn list starts.
     uint listCapacity; // Pairs the drawn list holds.
     uint bucketTable;  // Word of the views where the bucket table starts: count, arguments, slots and capacity of each bucket.
-    uint resetWords;   // Words the reset zeroes: the header, the wanted indices, the bucket counts and their mesh task arguments.
+    uint resetWords;   // Words the reset zeroes: the header, the wanted indices, the bucket counts and their mesh task arguments, and the values of the views the CPU wrote.
     uint meshRecords;  // Word of the output where the mesh task arguments of each bucket start, three words each.
     uint occlusion;    // One when the draws split in two phases.
     uint visibility;   // Buffer table entry of the visibility words of the views.
-    uint visibilityTable; // Word of the views where the first visibility word of each view starts, then the rows of the camera's transform to clip.
+    uint visibilityTable; // Word of the views where the first visibility word of each view the CPU wrote starts.
     uint stamp;        // Of this frame; the bits of the frame before carry `stamp - 1`.
     uint testBase;     // Word of the output where the clusters listed for the second phase start, two words each.
     uint testCapacity; // Clusters that list holds; its length is header word 1.
@@ -75,6 +97,12 @@ PRISM_PUSH_CONSTANTS
     uint viewHeight;
     uint pyramidWidth; // Texels of its first level.
     uint pyramidHeight;
+    uint cutStamp;     // Marks the groups the traversal visited this frame; never zero.
+    uint frameTable;   // Word of the views where the frame's camera starts (FrameWords).
+    uint drawTable;    // Buffer table entry of the draw records, which the seeded views read their transforms from.
+    uint seedBase;     // Word of the output where the seed block starts.
+    uint seedTable;    // Word of the views where the seeding of each primitive starts (PrimitiveWords each).
+    uint seedCapacity; // Seeds the seed block holds; none without seeding.
 } push;
 
 PRISM_BUFFER(ClusterCutWords) { uint words[]; } PRISM_BUFFER_INSTANCE(prismClusterCutWords);
@@ -83,11 +111,46 @@ PRISM_BUFFER(ClusterCutWords) { uint words[]; } PRISM_BUFFER_INSTANCE(prismClust
 #define FLOAT(table, index) uintBitsToFloat(WORD(table, index))
 
 // Words of the output before the counts of each view: the length of the drawn list, the length of
-// the list the second phase of occlusion tests, then spare.
+// the list the second phase of occlusion tests, the groups the traversal visited, then spare.
 const uint HeaderWords = 4u;
 
 // Words of the visibility of a view before its bits: instance slot, mesh and stamp.
 const uint VisibilityHeader = 3u;
+
+// Words of a mesh header, a group record, a cluster record and a cut view (Prism.ClusterCutView).
+const uint MeshWords    = 8u;
+const uint GroupWords   = 18u;
+const uint ClusterWords = 16u;
+const uint ViewWords    = 56u;
+
+// The seed block: the number of seeds, the arguments of the indirect dispatch of the cut, the
+// words of the value pool the seeded views took, then the seeds, two words each: the instance
+// slot, then the primitive times two, plus one when the instance mirrors it.
+const uint SeedHeader = 8u;
+
+// Words of the seeding of one primitive: the hierarchy it cuts (NoMesh when it is not seeded), its
+// first bucket unmirrored and mirrored (NoBucket when it does not draw), its view flags, the word
+// of its mesh's demand, and the place of its visibility in that of an instance slot.
+const uint PrimitiveWords = 8u;
+
+// Words of the frame's camera: the eye and whether the projection is a perspective, the direction
+// of view of an orthographic one, the rows of the transform from world to clip, the eye and the
+// pixels the views of the hierarchies are measured with, the error they allow, the value pool of
+// the seeded views (first word and capacity), and their visibility (first word and words per
+// instance slot).
+const uint FrameRows      = 8u;
+const uint FrameLodEye    = 24u;
+const uint FramePixels    = 27u;
+const uint FrameError     = 28u;
+const uint FramePool      = 29u;
+const uint FramePoolWords = 30u;
+const uint FrameSeedBits  = 31u;
+const uint FrameSeedSlot  = 32u;
+
+const uint NoMesh   = 0xFFFFFFFFu;
+const uint NoBucket = 0xFFFFFFFFu;
+const uint NoChunk  = 0xFFFFFFFFu;
+const uint EarlyBit = 0x80000000u;
 
 // Appends a draw of the `indexCount` corners of the page at corner address `first` of instance
 // `instance` to bucket `bucketIndex`, with its mesh task arguments, and returns its place in the
@@ -128,20 +191,52 @@ uint appendDraw(uint bucketIndex, uint indexCount, uint first, uint instance, ui
     return draw;
 }
 
+// Returns the rows of the transform of instance slot `slot`, for row vectors: the first four
+// elements of its draw record.
+void slotRows(uint slot, out vec4 rows[4])
+{
+    for (uint i = 0u; i < 4u; ++i)
+        rows[i] = vec4(FLOAT(push.drawTable, slot * 32u + i * 4u), FLOAT(push.drawTable, slot * 32u + i * 4u + 1u),
+                       FLOAT(push.drawTable, slot * 32u + i * 4u + 2u), FLOAT(push.drawTable, slot * 32u + i * 4u + 3u));
+}
+
+// The seed `seed` of the seed block: its instance slot, and its primitive times two, plus one when
+// mirrored.
+uvec2 seedOf(uint seed)
+{
+    uint at = push.seedBase + SeedHeader + seed * 2u;
+    return uvec2(WORD(push.outputs, at), WORD(push.outputs, at + 1u));
+}
+
+// The first word of the visibility of the seeded view of `seed`, for primitive entry `entry`.
+uint seedVisibility(uvec2 seed, uint entry)
+{
+    return WORD(push.views, push.frameTable + FrameSeedBits) +
+           seed.x * WORD(push.views, push.frameTable + FrameSeedSlot) +
+           WORD(push.views, entry + 5u);
+}
+
 #if defined(CLUSTER_CUT_RESET)
 void main()
 {
+    // The indirect dispatch of the cut covers the views the CPU wrote until seeds raise it.
     uint word = gl_GlobalInvocationID.x;
-    if (word < push.resetWords)
+    if (push.seedCapacity != 0u && word >= push.seedBase && word < push.seedBase + SeedHeader)
+    {
+        uint field = word - push.seedBase;
+        uint value = 0u;
+        if (field == 1u)
+            value = push.viewCount;
+        else if (field == 2u || field == 3u)
+            value = 1u;
+        WORD(push.outputs, word) = value;
+    }
+    else if (word < push.resetWords)
+    {
         WORD(push.outputs, word) = 0u;
+    }
 }
 #elif defined(CLUSTER_CUT_OCCLUSION)
-const uint MeshWords    = 8u;
-const uint ClusterWords = 12u;
-const uint ViewWords    = 56u;
-const uint NoChunk      = 0xFFFFFFFFu;
-const uint EarlyBit     = 0x80000000u;
-
 // Depth a cluster must lie behind the pyramid to be hidden, for the rounding of its projection
 // against the rasterized depth, as instancecull.comp.
 const float DepthMargin = 1e-6;
@@ -151,7 +246,7 @@ const float DepthMargin = 1e-6;
 // decides for an instance. A box that reaches the near plane or behind the eye is never hidden.
 bool occluded(vec3 low, vec3 high, vec4 model[4])
 {
-    uint  base     = push.visibilityTable + push.viewCount;
+    uint  base     = push.frameTable + FrameRows;
     vec4  rows[4];
     for (uint i = 0u; i < 4u; ++i)
         rows[i] = vec4(FLOAT(push.views, base + i * 4u), FLOAT(push.views, base + i * 4u + 1u),
@@ -207,52 +302,71 @@ void main()
     uint cluster = WORD(push.outputs, push.testBase + entry * 2u + 1u);
     uint view    = packed & ~EarlyBit;
     bool early   = (packed & EarlyBit) != 0u;
-    uint record  = view * ViewWords;
-    vec4 model[4];
-    for (uint i = 0u; i < 4u; ++i)
-        model[i] = vec4(FLOAT(push.views, record + 24u + i * 4u), FLOAT(push.views, record + 25u + i * 4u),
-                        FLOAT(push.views, record + 26u + i * 4u), FLOAT(push.views, record + 27u + i * 4u));
 
-    uint mesh       = WORD(push.views, record + 50u) * MeshWords;
-    uint clusters   = WORD(push.tables, mesh + 3u);
-    uint placements = WORD(push.tables, mesh + 7u);
+    // The view the CPU wrote, or the seeded view of an instance and primitive.
+    vec4 model[4];
+    uint meshIndex, bucket, slot, bits;
+    if (view < push.viewCount)
+    {
+        uint record = view * ViewWords;
+        for (uint i = 0u; i < 4u; ++i)
+            model[i] = vec4(FLOAT(push.views, record + 24u + i * 4u), FLOAT(push.views, record + 25u + i * 4u),
+                            FLOAT(push.views, record + 26u + i * 4u), FLOAT(push.views, record + 27u + i * 4u));
+        meshIndex = WORD(push.views, record + 50u);
+        bucket    = WORD(push.views, record + 53u);
+        slot      = WORD(push.views, record + 54u);
+        bits      = WORD(push.views, push.visibilityTable + view);
+    }
+    else
+    {
+        uvec2 seed      = seedOf(view - push.viewCount);
+        uint  primitive = push.seedTable + (seed.y >> 1u) * PrimitiveWords;
+        slotRows(seed.x, model);
+        meshIndex = WORD(push.views, primitive);
+        bucket    = WORD(push.views, primitive + 1u + (seed.y & 1u));
+        slot      = seed.x;
+        bits      = seedVisibility(seed, primitive);
+    }
+
+    uint mesh          = meshIndex * MeshWords;
+    uint clusters      = WORD(push.tables, mesh + 3u);
+    uint placements    = WORD(push.tables, mesh + 7u);
     uint clusterRecord = clusters + cluster * ClusterWords;
     vec3 low  = vec3(FLOAT(push.tables, clusterRecord), FLOAT(push.tables, clusterRecord + 1u), FLOAT(push.tables, clusterRecord + 2u));
     vec3 high = vec3(FLOAT(push.tables, clusterRecord + 3u), FLOAT(push.tables, clusterRecord + 4u), FLOAT(push.tables, clusterRecord + 5u));
     if (occluded(low, high, model))
         return;
 
-    uint bits = WORD(push.views, push.visibilityTable + view) + VisibilityHeader;
-    atomicOr(WORD(push.visibility, bits + cluster / 32u), 1u << (cluster % 32u));
+    atomicOr(WORD(push.visibility, bits + VisibilityHeader + cluster / 32u), 1u << (cluster % 32u));
     if (early)
         return;
 
-    uint first  = WORD(push.residency, placements + cluster * 2u);
-    uint chunk  = WORD(push.residency, placements + cluster * 2u + 1u);
-    uint bucket = WORD(push.views, record + 53u) + chunk;
-    uint slot   = WORD(push.views, record + 54u);
-    uint count  = WORD(push.tables, clusterRecord + 8u);
-    uint draw = appendDraw(bucket, count, first, slot, NoDraw, 0.0);
+    uint first = WORD(push.residency, placements + cluster * 2u);
+    uint chunk = WORD(push.residency, placements + cluster * 2u + 1u);
+    uint count = WORD(push.tables, clusterRecord + 8u);
+    uint draw  = appendDraw(bucket + chunk, count, first, slot, NoDraw, 0.0);
     if (draw != NoDraw)
-        appendDraw(bucket + push.bucketCount, count, first, slot, draw, 0.0);
+        appendDraw(bucket + chunk + push.bucketCount, count, first, slot, draw, 0.0);
 }
 #else
 const uint NoGroup = 0xFFFFFFFFu;
-
-// Words of a mesh header, a group record, a cluster record and a cut view (Prism.ClusterCutView).
-const uint MeshWords    = 8u;
-const uint GroupWords   = 12u;
-const uint ClusterWords = 12u;
-const uint ViewWords    = 56u;
 
 const uint ShadowFlag   = 1u;
 const uint ResidentFlag = 2u;
 const uint DrawFlag     = 4u;
 const uint MeasureFlag  = 8u;
-const uint NoChunk      = 0xFFFFFFFFu;
+const uint ConeFlag     = 16u;
 const uint NoDemand     = 0xFFFFFFFFu;
 
+// Marks a group of the visited list whose reach the view may need: the groups that produced its
+// children are visited after it.
+const uint ExpandBit = 0x80000000u;
+
 const float RootPriority = 1e30;
+
+// The share by which the test of a group's reach is widened, for the rounding of the boxes and
+// distances of the groups below it.
+const float ReachMargin = 1e-3;
 
 shared vec4  viewPlanes[6];
 shared vec4  viewRows[4];
@@ -266,9 +380,15 @@ shared uint  viewRefine;
 shared uint  viewBucket;
 shared uint  viewSlot;
 shared uint  viewDemand;
+shared uint  viewMesh;
+shared uint  viewBits;      // First word of its visibility, with occlusion.
+shared bool  viewValid;
+shared uint  visitedCount;  // Groups of the visited list,
+shared uint  expandedCount; // and those whose producers the traversal visited.
 shared uint  removedGroups;
 
-// The fields of a mesh header.
+// The fields of a mesh header, and the four areas of the view: the value of each group, whether
+// the resident cut refines it, the stamp of the frame that visited it, and the visited list.
 uint meshGroups;
 uint meshGroupCount;
 uint meshParents;
@@ -278,6 +398,133 @@ uint meshLevels;
 uint meshResidency;
 uint meshPlacements;
 uint meshClusterBits;
+uint viewValues;
+uint viewResident;
+uint viewStamps;
+uint viewList;
+
+// The length of `v`, scaled as Vector3.length is.
+float scaledLength(vec3 v)
+{
+    if (isnan(v.x) || isnan(v.y) || isnan(v.z))
+        return uintBitsToFloat(0x7FC00000u);
+    if (isinf(v.x) || isinf(v.y) || isinf(v.z))
+        return uintBitsToFloat(0x7F800000u);
+
+    float scale = max(max(abs(v.x), abs(v.y)), abs(v.z));
+    if (scale == 0.0)
+        return 0.0;
+
+    precise float x   = v.x / scale;
+    precise float y   = v.y / scale;
+    precise float z   = v.z / scale;
+    precise float sum = x * x + y * y + z * z;
+    precise float result = scale * sqrt(sum);
+    return result;
+}
+
+// The plane of coefficients `c` normalized, as Frustum3.fromMatrix makes it: unit normal, then
+// distance.
+vec4 frustumPlane(vec4 c)
+{
+    float length = scaledLength(c.xyz);
+    precise vec4 result = vec4(c.x / length, c.y / length, c.z / length, -c.w / length);
+    return result;
+}
+
+// Loads the view the CPU wrote at `view` into the shared fields.
+void loadWrittenView(uint view)
+{
+    uint record = view * ViewWords;
+    for (uint i = 0u; i < 6u; ++i)
+        viewPlanes[i] = vec4(FLOAT(push.views, record + i * 4u), FLOAT(push.views, record + i * 4u + 1u),
+                             FLOAT(push.views, record + i * 4u + 2u), FLOAT(push.views, record + i * 4u + 3u));
+    for (uint i = 0u; i < 4u; ++i)
+        viewRows[i] = vec4(FLOAT(push.views, record + 24u + i * 4u), FLOAT(push.views, record + 25u + i * 4u),
+                           FLOAT(push.views, record + 26u + i * 4u), FLOAT(push.views, record + 27u + i * 4u));
+    viewDepth  = vec4(FLOAT(push.views, record + 40u), FLOAT(push.views, record + 41u),
+                      FLOAT(push.views, record + 42u), FLOAT(push.views, record + 43u));
+    viewEye    = vec3(FLOAT(push.views, record + 44u), FLOAT(push.views, record + 45u), FLOAT(push.views, record + 46u));
+    viewPixels = FLOAT(push.views, record + 47u);
+    viewScale  = FLOAT(push.views, record + 48u);
+    viewError  = FLOAT(push.views, record + 49u);
+    viewMesh   = WORD(push.views, record + 50u);
+    viewFlags  = WORD(push.views, record + 51u);
+    viewRefine = WORD(push.views, record + 52u);
+    viewBucket = WORD(push.views, record + 53u);
+    viewSlot   = WORD(push.views, record + 54u);
+    viewDemand = WORD(push.views, record + 55u);
+    viewBits   = push.occlusion != 0u ? WORD(push.views, push.visibilityTable + view) : 0u;
+    viewValid  = true;
+}
+
+// Builds the view of seed `seed` into the shared fields, as Prism.Renderer builds the camera's
+// Prism.MeshClusterView of an instance: the frustum of the instance's transform followed by the
+// camera's, in the primitive's space, the eye and pixels of the frame, the largest scale of the
+// transform, and the error of the streamed meshes. Its values take words of the seeds' pool.
+void loadSeededView(uint seed)
+{
+    viewValid = false;
+    if (seed >= min(WORD(push.outputs, push.seedBase), push.seedCapacity))
+        return;
+
+    uvec2 pair  = seedOf(seed);
+    uint  entry = push.seedTable + (pair.y >> 1u) * PrimitiveWords;
+    viewMesh = WORD(push.views, entry);
+    if (viewMesh == NoMesh)
+        return;
+
+    uint groups = WORD(push.tables, viewMesh * MeshWords + 1u) * 4u;
+    uint taken  = atomicAdd(WORD(push.outputs, push.seedBase + 4u), groups);
+    if (taken + groups > WORD(push.views, push.frameTable + FramePoolWords))
+        return;
+
+    vec4 model[4];
+    slotRows(pair.x, model);
+    uint base = push.frameTable + FrameRows;
+    vec4 camera[4];
+    for (uint i = 0u; i < 4u; ++i)
+        camera[i] = vec4(FLOAT(push.views, base + i * 4u), FLOAT(push.views, base + i * 4u + 1u),
+                         FLOAT(push.views, base + i * 4u + 2u), FLOAT(push.views, base + i * 4u + 3u));
+
+    // The transform to clip, as Matrix4x4.multiplied sums it, then its planes.
+    vec4 clip[4];
+    for (uint row = 0u; row < 4u; ++row)
+    {
+        for (uint column = 0u; column < 4u; ++column)
+        {
+            precise float value = model[row][0] * camera[0][column] + model[row][1] * camera[1][column] +
+                                  model[row][2] * camera[2][column] + model[row][3] * camera[3][column];
+            clip[row][column] = value;
+        }
+    }
+
+    for (uint axis = 0u; axis < 3u; ++axis)
+    {
+        precise vec4 low  = vec4(clip[0][axis] + clip[0][3], clip[1][axis] + clip[1][3], clip[2][axis] + clip[2][3], clip[3][axis] + clip[3][3]);
+        precise vec4 high = vec4(clip[0][3] - clip[0][axis], clip[1][3] - clip[1][axis], clip[2][3] - clip[2][axis], clip[3][3] - clip[3][axis]);
+        viewPlanes[axis * 2u]      = frustumPlane(low);
+        viewPlanes[axis * 2u + 1u] = frustumPlane(high);
+    }
+
+    for (uint i = 0u; i < 4u; ++i)
+        viewRows[i] = model[i];
+
+    uint bucket = WORD(push.views, entry + 1u + (pair.y & 1u));
+    viewDepth  = vec4(0.0);
+    viewEye    = vec3(FLOAT(push.views, push.frameTable + FrameLodEye), FLOAT(push.views, push.frameTable + FrameLodEye + 1u),
+                      FLOAT(push.views, push.frameTable + FrameLodEye + 2u));
+    viewPixels = FLOAT(push.views, push.frameTable + FramePixels);
+    viewScale  = max(scaledLength(model[0].xyz), max(scaledLength(model[1].xyz), scaledLength(model[2].xyz)));
+    viewError  = FLOAT(push.views, push.frameTable + FrameError);
+    viewFlags  = ResidentFlag | (bucket != NoBucket ? DrawFlag : MeasureFlag) | WORD(push.views, entry + 3u);
+    viewRefine = WORD(push.views, push.frameTable + FramePool) + taken;
+    viewBucket = bucket != NoBucket ? bucket : 0u;
+    viewSlot   = pair.x;
+    viewDemand = WORD(push.views, entry + 4u);
+    viewBits   = push.occlusion != 0u ? seedVisibility(pair, entry) : 0u;
+    viewValid  = true;
+}
 
 // Whether the box of `low` and `high` meets every plane of the view, as Frustum3.intersects.
 bool meetsFrustum(vec3 low, vec3 high)
@@ -311,26 +558,6 @@ vec3 placed(vec3 p)
     return result;
 }
 
-// The length of `v`, scaled as Vector3.length is.
-float scaledLength(vec3 v)
-{
-    if (isnan(v.x) || isnan(v.y) || isnan(v.z))
-        return uintBitsToFloat(0x7FC00000u);
-    if (isinf(v.x) || isinf(v.y) || isinf(v.z))
-        return uintBitsToFloat(0x7F800000u);
-
-    float scale = max(max(abs(v.x), abs(v.y)), abs(v.z));
-    if (scale == 0.0)
-        return 0.0;
-
-    precise float x   = v.x / scale;
-    precise float y   = v.y / scale;
-    precise float z   = v.z / scale;
-    precise float sum = x * x + y * y + z * z;
-    precise float result = scale * sqrt(sum);
-    return result;
-}
-
 // The distance from the view of the nearest point of the box of `low` and `high` once placed, as
 // MeshClusterView.nearest.
 float nearestDistance(vec3 low, vec3 high)
@@ -360,13 +587,19 @@ float nearestDistance(vec3 low, vec3 high)
     return scaledLength(offset);
 }
 
+// The three floats at word `at` of the record at word `record` of the tables.
+vec3 vectorAt(uint record, uint at)
+{
+    return vec3(FLOAT(push.tables, record + at), FLOAT(push.tables, record + at + 1u), FLOAT(push.tables, record + at + 2u));
+}
+
 // The pixels the error of what group `group` produced covers, or zero out of view, as
 // MeshClusterDag.projectedError.
 float projectedError(uint group)
 {
     uint record = meshGroups + group * GroupWords;
-    vec3 low  = vec3(FLOAT(push.tables, record), FLOAT(push.tables, record + 1u), FLOAT(push.tables, record + 2u));
-    vec3 high = vec3(FLOAT(push.tables, record + 3u), FLOAT(push.tables, record + 4u), FLOAT(push.tables, record + 5u));
+    vec3 low  = vectorAt(record, 0u);
+    vec3 high = vectorAt(record, 3u);
     if (!meetsFrustum(low, high))
         return 0.0;
 
@@ -375,21 +608,62 @@ float projectedError(uint group)
     return result;
 }
 
+// Whether a group below `group`, or `group` itself, may ask to be refined: whether its reach,
+// widened for rounding, meets the view, and its error, at least that of every group below it,
+// covers more than the view allows at the nearest point of that reach. A group for which this is
+// false has nothing below it the cut refines.
+bool reachesView(uint group)
+{
+    uint record = meshGroups + group * GroupWords;
+    vec3 low    = vectorAt(record, 12u);
+    vec3 high   = vectorAt(record, 15u);
+    vec3 margin = (high - low) * ReachMargin + max(abs(low), abs(high)) * ReachMargin + vec3(1e-6);
+    low  -= margin;
+    high += margin;
+    if (!meetsFrustum(low, high))
+        return false;
+
+    float nearest = nearestDistance(low, high) * (1.0 - ReachMargin);
+    float bound   = FLOAT(push.tables, record + 6u) * viewPixels * viewScale / max(nearest, 0.0001) * (1.0 + ReachMargin);
+    return bound > viewError;
+}
+
 float refineOf(uint group)
 {
-    return uintBitsToFloat(WORD(push.outputs, viewRefine + group));
+    return uintBitsToFloat(WORD(push.outputs, viewValues + group));
 }
 
 // Whether the resident cut refines `group`.
 bool residentRefines(uint group)
 {
-    return WORD(push.outputs, viewRefine + meshGroupCount + group) != 0u;
+    return WORD(push.outputs, viewResident + group) != 0u;
 }
 
 // Whether the cut refines `group`, the resident one when the view asks for it.
 bool refined(uint group, bool resident)
 {
     return resident ? residentRefines(group) : refineOf(group) > 0.0;
+}
+
+// Visits `group` once in the frame: the invocation that claims it measures it when its reach may
+// need it, and adds it to the visited list, marked for expansion when it does.
+void visit(uint group)
+{
+    if (atomicExchange(WORD(push.outputs, viewStamps + group), push.cutStamp) == push.cutStamp)
+        return;
+
+    float value   = 0.0;
+    bool  expands = reachesView(group);
+    if (expands)
+    {
+        float projected = projectedError(group);
+        if (projected > viewError)
+            value = projected;
+    }
+
+    WORD(push.outputs, viewValues + group) = floatBitsToUint(value);
+    uint at = atomicAdd(visitedCount, 1u);
+    WORD(push.outputs, viewList + at) = group | (expands ? ExpandBit : 0u);
 }
 
 // Whether the refined group `group` stays refined in the resident cut: whether the groups its
@@ -417,44 +691,64 @@ bool keepsRefined(uint group)
         if (source != NoGroup && residentRefines(source))
             continue;
 
-        vec3 low  = vec3(FLOAT(push.tables, record), FLOAT(push.tables, record + 1u), FLOAT(push.tables, record + 2u));
-        vec3 high = vec3(FLOAT(push.tables, record + 3u), FLOAT(push.tables, record + 4u), FLOAT(push.tables, record + 5u));
-        if (meetsFrustum(low, high))
+        if (meetsFrustum(vectorAt(record, 0u), vectorAt(record, 3u)))
             return false;
     }
 
     return true;
 }
 
+// Reports whether every triangle of the cluster of record `record` faces away from the camera, by
+// its normal cone, as the task stage of the forward cluster path tests it (forward.task): in the
+// primitive's space, toward the sphere around the cluster's box.
+bool facesAway(uint record)
+{
+    vec4 cone = vec4(FLOAT(push.tables, record + 12u), FLOAT(push.tables, record + 13u),
+                     FLOAT(push.tables, record + 14u), FLOAT(push.tables, record + 15u));
+    if (dot(cone.xyz, cone.xyz) < 0.5)
+        return false;
+
+    vec3 low    = vectorAt(record, 0u);
+    vec3 high   = vectorAt(record, 3u);
+    vec3 center = (low + high) * 0.5;
+    vec3 extent = (high - low) * 0.5;
+    mat4 local  = inverse(mat4(viewRows[0], viewRows[1], viewRows[2], viewRows[3]));
+    uint frame  = push.frameTable;
+    vec3 toCluster;
+    float radius = 0.0;
+    if (WORD(push.views, frame + 3u) != 0u)
+    {
+        vec4 eye  = local * vec4(FLOAT(push.views, frame), FLOAT(push.views, frame + 1u), FLOAT(push.views, frame + 2u), 1.0);
+        toCluster = center - eye.xyz / eye.w;
+        radius    = length(extent);
+    }
+    else
+    {
+        toCluster = (local * vec4(FLOAT(push.views, frame + 4u), FLOAT(push.views, frame + 5u), FLOAT(push.views, frame + 6u), 0.0)).xyz;
+    }
+
+    // A margin for the rounding of the transforms.
+    float distance = length(toCluster);
+    return dot(toCluster, cone.xyz) >= cone.w * distance + radius + 1e-4 * distance;
+}
+
 void main()
 {
     uint view   = gl_WorkGroupID.x;
     uint thread = gl_LocalInvocationID.x;
-    uint record = view * ViewWords;
     if (thread == 0u)
     {
-        for (uint i = 0u; i < 6u; ++i)
-            viewPlanes[i] = vec4(FLOAT(push.views, record + i * 4u), FLOAT(push.views, record + i * 4u + 1u),
-                                 FLOAT(push.views, record + i * 4u + 2u), FLOAT(push.views, record + i * 4u + 3u));
-        for (uint i = 0u; i < 4u; ++i)
-            viewRows[i] = vec4(FLOAT(push.views, record + 24u + i * 4u), FLOAT(push.views, record + 25u + i * 4u),
-                               FLOAT(push.views, record + 26u + i * 4u), FLOAT(push.views, record + 27u + i * 4u));
-        viewDepth  = vec4(FLOAT(push.views, record + 40u), FLOAT(push.views, record + 41u),
-                          FLOAT(push.views, record + 42u), FLOAT(push.views, record + 43u));
-        viewEye    = vec3(FLOAT(push.views, record + 44u), FLOAT(push.views, record + 45u), FLOAT(push.views, record + 46u));
-        viewPixels = FLOAT(push.views, record + 47u);
-        viewScale  = FLOAT(push.views, record + 48u);
-        viewError  = FLOAT(push.views, record + 49u);
-        viewFlags  = WORD(push.views, record + 51u);
-        viewRefine = WORD(push.views, record + 52u);
-        viewBucket = WORD(push.views, record + 53u);
-        viewSlot   = WORD(push.views, record + 54u);
-        viewDemand = WORD(push.views, record + 55u);
+        if (view < push.viewCount)
+            loadWrittenView(view);
+        else
+            loadSeededView(view - push.viewCount);
     }
 
     barrier();
+    if (!viewValid)
+        return;
 
-    uint mesh = WORD(push.views, record + 50u) * MeshWords;
+    uint mesh = viewMesh * MeshWords;
     meshGroups       = WORD(push.tables, mesh);
     meshGroupCount   = WORD(push.tables, mesh + 1u);
     meshParents      = WORD(push.tables, mesh + 2u);
@@ -464,53 +758,91 @@ void main()
     meshResidency    = WORD(push.tables, mesh + 6u);
     meshPlacements   = WORD(push.tables, mesh + 7u);
     meshClusterBits  = meshPlacements + meshClusterCount * 2u;
+    viewValues       = viewRefine;
+    viewResident     = viewRefine + meshGroupCount;
+    viewStamps       = viewRefine + meshGroupCount * 2u;
+    viewList         = viewRefine + meshGroupCount * 3u;
     uint root = meshGroupCount - 1u;
 
     // The visibility bits of the view hold the frame before's when their header names the same
     // instance and mesh, stamped by the frame before.
-    bool viewHistory = false;
-    uint viewBits    = 0u;
+    bool viewHistory  = false;
     bool viewOccludes = push.occlusion != 0u && (viewFlags & DrawFlag) != 0u && (viewFlags & ShadowFlag) == 0u;
+    uint bits         = viewBits + VisibilityHeader;
     if (viewOccludes)
     {
-        uint visibility = WORD(push.views, push.visibilityTable + view);
-        viewBits    = visibility + VisibilityHeader;
-        viewHistory = WORD(push.visibility, visibility) == viewSlot &&
-                      WORD(push.visibility, visibility + 1u) == WORD(push.views, record + 50u) &&
-                      WORD(push.visibility, visibility + 2u) + 1u == push.stamp;
+        viewHistory = WORD(push.visibility, viewBits) == viewSlot &&
+                      WORD(push.visibility, viewBits + 1u) == viewMesh &&
+                      WORD(push.visibility, viewBits + 2u) + 1u == push.stamp;
     }
 
-    // What each group asks for itself.
-    for (uint group = thread; group < meshGroupCount; group += 64u)
+    // The traversal from the root, which every cut refines: each group visited whose reach the
+    // view may need has the groups that produced its children visited after it.
+    if (thread == 0u)
     {
-        float value = 0.0;
-        if (group != root)
-        {
-            float projected = projectedError(group);
-            if (projected > viewError)
-                value = projected;
-        }
-
-        WORD(push.outputs, viewRefine + group) = floatBitsToUint(value);
+        WORD(push.outputs, viewStamps + root) = push.cutStamp;
+        WORD(push.outputs, viewValues + root) = floatBitsToUint(RootPriority);
+        WORD(push.outputs, viewList)          = root | ExpandBit;
+        visitedCount  = 1u;
+        expandedCount = 0u;
     }
 
     memoryBarrierBuffer();
+    memoryBarrierShared();
     barrier();
+    for (;;)
+    {
+        uint begin = expandedCount;
+        uint end   = visitedCount;
+        barrier();
+        if (begin == end)
+            break;
 
-    // What a group asks raises the groups its products belong to, finest levels first.
+        for (uint at = begin + thread; at < end; at += 64u)
+        {
+            uint entry = WORD(push.outputs, viewList + at);
+            if ((entry & ExpandBit) == 0u)
+                continue;
+
+            uint record     = meshGroups + (entry & ~ExpandBit) * GroupWords;
+            uint firstChild = WORD(push.tables, record + 10u);
+            uint childCount = WORD(push.tables, record + 11u);
+            for (uint cluster = firstChild; cluster < firstChild + childCount; ++cluster)
+            {
+                uint source = WORD(push.tables, meshClusters + cluster * ClusterWords + 6u);
+                if (source != NoGroup)
+                    visit(source);
+            }
+        }
+
+        memoryBarrierBuffer();
+        memoryBarrierShared();
+        barrier();
+        if (thread == 0u)
+            expandedCount = end;
+        barrier();
+    }
+
+    uint visited = visitedCount;
+    if (thread == 0u)
+        atomicAdd(WORD(push.outputs, 2u), visited);
+
+    // What a group asks raises the groups its products belong to, finest levels first. A group
+    // that asks lies below each of them, so each of them was visited.
     for (uint level = 0u; level < meshLevels; ++level)
     {
-        for (uint group = thread; group < meshGroupCount; group += 64u)
+        for (uint at = thread; at < visited; at += 64u)
         {
+            uint group = WORD(push.outputs, viewList + at) & ~ExpandBit;
             uint entry = meshGroups + group * GroupWords;
-            uint value = WORD(push.outputs, viewRefine + group);
+            uint value = WORD(push.outputs, viewValues + group);
             if (WORD(push.tables, entry + 9u) != level || value == 0u)
                 continue;
 
             uint first = WORD(push.tables, entry + 7u);
             uint count = WORD(push.tables, entry + 8u);
             for (uint parent = first; parent < first + count; ++parent)
-                atomicMax(WORD(push.outputs, viewRefine + WORD(push.tables, meshParents + parent)), value);
+                atomicMax(WORD(push.outputs, viewValues + WORD(push.tables, meshParents + parent)), value);
         }
 
         memoryBarrierBuffer();
@@ -518,31 +850,37 @@ void main()
     }
 
     if (thread == 0u)
-        WORD(push.outputs, viewRefine + root) = floatBitsToUint(RootPriority);
+        WORD(push.outputs, viewValues + root) = floatBitsToUint(RootPriority);
 
     memoryBarrierBuffer();
     barrier();
 
-    // The resident cut: the wanted one, less the groups that fail, until a pass removes none.
+    // The resident cut: the wanted one, less the groups that fail, until a pass removes none. Every
+    // group it reads was visited: the groups above a refined group, and the producers of its
+    // children.
     bool resident = (viewFlags & ResidentFlag) != 0u;
+    for (uint at = thread; at < visited; at += 64u)
+    {
+        uint group = WORD(push.outputs, viewList + at) & ~ExpandBit;
+        WORD(push.outputs, viewResident + group) = resident && refineOf(group) > 0.0 ? 1u : 0u;
+    }
+
+    memoryBarrierBuffer();
+    barrier();
     if (resident)
     {
-        for (uint group = thread; group < meshGroupCount; group += 64u)
-            WORD(push.outputs, viewRefine + meshGroupCount + group) = refineOf(group) > 0.0 ? 1u : 0u;
-
-        memoryBarrierBuffer();
-        barrier();
         for (;;)
         {
             if (thread == 0u)
                 removedGroups = 0u;
 
             barrier();
-            for (uint group = thread; group < meshGroupCount; group += 64u)
+            for (uint at = thread; at < visited; at += 64u)
             {
+                uint group = WORD(push.outputs, viewList + at) & ~ExpandBit;
                 if (residentRefines(group) && !keepsRefined(group))
                 {
-                    WORD(push.outputs, viewRefine + meshGroupCount + group) = 0u;
+                    WORD(push.outputs, viewResident + group) = 0u;
                     atomicOr(removedGroups, 1u);
                 }
             }
@@ -557,111 +895,130 @@ void main()
         }
     }
 
-    // The clusters the view needs, as MeshClusterDag.demand lists them, each raised to the value of
-    // its group: every child of the root, those the wanted cut draws, those the resident cut draws,
-    // and every child of each group the wanted cut refines and the resident one does not yet, in
-    // view or not.
-    if (resident && viewDemand != NoDemand)
+    // The children of the refined groups: the clusters the view needs, as MeshClusterDag.demand
+    // lists them, each raised to the value of its group (every child of the root, those the
+    // wanted cut draws, those the resident cut draws, and every child of each group the wanted cut
+    // refines and the resident one does not yet, in view or not), then the clusters each cut draws.
+    bool demands = resident && viewDemand != NoDemand;
+    uint wanted  = 0u;
+    uint away    = 0u;
+    for (uint at = thread; at < visited; at += 64u)
     {
-        for (uint cluster = thread; cluster < meshClusterCount; cluster += 64u)
+        uint  group = WORD(push.outputs, viewList + at) & ~ExpandBit;
+        float value = refineOf(group);
+        if (value == 0.0)
+            continue;
+
+        uint record     = meshGroups + group * GroupWords;
+        uint firstChild = WORD(push.tables, record + 10u);
+        uint childCount = WORD(push.tables, record + 11u);
+        for (uint cluster = firstChild; cluster < firstChild + childCount; ++cluster)
         {
             uint entry  = meshClusters + cluster * ClusterWords;
             uint source = WORD(push.tables, entry + 6u);
-            uint group  = WORD(push.tables, entry + 7u);
-            float value = refineOf(group);
-            if (value == 0.0)
-                continue;
-
-            bool needed = group == root;
-            if (!needed)
+            if (demands)
             {
-                bool next = !residentRefines(group);
-                bool drawsWanted   = source == NoGroup || refineOf(source) == 0.0;
-                bool drawsResident = residentRefines(group) && (source == NoGroup || !residentRefines(source));
-                needed = next || drawsWanted || drawsResident;
+                bool needed = group == root;
+                if (!needed)
+                {
+                    bool next          = !residentRefines(group);
+                    bool drawsWanted   = source == NoGroup || refineOf(source) == 0.0;
+                    bool drawsResident = residentRefines(group) && (source == NoGroup || !residentRefines(source));
+                    needed = next || drawsWanted || drawsResident;
+                }
+
+                if (needed)
+                    atomicMax(WORD(push.outputs, viewDemand + cluster), floatBitsToUint(min(value, RootPriority)));
             }
 
-            if (needed)
-                atomicMax(WORD(push.outputs, viewDemand + cluster), floatBitsToUint(min(value, RootPriority)));
-        }
-    }
-
-    // The clusters each cut draws.
-    uint wanted   = 0u;
-    for (uint cluster = thread; cluster < meshClusterCount; cluster += 64u)
-    {
-        uint entry  = meshClusters + cluster * ClusterWords;
-        uint source = WORD(push.tables, entry + 6u);
-        uint group  = WORD(push.tables, entry + 7u);
-        bool wantedDraw = refined(group, false) && (source == NoGroup || !refined(source, false));
-        bool drawn      = resident ? refined(group, true) && (source == NoGroup || !refined(source, true)) : wantedDraw;
-        if (!wantedDraw && !drawn)
-            continue;
-
-        vec3 low  = vec3(FLOAT(push.tables, entry), FLOAT(push.tables, entry + 1u), FLOAT(push.tables, entry + 2u));
-        vec3 high = vec3(FLOAT(push.tables, entry + 3u), FLOAT(push.tables, entry + 4u), FLOAT(push.tables, entry + 5u));
-        if (!meetsFrustum(low, high))
-            continue;
-
-        if (wantedDraw)
-            wanted += WORD(push.tables, entry + 8u);
-        if (drawn && (viewFlags & DrawFlag) != 0u)
-        {
-            uint first = WORD(push.residency, meshPlacements + cluster * 2u);
-            uint chunk = WORD(push.residency, meshPlacements + cluster * 2u + 1u);
-            if (chunk == NoChunk)
+            bool wantedDraw = source == NoGroup || !refined(source, false);
+            bool drawn      = resident ? residentRefines(group) && (source == NoGroup || !refined(source, true)) : wantedDraw;
+            if (!wantedDraw && !drawn)
                 continue;
 
-            // With occlusion, the first phase draws what was visible the frame before, and the
-            // second tests every cluster in view.
-            bool early = true;
-            if (viewOccludes)
+            if (!meetsFrustum(vectorAt(entry, 0u), vectorAt(entry, 3u)))
+                continue;
+
+            if (wantedDraw)
+                wanted += WORD(push.tables, entry + 8u);
+            if (drawn && (viewFlags & DrawFlag) != 0u)
             {
-                early = !viewHistory || (WORD(push.visibility, viewBits + cluster / 32u) & (1u << (cluster % 32u))) != 0u;
-                uint test = atomicAdd(WORD(push.outputs, 1u), 1u);
-                if (test < push.testCapacity)
+                uint first = WORD(push.residency, meshPlacements + cluster * 2u);
+                uint chunk = WORD(push.residency, meshPlacements + cluster * 2u + 1u);
+                if (chunk == NoChunk)
+                    continue;
+
+                // A cluster facing away draws no pixel where back faces are culled.
+                if ((viewFlags & ConeFlag) != 0u && facesAway(entry))
                 {
-                    WORD(push.outputs, push.testBase + test * 2u)      = view | (early ? 0x80000000u : 0u);
-                    WORD(push.outputs, push.testBase + test * 2u + 1u) = cluster;
+                    away += 1u;
+                    continue;
+                }
+
+                // With occlusion, the first phase draws what was visible the frame before, and the
+                // second tests every cluster in view.
+                bool early = true;
+                if (viewOccludes)
+                {
+                    early = !viewHistory || (WORD(push.visibility, bits + cluster / 32u) & (1u << (cluster % 32u))) != 0u;
+                    uint test = atomicAdd(WORD(push.outputs, 1u), 1u);
+                    if (test < push.testCapacity)
+                    {
+                        WORD(push.outputs, push.testBase + test * 2u)      = view | (early ? EarlyBit : 0u);
+                        WORD(push.outputs, push.testBase + test * 2u + 1u) = cluster;
+                    }
+                }
+
+                // A caster moves away from the light by the error of the group that produced its
+                // cluster, in world units, as Prism.Renderer.addShadowDraws moves it.
+                precise float offset = 0.0;
+                if ((viewFlags & ShadowFlag) != 0u && source != NoGroup)
+                    offset = FLOAT(push.tables, meshGroups + source * GroupWords + 6u) * viewScale;
+                if (early)
+                    appendDraw(viewBucket + chunk, WORD(push.tables, entry + 8u), first, viewSlot, NoDraw, offset);
+            }
+            else if (drawn && (viewFlags & MeasureFlag) == 0u)
+            {
+                uint slot = atomicAdd(WORD(push.outputs, 0u), 1u);
+                if (slot < push.listCapacity)
+                {
+                    WORD(push.outputs, push.listBase + slot * 2u)      = view;
+                    WORD(push.outputs, push.listBase + slot * 2u + 1u) = cluster;
                 }
             }
-
-            // A caster moves away from the light by the error of the group that produced its
-            // cluster, in world units, as Prism.Renderer.addShadowDraws moves it.
-            precise float offset = 0.0;
-            if ((viewFlags & ShadowFlag) != 0u && source != NoGroup)
-                offset = FLOAT(push.tables, meshGroups + source * GroupWords + 6u) * viewScale;
-            if (early)
-                appendDraw(viewBucket + chunk, WORD(push.tables, entry + 8u), first, viewSlot, NoDraw, offset);
-        }
-        else if (drawn && (viewFlags & MeasureFlag) == 0u)
-        {
-            uint slot = atomicAdd(WORD(push.outputs, 0u), 1u);
-            if (slot < push.listCapacity)
-            {
-                WORD(push.outputs, push.listBase + slot * 2u)      = view;
-                WORD(push.outputs, push.listBase + slot * 2u + 1u) = cluster;
-            }
         }
     }
 
-    if (wanted != 0u)
+    if (wanted != 0u && view < push.viewCount)
         atomicAdd(WORD(push.outputs, HeaderWords + view), wanted);
+    if (away != 0u)
+        atomicAdd(WORD(push.outputs, 3u), away);
 
     // The bits the first phase read give way to those the second phase sets, under the header of
-    // this frame.
+    // this frame: the words of the children of every refined group, the only bits a cut reads. A
+    // bit left from an earlier frame only lets a cluster draw in the first phase.
     if (viewOccludes)
     {
         memoryBarrierBuffer();
         barrier();
-        uint visibility = WORD(push.views, push.visibilityTable + view);
-        for (uint word = thread; word < (meshClusterCount + 31u) / 32u; word += 64u)
-            WORD(push.visibility, viewBits + word) = 0u;
+        for (uint at = thread; at < visited; at += 64u)
+        {
+            uint group = WORD(push.outputs, viewList + at) & ~ExpandBit;
+            if (refineOf(group) == 0.0)
+                continue;
+
+            uint record     = meshGroups + group * GroupWords;
+            uint firstChild = WORD(push.tables, record + 10u);
+            uint childCount = WORD(push.tables, record + 11u);
+            for (uint word = firstChild / 32u; word <= (firstChild + childCount - 1u) / 32u; ++word)
+                WORD(push.visibility, bits + word) = 0u;
+        }
+
         if (thread == 0u)
         {
-            WORD(push.visibility, visibility)      = viewSlot;
-            WORD(push.visibility, visibility + 1u) = WORD(push.views, record + 50u);
-            WORD(push.visibility, visibility + 2u) = push.stamp;
+            WORD(push.visibility, viewBits)      = viewSlot;
+            WORD(push.visibility, viewBits + 1u) = viewMesh;
+            WORD(push.visibility, viewBits + 2u) = push.stamp;
         }
     }
 }

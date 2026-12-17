@@ -92,6 +92,7 @@ func drawClusters(gpu: IDevice, renderer: *Renderer, world: *const RenderWorld, 
         Swag.require(culling.clusters and culling.buckets.count > 0, "the GPU cuts no cluster")
         Swag.require(onGpu.meshStreamingStats().drawnRegions == 0, "the CPU still draws clusters")
         Swag.require(culling.demanding.count > 0, "the CPU still measures the clusters the GPU cuts")
+        Swag.require(culling.seeded and culling.cut.constants.viewCount == 0, "the CPU still queues the camera's view of the cut")
         Swag.require(image.pixels.toSlice() == expected.pixels.toSlice(), "the clusters the GPU draws differ from those the CPU draws")
         drawn    += regions
         resident += onGpu.meshStreamingStats().residentRegions
@@ -207,4 +208,125 @@ func pixelDifference(a, b: Pixel.Image)->{pixels: u32, largest: s32}
         Swag.require(livePasses(ref software, "visibility raster") == 1 and livePasses(ref software, "visibility merge") == 1)
         Swag.require(againstHardware.pixels == 0)
     }
+}
+
+// Returns the camera draws of `renderer`'s last frame that draw primitive `primitive`.
+func cameraDrawsOf(renderer: *const Renderer, primitive: u32)->u64
+{
+    var result = 0_u64
+    for item in renderer.drawItems where item.primitive == primitive
+    {
+        result += 1
+    }
+
+    return result
+}
+
+// A grid of instances of a deep hierarchy, seen from afar, is cut on the GPU from the instances
+// its culling keeps (std.prism.098): no camera draw of the streamed primitive reaches the CPU, the
+// CPU queues no view of the cut, and the frame matches the one whose clusters the CPU cuts and
+// draws instance by instance. The traversal of each view visits only the groups it refines and
+// the groups below them, a small share of the groups of every instance in view.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    let gpu: IDevice = device
+    if not gpu.features().indirectCount
+    {
+        Console.printf("seeded cluster cut: no indirect draws with a count, nothing to compare\n")
+        return
+    }
+
+    let target = expect gpu.createTarget({width: 96, height: 96})
+    defer gpu.destroyTarget(target)
+    var files     = documentFiles()
+    let directory = cookDirectory()
+    defer catch Directory.delete(directory, true)
+    let path  = writeWavesDocument(ref files, 144, 0.025)
+    let scene = expect Scene.load(path.toString(), {deferMeshBuffers: true})
+    var world: RenderWorld
+    world.extract(ref scene)
+
+    // 12 rows and columns of instances 3 units apart, none over the first one.
+    for row in 12
+    {
+        for column in 12
+        {
+            let x = cast(f32, column) * 3 - 16.5
+            let z = cast(f32, row) * 3 - 16.5
+            discard world.add(0, Matrix4x4.createTranslation({x, 0, z}))
+        }
+    }
+
+    let camera   = OrbitCamera{target: {0, 0, 0}, distance: 24, sceneRadius: 40, pitch: Angle.fromDegrees(35)}
+    var cpu      = clusterRenderer(gpu, ref scene, directory.toString(), false, 1)
+    let expected = drawClusters(gpu, ref cpu, ref world, camera, target, 4, func(renderer: *Renderer)->bool => renderer.meshStreamingStats().drawnRegions > 0)
+    let regions  = cpu.meshStreamingStats().drawnRegions
+    Swag.require(regions > 0, "the CPU draws no cluster: the test shows nothing")
+
+    var onGpu   = clusterRenderer(gpu, ref scene, directory.toString(), true, 1)
+    let image   = drawClusters(gpu, ref onGpu, ref world, camera, target, 4, func(renderer: *Renderer)->bool => renderer.viewState.gpuCulling.buckets.count > 0)
+    let culling = ref onGpu.viewState.gpuCulling
+    Swag.require(culling.clusters and culling.seeded and culling.buckets.count > 0, "the instance culling seeds no view of the cut")
+    Swag.require(culling.cut.constants.viewCount == 0, "the CPU queues views of the cut")
+    Swag.require(cameraDrawsOf(ref onGpu, 0) == 0, "camera draws of the seeded primitive reach the CPU")
+    Swag.require(image.pixels.toSlice() == expected.pixels.toSlice(), "the clusters the seeded views draw differ from those the CPU draws")
+
+    let streaming = unwrap onGpu.meshStreaming
+    let groups    = streaming.meshes[streaming.byPrimitive[0]].clusters.groups.count
+    let total     = groups * world.instanceCount()
+    Console.printf("seeded cluster cut: % instances of % groups, % groups visited, % clusters the CPU draws\n", world.instanceCount(), groups, culling.cut.visited, regions)
+    Swag.require(culling.cut.visited >= world.instanceCount() / 2, "the views of the instances in view visit no group")
+    Swag.require(culling.cut.visited * 8 < total, "the traversal visits the groups of the hierarchies rather than those the views refine")
+}
+
+// A box of six dense faces whose back faces are culled, cut on the GPU from its instance's seeds:
+// the normal cones of the clusters of the three faces turned away from the camera leave them out,
+// and the frame matches the one whose clusters the CPU cuts and draws one by one, every cluster
+// in view drawn.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    let gpu: IDevice = device
+    if not gpu.features().indirectCount
+    {
+        Console.printf("cluster cones: no indirect draws with a count, nothing to compare\n")
+        return
+    }
+
+    let target = expect gpu.createTarget({width: 96, height: 96})
+    defer gpu.destroyTarget(target)
+    var files     = documentFiles()
+    let directory = cookDirectory()
+    defer catch Directory.delete(directory, true)
+    let faces: [6] DocumentFace = [{{1, 0, 0}, {0, 0, 1}, {0, 1, 0}, 0},
+                                   {{-1, 0, 0}, {0, 1, 0}, {0, 0, 1}, 0},
+                                   {{0, 1, 0}, {1, 0, 0}, {0, 0, 1}, 0},
+                                   {{0, -1, 0}, {0, 0, 1}, {1, 0, 0}, 0},
+                                   {{0, 0, 1}, {0, 1, 0}, {1, 0, 0}, 0},
+                                   {{0, 0, -1}, {1, 0, 0}, {0, 1, 0}, 0}]
+    let materials: [1] string = ["{\"pbrMetallicRoughness\": {\"baseColorFactor\": [0.8, 0.6, 0.4, 1], \"metallicFactor\": 0, \"roughnessFactor\": 1}}"]
+    let path  = writeFacesDocument(ref files, faces, 32, materials)
+    let scene = expect Scene.load(path.toString(), {deferMeshBuffers: true})
+    var world:     RenderWorld
+    world.extract(ref scene)
+
+    let camera = OrbitCamera{target: {0, 0, 0}, distance: 5, sceneRadius: 3, yaw: Angle.fromDegrees(35), pitch: Angle.fromDegrees(30)}
+    var cpu    = clusterRenderer(gpu, ref scene, directory.toString(), false, 0)
+    cpu.settings.meshShaders = false
+    let expected = drawClusters(gpu, ref cpu, ref world, camera, target, 4, func(renderer: *Renderer)->bool => renderer.meshStreamingStats().drawnRegions > 0)
+    Swag.require(cpu.meshStreamingStats().drawnRegions > 0, "the CPU draws no cluster: the test shows nothing")
+
+    var onGpu = clusterRenderer(gpu, ref scene, directory.toString(), true, 0)
+    onGpu.settings.meshShaders = false
+    let image   = drawClusters(gpu, ref onGpu, ref world, camera, target, 4, func(renderer: *Renderer)->bool => renderer.viewState.gpuCulling.buckets.count > 0)
+    let culling = ref onGpu.viewState.gpuCulling
+    Console.printf("cluster cones: % clusters in view facing away from the camera left out, % drawn by the CPU\n", culling.cut.facingAway, cpu.meshStreamingStats().drawnRegions)
+    Swag.require(culling.clusters and culling.seeded, "the instance culling seeds no view of the cut")
+    Swag.require(culling.cut.facingAway >= 3, "the clusters of the three faces turned away from the camera are drawn")
+    Swag.require(image.pixels.toSlice() == expected.pixels.toSlice(), "the clusters the cones leave out show")
 }

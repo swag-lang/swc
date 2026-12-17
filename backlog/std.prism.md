@@ -4334,7 +4334,7 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   validation layer; the Sponza traced-reflection pipeline also compiles and renders on lavapipe.
   On its noon arcade view at 640x360, 32 spp and 120 steady frames, this change keeps indirect
   relative error at 1.058 versus 1.057 on the synchronized `HEAD`; the reference noise is 0.225.
-  There is still no per-pixel final gather or comparison across the Sponza views.
+  The adaptive final gather still needs a comparison across the Sponza views.
 - Evidence: in `color-bleed`, the steady indirect energy is within 6 % of the reference at one
   meter spacing, while the error in the change when the lamp moves is 0.629. Halving the spacing
   at the same ray budget and probe count brings this response error down to 0.300, at the cost of
@@ -4363,10 +4363,25 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   software probe rays raised GPU median time by 0.42–1.01 ms. The cache update pass took about
   0.12 ms and the image changed, so quality needs a transport-reference comparison.
   [Shader experiment](../bench/render-benchmark/reports/intel-arc-shader-experiments.md#sponza-probe-radiance-cache)
-- Next: add a final gather with adaptive screen-space probes placed every 8 to 16 pixels, traced
-  through the screen first and the traced scene beyond, importance-sampled from the previous
-  frame's radiance, and interpolated per pixel with ReSTIR GI resampling of their hits. Measure
-  the response in `color-bleed`, leakage in `thin-divider`, daylight in `sky-aperture`, and
+- Next: isolate small emissive sources in ArcadeGlow and HallSmall with the cascaded DDGI
+  volume and the directional screen probes. Three spatial passes with adaptive elevation
+  barely changed convergence at higher cost. Test how the rays acquire light before adding
+  more filtering. Compare each change separately at equal ray budgets.
+  - Audit the mesh-light and hemisphere sampling paths in `probetrace.comp`. Test multiple
+    importance sampling where both paths can reach the same emitter. Account for the direct
+    term already supplied by ReSTIR DI and check energy against a path-traced reference.
+  - Test spatial and temporal reuse of emissive samples at indirect hits with ReSTIR GI.
+    Recheck visibility and sample weights at the new receiver. Reject stale reservoirs
+    when an emitter moves, a blocker changes or a probe slot changes world cells.
+  - Measure direct emission and later bounces separately. Test independent history weights
+    for rare bright samples and propagated light, including a light switch and a camera stop.
+- Next: compare master and each candidate on Porch, Atrium, Patio, Vestibule, Gallery, Oculus,
+  HallSmall, HallPin and ArcadeGlow. Match camera paths, fixed exposure and PBR Neutral output.
+  Verify glTF emission in raw HDR before comparing with Lumen. Investigate HallPin's missing
+  indirect light in software Lumen before including it in cross-engine aggregates. Measure
+  error 16 frames after each stop against frame 80, temporal noise, dark patches against
+  Cycles and median and P95 GPU time in motion and after stopping.
+- Next: measure the response in `color-bleed`, leakage in `thin-divider`, daylight in `sky-aperture`, and
   foliage visibility in the oblique Bistro view, then score it against probes plus screen on
   Sponza. Separate shaded masonry, the cypress and the hedge on the intact Bistro, then repeat
   on the front and overview cameras. Measure what reaches the deeper blended leaves after

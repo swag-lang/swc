@@ -23,12 +23,17 @@ struct ShadowCulledDraws
 }
 
 // The slots whose casters the CPU culls in the shadow views of a frame, when the GPU culls the
-// others ([[ShadowCulling]]): `active` is off when the CPU culls every slot.
+// others ([[ShadowCulling]]): `active` is off when the CPU culls every slot. A shadow view whose
+// casters of the seeded primitives are queued culls the slots of `queuedSlots` instead, which
+// hold those primitives too.
 struct ShadowCasterSlots
 {
-    active:     bool
-    slots:      [..] const u32  = []     // In slot order.
-    primitives: [..] const bool = []     // The primitives the GPU draws for an undeformed instance.
+    active:           bool
+    slots:            [..] const u32  = []     // In slot order.
+    primitives:       [..] const bool = []     // The primitives the GPU draws for an undeformed instance.
+    queued:           [..] const bool = []     // Whether each shadow view queues the casters of the seeded primitives.
+    queuedSlots:      [..] const u32  = []     // The slots such a view culls, in slot order,
+    queuedPrimitives: [..] const bool = []     // and the primitives the GPU draws in it.
 }
 
 // The casters of the shadow views of a world culled on the GPU (std.prism.012).
@@ -51,14 +56,34 @@ struct ShadowCasterSlots
 // number of instances. A view's lists hold as many entries as the world has live undeformed slots
 // that place each bucket's mesh, mirrored or not, so the culled buffer holds that many words for
 // every view.
+//
+// The streamed primitives whose camera views the instance culling seeds ([[ClusterSeeding]]) are
+// culled here too, and seed the cut of their casters in each view the pass culls (std.prism.098):
+// the cut builds the view of each caster it is seeded with, and draws its clusters into the
+// buckets of that view ([[Renderer.prepareClusterDraws]]), so no CPU code runs per caster, the
+// pages of the virtual shadow maps included. The pass then runs between the reset of the cut and
+// its traversal ([[Renderer.declareClusterCut]]). A shadow view where the GPU found a seeded
+// caster cheaper at its classic level ([[GpuCulling.shadowDemoted]]) returns the casters of the
+// seeded primitives to the CPU's culling, where each decides between its clusters and its
+// classic level ([[Renderer.queueShadowClusterCut]]); the other views keep seeding them.
 struct ShadowCulling
 {
-    active:     bool             // Whether the shadow views of the current frame cull on the GPU.
-    primitives: Array!{bool}     // Whether the GPU draws each primitive in the shadow views.
-    meshes:     Array!{bool}     // Whether it draws every primitive of each mesh.
-    revision:   u64              // Revision of the camera's culling the two lists above follow, zero for none.
-    cpuSlots:   CpuCullSlots     // The slots whose casters the CPU culls.
-    ordered:    Array!{u32}      // The same, in slot order.
+    active:        bool             // Whether the shadow views of the current frame cull on the GPU.
+    primitives:    Array!{bool}     // Whether the GPU draws each primitive in the shadow views, or seeds the cut of its casters.
+    meshes:        Array!{bool}     // Whether it draws every primitive of each mesh.
+    seeding:       Array!{bool}     // Whether it seeds the cut of the casters of each primitive.
+    queued:        Array!{bool}     // Whether it draws each primitive in a view that queues the casters of the seeded ones,
+    queuedMeshes:  Array!{bool}     // and every primitive of each mesh there.
+    source:        u64              // Revision of the camera's culling the lists above follow, zero for none,
+    seedSource:    u64              // and of the seeds they count, zero for none.
+    revision:      u64              // Changes when the lists do.
+    cpuSlots:      CpuCullSlots     // The slots whose casters the CPU culls.
+    ordered:       Array!{u32}      // The same, in slot order.
+    queuedSlots:   CpuCullSlots     // The slots whose casters the CPU culls in a view that queues those of the seeded primitives,
+    queuedOrdered: Array!{u32}      // in slot order.
+    queuedViews:   Array!{bool}     // Whether each shadow view of the current frame queues them.
+    seedsCut:      bool             // Whether the pass of the current frame seeds the cut.
+    declared:      bool             // Whether the graph of the current frame declared the pass.
 
     buffers:  Array!{GpuCullBuffer}        // One per frame slot.
     buckets:  Array!{ShadowCullBucket}     // The buckets of the current frame.
@@ -96,8 +121,9 @@ impl ShadowCulling
     }
 
     // Decides whether the shadow views of a frame cull on the GPU, with `active`, and brings the
-    // slots the CPU culls up to date with `world`. Returns what the CPU culls.
-    mtd select(renderer: *const Renderer, world: *const RenderWorld, active: bool)->ShadowCasterSlots
+    // slots the CPU culls up to date with `world`; the primitives of `seeds`, whose camera views
+    // the frame seeds, leave the CPU's culling too. Returns what the CPU culls.
+    mtd select(renderer: *const Renderer, world: *const RenderWorld, active: bool, seeds: maybe *const ClusterSeedSet = null)->ShadowCasterSlots
     {
         .active = active
         if not active
@@ -105,9 +131,10 @@ impl ShadowCulling
             return {}
         }
 
-        if .revision != renderer.cullRevision
+        let seedSource = seeds ? seeds.revision : 0
+        if .source != renderer.cullRevision or .seedSource != seedSource
         {
-            .refreshEligibility(renderer)
+            .refreshEligibility(renderer, seeds)
         }
 
         let filter = CullFilter{true, .primitives.toSlice(), .meshes.toSlice(), .revision}
@@ -115,34 +142,69 @@ impl ShadowCulling
         .ordered.clear()
         .ordered.add(.cpuSlots.slots.toSlice())
         .ordered.sort()
-        return {true, .ordered.toSlice(), .primitives.toSlice()}
+
+        // The views where the GPU found a seeded caster cheaper at its classic level queue the
+        // casters of the seeded primitives.
+        let demoted = renderer.gpuCulling.shadowDemoted.toSlice()
+        var queues  = false
+        .queuedViews.clear()
+        for index in renderer.shadows.viewCount
+        {
+            let queued = seeds and index < demoted.count and demoted[index]
+            .queuedViews.add(queued)
+            queues = queues or queued
+        }
+
+        if not queues
+        {
+            return {true, .ordered.toSlice(), .primitives.toSlice()}
+        }
+
+        let queuedFilter = CullFilter{true, .queued.toSlice(), .queuedMeshes.toSlice(), .revision}
+        .queuedSlots.refresh(world, queuedFilter)
+        .queuedOrdered.clear()
+        .queuedOrdered.add(.queuedSlots.slots.toSlice())
+        .queuedOrdered.sort()
+        return {true, .ordered.toSlice(), .primitives.toSlice(), .queuedViews.toSlice(), .queuedOrdered.toSlice(), .queued.toSlice()}
     }
 
     // Decides which primitives the GPU draws in the shadow views: those of the camera's culling
-    // whose material does not filter light.
-    private mtd refreshEligibility(renderer: *const Renderer)
+    // and of `seeds` whose material does not filter light, those of the camera's culling alone in
+    // a view that queues the casters of the seeded primitives.
+    private mtd refreshEligibility(renderer: *const Renderer, seeds: maybe *const ClusterSeedSet)
     {
         .primitives.clear()
         .meshes.clear()
+        .seeding.clear()
+        .queued.clear()
+        .queuedMeshes.clear()
         for eligible, primitive in renderer.cullPrimitives
         {
             let material = renderer.primitives[primitive].material
-            .primitives.add(eligible and not renderer.materials[material].filtersLight)
+            let lit      = not renderer.materials[material].filtersLight
+            let seeded   = seeds and primitive < seeds.seeds.count and seeds.seeds[primitive]
+            .primitives.add((eligible or seeded) and lit)
+            .seeding.add(seeded and lit)
+            .queued.add(eligible and lit)
         }
 
         for mesh in renderer.meshFirst.count - 1
         {
-            var every = true
-            for primitive in renderer.meshFirst[mesh] until renderer.meshFirst[mesh + 1] where not .primitives[primitive]
+            var every  = true
+            var queued = true
+            for primitive in renderer.meshFirst[mesh] until renderer.meshFirst[mesh + 1]
             {
-                every = false
-                break
+                every  = every and .primitives[primitive]
+                queued = queued and .queued[primitive]
             }
 
             .meshes.add(every)
+            .queuedMeshes.add(queued)
         }
 
-        .revision = renderer.cullRevision
+        .source     = renderer.cullRevision
+        .seedSource = seeds ? seeds.revision : 0
+        .revision   += 1
     }
 
     mtd release(device: IDevice)
@@ -155,23 +217,22 @@ impl ShadowCulling
         .buffers.clear()
         .buckets.clear()
         .ordinals.clear()
-        .revision = 0
-        .cpuSlots = {}
+        .source      = 0
+        .seedSource  = 0
+        .cpuSlots    = {}
+        .queuedSlots = {}
     }
 }
 
 // The culling of the shadow casters on the GPU ([[ShadowCulling]]).
 impl Renderer
 {
-    // Sorts the primitives the GPU draws in the shadow views into the buckets of the frame of
-    // frame slot `slot`, and writes the arguments, positions, buckets and planes the culling pass
-    // reads into the culling input of the slot, for the first `views` shadow views that are drawn
-    // again. Leaves no bucket when the frame's shadow views do not cull on the GPU. The draw table
-    // of the frame must be uploaded.
-    mtd prepareShadowCulledDraws(world: *const RenderWorld, slot: u32, views: u64) fail
+    // Numbers in `ShadowCulling.ordinals` the first `views` shadow views that the GPU culls in the
+    // current frame, those drawn again, and returns how many; none when the frame's shadow views
+    // do not cull on the GPU. The draw table of the frame must be uploaded.
+    mtd numberShadowViews(world: *const RenderWorld, views: u64)->u32
     {
         let culling = ref .viewState.shadowCulling
-        culling.buckets.clear()
         culling.ordinals.clear()
         let table = .drawTable()
         if not culling.active or
@@ -179,22 +240,54 @@ impl Renderer
            not world.slotCount() or
            table.cullRecords.count != world.slotCount()
         {
-            return
+            return 0
         }
 
-        var viewCount = 0_u32
+        var result = 0_u32
         for index in views
         {
-            culling.ordinals.add(.shadows.views[index].retained ? ShadowCulling.NoView : viewCount)
+            culling.ordinals.add(.shadows.views[index].retained ? ShadowCulling.NoView : result)
             if not .shadows.views[index].retained
             {
-                viewCount += 1
+                result += 1
             }
         }
 
+        return result
+    }
+
+    // Sorts the primitives the GPU draws in the shadow views into the buckets of the frame of
+    // frame slot `slot`, and writes the arguments, positions, buckets and planes the culling pass
+    // reads into the culling input of the slot, for the first `views` shadow views that are drawn
+    // again. Leaves no bucket when the frame's shadow views do not cull on the GPU. The draw table
+    // of the frame must be uploaded, and the frame's cut prepared: the primitives whose casters it
+    // seeds ([[ClusterSeedPrimitive.shadow]]) seed it from this pass.
+    mtd prepareShadowCulledDraws(world: *const RenderWorld, slot: u32, views: u64) fail
+    {
+        let culling = ref .viewState.shadowCulling
+        culling.buckets.clear()
+        culling.seedsCut = false
+        culling.declared = false
+        let viewCount = .numberShadowViews(world, views)
         if not viewCount
         {
             return
+        }
+
+        // The primitives whose casters seed the cut.
+        let cut   = ref .gpuCulling
+        let table = .drawTable()
+        var seeds: [..] const ClusterSeedPrimitive = []
+        if cut.seeded and cut.instanced
+        {
+            seeds = cut.seeds.toSlice()
+        }
+
+        var seeding = false
+        for seed in seeds where seed.shadow != ClusterSeedPrimitive.NoBucket
+        {
+            seeding = true
+            break
         }
 
         // A bucket holds an entry for every undeformed slot that places its mesh, mirrored or not.
@@ -211,7 +304,7 @@ impl Renderer
                 continue
             }
 
-            for primitive in .meshFirst[mesh] until .meshFirst[mesh + 1] where culling.primitives[primitive]
+            for primitive in .meshFirst[mesh] until .meshFirst[mesh + 1] where culling.primitives[primitive] and .cullPrimitives[primitive]
             {
                 let pipeline = try .pipelineFor(ref .primitives[primitive], .Shadow, false, false)
                 if try .materialPipelineReady(pipeline, cache)
@@ -222,7 +315,7 @@ impl Renderer
             }
         }
 
-        if culling.buckets.isEmpty()
+        if culling.buckets.isEmpty() and not seeding
         {
             return
         }
@@ -235,14 +328,21 @@ impl Renderer
         let lists   = blocks * GpuCulling.ArgumentWords
         let map     = lists + blocks
         let frustum = map + .primitives.count * 2
-        let inputs  = frustum + viewCount * ShadowCulling.FrustumWords
-        let words   = try GpuCullBuffer.reserve(.device, ref culling.buffers, slot, inputs, lists + viewCount * entries)
+        let seeded  = frustum + viewCount * ShadowCulling.FrustumWords
+        let inputs  = seeded + viewCount
+        let words   = try GpuCullBuffer.reserve(.device, ref culling.buffers, slot, inputs, Math.max(lists + viewCount * entries, 1))
         culling.current = slot
         culling.entries = cast(u32, entries)
         culling.lists   = cast(u32, lists)
         for index in map until frustum
         {
             words[index] = GpuCulling.NoBucket
+        }
+
+        for seed, primitive in seeds where seed.shadow != ClusterSeedPrimitive.NoBucket
+        {
+            words[map + primitive * 2]     = GpuCulling.Seed
+            words[map + primitive * 2 + 1] = GpuCulling.Seed
         }
 
         for bucket, index in culling.buckets
@@ -263,9 +363,12 @@ impl Renderer
             }
         }
 
-        // The planes the CPU culls each view with ([[CullPlanes.from]]).
+        // The planes the CPU culls each view with ([[CullPlanes.from]]), and whether the view
+        // seeds the casters of the seeded primitives.
         for index in views where culling.ordinals[index] != ShadowCulling.NoView
         {
+            let queued = index < culling.queuedViews.count and culling.queuedViews[index]
+            words[seeded + culling.ordinals[index]] = queued ? 0 : 1
             let planes = Frustum3.fromMatrix(.shadows.views[index].viewProjection)
             let base   = frustum + culling.ordinals[index] * ShadowCulling.FrustumWords
             for plane, side in [planes.left, planes.right, planes.bottom, planes.top, planes.near, planes.far]
@@ -298,28 +401,44 @@ impl Renderer
                                                frustum: cast(u32, frustum),
                                                phase: InstanceCullConstants.ShadowViews,
                                                viewCount: viewCount}
+            if seeding
+            {
+                .constants.seedBase     = cut.cut.constants.seedBase
+                .constants.seedCapacity = cut.cut.constants.seedCapacity
+                .constants.cutViews     = cut.cut.constants.viewCount
+                .constants.seeds        = cut.cut.frames[cut.cut.current].outputDescriptor.index
+            }
         }
+
+        culling.seedsCut = seeding
     }
 
-    // Declares the culling pass of the shadow views of the frame in `graph`, before the shadow
-    // passes that draw its buckets, and returns its culled buffer, which those passes read;
-    // nothing without a bucket.
-    mtd declareShadowCulling(graph: *RenderGraph, recorders: *Array!{IRenderPass})->GraphResource
+    // Declares the culling pass of the shadow views of the frame in `graph`, once, before the
+    // shadow passes that draw its buckets, and returns its culled buffer, which those passes read;
+    // nothing without a bucket. A pass that seeds the cut writes `cut`, the cut buffer, between the
+    // reset of the cut and its traversal ([[declareClusterCut]]).
+    mtd declareShadowCulling(graph: *RenderGraph, recorders: *Array!{IRenderPass}, cut: GraphResource = {})->GraphResource
     {
         let culling = ref .viewState.shadowCulling
-        if culling.buckets.isEmpty()
+        if culling.declared or (culling.buckets.isEmpty() and not culling.seedsCut)
         {
-            return {}
+            return culling.declared and not culling.buckets.isEmpty() ? culling.pass.output : GraphResource{}
         }
 
         let buffer = ref culling.buffers[culling.current]
+        culling.declared    = true
         culling.pass.input  = graph.importBuffer("shadow culling input", buffer.input)
         culling.pass.output = graph.importBuffer("culled shadow casters", buffer.output)
         let pass = graph.addPass("shadow culling", .Compute)
         graph.read(pass, culling.pass.input)
         graph.write(pass, culling.pass.output)
+        if culling.seedsCut and cut.isValid()
+        {
+            graph.write(pass, cut)
+        }
+
         recorders.add(ref culling.pass)
-        return culling.pass.output
+        return culling.buckets.isEmpty() ? GraphResource{} : culling.pass.output
     }
 }
 

@@ -5527,21 +5527,33 @@ Entries after std.prism.008 describe the modern engine that the first slice must
 - Evidence: the cook gives each group the box of its children and of every group below it
   (`CookedClusterGroup.reach`, page layout 4), and `clustercut.comp` traverses each view's
   hierarchy from the root, visiting only the groups whose reach may ask for refinement and the
-  groups below them; its cut equals the CPU's on `clustercut.swg` (same group values, resident
-  cuts and drawn clusters as before). The camera's undeformed instances of every streamed primitive
-  whose root lies in the page pool are no longer CPU draws: the instance culling appends a seed per
-  instance it keeps, the cut builds the instance's view from the draw table and draws into the
-  same buckets and second-phase lists, tests the cooked normal cone of each cluster, and the depth
-  pyramid in its second phase; the CPU only reads the demand back (`clusterdraws.swg`: 145
-  instances of a 56-group hierarchy visit 170 groups, the frame equals the CPU's, no camera draw
-  or queued view of the primitive). The per-draw `queueClusterCut` path remains the fallback for
-  deformed instances, primitives whose root is not yet in the pool, frames that do not cull
-  instances on the GPU (picking, multi-view, the visibility buffer's identifier limit), and every
-  shadow caster, which `queueShadowClusterCut` still queues one by one.
-- Next: seed the shadow views' cuts from the `ShadowViews` phase of the instance culling as the
-  camera's are, so that no shadow caster of a streamed primitive is queued on the CPU, then seed
-  the views of the multi-view path. Each view still traverses in one workgroup; balance large
-  views across workgroups through a shared queue if a profile shows one view dominating.
+  groups below them. Every step of the cut (setup, one wave per level, raise, residency passes,
+  emit) is an indirect dispatch over one queue of (view, group) entries shared by every view, so
+  a large view spreads over many workgroups; three residency passes run over the queue, and a
+  workgroup per view finishes the rare cut they leave unsettled. Its cut equals the CPU's on
+  `clustercut.swg` (same group values, resident cuts and drawn clusters), and one view of a
+  294,912-triangle hierarchy visits its 385 groups over 7 workgroups with the CPU's cut. The
+  camera's undeformed instances of every streamed primitive whose root lies in the page pool are
+  seeded by the instance culling, in single frames and in `renderViews` batches (seeds decided
+  once per batch; `clusterdraws.swg`: two views of 145 instances, no queued view, each view the
+  CPU's pixels). The shadow culling (`ShadowViews` phase) seeds the casters of the same
+  primitives in every shadow view it culls, cascades and virtual shadow map pages alike: the cut
+  builds each caster's view from the draw table and the shadow view's record, and draws into
+  per-view buckets with the paged shadow pipeline (`clustershadows.swg`: the CPU's pixels; pages
+  drawn with seeded and with queued casters give the same pixels and pages). Each seeded caster
+  measures on the GPU whether the classic level within its error is cheaper, as
+  `queueShadowClusterCut` decides, and a shadow view that counts one queues its seeded casters on
+  the CPU from then on (`GpuCulling.shadowDemoted`, sticky until the culling is released): in
+  `clustershadows.swg` the widest cascades of the waves and of a grid of 145 waves queue, the
+  others seed. The per-draw `queueClusterCut` path remains for deformed instances, primitives
+  whose root is not yet in the pool and frames that do not cull instances on the GPU (picking,
+  the visibility buffer's identifier limit).
+- Next: draw the classic level of a seeded caster from the GPU when its gate holds, with a bucket
+  per classic level and the level's residency and streaming demand read on the GPU, so that a
+  shadow view whose widest casters prefer their classic level stops queuing every seeded caster
+  on the CPU; key the queued views by something steadier than the view index for the pages of a
+  virtual shadow map, whose indices change from frame to frame. Size the seeded buckets and pool
+  from a measured bound rather than every cluster of every instance in every seeded view.
 - Done when: the GPU cut gives the same clusters as today on the existing cluster tests, its work
   is bounded by the refined nodes rather than the total clusters, and no CPU code runs per streamed
   draw in a GPU-cut frame, shadow views included.

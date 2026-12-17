@@ -26,8 +26,10 @@ using Core, Pixel
 // After `>`, first words that name a command of the window turn the query into a command line, as
 // a console reads one. The stable name does, and so does a shorter handle followed by arguments,
 // such as `screen area` or `raw` for `capture.screen.recordActiveWindow`, as
-// [[Gui.Lens.NameResolution]] reads it. The words that follow are its argument tokens,
-// split by [[Core.CommandLine.tokenize]], and Enter runs it through [[Gui.Lens.View.runCommand]],
+// [[Gui.Lens.NameResolution]] reads it. The words that follow are its argument tokens; for a command
+// that declares its options they may be written `name:value`, as bare values, as a bool name or with
+// a shortened option name, as [[Gui.Lens.ArgumentResolution]] reads them, and the line spells them
+// as `--name=value`. Tokens are split by [[Core.CommandLine.tokenize]], and Enter runs it through [[Gui.Lens.View.runCommand]],
 // the route MCP uses. The lens shows the command, its argument help and the examples of the
 // window, and `>` alone lists the command lines run last. `Tab` writes the chosen command, with its
 // arguments, into the input to be completed.

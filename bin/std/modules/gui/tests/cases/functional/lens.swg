@@ -1036,3 +1036,84 @@ func lensDynamicCommandState(_: *Wnd, evt: IEvent)->bool
     Swag.require(Lens.NameResolution.resolve("unknown 2", names).status == .None)
     Swag.require(Lens.NameResolution.resolve("", names).status == .None)
 }
+
+struct LensSortArguments
+{
+    column:     u32
+    descending: bool
+    delay:      u32
+    mode:       LensSortMode
+    title:      String
+}
+
+enum LensSortMode
+{
+    List
+    Grid
+}
+
+// The words after a command name are read as its options and spelled as `--name=value`: options
+// without dashes, bare words in the order of the fields, bool names, enum values and shortened
+// option names. A dashed token that is already valid keeps its form.
+#test
+{
+    func read(words: [..] const string)->Lens.ArgumentResolution
+    {
+        var tokens: Array!{String}
+        for word in words
+        {
+            tokens.add(String.from(word))
+        }
+
+        return Lens.ArgumentResolution.resolve(tokens.toSlice(), #typeof(LensSortArguments))
+    }
+
+    let positional = read(["2", "desc"])
+    Swag.require(positional.tokens.count == 2 and positional.tokens[0] == "--column=2" and positional.tokens[1] == "--descending=true")
+
+    let named = read(["column:2", "delay=5", "!descending"])
+    Swag.require(named.tokens.count == 3 and named.tokens[0] == "--column=2" and named.tokens[1] == "--delay=5" and named.tokens[2] == "--descending=false")
+    Swag.require(read(["no-desc"]).tokens[0] == "--descending=false")
+
+    // An enum value goes to its option wherever it stands, and a text takes what no other takes.
+    let grid = read(["grid", "3", "Hello"])
+    Swag.require(grid.tokens[0] == "--mode=Grid" and grid.tokens[1] == "--column=3" and grid.tokens[2] == "--title=Hello")
+
+    // A dashed token keeps its form, its option name may be shortened, and its value is left alone.
+    let dashed = read(["--column", "2", "--desc", "-delay=4"])
+    Swag.require(dashed.tokens.count == 4 and dashed.tokens[0] == "--column" and dashed.tokens[1] == "2")
+    Swag.require(dashed.tokens[2] == "--descending" and dashed.tokens[3] == "--delay=4" and dashed.problem.isEmpty())
+
+    // A shortened name that starts two options is not guessed.
+    let ambiguous = read(["--d"])
+    Swag.require(ambiguous.problem == "--d" and ambiguous.tokens[0] == "--d")
+
+    // A canonical line stays as it is, and a word nothing takes is kept.
+    Swag.require(read(["--column=2", "--descending=true"]).tokens[1] == "--descending=true")
+    Swag.require(read(["--column=2", "stray"]).tokens[1] == "--title=stray")
+    Swag.require(read([]).tokens.isEmpty())
+}
+
+// A command that declares its options is typed with bare words, which the line spells as options.
+#test
+{
+    var owner: LensSettingsOwner
+    var host:  Testing.HeadlessHost
+    host.setup(800, 600)
+    let lens = Lens.View.create(ref host.root)
+    lensSettingsSource(lens, ref owner)
+
+    // The command is named by its last segments, a bool by its shortened name, an enum by a value.
+    lens.setQuery(">settings set grid high")
+    let entry = unwrap lens.chosenEntry()
+    Swag.require(entry.bindId == "test.settings.set" and not entry.disabled)
+    Swag.require(entry.arguments.count == 2 and entry.arguments[0] == "--gridVisible=true" and entry.arguments[1] == "--render.fogQuality=High")
+    lens.runChosen()
+    Swag.require(owner.settings.gridVisible and owner.settings.render.fogQuality == .High)
+
+    // A shortened option name that fits two options is declined, and says why.
+    lens.setQuery(">settings set --render.v --render.g")
+    Swag.require(lens.chosenEntry()!.arguments[0] == "--render.volumetricFog")
+    lens.setQuery(">settings set --render")
+    Swag.require(lens.results.sections[0]!.entries[0].disabled)
+}

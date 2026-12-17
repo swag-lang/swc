@@ -710,12 +710,40 @@ impl View
 
         for entry in entries where entry.spec.name == name
         {
-            let row = .addInvocation(spelled.toString(), entry.spec.title, entry.spec.argumentHelp, entry.spec.argumentRequired, entry.disabled, entry.reason)
+            // The words after the name are read as the options of the command, and spelled as such.
+            var line    = spelled
+            var problem: String
+            if let type = entry.spec.argumentType
+            {
+                var typedTokens: Array!{String}
+                var unclosed = false
+                catch
+                {
+                    typedTokens = try CommandLine.tokenize(resolved.rest)
+                }
+                {
+                    unclosed = true
+                }
+
+                if not unclosed
+                {
+                    let normalized = ArgumentResolution.resolve(typedTokens.toSlice(), type)
+                    line    = commandLineText(name, normalized.tokens.toSlice())
+                    problem = normalized.problem
+                }
+            }
+
+            let row = .addInvocation(line.toString(), entry.spec.title, entry.spec.argumentHelp, entry.spec.argumentRequired, entry.disabled, entry.reason)
             with row
             {
                 .bindId        = entry.spec.name
                 .catalogTarget = entry.target
-                if let type = entry.spec.argumentType where not .disabled
+                if not problem.isEmpty()
+                {
+                    .disabled = true
+                    .detail   = Format.toString(strings().lens_AmbiguousOption, problem.toString())
+                }
+                else if let type = entry.spec.argumentType where not .disabled
                 {
                     if let unknown = unknownOption(.arguments.toSlice(), type)
                     {

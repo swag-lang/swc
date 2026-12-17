@@ -96,6 +96,7 @@ struct Strings
         lens_UnclosedQuote:      string = "Quote not closed"                               // Why a typed command line with an open quote cannot run.
         lens_UnknownOption:      string = "Unknown option %"                               // Why a typed command line naming an option its command lacks cannot run.
         lens_InvalidValue:       string = "Invalid value %"                                // Why a typed command line giving an option a value it cannot take cannot run.
+        lens_AmbiguousOption:    string = "Ambiguous option %"                             // Why a typed command line naming a shorter option name that fits several options cannot run.
         lens_Options:            string = "Options"                                        // Section of the lens holding the options the typed command line can go on with.
         lens_Values:             string = "Values"                                         // Section of the lens holding the values the option being typed takes.
         lens_CommandUnavailable: string = "This command is no longer available"            // Why a command line run from the lens found no command to run.

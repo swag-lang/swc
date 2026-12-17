@@ -131,7 +131,10 @@ internal struct GpuMeshLevel
     extras:     BufferHandle
     indices:    BufferHandle
     indexCount: u32
-    firstIndex: u32     // Its first index in `indices`, which the clusters of one page share.
+    firstIndex: u32     // Its first index in `indices`.
+    page:       u32     // For a packed cluster page, its corner address in the page pool ([[ClusterPagePlace.corner]]): the vertex offset of its draws.
+    storage:    u32     // For a packed cluster page, the storage entry of the words of its chunk.
+    packed:     bool    // Whether it is a cluster page of the page pool ([[ClusterPagePool]]): `vertices` are the words of its chunk and `indices` the corners of the pool.
     error:      f32     // How far its surface may lie from level zero, in the primitive's local units.
     bytes:      u64     // Bytes of its buffers.
     drawBounds: WorldBox
@@ -1659,6 +1662,7 @@ internal impl Renderer
 
                     let proxyBound = bound >= 0 ? bound / scales[meshIndex] : -1
                     let paged      = primitive.deferred.indexCount / 3 >= MeshPageCook.MinTriangles and
+                                     .device.features().storageBuffers and
                                      not mesh.isSkinned() and
                                      not mesh.targetCount() and
                                      not .materials[.primitives[index].material].transparent

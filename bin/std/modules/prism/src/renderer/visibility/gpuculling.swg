@@ -186,7 +186,7 @@ struct CullBucket
     meshShading:      u32 = PipelineCache.Missing       // in the opaque forward pass,
     meshGBuffer:      u32 = PipelineCache.Missing       // in the G-buffer pass, when the frame has one,
     meshVisibility:   u32 = PipelineCache.Missing       // and in the visibility pass, when the frame has one,
-    meshBuffers:      [3] u32                           // with the storage entries of the chunk's vertices, indices and extras for the frame.
+    meshBuffers:      [3] u32                           // with the storage entry of the words of the chunk, then two unused words.
     entry:            u32                               // First identifier of its instances, or of its clusters, among those the visibility buffer names past the CPU draws ([[VisibilityPass]]).
     software:         bool                              // Whether the software rasterization draws its first list instead of the visibility pass ([[VisibilityRaster]]),
     secondSoftware:   bool                              // and its second list instead of the second phase of the visibility pass.
@@ -735,23 +735,16 @@ func recordCulledDraws(renderer: *const Renderer, buckets: [..] const CullBucket
         let gpu = ref renderer.primitives[bucket.primitive]
         if bucket.chunk != ClusterPagePool.NoChunk
         {
-            // Each cluster is one draw from the chunk, whose first instance is its place in the
-            // slots of the bucket.
-            let pages = ref renderer.clusterPages.chunks[bucket.chunk]
-            commands.setVertexBuffer(0, pages.vertices, cast(u32, #sizeof(Vertex)))
-            if pages.extras.isValid()
-            {
-                commands.setVertexBuffer(1, pages.extras, gpu.extraStride)
-            }
-
-            commands.setIndexBuffer(pages.indices, .U32)
+            // Each cluster is one draw of the corners of its page, from the corner address of the
+            // page, whose first instance is its place in the slots of the bucket.
+            commands.setIndexBuffer(renderer.clusterPages.corners, .U32)
 
             // A draw of a second list names the place of the cluster in the first list as its
             // first instance, whose slot and identifier it takes.
             constants.drawIndex      = bucket.position
             constants.materialIndex  = gpu.material
             constants.visibilityDraw = cast(u32, draws.keys.count) + bucket.entry
-            commands.setPushConstants(constants)
+            commands.setPushConstants(PagedConstants{constants, [renderer.clusterPages.chunks[bucket.chunk].storage.index, 0, 0, 0]})
             let arguments = cast(u64, second ? bucket.secondArguments : bucket.arguments) * #sizeof(u32)
             let count     = cast(u64, second ? bucket.secondCount : bucket.count) * #sizeof(u32)
             commands.drawIndexedIndirectCount(draws.culled.buffer, arguments, draws.culled.buffer, count, bucket.capacity)

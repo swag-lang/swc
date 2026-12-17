@@ -7,7 +7,8 @@
 // software-rasterized frame names them in its 64-bit buffer instead (Prism.VisibilityRaster). The
 // classification decodes them once per pixel (Prism.VisibilityTiles), and each resolve draws the
 // tiles of its permutation alone. The resolve fetches the three vertices of the
-// triangle from the storage entries of its primitive, rebuilds the perspective-correct
+// triangle from the storage entries of its primitive, or decodes them from the packed page of a
+// cluster of the GPU cut (clusterpage.glsl), rebuilds the perspective-correct
 // barycentrics of the pixel center and their screen derivatives, and fills the inputs the forward
 // stage would have interpolated. The material functions then shade it unchanged: their texture
 // reads take the analytic gradients instead of those of the pixel quad, whose neighbours may lie
@@ -146,11 +147,18 @@ bool resolveVisibility()
     resolveFrontFacing  = (surface.w & 1u) != 0u;
     resolveMaterial     = draw.material;
 
+    // The first index of the triangle of a bucket of clusters is the corner address of its
+    // first corner in the packed page of the cluster.
     DrawRecord record = prismBuffer(prismDrawTables, prismPush.drawTable).records[surface.y];
     uint       first  = surface.z;
-    uvec3      corner = uvec3(prismBuffer(prismVisibilityWords, draw.indices).values[first],
-                              prismBuffer(prismVisibilityWords, draw.indices).values[first + 1u],
-                              prismBuffer(prismVisibilityWords, draw.indices).values[first + 2u]);
+    bool       paged  = draw.commands != 0u;
+    uint       page   = first >> ClusterPageCornerBits;
+    uvec3      corner;
+    for (uint i = 0u; i < 3u; ++i)
+    {
+        corner[i] = paged ? clusterPageIndex(draw.vertices, page, (first & ClusterPageCornerMask) + i)
+                          : prismBuffer(prismVisibilityWords, draw.indices).values[first + i];
+    }
 
     vec3 positions[3];
     vec4 clips[3];
@@ -159,14 +167,26 @@ bool resolveVisibility()
     vec4 tangents[3];
     for (int i = 0; i < 3; ++i)
     {
-        uint base      = corner[i] * VisibilityVertexFloats;
-        vec4 world     = record.model * vec4(visibilityVec3(draw.vertices, base), 1.0);
+        ClusterPageVertex vertex;
+        if (paged)
+        {
+            vertex = clusterPageVertex(draw.vertices, page, corner[i]);
+        }
+        else
+        {
+            uint base       = corner[i] * VisibilityVertexFloats;
+            vertex.position = visibilityVec3(draw.vertices, base);
+            vertex.normal   = visibilityVec3(draw.vertices, base + 3u);
+            vertex.texCoord = visibilityVec2(draw.vertices, base + 6u);
+            vertex.tangent  = visibilityVec4(draw.vertices, base + 8u);
+        }
+
+        vec4 world     = record.model * vec4(vertex.position, 1.0);
         positions[i]   = world.xyz;
         clips[i]       = viewProjection * world;
-        normals[i]     = mat3(record.normalMatrix) * visibilityVec3(draw.vertices, base + 3u);
-        coordinates[i] = visibilityVec2(draw.vertices, base + 6u);
-        vec4 tangent   = visibilityVec4(draw.vertices, base + 8u);
-        tangents[i]    = vec4(mat3(record.model) * tangent.xyz, tangent.w);
+        normals[i]     = mat3(record.normalMatrix) * vertex.normal;
+        coordinates[i] = vertex.texCoord;
+        tangents[i]    = vec4(mat3(record.model) * vertex.tangent.xyz, vertex.tangent.w);
     }
 
     vec2 ndc = gl_FragCoord.xy / viewport.xy * 2.0 - 1.0;
@@ -209,9 +229,13 @@ bool resolveVisibility()
     {
         uint base = corner[i] * draw.extraStride;
         for (int set = 0; set < TEXCOORD_SETS - 1; ++set)
-            extraCoordinates[set][i] = visibilityVec2(draw.extras, base + uint(set) * 2u);
+        {
+            extraCoordinates[set][i] = paged ? clusterPageExtra2(draw.vertices, page, corner[i], uint(set) * 2u)
+                                             : visibilityVec2(draw.extras, base + uint(set) * 2u);
+        }
 #ifdef HAS_VERTEX_COLOR
-        colors[i] = visibilityVec4(draw.extras, base + uint(TEXCOORD_SETS - 1) * 2u);
+        colors[i] = paged ? clusterPageExtra4(draw.vertices, page, corner[i], uint(TEXCOORD_SETS - 1) * 2u)
+                          : visibilityVec4(draw.extras, base + uint(TEXCOORD_SETS - 1) * 2u);
 #endif
     }
 #if TEXCOORD_SETS > 1

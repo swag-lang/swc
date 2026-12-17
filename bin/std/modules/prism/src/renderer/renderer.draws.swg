@@ -130,10 +130,14 @@ internal impl Renderer
             let deformed    = world.isDeformed(item.instance) and .deformation.deforms(item.primitive)
             let cellFade    = world.cellFades[item.instance]
             let transparent = .materials[material].transparent
-            let shading     = try .pipelineFor(gpu, transparent ? .Transparent : .Opaque, mirrored, deformed, cellFade != 0)
-            let depth       = transparent ? PipelineCache.Missing : try .pipelineFor(gpu, .Depth, mirrored, deformed, cellFade != 0)
-            let gbuffer     = not transparent and screenSpace ? try .pipelineFor(gpu, .GBuffer, mirrored, deformed, cellFade != 0) : PipelineCache.Missing
-            let visibility  = not transparent and .visibilityFrame ? try .pipelineFor(gpu, .Visibility, mirrored, deformed, cellFade != 0) : PipelineCache.Missing
+
+            // A cluster of the camera's cut draws its packed page through the paged pipelines.
+            let pageLevel   = .meshPageDrawLevels.isEmpty() ? NoLevel : .meshPageDrawLevels[index]
+            let paged       = pageLevel != NoLevel and .meshLevels[pageLevel].packed
+            let shading     = try .pipelineFor(gpu, transparent ? .Transparent : .Opaque, mirrored, deformed, cellFade != 0, paged)
+            let depth       = transparent ? PipelineCache.Missing : try .pipelineFor(gpu, .Depth, mirrored, deformed, cellFade != 0, paged)
+            let gbuffer     = not transparent and screenSpace ? try .pipelineFor(gpu, .GBuffer, mirrored, deformed, cellFade != 0, paged) : PipelineCache.Missing
+            let visibility  = not transparent and .visibilityFrame ? try .pipelineFor(gpu, .Visibility, mirrored, deformed, cellFade != 0, paged) : PipelineCache.Missing
             if not try .materialPipelineReady(shading, ref .pipelines) or
                not try .materialPipelineReady(depth, ref .pipelines) or
                not try .materialPipelineReady(gbuffer, ref .pipelines) or
@@ -142,7 +146,6 @@ internal impl Renderer
                 continue
             }
 
-            let pageLevel = .meshPageDrawLevels.isEmpty() ? NoLevel : .meshPageDrawLevels[index]
             if pageLevel != NoLevel
             {
                 .drawnRegions += 1
@@ -170,7 +173,7 @@ internal impl Renderer
                 .drawKeys.add(key | kept)
             }
 
-            let pick = picking ? try .pipelineFor(gpu, .Picking, mirrored, deformed, cellFade != 0) : PipelineCache.Missing
+            let pick = picking ? try .pipelineFor(gpu, .Picking, mirrored, deformed, cellFade != 0, paged) : PipelineCache.Missing
             .drawPipelines.add(DrawPipelines{depth, shading, gbuffer, level, fading ? -choice.fade : cellFade, 0, pick, visibility})
 
             // An opaque cluster small enough for the meshlets of one mesh draw takes the mesh stages

@@ -55,8 +55,9 @@ impl ShaderKey
     const PunctualOnlyBit = 1_u64 << 51     // Only punctual lights, with zero environment intensity.
 
     const ViewTexturesBit    = 1_u64 << 52     // A color map reads the display-encoded output of a view.
-    const SamplesShift       = 53_u64          // Attachment sample count of a pipeline built off-thread, or zero.
-    const SamplesMask        = 127_u64 << SamplesShift
+    const SamplesShift       = 53_u64          // Attachment sample count of a pipeline built off-thread, as one more than its base-two logarithm ([[samplesOf]]), or zero.
+    const SamplesMask        = 7_u64 << SamplesShift
+    const PagedBit           = 1_u64 << 56     // The draws read packed cluster pages from the page pool, without vertex inputs ([[ClusterPagePool]]).
     const AlphaCaptureBit    = 1_u64 << 60     // Extends the pass field for the alpha capture.
     const NoShadowMapsBit    = 1_u64 << 61     // Shading with shadow maps disabled for the view.
     const PointLightsOnlyBit = 1_u64 << 62     // Every light in the unshadowed view is a punctual point light.
@@ -209,10 +210,10 @@ impl ShaderKey
     }
 
     // Returns the neutral permutation of the pass of this key: the code of its pass, alpha mode,
-    // deformation, flat normals, coverage (the crossfade of levels of detail included, so that
-    // the depth prepass and the shading discard the same pixels) and the vertex inputs used for
-    // base color and alpha coverage. It reads the base color and opacity maps from the material
-    // record when present.
+    // deformation, packed cluster pages, flat normals, coverage (the crossfade of levels of
+    // detail included, so that the depth prepass and the shading discard the same pixels) and the
+    // vertex inputs used for base color and alpha coverage. It reads the base color and opacity
+    // maps from the material record when present.
     //
     // A draw whose own permutation is not cooked yet draws with it: its pipeline state still
     // comes from the full key, and it reads a subset of the same inputs. The set of neutral
@@ -225,6 +226,7 @@ impl ShaderKey
                    AlphaCaptureBit |
                    VisibilityBit |
                    DeformedBit |
+                   PagedBit |
                    FlatNormalBit |
                    MultisampleBit |
                    PrimitiveMask |
@@ -236,6 +238,16 @@ impl ShaderKey
     mtd const textureMask()->u32           => cast(u32, .bits & ((1_u64 << TextureMaskBits) - 1))
     mtd const extraTexCoords()->u32        => cast(u32, (.bits >> TexCoordShift) & 3)
     mtd const has(bit: u64)->bool          => (.bits & bit) != 0
+
+    // Returns the bits of a sample count of a pipeline built off-thread, zero for none.
+    func samplesBits(samples: u32)->u64 => samples ? (cast(u64, Math.trailingZeros(samples)) + 1) << SamplesShift : 0
+
+    // Returns the sample count of the pipeline of `bits`, zero for none.
+    func samplesOf(bits: u64)->u32
+    {
+        let field = cast(u32, (bits & SamplesMask) >> SamplesShift)
+        return field ? 1_u32 << (field - 1) : 0
+    }
 }
 
 // Material pipeline handles, each named by the [[ShaderKey]] it is built for.

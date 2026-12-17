@@ -43,6 +43,7 @@ struct CookedClusterDag
     groups:   Array!{CookedClusterGroup}
     clusters: Array!{CookedCluster}
     parts:    Array!{Array!{u8}}
+    grid:     ClusterGrid     // The grid every page quantizes to; not written to the pack.
 }
 
 // A cluster while the hierarchy is built: its triangles over the vertices of the primitive.
@@ -75,7 +76,7 @@ namespace MeshPageCook
     const ClusterTriangles = 192_u64
     const NoGroup          = Swag.U32.Max
     const SharedPosition   = NoGroup - 1     // Owner of a position several groups of a pass hold: it is locked.
-    const LayoutVersion    = 3_u32
+    const LayoutVersion    = 4_u32     // Clusters are packed pages ([[ClusterPage]], std.prism.099).
 
     // Clusters a group merges: enough to reduce across inner boundaries, few enough to stay local.
     const GroupClusters    = 8_u64
@@ -286,13 +287,27 @@ namespace MeshPageCook
     // Orders the clusters by group, as children of consecutive ranges, and encodes them.
     private func publish(clusters: [..] const ClusterBuild, groups: [..] const CookedClusterGroup, members: [..] const Array!{u32}, head: StreamedGeometry, source: *const GeometryView)->CookedClusterDag
     {
+        // Every page quantizes to the grid of the primitive, finer than its finest simplification.
+        var finest = 0_f32
+        for group in groups where group.error > 0 and (finest == 0 or group.error < finest)
+        {
+            finest = group.error
+        }
+
+        let grid = ClusterGrid.of(source.vertices, finest)
+
+        // Boxes grow by a step of the grid, so their spheres by less than two: each sphere grows
+        // by two steps and still encloses those of its children.
+        let step = ClusterPage.powerOfTwo(grid.positionExponent)
         var result: #returntype
         var order:  Array!{u32}
+        result.grid = grid
         for group, number in groups
         {
             var record = deref group
             record.firstChild = cast(u32, order.count)
             record.childCount = cast(u32, members[number].count)
+            record.radius += step * 2
             result.groups.add(record)
             order.add(members[number].toSlice())
         }
@@ -303,11 +318,11 @@ namespace MeshPageCook
         let sorted = ref order
         let header = ref head
         let built  = clusters.buffer
-        parallel for |built, output, sorted, header, source| index in order.count
+        parallel for |built, output, sorted, header, source, grid| index in order.count
         {
             let cluster = ref built[(deref sorted)[index]]
             let part    = ref (deref output).parts[index]
-            let bounds  = encodeCluster(part, deref header, deref source, cluster.indices.toSlice())
+            let bounds  = encodeCluster(part, deref header, deref source, cluster.indices.toSlice(), grid)
             let cone    = normalCone(deref source, cluster.indices.toSlice())
             (deref output).clusters[index] = {bounds: bounds, cone: cone, source: cluster.source, indexCount: cast(u32, cluster.indices.count), bytes: cast(u32, part.count)}
         }
@@ -903,9 +918,10 @@ namespace MeshPageCook
         return length == 0 or (Math.abs(length - 1) < 1e-3 and cone.w >= 0 and cone.w <= 1)
     }
 
-    // Encodes the cluster drawn by `indices` over `source`, with only the vertices it uses, and
-    // returns its box.
-    private func encodeCluster(output: *Array!{u8}, head: StreamedGeometry, source: GeometryView, indices: [..] const u32)->Bounds
+    // Encodes the cluster drawn by `indices` over `source` as a page on `grid`, with only the
+    // vertices it uses, and returns its box, grown by a step of the grid so that it holds the
+    // quantized positions.
+    private func encodeCluster(output: *Array!{u8}, head: StreamedGeometry, source: GeometryView, indices: [..] const u32, grid: ClusterGrid)->Bounds
     {
         var result: #returntype
 
@@ -936,11 +952,12 @@ namespace MeshPageCook
             remapped[index] = cast(u32, slots[slot]) - 1
         }
 
-        var header = head
-        header.center = result.center()
         var view = source
         view.indices = remapped[0 until indices.count]
-        encodeGeometry(output, header, view, vertexOf[0 until count])
+        ClusterPage.encode(output, head, view, vertexOf[0 until count], grid)
+        let step = ClusterPage.powerOfTwo(grid.positionExponent)
+        result.min -= Vector3{step, step, step}
+        result.max += Vector3{step, step, step}
         return result
     }
 }

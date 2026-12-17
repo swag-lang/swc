@@ -62,10 +62,10 @@ impl ClusterCutView
     }
 }
 
-// Where the indices of one cluster lie in the page pool ([[ClusterPagePool]]).
+// Where the page of one cluster lies in the page pool ([[ClusterPagePool]]).
 struct ClusterPlacement
 {
-    firstIndex: u32
+    corner:     u32     // Corner address of the page ([[ClusterPagePlace.corner]]).
     chunk:      u32 = ClusterPagePool.NoChunk
 }
 
@@ -230,9 +230,9 @@ impl ClusterCutTables
         {
             let at = words + cast(u32, index) * 2
             changed = changed or
-                      .residencyWords[at] != placement.firstIndex or
+                      .residencyWords[at] != placement.corner or
                       .residencyWords[at + 1] != placement.chunk
-            .residencyWords[at]     = placement.firstIndex
+            .residencyWords[at]     = placement.corner
             .residencyWords[at + 1] = placement.chunk
         }
 
@@ -849,7 +849,7 @@ struct ShadowClusterBucket
     capacity:     u32         // and the most draws it holds.
     meshRecord:   u32 = 0     // Word of the arguments of its mesh task draw.
     meshPipeline: u32 = PipelineCache.Missing     // In `Renderer.meshPipelines`, when its clusters draw through the mesh stages,
-    meshBuffers:  [3] u32     // with the storage entries of the chunk's vertices, indices and extras for the frame.
+    meshBuffers:  [3] u32     // with the storage entry of the words of the chunk, then two unused words.
 }
 
 // The pass that cuts the hierarchies of the frame on the GPU ([[GpuClusterCut]]), before the
@@ -954,7 +954,7 @@ impl Renderer
             .clusterResidencyDirty = true
         }
 
-        // A resident cluster draws from its chunk of the pool, at its first index there.
+        // A resident cluster draws from its chunk of the pool, at the corner address of its page there.
         if .clusterResidencyDirty
         {
             var placements: Array!{ClusterPlacement}
@@ -967,7 +967,7 @@ impl Renderer
                 {
                     if cluster.resident and cluster.place.chunk != ClusterPagePool.NoChunk
                     {
-                        placements[index] = {.meshLevels[cluster.slot].firstIndex, cluster.place.chunk}
+                        placements[index] = {cluster.place.corner(), cluster.place.chunk}
                     }
                 }
 
@@ -1210,10 +1210,10 @@ impl Renderer
         for head, run in heads
         {
             let gpu        = ref .primitives[head.item.primitive]
-            let shading    = try .pipelineFor(gpu, .Opaque, head.mirrored, false)
-            let depth      = try .pipelineFor(gpu, .Depth, head.mirrored, false)
-            let gbuffer    = screenSpace ? try .pipelineFor(gpu, .GBuffer, head.mirrored, false) : PipelineCache.Missing
-            let visibility = .visibilityFrame ? try .pipelineFor(gpu, .Visibility, head.mirrored, false) : PipelineCache.Missing
+            let shading    = try .pipelineFor(gpu, .Opaque, head.mirrored, false, paged: true)
+            let depth      = try .pipelineFor(gpu, .Depth, head.mirrored, false, paged: true)
+            let gbuffer    = screenSpace ? try .pipelineFor(gpu, .GBuffer, head.mirrored, false, paged: true) : PipelineCache.Missing
+            let visibility = .visibilityFrame ? try .pipelineFor(gpu, .Visibility, head.mirrored, false, paged: true) : PipelineCache.Missing
             if not try .materialPipelineReady(shading, ref .pipelines) or
                not try .materialPipelineReady(depth, ref .pipelines) or
                not try .materialPipelineReady(gbuffer, ref .pipelines) or
@@ -1222,7 +1222,7 @@ impl Renderer
                 continue
             }
 
-            // The resolve shades the clusters of a chunk once it can fetch them from its buffers.
+            // The resolve shades the clusters of a chunk, whose pages it decodes from its storage entry.
             var resolve = PipelineCache.Missing
             if visibility != PipelineCache.Missing
             {
@@ -1254,19 +1254,13 @@ impl Renderer
             firsts[run] = cast(u32, buckets.count)
             for chunk in chunks
             {
-                let valid = .clusterPages.chunks[chunk].vertices.isValid()
+                let valid = .clusterPages.chunks[chunk].words.isValid()
                 buckets.add({capacity: valid ? capacities[run] : 0})
                 if valid
                 {
-                    let resolved = resolve != PipelineCache.Missing and .clusterVisibilityStorage(chunk) ? resolve : PipelineCache.Missing
-                    var meshBuffers: [3] u32
-                    if meshDepth != PipelineCache.Missing
-                    {
-                        let pages = ref .clusterPages.chunks[chunk]
-                        meshBuffers = [try .meshClusters.pageEntry(.device, slot, pages.vertices),
-                                       try .meshClusters.pageEntry(.device, slot, pages.indices),
-                                       try .meshClusters.pageEntry(.device, slot, pages.extras)]
-                    }
+                    let storage  = .clusterPages.chunks[chunk].storage
+                    let resolved = resolve != PipelineCache.Missing and storage.isValid() ? resolve : PipelineCache.Missing
+                    let meshBuffers: [3] u32 = [storage.index, 0, 0]
 
                     culling.buckets.add(CullBucket{primitive: head.item.primitive, depth: depth, shading: shading, gbuffer: gbuffer, chunk: chunk,
                                                    visibility: visibility, resolve: resolved,
@@ -1342,7 +1336,7 @@ impl Renderer
         {
             for chunk in chunks
             {
-                let valid = .clusterPages.chunks[chunk].vertices.isValid()
+                let valid = .clusterPages.chunks[chunk].words.isValid()
                 buckets.add({capacity: valid ? capacities[run] : 0})
             }
         }
@@ -1399,14 +1393,7 @@ impl Renderer
                 let bucket = buckets[shadowFirst + cast(u64, run) * chunks + chunk]
                 if bucket.capacity
                 {
-                    var meshBuffers: [3] u32
-                    if meshPipeline != PipelineCache.Missing
-                    {
-                        let pages = ref .clusterPages.chunks[chunk]
-                        meshBuffers = [try .meshClusters.pageEntry(.device, slot, pages.vertices),
-                                       try .meshClusters.pageEntry(.device, slot, pages.indices),
-                                       try .meshClusters.pageEntry(.device, slot, pages.extras)]
-                    }
+                    let meshBuffers: [3] u32 = [.clusterPages.chunks[chunk].storage.index, 0, 0]
 
                     culling.shadowBuckets.add({view: head.shadow, primitive: head.item.primitive, pipeline: head.pipeline, chunk: chunk,
                                                position: bucket.slots, arguments: bucket.commands, count: bucket.count, capacity: bucket.capacity,

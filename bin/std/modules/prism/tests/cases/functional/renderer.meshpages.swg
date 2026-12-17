@@ -39,11 +39,12 @@ func settleClusters(renderer: *Renderer, world: *const RenderWorld, camera: Orbi
     Swag.require(false, "the clusters did not settle")
 }
 
-// Bytes of clusters the close view of the waves reads at most, cold: the 829,304 bytes of the
-// whole pages of the groups its cut refines. A refined group needs every child, in view or not,
-// so that a moving view never reaches one missing; reading only the children in view took 104,408
-// bytes, and sent whole regions of a moving view back to coarser products.
-const CloseViewBytes = 829_304_u64
+// Bytes of clusters the close view of the waves reads at most, cold: the 160,736 bytes of the
+// whole pages of the groups its cut refines, 829,304 before the pages were quantized
+// (std.prism.099). A refined group needs every child, in view or not, so that a moving view never
+// reaches one missing; reading only the children in view took 104,408 bytes of float pages, and
+// sent whole regions of a moving view back to coarser products.
+const CloseViewBytes = 160_736_u64
 
 // Counts edges by position so that a boundary shared by two clusters is an interior edge.
 func countRegionEdges(geometry: GeometryView, vertices: *HashTable!{[3] u32, u32}, edges: *HashTable!{u64, u32})
@@ -128,8 +129,8 @@ func checkWatertight(cooked: *const CookedClusterDag, cut: [..] const u32, verti
     var edges: HashTable!{u64, u32}
     for cluster in cut
     {
-        let geometry = expect geometryOf(cooked.parts[cluster].toSlice())
-        countRegionEdges(geometry.view, vertices, ref edges)
+        let geometry = expect ClusterPage.decode(cooked.parts[cluster].toSlice())
+        countRegionEdges(geometry.view(), vertices, ref edges)
     }
 
     for edge, count in edges
@@ -166,8 +167,8 @@ func checkWatertight(cooked: *const CookedClusterDag, cut: [..] const u32, verti
 
     let cooked = cookClusters(ref shape)
     Swag.require(cooked.parts.count == 1)
-    let geometry = expect geometryOf(cooked.parts[0].toSlice())
-    let view = geometry.view
+    let geometry = expect ClusterPage.decode(cooked.parts[0].toSlice())
+    let view = geometry.view()
     Swag.require(view.indices.count == shape.indices.count and view.vertices.count == shape.positions.count)
     Swag.require(view.hasColors and view.extras.count == shape.colors.count * 4)
     for local, index in view.indices
@@ -296,8 +297,8 @@ func checkEdgeOwners(shape: *Primitive)
     for cluster, number in dag.clusters where cluster.source == MeshPageCook.NoGroup
     {
         level0.add(cast(u32, number))
-        let geometry = expect geometryOf(cooked.parts[number].toSlice())
-        for vertex in geometry.view.vertices
+        let geometry = expect ClusterPage.decode(cooked.parts[number].toSlice())
+        for vertex in geometry.view().vertices
         {
             let p            = vertex.position
             let key: [3] u32 = [cast #bit (u32, p.x), cast #bit (u32, p.y), cast #bit (u32, p.z)]
@@ -316,19 +317,20 @@ func checkEdgeOwners(shape: *Primitive)
     var floor = 0_u64
     for number in level0
     {
-        let geometry = expect geometryOf(cooked.parts[number].toSlice())
-        var streams  = GeometryStreams{extraSets: geometry.view.extraSets, hasColors: geometry.view.hasColors, flatNormals: geometry.view.flatNormals}
+        let geometry = expect ClusterPage.decode(cooked.parts[number].toSlice())
+        let view     = geometry.view()
+        var streams  = GeometryStreams{extraSets: view.extraSets, hasColors: view.hasColors, flatNormals: view.flatNormals}
         var locked: Array!{bool}
-        streams.vertices.add(geometry.view.vertices)
-        streams.extras.add(geometry.view.extras)
-        for vertex in geometry.view.vertices
+        streams.vertices.add(view.vertices)
+        streams.extras.add(view.extras)
+        for vertex in view.vertices
         {
             let p = vertex.position
             let key: [3] u32 = [cast #bit (u32, p.x), cast #bit (u32, p.y), cast #bit (u32, p.z)]
             locked.add(owners.find(key).value == Swag.U32.Max)
         }
 
-        let levels = MeshCook.cookLevels(geometry.head, streams, geometry.view.indices, dag.clusters[number].bounds.radius(), locked.toSlice())
+        let levels = MeshCook.cookLevels(geometry.head, streams, view.indices, dag.clusters[number].bounds.radius(), locked.toSlice())
         floor += levels.infos.back().indexCount / 3
     }
 
@@ -352,8 +354,8 @@ func checkEdgeOwners(shape: *Primitive)
         var edges: HashTable!{u64, u32}
         for cluster in finest
         {
-            let geometry = expect geometryOf(cooked.parts[cluster].toSlice())
-            countRegionEdges(geometry.view, ref vertices, ref edges)
+            let geometry = expect ClusterPage.decode(cooked.parts[cluster].toSlice())
+            countRegionEdges(geometry.view(), ref vertices, ref edges)
         }
 
         for edge, count in edges where count == 1
@@ -1104,8 +1106,8 @@ func shadowClusterTriangles(renderer: *const Renderer, dag: *const MeshClusterDa
     shape.indices.add(repeat)
     let cooked = cookClusters(ref shape)
     Swag.require(cooked.parts.count == 1)
-    let geometry = expect geometryOf(cooked.parts[0].toSlice())
-    let view = geometry.view
+    let geometry = expect ClusterPage.decode(cooked.parts[0].toSlice())
+    let view = geometry.view()
     const Expected: [6] u32 = [0, 1, 2, 2, 0, 1]
     Swag.require(view.vertices.count == 3 and view.indices == Expected[0 to])
     Swag.require(view.hasColors and view.extras.count == 12)

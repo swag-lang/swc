@@ -75,7 +75,7 @@ uint culledDraw(uint entry, out uint instance, out uint firstIndex)
     VisibilityDraw draw  = DRAWS[push.cpuDraws + bucket];
     uint           index = entry - draw.firstEntry;
     instance   = WORDS(push.culled)[draw.instance + index];
-    firstIndex = draw.commands != 0u ? WORDS(push.culled)[draw.commands + index * 5u + 2u] : 0u;
+    firstIndex = draw.commands != 0u ? WORDS(push.culled)[draw.commands + index * 5u + 3u] : 0u;
     return push.cpuDraws + bucket;
 }
 

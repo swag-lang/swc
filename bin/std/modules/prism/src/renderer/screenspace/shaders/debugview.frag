@@ -42,6 +42,9 @@ void main()
     case 6u: // G-buffer normals.
         shown = decodeOctahedral(texel.xy) * 0.5 + 0.5;
         break;
+    case 8u: // Probe diagnostics already encode the three displayed quantities.
+        shown = texel.rgb;
+        break;
     default: // G-buffer roughness.
         shown = vec3(texel.z);
         break;

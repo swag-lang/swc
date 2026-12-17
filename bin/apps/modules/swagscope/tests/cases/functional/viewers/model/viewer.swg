@@ -221,7 +221,7 @@ func showModelFrame(host: *Testing.HeadlessHost, window: *ViewerWindow, view: *V
     view.optionsButton.setFocus()
     Swag.require(view.flyVelocity.lengthSquared() == 0)
 
-    // The next model opens with the lighting the reader left. A renderer reset keeps it.
+    // An open model resets independently of the defaults the next model will inherit.
     Swag.require(view.settings.solarSky and view.settings.environmentBackground and
                  view.settings.solarMinute == 18 * 60 and
                  view.settings.gridVisible)
@@ -234,7 +234,8 @@ func showModelFrame(host: *Testing.HeadlessHost, window: *ViewerWindow, view: *V
     other.prism.globalIllumination.probeSpacing = 1
     other.resetOptions()
     Swag.require(other.prism.globalIllumination.probeSpacing == 0)
-    Swag.require(other.settings.solarMinute == 18 * 60 and other.settings.gridVisible)
+    let initial = ViewerSettings{}
+    Swag.require(not other.settings.solarSky and other.settings.solarMinute == initial.solarMinute and not other.settings.gridVisible)
     Swag.require(g_ModelMemory.settings.solarMinute == 18 * 60 and g_ModelMemory.settings.gridVisible)
 }
 
@@ -346,6 +347,10 @@ func showModelFrame(host: *Testing.HeadlessHost, window: *ViewerWindow, view: *V
     let frame = renderSettings(view.prism.render, ref view.settings, view.hasSceneLights, .None)
     Swag.require(frame.volumetricFog.enabled and not frame.globalIllumination.enabled)
 
+    window.lens.open(">scope.model.renderer.set --render.screenSpace.diffuse.finalGather Adaptive")
+    window.lens.runChosen()
+    Swag.require(view.prism.screenSpace.diffuse.finalGather == .Adaptive)
+
     // The lens offers the nested settings by their path, with the values they take.
     window.lens.open(">scope.model.renderer.set --render.volumetricFog.")
     Swag.require(Utf8.startsWith(window.lens.chosenEntry()!.title, "--render.volumetricFog."))
@@ -353,9 +358,13 @@ func showModelFrame(host: *Testing.HeadlessHost, window: *ViewerWindow, view: *V
 
     let reply = expect window.lens.runMcpCommand(#raw """{"name":"scope.model.renderer.get"}""")
     Swag.require(Utf8.contains(reply, #raw """"volumetricFog":""") and Utf8.contains(reply, #raw """"quality":"""))
+    Swag.require(Utf8.contains(reply, #raw """"finalGather":"""))
+    discard expect window.lens.runMcpCommand(#raw """{"name":"scope.model.renderer.set","arguments":["--render.screenSpace.diffuse.finalGather","VisibilityError"]}""")
+    Swag.require(view.prism.screenSpace.diffuse.finalGather == .VisibilityError)
+    let density = view.prism.volumetricFog.density
     var failure: Swag.Error
     discard catch window.lens.runMcpCommand(#raw """{"name":"scope.model.renderer.set","arguments":["--render.volumetricFog.density","-1"]}""") into failure
-    Swag.require(failure.value() != null and view.prism.volumetricFog.density > 0)
+    Swag.require(failure.value() != null and view.prism.volumetricFog.density == density)
 
     // A new preset sets the settings it governs.
     window.lens.open(">scope.model.renderer.set --quality Low")

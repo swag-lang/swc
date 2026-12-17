@@ -350,8 +350,9 @@ impl RenderSettings
     // [[Prism.VolumetricFogSettings.density]] or a [[Prism.FogVolume]]), emissive lighting (which
     // traces only where a surface emits) and the GPU culling and light clusters (which run only
     // on a device with compute and indirect draws). All but `Low` enable contact shadows,
-    // all but `Low` and `Medium` anti-aliasing and traced reflections, and each selects a
-    // ray-march resolution and sample budget appropriate to its frame-time target.
+    // and `High` and `UltraHigh` enable anti-aliasing, traced reflections and
+    // [[Prism.FinalGatherMode.Adaptive]]. Each selects a ray-march resolution and sample
+    // budget appropriate to its frame-time target.
     // `Reference` turns every effect that keeps a history, reads the clock or takes a different
     // path on the GPU off, so that a frame depends on the scene and the camera alone.
     // Four things belong to no level, and `Reference` turns them off: dynamic resolution, which
@@ -383,11 +384,14 @@ impl RenderSettings
         .gpuLightClusters     = true
         .gpuCulling           = true
 
+        // More rays reduce fluctuations as the receiver moves between probe neighborhoods.
+        // Scale the ray budget with them to keep the same number of probe updates per frame.
         .globalIllumination.enabled      = true
-        .globalIllumination.raysPerProbe = 64
+        .globalIllumination.raysPerProbe = advanced ? 128 : 64
         .screenSpace.enabled             = true
         .screenSpace.temporal.blend      = 0.05
         .screenSpace.diffuse.enabled     = true
+        .screenSpace.diffuse.finalGather = advanced ? .Adaptive : .Off
         .screenSpace.diffuse.resolution  = .Half
         .screenSpace.diffuse.iterations  = low ? 16 : 32
 
@@ -442,7 +446,7 @@ impl RenderSettings
         case .High:
             .resolution.maxPixels               = 1920 * 1080
             .samples = 4
-            .globalIllumination.rayBudget       = 65536
+            .globalIllumination.rayBudget       = 131072
             .screenSpace.diffuse.samples        = 4
             .screenSpace.occlusion.slices       = 2
             .screenSpace.occlusion.steps        = 6
@@ -459,7 +463,7 @@ impl RenderSettings
         case .UltraHigh:
             .resolution.maxPixels               = 2560 * 1440
             .samples = 8
-            .globalIllumination.rayBudget       = 131072
+            .globalIllumination.rayBudget       = 262144
             .screenSpace.diffuse.samples        = 8
             .screenSpace.occlusion.slices       = 4
             .screenSpace.occlusion.steps        = 8
@@ -504,6 +508,7 @@ impl RenderSettings
         .screenSpace.enabled                = false
         .screenSpace.temporal.blend         = base.screenSpace.temporal.blend
         .screenSpace.diffuse.enabled        = false
+        .screenSpace.diffuse.finalGather    = .Off
         .screenSpace.diffuse.resolution     = base.screenSpace.diffuse.resolution
         .screenSpace.diffuse.iterations     = base.screenSpace.diffuse.iterations
         .screenSpace.diffuse.samples        = base.screenSpace.diffuse.samples

@@ -183,9 +183,13 @@ impl ModelView
         .gridChanged()
     }
 
-    mtd resetSky() fail
+    mtd resetSky(remember = true) fail
     {
-        g_ModelMemory.sky.clear()
+        if remember
+        {
+            g_ModelMemory.sky.clear()
+        }
+
         let changed = not .skyPath.isEmpty() or not .settings.environmentBackground or .settings.solarSky
         if not .skyPath.isEmpty()
         {
@@ -200,7 +204,7 @@ impl ModelView
         .skyRestoring   = false
         if changed
         {
-            .gridChanged()
+            .gridChanged(remember)
         }
     }
 

@@ -189,6 +189,24 @@ func checkDepthPyramid(gpu: Prism.IDevice, graph: *const RenderGraph)
     discard renderFrames(gpu, ref renderer, ref world, camera, 7, 65, 2)
     checkDepthPyramid(gpu, ref renderer.graph)
 
+    // At a grazing view the narrow slice quadrature used to darken open
+    // receivers according to the angle of that frame's sampling pattern.
+    var grazing = camera
+    grazing.distance = 2
+    grazing.pitch    = Angle.fromDegrees(13)
+    let target       = expect gpu.createTarget({width: 96, height: 64})
+    defer gpu.destroyTarget(target)
+    var leastVisible = 255_f32
+    for frame in 12
+    {
+        grazing.target = {cast(f32, frame) * 0.035, 0, 1.4}
+        expect renderer.render(ref world, grazing, target, {0, 0, 0, 1})
+        let frameImage = expect gpu.readTarget(target)
+        leastVisible = Math.min(leastVisible, meanRed(frameImage, pixelOf(grazing, grazing.target, 96, 64)))
+    }
+
+    Swag.check(leastVisible >= 253, Format.toString("A grazing view darkens an open floor to %", leastVisible))
+
     // A close-up of a miniature can project the search radius far beyond the viewport.
     // Even then the visible wall must block light at the foot of the wall.
     renderer.settings.screenSpace.occlusion.radius = 1000

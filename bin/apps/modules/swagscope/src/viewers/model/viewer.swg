@@ -1353,22 +1353,23 @@ impl ModelView
         .gridChanged()
     }
 
-    // Restores Scope's factory Prism options for this view.
+    // Restores Scope's factory rendering and inspection options for this view.
     mtd resetOptions()
     {
         .prism.options = DefaultRenderOptions
+        .resetRendering(remember: false)
         .prism.apply()
     }
 
     // Returns the light, the inspection and the drawings to the factory settings, under the
     // built-in sky: the picture shows no badge then. The camera and the playback stay.
-    mtd resetRendering()
+    mtd resetRendering(remember = true)
     {
-        catch .resetSky()
+        catch .resetSky(remember)
         .automationLighting = ""
         .settings = {}
         .views.show(.settings)
-        .gridChanged()
+        .gridChanged(remember)
     }
 
     // Opens the rendering, inspection and playback options.

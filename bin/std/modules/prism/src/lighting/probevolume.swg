@@ -31,6 +31,11 @@ enum ProbeDebugView
 // `hysteresis` of the previous value per frame since the probe's last update. Points outside every
 // cascade keep the environment's diffuse light.
 //
+// Probes that stay in a scrolling grid keep their maps. The renderer can also reserve
+// atlas slots for probes just outside the active grids, so they keep their maps when
+// they return. Automatic spacing uses that reserve on supported atlas sizes. For fixed
+// spacing, enable it with `retainScrolledProbes`.
+//
 // A primitive the renderer streams ([[Prism.ImportOptions.deferMeshBuffers]]) is traced through a
 // fixed proxy level of detail: the coarsest cooked level whose error, scaled by its largest
 // placement in the scene, stays below `proxyError` times the initial scene spacing, chosen when its levels
@@ -64,6 +69,7 @@ struct GlobalIlluminationSettings
         intensity:        f32 = 1            // Scale of the indirect light, one for physically consistent light.
         debugView:        ProbeDebugView     // What a debug view shows.
         useRadianceCache: bool               // Enables the experimental world-space bounce cache.
+        retainScrolledProbes: bool           // Reserves atlas slots for returning probes with fixed spacing, when layout and device limits allow.
     }
 }
 
@@ -126,6 +132,7 @@ internal struct ProbeVolume
     geometry:     u64
     placements:   u64
     automatic:    bool
+    retainScrolledProbes: bool
     level:        u32             // Number of halvings from the initial spacing of the focused grid.
     pendingLevel: u32
     outerLevel:   u32             // Doublings of the last grid to cover distant visible surfaces.
@@ -172,6 +179,7 @@ internal impl ProbeVolume
                .counts[1] != wanted.probeCounts[1] or
                .counts[2] != wanted.probeCounts[2] or
                .baseSpacing != wanted.probeSpacing or
+               .retainScrolledProbes != wanted.retainScrolledProbes or
                .rayBudget != wanted.rayBudget
     }
 
@@ -184,7 +192,8 @@ internal impl ProbeVolume
         .storageCounts = .counts
         // Bound the extra atlas allocation to the stock grid size. Keep a window of
         // horizontal travel on either side of the active cells and two vertical layers.
-        if automatic and .counts[0] <= 16 and .counts[1] <= 8 and .counts[2] <= 16
+        .retainScrolledProbes = wanted.retainScrolledProbes
+        if .retainScrolledProbes and .counts[0] <= 16 and .counts[1] <= 8 and .counts[2] <= 16
         {
             .storageCounts[0] *= 2
             .storageCounts[1] += 2
@@ -277,7 +286,10 @@ internal impl ProbeVolume
         let wanted = Math.max(Math.max(0.01, vertical), focus.width * 0.6 / cast(f32, .counts[0] - 4))
         var level = .level
         var pitch = .spacing[0]
-        while wanted < pitch * 0.64 and pitch > 0.01
+        // Refine only when the smaller grid can still cover the measured
+        // receiver span. Otherwise a slight change in framing shrinks the
+        // grid and throws away converged light on the same visible surface.
+        while pitch > 0.01 and wanted <= Math.max(pitch * 0.5, 0.01)
         {
             level += 1
             pitch *= 0.5

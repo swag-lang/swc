@@ -71,6 +71,7 @@ using Core, Core.Math
 
     Swag.require(renderer.globalIllumination.volume.spacing[0] == pitch and renderer.globalIllumination.volume.spacing[2] == 4)
     Swag.require(renderer.globalIllumination.volume.frame == 17 and renderer.globalIllumination.irradiance == atlas)
+    renderer.settings.globalIllumination.retainScrolledProbes = true
     renderer.settings.globalIllumination.probeSpacing = 1
     expect renderer.render(ref world, camera, target, {})
     let manual = renderer.globalIllumination.volume.spacing
@@ -82,4 +83,36 @@ using Core, Core.Math
     }
 
     Swag.require(renderer.globalIllumination.volume.spacing == manual)
+
+    // A fixed grid can reserve atlas slots just like the automatic layout.
+    // Moving a full active grid away would otherwise overwrite the old probe's slot.
+    renderer.settings.globalIllumination.probeSpacing = 0.5
+    camera.distance = 1
+    for 6
+    {
+        expect renderer.render(ref world, camera, target, {})
+    }
+
+    let storageWidth = renderer.globalIllumination.volume.storageCounts[0]
+    Swag.require(renderer.globalIllumination.volume.spacing == [0.5_f32, 1, 2, 4])
+    Swag.require(storageWidth == 2 * renderer.globalIllumination.volume.counts[0])
+
+    // The slot for the fine probe at world grid coordinate (0, 1, 0) stays
+    // intact while it is outside the active grid, then supplies a warm start.
+    let data    = renderer.globalIllumination.data
+    let offset  = cast(u64, storageWidth) * 48 + 28
+    let updates = cast #bit (u32, readFloats(gpu, data, offset, 1)[0])
+    Swag.require(updates >= 2)
+    camera.target.x = 4.5
+    expect renderer.render(ref world, camera, target, {})
+    Swag.require(renderer.globalIllumination.volume.origins[0][0] > 0)
+    Swag.require(renderer.globalIllumination.data == data)
+    Swag.require(cast #bit (u32, readFloats(gpu, data, offset, 1)[0]) == updates)
+
+    camera.target.x = 0
+    expect renderer.render(ref world, camera, target, {})
+    Swag.require(renderer.globalIllumination.volume.origins[0][0] < 0)
+    Swag.require(renderer.globalIllumination.volume.spacing == [0.5_f32, 1, 2, 4])
+    Swag.require(renderer.globalIllumination.data == data)
+    Swag.require(cast #bit (u32, readFloats(gpu, data, offset, 1)[0]) > updates)
 }

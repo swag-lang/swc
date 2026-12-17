@@ -165,9 +165,8 @@ impl IActionUI for ModelCommands
         case .FrameTimings: catch view.showFrameTimings() { return false }
         case .Animation:    catch view.setAnimationCommand(cxt.arguments) { return false }
         case .Diagnostic:   catch view.setDiagnosticCommand(cxt.arguments) { return false }
-        case .LoadSky, .ResetSky, .ForgetSkies: catch view.runViewCommand(cxt.id, cxt.arguments) { return false }
+        case .Reset, .LoadSky, .ResetSky, .ForgetSkies: catch view.runViewCommand(cxt.id, cxt.arguments) { return false }
         case .Options:      view.showOptions()
-        case .Reset:        view.resetOptions()
         case .Recenter:     view.resetCamera()
         }
 

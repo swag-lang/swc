@@ -1124,7 +1124,22 @@ vec3 shadeEnvironment(MaterialInfo m, vec3 position, vec3 v)
     bool needsSpecular = screen.reflection.a < 1.0;
 #ifdef PRISM_PROBES
     if (prismPush.probeVolumeIndex != 0u)
+    {
+#ifdef PASS_OPAQUE
+        // The probe lobe is more stable for broad reflections. Fade out the
+        // per-pixel gather as roughness grows, over a higher range for conductors
+        // whose lighting depends on the reflected lobe alone.
+        float roughness = m.perceptualRoughness - 0.15 * m.metallic;
+        float probeShare = smoothstep(0.5, 0.75, roughness);
+        needsSpecular = needsSpecular || probeShare > 0.0;
+#endif
         probes = sampleProbeLobes(position, m.ng, diffuseNormal, reflection, needsSpecular, true, reflected);
+#ifdef PASS_OPAQUE
+        // Let traced radiance fill the fraction the cache cannot yet supply.
+        screen.reflection *= 1.0 - probeShare * probes.a;
+        needsSpecular = screen.reflection.a < 1.0;
+#endif
+    }
 #endif
     vec3 diffuse = probeDiffuseLight(diffuseNormal, probes, m.occlusion) * baseColor;
 #ifdef PRISM_TRANSPARENT_OCCLUSION

@@ -4922,6 +4922,26 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   stay at 0.5, 1.5 and 4 m. Holding the three origins while continuing to update the probes
   reduces the first-frame error at the return. Check larger moves that exceed the history
   retained outside the active grids, and moves that actually change the pitch.
+- Evidence: in Scope at 1320 × 840, move the eye from (-5.35, 1.65, -6.25) to
+  (-5.35, 1.65, -3.4) over 12 s with yaw 70° to 77° and back, and pitch -5° to -3°
+  and back. The plaster between the red panels darkens as the camera moves. Keeping
+  visibility moments valid for relocated corner probes and normalizing toward clearly
+  visible probes reduces false occlusion. At fixed exposure, raising High from 64 to
+  128 rays per probe cuts local dark excursions over four luma codes from 1.48% to
+  0.57% with the visibility fixes applied. With the full change and default High,
+  the two Swag Capture replays measure 2.03% to 1.06% over the moving wall after image
+  registration and removal of the global brightness shift. Some patches still move.
+- On the slow wall path the strongest remaining darkening coincides with the finest grid
+  shrinking from 0.5 m to 0.25 m at about five seconds. The visible span still needs about
+  0.32 m at that pose. Only refine when the smaller grid can cover the measured span.
+  At grazing angles even the open parts of that wall picked up GTAO noise from integrating
+  the whole hemisphere with two rotating slices. Integrate the blocked part against the
+  exact open hemisphere to preserve the open visibility and bent normal.
+- Evidence: on the same slow Porch replay, camera-centered fixed grids at 0.5, 1 and
+  2 m keep their probe history but leave a dark band along the ceiling. At 0.75, 1.5
+  and 3 m the band disappears and fewer wall pixels darken by four luma codes.
+  Some patches remain. When comparing scrolling layouts, check the corner coverage
+  as well as the temporal error on the wall.
 - Next: decide whether a still view may change pitch. The options are rescaling only while the
   view moves, a wider dead band toward coarser pitches, or a crossfade of the near cascade.
 - Next: settle that band, as a filtered near visibility for smooth reflections or a visibility
@@ -5289,8 +5309,18 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   and 12.22. The cove rose from 11.34 to 13.46 with isolated bright patches.
   The mode remains opt-in at 17.7–19.8 ms GPU for the hall versus about 7 ms
   with probes alone. Probe-only shadows are still soft.
+- ArcadeGold still shows grain on the rough floor during a 1.2 m sideways pan
+  over 40 frames in High at 640 × 480 with fixed exposure. On the common lit
+  patches away from silhouettes, 0.77% of pixels are more than four luminance
+  codes darker at the end of the pan than after 48 frames at the same pose.
+  Disabling direct mesh lighting brings that to 0.01% with probe and traced
+  reflection lighting active. Reusing only visible final reservoirs barely
+  changes the noise with direct mesh lighting on.
+- Next: accumulate direct emissive radiance with surface reprojection and check
+  the penumbra as a moving receiver emerges from behind a strip.
 - Done when: keep the even aisle under 6 cm lights while recovering the sharp
-  shadow below each base without losing the softer penumbra at 96 cm.
+  shadow below each base without losing the softer penumbra at 96 cm. The
+  ArcadeGold floor stays stable through the pan with direct mesh lighting active.
 
 ### std.prism.080 — Recover soft light on the foreground pedestals under spot lights
 
@@ -5460,3 +5490,14 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   speed the passes up (std.softgpu.006), and add one golden at the default size.
 - Done when: a golden renders with the default BRDF table.
 - Related: std.softgpu.006, std.prism.088
+
+### std.prism.092 — Restore the CPU sky-illumination references
+
+- Evidence: `cpu.gi.sky.swg` fails on Windows Release at 8f3fc4a274. The
+  `light-well-blackout` capture differs from its reference on 636 pixels,
+  with a maximum channel difference of 169.
+- Next: compare the light well on the CPU device and Vulkan before replacing
+  the CPU reference.
+- Done when: the CPU sky-illumination goldens pass and agree with the
+  corresponding Vulkan lighting behavior.
+- Related: std.prism.086

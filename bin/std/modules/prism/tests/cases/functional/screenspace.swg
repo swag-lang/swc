@@ -364,6 +364,28 @@ func ndcOf(transform: Matrix4x4, point: Vector3)->Vector3 => transform.transform
     }
 }
 
+// A surface gather takes the place of screen rays even before the first lit history.
+// It can run without reflections, and drops back to the screen trace without a volume.
+#test
+{
+    var device: RecordingDevice
+    let gpu:    IDevice = ref device
+    var renderer        = expect Renderer.create(gpu, {quality: .High})
+    Swag.require(renderer.settings.screenSpace.diffuse.finalGather == .Adaptive)
+    renderer.settings.screenSpace.reflections.enabled = false
+
+    renderScreenSpace(ref device, ref renderer, 1, 33, 25)
+    Swag.require(livePasses(ref renderer, "adaptive final gather") == 1)
+    Swag.require(livePasses(ref renderer, "gather history") == 1)
+    Swag.require(livePasses(ref renderer, "lit scene copy") == 0)
+    Swag.require(livePasses(ref renderer, "diffuse trace") == 0)
+
+    renderer.settings.globalIllumination.enabled = false
+    renderScreenSpace(ref device, ref renderer, 2, 33, 25)
+    Swag.require(livePasses(ref renderer, "adaptive final gather") == 0)
+    Swag.require(livePasses(ref renderer, "diffuse trace") == 1)
+}
+
 // A single-sampled frame with screen-space lighting draws the depth of its opaque draws once, in
 // the G-buffer, and copies it into the scene color instead of a depth prepass; a multisampled
 // frame keeps its prepass, whose samples the G-buffer does not have.
@@ -556,6 +578,7 @@ func ndcOf(transform: Matrix4x4, point: Vector3)->Vector3 => transform.transform
     renderer.settings.screenSpace.reflections.enabled  = false
     renderer.settings.screenSpace.occlusion.enabled    = false
     renderScreenSpace(ref device, ref renderer, 2, 97, 73)
+
     // The anti-aliased scene, the count of the frames it holds, and the linear depth.
     Swag.require(renderer.graph.historyCount() == 3)
     Swag.require(renderer.screenSpace.antiAliasingPipeline.id != 0 and renderer.screenSpace.gtaoPipeline.id == 0)

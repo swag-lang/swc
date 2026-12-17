@@ -73,22 +73,42 @@ struct ReflectionSettings
     }
 }
 
-// Screen-space diffuse global illumination: the short-range bounce of the light the previous
-// frame showed, gathered along cosine-distributed rays from each surface.
+// Selects how opaque surfaces gather indirect diffuse light when ray-traced probes are available.
 //
-// It is the short-range complement of world-space irradiance: for the share of the hemisphere its
-// hits cover, it replaces the indirect diffuse light of the environment or the probes, which keep
-// lighting the rest.
+// Enable both screen-space lighting and its diffuse pass. Without a traced volume the renderer
+// retains its screen-space diffuse rays. Diagnostic modes replace the displayed frame.
+enum FinalGatherMode
+{
+    Off                 // Use the ordinary screen-space trace and the world probes.
+    Adaptive            // Trace first hits from adaptive surface probes and reuse nearby intersections.
+    Confidence          // Show reconstruction confidence, normalized weight and estimated visibility in RGB.
+    VisibilityError     // Show absolute visibility error, estimated visibility and traced visibility in RGB.
+}
+
+// Gathers diffuse light from surfaces visible to the camera.
+//
+// The `High` and `UltraHigh` presets use adaptive gathering when the scene has a traced probe
+// volume. Otherwise short screen rays gather the previous frame's light or shade hits with world probes.
+// The screen trace uses `thickness`, `distance`, `iterations` and `samples`.
+//
+// With [[Prism.FinalGatherMode.Adaptive]], each 16 by 16 pixel tile selects up to four surface
+// probes from candidates four pixels apart. A single probe traces sixteen rays. Two to four
+// probes trace eight rays each, for at most 32 cosine-weighted rays through the scene per tile.
+// Rays reach off-screen geometry. World probes supply indirect light at the hits.
+// Where world probe support is weak, the local estimate can replace it completely. The
+// `resolution` controls reconstruction before temporal upsampling. This path can run from
+// the first frame and keeps a separate history.
 struct IndirectDiffuseSettings
 {
     public
     {
-        enabled:    bool          // Whether frames compute it, where the device can.
-        resolution: ScreenSpaceResolution = .Half     // Resolution of the traced rays.
-        thickness:  f32 = 0.1     // Depth behind a surface still counted as a hit, relative to its view depth.
-        distance:   f32 = 3       // Longest ray, in meters.
-        iterations: u32 = 32      // Most steps of one ray through the hierarchical depth.
-        samples:    u32 = 8       // Rays of neighboring pixels each pixel reuses, from 1 to 8.
+        enabled:     bool     // Whether frames compute it, where the device can.
+        resolution:  ScreenSpaceResolution = .Half     // Resolution of the traced rays.
+        thickness:   f32                   = 0.1       // Depth behind a surface still counted as a hit, relative to its view depth.
+        distance:    f32                   = 3         // Longest ray, in meters.
+        iterations:  u32                   = 32        // Most steps of one ray through the hierarchical depth.
+        samples:     u32                   = 8         // Rays of neighboring pixels each pixel reuses, from 1 to 8.
+        finalGather: FinalGatherMode       = .Off      // Optional surface probes or inspection of world probe visibility.
     }
 }
 
@@ -135,7 +155,7 @@ struct AntiAliasingSettings
 // color, and every multisampled pixel reads the result of its pixel; a single-sampled frame takes
 // the depth of their G-buffer instead of drawing a depth prepass. They are on by default, with
 // occlusion and reflections: their histories make each frame depend on the frames before it, and
-// reflections and diffuse light start on the second frame drawn with them, so a program or a test
+// screen rays that need the lit image start on the second frame, so a program or a test
 // that compares frames asks for [[Prism.RenderQuality.Reference]], which turns them off.
 struct ScreenSpaceSettings
 {

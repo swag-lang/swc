@@ -110,11 +110,10 @@ impl ModelView
             {
                 .addBadge(RestoreSky, "Sky", Path.fileName(.skyPath) orelse .skyPath, .Setting)
             }
-
-            if .settings.environmentBackground
-            {
-                .addBadge(switchRestoreKey(.EnvironmentBackground), hudSwitchLabel(.EnvironmentBackground), tone: .Setting)
-            }
+        }
+        else
+        {
+            .addBadge(switchRestoreKey(.EnvironmentBackground), hudSwitchLabel(.EnvironmentBackground), HudTexts.ui_Off, .Setting)
         }
     }
 
@@ -154,7 +153,7 @@ impl ModelView
         default:
             for option in ModelCommands.Switches where switchRestoreKey(option) == setting
             {
-                .setSwitch(option, false)
+                .setSwitch(option, option == .EnvironmentBackground)
             }
         }
     }

@@ -129,6 +129,7 @@ enum ScreenTemporalSignal
     Occlusion
     Reflections
     Diffuse
+    Gather
 }
 
 // Which histories of the frame `shaders/temporal.comp` can read.
@@ -298,10 +299,9 @@ impl ScreenLightingInputs
     }
 }
 
-// The traced scene of a frame as the ambient occlusion traces it, when it replaces the horizon
-// search ([[Prism.AmbientOcclusionSettings.traced]]): the constants of its tables and its top
-// level, invalid without ray queries.
-struct ScreenOcclusionTracing
+// The scene traced from a screen receiver for occlusion or diffuse lighting.
+// Software traversal needs only the tables. Ray queries also read the top level.
+struct ScreenTracing
 {
     active:    bool
     constants: TraceConstants
@@ -353,21 +353,22 @@ struct TracedShadowConstants
 //   neighbors with the ratio estimator and reads the light of the previous frame at the hits, then
 //   a temporal accumulation that upsamples it, with clipping in YCoCg;
 // - the diffuse light, when asked: the same tracer and resolve with cosine-distributed rays, then
-//   the shared temporal pass, whose edge-aware upsample also blurs it.
+//   the shared temporal pass, whose edge-aware upsample also blurs it. Adaptive gathering
+//   traces the scene from surface probes instead and filters across compatible tiles.
 //
 // Only the temporal passes work at full resolution: everything before them runs at the
 // resolution of its signal, and their upsample, weighted by depth and normal, restores the edges.
 //
 // After the transparent pass, the lit scene color is copied, with its mips, into the history the
 // next frame's resolves read; a debug view can replace the displayed image after the output pass.
-// Reflections and diffuse light start on the second frame, once that history holds a frame.
+// Screen rays start on the second frame. Surface probes can trace on the first frame.
 #[Swag.NoCopy]
 struct ScreenSpaceLighting
 {
     prepared:                bool
     hzbPipeline:             PipelineHandle
     gtaoPipeline:            PipelineHandle
-    temporalPipelines:       [3] PipelineHandle
+    temporalPipelines:       [4] PipelineHandle
     cutPipeline:             PipelineHandle
     opaqueCopyPipeline:      PipelineHandle
     guidePipeline:           PipelineHandle
@@ -408,9 +409,13 @@ struct ScreenSpaceLighting
     previousDepth:           GraphResource           // Previous frame's linear depth, for temporal rejection.
     previousDepthValid:      bool
     history:                 {occlusion: GraphResource, reflections: GraphResource, diffuse: GraphResource}
-    guides:                  [2] GraphResource          // Guide of each signal scale of the frame, full then half; invalid until a pass needs it.
-    probes:                  ScreenProbes               // Probe volume that lights diffuse ray hits, set each frame; none by default.
-    occlusionTracing:        ScreenOcclusionTracing     // The traced scene the ambient occlusion traces, set each frame; none by default.
+    guides:                  [2] GraphResource     // Guide of each signal scale of the frame, full then half; invalid until a pass needs it.
+    probes:                  ScreenProbes          // Probe volume that lights diffuse ray hits, set each frame; none by default.
+    occlusionTracing:        ScreenTracing         // The traced scene the ambient occlusion traces, set each frame; none by default.
+    gatherTracing:           ScreenTracing
+    gatherPipeline:          PipelineHandle
+    verifyPipeline:          PipelineHandle
+    diagnostics:             GraphResource
     tracedOcclusionPipeline: PipelineHandle
     tracedShadowPipeline:    PipelineHandle
     shadowToward:            Vector3     // Direction toward the light of the previous traced shadow, whose history a move of the light drops.
@@ -428,6 +433,8 @@ impl ScreenSpaceLighting
     private const HzbSource            = #include("../visibility/shaders/hzb.comp")
     private const GtaoSource           = #include("shaders/gtao.comp")
     private const TemporalSource       = #include("shaders/temporal.comp")
+    private const GatherSource         = #include("shaders/finalgather.comp")
+    private const VerifySource         = #include("shaders/probeverify.comp")
     private const OcclusionTraceSource = #include("shaders/tracedocclusion.comp")
     private const ShadowTraceSource    = #include("shaders/tracedshadow.comp")
     private const CutSource            = #include("shaders/cut.comp")
@@ -445,6 +452,7 @@ impl ScreenSpaceLighting
     private const OcclusionTemporal  = "#define TEMPORAL_COLORS false\n#define TEMPORAL_FILTER true\n"
     private const ReflectionTemporal = "#define REFLECTIONS\n#define TEMPORAL_COLORS true\n#define TEMPORAL_FILTER false\n"
     private const DiffuseTemporal    = "#define INDIRECT_DIFFUSE\n#define TEMPORAL_COLORS true\n#define TEMPORAL_FILTER true\n"
+    private const GatherTemporal     = "#define SURFACE_GATHER\n#define INDIRECT_DIFFUSE\n#define TEMPORAL_COLORS true\n#define TEMPORAL_FILTER true\n"
     private const DiffuseResolve     = "#define INDIRECT_DIFFUSE\n"
     private const DiffuseTrace       = "#define INDIRECT_DIFFUSE\n#define SCREEN_PROBES\n"
 
@@ -515,6 +523,18 @@ impl ScreenSpaceLighting
         return result
     }
 
+    // Both passes compare the distance atlas with rays through the same scene as the volume.
+    private func gatherSource(diagnostics: bool)->String
+    {
+        var result = String.from("#version 450\n#define PRISM_PROBE_VERIFY\n")
+        result += cast(string, RayScene.ShaderSource)
+        result += cast(string, CommonSource)
+        result += cast(string, ProbeGlueSource)
+        result += cast(string, ProbesSource)
+        result += diagnostics ? cast(string, VerifySource) : cast(string, GatherSource)
+        return result
+    }
+
     // Returns the body of the diffuse trace, which reads the probe volume.
     private func diffuseTraceBody()->String
     {
@@ -544,8 +564,7 @@ impl ScreenSpaceLighting
                 pushConstantBytes: 4}
     }
 
-    // Starts building the pipelines of every pass but the debug view on the shared task pool of
-    // `device`, whatever the settings select.
+    // Prepares the common pipelines. Diagnostic and scene tracing variants compile on demand.
     internal func preparePipelines(device: *VulkanDevice, fullScreenVertex: string)
     {
         func prepare(device: *VulkanDevice, body: string, defines: string = "")
@@ -632,7 +651,24 @@ impl ScreenSpaceLighting
             }
         }
 
-        if settings.debugView != .None and not .debugPipeline.id
+        let mode        = settings.diffuse.finalGather
+        let diagnostics = mode == .Confidence or mode == .VisibilityError
+        if settings.diffuse.enabled and mode != .Off and frame.globalIllumination.enabled
+        {
+            if not diagnostics
+            {
+                try ensure(device, ref .temporalPipelines[cast(u32, ScreenTemporalSignal.Gather)], cast(string, TemporalSource), GatherTemporal)
+            }
+
+            let pipeline = diagnostics ? ref .verifyPipeline : ref .gatherPipeline
+            if not pipeline.id
+            {
+                let text = gatherSource(diagnostics)
+                deref pipeline = try device.createComputePipeline({shaders: {glslCompute: text}, pushConstantBytes: ScreenDispatch.PushConstantBytes})
+            }
+        }
+
+        if (settings.debugView != .None or diagnostics) and not .debugPipeline.id
         {
             let debugText = source(cast(string, DebugSource))
             .debugPipeline = try device.createPipeline({shaders: {fullScreenVertex, debugText},
@@ -737,6 +773,8 @@ impl ScreenSpaceLighting
         releaseOptional(device, ref .fogComposePipeline)
         releaseOptional(device, ref .guidePipeline)
         releaseOptional(device, ref .gtaoPipeline)
+        releaseOptional(device, ref .gatherPipeline)
+        releaseOptional(device, ref .verifyPipeline)
         releaseOptional(device, ref .tracedOcclusionPipeline)
         releaseOptional(device, ref .tracedShadowPipeline)
         releaseOptional(device, ref .opaqueCopyPipeline)
@@ -915,7 +953,9 @@ impl ScreenSpaceLighting
         // new frame before tracing against it.
         .lit = {}
         var previousLit: GraphResource
-        if settings.reflections.enabled or settings.diffuse.enabled
+        .diagnostics = {}
+        let gather = .gatherTracing.active and .probes.volume != 0
+        if settings.reflections.enabled or (settings.diffuse.enabled and not gather)
         {
             let lit = graph.createHistory("lit scene", {width: width, height: height, format: .Rgba16Float, mipmaps: true, renderable: true})
             .lit = lit.current
@@ -1001,7 +1041,11 @@ impl ScreenSpaceLighting
             result.reflections = .declareTraced(graph, settings, "reflections", "reflection history length", 0, trace, traced.resolution, traced.samples, hzb, layout.levels, width, height, previousLit, linearDepth.previous, false)
         }
 
-        if previousLit.isValid() and settings.diffuse.enabled
+        if gather
+        {
+            result.diffuse = .declareGather(graph, settings, width, height)
+        }
+        else if previousLit.isValid() and settings.diffuse.enabled
         {
             let traced = settings.diffuse
             let trace  = ScreenTraceConstants{view: view, iterations: traced.iterations, maxRoughness: 1, thickness: traced.thickness, distance: traced.distance}
@@ -1219,13 +1263,19 @@ impl ScreenSpaceLighting
             break
         }
 
+        if .diagnostics.isValid()
+        {
+            source = .diagnostics
+            kind   = .Texture
+        }
+
         if not source.isValid()
         {
             return null
         }
 
         .debugPass = ScreenDebugPass{pipeline: .debugPipeline, display: display, source: source, kind: kind, color: color}
-        .debugPass.constants = ScreenDebugConstants{mode: cast(u32, settings.debugView) - 1,
+        .debugPass.constants = ScreenDebugConstants{mode: .diagnostics.isValid() ? 8 : cast(u32, settings.debugView) - 1,
                                                     nearest: .nearest.index,
                                                     exposure: exposure,
                                                     size: [cast(f32, width), cast(f32, height)],
@@ -1329,6 +1379,65 @@ private impl ScreenSpaceLighting
         result.bind(#offsetof(TraceConstants.passTables) + 8, .gbuffer, .Color, 0)
         result.bind(#offsetof(TraceConstants.passParams), raw, .Storage)
         return result
+    }
+
+    // The diagnostic pass evaluates each receiver directly. The adaptive pass shares one
+    // workgroup across a jittered 16 by 16 tile, including the partial tiles on both edges.
+    mtd declareGather(graph: *RenderGraph, settings: ScreenSpaceSettings, width, height: u32)->GraphResource
+    {
+        let mode      = settings.diffuse.finalGather
+        let verify    = mode != .Adaptive
+        let size      = signalSize(verify ? .Full : settings.diffuse.resolution, width, height)
+        let name      = verify ? "probe visibility diagnostics" : "adaptive final gather"
+        let raw       = graph.createTexture(name, {width: size.width, height: size.height, format: .Rgba16Float, mipmaps: false, storage: true})
+        var constants = .gatherTracing.constants
+        constants.passTables = [.viewDescriptor.index, 0, 0, .probes.volume]
+        constants.passParams = verify ? [.probes.data, 0, cast(u32, mode), 0] : [0, size.scale, .probes.data, 0]
+        let pipeline = verify ? .verifyPipeline : .gatherPipeline
+        var dispatch = ScreenDispatch.of(pipeline, constants, width, height)
+        dispatch.bind(#offsetof(TraceConstants.passTables) + 4, .gbuffer, .Depth)
+        dispatch.bind(#offsetof(TraceConstants.passTables) + 8, .gbuffer, .Color, 0)
+        let pass = graph.addPass(name, .Compute)
+        .readGBuffer(graph, pass)
+        if .gatherTracing.top.isValid()
+        {
+            graph.read(pass, .gatherTracing.top)
+        }
+
+        graph.read(pass, .probes.resources.irradiance)
+        graph.read(pass, .probes.resources.visibility)
+        graph.read(pass, .probes.resources.data)
+        graph.write(pass, raw)
+        if verify
+        {
+            dispatch.bind(#offsetof(TraceConstants.passParams) + 4, raw, .Storage)
+            .dispatches.add(dispatch)
+            .diagnostics = raw
+            return {}
+        }
+
+        let distance = graph.createTexture("gather hit distance", {width: size.width, height: size.height, format: .R32Float, mipmaps: false, storage: true})
+        graph.write(pass, distance)
+        dispatch.groupsX = (width + 15) / 16 + 1
+        dispatch.groupsY = (height + 15) / 16 + 1
+        dispatch.bind(#offsetof(TraceConstants.passParams), raw, .Storage)
+        dispatch.bind(#offsetof(TraceConstants.passParams) + 12, distance, .Storage)
+        .dispatches.add(dispatch)
+
+        // Keep the gathered radiance separate from the history of the screen-space bounce.
+        return .declareTemporal(graph,
+                                settings,
+                                "gather history",
+                                "gather history length",
+                                raw,
+                                distance,
+                                size,
+                                width,
+                                height,
+                                .Gather,
+                                .previousDepth,
+                                .previousDepthValid,
+                                ref .dispatches)
     }
 
     // Declares a traced signal: the rays, their resolve at the same resolution, then the accumulation,

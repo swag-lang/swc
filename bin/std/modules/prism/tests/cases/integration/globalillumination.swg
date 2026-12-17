@@ -263,9 +263,12 @@ func giLinear(image: Pixel.Image, x, y: s32, channel: u32 = 0)->f32
     return code <= 0.04045 ? code / 12.92 : Math.pow((code + 0.055) / 1.055, 2.4)
 }
 
+const ClearProbeMoments = [0x5400_u16, 0x6C00_u16]
+
 // Every tile has isotropic irradiance 1.5 and the supplied visibility moments. The defaults
 // describe clear visibility. For the orbit test the even columns stay dark.
-func fillProbes(gpu: IDevice, renderer: *Renderer, state: ProbeState, updates: u32 = 2, alternateColumns = false, moments: [2] u16 = [0x5400, 0x6C00], reflection: u16 = 0x3C00)
+func fillProbes(gpu: IDevice, renderer: *Renderer, state: ProbeState, updates: u32 = 2, alternateColumns = false,
+                moments: [2] u16 = ClearProbeMoments, reflection: u16 = 0x3C00, openColumn = Swag.U32.Max)
 {
     let gi     = ref renderer.globalIllumination
     let volume = ref gi.volume
@@ -296,9 +299,10 @@ func fillProbes(gpu: IDevice, renderer: *Renderer, state: ProbeState, updates: u
 
     let visibility = volume.atlasSize(ProbeVolume.VisibilityTexels)
     texels.clear()
-    for visibility.width * visibility.height
+    for pixel in visibility.width * visibility.height
     {
-        texels.add(moments)
+        let tile = (pixel % visibility.width) / (ProbeVolume.VisibilityTexels + 2)
+        texels.add(tile % volume.counts[0] == openColumn ? ClearProbeMoments : moments)
     }
 
     assume gpu.writeTexture({texture: gi.visibility}, Swag.makeSlice(cast([*] const u8, texels.toSlice().buffer), texels.count * 2))
@@ -407,6 +411,13 @@ func fillProbes(gpu: IDevice, renderer: *Renderer, state: ProbeState, updates: u
     expect renderer.render(ref world, giCamera({0.5, 0, 0.5}), target, {0, 0, 0, 1})
     let hidden = giLinear(expect gpu.readTarget(target), center, center)
     Swag.require(hidden < lit * 0.05, "weight normalization restores light from obscured probes")
+
+    // The few probes with a clear view can still light the receiver. The
+    // others lie behind the wall and carry no evidence of a darker surface.
+    fillProbes(gpu, ref renderer, .Active, moments: [0, 0x2400], openColumn: 1)
+    expect renderer.render(ref world, giCamera({0.25, 0, 0.5}), target, {0, 0, 0, 1})
+    let partiallyOpen = giLinear(expect gpu.readTarget(target), center, center)
+    Swag.check(partiallyOpen > lit * 0.85, Format.toString("Diffuse floor with a clear probe in a partially occluded cell: % of %", partiallyOpen, lit))
 
     // At a beam edge, two rays in seven miss and five hit at the origin. In cell units
     // their mean is 0.5 and their mean square is 0.875. The wide spread must not open

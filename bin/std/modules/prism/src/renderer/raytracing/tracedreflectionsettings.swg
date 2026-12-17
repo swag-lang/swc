@@ -7,10 +7,10 @@ using Core
 // accumulated over frames, for the rough lobes and for the rays the screen-space reflections miss.
 //
 // A ray that hits a surface brings its emission, the punctual lights with traced shadows, and the
-// probe volume's light for every further bounce; a ray that misses brings the environment. Where a
-// surface traces rays, its reflection no longer falls back to the probes or the environment: up
-// to `screenRoughness`, the screen-space reflections keep the share of the lobe their hits cover
-// and the traced rays light the rest; above it, the traced rays light the whole lobe.
+// probe volume's light for further bounces. A miss brings the environment. Up to
+// [[Prism.TracedReflectionSettings.screenRoughness]], screen-space hits supply the portion of the
+// lobe they cover. As an opaque surface gets rougher, probe lighting takes over the broad lobe
+// where the volume has coverage. The transition begins at a higher roughness for conductors.
 //
 // They read the G-buffer of the screen-space lighting, so they run in frames that run it
 // ([[Prism.ScreenSpaceSettings.enabled]]) over a scene uploaded for tracing. Rays use hardware

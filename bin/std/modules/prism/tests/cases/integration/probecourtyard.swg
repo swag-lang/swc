@@ -81,12 +81,20 @@ using Core, Core.Math
     var world: RenderWorld
     world.extract(ref scene)
     var renderer = expect Renderer.create(gpu)
-    renderer.settings.setQuality(.High)
+    let options = RenderOptions{}
+    Swag.require(options.quality == .High)
+    renderer.settings = options.render
+    Swag.require(renderer.settings.globalIllumination.enabled)
+    Swag.require(renderer.settings.screenSpace.diffuse.enabled)
+    Swag.require(renderer.settings.screenSpace.occlusion.enabled)
+    Swag.require(renderer.settings.screenSpace.antiAliasing.enabled)
+    Swag.require(renderer.settings.tracedReflections.enabled)
     renderer.settings.globalIllumination.probeSpacing = 1
     expect renderer.upload(ref scene)
     let target = expect gpu.createTarget({width: 96, height: 64})
     defer gpu.destroyTarget(target)
     expect renderer.render(ref world, camera, target, {})
+    Swag.require(renderer.globalIllumination.traceRayQuery == gpu.features().rayQuery)
     Swag.require(renderer.globalIllumination.volume.spacing[1] == 2)
 
     renderer.settings.globalIllumination.probeSpacing = 0
@@ -94,6 +102,49 @@ using Core, Core.Math
     expect renderer.render(ref world, camera, target, {})
     let middle = renderer.globalIllumination.volume.spacing[1]
     Swag.check(middle == 1.5, Format.toString("Courtyard middle probe spacing after switching to Auto: %", middle))
+}
+
+// The slow pan past the red panels must keep the converged grid over the
+// plaster. The slightly narrower framing still needs more than a quarter-meter grid.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    let gpu: IDevice = device
+    if not GlobalIllumination.isSupported(gpu)
+    {
+        return
+    }
+
+    let scene = expect Scene.load(testFixturePath("courtyard-porch.glb"))
+    var camera: OrbitCamera
+    Swag.require(camera.fitScene(ref scene, 0))
+    camera.distance = 2
+    var world: RenderWorld
+    world.extract(ref scene)
+    var renderer = expect Renderer.create(gpu, {quality: .High})
+    renderer.settings.screenSpace.enabled = false
+    expect renderer.upload(ref scene)
+    let target = expect gpu.createTarget({width: 164, height: 90})
+    defer gpu.destroyTarget(target)
+
+    camera.yaw    = Angle.fromDegrees(70)
+    camera.pitch  = Angle.fromDegrees(-5)
+    camera.target = Vector3{-5.35, 1.65, -6.25} - camera.axes().back * camera.distance
+    expect renderer.render(ref world, camera, target, {})
+    Swag.require(renderer.globalIllumination.volume.spacing[0] == 0.5)
+
+    camera.yaw    = Angle.fromDegrees(76.5)
+    camera.pitch  = Angle.fromDegrees(-3.1)
+    camera.target = Vector3{-5.26, 1.65, -5.15} - camera.axes().back * camera.distance
+    for 8
+    {
+        expect renderer.render(ref world, camera, target, {})
+    }
+
+    let pitch = renderer.globalIllumination.volume.spacing[0]
+    Swag.check(pitch == 0.5, Format.toString("Courtyard wall probe spacing after panning: %", pitch))
 }
 
 // Panning from the authored camera into the arcade keeps the far wall lit.
@@ -188,4 +239,77 @@ using Core, Core.Math
     let seam      = meanRed(closeView, 303, 360, 173, 174)
     let wall      = meanRed(closeView, 303, 360, 165, 170)
     Swag.check(seam > wall * 0.35, Format.toString("Courtyard wall above the floor: seam %, wall %", seam, wall))
+}
+
+// The rough floor is lit at the same pose during a pan and after settling.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    let gpu: IDevice = device
+    if not gpu.features().rayQuery or not GlobalIllumination.isSupported(gpu) or not TracedReflections.supports(gpu.features())
+    {
+        return
+    }
+
+    let scene = expect Scene.load(testFixturePath("courtyard-porch.glb"))
+    var camera: OrbitCamera
+    Swag.require(camera.fitScene(ref scene, 0))
+    var world: RenderWorld
+    world.extract(ref scene)
+    var renderer = expect Renderer.create(gpu, {quality: .High})
+    renderer.settings.autoExposure.enabled = false
+    renderer.settings.solarSky.enabled = false
+    expect renderer.setEnvironment(giSky(), GiSkyOptions)
+    expect renderer.upload(ref scene)
+
+    let target = expect gpu.createTarget({width: 320, height: 240})
+    defer gpu.destroyTarget(target)
+    for 49
+    {
+        expect renderer.render(ref world, camera, target, {})
+    }
+
+    let start = camera.target.x
+    for step in 1 to 40
+    {
+        camera.target.x = start - cast(f32, step) * 0.03
+        expect renderer.render(ref world, camera, target, {})
+    }
+    let moving = expect gpu.readTarget(target)
+
+    for 49
+    {
+        expect renderer.render(ref world, camera, target, {})
+    }
+    let settled = expect gpu.readTarget(target)
+
+    renderer.settings.tracedReflections.enabled = false
+    for 49
+    {
+        expect renderer.render(ref world, camera, target, {})
+    }
+    let cached = expect gpu.readTarget(target)
+
+    // The patch lies on the floor, away from moving silhouettes and the contact
+    // shadows of the columns. It gets its broad reflections from the probes.
+    var dark     = 0_u32
+    var traceGap = 0_s32
+    for y in 185 until 225
+    {
+        for x in 124 until 208
+        {
+            let before = cast(s32, moving.pixelColor(x, y).r)
+            let after  = cast(s32, settled.pixelColor(x, y).r)
+            traceGap += Math.abs(after - cast(s32, cached.pixelColor(x, y).r))
+            if after - before > 4
+            {
+                dark += 1
+            }
+        }
+    }
+    Swag.check(dark < 34, Format.toString("Courtyard rough floor: % of 3360 pixels darkened by more than four levels", dark))
+    let traceDifference = cast(f32, traceGap) / 3360
+    Swag.check(traceDifference < 0.3, Format.toString("Courtyard rough floor: mean difference of % levels with traced reflections off", traceDifference))
 }

@@ -134,6 +134,52 @@ vec4 surfaceHistory(ScreenView view, vec2 uv, float depth, out float support, ou
     return result / max(support, 1e-5);
 }
 
+#ifdef SURFACE_GATHER
+// A single probe can supply the entire 3 by 3 upsampling kernel. Sample
+// independent tiles before estimating its moments. Measure point-to-plane
+// separation in view space so a receding floor still accepts distant taps.
+vec4 gatherNeighborhood(ScreenView view, ivec2 cell, SignalGuide center, vec4 value)
+{
+    if (center.depth <= 0.0)
+        return value;
+    vec3 n = mat3(view.view) * center.normal;
+    vec2 scale = 2.0 * view.viewport.zw / view.projection.xy;
+    vec2 p = vec2(signalPixel(view, cell, pc.scale, signalOffset(view, pc.scale))) + 0.5;
+    vec2 xy = (p * view.viewport.zw * 2.0 - 1.0 - view.jitter.xy) / view.projection.xy;
+    float footprint = max(abs(scale.y) * center.depth, 1e-6);
+    vec3 sum = value.rgb * value.a;
+    float total = value.a;
+    float supportSum = 1.0;
+    for (int y = -1; y <= 1; ++y)
+    {
+        for (int x = -1; x <= 1; ++x)
+        {
+            if (x == 0 && y == 0)
+                continue;
+            ivec2 offset = ivec2(x, y) * 12;
+            ivec2 q = cell + offset / int(pc.scale);
+            if (any(lessThan(q, ivec2(0))) || any(greaterThanEqual(q, ivec2(pc.signalSize))))
+                continue;
+            SignalGuide other = readGuide(pc.guide, q);
+            vec3 delta = vec3(xy, -1.0) * (other.depth - center.depth);
+            delta.xy += vec2(offset) * scale * other.depth;
+            float plane = abs(dot(n, delta)) / footprint;
+            float support = smoothstep(0.8, 0.99, dot(center.normal, other.normal)) *
+                            (1.0 - smoothstep(0.25, 1.0, plane));
+            vec4 sampleValue = fetchTexel(pc.current, q, 0);
+            float spatial = support * (x * y == 0 ? 0.75 : 0.5);
+            supportSum += spatial;
+            float weight = spatial * sampleValue.a;
+            sum += sampleValue.rgb * weight;
+            total += weight;
+        }
+    }
+    // A tile can run out of probes at a thin edge. Reconstruct the
+    // missing coverage only from samples on the same receiver plane.
+    return vec4(sum / max(total, 1e-6), max(value.a, total / supportSum));
+}
+#endif
+
 void main()
 {
     ivec2 p = ivec2(gl_GlobalInvocationID.xy);
@@ -155,7 +201,11 @@ void main()
         SignalGuide guide = readGuide(pc.guide, cell);
         // YCoCg is linear. Transform once per shared texel and reuse its first
         // moment for both the spatial estimate and the history bounds.
-        tileValues[i] = toSpace(fetchTexel(pc.current, cell, 0));
+        vec4 value = fetchTexel(pc.current, cell, 0);
+#ifdef SURFACE_GATHER
+        value = gatherNeighborhood(view, cell, guide, value);
+#endif
+        tileValues[i] = toSpace(value);
         tileGuides[i] = vec4(guide.depth, guide.normal);
 #ifdef REFLECTIONS
         tileRoughness[i] = guide.roughness;
@@ -183,6 +233,11 @@ void main()
     vec3  normal     = surface.normal;
     float depthSigma = filtered ? 0.05 : 0.02;
     float clipWeight = 1.0;
+#ifdef SURFACE_GATHER
+    // Nearby texels often share the same rays. Their spread underestimates
+    // the true variance, particularly on a flat wall during a pan.
+    clipWeight = 0.005;
+#endif
 #ifdef REFLECTIONS
     // Rays across a mirror pixel see nearly the same point. Once the GGX lobe
     // spans the kernel, its neighbors are samples of a distribution of hit points.
@@ -375,6 +430,13 @@ void main()
             historyLength = min(previousLength * persistence + 1.0, MaxHistoryLength);
             float steady = mix(1.0 / MaxHistoryLength, pc.blend, smoothstep(0.0, 1.0, speed));
             alpha  = clamp(max(max(steady, 1.0 / (historyLength * confidence)), motionBlend), 0.0, 1.0);
+#ifdef SURFACE_GATHER
+            // The first estimates use cold world probes. Discount them while
+            // those probes settle, then accumulate the stable lighting.
+            float warming = 1.0 - smoothstep(16.0, 32.0, historyLength);
+            float still = 1.0 - smoothstep(0.0, 1.0, speed);
+            alpha = max(alpha, 0.2 * warming * still);
+#endif
             result = mix(history, current, alpha);
         }
     }

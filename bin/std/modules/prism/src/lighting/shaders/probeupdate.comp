@@ -108,13 +108,15 @@ void main()
         sharedDirections[index] = vec4(probeRayDirection(probe, ray), odd);
         sharedResults[index]    = vec4(radiance, dot(radiance, ProbeLuminance) * odd);
 #else
-        // Distances stop at the cell's diagonal, past which no point reads this probe. A front hit
-        // on a proxy level of detail counts as far as the drawn surface may lie behind it, so that
-        // the points of that surface stay visible from the probe.
+        // A corner probe can be a cell diagonal from the receiver even before relocation.
+        // Include another 0.45 cells per axis so a distant miss cannot occlude a receiver
+        // within the relocated probe's interpolation support.
+        // A front hit on a proxy level of detail counts as far as the drawn surface may lie
+        // behind it, so that the points of that surface stay visible from the probe.
         // Store both moments in cell units. Squared world distances overflow half
         // precision on wide grids and lose precision on miniature scenes.
         float travel = result.w >= 0.0 ? result.w + probeRaySurface(slot, ray).x : -result.w;
-        float distance = min(travel * inverseSpacing, 1.75);
+        float distance = min(travel * inverseSpacing, 2.52);
         // After resolving front and back faces, use the sign to mark a sky miss.
         sharedDirections[index] = vec4(probeRayDirection(probe, ray), result.w >= ProbeMissDistance ? -distance : distance);
 #endif

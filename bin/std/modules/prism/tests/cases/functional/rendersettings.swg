@@ -9,6 +9,8 @@
         settings.setQuality(quality)
         Swag.require(settings.globalIllumination.enabled and settings.globalIllumination.rayBudget > 0)
         Swag.require(settings.screenSpace.enabled and settings.screenSpace.diffuse.enabled)
+        let advanced = quality == .High or quality == .UltraHigh
+        Swag.require(settings.screenSpace.diffuse.finalGather == (advanced ? FinalGatherMode.Adaptive : .Off))
         Swag.require(settings.screenSpace.occlusion.enabled == (quality != .Low))
         Swag.require(settings.bloom.intensity == 0.025 and settings.autoExposure.enabled)
         Swag.require(settings.contactShadows.enabled == (quality != .Low))
@@ -128,7 +130,9 @@
             Swag.require(settings.resolution.dynamic == (previous != .Reference), "only Reference turns dynamic resolution off")
             Swag.require(settings.resolution.maxPixels == widths[index] * widths[index] / 16 * 9)
             Swag.require(settings.samples == samples and screen.diffuse.samples == samples)
-            Swag.require(settings.globalIllumination.rayBudget == 16384 * samples)
+            let gi = settings.globalIllumination
+            Swag.require(gi.raysPerProbe == (index >= 2 ? 128 : 64))
+            Swag.require(gi.rayBudget == gi.raysPerProbe * 256 * samples)
             Swag.require(screen.antiAliasing.clipGamma == (quality == .UltraHigh ? 0.8_f32 : 1))
             Swag.require(screen.reflections.samples == (quality == .Low ? 2 : samples))
             Swag.require((screen.reflections.resolution == .Full) == (quality == .UltraHigh))
@@ -160,7 +164,8 @@
         let advanced = quality == .High or quality == .UltraHigh
         Swag.require(livePasses(ref renderer, "anti-aliasing") == (advanced ? 1 : 0))
         Swag.require(livePasses(ref renderer, "temporal upscale") == 0)
-        Swag.require(livePasses(ref renderer, "diffuse trace") == 1)
+        Swag.require(livePasses(ref renderer, "diffuse trace") == (advanced ? 0 : 1))
+        Swag.require(livePasses(ref renderer, "adaptive final gather") == (advanced ? 1 : 0))
         Swag.require(livePasses(ref renderer, "reflection trace") == (quality == .Low ? 0 : 1))
         Swag.require(livePasses(ref renderer, "ambient occlusion") == (quality == .Low ? 0 : 1))
         Swag.require(livePasses(ref renderer, "volumetric fog") == 0)
@@ -244,6 +249,7 @@
 func requireReferenceSettings(settings: RenderSettings)
 {
     Swag.require(not settings.screenSpace.enabled and not settings.screenSpace.diffuse.enabled)
+    Swag.require(settings.screenSpace.diffuse.finalGather == .Off)
     Swag.require(not settings.screenSpace.antiAliasing.enabled)
     Swag.require(not settings.globalIllumination.enabled)
     Swag.require(not settings.tracedReflections.enabled and not settings.shadows.traced.enabled)

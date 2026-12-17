@@ -217,18 +217,39 @@ func runModelLensRow(host: *Testing.HeadlessHost, view: *Viewers.Model.ModelView
     view.rotateAroundPivot(Math.Angle.fromDegrees(25), Math.Angle.fromDegrees(8))
     view.player.paused = true
     let position = view.camera.position()
-    discard runModelLensRow(ref host, view, strings.cmd_ResetModelOptions)
+    let resetSheet = view.createOptionsSheet()
+    var resetDriven: bool
+    host.app.sigFrame += func|resetSheet, resetDriven = ref resetDriven|(_)
+    {
+        if deref resetDriven
+        {
+            return
+        }
+
+        deref resetDriven = true
+        Swag.require(resetSheet.activateRow(Viewers.Model.texts().cmd_ResetModelOptions))
+        resetSheet.close()
+    }
+
+    resetSheet.doModal(view.optionsButton, autoDestroy: true)
+    host.app.sigFrame.clear()
+    Swag.require(resetDriven)
 
     Swag.check(view.prism.quality == .High and
                view.prism.globalIllumination.probeSpacing == 0 and
                view.prism.toneMapper == .Aces and view.prism.autoExposure.localStrength == 0)
     Swag.check(view.camera.position() == position and view.player.paused)
-    Swag.check(not view.settings.solarSky and view.settings.solarMinute == 390 and
-               view.settings.exposureStops == 0.5 and view.settings.environmentBackground)
-    Swag.check(view.settings.gridVisible and view.settings.normalsVisible)
+    let initial = Viewers.Model.ViewerSettings{}
+    Swag.check(not view.settings.solarSky and view.settings.solarMinute == initial.solarMinute and
+               view.settings.exposureStops == 0 and view.settings.environmentBackground)
+    Swag.check(not view.settings.gridVisible and not view.settings.normalsVisible and not view.settings.wireframeVisible)
     Swag.check(Viewers.Model.g_RendererDefaults.globalIllumination.probeSpacing == 1 and
                Viewers.Model.g_ModelMemory.settings.exposureStops == 2 and
                Viewers.Model.g_ModelMemory.sky == "remembered-sky.hdr")
+
+    view.settings.exposureStops = 1
+    discard runModelLensRow(ref host, view, strings.cmd_ResetModelOptions)
+    Swag.check(view.settings.exposureStops == 0)
 }
 
 // Loading a sky through the model's command replaces the background. A failed replacement

@@ -282,10 +282,32 @@ vec2 probeAtlasUv(uint index, vec3 direction, uint texels, vec2 scale)
     return (vec2(probeTileOrigin(index, texels)) + octahedral) * scale;
 }
 
+#ifdef PRISM_PROBE_VERIFY
+// Test the segment to the relocated probe from the real receiver. The larger
+// DDGI bias used to sample depth moments can itself cross a nearby wall.
+float probeSegmentVisibility(vec3 position, vec3 normal, vec3 toCenter)
+{
+    vec3 origin = traceOffset(position, normal, normal);
+    vec3 ray = toCenter - (origin - position);
+    float reach = length(ray);
+    if (reach <= TraceEpsilon)
+        return 1.0;
+
+    vec4 guard = traceGuard;
+    traceGuard = vec4(normal, 1.0);
+    bool blocked = traceAny(origin, ray / reach, reach - TraceEpsilon);
+    traceGuard = guard;
+    return blocked ? 0.0 : 1.0;
+}
+#endif
+
 // Returns the irradiance and usable trilinear coverage of a cascade at a surface.
 vec3 probeCascadeIrradiance(uint cascade, vec3 position, vec3 normal, vec2 diffuseUv, vec2 specularUv,
-                            bool sampleSpecular, bool directional, out vec3 specular, out float coverage)
+                            bool sampleSpecular, bool directional, out vec3 specular, out float coverage,
+                            bool verify, out vec4 diagnostics, out float verified)
 {
+    diagnostics = vec4(0.0);
+    verified = 0.0;
     const float minimumWrapWeight = 0.2;
     uvec4 atlases = probeAtlases();
     vec4  scale   = probeAtlasScale();
@@ -312,6 +334,7 @@ vec3 probeCascadeIrradiance(uint cascade, vec3 position, vec3 normal, vec2 diffu
     const bool propagateEmission = false;
 #endif
     float weightSum = 0.0;
+    float visibleCoverage = 0.0;
     float eligible = 0.0;
     bool warmHandoff = cascade + 1u < probeCounts().w && probesPerCascade() != uint(counts.x * counts.y * counts.z);
     coverage = 0.0;
@@ -385,12 +408,28 @@ vec3 probeCascadeIrradiance(uint cascade, vec3 position, vec3 normal, vec2 diffu
         float warmup = warmHandoff ? smoothstep(0.0, 6.0, float(update.w)) : min(float(update.w) / 2.0, 1.0);
         float covered = influence * warmup;
         coverage += covered;
+        // A probe that sees the front of the receiver can reconstruct its light
+        // even when most of this cell's other probes are behind a nearby wall.
+        // Count its interpolation support so a probe entering at zero weight
+        // cannot abruptly change the normalization.
+        float clear = smoothstep(0.65, 0.95, bound) * smoothstep(0.1, 0.45, facing);
+        visibleCoverage += covered * clear;
         weight *= covered;
 
         vec2 irradianceOrigin = vec2(tile * (ProbeIrradianceTexels + 2u) + 1u);
         vec3 irradiance = probeSampleAtlas(atlases.x, atlases.z, (irradianceOrigin + diffuseUv) * scale.xy).rgb;
         irradiance = max(irradiance, vec3(0.0));
-        sum += (propagateEmission ? irradiance : sqrt(irradiance)) * weight;
+        vec3 encoded = propagateEmission ? irradiance : sqrt(irradiance);
+        sum += encoded * weight;
+        diagnostics.z += covered * bound;
+#ifdef PRISM_PROBE_VERIFY
+        if (verify)
+        {
+            float visible = probeSegmentVisibility(position, normal, toCenter);
+            diagnostics.w += covered * abs(bound - visible);
+            verified += covered * visible;
+        }
+#endif
         if (sampleSpecular && weight != 0.0)
         {
             vec4 incoming = probeSampleAtlas(atlases.x, atlases.z, (irradianceOrigin + specularUv) * scale.xy);
@@ -405,9 +444,16 @@ vec3 probeCascadeIrradiance(uint cascade, vec3 position, vec3 normal, vec2 diffu
         return vec3(0.0);
 
     // A normalization by weight alone cancels visibility when every active probe is hidden.
-    // Use the smallest weight of an unobstructed volume as a floor. Keep the coverage of
-    // blocked probes so shading does not replace their shadow with environment light.
-    float normalizer = max(weightSum, minimumWrapWeight * coverage);
+    // Keep an occlusion floor where the volume lacks a clear view of the receiver.
+    // Keep the coverage of blocked probes so the environment cannot replace their shadow.
+    float confidence = smoothstep(0.01, 0.15, visibleCoverage / coverage);
+    float normalizer = max(weightSum, minimumWrapWeight * coverage * mix(1.0, 0.125, confidence));
+    diagnostics.xy = vec2(confidence, weightSum / coverage);
+    diagnostics.zw /= coverage;
+    if (verify)
+    {
+        verified /= coverage;
+    }
     coverage /= max(eligible, 0.125);
     specular /= normalizer;
     specular *= specular;
@@ -438,9 +484,12 @@ float probeCascadeCoverage(uint cascade, vec3 position)
 
 // Visibility belongs to the receiving surface. Changing a lobe direction reads a different
 // texel of the same visible probes, without moving the receiver across a wall or a grid cell.
-vec4 sampleProbeLobes(vec3 position, vec3 normal, vec3 diffuseDirection, vec3 specularDirection,
-                      bool sampleSpecular, bool directional, out vec3 specular)
+vec4 gatherProbeLobes(vec3 position, vec3 normal, vec3 diffuseDirection, vec3 specularDirection,
+                      bool sampleSpecular, bool directional, out vec3 specular,
+                      bool verify, out vec4 diagnostics, out float verified)
 {
+    diagnostics = vec4(0.0);
+    verified = 0.0;
     uint  cascades  = probeCounts().w;
     vec3  result    = vec3(0.0);
     vec2 diffuseUv = (probeOctEncode(diffuseDirection) * 0.5 + 0.5) * float(ProbeIrradianceTexels);
@@ -455,8 +504,14 @@ vec4 sampleProbeLobes(vec3 position, vec3 normal, vec3 diffuseDirection, vec3 sp
 
         float available;
         vec3 reflected;
-        vec3 irradiance = probeCascadeIrradiance(cascade, position, normal, diffuseUv, specularUv, sampleSpecular, directional, reflected, available);
+        vec4 metrics;
+        float tested;
+        vec3 irradiance = probeCascadeIrradiance(cascade, position, normal, diffuseUv, specularUv,
+                                                sampleSpecular, directional, reflected, available,
+                                                verify, metrics, tested);
         float share = coverage * clamp(available, 0.0, 1.0) * remaining;
+        diagnostics += metrics * share;
+        verified += tested * share;
         result    += irradiance * share;
         specular  += reflected * share;
         remaining -= share;
@@ -464,8 +519,31 @@ vec4 sampleProbeLobes(vec3 position, vec3 normal, vec3 diffuseDirection, vec3 sp
 
     float covered = 1.0 - remaining;
     float intensity = covered > 0.0 ? probeParams().z / covered : 0.0;
+    if (covered > 0.0)
+    {
+        diagnostics /= covered;
+        verified /= covered;
+    }
     specular *= intensity;
     return vec4(result * intensity, covered);
+}
+
+// Diagnostics follow the same cascade handoff as irradiance. Report confidence,
+// relative weight, mean depth bound and mean absolute error against segment rays.
+// With PRISM_PROBE_VERIFY and verify enabled, verified holds the mean traced visibility. Otherwise it is zero.
+vec4 sampleProbeDiagnostics(vec3 position, vec3 normal, bool verify, out vec4 diagnostics, out float verified)
+{
+    vec3 unused;
+    return gatherProbeLobes(position, normal, normal, normal, false, false, unused, verify, diagnostics, verified);
+}
+
+vec4 sampleProbeLobes(vec3 position, vec3 normal, vec3 diffuseDirection, vec3 specularDirection,
+                      bool sampleSpecular, bool directional, out vec3 specular)
+{
+    vec4 diagnostics;
+    float verified;
+    return gatherProbeLobes(position, normal, diffuseDirection, specularDirection, sampleSpecular,
+                            directional, specular, false, diagnostics, verified);
 }
 
 vec4 sampleProbeIrradiance(vec3 position, vec3 normal, vec3 direction)

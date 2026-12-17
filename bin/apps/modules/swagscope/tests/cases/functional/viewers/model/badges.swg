@@ -58,6 +58,14 @@ private func findHudTarget(view: *ModelView, kind: Prism.DebugDraw.HudTargetKind
     view.collectBadges()
     Swag.require(view.badges.isEmpty())
 
+    view.setSwitch(.EnvironmentBackground, false)
+    view.collectBadges()
+    let sky = switchRestoreKey(.EnvironmentBackground)
+    Swag.require(view.badges.count == 1 and view.badges[0].key == sky)
+    view.restore(sky)
+    view.collectBadges()
+    Swag.require(view.settings.environmentBackground and view.badges.isEmpty())
+
     // The exposure does not change a neutral picture.
     view.setSwitch(.Wireframe, true)
     view.stepExposure(2)
@@ -80,7 +88,7 @@ private func findHudTarget(view: *ModelView, kind: Prism.DebugDraw.HudTargetKind
     Swag.require(g_ModelMemory.settings.exposureStops == 0 and not g_ModelMemory.settings.normalsVisible)
 }
 
-// The close marks and the link of the badges answer the pointer over the frame.
+// The close marks of the badges answer the pointer over the frame.
 #[Swag.TestTag("integration.renderer.vulkan")]
 #test
 {
@@ -101,7 +109,7 @@ private func findHudTarget(view: *ModelView, kind: Prism.DebugDraw.HudTargetKind
 
     view.setSwitch(.Normals, true)
     waitForFrames(ref host, window, view, view.framesShown + 2)
-    Swag.require(view.clickHud(findHudTarget(view, .ResetBadges)))
+    Swag.require(view.clickHud(findHudTarget(view, .Badge, "normals")))
     host.runFrames(1)
-    Swag.require(view.settings.exposureStops == 0 and not view.settings.normalsVisible)
+    Swag.require(view.settings.exposureStops != 0 and not view.settings.normalsVisible)
 }

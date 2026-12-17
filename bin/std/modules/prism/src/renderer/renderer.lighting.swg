@@ -93,6 +93,7 @@ internal impl Renderer
         {
             var settings  = .settings.globalIllumination
             let automatic = settings.probeSpacing <= 0
+            settings.retainScrolledProbes = settings.retainScrolledProbes or automatic
             settings.probeSpacing = sceneProbeSpacing(settings, .probeSceneBounds)
             try .globalIllumination.prepare(.device, settings, automatic)
             .globalIllumination.active = true

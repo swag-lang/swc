@@ -780,8 +780,12 @@ internal impl Renderer
 
                 // The occlusion traces the scene only in frames that prepared it for another pass.
                 let tracesOcclusion = screenSettings.occlusion.traced and (d.emissive or d.reflects or d.traces)
-                me.screenSpace.occlusionTracing = tracesOcclusion ? ScreenOcclusionTracing{true, me.rayScene.constants(), d.top} : ScreenOcclusionTracing{}
-                forwardPass.screenLighting      = me.screenSpace.declare(ref me.graph, screenSettings, d.gbuffer, d.width, d.height, me.temporal.valid)
+                me.screenSpace.occlusionTracing = tracesOcclusion ? ScreenTracing{true, me.rayScene.constants(), d.top} : ScreenTracing{}
+                let gather = d.traces and
+                             screenSettings.diffuse.enabled and
+                             screenSettings.diffuse.finalGather != .Off
+                me.screenSpace.gatherTracing = gather ? ScreenTracing{true, me.rayScene.constants(), d.top} : ScreenTracing{}
+                forwardPass.screenLighting   = me.screenSpace.declare(ref me.graph, screenSettings, d.gbuffer, d.width, d.height, me.temporal.valid)
                 if d.contactDirectionalSlot != Swag.U32.Max and d.tracesShadow
                 {
                     let tracing = ScreenShadowTracing{true, me.rayScene.constants(), d.top, d.contactDirection, d.contactRadius}
@@ -1486,7 +1490,7 @@ internal impl Renderer
             .write(output, d.display)
             recorders.add(outputPass)
 
-            if d.screenSpace and me.settings.screenSpace.debugView != .None
+            if d.screenSpace and (me.settings.screenSpace.debugView != .None or me.screenSpace.diagnostics.isValid())
             {
                 let debug = me.screenSpace.declareDebug(ref me.graph, me.settings.screenSpace, d.display, d.outputWidth, d.outputHeight, me.settings.exposure.scale)
                 if debug

@@ -698,6 +698,18 @@ help_PropertiesTextAlignment  Définir l’alignement du texte des objets sélec
 help_PropertiesChoice  Définir un choix de style des objets sélectionnés, comme l’épaisseur du trait ou la pointe de flèche.
 help_PropertiesImageKind  Définir la manière dont l’objet image sélectionné est dessiné.
 help_PropertiesStepNumber  Définir le numéro affiché par le marqueur d’étape sélectionné.
+help_ToolSelection  Sélectionner, déplacer et redimensionner les objets de la capture.
+help_ToolArrow  Dessiner une flèche qui désigne un élément.
+help_ToolLine  Dessiner une ligne droite.
+help_ToolDraw  Dessiner à main levée.
+help_ToolHighlight  Marquer une zone avec un surlignage translucide.
+help_ToolShape  Dessiner un rectangle, une ellipse ou une autre forme fermée.
+help_ToolPoly  Dessiner un polygone point par point.
+help_ToolText  Écrire un texte sur la capture.
+help_ToolCallout  Ajouter une bulle de texte qui désigne un élément.
+help_ToolStep  Numéroter les étapes d’une procédure avec des repères.
+help_ToolImg  Placer une image, un flou, une pixellisation ou un zoom sur la capture.
+help_ToolFavorites  Choisir l’un des outils les plus utilisés.
 help_ViewInspector  Afficher ou masquer le panneau des propriétés.
 help_ViewRecent  Afficher ou masquer la bande des captures récentes.
 help_ViewClip  Masquer ce qui dépasse du cadre de la capture.

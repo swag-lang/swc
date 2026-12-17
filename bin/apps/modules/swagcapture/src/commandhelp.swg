@@ -104,6 +104,18 @@ func commandHelp(id: string)->string
     case "capture.properties.choice": return appStrings().help_PropertiesChoice
     case "capture.properties.imageKind": return appStrings().help_PropertiesImageKind
     case "capture.properties.stepNumber": return appStrings().help_PropertiesStepNumber
+    case "capture.tool.selection": return appStrings().help_ToolSelection
+    case "capture.tool.arrow": return appStrings().help_ToolArrow
+    case "capture.tool.line": return appStrings().help_ToolLine
+    case "capture.tool.draw": return appStrings().help_ToolDraw
+    case "capture.tool.highlight": return appStrings().help_ToolHighlight
+    case "capture.tool.shape": return appStrings().help_ToolShape
+    case "capture.tool.poly": return appStrings().help_ToolPoly
+    case "capture.tool.text": return appStrings().help_ToolText
+    case "capture.tool.callout": return appStrings().help_ToolCallout
+    case "capture.tool.step": return appStrings().help_ToolStep
+    case "capture.tool.img": return appStrings().help_ToolImg
+    case "capture.tool.favorites": return appStrings().help_ToolFavorites
     case "capture.view.inspector": return appStrings().help_ViewInspector
     case "capture.view.recent": return appStrings().help_ViewRecent
     case "capture.view.clip": return appStrings().help_ViewClip

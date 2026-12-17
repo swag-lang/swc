@@ -54,6 +54,7 @@ struct CameraFrame
     antiAliasing:      bool
     gpuCulling:        bool     // Whether the opaque passes draw the instances the GPU culls ([[GpuCulling]]).
     gpuClusters:       bool     // Whether they draw the clusters of the camera's cuts the GPU makes ([[GpuClusterCut]]).
+    clusterSeeds:      maybe *const ClusterSeedSet     // The primitives whose views of those cuts the instance culling seeds, null when it seeds none ([[CullFilter.seeds]]).
     probeDebug:        ProbeDebugView
 }
 

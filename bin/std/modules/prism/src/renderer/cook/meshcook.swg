@@ -84,10 +84,12 @@ impl MeshCook
             result.addParameter("filter", range.encoding.filter.toSlice())
         }
 
-        // The pack of a paged primitive holds its cluster hierarchy alone (std.prism.097).
+        // The pack of a paged primitive holds its cluster hierarchy alone (std.prism.097), in the
+        // layout of its descriptor.
         if paged
         {
             result.addNumber("regions", 5)
+            result.addNumber("layout", MeshPageCook.LayoutVersion)
         }
 
         result.addNumber("recipe", file.decodeIdentity(0))

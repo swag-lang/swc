@@ -188,8 +188,9 @@ internal impl Renderer
 
         let useWorkers = viewCount > 1 or world.slotCount() >= RenderWorld.CullBatch * 2
         let prepare    = useWorkers ? graph.add(body) : graph.addCaller(body)
-        frame.gpuCulling  = filter.active
-        frame.gpuClusters = filter.clusters
+        frame.gpuCulling   = filter.active
+        frame.gpuClusters  = filter.clusters
+        frame.clusterSeeds = filter.seeds
         let cull = state.culling.schedule(graph, world, ref frame.planes, items, ref state.frameProfiler, viewCount, filter)
         graph.precede(prepare, cull)
         return cull
@@ -548,9 +549,23 @@ private impl Renderer
             sceneReady = jobs.device(prepareScene)
         }
 
-        let filter = .cullFilter(ref input.settings, picking, world.slotCount())
-        .poolClusterPages = .poolClusterPages or filter.clusters
-        let cull = scheduleCamera(graph, world, input, ref .viewState, frame, ref slot.culled, ref slot.features, .lighting, 1, filter)
+        // Once its pages go to the pool, the instance culling may seed the camera's cuts. The
+        // seeds come from the frame before once it is done; from the frame before it, which this
+        // slot held, while it is not; decided here when they are older than the scene.
+        .poolClusterPages = .poolClusterPages or .cullFilter(ref input.settings, picking, world.slotCount()).clusters
+        var seeding: *const ClusterSeedSet = ref slot.seeds
+        if not previous.pending or previous.jobs.isDone()
+        {
+            seeding = ref previous.seeds
+            if not previous.seeds.built or previous.seeds.source != .cullRevision
+            {
+                .refreshClusterSeeds(ref slot.seeds, ref previous.seeds, ref input.settings)
+                seeding = ref slot.seeds
+            }
+        }
+
+        let filter = .cullFilter(ref input.settings, picking, world.slotCount(), seeding)
+        let cull   = scheduleCamera(graph, world, input, ref .viewState, frame, ref slot.culled, ref slot.features, .lighting, 1, filter)
         var lightingBounds: Threading.TaskNode
         if .needsLightingBounds(ref input.settings, true)
         {
@@ -607,6 +622,12 @@ private impl Renderer
             renderer.holdDraws(slot)
         })
 
+        // Once the frame has streamed and drawn, it decides the seeds of the frames after it.
+        let seeds = graph.add(func|renderer, slot, frame|(_)
+        {
+            renderer.refreshClusterSeeds(ref slot.seeds, frame.clusterSeeds, ref slot.request.settings)
+        })
+
         jobs.precede(cull, begin)
         jobs.precede(cull, handover)
         jobs.precede(handover, streaming)
@@ -615,6 +636,7 @@ private impl Renderer
         jobs.precede(table, view)
         jobs.precede(begin, view)
         jobs.precede(view, draw)
+        jobs.precede(draw, seeds)
         jobs.precede(uploads.trace, draw)
         jobs.precede(prepared.sort, draw)
         jobs.precede(table, uploads.uploads)

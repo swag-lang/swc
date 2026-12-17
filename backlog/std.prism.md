@@ -5508,20 +5508,28 @@ Entries after std.prism.008 describe the modern engine that the first slice must
 
 ### std.prism.098 — Traverse the cluster hierarchies on the GPU in proportion to what is visible
 
-- Evidence: `clustercut.comp` runs one workgroup per (instance, view) that the CPU queues
-  (`queueClusterCut`, one per draw item), and each workgroup measures every group and tests every
-  cluster of the instance's hierarchy. The cost grows with the clusters of every instance in the
-  frustum, and the CPU still walks every streamed draw, where Nanite walks a bounding hierarchy
-  of groups from a GPU work queue and touches only the nodes it refines. GPU-cut buckets also get
-  no normal-cone test (std.prism.012).
-- Next: cook a bounding hierarchy over the groups of each mesh, traverse it in a persistent-thread
-  compute pass from a GPU queue seeded by the GPU-culled instance list, emit the clusters of the
-  cut and their buckets from the traversal, test the cooked normal cone and the depth pyramid
-  there, and stop queueing cut views on the CPU.
+- Evidence: the cook gives each group the box of its children and of every group below it
+  (`CookedClusterGroup.reach`, page layout 4), and `clustercut.comp` traverses each view's
+  hierarchy from the root, visiting only the groups whose reach may ask for refinement and the
+  groups below them; its cut equals the CPU's on `clustercut.swg` (same group values, resident
+  cuts and drawn clusters as before). The camera's undeformed instances of every streamed primitive
+  whose root lies in the page pool are no longer CPU draws: the instance culling appends a seed per
+  instance it keeps, the cut builds the instance's view from the draw table and draws into the
+  same buckets and second-phase lists, tests the cooked normal cone of each cluster, and the depth
+  pyramid in its second phase; the CPU only reads the demand back (`clusterdraws.swg`: 145
+  instances of a 56-group hierarchy visit 170 groups, the frame equals the CPU's, no camera draw
+  or queued view of the primitive). The per-draw `queueClusterCut` path remains the fallback for
+  deformed instances, primitives whose root is not yet in the pool, frames that do not cull
+  instances on the GPU (picking, multi-view, the visibility buffer's identifier limit), and every
+  shadow caster, which `queueShadowClusterCut` still queues one by one.
+- Next: seed the shadow views' cuts from the `ShadowViews` phase of the instance culling as the
+  camera's are, so that no shadow caster of a streamed primitive is queued on the CPU, then seed
+  the views of the multi-view path. Each view still traverses in one workgroup; balance large
+  views across workgroups through a shared queue if a profile shows one view dominating.
 - Done when: the GPU cut gives the same clusters as today on the existing cluster tests, its work
   is bounded by the refined nodes rather than the total clusters, and no CPU code runs per streamed
-  draw in a GPU-cut frame.
-- Related: std.prism.012, std.prism.094
+  draw in a GPU-cut frame, shadow views included.
+- Related: std.prism.012, std.prism.094, std.prism.100
 
 ### std.prism.099 — Quantize and share the geometry of cluster pages
 

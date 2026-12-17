@@ -23,6 +23,7 @@ struct CookedClusterGroup
     firstChild: u32     // Its children follow those of the previous group.
     childCount: u32
     reserved:   u32
+    reach:      Bounds     // Box of its children and of every group below it, which a traversal of the hierarchy skips with it (std.prism.098).
 }
 
 // A cluster of the hierarchy: at most `MeshPageCook.ClusterTriangles` triangles, drawn whole.
@@ -75,7 +76,7 @@ namespace MeshPageCook
     const ClusterTriangles = 192_u64
     const NoGroup          = Swag.U32.Max
     const SharedPosition   = NoGroup - 1     // Owner of a position several groups of a pass hold: it is locked.
-    const LayoutVersion    = 3_u32
+    const LayoutVersion    = 4_u32
 
     // Clusters a group merges: enough to reduce across inner boundaries, few enough to stay local.
     const GroupClusters    = 8_u64
@@ -310,6 +311,20 @@ namespace MeshPageCook
             let bounds  = encodeCluster(part, deref header, deref source, cluster.indices.toSlice())
             let cone    = normalCone(deref source, cluster.indices.toSlice())
             (deref output).clusters[index] = {bounds: bounds, cone: cone, source: cluster.source, indexCount: cast(u32, cluster.indices.count), bytes: cast(u32, part.count)}
+        }
+
+        // A group reaches as far as its children and the groups that produced them: those come
+        // first, finest first, so their reach is known.
+        for ref group in result.groups
+        {
+            for cluster in result.clusters.toSlice()[group.firstChild until group.firstChild + group.childCount]
+            {
+                group.reach.add(cluster.bounds)
+                if cluster.source != NoGroup
+                {
+                    group.reach.add(result.groups[cluster.source].reach)
+                }
+            }
         }
 
         return result

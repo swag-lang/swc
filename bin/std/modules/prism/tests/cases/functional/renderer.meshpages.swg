@@ -437,6 +437,67 @@ func checkEdgeOwners(shape: *Primitive)
     Swag.require(readMeshClusters(ref damagedIndex, cast(u32, shape.indices.count)).isEmpty())
 }
 
+// Reports whether box `outer` contains box `inner`.
+func boxEncloses(outer, inner: Bounds)->bool
+{
+    return outer.min.x <= inner.min.x and
+           outer.min.y <= inner.min.y and
+           outer.min.z <= inner.min.z and
+           outer.max.x >= inner.max.x and
+           outer.max.y >= inner.max.y and
+           outer.max.z >= inner.max.z
+}
+
+// The bounding hierarchy a traversal of the cut walks (std.prism.098): each group reaches exactly
+// as far as its children and the groups that produced them, so its box contains every box below
+// it, and the error of a group is never below that of a group below it. A reach that leaves out a
+// child, or one of the groups below, is refused.
+#test
+{
+    var files = documentFiles()
+    let path  = writeWavesDocument(ref files, 144, 0.025)
+    let scene = expect Scene.load(path.toString())
+    let shape = ref scene.meshes[0].primitives[0]
+
+    let cooked = cookClusters(shape)
+    let bytes  = packClusters(cooked)
+    let index  = expect Streaming.Pack.Index.parse(bytes.toSlice())
+    let dag    = readMeshClusters(ref index, cast(u32, shape.indices.count))
+    Swag.require(dag.groups.count > 2)
+
+    var below = 0_u64
+    for group, number in dag.groups
+    {
+        Swag.require(boxEncloses(group.reach, group.bounds), "a group does not reach its children")
+        var expected: Bounds
+        for cluster in dag.childrenOf(cast(u32, number))
+        {
+            expected.add(cluster.bounds)
+            if cluster.source != MeshPageCook.NoGroup
+            {
+                let source = dag.groups[cluster.source]
+                Swag.require(boxEncloses(group.reach, source.reach), "a group does not reach a group below it")
+                Swag.require(source.error <= group.error, "a group below is coarser than the group above it")
+                expected.add(source.reach)
+                below += 1
+            }
+        }
+
+        Swag.require(group.reach.min == expected.min and group.reach.max == expected.max, "a group reaches farther than what lies below it")
+    }
+
+    Swag.require(below > 0)
+
+    // A group that does not reach the groups below it would let a traversal skip what a view
+    // refines: the pack is refused.
+    var damaged = cookClusters(shape)
+    let last    = damaged.groups.count - 2
+    damaged.groups[last].reach = damaged.clusters[damaged.groups[last].firstChild].bounds
+    let damagedBytes = packClusters(damaged)
+    let damagedIndex = expect Streaming.Pack.Index.parse(damagedBytes.toSlice())
+    Swag.require(readMeshClusters(ref damagedIndex, cast(u32, shape.indices.count)).isEmpty())
+}
+
 // Returns the view of the hierarchy of the waves, placed at the origin, by `camera` on a square
 // target of `size` pixels, with an error of `error` pixels.
 func clusterViewOf(camera: OrbitCamera, size: f32, error: f32)->MeshClusterView

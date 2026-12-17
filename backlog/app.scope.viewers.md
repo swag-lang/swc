@@ -618,7 +618,7 @@ product parsing offline in Swag, and carry the byte limits and cancellation cont
 | TAR and gzip | `.tar` `.gz` `.tgz` `.tar.gz` `.tar.zst` `.tzst` `.deb` | listed and previewable through Archive; `.deb` lists its outer members only | incremental gzip members and repeated TAR.GZ member access | [app.scope.archive.003](app.scope.archive.md) |
 | Other archives | `.7z` `.rar` `.xz` standalone `.zst` `.bz2` `.cab` `.msi` | binary identification for recognized signatures and names | archive listing and bounded member previews | [app.scope.archive.001](app.scope.archive.md), [app.scope.archive.005](app.scope.archive.md) |
 | TrueType fonts | `.ttf` `.ttc` | specimen, collection-face selector, and character map | glyph/metric/coverage inspection | [app.scope.font.002](app.scope.font.md), [app.scope.font.003](app.scope.font.md) |
-| CFF and web fonts | `.otf` `.woff` `.woff2` | CFF/CFF2 OpenType specimen; WOFF1 font engine | WOFF1 viewer routing; WOFF2 support | [std.truetype.002](std.truetype.md) |
+| CFF and web fonts | `.otf` `.woff` `.woff2` | CFF/CFF2 OpenType specimen; WOFF1 specimen and routing | WOFF2 support | [std.truetype.002](std.truetype.md) |
 | Program databases | `.pdb` | signature | MSF streams and CodeView match | [app.scope.binary.014](app.scope.binary.md) |
 | Databases | `.sqlite` `.db` | SQLite header facts and bounded schema object catalogue with source offsets | catalogue overflow/UTF-16, DDL and bounded table browse | [app.scope.binary.012](app.scope.binary.md) |
 | Certificates and keys | `.pem` `.der` `.crt` `.p12` | printable PEM as text; binary inspection otherwise | ASN.1 and X.509 decode | [app.scope.binary.013](app.scope.binary.md) |

@@ -7,10 +7,14 @@ using Core, Pixel, Gui, TrueType
 //
 // The version number of a TrueType font is `1.0` written as a fixed-point number, which is why
 // the signature is four bytes rather than four letters. `ttcf` opens a collection, `true` is what
-// an older Apple font writes in the same place, and `OTTO` identifies OpenType CFF outlines.
+// an older Apple font writes in the same place, `OTTO` identifies OpenType CFF outlines, and
+// `wOFF` wraps any of them in a compressed Web Open Font Format 1 container.
 private func pluginProbe(content: Viewer.ProbeContent)->bool
 {
-    if content.startsWith("ttcf") or content.startsWith("true") or content.startsWith("OTTO")
+    if content.startsWith("ttcf") or
+       content.startsWith("true") or
+       content.startsWith("OTTO") or
+       content.startsWith("wOFF")
     {
         return true
     }
@@ -37,7 +41,7 @@ func viewerPlugin()->Viewer.Plugin
         .probe        = ref pluginProbe
         .thumbnail    = ref loadThumbnail
         .smokeFixture = "otf/cjk.otf"
-        .addSelectors(".ttf;.ttc;.otf")
+        .addSelectors(".ttf;.ttc;.otf;.woff")
     }
 
     return result

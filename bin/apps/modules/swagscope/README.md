@@ -389,7 +389,7 @@ are also available.
   a face chooser lists every readable face of a collection. Its paged character map walks mapped
   Unicode scalars without materializing the whole map; the current range opens shortcuts to
   common Unicode blocks, and a glyph can be found by identifier or glyph name. Variable-axis
-  controls, shaping and kerning are not offered, and WOFF is not registered.
+  controls, shaping and kerning are not offered, and WOFF1 (`.woff`) opens like any other font while WOFF2 is not supported.
 - `MIDI` parses Standard MIDI Files into a dedicated piano roll. It shows musical duration,
   tempo changes, meter, key signature, General MIDI instrument and percussion names, named tracks
   with channel and key ranges, and note ranges; notes can be selected from the keyboard. Its options choose an all-tracks or

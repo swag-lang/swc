@@ -501,6 +501,9 @@ font-viewer path as TrueType outlines.
   Original SHA-256: `6bcb2a0703aa137e874fc2dffa85f6c21ba9a67fa329e81b8c801663af7e992a`.
   Subset SHA-256: `190b8aa15ff6f2a1393a1259393b26f60ac65c705c5f2e48b12be429272d1bbb`.
   License: SIL Open Font License 1.1, reproduced in `txt/cjk-font-license.txt`.
+- `woff/arabic.woff`: `ttf/arabic.ttf` rewrapped as WOFF1 (zlib level 9 per table, no metadata or private
+  block), generated with a short Python script, so it carries the same glyphs under the same OFL 1.1
+  licence. SHA-256: `4e98c23c381f7e3bb12a2c13d56e93de98ef6310c8356333785255edf4688b46`.
 - `otf/damaged.otf`: generated from `otf/cjk.otf` by replacing the CFF table's
   32-bit offset at byte 36 with `0xFFFFFFFF`. The CFF table begins at byte 2692 in the source,
   so the changed offset is outside the 4840-byte file. SHA-256:

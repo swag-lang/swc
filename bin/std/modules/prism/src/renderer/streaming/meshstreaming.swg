@@ -436,7 +436,9 @@ internal impl MeshStreaming
         streamed.cook.key = lookup.key
         if lookup.isHit()
         {
+            // A cook may have published the pack over a file the source still holds open.
             streamed.cookPath = lookup.path
+            .source.reopen(streamed.cookPath)
             .requestHead(index, Streaming.Pack.Alignment)
             return
         }
@@ -594,6 +596,21 @@ internal impl MeshStreaming
         .loadWhole(index, true)
     }
 
+    // Cooks a primitive again when the pack it read is not one it can use, unless the pack is the
+    // one its own cook just published: then it keeps the levels that cook delivered, so that a cook
+    // whose pack cannot be read again is not repeated without end.
+    mtd rejectPack(index: u32)
+    {
+        if .meshes[index].reopen
+        {
+            .keepCookedLevels(index)
+        }
+        else
+        {
+            .recook(index)
+        }
+    }
+
     // Opens the pack whose index a primitive read, then requests the levels the screen needs;
     // reads more of the index when it does not fit, and cooks the primitive again when the pack is
     // not one this primitive and this build would write.
@@ -614,7 +631,7 @@ internal impl MeshStreaming
         streamed.head = {}
         if not failure.isEmpty()
         {
-            .recook(index)
+            .rejectPack(index)
             return
         }
 
@@ -626,7 +643,7 @@ internal impl MeshStreaming
            pack.key != streamed.cook.key.value64() or
            (not cuts and (resource == Streaming.Pack.NoResource or pack.resourceKind(resource) != cast(u32, CookedSection.MeshBuffers)))
         {
-            .recook(index)
+            .rejectPack(index)
             return
         }
 
@@ -640,18 +657,9 @@ internal impl MeshStreaming
                 opened = not streamed.clusters.isEmpty()
             }
 
-            // A pack just cooked that cannot be read keeps what its cook delivered.
             if streamed.clusters.isEmpty()
             {
-                if streamed.reopen
-                {
-                    .keepCookedLevels(index)
-                }
-                else
-                {
-                    .recook(index)
-                }
-
+                .rejectPack(index)
                 return
             }
 
@@ -667,7 +675,7 @@ internal impl MeshStreaming
             let levels = MeshCook.levelsOf(pack.descriptor(resource))
             if levels.count == 0 or pack.partCount(resource) != levels.count
             {
-                .recook(index)
+                .rejectPack(index)
                 return
             }
 
@@ -677,7 +685,7 @@ internal impl MeshStreaming
                 let range = pack.part(resource, cast(u32, levels.count - 1 - part))
                 if range.size != level.bytes or level.indexCount == 0
                 {
-                    .recook(index)
+                    .rejectPack(index)
                     return
                 }
 

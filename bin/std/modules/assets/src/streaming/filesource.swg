@@ -41,7 +41,8 @@ struct FileSourceOptions
 // completions in batches, from one I/O thread that also opens the files; elsewhere, or where the
 // kernel refuses the ring, it spreads each batch over a few I/O threads doing blocking reads.
 // Either way no worker of the runtime pool blocks on the disk, completions are pushed in batches,
-// and each thread keeps the files it read last open. It decompresses no codec. A range that
+// and each thread keeps the files it read last open: a file replaced since is read anew only after
+// [[reopen]] names it. It decompresses no codec. A range that
 // passes the end of its file fails. The threads start with the first batch and stop when the
 // source is destroyed, after the reads it was given.
 #[Swag.NoCopy]
@@ -63,6 +64,7 @@ struct FileLane
     work:     Work
     mutex:    Mutex
     pending:  Array!{FileLaneRead}
+    reopened: Array!{String}     // Files to open again before the next read, guarded by `mutex`.
     running:  bool
     files:    Array!{FileLaneFile}
 }
@@ -122,6 +124,24 @@ impl FileSource
             lane.work.wait()
             lane.executor.close()
             Memory.delete(lane)
+        }
+    }
+
+    // Makes the reads submitted from now on open the file `name` again, instead of reading the
+    // file kept open under that name: a file another writer replaced, as a cache that publishes a
+    // new file over an old one does, is then read as it is on disk. Reads already submitted may
+    // read either file.
+    mtd reopen(name: string)
+    {
+        if let ring = .ring
+        {
+            ring.reopen(name)
+            return
+        }
+
+        for lane in .lanes
+        {
+            lane.reopen(name)
         }
     }
 
@@ -189,6 +209,17 @@ impl ISource for FileSource
 
 private impl FileLane
 {
+    // Closes the file `name` before the lane's next read, if the lane keeps it open.
+    mtd reopen(name: string)
+    {
+        .mutex.lock()
+        defer .mutex.unlock()
+        if not .reopened.contains(name)
+        {
+            .reopened.add(String.from(name))
+        }
+    }
+
     // Queues reads on the lane and wakes its thread when it sleeps.
     mtd post(reads: [..] *Read, completions: *CompletionQueue)
     {
@@ -221,7 +252,8 @@ private impl FileLane
     {
         for
         {
-            var pending: Array!{FileLaneRead}
+            var pending:  Array!{FileLaneRead}
+            var reopened: Array!{String}
             scope
             {
                 .mutex.lock()
@@ -232,7 +264,17 @@ private impl FileLane
                     return
                 }
 
-                pending = #move .pending
+                pending  = #move .pending
+                reopened = #move .reopened
+            }
+
+            for name in reopened
+            {
+                for i in .files.count where .files[i].name == name
+                {
+                    .files.removeAtOrdered(i)
+                    break
+                }
             }
 
             var batch: Array!{*Read}

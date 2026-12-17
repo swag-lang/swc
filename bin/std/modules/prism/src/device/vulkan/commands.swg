@@ -60,7 +60,10 @@ func stateInfo(state: ResourceState, stages: ShaderStages, meshShaders: bool)->V
 
     case .UniformRead:      result = {shaders, .VK_ACCESS_2_UNIFORM_READ_BIT, .VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL}
     case .IndirectArgument: result = {.VK_PIPELINE_STAGE_2_DRAW_INDIRECT_BIT, .VK_ACCESS_2_INDIRECT_COMMAND_READ_BIT, .VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL}
-    case .ShaderRead:       result = {shaders, .VK_ACCESS_2_SHADER_SAMPLED_READ_BIT | .VK_ACCESS_2_SHADER_STORAGE_READ_BIT, .VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL}
+
+    // Intel Arc keeps stale texels in its texture caches when the barrier uses SHADER_SAMPLED_READ and
+    // SHADER_STORAGE_READ. The SHADER_READ scope, which contains both, drops them.
+    case .ShaderRead: result = {shaders, .VK_ACCESS_2_SHADER_READ_BIT, .VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL}
 
     // Intel Arc can leave a storage write invisible to a following copy when the barrier uses
     // SHADER_STORAGE_WRITE. The equivalent SHADER_WRITE scope publishes it in the same submission.
@@ -71,7 +74,7 @@ func stateInfo(state: ResourceState, stages: ShaderStages, meshShaders: bool)->V
                                  .VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL}
 
     case .DepthWrite:        result = {tests, .VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_READ_BIT | .VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT, .VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL}
-    case .DepthRead:         result = {tests | shaders, .VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_READ_BIT | .VK_ACCESS_2_SHADER_SAMPLED_READ_BIT, .VK_IMAGE_LAYOUT_DEPTH_READ_ONLY_OPTIMAL}
+    case .DepthRead:         result = {tests | shaders, .VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_READ_BIT | .VK_ACCESS_2_SHADER_READ_BIT, .VK_IMAGE_LAYOUT_DEPTH_READ_ONLY_OPTIMAL}
     case .CopySource:        result = {.VK_PIPELINE_STAGE_2_ALL_TRANSFER_BIT, .VK_ACCESS_2_TRANSFER_READ_BIT, .VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL}
     case .CopyDest:          result = {.VK_PIPELINE_STAGE_2_ALL_TRANSFER_BIT, .VK_ACCESS_2_TRANSFER_WRITE_BIT, .VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL}
     case .AnyRead:           result = {.VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT, .VK_ACCESS_2_MEMORY_READ_BIT, .VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL}

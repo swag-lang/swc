@@ -6,8 +6,10 @@
 // with the unshadowed contribution as target, keeps the chosen sample only if it is visible,
 // then merges the reservoir the previous frame left at the reprojected pixel, its count clamped
 // to twenty times the candidates. The second dispatch (passTables.w == 1) merges the reservoirs
-// of a few neighbors whose surface resembles the pixel's, then shades the chosen sample with a
-// shadow ray and writes the radiance the forward pass adds.
+// of a few neighbors on the same plane, then shades the chosen sample with a shadow ray and writes
+// the radiance the forward pass adds. The next frame reuses the reservoirs of the first dispatch:
+// those of the second would carry the bias of the neighbors from frame to frame, and their noise
+// would be shared between pixels.
 //
 // Samples are points on lights and targets are in area measure, so reservoirs move between
 // pixels and frames without a Jacobian. Merges weight each reservoir by its count, which is
@@ -15,36 +17,67 @@
 // the bias to soft shadow edges, the trade-off the paper calls biased reuse.
 //
 // First dispatch: passTables holds the surfaces of this frame, those of the previous frame, and
-// the reservoirs the previous frame kept; passParams the width, the height, the frame index and
+// the reservoirs of the previous frame; passParams the width, the height, the frame index and
 // the reservoirs written. Second dispatch: passTables holds the surfaces of this frame, the
-// radiance written, and the reservoirs of the first dispatch; passParams ends with the reservoirs
-// the next frame reuses. The radiance holds, per pixel, the light reaching the eye from the
+// radiance written, and the reservoirs of the first dispatch. The radiance holds, per pixel, the light reaching the eye from the
 // surface and the distance from the eye to it, which the forward pass compares with its own.
 layout(local_size_x = 8, local_size_y = 8) in;
 
-PRISM_BUFFER(RestirTexels) { vec4 texels[]; } PRISM_BUFFER_INSTANCE(restirBuffers);
+PRISM_BUFFER(RestirRecords) { uvec4 data[]; } PRISM_BUFFER_INSTANCE(restirRecords);
+PRISM_BUFFER(RestirRadiance) { vec4 texels[]; } PRISM_BUFFER_INSTANCE(restirRadiance);
 
-#define restirTexel(table, index) prismBuffer(restirBuffers, table).texels[index]
+#define restirRecord(table, index) prismBuffer(restirRecords, table).data[index]
 
 const uint  Candidates   = 8u;
 const float HistoryLimit = 20.0;
 
-// The stored surface of a pixel: four texels.
+// The normal of a pixel without a surface. `packSnorm2x16` never gives this value.
+const uint NoSurface = 0x80008000u;
+
+// A reservoir names its light in 22 bits and counts its samples in the other ten: the merge of
+// five reservoirs that each hold twenty frames of candidates fits.
+const uint ReservoirLightBits = 22u;
+const uint ReservoirNoLight   = (1u << ReservoirLightBits) - 1u;
+
+uint packDirection(vec3 n)
+{
+    vec2 p = n.xy / (abs(n.x) + abs(n.y) + abs(n.z));
+    if (n.z < 0.0)
+        p = (1.0 - abs(p.yx)) * vec2(p.x >= 0.0 ? 1.0 : -1.0, p.y >= 0.0 ? 1.0 : -1.0);
+    return packSnorm2x16(p);
+}
+
+vec3 unpackDirection(uint encoded)
+{
+    vec2  p = unpackSnorm2x16(encoded);
+    vec3  n = vec3(p, 1.0 - abs(p.x) - abs(p.y));
+    float t = max(-n.z, 0.0);
+    n.xy   += vec2(n.x >= 0.0 ? -t : t, n.y >= 0.0 ? -t : t);
+    return normalize(n);
+}
+
+// The stored surface of a pixel: two records. The first one, its position and normal, is enough to
+// compare it with another.
+bool loadReceiver(uint table, uint pixel, out vec3 position, out vec3 normal)
+{
+    uvec4 r  = restirRecord(table, pixel * 2u);
+    position = uintBitsToFloat(r.xyz);
+    normal   = unpackDirection(r.w);
+    return r.w != NoSurface;
+}
+
 bool loadSurface(uint table, uint pixel, out TraceSurface s)
 {
-    vec4 t0 = restirTexel(table, pixel * 4u);
-    if (t0.w <= 0.0)
+    if (!loadReceiver(table, pixel, s.position, s.normal))
         return false;
-    vec4 t1 = restirTexel(table, pixel * 4u + 1u);
-    vec4 t2 = restirTexel(table, pixel * 4u + 2u);
-    vec4 t3 = restirTexel(table, pixel * 4u + 3u);
-    s.position  = t0.xyz;
-    s.normal    = t1.xyz;
-    s.roughness = t1.w;
-    s.baseColor = t2.rgb;
-    s.metallic  = t2.w;
-    s.geometric = t3.xyz;
-    s.specular  = t3.w;
+    uvec4 r     = restirRecord(table, pixel * 2u + 1u);
+    vec2  blue  = unpackHalf2x16(r.z);
+    vec2  lobes = unpackUnorm2x16(r.w);
+    s.geometric = unpackDirection(r.x);
+    s.baseColor = vec3(unpackHalf2x16(r.y), blue.x);
+    s.specular  = blue.y;
+    s.roughness = lobes.x;
+    s.metallic  = lobes.y;
     s.front     = true;
     s.unlit     = false;
     s.emission  = vec3(0.0);
@@ -54,12 +87,13 @@ bool loadSurface(uint table, uint pixel, out TraceSurface s)
 
 void storeSurface(uint table, uint pixel, bool hit, TraceSurface s)
 {
-    restirTexel(table, pixel * 4u)      = vec4(s.position, hit ? 1.0 : 0.0);
+    restirRecord(table, pixel * 2u) = uvec4(floatBitsToUint(s.position), hit ? packDirection(s.normal) : NoSurface);
     if (!hit)
         return;
-    restirTexel(table, pixel * 4u + 1u) = vec4(s.normal, s.roughness);
-    restirTexel(table, pixel * 4u + 2u) = vec4(s.baseColor, s.metallic);
-    restirTexel(table, pixel * 4u + 3u) = vec4(s.geometric, s.specular);
+    restirRecord(table, pixel * 2u + 1u) = uvec4(packDirection(s.geometric),
+                                                 packHalf2x16(s.baseColor.rg),
+                                                 packHalf2x16(vec2(s.baseColor.b, s.specular)),
+                                                 packUnorm2x16(vec2(s.roughness, s.metallic)));
 }
 
 // A reservoir: the chosen light point, the sum of the weights, the count, and the weight W of
@@ -88,22 +122,23 @@ Reservoir emptyReservoir()
 
 Reservoir loadReservoir(uint table, uint pixel)
 {
-    vec4 t0 = restirTexel(table, pixel * 2u);
-    vec4 t1 = restirTexel(table, pixel * 2u + 1u);
+    uvec4 record = restirRecord(table, pixel);
+    uint  light  = record.x & ReservoirNoLight;
     Reservoir r;
-    r.light        = floatBitsToUint(t0.x);
-    r.barycentrics = t0.yz;
-    r.W            = t0.w;
-    r.count        = t1.x;
-    r.weightSum    = t1.y;
-    r.target       = t1.z;
+    r.light        = light == ReservoirNoLight ? TraceNone : light;
+    r.barycentrics = unpackUnorm2x16(record.y);
+    r.W            = uintBitsToFloat(record.z);
+    r.count        = float(record.x >> ReservoirLightBits);
+    r.target       = uintBitsToFloat(record.w);
+    r.weightSum    = r.W * r.count * r.target;
     return r;
 }
 
 void storeReservoir(uint table, uint pixel, Reservoir r)
 {
-    restirTexel(table, pixel * 2u)      = vec4(uintBitsToFloat(r.light), r.barycentrics, r.W);
-    restirTexel(table, pixel * 2u + 1u) = vec4(r.count, r.weightSum, r.target, 0.0);
+    uint light = min(r.light, ReservoirNoLight);
+    restirRecord(table, pixel) = uvec4(light | uint(r.count) << ReservoirLightBits, packUnorm2x16(r.barycentrics),
+                                       floatBitsToUint(light == ReservoirNoLight ? 0.0 : r.W), floatBitsToUint(r.target));
 }
 
 bool updateReservoir(inout Reservoir r, uint light, vec2 barycentrics, float weight, float count, float target, inout TraceRandom random)
@@ -158,15 +193,17 @@ float evaluateSample(TraceSurface s, vec3 wo, uint light, vec2 barycentrics, out
 
 bool visible(TraceSurface s, vec3 direction, float distance)
 {
-    return !traceAny(traceOffset(s.position, s.geometric, direction), direction, distance * (1.0 - 1e-3));
+    return traceMeshVisible(s.position, s.geometric, s.position + direction * distance);
 }
 
-// Reports whether a neighbor's surface is close enough to share its reservoir.
-bool similar(TraceSurface s, TraceSurface other, vec3 eye)
+// Reports whether a neighbor's surface is close enough to share its reservoir: on the same plane
+// within 1 % of the distance to the eye, and no farther than 10 % of it. A post and the wall
+// behind it do not see the same lights, and sharing between them darkens both.
+bool similar(TraceSurface s, vec3 position, vec3 normal, vec3 eye)
 {
-    float depth      = length(s.position - eye);
-    float otherDepth = length(other.position - eye);
-    return dot(s.normal, other.normal) > 0.9 && abs(depth - otherDepth) < 0.1 * depth;
+    vec3  offset = position - s.position;
+    float limit  = 0.01 * length(s.position - eye);
+    return dot(s.normal, normal) > 0.9 && abs(dot(offset, s.normal)) < limit && dot(offset, offset) < 100.0 * limit * limit;
 }
 
 void main()
@@ -227,8 +264,8 @@ void main()
                 if (all(greaterThanEqual(at, ivec2(0))) && all(lessThan(at, ivec2(passParams.xy))))
                 {
                     uint prior = uint(at.y) * passParams.x + uint(at.x);
-                    TraceSurface last;
-                    if (loadSurface(passTables.y, prior, last) && similar(s, last, eye))
+                    vec3 position, normal;
+                    if (loadReceiver(passTables.y, prior, position, normal) && similar(s, position, normal, eye))
                     {
                         Reservoir old = loadReservoir(passTables.z, prior);
                         old.count = min(old.count, HistoryLimit * float(Candidates));
@@ -266,8 +303,8 @@ void main()
             if (any(lessThan(at, ivec2(0))) || any(greaterThanEqual(at, ivec2(passParams.xy))))
                 continue;
             uint other = uint(at.y) * passParams.x + uint(at.x);
-            TraceSurface neighbor;
-            if (!loadSurface(passTables.x, other, neighbor) || !similar(s, neighbor, eye))
+            vec3 position, normal;
+            if (!loadReceiver(passTables.x, other, position, normal) || !similar(s, position, normal, eye))
                 continue;
             Reservoir near = loadReservoir(passTables.z, other);
             float target = evaluateSample(s, wo, near.light, near.barycentrics, contribution, toLight, distance);
@@ -275,19 +312,14 @@ void main()
         }
 
         finishReservoir(r);
-        storeReservoir(passParams.w, index, r);
 
         shaded.w = length(s.position - eye);
         evaluateSample(s, wo, r.light, r.barycentrics, contribution, toLight, distance);
         if (r.W > 0.0 && visible(s, toLight, distance))
             shaded.rgb = contribution * r.W;
     }
-    else
-    {
-        storeReservoir(passParams.w, index, emptyReservoir());
-    }
 
     if (any(isnan(shaded.rgb)) || any(isinf(shaded.rgb)))
         shaded.rgb = vec3(0.0);
-    restirTexel(passTables.y, index) = shaded;
+    prismBuffer(restirRadiance, passTables.y).texels[index] = shaded;
 }

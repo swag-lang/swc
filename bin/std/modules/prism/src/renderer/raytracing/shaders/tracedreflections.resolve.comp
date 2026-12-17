@@ -17,7 +17,7 @@
 // display shows is kept, where weights that favor dark rays (Karis) darken every lobe that mixes
 // sunlit and shaded hits. The output, in RGB, is the mean light of the portion of the lobe
 // left uncovered by the screen, or of the whole lobe if coverage is complete; A is 1
-// where rays were found, 0 elsewhere.
+// where rays were found, 0 elsewhere, and -1 where the probes give the reflection.
 
 layout(local_size_x = 8, local_size_y = 8) in;
 
@@ -78,9 +78,10 @@ void main()
         return;
 
     SignalGuide surface = readGuide(pc.guide, cell);
-    if (surface.depth <= 0.0 || surface.roughness > parameters.maxRoughness)
+    bool skipped = fetchTexel(pc.rays, cell, 0).w < -1.5;
+    if (surface.depth <= 0.0 || surface.roughness > parameters.maxRoughness || skipped)
     {
-        imageStore(IMAGE_RGBA16F(pc.destination), cell, vec4(0.0));
+        imageStore(IMAGE_RGBA16F(pc.destination), cell, vec4(0.0, 0.0, 0.0, skipped ? -1.0 : 0.0));
         imageStore(IMAGE_R32F(pc.hitDistance), cell, vec4(0.0));
         return;
     }

@@ -315,6 +315,7 @@ internal impl Renderer
         traced.viewProjection         = frame.viewProjection
         traced.inverseViewProjection  = frame.inverseViewProjection
         traced.previousViewProjection = .emissiveLighting.previous(frame.viewProjection)
+        traced.counts[3]              = TraceFrameData.EmittersLitFlag
         traced.cameraPosition         = {frame.cameraPosition.x, frame.cameraPosition.y, frame.cameraPosition.z, .settings.exposure.scale}
         try .prepareTracedFrame(world, traced, toLight)
         .emissiveLighting.advance(ref .rayScene, frame.viewProjection)

@@ -118,6 +118,20 @@ using Core, Core.Math
         {
             Swag.require(index == 0 ? red > blue + 25 : blue > red + 25, "missing transmitted light in the aisle")
             Swag.require(index == 0 ? panel.r > 210 : panel.b > 210, "the lit diffuser is dark")
+
+            // The visibility buffer must find the light stored for the same cover.
+            renderer.settings.visibilityBuffer = true
+            if renderer.supportsVisibilityBuffer()
+            {
+                expect renderer.render(ref world, camera, target, {})
+                let resolved = expect gpu.readTarget(target)
+                let cover    = resolved.pixelColor(20, 6)
+                Console.printf("resolved cover: red %, blue %\n", cover.r, cover.b)
+                Swag.require(livePasses(ref renderer, "visibility") == 1)
+                Swag.require(index == 0 ? cover.r > 210 : cover.b > 210, "the visibility buffer loses the glow of the diffuser")
+            }
+
+            renderer.settings.visibilityBuffer = false
         }
 
         if index == 0

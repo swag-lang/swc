@@ -41,6 +41,19 @@ void main()
     vec2  uv       = texelCenter(p, size);
     vec3  position = worldPosition(view, uv, d);
     vec3  n        = surface.normal;
+
+    // The shading replaces the traced light of a broad lobe with the probes' where they cover the
+    // surface. Trace no ray there, unless the radiance cache learns from it. The stored metallic
+    // has four levels: count the highest one it can stand for.
+    float probeShare = passParams.z != 0u && passParams.w == 0xffffffffu
+                     ? probeReflectionShare(surface.roughness, min(surface.metallic + 1.0 / 6.0, 1.0)) : 0.0;
+    if (probeShare >= TracedProbeShare && probeShare * sampleProbeCoverage(position, n) >= TracedProbeShare)
+    {
+        imageStore(IMAGE_RGBA32F(passParams.x), cell, vec4(0.0, 0.0, 0.0, -2.0));
+        imageStore(IMAGE_RGBA16F(passParams.y), cell, vec4(0.0));
+        return;
+    }
+
     vec3  v        = normalize(view.camera.xyz - position);
     mat3  frameT   = tangentFrame(n);
     float alpha    = max(surface.roughness * surface.roughness, TracedMinAlpha);
@@ -78,7 +91,15 @@ void main()
     if (s.unlit)
         radiance = s.baseColor;
     else if (s.front || (traceMaterialFlags(s.material) & TraceMaterialDoubleSided) != 0u)
+    {
         radiance = reflectedDirectLight(s, -l, traceFrame.counts.y) + reflectedIndirectLight(s, -l);
+
+        if (traceEmittersLit() && s.metallic < 1.0)
+        {
+            TraceRandom random = traceRandom(uvec2(cell), frame, 8u);
+            radiance += s.baseColor * ((1.0 - s.metallic) / TracePi) * traceMeshIrradiance(s.position, s.geometric, s.normal, random);
+        }
+    }
 
     // Let reflected hits improve the persistent cache used by the probe and reflection bounces.
     if (passParams.w != 0xffffffffu && any(greaterThan(radiance, vec3(0.0))))

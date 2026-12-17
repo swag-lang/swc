@@ -5761,8 +5761,15 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   to 1.35, Ribbons 3.36 to 1.95, HallSmall 2.12 to 1.03. Mean RGB error: Salon 4.42 to 3.18,
   HallSmall 2.79 to 2.16. ArcadeGlow goes from 9.07 to 9.24 and Cove from 7.18 to 7.26.
 - Evidence: lowest time of six alternated runs, before and after the filter: Ribbons 4.94 and 4.55 ms,
-  HallSmall 4.42 and 4.48, Cove 4.17 and 5.32. The reason for the loss in Cove is not known. The
-  filter adds 32 bytes per pixel.
+  HallSmall 4.42 and 4.48, Cove 4.17 and 5.32. The filter adds 32 bytes per pixel.
+- Evidence: the passes `emissive samples`, `emissive shading` and `emissive filter` now have their own
+  times: 1.75, 1.34 and 1.16 ms in Cove with 4 candidates. In the first, the camera ray and its
+  surface take about 0.8 ms, the candidates of half the pixels 0.6 and the shadow ray 0.1. In the
+  filter, the reprojection takes 0.4 ms and the 12 neighbors less than 0.1. With 2 candidates
+  the first pass takes 0.3 ms less and the scores move by 0.05 at most. Over the whole effect, Cove
+  stays 1 ms above its cost before the filter, and HallSmall 0.3 ms.
+- Evidence: tried without gain in the filter: fewer neighbors once the history is long, one pipeline per
+  dispatch, and the final light packed in 8 bytes.
 - Evidence: what the filter must keep, each found by a defect:
   - the past is bounded by the luminance around the pixel, not by each color. A bound per color loses
     the light that is drawn rarely, and leaves orange and blue grain on the floor of Salon;
@@ -5781,7 +5788,9 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   - the camera ray kept for frames without screen-space lighting, which have no G-buffer;
   - the 2 % distance test of `forward.frag` kept at Medium, where one of the two samples can belong
     to another surface than the one in the G-buffer.
-- Next: time the three dispatches of Cove separately and find what costs 1.2 ms more there.
+- Next: give the light without the reflectance to the forward pass, which would multiply it by that
+  of its own material. The textures would stay sharp and the filter would not read the surface
+  material. `shadeSurface` must then return the reflectance.
 - Done when: the pass costs under 3 ms in Cove at 960x720 on the Arc, the noise of Salon stays below
   0.1 code, and the shadow edges of the halls are no softer.
 - Related: std.prism.031, std.prism.038, std.prism.079, std.prism.106

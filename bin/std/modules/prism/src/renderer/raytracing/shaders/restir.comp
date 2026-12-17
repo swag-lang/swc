@@ -5,7 +5,7 @@
 // the surface it hits, streams `Candidates` light samples chosen by power through a reservoir
 // with the unshadowed contribution as target, keeps the chosen sample only if it is visible,
 // then merges the reservoir the previous frame left at the reprojected pixel, its count clamped
-// to eight times the candidates: longer reuse repeats the same samples, which the filter cannot
+// to twelve times the candidates: longer reuse repeats the same samples, which the filter cannot
 // average. The second dispatch (passTables.w == 1) merges the reservoirs of a few neighbors on the
 // same plane, then shades the chosen sample with a shadow ray. The next frame reuses the reservoirs
 // of the first dispatch: those of the second would carry the bias of the neighbors from frame to
@@ -34,8 +34,8 @@ PRISM_BUFFER(RestirHistory) { uvec2 texels[]; } PRISM_BUFFER_INSTANCE(restirHist
 
 #define restirRecord(table, index) prismBuffer(restirRecords, table).data[index]
 
-const uint  Candidates   = 4u;
-const float HistoryLimit = 8.0;
+const uint  Candidates   = 2u;
+const float HistoryLimit = 12.0;
 
 // The last dispatch averages the light over this many frames, and over this many pixels in a disk
 // whose radius shrinks while the frames add up. The radii are parts of the height of the image, so
@@ -69,7 +69,7 @@ bool sampledPixel(ivec2 pixel)
 const uint NoSurface = 0x80008000u;
 
 // A reservoir names its light in 22 bits and counts its samples in the other ten: the merge of
-// five reservoirs that each hold eight frames of candidates fits.
+// five reservoirs that each hold twelve frames of candidates fits.
 const uint ReservoirLightBits = 22u;
 const uint ReservoirNoLight   = (1u << ReservoirLightBits) - 1u;
 

@@ -140,7 +140,7 @@ app.scope.model.001 tracks its validation on Windows, and later entries build on
 
 ### app.scope.model.010 — Check temporal lighting in the live model viewer
 
-- Reproduction: use the [Prism comparison archive](../docs/reports/prism/quality-replay.md)
+- Reproduction: use the [Prism comparison archive](../bench/render-benchmark/reports/quality-replay.md)
   for the exact Bistro inputs, sky, camera and two continuous probe paths. Match the
   archived lighting explicitly before comparing a viewer default with a bench capture.
 - Evidence: a window capture at 2104×1548 showed trails behind the limbs of

@@ -606,7 +606,7 @@ and select that plugin explicitly. This optional review waits for presentable co
 a nonzero exit code when a fixture is missing or a plugin cannot open it.
 
 Realistic user journeys follow the shared plan in
-[`tools/application-scenarios.md`](../../../../tools/application-scenarios.md): one named plan and
+[`docs/testing/application-scenarios.md`](../../../../docs/testing/application-scenarios.md): one named plan and
 one `#test` per `journeys/` file, tagged `integration.application.journey`. Scope keeps its
 fixture and readiness diagnostics in `tests/helpers/`.
 `tests/cases/journeys/browsemedialibrary.swg` exercises a temporary mixed-format media library,
@@ -624,4 +624,4 @@ in the Explorer case.
 and returns to history twice. `tests/cases/journeys/choosefolderhistory.swg` opens the Explore
 folder dialog, checks its history popup twice with an unavailable saved location, and browses the
 selected folder. See the
-[shared scenario contract](../../../../tools/application-scenarios.md) for its checks and limits.
+[shared scenario contract](../../../../docs/testing/application-scenarios.md) for its checks and limits.

@@ -5702,15 +5702,17 @@ Entries after std.prism.008 describe the modern engine that the first slice must
 
 ### std.prism.107 — Halve the cost and the noise of direct emissive lighting
 
-- Evidence: the `emissive lighting` pass is the most expensive GI pass on the Arc: 5.4 to 6.5 ms at
-  960x720 in Cove, Ribbons and ArcadeGlow. With `emissiveLights` off, frame-to-frame noise falls
-  by 3 to 10 times. Salon, Ribbons, the halls and the arcades are the noisiest of 44 scenes.
+- Evidence: the `emissive lighting` pass is the most expensive GI pass on the Arc. At 960x720, packed
+  surfaces and reservoirs (96 bytes per pixel with their history, instead of 192) took it from 6.2
+  to 4.5 ms in Cove, 7.0 to 5.6 in Ribbons and 6.5 to 4.8 in HallSmall, with the same scores. With
+  `emissiveLights` off, frame-to-frame noise falls by 3 to 10 times. Salon, Ribbons, the halls and
+  the arcades are the noisiest of 44 scenes.
 - Evidence: `restir.comp` traces a camera ray, a candidate ray and a final ray per pixel although
-  the G-buffer holds the camera hit. Surfaces and reservoirs with their history take 192 bytes
-  per pixel and the radiance 16, about 144 MB in all at 960x720. The result reaches `forward.frag`
-  without a denoiser.
+  the G-buffer holds the camera hit. The result reaches `forward.frag` without a denoiser.
+- Evidence: a version without the candidate ray, which cleared a reservoir when its final ray was
+  blocked, saved no time and darkened the rooms: Ribbons 7.93 to 8.85, HallSmall 3.00 to 4.11.
 - Next: read the receiver from the G-buffer and keep only the previous depth and normal. This also
-  gives skinned receivers their current pose. Then pack a reservoir in 16 bytes. This needs:
+  gives skinned receivers their current pose. This needs:
   - the pass declared after the G-buffer: `declareViewTracing` runs before `declareViewVisibility`;
   - the inputs of `traceEvaluate` that the G-buffer lacks: base color of metals, specular factor and
     geometric normal. It holds metallic on 2 bits, and the diffuse albedo only on devices with
@@ -5722,8 +5724,7 @@ Entries after std.prism.008 describe the modern engine that the first slice must
     to another surface than the one in the G-buffer.
 - Next: accumulate the demodulated diffuse part over time with a short spatial filter, through the
   shared denoiser. std.prism.079 measured that reusing only reservoirs whose final ray is
-  visible barely changes the noise. It did not test a pass without the candidate ray, which lets
-  hidden samples enter the history: check noise and shadow edges before removing that ray.
+  visible barely changes the noise.
 - Done when: the pass costs under 3 ms in Cove at 960x720 on the Arc, the noise of Salon is below
   0.1 code, and the shadow edges of the halls are no softer.
 - Related: std.prism.031, std.prism.038, std.prism.079, std.prism.106

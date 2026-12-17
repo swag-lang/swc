@@ -37,8 +37,8 @@ impl EmissiveLighting
     const Shader = #include("shaders/restir.comp")
 
     // Texels of one surface, one reservoir and one radiance record.
-    const SurfaceTexels   = 4_u64
-    const ReservoirTexels = 2_u64
+    const SurfaceTexels   = 2_u64
+    const ReservoirTexels = 1_u64
 
     // Reports whether `create` made the pass.
     mtd const isCreated()->bool => .pipeline.isValid()

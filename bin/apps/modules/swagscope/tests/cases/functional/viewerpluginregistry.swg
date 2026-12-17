@@ -62,7 +62,7 @@ private func testPlugin(key = "custom", selector = ".plug")->Viewer.Plugin
     Swag.require(not registry.explicitlySupports("clip.bin"))
 }
 
-// Declared compound suffixes select an archive while a bare Zstandard stream keeps Binary.
+// Declared compound suffixes select an archive, and so does a bare Zstandard stream.
 #test
 {
     let registry = createViewerPluginRegistry()
@@ -75,8 +75,15 @@ private func testPlugin(key = "custom", selector = ".plug")->Viewer.Plugin
         Swag.require(registry.namePlugin(name, ref icon) and registry.plugins[icon].key == "archive")
     }
 
+    // A bare stream opens as its decoded payload, with Binary still offered for the container itself.
     let compressed = registry.choices("payload.zst")
-    Swag.require(compressed[0].key == "binary" and compressed[0].selector == ".zst")
+    var binary     = false
+    for choice in compressed where choice.key == "binary" and choice.selector == ".zst"
+    {
+        binary = true
+    }
+
+    Swag.require(compressed[0].key == "archive" and compressed[0].selector == ".zst" and binary)
 }
 
 // Every descriptor carries one extension-qualified fixture path, and that file discovers the descriptor

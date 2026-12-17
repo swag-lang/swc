@@ -27,6 +27,8 @@ ui_ByteCount          % octets
 ui_SourceRange        Plage d’octets
 ui_GzipContainer      Conteneur GZIP
 ui_ZstdContainer      Conteneur Zstandard
+ui_Bzip2Container     Conteneur bzip2
+ui_XzContainer        Conteneur xz
 ui_ZipMethod          Méthode ZIP %
 ui_SymbolicLink       Lien symbolique
 ui_HardLink           Lien physique
@@ -101,3 +103,7 @@ err_ArchiveChanged      l'archive a changé depuis la lecture de la liste
 err_GzipSize La taille du contenu GZIP ne correspond pas à celle annoncée en fin de flux
 err_ZstdTarExpected Le flux Zstandard décompressé n’a pas d’en-tête TAR pris en charge
 err_ZstdTarTooLarge Le flux TAR Zstandard dépasse la limite de 64 Mio en entrée
+err_ForeignHeader L’en-tête de l’archive est endommagé ou incohérent
+err_ForeignMethod Ce membre utilise une méthode que Swag Scope ne sait pas décoder
+err_ForeignEncrypted Cette archive est chiffrée
+err_ForeignMultiPart Les archives en plusieurs parties ne sont pas prises en charge

@@ -656,8 +656,8 @@ func meshCounts(gpu: IDevice, renderer: *Renderer)->MeshClusterCounts
 // The normal cones of the task stage cull the clusters that face away from the camera, and skip
 // those of a double-sided material, whose back faces are drawn: seen from below the steep waves,
 // the frames are those of the indexed draws, the one-sided waves with clusters culled by their
-// cones and the double-sided waves with none. A mirrored instance is left out: the mesh stages
-// draw it otherwise than its indexed draws, cones or not (std.prism.102).
+// cones and the double-sided waves with none, placed as they are or mirrored by one axis, whose
+// front faces wind the other way on screen.
 #[Swag.TestTag("integration.renderer.vulkan")]
 #test
 {
@@ -676,13 +676,20 @@ func meshCounts(gpu: IDevice, renderer: *Renderer)->MeshClusterCounts
     defer catch Directory.delete(directory, true)
     let path   = writeWavesDocument(ref files, 144, 0.25)
     let camera = OrbitCamera{target: {0, -0.25, 0.3}, distance: 0.8, sceneRadius: 2, pitch: Angle.fromDegrees(-20)}
-    for doubleSided in [false, true]
+    for variant in 4
     {
-        var scene = expect Scene.load(path.toString(), {deferMeshBuffers: true})
+        let doubleSided = (variant & 1) != 0
+        let mirrored    = (variant & 2) != 0
+        var scene       = expect Scene.load(path.toString(), {deferMeshBuffers: true})
         if doubleSided
         {
             scene.materials.add(Material{baseColor: {0.8, 0.6, 0.2, 1}, doubleSided: true})
             scene.meshes[0].primitives[0].material = 0
+        }
+
+        if mirrored
+        {
+            scene.nodes[0].scale = {-1, 1, 1}
         }
 
         var world: RenderWorld
@@ -696,6 +703,7 @@ func meshCounts(gpu: IDevice, renderer: *Renderer)->MeshClusterCounts
         let drawn  = clusterFrame(device, ref meshed, ref world, camera, target)
         let after  = meshCounts(gpu, ref meshed)
         Swag.require(meshed.meshRuns > 0, "no cluster took the mesh stages")
+        Swag.require(world.mirrored[0] == mirrored)
 
         var covered = 0_u32
         for y in 64
@@ -708,14 +716,81 @@ func meshCounts(gpu: IDevice, renderer: *Renderer)->MeshClusterCounts
         }
 
         let backFaces = after.backFaces - before.backFaces
-        Console.printf("mesh cones, %: % clusters launched, % back faces; % pixels covered\n",
+        Console.printf("mesh cones, %, %: % clusters launched, % back faces; % pixels covered\n",
                        doubleSided ? "double-sided" : "one-sided",
+                       mirrored ? "mirrored" : "unmirrored",
                        after.launched - before.launched,
                        backFaces,
                        covered)
         Swag.require(covered > 64 * 64 / 8, "the waves are not in view: the test shows nothing")
         Swag.require(drawn.image.pixels.toSlice() == expected.image.pixels.toSlice(), "the culled clusters change the frame")
         Swag.require((backFaces > 0) == not doubleSided, "the normal cones cull the wrong clusters")
+    }
+
+    Swag.require(device.stats().validationMessages == 0)
+}
+
+// The waves mirrored by one axis, which the GPU cuts into buckets of mirrored draws, give through
+// the task and mesh stages the frames of the cut's indexed draws, one-sided and double-sided,
+// from above and from below.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    let gpu: IDevice = device
+    if not gpu.features().meshShaders or not gpu.features().indirectCount
+    {
+        return
+    }
+
+    let target = expect gpu.createTarget({width: 64, height: 64})
+    defer gpu.destroyTarget(target)
+    var files     = documentFiles()
+    let directory = cookDirectory()
+    defer catch Directory.delete(directory, true)
+    let path = writeWavesDocument(ref files, 144, 0.25)
+    let cameras: [2] OrbitCamera = [{target: {0, 0.25, 0.3}, distance: 0.8, sceneRadius: 2, pitch: Angle.fromDegrees(3)},
+                                    {target: {0, -0.25, 0.3}, distance: 0.8, sceneRadius: 2, pitch: Angle.fromDegrees(-20)}]
+    for doubleSided in [false, true]
+    {
+        var scene = expect Scene.load(path.toString(), {deferMeshBuffers: true})
+        scene.nodes[0].scale = {-1, 1, 1}
+        if doubleSided
+        {
+            scene.materials.add(Material{baseColor: {0.8, 0.6, 0.2, 1}, doubleSided: true})
+            scene.meshes[0].primitives[0].material = 0
+        }
+
+        var world: RenderWorld
+        world.extract(ref scene)
+        Swag.require(world.mirrored[0])
+        var indexed = cutRenderer(gpu, ref scene, directory.toString(), false, 0)
+        var meshed  = cutRenderer(gpu, ref scene, directory.toString(), true, 0)
+        for camera, index in cameras
+        {
+            settleCut(ref indexed, ref world, camera, target)
+            let expected = clusterFrame(device, ref indexed, ref world, camera, target)
+            Swag.require(indexed.viewState.gpuCulling.clusters and meshBuckets(ref indexed) == 0)
+            settleCut(ref meshed, ref world, camera, target)
+            let drawn = clusterFrame(device, ref meshed, ref world, camera, target)
+            Swag.require(meshed.viewState.gpuCulling.clusters, "the GPU cuts no cluster")
+            Swag.require(meshBuckets(ref meshed) > 0, "no bucket of the cut takes the mesh stages")
+
+            var covered = 0_u32
+            for y in 64
+            {
+                for x in 64
+                {
+                    let p = expected.image.pixelColor(x, y)
+                    covered += (p.r or p.g or p.b) ? 1 : 0
+                }
+            }
+
+            Console.printf("mesh cut, mirrored, %, camera %: % buckets, % pixels covered\n", doubleSided ? "double-sided" : "one-sided", index, meshBuckets(ref meshed), covered)
+            Swag.require(covered > 64 * 64 / 8, "the waves are not in view: the test shows nothing")
+            Swag.require(drawn.image.pixels.toSlice() == expected.image.pixels.toSlice(), "the mesh stages draw the mirrored waves otherwise than the cut's indexed draws")
+        }
     }
 
     Swag.require(device.stats().validationMessages == 0)

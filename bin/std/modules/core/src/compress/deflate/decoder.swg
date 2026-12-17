@@ -197,6 +197,7 @@ public struct Inflate
     // Maximum number of bytes that this call may append to the destination.
     private outputLimit:  u64
     private outputStart:  u64
+    private historyStart: u64
     private computeAdler: bool
 
     // Input cursor and running checksum. The container formats built on top of Inflate read
@@ -328,6 +329,7 @@ impl Inflate
         // Use absolute bounds so a literal needs one comparison for capacity and output budget.
         let windowSize  = cast(u64, .windowSize)
         let outputStart = .outputStart
+        let historyStart = .historyStart
         let outputEnd   = outputStart + Math.min(.outputLimit, Swag.U64.Max - outputStart)
         var count       = dest.count
         var buf         = dest.buffer
@@ -621,7 +623,7 @@ impl Inflate
                 fail InvalidFormatError{"bad distance"}
             }
 
-            if count - outputStart < distance
+            if count - historyStart < distance
             {
                 fail InvalidFormatError{"bad distance"}
             }
@@ -796,7 +798,20 @@ impl Inflate
         try .decompressBlocks(result, buf, winSize, maxOutputSize, computeAdler: false)
     }
 
-    internal mtd decompressBlocks(result: *Array!{u8}, buf: [..] const u8, winSize: u32, maxOutputSize: u64, computeAdler: bool) fail
+    // Like [[Core.Compress.Inflate.decompress]], but back-references may also reach the last
+    // `history` bytes already in `result`, as in a stream whose blocks share one window (CAB MSZIP).
+    // `history` must not exceed `result.count`; `maxOutputSize` bounds only the bytes appended.
+    public mtd decompressWithHistory(result: *Array!{u8}, buf: [..] const u8, history: u64, winSize: u32 = MaxDistance, maxOutputSize: u64 = Swag.U64.Max) fail
+    {
+        if history > result.count
+        {
+            fail Errors.BadParameterError{"Deflate history is longer than the output"}
+        }
+
+        try .decompressBlocks(result, buf, winSize, maxOutputSize, computeAdler: false, history: history)
+    }
+
+    internal mtd decompressBlocks(result: *Array!{u8}, buf: [..] const u8, winSize: u32, maxOutputSize: u64, computeAdler: bool, history: u64 = 0) fail
     {
         if not winSize
         {
@@ -808,6 +823,7 @@ impl Inflate
         .windowSize   = Math.min(winSize, MaxDistance)
         .outputLimit  = maxOutputSize
         .outputStart  = result.count
+        .historyStart = result.count - history
         if computeAdler
         {
             .adler.reset()

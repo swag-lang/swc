@@ -46,6 +46,7 @@ struct VirtualLight
     active:     bool
     generation: u64         // Changes when the pages of the light no longer mean what earlier marks asked for.
     direction:  Vector3     // Unit direction the light travels.
+    radius:     f32         // Shadow radius: the tangent of the angular radius of the sun.
     rotation:   Matrix4x4   // World to light space, the light looking down its minus Z axis.
     depthNear:  f32         // Light-space depth range of the drawn pages, kept while the casters fit in it.
     depthFar:   f32
@@ -72,6 +73,7 @@ struct VirtualLightInput
     slot:      u32         // Position among the directional lights of the light grid.
     direction: Vector3     // Unit direction the light travels.
     casters:   Bounds      // Bounds of every shadow caster.
+    radius:    f32         // Shadow radius: the tangent of the angular radius of the sun.
 }
 
 // The camera of a frame, as the virtual shadow maps place their levels.
@@ -82,6 +84,14 @@ struct VirtualCamera
     pixelScale: f32     // Size of a pixel per meter of distance from the eye.
     nearPlane:  f32
     farPlane:   f32
+}
+
+// What a streamed primitive held on the GPU when the virtual shadow maps last looked at it.
+struct VirtualGeometry
+{
+    resident:   u32     // Finest resident level of detail.
+    indexCount: u32
+    clusters:   u64     // Residency count of its cluster hierarchy.
 }
 
 // The windows the light data of a frame gives the marking pass, which decodes its marks.
@@ -111,7 +121,8 @@ struct VirtualMarkSlot
 //
 // Each frame, [[VirtualShadowMaps.update]] places the clipmap levels of each light around the
 // camera, frees the pages that left their window, invalidates the pages the instances changed
-// since the frame before touch, then takes the pages the newest complete marks asked for:
+// since the frame before touch, and those of the instances whose streamed levels of detail or
+// clusters came or left, then takes the pages the newest complete marks asked for:
 // a page drawn and valid is cached, any other one takes a physical page, a free one or the one
 // asked for the longest ago, and is drawn, at most `pagesPerFrame` of them, from the coarsest
 // level. The shadow maps of the frame draw each page as an orthographic view of the casters into
@@ -139,9 +150,11 @@ struct VirtualShadowMaps
     victimNext: u64
 
     // The world as the last update saw it.
-    cursor:  ChangeCursor
-    boxes:   Array!{WorldBox}
-    changes: Array!{u32}
+    cursor:   ChangeCursor
+    boxes:    Array!{WorldBox}
+    changes:  Array!{u32}
+    geometry: Array!{VirtualGeometry}     // Per streamed mesh, what its primitive held on the GPU at the last update.
+    streamed: Array!{u32}                 // Instances whose streamed geometry changed since then.
 
     // The marks.
     slots:         [3] VirtualMarkSlot
@@ -155,6 +168,7 @@ struct VirtualShadowMaps
     marking:       bool                 // Whether the current frame marks the pages it samples.
     pixelScale:    f32                  // Size of a pixel per meter of distance, as the last update placed the levels.
     levelBias:     f32                  // Level bias of the last update.
+    levelBlend:    f32 = LevelBlend     // Share of a level, toward its end, that the shading blends with the next level.
 }
 
 impl VirtualShadowMaps
@@ -171,7 +185,10 @@ impl VirtualShadowMaps
     const NoLight        = Swag.U32.Max
     const NoSlot         = Swag.U32.Max
     const Drawn          = 0x10000_u32
-    const RecordTexels   = 7_u32           // Texels of a light's record before its level windows.
+    const RecordTexels   = 8_u32           // Texels of a light's record before its level windows.
+    const SoftTexels     = PageBorder - 2  // Widest soft filter within the border of a page.
+    const WideLevels     = 3_u32           // Most coarser levels a wide penumbra is filtered from.
+    const LevelBlend     = 0.25            // Default share of a level blended with the next one.
     const TableTexels    = LevelPages / 8  // Texels of a level's page table: two entries per word.
 
     const MarkSource  = #include("shaders/virtualmark.comp")
@@ -192,15 +209,16 @@ impl VirtualShadowMaps
         Swag.assert(not .pool.isValid(), "release the virtual shadow maps before dropping them")
     }
 
-    // Returns whether a frame of `settings` on a device of `features` can shadow its directional
-    // lights through virtual shadow maps.
+    // Returns whether a frame of `settings` of `samples` samples on a device of `features` can
+    // shadow its directional lights through virtual shadow maps: its marks read the depth of
+    // every sample.
     func supports(settings: ShadowSettings, samples: u32, features: DeviceFeatures)->bool
     {
         return settings.enabled and
                settings.virtual.enabled and
-               samples <= 1 and
                features.compute and
-               features.sampledDepth
+               features.sampledDepth and
+               (samples <= 1 or (features.sampledDepthSamples & samples) != 0)
     }
 
     // Returns the pages across the pool of `size` texels.
@@ -382,8 +400,9 @@ impl VirtualShadowMaps
 
     // Brings the virtual shadow maps of `lights` up to the camera `camera` and to the instances of
     // `world`, then takes the pages the newest marks asked for, and lists in `draws` those the
-    // frame draws. A light absent from `lights` loses its pages.
-    mtd update(world: *const RenderWorld, camera: VirtualCamera, lights: [..] const VirtualLightInput, settings: VirtualShadowSettings)
+    // frame draws. A light absent from `lights` loses its pages. The instances of `streamed`,
+    // whose streamed geometry changed, invalidate the pages under them as a moving one does.
+    mtd update(world: *const RenderWorld, camera: VirtualCamera, lights: [..] const VirtualLightInput, settings: VirtualShadowSettings, streamed: [..] const u32 = [])
     {
         .serial += 1
         .draws.clear()
@@ -413,6 +432,11 @@ impl VirtualShadowMaps
         }
 
         .invalidateChanges(world)
+        for slot in streamed where slot < world.boxes.count
+        {
+            .invalidateBox(world.boxes[slot])
+        }
+
         .cut = not .hasMarks or
                .marksSnapshot.forward.dot(camera.forward) < 0.966 or
                (camera.eye - .marksSnapshot.eye).length() > 0.05 * camera.farPlane
@@ -496,7 +520,8 @@ impl VirtualShadowMaps
         let depth = light.rotation.multiplied(ortho).multiplied(toTile)
         let toDistance = ShadowMaps.depthToDistance(ortho, false)
         let camera = .snapshot
-        let soft   = settings.softShadows ? Math.min(Math.max(settings.maxPenumbra, 1), cast(f32, PageBorder - 2)) : 0
+        let widest = settings.softShadows ? Math.max(settings.maxPenumbra, 1) : 0
+        let wide   = widest > SoftTexels ? Math.min(cast(u32, Math.ceil(Math.log2(widest / SoftTexels))), WideLevels) : 0
 
         var record: Array!{u32}
         record.resize(cast(u64, RecordTexels + light.levels) * 4)
@@ -518,11 +543,15 @@ impl VirtualShadowMaps
         record[20] = LightGrid.bits(1.0 / .poolSize)
         record[21] = LightGrid.bits(cast(f32, .poolSize))
         record[22] = LightGrid.bits(settings.filterRadius)
-        record[23] = LightGrid.bits(soft)
+        record[23] = LightGrid.bits(Math.min(widest, cast(f32, SoftTexels)))
         record[24] = LightGrid.bits(toDistance.x)
         record[25] = LightGrid.bits(toDistance.y)
         record[26] = LightGrid.bits(settings.normalOffset)
         record[27] = LightGrid.bits(.levelBias)
+        record[28] = LightGrid.bits(widest)
+        record[29] = LightGrid.bits(cast(f32, wide))
+        record[30] = LightGrid.bits(.levelBlend)
+        record[31] = LightGrid.bits(light.radius)
 
         // The page tables follow the record, one for each level with a drawn page.
         var table = RecordTexels + light.levels
@@ -605,6 +634,9 @@ private impl VirtualShadowMaps
             light.entries.fill(0)
             light.active = true
         }
+
+        // The size of the sun only changes how the shading filters the pages.
+        light.radius = input.radius
 
         // The depth range keeps a margin so that casters moving a little draw no page again.
         let scene = input.casters.transformed(light.rotation)
@@ -953,6 +985,7 @@ struct VirtualMarkPass
     sampler:   u32
     width:     u32
     height:    u32
+    samples:   u32              // Samples of the depth: one reads it single-sampled.
     inverseViewProjection: Matrix4x4
     depth:     GraphResource
     marks:     GraphResource
@@ -981,7 +1014,7 @@ impl IRenderPass for VirtualMarkPass
         Swag.assert(depth.isValid(), "the virtual shadow marks need a sampled depth descriptor")
         commands.setPipeline(.markPipeline)
         commands.setPushConstants(VirtualMarkConstants{lightData: .lightData, depth: depth.index, sampler: .sampler, marks: .entry,
-                                                       size: [.width, .height, VirtualShadowMaps.MarkBits, 0],
+                                                       size: [.width, .height, VirtualShadowMaps.MarkBits, .samples],
                                                        inverseViewProjection: .inverseViewProjection})
         commands.dispatch((.width + 7) / 8, (.height + 7) / 8)
     }

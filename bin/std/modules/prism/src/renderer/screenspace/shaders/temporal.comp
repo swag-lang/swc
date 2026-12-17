@@ -496,7 +496,11 @@ void main()
             response.x = mix(previousState.z, evidence, 0.20);
             // Keep a short local response after motion stops. On a static
             // surface require stronger evidence to avoid chasing ray noise.
-            float threshold = mix(0.86, 0.70, response.y);
+            // Shorten the response for persistent changes on high-contrast
+            // receivers. Require agreement over several prior frames so
+            // isolated bright paths cannot accelerate their own history.
+            float contrast = smoothstep(0.10, 0.45, previousState.y / max(scaleY, 1e-5));
+            float threshold = mix(0.86, 0.70, response.y) - 0.16 * contrast;
             // Use evidence from earlier frames only. Giving a bright outlier
             // extra weight in its own frame biases the accumulated result.
             float fast = smoothstep(threshold, min(threshold + 0.3, 1.0), abs(previousState.z));
@@ -504,8 +508,11 @@ void main()
             float stable = 1.0 - smoothstep(0.2, 0.5, abs(previousState.z));
             // After a pan, average the uncertain receivers while coherent
             // changes use a shorter effective sample count.
-            alpha *= 1.0 - stable * mix(0.20, 0.45, moving) * smoothstep(20.0, 40.0, previousLength);
-            float refresh = 0.018 * recent * still;
+            alpha *= 1.0 - stable * mix(0.30, 0.52, moving) * smoothstep(20.0, 40.0, previousLength);
+            float persistent = smoothstep(0.25, 0.65, abs(previousState.z));
+            // A reprojected, stable receiver can retain its samples after
+            // a pan. Only shorten the history for a consistent change.
+            float refresh = (0.01 + 0.12 * persistent) * recent * still;
             alpha = max(alpha, mix(refresh, mix(0.22, 0.10, response.y), fast) * validLight * confidence);
 #endif
             result = mix(history, current, alpha);

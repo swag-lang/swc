@@ -111,11 +111,15 @@ void emitVertex(uint slot, uint vertex, MeshClusterRecord cluster, DrawRecord dr
     gl_MeshVerticesEXT[slot].gl_Position = clip;
     worldPosition[slot] = world.xyz;
     worldNormal[slot]   = mat3(draw.normalMatrix) * normal;
-    worldTangent[slot]  = vec4(mat3(draw.model) * tangent.xyz, tangent.w);
+    // A reflection flips the handedness of the transformed tangent frame. Each output of a vertex
+    // is written whole, once: on lavapipe, writing again one component of an output the mesh
+    // stage already wrote corrupts the vertices it emits.
 #ifdef MIRRORED_INSTANCE
-    // A reflection flips the handedness of the transformed tangent frame.
-    worldTangent[slot].w = -tangent.w;
+    float handedness = -tangent.w;
+#else
+    float handedness = tangent.w;
 #endif
+    worldTangent[slot] = vec4(mat3(draw.model) * tangent.xyz, handedness);
     texCoord0[slot] = texCoord;
     prismDrawInstance[slot] = cluster.buffers.x;
 #ifdef PASS_GBUFFER

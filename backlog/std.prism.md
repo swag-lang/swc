@@ -5527,21 +5527,33 @@ Entries after std.prism.008 describe the modern engine that the first slice must
 - Evidence: the cook gives each group the box of its children and of every group below it
   (`CookedClusterGroup.reach`, page layout 4), and `clustercut.comp` traverses each view's
   hierarchy from the root, visiting only the groups whose reach may ask for refinement and the
-  groups below them; its cut equals the CPU's on `clustercut.swg` (same group values, resident
-  cuts and drawn clusters as before). The camera's undeformed instances of every streamed primitive
-  whose root lies in the page pool are no longer CPU draws: the instance culling appends a seed per
-  instance it keeps, the cut builds the instance's view from the draw table and draws into the
-  same buckets and second-phase lists, tests the cooked normal cone of each cluster, and the depth
-  pyramid in its second phase; the CPU only reads the demand back (`clusterdraws.swg`: 145
-  instances of a 56-group hierarchy visit 170 groups, the frame equals the CPU's, no camera draw
-  or queued view of the primitive). The per-draw `queueClusterCut` path remains the fallback for
-  deformed instances, primitives whose root is not yet in the pool, frames that do not cull
-  instances on the GPU (picking, multi-view, the visibility buffer's identifier limit), and every
-  shadow caster, which `queueShadowClusterCut` still queues one by one.
-- Next: seed the shadow views' cuts from the `ShadowViews` phase of the instance culling as the
-  camera's are, so that no shadow caster of a streamed primitive is queued on the CPU, then seed
-  the views of the multi-view path. Each view still traverses in one workgroup; balance large
-  views across workgroups through a shared queue if a profile shows one view dominating.
+  groups below them. Every step of the cut (setup, one wave per level, raise, residency passes,
+  emit) is an indirect dispatch over one queue of (view, group) entries shared by every view, so
+  a large view spreads over many workgroups; three residency passes run over the queue, and a
+  workgroup per view finishes the rare cut they leave unsettled. Its cut equals the CPU's on
+  `clustercut.swg` (same group values, resident cuts and drawn clusters), and one view of a
+  294,912-triangle hierarchy visits its 385 groups over 7 workgroups with the CPU's cut. The
+  camera's undeformed instances of every streamed primitive whose root lies in the page pool are
+  seeded by the instance culling, in single frames and in `renderViews` batches (seeds decided
+  once per batch; `clusterdraws.swg`: two views of 145 instances, no queued view, each view the
+  CPU's pixels). The shadow culling (`ShadowViews` phase) seeds the casters of the same
+  primitives in every shadow view it culls, cascades and virtual shadow map pages alike: the cut
+  builds each caster's view from the draw table and the shadow view's record, and draws into
+  per-view buckets with the paged shadow pipeline (`clustershadows.swg`: the CPU's pixels; pages
+  drawn with seeded and with queued casters give the same pixels and pages). Each seeded caster
+  measures on the GPU whether the classic level within its error is cheaper, as
+  `queueShadowClusterCut` decides, and a shadow view that counts one queues its seeded casters on
+  the CPU from then on (`GpuCulling.shadowDemoted`, sticky until the culling is released): in
+  `clustershadows.swg` the widest cascades of the waves and of a grid of 145 waves queue, the
+  others seed. The per-draw `queueClusterCut` path remains for deformed instances, primitives
+  whose root is not yet in the pool and frames that do not cull instances on the GPU (picking,
+  the visibility buffer's identifier limit).
+- Next: draw the classic level of a seeded caster from the GPU when its gate holds, with a bucket
+  per classic level and the level's residency and streaming demand read on the GPU, so that a
+  shadow view whose widest casters prefer their classic level stops queuing every seeded caster
+  on the CPU; key the queued views by something steadier than the view index for the pages of a
+  virtual shadow map, whose indices change from frame to frame. Size the seeded buckets and pool
+  from a measured bound rather than every cluster of every instance in every seeded view.
 - Done when: the GPU cut gives the same clusters as today on the existing cluster tests, its work
   is bounded by the refined nodes rather than the total clusters, and no CPU code runs per streamed
   draw in a GPU-cut frame, shadow views included.
@@ -5566,63 +5578,31 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   `tests/cases/integration/virtualshadows.swg` shows on lavapipe a first frame identical to the
   cascades, a settled static frame drawing zero pages, a moved box redrawing only the 10 of 26
   pages it touches, and, at Reference and High quality (no cascade drawn), images within 53 and
-  2 pixels of the cascades with no darkened lit ground across levels.
-- Next: test a streamed cluster scene (std.prism.012) through the pages and check the cut each
-  page draws; shadow single-sampled frames only today, so take MSAA scenes (mark from the
-  resolved or per-sample depth) and multi-view renderers (the marks and snapshot are per
-  renderer, `activeView` disables them); allocate and draw marked pages in the same frame on the
-  GPU instead of the one-frame readback latency, which a camera cut falls back to cascades for;
-  blend across levels where a finer page ends; widen soft shadows past the 6-texel cap of the
-  border or sample neighbor pages; draw light-filtering casters (tinted shadows) into pages;
-  invalidate pages on streamed level changes of a mesh, not only on instance moves; bound the
-  culled-item arrays that each page view keeps with GPU shadow culling; let the fog sample the
-  pages instead of keeping a cascade.
+  2 pixels of the cascades with no darkened lit ground across levels. The pixel level blends
+  into the next coarser one over the last quarter of its range (`VirtualShadowMaps.levelBlend`),
+  and `virtualmark.comp` marks the pages of both. A light whose penumbra exceeds the 6-texel
+  border samples a level up to 3 coarser (record texel +7 holds the widest penumbra, the wide
+  levels, the blend and the sun radius, `RecordTexels` 8), chosen from a blocker search on the
+  coarse level. Streamed meshes whose resident levels, index count or cluster residency
+  (`MeshClusterDag.residency`) change list their instances in `VirtualShadowFrame.streamed`,
+  which invalidates their pages, and `setMeshShadowLevelError` redraws all pages. Multisampled
+  scenes mark from every depth sample, and each `RenderView` keeps its own pages. The integration
+  test adds a level seam (1 pixel off by 9 at most blended, 83 by 74 without), a 24-degree sun
+  whose paged penumbra follows the soft cascades (73 pixels differ, 122 within the border), a
+  4-sample scene, two render views settling to zero drawn pages each, and a streamed waves cluster
+  scene whose 120 invalidations redraw 10 pages with clusters cut at levels 8 to 10.
+- Next: allocate and draw marked pages in the same frame on the GPU (mark, allocate from a GPU
+  LRU and free list, build per-page indirect draw lists, draw) and keep the readback for the
+  counters only; today a page drawn from marks of frame N appears in frame N+1 and a camera cut
+  falls back to cascades. Draw light-filtering casters (tinted shadows) into pages: the filter
+  pass renders whole color targets, so it needs a region-limited color pass or a reduced-size
+  filter pool beside the depth pool. Let the volumetric fog read the pages
+  (`volumetricfog.comp` has its own light code and the fog positions are not marked; mark a coarse
+  level along the volume or keep the coarsest level resident) and let transparent surfaces mark
+  and read pages, so `prepareVirtualShadows` drops the one fog cascade and the full cascades kept
+  with transparency. Bound the culled-item arrays that each page view keeps with GPU shadow
+  culling.
 - Done when: a sun-lit cluster scene shadows through virtual pages with no cascade seam, static
   frames redraw no page, a moving instance invalidates only its pages, and the cascade path stays
   available as the fallback.
 - Related: std.prism.012, std.prism.022, std.prism.038
-
-### std.prism.101 — Stop re-cooking a damaged mesh pack forever in one renderer
-
-- Evidence: a pack at the key of a paged primitive that parses with the right producer and key
-  but holds no hierarchy, or that does not parse, sends `MeshStreaming.readHeader` to `recook`.
-  The cook publishes a good pack over it (`Cook.Cache.put` replaces the file), then the primitive
-  reopens the pack, but `Streaming.FileSource` keeps each file it read last open and reads the
-  replaced file again: the header is still the damaged one, so the primitive cooks again, about
-  every third frame, for as long as the renderer lives, and never streams its clusters. Found
-  while testing std.prism.097 (`renderer.clusterlevels.swg`, the stale-pack case writes an empty
-  pack of the right key, or eight bytes, at `cookCache.localPath`). A pack of another key is
-  rejected by the lookup before the source opens it, and is replaced and read correctly.
-- Next: have the file source reopen a path whose file was replaced (compare the identity of the
-  file it holds open, or let the cache tell the source which paths it rewrote), or have the mesh
-  stream keep the levels it just cooked (`keepCookedLevels`) when the reopened pack is the one it
-  already rejected, and remove the damaged result from the cache before cooking again
-  (`Cook.Cache.remove`). Check the image streams for the same loop.
-- Done when: `renderer.clusterlevels.swg` covers an empty pack of the right key and a pack that
-  does not parse, each cooked once and then streamed by cluster from the pack published in its
-  place, in the same renderer.
-- Related: std.prism.097
-
-### std.prism.102 — Draw mirrored instances through the mesh stages as their indexed draws do
-
-- Evidence: the waves of 144 cells (`writeWavesDocument(files, 144, 0.25)`) under the scale
-  {-1, 1, 1}, quality Reference, drawn by the CPU-recorded cluster draws (`gpuCulling` false,
-  `visibilityBuffer` false), give a frame through the mesh stages that differs from the indexed
-  draws and from the CPU path in 775 of 4096 pixels at 4 samples (517 at one sample), with 2018
-  pixels covered by the indexed draws and 1853 by the mesh draws from above, 730 against 1336
-  from below; a double-sided material under the same mirror covers the same pixels but shades
-  about 1700 of them otherwise. A translation, a uniform scale of 1.5 and the rotation of scale
-  {-1, -1, 1} match the indexed draws pixel for pixel. Ruled out: the cone test of the task stage
-  (disabling it for `MIRRORED_INSTANCE` changes nothing), multisampling, the front face of the mesh
-  pipelines (they are `Clockwise` for the mirrored key, as the indexed ones; making them
-  `CounterClockwise` raises the difference to 1197 pixels), and the device (the facing test of
-  `integration/meshshaders.swg` shows a mesh and a task-and-mesh pipeline take each front face and
-  cull mode as a vertex pipeline does on lavapipe). Found while testing std.prism.095.
-- Next: compare, for the mirrored instance, the depth prepass and the opaque pass of the mesh run
-  separately against the indexed ones (the opaque pass tests depth `Equal`), then the frustum and
-  occlusion tests of `forward.task`, and the records `writeMeshClusters` builds; then check the
-  GPU-cut buckets, which key their runs by mirroring as well.
-- Done when: the cones test of `integration/meshshaders.swg` covers the mirrored waves again, with
-  the frame of the mesh stages equal to that of the indexed draws and clusters culled by their
-  cones, on the CPU-recorded draws and on the GPU cut.
-- Related: std.prism.095

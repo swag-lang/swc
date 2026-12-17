@@ -617,8 +617,8 @@ product parsing offline in Swag, and carry the byte limits and cancellation cont
 | RIFF | `.wav` `.avi` | structure | — | — |
 | Swag chunk container | `.scc` | structure through `Core.Scc` | — | — |
 | ZIP family | `.zip` `.jar` `.apk` `.vsix` | tree, stored/Deflate previews, bounded nested preview routes | member provenance, shared sibling/history budget, archive-wide integrity and encrypted variants | [app.scope.viewers.020](app.scope.viewers.md), [app.scope.archive.002](app.scope.archive.md) |
-| TAR and gzip | `.tar` `.gz` `.tgz` `.tar.gz` `.tar.zst` `.tzst` `.deb` | listed and previewable through Archive; `.deb` lists its outer members only | incremental gzip members and repeated TAR.GZ member access | [app.scope.archive.003](app.scope.archive.md) |
-| Other archives | `.7z` `.rar` `.xz` standalone `.zst` `.bz2` `.cab` `.msi` | binary identification for recognized signatures and names | archive listing and bounded member previews | [app.scope.archive.001](app.scope.archive.md), [app.scope.archive.005](app.scope.archive.md) |
+| TAR and gzip | `.tar` `.gz` `.tgz` `.tar.gz` `.tar.zst` `.tzst` `.tar.bz2` `.tbz2` `.tar.xz` `.txz` `.deb` | listed and previewable through Archive; `.deb` lists its outer members only | incremental gzip members, repeated TAR.GZ member access and streaming of large compressed TAR | [app.scope.archive.003](app.scope.archive.md), [app.scope.archive.001](app.scope.archive.md) |
+| Other archives | `.7z` `.rar` `.cab` `.cpio` `.iso` standalone `.zst` `.bz2` `.xz` | listed and previewable through Archive: 7z (LZMA, LZMA2, Deflate, bzip2, BCJ and delta filters), RAR listing with stored members, CAB (stored, MSZIP, LZX), ISO 9660 (Joliet, Rock Ridge), cpio, bare compressed streams; `.msi` stays binary identification | RAR compression, 7z PPMd/BCJ2/AES, Quantum CAB, El Torito, UDF | [app.scope.archive.012](app.scope.archive.md), [app.scope.archive.013](app.scope.archive.md), [app.scope.archive.005](app.scope.archive.md) |
 | TrueType fonts | `.ttf` `.ttc` | specimen, collection-face selector, and character map | glyph/metric/coverage inspection | [app.scope.font.002](app.scope.font.md), [app.scope.font.003](app.scope.font.md) |
 | CFF and web fonts | `.otf` `.woff` `.woff2` | CFF/CFF2 OpenType specimen; WOFF1 specimen and routing | WOFF2 support | [std.truetype.002](std.truetype.md) |
 | Program databases | `.pdb` | signature | MSF streams and CodeView match | [app.scope.binary.014](app.scope.binary.md) |
@@ -626,7 +626,7 @@ product parsing offline in Swag, and carry the byte limits and cancellation cont
 | Certificates and keys | `.pem` `.der` `.crt` `.p12` | printable PEM as text; binary inspection otherwise | ASN.1 and X.509 decode | [app.scope.binary.013](app.scope.binary.md) |
 | Managed code | `.class` `.dex` | signature | bounded class and method inventory | [app.scope.binary.017](app.scope.binary.md) |
 | Crash dumps | `.dmp` | none | — | — |
-| Disk images | `.iso` `.vhd` | none | — | — |
+| Disk images | `.iso` `.vhd` | `.iso` through Archive; `.vhd` none | VHD, El Torito and UDF | [app.scope.archive.005](app.scope.archive.md) |
 | Unknown | any | size and entropy; signature only when recognized | — | — |
 
 ---

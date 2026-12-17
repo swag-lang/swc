@@ -38,6 +38,7 @@ struct FileRing
     // Reads posted and not yet taken by the thread, guarded by `mutex`.
     mutex:    Mutex
     posted:   Array!{FileRingPost}
+    reopened: Array!{String}     // Files to open again before the next reads start.
     started:  bool
     stopping: bool
 
@@ -75,7 +76,8 @@ struct FileRingFile
     name:     String
     stream:   File.FileStream
     fd:       s32
-    inflight: u32     // Reads of the file in the ring; it is not closed before they end.
+    inflight: u32      // Reads of the file in the ring; it is not closed before they end.
+    retired:  bool     // Named by `FileRing.reopen` while read: closed when its reads end, never read again.
 
     // The file opened again for direct reads, once one is asked for.
     directStream: File.FileStream
@@ -245,6 +247,18 @@ impl FileRing
 
         .wake()
     }
+
+    // Closes the file `name` before the reads posted from now on start, once its reads in the
+    // ring have ended.
+    mtd reopen(name: string)
+    {
+        .mutex.lock()
+        defer .mutex.unlock()
+        if not .reopened.contains(name)
+        {
+            .reopened.add(String.from(name))
+        }
+    }
 }
 
 private impl FileRing
@@ -268,13 +282,20 @@ private impl FileRing
         {
             // Take the reads posted since the last pass.
             var stopping: bool
+            var reopened: Array!{String}
             scope
             {
                 .mutex.lock()
                 defer .mutex.unlock()
                 .queued.add(.posted.toSlice())
                 .posted.clear()
+                reopened = #move .reopened
                 stopping = .stopping
+            }
+
+            for name in reopened
+            {
+                .retire(name)
             }
 
             // Start those the ring has room for, oldest first.
@@ -498,7 +519,13 @@ private impl FileRing
             read.setFailed(cast(string, cast(cstring, Linux.strerror(-result))))
         }
 
-        slot.file!.inflight -= 1
+        let file = unwrap slot.file
+        file.inflight -= 1
+        if file.retired and not file.inflight
+        {
+            .close(file)
+        }
+
         .finish(read, unwrap slot.queue)
         deref slot = {}
         .free.add(index)
@@ -532,10 +559,38 @@ private impl FileRing
         .deliveries.clear()
     }
 
+    // Closes the open file `name` now, or once its reads in the ring have ended; the next read
+    // of `name` opens it again.
+    mtd retire(name: String)
+    {
+        for file in .files where file.name == name and not file.retired
+        {
+            file.retired = true
+            if not file.inflight
+            {
+                .close(file)
+            }
+
+            return
+        }
+    }
+
+    // Closes `file` and forgets it.
+    mtd close(file: *FileRingFile)
+    {
+        for i in .files.count where .files[i] == file
+        {
+            .files.removeAtOrdered(i)
+            break
+        }
+
+        Memory.delete(file)
+    }
+
     // Returns the open file `name`, opening it, and closing the oldest idle one when too many are open.
     mtd open(name: String)->*FileRingFile fail
     {
-        for file in .files where file.name == name
+        for file in .files where file.name == name and not file.retired
         {
             return file
         }

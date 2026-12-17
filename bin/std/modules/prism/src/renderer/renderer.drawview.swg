@@ -459,13 +459,15 @@ internal impl Renderer
                 }
 
                 // The cut of the clusters on the GPU comes before the shadow passes when they draw
-                // some of its buckets.
-                let shadowCulled = me.declareShadowCulling(graph, recorders)
+                // some of its buckets; the culling of the shadow views runs within it when it
+                // seeds the cut.
                 var shadowCut: GraphResource
                 if me.gpuCulling.clusters and not me.gpuCulling.shadowBuckets.isEmpty()
                 {
                     shadowCut = me.declareClusterCut(graph, recorders)
                 }
+
+                let shadowCulled = me.declareShadowCulling(graph, recorders)
 
                 for ref pass in shadowPasses
                 {
@@ -785,7 +787,7 @@ internal impl Renderer
                 .use(mark, d.sceneColor, .DepthRead)
                 .write(mark, marks)
                 passes.virtualMarks = {markPipeline: virtual.markPipeline, clearPipeline: virtual.clearPipeline, entry: slot.entry.index,
-                                       lightData: me.lightGrid.descriptor.index, sampler: me.defaultEntry.index, width: d.width, height: d.height,
+                                       lightData: me.lightGrid.descriptor.index, sampler: me.defaultEntry.index, width: d.width, height: d.height, samples: d.sceneColorDesc.samples,
                                        inverseViewProjection: d.frame.inverseViewProjection, depth: d.sceneColor, marks: marks, readback: readback}
                 recorders.add(ref passes.virtualMarks)
 

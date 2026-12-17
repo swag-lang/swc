@@ -415,6 +415,8 @@ struct ScreenSpaceLighting
     occlusionTracing:        ScreenTracing         // The traced scene the ambient occlusion traces, set each frame; none by default.
     gatherTracing:           ScreenTracing
     gatherPipeline:          PipelineHandle
+    gatherPlacementPipeline: PipelineHandle
+    gatherFilterPipeline:    PipelineHandle
     surfaceCache:            BufferHandle     // Previous and current frames of world-space surface lighting.
     surfaceEntry:            Descriptor
     surfaceFrame:            u32
@@ -439,6 +441,8 @@ impl ScreenSpaceLighting
     private const TemporalSource       = #include("shaders/temporal.comp")
     private const GatherSurfaceSource  = #include("shaders/gathersurface.glsl")
     private const GatherTraceSource    = #include("shaders/gathertrace.glsl")
+    private const GatherProbeSource    = #include("shaders/gatherprobe.glsl")
+    private const GatherFilterSource   = #include("shaders/gatherfilter.comp")
     private const GatherSource         = #include("shaders/finalgather.comp")
     private const VerifySource         = #include("shaders/probeverify.comp")
     private const OcclusionTraceSource = #include("shaders/tracedocclusion.comp")
@@ -530,7 +534,7 @@ impl ScreenSpaceLighting
     }
 
     // Both passes compare the distance atlas with rays through the same scene as the volume.
-    private func gatherSource(diagnostics: bool)->String
+    private func gatherSource(diagnostics: bool, placement: bool = false)->String
     {
         var result = String.from("#version 450\n#define PRISM_PROBE_VERIFY\n#define TRACE_PASS_EXTRA\n")
         if not diagnostics
@@ -544,6 +548,14 @@ impl ScreenSpaceLighting
         result += cast(string, ProbesSource)
         if not diagnostics
         {
+            result += cast(string, GatherProbeSource)
+            result += cast(string, #include("shaders/gatherpoint.glsl"))
+            if placement
+            {
+                result += cast(string, #include("shaders/gatherplace.comp"))
+                return result
+            }
+
             result += cast(string, GatherSurfaceSource)
             result += cast(string, GatherTraceSource)
         }
@@ -674,6 +686,19 @@ impl ScreenSpaceLighting
         {
             if not diagnostics
             {
+                if not .gatherPlacementPipeline.id
+                {
+                    let text = gatherSource(false, true)
+                    .gatherPlacementPipeline = try device.createComputePipeline({shaders: {glslCompute: text}, pushConstantBytes: ScreenDispatch.PushConstantBytes})
+                }
+
+                if not .gatherFilterPipeline.id
+                {
+                    var filterText = String.from(cast(string, GatherProbeSource))
+                    filterText += cast(string, GatherFilterSource)
+                    .gatherFilterPipeline = try compute(device, filterText)
+                }
+
                 // Each bank holds 65536 uvec4 entries. Initially no entry has a valid stamp.
                 if not .surfaceCache.isValid()
                 {
@@ -805,6 +830,8 @@ impl ScreenSpaceLighting
         releaseOptional(device, ref .guidePipeline)
         releaseOptional(device, ref .gtaoPipeline)
         releaseOptional(device, ref .gatherPipeline)
+        releaseOptional(device, ref .gatherPlacementPipeline)
+        releaseOptional(device, ref .gatherFilterPipeline)
         releaseOptional(device, ref .verifyPipeline)
         releaseOptional(device, ref .tracedOcclusionPipeline)
         releaseOptional(device, ref .tracedShadowPipeline)
@@ -1446,6 +1473,62 @@ private impl ScreenSpaceLighting
         var dispatch = ScreenDispatch.of(pipeline, constants, width, height)
         dispatch.bind(#offsetof(TraceConstants.passTables) + 4, .gbuffer, .Depth)
         dispatch.bind(#offsetof(TraceConstants.passTables) + 8, .gbuffer, .Color, 0)
+        if verify
+        {
+            let pass = graph.addPass(name, .Compute)
+            .readGBuffer(graph, pass)
+            if .gatherTracing.top.isValid()
+            {
+                graph.read(pass, .gatherTracing.top)
+            }
+
+            graph.read(pass, .probes.resources.irradiance)
+            graph.read(pass, .probes.resources.visibility)
+            graph.read(pass, .probes.resources.data)
+            graph.write(pass, raw)
+            dispatch.bind(#offsetof(TraceConstants.passParams) + 4, raw, .Storage)
+            .dispatches.add(dispatch)
+            .diagnostics = raw
+            return {}
+        }
+
+        let state = graph.createHistory("gather history length", {width: width, height: height, format: .Rgba16Float, mipmaps: false, storage: true})
+        dispatch.groupsX = (width + 15) / 16 + 1
+        dispatch.groupsY = (height + 15) / 16 + 1
+        // Four adaptive probes per tile. See atlasCell in gatherprobe.glsl.
+        const Extra = #sizeof(TraceConstants)
+        const History = Extra + 16
+        let atlas = graph.createHistory("screen probe history", {width: dispatch.groupsX * 4, height: dispatch.groupsY * 13, format: .Rgba32Float, mipmaps: false, storage: true})
+        let proposals = graph.createTexture("screen probe proposals", {width: dispatch.groupsX * 4, height: dispatch.groupsY * 8, format: .Rgba32Float, mipmaps: false, storage: true})
+        // Placement selects one previous receiver for all eight rays.
+        // Trace and placement must agree on the atlas and camera cut.
+        let placement = graph.addPass("screen probe placement", .Compute)
+        var prepareProbes = ScreenDispatch.of(.gatherPlacementPipeline, constants, width, height)
+        prepareProbes.groupsX = dispatch.groupsX
+        prepareProbes.groupsY = dispatch.groupsY
+        prepareProbes.bind(#offsetof(TraceConstants.passTables) + 4, .gbuffer, .Depth)
+        prepareProbes.bind(#offsetof(TraceConstants.passTables) + 8, .gbuffer, .Color, 0)
+        prepareProbes.bind(#offsetof(TraceConstants.passParams), proposals, .Storage)
+        .readGBuffer(graph, placement)
+        graph.read(placement, .probes.resources.irradiance)
+        graph.read(placement, .probes.resources.visibility)
+        graph.read(placement, .probes.resources.data)
+        if .previousDepthValid and graph.isHistoryValid(atlas.previous) and graph.isHistoryValid(state.previous)
+        {
+            prepareProbes.constants[History / 4 + 3] = 1 | (Math.min(.probes.age, 32) << 2)
+            prepareProbes.bind(History, atlas.previous, .Texture)
+            graph.read(placement, atlas.previous)
+            if .cut.isValid()
+            {
+                prepareProbes.constants[History / 4 + 3] |= 2
+                prepareProbes.bind(History + 8, .cut, .Texture)
+                graph.read(placement, .cut)
+            }
+        }
+
+        graph.write(placement, proposals)
+        .dispatches.add(prepareProbes)
+
         let pass = graph.addPass(name, .Compute)
         .readGBuffer(graph, pass)
         if .gatherTracing.top.isValid()
@@ -1456,18 +1539,6 @@ private impl ScreenSpaceLighting
         graph.read(pass, .probes.resources.irradiance)
         graph.read(pass, .probes.resources.visibility)
         graph.read(pass, .probes.resources.data)
-        graph.write(pass, raw)
-        if verify
-        {
-            dispatch.bind(#offsetof(TraceConstants.passParams) + 4, raw, .Storage)
-            .dispatches.add(dispatch)
-            .diagnostics = raw
-            return {}
-        }
-
-        // The gather reads the recent motion recorded by its temporal
-        // filter. Only the previous image is visible to the ray pass.
-        let state = graph.createHistory("gather history length", {width: width, height: height, format: .Rgba16Float, mipmaps: false, storage: true})
         if .previousDepthValid and graph.isHistoryValid(state.previous)
         {
             dispatch.bind(#offsetof(TraceConstants.passParams) + 12, state.previous, .Texture)
@@ -1476,7 +1547,6 @@ private impl ScreenSpaceLighting
 
         // passExtra in raytrace.glsl follows TraceConstants. Importing the persistent buffer
         // orders storage reads and writes across dispatches, including frames in flight.
-        const Extra = #sizeof(TraceConstants)
         if graph.resources[.gbuffer.id - 1].desc.colorCount >= 3
         {
             dispatch.bind(Extra, .gbuffer, .Color, 2)
@@ -1487,31 +1557,33 @@ private impl ScreenSpaceLighting
         dispatch.constants[Extra / 4 + 3] = .previousDepthValid ? 1 : 0
         graph.write(pass, graph.importBuffer("gather surface cache", .surfaceCache))
 
-        dispatch.groupsX = (width + 15) / 16 + 1
-        dispatch.groupsY = (height + 15) / 16 + 1
-        // Four adaptive probes per tile. The atlas stores the receiver,
-        // its normal and the accumulated diffuse estimate in three rows.
-        const History = Extra + 16
-        let atlas = graph.createHistory("screen probe history", {width: dispatch.groupsX * 4, height: dispatch.groupsY * 3, format: .Rgba32Float, mipmaps: false, storage: true})
         dispatch.bind(History + 4, atlas.current, .Storage)
         graph.write(pass, atlas.current)
-        if .previousDepthValid and graph.isHistoryValid(atlas.previous) and graph.isHistoryValid(state.previous)
+        if prepareProbes.constants[History / 4 + 3] != 0
         {
-            // Keep the low bits for validity and camera cut. The temporal
-            // pixel filter also treats the first 32 DDGI frames as warmup.
-            dispatch.constants[History / 4 + 3] = 1 | (Math.min(.probes.age, 32) << 2)
             dispatch.bind(History, atlas.previous, .Texture)
             graph.read(pass, atlas.previous)
-            if .cut.isValid()
-            {
-                dispatch.constants[History / 4 + 3] |= 2
-                dispatch.bind(History + 8, .cut, .Texture)
-                graph.read(pass, .cut)
-            }
         }
 
-        dispatch.bind(#offsetof(TraceConstants.passParams), raw, .Storage)
+        dispatch.bind(#offsetof(TraceConstants.passParams), proposals, .Texture)
+        graph.read(pass, proposals)
         .dispatches.add(dispatch)
+
+        // All tiles must have published their sectors before adjacent
+        // probes can be filtered. The atlas itself stays temporally filtered.
+        let filterPass = graph.addPass("screen probe spatial filter", .Compute)
+        .readGBuffer(graph, filterPass)
+        graph.read(filterPass, atlas.current)
+        graph.write(filterPass, raw)
+        let filterConstants: [6] u32 = [.viewDescriptor.index, 0, 0, 0, 0, size.scale]
+        var spatial = ScreenDispatch.of(.gatherFilterPipeline, filterConstants, width, height)
+        spatial.groupsX = dispatch.groupsX
+        spatial.groupsY = dispatch.groupsY
+        spatial.bind(4, .gbuffer, .Depth)
+        spatial.bind(8, .gbuffer, .Color, 0)
+        spatial.bind(12, atlas.current, .Texture)
+        spatial.bind(16, raw, .Storage)
+        .dispatches.add(spatial)
 
         // Keep the gathered radiance separate from the history of the screen-space bounce.
         return .declareTemporal(graph,

@@ -2,11 +2,12 @@
 
 using Core, Core.Math, Assets
 
-// Returns the cluster hierarchy of the 41,472-triangle waves, read from a pack cooked in memory.
-func wavesClusters()->MeshClusterDag
+// Returns the cluster hierarchy of the waves of `cells` cells a side, 41,472 triangles by default,
+// read from a pack cooked in memory.
+func wavesClusters(cells: u32 = 144)->MeshClusterDag
 {
     var files   = documentFiles()
-    let path    = writeWavesDocument(ref files, 144, 0.025)
+    let path    = writeWavesDocument(ref files, cells, 0.025)
     let scene   = expect Scene.load(path.toString())
     let shape   = ref scene.meshes[0].primitives[0]
     let streams = GeometryStreams.build(shape)
@@ -274,4 +275,73 @@ const ExactMath = not #run Swag.compiler().getBuildCfg()!.backend.math.fma
                    drawnTotal,
                    mixed,
                    demanded)
+}
+
+// One view that refines the whole hierarchy of 294,912 triangles spreads its groups over many workgroups of the shared
+// queue (std.prism.098), and its cut is the CPU's: the values of its groups, the indices of its
+// wanted cut and the clusters it draws.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    var dag = wavesClusters(384)
+    Swag.require(not dag.isEmpty())
+    for ref cluster in dag.clusters
+    {
+        cluster.resident = true
+    }
+
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    let gpu:    IDevice = device
+    var tables: ClusterCutTables
+    defer tables.release(gpu)
+    var cut: GpuClusterCut
+    defer cut.release(gpu)
+    let dags: [1] *const MeshClusterDag = [ref dag]
+    expect tables.build(gpu, dags)
+    discard tables.setResidency(0, ref dag, [])
+    expect tables.upload(gpu)
+
+    // Above the waves with a wide lens, at no error: every group refines.
+    let eye        = Vector3{0, 1.5, 0.01}
+    let projection = Matrix4x4.createPerspective(1.6, 1, 0.01, 200)
+    let frustum    = Frustum3.fromMatrix(Matrix4x4.createLookAt(eye, {0, 0, 0}, {0, 1, 0}).multiplied(projection))
+    let view       = MeshClusterView{frustum: frustum, transform: Matrix4x4.createIdentity(), eye: eye, pixels: 360, scale: 1, error: 0, resident: true}
+    let records: [1] ClusterCutView = [ClusterCutView.of(view, 0)]
+    expect cut.prepare(gpu, ref tables, 0, records, [])
+    let output = readCut(gpu, ref cut, cut.constants.listBase + cut.constants.listCapacity * 2)
+
+    var refine: Array!{f32}
+    var wanted = view
+    wanted.resident = false
+    dag.cut(ref refine, wanted)
+    let base = cut.refineOf(0)
+    for value, group in refine
+    {
+        let gpuValue = cast #bit (f32, output[base + group])
+        Swag.require(gpuValue == value or (not ExactMath and Math.abs(gpuValue - value) <= value * 1e-5), "a group's value differs from the CPU cut")
+    }
+
+    var cpuDrawn: Array!{u32}
+    let indices = dag.drawn(refine.toSlice(), view.frustum, ref cpuDrawn)
+    Swag.require(output[GpuClusterCut.HeaderWords] == indices, "the wanted cut counts other indices")
+
+    dag.cut(ref refine, view)
+    cpuDrawn.clear()
+    discard dag.drawn(refine.toSlice(), view.frustum, ref cpuDrawn)
+    var gpuDrawn: Array!{u32}
+    for pair in output[0]
+    {
+        gpuDrawn.add(output[cut.constants.listBase + pair * 2 + 1])
+    }
+
+    cpuDrawn.sort()
+    gpuDrawn.sort()
+    Swag.require(cpuDrawn.toSlice() == gpuDrawn.toSlice(), "the GPU cut draws other clusters")
+
+    let visited = output[GpuClusterCut.VisitedWord]
+    let widest  = output[GpuClusterCut.WidestWord]
+    Swag.require(visited == dag.groups.count, "the view does not visit every group it refines")
+    Swag.require(widest * GpuClusterCut.GroupSize >= visited and widest > 1, "the groups of the view do not spread over workgroups")
+    Console.printf("cluster cut of one view: % groups visited over up to % workgroups, % clusters drawn, the CPU's cut\n", visited, widest, cpuDrawn.count)
 }

@@ -330,3 +330,121 @@ func cameraDrawsOf(renderer: *const Renderer, primitive: u32)->u64
     Swag.require(culling.cut.facingAway >= 3, "the clusters of the three faces turned away from the camera are drawn")
     Swag.require(image.pixels.toSlice() == expected.pixels.toSlice(), "the clusters the cones leave out show")
 }
+
+// Draws `views` of `world` in batches until the loader of `renderer` holds nothing and no draw
+// fades for six frames in a row.
+func settleViews(renderer: *Renderer, world: *RenderWorld, views: [..] const RenderView)
+{
+    var idle = 0_u32
+    for 10000
+    {
+        expect renderer.renderViews(world, views)
+        let stats = renderer.meshStreamingStats()
+        let quiet = stats.loader.queued == 0 and
+                    stats.loader.reading == 0 and
+                    stats.loader.waiting == 0 and
+                    stats.loader.decoding == 0 and
+                    stats.loader.ready == 0 and
+                    stats.fading == 0
+        idle = quiet ? idle + 1 : 0
+        if idle == 6
+        {
+            return
+        }
+
+        Threading.Thread.sleep(Time.Duration.fromMilliseconds(1))
+    }
+
+    Swag.require(false, "the streamed primitives did not settle")
+}
+
+// Two views of a grid of instances drawn in one batch (std.prism.098): the instance culling of
+// each view seeds the views of its cut, from the seeds the batch decides once, so the CPU queues
+// no view of the cut, and each view draws the pixels the CPU draws for its camera alone.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    let gpu: IDevice = device
+    if not gpu.features().indirectCount
+    {
+        Console.printf("seeded multi-view cut: no indirect draws with a count, nothing to compare\n")
+        return
+    }
+
+    let first  = expect gpu.createTarget({width: 96, height: 96})
+    let second = expect gpu.createTarget({width: 96, height: 96})
+    defer
+    {
+        gpu.destroyTarget(second)
+        gpu.destroyTarget(first)
+    }
+
+    var files     = documentFiles()
+    let directory = cookDirectory()
+    defer catch Directory.delete(directory, true)
+    let path  = writeWavesDocument(ref files, 144, 0.025)
+    let scene = expect Scene.load(path.toString(), {deferMeshBuffers: true})
+    var world: RenderWorld
+    world.extract(ref scene)
+    for row in 12
+    {
+        for column in 12
+        {
+            let x = cast(f32, column) * 3 - 16.5
+            let z = cast(f32, row) * 3 - 16.5
+            discard world.add(0, Matrix4x4.createTranslation({x, 0, z}))
+        }
+    }
+
+    let cameras: [2] OrbitCamera = [{target: {0, 0, 0}, distance: 24, sceneRadius: 40, pitch: Angle.fromDegrees(35)},
+                                    {target: {6, 0, -6}, distance: 12, sceneRadius: 40, yaw: Angle.fromDegrees(120), pitch: Angle.fromDegrees(50)}]
+    let targets:  [2] TargetHandle = [first, second]
+    var expected: [2] Pixel.Image
+    for camera, index in cameras
+    {
+        var cpu = clusterRenderer(gpu, ref scene, directory.toString(), false, 1)
+        expected[index] = drawClusters(gpu, ref cpu, ref world, camera, targets[index], 4, func(renderer: *Renderer)->bool => renderer.meshStreamingStats().drawnRegions > 0)
+        Swag.require(cpu.meshStreamingStats().drawnRegions > 0, "the CPU draws no cluster: the test shows nothing")
+    }
+
+    var onGpu = clusterRenderer(gpu, ref scene, directory.toString(), true, 1)
+    let views: [2] RenderView = [{view: onGpu.createView(), camera: cameras[0], target: first, settings: onGpu.settings, background: {0, 0, 0, 1}},
+                                 {view: onGpu.createView(), camera: cameras[1], target: second, settings: onGpu.settings, background: {0, 0, 0, 1}}]
+    defer
+    {
+        onGpu.destroyView(views[1].view)
+        onGpu.destroyView(views[0].view)
+    }
+
+    // The batch draws until a settled run of frames loads and releases no cluster: the demand of
+    // the GPU's cut comes back a few frames late.
+    var settled = false
+    for 100
+    {
+        let before = onGpu.meshStreamingStats()
+        settleViews(ref onGpu, ref world, views)
+        settleViews(ref onGpu, ref world, views)
+        let after = onGpu.meshStreamingStats()
+        if after.loadedRegions == before.loadedRegions and after.releasedRegions == before.releasedRegions
+        {
+            settled = true
+            break
+        }
+    }
+
+    Swag.require(settled, "the streamed primitives did not settle")
+    var visited = 0_u32
+    for view, index in views
+    {
+        let culling = ref (unwrap onGpu.stateOf(view.view)).gpuCulling
+        Swag.require(culling.clusters and culling.seeded, "the instance culling of a view seeds no view of the cut")
+        Swag.require(culling.cut.constants.viewCount == 0, "the CPU queues views of the cut")
+        let image = expect gpu.readTarget(targets[index])
+        Swag.require(image.pixels.toSlice() == expected[index].pixels.toSlice(), "a view of the batch draws other clusters than the CPU for its camera")
+        visited += culling.cut.visited
+    }
+
+    Console.printf("seeded multi-view cut: 2 views of % instances, % groups visited, the same pixels as the CPU for each camera\n", world.instanceCount(), visited)
+}

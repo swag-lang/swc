@@ -27,9 +27,10 @@ enum ProbeDebugView
 // entered the volume, then those whose light changed, then the others in turn; a probe in open
 // space or inside a wall traces only the few fixed rays that tell when it wakes up, and costs only
 // those. Their hits are shaded with the direct light and the probes themselves, which gives every
-// further bounce, and the result blends into each probe's irradiance and distance maps, keeping
-// `hysteresis` of the previous value per frame since the probe's last update. Points outside every
-// cascade keep the environment's diffuse light.
+// further bounce. The blend raises `hysteresis` to the number of frames since the previous
+// update. For settled irradiance the exponent approaches the square root of that interval,
+// so a single late batch contributes less noise. New probes and changes in lighting shorten
+// the history. Points outside every cascade keep the environment's diffuse light.
 //
 // Probes that stay in a scrolling grid keep their maps. The renderer can also reserve
 // atlas slots for probes just outside the active grids, so they keep their maps when
@@ -62,7 +63,7 @@ struct GlobalIlluminationSettings
         cascades:     u32     = 3               // Cascades, from one to four.
         raysPerProbe: u32     = 128             // Rays a probe traces when it updates, from 64 to 256, a multiple of 32.
         rayBudget:    u32     = 131072          // Rays traced per frame, across the cascades: new probes first, then those whose light changed, then the others in turn; an inactive probe costs its 32 fixed rays.
-        hysteresis:   f32     = 0.995           // Fraction of the previous irradiance kept per frame since a probe's last update, from zero to below one; after an edit of the lighting, a plain mean of the updates since, from 0.3.
+        hysteresis:   f32     = 0.995           // Base fraction of history retained per frame, from zero to below one. Settled irradiance ages more slowly between updates.
         bias:         f32     = 0.3             // Normal offset for probe visibility, as a fraction of the finest spacing.
         #[AppliesOnLoad, Gui.Properties.Description("Applies when a scene is next loaded.")]
         proxyError:       f32 = 0.5          // Proxy error as a fraction of the initial spacing, before the grid adapts to the view.

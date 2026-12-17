@@ -4,7 +4,7 @@
 using Core, Gui
 
 // A compressed TAR stores one stream; the listed lengths are decoded TAR member bytes.
-func memberHasPackedSize(member: *const ZipEntry)->bool => not member.isCompressedTar()
+func memberHasPackedSize(member: *const ZipEntry)->bool => not member.isCompressedTar() and member.container != 1 and member.container != 3
 
 func memberCompression(member: *const ZipEntry, compact = false)->String
 {
@@ -15,7 +15,22 @@ func memberCompression(member: *const ZipEntry, compact = false)->String
 
     if member.isZstdTar
     {
+        if member.codec == 1
+        {
+            return String.from(compact ? "BZIP2" : texts().ui_Bzip2Container)
+        }
+
+        if member.codec == 2
+        {
+            return String.from(compact ? "XZ" : texts().ui_XzContainer)
+        }
+
         return String.from(compact ? "ZSTD" : texts().ui_ZstdContainer)
+    }
+
+    if member.container
+    {
+        return foreignCompression(member, compact)
     }
 
     let strings = appStrings()

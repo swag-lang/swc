@@ -61,7 +61,15 @@
                 const Atlas = #sizeof(TraceConstants) + 16
                 let previous = boundResource(lighting, lighting.gatherPipeline, Atlas)
                 let current  = boundResource(lighting, lighting.gatherPipeline, Atlas + 4, .Storage)
+                let sectors = boundResource(lighting, lighting.gatherFilterPipeline, 12)
+                let diffuse = boundResource(lighting, lighting.gatherFilterPipeline, 16, .Storage)
+                let proposals = boundResource(lighting, lighting.gatherPlacementPipeline, #offsetof(TraceConstants.passParams), .Storage)
+                let receivers = boundResource(lighting, lighting.gatherPipeline, #offsetof(TraceConstants.passParams))
+                let prior = boundResource(lighting, lighting.gatherPlacementPipeline, Atlas)
+                Swag.check(proposals.isValid() and proposals.id == receivers.id and proposals.id != current.id)
+                Swag.check(prior.id == previous.id)
                 Swag.check(current.isValid() and previous.id != current.id)
+                Swag.check(sectors.id == current.id and diffuse.isValid() and diffuse.id != current.id)
                 Swag.check(previous.isValid() == (frame != 0))
             }
         }
@@ -80,6 +88,8 @@
         cache = screen.surfaceCache
         let diagnostic = mode == .Confidence or mode == .VisibilityError
         Swag.check((livePasses(ref renderer, "adaptive final gather") > 0) == (mode == .Adaptive))
+        Swag.check((livePasses(ref renderer, "screen probe placement") > 0) == (mode == .Adaptive))
+        Swag.check((livePasses(ref renderer, "screen probe spatial filter") > 0) == (mode == .Adaptive))
         Swag.check((livePasses(ref renderer, "probe visibility diagnostics") > 0) == diagnostic)
 
         if mode == .Adaptive
@@ -92,6 +102,9 @@
             let rayState    = boundResource(screen, screen.gatherPipeline, #offsetof(TraceConstants.passParams) + 12)
             let filterState = boundResource(screen, gather, #offsetof(ScreenTemporalConstants.previousLength))
             Swag.check(rayState.isValid() and rayState.id == filterState.id)
+            let spatial = boundResource(screen, screen.gatherFilterPipeline, 16, .Storage)
+            let signal  = boundResource(screen, gather, #offsetof(ScreenTemporalConstants.current))
+            Swag.check(spatial.isValid() and spatial.id == signal.id)
             var found = false
             for ref dispatch in screen.dispatches where dispatch.pipeline == gather
             {

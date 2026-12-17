@@ -111,6 +111,47 @@ func holdsPattern(bytes: [..] const u8, seed, offset: u64)->bool
     }
 }
 
+// A file replaced on disk while the source keeps it open is read as it was until `reopen` names
+// it; the reads submitted after read the new file, and another file kept open stays readable.
+#test
+{
+    let path  = patternFile(3, 1000)
+    let other = patternFile(5, 600)
+    defer catch File.delete(path)
+    defer catch File.delete(other)
+    for backend in fileSourceBackends()
+    {
+        let replacement = patternFile(4, 800)
+        defer catch File.delete(replacement)
+        let restored = patternFile(3, 1000)
+        defer catch File.delete(restored)
+        var files = Streaming.FileSource.create({backend: backend, threads: 1})
+        var first: RangeBatch
+        first.add(path, seed: 3, offset: 0, size: 1000)
+        first.add(other, seed: 5, offset: 0, size: 600)
+        first.submitTo(ref files)
+        Swag.require(first.allHold())
+
+        expect File.move(path, replacement, true)
+        var kept: RangeBatch
+        kept.add(path, seed: 3, offset: 100, size: 900)
+        kept.submitTo(ref files)
+        Swag.require(kept.allHold(), "the source does not keep the file it opened")
+
+        files.reopen(path)
+        var reopened: RangeBatch
+        reopened.add(path, seed: 4, offset: 0, size: 800)
+        reopened.add(path, seed: 4, offset: 800, size: 1)
+        reopened.add(other, seed: 5, offset: 0, size: 600)
+        reopened.submitTo(ref files)
+        Swag.require(reopened.holds(0) and reopened.holds(2), "the source reads the replaced file after reopen")
+        Swag.require(reopened.reads[1].failed, "the source reads past the end of the new file")
+
+        // Restore the first file for the next backend.
+        expect File.move(path, restored, true)
+    }
+}
+
 // With direct reads, ranges aligned on 4 KiB in memory aligned the same way skip the page cache,
 // one cut short by the end of the file included, and the others are read through it.
 #test

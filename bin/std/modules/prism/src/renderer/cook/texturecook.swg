@@ -613,7 +613,9 @@ internal impl ImageStreaming
         image.cook.key = lookup.key
         if lookup.isHit()
         {
+            // A cook may have published the pack over a file the source still holds open.
             image.cookPath = lookup.path
+            .source.reopen(image.cookPath)
             .requestCookedHead(image, Streaming.Pack.Alignment)
             return
         }

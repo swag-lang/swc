@@ -25,7 +25,9 @@
 // With `phase` 3, the pass culls the casters of several shadow views at once (Prism.ShadowCulling):
 // row `y` of the dispatch tests every slot against the planes of view `y`, and appends each kept
 // primitive to the view's list of its bucket, which the view's shadow pass draws. The test is
-// that of the frustum alone, the one Prism.ShadowMaps.cull applies to the casters.
+// that of the frustum alone, the one Prism.ShadowMaps.cull applies to the casters. A primitive
+// whose bucket is `Seed` seeds the cut of the caster in view `y` instead, as below, unless the
+// view's seed word is zero: its casters are queued on the CPU.
 //
 // Words of the culling input: the arguments of each bucket, five words each, then, with
 // occlusion, those of its second list, or, for the shadow views, the arguments of each bucket for
@@ -33,17 +35,19 @@
 // order; then the bucket of each primitive, unmirrored then mirrored, or none; then, from word
 // `frustum`, the six inward planes, normal then distance, and the rows of the transform from
 // world to clip, then the eye, the pixels one unit covers at a distance of one and the pixels of
-// the output, or the six planes of each shadow view in turn. The culled buffer holds, from word
-// `base`, the arguments, then the demand of each primitive when `demand` names it, then the
-// lists. A primitive whose bucket is `DemandOnly` has no list: it is only measured.
+// the output, or the six planes of each shadow view in turn, then the seed word of each. The
+// culled buffer holds, from word `base`, the arguments, then the demand of each primitive when
+// `demand` names it, then the lists. A primitive whose bucket is `DemandOnly` has no list: it is
+// only measured.
 //
 // A primitive whose bucket is `Seed` is cut on the GPU (Prism.GpuClusterCut, std.prism.098): each
-// instance the frustum keeps appends a seed, its slot then the primitive times two, plus one when
-// mirrored, to the seed block of the cut at word `seedBase` of the culled buffer, and raises the
-// workgroups of the cut's indirect dispatch to cover it after the `cutViews` views the CPU wrote.
-// The cut builds the instance's view from the seed and tests its clusters, against the depth
-// pyramid too, so the first phase of occlusion seeds every instance in the frustum and the second
-// none, and the seeds are measured in the first phase only.
+// instance the frustum keeps appends a seed, its slot, the primitive times two, plus one when
+// mirrored, and its view, zero for the camera and v + 1 for shadow view v, to the work block of
+// the cut at word `seedBase` of the cut buffer `seeds`, and raises the setup dispatch of the cut
+// to cover it after the `cutViews` views the CPU wrote. The cut builds the instance's view from
+// the seed and tests its clusters, against the depth pyramid too for the camera, so the first
+// phase of occlusion seeds every instance in the frustum and the second none, and the seeds are
+// measured in the first phase only.
 //
 // With `demand`, each primitive an instance keeps is measured for streaming as
 // Prism.Renderer.screenMeasure measures a camera draw: the pixels one local unit
@@ -76,9 +80,10 @@ PRISM_PUSH_CONSTANTS
     uint  base;            // Word of the culled buffer where the arguments start.
     uint  demand;          // Word of the culled buffer where the demand of each primitive starts, NoDemand for none.
     uint  demandWords;     // Words of the demand, which the reset zeroes.
-    uint  seedBase;        // Word of the culled buffer where the seed block of the cut starts.
+    uint  seedBase;        // Word of the cut buffer where the work block of the cut starts.
     uint  seedCapacity;    // Seeds it holds; zero when the frame seeds none.
     uint  cutViews;        // Views of the cut the CPU wrote, which the seeded views follow.
+    uint  seeds;           // Buffer table entry of the cut buffer.
 } push;
 
 PRISM_BUFFER(CullElements) { vec4 elements[]; } PRISM_BUFFER_INSTANCE(prismCullElements);
@@ -104,8 +109,10 @@ const uint NoBucket   = 0xFFFFFFFFu;
 const uint DemandOnly = 0xFFFFFFFEu;
 const uint Seed       = 0xFFFFFFFDu;
 
-// Words of the seed block before the seeds: their number, then the indirect dispatch of the cut.
-const uint SeedHeader = 8u;
+// Words of the work block of the cut before the seeds: their number, then the arguments of the
+// setup dispatch of the cut, one invocation per view; and the words of a seed.
+const uint SeedHeader = 32u;
+const uint SeedWords  = 3u;
 
 // Words of the demand of one primitive, and the units of its coverage.
 const uint  DemandWords  = 2u;
@@ -242,18 +249,19 @@ void measure(uint primitive, mat4 model, vec3 center, vec3 extent)
     atomicAdd(WORD(push.outputs, word + 1u), uint(coverage * CoverageUnit + 0.5));
 }
 
-// Appends the seed of primitive `primitive` of the instance in slot `slot`, mirrored or not, to
-// the seed block of the cut, and raises the cut's dispatch to cover it.
-void appendSeed(uint slot, uint primitive, uint mirrored)
+// Appends the seed of primitive `primitive` of the instance in slot `slot`, mirrored or not, in
+// view `view`, to the work block of the cut, and raises the cut's setup dispatch to cover it.
+void appendSeed(uint slot, uint primitive, uint mirrored, uint view)
 {
-    uint seed = atomicAdd(WORD(push.outputs, push.seedBase), 1u);
+    uint seed = atomicAdd(WORD(push.seeds, push.seedBase), 1u);
     if (seed >= push.seedCapacity)
         return;
 
-    uint at = push.seedBase + SeedHeader + seed * 2u;
-    WORD(push.outputs, at)      = slot;
-    WORD(push.outputs, at + 1u) = primitive * 2u + mirrored;
-    atomicMax(WORD(push.outputs, push.seedBase + 1u), push.cutViews + seed + 1u);
+    uint at = push.seedBase + SeedHeader + seed * SeedWords;
+    WORD(push.seeds, at)      = slot;
+    WORD(push.seeds, at + 1u) = primitive * 2u + mirrored;
+    WORD(push.seeds, at + 2u) = view;
+    atomicMax(WORD(push.seeds, push.seedBase + 1u), (push.cutViews + seed + 64u) / 64u);
 }
 
 // Appends the primitives of the instance in slot `slot` that `containment` and their own boxes
@@ -313,7 +321,9 @@ void append(uint slot, uint mesh, uint flags, uint containment, bool late, bool 
 
         if (bucket == Seed)
         {
-            appendSeed(slot, primitive, mirrored);
+            bool seeds = push.phase != ShadowViews || WORD(push.inputs, push.frustum + push.viewCount * 24u + gl_GlobalInvocationID.y) != 0u;
+            if (seeds)
+                appendSeed(slot, primitive, mirrored, push.phase == ShadowViews ? gl_GlobalInvocationID.y + 1u : 0u);
             continue;
         }
 

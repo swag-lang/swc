@@ -106,6 +106,17 @@ impl Renderer
             culling = culling or .cullFilter(ref view.settings, false, world.slotCount()).active
         }
 
+        // Once its pages go to the pool, the instance culling of each view may seed the views of
+        // its cut (std.prism.098), from seeds decided here, before the batch streams.
+        var seeding: maybe *const ClusterSeedSet
+        for view in views where .cullFilter(ref view.settings, false, world.slotCount()).clusters
+        {
+            .poolClusterPages = true
+            .refreshClusterSeeds(ref .batchSeeds, ref .batchSeeds, ref view.settings)
+            seeding = ref .batchSeeds
+            break
+        }
+
         var previous = .scheduleDrawTable(jobs, world, profiler, .drawTableSlot, culling)
         .frameJobs.precede(streaming, prepare)
         .frameJobs.precede(prepare, previous)
@@ -132,7 +143,7 @@ impl Renderer
 
             let frame = ref .cameraFrames[index]
             frame.follow(state)
-            let cull = scheduleCamera(jobs, world, input, state, frame, ref state.drawItems, ref features, .lighting, views.count, .cullFilter(ref input.settings, false, world.slotCount()))
+            let cull = scheduleCamera(jobs, world, input, state, frame, ref state.drawItems, ref features, .lighting, views.count, .cullFilter(ref input.settings, false, world.slotCount(), seeding))
             if needsDemand
             {
                 .frameJobs.precede(cull, streaming)

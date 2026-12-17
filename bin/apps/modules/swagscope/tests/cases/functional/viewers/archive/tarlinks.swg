@@ -227,9 +227,9 @@ func buildTarLinks(longTarget: string)->Array!{u8}
     discard catch Archive.Zip.loadEntry(fileName, member) into changed
     Swag.require(changed.value() is Errors.InvalidFormatError)
 
-    var unsupported: Swag.Error
-    discard catch Archive.Zip.load(fileName) into unsupported
-    Swag.require(unsupported.value() is Errors.UnsupportedFormatError)
+    // A frame that is not a TAR is one decoded member named after the file.
+    let bare = expect Archive.Zip.load(fileName)
+    Swag.require(bare.entries.count == 1 and not bare.entries[0].isTar and bare.entries[0].uncompressedSize == 23)
 }
 
 // Oversized metadata and a missing second end record cannot produce a partial archive listing.

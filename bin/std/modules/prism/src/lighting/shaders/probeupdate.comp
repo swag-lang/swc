@@ -4,11 +4,10 @@
 // Each invocation also writes the border texels that repeat its texel, so bilinear filtering
 // across the edges of a map reads the texels the sphere puts there.
 //
-// The new value keeps the hysteresis per frame raised to the frames since the probe's previous
-// blend, so that the history lasts as long whatever the period of the probe's updates; less for a
-// probe updated few times at its place, so a probe that just became active converges in a few
-// updates, and less after an edit of the scene's lighting, so that light changes show within a
-// few updates. The irradiance blend also measures how far its update lies beyond its noise, which
+// Age the history by elapsed frames, with a shorter history for newly active probes and
+// edits to the lighting. Settled irradiance discounts the gaps between batches so an
+// infrequent update does not replace many samples at once. The irradiance blend also
+// measures how far its update lies beyond its noise, which
 // the schedule reads to update a probe whose light changed before the others.
 
 #ifdef PROBE_IRRADIANCE
@@ -275,6 +274,15 @@ void main()
         prismBuffer(probeBuffers, probePushData).texels[address + 1u] = uvec4(packedRGB[2], 0u, floatBitsToUint(drift));
     }
     barrier();
+    // A long wait between two batches does not make the new rays
+    // independent observations of every skipped frame. When the signal
+    // has settled, age it by the square root of the interval. Keep the
+    // configured per-frame response at edits and during propagation.
+    float mature = smoothstep(8.0, 16.0, float(min(updates, relit)));
+    float steady = pow(probeParams().x, sqrt(float(max(probePeriod(probe), 1u))));
+    float stableHistory = min(steady, 1.0 - 1.0 / float(relit));
+    hysteresis = mix(hysteresis, max(hysteresis, stableHistory), mature);
+    settledHistory = mix(settledHistory, max(settledHistory, stableHistory), mature);
     hysteresis = min(hysteresis, sharedChange[0].x);
     settledHistory = min(settledHistory, sharedChange[0].x);
 

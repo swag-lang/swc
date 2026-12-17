@@ -459,13 +459,15 @@ internal impl Renderer
                 }
 
                 // The cut of the clusters on the GPU comes before the shadow passes when they draw
-                // some of its buckets.
-                let shadowCulled = me.declareShadowCulling(graph, recorders)
+                // some of its buckets; the culling of the shadow views runs within it when it
+                // seeds the cut.
                 var shadowCut: GraphResource
                 if me.gpuCulling.clusters and not me.gpuCulling.shadowBuckets.isEmpty()
                 {
                     shadowCut = me.declareClusterCut(graph, recorders)
                 }
+
+                let shadowCulled = me.declareShadowCulling(graph, recorders)
 
                 for ref pass in shadowPasses
                 {

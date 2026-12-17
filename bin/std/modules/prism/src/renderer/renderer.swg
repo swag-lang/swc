@@ -121,46 +121,47 @@ struct Renderer
     streamingProxyBound:                 f32  = -1
     probeSceneBounds:                    Bounds
     probeRayQueries:                     bool
-    prepareHardwareProbes:               bool     // The first software frame precedes native probe pipeline preparation.
-    defaultEntry:                        Descriptor                    // Sampler table entry of `defaultSampler`.
-    materialBuffers:                     [2] ElementArray              // `materialTable` on the GPU, read by the forward shaders, by table slot.
-    materialsDirty:                      [2] DirtyRecords              // Records of `materialTable` that each of `materialBuffers` does not hold yet.
-    drawTables:                          [2] DrawTable                 // The draw table of the last frame, and the one the frame before may read.
-    drawTableSlot:                       u32                           // Which of `drawTables` and `materialBuffers` the last frame wrote.
-    cullPrimitives:                      Array!{bool}                  // Whether the instance culling pass draws each primitive ([[CullFilter]]).
-    cullMeshes:                          Array!{bool}                  // Whether it draws every primitive of each mesh.
-    cullRevision:                        u64                           // Changes with the two lists above.
-    cullInstancePrimitives:              u64                           // Most primitives the culling pass draws for one instance.
-    seedCullRevision:                    u64                           // Last revision of the culling lists of a [[ClusterSeedSet]].
-    seedsBefore:                         ClusterSeedSet                // The lists of a set [[Renderer.refreshClusterSeeds]] decides again, to compare.
-    instanceCullPipelines:               [2] PipelineHandle            // `renderer/visibility/shaders/instancecull.comp`: reset and culling, created by the first frame that culls on the GPU.
-    occlusionPyramidPipeline:            PipelineHandle                // `renderer/visibility/shaders/hzb.comp` for the occlusion culling of instances, and of the clusters of the mesh stages, created by the first frame that occludes.
-    visibilityFrame:                     bool                          // Whether the frame draws its opaque surfaces into the visibility buffer.
-    meshFrame:                           bool                          // Whether the frame draws its opaque clusters through the mesh stages,
-    meshRuns:                            u64                           // and how many of its CPU draws do ([[MeshClusterTable]]).
-    visibilityDraws:                     ElementArray                  // What the resolve reads of each draw of the frame, by position.
-    visibilityBlocks:                    ElementArray                  // The bucket of each block of identifiers past the CPU draws ([[VisibilityPass.LookupBlock]]).
-    visibilityBlockWords:                Array!{u32}                   // Staging of `visibilityBlocks`.
-    visibilityRecords:                   Array!{VisibilityDraw}        // Staging of `visibilityDraws`.
-    visibilityGroups:                    Array!{u32}                   // Pipelines of the resolve permutations of the frame.
-    visibilityRaster:                    VisibilityRaster              // Software rasterization of the small triangles of the visibility buffer.
-    visibilityTiles:                     VisibilityTiles               // Classification of the pixels of the visibility buffer by resolve permutation.
-    multisample:                         bool                          // Whether the resolved pipelines of `primitives` assume several samples.
-    deformation:                         DeformationResources          // Skinning and morphing data of the primitives and of the frame.
-    frames:                              FrameRing                     // Frames the GPU may still run, whose slot the overlays index.
-    overlayRecorders:                    Array!{OverlayRecorder}       // Recorders of the passes the overlays declared.
-    overlayOutput:                       OverlayLatePasses             // Draws of the overlays into the output color, after the upscale.
-    overlayScreen:                       OverlayLatePasses             // Draws of the overlays into the display, after the output pass.
-    lighting:                            bool                          // Whether the device reads the light grid: frames shade punctual lights.
-    lightGrid:                           LightGrid                     // Lights of the current frame, by cluster.
-    retainShadowAtlas:                   bool                          // A View owns the world and invalidates the atlas whenever it poses it.
-    punctualOnly:                        bool                          // The frame has only punctual lights and a black environment.
-    pointLightsOnly:                     bool                          // The frame has only punctual point lights and does not draw shadow maps.
-    thinShadows:                         bool                          // The uploaded scene includes casters that filter direct light.
-    rayStructures:                       RayTracingScene               // Acceleration structures of `rayScene`, on devices with ray queries.
-    postProcessing:                      bool                          // Whether the current frame runs `post`.
-    rayScene:                            RayScene                      // The uploaded scene for the traced passes, on devices with compute.
-    cookCache:                           maybe *Cook.Cache             // Where cooked results are kept; null when nothing is.
+    prepareHardwareProbes:               bool                        // The first software frame precedes native probe pipeline preparation.
+    defaultEntry:                        Descriptor                  // Sampler table entry of `defaultSampler`.
+    materialBuffers:                     [2] ElementArray            // `materialTable` on the GPU, read by the forward shaders, by table slot.
+    materialsDirty:                      [2] DirtyRecords            // Records of `materialTable` that each of `materialBuffers` does not hold yet.
+    drawTables:                          [2] DrawTable               // The draw table of the last frame, and the one the frame before may read.
+    drawTableSlot:                       u32                         // Which of `drawTables` and `materialBuffers` the last frame wrote.
+    cullPrimitives:                      Array!{bool}                // Whether the instance culling pass draws each primitive ([[CullFilter]]).
+    cullMeshes:                          Array!{bool}                // Whether it draws every primitive of each mesh.
+    cullRevision:                        u64                         // Changes with the two lists above.
+    cullInstancePrimitives:              u64                         // Most primitives the culling pass draws for one instance.
+    seedCullRevision:                    u64                         // Last revision of the culling lists of a [[ClusterSeedSet]].
+    seedsBefore:                         ClusterSeedSet              // The lists of a set [[Renderer.refreshClusterSeeds]] decides again, to compare.
+    batchSeeds:                          ClusterSeedSet              // The seeds of the views of [[Prism.Renderer.renderViews]], decided before each batch streams.
+    instanceCullPipelines:               [2] PipelineHandle          // `renderer/visibility/shaders/instancecull.comp`: reset and culling, created by the first frame that culls on the GPU.
+    occlusionPyramidPipeline:            PipelineHandle              // `renderer/visibility/shaders/hzb.comp` for the occlusion culling of instances, and of the clusters of the mesh stages, created by the first frame that occludes.
+    visibilityFrame:                     bool                        // Whether the frame draws its opaque surfaces into the visibility buffer.
+    meshFrame:                           bool                        // Whether the frame draws its opaque clusters through the mesh stages,
+    meshRuns:                            u64                         // and how many of its CPU draws do ([[MeshClusterTable]]).
+    visibilityDraws:                     ElementArray                // What the resolve reads of each draw of the frame, by position.
+    visibilityBlocks:                    ElementArray                // The bucket of each block of identifiers past the CPU draws ([[VisibilityPass.LookupBlock]]).
+    visibilityBlockWords:                Array!{u32}                 // Staging of `visibilityBlocks`.
+    visibilityRecords:                   Array!{VisibilityDraw}      // Staging of `visibilityDraws`.
+    visibilityGroups:                    Array!{u32}                 // Pipelines of the resolve permutations of the frame.
+    visibilityRaster:                    VisibilityRaster            // Software rasterization of the small triangles of the visibility buffer.
+    visibilityTiles:                     VisibilityTiles             // Classification of the pixels of the visibility buffer by resolve permutation.
+    multisample:                         bool                        // Whether the resolved pipelines of `primitives` assume several samples.
+    deformation:                         DeformationResources        // Skinning and morphing data of the primitives and of the frame.
+    frames:                              FrameRing                   // Frames the GPU may still run, whose slot the overlays index.
+    overlayRecorders:                    Array!{OverlayRecorder}     // Recorders of the passes the overlays declared.
+    overlayOutput:                       OverlayLatePasses           // Draws of the overlays into the output color, after the upscale.
+    overlayScreen:                       OverlayLatePasses           // Draws of the overlays into the display, after the output pass.
+    lighting:                            bool                        // Whether the device reads the light grid: frames shade punctual lights.
+    lightGrid:                           LightGrid                   // Lights of the current frame, by cluster.
+    retainShadowAtlas:                   bool                        // A View owns the world and invalidates the atlas whenever it poses it.
+    punctualOnly:                        bool                        // The frame has only punctual lights and a black environment.
+    pointLightsOnly:                     bool                        // The frame has only punctual point lights and does not draw shadow maps.
+    thinShadows:                         bool                        // The uploaded scene includes casters that filter direct light.
+    rayStructures:                       RayTracingScene             // Acceleration structures of `rayScene`, on devices with ray queries.
+    postProcessing:                      bool                        // Whether the current frame runs `post`.
+    rayScene:                            RayScene                    // The uploaded scene for the traced passes, on devices with compute.
+    cookCache:                           maybe *Cook.Cache           // Where cooked results are kept; null when nothing is.
     internal activity:                   maybe *ViewActivityLog
     cooking:                             CookChoices             // What is cooked into `cookCache`.
     deferredPipelines:                   maybe *VulkanDevice     // Builds material permutations off the render thread.

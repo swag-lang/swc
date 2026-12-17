@@ -226,12 +226,13 @@ struct InstanceCullConstants
     base:         u32         // Word of the culled buffer where the arguments start.
     demand:       u32 = GpuCulling.NoDemand     // Word of the culled buffer where the streaming demand of each primitive starts ([[CullDemand]]).
     demandWords:  u32         // Words of that demand, which the reset zeroes.
-    seedBase:     u32         // Word of the culled buffer where the seed block of the cut starts ([[ClusterSeeding]]),
+    seedBase:     u32         // Word of the cut buffer where the work block of the cut starts ([[ClusterSeeding]]),
     seedCapacity: u32         // the seeds it holds, zero when the frame seeds none,
-    cutViews:     u32         // and the views of the cut the CPU wrote, which the seeded views follow.
+    cutViews:     u32         // the views of the cut the CPU wrote, which the seeded views follow,
+    seeds:        u32         // and the buffer table entry of the cut buffer.
 }
 
-#assert(#sizeof(InstanceCullConstants) == 104)
+#assert(#sizeof(InstanceCullConstants) == 108)
 
 impl InstanceCullConstants
 {
@@ -353,6 +354,7 @@ struct GpuCulling
     shadowBuckets: Array!{ShadowClusterBucket}      // The buckets of the cut that draw casters, view by view.
     gate:          HashTable!{u64, bool}            // Whether each draw cut before draws clusters rather than its classic level.
     demanding:     HashTable!{u64, bool}            // The draws whose clusters the last cut asks for, which the CPU does not measure.
+    shadowDemoted: Array!{bool}                     // The shadow views, by index, whose casters of the seeded primitives are queued rather than seeded: the GPU found one cheaper at its classic level.
 
     instanced:        bool     // Whether the current frame culls instances, beside a cut or alone.
     instanceSecond:   bool     // Whether it culls them in two phases.
@@ -534,6 +536,7 @@ impl GpuCulling
         .clusterItems.clear()
         .gate.clear()
         .demanding.clear()
+        .shadowDemoted.clear()
     }
 }
 
@@ -668,15 +671,19 @@ impl IRenderPass for InstanceCullPass
             var reset = constants
             reset.slotCount = .constants.blocks() * cast(u32, GpuCulling.ArgumentWords)
 
+            // A pass of the shadow views that only seeds the cut has no arguments to copy.
             let words = reset.slotCount + (reset.demand != GpuCulling.NoDemand ? reset.demandWords : 0)
-            commands.setPipeline(.pipelines[0])
-            commands.setPushConstants(reset)
-            commands.dispatch((words + GpuCulling.GroupSize - 1) / GpuCulling.GroupSize)
+            if words
+            {
+                commands.setPipeline(.pipelines[0])
+                commands.setPushConstants(reset)
+                commands.dispatch((words + GpuCulling.GroupSize - 1) / GpuCulling.GroupSize)
 
-            var barrier = Barrier.ofBuffer(.buffer, .ShaderWrite, .ShaderWrite)
-            barrier.beforeStages = .Compute
-            barrier.afterStages  = .Compute
-            commands.barrier(barrier)
+                var barrier = Barrier.ofBuffer(.buffer, .ShaderWrite, .ShaderWrite)
+                barrier.beforeStages = .Compute
+                barrier.afterStages  = .Compute
+                commands.barrier(barrier)
+            }
         }
 
         // The shadow views take one row of groups each.
@@ -1097,8 +1104,10 @@ impl Renderer
         // A seeded primitive seeds the cut's views of its instances ([[ClusterSeeding]]).
         for primitive in .primitives.count
         {
-            var mark = demands and .cullPrimitives[primitive] ? GpuCulling.DemandOnly : GpuCulling.NoBucket
-            if seeding and culling.seeds[primitive].mesh != ClusterSeedPrimitive.NoMesh
+            var mark = demands and primitive < .cullPrimitives.count and .cullPrimitives[primitive] ? GpuCulling.DemandOnly : GpuCulling.NoBucket
+            if seeding and
+               primitive < culling.seeds.count and
+               culling.seeds[primitive].mesh != ClusterSeedPrimitive.NoMesh
             {
                 mark = GpuCulling.Seed
             }
@@ -1217,6 +1226,7 @@ impl Renderer
                 .constants.seedBase     = culling.cut.constants.seedBase
                 .constants.seedCapacity = culling.cut.constants.seedCapacity
                 .constants.cutViews     = culling.cut.constants.viewCount
+                .constants.seeds        = descriptor
             }
 
             if occludes

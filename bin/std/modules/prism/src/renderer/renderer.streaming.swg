@@ -118,11 +118,13 @@ internal impl Renderer
                     }
                 })
 
-                // The GPU culls the casters of the primitives it culls for the camera.
+                // The GPU culls the casters of the primitives it culls for the camera, and seeds the
+                // cut of the casters of those whose camera views it seeds.
                 let onGpu = .cullFilter(ref request.settings, picking, world.slotCount()).active and request.settings.gpuShadowCulling
-                let cull  = jobs.pool(func|renderer, profiler, world, prepared, onGpu|(job)
+                let seeds = frame.clusterSeeds
+                let cull  = jobs.pool(func|renderer, profiler, world, prepared, onGpu, seeds|(job)
                 {
-                    let casters = renderer.viewState.shadowCulling.select(renderer, world, onGpu)
+                    let casters = renderer.viewState.shadowCulling.select(renderer, world, onGpu, seeds)
                     if prepared.shadowViews
                     {
                         renderer.shadows.cull(world, job, profiler, prepared.lightsJob, casters)

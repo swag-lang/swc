@@ -527,16 +527,24 @@ internal impl ShadowMaps
     }
 
     // Culls the slots of `casters` against each of the `dirtyViews` views whose tiles need
-    // drawing, one job a view when they are many.
+    // drawing, one job a view when they are many; a view that queues the casters of the seeded
+    // primitives culls its queued slots.
     private mtd cullSlots(world: *const RenderWorld, casters: ShadowCasterSlots, dirtyViews: u64, job: Threading.TaskJob, profiler: *FrameProfiler, mark: ProfileJob)
     {
         let views = .views.toSlice()[0 until .viewCount]
-        if casters.slots.count * dirtyViews < 2 * RenderWorld.CullBatch
+        if Math.max(casters.slots.count, casters.queuedSlots.count) * dirtyViews < 2 * RenderWorld.CullBatch
         {
-            for ref view in views where not view.retained
+            for ref view, index in views where not view.retained
             {
                 view.items.clear()
-                world.cullSlots(view.planes, casters.slots, casters.primitives, ref view.items)
+                if index < casters.queued.count and casters.queued[index]
+                {
+                    world.cullSlots(view.planes, casters.queuedSlots, casters.queuedPrimitives, ref view.items)
+                }
+                else
+                {
+                    world.cullSlots(view.planes, casters.slots, casters.primitives, ref view.items)
+                }
             }
 
             profiler.endJob(mark)
@@ -546,11 +554,14 @@ internal impl ShadowMaps
         let join = job.spawn(func|profiler, mark|(_) { profiler.endJob(mark) })
         for index in views.count where not views[index].retained
         {
-            let view = ref views[index]
-            let cull = job.spawn(func|view, world, casters|(_)
+            let view       = ref views[index]
+            let queued     = index < casters.queued.count and casters.queued[index]
+            let slots      = queued ? casters.queuedSlots : casters.slots
+            let primitives = queued ? casters.queuedPrimitives : casters.primitives
+            let cull       = job.spawn(func|view, world, slots, primitives|(_)
             {
                 view.items.clear()
-                world.cullSlots(view.planes, casters.slots, casters.primitives, ref view.items)
+                world.cullSlots(view.planes, slots, primitives, ref view.items)
             })
             job.graph().precede(cull, join)
         }

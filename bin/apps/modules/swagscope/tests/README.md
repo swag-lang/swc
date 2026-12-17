@@ -22,6 +22,7 @@ the source files' licences.
 | Images | `png/sample.png`, `jpg/progressive.jpg`, `gif/imageset-animation.gif`, `webp/sample.webp`, `qoi/sample.qoi`, `svg/watershed-map.svg` |
 | Videos | `mp4/synthetic-field.mp4`, `mp4/ffmpeg-h264-baseline.mp4` |
 | Videos/Containers | `mkv/ffmpeg-h264-two-aac.mkv`, `avi/sample.avi` |
+| Audio containers | `m4a/sine-aac.m4a` |
 | Documents | `txt/field-notes.txt`, `csv/sample.csv`, `json/document.json`, `srt/sample.srt`, `txt/comprehensive.txt` |
 | Store root | `md/sample.md` |
 
@@ -246,6 +247,10 @@ extension, so the normal WAV smoke and content tests use this generated signal a
 
 - SHA-256: `dfe8f874d71272ca136d869641fd7ec38c637d15b156ceb852a76215d703acd0`
 - Same SHA-256 for `wav/sample.wav`: `dfe8f874d71272ca136d869641fd7ec38c637d15b156ceb852a76215d703acd0`
+
+`m4a/sine-aac.m4a` is a generated 0.6-second 44.1 kHz stereo 440 Hz sine, AAC-LC at 64 kb/s in an
+audio-only MP4, produced by FFmpeg with bit-exact flags and no metadata. It is covered by this
+repository's licence.
 
 `mp4/synthetic-field.mp4` is a generated six-second 320×180 H.264 clip at 25 fps. FFmpeg's
 `lavfi` color source and animated drawboxes create three moving field markers, with synthetic

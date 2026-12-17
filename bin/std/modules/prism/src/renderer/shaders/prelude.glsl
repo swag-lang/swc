@@ -64,6 +64,9 @@ PRISM_PUSH_CONSTANTS
     uvec4 deformBuffers;     // Buffer table entries of the frame's joint matrices and morph weights, of the offsets, of the previous frame's joint matrices and weights, and of the further influences.
     ivec4 skinLayout;        // Influence sets past the first.
 #endif
+#ifdef PRISM_PAGE_PUSH
+    uvec4 clusterPages;      // Storage entry of the chunk of the page pool a cluster draw reads its page from, then three unused words (Prism.PagedConstants).
+#endif
 #ifdef PRISM_VISIBILITY_PUSH
     uvec4 visibility;        // Buffer table entries of the decoded pixels and of the draws, permutation resolved, then an unused word (Prism.VisibilityResolveConstants).
     uvec4 visibilityTiles;   // Buffer table entry of the tiles of each permutation, tiles a list holds, tiles a row, then an unused word.

@@ -65,11 +65,7 @@ void main()
     }
 
     tailFlags = draw.flags;
-    uint corner = prismBuffer(prismVisibilityWords, draw.indices).values[firstIndex + tailTriangle * 3u + uint(gl_VertexIndex) % 3u];
-    uint base   = corner * VisibilityVertexFloats;
-    vec3 vertex = vec3(prismBuffer(prismVisibilityFloats, draw.vertices).values[base],
-                       prismBuffer(prismVisibilityFloats, draw.vertices).values[base + 1u],
-                       prismBuffer(prismVisibilityFloats, draw.vertices).values[base + 2u]);
+    vec3 vertex = visibilityCornerPosition(draw, firstIndex, tailTriangle * 3u + uint(gl_VertexIndex) % 3u);
     mat4 model  = prismBuffer(prismDrawTables, push.drawTable).records[instance].model;
     vec4 world  = model * vec4(vertex, 1.0);
     gl_Position = prismBuffer(prismVisibilityFrames, push.frameRecord).viewProjection * world;

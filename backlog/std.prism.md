@@ -299,16 +299,32 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   0.006 to 0.26 for 8 classic levels down to 120 indices: group errors accumulate, so a cut
   reports about twice the classic error at the same size. The close shadow cascades of the waves
   now cast 25,438 triangles, 13,440 from clusters.
+- Outcome: cluster pages are packed (std.prism.099, `ClusterPage`, `shaders/clusterpage.glsl`,
+  layout version 4, recipe "regions" 6). Positions lie on a power-of-two grid per primitive, at
+  most the box radius times 2^-15 and half the finest group error, never below the radius times
+  2^-20; a page stores each axis as an offset from its cluster's minimum in the bits its range
+  needs, so a position two clusters hold decodes to the same float and cuts stay watertight.
+  Normals and tangents are octahedral, 12 bits a coordinate (at most 0.05 degrees off), with one
+  handedness bit; the first coordinate set lies on a 2^-16 grid relative to the cluster's range;
+  indices are bytes, 16 bits above 256 vertices; further coordinate sets and colors stay floats.
+  The pool keeps the page bytes as the pack holds them, in storage chunks of 2 Mi words: an
+  indexed draw binds one index buffer counting 576 corners from zero and takes the corner address
+  (word of the page shifted by 10 bits) as its vertex offset, and the vertex, mesh, software
+  raster, hardware tail and resolve stages decode the page. `ClusterLevel.merge` decodes on the
+  CPU and welds the vertices clusters share, so merged levels no longer repeat border vertices.
+  Bytes per triangle against float vertices and 32-bit indices: waves 8.8 against 46.2, turned
+  piece 13.3 against 51.2, turned piece with tangents, a second coordinate set and colors 42.8
+  against 85.9 (`renderer.clusterpages.swg`). A cold close view of the waves reads 160,736 bytes
+  against 829,304. `integration/clusterpages.swg` decodes the same pages on the CPU device and
+  Vulkan. Sharing vertices between the clusters of a page does not arise while each cluster is
+  its own resource.
 - Next: weigh retention against the budget instead of a fixed plan count, and keep the children
   out of view of a refined group only within reach of the camera's motion. Measure
   chunk compression on resources of one cluster, compact pool chunks when merged draws split,
   and time the fixpoint loop of the GPU cut on large scenes. Try a tighter grouping, such as a
   graph partition that keeps the products of one group together. Groups of 4 clusters were tried: the 41,472-triangle waves
   then gave a cut with an edge shared by three triangles, with the old cut as with the new one,
-  before the edge-hash fix of the cook; retest, and find the group that produces it if it stays. Share the vertices of
-  a page between its clusters in the pack too: level-zero clusters take 1.84 MB against 1.51 MB
-  for the classic finest level, and the levels of detail merged from them keep the vertices
-  shared between clusters apart.
+  before the edge-hash fix of the cook; retest, and find the group that produces it if it stays.
   Merge cluster draws of a page across instances and pages (one arena per primitive and
   multi-draw indirect) once the forward cluster path meets the GPU-culled draw list.
   Measure cut error and page residency under camera motion on the close chessboard view of
@@ -5522,22 +5538,6 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   is bounded by the refined nodes rather than the total clusters, and no CPU code runs per streamed
   draw in a GPU-cut frame.
 - Related: std.prism.012, std.prism.094
-
-### std.prism.099 — Quantize and share the geometry of cluster pages
-
-- Evidence: cluster pages store full-precision vertices per cluster: level-zero clusters take
-  1.84 MB against 1.51 MB for the classic finest level, and the levels merged from cuts are about
-  20 % larger than the old chain because border vertices repeat (std.prism.012, std.prism.097).
-  Nanite stores positions quantized to a per-mesh grid, normals octahedral and attributes
-  bit-packed, about 14 bytes per triangle on disk.
-- Next: quantize positions to a per-mesh grid with a cook-time precision bound by the cluster
-  error, encode normals and tangents octahedrally and UVs relative to the cluster's range, pack
-  indices as bytes per cluster, decode in the vertex, mesh and software-raster stages and in the
-  CPU paths, and share vertices between the clusters of a page.
-- Done when: the cooked and resident bytes per triangle of the cluster tests drop by at least half,
-  images stay within the existing tolerances, and the CPU, indexed, mesh-shader and software
-  paths read the same packed pages.
-- Related: std.prism.012, std.prism.090
 
 ### std.prism.100 — Shadow the sun through virtual shadow maps fed by the clusters
 

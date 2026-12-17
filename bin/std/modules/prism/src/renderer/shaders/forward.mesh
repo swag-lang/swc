@@ -65,15 +65,37 @@ uint meshIndex(uint entry, uint index)
     return prismBuffer(prismMeshIndices, entry).values[index];
 }
 
+// Returns the vertex of corner `corner` of the cluster, counted from its first index. With
+// CLUSTER_PAGES, the cluster is a packed page of the page pool (clusterpage.glsl): its first index
+// is the corner address of its page and its vertex stream the words of its chunk.
+uint meshVertexOf(MeshClusterRecord cluster, uint corner)
+{
+#ifdef CLUSTER_PAGES
+    return clusterPageIndex(cluster.buffers.y, cluster.range.x >> ClusterPageCornerBits, corner);
+#else
+    return meshIndex(cluster.buffers.z, cluster.range.x + corner);
+#endif
+}
+
 // Emits vertex `vertex` of the cluster's page as output `slot`, a shadow caster moved
 // `casterOffset` away from the light as forward.vert moves it.
 void emitVertex(uint slot, uint vertex, MeshClusterRecord cluster, DrawRecord draw, float casterOffset, uint visibility)
 {
     uint entry = cluster.buffers.y;
+#ifdef CLUSTER_PAGES
+    uint page = cluster.range.x >> ClusterPageCornerBits;
+    ClusterPageVertex decoded = clusterPageVertex(entry, page, vertex);
+    vec3 position = decoded.position;
+    vec3 normal   = decoded.normal;
+    vec4 tangent  = decoded.tangent;
+    vec2 texCoord = decoded.texCoord;
+#else
     uint first = vertex * MeshVertexFloats;
     vec3 position = vec3(meshFloat(entry, first), meshFloat(entry, first + 1u), meshFloat(entry, first + 2u));
     vec3 normal   = vec3(meshFloat(entry, first + 3u), meshFloat(entry, first + 4u), meshFloat(entry, first + 5u));
     vec4 tangent  = vec4(meshFloat(entry, first + 8u), meshFloat(entry, first + 9u), meshFloat(entry, first + 10u), meshFloat(entry, first + 11u));
+    vec2 texCoord = vec2(meshFloat(entry, first + 6u), meshFloat(entry, first + 7u));
+#endif
 
     precise vec4 world = draw.model * vec4(position, 1.0);
 #if defined(PASS_SHADOW) || defined(PASS_SHADOW_FILTER)
@@ -94,7 +116,7 @@ void emitVertex(uint slot, uint vertex, MeshClusterRecord cluster, DrawRecord dr
     // A reflection flips the handedness of the transformed tangent frame.
     worldTangent[slot].w = -tangent.w;
 #endif
-    texCoord0[slot] = vec2(meshFloat(entry, first + 6u), meshFloat(entry, first + 7u));
+    texCoord0[slot] = texCoord;
     prismDrawInstance[slot] = cluster.buffers.x;
 #ifdef PASS_GBUFFER
     currentClip[slot]  = unjitteredViewProjection * world;
@@ -105,6 +127,20 @@ void emitVertex(uint slot, uint vertex, MeshClusterRecord cluster, DrawRecord dr
 #endif
 
     // The second stream holds the further coordinate sets, then the color.
+#ifdef CLUSTER_PAGES
+#if TEXCOORD_SETS > 1
+    texCoord1[slot] = clusterPageExtra2(entry, page, vertex, 0u);
+#endif
+#if TEXCOORD_SETS > 2
+    texCoord2[slot] = clusterPageExtra2(entry, page, vertex, 2u);
+#endif
+#if TEXCOORD_SETS > 3
+    texCoord3[slot] = clusterPageExtra2(entry, page, vertex, 4u);
+#endif
+#ifdef HAS_VERTEX_COLOR
+    vertexColor[slot] = clusterPageExtra4(entry, page, vertex, 2u * uint(TEXCOORD_SETS - 1));
+#endif
+#else
 #if TEXCOORD_SETS > 1 || defined(HAS_VERTEX_COLOR)
     uint extras = cluster.buffers.w;
     uint extra  = vertex * cluster.range.z;
@@ -122,6 +158,7 @@ void emitVertex(uint slot, uint vertex, MeshClusterRecord cluster, DrawRecord dr
     uint color = extra + 2u * uint(TEXCOORD_SETS - 1);
     vertexColor[slot] = vec4(meshFloat(extras, color), meshFloat(extras, color + 1u), meshFloat(extras, color + 2u), meshFloat(extras, color + 3u));
 #endif
+#endif
 }
 
 void main()
@@ -131,7 +168,7 @@ void main()
     DrawRecord draw           = prismBuffer(prismDrawTables, prismPush.drawTable).records[cluster.buffers.x];
     uint firstTriangle        = (task & 3u) * MESH_MESHLET_TRIANGLES;
     uint triangles            = min(cluster.range.y - firstTriangle, MESH_MESHLET_TRIANGLES);
-    uint firstIndex           = cluster.range.x + firstTriangle * 3u;
+    uint firstCorner          = firstTriangle * 3u;
     uint lane                 = gl_LocalInvocationIndex;
 
     // A negative caster offset marks a bucket of the GPU cut whose casters each move by the
@@ -151,8 +188,8 @@ void main()
     uvec3 corners = uvec3(0u);
     if (lane < triangles)
     {
-        uint index = firstIndex + lane * 3u;
-        corners = uvec3(meshIndex(cluster.buffers.z, index), meshIndex(cluster.buffers.z, index + 1u), meshIndex(cluster.buffers.z, index + 2u));
+        uint corner = firstCorner + lane * 3u;
+        corners = uvec3(meshVertexOf(cluster, corner), meshVertexOf(cluster, corner + 1u), meshVertexOf(cluster, corner + 2u));
         atomicMin(meshLowest, min(corners.x, min(corners.y, corners.z)));
         atomicMax(meshHighest, max(corners.x, max(corners.y, corners.z)));
     }
@@ -177,7 +214,7 @@ void main()
 
     for (uint slot = lane; slot < vertices; slot += gl_WorkGroupSize.x)
     {
-        uint vertex = compact ? meshLowest + slot : meshIndex(cluster.buffers.z, firstIndex + slot);
+        uint vertex = compact ? meshLowest + slot : meshVertexOf(cluster, firstCorner + slot);
         emitVertex(slot, vertex, cluster, draw, casterOffset, visibility);
     }
 }

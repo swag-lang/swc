@@ -141,10 +141,11 @@ func countLevelEdges(geometry: GeometryView, vertices: *HashTable!{[3] u32, u32}
     let dag     = MeshPageCook.build(shape, geometryHead(shape, streams), streams.view(shape.indices.toSlice()))
     var other: Array!{u8}
     other.add(dag.parts[1].toSlice())
-    var head: StreamedGeometry
-    Memory.copy(ref head, other.storage(), #sizeof(StreamedGeometry))
-    head.hasColors = not head.hasColors
-    Memory.copy(other.storage(), ref head, #sizeof(StreamedGeometry))
+    var head: ClusterPageHead
+    Memory.copy(ref head, other.storage(), #sizeof(ClusterPageHead))
+    head.layout ^= ClusterPage.FlatNormals
+    Memory.copy(other.storage(), ref head, #sizeof(ClusterPageHead))
+    discard expect ClusterPage.decode(other.toSlice())
 
     let parts:  [2] [..] const u8 = [dag.parts[0].toSlice(), other.toSlice()]
     var output: Array!{u8}

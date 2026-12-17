@@ -17,7 +17,7 @@ internal struct GpuPrimitive
     center:      Vector3     // Center of the local box, for sorting transparent draws.
     drawBounds:  WorldBox
     occluder:    OccluderSurface         // A small part of the actual opaque geometry.
-    pipelines:   [PipelineSlots] u32     // Pipeline cache index by pass, mirroring and deformation, once resolved.
+    pipelines:   [PipelineSlots] u32     // Pipeline cache index by pass, mirroring and deformation or packed cluster pages, once resolved.
     visibility:  VisibilityStorage       // Storage entries of its buffers, once a visibility-buffer resolve shaded it.
 
     // A cooked primitive draws levels of detail instead of the buffers above: entries

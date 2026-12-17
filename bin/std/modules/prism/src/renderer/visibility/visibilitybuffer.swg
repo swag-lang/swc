@@ -265,20 +265,6 @@ impl Renderer
         return storage.follow(.device, gpu.vertices, gpu.indices, gpu.extras) ? storage : null
     }
 
-    // Returns the storage entries of the buffers of chunk `chunk` of the page pool, making them
-    // when the buffers changed, or null when the device cannot make them.
-    mtd clusterVisibilityStorage(chunk: u32)->maybe *const VisibilityStorage
-    {
-        if .clusterVisibility.count <= chunk
-        {
-            .clusterVisibility.resize(chunk + 1)
-        }
-
-        let pages   = ref .clusterPages.chunks[chunk]
-        let storage = ref .clusterVisibility[chunk]
-        return storage.follow(.device, pages.vertices, pages.indices, pages.extras) ? storage : null
-    }
-
     // Writes what the resolve reads of each opaque draw of the frame, by position in `drawKeys`,
     // then of each bucket of the instances culled on the GPU, and lists the resolve permutations
     // the frame draws. A software-rasterized frame also lays out the chunks of the draws
@@ -345,8 +331,8 @@ impl Renderer
             .visibilityRecords.add(draw)
         }
 
-        // A bucket of clusters fetches them from the buffers of its chunk of the page pool, at the
-        // first index of the arguments of each draw.
+        // A bucket of clusters decodes them from the words of its chunk of the page pool, at the
+        // corner address the arguments of each draw give as their vertex offset.
         let culling = ref .gpuCulling
         for ref bucket in culling.buckets
         {
@@ -356,11 +342,10 @@ impl Renderer
                 draw = resolved(me, ref .primitives[bucket.primitive], bucket.resolve)
                 if bucket.chunk != ClusterPagePool.NoChunk
                 {
-                    let storage = .clusterVisibility[bucket.chunk]
-                    draw.vertices    = storage.vertices.index
-                    draw.indices     = storage.indices.index
-                    draw.extras      = storage.extras.index
-                    draw.extraStride = .clusterPages.chunks[bucket.chunk].extraStride / cast(u32, #sizeof(f32))
+                    draw.vertices    = .clusterPages.chunks[bucket.chunk].storage.index
+                    draw.indices     = 0
+                    draw.extras      = 0
+                    draw.extraStride = 0
                     draw.commands    = bucket.arguments
                 }
             }

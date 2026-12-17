@@ -140,7 +140,6 @@ struct Renderer
     visibilityBlocks:                    ElementArray                  // The bucket of each block of identifiers past the CPU draws ([[VisibilityPass.LookupBlock]]).
     visibilityBlockWords:                Array!{u32}                   // Staging of `visibilityBlocks`.
     visibilityRecords:                   Array!{VisibilityDraw}        // Staging of `visibilityDraws`.
-    clusterVisibility:                   Array!{VisibilityStorage}     // Storage entries of the buffers of each chunk of the page pool, once a resolve shaded its clusters.
     visibilityGroups:                    Array!{u32}                   // Pipelines of the resolve permutations of the frame.
     visibilityRaster:                    VisibilityRaster              // Software rasterization of the small triangles of the visibility buffer.
     visibilityTiles:                     VisibilityTiles               // Classification of the pixels of the visibility buffer by resolve permutation.
@@ -435,12 +434,6 @@ impl Renderer
 
         .visibilityDraws.release(.device)
         .visibilityBlocks.release(.device)
-        for ref storage in .clusterVisibility
-        {
-            storage.release(.device)
-        }
-
-        .clusterVisibility.clear()
         .visibilityRaster.release(.device)
         .visibilityTiles.release(.device)
         .device.destroyDescriptor(.clampEntry)
@@ -533,8 +526,15 @@ impl Renderer
         {
             for alpha in alphas
             {
-                for variant in 128
+                for variant in 256
                 {
+                    // Packed cluster pages are drawn undeformed, and never blended.
+                    let paged = (variant & 128) != 0
+                    if paged and ((variant & 4) or alpha == .Blend or pass == .Transparent or pass == .TransmissionDepth or pass == .ShadowFilter)
+                    {
+                        continue
+                    }
+
                     var bits = cast(u64, alpha) << ShaderKey.AlphaShift
                     if variant & 1
                     {
@@ -556,6 +556,11 @@ impl Renderer
                     if variant & 4
                     {
                         key.bits |= ShaderKey.DeformedBit
+                    }
+
+                    if paged
+                    {
+                        key.bits |= ShaderKey.PagedBit
                     }
 
                     if .pipelines.find(key) == PipelineCache.Missing

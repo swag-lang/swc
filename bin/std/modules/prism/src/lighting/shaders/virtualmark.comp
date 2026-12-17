@@ -5,10 +5,12 @@
 // Each pixel of the opaque depth is placed back in the world, and for each directional light with
 // a virtual shadow map, the level whose texels match the pixel's footprint, or the first coarser
 // one whose window holds it, marks the pages within two texels of the point: the receiver's normal
-// offset may move it that far. The page of the same point two levels coarser is marked too: a
-// frame that reaches a page before it is drawn falls back to it. The marks are bits, one per page
-// of every window, in the order of the lights, the levels, then the rows and columns of the
-// window taken modulo its size, as the page tables address them.
+// offset may move it that far. Toward the end of the footprint's level, where the shading blends
+// with the next level, the next level marks its pages too, and so do the coarser levels a sized
+// light filters its wide penumbrae from. The page of the same point two levels coarser is marked
+// too: a frame that reaches a page before it is drawn falls back to it. The marks are bits, one
+// per page of every window, in the order of the lights, the levels, then the rows and columns of
+// the window taken modulo its size, as the page tables address them.
 
 layout(local_size_x = 8, local_size_y = 8) in;
 
@@ -19,6 +21,19 @@ void virtualMark(uint first, int level, ivec2 page)
     uint index = first + uint(level) * uint(VirtualPagesAcross * VirtualPagesAcross) +
                  uint(page.y & (VirtualPagesAcross - 1)) * uint(VirtualPagesAcross) + uint(page.x & (VirtualPagesAcross - 1));
     atomicOr(prismBuffer(virtualMarks, prismPush.marksIndex).words[index >> 5u], 1u << (index & 31u));
+}
+
+// Marks the pages of level `level` within two texels of the light-space point `meters`.
+void virtualMarkAround(uint first, uint record, int level, vec2 meters)
+{
+    float guard = 2.0 * lightVirtualTexel(record, level);
+    for (int corner = 0; corner < 4; corner++)
+    {
+        vec2 offset = vec2((corner & 1) != 0 ? guard : -guard, (corner & 2) != 0 ? guard : -guard);
+        ivec2 near;
+        if (lightVirtualPage(record, level, meters + offset, near))
+            virtualMark(first, level, near);
+    }
 }
 
 void main()
@@ -40,25 +55,25 @@ void main()
         if (record == 0u)
             continue;
 
-        uint first  = slot * prismPush.size.z;
-        int  levels = int(lightTexel(record + 4u).y);
-        vec4 axisX  = uintBitsToFloat(lightTexel(record));
-        vec4 axisY  = uintBitsToFloat(lightTexel(record + 1u));
-        vec2 meters = vec2(dot(position, axisX), dot(position, axisY));
-        for (int level = max(lightVirtualLevel(record, position.xyz), 0); level < levels; level++)
+        uint  first      = slot * prismPush.size.z;
+        int   levels     = int(lightTexel(record + 4u).y);
+        vec4  soft       = uintBitsToFloat(lightTexel(record + 7u));
+        vec4  axisX      = uintBitsToFloat(lightTexel(record));
+        vec4  axisY      = uintBitsToFloat(lightTexel(record + 1u));
+        vec2  meters     = vec2(dot(position, axisX), dot(position, axisY));
+        float continuous = lightVirtualLevelAt(record, position.xyz);
+        int   pixelLevel = int(floor(continuous));
+        int   wide       = soft.w > 0.0 && soft.x > VirtualSoftTexels ? int(soft.y) : 0;
+        for (int level = max(pixelLevel, 0); level < levels; level++)
         {
             ivec2 page;
             if (!lightVirtualPage(record, level, meters, page))
                 continue;
 
-            float guard = 2.0 * lightVirtualTexel(record, level);
-            for (int corner = 0; corner < 4; corner++)
-            {
-                vec2 offset = vec2((corner & 1) != 0 ? guard : -guard, (corner & 2) != 0 ? guard : -guard);
-                ivec2 near;
-                if (lightVirtualPage(record, level, meters + offset, near))
-                    virtualMark(first, level, near);
-            }
+            virtualMarkAround(first, record, level, meters);
+            bool blends = level == pixelLevel && soft.z > 0.0 && continuous - float(level) > 1.0 - soft.z;
+            for (int coarser = level + 1; coarser <= level + wide + (blends ? 1 : 0) && coarser < levels; coarser++)
+                virtualMarkAround(first, record, coarser, meters);
 
             ivec2 coarse;
             if (level + 2 < levels && lightVirtualPage(record, level + 2, meters, coarse))

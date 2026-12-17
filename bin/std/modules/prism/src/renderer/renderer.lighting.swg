@@ -70,8 +70,53 @@ internal impl Renderer
         try .shadows.virtual.prepare(.device, .settings.shadows.virtual)
         try .shadows.virtual.prepareMarking(.device)
         .shadows.virtual.poll(.device)
+        .streamedGeometryChanges(world)
         let cascades: u32 = not .transparentKeys.isEmpty() ? Swag.U32.Max : prepared.fogShadows ? 1 : 0
-        return {active: true, world: world, cascades: cascades}
+        return {active: true, world: world, cascades: cascades, streamed: .shadows.virtual.streamed.toSlice()}
+    }
+
+    // Lists in `shadows.virtual.streamed` the instances of `world` whose streamed geometry changed
+    // since the last frame of the virtual shadow maps: a level of detail or a cluster of one of
+    // their primitives came to the GPU or left it, which changes what the pages under them draw.
+    mtd streamedGeometryChanges(world: *const RenderWorld)
+    {
+        let virtual = ref .shadows.virtual
+        virtual.streamed.clear()
+        if not .meshStreaming
+        {
+            return
+        }
+
+        let streaming = .meshStreaming
+        var changed: Array!{u32}
+        virtual.geometry.resize(streaming.meshes.count)
+        for mesh, index in streaming.meshes where mesh.primitive < .primitives.count
+        {
+            let gpu  = ref .primitives[mesh.primitive]
+            let held = VirtualGeometry{gpu.levelResident, gpu.indexCount, mesh.clusters.residency}
+            let last = ref virtual.geometry[index]
+            if held.resident != last.resident or
+               held.indexCount != last.indexCount or
+               held.clusters != last.clusters
+            {
+                deref last = held
+                changed.add(mesh.primitive)
+            }
+        }
+
+        if changed.isEmpty()
+        {
+            return
+        }
+
+        for mesh, slot in world.meshes where mesh != NoMesh and mesh + 1 < world.meshFirst.count
+        {
+            for primitive in world.meshFirst[mesh] until world.meshFirst[mesh + 1] where changed.contains(primitive)
+            {
+                virtual.streamed.add(cast(u32, slot))
+                break
+            }
+        }
     }
 
     mtd uploadLights(world: *const RenderWorld, views: u64) fail

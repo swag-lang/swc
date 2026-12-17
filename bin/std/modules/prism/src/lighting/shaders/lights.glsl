@@ -616,6 +616,23 @@ vec3 lightFilter(uvec2 entries, vec3 point, vec4 rect)
 }
 #endif
 
+// Returns the change of the depth of an orthographic shadow view, `toView` from the world to its
+// atlas of `atlasSize` texels of `texelSize` meters whose depth grows by `depthScale` meters per
+// unit, from one texel to the next across the receiver's triangle: the triangle's footprint
+// `footprint`, or the plane of `normal` without one. The inverse is limited at grazing incidence,
+// where the plane is edge-on.
+vec2 lightOrthographicSlope(mat4 toView, vec3 normal, mat2x3 footprint, float texelSize, float atlasSize, float depthScale)
+{
+    mat3 toLightSpace = mat3(toView);
+    mat2x3 projected = toLightSpace * footprint;
+    vec3 meters = vec3(vec2(texelSize * atlasSize), depthScale);
+    vec3 plane = cross(projected[0] * meters, projected[1] * meters);
+    if (dot(plane, plane) <= 0.0)
+        plane = (toLightSpace * normal) * meters;
+    float inverse = plane.z / max(plane.z * plane.z, max(0.01 * dot(plane, plane), 1e-30));
+    return -plane.xy * (texelSize / depthScale) * inverse;
+}
+
 // Filter the opaque depth atlas `atlas` for a receiver inside a shadow view. `shadow` holds one over
 // the atlas size, the atlas size, the filter radius and the widest soft filter, in texels.
 float lightOpaqueVisibility(uint atlas, vec4 shadow, vec3 p, vec4 rect, vec4 params, vec4 toDepth, mat4 toView, vec3 normal,
@@ -647,17 +664,10 @@ float lightOpaqueVisibility(uint atlas, vec4 shadow, vec3 p, vec4 rect, vec4 par
     }
     else if (!perspective)
     {
-        mat3 toLightSpace = mat3(toView);
-        mat2x3 projected = toLightSpace * footprint;
-        vec3 meters = vec3(vec2(params.x * shadow.y), toDepth.x);
         // Fit the receiver to its triangle, using the same projected derivatives as the
         // filter. A sloped receiver needs a different comparison depth under each texel.
-        // Limit the inverse at grazing incidence where the plane is edge-on.
-        vec3 plane = cross(projected[0] * meters, projected[1] * meters);
-        if (dot(plane, plane) <= 0.0)
-            plane = (toLightSpace * normal) * meters;
-        float inverse = plane.z / max(plane.z * plane.z, max(0.01 * dot(plane, plane), 1e-30));
-        depthSlope = -plane.xy * (params.x / toDepth.x) * inverse;
+        mat2x3 projected = mat3(toView) * footprint;
+        depthSlope = lightOrthographicSlope(toView, normal, footprint, params.x, shadow.y, toDepth.x);
 
         // A screen pixel can cover many shadow texels on a receding surface. Filter the
         // projected pixel footprint instead of point-sampling its fine occlusion pattern.
@@ -847,10 +857,14 @@ float lightMediumTransmittance(vec3 worldPosition, vec3 towardLight)
 //   +3          the camera position and the footprint of a pixel per meter of distance;
 //   +4          the exponent of the texel size of level zero, the level count, the pages across
 //               the physical pool and its table entry;
-//   +5          one over the pool size, the pool size, the filter radius and the widest soft filter;
+//   +5          one over the pool size, the pool size, the filter radius and the widest soft filter
+//               within a page, in texels;
 //   +6          the scale and bias from a depth to a distance, the normal offset in texels, and the
 //               level bias;
-//   +7 + level  the first page of the level's window across and down, as integers, then the
+//   +7          the widest soft filter in texels of the level of a pixel, zero for hard shadows,
+//               the coarser levels a wide penumbra may be filtered from, the share of a level
+//               blended with the next one toward its end, and the light's shadow radius;
+//   +8 + level  the first page of the level's window across and down, as integers, then the
 //               texel of its page table from the record, LightVirtualNone without a page.
 // A level of texels 2^(exponent + level) meters wide covers a window of VirtualPagesAcross pages
 // around the camera, each page VirtualPageInterior texels drawn into a tile of VirtualPageTexels
@@ -863,15 +877,23 @@ const int   VirtualPagesAcross    = 128;
 const float VirtualPageTexels     = 128.0;
 const float VirtualPageBorder     = 8.0;
 const float VirtualPageInterior   = 112.0;
+const float VirtualSoftTexels     = VirtualPageBorder - 2.0;   // Widest soft filter within the border of a page.
+const uint  VirtualRecordTexels   = 8u;
 
 // Returns the level of the virtual shadow map of record `record` whose texel matches the footprint
-// of a pixel at `worldPosition`, before its window is tested; it may lie outside the levels.
-int lightVirtualLevel(uint record, vec3 worldPosition)
+// of a pixel at `worldPosition`, as a real number whose integer part is the level, before its
+// window is tested; it may lie outside the levels.
+float lightVirtualLevelAt(uint record, vec3 worldPosition)
 {
     vec4  eye   = uintBitsToFloat(lightTexel(record + 3u));
     float bias  = uintBitsToFloat(lightTexel(record + 6u).w);
     float pixel = max(distance(worldPosition, eye.xyz) * eye.w, 1e-30);
-    return int(floor(log2(pixel) + bias)) - int(lightTexel(record + 4u).x);
+    return log2(pixel) + bias - float(int(lightTexel(record + 4u).x));
+}
+
+int lightVirtualLevel(uint record, vec3 worldPosition)
+{
+    return int(floor(lightVirtualLevelAt(record, worldPosition)));
 }
 
 // Returns the width in meters of a texel of level `level` of record `record`.
@@ -884,7 +906,7 @@ float lightVirtualTexel(uint record, int level)
 // `meters`, and its page there.
 bool lightVirtualPage(uint record, int level, vec2 meters, out ivec2 page)
 {
-    uvec4 window = lightTexel(record + 7u + uint(level));
+    uvec4 window = lightTexel(record + VirtualRecordTexels + uint(level));
     page = ivec2(floor(meters / (lightVirtualTexel(record, level) * VirtualPageInterior)));
     ivec2 local = page - ivec2(window.xy);
     return all(greaterThanEqual(local, ivec2(0))) && all(lessThan(local, ivec2(VirtualPagesAcross)));
@@ -894,7 +916,7 @@ bool lightVirtualPage(uint record, int level, vec2 meters, out ivec2 page)
 // page not drawn, one plus its physical page otherwise.
 uint lightVirtualEntry(uint record, int level, ivec2 page)
 {
-    uint table = lightTexel(record + 7u + uint(level)).z;
+    uint table = lightTexel(record + VirtualRecordTexels + uint(level)).z;
     if (table == LightVirtualNone)
         return 0u;
 
@@ -904,42 +926,144 @@ uint lightVirtualEntry(uint record, int level, ivec2 page)
     return (word >> ((index & 1u) * 16u)) & 0xFFFFu;
 }
 
-// Returns the light visibility at `worldPosition` through the virtual shadow map of record
-// `record`, and whether a drawn page held the point: from the level of the pixel's footprint, a
-// level whose page was not drawn yet falls back to the coarser levels.
-vec3 lightVirtualVisibility(uint record, vec3 worldPosition, vec3 normal, mat2x3 footprint, float lightRadius, out bool found)
+// A receiver placed on the drawn page of a level: its position in the pool, with its depth, the
+// tile of the page in the pool, the transform from the world to the pool, and the texel size.
+struct VirtualPlacement
 {
-    found = false;
+    vec3  p;
+    vec4  rect;
+    mat4  toView;
+    float texel;
+};
+
+// Places the receiver at `worldPosition`, moved along `normal` by the normal offset of level
+// `level`, on the page of that level; returns false when the window does not hold it or its page
+// is not drawn.
+bool lightVirtualPlace(uint record, int level, vec3 worldPosition, vec3 normal, out VirtualPlacement placed)
+{
     uvec4 info   = lightTexel(record + 4u);
     vec4  pool   = uintBitsToFloat(lightTexel(record + 5u));
-    vec4  depths = uintBitsToFloat(lightTexel(record + 6u));
     vec4  axisX  = uintBitsToFloat(lightTexel(record));
     vec4  axisY  = uintBitsToFloat(lightTexel(record + 1u));
     vec4  axisZ  = uintBitsToFloat(lightTexel(record + 2u));
-    int   levels = int(info.y);
-    for (int level = max(lightVirtualLevel(record, worldPosition), 0); level < levels; level++)
+    float texel  = lightVirtualTexel(record, level);
+    vec4  receiver = vec4(worldPosition + normal * texel * uintBitsToFloat(lightTexel(record + 6u).z), 1.0);
+    vec2  meters   = vec2(dot(receiver, axisX), dot(receiver, axisY));
+    ivec2 page;
+    if (!lightVirtualPage(record, level, meters, page))
+        return false;
+
+    uint entry = lightVirtualEntry(record, level, page);
+    if (entry == 0u)
+        return false;
+
+    uint  physical = entry - 1u;
+    vec2  tile     = vec2(float(physical % info.z), float(physical / info.z)) * VirtualPageTexels;
+    vec2  inside   = (meters - vec2(page) * texel * VirtualPageInterior) / texel + VirtualPageBorder;
+    float scale    = 1.0 / (texel * pool.y);
+    placed.p      = vec3((tile + inside) * pool.x, dot(receiver, axisZ));
+    placed.rect   = vec4(tile * pool.x, (tile + VirtualPageTexels) * pool.x);
+    placed.toView = transpose(mat4(axisX * scale, axisY * scale, axisZ, vec4(0.0, 0.0, 0.0, 1.0)));
+    placed.texel  = texel;
+    return true;
+}
+
+// Returns the mean distance in meters between the receiver `placed` and the casters within
+// `search` texels of it, zero without a caster there.
+float lightVirtualGap(uint record, VirtualPlacement placed, vec3 normal, mat2x3 footprint, float search)
+{
+    uint  atlas  = lightTexel(record + 4u).w;
+    vec4  pool   = uintBitsToFloat(lightTexel(record + 5u));
+    vec4  depths = uintBitsToFloat(lightTexel(record + 6u));
+    vec2  slope  = lightOrthographicSlope(placed.toView, normal, footprint, placed.texel, pool.y, depths.x);
+    vec2  texel  = vec2(pool.x);
+    vec2  low    = placed.rect.xy + texel * 0.5;
+    vec2  high   = placed.rect.zw - texel * 0.5;
+    float casters = 0.0;
+    float found   = 0.0;
+    for (int i = 0; i < LightShadowDisk.length(); i++)
     {
-        float texel    = lightVirtualTexel(record, level);
-        vec4  receiver = vec4(worldPosition + normal * texel * depths.z, 1.0);
-        vec2  meters   = vec2(dot(receiver, axisX), dot(receiver, axisY));
-        ivec2 page;
-        if (!lightVirtualPage(record, level, meters, page))
+        vec2  uv      = clamp(placed.p.xy + LightShadowDisk[i] * texel * search, low, high);
+        vec4  depth   = textureGather(lightShadowDepth(atlas), uv);
+        vec2  f       = fract(uv * pool.y - 0.5);
+        float first   = placed.p.z + dot(slope, (uv - placed.p.xy) * pool.y - f);
+        vec4  weights = lightShadowTapWeights(f) * (1.0 - step(lightReceiverDepths(first, slope), depth));
+        casters += dot(depths.x * depth + depths.y, weights);
+        found   += dot(weights, vec4(1.0));
+    }
+
+    if (found <= 0.0)
+        return 0.0;
+    return max(depths.x * placed.p.z + depths.y - casters / found, 0.0);
+}
+
+// Returns the light visibility at `worldPosition` through level `level` of the virtual shadow
+// map of record `record` alone, and whether its page was drawn. The penumbra of a sized light
+// that spans more texels than the border of a page holds is filtered from a coarser level, where
+// it spans fewer: the casters found around the point on the coarsest level it may take give its
+// width.
+vec3 lightVirtualLevelVisibility(uint record, int level, vec3 worldPosition, vec3 normal, mat2x3 footprint, float lightRadius, out bool found)
+{
+    VirtualPlacement placed;
+    found = lightVirtualPlace(record, level, worldPosition, normal, placed);
+    if (!found)
+        return vec3(1.0);
+
+    vec4  soft   = uintBitsToFloat(lightTexel(record + 7u));
+    float widest = soft.x;
+    if (lightRadius > 0.0 && widest > VirtualSoftTexels && soft.y > 0.0)
+    {
+        int coarse = min(level + int(soft.y), int(lightTexel(record + 4u).y) - 1);
+        VirtualPlacement wide;
+        if (coarse > level && lightVirtualPlace(record, coarse, worldPosition, normal, wide))
+        {
+            float texels = lightVirtualGap(record, wide, normal, footprint, VirtualSoftTexels) * lightRadius / placed.texel;
+            int   shift  = clamp(int(ceil(log2(max(texels / VirtualSoftTexels, 1.0)))), 0, coarse - level);
+            VirtualPlacement shifted;
+            if (shift > 0 && lightVirtualPlace(record, level + shift, worldPosition, normal, shifted))
+            {
+                placed = shifted;
+                widest /= exp2(float(shift));
+            }
+        }
+    }
+
+    uint  atlas  = lightTexel(record + 4u).w;
+    vec4  pool   = uintBitsToFloat(lightTexel(record + 5u));
+    vec4  depths = uintBitsToFloat(lightTexel(record + 6u));
+    pool.w = min(widest, VirtualSoftTexels);
+    return vec3(lightOpaqueVisibility(atlas, pool, placed.p, placed.rect, vec4(placed.texel, 0.0, depths.z, 0.0), vec4(depths.xy, 0.0, 0.0),
+                                      placed.toView, normal, footprint, lightRadius, false));
+}
+
+// Returns the light visibility at `worldPosition` through the virtual shadow map of record
+// `record`, and whether a drawn page held the point: from the level of the pixel's footprint, a
+// level whose page was not drawn yet falls back to the coarser levels. Toward the end of the
+// footprint's level, the visibility blends with that of the next level, so that the pixels
+// where the footprint reaches it show no seam.
+vec3 lightVirtualVisibility(uint record, vec3 worldPosition, vec3 normal, mat2x3 footprint, float lightRadius, out bool found)
+{
+    found = false;
+    int   levels     = int(lightTexel(record + 4u).y);
+    float blend      = uintBitsToFloat(lightTexel(record + 7u).z);
+    float continuous = lightVirtualLevelAt(record, worldPosition);
+    int   pixelLevel = int(floor(continuous));
+    for (int level = max(pixelLevel, 0); level < levels; level++)
+    {
+        vec3 lit = lightVirtualLevelVisibility(record, level, worldPosition, normal, footprint, lightRadius, found);
+        if (!found)
             continue;
 
-        uint entry = lightVirtualEntry(record, level, page);
-        if (entry == 0u)
-            continue;
+        float toward = (continuous - float(level) - 1.0 + blend) / max(blend, 1e-6);
+        if (level == pixelLevel && blend > 0.0 && toward > 0.0 && level + 1 < levels)
+        {
+            bool next;
+            vec3 coarser = lightVirtualLevelVisibility(record, level + 1, worldPosition, normal, footprint, lightRadius, next);
+            if (next)
+                lit = mix(lit, coarser, min(toward, 1.0));
+        }
 
-        uint  physical = entry - 1u;
-        vec2  tile     = vec2(float(physical % info.z), float(physical / info.z)) * VirtualPageTexels;
-        vec2  inside   = (meters - vec2(page) * texel * VirtualPageInterior) / texel + VirtualPageBorder;
-        vec3  p        = vec3((tile + inside) * pool.x, dot(receiver, axisZ));
-        vec4  rect     = vec4(tile * pool.x, (tile + VirtualPageTexels) * pool.x);
-        float scale    = 1.0 / (texel * pool.y);
-        mat4  toView   = transpose(mat4(axisX * scale, axisY * scale, axisZ, vec4(0.0, 0.0, 0.0, 1.0)));
-        found = true;
-        return vec3(lightOpaqueVisibility(info.w, pool, p, rect, vec4(texel, 0.0, depths.z, 0.0), vec4(depths.xy, 0.0, 0.0),
-                                          toView, normal, footprint, lightRadius, false));
+        return lit;
     }
 
     return vec3(1.0);

@@ -533,6 +533,11 @@ impl ScreenSpaceLighting
     private func gatherSource(diagnostics: bool)->String
     {
         var result = String.from("#version 450\n#define PRISM_PROBE_VERIFY\n#define TRACE_PASS_EXTRA\n")
+        if not diagnostics
+        {
+            result += "#define TRACE_PROBE_HISTORY\n"
+        }
+
         result += cast(string, RayScene.ShaderSource)
         result += cast(string, CommonSource)
         result += cast(string, ProbeGlueSource)
@@ -1484,6 +1489,27 @@ private impl ScreenSpaceLighting
 
         dispatch.groupsX = (width + 15) / 16 + 1
         dispatch.groupsY = (height + 15) / 16 + 1
+        // Four adaptive probes per tile. The atlas stores the receiver,
+        // its normal and the accumulated diffuse estimate in three rows.
+        const History = Extra + 16
+        let atlas = graph.createHistory("screen probe history", {width: dispatch.groupsX * 4, height: dispatch.groupsY * 3, format: .Rgba32Float, mipmaps: false, storage: true})
+        dispatch.bind(History + 4, atlas.current, .Storage)
+        graph.write(pass, atlas.current)
+        if .previousDepthValid and graph.isHistoryValid(atlas.previous) and graph.isHistoryValid(state.previous)
+        {
+            // Keep the low bits for validity and camera cut. The temporal
+            // pixel filter also treats the first 32 DDGI frames as warmup.
+            dispatch.constants[History / 4 + 3] = 1 | (Math.min(.probes.age, 32) << 2)
+            dispatch.bind(History, atlas.previous, .Texture)
+            graph.read(pass, atlas.previous)
+            if .cut.isValid()
+            {
+                dispatch.constants[History / 4 + 3] |= 2
+                dispatch.bind(History + 8, .cut, .Texture)
+                graph.read(pass, .cut)
+            }
+        }
+
         dispatch.bind(#offsetof(TraceConstants.passParams), raw, .Storage)
         .dispatches.add(dispatch)
 

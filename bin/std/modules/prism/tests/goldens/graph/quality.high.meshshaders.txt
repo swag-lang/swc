@@ -1,5 +1,5 @@
 # graph/quality.high.meshshaders
-graph: 60 resources, 41 passes (41 live, 0 dropped)
+graph: 62 resources, 41 passes (41 live, 0 dropped)
   transient: 22 resources, 22 placed, 976384 bytes alone, peak 578560, taken 646912
 passes
   pass 0 "shadow" Graphics, queue Graphics, split 5
@@ -134,7 +134,7 @@ passes
     push constants 1, bytes 128, sizes 128
     P21: 1 dispatches
   pass 25 "adaptive final gather" Compute, queue Graphics
-    uses g-buffer:Sampled, g-buffer:DepthRead, top level:AccelerationRead, probe irradiance:Sampled, probe distances:Sampled, probe data:StorageRead, adaptive final gather:StorageWrite, gather history length#2:Sampled, gather surface cache:StorageWrite
+    uses g-buffer:Sampled, g-buffer:DepthRead, top level:AccelerationRead, probe irradiance:Sampled, probe distances:Sampled, probe data:StorageRead, adaptive final gather:StorageWrite, gather history length#2:Sampled, gather surface cache:StorageWrite, screen probe history:StorageWrite, screen probe history#2:Sampled, camera cut:Sampled
     dispatches 1 (groups 49), indirect dispatches 0
     push constants 1, bytes 128, sizes 128
     P22: 1 dispatches

@@ -1,4 +1,3 @@
-
 using Core, Pixel, Pdf
 
 // Paints one filled rectangle per content fragment and returns the color each one carries.

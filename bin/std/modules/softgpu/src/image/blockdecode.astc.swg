@@ -46,8 +46,7 @@ const AstcTrits: [256] u32 = [
     576, 577, 578, 608, 580, 581, 582, 609,
     584, 585, 586, 610, 616, 617, 618, 610,
     592, 593, 594, 612, 596, 597, 598, 613,
-    600, 601, 602, 614, 680, 681, 682, 678,
-]
+    600, 601, 602, 614, 680, 681, 682, 678]
 
 // The three quints of each quint-block value, three bits each, the first quint lowest.
 const AstcQuints: [128] u32 = [
@@ -66,21 +65,17 @@ const AstcQuints: [128] u32 = [
     192, 193, 194, 195, 196, 224, 256, 257,
     200, 201, 202, 203, 204, 225, 264, 265,
     208, 209, 210, 211, 212, 226, 272, 273,
-    216, 217, 218, 219, 220, 227, 280, 281,
-]
+    216, 217, 218, 219, 220, 227, 280, 281]
 
 // Per quantization level, 2 to 256 values: plain bits, then whether a trit or a quint is added.
 const AstcBits: [21] u32 = [
-    1, 0, 2, 0, 1, 3, 1, 2, 4, 2, 3, 5, 3, 4, 6, 4, 5, 7, 5, 6, 8,
-]
+    1, 0, 2, 0, 1, 3, 1, 2, 4, 2, 3, 5, 3, 4, 6, 4, 5, 7, 5, 6, 8]
 
 const AstcTrit: [21] u32 = [
-    0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0,
-]
+    0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0]
 
 const AstcQuint: [21] u32 = [
-    0, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0,
-]
+    0, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0]
 
 // Color endpoint values of the levels 6 to 256 in order, unquantized to eight bits.
 const AstcColorUnquant: [1192] u32 = [
@@ -158,8 +153,7 @@ const AstcColorUnquant: [1192] u32 = [
     200, 201, 202, 203, 204, 205, 206, 207, 208, 209, 210, 211, 212, 213, 214, 215,
     216, 217, 218, 219, 220, 221, 222, 223, 224, 225, 226, 227, 228, 229, 230, 231,
     232, 233, 234, 235, 236, 237, 238, 239, 240, 241, 242, 243, 244, 245, 246, 247,
-    248, 249, 250, 251, 252, 253, 254, 255,
-]
+    248, 249, 250, 251, 252, 253, 254, 255]
 
 // Weights of the levels 2 to 32 unquantized to zero to 64, indexed [level, coded value].
 const AstcWeightUnquant: [12, 32] u32 = [
@@ -186,8 +180,7 @@ const AstcWeightUnquant: [12, 32] u32 = [
     0, 64, 8, 56, 16, 48, 24, 40, 2, 62, 11, 53, 19, 45, 27, 37,
     5, 59, 13, 51, 22, 42, 30, 34, 0, 0, 0, 0, 0, 0, 0, 0,
     0, 2, 4, 6, 8, 10, 12, 14, 16, 18, 20, 22, 24, 26, 28, 30,
-    34, 36, 38, 40, 42, 44, 46, 48, 50, 52, 54, 56, 58, 60, 62, 64,
-]
+    34, 36, 38, 40, 42, 44, 46, 48, 50, 52, 54, 56, 58, 60, 62, 64]
 
 const AstcLevelValues: [21] u32 = [2, 3, 4, 5, 6, 8, 10, 12, 16, 20, 24, 32, 40, 48, 64, 80, 96, 128, 160, 192, 256]
 
@@ -229,31 +222,31 @@ func astcRead(block: [*] const u8, position, count: u32, reversed: bool)->u32
 // Decodes `count` values of a bit, trit and quint sequence into `values`, one entry per value.
 func astcDecodeSequence(block: [*] const u8, level, count, start: u32, reversed: bool, values: [*] u32)
 {
-    var results:  [72] u32
-    var packed:   [24] u32
-    let bits   = AstcBits[level]
-    let trits  = AstcTrit[level] != 0
-    let quints = AstcQuint[level] != 0
+    var results: [72] u32
+    var packed:  [24] u32
+    let bits       = AstcBits[level]
+    let trits      = AstcTrit[level] != 0
+    let quints     = AstcQuint[level] != 0
     let tritCount  = [2_u32, 2, 1, 2, 1]
     let tritShift  = [0_u32, 2, 4, 5, 7]
     let quintCount = [3_u32, 2, 2]
     let quintShift = [0_u32, 3, 5]
 
     var position = start
-    var low  = 0_u32
-    var high = 0_u32
+    var low      = 0_u32
+    var high     = 0_u32
     for index in count
     {
         results[index] = astcRead(block, position, bits, reversed)
-        position += bits
+        position       += bits
         if trits
         {
             packed[high] |= astcRead(block, position, tritCount[low], reversed) << tritShift[low]
-            position += tritCount[low]
+            position     += tritCount[low]
             if low == 4
             {
                 high += 1
-                low = 0
+                low  = 0
             }
             else
             {
@@ -264,11 +257,11 @@ func astcDecodeSequence(block: [*] const u8, level, count, start: u32, reversed:
         if quints
         {
             packed[high] |= astcRead(block, position, quintCount[low], reversed) << quintShift[low]
-            position += quintCount[low]
+            position     += quintCount[low]
             if low == 2
             {
                 high += 1
-                low = 0
+                low  = 0
             }
             else
             {
@@ -398,10 +391,10 @@ func astcPartition(index, x, y, count: u32)->u32
     // Coordinates of a block with fewer than 32 texels are doubled.
     let px = x << 1
     let py = y << 1
-    var a = (seeds[0] * px + seeds[1] * py + (hash >> 14)) & 63
-    var b = (seeds[2] * px + seeds[3] * py + (hash >> 10)) & 63
-    var c = (seeds[4] * px + seeds[5] * py + (hash >> 6)) & 63
-    var d = (seeds[6] * px + seeds[7] * py + (hash >> 2)) & 63
+    var a  = (seeds[0] * px + seeds[1] * py + (hash >> 14)) & 63
+    var b  = (seeds[2] * px + seeds[3] * py + (hash >> 10)) & 63
+    var c  = (seeds[4] * px + seeds[5] * py + (hash >> 6)) & 63
+    var d  = (seeds[6] * px + seeds[7] * py + (hash >> 2)) & 63
     if count <= 3
     {
         d = 0
@@ -432,11 +425,11 @@ func astcPartition(index, x, y, count: u32)->u32
 
 struct AstcMode
 {
-    valid:   bool
-    dual:    bool
+    valid:    bool
+    dual:     bool
     xWeights: u32
     yWeights: u32
-    quant:   u32
+    quant:    u32
 }
 
 // Decodes the block mode of a 2D block. `Valid` is false for reserved modes and for modes whose weight
@@ -459,12 +452,15 @@ func astcBlockMode(mode: u32)->AstcMode
         case 0:
             x = b + 4
             y = a + 2
+
         case 1:
             x = b + 8
             y = a + 2
+
         case 2:
             x = a + 2
             y = b + 8
+
         default:
             b &= 1
             if (mode & 0x100) != 0
@@ -493,23 +489,28 @@ func astcBlockMode(mode: u32)->AstcMode
         case 0:
             x = 12
             y = a + 2
+
         case 1:
             x = a + 2
             y = 12
+
         case 2:
-            x = a + 6
-            y = b + 6
+            x    = a + 6
+            y    = b + 6
             dual = 0
             high = 0
+
         default:
             switch (mode >> 5) & 3
             {
             case 0:
                 x = 6
                 y = 10
+
             case 1:
                 x = 10
                 y = 6
+
             default:
                 return result
             }
@@ -567,6 +568,7 @@ func astcEndpoints(format: u32, values: [*] u32, endpoints: [*] s32)
     case 0:
         first  = [v0, v0, v0, 255]
         second = [v1, v1, v1, 255]
+
     case 1:
         let low  = (v0 >> 2) | (v1 & 0xC0)
         var high = low + (v1 & 0x3F)
@@ -577,13 +579,15 @@ func astcEndpoints(format: u32, values: [*] u32, endpoints: [*] s32)
 
         first  = [low, low, low, 255]
         second = [high, high, high, 255]
+
     case 4:
         first  = [v0, v0, v0, cast(s32, values[2])]
         second = [v1, v1, v1, cast(s32, values[3])]
+
     case 5:
-        var lum0 = v0 | ((v1 & 0x80) << 1)
+        var lum0   = v0 | ((v1 & 0x80) << 1)
         var alpha0 = cast(s32, values[2]) | ((cast(s32, values[3]) & 0x80) << 1)
-        var lum1 = v1 & 0x7F
+        var lum1   = v1 & 0x7F
         var alpha1 = cast(s32, values[3]) & 0x7F
         if (lum1 & 0x40) != 0
         {
@@ -595,22 +599,25 @@ func astcEndpoints(format: u32, values: [*] u32, endpoints: [*] s32)
             alpha1 -= 0x80
         }
 
-        lum0 >>= 1
-        lum1 >>= 1
+        lum0   >>= 1
+        lum1   >>= 1
         alpha0 >>= 1
         alpha1 >>= 1
-        lum1 = astcClamp(lum1 + lum0)
+        lum1   = astcClamp(lum1 + lum0)
         alpha1 = astcClamp(alpha1 + alpha0)
         first  = [lum0, lum0, lum0, alpha0]
         second = [lum1, lum1, lum1, alpha1]
+
     case 6:
         let scale = cast(s32, values[3])
         first  = [(v0 * scale) >> 8, (v1 * scale) >> 8, (cast(s32, values[2]) * scale) >> 8, 255]
         second = [v0, v1, cast(s32, values[2]), 255]
+
     case 10:
         let scale = cast(s32, values[3])
         first  = [(v0 * scale) >> 8, (v1 * scale) >> 8, (cast(s32, values[2]) * scale) >> 8, cast(s32, values[4])]
         second = [v0, v1, cast(s32, values[2]), cast(s32, values[5])]
+
     case 8, 12:
         first  = [v0, cast(s32, values[2]), cast(s32, values[4]), 255]
         second = [v1, cast(s32, values[3]), cast(s32, values[5]), 255]
@@ -628,6 +635,7 @@ func astcEndpoints(format: u32, values: [*] u32, endpoints: [*] s32)
             first  = second
             second = saved
         }
+
     case 9, 13:
         first  = [v0, cast(s32, values[2]), cast(s32, values[4]), 255]
         second = [v1, cast(s32, values[3]), cast(s32, values[5]), 255]
@@ -677,6 +685,7 @@ func astcEndpoints(format: u32, values: [*] u32, endpoints: [*] s32)
             first[3]  = 255
             second[3] = 255
         }
+
     default:
         first  = [255, 0, 255, 255]
         second = [255, 0, 255, 255]
@@ -705,7 +714,7 @@ func astcUnquantColors(level, count: u32, coded: [*] u32, colors: [*] u32)
     while index < count
     {
         colors[index] = AstcColorUnquant[offset + coded[index]]
-        index += 1
+        index         += 1
     }
 }
 
@@ -755,7 +764,7 @@ func decodeAstc(block: [*] const u8, srgb: bool, texels: [*] Math.Vector4)
         return
     }
 
-    let info = astcBlockMode(mode)
+    let info       = astcBlockMode(mode)
     let partitions = readBits(block, 11, 2) + 1
     if not info.valid or (info.dual and partitions == 4)
     {
@@ -785,8 +794,8 @@ func decodeAstc(block: [*] const u8, srgb: bool, texels: [*] Math.Vector4)
 
     // Endpoint modes.
     var formats: [4] u32
-    var below = 128 - weightBits
-    var highSize = 0_u32
+    var below          = 128 - weightBits
+    var highSize       = 0_u32
     var partitionIndex = 0_u32
     if partitions == 1
     {
@@ -795,8 +804,8 @@ func decodeAstc(block: [*] const u8, srgb: bool, texels: [*] Math.Vector4)
     else
     {
         highSize = 3 * partitions - 4
-        below -= highSize
-        let encoded = readBits(block, 23, 6) | (readBits(block, below, highSize) << 6)
+        below    -= highSize
+        let encoded   = readBits(block, 23, 6) | (readBits(block, below, highSize) << 6)
         var baseClass = encoded & 3
         if baseClass == 0
         {
@@ -805,7 +814,7 @@ func decodeAstc(block: [*] const u8, srgb: bool, texels: [*] Math.Vector4)
                 formats[part] = (encoded >> 2) & 15
             }
 
-            below += highSize
+            below    += highSize
             highSize = 0
         }
         else
@@ -899,19 +908,19 @@ func decodeAstc(block: [*] const u8, srgb: bool, texels: [*] Math.Vector4)
     for index in 16
     {
         let texel = cast(u32, index)
-        let x = texel & 3
-        let y = texel >> 2
-        let part = partitions == 1 ? 0 : astcPartition(partitionIndex, x, y, partitions)
+        let x     = texel & 3
+        let y     = texel >> 2
+        let part  = partitions == 1 ? 0 : astcPartition(partitionIndex, x, y, partitions)
 
-        let gridX = ((342 * x * (info.xWeights - 1)) + 32) >> 6
-        let gridY = ((342 * y * (info.yWeights - 1)) + 32) >> 6
-        let fracX = gridX & 15
-        let fracY = gridY & 15
-        let first = (gridX >> 4) + (gridY >> 4) * info.xWeights
-        let w3 = (fracX * fracY + 8) >> 4
-        let w1 = fracX - w3
-        let w2 = fracY - w3
-        let w0 = 16 + w3 - fracX - fracY
+        let gridX   = ((342 * x * (info.xWeights - 1)) + 32) >> 6
+        let gridY   = ((342 * y * (info.yWeights - 1)) + 32) >> 6
+        let fracX   = gridX & 15
+        let fracY   = gridY & 15
+        let first   = (gridX >> 4) + (gridY >> 4) * info.xWeights
+        let w3      = (fracX * fracY + 8) >> 4
+        let w1      = fracX - w3
+        let w2      = fracY - w3
+        let w0      = 16 + w3 - fracX - fracY
         let taps    = [first, first + 1, first + info.xWeights, first + info.xWeights + 1]
         let factors = [w0, w1, w2, w3]
         var sums: [2] u32

@@ -170,7 +170,9 @@ impl ScreenSpaceLighting
     // no medium for it ([[Prism.VolumetricFogSettings.hasMedium]]).
     mtd declareVolumetricFog(device: IDevice, graph: *RenderGraph, camera: *const CameraFrame, sceneColor: GraphResource, gbuffer: GraphResource, settings: VolumetricFogSettings, lighting: FogLighting, world: *const RenderWorld, historyValid: bool, recorders: *Array!{IRenderPass})->IntegratedFog fail
     {
-        if not settings.hasMedium(world.fogVolumeCount()) or not gbuffer.isValid() or not .fogComposePipeline.isValid()
+        if not settings.hasMedium(world.fogVolumeCount()) or
+           not gbuffer.isValid() or
+           not .fogComposePipeline.isValid()
         {
             .fogClock.reset()
             return {}

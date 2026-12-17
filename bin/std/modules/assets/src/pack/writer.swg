@@ -23,10 +23,10 @@ struct ResourceInput
 {
     public
     {
-        kind:       u32                      // Section kind.
-        name:       String                   // Unique name within the pack.
-        parts:      [..] [..] const u8 = []  // Ordered payload slices.
-        descriptor: [..] const u8 = []       // Optional bytes stored in the index.
+        kind:       u32                         // Section kind.
+        name:       String                      // Unique name within the pack.
+        parts:      [..] [..] const u8 = []     // Ordered payload slices.
+        descriptor: [..] const u8      = []     // Optional bytes stored in the index.
     }
 }
 
@@ -84,6 +84,7 @@ impl Writer
     {
         var resource = WriterResource{kind: kind, name: String.from(name)}
         resource.descriptor.add(descriptor)
+
         // A cluster page or mip chain already knows the size of every part.
         // Allocate its contiguous payload once before copying the first slice.
         if parts.count > 1
@@ -101,6 +102,7 @@ impl Writer
         for part in parts
         {
             resource.parts.add(part.count)
+
             // A single mesh level or large mip can dominate the chain.
             // Batched resources already have outer parallelism.
             const Run = 256_u64 * 1024
@@ -142,15 +144,15 @@ impl Writer
         // A batch of mesh clusters is already in section order. Inspect
         // the final kinds because replacing a resource can change its kind.
         var order: Array!{u32}
-        var previous = 0_u32
-        var ordered = true
-        var partCount = 0_u64
+        var previous   = 0_u32
+        var ordered    = true
+        var partCount  = 0_u64
         var stringSize = 0_u64
         for resource in .resources
         {
-            ordered = ordered and previous <= resource.kind
-            previous = resource.kind
-            partCount += resource.parts.count
+            ordered    = ordered and previous <= resource.kind
+            previous   = resource.kind
+            partCount  += resource.parts.count
             stringSize += resource.name.count + resource.descriptor.count
         }
 
@@ -248,12 +250,12 @@ impl Writer
         let resourceBytes = Swag.makeSlice(cast([*] const u8, entries.storage()), entries.count * #sizeof(ResourceEntry))
         let partBytes     = Swag.makeSlice(cast([*] const u8, parts.storage()), parts.count * #sizeof(Range))
         let chunkBytes    = Swag.makeSlice(cast([*] const u8, chunks.storage()), chunks.count * #sizeof(ChunkEntry))
-        let indexSize = HeaderSize + sectionBytes.count + resourceBytes.count + partBytes.count + chunkBytes.count + strings.count
-        var position  = alignUp(indexSize)
+        let indexSize     = HeaderSize + sectionBytes.count + resourceBytes.count + partBytes.count + chunkBytes.count + strings.count
+        var position      = alignUp(indexSize)
         for ref chunk in chunks
         {
             chunk.fileOffset = position
-            position = alignUp(position + chunk.storedSize)
+            position         = alignUp(position + chunk.storedSize)
         }
 
         var result: #returntype
@@ -299,7 +301,7 @@ impl Writer
         let output = result.storage()
         parallel for |table, encoded, sources, output, indexSize| i in chunks.count
         {
-            let start = i ? table[i - 1].fileOffset + table[i - 1].storedSize : indexSize
+            let start  = i ? table[i - 1].fileOffset + table[i - 1].storedSize : indexSize
             let offset = table[i].fileOffset
             Memory.set(output + start, 0, offset - start)
             let bytes = encoded[i].isEmpty() ? sources[i] : encoded[i].toSlice()

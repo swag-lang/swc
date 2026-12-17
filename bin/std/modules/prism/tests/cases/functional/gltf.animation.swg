@@ -13,7 +13,7 @@ using Core, Core.Math
     Swag.require(scene.animations[0].samplers[0].interpolation == .Linear)
     Swag.require(Math.isEqualEpsilon(scene.animations[0].duration(), 1, Tolerance))
 
-    let rig = AnimationRig.create(ref scene)
+    let rig      = AnimationRig.create(ref scene)
     var instance = AnimationInstance.create(ref rig)
     instance.players.add(AnimationPlayer{clip: 0, time: 0.5, looping: false})
     var world: RenderWorld

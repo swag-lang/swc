@@ -1,4 +1,3 @@
-
 using Swag, Core, Core.Errors
 
 private func sgiHeader(width, height, channels: u16, sampleBytes, storage: u8, tables = 0_u64)->Array!{u8}

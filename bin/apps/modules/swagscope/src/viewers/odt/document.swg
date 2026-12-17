@@ -58,14 +58,14 @@ private struct TableColumns
     hints:      Array!{ColumnHint}
     columns:    u32
     flushed:    bool
-    width:      f64          // The authored width in points, or 0.
-    share:      f64          // The authored width as a percentage of the column, or 0.
-    widths:     Array!{f64}  // The estimated width of each column in points, once the first row has laid them out.
-    startAt:    u64          // Where the table starts in the projection.
-    cursor:     u32          // The column the next cell of the open row takes.
-    rowHeight:  f64          // The tallest cell of the open row so far, in points.
-    rowMinimum: f64          // The authored minimum height of the open row.
-    height:     f64          // The estimated height of the rows so far.
+    width:      f64             // The authored width in points, or 0.
+    share:      f64             // The authored width as a percentage of the column, or 0.
+    widths:     Array!{f64}     // The estimated width of each column in points, once the first row has laid them out.
+    startAt:    u64             // Where the table starts in the projection.
+    cursor:     u32             // The column the next cell of the open row takes.
+    rowHeight:  f64             // The tallest cell of the open row so far, in points.
+    rowMinimum: f64             // The authored minimum height of the open row.
+    height:     f64             // The estimated height of the rows so far.
 }
 
 // One paragraph or table of a balanced text section, with the height it takes in a column.
@@ -280,8 +280,8 @@ private func wrapText(html: string, perLine: f64)->Wrapped
 private func openTags(html: string, offset: u64)->{ closing: String, reopening: String }
 {
     var result: #returntype
-    var open: Array!{String}
-    var names: Array!{String}
+    var open:   Array!{String}
+    var names:  Array!{String}
     var at = 0_u64
     while at < offset and at < html.count
     {
@@ -306,7 +306,11 @@ private func openTags(html: string, offset: u64)->{ closing: String, reopening: 
         }
 
         let name  = html[first until last]
-        let empty = name == "br" or name == "img" or name == "hr" or name == "col" or (end > at and html[end - 1] == '/'_u8)
+        let empty = name == "br" or
+                    name == "img" or
+                    name == "hr" or
+                    name == "col" or
+                    (end > at and html[end - 1] == '/'_u8)
         if not empty
         {
             if ending
@@ -406,24 +410,24 @@ private struct Reader
     pageNumber:   u32    = 1
     pageColumn:   u32
     masterName:   String
-    layout:       Odf.PageGeometry   // The page layout the text is on: columns, gap and text height.
+    layout:       Odf.PageGeometry     // The page layout the text is on: columns, gap and text height.
     section:      SectionFlow
-    cellWidth:    f64        // The estimated width of the text of the open table cell, in points.
-    cellPadding:  f64        // The padding above and below it.
-    cellHeight:   f64        // The estimated height of the text of the open cell so far.
-    cellRows:     u32        // The rows the cell spans.
-    columnsOpen:  bool       // The projection is inside the column row of `columnPage`.
+    cellWidth:    f64      // The estimated width of the text of the open table cell, in points.
+    cellPadding:  f64      // The padding above and below it.
+    cellHeight:   f64      // The estimated height of the text of the open cell so far.
+    cellRows:     u32      // The rows the cell spans.
+    columnsOpen:  bool     // The projection is inside the column row of `columnPage`.
     columnPage:   u32
     columnIndex:  u32
-    overflowed:   bool       // The open column began where the estimate says the text overflowed.
-    fill:         f64        // The estimated height of the column text so far, in points.
-    lineHeight:   f64        // What the open paragraph measures with.
+    overflowed:   bool     // The open column began where the estimate says the text overflowed.
+    fill:         f64      // The estimated height of the column text so far, in points.
+    lineHeight:   f64      // What the open paragraph measures with.
     indent:       f64
     spaceBefore:  f64
     spaceAfter:   f64
     textChars:    u64
-    frameBelow:   f64        // The bottom of the widest frames the paragraph anchors.
-    frameBeside:  f64        // The bottom of the frames that text flows beside.
+    frameBelow:   f64     // The bottom of the widest frames the paragraph anchors.
+    frameBeside:  f64     // The bottom of the frames that text flows beside.
     lists:        Array!{bool}
     listNames:    Array!{String}
     titleDepth:   u64    = Swag.U64.Max
@@ -561,7 +565,7 @@ private func scaledHeight(html: string, measure: f64)->f64
         }
 
         sizes[index] = catch StrConv.toF64(html[start until end]) orelse 0
-        index += 1
+        index        += 1
     }
 
     return sizes[0] > 0 ? measure * sizes[1] / sizes[0] : 0
@@ -680,7 +684,7 @@ private impl Reader
     mtd splitAtFloat()
     {
         let below = String.from(.lateFloats.toString())
-        let at   = .lateAt
+        let at    = .lateAt
         .lateFloats.clear()
         .lateAt = 0
         let text    = .paragraph.toString()
@@ -696,19 +700,19 @@ private impl Reader
         let tags    = openTags(text, cut)
         var opening = .openingTag()
         var head    = String.from(text[until cut])
-        head        += tags.closing
-        var tail    = tags.reopening
-        tail        += text[cut to]
+        head += tags.closing
+        var tail = tags.reopening
+        tail       += text[cut to]
         .paragraph = head
         .emitParagraph()
         .document.paragraphs -= 1
         opening.removeBack(2)
-        opening += "text-indent:0;\">"
-        .paragraphAt = .document.html.count
+        opening        += "text-indent:0;\">"
+        .paragraphAt   = .document.html.count
         .document.html += opening
-        .paragraph   = tail
-        .floats      = below
-        .spaceBefore = 0
+        .paragraph     = tail
+        .floats        = below
+        .spaceBefore   = 0
     }
 
     // The columns of a page fill by estimated height: Writer does not save where text overflows
@@ -742,16 +746,16 @@ private impl Reader
     {
         let size   = cast(f64, .run.size ? .run.size : 24) * 0.5
         let format = properties.paragraph
-        .lineHeight  = size * LineFactor
-        .indent      = (format.indentMask & 1 ? cast(f64, format.left) / 20 : 0) +
-                       (format.indentMask & 2 ? cast(f64, format.right) / 20 : 0)
+        .lineHeight = size * LineFactor
+        .indent     = (format.indentMask & 1 ? cast(f64, format.left) / 20 : 0) +
+                      (format.indentMask & 2 ? cast(f64, format.right) / 20 : 0)
         .spaceBefore = format.before > 0 ? cast(f64, format.before) / 20 : 0
         .spaceAfter  = format.after > 0 ? cast(f64, format.after) / 20 : 0
         .textChars   = 0
         .frameBelow  = 0
         .frameBeside = 0
         .lateFloats.clear()
-        .lateAt      = 0
+        .lateAt = 0
     }
 
     // The opening tag of the open paragraph, as startParagraph wrote it.
@@ -779,9 +783,9 @@ private impl Reader
     // Opens the next column of the page where the estimate says the text overflows.
     mtd nextColumn()
     {
-        .pageColumn          += 1
-        .fill                = 0
-        .overflowed          = true
+        .pageColumn += 1
+        .fill       = 0
+        .overflowed = true
         .document.simplified = true
         .syncColumns()
         .releasePageFrames(ref .document.html)
@@ -831,12 +835,12 @@ private impl Reader
             }
 
             // The head fills the column, and the rest continues at the top of the next, without the first-line indent.
-            let text   = .paragraph.toString()
-            let cut    = wrapped.breaks[head - 1]
-            let tags   = openTags(text, cut)
+            let text    = .paragraph.toString()
+            let cut     = wrapped.breaks[head - 1]
+            let tags    = openTags(text, cut)
             var opening = .openingTag()
             var tail    = tags.reopening
-            tail        += text[cut to]
+            tail += text[cut to]
             .document.html += text[until cut]
             .document.html += tags.closing
             .document.html += Format.toString("</%>", .tag)
@@ -879,7 +883,6 @@ private impl Reader
         {
             .fill += height
         }
-
     }
 
     // A paragraph that does not leave room for one more line starts the next column, unless the
@@ -899,9 +902,9 @@ private impl Reader
             return
         }
 
-        .pageColumn          += 1
-        .fill                = 0
-        .overflowed          = true
+        .pageColumn += 1
+        .fill       = 0
+        .overflowed = true
         .document.simplified = true
     }
 
@@ -1020,14 +1023,14 @@ private impl Reader
                 width += table.widths[column]
             }
 
-            .cellWidth       = width > 0 ? Math.max(width - properties.padLeft - properties.padRight, 1) : 0
-            .cellPadding     = properties.padTop + properties.padBottom + 1
-            .cellHeight      = 0
-            .cellRows        = rows
-            table.cursor     += Math.max(columns, 1) * repeated.count
+            .cellWidth   = width > 0 ? Math.max(width - properties.padLeft - properties.padRight, 1) : 0
+            .cellPadding = properties.padTop + properties.padBottom + 1
+            .cellHeight  = 0
+            .cellRows    = rows
+            table.cursor += Math.max(columns, 1) * repeated.count
         }
 
-        .document.html       += "<td"
+        .document.html += "<td"
         if supported
         {
             if columns > 1
@@ -1064,8 +1067,8 @@ private impl Reader
         let table      = .tables.backPtr()
         if count > 256 or table.columns + count > 1024
         {
-            count                = Math.min(count, Math.max(1024 - Math.min(table.columns, 1024), 1))
-            count                = Math.min(count, 256)
+            count = Math.min(count, Math.max(1024 - Math.min(table.columns, 1024), 1))
+            count = Math.min(count, 256)
             .document.simplified = true
         }
 
@@ -1102,8 +1105,8 @@ private impl Reader
         // relative widths, else the authored widths, else the column the table sits in.
         if .measuring()
         {
-            let page = .layout
-            let area = page.columnWidth(.section.active ? 0 : Math.min(.pageColumn, page.columns - 1))
+            let page  = .layout
+            let area  = page.columnWidth(.section.active ? 0 : Math.min(.pageColumn, page.columns - 1))
             var width = table.width > 0 ? table.width : (table.share > 0 ? area * table.share / 100 : 0.0_f64)
             if width <= 0
             {
@@ -1218,14 +1221,14 @@ private impl Reader
             else
             {
                 .document.html += "</div><hr>"
-                .columnsOpen = false
+                .columnsOpen   = false
             }
         }
 
         if not .columnsOpen
         {
             .document.html += "<div style=\"display:flex;align-items:flex-start;\">"
-            .columnsOpen = true
+            .columnsOpen   = true
         }
 
         while next <= .pageColumn
@@ -1266,17 +1269,17 @@ private impl Reader
         }
 
         .closeColumns()
-        .section.active   = true
-        .section.depth    = depth
-        .section.start    = .document.html.count
-        .section.forced   = false
-        .section.outer    = .layout
-        .layout.columns   = properties.section.columns
-        .layout.gap       = properties.section.gap
-        .layout.declared  = properties.section.declared
-        .layout.shares    = properties.section.shares
-        .layout.starts    = properties.section.starts
-        .layout.ends      = properties.section.ends
+        .section.active  = true
+        .section.depth   = depth
+        .section.start   = .document.html.count
+        .section.forced  = false
+        .section.outer   = .layout
+        .layout.columns  = properties.section.columns
+        .layout.gap      = properties.section.gap
+        .layout.declared = properties.section.declared
+        .layout.shares   = properties.section.shares
+        .layout.starts   = properties.section.starts
+        .layout.ends     = properties.section.ends
     }
 
     mtd closeSection()
@@ -1320,7 +1323,7 @@ private impl Reader
         }
 
         .document.html += "</div>"
-        .layout = section.outer
+        .layout        = section.outer
     }
 
     // A page that ends a column layout leaves a rule before the single column that follows it.
@@ -1338,7 +1341,7 @@ private impl Reader
         if .columnsOpen
         {
             .document.html += "</div></div>"
-            .columnsOpen = false
+            .columnsOpen   = false
         }
     }
 
@@ -1451,7 +1454,7 @@ private impl Reader
         paused.inlines   = #move .inlines
         paused.floats    = #move .floats
         paused.start     = .paragraphAt
-        paused.below      = #move .lateFloats
+        paused.below     = #move .lateFloats
         paused.lateAt    = .lateAt
         paused.measures  = [.lineHeight, .indent, .spaceBefore, .spaceAfter, cast(f64, .textChars), .frameBelow, .frameBeside]
         .heldBytes       += paused.html.count + paused.paragraph.count
@@ -1593,7 +1596,11 @@ private impl Reader
             return from.isEmpty() or from == "page" or from == "page-content"
         }
 
-        return from.isEmpty() or from == "paragraph" or from == "paragraph-content" or from == "char" or from == "line"
+        return from.isEmpty() or
+               from == "paragraph" or
+               from == "paragraph-content" or
+               from == "char" or
+               from == "line"
     }
 
     // The distance of a covering frame from the top of the paragraph that releases it: its authored offset, less the
@@ -1639,7 +1646,11 @@ private impl Reader
 
         // A page frame whose page and column are those of the open paragraph sits with that paragraph. The others wait
         // for the first paragraph of their page and column.
-        let here = onPage and over and not .tag.isEmpty() and (frame.page == 0 or frame.page == .pageNumber) and column == Math.min(.pageColumn, page.columns - 1)
+        let here = onPage and
+                   over and
+                   not .tag.isEmpty() and
+                   (frame.page == 0 or frame.page == .pageNumber) and
+                   column == Math.min(.pageColumn, page.columns - 1)
         var coverLeft = offset
         var coverUp   = 0.0_f64
         if over
@@ -1657,7 +1668,7 @@ private impl Reader
             {
                 // The text before the character pushes the frame along the line.
                 let before = cast(f64, .textChars + .runText.count)
-                coverLeft  += (before - Math.floor(before / perLine) * perLine) * size * GlyphFactor
+                coverLeft += (before - Math.floor(before / perLine) * perLine) * size * GlyphFactor
             }
         }
 
@@ -1711,7 +1722,12 @@ private impl Reader
             css += Format.toString("margin-left:%pt;", numbers.format(Math.min(offset, area), 3))
         }
 
-        if not over and not side.count and frame.anchor == "paragraph" and frame.placedUp and frame.y > 0 and .fromParagraphTop(frame)
+        if not over and
+           not side.count and
+           frame.anchor == "paragraph" and
+           frame.placedUp and
+           frame.y > 0 and
+           .fromParagraphTop(frame)
         {
             // A block frame starts below the offset its file records and pushes the text down.
             css += Format.toString("margin-top:%pt;", numbers.format(frame.y, 3))
@@ -1727,7 +1743,9 @@ private impl Reader
             box = Format.toString("<div style=\"position:relative;z-index:1;height:0;\">%</div>", box)
         }
 
-        .document.simplified = .document.simplified or (frame.style.wrap == "run-through" and not over) or frame.style.limited
+        .document.simplified = .document.simplified or
+                               (frame.style.wrap == "run-through" and not over) or
+                               frame.style.limited
         if onPage and not here and .pageFrames.count < 512
         {
             .pageFrames.add({frame.page ? frame.page : .pageNumber, column, box})
@@ -1741,7 +1759,12 @@ private impl Reader
             // The covering frames come first, so that the offsets measure from the paragraph's top.
             .floats.insert(0, box.toString())
         }
-        else if side.count and frame.anchor == "paragraph" and frame.placedUp and frame.y > 0 and .fromParagraphTop(frame) and .lateFloats.isEmpty()
+        else if side.count and
+                frame.anchor == "paragraph" and
+                frame.placedUp and
+                frame.y > 0 and
+                .fromParagraphTop(frame) and
+                .lateFloats.isEmpty()
         {
             // The text above the frame runs the full width, so the frame waits for the line it reaches.
             .lateFloats = box
@@ -1962,11 +1985,11 @@ private impl Reader
                             frame.height = cast(u32, Math.round(height.value * 4 / 3))
                         }
 
-                        frame.measure = width.valid ? width.value : 0
-                        frame.extent  = height.valid ? height.value : 0
-                        frame.x       = offset.valid ? offset.value : 0
-                        frame.placed  = offset.valid
-                        frame.y       = raise.valid ? raise.value : 0
+                        frame.measure  = width.valid ? width.value : 0
+                        frame.extent   = height.valid ? height.value : 0
+                        frame.x        = offset.valid ? offset.value : 0
+                        frame.placed   = offset.valid
+                        frame.y        = raise.valid ? raise.value : 0
                         frame.placedUp = raise.valid
                         .frames.add(#move frame)
                     }
@@ -2008,7 +2031,7 @@ private impl Reader
                             .pageRule(changed)
                             .syncColumns()
                             .releasePageFrames(ref .document.html)
-                            .paragraphAt = .document.html.count
+                            .paragraphAt   = .document.html.count
                             .document.html += opening
                         }
                         else
@@ -2056,9 +2079,9 @@ private impl Reader
                         .syncColumns()
                         let properties = .styles.lookup(token.attribute("style-name") orelse "", .Table)
                         var entry: TableColumns
-                        entry.width   = properties.tableWidth
-                        entry.share   = properties.tableShare
-                        entry.startAt = .document.html.count
+                        entry.width    = properties.tableWidth
+                        entry.share    = properties.tableShare
+                        entry.startAt  = .document.html.count
                         .document.html += "<table style=\""
                         Package.appendHtmlEscaped(ref .document.html, properties.cellCss)
                         .document.html += "\">"

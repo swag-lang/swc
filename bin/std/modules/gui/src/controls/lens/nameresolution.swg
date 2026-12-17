@@ -239,7 +239,7 @@ private func isHumpStart(segment: string, at: u64)->bool
     return at > 0 and isUpper(segment[at]) and not isUpper(segment[at - 1])
 }
 
-private func isUpper(c: u8)->bool => c >= 'A' and c <= 'Z'
-private func isLetter(c: u8)->bool => isUpper(c) or (c >= 'a' and c <= 'z')
-private func isBlank(c: u8)->bool => c == ' ' or c == '\t'
+private func isUpper(c: u8)->bool    => c >= 'A' and c <= 'Z'
+private func isLetter(c: u8)->bool   => isUpper(c) or (c >= 'a' and c <= 'z')
+private func isBlank(c: u8)->bool    => c == ' ' or c == '\t'
 private func isNameByte(c: u8)->bool => isLetter(c) or (c >= '0' and c <= '9') or c == '_' or c == '.'

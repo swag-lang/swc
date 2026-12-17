@@ -16,10 +16,10 @@ impl GoldenRig
     func open()->GoldenRig fail
     {
         var result: #returntype
-        result.device   = try openCpuTestDevice()
-        result.gpu      = result.device
-        result.renderer = cast(*Prism.Renderer, Memory.alloc(#sizeof(Prism.Renderer), alignment: #alignof(Prism.Renderer)))
-        deref result.renderer = #nodrop try Prism.Renderer.create(result.gpu, {brdfTableSize: 64, brdfTableSamples: 128})
+        result.device            = try openCpuTestDevice()
+        result.gpu               = result.device
+        result.renderer          = cast(*Prism.Renderer, Memory.alloc(#sizeof(Prism.Renderer), alignment: #alignof(Prism.Renderer)))
+        deref result.renderer    = #nodrop try Prism.Renderer.create(result.gpu, {brdfTableSize: 64, brdfTableSamples: 128})
         result.renderer.settings = cpuRenderSettings()
         return result
     }
@@ -63,8 +63,8 @@ func orbit(scene: *const Prism.Scene, yaw, pitch: f32, zoom: f32 = 1)->Prism.Orb
 {
     var result: Prism.OrbitCamera
     discard result.fitScene(scene)
-    result.yaw   = Angle.fromDegrees(yaw)
-    result.pitch = Angle.fromDegrees(pitch)
+    result.yaw      = Angle.fromDegrees(yaw)
+    result.pitch    = Angle.fromDegrees(pitch)
     result.distance *= zoom
     return result
 }

@@ -9,7 +9,10 @@ func readU16(source: [*] const u8)->u32 => cast(u32, source[0]) | (cast(u32, sou
 #[Swag.Inline]
 func readU32(source: [*] const u8)->u32
 {
-    return cast(u32, source[0]) | (cast(u32, source[1]) << 8) | (cast(u32, source[2]) << 16) | (cast(u32, source[3]) << 24)
+    return cast(u32, source[0]) |
+           (cast(u32, source[1]) << 8) |
+           (cast(u32, source[2]) << 16) |
+           (cast(u32, source[3]) << 24)
 }
 
 #[Swag.Inline]

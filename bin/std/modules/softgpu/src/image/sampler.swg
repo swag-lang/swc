@@ -4,11 +4,11 @@
 // Coordinate wrapping outside the zero to one range, applied to texel indices.
 enum AddressMode
 {
-    Repeat              // The texture tiles.
-    MirroredRepeat      // The texture tiles, mirrored every other time.
-    ClampToEdge         // Indices clamp to the edge texels.
-    ClampToBorder       // Texels outside the image read as the border color.
-    MirrorClampToEdge   // The texture mirrors once around zero, then clamps to the edge texels.
+    Repeat                // The texture tiles.
+    MirroredRepeat        // The texture tiles, mirrored every other time.
+    ClampToEdge           // Indices clamp to the edge texels.
+    ClampToBorder         // Texels outside the image read as the border color.
+    MirrorClampToEdge     // The texture mirrors once around zero, then clamps to the edge texels.
 }
 
 // Filter between the texels of one mip level.

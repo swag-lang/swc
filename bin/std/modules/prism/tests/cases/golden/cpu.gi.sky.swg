@@ -20,7 +20,7 @@ using Core, Core.Math
     let silver   = checkGiCase(gpu, {fixture: "periscope-silver", golden: "periscope-silver"})
 
     // The probes of a second renderer, traced by the same rays, give the same bytes.
-    let item = GiCase{fixture: "forge-mirror", golden: "forge-mirror"}
+    let item   = GiCase{fixture: "forge-mirror", golden: "forge-mirror"}
     let first  = expect renderGi(gpu, "forge-mirror.glb", 64, giCaseSettings(item, true), 3)
     let second = expect renderGi(gpu, "forge-mirror.glb", 64, giCaseSettings(item, true), 3)
     Swag.check(hashOf(ref first) == hashOf(ref second), "the probes are not deterministic")

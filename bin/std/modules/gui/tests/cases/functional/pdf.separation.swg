@@ -1,4 +1,3 @@
-
 using Core, Pixel, Pdf
 
 // The tint function clamps its input and output while the image key uses stored samples.

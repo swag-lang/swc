@@ -1,4 +1,3 @@
-
 using Swag, Core
 
 // The shaped run retains this descriptor, so it needs addressable static storage. This test only reads it.

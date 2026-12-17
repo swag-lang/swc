@@ -1,4 +1,3 @@
-
 using Core
 
 // Both transports share the standard FLAC quad layout. The explicit 4.0 comment

@@ -736,6 +736,7 @@ func unpackFilteredAmbient(packed: f32)->Vector4
         var renderer = try Renderer.create(gpu, {quality: .Reference})
         renderer.settings.toneMapper = .Clamp
         renderer.settings.environmentIntensity = 0
+
         // Isolate probe transmission for the shell pair. The raster filter
         // would otherwise tint the direct light in the clear case alone.
         if thickness > 0
@@ -803,6 +804,7 @@ func unpackFilteredAmbient(packed: f32)->Vector4
     let shell = expect wall(gpu, target, white, true, glass: true, thickness: 0.01)
     let dense = expect wall(gpu, target, white, true, glass: true, thickness: 0.01, absorbing: true)
     Console.printf("corridor shell RGB % % %, absorbing % % %\n", shell.r, shell.g, shell.b, dense.r, dense.g, dense.b)
+
     // Both volumes receive the same direct light. Isolate the green bounce from the probes.
     let greenGain = cast(s32, shell.g) - dense.g
     let redGain   = cast(s32, shell.r) - dense.r

@@ -77,7 +77,9 @@ private func findHudTarget(view: *ModelView, kind: Prism.DebugDraw.HudTargetKind
 
     view.restore(RestoreLighting)
     view.collectBadges()
-    Swag.require(view.badges.count == 2 and view.badges[1].key == RestoreExposure and view.badges[1].tone == .Setting)
+    Swag.require(view.badges.count == 2 and
+                 view.badges[1].key == RestoreExposure and
+                 view.badges[1].tone == .Setting)
     view.restore("wireframe")
     Swag.require(not view.settings.wireframeVisible and view.settings.exposureStops != 0)
 

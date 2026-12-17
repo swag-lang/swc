@@ -1121,6 +1121,7 @@ impl ViewerWorkspace
         document.closeInformation()
         document.closeFile()
         document.stopTimer(ref document.startupTimer)
+
         // The primary window becomes the home again and still owns its activities.
         document.hide(keepActivities: document == .primary)
         .retiring.add(document)

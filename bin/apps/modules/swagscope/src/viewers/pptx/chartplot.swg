@@ -3,7 +3,7 @@
 
 using Core, Pixel
 
-private const ChartAccents: [6] string = ["accent1", "accent2", "accent3", "accent4", "accent5", "accent6"]
+private const ChartAccents:     [6] string = ["accent1", "accent2", "accent3", "accent4", "accent5", "accent6"]
 private const ChartAutoMarkers: [5] string = ["square", "diamond", "triangle", "x", "circle"]
 private const ChartTickLimit = 200_u64
 
@@ -208,20 +208,13 @@ impl ChartPlot
         let unit = Math.max(width, 1)
         switch preset
         {
-        case "dash":
-            return Format.toString("%{f2} %{f2}", 4 * unit, 3 * unit)
-        case "sysDash":
-            return Format.toString("%{f2} %{f2}", 3 * unit, unit)
-        case "dot", "sysDot":
-            return Format.toString("%{f2} %{f2}", unit, unit)
-        case "lgDash":
-            return Format.toString("%{f2} %{f2}", 8 * unit, 3 * unit)
-        case "dashDot", "sysDashDot":
-            return Format.toString("%{f2} %{f2} %{f2} %{f2}", 4 * unit, 3 * unit, unit, 3 * unit)
-        case "lgDashDot":
-            return Format.toString("%{f2} %{f2} %{f2} %{f2}", 8 * unit, 3 * unit, unit, 3 * unit)
-        default:
-            return {}
+        case "dash":                  return Format.toString("%{f2} %{f2}", 4 * unit, 3 * unit)
+        case "sysDash":               return Format.toString("%{f2} %{f2}", 3 * unit, unit)
+        case "dot", "sysDot":         return Format.toString("%{f2} %{f2}", unit, unit)
+        case "lgDash":                return Format.toString("%{f2} %{f2}", 8 * unit, 3 * unit)
+        case "dashDot", "sysDashDot": return Format.toString("%{f2} %{f2} %{f2} %{f2}", 4 * unit, 3 * unit, unit, 3 * unit)
+        case "lgDashDot":             return Format.toString("%{f2} %{f2} %{f2} %{f2}", 8 * unit, 3 * unit, unit, 3 * unit)
+        default:                      return {}
         }
     }
 
@@ -301,7 +294,9 @@ impl ChartPlot
     {
         let item   = ref model.series[series]
         let labels = item.labels.present ? ref item.labels : ref model.labels
-        if not labels.present or labels.hidden or not (labels.value or labels.percent or labels.category or labels.series)
+        if not labels.present or
+           labels.hidden or
+           not (labels.value or labels.percent or labels.category or labels.series)
         {
             return null
         }
@@ -331,16 +326,16 @@ impl ChartPlot
     // Paints the whole chart: background, title, legend, plot area, axes, marks and data labels.
     func paint(canvas: *ChartCanvas, model: *const ChartModel, theme: *const SlideTheme)
     {
-        let width     = canvas.width
-        let height    = canvas.height
-        let ink       = model.baseInk ? model.baseInk : 0xFF000000_u32
-        let baseSize  = model.baseSize ? model.baseSize : 1000
-        let legendPx  = ChartPlot.pixels(model.legendSize, baseSize)
-        let pie       = model.family == .Pie or model.family == .Doughnut
-        let scatter   = model.family == .Scatter
-        let bars      = model.family == .Bar
-        let stacked   = model.grouping != .Clustered
-        let padding   = 0.02 * width
+        let width    = canvas.width
+        let height   = canvas.height
+        let ink      = model.baseInk ? model.baseInk : 0xFF000000_u32
+        let baseSize = model.baseSize ? model.baseSize : 1000
+        let legendPx = ChartPlot.pixels(model.legendSize, baseSize)
+        let pie      = model.family == .Pie or model.family == .Doughnut
+        let scatter  = model.family == .Scatter
+        let bars     = model.family == .Bar
+        let stacked  = model.grouping != .Clustered
+        let padding  = 0.02 * width
 
         canvas.fillRect(0, 0, width, height, model.chartFill)
 
@@ -395,29 +390,29 @@ impl ChartPlot
             }
         }
 
-        let swatch     = legendPx * 0.7
-        let lineLength = legendPx * 1.2
-        let lineKey    = model.family == .Line or scatter
-        let keyWidth   = lineKey ? lineLength : swatch
+        let swatch          = legendPx * 0.7
+        let lineLength      = legendPx * 1.2
+        let lineKey         = model.family == .Line or scatter
+        let keyWidth        = lineKey ? lineLength : swatch
         var legendTextWidth = 0.0_f64
         var legendTotal     = 0.0_f64
         for name in names
         {
             let textWidth = ChartCanvas.textWidth(name.toString(), legendPx)
             legendTextWidth = Math.max(legendTextWidth, textWidth)
-            legendTotal    += keyWidth + legendPx * 0.28 + textWidth + legendPx * 0.8
+            legendTotal     += keyWidth + legendPx * 0.28 + textWidth + legendPx * 0.8
         }
 
         legendTotal -= legendPx * 0.8
-        let legendBox = keyWidth + legendPx * 0.28 + legendTextWidth
-        let legendRow = legendPx * 1.25
-        var rightLimit  = width - padding
-        var leftLimit   = padding
-        var topLimit    = titleBottom ? titleBottom + 0.06 * height : 0.05 * height
-        var bottomLimit = height - 0.04 * height
-        let legendTopRow = titleBottom ? titleBottom + 0.04 * height : 0.035 * height
+        let legendBox       = keyWidth + legendPx * 0.28 + legendTextWidth
+        let legendRow       = legendPx * 1.25
+        var rightLimit      = width - padding
+        var leftLimit       = padding
+        var topLimit        = titleBottom ? titleBottom + 0.06 * height : 0.05 * height
+        var bottomLimit     = height - 0.04 * height
+        let legendTopRow    = titleBottom ? titleBottom + 0.04 * height : 0.035 * height
         let legendBottomRow = 0.965 * height - legendRow * 0.5
-        let showLegend = model.legend and not names.isEmpty()
+        let showLegend      = model.legend and not names.isEmpty()
         if showLegend
         {
             if model.legendAt == 'r'_u8
@@ -441,9 +436,9 @@ impl ChartPlot
         // Legend marks and names.
         if showLegend
         {
-            let vertical = model.legendAt == 'r'_u8 or model.legendAt == 'l'_u8
-            var x = 0.0_f64
-            var y = 0.0_f64
+            let vertical  = model.legendAt == 'r'_u8 or model.legendAt == 'l'_u8
+            var x         = 0.0_f64
+            var y         = 0.0_f64
             let rowHeight = legendPx * 1.5
             if vertical
             {
@@ -533,11 +528,11 @@ impl ChartPlot
         let valuePx    = ChartPlot.pixels(valueAxis.size, baseSize)
         let valueCode  = (not valueAxis.format.isEmpty() and not valueAxis.linked) ? valueAxis.format.toString() :
                          percent ? "0%" : model.series[0].format.toString()
-        let xCode      = (not categoryAxis.format.isEmpty() and not categoryAxis.linked) ? categoryAxis.format.toString() : ""
+        let xCode = (not categoryAxis.format.isEmpty() and not categoryAxis.linked) ? categoryAxis.format.toString() : ""
 
         // Data extent.
-        var low  = 0.0_f64
-        var high = 0.0_f64
+        var low   = 0.0_f64
+        var high  = 0.0_f64
         var xLow  = 0.0_f64
         var xHigh = 0.0_f64
         var first = true
@@ -612,7 +607,7 @@ impl ChartPlot
         }
 
         var xScale: ChartScale
-        let gap       = 0.38
+        let gap = 0.38
         var catLabelWidth = 0.0_f64
         if horizontal
         {
@@ -634,8 +629,8 @@ impl ChartPlot
         for pass in 0 until 2
         {
             discard pass
-            let showValue    = not valueAxis.deleted and valueAxis.labelsAt != "none"
-            let showCategory = not categoryAxis.deleted and categoryAxis.labelsAt != "none"
+            let showValue     = not valueAxis.deleted and valueAxis.labelsAt != "none"
+            let showCategory  = not categoryAxis.deleted and categoryAxis.labelsAt != "none"
             var leftReserve   = 0.0_f64
             var rightReserve  = 0.0_f64
             var topReserve    = 0.0_f64
@@ -681,10 +676,10 @@ impl ChartPlot
 
             leftReserve  = Math.max(leftReserve, overhangLeft)
             rightReserve = Math.max(rightReserve, overhangRight)
-            plot.left   = leftLimit + leftReserve
-            plot.right  = rightLimit - rightReserve
-            plot.top    = topLimit + topReserve
-            plot.bottom = bottomLimit - bottomReserve
+            plot.left    = leftLimit + leftReserve
+            plot.right   = rightLimit - rightReserve
+            plot.top     = topLimit + topReserve
+            plot.bottom  = bottomLimit - bottomReserve
             if plot.right - plot.left < 20 or plot.bottom - plot.top < 20
             {
                 return
@@ -716,9 +711,9 @@ impl ChartPlot
             overhangRight   = 0
             if horizontal or scatter
             {
-                let ticks  = scatter ? xScale.ticks() : plot.scale.ticks()
-                let code   = scatter ? xCode : valueCode
-                let size   = scatter ? categoryPx : valuePx
+                let ticks = scatter ? xScale.ticks() : plot.scale.ticks()
+                let code  = scatter ? xCode : valueCode
+                let size  = scatter ? categoryPx : valuePx
                 if not ticks.isEmpty()
                 {
                     overhangLeft  = ChartCanvas.textWidth(ChartPlot.format(code, ticks[0]).toString(), size) * 0.5 + 4
@@ -758,8 +753,8 @@ impl ChartPlot
             }
         }
 
-        let axisInk   = 0xFF878787_u32
-        let slot      = plot.slot()
+        let axisInk    = 0xFF878787_u32
+        let slot       = plot.slot()
         let valueTicks = plot.scale.ticks()
         canvas.fillRect(plot.left, plot.top, plot.right - plot.left, plot.bottom - plot.top, model.plotFill)
 
@@ -811,16 +806,11 @@ impl ChartPlot
         // Marks.
         switch model.family
         {
-        case .Bar:
-            ChartPlot.paintBars(canvas, model, theme, ref plot, categoryAxis.reversed)
-        case .Line:
-            ChartPlot.paintLines(canvas, model, theme, ref plot, ref xScale)
-        case .Area:
-            ChartPlot.paintAreas(canvas, model, theme, ref plot)
-        case .Scatter:
-            ChartPlot.paintLines(canvas, model, theme, ref plot, ref xScale)
-        default:
-            break
+        case .Bar:     ChartPlot.paintBars(canvas, model, theme, ref plot, categoryAxis.reversed)
+        case .Line:    ChartPlot.paintLines(canvas, model, theme, ref plot, ref xScale)
+        case .Area:    ChartPlot.paintAreas(canvas, model, theme, ref plot)
+        case .Scatter: ChartPlot.paintLines(canvas, model, theme, ref plot, ref xScale)
+        default:       break
         }
 
         // Axis lines, ticks and labels.
@@ -829,7 +819,7 @@ impl ChartPlot
         let valueInk    = valueAxis.ink ? valueAxis.ink : ink
         if not categoryAxis.deleted
         {
-            let color = categoryAxis.lineColor ? categoryAxis.lineColor : axisInk
+            let color  = categoryAxis.lineColor ? categoryAxis.lineColor : axisInk
             let atEdge = categoryAxis.labelsAt == "low" or crossValue <= plot.scale.low
             if scatter
             {
@@ -894,7 +884,9 @@ impl ChartPlot
                 for index in 0 to count
                 {
                     let x = plot.between ? plot.left + cast(f64, index) * slot : plot.left + cast(f64, index) * (plot.right - plot.left) / cast(f64, Math.max(count - 1, 1))
-                    if categoryAxis.ticks and not categoryAxis.noLine and (plot.between or index < count)
+                    if categoryAxis.ticks and
+                       not categoryAxis.noLine and
+                       (plot.between or index < count)
                     {
                         canvas.strokeLine(x, y, x, y + 5, color, 1)
                     }
@@ -986,8 +978,8 @@ impl ChartPlot
     {
         let boxWidth  = ChartCanvas.textWidth(text, size) + 6
         let boxHeight = size * 1.3
-        var left  = x - boxWidth * 0.5
-        var top   = y - boxHeight * 0.5
+        var left      = x - boxWidth * 0.5
+        var top       = y - boxHeight * 0.5
         if vertical
         {
             if position == "outEnd" or position == "t"
@@ -1024,18 +1016,18 @@ impl ChartPlot
 
     func paintBars(canvas: *ChartCanvas, model: *const ChartModel, theme: *const SlideTheme, plot: *ChartPlot, reversed: bool)
     {
-        let stacked  = model.grouping != .Clustered
-        let percent  = model.grouping == .Percent
-        let count    = model.categories.count
-        let series   = model.series.count
-        let slot     = plot.slot()
-        let overlap  = Math.isNaN(model.overlap) ? (stacked ? 1.0 : 0.0) : Math.clamp(model.overlap / 100, -1, 1)
-        let divisor  = stacked ? 1.0 : cast(f64, series) - cast(f64, series - 1) * overlap
-        let barSize  = slot / (divisor + model.gap / 100)
+        let stacked   = model.grouping != .Clustered
+        let percent   = model.grouping == .Percent
+        let count     = model.categories.count
+        let series    = model.series.count
+        let slot      = plot.slot()
+        let overlap   = Math.isNaN(model.overlap) ? (stacked ? 1.0 : 0.0) : Math.clamp(model.overlap / 100, -1, 1)
+        let divisor   = stacked ? 1.0 : cast(f64, series) - cast(f64, series - 1) * overlap
+        let barSize   = slot / (divisor + model.gap / 100)
         let groupSize = barSize * divisor
-        let start    = (slot - groupSize) * 0.5
-        let baseline = Math.clamp(0.0_f64, plot.scale.low, plot.scale.high)
-        let baseSize = model.baseSize ? model.baseSize : 1000
+        let start     = (slot - groupSize) * 0.5
+        let baseline  = Math.clamp(0.0_f64, plot.scale.low, plot.scale.high)
+        let baseSize  = model.baseSize ? model.baseSize : 1000
         for index in 0 until count
         {
             var positive = 0.0_f64
@@ -1051,7 +1043,7 @@ impl ChartPlot
 
             for item, seriesIndex in model.series
             {
-                let number = item.numbers[index]
+                let number     = item.numbers[index]
                 var startValue = baseline
                 var endValue   = number
                 if stacked
@@ -1074,10 +1066,10 @@ impl ChartPlot
                 let startAlong = plot.along(startValue)
                 let endAlong   = plot.along(endValue)
                 let offset     = stacked ? start : start + cast(f64, seriesIndex) * barSize * (1 - overlap)
-                var x = 0.0_f64
-                var y = 0.0_f64
-                var w = 0.0_f64
-                var h = 0.0_f64
+                var x          = 0.0_f64
+                var y          = 0.0_f64
+                var w          = 0.0_f64
+                var h          = 0.0_f64
                 if plot.horizontal
                 {
                     x = Math.min(startAlong, endAlong)
@@ -1239,7 +1231,7 @@ impl ChartPlot
         let percent  = model.grouping == .Percent
         let count    = model.categories.count
         let baseline = Math.clamp(0.0_f64, plot.scale.low, plot.scale.high)
-        var floors:  Array!{f64}
+        var floors: Array!{f64}
         for column in 0 until count
         {
             discard column
@@ -1263,8 +1255,8 @@ impl ChartPlot
         {
             let seriesIndex = stacked ? step : model.series.count - 1 - step
             let item        = ref model.series[seriesIndex]
-            var xs:     Array!{f64}
-            var tops:   Array!{f64}
+            var xs:      Array!{f64}
+            var tops:    Array!{f64}
             var bottoms: Array!{f64}
             for index in 0 until count
             {
@@ -1285,11 +1277,11 @@ impl ChartPlot
             }
 
             var data: String = ChartPlot.pathThrough(xs.toSlice(), tops.toSlice(), false)
-            var index = count
+            var index        = count
             while index > 0
             {
                 index -= 1
-                data += Format.toString(" L %{f2} %{f2}", xs[index], bottoms[index])
+                data  += Format.toString(" L %{f2} %{f2}", xs[index], bottoms[index])
             }
 
             data += " Z"
@@ -1303,25 +1295,25 @@ impl ChartPlot
 
     func paintPie(canvas: *ChartCanvas, model: *const ChartModel, theme: *const SlideTheme, left, top, right, bottom: f64)
     {
-        let item      = ref model.series[0]
-        let doughnut  = model.family == .Doughnut
-        let centerX   = (left + right) * 0.5
-        let centerY   = (top + bottom) * 0.5
-        let radius    = Math.min(right - left, bottom - top) * 0.5
+        let item     = ref model.series[0]
+        let doughnut = model.family == .Doughnut
+        let centerX  = (left + right) * 0.5
+        let centerY  = (top + bottom) * 0.5
+        let radius   = Math.min(right - left, bottom - top) * 0.5
         if radius < 8
         {
             return
         }
 
-        let inner     = doughnut ? radius * model.hole / 100 : 0.0
-        var total     = 0.0_f64
+        let inner = doughnut ? radius * model.hole / 100 : 0.0
+        var total = 0.0_f64
         for number in item.numbers
         {
             total += number
         }
 
-        let baseSize  = model.baseSize ? model.baseSize : 1000
-        var angle     = model.firstAngle * Math.ConstF64.Pi / 180
+        let baseSize = model.baseSize ? model.baseSize : 1000
+        var angle    = model.firstAngle * Math.ConstF64.Pi / 180
         for number, index in item.numbers
         {
             let sweep = number / total * Math.ConstF64.TwoPi
@@ -1355,7 +1347,9 @@ impl ChartPlot
                                             large,
                                             centerX + Math.sin(angle) * inner,
                                             centerY - Math.cos(angle) * inner),
-                            color, 0, 0)
+                            color,
+                            0,
+                            0)
             }
             else
             {
@@ -1369,7 +1363,9 @@ impl ChartPlot
                                             large,
                                             centerX + Math.sin(end) * radius,
                                             centerY - Math.cos(end) * radius),
-                            color, 0, 0)
+                            color,
+                            0,
+                            0)
             }
 
             if let labels = ChartPlot.labelsOf(model, 0)
@@ -1377,8 +1373,8 @@ impl ChartPlot
                 let text = ChartPlot.labelText(model, labels, 0, cast(u64, index), total)
                 if not text.isEmpty()
                 {
-                    let middle = angle + sweep * 0.5
-                    var place  = doughnut ? (radius + inner) * 0.5 : radius * 0.85
+                    let middle   = angle + sweep * 0.5
+                    var place    = doughnut ? (radius + inner) * 0.5 : radius * 0.85
                     let position = labels.position.toString()
                     if position == "ctr"
                     {

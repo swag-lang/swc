@@ -1,4 +1,3 @@
-
 using Core, Pixel, Pdf
 
 // Byte expansion preserves fractional levels, odd row lengths, and raw color keys.

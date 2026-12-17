@@ -1,4 +1,3 @@
-
 using Swag, Core
 
 // Filter primitives compose in declaration order: blur first, then offset the result.

@@ -1,4 +1,3 @@
-
 using Swag, Core
 
 // Appends one ID3v2.3 frame: its identifier, big-endian size, two flag bytes, and body.

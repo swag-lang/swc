@@ -1,4 +1,3 @@
-
 using Swag, Core
 
 private func checkTypeFaceCreation(name: string, bytes: [..] const u8) fail { discard try TypeFace.create(name, bytes) }

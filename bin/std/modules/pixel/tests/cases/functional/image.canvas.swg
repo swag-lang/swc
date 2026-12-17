@@ -1,4 +1,3 @@
-
 using Swag, Core
 
 func makeSquarePath(x0, y0, x1, y1: f32)->LinePath

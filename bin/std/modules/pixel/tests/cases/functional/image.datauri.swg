@@ -1,4 +1,3 @@
-
 using Swag, Core
 
 // A data URI round-trips through the codec registry: the media type selects the decoder the

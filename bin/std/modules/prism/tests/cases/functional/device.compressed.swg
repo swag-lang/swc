@@ -29,10 +29,8 @@ using Core
 // A device samples a block format with its feature, and transcoded textures prefer BC7, then
 // ASTC, then ETC2.
 
-
 // A block-compressed texture takes every level at creation, as blocks, and one level at a time
 // afterwards; it is never read back, and a device without its feature refuses it.
-
 
 // Returns a DDS file of `width` by `height` texels with every level down to one texel, under the
 // four-character code `fourCc`, or the DXGI format `dxgi` of a DX10 header, and its blocks in

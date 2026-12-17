@@ -1962,6 +1962,7 @@ impl HtmlComputedStyle
             .wordSpacing = parsed.matched ? parsed.length.resolve(context.pool, context.length) : 0
 
         case .TabStops:
+
             // A comma-separated ruler: each stop is a length and an optional kind (`left` by default).
             .tabStopCount = 0
             for entry in htmlSplitValue(value, ',')
@@ -2002,7 +2003,7 @@ impl HtmlComputedStyle
                 }
 
                 .tabStops[.tabStopCount] = stop
-                .tabStopCount            += 1
+                .tabStopCount += 1
             }
 
         case .TabSize:

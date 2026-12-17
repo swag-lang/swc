@@ -17,9 +17,9 @@ using Core, Core.Math
                  GiCase{fixture: "relay-gold", golden: "", exposure: 6, environment: 0}]
     {
         let name = Format.toString("%.glb", item.fixture)
-        let a = expect renderGi(vulkan, name, 96, giCaseSettings(item, true), item.frames)
-        let b = expect renderGi(cpu, name, 96, giCaseSettings(item, true), item.frames)
-        var sum = 0_f64
+        let a    = expect renderGi(vulkan, name, 96, giCaseSettings(item, true), item.frames)
+        let b    = expect renderGi(cpu, name, 96, giCaseSettings(item, true), item.frames)
+        var sum  = 0_f64
         for y in 96_u32
         {
             for x in 96_u32

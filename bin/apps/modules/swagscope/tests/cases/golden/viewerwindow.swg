@@ -214,7 +214,11 @@ func assertViewerPanelCorner(image: *const Image, panel: *Wnd)
 
     // The mark waits before it appears: a wait that has just begun shows nothing, and the one
     // that has lasted the delay shows the mark, faded in over the preserved document.
-    window.instances[0].needsLoadingOverlay = func()->bool => true
+    window.instances[0].needsLoadingOverlay = func()->bool
+    {
+        return true
+    }
+
     window.instances[0].readLoadingProgress = func|loading|()->Viewer.LoadingProgress
     {
         if loading.retired
@@ -224,6 +228,7 @@ func assertViewerPanelCorner(image: *const Image, panel: *Wnd)
 
         return {phase: .PreparingShaders}
     }
+
     reportViewerLoadingChanged(loading)
     Swag.require(not window.loadingOverlay.isLocallyVisible() and
                  window.loadingWantedSince != 0 and

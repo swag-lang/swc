@@ -15,12 +15,12 @@ struct BufSlot
 // The state of one shader invocation.
 struct Lane
 {
-    mem:       Array!{u32}                   // Constants, values and variables of the invocation.
-    pc:        u32                           // Position of the next instruction.
-    sp:        u32                           // Depth of the call stack.
-    done:      bool                          // The entry function returned.
-    blocked:   bool                          // Waiting at a synchronization instruction.
-    helper:    bool                          // Executes without effects on memory and outputs.
+    mem:       Array!{u32}     // Constants, values and variables of the invocation.
+    pc:        u32             // Position of the next instruction.
+    sp:        u32             // Depth of the call stack.
+    done:      bool            // The entry function returned.
+    blocked:   bool            // Waiting at a synchronization instruction.
+    helper:    bool            // Executes without effects on memory and outputs.
     discarded: bool
     retPc:     [MaxCallDepth] u32
     retDst:    [MaxCallDepth] u32
@@ -43,22 +43,22 @@ struct Machine
 {
     lanes:     Array!{Lane}
     laneCount: u32
-    shared:    Array!{u32}                   // Workgroup memory.
-    bufs:      Array!{BufSlot}               // Descriptor buffers resolved by this run.
-    cacheKey:  [256] u64                     // Resolved descriptor of each cache entry, plus one.
+    shared:    Array!{u32}         // Workgroup memory.
+    bufs:      Array!{BufSlot}     // Descriptor buffers resolved by this run.
+    cacheKey:  [256] u64           // Resolved descriptor of each cache entry, plus one.
     cacheSlot: [256] u32
     cacheGen:  u64
     pushBase:  maybe [*] u8
     pushSize:  u64
-    retired:   u64                           // Instructions executed by every run so far.
+    retired:   u64     // Instructions executed by every run so far.
     tmp:       Array!{u32}
-    sink:      u32                           // Target of the stores that are dropped.
-    sink64:    [2] u32                       // Target of the 64-bit atomics that are dropped.
-    quad:      bool                          // The lanes are a 2 by 2 quad: derivatives are defined.
+    sink:      u32         // Target of the stores that are dropped.
+    sink64:    [2] u32     // Target of the 64-bit atomics that are dropped.
+    quad:      bool        // The lanes are a 2 by 2 quad: derivatives are defined.
     // `exec` keeps these as addresses because the published compilers miscompile a local
     // `[4] [*] u32`. Make it that local again once the published compilers are rebuilt.
-    groupMem:  [4] u64                       // Invocation memory of the lanes that run together.
-    lockstep:  bool                          // The four lanes of the quad may run an instruction together.
+    groupMem: [4] u64     // Invocation memory of the lanes that run together.
+    lockstep: bool        // The four lanes of the quad may run an instruction together.
 }
 
 impl Machine
@@ -68,7 +68,7 @@ impl Machine
     {
         .quad      = quad
         .lockstep  = quad and count == 4 and not mod.sideEffects
-        .cacheGen += 1
+        .cacheGen  += 1
         .laneCount = count
         let push = bindings.pushConstants()
         .pushBase = cast #unconst(maybe [*] u8, push.buffer)
@@ -95,11 +95,13 @@ impl Machine
         {
             .lanes.resize(count)
         }
+
         .shared.resize(mod.sharedWords)
         if mod.sharedWords > 0
         {
             Memory.clear(.shared.storage(), cast(u64, mod.sharedWords) * 4)
         }
+
         .tmp.resize(256)
     }
 
@@ -111,6 +113,7 @@ impl Machine
         {
             lane.mem.resize(count)
         }
+
         Memory.copy(lane.mem.storage(), mod.template.storage(), count * 4)
         lane.pc        = mod.functions[entry].entryPc
         lane.sp        = 0
@@ -207,6 +210,7 @@ impl Machine
             {
                 Memory.clear(dst, words * 4)
             }
+
         case SpaceShared:
             if w1 + words <= .shared.count
             {
@@ -216,6 +220,7 @@ impl Machine
             {
                 Memory.clear(dst, words * 4)
             }
+
         case SpaceBuffer, SpacePush:
             var size = 0_u64
             let base = .bytesOf(w0, ref size)
@@ -239,7 +244,9 @@ impl Machine
                 Memory.clear(dst, words * 4)
                 loadExplicit(mod, type, context, base, size, w1, dst)
             }
+
         default:
+
             // A descriptor: the value is the pair that names it, repeated for a combined image sampler.
             dst[0] = w0
             dst[1] = w1
@@ -261,22 +268,26 @@ impl Machine
             {
                 Memory.copy(lane.mem.storage() + w1, src, words * 4)
             }
+
         case SpaceShared:
             if w1 + words <= .shared.count
             {
                 Memory.copy(.shared.storage() + w1, src, words * 4)
             }
+
         case SpaceBuffer, SpacePush:
             if lane.helper
             {
                 return
             }
+
             var size = 0_u64
             let base = .bytesOf(w0, ref size)
             if base == null
             {
                 return
             }
+
             if type == NoValue
             {
                 if w1 + cast(u64, words) * 4 <= size
@@ -288,6 +299,7 @@ impl Machine
             {
                 storeExplicit(mod, type, context, base, size, w1, src)
             }
+
         default:
             break
         }
@@ -303,11 +315,13 @@ impl Machine
             {
                 return ref lane.mem[w1]
             }
+
         case SpaceShared:
             if w1 < .shared.count
             {
                 return ref .shared[w1]
             }
+
         case SpaceBuffer:
             var size = 0_u64
             let base = .bytesOf(w0, ref size)
@@ -315,6 +329,7 @@ impl Machine
             {
                 return cast(*u32, cast(*void, base + w1))
             }
+
         default:
             break
         }
@@ -372,6 +387,7 @@ func loadExplicit(mod: *const Module, type, context: u32, base: [*] u8, size: u6
         {
             Memory.copy(dst, base + offset, bytes)
         }
+
     case .Matrix:
         let column = ref mod.types[info.elem]
         let stride = context & 0x7FFF_FFFF
@@ -397,12 +413,14 @@ func loadExplicit(mod: *const Module, type, context: u32, base: [*] u8, size: u6
                 loadExplicit(mod, info.elem, context, base, size, offset + c * stride, dst + c * column.words)
             }
         }
+
     case .Array:
         let elem = ref mod.types[info.elem]
         for i in info.count
         {
             loadExplicit(mod, info.elem, context, base, size, offset + i * info.arrayStride, dst + i * elem.words)
         }
+
     case .Struct:
         for i in info.count
         {
@@ -410,6 +428,7 @@ func loadExplicit(mod: *const Module, type, context: u32, base: [*] u8, size: u6
             let ctx    = member.matrixStride | (member.rowMajor ? 0x8000_0000 : 0)
             loadExplicit(mod, member.type, ctx, base, size, offset + member.offset, dst + member.wordOffset)
         }
+
     default:
         break
     }
@@ -427,6 +446,7 @@ func storeExplicit(mod: *const Module, type, context: u32, base: [*] u8, size: u
         {
             Memory.copy(base + offset, src, bytes)
         }
+
     case .Matrix:
         let column = ref mod.types[info.elem]
         let stride = context & 0x7FFF_FFFF
@@ -451,12 +471,14 @@ func storeExplicit(mod: *const Module, type, context: u32, base: [*] u8, size: u
                 storeExplicit(mod, info.elem, context, base, size, offset + c * stride, src + c * column.words)
             }
         }
+
     case .Array:
         let elem = ref mod.types[info.elem]
         for i in info.count
         {
             storeExplicit(mod, info.elem, context, base, size, offset + i * info.arrayStride, src + i * elem.words)
         }
+
     case .Struct:
         for i in info.count
         {
@@ -464,6 +486,7 @@ func storeExplicit(mod: *const Module, type, context: u32, base: [*] u8, size: u
             let ctx    = member.matrixStride | (member.rowMajor ? 0x8000_0000 : 0)
             storeExplicit(mod, member.type, ctx, base, size, offset + member.offset, src + member.wordOffset)
         }
+
     default:
         break
     }
@@ -479,10 +502,10 @@ impl Machine
     #[Swag.Safety(.All, false)]
     mtd exec(mod: *const Module, bindings: IBindings, first, cnt: u32)->u32
     {
-        let code = mod.code.storage()
+        let code  = mod.code.storage()
         let lanes = .lanes.storage()
-        let lead = lanes + first
-        var k = 0_u32
+        let lead  = lanes + first
+        var k     = 0_u32
         while k < cnt
         {
             .groupMem[k] = cast(u64, cast(*void, lanes[first + k].mem.storage()))
@@ -500,24 +523,27 @@ impl Machine
             {
             case Ins.Nop:
                 pc += 1
+
             case Ins.Copy1:
                 var ln = 0_u32
                 while ln < cnt
                 {
-                    let mem   = groupPtr(me.groupMem[ln])
+                    let mem = groupPtr(me.groupMem[ln])
 
                     mem[code[pc + 1]] = mem[code[pc + 2]]
                     ln += 1
                 }
+
                 pc += 3
+
             case Ins.Copy:
-                let d = code[pc + 1]
-                let a = code[pc + 2]
-                let n = code[pc + 3]
+                let d  = code[pc + 1]
+                let a  = code[pc + 2]
+                let n  = code[pc + 3]
                 var ln = 0_u32
                 while ln < cnt
                 {
-                    let mem   = groupPtr(me.groupMem[ln])
+                    let mem = groupPtr(me.groupMem[ln])
 
                     if n == 3
                     {
@@ -532,98 +558,116 @@ impl Machine
                     {
                         Memory.copy(mem + d, mem + a, n * 4)
                     }
+
                     ln += 1
                 }
+
                 pc += 4
+
             case Ins.IAdd:
-                let d = code[pc + 1]
-                let a = code[pc + 2]
-                let b = code[pc + 3]
+                let d  = code[pc + 1]
+                let a  = code[pc + 2]
+                let b  = code[pc + 3]
                 var ln = 0_u32
                 while ln < cnt
                 {
-                    let mem   = groupPtr(me.groupMem[ln])
+                    let mem = groupPtr(me.groupMem[ln])
 
                     for i in code[pc + 4]
                     {
                         mem[d + i] = mem[a + i] + mem[b + i]
                     }
+
                     ln += 1
                 }
+
                 pc += 5
+
             case Ins.ISub:
-                let d = code[pc + 1]
-                let a = code[pc + 2]
-                let b = code[pc + 3]
+                let d  = code[pc + 1]
+                let a  = code[pc + 2]
+                let b  = code[pc + 3]
                 var ln = 0_u32
                 while ln < cnt
                 {
-                    let mem   = groupPtr(me.groupMem[ln])
+                    let mem = groupPtr(me.groupMem[ln])
 
                     for i in code[pc + 4]
                     {
                         mem[d + i] = mem[a + i] - mem[b + i]
                     }
+
                     ln += 1
                 }
+
                 pc += 5
+
             case Ins.IMul:
-                let d = code[pc + 1]
-                let a = code[pc + 2]
-                let b = code[pc + 3]
+                let d  = code[pc + 1]
+                let a  = code[pc + 2]
+                let b  = code[pc + 3]
                 var ln = 0_u32
                 while ln < cnt
                 {
-                    let mem   = groupPtr(me.groupMem[ln])
+                    let mem = groupPtr(me.groupMem[ln])
 
                     for i in code[pc + 4]
                     {
                         mem[d + i] = mem[a + i] * mem[b + i]
                     }
+
                     ln += 1
                 }
+
                 pc += 5
+
             case Ins.UDiv:
-                let d = code[pc + 1]
-                let a = code[pc + 2]
-                let b = code[pc + 3]
+                let d  = code[pc + 1]
+                let a  = code[pc + 2]
+                let b  = code[pc + 3]
                 var ln = 0_u32
                 while ln < cnt
                 {
-                    let mem   = groupPtr(me.groupMem[ln])
+                    let mem = groupPtr(me.groupMem[ln])
 
                     for i in code[pc + 4]
                     {
                         mem[d + i] = mem[b + i] == 0 ? 0 : mem[a + i] / mem[b + i]
                     }
+
                     ln += 1
                 }
+
                 pc += 5
+
             case Ins.UMod:
-                let d = code[pc + 1]
-                let a = code[pc + 2]
-                let b = code[pc + 3]
+                let d  = code[pc + 1]
+                let a  = code[pc + 2]
+                let b  = code[pc + 3]
                 var ln = 0_u32
                 while ln < cnt
                 {
-                    let mem   = groupPtr(me.groupMem[ln])
+                    let mem = groupPtr(me.groupMem[ln])
 
                     for i in code[pc + 4]
                     {
                         mem[d + i] = mem[b + i] == 0 ? 0 : mem[a + i] % mem[b + i]
                     }
+
                     ln += 1
                 }
+
                 pc += 5
+
             case Ins.SDiv:
-                let d = code[pc + 1]
-                let a = code[pc + 2]
-                let b = code[pc + 3]
+                let d  = code[pc + 1]
+                let a  = code[pc + 2]
+                let b  = code[pc + 3]
                 var ln = 0_u32
                 while ln < cnt
                 {
-                    let mem   = groupPtr(me.groupMem[ln])
-                    let mems  = asS32(mem)
+                    let mem  = groupPtr(me.groupMem[ln])
+                    let mems = asS32(mem)
 
                     for i in code[pc + 4]
                     {
@@ -631,18 +675,21 @@ impl Machine
                         let y = mems[b + i]
                         mems[d + i] = y == 0 ? 0 : (y == -1 ? 0 - x : x / y)
                     }
+
                     ln += 1
                 }
+
                 pc += 5
+
             case Ins.SRem:
-                let d = code[pc + 1]
-                let a = code[pc + 2]
-                let b = code[pc + 3]
+                let d  = code[pc + 1]
+                let a  = code[pc + 2]
+                let b  = code[pc + 3]
                 var ln = 0_u32
                 while ln < cnt
                 {
-                    let mem   = groupPtr(me.groupMem[ln])
-                    let mems  = asS32(mem)
+                    let mem  = groupPtr(me.groupMem[ln])
+                    let mems = asS32(mem)
 
                     for i in code[pc + 4]
                     {
@@ -650,18 +697,21 @@ impl Machine
                         let y = mems[b + i]
                         mems[d + i] = (y == 0 or y == -1) ? 0 : x % y
                     }
+
                     ln += 1
                 }
+
                 pc += 5
+
             case Ins.SMod:
-                let d = code[pc + 1]
-                let a = code[pc + 2]
-                let b = code[pc + 3]
+                let d  = code[pc + 1]
+                let a  = code[pc + 2]
+                let b  = code[pc + 3]
                 var ln = 0_u32
                 while ln < cnt
                 {
-                    let mem   = groupPtr(me.groupMem[ln])
-                    let mems  = asS32(mem)
+                    let mem  = groupPtr(me.groupMem[ln])
+                    let mems = asS32(mem)
 
                     for i in code[pc + 4]
                     {
@@ -679,150 +729,177 @@ impl Machine
 
                         mems[d + i] = r
                     }
+
                     ln += 1
                 }
+
                 pc += 5
+
             case Ins.Shl:
-                let d = code[pc + 1]
-                let a = code[pc + 2]
-                let b = code[pc + 3]
+                let d  = code[pc + 1]
+                let a  = code[pc + 2]
+                let b  = code[pc + 3]
                 var ln = 0_u32
                 while ln < cnt
                 {
-                    let mem   = groupPtr(me.groupMem[ln])
+                    let mem = groupPtr(me.groupMem[ln])
 
                     for i in code[pc + 4]
                     {
                         mem[d + i] = mem[a + i] << (mem[b + i] & 31)
                     }
+
                     ln += 1
                 }
+
                 pc += 5
+
             case Ins.ShrL:
-                let d = code[pc + 1]
-                let a = code[pc + 2]
-                let b = code[pc + 3]
+                let d  = code[pc + 1]
+                let a  = code[pc + 2]
+                let b  = code[pc + 3]
                 var ln = 0_u32
                 while ln < cnt
                 {
-                    let mem   = groupPtr(me.groupMem[ln])
+                    let mem = groupPtr(me.groupMem[ln])
 
                     for i in code[pc + 4]
                     {
                         mem[d + i] = mem[a + i] >> (mem[b + i] & 31)
                     }
+
                     ln += 1
                 }
+
                 pc += 5
+
             case Ins.ShrA:
-                let d = code[pc + 1]
-                let a = code[pc + 2]
-                let b = code[pc + 3]
+                let d  = code[pc + 1]
+                let a  = code[pc + 2]
+                let b  = code[pc + 3]
                 var ln = 0_u32
                 while ln < cnt
                 {
-                    let mem   = groupPtr(me.groupMem[ln])
-                    let mems  = asS32(mem)
+                    let mem  = groupPtr(me.groupMem[ln])
+                    let mems = asS32(mem)
 
                     for i in code[pc + 4]
                     {
                         mems[d + i] = mems[a + i] >> (mem[b + i] & 31)
                     }
+
                     ln += 1
                 }
+
                 pc += 5
+
             case Ins.Or:
-                let d = code[pc + 1]
-                let a = code[pc + 2]
-                let b = code[pc + 3]
+                let d  = code[pc + 1]
+                let a  = code[pc + 2]
+                let b  = code[pc + 3]
                 var ln = 0_u32
                 while ln < cnt
                 {
-                    let mem   = groupPtr(me.groupMem[ln])
+                    let mem = groupPtr(me.groupMem[ln])
 
                     for i in code[pc + 4]
                     {
                         mem[d + i] = mem[a + i] | mem[b + i]
                     }
+
                     ln += 1
                 }
+
                 pc += 5
+
             case Ins.Xor:
-                let d = code[pc + 1]
-                let a = code[pc + 2]
-                let b = code[pc + 3]
+                let d  = code[pc + 1]
+                let a  = code[pc + 2]
+                let b  = code[pc + 3]
                 var ln = 0_u32
                 while ln < cnt
                 {
-                    let mem   = groupPtr(me.groupMem[ln])
+                    let mem = groupPtr(me.groupMem[ln])
 
                     for i in code[pc + 4]
                     {
                         mem[d + i] = mem[a + i] ^ mem[b + i]
                     }
+
                     ln += 1
                 }
+
                 pc += 5
+
             case Ins.And:
-                let d = code[pc + 1]
-                let a = code[pc + 2]
-                let b = code[pc + 3]
+                let d  = code[pc + 1]
+                let a  = code[pc + 2]
+                let b  = code[pc + 3]
                 var ln = 0_u32
                 while ln < cnt
                 {
-                    let mem   = groupPtr(me.groupMem[ln])
+                    let mem = groupPtr(me.groupMem[ln])
 
                     for i in code[pc + 4]
                     {
                         mem[d + i] = mem[a + i] & mem[b + i]
                     }
+
                     ln += 1
                 }
+
                 pc += 5
+
             case Ins.FAdd:
-                let d = code[pc + 1]
-                let a = code[pc + 2]
-                let b = code[pc + 3]
+                let d  = code[pc + 1]
+                let a  = code[pc + 2]
+                let b  = code[pc + 3]
                 var ln = 0_u32
                 while ln < cnt
                 {
-                    let mem   = groupPtr(me.groupMem[ln])
-                    let memf  = asF32(mem)
+                    let mem  = groupPtr(me.groupMem[ln])
+                    let memf = asF32(mem)
 
                     for i in code[pc + 4]
                     {
                         memf[d + i] = memf[a + i] + memf[b + i]
                     }
+
                     ln += 1
                 }
+
                 pc += 5
+
             case Ins.FSub:
-                let d = code[pc + 1]
-                let a = code[pc + 2]
-                let b = code[pc + 3]
+                let d  = code[pc + 1]
+                let a  = code[pc + 2]
+                let b  = code[pc + 3]
                 var ln = 0_u32
                 while ln < cnt
                 {
-                    let mem   = groupPtr(me.groupMem[ln])
-                    let memf  = asF32(mem)
+                    let mem  = groupPtr(me.groupMem[ln])
+                    let memf = asF32(mem)
 
                     for i in code[pc + 4]
                     {
                         memf[d + i] = memf[a + i] - memf[b + i]
                     }
+
                     ln += 1
                 }
+
                 pc += 5
+
             case Ins.FMul:
-                let d = code[pc + 1]
-                let a = code[pc + 2]
-                let b = code[pc + 3]
-                let n = code[pc + 4]
+                let d  = code[pc + 1]
+                let a  = code[pc + 2]
+                let b  = code[pc + 3]
+                let n  = code[pc + 4]
                 var ln = 0_u32
                 while ln < cnt
                 {
-                    let mem   = groupPtr(me.groupMem[ln])
-                    let memf  = asF32(mem)
+                    let mem  = groupPtr(me.groupMem[ln])
+                    let memf = asF32(mem)
 
                     if n == 1
                     {
@@ -835,35 +912,41 @@ impl Machine
                             memf[d + i] = memf[a + i] * memf[b + i]
                         }
                     }
+
                     ln += 1
                 }
+
                 pc += 5
+
             case Ins.FDiv:
-                let d = code[pc + 1]
-                let a = code[pc + 2]
-                let b = code[pc + 3]
+                let d  = code[pc + 1]
+                let a  = code[pc + 2]
+                let b  = code[pc + 3]
                 var ln = 0_u32
                 while ln < cnt
                 {
-                    let mem   = groupPtr(me.groupMem[ln])
-                    let memf  = asF32(mem)
+                    let mem  = groupPtr(me.groupMem[ln])
+                    let memf = asF32(mem)
 
                     for i in code[pc + 4]
                     {
                         memf[d + i] = memf[a + i] / memf[b + i]
                     }
+
                     ln += 1
                 }
+
                 pc += 5
+
             case Ins.FRem:
-                let d = code[pc + 1]
-                let a = code[pc + 2]
-                let b = code[pc + 3]
+                let d  = code[pc + 1]
+                let a  = code[pc + 2]
+                let b  = code[pc + 3]
                 var ln = 0_u32
                 while ln < cnt
                 {
-                    let mem   = groupPtr(me.groupMem[ln])
-                    let memf  = asF32(mem)
+                    let mem  = groupPtr(me.groupMem[ln])
+                    let memf = asF32(mem)
 
                     for i in code[pc + 4]
                     {
@@ -872,18 +955,21 @@ impl Machine
                         let q = Det.trunc(x / y)
                         memf[d + i] = Swag.mulAdd(-y, q, x)
                     }
+
                     ln += 1
                 }
+
                 pc += 5
+
             case Ins.FMod:
-                let d = code[pc + 1]
-                let a = code[pc + 2]
-                let b = code[pc + 3]
+                let d  = code[pc + 1]
+                let a  = code[pc + 2]
+                let b  = code[pc + 3]
                 var ln = 0_u32
                 while ln < cnt
                 {
-                    let mem   = groupPtr(me.groupMem[ln])
-                    let memf  = asF32(mem)
+                    let mem  = groupPtr(me.groupMem[ln])
+                    let memf = asF32(mem)
 
                     for i in code[pc + 4]
                     {
@@ -892,199 +978,235 @@ impl Machine
                         let q = Det.floor(x / y)
                         memf[d + i] = Swag.mulAdd(-y, q, x)
                     }
+
                     ln += 1
                 }
+
                 pc += 5
+
             case Ins.IEq:
-                let d = code[pc + 1]
-                let a = code[pc + 2]
-                let b = code[pc + 3]
+                let d  = code[pc + 1]
+                let a  = code[pc + 2]
+                let b  = code[pc + 3]
                 var ln = 0_u32
                 while ln < cnt
                 {
-                    let mem   = groupPtr(me.groupMem[ln])
+                    let mem = groupPtr(me.groupMem[ln])
 
                     for i in code[pc + 4]
                     {
                         mem[d + i] = mem[a + i] == mem[b + i] ? 1 : 0
                     }
+
                     ln += 1
                 }
+
                 pc += 5
+
             case Ins.INe:
-                let d = code[pc + 1]
-                let a = code[pc + 2]
-                let b = code[pc + 3]
+                let d  = code[pc + 1]
+                let a  = code[pc + 2]
+                let b  = code[pc + 3]
                 var ln = 0_u32
                 while ln < cnt
                 {
-                    let mem   = groupPtr(me.groupMem[ln])
+                    let mem = groupPtr(me.groupMem[ln])
 
                     for i in code[pc + 4]
                     {
                         mem[d + i] = mem[a + i] != mem[b + i] ? 1 : 0
                     }
+
                     ln += 1
                 }
+
                 pc += 5
+
             case Ins.UGt:
-                let d = code[pc + 1]
-                let a = code[pc + 2]
-                let b = code[pc + 3]
+                let d  = code[pc + 1]
+                let a  = code[pc + 2]
+                let b  = code[pc + 3]
                 var ln = 0_u32
                 while ln < cnt
                 {
-                    let mem   = groupPtr(me.groupMem[ln])
+                    let mem = groupPtr(me.groupMem[ln])
 
                     for i in code[pc + 4]
                     {
                         mem[d + i] = mem[a + i] > mem[b + i] ? 1 : 0
                     }
+
                     ln += 1
                 }
+
                 pc += 5
+
             case Ins.UGe:
-                let d = code[pc + 1]
-                let a = code[pc + 2]
-                let b = code[pc + 3]
+                let d  = code[pc + 1]
+                let a  = code[pc + 2]
+                let b  = code[pc + 3]
                 var ln = 0_u32
                 while ln < cnt
                 {
-                    let mem   = groupPtr(me.groupMem[ln])
+                    let mem = groupPtr(me.groupMem[ln])
 
                     for i in code[pc + 4]
                     {
                         mem[d + i] = mem[a + i] >= mem[b + i] ? 1 : 0
                     }
+
                     ln += 1
                 }
+
                 pc += 5
+
             case Ins.ULt:
-                let d = code[pc + 1]
-                let a = code[pc + 2]
-                let b = code[pc + 3]
+                let d  = code[pc + 1]
+                let a  = code[pc + 2]
+                let b  = code[pc + 3]
                 var ln = 0_u32
                 while ln < cnt
                 {
-                    let mem   = groupPtr(me.groupMem[ln])
+                    let mem = groupPtr(me.groupMem[ln])
 
                     for i in code[pc + 4]
                     {
                         mem[d + i] = mem[a + i] < mem[b + i] ? 1 : 0
                     }
+
                     ln += 1
                 }
+
                 pc += 5
+
             case Ins.ULe:
-                let d = code[pc + 1]
-                let a = code[pc + 2]
-                let b = code[pc + 3]
+                let d  = code[pc + 1]
+                let a  = code[pc + 2]
+                let b  = code[pc + 3]
                 var ln = 0_u32
                 while ln < cnt
                 {
-                    let mem   = groupPtr(me.groupMem[ln])
+                    let mem = groupPtr(me.groupMem[ln])
 
                     for i in code[pc + 4]
                     {
                         mem[d + i] = mem[a + i] <= mem[b + i] ? 1 : 0
                     }
+
                     ln += 1
                 }
+
                 pc += 5
+
             case Ins.SGt:
-                let d = code[pc + 1]
-                let a = code[pc + 2]
-                let b = code[pc + 3]
+                let d  = code[pc + 1]
+                let a  = code[pc + 2]
+                let b  = code[pc + 3]
                 var ln = 0_u32
                 while ln < cnt
                 {
-                    let mem   = groupPtr(me.groupMem[ln])
-                    let mems  = asS32(mem)
+                    let mem  = groupPtr(me.groupMem[ln])
+                    let mems = asS32(mem)
 
                     for i in code[pc + 4]
                     {
                         mem[d + i] = mems[a + i] > mems[b + i] ? 1 : 0
                     }
+
                     ln += 1
                 }
+
                 pc += 5
+
             case Ins.SGe:
-                let d = code[pc + 1]
-                let a = code[pc + 2]
-                let b = code[pc + 3]
+                let d  = code[pc + 1]
+                let a  = code[pc + 2]
+                let b  = code[pc + 3]
                 var ln = 0_u32
                 while ln < cnt
                 {
-                    let mem   = groupPtr(me.groupMem[ln])
-                    let mems  = asS32(mem)
+                    let mem  = groupPtr(me.groupMem[ln])
+                    let mems = asS32(mem)
 
                     for i in code[pc + 4]
                     {
                         mem[d + i] = mems[a + i] >= mems[b + i] ? 1 : 0
                     }
+
                     ln += 1
                 }
+
                 pc += 5
+
             case Ins.SLt:
-                let d = code[pc + 1]
-                let a = code[pc + 2]
-                let b = code[pc + 3]
+                let d  = code[pc + 1]
+                let a  = code[pc + 2]
+                let b  = code[pc + 3]
                 var ln = 0_u32
                 while ln < cnt
                 {
-                    let mem   = groupPtr(me.groupMem[ln])
-                    let mems  = asS32(mem)
+                    let mem  = groupPtr(me.groupMem[ln])
+                    let mems = asS32(mem)
 
                     for i in code[pc + 4]
                     {
                         mem[d + i] = mems[a + i] < mems[b + i] ? 1 : 0
                     }
+
                     ln += 1
                 }
+
                 pc += 5
+
             case Ins.SLe:
-                let d = code[pc + 1]
-                let a = code[pc + 2]
-                let b = code[pc + 3]
+                let d  = code[pc + 1]
+                let a  = code[pc + 2]
+                let b  = code[pc + 3]
                 var ln = 0_u32
                 while ln < cnt
                 {
-                    let mem   = groupPtr(me.groupMem[ln])
-                    let mems  = asS32(mem)
+                    let mem  = groupPtr(me.groupMem[ln])
+                    let mems = asS32(mem)
 
                     for i in code[pc + 4]
                     {
                         mem[d + i] = mems[a + i] <= mems[b + i] ? 1 : 0
                     }
+
                     ln += 1
                 }
+
                 pc += 5
+
             case Ins.FEq:
-                let d = code[pc + 1]
-                let a = code[pc + 2]
-                let b = code[pc + 3]
+                let d  = code[pc + 1]
+                let a  = code[pc + 2]
+                let b  = code[pc + 3]
                 var ln = 0_u32
                 while ln < cnt
                 {
-                    let mem   = groupPtr(me.groupMem[ln])
-                    let memf  = asF32(mem)
+                    let mem  = groupPtr(me.groupMem[ln])
+                    let memf = asF32(mem)
 
                     for i in code[pc + 4]
                     {
                         mem[d + i] = memf[a + i] == memf[b + i] ? 1 : 0
                     }
+
                     ln += 1
                 }
+
                 pc += 5
+
             case Ins.FNe:
-                let d = code[pc + 1]
-                let a = code[pc + 2]
-                let b = code[pc + 3]
+                let d  = code[pc + 1]
+                let a  = code[pc + 2]
+                let b  = code[pc + 3]
                 var ln = 0_u32
                 while ln < cnt
                 {
-                    let mem   = groupPtr(me.groupMem[ln])
-                    let memf  = asF32(mem)
+                    let mem  = groupPtr(me.groupMem[ln])
+                    let memf = asF32(mem)
 
                     for i in code[pc + 4]
                     {
@@ -1092,86 +1214,101 @@ impl Machine
                         let y = memf[b + i]
                         mem[d + i] = (not (Det.isNaN(x) or Det.isNaN(y)) and x != y) ? 1 : 0
                     }
+
                     ln += 1
                 }
+
                 pc += 5
+
             case Ins.FLt:
-                let d = code[pc + 1]
-                let a = code[pc + 2]
-                let b = code[pc + 3]
+                let d  = code[pc + 1]
+                let a  = code[pc + 2]
+                let b  = code[pc + 3]
                 var ln = 0_u32
                 while ln < cnt
                 {
-                    let mem   = groupPtr(me.groupMem[ln])
-                    let memf  = asF32(mem)
+                    let mem  = groupPtr(me.groupMem[ln])
+                    let memf = asF32(mem)
 
                     for i in code[pc + 4]
                     {
                         mem[d + i] = memf[a + i] < memf[b + i] ? 1 : 0
                     }
+
                     ln += 1
                 }
+
                 pc += 5
+
             case Ins.FGt:
-                let d = code[pc + 1]
-                let a = code[pc + 2]
-                let b = code[pc + 3]
+                let d  = code[pc + 1]
+                let a  = code[pc + 2]
+                let b  = code[pc + 3]
                 var ln = 0_u32
                 while ln < cnt
                 {
-                    let mem   = groupPtr(me.groupMem[ln])
-                    let memf  = asF32(mem)
+                    let mem  = groupPtr(me.groupMem[ln])
+                    let memf = asF32(mem)
 
                     for i in code[pc + 4]
                     {
                         mem[d + i] = memf[a + i] > memf[b + i] ? 1 : 0
                     }
+
                     ln += 1
                 }
+
                 pc += 5
+
             case Ins.FLe:
-                let d = code[pc + 1]
-                let a = code[pc + 2]
-                let b = code[pc + 3]
+                let d  = code[pc + 1]
+                let a  = code[pc + 2]
+                let b  = code[pc + 3]
                 var ln = 0_u32
                 while ln < cnt
                 {
-                    let mem   = groupPtr(me.groupMem[ln])
-                    let memf  = asF32(mem)
+                    let mem  = groupPtr(me.groupMem[ln])
+                    let memf = asF32(mem)
 
                     for i in code[pc + 4]
                     {
                         mem[d + i] = memf[a + i] <= memf[b + i] ? 1 : 0
                     }
+
                     ln += 1
                 }
+
                 pc += 5
+
             case Ins.FGe:
-                let d = code[pc + 1]
-                let a = code[pc + 2]
-                let b = code[pc + 3]
+                let d  = code[pc + 1]
+                let a  = code[pc + 2]
+                let b  = code[pc + 3]
                 var ln = 0_u32
                 while ln < cnt
                 {
-                    let mem   = groupPtr(me.groupMem[ln])
-                    let memf  = asF32(mem)
+                    let mem  = groupPtr(me.groupMem[ln])
+                    let memf = asF32(mem)
 
                     for i in code[pc + 4]
                     {
                         mem[d + i] = memf[a + i] >= memf[b + i] ? 1 : 0
                     }
+
                     ln += 1
                 }
+
                 pc += 5
+
             case Ins.FUEq:
-                let d = code[pc + 1]
-                let a = code[pc + 2]
-                let b = code[pc + 3]
+                let d  = code[pc + 1]
+                let a  = code[pc + 2]
+                let b  = code[pc + 3]
                 var ln = 0_u32
                 while ln < cnt
                 {
-                    let mem   = groupPtr(me.groupMem[ln])
-                    let memf  = asF32(mem)
+                    let mem  = groupPtr(me.groupMem[ln])
+                    let memf = asF32(mem)
 
                     for i in code[pc + 4]
                     {
@@ -1179,137 +1316,161 @@ impl Machine
                         let y = memf[b + i]
                         mem[d + i] = (x == y or Det.isNaN(x) or Det.isNaN(y)) ? 1 : 0
                     }
+
                     ln += 1
                 }
+
                 pc += 5
+
             case Ins.FUNe:
-                let d = code[pc + 1]
-                let a = code[pc + 2]
-                let b = code[pc + 3]
+                let d  = code[pc + 1]
+                let a  = code[pc + 2]
+                let b  = code[pc + 3]
                 var ln = 0_u32
                 while ln < cnt
                 {
-                    let mem   = groupPtr(me.groupMem[ln])
-                    let memf  = asF32(mem)
+                    let mem  = groupPtr(me.groupMem[ln])
+                    let memf = asF32(mem)
 
                     for i in code[pc + 4]
                     {
                         mem[d + i] = (memf[a + i] != memf[b + i] or Det.isNaN(memf[a + i]) or Det.isNaN(memf[b + i])) ? 1 : 0
                     }
+
                     ln += 1
                 }
+
                 pc += 5
+
             case Ins.FULt:
-                let d = code[pc + 1]
-                let a = code[pc + 2]
-                let b = code[pc + 3]
+                let d  = code[pc + 1]
+                let a  = code[pc + 2]
+                let b  = code[pc + 3]
                 var ln = 0_u32
                 while ln < cnt
                 {
-                    let mem   = groupPtr(me.groupMem[ln])
-                    let memf  = asF32(mem)
+                    let mem  = groupPtr(me.groupMem[ln])
+                    let memf = asF32(mem)
 
                     for i in code[pc + 4]
                     {
                         mem[d + i] = (memf[a + i] < memf[b + i] or Det.isNaN(memf[a + i]) or Det.isNaN(memf[b + i])) ? 1 : 0
                     }
+
                     ln += 1
                 }
+
                 pc += 5
+
             case Ins.FUGt:
-                let d = code[pc + 1]
-                let a = code[pc + 2]
-                let b = code[pc + 3]
+                let d  = code[pc + 1]
+                let a  = code[pc + 2]
+                let b  = code[pc + 3]
                 var ln = 0_u32
                 while ln < cnt
                 {
-                    let mem   = groupPtr(me.groupMem[ln])
-                    let memf  = asF32(mem)
+                    let mem  = groupPtr(me.groupMem[ln])
+                    let memf = asF32(mem)
 
                     for i in code[pc + 4]
                     {
                         mem[d + i] = (memf[a + i] > memf[b + i] or Det.isNaN(memf[a + i]) or Det.isNaN(memf[b + i])) ? 1 : 0
                     }
+
                     ln += 1
                 }
+
                 pc += 5
+
             case Ins.FULe:
-                let d = code[pc + 1]
-                let a = code[pc + 2]
-                let b = code[pc + 3]
+                let d  = code[pc + 1]
+                let a  = code[pc + 2]
+                let b  = code[pc + 3]
                 var ln = 0_u32
                 while ln < cnt
                 {
-                    let mem   = groupPtr(me.groupMem[ln])
-                    let memf  = asF32(mem)
+                    let mem  = groupPtr(me.groupMem[ln])
+                    let memf = asF32(mem)
 
                     for i in code[pc + 4]
                     {
                         mem[d + i] = (memf[a + i] <= memf[b + i] or Det.isNaN(memf[a + i]) or Det.isNaN(memf[b + i])) ? 1 : 0
                     }
+
                     ln += 1
                 }
+
                 pc += 5
+
             case Ins.FUGe:
-                let d = code[pc + 1]
-                let a = code[pc + 2]
-                let b = code[pc + 3]
+                let d  = code[pc + 1]
+                let a  = code[pc + 2]
+                let b  = code[pc + 3]
                 var ln = 0_u32
                 while ln < cnt
                 {
-                    let mem   = groupPtr(me.groupMem[ln])
-                    let memf  = asF32(mem)
+                    let mem  = groupPtr(me.groupMem[ln])
+                    let memf = asF32(mem)
 
                     for i in code[pc + 4]
                     {
                         mem[d + i] = (memf[a + i] >= memf[b + i] or Det.isNaN(memf[a + i]) or Det.isNaN(memf[b + i])) ? 1 : 0
                     }
+
                     ln += 1
                 }
+
                 pc += 5
+
             case Ins.FOrdered:
-                let d = code[pc + 1]
-                let a = code[pc + 2]
-                let b = code[pc + 3]
+                let d  = code[pc + 1]
+                let a  = code[pc + 2]
+                let b  = code[pc + 3]
                 var ln = 0_u32
                 while ln < cnt
                 {
-                    let mem   = groupPtr(me.groupMem[ln])
-                    let memf  = asF32(mem)
+                    let mem  = groupPtr(me.groupMem[ln])
+                    let memf = asF32(mem)
 
                     for i in code[pc + 4]
                     {
                         mem[d + i] = not (Det.isNaN(memf[a + i]) or Det.isNaN(memf[b + i])) ? 1 : 0
                     }
+
                     ln += 1
                 }
+
                 pc += 5
+
             case Ins.FUnordered:
-                let d = code[pc + 1]
-                let a = code[pc + 2]
-                let b = code[pc + 3]
+                let d  = code[pc + 1]
+                let a  = code[pc + 2]
+                let b  = code[pc + 3]
                 var ln = 0_u32
                 while ln < cnt
                 {
-                    let mem   = groupPtr(me.groupMem[ln])
-                    let memf  = asF32(mem)
+                    let mem  = groupPtr(me.groupMem[ln])
+                    let memf = asF32(mem)
 
                     for i in code[pc + 4]
                     {
                         mem[d + i] = (Det.isNaN(memf[a + i]) or Det.isNaN(memf[b + i])) ? 1 : 0
                     }
+
                     ln += 1
                 }
+
                 pc += 5
+
             case Ins.IAddCarry:
-                let d = code[pc + 1]
-                let a = code[pc + 2]
-                let b = code[pc + 3]
-                let n = code[pc + 4]
+                let d  = code[pc + 1]
+                let a  = code[pc + 2]
+                let b  = code[pc + 3]
+                let n  = code[pc + 4]
                 var ln = 0_u32
                 while ln < cnt
                 {
-                    let mem   = groupPtr(me.groupMem[ln])
+                    let mem = groupPtr(me.groupMem[ln])
 
                     for i in n
                     {
@@ -1317,36 +1478,42 @@ impl Machine
                         mem[d + i]     = sum
                         mem[d + n + i] = sum < mem[a + i] ? 1 : 0
                     }
+
                     ln += 1
                 }
+
                 pc += 5
+
             case Ins.ISubBorrow:
-                let d = code[pc + 1]
-                let a = code[pc + 2]
-                let b = code[pc + 3]
-                let n = code[pc + 4]
+                let d  = code[pc + 1]
+                let a  = code[pc + 2]
+                let b  = code[pc + 3]
+                let n  = code[pc + 4]
                 var ln = 0_u32
                 while ln < cnt
                 {
-                    let mem   = groupPtr(me.groupMem[ln])
+                    let mem = groupPtr(me.groupMem[ln])
 
                     for i in n
                     {
                         mem[d + i]     = mem[a + i] - mem[b + i]
                         mem[d + n + i] = mem[a + i] < mem[b + i] ? 1 : 0
                     }
+
                     ln += 1
                 }
+
                 pc += 5
+
             case Ins.UMulExt:
-                let d = code[pc + 1]
-                let a = code[pc + 2]
-                let b = code[pc + 3]
-                let n = code[pc + 4]
+                let d  = code[pc + 1]
+                let a  = code[pc + 2]
+                let b  = code[pc + 3]
+                let n  = code[pc + 4]
                 var ln = 0_u32
                 while ln < cnt
                 {
-                    let mem   = groupPtr(me.groupMem[ln])
+                    let mem = groupPtr(me.groupMem[ln])
 
                     for i in n
                     {
@@ -1354,19 +1521,22 @@ impl Machine
                         mem[d + i]     = cast(u32, product & 0xFFFF_FFFF)
                         mem[d + n + i] = cast(u32, product >> 32)
                     }
+
                     ln += 1
                 }
+
                 pc += 5
+
             case Ins.SMulExt:
-                let d = code[pc + 1]
-                let a = code[pc + 2]
-                let b = code[pc + 3]
-                let n = code[pc + 4]
+                let d  = code[pc + 1]
+                let a  = code[pc + 2]
+                let b  = code[pc + 3]
+                let n  = code[pc + 4]
                 var ln = 0_u32
                 while ln < cnt
                 {
-                    let mem   = groupPtr(me.groupMem[ln])
-                    let mems  = asS32(mem)
+                    let mem  = groupPtr(me.groupMem[ln])
+                    let mems = asS32(mem)
 
                     for i in n
                     {
@@ -1375,78 +1545,93 @@ impl Machine
                         mem[d + i]     = cast(u32, bits & 0xFFFF_FFFF)
                         mem[d + n + i] = cast(u32, bits >> 32)
                     }
+
                     ln += 1
                 }
+
                 pc += 5
+
             case Ins.SNeg:
-                let d = code[pc + 1]
-                let a = code[pc + 2]
+                let d  = code[pc + 1]
+                let a  = code[pc + 2]
                 var ln = 0_u32
                 while ln < cnt
                 {
-                    let mem   = groupPtr(me.groupMem[ln])
+                    let mem = groupPtr(me.groupMem[ln])
 
                     for i in code[pc + 3]
                     {
                         mem[d + i] = 0 - mem[a + i]
                     }
+
                     ln += 1
                 }
+
                 pc += 4
+
             case Ins.FNeg:
-                let d = code[pc + 1]
-                let a = code[pc + 2]
+                let d  = code[pc + 1]
+                let a  = code[pc + 2]
                 var ln = 0_u32
                 while ln < cnt
                 {
-                    let mem   = groupPtr(me.groupMem[ln])
+                    let mem = groupPtr(me.groupMem[ln])
 
                     for i in code[pc + 3]
                     {
                         mem[d + i] = mem[a + i] ^ 0x8000_0000
                     }
+
                     ln += 1
                 }
+
                 pc += 4
+
             case Ins.Not:
-                let d = code[pc + 1]
-                let a = code[pc + 2]
+                let d  = code[pc + 1]
+                let a  = code[pc + 2]
                 var ln = 0_u32
                 while ln < cnt
                 {
-                    let mem   = groupPtr(me.groupMem[ln])
+                    let mem = groupPtr(me.groupMem[ln])
 
                     for i in code[pc + 3]
                     {
                         mem[d + i] = ~mem[a + i]
                     }
+
                     ln += 1
                 }
+
                 pc += 4
+
             case Ins.LNot:
-                let d = code[pc + 1]
-                let a = code[pc + 2]
+                let d  = code[pc + 1]
+                let a  = code[pc + 2]
                 var ln = 0_u32
                 while ln < cnt
                 {
-                    let mem   = groupPtr(me.groupMem[ln])
+                    let mem = groupPtr(me.groupMem[ln])
 
                     for i in code[pc + 3]
                     {
                         mem[d + i] = mem[a + i] == 0 ? 1 : 0
                     }
+
                     ln += 1
                 }
+
                 pc += 4
+
             case Ins.FToS:
-                let d = code[pc + 1]
-                let a = code[pc + 2]
+                let d  = code[pc + 1]
+                let a  = code[pc + 2]
                 var ln = 0_u32
                 while ln < cnt
                 {
-                    let mem   = groupPtr(me.groupMem[ln])
-                    let memf  = asF32(mem)
-                    let mems  = asS32(mem)
+                    let mem  = groupPtr(me.groupMem[ln])
+                    let memf = asF32(mem)
+                    let mems = asS32(mem)
 
                     for i in code[pc + 3]
                     {
@@ -1467,17 +1652,20 @@ impl Machine
 
                         mems[d + i] = r
                     }
+
                     ln += 1
                 }
+
                 pc += 4
+
             case Ins.FToU:
-                let d = code[pc + 1]
-                let a = code[pc + 2]
+                let d  = code[pc + 1]
+                let a  = code[pc + 2]
                 var ln = 0_u32
                 while ln < cnt
                 {
-                    let mem   = groupPtr(me.groupMem[ln])
-                    let memf  = asF32(mem)
+                    let mem  = groupPtr(me.groupMem[ln])
+                    let memf = asF32(mem)
 
                     for i in code[pc + 3]
                     {
@@ -1494,156 +1682,186 @@ impl Machine
 
                         mem[d + i] = r
                     }
+
                     ln += 1
                 }
+
                 pc += 4
+
             case Ins.SToF:
-                let d = code[pc + 1]
-                let a = code[pc + 2]
+                let d  = code[pc + 1]
+                let a  = code[pc + 2]
                 var ln = 0_u32
                 while ln < cnt
                 {
-                    let mem   = groupPtr(me.groupMem[ln])
-                    let memf  = asF32(mem)
-                    let mems  = asS32(mem)
+                    let mem  = groupPtr(me.groupMem[ln])
+                    let memf = asF32(mem)
+                    let mems = asS32(mem)
 
                     for i in code[pc + 3]
                     {
                         memf[d + i] = cast(f32, mems[a + i])
                     }
+
                     ln += 1
                 }
+
                 pc += 4
+
             case Ins.UToF:
-                let d = code[pc + 1]
-                let a = code[pc + 2]
+                let d  = code[pc + 1]
+                let a  = code[pc + 2]
                 var ln = 0_u32
                 while ln < cnt
                 {
-                    let mem   = groupPtr(me.groupMem[ln])
-                    let memf  = asF32(mem)
+                    let mem  = groupPtr(me.groupMem[ln])
+                    let memf = asF32(mem)
 
                     for i in code[pc + 3]
                     {
                         memf[d + i] = cast(f32, mem[a + i])
                     }
+
                     ln += 1
                 }
+
                 pc += 4
+
             case Ins.IsNan:
-                let d = code[pc + 1]
-                let a = code[pc + 2]
+                let d  = code[pc + 1]
+                let a  = code[pc + 2]
                 var ln = 0_u32
                 while ln < cnt
                 {
-                    let mem   = groupPtr(me.groupMem[ln])
-                    let memf  = asF32(mem)
+                    let mem  = groupPtr(me.groupMem[ln])
+                    let memf = asF32(mem)
 
                     for i in code[pc + 3]
                     {
                         mem[d + i] = Det.isNaN(memf[a + i]) ? 1 : 0
                     }
+
                     ln += 1
                 }
+
                 pc += 4
+
             case Ins.IsInf:
-                let d = code[pc + 1]
-                let a = code[pc + 2]
+                let d  = code[pc + 1]
+                let a  = code[pc + 2]
                 var ln = 0_u32
                 while ln < cnt
                 {
-                    let mem   = groupPtr(me.groupMem[ln])
+                    let mem = groupPtr(me.groupMem[ln])
 
                     for i in code[pc + 3]
                     {
                         mem[d + i] = (mem[a + i] & 0x7FFF_FFFF) == 0x7F80_0000 ? 1 : 0
                     }
+
                     ln += 1
                 }
+
                 pc += 4
+
             case Ins.IsFinite:
-                let d = code[pc + 1]
-                let a = code[pc + 2]
+                let d  = code[pc + 1]
+                let a  = code[pc + 2]
                 var ln = 0_u32
                 while ln < cnt
                 {
-                    let mem   = groupPtr(me.groupMem[ln])
+                    let mem = groupPtr(me.groupMem[ln])
 
                     for i in code[pc + 3]
                     {
                         mem[d + i] = (mem[a + i] & 0x7F80_0000) != 0x7F80_0000 ? 1 : 0
                     }
+
                     ln += 1
                 }
+
                 pc += 4
+
             case Ins.IsNormal:
-                let d = code[pc + 1]
-                let a = code[pc + 2]
+                let d  = code[pc + 1]
+                let a  = code[pc + 2]
                 var ln = 0_u32
                 while ln < cnt
                 {
-                    let mem   = groupPtr(me.groupMem[ln])
+                    let mem = groupPtr(me.groupMem[ln])
 
                     for i in code[pc + 3]
                     {
                         let e = mem[a + i] & 0x7F80_0000
                         mem[d + i] = (e != 0 and e != 0x7F80_0000) ? 1 : 0
                     }
+
                     ln += 1
                 }
+
                 pc += 4
+
             case Ins.BitCount:
-                let d = code[pc + 1]
-                let a = code[pc + 2]
+                let d  = code[pc + 1]
+                let a  = code[pc + 2]
                 var ln = 0_u32
                 while ln < cnt
                 {
-                    let mem   = groupPtr(me.groupMem[ln])
+                    let mem = groupPtr(me.groupMem[ln])
 
                     for i in code[pc + 3]
                     {
                         mem[d + i] = cast(u32, Swag.countOnes(mem[a + i]))
                     }
+
                     ln += 1
                 }
+
                 pc += 4
+
             case Ins.BitRev:
-                let d = code[pc + 1]
-                let a = code[pc + 2]
+                let d  = code[pc + 1]
+                let a  = code[pc + 2]
                 var ln = 0_u32
                 while ln < cnt
                 {
-                    let mem   = groupPtr(me.groupMem[ln])
+                    let mem = groupPtr(me.groupMem[ln])
 
                     for i in code[pc + 3]
                     {
                         mem[d + i] = reverseBits(mem[a + i])
                     }
+
                     ln += 1
                 }
+
                 pc += 4
+
             case Ins.SignBit:
-                let d = code[pc + 1]
-                let a = code[pc + 2]
+                let d  = code[pc + 1]
+                let a  = code[pc + 2]
                 var ln = 0_u32
                 while ln < cnt
                 {
-                    let mem   = groupPtr(me.groupMem[ln])
+                    let mem = groupPtr(me.groupMem[ln])
 
                     for i in code[pc + 3]
                     {
                         mem[d + i] = mem[a + i] >> 31
                     }
+
                     ln += 1
                 }
+
                 pc += 4
+
             case Ins.AnyOf:
-                let d = code[pc + 1]
-                let a = code[pc + 2]
+                let d  = code[pc + 1]
+                let a  = code[pc + 2]
                 var ln = 0_u32
                 while ln < cnt
                 {
-                    let mem   = groupPtr(me.groupMem[ln])
+                    let mem = groupPtr(me.groupMem[ln])
 
                     var r = 0_u32
                     for i in code[pc + 3]
@@ -1653,17 +1871,20 @@ impl Machine
                             r = 1
                         }
                     }
+
                     mem[d] = r
-                    ln += 1
+                    ln     += 1
                 }
+
                 pc += 4
+
             case Ins.AllOf:
-                let d = code[pc + 1]
-                let a = code[pc + 2]
+                let d  = code[pc + 1]
+                let a  = code[pc + 2]
                 var ln = 0_u32
                 while ln < cnt
                 {
-                    let mem   = groupPtr(me.groupMem[ln])
+                    let mem = groupPtr(me.groupMem[ln])
 
                     var r = 1_u32
                     for i in code[pc + 3]
@@ -1673,40 +1894,46 @@ impl Machine
                             r = 0
                         }
                     }
+
                     mem[d] = r
-                    ln += 1
+                    ln     += 1
                 }
+
                 pc += 4
+
             case Ins.Select:
-                let d = code[pc + 1]
-                let c = code[pc + 2]
-                let a = code[pc + 3]
-                let b = code[pc + 4]
+                let d    = code[pc + 1]
+                let c    = code[pc + 2]
+                let a    = code[pc + 3]
+                let b    = code[pc + 4]
                 let step = code[pc + 6]
-                var ln = 0_u32
+                var ln   = 0_u32
                 while ln < cnt
                 {
-                    let mem   = groupPtr(me.groupMem[ln])
+                    let mem = groupPtr(me.groupMem[ln])
 
                     for i in code[pc + 5]
                     {
                         mem[d + i] = mem[c + i * step] != 0 ? mem[a + i] : mem[b + i]
                     }
+
                     ln += 1
                 }
+
                 pc += 7
+
             case Ins.BitInsert:
                 var ln = 0_u32
                 while ln < cnt
                 {
-                    let mem   = groupPtr(me.groupMem[ln])
+                    let mem = groupPtr(me.groupMem[ln])
 
                     let d      = code[pc + 1]
                     let base   = mem[code[pc + 2]]
                     let insert = mem[code[pc + 3]]
                     let offset = mem[code[pc + 4]]
                     let count  = mem[code[pc + 5]]
-                    var r = base
+                    var r      = base
                     if count != 0 and offset < 32 and count <= 32 - offset
                     {
                         let mask = count == 32 ? 0xFFFF_FFFF : ((1_u32 << count) - 1) << offset
@@ -1714,73 +1941,82 @@ impl Machine
                     }
 
                     mem[d] = r
-                    ln += 1
+                    ln     += 1
                 }
+
                 pc += 7
+
             case Ins.BitExtractS:
                 var ln = 0_u32
                 while ln < cnt
                 {
-                    let mem   = groupPtr(me.groupMem[ln])
-                    let mems  = asS32(mem)
+                    let mem  = groupPtr(me.groupMem[ln])
+                    let mems = asS32(mem)
 
                     let d      = code[pc + 1]
                     let base   = mems[code[pc + 2]]
                     let offset = mem[code[pc + 3]]
                     let count  = mem[code[pc + 4]]
-                    var r = 0_s32
+                    var r      = 0_s32
                     if count != 0 and offset < 32 and count <= 32 - offset
                     {
                         r = (base << (32 - offset - count)) >> (32 - count)
                     }
 
                     mems[d] = r
-                    ln += 1
+                    ln      += 1
                 }
+
                 pc += 6
+
             case Ins.BitExtractU:
                 var ln = 0_u32
                 while ln < cnt
                 {
-                    let mem   = groupPtr(me.groupMem[ln])
+                    let mem = groupPtr(me.groupMem[ln])
 
                     let d      = code[pc + 1]
                     let base   = mem[code[pc + 2]]
                     let offset = mem[code[pc + 3]]
                     let count  = mem[code[pc + 4]]
-                    var r = 0_u32
+                    var r      = 0_u32
                     if count != 0 and offset < 32 and count <= 32 - offset
                     {
                         r = (base << (32 - offset - count)) >> (32 - count)
                     }
 
                     mem[d] = r
-                    ln += 1
+                    ln     += 1
                 }
+
                 pc += 6
+
             case Ins.VecScalar:
-                let d = code[pc + 1]
-                let v = code[pc + 2]
+                let d  = code[pc + 1]
+                let v  = code[pc + 2]
                 var ln = 0_u32
                 while ln < cnt
                 {
-                    let mem   = groupPtr(me.groupMem[ln])
-                    let memf  = asF32(mem)
+                    let mem  = groupPtr(me.groupMem[ln])
+                    let memf = asF32(mem)
 
                     let s = memf[code[pc + 3]]
                     for i in code[pc + 4]
                     {
                         memf[d + i] = memf[v + i] * s
                     }
+
                     ln += 1
                 }
+
                 pc += 5
+
             case Ins.VecMat:
                 var ln = 0_u32
                 while ln < cnt
                 {
-                    let mem   = groupPtr(me.groupMem[ln])
-                    let memf  = asF32(mem)
+                    let mem  = groupPtr(me.groupMem[ln])
+                    let memf = asF32(mem)
 
                     let d    = code[pc + 1]
                     let v    = code[pc + 2]
@@ -1794,17 +2030,21 @@ impl Machine
                         {
                             sum = Swag.mulAdd(memf[v + r], memf[m + c * rows + r], sum)
                         }
+
                         memf[d + c] = sum
                     }
+
                     ln += 1
                 }
+
                 pc += 6
+
             case Ins.MatVec:
                 var ln = 0_u32
                 while ln < cnt
                 {
-                    let mem   = groupPtr(me.groupMem[ln])
-                    let memf  = asF32(mem)
+                    let mem  = groupPtr(me.groupMem[ln])
+                    let memf = asF32(mem)
 
                     let d    = code[pc + 1]
                     let m    = code[pc + 2]
@@ -1818,17 +2058,21 @@ impl Machine
                         {
                             sum = Swag.mulAdd(memf[m + c * rows + r], memf[v + c], sum)
                         }
+
                         memf[d + r] = sum
                     }
+
                     ln += 1
                 }
+
                 pc += 6
+
             case Ins.MatMat:
                 var ln = 0_u32
                 while ln < cnt
                 {
-                    let mem   = groupPtr(me.groupMem[ln])
-                    let memf  = asF32(mem)
+                    let mem  = groupPtr(me.groupMem[ln])
+                    let memf = asF32(mem)
 
                     let d     = code[pc + 1]
                     let a     = code[pc + 2]
@@ -1845,18 +2089,22 @@ impl Machine
                             {
                                 sum = Swag.mulAdd(memf[a + k * aRows + r], memf[b + c * aCols + k], sum)
                             }
+
                             memf[d + c * aRows + r] = sum
                         }
                     }
+
                     ln += 1
                 }
+
                 pc += 7
+
             case Ins.Outer:
                 var ln = 0_u32
                 while ln < cnt
                 {
-                    let mem   = groupPtr(me.groupMem[ln])
-                    let memf  = asF32(mem)
+                    let mem  = groupPtr(me.groupMem[ln])
+                    let memf = asF32(mem)
 
                     let d     = code[pc + 1]
                     let a     = code[pc + 2]
@@ -1870,14 +2118,17 @@ impl Machine
                             memf[d + c * rowsA + r] = memf[a + r] * memf[b + c]
                         }
                     }
+
                     ln += 1
                 }
+
                 pc += 6
+
             case Ins.Transpose:
                 var ln = 0_u32
                 while ln < cnt
                 {
-                    let mem   = groupPtr(me.groupMem[ln])
+                    let mem = groupPtr(me.groupMem[ln])
 
                     let d    = code[pc + 1]
                     let m    = code[pc + 2]
@@ -1890,72 +2141,83 @@ impl Machine
                             mem[d + r * cols + c] = mem[m + c * rows + r]
                         }
                     }
+
                     ln += 1
                 }
+
                 pc += 5
+
             case Ins.Dot:
-                let d = code[pc + 1]
-                let a = code[pc + 2]
-                let b = code[pc + 3]
-                let n = code[pc + 4]
+                let d  = code[pc + 1]
+                let a  = code[pc + 2]
+                let b  = code[pc + 3]
+                let n  = code[pc + 4]
                 var ln = 0_u32
                 while ln < cnt
                 {
-                    let mem   = groupPtr(me.groupMem[ln])
-                    let memf  = asF32(mem)
+                    let mem  = groupPtr(me.groupMem[ln])
+                    let memf = asF32(mem)
 
                     var sum = memf[a] * memf[b]
                     for i in 1 until n
                     {
                         sum = Swag.mulAdd(memf[a + i], memf[b + i], sum)
                     }
+
                     memf[d] = sum
-                    ln += 1
+                    ln      += 1
                 }
+
                 pc += 5
+
             case Ins.ExtractDyn:
-                let d = code[pc + 1]
-                let v = code[pc + 2]
+                let d  = code[pc + 1]
+                let v  = code[pc + 2]
                 var ln = 0_u32
                 while ln < cnt
                 {
-                    let mem   = groupPtr(me.groupMem[ln])
+                    let mem = groupPtr(me.groupMem[ln])
 
                     let index = mem[code[pc + 3]]
-                    let n = code[pc + 4]
+                    let n     = code[pc + 4]
                     mem[d] = index < n ? mem[v + index] : 0
-                    ln += 1
+                    ln     += 1
                 }
+
                 pc += 5
+
             case Ins.InsertDyn:
-                let d = code[pc + 1]
-                let v = code[pc + 2]
-                let c = code[pc + 3]
+                let d  = code[pc + 1]
+                let v  = code[pc + 2]
+                let c  = code[pc + 3]
                 var ln = 0_u32
                 while ln < cnt
                 {
-                    let mem   = groupPtr(me.groupMem[ln])
+                    let mem = groupPtr(me.groupMem[ln])
 
                     let index = mem[code[pc + 4]]
-                    let n = code[pc + 5]
+                    let n     = code[pc + 5]
                     Memory.copy(mem + d, mem + v, n * 4)
                     if index < n
                     {
                         mem[d + index] = mem[c]
                     }
+
                     ln += 1
                 }
+
                 pc += 6
+
             case Ins.LoadW:
                 var ln = 0_u32
                 while ln < cnt
                 {
-                    let lane  = lanes + (first + ln)
-                    let mem   = groupPtr(me.groupMem[ln])
+                    let lane = lanes + (first + ln)
+                    let mem  = groupPtr(me.groupMem[ln])
 
-                    let p  = code[pc + 2]
-                    let w0 = mem[p]
-                    let w1 = mem[p + 1]
+                    let p     = code[pc + 2]
+                    let w0    = mem[p]
+                    let w1    = mem[p + 1]
                     let words = code[pc + 3]
                     if w0 == SpaceLocal and w1 + words <= lane.mem.count
                     {
@@ -1974,163 +2236,188 @@ impl Machine
                     {
                         me.loadValue(mod, lane, w0, w1, words, NoValue, 0, mem + code[pc + 1])
                     }
+
                     ln += 1
                 }
+
                 pc += 4
+
             case Ins.LoadB:
-                let p = code[pc + 2]
+                let p  = code[pc + 2]
                 var ln = 0_u32
                 while ln < cnt
                 {
-                    let lane  = lanes + (first + ln)
-                    let mem   = groupPtr(me.groupMem[ln])
+                    let lane = lanes + (first + ln)
+                    let mem  = groupPtr(me.groupMem[ln])
 
                     me.loadValue(mod, lane, mem[p], mem[p + 1], code[pc + 3], NoValue, 0, mem + code[pc + 1])
                     ln += 1
                 }
+
                 pc += 4
+
             case Ins.LoadD:
-                let p = code[pc + 2]
+                let p  = code[pc + 2]
                 var ln = 0_u32
                 while ln < cnt
                 {
-                    let lane  = lanes + (first + ln)
-                    let mem   = groupPtr(me.groupMem[ln])
+                    let lane = lanes + (first + ln)
+                    let mem  = groupPtr(me.groupMem[ln])
 
                     me.loadValue(mod, lane, mem[p], mem[p + 1], code[pc + 3], NoValue, 0, mem + code[pc + 1])
                     ln += 1
                 }
+
                 pc += 4
+
             case Ins.LoadX:
-                let p = code[pc + 2]
+                let p    = code[pc + 2]
                 let type = code[pc + 3]
-                var ln = 0_u32
+                var ln   = 0_u32
                 while ln < cnt
                 {
-                    let lane  = lanes + (first + ln)
-                    let mem   = groupPtr(me.groupMem[ln])
+                    let lane = lanes + (first + ln)
+                    let mem  = groupPtr(me.groupMem[ln])
 
                     me.loadValue(mod, lane, mem[p], mem[p + 1], mod.types[type].words, type, code[pc + 4], mem + code[pc + 1])
                     ln += 1
                 }
+
                 pc += 5
+
             case Ins.StoreW:
-                let p = code[pc + 1]
+                let p  = code[pc + 1]
                 var ln = 0_u32
                 while ln < cnt
                 {
-                    let lane  = lanes + (first + ln)
-                    let mem   = groupPtr(me.groupMem[ln])
+                    let lane = lanes + (first + ln)
+                    let mem  = groupPtr(me.groupMem[ln])
 
                     me.storeValue(mod, lane, mem[p], mem[p + 1], code[pc + 3], NoValue, 0, mem + code[pc + 2])
                     ln += 1
                 }
+
                 pc += 4
+
             case Ins.StoreB:
-                let p = code[pc + 1]
+                let p  = code[pc + 1]
                 var ln = 0_u32
                 while ln < cnt
                 {
-                    let lane  = lanes + (first + ln)
-                    let mem   = groupPtr(me.groupMem[ln])
+                    let lane = lanes + (first + ln)
+                    let mem  = groupPtr(me.groupMem[ln])
 
                     me.storeValue(mod, lane, mem[p], mem[p + 1], code[pc + 3], NoValue, 0, mem + code[pc + 2])
                     ln += 1
                 }
+
                 pc += 4
+
             case Ins.StoreX:
-                let p = code[pc + 1]
+                let p    = code[pc + 1]
                 let type = code[pc + 3]
-                var ln = 0_u32
+                var ln   = 0_u32
                 while ln < cnt
                 {
-                    let lane  = lanes + (first + ln)
-                    let mem   = groupPtr(me.groupMem[ln])
+                    let lane = lanes + (first + ln)
+                    let mem  = groupPtr(me.groupMem[ln])
 
                     me.storeValue(mod, lane, mem[p], mem[p + 1], mod.types[type].words, type, code[pc + 4], mem + code[pc + 2])
                     ln += 1
                 }
+
                 pc += 5
+
             case Ins.CopyMem:
                 let dstP = code[pc + 1]
                 let srcP = code[pc + 2]
                 let type = code[pc + 3]
-                var ln = 0_u32
+                var ln   = 0_u32
                 while ln < cnt
                 {
-                    let lane  = lanes + (first + ln)
-                    let mem   = groupPtr(me.groupMem[ln])
+                    let lane = lanes + (first + ln)
+                    let mem  = groupPtr(me.groupMem[ln])
 
-                    let words = mod.types[type].words
-                    let tmp  = me.tmp.storage()
+                    let words   = mod.types[type].words
+                    let tmp     = me.tmp.storage()
                     let srcType = code[pc + 7] != 0 ? type : NoValue
                     let dstType = code[pc + 6] != 0 ? type : NoValue
                     me.loadValue(mod, lane, mem[srcP], mem[srcP + 1], words, srcType, code[pc + 5], tmp)
                     me.storeValue(mod, lane, mem[dstP], mem[dstP + 1], words, dstType, code[pc + 4], tmp)
                     ln += 1
                 }
+
                 pc += 8
+
             case Ins.PtrAdd:
-                let d = code[pc + 1]
-                let p = code[pc + 2]
+                let d  = code[pc + 1]
+                let p  = code[pc + 2]
                 var ln = 0_u32
                 while ln < cnt
                 {
-                    let mem   = groupPtr(me.groupMem[ln])
+                    let mem = groupPtr(me.groupMem[ln])
 
                     let w0 = mem[p]
                     let w1 = mem[p + 1]
                     mem[d]     = w0
                     mem[d + 1] = w1 + code[pc + 3]
-                    ln += 1
+                    ln         += 1
                 }
+
                 pc += 4
+
             case Ins.PtrMad:
-                let d = code[pc + 1]
-                let p = code[pc + 2]
+                let d  = code[pc + 1]
+                let p  = code[pc + 2]
                 var ln = 0_u32
                 while ln < cnt
                 {
-                    let mem   = groupPtr(me.groupMem[ln])
+                    let mem = groupPtr(me.groupMem[ln])
 
                     let w0 = mem[p]
                     let w1 = mem[p + 1]
                     mem[d]     = w0
                     mem[d + 1] = w1 + mem[code[pc + 3]] * code[pc + 4]
-                    ln += 1
+                    ln         += 1
                 }
+
                 pc += 5
+
             case Ins.DescBuf:
-                let d = code[pc + 1]
+                let d  = code[pc + 1]
                 var ln = 0_u32
                 while ln < cnt
                 {
-                    let mem   = groupPtr(me.groupMem[ln])
+                    let mem = groupPtr(me.groupMem[ln])
 
                     let slot = me.resolveBuffer(mod, bindings, code[pc + 2], mem[code[pc + 3]])
                     mem[d]     = SpaceBuffer | (slot << 4)
                     mem[d + 1] = 0
-                    ln += 1
+                    ln         += 1
                 }
+
                 pc += 4
+
             case Ins.DescIdx:
-                let d = code[pc + 1]
+                let d  = code[pc + 1]
                 var ln = 0_u32
                 while ln < cnt
                 {
-                    let mem   = groupPtr(me.groupMem[ln])
+                    let mem = groupPtr(me.groupMem[ln])
 
                     mem[d]     = SpaceDesc | (code[pc + 2] << 4)
                     mem[d + 1] = mem[code[pc + 3]]
-                    ln += 1
+                    ln         += 1
                 }
+
                 pc += 4
+
             case Ins.ArrayLen:
-                let p = code[pc + 2]
+                let p  = code[pc + 2]
                 var ln = 0_u32
                 while ln < cnt
                 {
-                    let mem   = groupPtr(me.groupMem[ln])
+                    let mem = groupPtr(me.groupMem[ln])
 
                     var size = 0_u64
                     discard me.bytesOf(mem[p], ref size)
@@ -2139,289 +2426,341 @@ impl Machine
                     mem[code[pc + 1]] = (stride == 0 or start > size) ? 0 : cast(u32, (size - start) / stride)
                     ln += 1
                 }
+
                 pc += 5
+
             case Ins.AtomicAdd:
                 var ln = 0_u32
                 while ln < cnt
                 {
-                    let lane  = lanes + (first + ln)
-                    let mem   = groupPtr(me.groupMem[ln])
+                    let lane = lanes + (first + ln)
+                    let mem  = groupPtr(me.groupMem[ln])
 
                     let target = me.atomicWord(lane, mem[code[pc + 2]], mem[code[pc + 2] + 1])
-                    let old = deref target
+                    let old    = deref target
                     if not lane.helper
                     {
                         deref target = old + mem[code[pc + 3]]
                     }
+
                     mem[code[pc + 1]] = old
                     ln += 1
                 }
+
                 pc += 4
+
             case Ins.AtomicSub:
                 var ln = 0_u32
                 while ln < cnt
                 {
-                    let lane  = lanes + (first + ln)
-                    let mem   = groupPtr(me.groupMem[ln])
+                    let lane = lanes + (first + ln)
+                    let mem  = groupPtr(me.groupMem[ln])
 
                     let target = me.atomicWord(lane, mem[code[pc + 2]], mem[code[pc + 2] + 1])
-                    let old = deref target
+                    let old    = deref target
                     if not lane.helper
                     {
                         deref target = old - mem[code[pc + 3]]
                     }
+
                     mem[code[pc + 1]] = old
                     ln += 1
                 }
+
                 pc += 4
+
             case Ins.AtomicSMin:
                 var ln = 0_u32
                 while ln < cnt
                 {
-                    let lane  = lanes + (first + ln)
-                    let mem   = groupPtr(me.groupMem[ln])
-                    let mems  = asS32(mem)
+                    let lane = lanes + (first + ln)
+                    let mem  = groupPtr(me.groupMem[ln])
+                    let mems = asS32(mem)
 
                     let target = me.atomicWord(lane, mem[code[pc + 2]], mem[code[pc + 2] + 1])
-                    let old = deref target
-                    let v   = mems[code[pc + 3]]
+                    let old    = deref target
+                    let v      = mems[code[pc + 3]]
                     if not lane.helper and cast(s32, old) > v
                     {
                         deref target = mem[code[pc + 3]]
                     }
+
                     mem[code[pc + 1]] = old
                     ln += 1
                 }
+
                 pc += 4
+
             case Ins.AtomicSMax:
                 var ln = 0_u32
                 while ln < cnt
                 {
-                    let lane  = lanes + (first + ln)
-                    let mem   = groupPtr(me.groupMem[ln])
-                    let mems  = asS32(mem)
+                    let lane = lanes + (first + ln)
+                    let mem  = groupPtr(me.groupMem[ln])
+                    let mems = asS32(mem)
 
                     let target = me.atomicWord(lane, mem[code[pc + 2]], mem[code[pc + 2] + 1])
-                    let old = deref target
-                    let v   = mems[code[pc + 3]]
+                    let old    = deref target
+                    let v      = mems[code[pc + 3]]
                     if not lane.helper and cast(s32, old) < v
                     {
                         deref target = mem[code[pc + 3]]
                     }
+
                     mem[code[pc + 1]] = old
                     ln += 1
                 }
+
                 pc += 4
+
             case Ins.AtomicUMin:
                 var ln = 0_u32
                 while ln < cnt
                 {
-                    let lane  = lanes + (first + ln)
-                    let mem   = groupPtr(me.groupMem[ln])
+                    let lane = lanes + (first + ln)
+                    let mem  = groupPtr(me.groupMem[ln])
 
                     let target = me.atomicWord(lane, mem[code[pc + 2]], mem[code[pc + 2] + 1])
-                    let old = deref target
+                    let old    = deref target
                     if not lane.helper and old > mem[code[pc + 3]]
                     {
                         deref target = mem[code[pc + 3]]
                     }
+
                     mem[code[pc + 1]] = old
                     ln += 1
                 }
+
                 pc += 4
+
             case Ins.AtomicUMax:
                 var ln = 0_u32
                 while ln < cnt
                 {
-                    let lane  = lanes + (first + ln)
-                    let mem   = groupPtr(me.groupMem[ln])
+                    let lane = lanes + (first + ln)
+                    let mem  = groupPtr(me.groupMem[ln])
 
                     let target = me.atomicWord(lane, mem[code[pc + 2]], mem[code[pc + 2] + 1])
-                    let old = deref target
+                    let old    = deref target
                     if not lane.helper and old < mem[code[pc + 3]]
                     {
                         deref target = mem[code[pc + 3]]
                     }
+
                     mem[code[pc + 1]] = old
                     ln += 1
                 }
+
                 pc += 4
+
             case Ins.AtomicAnd:
                 var ln = 0_u32
                 while ln < cnt
                 {
-                    let lane  = lanes + (first + ln)
-                    let mem   = groupPtr(me.groupMem[ln])
+                    let lane = lanes + (first + ln)
+                    let mem  = groupPtr(me.groupMem[ln])
 
                     let target = me.atomicWord(lane, mem[code[pc + 2]], mem[code[pc + 2] + 1])
-                    let old = deref target
+                    let old    = deref target
                     if not lane.helper
                     {
                         deref target = old & mem[code[pc + 3]]
                     }
+
                     mem[code[pc + 1]] = old
                     ln += 1
                 }
+
                 pc += 4
+
             case Ins.AtomicOr:
                 var ln = 0_u32
                 while ln < cnt
                 {
-                    let lane  = lanes + (first + ln)
-                    let mem   = groupPtr(me.groupMem[ln])
+                    let lane = lanes + (first + ln)
+                    let mem  = groupPtr(me.groupMem[ln])
 
                     let target = me.atomicWord(lane, mem[code[pc + 2]], mem[code[pc + 2] + 1])
-                    let old = deref target
+                    let old    = deref target
                     if not lane.helper
                     {
                         deref target = old | mem[code[pc + 3]]
                     }
+
                     mem[code[pc + 1]] = old
                     ln += 1
                 }
+
                 pc += 4
+
             case Ins.AtomicXor:
                 var ln = 0_u32
                 while ln < cnt
                 {
-                    let lane  = lanes + (first + ln)
-                    let mem   = groupPtr(me.groupMem[ln])
+                    let lane = lanes + (first + ln)
+                    let mem  = groupPtr(me.groupMem[ln])
 
                     let target = me.atomicWord(lane, mem[code[pc + 2]], mem[code[pc + 2] + 1])
-                    let old = deref target
+                    let old    = deref target
                     if not lane.helper
                     {
                         deref target = old ^ mem[code[pc + 3]]
                     }
+
                     mem[code[pc + 1]] = old
                     ln += 1
                 }
+
                 pc += 4
+
             case Ins.AtomicExch:
                 var ln = 0_u32
                 while ln < cnt
                 {
-                    let lane  = lanes + (first + ln)
-                    let mem   = groupPtr(me.groupMem[ln])
+                    let lane = lanes + (first + ln)
+                    let mem  = groupPtr(me.groupMem[ln])
 
                     let target = me.atomicWord(lane, mem[code[pc + 2]], mem[code[pc + 2] + 1])
-                    let old = deref target
+                    let old    = deref target
                     if not lane.helper
                     {
                         deref target = mem[code[pc + 3]]
                     }
+
                     mem[code[pc + 1]] = old
                     ln += 1
                 }
+
                 pc += 4
+
             case Ins.AtomicCas:
                 var ln = 0_u32
                 while ln < cnt
                 {
-                    let lane  = lanes + (first + ln)
-                    let mem   = groupPtr(me.groupMem[ln])
+                    let lane = lanes + (first + ln)
+                    let mem  = groupPtr(me.groupMem[ln])
 
                     let target = me.atomicWord(lane, mem[code[pc + 2]], mem[code[pc + 2] + 1])
-                    let old = deref target
+                    let old    = deref target
                     if not lane.helper and old == mem[code[pc + 3]]
                     {
                         deref target = mem[code[pc + 4]]
                     }
+
                     mem[code[pc + 1]] = old
                     ln += 1
                 }
+
                 pc += 5
+
             case Ins.AtomicLoad:
                 var ln = 0_u32
                 while ln < cnt
                 {
-                    let lane  = lanes + (first + ln)
-                    let mem   = groupPtr(me.groupMem[ln])
+                    let lane = lanes + (first + ln)
+                    let mem  = groupPtr(me.groupMem[ln])
 
                     let target = me.atomicWord(lane, mem[code[pc + 2]], mem[code[pc + 2] + 1])
                     mem[code[pc + 1]] = deref target
                     ln += 1
                 }
+
                 pc += 3
+
             case Ins.AtomicStore:
                 var ln = 0_u32
                 while ln < cnt
                 {
-                    let lane  = lanes + (first + ln)
-                    let mem   = groupPtr(me.groupMem[ln])
+                    let lane = lanes + (first + ln)
+                    let mem  = groupPtr(me.groupMem[ln])
 
                     let target = me.atomicWord(lane, mem[code[pc + 1]], mem[code[pc + 1] + 1])
                     if not lane.helper
                     {
                         deref target = mem[code[pc + 2]]
                     }
+
                     ln += 1
                 }
+
                 pc += 3
+
             case Ins.AtomicInc:
                 var ln = 0_u32
                 while ln < cnt
                 {
-                    let lane  = lanes + (first + ln)
-                    let mem   = groupPtr(me.groupMem[ln])
+                    let lane = lanes + (first + ln)
+                    let mem  = groupPtr(me.groupMem[ln])
 
                     let target = me.atomicWord(lane, mem[code[pc + 2]], mem[code[pc + 2] + 1])
-                    let old = deref target
+                    let old    = deref target
                     if not lane.helper
                     {
                         deref target = old + 1
                     }
+
                     mem[code[pc + 1]] = old
                     ln += 1
                 }
+
                 pc += 3
+
             case Ins.AtomicDec:
                 var ln = 0_u32
                 while ln < cnt
                 {
-                    let lane  = lanes + (first + ln)
-                    let mem   = groupPtr(me.groupMem[ln])
+                    let lane = lanes + (first + ln)
+                    let mem  = groupPtr(me.groupMem[ln])
 
                     let target = me.atomicWord(lane, mem[code[pc + 2]], mem[code[pc + 2] + 1])
-                    let old = deref target
+                    let old    = deref target
                     if not lane.helper
                     {
                         deref target = old - 1
                     }
+
                     mem[code[pc + 1]] = old
                     ln += 1
                 }
+
                 pc += 3
+
             case Ins.Int64:
                 var ln = 0_u32
                 while ln < cnt
                 {
-                    let mem   = groupPtr(me.groupMem[ln])
+                    let mem = groupPtr(me.groupMem[ln])
 
                     execInt64(mem, code + pc)
                     ln += 1
                 }
+
                 pc += 7
+
             case Ins.Atomic64:
                 var ln = 0_u32
                 while ln < cnt
                 {
-                    let lane  = lanes + (first + ln)
+                    let lane = lanes + (first + ln)
 
                     me.execAtomic64(lane, code + pc)
                     ln += 1
                 }
+
                 pc += 6
+
             case Ins.ExtInst:
                 var ln = 0_u32
                 while ln < cnt
                 {
-                    let lane  = lanes + (first + ln)
+                    let lane = lanes + (first + ln)
 
                     execExtInst(mod, me, lane, code + pc)
                     ln += 1
                 }
+
                 pc += 5 + code[pc + 4] * 2
+
             case Ins.Br:
                 let moves = code[pc + 2]
                 if moves != 0
@@ -2433,17 +2772,20 @@ impl Machine
                         ln += 1
                     }
                 }
+
                 pc = code[pc + 1]
+
             case Ins.BrCond:
                 let cond  = code[pc + 1]
                 var taken = 0_u32
-                var ln = 0_u32
+                var ln    = 0_u32
                 while ln < cnt
                 {
                     if groupPtr(me.groupMem[ln])[cond] != 0
                     {
                         taken += 1
                     }
+
                     ln += 1
                 }
 
@@ -2460,6 +2802,7 @@ impl Machine
                             ln += 1
                         }
                     }
+
                     pc = code[pc + edge]
                 }
                 else
@@ -2481,11 +2824,12 @@ impl Machine
 
                     return LaneDone
                 }
+
             case Ins.Switch:
                 let cases   = code[pc + 2]
                 var same    = true
                 var target0 = 0_u32
-                var ln = 0_u32
+                var ln      = 0_u32
                 while ln < cnt
                 {
                     let mem      = groupPtr(me.groupMem[ln])
@@ -2517,6 +2861,7 @@ impl Machine
                     {
                         same = false
                     }
+
                     ln += 1
                 }
 
@@ -2526,9 +2871,10 @@ impl Machine
                 }
 
                 pc = target0
+
             case Ins.Call:
                 let argCount = code[pc + 3]
-                var ln = 0_u32
+                var ln       = 0_u32
                 while ln < cnt
                 {
                     let lane = lanes + (first + ln)
@@ -2541,11 +2887,12 @@ impl Machine
 
                     lane.retPc[lane.sp]  = pc + 4 + argCount * 3
                     lane.retDst[lane.sp] = code[pc + 2]
-                    lane.sp += 1
-                    ln += 1
+                    lane.sp              += 1
+                    ln                   += 1
                 }
 
                 pc = code[pc + 1]
+
             case Ins.Ret:
                 if lead.sp == 0
                 {
@@ -2555,7 +2902,7 @@ impl Machine
                         let lane = lanes + (first + ln)
                         lane.pc   = pc
                         lane.done = true
-                        ln += 1
+                        ln        += 1
                     }
 
                     return LaneDone
@@ -2569,6 +2916,7 @@ impl Machine
                 }
 
                 pc = lead.retPc[lead.sp]
+
             case Ins.RetVal:
                 if lead.sp == 0
                 {
@@ -2578,7 +2926,7 @@ impl Machine
                         let lane = lanes + (first + ln)
                         lane.pc   = pc
                         lane.done = true
-                        ln += 1
+                        ln        += 1
                     }
 
                     return LaneDone
@@ -2594,21 +2942,25 @@ impl Machine
                     {
                         Memory.copy(groupPtr(me.groupMem[ln]) + dst, groupPtr(me.groupMem[ln]) + code[pc + 1], code[pc + 2] * 4)
                     }
+
                     ln += 1
                 }
 
                 pc = lead.retPc[lead.sp]
+
             case Ins.Demote:
                 var ln = 0_u32
                 while ln < cnt
                 {
-                    let lane  = lanes + (first + ln)
+                    let lane = lanes + (first + ln)
 
                     lane.helper    = true
                     lane.discarded = true
                     ln += 1
                 }
+
                 pc += 1
+
             case Ins.Terminate:
                 var ln = 0_u32
                 while ln < cnt
@@ -2617,10 +2969,11 @@ impl Machine
                     lane.discarded = true
                     lane.pc        = pc
                     lane.done      = true
-                    ln += 1
+                    ln             += 1
                 }
 
                 return LaneDone
+
             case Ins.Barrier, Ins.Deriv:
                 var ln = 0_u32
                 while ln < cnt
@@ -2628,10 +2981,11 @@ impl Machine
                     let lane = lanes + (first + ln)
                     lane.pc      = pc
                     lane.blocked = true
-                    ln += 1
+                    ln           += 1
                 }
 
                 return LaneBlocked
+
             case Ins.Img:
                 if code[pc + ImgSync] != 0
                 {
@@ -2641,7 +2995,7 @@ impl Machine
                         let lane = lanes + (first + ln)
                         lane.pc      = pc
                         lane.blocked = true
-                        ln += 1
+                        ln           += 1
                     }
 
                     return LaneBlocked
@@ -2653,7 +3007,9 @@ impl Machine
                     execImage(mod, bindings, me, lanes + (first + ln), NoValue, code + pc)
                     ln += 1
                 }
+
                 pc += ImgLen
+
             default:
                 var ln = 0_u32
                 while ln < cnt
@@ -2661,7 +3017,7 @@ impl Machine
                     let lane = lanes + (first + ln)
                     lane.pc   = pc
                     lane.done = true
-                    ln += 1
+                    ln        += 1
                 }
 
                 return LaneDone

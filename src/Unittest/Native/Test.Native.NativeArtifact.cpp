@@ -2691,7 +2691,7 @@ SWC_TEST_BEGIN(SymbolTable_PacksRepeatedPrefixesAcrossWindowBoundaries)
 {
     // Interleaved viewers put more than two competing names in each prefix
     // chain. The names alone span two LZ4 windows.
-    constexpr uint32_t count = 4096;
+    constexpr uint32_t              count = 4096;
     std::vector<SymbolTable::Entry> entries(count);
     for (uint32_t i = 0; i < count; ++i)
     {

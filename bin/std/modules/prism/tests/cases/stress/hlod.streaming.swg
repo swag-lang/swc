@@ -19,7 +19,7 @@ using Core, Core.Math
 
     let proxy = expect scene.buildHlod(placements.toSlice())
     Swag.require(proxy.primitives.count == 1)
-    let part = ref proxy.primitives[0]
+    let part   = ref proxy.primitives[0]
     let source = ref scene.meshes[17].primitives[0]
     Swag.require(part.indices.count > 0 and part.indices.count <= source.deferred.indexCount * 64)
     Swag.require(part.positions.count < source.deferred.vertexCount * 256)
@@ -39,8 +39,8 @@ using Core, Core.Math
     var nodes: Array!{HlodCell}
     for index in 4096
     {
-        let x = Swag.S32.Max - 63 + cast(s32, index % 64)
-        let z = Swag.S32.Min + cast(s32, index / 64)
+        let x    = Swag.S32.Max - 63 + cast(s32, index % 64)
+        let z    = Swag.S32.Min + cast(s32, index / 64)
         var leaf = HlodCell{WorldCell{x, z}}
         leaf.placements.add(StreamCellPlacement{0, Matrix4x4.createIdentity()})
         nodes.add(#move leaf)
@@ -60,6 +60,7 @@ using Core, Core.Math
     }
 
     Swag.require(nodes.count == 1 and scene.meshes.count == 7)
+
     // Without reuse each of the six levels stores all 8,192 triangles.
     var stored: u64
     for ref proxy, index in scene.meshes where index
@@ -80,12 +81,12 @@ using Core, Core.Math
 #test
 {
     var files = documentFiles()
-    let path = writeSpheresDocument(ref files, 2, 2)
+    let path  = writeSpheresDocument(ref files, 2, 2)
     var scene = expect Scene.load(path.toString(), {deferMeshBuffers: true})
     var leaves: Array!{HlodCell}
     for index in 256
     {
-        var leaf = HlodCell{WorldCell{cast(s32, index * 2), 0}}
+        var leaf      = HlodCell{WorldCell{cast(s32, index * 2), 0}}
         let transform = Matrix4x4.createTranslation({0, cast(f32, index) * 0.25, 0})
         leaf.placements.add(StreamCellPlacement{1, transform})
         leaves.add(#move leaf)
@@ -116,18 +117,18 @@ using Core, Core.Math
 #test
 {
     var files = documentFiles()
-    let path = Path.combine(files.directory, "far.hlod")
+    let path  = Path.combine(files.directory, "far.hlod")
     files.names.add("far.hlod")
     scope
     {
-        let source = writeSpheresDocument(ref files, 1, 2)
+        let source  = writeSpheresDocument(ref files, 1, 2)
         var catalog = expect Scene.load(source.toString(), {deferMeshBuffers: true})
         var leaves: Array!{HlodCell}
         for index in 4096
         {
-            let x = Swag.S32.Max - 63 + cast(s32, index % 64)
-            let z = Swag.S32.Min + cast(s32, index / 64)
-            var leaf = HlodCell{WorldCell{x, z}}
+            let x         = Swag.S32.Max - 63 + cast(s32, index % 64)
+            let z         = Swag.S32.Min + cast(s32, index / 64)
+            var leaf      = HlodCell{WorldCell{x, z}}
             let transform = Matrix4x4.createTranslation({0, cast(f32, index) * 0.125, 0})
             leaf.placements.add(StreamCellPlacement{0, transform})
             leaves.add(#move leaf)
@@ -137,7 +138,7 @@ using Core, Core.Math
         Swag.require(built.count == 1024 and catalog.meshes.count == 1025)
     }
 
-    var scene: Scene
+    var scene:   Scene
     var limited: Swag.Error
     discard catch scene.loadHlodLevel(path.toString(), 128, maxIndexBytes: 4096) into limited
     Swag.require(not limited.isEmpty() and scene.meshes.isEmpty())

@@ -1084,20 +1084,29 @@ enum LensSortMode
     }
 
     let positional = read(["2", "desc"])
-    Swag.require(positional.tokens.count == 2 and positional.tokens[0] == "--column=2" and positional.tokens[1] == "--descending=true")
+    Swag.require(positional.tokens.count == 2 and
+                 positional.tokens[0] == "--column=2" and
+                 positional.tokens[1] == "--descending=true")
 
     let named = read(["column:2", "delay=5", "!descending"])
-    Swag.require(named.tokens.count == 3 and named.tokens[0] == "--column=2" and named.tokens[1] == "--delay=5" and named.tokens[2] == "--descending=false")
+    Swag.require(named.tokens.count == 3 and
+                 named.tokens[0] == "--column=2" and
+                 named.tokens[1] == "--delay=5" and
+                 named.tokens[2] == "--descending=false")
     Swag.require(read(["no-desc"]).tokens[0] == "--descending=false")
 
     // An enum value goes to its option wherever it stands, and a text takes what no other takes.
     let grid = read(["grid", "3", "Hello"])
-    Swag.require(grid.tokens[0] == "--mode=Grid" and grid.tokens[1] == "--column=3" and grid.tokens[2] == "--title=Hello")
+    Swag.require(grid.tokens[0] == "--mode=Grid" and
+                 grid.tokens[1] == "--column=3" and
+                 grid.tokens[2] == "--title=Hello")
 
     // A dashed token keeps its form, its option name may be shortened, and its value is left alone.
     let dashed = read(["--column", "2", "--desc", "-delay=4"])
     Swag.require(dashed.tokens.count == 4 and dashed.tokens[0] == "--column" and dashed.tokens[1] == "2")
-    Swag.require(dashed.tokens[2] == "--descending" and dashed.tokens[3] == "--delay=4" and dashed.problem.isEmpty())
+    Swag.require(dashed.tokens[2] == "--descending" and
+                 dashed.tokens[3] == "--delay=4" and
+                 dashed.problem.isEmpty())
 
     // A nested option is named by its own last segment, with or without its group.
     Swag.require(readSettings(["fog:high"]).tokens[0] == "--render.fogQuality=High")
@@ -1128,7 +1137,9 @@ enum LensSortMode
     lens.setQuery(">settings set grid high")
     let entry = unwrap lens.chosenEntry()
     Swag.require(entry.bindId == "test.settings.set" and not entry.disabled)
-    Swag.require(entry.arguments.count == 2 and entry.arguments[0] == "--gridVisible=true" and entry.arguments[1] == "--render.fogQuality=High")
+    Swag.require(entry.arguments.count == 2 and
+                 entry.arguments[0] == "--gridVisible=true" and
+                 entry.arguments[1] == "--render.fogQuality=High")
     lens.runChosen()
     Swag.require(owner.settings.gridVisible and owner.settings.render.fogQuality == .High)
 
@@ -1173,7 +1184,7 @@ enum LensSortMode
 // end alike need one more, and a name that needs every segment has no short handle.
 #test
 {
-    let names = ["capture.screen.area", "capture.screen.copy", "scope.viewer.copy", "scope.viewer.sort", "a.b", "x.a.b"]
+    let names  = ["capture.screen.area", "capture.screen.copy", "scope.viewer.copy", "scope.viewer.sort", "a.b", "x.a.b"]
     let report = Lens.HandleReport.audit(names)
     Swag.require(report.count == 6)
     Swag.require(Lens.NameResolution.resolve("a.b", names).name == "a.b")

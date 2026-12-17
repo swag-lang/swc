@@ -14,7 +14,7 @@ using Core, Core.Math
 
     for name in ["cube", "transparency-lighting", "transparency-mask", "forge-mirror", "salon-cove", "dye-ocean"]
     {
-        var scene = expect Prism.Scene.load(testFixturePath(Format.toString("%.glb", name)))
+        var scene    = expect Prism.Scene.load(testFixturePath(Format.toString("%.glb", name)))
         var renderer = expect Prism.Renderer.create(gpu, {brdfTableSize: 64, brdfTableSamples: 128})
         with ref renderer.settings
         {

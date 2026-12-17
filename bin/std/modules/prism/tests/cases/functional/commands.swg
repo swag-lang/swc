@@ -165,7 +165,7 @@ func renderOnce(device: *RecordingDevice, scene: *const Prism.Scene, background:
 // command added to either of them is held to the rule without a list to maintain here.
 #test
 {
-    var camera: Prism.OrbitCamera
+    var camera:  Prism.OrbitCamera
     let provider = Prism.ViewCommands{camera: ref camera, cameraChanged: func()->Prism.CameraChange => Prism.CameraChange{}}
     var catalog: Commands.Catalog
     expect provider.register(ref catalog, "main", "View")
@@ -182,7 +182,7 @@ func renderOnce(device: *RecordingDevice, scene: *const Prism.Scene, background:
 // one through its struct, and the quality preset on its own.
 #test
 {
-    var camera: Prism.OrbitCamera
+    var camera:  Prism.OrbitCamera
     var changes: u32
     var options: Prism.ViewOptions
     options.sigChanged.add(func|ref changes|(_) { changes += 1 })
@@ -206,7 +206,9 @@ func renderOnce(device: *RecordingDevice, scene: *const Prism.Scene, background:
     Swag.require(listed)
 
     expect catalog.run("main", "prism.view.render.set", ["--render.toneMapper", "Aces", "--render.bloom.intensity", "0.1"])
-    Swag.require(options.options.render.toneMapper == .Aces and options.options.render.bloom.intensity == 0.1 and changes == 1)
+    Swag.require(options.options.render.toneMapper == .Aces and
+                 options.options.render.bloom.intensity == 0.1 and
+                 changes == 1)
 
     var read: String
     expect catalog.run("main", "prism.view.render.get", [], func|ref read|(value) fail { read = Format.toString("%", value) })
@@ -237,15 +239,15 @@ func renderOnce(device: *RecordingDevice, scene: *const Prism.Scene, background:
     clip.samplers.add(#move sampler)
     scene.animations.add(#move clip)
 
-    let summary = Prism.SceneSummary.of(ref scene)
+    let summary  = Prism.SceneSummary.of(ref scene)
     var camera:  Prism.OrbitCamera
     var players: Array!{Prism.AnimationPlayer}
     var changes: u32
     let provider = Prism.ViewCommands{camera: ref camera, cameraChanged: func|ref changes|()->Prism.CameraChange
-                                      {
-                                          changes += 1
-                                          return {}
-                                      }, summary: ref summary, players: ref players}
+    {
+        changes += 1
+        return {}
+    }, summary: ref summary, players: ref players}
     var catalog: Commands.Catalog
     expect provider.register(ref catalog, "main", "View")
     for entry in catalog.entries("main")

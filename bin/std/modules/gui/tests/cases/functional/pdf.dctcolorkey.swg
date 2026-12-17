@@ -1,4 +1,3 @@
-
 using Core, Pixel, Pdf
 
 private func dctColorKeyPdf(width, height: s32, colorName, mask, decode: string, jpeg: [..] const u8, softMask: [..] const u8 = [])->Document

@@ -7,7 +7,7 @@ func near(value, expected: f32, tolerance: f32 = 0.05)->bool => Math.abs(value -
 // Master decorations, presentation-style text and hidden master placeholders reach the slide.
 #test
 {
-    let deck  = expect Odp.load(scopeTestFixturePath("odp/master-inheritance.odp"))
+    let deck = expect Odp.load(scopeTestFixturePath("odp/master-inheritance.odp"))
     Swag.require(deck.slides.count == 6)
     let first = ref deck.slides[0]
     Swag.require(not first.simplified and first.usesFittedCanvas() and first.shapes.count == 5)
@@ -47,8 +47,8 @@ func near(value, expected: f32, tolerance: f32 = 0.05)->bool => Math.abs(value -
 // Rotated shapes turn about their own box, whatever their kind, as Impress places them.
 #test
 {
-    let deck  = expect Odp.load(scopeTestFixturePath("odp/master-inheritance.odp"))
-    let page  = ref deck.slides[4]
+    let deck = expect Odp.load(scopeTestFixturePath("odp/master-inheritance.odp"))
+    let page = ref deck.slides[4]
     Swag.require(not page.simplified and page.usesFittedCanvas())
 
     // A rectangle written as `rotate (30 degrees) translate (4cm 5cm)` has its center near (6.8, 4.8) cm in Impress.
@@ -56,7 +56,9 @@ func near(value, expected: f32, tolerance: f32 = 0.05)->bool => Math.abs(value -
     Swag.require(near(page.shapes[3].bounds.horzCenter(), 256.6, 0.1) and near(page.shapes[3].bounds.vertCenter(), 182.6, 0.1))
 
     // Authored `x` and `y` swing with the turn about the page origin.
-    Swag.require(near(page.shapes[4].rotation, 45, 0.01) and near(page.shapes[4].bounds.x, 152.72, 0.1) and near(page.shapes[4].bounds.y, 480.58, 0.1))
+    Swag.require(near(page.shapes[4].rotation, 45, 0.01) and
+                 near(page.shapes[4].bounds.x, 152.72, 0.1) and
+                 near(page.shapes[4].bounds.y, 480.58, 0.1))
     Swag.require(near(page.shapes[5].rotation, -90, 0.01) and Utf8.contains(page.shapes[5].plainText, "Quarter"))
     Swag.require(Utf8.contains(page.canvasHtml(deck.width, deck.height), "rotate(-30.00deg)"))
 }

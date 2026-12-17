@@ -1,4 +1,3 @@
-
 using Swag, Core
 
 // A new upload starts a fresh rectangle; empty glyphs never dirty a clean page.

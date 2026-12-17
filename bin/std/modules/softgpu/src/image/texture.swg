@@ -20,7 +20,7 @@ struct TextureDesc
 {
     public
     {
-        format:    Format    = .Rgba8          // Storage of each texel.
+        format:    Format    = .Rgba8         // Storage of each texel.
         dimension: Dimension = .Texture2D     // Plain image, cube, volume or array.
         width:     u32       = 1              // Width in texels, at least one.
         height:    u32       = 1              // Height in texels, at least one.
@@ -56,19 +56,19 @@ struct Texture
 {
     public readonly
     {
-        format:    Format       // Storage of each texel.
-        dimension: Dimension    // Plain image, cube, volume or array.
-        width:     u32          // Width of level zero in texels.
-        height:    u32          // Height of level zero in texels.
-        depth:     u32          // Slices of level zero of a 3D texture, and one otherwise.
-        layers:    u32          // Images of a 2D array and six for a cube, and one otherwise.
-        levels:    u32          // Number of mip levels, at least one.
-        samples:   u32          // Samples per texel.
+        format:    Format        // Storage of each texel.
+        dimension: Dimension     // Plain image, cube, volume or array.
+        width:     u32           // Width of level zero in texels.
+        height:    u32           // Height of level zero in texels.
+        depth:     u32           // Slices of level zero of a 3D texture, and one otherwise.
+        layers:    u32           // Images of a 2D array and six for a cube, and one otherwise.
+        levels:    u32           // Number of mip levels, at least one.
+        samples:   u32           // Samples per texel.
     }
 
-    slots:   Array!{ImageSlot}     // One per level and layer, level by level.
-    data:    Array!{u8}            // Texel or block bytes of every image.
-    decoded: Array!{Math.Vector4}  // Decoded texels of the compressed images.
+    slots:   Array!{ImageSlot}        // One per level and layer, level by level.
+    data:    Array!{u8}               // Texel or block bytes of every image.
+    decoded: Array!{Math.Vector4}     // Decoded texels of the compressed images.
 }
 
 impl Texture
@@ -81,7 +81,7 @@ impl Texture
         while largest > 1
         {
             largest >>= 1
-            result += 1
+            result  += 1
         }
 
         return result
@@ -126,7 +126,11 @@ impl Texture
             fail Errors.BadParameterError{"a texture has 1, 2, 4 or 8 samples"}
         }
 
-        if samples != 1 and (format.isCompressed() or desc.levels > 1 or desc.dimension == .Cube or desc.dimension == .Texture3D)
+        if samples != 1 and
+           (format.isCompressed() or
+            desc.levels > 1 or
+            desc.dimension == .Cube or
+            desc.dimension == .Texture3D)
         {
             fail Errors.BadParameterError{"a multisampled texture is a single-level 2D image of an uncompressed format"}
         }
@@ -219,7 +223,9 @@ impl Texture
         }
 
         let image = slot
-        return x >= 0 and y >= 0 and z >= 0 and
+        return x >= 0 and
+               y >= 0 and
+               z >= 0 and
                cast(u32, x) < image.width and
                cast(u32, y) < image.height and
                cast(u32, z) < image.depth and
@@ -405,7 +411,9 @@ impl Texture
         }
 
         let image = slot
-        if width == 0 or height == 0 or depth == 0 or
+        if width == 0 or
+           height == 0 or
+           depth == 0 or
            cast(u64, x) + width > image.width or
            cast(u64, y) + height > image.height or
            cast(u64, z) + depth > image.depth
@@ -442,7 +450,8 @@ impl Texture
     private mtd uploadBlocks(image: *const ImageSlot, x, y, width, height: u32, bytes: [..] const u8) fail
     {
         let blockBytes = cast(u64, .format.bytesPerBlock())
-        let aligned    = (x & 3) == 0 and (y & 3) == 0 and
+        let aligned    = (x & 3) == 0 and
+                         (y & 3) == 0 and
                          ((width & 3) == 0 or x + width == image.width) and
                          ((height & 3) == 0 or y + height == image.height)
         if not aligned
@@ -477,7 +486,7 @@ impl Texture
         let blocksY   = (image.height + 3) / 4
         let blockSize = cast(u64, .format.bytesPerBlock())
         let source    = unwrap .data.buffer + image.offset
-        var block:    [16] Math.Vector4
+        var block: [16] Math.Vector4
         for blockY in firstY until Math.min(endY, blocksY)
         {
             for blockX in firstX until Math.min(endX, blocksX)

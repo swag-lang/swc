@@ -1,4 +1,3 @@
-
 using Swag, Core
 
 // Deep groups retain their transform, clip and paint order when the scopes close.

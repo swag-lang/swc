@@ -15,7 +15,7 @@ struct SlideText
 private struct RunStyle
 {
     bold:      bool
-    plain:     bool // An explicit `b="0"`, which overrides bold inherited from the shape.
+    plain:     bool     // An explicit `b="0"`, which overrides bold inherited from the shape.
     italic:    bool
     underline: bool
     strike:    bool

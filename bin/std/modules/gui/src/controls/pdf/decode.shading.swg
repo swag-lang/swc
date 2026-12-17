@@ -372,7 +372,7 @@ private func addStitchedShadingStops(brush: *Brush, stitch: *const ShadingStitch
     {
         let low   = index ? stitch.bounds[index - 1] : stitch.domain[0]
         let high  = index + 1 < stitch.pieces.count ? stitch.bounds[index] : stitch.domain[1]
-        let since =  Math.max(low, first)
+        let since = Math.max(low, first)
         let upper = Math.min(high, last)
         if upper <= since
         {
@@ -422,7 +422,7 @@ internal struct AxialShading
     hasBBox:   bool
     antialias: bool
     source:    LinearShadingFunction
-    stitch:    ShadingStitch   // Pieces of a stitching function, whose first piece is `source`.
+    stitch:    ShadingStitch     // Pieces of a stitching function, whose first piece is `source`.
 }
 
 internal struct AxialShadingMark
@@ -449,8 +449,8 @@ internal func readGradientShadingNode(parser: *PdfParser, resources: u32, shadin
         return {}
     }
 
-    let kind    = parser.integer(parser.dict(shading, "ShadingType"), -1)
-    let radial  = kind == 3
+    let kind   = parser.integer(parser.dict(shading, "ShadingType"), -1)
+    let radial = kind == 3
     if kind != 2 and not radial
     {
         return {}
@@ -549,7 +549,10 @@ internal func readGradientShadingNode(parser: *PdfParser, resources: u32, shadin
             stitch = general.approximate(channels, domain[0], domain[1])
         }
 
-        if not stitch.pieces.count or domain[0] >= domain[1] or domain[0] < stitch.domain[0] or domain[1] > stitch.domain[1]
+        if not stitch.pieces.count or
+           domain[0] >= domain[1] or
+           domain[0] < stitch.domain[0] or
+           domain[1] > stitch.domain[1]
         {
             return {}
         }

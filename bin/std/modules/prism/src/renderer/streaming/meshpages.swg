@@ -9,8 +9,8 @@ struct MeshCluster
 {
     bounds:     Bounds
     cone:       Vector4     // Normal cone of its triangles ([[CookedCluster.cone]]).
-    source:     u32     // Group that produced it; `MeshPageCook.NoGroup` for the original surface.
-    group:      u32     // Group it is a child of.
+    source:     u32         // Group that produced it; `MeshPageCook.NoGroup` for the original surface.
+    group:      u32         // Group it is a child of.
     indexCount: u32
     resource:   u32      // Its geometry in the pack.
     bytes:      u64      // Bytes of that resource.

@@ -1,4 +1,3 @@
-
 using Swag, Core
 
 // Odd dimensions and a three-MCU interval put some restart markers inside rows.

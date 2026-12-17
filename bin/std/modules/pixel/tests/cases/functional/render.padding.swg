@@ -1,4 +1,3 @@
-
 using Core
 
 // Fractional source bounds must select the same texels in a non-power-of-two texture.

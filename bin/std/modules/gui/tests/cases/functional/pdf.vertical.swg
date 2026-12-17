@@ -1,4 +1,3 @@
-
 using Core, Core.Math, Pdf, Pixel
 
 private func checkGlyphOrigin(page: *const Page, itemIndex, codeIndex: u64, x, y: f32)
@@ -147,11 +146,11 @@ private func checkGlyphOrigin(page: *const Page, itemIndex, codeIndex: u64, x, y
     {
         for x in 200_s32
         {
-            let ink    = painted.pixelColor(x, y).g < 128
-            let red    = clipped.pixelColor(x, y).g < 128
-            inked      += ink ? 1 : 0
-            shared     += ink and red ? 1 : 0
-            outside    += red and not ink ? 1 : 0
+            let ink = painted.pixelColor(x, y).g < 128
+            let red = clipped.pixelColor(x, y).g < 128
+            inked   += ink ? 1 : 0
+            shared  += ink and red ? 1 : 0
+            outside += red and not ink ? 1 : 0
         }
     }
 

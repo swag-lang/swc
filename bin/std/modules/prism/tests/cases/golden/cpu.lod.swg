@@ -82,7 +82,7 @@ func settledFrame(rig: *GoldenRig, renderer: *Prism.Renderer, world: *const Pris
     }
 
     var lod, reference: Array!{Pixel.Image}
-    var levels: Array!{u64}
+    var levels:         Array!{u64}
     for camera in cameras
     {
         lod.add(settledFrame(ref rig, renderer, ref world, camera, target, false))

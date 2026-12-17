@@ -91,9 +91,9 @@ using Core, Core.Math, Pixel, Gui.Print
 
     const Style = "<style>td{height:40px;line-height:40px;padding:0;border:0}</style>"
     var document = Document{kind: .Html, text: Format.toString("%<body style=\"margin:0\"><table style=\"width:100%%;border-collapse:collapse\"><thead><tr style=\"background:#ff0000\"><td style=\"height:20px;line-height:20px\">Head</td></tr></thead><tbody>%</tbody></table></body>", Style, rows)}
-    let paper  = Sheet{{150, 110}, {0, 0, 150, 110}}
-    let layout = expect prepare(ref document, paper, {margin: 15})
-    let pages  = (unwrap layout.html).pages.toSlice()
+    let paper    = Sheet{{150, 110}, {0, 0, 150, 110}}
+    let layout   = expect prepare(ref document, paper, {margin: 15})
+    let pages    = (unwrap layout.html).pages.toSlice()
     Swag.require(layout.pageCount == 3 and pages.count == 3)
     Swag.require(pages[0].headerBottom == pages[0].headerTop)
     Swag.require(pages[1].headerBottom - pages[1].headerTop == 20 and pages[2].headerBottom - pages[2].headerTop == 20)

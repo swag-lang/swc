@@ -66,6 +66,7 @@ func failed(error: Swag.Error)->bool => error.value() != null
     }
 
     Swag.require(texels.count == 2 * 2 * 8)
+
     // Half floats: 0.5 is 0x3800, 2 is 0x4000.
     Swag.require(texels[0] == 0x00 and texels[1] == 0x38 and texels[2] == 0x00 and texels[3] == 0x40)
     gpu.destroyTarget(target)
@@ -97,7 +98,7 @@ func failed(error: Swag.Error)->bool => error.value() != null
     let vertex   = "layout(location = 0) in vec3 position;\nvoid main() { gl_Position = vec4(position, 1.0); }\n"
     let fragment = "layout(location = 0) out vec4 color;\nvoid main() { color = vec4(1.0); }\n"
     let attributes: [1] VertexAttribute = [VertexAttribute{0, .Float3, 0, 0}]
-    let desc = PipelineDesc{shaders: {glslVertex: vertex, glslFragment: fragment}, attributes: attributes}
+    let desc     = PipelineDesc{shaders: {glslVertex: vertex, glslFragment: fragment}, attributes: attributes}
     let pipeline = expect gpu.createPipeline(desc)
     gpu.destroyPipeline(pipeline)
 

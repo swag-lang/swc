@@ -1,4 +1,3 @@
-
 using Swag, Core
 
 // A square view box with a nonzero origin fits the authored wide viewport.

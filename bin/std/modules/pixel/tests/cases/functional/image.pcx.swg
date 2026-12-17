@@ -1,4 +1,3 @@
-
 using Swag, Core
 
 private func makePcxHeader(width, height, planeBytes, bits, planes: u8, encoding = 1_u8)->Array!{u8}

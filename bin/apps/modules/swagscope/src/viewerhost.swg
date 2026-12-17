@@ -304,7 +304,7 @@ private impl ViewerPluginHost
         {
             .backgroundStyle = .Transparent
             .preferredSize.x = width
-            .inLine          = inLine
+            .inLine = inLine
         }
 
         return result

@@ -15,20 +15,20 @@ alias NeedsLoadingOverlay = func||()->bool
 // Names a phase of a viewer's opening work.
 enum LoadingPhase
 {
-    Opening                 // The viewer is preparing to open its content.
-    CopyingDocument         // The source is being copied into a readable snapshot.
-    IndexingDocument        // The document structure is being read.
-    ReadingFirstPage        // The first page is being decoded.
-    ReadingImagePreview     // An early preview is being read.
-    DecodingImage           // The image is being decoded.
-    ExtractingResources     // The reader is preparing local resources from the document package.
-    ReadingModel            // The 3D model file is being imported.
-    PreparingGraphics       // The graphics device and renderer are opening.
-    PreparingShaders        // The renderer is preparing shaders and graphics pipelines.
-    PreparingEnvironment    // The renderer is baking the scene's lighting environment.
-    PreparingMeshes         // The renderer is cooking mesh resources.
-    PreparingTextures       // The renderer is cooking texture resources.
-    PreparingFirstFrame     // The renderer is preparing the scene and its first visible frame.
+    Opening                  // The viewer is preparing to open its content.
+    CopyingDocument          // The source is being copied into a readable snapshot.
+    IndexingDocument         // The document structure is being read.
+    ReadingFirstPage         // The first page is being decoded.
+    ReadingImagePreview      // An early preview is being read.
+    DecodingImage            // The image is being decoded.
+    ExtractingResources      // The reader is preparing local resources from the document package.
+    ReadingModel             // The 3D model file is being imported.
+    PreparingGraphics        // The graphics device and renderer are opening.
+    PreparingShaders         // The renderer is preparing shaders and graphics pipelines.
+    PreparingEnvironment     // The renderer is baking the scene's lighting environment.
+    PreparingMeshes          // The renderer is cooking mesh resources.
+    PreparingTextures        // The renderer is cooking texture resources.
+    PreparingFirstFrame      // The renderer is preparing the scene and its first visible frame.
 }
 
 // The current opening phase and its known progress.

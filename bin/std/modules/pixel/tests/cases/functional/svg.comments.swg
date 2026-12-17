@@ -1,4 +1,3 @@
-
 using Swag, Core
 
 // The XML declaration, doctype and processing instruction leave the real SVG root visible.

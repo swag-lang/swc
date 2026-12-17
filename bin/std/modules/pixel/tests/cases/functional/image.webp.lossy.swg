@@ -1,4 +1,3 @@
-
 using Swag, Core, Core.Errors
 
 func makeWebpUiCompressionFixture()->Image

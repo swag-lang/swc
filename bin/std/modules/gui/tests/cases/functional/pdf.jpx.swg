@@ -1,4 +1,3 @@
-
 using Core, Pixel, Pdf
 
 // Lossless JPEG 2000 ramps also used in the Pixel image tests.

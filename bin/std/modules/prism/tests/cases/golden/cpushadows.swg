@@ -10,8 +10,8 @@ using Core, Core.Math
     let device = expect openCpuTestDevice()
     defer closeCpuTestDevice(device)
     let gpu: IDevice = device
-    var renderer = expect createLightingRenderer(gpu)
-    var camera   = lightingCamera()
+    var renderer     = expect createLightingRenderer(gpu)
+    var camera       = lightingCamera()
     camera.pitch    = Angle.fromDegrees(14)
     camera.distance = 5.5
 
@@ -40,10 +40,10 @@ using Core, Core.Math
     // A sized lamp close to the sphere: the penumbra widens away from the caster.
     let lamp:      [1] Light     = [Light{kind: .Point, intensity: 14, radius: 0.35}]
     let lampPlace: [1] Matrix4x4 = [Matrix4x4.createTranslation({-1.4, 1.6, 0.8})]
-    let lampScene = lightingScene(lamp, lampPlace)
-    var hard = lightingSettings()
-    var lampHard = expect renderImage(gpu, ref renderer, ref lampScene, lightingCamera(), hard)
-    var lampSoft = expect renderImage(gpu, ref renderer, ref lampScene, lightingCamera(), soft)
+    let lampScene                = lightingScene(lamp, lampPlace)
+    var hard                     = lightingSettings()
+    var lampHard                 = expect renderImage(gpu, ref renderer, ref lampScene, lightingCamera(), hard)
+    var lampSoft                 = expect renderImage(gpu, ref renderer, ref lampScene, lightingCamera(), soft)
     Swag.require(differ(ref lampSoft, ref lampHard), "the soft local shadow is inert")
     Pixel.Testing.assertImageGolden(ref lampSoft, "cpu/lights/shadow-point-soft")
 }

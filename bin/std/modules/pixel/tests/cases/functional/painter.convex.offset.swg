@@ -1,4 +1,3 @@
-
 using Swag, Core
 
 private func assertConvexFillInset(count: u64, clockwise, antialiased: bool)

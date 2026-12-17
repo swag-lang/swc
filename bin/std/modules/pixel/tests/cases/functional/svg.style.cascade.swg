@@ -1,4 +1,3 @@
-
 using Swag, Core
 
 // Inline declarations override presentation and stylesheet values before opacity and paint are resolved.

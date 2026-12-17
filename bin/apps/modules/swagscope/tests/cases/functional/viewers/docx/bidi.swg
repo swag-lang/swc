@@ -43,6 +43,7 @@ using Core, Gui, Gui.Testing, Viewers
 {
     let document = expect Docx.Document.load(scopeTestFixturePath("docx/bidi-table.docx"))
     let html     = document.html.toString()
+
     func paragraphOf(html, text: string)->string
     {
         let at    = Utf8.indexOf(html, text)

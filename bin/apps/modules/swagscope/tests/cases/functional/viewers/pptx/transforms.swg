@@ -60,7 +60,7 @@ func countOf(text, needle: string)->u32
     Swag.require(path.count == 5 and near(path[2].y, 460) and near(path[1].x, 460))
 
     let canvas = page.canvasHtml(deck.width, deck.height)
-    Swag.require(countOf(canvas, "background-color:#C2542D;clip-path:polygon(") == 29) // Fourteen strokes and fifteen arrowheads.
+    Swag.require(countOf(canvas, "background-color:#C2542D;clip-path:polygon(") == 29)     // Fourteen strokes and fifteen arrowheads.
 }
 
 // Impress keeps text unmirrored after a horizontal flip and turns it upside down after a vertical one.
@@ -111,8 +111,12 @@ func countOf(text, needle: string)->u32
     Swag.require(countOf(canvas, "<div style=\"transform:scaleX(-1)\"><p") == 4)
 
     // The elbow and the straight connector inside a doubled group are drawn at their scaled geometry.
-    Swag.require(page.shapes[10].pathStroke and near(page.shapes[10].bounds.width, 200) and near(page.shapes[10].bounds.height, 120))
-    Swag.require(page.shapes[11].connector and near(page.shapes[11].bounds.x, 600) and near(page.shapes[11].bounds.width, 240))
+    Swag.require(page.shapes[10].pathStroke and
+                 near(page.shapes[10].bounds.width, 200) and
+                 near(page.shapes[10].bounds.height, 120))
+    Swag.require(page.shapes[11].connector and
+                 near(page.shapes[11].bounds.x, 600) and
+                 near(page.shapes[11].bounds.width, 240))
 }
 
 // A straight connector turned by its group is drawn from its polyline instead of simplifying the slide.
@@ -120,7 +124,7 @@ func countOf(text, needle: string)->u32
 {
     var theme = Pptx.SlideTheme.defaults()
     var images: Package.ImageCatalog
-    let page = expect Pptx.SlidePage.parse("""
+    let page  = expect Pptx.SlidePage.parse("""
         <p:sld><p:spTree><p:grpSp><p:grpSpPr>
           <a:xfrm rot="5400000" flipV="1"><a:off x="0" y="0"/><a:ext cx="1905000" cy="952500"/><a:chOff x="0" y="0"/><a:chExt cx="1905000" cy="952500"/></a:xfrm>
         </p:grpSpPr><p:cxnSp><p:nvCxnSpPr><p:cNvPr id="1" name="Line"/></p:nvCxnSpPr><p:spPr>

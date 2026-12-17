@@ -691,8 +691,8 @@ impl Rasterizer
         {
             let sx = -t.ey[k]
             let sy = t.ex[k]
-            t.stepX[k] = sx
-            t.stepY[k] = sy
+            t.stepX[k]  = sx
+            t.stepY[k]  = sy
             t.origin[k] = t.ey[k] * t.ax[k] - t.ex[k] * t.ay[k]
             let wide = sx * 512
             let high = sy * 512
@@ -702,13 +702,13 @@ impl Rasterizer
             let colStep = sx * 256
             let center  = (sx + sy) * 128
             var lanes: [4] s64
-            var lane = 0
+            var lane    = 0
             while lane < 4
             {
                 let off = ((lane & 1) != 0 ? colStep : 0) + ((lane >> 1) != 0 ? rowStep : 0)
-                lanes[lane]          = off
+                lanes[lane] = off
                 t.centerOff[k][lane] = off + center
-                lane += 1
+                lane        += 1
             }
 
             var s = 0_u32
@@ -795,7 +795,9 @@ impl Rasterizer
         let e0 = .quadEdge[0]
         let e1 = .quadEdge[1]
         let e2 = .quadEdge[2]
-        if e0 + t.quadMax[0] < t.bias[0] or e1 + t.quadMax[1] < t.bias[1] or e2 + t.quadMax[2] < t.bias[2]
+        if e0 + t.quadMax[0] < t.bias[0] or
+           e1 + t.quadMax[1] < t.bias[1] or
+           e2 + t.quadMax[2] < t.bias[2]
         {
             coverage[0], coverage[1], coverage[2], coverage[3] = 0
             return 0
@@ -806,19 +808,25 @@ impl Rasterizer
         if e0 + t.quadMin[0] >= t.bias[0] and
            e1 + t.quadMin[1] >= t.bias[1] and
            e2 + t.quadMin[2] >= t.bias[2] and
-           qx >= .winMinX and qx + 1 <= .winMaxX and qy >= .winMinY and qy + 1 <= .winMaxY and
-           x0 >= .vpMinX and x0 + 512 <= .vpMaxX and y0 >= .vpMinY and y0 + 512 <= .vpMaxY
+           qx >= .winMinX and
+           qx + 1 <= .winMaxX and
+           qy >= .winMinY and
+           qy + 1 <= .winMaxY and
+           x0 >= .vpMinX and
+           x0 + 512 <= .vpMaxX and
+           y0 >= .vpMinY and
+           y0 + 512 <= .vpMaxY
         {
             coverage[0], coverage[1], coverage[2], coverage[3] = .fullMask
             return .fullMask
         }
 
-        var anyMask  = 0_u32
-        var lane = 0
+        var anyMask = 0_u32
+        var lane    = 0
         while lane < 4
         {
-            let px = qx + (lane & 1)
-            let py = qy + (lane >> 1)
+            let px   = qx + (lane & 1)
+            let py   = qy + (lane >> 1)
             var mask = 0_u32
             if px >= .winMinX and px <= .winMaxX and py >= .winMinY and py <= .winMaxY
             {
@@ -828,7 +836,10 @@ impl Rasterizer
                     let sx = (px << 8) + .sampleX[s]
                     let sy = (py << 8) + .sampleY[s]
                     let at = lane * 8 + s
-                    if sx >= .vpMinX and sx < .vpMaxX and sy >= .vpMinY and sy < .vpMaxY and
+                    if sx >= .vpMinX and
+                       sx < .vpMaxX and
+                       sy >= .vpMinY and
+                       sy < .vpMaxY and
                        e0 + t.sampleOff[0][at] >= t.bias[0] and
                        e1 + t.sampleOff[1][at] >= t.bias[1] and
                        e2 + t.sampleOff[2][at] >= t.bias[2]
@@ -841,8 +852,8 @@ impl Rasterizer
             }
 
             coverage[lane] = mask
-            anyMask |= mask
-            lane += 1
+            anyMask        |= mask
+            lane           += 1
         }
 
         return anyMask
@@ -1119,21 +1130,21 @@ impl Rasterizer
     {
         for lane in 4
         {
-            let px = qx + (lane & 1)
-            let py = qy + (lane >> 1)
-            var x  = (px << 8) + 128
-            var y  = (py << 8) + 128
-            var cx = x
-            var cy = y
-            var at = -1_s32
+            let px         = qx + (lane & 1)
+            let py         = qy + (lane >> 1)
+            var x          = (px << 8) + 128
+            var y          = (py << 8) + 128
+            var cx         = x
+            var cy         = y
+            var at         = -1_s32
             var centroidAt = -1_s32
             if perSample
             {
-                x  = (px << 8) + .sampleX[sample]
-                y  = (py << 8) + .sampleY[sample]
-                cx = x
-                cy = y
-                at = cast(s32, sample)
+                x          = (px << 8) + .sampleX[sample]
+                y          = (py << 8) + .sampleY[sample]
+                cx         = x
+                cy         = y
+                at         = cast(s32, sample)
                 centroidAt = at
             }
             else if mask[lane] and mask[lane] != .fullMask
@@ -1143,8 +1154,8 @@ impl Rasterizer
                 {
                     if mask[lane] & (1_u32 << s)
                     {
-                        cx = (px << 8) + .sampleX[s]
-                        cy = (py << 8) + .sampleY[s]
+                        cx         = (px << 8) + .sampleX[s]
+                        cy         = (py << 8) + .sampleY[s]
                         centroidAt = cast(s32, s)
                         break
                     }

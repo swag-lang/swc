@@ -1,4 +1,3 @@
-
 using Swag, Core
 
 func makeShapingTestFont(cache: *FontCache)->*Font

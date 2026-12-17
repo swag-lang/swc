@@ -59,12 +59,12 @@ func rendererRow(grid: *PropertiesCtrl, data: *void)->*PropertiesItem
     Swag.require(frame.autoExposure.lowPercentile == options.autoExposure.lowPercentile and
                  frame.autoExposure.highPercentile == options.autoExposure.highPercentile)
 
-    options.toneMapper = .AgxPunchy
-    options.autoExposure.localStrength = 0.3
-    options.autoExposure.lowPercentile = 0.2
+    options.toneMapper                  = .AgxPunchy
+    options.autoExposure.localStrength  = 0.3
+    options.autoExposure.lowPercentile  = 0.2
     options.autoExposure.highPercentile = 0.8
-    settings.environmentBackground = true
-    settings.solarSky = true
+    settings.environmentBackground      = true
+    settings.solarSky                   = true
     let daylight = Viewers.Model.renderSettings(options.render, ref settings, true, .None)
     Swag.require(daylight.solarSky.enabled and daylight.toneMapper == .AgxPunchy)
     Swag.require(daylight.autoExposure.localStrength == 0.3)

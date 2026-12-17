@@ -28,13 +28,13 @@ struct CpuPipeline
     attributes:      Array!{VertexAttribute}
     pushBytes:       u32
 
-    vertex:         SoftGpu.Spirv.Module
-    vertexEntry:    u32     // Index of the entry point `main` among those of the module.
-    vertexWords:    Array!{u32}
-    vertexPure:     bool     // The vertex stage writes only its outputs and its private memory.
-    vertexCopies:   Array!{SoftGpu.Spirv.Module}
-    fragment:       SoftGpu.Spirv.Module
-    fragmentEntry:  u32
+    vertex:        SoftGpu.Spirv.Module
+    vertexEntry:   u32     // Index of the entry point `main` among those of the module.
+    vertexWords:   Array!{u32}
+    vertexPure:    bool     // The vertex stage writes only its outputs and its private memory.
+    vertexCopies:  Array!{SoftGpu.Spirv.Module}
+    fragment:      SoftGpu.Spirv.Module
+    fragmentEntry: u32
 
     // What a draw needs to shade bands of rows at the same time: the module runs one entry at a time,
     // so each band after the first has a module of its own, decoded from the same words.
@@ -45,9 +45,9 @@ struct CpuPipeline
     compiledEntry:  u32
 
     // The compute stage run in several modules, as the fragment stage is, when it has no atomic.
-    compiledWords:   Array!{u32}
-    compiledSplits:  bool
-    compiledCopies:  Array!{SoftGpu.Spirv.Module}
+    compiledWords:  Array!{u32}
+    compiledSplits: bool
+    compiledCopies: Array!{SoftGpu.Spirv.Module}
 
     // What the fragment stage asks of the rasterizer.
     varyingCount:      u32
@@ -63,8 +63,8 @@ struct CpuPipeline
 // What a stage does besides computing its outputs, read from its SPIR-V.
 struct CpuStageTraits
 {
-    stores:      bool     // Writes a buffer or an image, or something the scan cannot place.
-    atomics:     bool     // Executes an atomic, whose result depends on the order of the invocations.
+    stores:  bool     // Writes a buffer or an image, or something the scan cannot place.
+    atomics: bool     // Executes an atomic, whose result depends on the order of the invocations.
 }
 
 // Where the CPU device turns GLSL into the modules SoftGpu runs.
@@ -163,7 +163,11 @@ impl CpuDevice
 
             // Extended instructions, the atomics and the image pointers they use: nothing a stage may
             // rely on running once, or in a given order.
-            if opcode >= 4000 or (opcode >= 227 and opcode <= 242) or opcode == 318 or opcode == 319 or opcode == 60
+            if opcode >= 4000 or
+               (opcode >= 227 and opcode <= 242) or
+               opcode == 318 or
+               opcode == 319 or
+               opcode == 60
             {
                 result.atomics = true
                 result.stores  = true
@@ -172,6 +176,7 @@ impl CpuDevice
             switch opcode
             {
             case 32:
+
                 // OpTypePointer: result id, storage class.
                 if words[at + 1] < typeClass.count
                 {
@@ -179,6 +184,7 @@ impl CpuDevice
                 }
 
             case 59, 65, 66, 67, 70, 55, 83, 169, 245:
+
                 // Variable, access chains, parameter, copy, select, phi: result type, result id.
                 if count >= 3 and words[at + 1] < typeClass.count and words[at + 2] < valueClass.count
                 {
@@ -186,10 +192,12 @@ impl CpuDevice
                 }
 
             case 99:
+
                 // OpImageWrite.
                 result.stores = true
 
             case 62, 63, 64:
+
                 // OpStore, OpCopyMemory, OpCopyMemorySized: only to outputs, private and function memory.
                 let target = words[at + 1]
                 if target >= valueClass.count

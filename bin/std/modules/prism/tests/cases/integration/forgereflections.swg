@@ -19,7 +19,7 @@ using Core, Core.Math
     Swag.require(camera.fitScene(ref scene, 0))
     var world: RenderWorld
     world.extract(ref scene)
-    var sky = Pixel.Image.create(16, 8, .RGBF32)
+    var sky    = Pixel.Image.create(16, 8, .RGBF32)
     let texels = cast([*] f32, sky.pixels.storage())
     for channel in 16 * 8 * 3
     {

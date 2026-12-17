@@ -1,4 +1,3 @@
-
 using Swag, Core
 
 private func setCompositeTestGlyphs(faceData: *FaceImpl, first, second: [..] const u8)

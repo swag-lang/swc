@@ -68,13 +68,13 @@ func consoleCommands(lens: *Lens.View, zoom: *u32)
         }
 
         let capture: [2] Commands.Binding = [
-            {spec: {name: "capture.screen.area", title: "Capture Area", description: "Grabs a rectangle of the screen that you select.", argumentHelp: "Delay in seconds, format, and whether to copy.", argumentType: #typeof(ConsoleAreaArguments)}, invoke: area},
+            {spec: {name: "capture.screen.area", title: "Capture Area", description: "Grabs a rectangle of the screen that you select.", argumentHelp: "Delay in seconds, format, and whether to copy.", argumentType: #typeof(ConsoleAreaArguments)},              invoke: area},
             {spec: {name: "capture.screen.recordActiveWindow", title: "Record Active Window", description: "Films the window that has the focus.", argumentHelp: "Length in seconds, and whether to record audio.", argumentType: #typeof(ConsoleRecordArguments)}, invoke: record}]
         try catalog.add("capture", "Capture", capture)
 
         let viewer: [2] Commands.Binding = [
             {spec: {name: "scope.viewer.sort", title: "Sort Table", description: "Orders the rows of the table by one column.", argumentHelp: "Column to sort by, and the direction.", argumentRequired: true, argumentType: #typeof(ConsoleSortArguments)}, invoke: sort},
-            {spec: {name: "scope.zoom", title: "Set Zoom", description: "Changes the magnification of the viewer.", argumentHelp: "Zoom in percent.", argumentRequired: true, argumentType: #typeof(ConsoleZoomArguments)}, invoke: change}]
+            {spec: {name: "scope.zoom", title: "Set Zoom", description: "Changes the magnification of the viewer.", argumentHelp: "Zoom in percent.", argumentRequired: true, argumentType: #typeof(ConsoleZoomArguments)},                                  invoke: change}]
         try catalog.add("scope", "Viewer", viewer)
     })
 }

@@ -1,4 +1,3 @@
-
 using Core, Pixel, Pdf
 
 private func loadPdfFixture(name: string, pageCount: u64)->Document

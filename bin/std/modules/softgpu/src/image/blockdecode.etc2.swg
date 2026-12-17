@@ -18,11 +18,10 @@ const EacModifiers: [16] [8] s32 = [
     [-2, -5, -8, -13, 1, 4, 7, 12], [-2, -4, -6, -13, 1, 3, 5, 12],
     [-3, -6, -8, -12, 2, 5, 7, 11], [-3, -7, -9, -11, 2, 6, 8, 10],
     [-4, -7, -8, -11, 3, 6, 7, 10], [-3, -5, -8, -11, 2, 4, 7, 10],
-    [-2, -6, -8, -10, 1, 5, 7, 9],  [-2, -5, -8, -10, 1, 4, 7, 9],
-    [-2, -4, -8, -10, 1, 3, 7, 9],  [-2, -5, -7, -10, 1, 4, 6, 9],
-    [-3, -4, -7, -10, 2, 3, 6, 9],  [-1, -2, -3, -10, 0, 1, 2, 9],
-    [-4, -6, -8, -9, 3, 5, 7, 8],   [-3, -5, -7, -9, 2, 4, 6, 8],
-]
+    [-2, -6, -8, -10, 1, 5, 7, 9], [-2, -5, -8, -10, 1, 4, 7, 9],
+    [-2, -4, -8, -10, 1, 3, 7, 9], [-2, -5, -7, -10, 1, 4, 6, 9],
+    [-3, -4, -7, -10, 2, 3, 6, 9], [-1, -2, -3, -10, 0, 1, 2, 9],
+    [-4, -6, -8, -9, 3, 5, 7, 8], [-3, -5, -7, -9, 2, 4, 6, 8]]
 
 func clamp255(value: s32)->u32 => cast(u32, clampS(value, 0, 255))
 
@@ -33,10 +32,10 @@ func signExtend3(value: u32)->s32 => value >= 4 ? cast(s32, value) - 8 : cast(s3
 // of the row-by-row output.
 func decodeEtc2Colors(block: [*] const u8, red, green, blue: [*] u32)
 {
-    let b0 = cast(u32, block[0])
-    let b1 = cast(u32, block[1])
-    let b2 = cast(u32, block[2])
-    let b3 = cast(u32, block[3])
+    let b0  = cast(u32, block[0])
+    let b1  = cast(u32, block[1])
+    let b2  = cast(u32, block[2])
+    let b3  = cast(u32, block[3])
     let lsb = (cast(u32, block[6]) << 8) | cast(u32, block[7])
     let msb = (cast(u32, block[4]) << 8) | cast(u32, block[5])
     let differential = (b3 & 2) != 0
@@ -46,11 +45,11 @@ func decodeEtc2Colors(block: [*] const u8, red, green, blue: [*] u32)
     var mode = 0     // 0 individual or differential, 1 T, 2 H, 3 planar
     if differential
     {
-        let r = b0 >> 3
-        let g = b1 >> 3
-        let b = b2 >> 3
-        let r2 = cast(s32, r) + signExtend3(b0 & 7)
-        let g2 = cast(s32, g) + signExtend3(b1 & 7)
+        let r   = b0 >> 3
+        let g   = b1 >> 3
+        let b   = b2 >> 3
+        let r2  = cast(s32, r) + signExtend3(b0 & 7)
+        let g2  = cast(s32, g) + signExtend3(b1 & 7)
         let b2c = cast(s32, b) + signExtend3(b2 & 7)
         if r2 < 0 or r2 > 31
         {
@@ -93,10 +92,10 @@ func decodeEtc2Colors(block: [*] const u8, red, green, blue: [*] u32)
         {
             for x in 4
             {
-                let pixel  = x * 4 + y
-                let second = flip ? y >= 2 : x >= 2
-                let table  = second ? table1 : table0
-                let index  = (((msb >> pixel) & 1) << 1) | ((lsb >> pixel) & 1)
+                let pixel    = x * 4 + y
+                let second   = flip ? y >= 2 : x >= 2
+                let table    = second ? table1 : table0
+                let index    = (((msb >> pixel) & 1) << 1) | ((lsb >> pixel) & 1)
                 var modifier = table[index & 1]
                 if index >= 2
                 {
@@ -119,18 +118,15 @@ func decodeEtc2Colors(block: [*] const u8, red, green, blue: [*] u32)
         var origin: [3] s32 = [
             cast(s32, (b0 >> 1) & 63),
             cast(s32, ((b0 & 1) << 6) | ((b1 >> 1) & 63)),
-            cast(s32, ((b1 & 1) << 5) | (b2 & 24) | ((b2 & 3) << 1) | (b3 >> 7)),
-        ]
+            cast(s32, ((b1 & 1) << 5) | (b2 & 24) | ((b2 & 3) << 1) | (b3 >> 7))]
         var horizontal: [3] s32 = [
             cast(s32, (((b3 >> 2) & 31) << 1) | (b3 & 1)),
             cast(s32, (cast(u32, block[4]) >> 1) & 127),
-            cast(s32, ((cast(u32, block[4]) & 1) << 5) | (cast(u32, block[5]) >> 3)),
-        ]
+            cast(s32, ((cast(u32, block[4]) & 1) << 5) | (cast(u32, block[5]) >> 3))]
         var vertical: [3] s32 = [
             cast(s32, ((cast(u32, block[5]) & 7) << 3) | (cast(u32, block[6]) >> 5)),
             cast(s32, ((cast(u32, block[6]) & 31) << 2) | (cast(u32, block[7]) >> 6)),
-            cast(s32, cast(u32, block[7]) & 63),
-        ]
+            cast(s32, cast(u32, block[7]) & 63)]
         origin[0]     = (origin[0] << 2) | (origin[0] >> 4)
         origin[1]     = (origin[1] << 1) | (origin[1] >> 6)
         origin[2]     = (origin[2] << 2) | (origin[2] >> 4)
@@ -177,11 +173,11 @@ func decodeEtc2Colors(block: [*] const u8, red, green, blue: [*] u32)
     }
     else
     {
-        let r0 = (b0 >> 3) & 15
-        let g0 = ((b0 & 7) << 1) | ((b1 >> 4) & 1)
+        let r0  = (b0 >> 3) & 15
+        let g0  = ((b0 & 7) << 1) | ((b1 >> 4) & 1)
         let b0c = (b1 & 8) | ((b1 & 3) << 1) | (b2 >> 7)
-        let r1 = (b2 >> 3) & 15
-        let g1 = ((b2 & 7) << 1) | (b3 >> 7)
+        let r1  = (b2 >> 3) & 15
+        let g1  = ((b2 & 7) << 1) | (b3 >> 7)
         let b1c = (b3 >> 3) & 15
         base[0][0] = r0 * 17
         base[0][1] = g0 * 17
@@ -191,7 +187,7 @@ func decodeEtc2Colors(block: [*] const u8, red, green, blue: [*] u32)
         base[1][2] = b1c * 17
 
         // The low bit of the distance index comes from the ordering of the two 12-bit colors.
-        var index = (b3 & 4) | ((b3 << 1) & 2)
+        var index  = (b3 & 4) | ((b3 << 1) & 2)
         let first  = (r0 << 8) | (g0 << 4) | b0c
         let second = (r1 << 8) | (g1 << 4) | b1c
         if first >= second
@@ -250,8 +246,11 @@ func decodeEtc2Rgba(block: [*] const u8, srgb: bool, texels: [*] Math.Vector4)
     let base       = cast(s32, block[0])
     let multiplier = cast(s32, block[1] >> 4)
     let table      = EacModifiers[block[1] & 15]
-    let high       = (cast(u32, block[2]) << 24) | (cast(u32, block[3]) << 16) | (cast(u32, block[4]) << 8) | cast(u32, block[5])
-    let low        = (cast(u32, block[6]) << 8) | cast(u32, block[7])
+    let high       = (cast(u32, block[2]) << 24) |
+                     (cast(u32, block[3]) << 16) |
+                     (cast(u32, block[4]) << 8) |
+                     cast(u32, block[5])
+    let low = (cast(u32, block[6]) << 8) | cast(u32, block[7])
     for y in 4
     {
         for x in 4

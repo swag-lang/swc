@@ -1,4 +1,3 @@
-
 using Swag, Core, Core.Errors
 
 private func xcfWord(bytes: [..] u8, at: u64, value: u32)

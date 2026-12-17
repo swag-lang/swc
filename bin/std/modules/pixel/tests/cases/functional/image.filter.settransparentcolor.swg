@@ -1,4 +1,3 @@
-
 using Swag, Core
 
 // Only fully transparent pixels take the new color, and none of them changes alpha.

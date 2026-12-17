@@ -131,7 +131,7 @@ func isSameTriangle(decoded, expected: [..] const u8, indexSize, triangle: u64)-
         }
 
         views += 1
-        modes[cast(u32, encoding.mode)]     += 1
+        modes[cast(u32, encoding.mode)] += 1
     }
 
     Swag.require(views == 6)
@@ -140,7 +140,6 @@ func isSameTriangle(decoded, expected: [..] const u8, indexSize, triangle: u64)-
     {
         Swag.require(count != 0)
     }
-
 }
 
 // Import uses the compressed views; an unknown extension falls back to the same generated arrays.

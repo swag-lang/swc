@@ -10,7 +10,11 @@ impl WorksheetChart
 
     mtd const legendOnLeft()->bool => .legend and .legendPosition == 'l' and .pie == .None
 
-    mtd const legendOnRight()->bool => .legend and .legendPosition != 'b' and .legendPosition != 'l' and .legendPosition != 'm' and not .legendOnTop()
+    mtd const legendOnRight()->bool => .legend and
+                                       .legendPosition != 'b' and
+                                       .legendPosition != 'l' and
+                                       .legendPosition != 'm' and
+                                       not .legendOnTop()
 
     // A legend the author placed by hand floats over the chart in a box of its own.
     mtd const legendIsManual()->bool => .legend and .legendPosition == 'm' and .pie == .None and not .legendBox.isEmpty()

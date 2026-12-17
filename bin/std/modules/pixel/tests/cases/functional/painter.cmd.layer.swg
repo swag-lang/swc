@@ -1,4 +1,3 @@
-
 using Swag, Core
 
 // Restoring a state that changed only its transform does not emit a redundant color mask.

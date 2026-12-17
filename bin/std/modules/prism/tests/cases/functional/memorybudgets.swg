@@ -301,12 +301,14 @@ func localMemory(size, budget, usage: u64)->DeviceMemory
 
     memory.imageEvicted = 6
     warnings.check(memory, 1100)
-    memory.device = localMemory(8 * GiB, 4 * GiB, 5 * GiB)
+    memory.device      = localMemory(8 * GiB, 4 * GiB, 5 * GiB)
     memory.meshEvicted = 6
     warnings.check(memory, 1200)
     var list = warnings.list()
     Swag.require(list.count == 3)
-    Swag.require(list[0].key == ViewWarnings.ImageKey and list[0].severity == .Warning and list[0].message == "Image budget full: 1.00 GiB")
+    Swag.require(list[0].key == ViewWarnings.ImageKey and
+                 list[0].severity == .Warning and
+                 list[0].message == "Image budget full: 1.00 GiB")
     Swag.require(list[1].key == ViewWarnings.DeviceMemoryKey and list[1].severity == .Error)
     Swag.require(list[2].key == ViewWarnings.GeometryKey and list[2].message == "Geometry budget full: 512 MiB")
 

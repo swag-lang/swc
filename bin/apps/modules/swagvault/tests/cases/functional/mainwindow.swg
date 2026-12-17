@@ -1839,7 +1839,7 @@ func finishAutomaticMountRequest(host: *Testing.HeadlessHost, window: *MainWindo
 {
     var host: Testing.HeadlessHost
     let window = testSetupMainWindow(ref host)
-    let names = window.lens.commandNames()
+    let names  = window.lens.commandNames()
     Swag.require(names.count > 10)
     for report in Lens.HandleReport.audit(CommandLine.argumentViews(names.toSlice()).toSlice())
     {

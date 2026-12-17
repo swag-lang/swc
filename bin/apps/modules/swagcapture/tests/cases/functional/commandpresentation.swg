@@ -485,7 +485,7 @@ using Swag, Core
     }
 
     var count = 0
-    let lens = unwrap editor.lens
+    let lens  = unwrap editor.lens
     for info in lens.commandInfos()
     {
         Swag.require(not info.description.isEmpty() and info.description != info.title, info.name.toString())

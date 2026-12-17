@@ -210,7 +210,7 @@ const RigLevels  = 8
 const RigPixels  = 1000_f32     // Pixels one local unit covers at a distance of one.
 const RigAllowed = 1_f32        // Pixels a level's error may cover.
 const RigLatency = 2_u32
-const RigPlain   = 4_f32        // Pixels a level covers beyond which it is plainly too coarse.
+const RigPlain   = 4_f32     // Pixels a level covers beyond which it is plainly too coarse.
 
 // A load in flight: level `level` of piece `piece`.
 struct RigLoad
@@ -226,7 +226,7 @@ struct RigLoad
 struct RigPiece
 {
     offset:  f32
-    radius:  f32 = 0.5
+    radius:  f32  = 0.5
     visible: bool = true
     held:    [RigLevels] bool     // The levels on the GPU, as the loads delivered them.
 }
@@ -234,13 +234,13 @@ struct RigPiece
 // What the camera drew of one piece in one frame.
 struct RigSample
 {
-    level:   u32 = NoLevel     // Level drawn, or faded from.
-    next:    u32 = NoLevel     // Level it fades toward.
-    fade:    f32
-    error:   f32      // Pixels the error of the coarser level drawn covers.
-    shown:   f32      // Pixels the error of the level that covers most of the pixels covers.
-    gap:     bool     // Whether a level drawn is not on the GPU.
-    drawn:   bool
+    level: u32 = NoLevel     // Level drawn, or faded from.
+    next:  u32 = NoLevel     // Level it fades toward.
+    fade:  f32
+    error: f32      // Pixels the error of the coarser level drawn covers.
+    shown: f32      // Pixels the error of the level that covers most of the pixels covers.
+    gap:   bool     // Whether a level drawn is not on the GPU.
+    drawn: bool
 }
 
 #[Swag.NoCopy]
@@ -270,9 +270,9 @@ impl LodRig
     // level and streaming through `proxy` and coarser at all times.
     mtd start(offsets: [..] const f32, proxy: u32 = RigLevels - 1)
     {
-        .streaming       = MeshStreaming.create(null, false)
-        .fades.unit      = .Frames
-        .fades.duration  = 15
+        .streaming      = MeshStreaming.create(null, false)
+        .fades.unit     = .Frames
+        .fades.duration = 15
         for level in RigLevels
         {
             .levels[level].error = errorOf(cast(u32, level))
@@ -282,8 +282,8 @@ impl LodRig
         for offset, index in offsets
         {
             var piece: RigPiece
-            piece.offset                = offset
-            piece.held[RigLevels - 1]   = true
+            piece.offset = offset
+            piece.held[RigLevels - 1] = true
             .pieces.add(piece)
 
             var streamed: StreamedMesh
@@ -330,8 +330,8 @@ impl LodRig
                 continue
             }
 
-            let scale    = .scaleOf(cast(u32, index), distance)
-            let choice   = .fades.advance(cast(u64, index), slice, .streams().meshes[index].resident, scale, RigAllowed)
+            let scale  = .scaleOf(cast(u32, index), distance)
+            let choice = .fades.advance(cast(u64, index), slice, .streams().meshes[index].resident, scale, RigAllowed)
             sample.drawn = true
             sample.level = choice.level
             sample.next  = choice.next
@@ -361,10 +361,10 @@ impl LodRig
 
         for ref streamed in .streams().meshes
         {
-            streamed.scale = 0
+            streamed.scale    = 0
             streamed.coverage = 0
-            streamed.seen  = false
-            streamed.drawn = NoLevel
+            streamed.seen     = false
+            streamed.drawn    = NoLevel
         }
     }
 
@@ -398,7 +398,7 @@ impl LodRig
             let load = ref .loads[best]
             let part = Math.min(room, load.remaining)
             load.remaining -= part
-            room           -= part
+            room -= part
         }
 
         var index = 0_u64
@@ -538,7 +538,7 @@ const RigOffsets: [6] f32 = [0, 1.5, 4, 9, 20, 45]
     rig.hold(3, 20)
     rig.glide(3, 160, 240)
 
-    var worst = 0_f32
+    var worst      = 0_f32
     var worstFrame = 0_u32
     for frame in cast(u32, rig.samples.count / rig.pieces.count) where frame >= 20
     {
@@ -569,12 +569,12 @@ const RigOffsets: [6] f32 = [0, 1.5, 4, 9, 20, 45]
     // Close first, so that the pieces hold their fine levels, then far enough to need less.
     rig.hold(3, 40)
     rig.hold(60, MeshStreaming.RetainedPlans + 20)
-    let before = cast(u32, rig.samples.count / rig.pieces.count) - 1
+    let before   = cast(u32, rig.samples.count / rig.pieces.count) - 1
     let farBytes = rig.heldBytes()
     rig.hold(3, 40)
     let owed = rig.heldBytes() - farBytes
 
-    let jump = before + 1
+    let jump    = before + 1
     var settled = 0_u32
     for index in rig.pieces.count
     {

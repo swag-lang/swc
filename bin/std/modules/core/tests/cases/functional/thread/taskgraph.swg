@@ -209,7 +209,7 @@ struct JobFailure
     var graph: Threading.TaskGraph
     var order: [4] u32
     var clock: AtomicValue!{u32}
-    let device = graph.addCaller(func|callerId, ref order, ref clock|(job)
+    let device   = graph.addCaller(func|callerId, ref order, ref clock|(job)
     {
         let pool  = job.spawn(func|ref order, ref clock|(_) { order[0] = clock.add(1) })
         let first = job.spawnCaller(func|callerId, ref order, ref clock|(_)
@@ -239,7 +239,7 @@ struct JobFailure
 {
     let callerId = Env.Process.currentThreadId()
     var graph: Threading.TaskGraph
-    var ran    = false
+    var ran      = false
     discard graph.addCaller(func(_) {})
     discard graph.add(func|callerId, ref ran|(job)
     {
@@ -254,8 +254,8 @@ struct JobFailure
 #test
 {
     let callerId = Env.Process.currentThreadId()
-    var graph: Threading.TaskGraph
-    var release:  AtomicFlag
+    var graph:   Threading.TaskGraph
+    var release: AtomicFlag
     var prepared = 0_u32
     var finished = false
     let first    = graph.addCaller(func|callerId, ref prepared|(_)

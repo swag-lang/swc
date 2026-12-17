@@ -1,4 +1,3 @@
-
 using Swag, Core
 
 // Restoring a state without a clip also disables the clip already emitted to the renderer.

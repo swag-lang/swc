@@ -41,9 +41,7 @@ const SrgbToLinear: [256] f32 = [
     0.745404184, 0.752942204, 0.760524511, 0.768151164, 0.775822222, 0.783537805, 0.791297913, 0.799102724,
     0.806952238, 0.814846575, 0.822785735, 0.830769897, 0.838799, 0.846873224, 0.854992628, 0.863157213,
     0.871367097, 0.8796224, 0.887923121, 0.896269381, 0.904661179, 0.913098633, 0.921581864, 0.930110872,
-    0.938685715, 0.947306514, 0.955973327, 0.964686275, 0.973445296, 0.982250571, 0.991102099, 1
-]
-
+    0.938685715, 0.947306514, 0.955973327, 0.964686275, 0.973445296, 0.982250571, 0.991102099, 1]
 
 // Thresholds between the linear values of consecutive sRGB codes: a linear value above
 // threshold `i` encodes to a code above `i`.
@@ -79,8 +77,7 @@ const SrgbThresholds: [255] f32 = [
     0.749173164, 0.756733358, 0.764337838, 0.771986723, 0.779680014, 0.787417889, 0.795200348, 0.803027511,
     0.810899377, 0.818816185, 0.826777816, 0.834784448, 0.842836142, 0.850932956, 0.85907495, 0.867262125,
     0.875494719, 0.883772731, 0.892096281, 0.90046525, 0.908879876, 0.917340279, 0.925846338, 0.934398293,
-    0.942996144, 0.951639891, 0.960329771, 0.969065785, 0.977847934, 0.986676335, 0.99555105
-]
+    0.942996144, 0.951639891, 0.960329771, 0.969065785, 0.977847934, 0.986676335, 0.99555105]
 
 // Rounds a non-negative float below 2^32 to the nearest integer, ties to even.
 func roundEven(value: f32)->u32
@@ -200,9 +197,9 @@ func packSmallFloat(value: f32, mantissaBits: u32, saturate: bool)->u32
         }
 
         let full = mantissa | 0x800000
-        result   = full >> shift
-        rest     = full & ((1_u32 << shift) - 1)
-        halfway  = 1_u32 << (shift - 1)
+        result  = full >> shift
+        rest    = full & ((1_u32 << shift) - 1)
+        halfway = 1_u32 << (shift - 1)
     }
     else
     {
@@ -363,7 +360,7 @@ func downsample(format: TextureFormat, source: [..] const u8, sourceWidth, sourc
                 for x in destWidth
                 {
                     let from = ((cast(u64, Math.min(z * 2, sourceDepth - 1)) * sourceHeight + Math.min(y * 2, sourceHeight - 1)) * sourceWidth + Math.min(x * 2, sourceWidth - 1)) * size
-                    let dst = ((cast(u64, z) * destHeight + y) * destWidth + x) * size
+                    let dst  = ((cast(u64, z) * destHeight + y) * destWidth + x) * size
                     Memory.copy(dest.buffer + dst, source.buffer + from, size)
                 }
             }

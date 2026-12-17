@@ -9,7 +9,7 @@ using Core, Core.Math
 {
     var device: RecordingDevice
     var renderer = expect Renderer.create(ref device, {quality: .Reference})
-    renderer.settings.solarSky.enabled    = false
+    renderer.settings.solarSky.enabled = false
 
     let scene = expect Scene.load(testFixturePath("skin-eight-influences-animated.gltf"))
     expect renderer.upload(ref scene)
@@ -84,7 +84,7 @@ using Core, Core.Math
     var device: RecordingDevice
     let gpu:    IDevice = ref device
     var renderer        = expect Renderer.create(gpu, {quality: .Reference})
-    renderer.settings.solarSky.enabled    = false
+    renderer.settings.solarSky.enabled = false
     var staticScene = texturedSquare({})
     staticScene.materials[0].setTexture(.BaseColor, {})
     expect renderer.upload(ref staticScene)
@@ -155,7 +155,6 @@ using Core, Core.Math
 // Morph offsets are laid out target by target, vertex by vertex, position then normal then
 // tangent, in whole rows.
 
-
 // Joint influences keep every set: the first as the vertex attribute, the others in the storage
 // array of the primitive, joints then weights, set by set for each vertex.
 #test
@@ -192,7 +191,7 @@ using Core, Core.Math
 {
     var device: RecordingDevice
     var renderer = expect Renderer.create(ref device, {quality: .Reference})
-    renderer.settings.solarSky.enabled    = false
+    renderer.settings.solarSky.enabled = false
     let scene     = expect Scene.load(testFixturePath("skin-eight-influences.gltf"))
     let primitive = ref scene.meshes[0].primitives[0]
     Swag.require(primitive.influences.count == 2 and scene.skins[0].joints.count == 8)
@@ -287,7 +286,7 @@ using Core, Core.Math
 {
     var device: RecordingDevice
     var renderer = expect Renderer.create(ref device, {quality: .Reference})
-    renderer.settings.solarSky.enabled    = false
+    renderer.settings.solarSky.enabled = false
     let scene = expect Scene.load(testFixturePath("skin-eight-influences-animated.gltf"))
     expect renderer.upload(ref scene)
     Swag.require(renderer.deformation.palettePipeline.isValid())
@@ -365,7 +364,7 @@ using Core, Core.Math
     var device: RecordingDevice
     device.featureSet.compute = false
     var renderer = expect Renderer.create(ref device, {quality: .Reference})
-    renderer.settings.solarSky.enabled    = false
+    renderer.settings.solarSky.enabled = false
     let scene = expect Scene.load(testFixturePath("skin-eight-influences-animated.gltf"))
     expect renderer.upload(ref scene)
     Swag.require(not renderer.deformation.palettePipeline.isValid())

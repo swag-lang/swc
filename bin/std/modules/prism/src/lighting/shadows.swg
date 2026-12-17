@@ -25,23 +25,23 @@ struct ShadowSettings
 {
     public
     {
-        enabled:         bool = true     // Whether lights cast shadows.
-        atlasSize:       u32  = 4096     // Side of the depth atlas in texels, a power of two.
-        cascadeCount:    u32  = 4        // Cascades of each directional light, from one to four.
-        cascadeSize:     u32  = 1024     // Side of each cascade in texels, a power of two.
-        cascadeDistance: f32             // View depth the cascades cover; zero covers the whole view.
-        cascadeSplit:    f32  = 0.94     // Blend of logarithmic, at one, and uniform, at zero, cascade depths.
-        localViews:      u32  = 48       // Most views drawn for point and spot lights in a frame.
-        localMaxSize:    u32  = 1024     // Largest tile of a point or spot light view, a power of two.
-        localMinSize:    u32  = 128      // Smallest tile of a point or spot light view, a power of two.
-        depthBias:       f32  = 1        // Constant depth bias of shadow casters, in depth steps.
-        slopeBias:       f32  = 0.75     // Slope-scaled depth bias of shadow casters.
-        normalOffset:    f32  = 0.5      // Distance receivers move along their normal, in shadow texels.
-        filterRadius:    f32  = 1        // Spacing of the filter taps, in shadow texels.
-        softShadows:     bool = true     // Whether sized lights cast contact-hardening soft shadows.
-        maxPenumbra:     f32  = 16       // Widest radius of a soft shadow filter, in shadow texels.
-        traced:          TracedShadowSettings     // Shadow of the brightest directional light traced through the scene, in place of its shadow map.
-        virtual:         VirtualShadowSettings    // Directional shadows through virtual shadow maps, in place of the cascades.
+        enabled:         bool = true               // Whether lights cast shadows.
+        atlasSize:       u32  = 4096               // Side of the depth atlas in texels, a power of two.
+        cascadeCount:    u32  = 4                  // Cascades of each directional light, from one to four.
+        cascadeSize:     u32  = 1024               // Side of each cascade in texels, a power of two.
+        cascadeDistance: f32                       // View depth the cascades cover; zero covers the whole view.
+        cascadeSplit:    f32  = 0.94               // Blend of logarithmic, at one, and uniform, at zero, cascade depths.
+        localViews:      u32  = 48                 // Most views drawn for point and spot lights in a frame.
+        localMaxSize:    u32  = 1024               // Largest tile of a point or spot light view, a power of two.
+        localMinSize:    u32  = 128                // Smallest tile of a point or spot light view, a power of two.
+        depthBias:       f32  = 1                  // Constant depth bias of shadow casters, in depth steps.
+        slopeBias:       f32  = 0.75               // Slope-scaled depth bias of shadow casters.
+        normalOffset:    f32  = 0.5                // Distance receivers move along their normal, in shadow texels.
+        filterRadius:    f32  = 1                  // Spacing of the filter taps, in shadow texels.
+        softShadows:     bool = true               // Whether sized lights cast contact-hardening soft shadows.
+        maxPenumbra:     f32  = 16                 // Widest radius of a soft shadow filter, in shadow texels.
+        traced:          TracedShadowSettings      // Shadow of the brightest directional light traced through the scene, in place of its shadow map.
+        virtual:         VirtualShadowSettings     // Directional shadows through virtual shadow maps, in place of the cascades.
     }
 }
 
@@ -76,10 +76,10 @@ struct VirtualShadowSettings
 {
     public
     {
-        enabled:       bool             // Whether directional lights shadow through virtual shadow maps where the device can.
-        poolSize:      u32  = 4096      // Side of the pool of physical pages in texels, a multiple of 128 up to 8192.
-        pagesPerFrame: u32  = 256       // Most pages drawn in one frame; the others wait for the next frames.
-        levelBias:     f32              // Added to the level of a pixel: one doubles the texels of every pixel, minus one halves them.
+        enabled:       bool           // Whether directional lights shadow through virtual shadow maps where the device can.
+        poolSize:      u32 = 4096     // Side of the pool of physical pages in texels, a multiple of 128 up to 8192.
+        pagesPerFrame: u32 = 256      // Most pages drawn in one frame; the others wait for the next frames.
+        levelBias:     f32            // Added to the level of a pixel: one doubles the texels of every pixel, minus one halves them.
     }
 }
 
@@ -236,7 +236,7 @@ internal struct ShadowView
     items:          Array!{DrawItem}     // Casters kept by culling, kept between frames.
     filterTarget:   TargetHandle         // RGB absorption and its depth at the nearest thin caster.
     filterEntry:    Descriptor
-    secondFilter:   TargetHandle         // Allocated only for views with multiple filtering draws.
+    secondFilter:   TargetHandle     // Allocated only for views with multiple filtering draws.
     secondEntry:    Descriptor
     filterSize:     u32
     filtered:       bool     // Kept with the cached projection across frames.
@@ -288,7 +288,7 @@ internal impl ShadowView
     mtd prepareFilter(device: IDevice) fail
     {
         // The tint varies at textile scale. Keep the opaque depth atlas at full resolution.
-        let size = Math.min(.tile.size, FilterLimit)
+        let size    = Math.min(.tile.size, FilterLimit)
         let layered = .filterKeys.count > 1
         if .filterEntry.isValid() and .filterSize == size and .secondEntry.isValid() == layered
         {
@@ -310,6 +310,7 @@ internal impl ShadowView
             .secondEntry  = try device.createTargetDescriptor(.secondFilter)
             commands.barrier(Barrier.ofTarget(.secondFilter, .Color, .ColorTarget, .ShaderRead))
         }
+
         let lists: [1] *const CommandList = [ref commands]
         discard try device.submit(SubmitDesc{lists: lists})
         .filterSize = size
@@ -323,17 +324,17 @@ internal impl ShadowView
 internal struct TracedCascades
 {
     slot:  u32 = Swag.U32.Max     // Position of the light among the directional lights of the grid; none by default.
-    size:  u32                    // Side of each of its cascades in texels; zero draws none.
-    count: u32                    // Most cascades it gets.
+    size:  u32     // Side of each of its cascades in texels; zero draws none.
+    count: u32     // Most cascades it gets.
 }
 
 // What the virtual shadow maps of a frame need besides the light grid ([[ShadowMaps.plan]]).
 internal struct VirtualShadowFrame
 {
-    active:   bool                   // Whether the frame shadows its directional lights through virtual shadow maps.
+    active:   bool                         // Whether the frame shadows its directional lights through virtual shadow maps.
     world:    maybe *const RenderWorld     // The instances whose changes invalidate pages.
-    cascades: u32                    // Most cascades of a light whose pages serve the opaque surfaces.
-    streamed: [..] const u32 = []    // Instances whose streamed geometry changed since the last frame.
+    cascades: u32                          // Most cascades of a light whose pages serve the opaque surfaces.
+    streamed: [..] const u32 = []          // Instances whose streamed geometry changed since the last frame.
 }
 
 // One point or spot light asking for shadow views.
@@ -456,7 +457,9 @@ internal impl ShadowMaps
                 // Plan the splits for the tiles actually available. The final
                 // tile must reach the far plane even in a crowded atlas.
                 var lightSettings = isTraced ? tracedSettings : settings
-                if cast(u32, slot) < VirtualShadowMaps.MaxLights and virtual.active and .virtual.lights[slot].primed
+                if cast(u32, slot) < VirtualShadowMaps.MaxLights and
+                   virtual.active and
+                   .virtual.lights[slot].primed
                 {
                     lightSettings.cascadeCount = Math.min(lightSettings.cascadeCount, virtual.cascades)
                     if lightSettings.cascadeCount == 0
@@ -465,7 +468,7 @@ internal impl ShadowMaps
                     }
                 }
 
-                let count         = .allocator.capacity(lightSettings.cascadeSize, Math.min(lightSettings.cascadeCount, cascades))
+                let count = .allocator.capacity(lightSettings.cascadeSize, Math.min(lightSettings.cascadeCount, cascades))
                 if count == 0
                 {
                     break
@@ -796,7 +799,7 @@ private impl ShadowMaps
                 let cosine = cast #bit (f32, words[23])
                 let radius = cosine > 0 ? cast #bit (f32, words[19]) / cosine : 0
                 inputs[count] = {cast(u32, slot), {cast #bit (f32, words[4]), cast #bit (f32, words[5]), cast #bit (f32, words[6])}, casters, radius}
-                count += 1
+                count         += 1
             }
         }
 
@@ -1039,9 +1042,10 @@ private impl ShadowMaps
         }
 
         let reach = light.reach(grid.cutoff)
+
         // Exposure and intensity extend the light's reach. They must not move
         // the near plane through a shade or a wall next to the bulb.
-        let near  = Math.min(0.01, reach * 0.5)
+        let near = Math.min(0.01, reach * 0.5)
 
         // Reserve the filter footprint in texels, not a fixed angular margin.
         // Punctual lights never need the much wider soft-shadow search.

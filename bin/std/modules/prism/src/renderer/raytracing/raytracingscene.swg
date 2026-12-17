@@ -44,11 +44,11 @@ struct RayTracingScene
     instanceRevision: u64     // Instance table these placements represent.
     instanceBuffer:   BufferHandle             // An AccelerationInstance per placement.
     top:              AccelerationStructureHandle
-    topAddress:       u64            // Device address of the top level.
-    preferFastBuild:  bool           // Whether small bottom levels favor build latency.
+    topAddress:       u64      // Device address of the top level.
+    preferFastBuild:  bool     // Whether small bottom levels favor build latency.
     cook:             RayAccelerationCook
-    capacity:         u32            // Instances the top level and its buffer hold.
-    rebuild:          bool           // Whether the next frame builds the top level.
+    capacity:         u32      // Instances the top level and its buffer hold.
+    rebuild:          bool     // Whether the next frame builds the top level.
     bottomsPass:      RayTracingScenePass
     topPass:          RayTracingScenePass
 }

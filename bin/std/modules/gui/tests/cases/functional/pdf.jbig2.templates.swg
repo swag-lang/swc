@@ -1,4 +1,3 @@
-
 using Core, Pixel, Pdf
 
 // PDF.js bitmap-template1, bitmap-template2 and bitmap-template3 contain the same samples.

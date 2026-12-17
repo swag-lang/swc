@@ -89,12 +89,12 @@ struct TableCellShape
 {
     column:      u32
     span:        u32
-    merge:       u8     // 0 plain, 1 vertical restart, 2 vertical continuation, 3 unsupported.
-    deferRight:  bool   // The next cell of the row paints the edge the two share.
-    deferBottom: bool   // The cell below paints the edge the two share.
-    lastRow:     bool   // The cell touches the table's bottom edge, through its vertical merge if it has one.
-    lastCell:    bool   // The cell ends its row, so it touches the table's right edge.
-    merged:      bool   // A vertical restart that a continuation follows.
+    merge:       u8       // 0 plain, 1 vertical restart, 2 vertical continuation, 3 unsupported.
+    deferRight:  bool     // The next cell of the row paints the edge the two share.
+    deferBottom: bool     // The cell below paints the edge the two share.
+    lastRow:     bool     // The cell touches the table's bottom edge, through its vertical merge if it has one.
+    lastCell:    bool     // The cell ends its row, so it touches the table's right edge.
+    merged:      bool     // A vertical restart that a continuation follows.
 }
 
 struct TableRowShape
@@ -149,7 +149,7 @@ impl TableShape
 
                         cell.lastRow = below + 1 == .rows.count
                         cell.merged  = true
-                        below += 1
+                        below        += 1
                     }
                 }
 
@@ -171,8 +171,8 @@ func scanTableShapes(source: string)->Array!{TableShape}
     var result: Array!{TableShape}
     var open:   Array!{u64}
     var inCellMargins = false
-    var scan  = Package.Scanner.create(source)
-    var token: Package.Token
+    var scan = Package.Scanner.create(source)
+    var token:  Package.Token
     while scan.next(ref token)
     {
         if token.kind == .Start and token.isElement("tbl")
@@ -218,12 +218,17 @@ func scanTableShapes(source: string)->Array!{TableShape}
             // Writer gives every cell of a row the largest top margin that one of its cells declares.
             let rows = ref result[open.back()].rows
             let size = catch StrConv.toS32(token.attribute("w") orelse "") orelse 0
-            if rows.count and (token.attribute("type") orelse "dxa") == "dxa" and size > 0 and size <= 43200
+            if rows.count and
+               (token.attribute("type") orelse "dxa") == "dxa" and
+               size > 0 and
+               size <= 43200
             {
                 rows[rows.count - 1].topMargin = Math.max(rows[rows.count - 1].topMargin, size)
             }
         }
-        else if token.kind == .Start and open.count and (token.isElement("gridSpan") or token.isElement("vMerge"))
+        else if token.kind == .Start and
+                open.count and
+                (token.isElement("gridSpan") or token.isElement("vMerge"))
         {
             let rows = ref result[open.back()].rows
             if rows.count and rows[rows.count - 1].cells.count
@@ -261,7 +266,7 @@ struct TableEdgeCarry
 {
     edge:     String     // A visible edge, or `none` where the cell declares no border.
     width:    f32
-    rank:     u8         // How the border style ranks in a conflict: double over single over dashed and dotted.
+    rank:     u8     // How the border style ranks in a conflict: double over single over dashed and dotted.
     declared: bool
 }
 
@@ -270,22 +275,22 @@ struct TableCellEdges
 {
     right:   TableEdgeCarry
     bottom:  TableEdgeCarry
-    borderX: f32            // The pixels that the painted left and right borders add to the cell's width.
+    borderX: f32     // The pixels that the painted left and right borders add to the cell's width.
 }
 
 struct TablePaint
 {
-    fill:          String
-    edges:         [TableEdge.count] String
-    edgeWidths:    [TableEdge.count] f32
-    edgeRanks:     [TableEdge.count] u8
-    fills:         [TableCondition.count] String
-    runs:          [TableCondition.count] RunFormat
-    rowBandSize:   u32
+    fill:           String
+    edges:          [TableEdge.count] String
+    edgeWidths:     [TableEdge.count] f32
+    edgeRanks:      [TableEdge.count] u8
+    fills:          [TableCondition.count] String
+    runs:           [TableCondition.count] RunFormat
+    rowBandSize:    u32
     columnBandSize: u32
-    margins:       [4] f32  // Top, left, bottom and right cell margins in twips, where `marginMask` has the bit.
-    marginMask:    u32
-    limited:       bool
+    margins:        [4] f32     // Top, left, bottom and right cell margins in twips, where `marginMask` has the bit.
+    marginMask:     u32
+    limited:        bool
 }
 
 // Writer pads a table cell by 108 twips on the left and right and by nothing above and below
@@ -332,7 +337,7 @@ impl TablePaint
 
         for side in 4 where other.marginMask & (1 << side)
         {
-            .margins[side] =  other.margins[side]
+            .margins[side] = other.margins[side]
             .marginMask    |= 1 << side
         }
 
@@ -454,7 +459,8 @@ impl TablePaint
                          side: u64,
                          neighbour: TableEdgeCarry,
                          inner: bool,
-                         insideSide, outerSide: u64,
+                         insideSide,
+                         outerSide: u64,
                          merged: bool)->TableEdgeCarry
     {
         var result: #returntype
@@ -520,10 +526,16 @@ impl TablePaint
     // `deferBottom` tell that the cells after and below paint the edges shared with this one instead.
     mtd const appendCellCss(css: *String,
                             cell: *const TablePaint,
-                            innerRow, innerColumn: bool,
+                            innerRow,
+                            innerColumn: bool,
                             position: TableCellPosition,
-                            left, above: TableEdgeCarry,
-                            deferRight, deferBottom, lastRow, lastCell, merged: bool)->TableCellEdges
+                            left,
+                            above: TableEdgeCarry,
+                            deferRight,
+                            deferBottom,
+                            lastRow,
+                            lastCell,
+                            merged: bool)->TableCellEdges
     {
         var result: #returntype
         var fill = cell.fill
@@ -645,7 +657,9 @@ func readTableFill(token: *const Package.Token)->{ color: String, limited: bool 
     }
 
     let color = token.attribute("color") orelse "auto"
-    if kind != "clear" and kind != "nil" and kind != "none" and
+    if kind != "clear" and
+       kind != "nil" and
+       kind != "none" and
        (color == "auto" or Package.isRgbHex(color)) and
        (fill == "auto" or Package.isRgbHex(fill))
     {
@@ -769,7 +783,7 @@ impl TablePaintReader
                 return true
             }
 
-            .paint.margins[side] =  kind == "nil" ? 0 : cast(f32, measure)
+            .paint.margins[side] = kind == "nil" ? 0 : cast(f32, measure)
             .paint.marginMask    |= 1 << side
         }
         else if .inBorders

@@ -89,9 +89,9 @@ private const ThumbnailSide  = 192_u32
 private const PageExportDpi  = 300_u32
 private const MaxExportPages = 50_u64
 
-private const ExportPageCommand     = "scope.pdf.exportPage"
-private const ExportRangeCommand    = "scope.pdf.exportRange"
-private const ExportMetadataCommand = "scope.pdf.exportXmpPacket"
+private const ExportPageCommand         = "scope.pdf.exportPage"
+private const ExportRangeCommand        = "scope.pdf.exportRange"
+private const ExportMetadataCommand     = "scope.pdf.exportXmpPacket"
 private const ExtractAttachmentsCommand = "scope.pdf.extractAttachments"
 private const ExtractImagesCommand      = "scope.pdf.extractImages"
 

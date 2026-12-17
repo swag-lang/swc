@@ -583,9 +583,9 @@ impl IRenderPass for ForwardPass
         commands.resumePass(graph.target(.color))
         let record = graph.writeRecord(commands, frame)
 
-        let keys  = renderer.recordedDraws.keys
-        let end   = items.first + items.count
-        let draws = cast(u32, keys.count)
+        let keys      = renderer.recordedDraws.keys
+        let end       = items.first + items.count
+        let draws     = cast(u32, keys.count)
         var occlusion = .occlusion
         if .pyramid.isValid()
         {

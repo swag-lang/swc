@@ -55,8 +55,8 @@ struct Command
     clearDepth:     f32
     level:          u32
     face:           u32
-    keep:           bool     // Whether a pass keeps the content of its target instead of clearing it, or a build updates its structure.
-    clearKeptDepth: bool     // Whether a pass keeps color and clears depth.
+    keep:           bool             // Whether a pass keeps the content of its target instead of clearing it, or a build updates its structure.
+    clearKeptDepth: bool             // Whether a pass keeps color and clears depth.
     destination:    BufferHandle     // Destination of a copy, or count buffer of an indirect draw with a count.
     size:           u64
     groups:         [3] u32

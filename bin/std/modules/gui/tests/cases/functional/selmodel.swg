@@ -1,4 +1,3 @@
-
 using Swag, Core
 
 // Selecting and unselecting indices and ranges keeps the ranges merged, split, and counted exactly.

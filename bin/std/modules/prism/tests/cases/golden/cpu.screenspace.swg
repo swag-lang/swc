@@ -11,11 +11,11 @@ using Core, Core.Math
     let device = expect openCpuTestDevice()
     defer closeCpuTestDevice(device)
     let gpu: IDevice = device
-    let size = 96_u32
-    let frames = 4_u32
+    let size         = 96_u32
+    let frames       = 4_u32
 
     // Reflections: the mirrors of the forge show the room instead of the sky alone.
-    var settings = screenSpaceSettings()
+    var settings  = screenSpaceSettings()
     var reflected = expect renderGi(gpu, "forge-mirror.glb", size, settings, frames)
     settings.screenSpace.reflections.enabled = false
     let flat = expect renderGi(gpu, "forge-mirror.glb", size, settings, frames)

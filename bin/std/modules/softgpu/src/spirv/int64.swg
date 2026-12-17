@@ -136,15 +136,27 @@ func execInt64(mem: [*] u32, rec: [*] u32)
         let sy = cast #bit (s64, y)
         switch op
         {
-        case Wide.Add:  set64(mem, d + i * 2, x + y)
-        case Wide.Sub:  set64(mem, d + i * 2, x - y)
-        case Wide.Mul:  set64(mem, d + i * 2, x * y)
-        case Wide.UDiv: set64(mem, d + i * 2, y == 0 ? 0 : x / y)
-        case Wide.UMod: set64(mem, d + i * 2, y == 0 ? 0 : x % y)
+        case Wide.Add:
+            set64(mem, d + i * 2, x + y)
+
+        case Wide.Sub:
+            set64(mem, d + i * 2, x - y)
+
+        case Wide.Mul:
+            set64(mem, d + i * 2, x * y)
+
+        case Wide.UDiv:
+            set64(mem, d + i * 2, y == 0 ? 0 : x / y)
+
+        case Wide.UMod:
+            set64(mem, d + i * 2, y == 0 ? 0 : x % y)
+
         case Wide.SDiv:
             set64(mem, d + i * 2, y == 0 ? 0 : (sy == -1 ? 0 - x : cast #bit (u64, sx / sy)))
+
         case Wide.SRem:
             set64(mem, d + i * 2, (sy == 0 or sy == -1) ? 0 : cast #bit (u64, sx % sy))
+
         case Wide.SMod:
             var r = 0_s64
             if sy != 0 and sy != -1
@@ -157,40 +169,85 @@ func execInt64(mem: [*] u32, rec: [*] u32)
             }
 
             set64(mem, d + i * 2, cast #bit (u64, r))
-        case Wide.Shl:  set64(mem, d + i * 2, x << (y & 63))
-        case Wide.ShrL: set64(mem, d + i * 2, x >> (y & 63))
-        case Wide.ShrA: set64(mem, d + i * 2, cast #bit (u64, sx >> (y & 63)))
-        case Wide.IEq:  mem[d + i] = x == y ? 1 : 0
-        case Wide.INe:  mem[d + i] = x != y ? 1 : 0
-        case Wide.UGt:  mem[d + i] = x > y ? 1 : 0
-        case Wide.UGe:  mem[d + i] = x >= y ? 1 : 0
-        case Wide.ULt:  mem[d + i] = x < y ? 1 : 0
-        case Wide.ULe:  mem[d + i] = x <= y ? 1 : 0
-        case Wide.SGt:  mem[d + i] = sx > sy ? 1 : 0
-        case Wide.SGe:  mem[d + i] = sx >= sy ? 1 : 0
-        case Wide.SLt:  mem[d + i] = sx < sy ? 1 : 0
-        case Wide.SLe:  mem[d + i] = sx <= sy ? 1 : 0
-        case Wide.Neg:  set64(mem, d + i * 2, 0 - x)
-        case Wide.UMin: set64(mem, d + i * 2, y < x ? y : x)
-        case Wide.UMax: set64(mem, d + i * 2, x < y ? y : x)
-        case Wide.SMin: set64(mem, d + i * 2, sy < sx ? y : x)
-        case Wide.SMax: set64(mem, d + i * 2, sx < sy ? y : x)
+
+        case Wide.Shl:
+            set64(mem, d + i * 2, x << (y & 63))
+
+        case Wide.ShrL:
+            set64(mem, d + i * 2, x >> (y & 63))
+
+        case Wide.ShrA:
+            set64(mem, d + i * 2, cast #bit (u64, sx >> (y & 63)))
+
+        case Wide.IEq:
+            mem[d + i] = x == y ? 1 : 0
+
+        case Wide.INe:
+            mem[d + i] = x != y ? 1 : 0
+
+        case Wide.UGt:
+            mem[d + i] = x > y ? 1 : 0
+
+        case Wide.UGe:
+            mem[d + i] = x >= y ? 1 : 0
+
+        case Wide.ULt:
+            mem[d + i] = x < y ? 1 : 0
+
+        case Wide.ULe:
+            mem[d + i] = x <= y ? 1 : 0
+
+        case Wide.SGt:
+            mem[d + i] = sx > sy ? 1 : 0
+
+        case Wide.SGe:
+            mem[d + i] = sx >= sy ? 1 : 0
+
+        case Wide.SLt:
+            mem[d + i] = sx < sy ? 1 : 0
+
+        case Wide.SLe:
+            mem[d + i] = sx <= sy ? 1 : 0
+
+        case Wide.Neg:
+            set64(mem, d + i * 2, 0 - x)
+
+        case Wide.UMin:
+            set64(mem, d + i * 2, y < x ? y : x)
+
+        case Wide.UMax:
+            set64(mem, d + i * 2, x < y ? y : x)
+
+        case Wide.SMin:
+            set64(mem, d + i * 2, sy < sx ? y : x)
+
+        case Wide.SMax:
+            set64(mem, d + i * 2, sx < sy ? y : x)
+
         case Wide.BitCount:
             mem[d + i] = cast(u32, Swag.countOnes(x))
+
         case Wide.ZeroExtend:
             set64(mem, d + i * 2, cast(u64, mem[a + i]))
+
         case Wide.SignExtend:
             set64(mem, d + i * 2, cast #bit (u64, cast(s64, cast #bit (s32, mem[a + i]))))
+
         case Wide.Truncate:
             mem[d + i] = mem[a + i * 2]
+
         case Wide.SToF:
             memf[d + i] = cast(f32, sx)
+
         case Wide.UToF:
             memf[d + i] = cast(f32, x)
+
         case Wide.FToS:
             set64(mem, d + i * 2, cast #bit (u64, floatToS64(memf[a + i])))
+
         case Wide.FToU:
             set64(mem, d + i * 2, floatToU64(memf[a + i]))
+
         default:
             break
         }
@@ -210,11 +267,13 @@ impl Machine
             {
                 return lane.mem.storage() + w1
             }
+
         case SpaceShared:
             if w1 + 2 <= .shared.count
             {
                 return .shared.storage() + w1
             }
+
         case SpaceBuffer:
             var size = 0_u64
             let base = .bytesOf(w0, ref size)
@@ -222,6 +281,7 @@ impl Machine
             {
                 return cast([*] u32, cast(*void, base + w1))
             }
+
         default:
             break
         }
@@ -244,27 +304,44 @@ impl Machine
         var write  = not lane.helper
         switch kind
         {
-        case Atomic64Kind.Add, Atomic64Kind.Inc: result = old + value
-        case Atomic64Kind.Sub, Atomic64Kind.Dec: result = old - value
+        case Atomic64Kind.Add, Atomic64Kind.Inc:
+            result = old + value
+
+        case Atomic64Kind.Sub, Atomic64Kind.Dec:
+            result = old - value
+
         case Atomic64Kind.SMin:
-            write = write and cast #bit (s64, old) > cast #bit (s64, value)
+            write  = write and cast #bit (s64, old) > cast #bit (s64, value)
             result = value
+
         case Atomic64Kind.SMax:
-            write = write and cast #bit (s64, old) < cast #bit (s64, value)
+            write  = write and cast #bit (s64, old) < cast #bit (s64, value)
             result = value
+
         case Atomic64Kind.UMin:
-            write = write and old > value
+            write  = write and old > value
             result = value
+
         case Atomic64Kind.UMax:
-            write = write and old < value
+            write  = write and old < value
             result = value
-        case Atomic64Kind.And:  result = old & value
-        case Atomic64Kind.Or:   result = old | value
-        case Atomic64Kind.Xor:  result = old ^ value
-        case Atomic64Kind.Exch, Atomic64Kind.Store: result = value
+
+        case Atomic64Kind.And:
+            result = old & value
+
+        case Atomic64Kind.Or:
+            result = old | value
+
+        case Atomic64Kind.Xor:
+            result = old ^ value
+
+        case Atomic64Kind.Exch, Atomic64Kind.Store:
+            result = value
+
         case Atomic64Kind.Cas:
             write  = write and old == get64(mem, rec[5])
             result = value
+
         default:
             write = false
         }

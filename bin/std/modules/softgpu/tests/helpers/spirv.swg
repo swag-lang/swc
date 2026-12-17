@@ -6,22 +6,22 @@ using Swag, Core
 struct TestBuffer
 {
     set, binding, index: u32
-    data:                Array!{u8}
+    data: Array!{u8}
 }
 
 // A texture that a test binds to a descriptor, with the mip level a storage image names.
 struct TestTexture
 {
     set, binding, index: u32
-    level:               u32
-    texture:             *SoftGpu.Image.Texture
+    level:   u32
+    texture: *SoftGpu.Image.Texture
 }
 
 // A sampler that a test binds to a descriptor.
 struct TestSampler
 {
     set, binding, index: u32
-    sampler:             *SoftGpu.Image.Sampler
+    sampler: *SoftGpu.Image.Sampler
 }
 
 // A test implementation of the bindings of a shader run: buffers, textures and samplers by
@@ -30,14 +30,14 @@ struct TestSampler
 // `boundTexture` and `boundSampler` answer for every descriptor that has no entry of its own.
 struct TestBindings
 {
-    buffers:   Array!{TestBuffer}
-    textures:  Array!{TestTexture}
-    samplers:  Array!{TestSampler}
-    push:      Array!{u8}
+    buffers:      Array!{TestBuffer}
+    textures:     Array!{TestTexture}
+    samplers:     Array!{TestSampler}
+    push:         Array!{u8}
     boundTexture: maybe *SoftGpu.Image.Texture
     boundSampler: maybe *SoftGpu.Image.Sampler
     boundLevel:   u32
-    empty:     Array!{u8}
+    empty:        Array!{u8}
 }
 
 impl TestBindings
@@ -91,7 +91,10 @@ impl TestBindings
     mtd const word(position, i: u32)->u32
     {
         let data = ref .buffers[position].data
-        return cast(u32, data[i * 4 + 0]) | (cast(u32, data[i * 4 + 1]) << 8) | (cast(u32, data[i * 4 + 2]) << 16) | (cast(u32, data[i * 4 + 3]) << 24)
+        return cast(u32, data[i * 4 + 0]) |
+               (cast(u32, data[i * 4 + 1]) << 8) |
+               (cast(u32, data[i * 4 + 2]) << 16) |
+               (cast(u32, data[i * 4 + 3]) << 24)
     }
 
     // Writes the push constants.
@@ -212,7 +215,7 @@ func runWords(name: string, input: [..] const u32, outputWords: u32, groups: u32
 {
     var module = loadModule(name, loc)
     let entry  = unwrap module.entry("main")
-    var binds = TestBindings{}
+    var binds  = TestBindings{}
     discard binds.addBuffer(0, 0, 0, input)
     let out = binds.addZeroBuffer(0, 1, 0, outputWords)
     let itf: SoftGpu.Spirv.IBindings = ref binds
@@ -254,8 +257,8 @@ func requireClose(got: [..] const u32, expected: [..] const u32, rel: f32, loc: 
     var mismatches = 0
     for i in expected.count
     {
-        let g = cast #bit (f32, got[i])
-        let e = cast #bit (f32, expected[i])
+        let g         = cast #bit (f32, got[i])
+        let e         = cast #bit (f32, expected[i])
         let tolerance = rel * Math.max(1.0, Swag.abs(e))
         if not (Swag.abs(g - e) <= tolerance)
         {

@@ -36,11 +36,11 @@ func absF(x: f32)->f32 => x < 0 ? -x : x
 // magnitude; X wins a tie with Y or Z and Y wins a tie with Z.
 func projectCube(direction, dx, dy: Math.Vector3)->CubeCoord
 {
-    let r:  [3] f32 = [direction.x, direction.y, direction.z]
-    let ax = absF(direction.x)
-    let ay = absF(direction.y)
-    let az = absF(direction.z)
-    var face = 0_u32
+    let r: [3] f32 = [direction.x, direction.y, direction.z]
+    let ax         = absF(direction.x)
+    let ay         = absF(direction.y)
+    let az         = absF(direction.z)
+    var face       = 0_u32
     if ax >= ay and ax >= az
     {
         face = r[0] < 0 ? 1 : 0
@@ -54,12 +54,12 @@ func projectCube(direction, dx, dy: Math.Vector3)->CubeCoord
         face = r[2] < 0 ? 5 : 4
     }
 
-    let mAxis = CubeMajorAxis[face]
-    let sAxis = CubeSAxis[face]
-    let tAxis = CubeTAxis[face]
-    let msign = cast(f32, CubeMajorSign[face])
-    let ssign = cast(f32, CubeSSign[face])
-    let tsign = cast(f32, CubeTSign[face])
+    let mAxis     = CubeMajorAxis[face]
+    let sAxis     = CubeSAxis[face]
+    let tAxis     = CubeTAxis[face]
+    let msign     = cast(f32, CubeMajorSign[face])
+    let ssign     = cast(f32, CubeSSign[face])
+    let tsign     = cast(f32, CubeTSign[face])
     let magnitude = msign * r[mAxis]
     let sc        = ssign * r[sAxis]
     let tc        = tsign * r[tAxis]
@@ -77,9 +77,9 @@ func projectCube(direction, dx, dy: Math.Vector3)->CubeCoord
     let squared = magnitude * magnitude
     for index in 2
     {
-        let dm = msign * derivatives[index][mAxis]
-        let ds = ssign * derivatives[index][sAxis]
-        let dt = tsign * derivatives[index][tAxis]
+        let dm   = msign * derivatives[index][mAxis]
+        let ds   = ssign * derivatives[index][sAxis]
+        let dt   = tsign * derivatives[index][tAxis]
         let dsdx = Swag.mulAdd(ds, magnitude, -(sc * dm)) / squared * 0.5
         let dtdx = Swag.mulAdd(dt, magnitude, -(tc * dm)) / squared * 0.5
         if index == 0
@@ -102,16 +102,15 @@ func projectCube(direction, dx, dy: Math.Vector3)->CubeCoord
 func makePlan(texture: *const Texture, sampler: *const Sampler, request: SampleRequest)->Plan
 {
     var probe: Probe = {
-        texture:   texture,
-        sampler:   sampler,
-        layer:     0,
-        cube:      texture.dimension == .Cube,
-        volume:    texture.dimension == .Texture3D,
+        texture: texture,
+        sampler: sampler,
+        layer: 0,
+        cube: texture.dimension == .Cube,
+        volume: texture.dimension == .Texture3D,
         reference: request.reference,
-        offsetX:   request.offset[0],
-        offsetY:   request.offset[1],
-        offsetZ:   request.offset[2],
-    }
+        offsetX: request.offset[0],
+        offsetY: request.offset[1],
+        offsetZ: request.offset[2]}
 
     // Gradient of the normalized coordinates along screen x and y, in texels of level zero.
     let width  = cast(f32, texture.width)
@@ -188,14 +187,13 @@ func makePlan(texture: *const Texture, sampler: *const Sampler, request: SampleR
     }
 
     return {
-        probe:  probe,
-        u:      u,
-        v:      v,
-        w:      request.coord.z,
-        lod:    clampF(rawLod, sampler.minLod, sampler.maxLod),
+        probe: probe,
+        u: u,
+        v: v,
+        w: request.coord.z,
+        lod: clampF(rawLod, sampler.minLod, sampler.maxLod),
         rawLod: rawLod,
-        count:  count,
-        du:     du,
-        dv:     dv,
-    }
+        count: count,
+        du: du,
+        dv: dv}
 }

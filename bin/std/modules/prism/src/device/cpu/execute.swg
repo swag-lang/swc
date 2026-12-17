@@ -32,13 +32,13 @@ impl SoftGpu.IAttachment for CpuAttachment
     {
         switch (unwrap .texture).format
         {
-        case .Rgba8, .R8:                                      return .Unorm8
-        case .Rgba8Srgb:                                       return .Srgb8
-        case .Rgb10A2:                                         return .Unorm10
-        case .Rgba16Float, .Rg16Float, .R16Float:              return .Float16
-        case .Rg11B10Float:                                    return .Packed
-        case .R32Uint, .Rg32Uint:                              return .Uint32
-        default:                                               return .Float32
+        case .Rgba8, .R8:         return .Unorm8
+        case .Rgba8Srgb:          return .Srgb8
+        case .Rgb10A2:            return .Unorm10
+        case .Rgba16Float, .Rg16Float, .R16Float: return .Float16
+        case .Rg11B10Float:       return .Packed
+        case .R32Uint, .Rg32Uint: return .Uint32
+        default:                  return .Float32
         }
     }
 
@@ -55,16 +55,16 @@ impl SoftGpu.IAttachment for CpuAttachment
 // The pass a command list is drawing into.
 struct CpuPass
 {
-    active:      bool
-    target:      u32     // Id of the handle of the target a multisampled pass resolves, zero for none.
-    width:       u32     // Size of the images drawn into.
-    height:      u32
-    samples:     u32
-    colorCount:  u32
-    region:      PassRegion     // Rectangle the viewport and the scissor cover.
-    colors:      [MaxColorImages] CpuAttachment
-    depth:       CpuAttachment
-    hasDepth:    bool
+    active:     bool
+    target:     u32     // Id of the handle of the target a multisampled pass resolves, zero for none.
+    width:      u32     // Size of the images drawn into.
+    height:     u32
+    samples:    u32
+    colorCount: u32
+    region:     PassRegion     // Rectangle the viewport and the scissor cover.
+    colors:     [MaxColorImages] CpuAttachment
+    depth:      CpuAttachment
+    hasDepth:   bool
 }
 
 // Shades the quads of a draw with the fragment stage of a pipeline.
@@ -95,15 +95,15 @@ impl SoftGpu.IFragmentRunner for CpuFragmentRunner
                 into.varyings[location * 4 + 3] = cast #bit (u32, value.w)
             }
 
-            into.fragCoord[0]  = from.fragCoord.x
-            into.fragCoord[1]  = from.fragCoord.y
-            into.fragCoord[2]  = from.fragCoord.z
-            into.fragCoord[3]  = from.fragCoord.w
-            into.frontFacing   = from.frontFacing
-            into.helper        = not from.active
-            into.primitiveId   = quad.primitiveId
-            into.sampleId      = quad.sampleId
-            into.sampleMask    = from.sampleMaskIn
+            into.fragCoord[0] = from.fragCoord.x
+            into.fragCoord[1] = from.fragCoord.y
+            into.fragCoord[2] = from.fragCoord.z
+            into.fragCoord[3] = from.fragCoord.w
+            into.frontFacing  = from.frontFacing
+            into.helper       = not from.active
+            into.primitiveId  = quad.primitiveId
+            into.sampleId     = quad.sampleId
+            into.sampleMask   = from.sampleMaskIn
         }
 
         .module.runFragmentQuad(.entry, .bindings, ref .quad)
@@ -252,9 +252,9 @@ struct CpuBandDraw
     endRow:      s32
     bandRows:    s32     // Rows of a band, even.
     bands:       u32
-    parts:       u32     // Threads the bands are dealt to.
+    parts:       u32      // Threads the bands are dealt to.
     lists:       [CpuMaxBlocks] Array!{u32}     // The indices of the triangles each band needs, when `binned`.
-    binned:      bool    // Whether each band draws only the triangles of its list.
+    binned:      bool     // Whether each band draws only the triangles of its list.
 }
 
 impl CpuBandDraw
@@ -320,14 +320,14 @@ impl CpuBandDraw
         {
             var low  = Swag.S32.Min
             var high = Swag.S32.Max
-            let a = .vertices[.indices[at]].position
-            let b = .vertices[.indices[at + 1]].position
-            let c = .vertices[.indices[at + 2]].position
+            let a    = .vertices[.indices[at]].position
+            let b    = .vertices[.indices[at + 1]].position
+            let c    = .vertices[.indices[at + 2]].position
             if a.w > 0.0001 and b.w > 0.0001 and c.w > 0.0001
             {
-                let ya = Swag.mulAdd(a.y / a.w * 0.5 + 0.5, height, top)
-                let yb = Swag.mulAdd(b.y / b.w * 0.5 + 0.5, height, top)
-                let yc = Swag.mulAdd(c.y / c.w * 0.5 + 0.5, height, top)
+                let ya      = Swag.mulAdd(a.y / a.w * 0.5 + 0.5, height, top)
+                let yb      = Swag.mulAdd(b.y / b.w * 0.5 + 0.5, height, top)
+                let yc      = Swag.mulAdd(c.y / c.w * 0.5 + 0.5, height, top)
                 let lowest  = Math.min(ya, yb, yc)
                 let highest = Math.max(ya, yb, yc)
                 if lowest >= -1.0e6 and highest <= 1.0e6
@@ -399,7 +399,8 @@ impl CpuEncoder
             case .SetPipeline:
                 discard try device.pipeline(command.pipeline)
 
-            case .SetVertexBuffer, .SetIndexBuffer, .DrawIndirect, .DrawIndexedIndirect, .DispatchIndirect:
+            case .SetVertexBuffer, .SetIndexBuffer, .DrawIndirect,
+                 .DrawIndexedIndirect, .DispatchIndirect:
                 discard try device.buffer(command.buffer)
 
             case .DrawIndexedIndirectCount:
@@ -639,9 +640,9 @@ impl CpuEncoder
     // it continues a pass of the list before.
     mtd beginPass(command: Command, index: u64) fail
     {
-        let device = .device
-        let target = try device.target(command.target)
-        let desc   = target.desc
+        let device       = .device
+        let target       = try device.target(command.target)
+        let desc         = target.desc
         let resumed      = index == .resumedBegin
         let multisampled = desc.samples > 1
         .pass = {}
@@ -682,7 +683,7 @@ impl CpuEncoder
         let device  = .device
         let resumed = index == .resumedBegin
         var views: Array!{TextureView}
-        let listed = .list.viewsOf(command)
+        let listed  = .list.viewsOf(command)
         if listed.count
         {
             views.add(listed)
@@ -703,7 +704,9 @@ impl CpuEncoder
         {
             let view = views[slot]
             let (texture, viewWidth, viewHeight) = try device.textureView(view)
-            if not texture.desc.renderable or texture.desc.format == .Depth32Float or texture.desc.dimension == .Texture3D
+            if not texture.desc.renderable or
+               texture.desc.format == .Depth32Float or
+               texture.desc.dimension == .Texture3D
             {
                 fail Errors.BadParameterError{"a texture pass draws into a texture that is not a renderable color texture of one or several 2D images"}
             }
@@ -768,11 +771,11 @@ impl CpuEncoder
         .pass = {}
         with .pass
         {
-            .active  = true
-            .width   = width
-            .height  = height
-            .samples = 1
-            .region  = {left, top, right - left, bottom - top}
+            .active   = true
+            .width    = width
+            .height   = height
+            .samples  = 1
+            .region   = {left, top, right - left, bottom - top}
             .hasDepth = true
             .depth    = {ref texture.texture, view.level, image}
         }
@@ -858,7 +861,7 @@ impl CpuEncoder
         let source = try .device.buffer(command.buffer)
         let view   = TextureView{command.texture, command.level, command.face, command.layer}
         let (texture, width, height) = try .device.textureView(view)
-        let bytes = texture.desc.format.byteCount(width, height)
+        let bytes  = texture.desc.format.byteCount(width, height)
         if command.offset + bytes > source.desc.size
         {
             fail Errors.BadParameterError{"a copy to a texture reads past its buffer"}
@@ -886,33 +889,33 @@ impl CpuEncoder
     // Returns the fixed-function state of a draw with the bound pipeline into the pass.
     mtd rasterState(pipeline: *const CpuPipeline)->SoftGpu.RasterState
     {
-        let depth    = .pass.hasDepth and pipeline.depthTest
+        let depth = .pass.hasDepth and pipeline.depthTest
         var result: SoftGpu.RasterState
         with result
         {
-            .topology        = .TriangleList
-            .cullMode        = pipeline.cullMode == .Back ? SoftGpu.Raster.CullMode.Back : SoftGpu.Raster.CullMode.None
+            .topology = .TriangleList
+            .cullMode = pipeline.cullMode == .Back ? SoftGpu.Raster.CullMode.Back : SoftGpu.Raster.CullMode.None
 
             // The Vulkan device draws with the opposite winding: the windings swap.
-            .frontFace       = pipeline.frontFace == .CounterClockwise ? SoftGpu.Raster.FrontFace.Clockwise : SoftGpu.Raster.FrontFace.CounterClockwise
-            .clipDepth       = .NegativeOneToOne
-            .viewport        = {cast(f32, me.pass.region.x), cast(f32, me.pass.region.y), cast(f32, me.pass.region.width), cast(f32, me.pass.region.height), 0, 1}
-            .scissorEnable   = true
-            .scissor         = {cast(s32, me.pass.region.x), cast(s32, me.pass.region.y), me.pass.region.width, me.pass.region.height}
-            .samples         = me.pass.samples
-            .alphaToCoverage = pipeline.alphaToCoverage and me.pass.samples > 1
-            .depthTest       = depth
-            .depthWrite      = depth and pipeline.depthWrite
-            .depthBias       = pipeline.depthBias
-            .depthBiasSlope  = pipeline.slopeBias
-            .varyingCount        = pipeline.varyingCount
-            .flatMask            = pipeline.flatMask
-            .noPerspectiveMask   = pipeline.noPerspectiveMask
-            .centroidMask        = pipeline.centroidMask
-            .shaderWritesDepth   = pipeline.writesDepth
-            .shaderMayDiscard    = pipeline.mayDiscard
-            .earlyFragmentTests  = pipeline.earlyTests
-            .sampleShading       = pipeline.sampleShading and me.pass.samples > 1
+            .frontFace          = pipeline.frontFace == .CounterClockwise ? SoftGpu.Raster.FrontFace.Clockwise : SoftGpu.Raster.FrontFace.CounterClockwise
+            .clipDepth          = .NegativeOneToOne
+            .viewport           = {cast(f32, me.pass.region.x), cast(f32, me.pass.region.y), cast(f32, me.pass.region.width), cast(f32, me.pass.region.height), 0, 1}
+            .scissorEnable      = true
+            .scissor            = {cast(s32, me.pass.region.x), cast(s32, me.pass.region.y), me.pass.region.width, me.pass.region.height}
+            .samples            = me.pass.samples
+            .alphaToCoverage    = pipeline.alphaToCoverage and me.pass.samples > 1
+            .depthTest          = depth
+            .depthWrite         = depth and pipeline.depthWrite
+            .depthBias          = pipeline.depthBias
+            .depthBiasSlope     = pipeline.slopeBias
+            .varyingCount       = pipeline.varyingCount
+            .flatMask           = pipeline.flatMask
+            .noPerspectiveMask  = pipeline.noPerspectiveMask
+            .centroidMask       = pipeline.centroidMask
+            .shaderWritesDepth  = pipeline.writesDepth
+            .shaderMayDiscard   = pipeline.mayDiscard
+            .earlyFragmentTests = pipeline.earlyTests
+            .sampleShading      = pipeline.sampleShading and me.pass.samples > 1
         }
 
         switch pipeline.depthCompare
@@ -1011,7 +1014,7 @@ impl CpuEncoder
         let words  = indexed ? 5_u32 : 4_u32
         for record in count
         {
-            let at   = try readWords(buffer, command.offset + cast(u64, record) * command.stride, words)
+            let at = try readWords(buffer, command.offset + cast(u64, record) * command.stride, words)
             .device.counters.draws += 1
             if indexed
             {
@@ -1051,7 +1054,7 @@ impl CpuEncoder
         var attachments = .attachments()
         var runner      = CpuFragmentRunner{module: ref .pipeline.fragment, entry: ref .pipeline.fragment.entryPoints[.pipeline.fragmentEntry],
                                             bindings: bindingsItf, count: .pipeline.varyingCount}
-        let runnerItf   = cast(SoftGpu.IFragmentRunner, ref runner)
+        let runnerItf = cast(SoftGpu.IFragmentRunner, ref runner)
 
         // The vertices that share an index share their shading, when the indices stay in a range
         // that a table can cover.
@@ -1121,7 +1124,10 @@ impl CpuEncoder
     mtd bandCount(state: *const SoftGpu.RasterState, vertices: [..] const SoftGpu.VertexOutput, indices: [..] const u32)->u32
     {
         let pipeline = unwrap .pipeline
-        if not .device.threads or not pipeline.fragmentPure or state.topology != .TriangleList or Swag.workerCount() < 2
+        if not .device.threads or
+           not pipeline.fragmentPure or
+           state.topology != .TriangleList or
+           Swag.workerCount() < 2
         {
             return 1
         }
@@ -1176,7 +1182,7 @@ impl CpuEncoder
     mtd drawBands(state: *const SoftGpu.RasterState, vertices: [..] const SoftGpu.VertexOutput, indices: [..] const u32, attachments: *const SoftGpu.Attachments, bindings: SoftGpu.Spirv.IBindings, bands: u32) fail
     {
         let pipeline = unwrap .pipeline
-        let parts = Math.min(cpuParts(), bands)
+        let parts    = Math.min(cpuParts(), bands)
         try fillModules(ref pipeline.fragmentCopies, pipeline.fragmentWords.toSlice(), parts - 1)
 
         // Every band after the first starts on an even row of the window, as the quads do.
@@ -1186,7 +1192,10 @@ impl CpuEncoder
         var job = CpuBandDraw{state: deref state, vertices: vertices, indices: indices, attachments: attachments,
                               bindings: bindings, pipeline: pipeline,
                               firstRow: state.scissor.y, endRow: state.scissor.y + rows, bandRows: each, bands: bands, parts: parts}
-        if not pipeline.fragment.entryPoints[pipeline.fragmentEntry].readsPrimitiveId and state.viewport.width > 0 and state.viewport.height > 0 and (indices.count % 3) == 0
+        if not pipeline.fragment.entryPoints[pipeline.fragmentEntry].readsPrimitiveId and
+           state.viewport.width > 0 and
+           state.viewport.height > 0 and
+           (indices.count % 3) == 0
         {
             job.binned = true
             job.bin()
@@ -1207,7 +1216,10 @@ impl CpuEncoder
     {
         let pipeline = unwrap .pipeline
         vertices.resize(shaded.count)
-        if not .device.threads or not pipeline.vertexPure or shaded.count < CpuMinParallelVertices or Swag.workerCount() < 2
+        if not .device.threads or
+           not pipeline.vertexPure or
+           shaded.count < CpuMinParallelVertices or
+           Swag.workerCount() < 2
         {
             for vertex, slot in shaded
             {
@@ -1313,7 +1325,10 @@ impl CpuEncoder
         let entry    = ref pipeline.compiled.entryPoints[pipeline.compiledEntry]
         let total    = cast(u64, groups[0]) * groups[1] * groups[2]
         var blocks   = 1_u32
-        if .device.threads and pipeline.compiledSplits and total > 1 and Swag.workerCount() >= 2 and
+        if .device.threads and
+           pipeline.compiledSplits and
+           total > 1 and
+           Swag.workerCount() >= 2 and
            total * entry.localSize[0] * entry.localSize[1] * entry.localSize[2] >= CpuMinParallelInvocations
         {
             blocks = cast(u32, Math.min(cast(u64, cpuParts() * CpuBlocksPerPart), total))

@@ -44,12 +44,12 @@ struct PageGeometry
     bottom:   f64
     left:     f64
     right:    f64
-    columns:  u32 = 1     // Text columns of the first page layout.
-    gap:      f64         // The space between two of them.
-    declared: u32         // How many of them the layout describes with a `style:column`.
-    shares:   [16] f64    // The relative width of each column box, indents included.
-    starts:   [16] f64    // The inner space before each column's text.
-    ends:     [16] f64    // The inner space after each column's text.
+    columns:  u32 = 1      // Text columns of the first page layout.
+    gap:      f64          // The space between two of them.
+    declared: u32          // How many of them the layout describes with a `style:column`.
+    shares:   [16] f64     // The relative width of each column box, indents included.
+    starts:   [16] f64     // The inner space before each column's text.
+    ends:     [16] f64     // The inner space after each column's text.
     valid:    bool
     limited:  bool
 }
@@ -195,7 +195,7 @@ struct StyleCatalog
     page:      PageGeometry     // The layout of the first master page, which gives the reading surface.
     layouts:   Array!{PageLayout}
     masters:   Array!{MasterPage}
-    first:     String           // The master page of the first page.
+    first:     String     // The master page of the first page.
 }
 
 impl StyleCatalog
@@ -261,14 +261,14 @@ impl StyleCatalog
         }
 
         scan = Package.Scanner.create(source)
-        var current:  NamedStyle
-        var inStyle     = false
-        var isDefault   = false
-        var listName: String
-        var building:   PageGeometry
-        var layoutName: String
+        var current:     NamedStyle
+        var inStyle   = false
+        var isDefault = false
+        var listName:    String
+        var building:    PageGeometry
+        var layoutName:  String
         var layoutColor: String
-        var inLayout    = false
+        var inLayout  = false
         while scan.next(ref token)
         {
             if token.kind == .Start
@@ -349,7 +349,7 @@ impl StyleCatalog
                             building.width = width.value
                             let height = Odf.points(token.attribute("page-height") orelse "")
                             building.height = height.valid and height.value > 0 ? height.value : 0
-                            building.valid = true
+                            building.valid  = true
                             building.readMargin(ref token, "margin-top", .Top)
                             building.readMargin(ref token, "margin-bottom", .Bottom)
                             building.readMargin(ref token, "margin-left", .Left)

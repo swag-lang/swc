@@ -658,7 +658,7 @@ func createViewer(host: Viewer.Host)
         return
     }
 
-    let actionGroup = host.createActionGroup(Viewer.InfoOptionsWidth)
+    let actionGroup   = host.createActionGroup(Viewer.InfoOptionsWidth)
     let optionsButton = Viewer.createInfoOptionsButton(actionGroup)
     optionsButton.dockStyle = .Right
 

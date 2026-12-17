@@ -1,4 +1,3 @@
-
 using Swag, Core, Core.Errors
 
 private func rasterFile(width, height, depth, kind: u32, raster: [..] const u8, map: maybe [..] const u8 = null)->Array!{u8}

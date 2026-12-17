@@ -51,6 +51,6 @@ func renderConverged(gpu: IDevice, name: string, settings: RenderSettings)->Pixe
     Pixel.Testing.assertImageGolden(ref hall, "cpu/lights/probes-hall-pin")
     settings.globalIllumination.enabled = false
     var renderer = expect createLightingRenderer(gpu)
-    var direct = expect renderFixture(gpu, ref renderer, "hall-pin", settings, 2)
+    var direct   = expect renderFixture(gpu, ref renderer, "hall-pin", settings, 2)
     Swag.require(differ(ref direct, ref hall), "global illumination is inert")
 }

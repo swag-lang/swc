@@ -221,7 +221,7 @@ using Core, Gui, Viewers
 // Fractions, roots and matrices stack their parts and stay centered on the line that holds them.
 #test
 {
-    const Content = """
+    const Content  = """
         <document-content><body><text><p>Rule
           <frame><object href="./Object 1"/></frame>
           <frame><object href="./Object 2"/></frame>
@@ -231,12 +231,12 @@ using Core, Gui, Viewers
         <math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mfrac><mrow><mi>x</mi><mo>+</mo><mn>1</mn></mrow>
           <msqrt><mi>y</mi></msqrt></mfrac><annotation encoding="StarMath 5.0">x+1 over sqrt y</annotation></semantics></math>
         """
-    const Matrix = """
+    const Matrix   = """
         <math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo fence="true" stretchy="true">(</mo>
           <mrow><mtable><mtr><mtd><mn>1</mn></mtd><mtd><mn>2</mn></mtd></mtr><mtr><mtd><mn>3</mn></mtd><mtd><mn>4</mn></mtd></mtr></mtable></mrow>
           <mo fence="true" stretchy="true">)</mo></mrow></semantics></math>
         """
-    const Root = """
+    const Root     = """
         <math xmlns="http://www.w3.org/1998/Math/MathML"><mroot><mi>a</mi><mn>3</mn></mroot></math>
         """
     let names = ["mimetype", "content.xml", "Object 1/content.xml", "Object 2/content.xml", "Object 3/content.xml"]

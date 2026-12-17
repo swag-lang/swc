@@ -63,7 +63,8 @@ func encodeBlocks!{FORMAT: CompressedTextureFormat, BLUE: bool = false}(image: *
             {
                 // Repeated rows and tiles can share the previous BC7 fit. Never
                 // read across runs, since another worker owns the preceding block.
-                if block > run * RunBlocks and texels[0] == previous[0] and
+                if block > run * RunBlocks and
+                   texels[0] == previous[0] and
                    Memory.compare(ref texels, ref previous, #sizeof(texels)) == 0
                 {
                     Memory.copy(target, target - BlockBytes, BlockBytes)

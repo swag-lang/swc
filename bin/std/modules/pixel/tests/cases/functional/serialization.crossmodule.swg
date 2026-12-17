@@ -1,4 +1,3 @@
-
 using Swag, Core
 
 // The importer regenerates the type information. Core's field attribute retains its identity.

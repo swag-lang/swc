@@ -72,8 +72,8 @@ struct Merger
     state:      RasterState
     colors:     [4] maybe IAttachment
     classes:    [4] AttachmentFormat
-    normalized: [4] bool                // Whether the color is clamped to zero to one before blending.
-    constants:  [4] Math.Vector4        // The blend constants as each color attachment sees them.
+    normalized: [4] bool             // Whether the color is clamped to zero to one before blending.
+    constants:  [4] Math.Vector4     // The blend constants as each color attachment sees them.
     colorCount: u32
     depth:      maybe IAttachment
     hasDepth:   bool

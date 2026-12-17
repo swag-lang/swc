@@ -100,12 +100,12 @@ using Core, Core.Math
             for x in 52_u32 until 76_u32
             {
                 let pixel = image.pixelColor(x, y)
-                red += cast(f32, pixel.r)
+                red  += cast(f32, pixel.r)
                 blue += cast(f32, pixel.b)
             }
         }
 
-        red /= 18 * 24
+        red  /= 18 * 24
         blue /= 18 * 24
         let panel = image.pixelColor(20, 6)
         Console.printf("diffuser %: red %, blue %\n", name, red, blue)
@@ -135,7 +135,7 @@ using Core, Core.Math
             }
 
             let moved = expect gpu.readTarget(target)
-            let left = moved.pixelColor(20, 6).r
+            let left  = moved.pixelColor(20, 6).r
             let right = moved.pixelColor(107, 6).r
             Console.printf("moved emitters: left %, right %\n", left, right)
             Swag.require(left < 100 and right > 210, "the diffuser kept light from a previous placement")
@@ -250,12 +250,12 @@ using Core, Core.Math
             for x in 52_u32 until 76_u32
             {
                 let green = cast(f32, image.pixelColor(x, y).g)
-                sum += green
+                sum     += green
                 squares += green * green
             }
         }
 
-        let mean = sum / (18 * 24)
+        let mean     = sum / (18 * 24)
         let variance = squares / (18 * 24) - mean * mean
         Console.printf("six centimeter panels: direct %, green %, variance %\n", directMesh, mean, variance)
         if directMesh

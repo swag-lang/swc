@@ -1,4 +1,3 @@
-
 #global private
 
 using Swag, Core

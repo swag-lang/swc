@@ -116,7 +116,7 @@ func closestPartitions(clusters: u16)->[8] s32
         while remaining
         {
             result[slot] = cast(s32, Math.trailingZeros(remaining))
-            slot += 1
+            slot         += 1
             if slot == result.count
             {
                 return result
@@ -190,7 +190,7 @@ private func buildBc7Codes()->[4, 3, 511] u16
                     let next = expandBc7Code(code + 1, bits, bit)
                     if step > value + next
                     {
-                        code += 1
+                        code  += 1
                         value = next
                     }
                 }
@@ -217,6 +217,7 @@ func quantizeBc7Channels!{FIRST: s32, COUNT: s32}(value: [4] f32, bits, bit: s32
         let pair  = Bc7Codes[bits - 5, bit + 1, step]
         let delta = cast(f32, pair >> 8) - value[channel]
         (deref codes)[channel] = cast(s32, pair & 255)
+
         // Preserve the separate rounding of each squared error before summing.
         // A fused multiply-add can change the winning parity on a near tie.
         distance += cast(f32, cast(f64, delta) * cast(f64, delta))
@@ -308,21 +309,21 @@ impl Bc7Block
         let weights   = bc7EncodeWeights(INDEXBITS)
         let steps     = (1 << INDEXBITS)
         const Lanes = cast(Simd.S16x8, [0_s16, 1, 2, 3, 4, 5, 6, 7])
-        let active    = (Lanes >= Simd.splat(cast(s16, FIRST))) & (Lanes < Simd.splat(cast(s16, FIRST + COUNT)))
-        let channels  = cast #bit(Simd.S16x8, active)
+        let active   = (Lanes >= Simd.splat(cast(s16, FIRST))) & (Lanes < Simd.splat(cast(s16, FIRST + COUNT)))
+        let channels = cast #bit(Simd.S16x8, active)
 
         #static if INDEXBITS < 4
         {
             // Each pair of lanes holds RG or BA for one palette entry.
             // Pairwise products then give four exact squared distances at once.
-            const Rg = cast(Simd.U16x8, [0_u16, 1, 0, 1, 0, 1, 0, 1])
-            const Ba = cast(Simd.U16x8, [2_u16, 3, 2, 3, 2, 3, 2, 3])
-            const Repeat = cast(Simd.U16x8, [0_u16, 0, 1, 1, 2, 2, 3, 3])
+            const Rg      = cast(Simd.U16x8, [0_u16, 1, 0, 1, 0, 1, 0, 1])
+            const Ba      = cast(Simd.U16x8, [2_u16, 3, 2, 3, 2, 3, 2, 3])
+            const Repeat  = cast(Simd.U16x8, [0_u16, 0, 1, 1, 2, 2, 3, 3])
             const Offsets = cast(Simd.S32x4, [0_s32, 1, 2, 3])
             var rg, ba: [2] Simd.S16x8
             for group in steps / 4
             {
-                let w = Simd.load(weights + group * 4)
+                let w       = Simd.load(weights + group * 4)
                 let factors = Simd.permute(Simd.packSigned(w, w), Repeat)
                 rg[group] = (Simd.permute(start, Rg) * 64 + Simd.permute(direction, Rg) * factors + 32) >> 6
                 ba[group] = (Simd.permute(start, Ba) * 64 + Simd.permute(direction, Ba) * factors + 32) >> 6
@@ -335,12 +336,13 @@ impl Bc7Block
                 let texel = Math.trailingZeros(pending)
                 pending &= pending - 1
                 let sample = Simd.packSigned(Simd.load(.texels.buffer + texel * 4), Simd.splat(0_s32)) & channels
-                var best = Swag.S32.Max
+                var best   = Swag.S32.Max
                 for group in steps / 4
                 {
-                    let x = rg[group] - Simd.permute(sample, Rg)
-                    let y = ba[group] - Simd.permute(sample, Ba)
+                    let x         = rg[group] - Simd.permute(sample, Rg)
+                    let y         = ba[group] - Simd.permute(sample, Ba)
                     let distances = Simd.mulAddPairs(x, x) + Simd.mulAddPairs(y, y)
+
                     // Pack the index below the distance to prefer the first on ties.
                     best = Math.min(best, Simd.minimum(distances * 8 + Offsets) + cast(s32, group * 4))
                 }
@@ -378,8 +380,8 @@ impl Bc7Block
 
                 let lowestIndex  = Math.max(guess - 1, 0)
                 let highestIndex = Math.min(guess + 1, 15)
-                var bestIndex = lowestIndex
-                var bestError = Swag.S32.Max
+                var bestIndex    = lowestIndex
+                var bestError    = Swag.S32.Max
                 for index in lowestIndex to highestIndex
                 {
                     let delta    = palette[index] - sample
@@ -662,6 +664,7 @@ impl Bc7Block
         {
             let second = Bc7PartitionMasks[partition]
             let first  = .line!{0, COUNT}(~second)
+
             // Variances are nonnegative and equal scores keep the earlier partition.
             if first.variance >= bestError
             {
@@ -848,7 +851,7 @@ func encodeBc7Block(pixels: [16] u32, target: [*] u8)
 // and the short first index puts all remaining indices on nibble boundaries.
 private func writeMode6(block: Bc7Candidate, target: [*] u8)
 {
-    let endpoints = ref block.subsets[0]
+    let endpoints     = ref block.subsets[0]
     var bits: [2] u64 = [64 | (cast(u64, endpoints.lowBit) << 63), cast(u64, endpoints.highBit)]
     for channel in 4
     {

@@ -24,9 +24,9 @@ struct AnnotationInfo
 // Tells where an attachment was found.
 enum AttachmentSource
 {
-    Catalog         // The document's `/EmbeddedFiles` name tree.
-    Associated      // An associated file listed by `/AF` on the catalog or a page.
-    Annotation      // A file attachment annotation on a page.
+    Catalog        // The document's `/EmbeddedFiles` name tree.
+    Associated     // An associated file listed by `/AF` on the catalog or a page.
+    Annotation     // A file attachment annotation on a page.
 }
 
 // Describes one embedded file without reading its data.
@@ -35,15 +35,15 @@ struct Attachment
     public
     {
         source:       AttachmentSource     // Where the entry was found.
-        pageIndex:    u64                  // For annotations and page associations, the zero-based page; otherwise `Swag.U64.Max`.
-        key:          String               // The name tree key or annotation name, or empty.
-        fileName:     String               // The file name the author gave, exactly as stored.
-        description:  String               // The `/Desc` text, or empty.
-        mimeType:     String               // The stream `/Subtype` media type, or empty.
-        modified:     String               // The `/Params /ModDate` in PDF date syntax, or empty.
-        size:         u64                  // The authored `/Params /Size` in bytes, or `Swag.U64.Max` when absent.
-        relationship: String               // The `/AFRelationship` name, or empty.
-        streamNumber: u32                  // Object number of the embedded stream, which [[Gui.Pdf.Reader.readAttachment]] reads.
+        pageIndex:    u64        // For annotations and page associations, the zero-based page; otherwise `Swag.U64.Max`.
+        key:          String     // The name tree key or annotation name, or empty.
+        fileName:     String     // The file name the author gave, exactly as stored.
+        description:  String     // The `/Desc` text, or empty.
+        mimeType:     String     // The stream `/Subtype` media type, or empty.
+        modified:     String     // The `/Params /ModDate` in PDF date syntax, or empty.
+        size:         u64        // The authored `/Params /Size` in bytes, or `Swag.U64.Max` when absent.
+        relationship: String     // The `/AFRelationship` name, or empty.
+        streamNumber: u32        // Object number of the embedded stream, which [[Gui.Pdf.Reader.readAttachment]] reads.
     }
 }
 
@@ -65,14 +65,14 @@ struct FormField
 {
     public
     {
-        name:      String           // The fully qualified name, partial names joined by periods.
-        kind:      FormFieldKind    // The field type.
-        value:     String           // The saved `/V` as text, or the selected state name; empty when unset.
-        options:   Array!{String}   // The display text of each `/Opt` choice of a choice field.
-        flags:     u32              // The inherited `/Ff` bits.
-        readOnly:  bool             // Whether the read-only flag is set.
-        required:  bool             // Whether the required flag is set.
-        pageIndex: u64              // Zero-based page of the first widget, or `Swag.U64.Max` when none is placed.
+        name:      String             // The fully qualified name, partial names joined by periods.
+        kind:      FormFieldKind      // The field type.
+        value:     String             // The saved `/V` as text, or the selected state name; empty when unset.
+        options:   Array!{String}     // The display text of each `/Opt` choice of a choice field.
+        flags:     u32                // The inherited `/Ff` bits.
+        readOnly:  bool               // Whether the read-only flag is set.
+        required:  bool               // Whether the required flag is set.
+        pageIndex: u64                // Zero-based page of the first widget, or `Swag.U64.Max` when none is placed.
     }
 }
 
@@ -81,10 +81,10 @@ struct ContentLayer
 {
     public
     {
-        name:           String     // The group name.
-        visible:        bool       // Whether the default configuration shows the group.
-        locked:         bool       // Whether the default configuration locks its state.
-        objectNumber:   u32        // Indirect object number of the group.
+        name:         String     // The group name.
+        visible:      bool       // Whether the default configuration shows the group.
+        locked:       bool       // Whether the default configuration locks its state.
+        objectNumber: u32        // Indirect object number of the group.
     }
 }
 
@@ -93,28 +93,28 @@ struct SignatureInfo
 {
     public
     {
-        fieldName:     String      // The fully qualified signature field name.
-        signed:        bool        // Whether the field holds a signature value.
-        signer:        String      // The `/Name` the signature claims, or empty.
-        reason:        String      // The `/Reason`, or empty.
-        location:      String      // The `/Location`, or empty.
-        date:          String      // The `/M` signing time in PDF date syntax, or empty.
-        filter:        String      // The `/Filter` name of the signature handler, or empty.
-        subFilter:     String      // The `/SubFilter` name of the signature encoding, or empty.
-        contentsBytes: u64         // Size of the `/Contents` signature in bytes, or zero.
-        coversFile:    bool        // Whether the `/ByteRange` ends at the end of the file.
-        pageIndex:     u64         // Zero-based page of the widget, or `Swag.U64.Max`.
+        fieldName:     String     // The fully qualified signature field name.
+        signed:        bool       // Whether the field holds a signature value.
+        signer:        String     // The `/Name` the signature claims, or empty.
+        reason:        String     // The `/Reason`, or empty.
+        location:      String     // The `/Location`, or empty.
+        date:          String     // The `/M` signing time in PDF date syntax, or empty.
+        filter:        String     // The `/Filter` name of the signature handler, or empty.
+        subFilter:     String     // The `/SubFilter` name of the signature encoding, or empty.
+        contentsBytes: u64        // Size of the `/Contents` signature in bytes, or zero.
+        coversFile:    bool       // Whether the `/ByteRange` ends at the end of the file.
+        pageIndex:     u64        // Zero-based page of the widget, or `Swag.U64.Max`.
     }
 }
 
 // Tells which part of the document holds an action that runs script.
 enum ScriptOrigin
 {
-    Document        // The catalog's `/JavaScript` name tree or additional actions.
-    OpenAction      // The catalog's open action.
-    Page            // A page's additional actions.
-    Annotation      // A link or other annotation action.
-    Field           // A form field action.
+    Document       // The catalog's `/JavaScript` name tree or additional actions.
+    OpenAction     // The catalog's open action.
+    Page           // A page's additional actions.
+    Annotation     // A link or other annotation action.
+    Field          // A form field action.
 }
 
 // Locates one JavaScript action. The script is never run and its text is not returned.
@@ -156,14 +156,14 @@ struct Inventory
 {
     public
     {
-        annotations: Array!{AnnotationInfo}     // Every annotation of every page, in page order.
-        attachments: Array!{Attachment}         // Embedded files from the catalog, associated files and annotations.
-        fields:      Array!{FormField}          // AcroForm terminal fields in tree order.
-        layers:      Array!{ContentLayer}              // Optional content groups.
-        signatures:  Array!{SignatureInfo}      // Signature fields.
-        scripts:     Array!{ScriptReference}    // JavaScript actions, located but not read.
-        permissions: Permissions                // What the security handler permits.
-        truncated:   bool                       // Whether a list was cut at [[Gui.Pdf.Inventory.MaxEntries]].
+        annotations: Array!{AnnotationInfo}      // Every annotation of every page, in page order.
+        attachments: Array!{Attachment}          // Embedded files from the catalog, associated files and annotations.
+        fields:      Array!{FormField}           // AcroForm terminal fields in tree order.
+        layers:      Array!{ContentLayer}        // Optional content groups.
+        signatures:  Array!{SignatureInfo}       // Signature fields.
+        scripts:     Array!{ScriptReference}     // JavaScript actions, located but not read.
+        permissions: Permissions                 // What the security handler permits.
+        truncated:   bool                        // Whether a list was cut at [[Gui.Pdf.Inventory.MaxEntries]].
     }
 }
 
@@ -176,11 +176,11 @@ impl Inventory
 // Tells how the bytes of an image stream are stored.
 enum ImageEncoding
 {
-    Jpeg            // A DCT stream: the bytes are a complete JPEG file.
-    Jpeg2000        // A JPX stream: the bytes are a complete JPEG 2000 file.
-    Ccitt           // CCITT fax data without a container.
-    Jbig2           // JBIG2 data in PDF's embedded form.
-    Raw             // Samples with at most a general-purpose filter such as Flate; no image file.
+    Jpeg         // A DCT stream: the bytes are a complete JPEG file.
+    Jpeg2000     // A JPX stream: the bytes are a complete JPEG 2000 file.
+    Ccitt        // CCITT fax data without a container.
+    Jbig2        // JBIG2 data in PDF's embedded form.
+    Raw          // Samples with at most a general-purpose filter such as Flate; no image file.
 }
 
 // Describes one image XObject a page paints, without decoding its pixels.
@@ -188,15 +188,15 @@ struct PageImage
 {
     public
     {
-        name:         String           // The resource name the content uses.
-        objectNumber: u32              // Indirect object number, which [[Gui.Pdf.Reader.readImageStream]] reads.
-        width:        u32              // Width in samples.
-        height:       u32              // Height in samples.
-        bits:         u32              // Bits per component, or one for a stencil mask.
-        colorSpace:   String           // The color space name, or `ICCBased`, `Indexed` and other family names; empty for a mask.
-        encoding:     ImageEncoding    // How the stored bytes are encoded.
-        storedSize:   u64              // The stored stream length in bytes.
-        isMask:       bool             // Whether the image is a stencil mask.
+        name:         String            // The resource name the content uses.
+        objectNumber: u32               // Indirect object number, which [[Gui.Pdf.Reader.readImageStream]] reads.
+        width:        u32               // Width in samples.
+        height:       u32               // Height in samples.
+        bits:         u32               // Bits per component, or one for a stencil mask.
+        colorSpace:   String            // The color space name, or `ICCBased`, `Indexed` and other family names; empty for a mask.
+        encoding:     ImageEncoding     // How the stored bytes are encoded.
+        storedSize:   u64               // The stored stream length in bytes.
+        isMask:       bool              // Whether the image is a stencil mask.
     }
 }
 
@@ -227,7 +227,9 @@ private func nodeText(parser: *PdfParser, raw, enclosing: u32)->String
     }
 
     let owner = parser.nodes[raw].kind == .Reference ? id : enclosing
-    if (method != "V2" and method != "AESV2") or owner == InvalidNode or not parser.nodes[owner].hasObjectNumber
+    if (method != "V2" and method != "AESV2") or
+       owner == InvalidNode or
+       not parser.nodes[owner].hasObjectNumber
     {
         return {}
     }
@@ -252,7 +254,7 @@ private func isArray(parser: *PdfParser, id: u32)->bool => id != InvalidNode and
 // `owner` is the indirect object that contains `root`, whose key decrypts the tree's strings.
 private func readNameTree(parser: *PdfParser, root, owner: u32)->Array!{NamePair}
 {
-    var result: #returntype
+    var result:  #returntype
     var pending: Array!{NamePair}
     var visited: HashTable!{u32, bool}
     pending.add(NamePair{value: root, owner: owner})
@@ -353,7 +355,7 @@ private func readFileSpec(inventory: *Inventory, parser: *PdfParser, spec: u32, 
         return
     }
 
-    let files = parser.dict(spec, "EF")
+    let files  = parser.dict(spec, "EF")
     var stream = InvalidNode
     for candidate in ["UF", "F", "DOS", "Mac", "Unix"]
     {
@@ -364,7 +366,9 @@ private func readFileSpec(inventory: *Inventory, parser: *PdfParser, spec: u32, 
         }
     }
 
-    if not isDictionary(parser, stream) or not parser.nodes[stream].hasObjectNumber or seen.contains(parser.nodes[stream].objectNumber)
+    if not isDictionary(parser, stream) or
+       not parser.nodes[stream].hasObjectNumber or
+       seen.contains(parser.nodes[stream].objectNumber)
     {
         return
     }
@@ -384,8 +388,8 @@ private func readFileSpec(inventory: *Inventory, parser: *PdfParser, spec: u32, 
     entry.description  = entryText(parser, spec, "Desc", InvalidNode)
     entry.relationship = String.from(parser.name(parser.dict(spec, "AFRelationship")))
     entry.mimeType     = String.from(parser.name(parser.dict(stream, "Subtype")))
-    let params         = parser.dict(stream, "Params")
-    entry.size         = Swag.U64.Max
+    let params = parser.dict(stream, "Params")
+    entry.size = Swag.U64.Max
     if isDictionary(parser, params)
     {
         let size = parser.integer(parser.dict(params, "Size"), -1)
@@ -404,8 +408,12 @@ private func fieldKind(type: string, flags: u32)->FormFieldKind
 {
     switch type
     {
-    case "Tx": return .Text
-    case "Sig": return .Signature
+    case "Tx":
+        return .Text
+
+    case "Sig":
+        return .Signature
+
     case "Btn":
         if flags & (1 << 16)
         {
@@ -413,7 +421,9 @@ private func fieldKind(type: string, flags: u32)->FormFieldKind
         }
 
         return flags & (1 << 15) ? .RadioButton : .CheckBox
-    case "Ch": return flags & (1 << 17) ? .ComboBox : .ListBox
+
+    case "Ch":
+        return flags & (1 << 17) ? .ComboBox : .ListBox
     }
 
     return .Unknown
@@ -471,7 +481,9 @@ private func readFields(inventory: *Inventory, parser: *PdfParser, nodes: [..] c
     for raw in nodes
     {
         let node = parser.resolve(raw)
-        if not isDictionary(parser, node) or visited.contains(node) or inventory.fields.count >= Inventory.MaxEntries
+        if not isDictionary(parser, node) or
+           visited.contains(node) or
+           inventory.fields.count >= Inventory.MaxEntries
         {
             continue
         }
@@ -497,7 +509,7 @@ private func readFields(inventory: *Inventory, parser: *PdfParser, nodes: [..] c
         }
 
         // Kids that carry a partial name are fields; the others are widgets of this field.
-        let kids = parser.dict(node, "Kids")
+        let kids   = parser.dict(node, "Kids")
         var nested = false
         if isArray(parser, kids)
         {
@@ -518,12 +530,12 @@ private func readFields(inventory: *Inventory, parser: *PdfParser, nodes: [..] c
         }
 
         var field: FormField
-        field.name     = context.name
-        field.flags    = context.flags
-        field.kind     = fieldKind(context.type.toString(), context.flags)
-        field.readOnly = (context.flags & 1) != 0
-        field.required = (context.flags & 2) != 0
-        field.value    = fieldValueText(parser, node, InvalidNode)
+        field.name      = context.name
+        field.flags     = context.flags
+        field.kind      = fieldKind(context.type.toString(), context.flags)
+        field.readOnly  = (context.flags & 1) != 0
+        field.required  = (context.flags & 2) != 0
+        field.value     = fieldValueText(parser, node, InvalidNode)
         field.pageIndex = Swag.U64.Max
         let options = parser.dict(node, "Opt")
         if isArray(parser, options)
@@ -576,7 +588,7 @@ private func readFields(inventory: *Inventory, parser: *PdfParser, nodes: [..] c
                 signature.date      = entryText(parser, value, "M", InvalidNode)
                 signature.filter    = String.from(parser.name(parser.dict(value, "Filter")))
                 signature.subFilter = String.from(parser.name(parser.dict(value, "SubFilter")))
-                let contents        = parser.dict(value, "Contents")
+                let contents = parser.dict(value, "Contents")
                 if contents != InvalidNode and parser.nodes[contents].kind == .String
                 {
                     signature.contentsBytes = parser.nodes[contents].text.count
@@ -621,8 +633,8 @@ private func readLayers(inventory: *Inventory, parser: *PdfParser)
         return
     }
 
-    let config   = parser.dict(properties, "D")
-    let baseOff  = parser.name(parser.dict(config, "BaseState")) == "OFF"
+    let config  = parser.dict(properties, "D")
+    let baseOff = parser.name(parser.dict(config, "BaseState")) == "OFF"
     var on:     HashTable!{u32, bool}
     var off:    HashTable!{u32, bool}
     var locked: HashTable!{u32, bool}
@@ -666,21 +678,21 @@ private func readPermissions(parser: *PdfParser)->Permissions
     // Revision 2 defines only the first four capabilities; the others follow the print and
     // modify bits there, as readers do.
     let flags = result.flags
-    result.canPrint             = (flags & (1 << 2)) != 0
-    result.canModify            = (flags & (1 << 3)) != 0
-    result.canCopy              = (flags & (1 << 4)) != 0
-    result.canAnnotate          = (flags & (1 << 5)) != 0
-    result.canFillForms         = result.revision >= 3 ? (flags & (1 << 8)) != 0 : result.canAnnotate
-    result.canExtract           = result.revision >= 3 ? (flags & (1 << 9)) != 0 : result.canCopy
-    result.canAssemble          = result.revision >= 3 ? (flags & (1 << 10)) != 0 : result.canModify
-    result.canPrintHighQuality  = result.revision >= 3 ? (flags & (1 << 11)) != 0 : result.canPrint
+    result.canPrint            = (flags & (1 << 2)) != 0
+    result.canModify           = (flags & (1 << 3)) != 0
+    result.canCopy             = (flags & (1 << 4)) != 0
+    result.canAnnotate         = (flags & (1 << 5)) != 0
+    result.canFillForms        = result.revision >= 3 ? (flags & (1 << 8)) != 0 : result.canAnnotate
+    result.canExtract          = result.revision >= 3 ? (flags & (1 << 9)) != 0 : result.canCopy
+    result.canAssemble         = result.revision >= 3 ? (flags & (1 << 10)) != 0 : result.canModify
+    result.canPrintHighQuality = result.revision >= 3 ? (flags & (1 << 11)) != 0 : result.canPrint
     return result
 }
 
 internal func readInventory(parser: *PdfParser, sources: [..] const PageSource)->Inventory
 {
-    var result: #returntype
-    var pageOf:   HashTable!{u32, u64}
+    var result:    #returntype
+    var pageOf:    HashTable!{u32, u64}
     var seenFiles: HashTable!{u32, bool}
     result.permissions = readPermissions(parser)
     readLayers(ref result, parser)
@@ -712,7 +724,7 @@ internal func readInventory(parser: *PdfParser, sources: [..] const PageSource)-
     for source, pageIndex in sources
     {
         let page = source.objectId
-        var region: PageRegion
+        var region:  PageRegion
         var outcome: Swag.Error
         catch { region = try pageBox(parser, page, source.mediaBoxId, source.cropBoxId, source.rotate) } into outcome
         let hasRegion = outcome.isEmpty()
@@ -750,13 +762,13 @@ internal func readInventory(parser: *PdfParser, sources: [..] const PageSource)-
 
             var entry: AnnotationInfo
             entry.pageIndex = cast(u64, pageIndex)
-            let subtype     = parser.name(parser.dict(node, "Subtype"))
-            entry.subtype   = String.from(subtype)
-            entry.contents  = entryText(parser, node, "Contents", owner)
-            entry.author    = entryText(parser, node, "T", owner)
-            entry.name      = entryText(parser, node, "NM", owner)
-            entry.modified  = entryText(parser, node, "M", owner)
-            let flags       = parser.integer(parser.dict(node, "F"))
+            let subtype = parser.name(parser.dict(node, "Subtype"))
+            entry.subtype  = String.from(subtype)
+            entry.contents = entryText(parser, node, "Contents", owner)
+            entry.author   = entryText(parser, node, "T", owner)
+            entry.name     = entryText(parser, node, "NM", owner)
+            entry.modified = entryText(parser, node, "M", owner)
+            let flags = parser.integer(parser.dict(node, "F"))
             if flags >= 0 and flags <= Swag.U32.Max
             {
                 entry.flags = cast(u32, flags)
@@ -765,7 +777,7 @@ internal func readInventory(parser: *PdfParser, sources: [..] const PageSource)-
             let appearance = parser.dict(parser.dict(node, "AP"), "N")
             entry.hasAppearance = appearance != InvalidNode
             entry.objectNumber  = objectNumberOf(parser, node)
-            let rect            = parser.dict(node, "Rect")
+            let rect = parser.dict(node, "Rect")
             if hasRegion and isArray(parser, rect) and parser.nodes[rect].values.count >= 4
             {
                 let first = Math.Point{cast(f32, parser.number(parser.nodes[rect].values[0], 0)), cast(f32, parser.number(parser.nodes[rect].values[1], 0))}
@@ -803,7 +815,7 @@ internal func readInventory(parser: *PdfParser, sources: [..] const PageSource)-
 
 internal func imageEncoding(parser: *PdfParser, image: u32)->ImageEncoding
 {
-    var last = String{}
+    var last   = String{}
     let filter = parser.dict(image, "Filter")
     if isArray(parser, filter)
     {
@@ -820,10 +832,10 @@ internal func imageEncoding(parser: *PdfParser, image: u32)->ImageEncoding
 
     switch last.toString()
     {
-    case "DCTDecode", "DCT":  return .Jpeg
-    case "JPXDecode":         return .Jpeg2000
+    case "DCTDecode", "DCT":      return .Jpeg
+    case "JPXDecode":             return .Jpeg2000
     case "CCITTFaxDecode", "CCF": return .Ccitt
-    case "JBIG2Decode":       return .Jbig2
+    case "JBIG2Decode":           return .Jbig2
     }
 
     return .Raw
@@ -840,7 +852,9 @@ private func collectImages(parser: *PdfParser, resources: u32, result: *Array!{P
     for name, raw in parser.nodes[objects].entries
     {
         let node = parser.resolve(raw)
-        if not isDictionary(parser, node) or visited.contains(node) or result.count >= Inventory.MaxEntries
+        if not isDictionary(parser, node) or
+           visited.contains(node) or
+           result.count >= Inventory.MaxEntries
         {
             continue
         }
@@ -886,7 +900,7 @@ private func collectImages(parser: *PdfParser, resources: u32, result: *Array!{P
 
 internal func readPageImages(parser: *PdfParser, source: PageSource)->Array!{PageImage}
 {
-    var result: #returntype
+    var result:  #returntype
     var visited: HashTable!{u32, bool}
     let own = parser.dict(source.objectId, "Resources")
     collectImages(parser, own != InvalidNode ? own : source.resourcesId, ref result, ref visited, 0)

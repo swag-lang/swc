@@ -44,7 +44,7 @@
 <li><a href="#detailed-reference">Detailed reference</a></li>
 </ul>
 <details class="toc-group">
-<summary><span class="toc-label">Namespaces</span><span class="toc-count">55</span></summary>
+<summary><span class="toc-label">Namespaces</span><span class="toc-count">60</span></summary>
 <ul class="toc-symbols">
 <li><a href="#summary-namespaces">All Namespaces</a></li>
 <li><a href="#namespace_Core">Core</a></li>
@@ -53,10 +53,15 @@
 <li><a href="#namespace_Core_CommandLine">Core.CommandLine</a></li>
 <li><a href="#namespace_Core_Commands">Core.Commands</a></li>
 <li><a href="#namespace_Core_Compress">Core.Compress</a></li>
+<li><a href="#namespace_Core_Compress_Bzip2">Core.Compress.Bzip2</a></li>
+<li><a href="#namespace_Core_Compress_Filters">Core.Compress.Filters</a></li>
 <li><a href="#namespace_Core_Compress_Lz4">Core.Compress.Lz4</a></li>
 <li><a href="#namespace_Core_Compress_Lz4Frame">Core.Compress.Lz4Frame</a></li>
+<li><a href="#namespace_Core_Compress_Lzma">Core.Compress.Lzma</a></li>
+<li><a href="#namespace_Core_Compress_Lzx">Core.Compress.Lzx</a></li>
 <li><a href="#namespace_Core_Compress_Snappy">Core.Compress.Snappy</a></li>
 <li><a href="#namespace_Core_Compress_SnappyFrame">Core.Compress.SnappyFrame</a></li>
+<li><a href="#namespace_Core_Compress_Xz">Core.Compress.Xz</a></li>
 <li><a href="#namespace_Core_Compress_Zstd">Core.Compress.Zstd</a></li>
 <li><a href="#namespace_Core_Console">Core.Console</a></li>
 <li><a href="#namespace_Core_Crypto">Core.Crypto</a></li>
@@ -105,7 +110,7 @@
 </ul>
 </details>
 <details class="toc-group">
-<summary><span class="toc-label">Types</span><span class="toc-count">279</span></summary>
+<summary><span class="toc-label">Types</span><span class="toc-count">280</span></summary>
 <ul class="toc-symbols">
 <li><a href="#summary-types">All Types</a></li>
 <li><a href="#Core_CommandLine_FieldResult">CommandLine.FieldResult</a></li>
@@ -271,6 +276,7 @@
 <li><a href="#Core_Input_Mouse">Input.Mouse</a></li>
 <li><a href="#Core_Input_MouseState">Input.MouseState</a></li>
 <li><a href="#Core_Input_VirtualKey">Input.VirtualKey</a></li>
+<li><a href="#Core_Compress_Lzx_Decoder">Lzx.Decoder</a></li>
 <li><a href="#Core_Math_Angle">Math.Angle</a></li>
 <li><a href="#Core_Math_Const">Math.Const</a></li>
 <li><a href="#Core_Math_ConstF32">Math.ConstF32</a></li>
@@ -590,7 +596,7 @@
 </ul>
 </details>
 <details class="toc-group">
-<summary><span class="toc-label">Functions</span><span class="toc-count">2204</span></summary>
+<summary><span class="toc-label">Functions</span><span class="toc-count">2224</span></summary>
 <ul class="toc-symbols">
 <li><a href="#summary-functions">All Functions</a></li>
 <li><a href="#Core_Hash_Adler32_compute">Adler32.compute</a></li>
@@ -844,6 +850,7 @@
 <li><a href="#Core_ByteStream_writeNative">ByteStream.writeNative</a></li>
 <li><a href="#Core_ByteStream_writeSizedString">ByteStream.writeSizedString</a></li>
 <li><a href="#Core_ByteStream_writeVarint">ByteStream.writeVarint</a></li>
+<li><a href="#Core_Compress_Bzip2_decompress">Bzip2.decompress</a></li>
 <li><a href="#Core_Commands_Catalog_add">Catalog.add</a></li>
 <li><a href="#Core_FileStore_Catalog_addTag">Catalog.addTag</a></li>
 <li><a href="#Core_FileStore_Catalog_close">Catalog.close</a></li>
@@ -1053,10 +1060,12 @@
 <li><a href="#Core_Debugger_debugBreak">Debugger.debugBreak</a></li>
 <li><a href="#Core_Debugger_isAttached">Debugger.isAttached</a></li>
 <li><a href="#Core_Debugger_log">Debugger.log</a></li>
+<li><a href="#Core_Compress_Lzx_Decoder_decodeFrame">Decoder.decodeFrame</a></li>
 <li><a href="#Core_Serialization_Decoder_end">Decoder.end</a></li>
 <li><a href="#Core_Serialization_Decoder_readAll">Decoder.readAll</a></li>
 <li><a href="#Core_Serialization_Decoder_readTypedContent">Decoder.readTypedContent</a></li>
 <li><a href="#Core_Serialization_Decoder_readTypeValue">Decoder.readTypeValue</a></li>
+<li><a href="#Core_Compress_Lzx_Decoder_reset">Decoder.reset</a></li>
 <li><a href="#Core_Serialization_Decoder_start">Decoder.start</a></li>
 <li><a href="#Core_Compress_Deflate_compress">Deflate.compress</a></li>
 <li><a href="#Core_Compress_Deflate_init">Deflate.init</a></li>
@@ -1217,6 +1226,13 @@
 <li><a href="#Core_File_FileStream_write">FileStream.write</a></li>
 <li><a href="#Core_File_FileStream_writeAll">FileStream.writeAll</a></li>
 <li><a href="#Core_File_FileStream_writeAllAt">FileStream.writeAllAt</a></li>
+<li><a href="#Core_Compress_Filters_arm">Filters.arm</a></li>
+<li><a href="#Core_Compress_Filters_arm64">Filters.arm64</a></li>
+<li><a href="#Core_Compress_Filters_armThumb">Filters.armThumb</a></li>
+<li><a href="#Core_Compress_Filters_delta">Filters.delta</a></li>
+<li><a href="#Core_Compress_Filters_powerPc">Filters.powerPc</a></li>
+<li><a href="#Core_Compress_Filters_sparc">Filters.sparc</a></li>
+<li><a href="#Core_Compress_Filters_x86">Filters.x86</a></li>
 <li><a href="#Core_Format_append">Format.append</a></li>
 <li><a href="#Core_Format_byteSize">Format.byteSize</a></li>
 <li><a href="#Core_Format_checkFormat">Format.checkFormat</a></li>
@@ -1413,6 +1429,7 @@
 <li><a href="#Core_Hash_IHash64_compute">IHash64.compute</a></li>
 <li><a href="#Core_ILogWriter_print">ILogWriter.print</a></li>
 <li><a href="#Core_Compress_Inflate_decompress">Inflate.decompress</a></li>
+<li><a href="#Core_Compress_Inflate_decompressWithHistory">Inflate.decompressWithHistory</a></li>
 <li><a href="#Core_Input_formatKeyShortcut">Input.formatKeyShortcut</a></li>
 <li><a href="#Core_Input_keyFromStorageIndex">Input.keyFromStorageIndex</a></li>
 <li><a href="#Core_Input_mouseButtonFromStorageIndex">Input.mouseButtonFromStorageIndex</a></li>
@@ -1529,6 +1546,9 @@
 <li><a href="#Core_Compress_Lz4Frame_compressCompact">Lz4Frame.compressCompact</a></li>
 <li><a href="#Core_Compress_Lz4Frame_decompress">Lz4Frame.decompress</a></li>
 <li><a href="#Core_Compress_Lz4Frame_decompressInto">Lz4Frame.decompressInto</a></li>
+<li><a href="#Core_Compress_Lzma_decodeLzma2">Lzma.decodeLzma2</a></li>
+<li><a href="#Core_Compress_Lzma_decompress">Lzma.decompress</a></li>
+<li><a href="#Core_Compress_Lzma_decompressLzma2">Lzma.decompressLzma2</a></li>
 <li><a href="#Core_File_MappedFile_close">MappedFile.close</a></li>
 <li><a href="#Core_File_MappedFile_flush">MappedFile.flush</a></li>
 <li><a href="#Core_File_MappedFile_isOpen">MappedFile.isOpen</a></li>
@@ -2199,6 +2219,9 @@
 <li><a href="#Core_Compress_SnappyFrame_compress">SnappyFrame.compress</a></li>
 <li><a href="#Core_Compress_SnappyFrame_decompress">SnappyFrame.decompress</a></li>
 <li><a href="#Core_Compress_SnappyFrame_decompressInto">SnappyFrame.decompressInto</a></li>
+<li><a href="#Core_Commands_Spec_hasArgumentHelp">Spec.hasArgumentHelp</a></li>
+<li><a href="#Core_Commands_Spec_hasPurpose">Spec.hasPurpose</a></li>
+<li><a href="#Core_Commands_Spec_validate">Spec.validate</a></li>
 <li><a href="#Core_Math_Geometry_Sphere3_closestPoint">Sphere3.closestPoint</a></li>
 <li><a href="#Core_Math_Geometry_Sphere3_contains">Sphere3.contains</a></li>
 <li><a href="#Core_Math_Geometry_Sphere3_intersects">Sphere3.intersects</a></li>
@@ -2377,10 +2400,12 @@
 <li><a href="#Core_Threading_TaskGraph_setPriority">TaskGraph.setPriority</a></li>
 <li><a href="#Core_Threading_TaskGraph_start">TaskGraph.start</a></li>
 <li><a href="#Core_Threading_TaskGraph_wait">TaskGraph.wait</a></li>
+<li><a href="#Core_Threading_TaskGraph_waitFor">TaskGraph.waitFor</a></li>
 <li><a href="#Core_Threading_TaskJob_current">TaskJob.current</a></li>
 <li><a href="#Core_Threading_TaskJob_graph">TaskJob.graph</a></li>
 <li><a href="#Core_Threading_TaskJob_isCancelled">TaskJob.isCancelled</a></li>
 <li><a href="#Core_Threading_TaskJob_spawn">TaskJob.spawn</a></li>
+<li><a href="#Core_Threading_TaskJob_spawnCaller">TaskJob.spawnCaller</a></li>
 <li><a href="#Core_Threading_TaskNode_isValid">TaskNode.isValid</a></li>
 <li><a href="#Core_Text_bomLength">Text.bomLength</a></li>
 <li><a href="#Core_Text_compareNames">Text.compareNames</a></li>
@@ -2785,6 +2810,7 @@
 <li><a href="#Core_Serialization_Write_Xml_typeCrcOf">Xml.typeCrcOf</a></li>
 <li><a href="#Core_Serialization_Read_Xml_version">Xml.version</a></li>
 <li><a href="#Core_Serialization_Write_Xml_writeNative">Xml.writeNative</a></li>
+<li><a href="#Core_Compress_Xz_decompress">Xz.decompress</a></li>
 <li><a href="#Core_Compress_ZLib_compress">ZLib.compress</a></li>
 <li><a href="#Core_Compress_ZLib_compressParallelChunks">ZLib.compressParallelChunks</a></li>
 <li><a href="#Core_Compress_ZLib_decompress">ZLib.decompress</a></li>
@@ -3181,7 +3207,7 @@ options.recurse = <span class="SKwd">true</span>
 }
 
 <span class="SKwd">let</span> source: <span class="SCst"><a href="#Core_String">String</a></span> = <span class="SItr">#raw</span> <span class="SStr">""</span><span class="SStr">"{"</span>futureOption<span class="SStr">":true,"</span>title<span class="SStr">":"</span><span class="SCst">Workbench</span><span class="SStr">"}"</span><span class="SStr">""</span>
-<span class="SKwd">var</span> decoder: <span class="SCst"><a href="#namespace_Core_Serialization">Serialization</a></span>.<span class="SCst"><a href="#Core_Serialization_Decoder">Decoder</a></span>!{<span class="SCst"><a href="#namespace_Core_Serialization">Serialization</a></span>}.<span class="SCst"><a href="#namespace_Core_Serialization_Read">Read</a></span>.<span class="SCst">Json</span>
+<span class="SKwd">var</span> decoder: <span class="SCst"><a href="#namespace_Core_Serialization">Serialization</a></span>.<span class="SCst">Decoder</span>!{<span class="SCst"><a href="#namespace_Core_Serialization">Serialization</a></span>}.<span class="SCst"><a href="#namespace_Core_Serialization_Read">Read</a></span>.<span class="SCst">Json</span>
 <span class="SKwd">let</span> settings = <span class="SKwd">try</span> decoder.readAll!{<span class="SCst">Settings</span>}(source.<span class="SFct">toSlice</span>())
 <span class="SLgc">defer</span> <span class="SCst"><a href="#namespace_Core_Memory">Memory</a></span>.<span class="SFct">delete</span>(settings)
 
@@ -3231,10 +3257,15 @@ encoder.serializer.options.saveBlanks = <span class="SKwd">true</span>
 <tr><td class="code-type"><a href="#namespace_Core_CommandLine">Core.CommandLine</a></td></tr>
 <tr><td class="code-type"><a href="#namespace_Core_Commands">Core.Commands</a></td></tr>
 <tr><td class="code-type"><a href="#namespace_Core_Compress">Core.Compress</a></td></tr>
+<tr><td class="code-type"><a href="#namespace_Core_Compress_Bzip2">Core.Compress.Bzip2</a></td></tr>
+<tr><td class="code-type"><a href="#namespace_Core_Compress_Filters">Core.Compress.Filters</a></td></tr>
 <tr><td class="code-type"><a href="#namespace_Core_Compress_Lz4">Core.Compress.Lz4</a></td></tr>
 <tr><td class="code-type"><a href="#namespace_Core_Compress_Lz4Frame">Core.Compress.Lz4Frame</a></td></tr>
+<tr><td class="code-type"><a href="#namespace_Core_Compress_Lzma">Core.Compress.Lzma</a></td></tr>
+<tr><td class="code-type"><a href="#namespace_Core_Compress_Lzx">Core.Compress.Lzx</a></td></tr>
 <tr><td class="code-type"><a href="#namespace_Core_Compress_Snappy">Core.Compress.Snappy</a></td></tr>
 <tr><td class="code-type"><a href="#namespace_Core_Compress_SnappyFrame">Core.Compress.SnappyFrame</a></td></tr>
+<tr><td class="code-type"><a href="#namespace_Core_Compress_Xz">Core.Compress.Xz</a></td></tr>
 <tr><td class="code-type"><a href="#namespace_Core_Compress_Zstd">Core.Compress.Zstd</a></td></tr>
 <tr><td class="code-type"><a href="#namespace_Core_Console">Core.Console</a></td></tr>
 <tr><td class="code-type"><a href="#namespace_Core_Crypto">Core.Crypto</a></td></tr>
@@ -3611,6 +3642,8 @@ encoder.serializer.options.saveBlanks = <span class="SKwd">true</span>
 <tr><td class="code-type"><a href="#Core_Input_MouseState">Input.MouseState</a></td><td><span class="kind-chip kind-struct">struct</span></td><td><p>Captures cursor position and button state at one update.</p>
 </td></tr>
 <tr><td class="code-type"><a href="#Core_Input_VirtualKey">Input.VirtualKey</a></td><td><span class="kind-chip kind-alias">type alias</span></td><td><p>Platform virtual-key code, as returned by <a href="#Core_Input_Keyboard_keyToVirtualKey">Core.Input.Keyboard.keyToVirtualKey</a>.</p>
+</td></tr>
+<tr><td class="code-type"><a href="#Core_Compress_Lzx_Decoder">Lzx.Decoder</a></td><td><span class="kind-chip kind-struct">struct</span></td><td><p>Decodes the frames of one LZX stream, such as the data blocks of a CAB folder.</p>
 </td></tr>
 <tr><td class="code-type"><a href="#Core_Math_Angle">Math.Angle</a></td><td><span class="kind-chip kind-struct">struct</span></td><td><p>Stores an angle in radians.</p>
 </td></tr>
@@ -4736,6 +4769,8 @@ encoder.serializer.options.saveBlanks = <span class="SKwd">true</span>
 </td></tr>
 <tr><td class="code-type"><a href="#Core_ByteStream_writeVarint">ByteStream.writeVarint</a></td><td><p>Writes an unsigned value as a LEB128 varint.</p>
 </td></tr>
+<tr><td class="code-type"><a href="#Core_Compress_Bzip2_decompress">Bzip2.decompress</a></td><td><p>Decompresses the bzip2 streams in <span class="code-inline">buffer</span> into an owned array.</p>
+</td></tr>
 <tr><td class="code-type"><a href="#Core_Commands_Catalog_add">Catalog.add</a></td><td><p>Registers a target and its operations. Copies the identifier, label, and bindings.</p>
 </td></tr>
 <tr><td class="code-type"><a href="#Core_FileStore_Catalog_addTag">Catalog.addTag</a></td><td><p>Adds a searchable tag to an item, preserving its other indexed metadata.</p>
@@ -5154,6 +5189,8 @@ encoder.serializer.options.saveBlanks = <span class="SKwd">true</span>
 </td></tr>
 <tr><td class="code-type"><a href="#Core_Debugger_log">Debugger.log</a></td><td><p>Sends <span class="code-inline">msg</span> to the output window of an attached debugger.</p>
 </td></tr>
+<tr><td class="code-type"><a href="#Core_Compress_Lzx_Decoder_decodeFrame">Decoder.decodeFrame</a></td><td><p>Decodes one frame of <span class="code-inline">frameSize</span> bytes from <span class="code-inline">packed</span>, appending it to <span class="code-inline">result</span>.</p>
+</td></tr>
 <tr><td class="code-type"><a href="#Core_Serialization_Decoder_end">Decoder.end</a></td><td><p>Finishes reading and validates the end of the document.</p>
 </td></tr>
 <tr><td class="code-type"><a href="#Core_Serialization_Decoder_readAll">Decoder.readAll</a></td><td><p>Reads a whole document whose root is a <span class="code-inline">TR</span> struct and returns it in a new allocation.</p>
@@ -5161,6 +5198,8 @@ encoder.serializer.options.saveBlanks = <span class="SKwd">true</span>
 <tr><td class="code-type"><a href="#Core_Serialization_Decoder_readTypedContent">Decoder.readTypedContent</a></td><td><p>Reads one value into caller-owned storage large and aligned enough for <span class="code-inline">dataType</span>.</p>
 </td></tr>
 <tr><td class="code-type"><a href="#Core_Serialization_Decoder_readTypeValue">Decoder.readTypeValue</a></td><td><p>Reads a framed type value into caller-owned storage described by its runtime type.</p>
+</td></tr>
+<tr><td class="code-type"><a href="#Core_Compress_Lzx_Decoder_reset">Decoder.reset</a></td><td><p>Starts a new stream with a window of 2^<span class="code-inline">windowBits</span> bytes.</p>
 </td></tr>
 <tr><td class="code-type"><a href="#Core_Serialization_Decoder_start">Decoder.start</a></td><td><p>Starts reading <span class="code-inline">input</span>, which stays borrowed until <a href="#Core_Serialization_Decoder_end">Core.Serialization.Decoder.end</a>.</p>
 </td></tr>
@@ -5481,6 +5520,20 @@ encoder.serializer.options.saveBlanks = <span class="SKwd">true</span>
 <tr><td class="code-type"><a href="#Core_File_FileStream_writeAll">FileStream.writeAll</a></td><td><p>Writes the complete <span class="code-inline">buffer</span> or fails if the stream stops accepting bytes.</p>
 </td></tr>
 <tr><td class="code-type"><a href="#Core_File_FileStream_writeAllAt">FileStream.writeAllAt</a></td><td><p>Moves to <span class="code-inline">offset</span> and writes the complete <span class="code-inline">buffer</span>.</p>
+</td></tr>
+<tr><td class="code-type"><a href="#Core_Compress_Filters_arm">Filters.arm</a></td><td><p>ARM <span class="code-inline">BL</span> instructions.</p>
+</td></tr>
+<tr><td class="code-type"><a href="#Core_Compress_Filters_arm64">Filters.arm64</a></td><td><p>ARM64 <span class="code-inline">BL</span> and <span class="code-inline">ADRP</span> instructions.</p>
+</td></tr>
+<tr><td class="code-type"><a href="#Core_Compress_Filters_armThumb">Filters.armThumb</a></td><td><p>ARM Thumb <span class="code-inline">BL</span> instruction pairs.</p>
+</td></tr>
+<tr><td class="code-type"><a href="#Core_Compress_Filters_delta">Filters.delta</a></td><td><p>The delta filter: each byte was stored as its difference from the byte <span class="code-inline">distance</span> earlier.</p>
+</td></tr>
+<tr><td class="code-type"><a href="#Core_Compress_Filters_powerPc">Filters.powerPc</a></td><td><p>PowerPC <span class="code-inline">bl</span> instructions (big endian).</p>
+</td></tr>
+<tr><td class="code-type"><a href="#Core_Compress_Filters_sparc">Filters.sparc</a></td><td><p>SPARC <span class="code-inline">call</span> instructions (big endian).</p>
+</td></tr>
+<tr><td class="code-type"><a href="#Core_Compress_Filters_x86">Filters.x86</a></td><td><p>x86 <span class="code-inline">CALL</span> and <span class="code-inline">JMP</span> (opcodes E8 and E9).</p>
 </td></tr>
 <tr><td class="code-type"><a href="#Core_Format_append">Format.append</a></td><td><p>Appends <span class="code-inline">fmt</span> formatted with <span class="code-inline">values</span> to <span class="code-inline">buf</span>, following the rules of <a href="#Core_Format_toString">Core.Format.toString</a>.</p>
 </td></tr>
@@ -5874,6 +5927,8 @@ encoder.serializer.options.saveBlanks = <span class="SKwd">true</span>
 </td></tr>
 <tr><td class="code-type"><a href="#Core_Compress_Inflate_decompress">Inflate.decompress</a></td><td><p>Decompresses the Deflate data in <span class="code-inline">buf</span> and appends it to <span class="code-inline">result</span>.</p>
 </td></tr>
+<tr><td class="code-type"><a href="#Core_Compress_Inflate_decompressWithHistory">Inflate.decompressWithHistory</a></td><td><p>Like <a href="#Core_Compress_Inflate_decompress">Core.Compress.Inflate.decompress</a>, but back-references may also reach the last</p>
+</td></tr>
 <tr><td class="code-type"><a href="#Core_Input_formatKeyShortcut">Input.formatKeyShortcut</a></td><td><p>Returns the display text for a key shortcut.</p>
 </td></tr>
 <tr><td class="code-type"><a href="#Core_Input_keyFromStorageIndex">Input.keyFromStorageIndex</a></td><td><p>Returns the key whose stored enum value matches an index into keyboard state arrays.</p>
@@ -6105,6 +6160,12 @@ encoder.serializer.options.saveBlanks = <span class="SKwd">true</span>
 <tr><td class="code-type"><a href="#Core_Compress_Lz4Frame_decompress">Lz4Frame.decompress</a></td><td><p>Decompresses the LZ4 frames in <span class="code-inline">buffer</span> into an owned array.</p>
 </td></tr>
 <tr><td class="code-type"><a href="#Core_Compress_Lz4Frame_decompressInto">Lz4Frame.decompressInto</a></td><td><p>Decompresses all LZ4 frames in <span class="code-inline">buffer</span> and returns the number of bytes written to <span class="code-inline">output</span>.</p>
+</td></tr>
+<tr><td class="code-type"><a href="#Core_Compress_Lzma_decodeLzma2">Lzma.decodeLzma2</a></td><td><p>Decodes the chunks of one LZMA2 stream from <span class="code-inline">buffer</span> and returns the bytes it spans.</p>
+</td></tr>
+<tr><td class="code-type"><a href="#Core_Compress_Lzma_decompress">Lzma.decompress</a></td><td><p>Decompresses one raw LZMA stream, as 7-Zip stores it, into an owned array.</p>
+</td></tr>
+<tr><td class="code-type"><a href="#Core_Compress_Lzma_decompressLzma2">Lzma.decompressLzma2</a></td><td><p>Decompresses one LZMA2 stream, which frames LZMA chunks, into an owned array.</p>
 </td></tr>
 <tr><td class="code-type"><a href="#Core_File_MappedFile_close">MappedFile.close</a></td><td><p>Releases this value's open file handle; repeated calls do nothing.</p>
 </td></tr>
@@ -7444,6 +7505,12 @@ encoder.serializer.options.saveBlanks = <span class="SKwd">true</span>
 </td></tr>
 <tr><td class="code-type"><a href="#Core_Compress_SnappyFrame_decompressInto">SnappyFrame.decompressInto</a></td><td><p>Decompresses a Snappy framed stream into <span class="code-inline">output</span> and returns the bytes written.</p>
 </td></tr>
+<tr><td class="code-type"><a href="#Core_Commands_Spec_hasArgumentHelp">Spec.hasArgumentHelp</a></td><td><p>Reports whether the command that takes arguments says what they are. A command that takes none</p>
+</td></tr>
+<tr><td class="code-type"><a href="#Core_Commands_Spec_hasPurpose">Spec.hasPurpose</a></td><td><p>Reports whether the command says what it is for, in words other than its title.</p>
+</td></tr>
+<tr><td class="code-type"><a href="#Core_Commands_Spec_validate">Spec.validate</a></td><td><p>Fails when the command lacks a name, a purpose, or the help of the arguments it takes.</p>
+</td></tr>
 <tr><td class="code-type"><a href="#Core_Math_Geometry_Sphere3_closestPoint">Sphere3.closestPoint</a></td><td><p>Returns the nearest point in this sphere to <span class="code-inline">point</span>.</p>
 </td></tr>
 <tr><td class="code-type"><a href="#Core_Math_Geometry_Sphere3_contains">Sphere3.contains</a></td><td><p>Returns whether <span class="code-inline">point</span> lies inside or on this sphere.</p>
@@ -7800,6 +7867,8 @@ encoder.serializer.options.saveBlanks = <span class="SKwd">true</span>
 </td></tr>
 <tr><td class="code-type"><a href="#Core_Threading_TaskGraph_wait">TaskGraph.wait</a></td><td><p>Waits until every job of a started graph has completed.</p>
 </td></tr>
+<tr><td class="code-type"><a href="#Core_Threading_TaskGraph_waitFor">TaskGraph.waitFor</a></td><td><p>Waits until the job <span class="code-inline">node</span> names has completed, running the caller jobs that become ready</p>
+</td></tr>
 <tr><td class="code-type"><a href="#Core_Threading_TaskJob_current">TaskJob.current</a></td><td><p>Returns the running job as a node, to link it with <a href="#Core_Threading_TaskGraph_precede">Core.Threading.TaskGraph.precede</a>.</p>
 </td></tr>
 <tr><td class="code-type"><a href="#Core_Threading_TaskJob_graph">TaskJob.graph</a></td><td><p>Returns the graph the job belongs to.</p>
@@ -7807,6 +7876,8 @@ encoder.serializer.options.saveBlanks = <span class="SKwd">true</span>
 <tr><td class="code-type"><a href="#Core_Threading_TaskJob_isCancelled">TaskJob.isCancelled</a></td><td><p>Returns whether the graph was cancelled, or a job failed, so the job can return early.</p>
 </td></tr>
 <tr><td class="code-type"><a href="#Core_Threading_TaskJob_spawn">TaskJob.spawn</a></td><td><p>Spawns a job that belongs to the running one.</p>
+</td></tr>
+<tr><td class="code-type"><a href="#Core_Threading_TaskJob_spawnCaller">TaskJob.spawnCaller</a></td><td><p>Spawns a job that belongs to the running one and runs on the thread that started the graph,</p>
 </td></tr>
 <tr><td class="code-type"><a href="#Core_Threading_TaskNode_isValid">TaskNode.isValid</a></td><td><p>Returns whether this names a job.</p>
 </td></tr>
@@ -8616,6 +8687,8 @@ encoder.serializer.options.saveBlanks = <span class="SKwd">true</span>
 </td></tr>
 <tr><td class="code-type"><a href="#Core_Serialization_Write_Xml_writeNative">Xml.writeNative</a></td><td><p>Writes a Boolean, number, or string as XML text.</p>
 </td></tr>
+<tr><td class="code-type"><a href="#Core_Compress_Xz_decompress">Xz.decompress</a></td><td><p>Decompresses the xz streams in <span class="code-inline">buffer</span> into an owned array.</p>
+</td></tr>
 <tr><td class="code-type"><a href="#Core_Compress_ZLib_compress">ZLib.compress</a></td><td><p>Compresses <span class="code-inline">buffer</span> with the default Deflate strategy into a new zlib stream.</p>
 </td></tr>
 <tr><td class="code-type"><a href="#Core_Compress_ZLib_compressParallelChunks">ZLib.compressParallelChunks</a></td><td><p>Compresses a buffer into ordered parts of one zlib stream using the default Deflate strategy.</p>
@@ -8962,10 +9035,15 @@ encoder.serializer.options.saveBlanks = <span class="SKwd">true</span>
 <table class="api-summary">
 <thead><tr><th>Namespace</th></tr></thead>
 <tbody>
+<tr><td class="code-type"><a href="#namespace_Core_Compress_Bzip2">Core.Compress.Bzip2</a></td></tr>
+<tr><td class="code-type"><a href="#namespace_Core_Compress_Filters">Core.Compress.Filters</a></td></tr>
 <tr><td class="code-type"><a href="#namespace_Core_Compress_Lz4">Core.Compress.Lz4</a></td></tr>
 <tr><td class="code-type"><a href="#namespace_Core_Compress_Lz4Frame">Core.Compress.Lz4Frame</a></td></tr>
+<tr><td class="code-type"><a href="#namespace_Core_Compress_Lzma">Core.Compress.Lzma</a></td></tr>
+<tr><td class="code-type"><a href="#namespace_Core_Compress_Lzx">Core.Compress.Lzx</a></td></tr>
 <tr><td class="code-type"><a href="#namespace_Core_Compress_Snappy">Core.Compress.Snappy</a></td></tr>
 <tr><td class="code-type"><a href="#namespace_Core_Compress_SnappyFrame">Core.Compress.SnappyFrame</a></td></tr>
+<tr><td class="code-type"><a href="#namespace_Core_Compress_Xz">Core.Compress.Xz</a></td></tr>
 <tr><td class="code-type"><a href="#namespace_Core_Compress_Zstd">Core.Compress.Zstd</a></td></tr>
 </tbody>
 </table>
@@ -8984,6 +9062,42 @@ encoder.serializer.options.saveBlanks = <span class="SKwd">true</span>
 <tr><td class="code-type"><a href="#Core_Compress_ZLib">Compress.ZLib</a></td><td><span class="kind-chip kind-struct">struct</span></td><td><p>Compresses and decompresses zlib streams (RFC 1950).</p>
 </td></tr>
 <tr><td class="code-type"><a href="#Core_Compress_ZLibChunks">Compress.ZLibChunks</a></td><td><span class="kind-chip kind-struct">struct</span></td><td><p>Owns consecutive byte ranges of one complete zlib stream.</p>
+</td></tr>
+</tbody>
+</table>
+</section>
+<section class="api-symbol">
+<div class="api-item api-item-namespace"><span id="namespace_Core_Compress_Bzip2" class="api-item-title"><span class="api-item-title-kind">namespace</span> <span class="api-item-title-strong">Core.Compress.Bzip2</span> <a class="api-item-permalink" href="#namespace_Core_Compress_Bzip2" aria-label="Permalink">#</a></span></div>
+<p>Public API declared directly in <span class="code-inline">Core.Compress.Bzip2</span>.</p>
+<h3 id="namespace_Core_Compress_Bzip2_functions">Functions</h3>
+<table class="api-summary">
+<thead><tr><th>Name</th><th>Description</th></tr></thead>
+<tbody>
+<tr><td class="code-type"><a href="#Core_Compress_Bzip2_decompress">Bzip2.decompress</a></td><td><p>Decompresses the bzip2 streams in <span class="code-inline">buffer</span> into an owned array.</p>
+</td></tr>
+</tbody>
+</table>
+</section>
+<section class="api-symbol">
+<div class="api-item api-item-namespace"><span id="namespace_Core_Compress_Filters" class="api-item-title"><span class="api-item-title-kind">namespace</span> <span class="api-item-title-strong">Core.Compress.Filters</span> <a class="api-item-permalink" href="#namespace_Core_Compress_Filters" aria-label="Permalink">#</a></span></div>
+<p>Public API declared directly in <span class="code-inline">Core.Compress.Filters</span>.</p>
+<h3 id="namespace_Core_Compress_Filters_functions">Functions</h3>
+<table class="api-summary">
+<thead><tr><th>Name</th><th>Description</th></tr></thead>
+<tbody>
+<tr><td class="code-type"><a href="#Core_Compress_Filters_arm">Filters.arm</a></td><td><p>ARM <span class="code-inline">BL</span> instructions.</p>
+</td></tr>
+<tr><td class="code-type"><a href="#Core_Compress_Filters_arm64">Filters.arm64</a></td><td><p>ARM64 <span class="code-inline">BL</span> and <span class="code-inline">ADRP</span> instructions.</p>
+</td></tr>
+<tr><td class="code-type"><a href="#Core_Compress_Filters_armThumb">Filters.armThumb</a></td><td><p>ARM Thumb <span class="code-inline">BL</span> instruction pairs.</p>
+</td></tr>
+<tr><td class="code-type"><a href="#Core_Compress_Filters_delta">Filters.delta</a></td><td><p>The delta filter: each byte was stored as its difference from the byte <span class="code-inline">distance</span> earlier.</p>
+</td></tr>
+<tr><td class="code-type"><a href="#Core_Compress_Filters_powerPc">Filters.powerPc</a></td><td><p>PowerPC <span class="code-inline">bl</span> instructions (big endian).</p>
+</td></tr>
+<tr><td class="code-type"><a href="#Core_Compress_Filters_sparc">Filters.sparc</a></td><td><p>SPARC <span class="code-inline">call</span> instructions (big endian).</p>
+</td></tr>
+<tr><td class="code-type"><a href="#Core_Compress_Filters_x86">Filters.x86</a></td><td><p>x86 <span class="code-inline">CALL</span> and <span class="code-inline">JMP</span> (opcodes E8 and E9).</p>
 </td></tr>
 </tbody>
 </table>
@@ -9029,6 +9143,34 @@ encoder.serializer.options.saveBlanks = <span class="SKwd">true</span>
 </table>
 </section>
 <section class="api-symbol">
+<div class="api-item api-item-namespace"><span id="namespace_Core_Compress_Lzma" class="api-item-title"><span class="api-item-title-kind">namespace</span> <span class="api-item-title-strong">Core.Compress.Lzma</span> <a class="api-item-permalink" href="#namespace_Core_Compress_Lzma" aria-label="Permalink">#</a></span></div>
+<p>Public API declared directly in <span class="code-inline">Core.Compress.Lzma</span>.</p>
+<h3 id="namespace_Core_Compress_Lzma_functions">Functions</h3>
+<table class="api-summary">
+<thead><tr><th>Name</th><th>Description</th></tr></thead>
+<tbody>
+<tr><td class="code-type"><a href="#Core_Compress_Lzma_decodeLzma2">Lzma.decodeLzma2</a></td><td><p>Decodes the chunks of one LZMA2 stream from <span class="code-inline">buffer</span> and returns the bytes it spans.</p>
+</td></tr>
+<tr><td class="code-type"><a href="#Core_Compress_Lzma_decompress">Lzma.decompress</a></td><td><p>Decompresses one raw LZMA stream, as 7-Zip stores it, into an owned array.</p>
+</td></tr>
+<tr><td class="code-type"><a href="#Core_Compress_Lzma_decompressLzma2">Lzma.decompressLzma2</a></td><td><p>Decompresses one LZMA2 stream, which frames LZMA chunks, into an owned array.</p>
+</td></tr>
+</tbody>
+</table>
+</section>
+<section class="api-symbol">
+<div class="api-item api-item-namespace"><span id="namespace_Core_Compress_Lzx" class="api-item-title"><span class="api-item-title-kind">namespace</span> <span class="api-item-title-strong">Core.Compress.Lzx</span> <a class="api-item-permalink" href="#namespace_Core_Compress_Lzx" aria-label="Permalink">#</a></span></div>
+<p>Public API declared directly in <span class="code-inline">Core.Compress.Lzx</span>.</p>
+<h3 id="namespace_Core_Compress_Lzx_types">Types</h3>
+<table class="api-summary">
+<thead><tr><th>Name</th><th>Kind</th><th>Description</th></tr></thead>
+<tbody>
+<tr><td class="code-type"><a href="#Core_Compress_Lzx_Decoder">Lzx.Decoder</a></td><td><span class="kind-chip kind-struct">struct</span></td><td><p>Decodes the frames of one LZX stream, such as the data blocks of a CAB folder.</p>
+</td></tr>
+</tbody>
+</table>
+</section>
+<section class="api-symbol">
 <div class="api-item api-item-namespace"><span id="namespace_Core_Compress_Snappy" class="api-item-title"><span class="api-item-title-kind">namespace</span> <span class="api-item-title-strong">Core.Compress.Snappy</span> <a class="api-item-permalink" href="#namespace_Core_Compress_Snappy" aria-label="Permalink">#</a></span></div>
 <p>Public API declared directly in <span class="code-inline">Core.Compress.Snappy</span>.</p>
 <h3 id="namespace_Core_Compress_Snappy_functions">Functions</h3>
@@ -9064,6 +9206,18 @@ encoder.serializer.options.saveBlanks = <span class="SKwd">true</span>
 <tr><td class="code-type"><a href="#Core_Compress_SnappyFrame_decompress">SnappyFrame.decompress</a></td><td><p>Decompresses a Snappy framed stream into an owned byte array.</p>
 </td></tr>
 <tr><td class="code-type"><a href="#Core_Compress_SnappyFrame_decompressInto">SnappyFrame.decompressInto</a></td><td><p>Decompresses a Snappy framed stream into <span class="code-inline">output</span> and returns the bytes written.</p>
+</td></tr>
+</tbody>
+</table>
+</section>
+<section class="api-symbol">
+<div class="api-item api-item-namespace"><span id="namespace_Core_Compress_Xz" class="api-item-title"><span class="api-item-title-kind">namespace</span> <span class="api-item-title-strong">Core.Compress.Xz</span> <a class="api-item-permalink" href="#namespace_Core_Compress_Xz" aria-label="Permalink">#</a></span></div>
+<p>Public API declared directly in <span class="code-inline">Core.Compress.Xz</span>.</p>
+<h3 id="namespace_Core_Compress_Xz_functions">Functions</h3>
+<table class="api-summary">
+<thead><tr><th>Name</th><th>Description</th></tr></thead>
+<tbody>
+<tr><td class="code-type"><a href="#Core_Compress_Xz_decompress">Xz.decompress</a></td><td><p>Decompresses the xz streams in <span class="code-inline">buffer</span> into an owned array.</p>
 </td></tr>
 </tbody>
 </table>
@@ -11879,7 +12033,7 @@ encoder.serializer.options.saveBlanks = <span class="SKwd">true</span>
 </tbody>
 </table>
 <section class="api-symbol">
-<div class="api-item api-item-struct"><span id="Core_Commands_Binding" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Commands.Binding</span> <a class="api-item-permalink" href="#Core_Commands_Binding" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/system/commands.swg#L31">src</a></div>
+<div class="api-item api-item-struct"><span id="Core_Commands_Binding" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Commands.Binding</span> <a class="api-item-permalink" href="#Core_Commands_Binding" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/system/commands.swg#L64">src</a></div>
 <p>Pairs command help with an operation bound to a specific instance.</p>
 <p>The operation validates its tokens and may send a typed result to the receiver. A catalog copies the description strings. Keep the closure's borrowed state alive while the binding is registered.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">struct</span> <span class="SCst">Binding</span></span></div>
@@ -11907,7 +12061,7 @@ encoder.serializer.options.saveBlanks = <span class="SKwd">true</span>
 </tbody>
 </table>
 <section class="api-symbol">
-<div class="api-item api-item-struct"><span id="Core_Commands_Catalog" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Commands.Catalog</span> <a class="api-item-permalink" href="#Core_Commands_Catalog" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/system/commands.swg#L112">src</a></div>
+<div class="api-item api-item-struct"><span id="Core_Commands_Catalog" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Commands.Catalog</span> <a class="api-item-permalink" href="#Core_Commands_Catalog" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/system/commands.swg#L145">src</a></div>
 <p>Finds and runs named operations on explicitly registered targets.</p>
 <p>The owner chooses which instances to register and when to invoke their operations. Use one thread to access the catalog and run the operations. Callbacks run synchronously on that thread and must not mutate this catalog during dispatch.</p>
 <div class="code-block"><span class="SCde"><span class="SAtr">#[</span><span class="SNsp">Swag</span>.<span class="SAtr"><a href="swag.runtime.html#Swag_Opaque">Opaque</a>]</span>
@@ -11930,7 +12084,7 @@ encoder.serializer.options.saveBlanks = <span class="SKwd">true</span>
 </tbody>
 </table>
 <section class="api-symbol">
-<div class="api-item api-item-struct"><span id="Core_Commands_Description" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Commands.Description</span> <a class="api-item-permalink" href="#Core_Commands_Description" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/system/commands.swg#L65">src</a></div>
+<div class="api-item api-item-struct"><span id="Core_Commands_Description" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Commands.Description</span> <a class="api-item-permalink" href="#Core_Commands_Description" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/system/commands.swg#L98">src</a></div>
 <p>Owns a snapshot of a command's description.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">struct</span> <span class="SCst">Description</span></span></div>
 </section>
@@ -11953,7 +12107,7 @@ encoder.serializer.options.saveBlanks = <span class="SKwd">true</span>
 </tbody>
 </table>
 <section class="api-symbol">
-<div class="api-item api-item-struct"><span id="Core_Commands_Entry" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Commands.Entry</span> <a class="api-item-permalink" href="#Core_Commands_Entry" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/system/commands.swg#L79">src</a></div>
+<div class="api-item api-item-struct"><span id="Core_Commands_Entry" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Commands.Entry</span> <a class="api-item-permalink" href="#Core_Commands_Entry" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/system/commands.swg#L112">src</a></div>
 <p>Describes an operation exposed by a particular target.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">struct</span> <span class="SCst">Entry</span></span></div>
 </section>
@@ -11974,7 +12128,7 @@ encoder.serializer.options.saveBlanks = <span class="SKwd">true</span>
 </tbody>
 </table>
 <section class="api-symbol">
-<div class="api-item api-item-interface"><span id="Core_Commands_IAdoptSettings" class="api-item-title"><span class="api-item-title-kind">interface</span> <span class="api-item-title-strong">Commands.IAdoptSettings</span> <a class="api-item-permalink" href="#Core_Commands_IAdoptSettings" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/system/commands.swg#L213">src</a></div>
+<div class="api-item api-item-interface"><span id="Core_Commands_IAdoptSettings" class="api-item-title"><span class="api-item-title-kind">interface</span> <span class="api-item-title-strong">Commands.IAdoptSettings</span> <a class="api-item-permalink" href="#Core_Commands_IAdoptSettings" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/system/commands.swg#L243">src</a></div>
 <p>Adopts a settings record that a command of <a href="#Core_Commands_addSettings">Core.Commands.addSettings</a> changed.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">interface</span> <span class="SCst">IAdoptSettings</span></span></div>
 </section>
@@ -11987,35 +12141,48 @@ encoder.serializer.options.saveBlanks = <span class="SKwd">true</span>
 </tbody>
 </table>
 <section class="api-symbol">
-<div class="api-item api-item-alias"><span id="Core_Commands_Invoke" class="api-item-title"><span class="api-item-title-kind">type alias</span> <span class="api-item-title-strong">Commands.Invoke</span> <a class="api-item-permalink" href="#Core_Commands_Invoke" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/system/commands.swg#L24">src</a></div>
+<div class="api-item api-item-alias"><span id="Core_Commands_Invoke" class="api-item-title"><span class="api-item-title-kind">type alias</span> <span class="api-item-title-strong">Commands.Invoke</span> <a class="api-item-permalink" href="#Core_Commands_Invoke" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/system/commands.swg#L57">src</a></div>
 <p>Runs an operation with borrowed argument tokens and an optional result receiver.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">alias</span> <span class="SCst">Invoke</span> = <span class="SKwd">func</span>||(name: <span class="STpe">string</span>, arguments: [..] <span class="SKwd">const</span> <span class="STpe">string</span>, receive: <span class="SKwd">maybe</span> <span class="SCst"><a href="#Core_Commands_Receive">Receive</a></span>) <span class="SKwd">fail</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-alias"><span id="Core_Commands_Receive" class="api-item-title"><span class="api-item-title-kind">type alias</span> <span class="api-item-title-strong">Commands.Receive</span> <a class="api-item-permalink" href="#Core_Commands_Receive" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/system/commands.swg#L21">src</a></div>
+<div class="api-item api-item-alias"><span id="Core_Commands_Receive" class="api-item-title"><span class="api-item-title-kind">type alias</span> <span class="api-item-title-strong">Commands.Receive</span> <a class="api-item-permalink" href="#Core_Commands_Receive" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/system/commands.swg#L54">src</a></div>
 <p>Receives a typed result synchronously. Copy any data needed after the call returns.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">alias</span> <span class="SCst">Receive</span> = <span class="SKwd">func</span>||(value: <span class="STpe">any</span>) <span class="SKwd">fail</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-struct"><span id="Core_Commands_Spec" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Commands.Spec</span> <a class="api-item-permalink" href="#Core_Commands_Spec" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/system/commands.swg#L7">src</a></div>
+<div class="api-item api-item-struct"><span id="Core_Commands_Spec" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Commands.Spec</span> <a class="api-item-permalink" href="#Core_Commands_Spec" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/system/commands.swg#L11">src</a></div>
 <p>Describes a named operation and its command-line arguments for a presenter.</p>
+<p>Every command says what it is for and what its arguments take, whoever presents it: a lens, a console, MCP or a script. <a href="#Core_Commands_Catalog_add">Core.Commands.Catalog.add</a> refuses a spec whose <span class="code-inline">description</span> is empty or only repeats its <span class="code-inline">title</span>, and one that takes arguments without saying what they are.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">struct</span> <span class="SCst">Spec</span></span></div>
 </section>
 <h3>Fields</h3>
 <table class="table-enumeration api-summary">
 <thead><tr><th>Name</th><th>Type</th><th>Description</th></tr></thead>
 <tbody>
-<tr><td id="Core_Commands_Spec_argumentHelp" class="code-type">argumentHelp</td><td class="code-type">string</td><td><p>Meaning and format of the argument tokens.</p>
+<tr><td id="Core_Commands_Spec_argumentHelp" class="code-type">argumentHelp</td><td class="code-type">string</td><td><p>Meaning and format of the argument tokens. Required when the command takes arguments.</p>
 </td></tr>
 <tr><td id="Core_Commands_Spec_argumentRequired" class="code-type">argumentRequired</td><td class="code-type">bool</td><td><p>Whether at least one argument token is required.</p>
 </td></tr>
 <tr><td id="Core_Commands_Spec_argumentType" class="code-type">argumentType</td><td class="code-type">maybe typeinfo</td><td><p>Struct the tokens are parsed into with <a href="#Core_CommandLine_parse">Core.CommandLine.parse</a>, whose options a presenter can complete.</p>
 </td></tr>
-<tr><td id="Core_Commands_Spec_description" class="code-type">description</td><td class="code-type">string</td><td><p>Purpose and observable side effects.</p>
+<tr><td id="Core_Commands_Spec_description" class="code-type">description</td><td class="code-type">string</td><td><p>What the command is for and what it changes, in words other than its title. Required.</p>
 </td></tr>
 <tr><td id="Core_Commands_Spec_name" class="code-type">name</td><td class="code-type">string</td><td><p>Stable identifier accepted by <a href="#Core_Commands_Catalog_run">Core.Commands.Catalog.run</a>.</p>
 </td></tr>
 <tr><td id="Core_Commands_Spec_title" class="code-type">title</td><td class="code-type">string</td><td><p>Short, readable title.</p>
+</td></tr>
+</tbody>
+</table>
+<h3 id="Core_Commands_Spec_methods">Methods</h3>
+<table class="api-summary">
+<thead><tr><th>Name</th><th>Description</th></tr></thead>
+<tbody>
+<tr><td class="code-type"><a href="#Core_Commands_Spec_hasArgumentHelp">hasArgumentHelp</a></td><td><p>Reports whether the command that takes arguments says what they are. A command that takes none</p>
+</td></tr>
+<tr><td class="code-type"><a href="#Core_Commands_Spec_hasPurpose">hasPurpose</a></td><td><p>Reports whether the command says what it is for, in words other than its title.</p>
+</td></tr>
+<tr><td class="code-type"><a href="#Core_Commands_Spec_validate">validate</a></td><td><p>Fails when the command lacks a name, a purpose, or the help of the arguments it takes.</p>
 </td></tr>
 </tbody>
 </table>
@@ -12140,6 +12307,8 @@ encoder.serializer.options.saveBlanks = <span class="SKwd">true</span>
 <thead><tr><th>Name</th><th>Description</th></tr></thead>
 <tbody>
 <tr><td class="code-type"><a href="#Core_Compress_Inflate_decompress">decompress</a></td><td><p>Decompresses the Deflate data in <span class="code-inline">buf</span> and appends it to <span class="code-inline">result</span>.</p>
+</td></tr>
+<tr><td class="code-type"><a href="#Core_Compress_Inflate_decompressWithHistory">decompressWithHistory</a></td><td><p>Like <a href="#Core_Compress_Inflate_decompress">Core.Compress.Inflate.decompress</a>, but back-references may also reach the last</p>
 </td></tr>
 </tbody>
 </table>
@@ -16216,6 +16385,22 @@ environment.<span class="SFct">set</span>(<span class="SStr">"SWAG_PATH"</span>,
 <div class="code-block"><span class="SCde"><span class="SKwd">alias</span> <span class="SCst">VirtualKey</span> = <span class="STpe">u32</span></span></div>
 </section>
 <section class="api-symbol">
+<div class="api-item api-item-struct"><span id="Core_Compress_Lzx_Decoder" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Lzx.Decoder</span> <a class="api-item-permalink" href="#Core_Compress_Lzx_Decoder" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/compress/lzx/decoder.swg#L127">src</a></div>
+<p>Decodes the frames of one LZX stream, such as the data blocks of a CAB folder.</p>
+<p>The window size is 2^<span class="code-inline">windowBits</span> bytes, 15 to 21. Every frame decodes to 32768 bytes except the last; the decoder keeps its block, code length and repeated offset state between frames.</p>
+<div class="code-block"><span class="SCde"><span class="SKwd">struct</span> <span class="SCst">Decoder</span></span></div>
+</section>
+<h3 id="Core_Compress_Lzx_Decoder_methods">Methods</h3>
+<table class="api-summary">
+<thead><tr><th>Name</th><th>Description</th></tr></thead>
+<tbody>
+<tr><td class="code-type"><a href="#Core_Compress_Lzx_Decoder_decodeFrame">decodeFrame</a></td><td><p>Decodes one frame of <span class="code-inline">frameSize</span> bytes from <span class="code-inline">packed</span>, appending it to <span class="code-inline">result</span>.</p>
+</td></tr>
+<tr><td class="code-type"><a href="#Core_Compress_Lzx_Decoder_reset">reset</a></td><td><p>Starts a new stream with a window of 2^<span class="code-inline">windowBits</span> bytes.</p>
+</td></tr>
+</tbody>
+</table>
+<section class="api-symbol">
 <div class="api-item api-item-struct"><span id="Core_Math_Angle" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Math.Angle</span> <a class="api-item-permalink" href="#Core_Math_Angle" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/math/angle.swg#L10">src</a></div>
 <p>Stores an angle in radians.</p>
 <p>An <span class="code-inline">f32</span> converts to an angle as radians, and a literal can name its unit instead, as in <span class="code-inline">90_deg</span> or <span class="code-inline">1.57_rad</span>.</p>
@@ -18178,7 +18363,7 @@ bundle.<span class="SFct">addFolder</span>(<span class="SStr">"datas"</span>)
 <p>Decodes reflected Swag values through a format backend such as <a href="#Core_Serialization_Read_TagBin">Core.Serialization.Read.TagBin</a> or <a href="#Core_Serialization_Read_Json">Core.Serialization.Read.Json</a>.</p>
 <p><a href="#Core_Serialization_Decoder_readAll">Core.Serialization.Decoder.readAll</a> returns a new value that the caller releases:</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">let</span> bytes   = <span class="SKwd">try</span> <span class="SCst"><a href="#namespace_Core_File">File</a></span>.<span class="SFct">readAllBytes</span>(fileName)
-<span class="SKwd">var</span> decoder: <span class="SCst"><a href="#Core_Serialization_Decoder">Decoder</a></span>!{<span class="SCst"><a href="#namespace_Core_Serialization_Read">Read</a></span>.<span class="SCst">TagBin</span>}
+<span class="SKwd">var</span> decoder: <span class="SCst">Decoder</span>!{<span class="SCst"><a href="#namespace_Core_Serialization_Read">Read</a></span>.<span class="SCst">TagBin</span>}
 <span class="SKwd">let</span> value   = <span class="SKwd">try</span> decoder.readAll!{<span class="SCst">MyStruct</span>}(bytes.<span class="SFct">toSlice</span>())
 <span class="SLgc">defer</span> <span class="SCst"><a href="#namespace_Core_Memory">Memory</a></span>.<span class="SFct">delete</span>(value)</span></div>
 <div class="code-block"><span class="SCde"><span class="SKwd">struct</span> <span class="SCst">Decoder</span>!{<span class="SCst">T</span>}</span></div>
@@ -19096,6 +19281,8 @@ graph.<span class="SFct">precede</span>(cull, record)
 </td></tr>
 <tr><td class="code-type"><a href="#Core_Threading_TaskGraph_wait">wait</a></td><td><p>Waits until every job of a started graph has completed.</p>
 </td></tr>
+<tr><td class="code-type"><a href="#Core_Threading_TaskGraph_waitFor">waitFor</a></td><td><p>Waits until the job <span class="code-inline">node</span> names has completed, running the caller jobs that become ready</p>
+</td></tr>
 </tbody>
 </table>
 <section class="api-symbol">
@@ -19115,6 +19302,8 @@ graph.<span class="SFct">precede</span>(cull, record)
 <tr><td class="code-type"><a href="#Core_Threading_TaskJob_isCancelled">isCancelled</a></td><td><p>Returns whether the graph was cancelled, or a job failed, so the job can return early.</p>
 </td></tr>
 <tr><td class="code-type"><a href="#Core_Threading_TaskJob_spawn">spawn</a></td><td><p>Spawns a job that belongs to the running one.</p>
+</td></tr>
+<tr><td class="code-type"><a href="#Core_Threading_TaskJob_spawnCaller">spawnCaller</a></td><td><p>Spawns a job that belongs to the running one and runs on the thread that started the graph,</p>
 </td></tr>
 </tbody>
 </table>
@@ -21422,7 +21611,7 @@ graph.<span class="SFct">precede</span>(cull, record)
 <div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">Sha512DigestSize</span> = <span class="SNum">64</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-const"><span id="Core_Compress_Inflate_MaxDistance" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Inflate.MaxDistance</span> <a class="api-item-permalink" href="#Core_Compress_Inflate_MaxDistance" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/compress/deflate/decoder.swg#L215">src</a></div>
+<div class="api-item api-item-const"><span id="Core_Compress_Inflate_MaxDistance" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Inflate.MaxDistance</span> <a class="api-item-permalink" href="#Core_Compress_Inflate_MaxDistance" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/compress/deflate/decoder.swg#L216">src</a></div>
 <p>Largest back-reference distance of the Deflate format, in bytes.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">MaxDistance</span> = <span class="SNum">32768_</span><span class="STpe">u32</span></span></div>
 </section>
@@ -22735,7 +22924,7 @@ graph.<span class="SFct">precede</span>(cull, record)
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">encode</span>(bytes: [..] <span class="SKwd">const</span> <span class="STpe">u8</span>)-&gt;<span class="SCst"><a href="#Core_String">String</a></span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Core_Commands_Binding_run" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Binding.run</span> <a class="api-item-permalink" href="#Core_Commands_Binding_run" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/system/commands.swg#L48">src</a></div>
+<div class="api-item api-item-func"><span id="Core_Commands_Binding_run" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Binding.run</span> <a class="api-item-permalink" href="#Core_Commands_Binding_run" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/system/commands.swg#L81">src</a></div>
 <p>Runs the bound operation on the calling thread.</p>
 <p>Fails when the command is disabled, required arguments are missing, or the operation or receiver reports an error.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">run</span>(arguments: [..] <span class="SKwd">const</span> <span class="STpe">string</span> = [], receive: <span class="SKwd">maybe</span> <span class="SCst"><a href="#Core_Commands_Receive">Receive</a></span> = <span class="SKwd">null</span>) <span class="SKwd">fail</span></span></div>
@@ -23534,9 +23723,15 @@ graph.<span class="SFct">precede</span>(cull, record)
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">writeVarint</span>(value: <span class="STpe">u64</span>)</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Core_Commands_Catalog_add" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Catalog.add</span> <a class="api-item-permalink" href="#Core_Commands_Catalog_add" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/system/commands.swg#L123">src</a></div>
+<div class="api-item api-item-func"><span id="Core_Compress_Bzip2_decompress" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Bzip2.decompress</span> <a class="api-item-permalink" href="#Core_Compress_Bzip2_decompress" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/compress/bzip2/decoder.swg#L441">src</a></div>
+<p>Decompresses the bzip2 streams in <span class="code-inline">buffer</span> into an owned array.</p>
+<p>Concatenated streams, as parallel compressors write them, decode as one. Bytes after the last stream are ignored. Block checksums are verified; a mismatch or malformed block fails with <a href="#Core_Errors_InvalidFormatError">Core.Errors.InvalidFormatError</a>. Output beyond <span class="code-inline">maxOutputSize</span> fails with <a href="#Core_Errors_OverflowError">Core.Errors.OverflowError</a>, and randomised blocks, which no current compressor writes, with <a href="#Core_Errors_UnsupportedFormatError">Core.Errors.UnsupportedFormatError</a>.</p>
+<div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">decompress</span>(buffer: [..] <span class="SKwd">const</span> <span class="STpe">u8</span>, maxOutputSize: <span class="STpe">u64</span>)-&gt;<span class="SCst"><a href="#Core_Array">Array</a></span>!{<span class="STpe">u8</span>} <span class="SKwd">fail</span></span></div>
+</section>
+<section class="api-symbol">
+<div class="api-item api-item-func"><span id="Core_Commands_Catalog_add" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Catalog.add</span> <a class="api-item-permalink" href="#Core_Commands_Catalog_add" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/system/commands.swg#L157">src</a></div>
 <p>Registers a target and its operations. Copies the identifier, label, and bindings.</p>
-<p>Fails before registration if the identifier is empty or already registered, if the target has no operations, or if any of its command names are empty or repeated.</p>
+<p>Fails before registration if the identifier is empty or already registered, if the target has no operations, or if any of its commands lacks a name, a purpose or the help of its arguments, as <a href="#Core_Commands_Spec_validate">Core.Commands.Spec.validate</a> checks, or repeats a name.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">add</span>(target, label: <span class="STpe">string</span>, bindings: [..] <span class="SKwd">const</span> <span class="SCst"><a href="#Core_Commands_Binding">Binding</a></span>) <span class="SKwd">fail</span></span></div>
 </section>
 <section class="api-symbol">
@@ -23588,7 +23783,7 @@ graph.<span class="SFct">precede</span>(cull, record)
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">displayPath</span>(id: <span class="SCst"><a href="#Core_Guid128">Guid128</a></span>)-&gt;<span class="SCst"><a href="#Core_String">String</a></span> <span class="SKwd">fail</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Core_Commands_Catalog_entries" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Catalog.entries</span> <a class="api-item-permalink" href="#Core_Commands_Catalog_entries" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/system/commands.swg#L173">src</a></div>
+<div class="api-item api-item-func"><span id="Core_Commands_Catalog_entries" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Catalog.entries</span> <a class="api-item-permalink" href="#Core_Commands_Catalog_entries" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/system/commands.swg#L203">src</a></div>
 <p>Lists commands in registration order. An empty <span class="code-inline">target</span> lists all registered targets.</p>
 <p>The returned entries own their identifiers and descriptions.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">entries</span>(target: <span class="STpe">string</span> = <span class="SStr">""</span>)-&gt;<span class="SCst"><a href="#Core_Array">Array</a></span>!{<span class="SCst"><a href="#Core_Commands_Entry">Entry</a></span>}</span></div>
@@ -23611,9 +23806,9 @@ graph.<span class="SFct">precede</span>(cull, record)
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">initialize</span>(root: <span class="STpe">string</span>) <span class="SKwd">fail</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Core_Commands_Catalog_join" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Catalog.join</span> <a class="api-item-permalink" href="#Core_Commands_Catalog_join" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/system/commands.swg#L276">src</a></div>
+<div class="api-item api-item-func"><span id="Core_Commands_Catalog_join" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Catalog.join</span> <a class="api-item-permalink" href="#Core_Commands_Catalog_join" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/system/commands.swg#L307">src</a></div>
 <p>Registers <span class="code-inline">bindings</span> on <span class="code-inline">target</span>, after the operations it already has, or adds the target with <span class="code-inline">label</span> when it is not registered yet. Copies the label and bindings.</p>
-<p>Fails before registration if a command name is empty, repeated, or already bound to the target.</p>
+<p>Fails before registration if a command lacks a name, a purpose or the help of its arguments, as <a href="#Core_Commands_Spec_validate">Core.Commands.Spec.validate</a> checks, or repeats a name already bound to the target.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">join</span>(target, label: <span class="STpe">string</span>, bindings: [..] <span class="SKwd">const</span> <span class="SCst"><a href="#Core_Commands_Binding">Binding</a></span>) <span class="SKwd">fail</span></span></div>
 </section>
 <section class="api-symbol">
@@ -23662,7 +23857,7 @@ graph.<span class="SFct">precede</span>(cull, record)
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">refreshPath</span>(path: <span class="STpe">string</span>) <span class="SKwd">fail</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Core_Commands_Catalog_remove" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Catalog.remove</span> <a class="api-item-permalink" href="#Core_Commands_Catalog_remove" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/system/commands.swg#L159">src</a></div>
+<div class="api-item api-item-func"><span id="Core_Commands_Catalog_remove" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Catalog.remove</span> <a class="api-item-permalink" href="#Core_Commands_Catalog_remove" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/system/commands.swg#L189">src</a></div>
 <p>Removes <span class="code-inline">target</span> and its bindings, returning whether it was registered.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">remove</span>(target: <span class="STpe">string</span>)-&gt;<span class="STpe">bool</span></span></div>
 </section>
@@ -23677,7 +23872,7 @@ graph.<span class="SFct">precede</span>(cull, record)
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">rename</span>(id: <span class="SCst"><a href="#Core_Guid128">Guid128</a></span>, name: <span class="STpe">string</span>, parentId: <span class="SCst"><a href="#Core_Guid128">Guid128</a></span>) <span class="SKwd">fail</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Core_Commands_Catalog_run" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Catalog.run</span> <a class="api-item-permalink" href="#Core_Commands_Catalog_run" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/system/commands.swg#L193">src</a></div>
+<div class="api-item api-item-func"><span id="Core_Commands_Catalog_run" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Catalog.run</span> <a class="api-item-permalink" href="#Core_Commands_Catalog_run" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/system/commands.swg#L223">src</a></div>
 <p>Executes <span class="code-inline">name</span> on <span class="code-inline">target</span> and optionally passes its result to <span class="code-inline">receive</span>.</p>
 <p>Fails for an unknown target or command, a disabled command, missing required arguments, or an error reported by the operation or result receiver. An error from the receiver can occur after an operation has changed the target.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">run</span>(target, name: <span class="STpe">string</span>, arguments: [..] <span class="SKwd">const</span> <span class="STpe">string</span> = [], receive: <span class="SKwd">maybe</span> <span class="SCst"><a href="#Core_Commands_Receive">Receive</a></span> = <span class="SKwd">null</span>) <span class="SKwd">fail</span></span></div>
@@ -23793,7 +23988,7 @@ graph.<span class="SFct">precede</span>(cull, record)
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">valueHelp</span>(type: <span class="STpe">typeinfo</span>)-&gt;<span class="SCst"><a href="#Core_String">String</a></span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Core_Commands_addSettings" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Commands.addSettings</span> <a class="api-item-permalink" href="#Core_Commands_addSettings" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/system/commands.swg#L233">src</a></div>
+<div class="api-item api-item-func"><span id="Core_Commands_addSettings" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Commands.addSettings</span> <a class="api-item-permalink" href="#Core_Commands_addSettings" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/system/commands.swg#L263">src</a></div>
 <p>Registers the commands that read and change the settings record <span class="code-inline">record</span> on <span class="code-inline">target</span>.</p>
 <p><span class="code-inline">&lt;prefix&gt;.get</span> answers with the record. <span class="code-inline">&lt;prefix&gt;.set</span> parses its tokens into a copy of the record with <a href="#Core_CommandLine_parse">Core.CommandLine.parse</a>, one <span class="code-inline">--name value</span> per setting, a nested setting named through its struct (<span class="code-inline">--render.fog true</span>), and hands the copy to <span class="code-inline">owner</span>, which adopts it. Every field is a setting, found by reflection, unless <a href="#Core_CommandLine_ArgParams">Core.CommandLine.ArgParams</a> hides it; the help of <span class="code-inline">&lt;prefix&gt;.set</span> lists them with the values they take.</p>
 <p><span class="code-inline">target</span> is added with <span class="code-inline">label</span> unless it is registered already, in which case the two commands join its own. <span class="code-inline">record</span> and <span class="code-inline">owner</span> are borrowed while the catalog holds them. Fails when a name is empty or already bound to the target.</p>
@@ -24801,6 +24996,12 @@ graph.<span class="SFct">precede</span>(cull, record)
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">log</span>(msg: <span class="STpe">string</span>)</span></div>
 </section>
 <section class="api-symbol">
+<div class="api-item api-item-func"><span id="Core_Compress_Lzx_Decoder_decodeFrame" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Decoder.decodeFrame</span> <a class="api-item-permalink" href="#Core_Compress_Lzx_Decoder_decodeFrame" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/compress/lzx/decoder.swg#L298">src</a></div>
+<p>Decodes one frame of <span class="code-inline">frameSize</span> bytes from <span class="code-inline">packed</span>, appending it to <span class="code-inline">result</span>.</p>
+<p><span class="code-inline">result</span> holds the earlier frames of the stream, which later matches may refer to.</p>
+<div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">decodeFrame</span>(result: *<span class="SCst"><a href="#Core_Array">Array</a></span>!{<span class="STpe">u8</span>}, packed: [..] <span class="SKwd">const</span> <span class="STpe">u8</span>, frameSize: <span class="STpe">u64</span>) <span class="SKwd">fail</span></span></div>
+</section>
+<section class="api-symbol">
 <div class="api-item api-item-func"><span id="Core_Serialization_Decoder_end" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Decoder.end</span> <a class="api-item-permalink" href="#Core_Serialization_Decoder_end" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/serialization/read/decoder.swg#L820">src</a></div>
 <p>Finishes reading and validates the end of the document.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">end</span>() <span class="SKwd">fail</span></span></div>
@@ -24820,6 +25021,11 @@ graph.<span class="SFct">precede</span>(cull, record)
 <div class="api-item api-item-func"><span id="Core_Serialization_Decoder_readTypeValue" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Decoder.readTypeValue</span> <a class="api-item-permalink" href="#Core_Serialization_Decoder_readTypeValue" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/serialization/read/decoder.swg#L267">src</a></div>
 <p>Reads a framed type value into caller-owned storage described by its runtime type.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">readTypeValue</span>(typedVal: <span class="SCst">TypeValue</span>, data: <span class="SKwd">maybe</span> [*] <span class="STpe">void</span>) <span class="SKwd">fail</span></span></div>
+</section>
+<section class="api-symbol">
+<div class="api-item api-item-func"><span id="Core_Compress_Lzx_Decoder_reset" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Decoder.reset</span> <a class="api-item-permalink" href="#Core_Compress_Lzx_Decoder_reset" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/compress/lzx/decoder.swg#L159">src</a></div>
+<p>Starts a new stream with a window of 2^<span class="code-inline">windowBits</span> bytes.</p>
+<div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">reset</span>(windowBits: <span class="STpe">u32</span>) <span class="SKwd">fail</span></span></div>
 </section>
 <section class="api-symbol">
 <div class="api-item api-item-func"><span id="Core_Serialization_Decoder_start" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Decoder.start</span> <a class="api-item-permalink" href="#Core_Serialization_Decoder_start" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/serialization/read/decoder.swg#L795">src</a></div>
@@ -25793,6 +25999,41 @@ graph.<span class="SFct">precede</span>(cull, record)
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">writeAllAt</span>(offset: <span class="STpe">u64</span>, buffer: [..] <span class="SKwd">const</span> <span class="STpe">u8</span>) <span class="SKwd">fail</span></span></div>
 </section>
 <section class="api-symbol">
+<div class="api-item api-item-func"><span id="Core_Compress_Filters_arm" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Filters.arm</span> <a class="api-item-permalink" href="#Core_Compress_Filters_arm" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/compress/filters/branch.swg#L88">src</a></div>
+<p>ARM <span class="code-inline">BL</span> instructions.</p>
+<div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">arm</span>(data: [..] <span class="STpe">u8</span>)</span></div>
+</section>
+<section class="api-symbol">
+<div class="api-item api-item-func"><span id="Core_Compress_Filters_arm64" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Filters.arm64</span> <a class="api-item-permalink" href="#Core_Compress_Filters_arm64" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/compress/filters/branch.swg#L179">src</a></div>
+<p>ARM64 <span class="code-inline">BL</span> and <span class="code-inline">ADRP</span> instructions.</p>
+<div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">arm64</span>(data: [..] <span class="STpe">u8</span>)</span></div>
+</section>
+<section class="api-symbol">
+<div class="api-item api-item-func"><span id="Core_Compress_Filters_armThumb" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Filters.armThumb</span> <a class="api-item-permalink" href="#Core_Compress_Filters_armThumb" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/compress/filters/branch.swg#L107">src</a></div>
+<p>ARM Thumb <span class="code-inline">BL</span> instruction pairs.</p>
+<div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">armThumb</span>(data: [..] <span class="STpe">u8</span>)</span></div>
+</section>
+<section class="api-symbol">
+<div class="api-item api-item-func"><span id="Core_Compress_Filters_delta" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Filters.delta</span> <a class="api-item-permalink" href="#Core_Compress_Filters_delta" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/compress/filters/branch.swg#L223">src</a></div>
+<p>The delta filter: each byte was stored as its difference from the byte <span class="code-inline">distance</span> earlier.</p>
+<div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">delta</span>(data: [..] <span class="STpe">u8</span>, distance: <span class="STpe">u64</span>)</span></div>
+</section>
+<section class="api-symbol">
+<div class="api-item api-item-func"><span id="Core_Compress_Filters_powerPc" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Filters.powerPc</span> <a class="api-item-permalink" href="#Core_Compress_Filters_powerPc" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/compress/filters/branch.swg#L131">src</a></div>
+<p>PowerPC <span class="code-inline">bl</span> instructions (big endian).</p>
+<div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">powerPc</span>(data: [..] <span class="STpe">u8</span>)</span></div>
+</section>
+<section class="api-symbol">
+<div class="api-item api-item-func"><span id="Core_Compress_Filters_sparc" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Filters.sparc</span> <a class="api-item-permalink" href="#Core_Compress_Filters_sparc" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/compress/filters/branch.swg#L154">src</a></div>
+<p>SPARC <span class="code-inline">call</span> instructions (big endian).</p>
+<div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">sparc</span>(data: [..] <span class="STpe">u8</span>)</span></div>
+</section>
+<section class="api-symbol">
+<div class="api-item api-item-func"><span id="Core_Compress_Filters_x86" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Filters.x86</span> <a class="api-item-permalink" href="#Core_Compress_Filters_x86" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/compress/filters/branch.swg#L10">src</a></div>
+<p>x86 <span class="code-inline">CALL</span> and <span class="code-inline">JMP</span> (opcodes E8 and E9).</p>
+<div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">x86</span>(data: [..] <span class="STpe">u8</span>)</span></div>
+</section>
+<section class="api-symbol">
 <div class="api-item api-item-func"><span id="Core_Format_append" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Format.append</span> <a class="api-item-permalink" href="#Core_Format_append" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/text/format.swg#L95">src</a></div>
 <p>Appends <span class="code-inline">fmt</span> formatted with <span class="code-inline">values</span> to <span class="code-inline">buf</span>, following the rules of <a href="#Core_Format_toString">Core.Format.toString</a>.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">append</span>(buf: *<span class="SCst"><a href="#Core_ConcatBuffer">ConcatBuffer</a></span>, fmt: <span class="STpe">string</span>, values: ...)</span></div>
@@ -26673,7 +26914,7 @@ graph.<span class="SFct">precede</span>(cull, record)
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">update</span>(data: [..] <span class="SKwd">const</span> <span class="STpe">u8</span>)</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Core_Commands_IAdoptSettings_adoptSettings" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">IAdoptSettings.adoptSettings</span> <a class="api-item-permalink" href="#Core_Commands_IAdoptSettings_adoptSettings" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/system/commands.swg#L219">src</a></div>
+<div class="api-item api-item-func"><span id="Core_Commands_IAdoptSettings_adoptSettings" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">IAdoptSettings.adoptSettings</span> <a class="api-item-permalink" href="#Core_Commands_IAdoptSettings_adoptSettings" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/system/commands.swg#L249">src</a></div>
 <p>Validates and adopts <span class="code-inline">changed</span>, a changed copy of the registered record.</p>
 <p>Makes it the record in force and shows its effect, or fails to leave the record in force as it is.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">adoptSettings</span>(changed: <span class="STpe">any</span>) <span class="SKwd">fail</span></span></div>
@@ -26933,10 +27174,15 @@ graph.<span class="SFct">precede</span>(cull, record)
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">print</span>(text: <span class="STpe">string</span>)</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Core_Compress_Inflate_decompress" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Inflate.decompress</span> <a class="api-item-permalink" href="#Core_Compress_Inflate_decompress" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/compress/deflate/decoder.swg#L794">src</a></div>
+<div class="api-item api-item-func"><span id="Core_Compress_Inflate_decompress" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Inflate.decompress</span> <a class="api-item-permalink" href="#Core_Compress_Inflate_decompress" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/compress/deflate/decoder.swg#L796">src</a></div>
 <p>Decompresses the Deflate data in <span class="code-inline">buf</span> and appends it to <span class="code-inline">result</span>.</p>
 <p><span class="code-inline">winSize</span> is the maximum back-reference distance, clamped to <a href="#Core_Compress_Inflate_MaxDistance">Core.Compress.Inflate.MaxDistance</a>, and must be nonzero. Fails with <a href="#Core_Errors_InvalidFormatError">Core.Errors.InvalidFormatError</a> for malformed data or a distance beyond that window, and with <a href="#Core_Errors_UnsupportedFormatError">Core.Errors.UnsupportedFormatError</a> when the call would append more than <span class="code-inline">maxOutputSize</span> bytes.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">decompress</span>(result: *<span class="SCst"><a href="#Core_Array">Array</a></span>!{<span class="STpe">u8</span>}, buf: [..] <span class="SKwd">const</span> <span class="STpe">u8</span>, winSize: <span class="STpe">u32</span> = <span class="SCst">MaxDistance</span>, maxOutputSize: <span class="STpe">u64</span> = <span class="SNsp">Swag</span>.<span class="SCst"><a href="swag.runtime.html#namespace_Swag_U64">U64</a></span>.<span class="SCst"><a href="swag.runtime.html#Swag_U64_Max">Max</a></span>) <span class="SKwd">fail</span></span></div>
+</section>
+<section class="api-symbol">
+<div class="api-item api-item-func"><span id="Core_Compress_Inflate_decompressWithHistory" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Inflate.decompressWithHistory</span> <a class="api-item-permalink" href="#Core_Compress_Inflate_decompressWithHistory" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/compress/deflate/decoder.swg#L804">src</a></div>
+<p>Like <a href="#Core_Compress_Inflate_decompress">Core.Compress.Inflate.decompress</a>, but back-references may also reach the last <span class="code-inline">history</span> bytes already in <span class="code-inline">result</span>, as in a stream whose blocks share one window (CAB MSZIP). <span class="code-inline">history</span> must not exceed <span class="code-inline">result.count</span>; <span class="code-inline">maxOutputSize</span> bounds only the bytes appended.</p>
+<div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">decompressWithHistory</span>(result: *<span class="SCst"><a href="#Core_Array">Array</a></span>!{<span class="STpe">u8</span>}, buf: [..] <span class="SKwd">const</span> <span class="STpe">u8</span>, history: <span class="STpe">u64</span>, winSize: <span class="STpe">u32</span> = <span class="SCst">MaxDistance</span>, maxOutputSize: <span class="STpe">u64</span> = <span class="SNsp">Swag</span>.<span class="SCst"><a href="swag.runtime.html#namespace_Swag_U64">U64</a></span>.<span class="SCst"><a href="swag.runtime.html#Swag_U64_Max">Max</a></span>) <span class="SKwd">fail</span></span></div>
 </section>
 <section class="api-symbol">
 <div class="api-item api-item-func"><span id="Core_Input_formatKeyShortcut" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Input.formatKeyShortcut</span> <a class="api-item-permalink" href="#Core_Input_formatKeyShortcut" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/input/key.swg#L238">src</a></div>
@@ -27574,6 +27820,23 @@ graph.<span class="SFct">precede</span>(cull, record)
 <p>Decompresses all LZ4 frames in <span class="code-inline">buffer</span> and returns the number of bytes written to <span class="code-inline">output</span>.</p>
 <p>The slices must be disjoint. Insufficient space fails with <a href="#Core_Errors_UnsupportedFormatError">Core.Errors.UnsupportedFormatError</a>. The call may modify <span class="code-inline">output</span> before failing. Successful calls leave bytes beyond the written range untouched. Large independent frames without a decoded size use a temporary buffer of up to 16 MiB when decoded concurrently.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">decompressInto</span>(output: [..] <span class="STpe">u8</span>, buffer: [..] <span class="SKwd">const</span> <span class="STpe">u8</span>)-&gt;<span class="STpe">u64</span> <span class="SKwd">fail</span></span></div>
+</section>
+<section class="api-symbol">
+<div class="api-item api-item-func"><span id="Core_Compress_Lzma_decodeLzma2" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Lzma.decodeLzma2</span> <a class="api-item-permalink" href="#Core_Compress_Lzma_decodeLzma2" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/compress/lzma/decoder.swg#L421">src</a></div>
+<p>Decodes the chunks of one LZMA2 stream from <span class="code-inline">buffer</span> and returns the bytes it spans.</p>
+<div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">decodeLzma2</span>(buffer: [..] <span class="SKwd">const</span> <span class="STpe">u8</span>, maxOutputSize: <span class="STpe">u64</span>, result: *<span class="SCst"><a href="#Core_Array">Array</a></span>!{<span class="STpe">u8</span>})-&gt;<span class="STpe">u64</span> <span class="SKwd">fail</span></span></div>
+</section>
+<section class="api-symbol">
+<div class="api-item api-item-func"><span id="Core_Compress_Lzma_decompress" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Lzma.decompress</span> <a class="api-item-permalink" href="#Core_Compress_Lzma_decompress" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/compress/lzma/decoder.swg#L374">src</a></div>
+<p>Decompresses one raw LZMA stream, as 7-Zip stores it, into an owned array.</p>
+<p><span class="code-inline">properties</span> are the five coder bytes: the packed <span class="code-inline">lc</span>, <span class="code-inline">lp</span> and <span class="code-inline">pb</span>, then the dictionary size. The decoded size <span class="code-inline">outputSize</span> comes from the container; a stream may end earlier with an end marker, in which case the shorter output is returned. <span class="code-inline">maxOutputSize</span> limits the output.</p>
+<div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">decompress</span>(properties: [..] <span class="SKwd">const</span> <span class="STpe">u8</span>, buffer: [..] <span class="SKwd">const</span> <span class="STpe">u8</span>, outputSize, maxOutputSize: <span class="STpe">u64</span>)-&gt;<span class="SCst"><a href="#Core_Array">Array</a></span>!{<span class="STpe">u8</span>} <span class="SKwd">fail</span></span></div>
+</section>
+<section class="api-symbol">
+<div class="api-item api-item-func"><span id="Core_Compress_Lzma_decompressLzma2" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Lzma.decompressLzma2</span> <a class="api-item-permalink" href="#Core_Compress_Lzma_decompressLzma2" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/compress/lzma/decoder.swg#L408">src</a></div>
+<p>Decompresses one LZMA2 stream, which frames LZMA chunks, into an owned array.</p>
+<p><span class="code-inline">property</span> is the one coder byte that names the dictionary size, which this decoder does not need because the output is the dictionary. Output beyond <span class="code-inline">maxOutputSize</span> fails with <a href="#Core_Errors_OverflowError">Core.Errors.OverflowError</a>.</p>
+<div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">decompressLzma2</span>(property: <span class="STpe">u8</span>, buffer: [..] <span class="SKwd">const</span> <span class="STpe">u8</span>, maxOutputSize: <span class="STpe">u64</span>)-&gt;<span class="SCst"><a href="#Core_Array">Array</a></span>!{<span class="STpe">u8</span>} <span class="SKwd">fail</span></span></div>
 </section>
 <section class="api-symbol">
 <div class="api-item api-item-func"><span id="Core_File_MappedFile_close" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">MappedFile.close</span> <a class="api-item-permalink" href="#Core_File_MappedFile_close" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/filesystem/mappedfile.swg#L147">src</a></div>
@@ -32254,6 +32517,21 @@ graph.<span class="SFct">precede</span>(cull, record)
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">decompressInto</span>(output: [..] <span class="STpe">u8</span>, buffer: [..] <span class="SKwd">const</span> <span class="STpe">u8</span>)-&gt;<span class="STpe">u64</span> <span class="SKwd">fail</span></span></div>
 </section>
 <section class="api-symbol">
+<div class="api-item api-item-func"><span id="Core_Commands_Spec_hasArgumentHelp" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Spec.hasArgumentHelp</span> <a class="api-item-permalink" href="#Core_Commands_Spec_hasArgumentHelp" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/system/commands.swg#L31">src</a></div>
+<p>Reports whether the command that takes arguments says what they are. A command that takes none has nothing to say.</p>
+<div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">hasArgumentHelp</span>()-&gt;<span class="STpe">bool</span></span></div>
+</section>
+<section class="api-symbol">
+<div class="api-item api-item-func"><span id="Core_Commands_Spec_hasPurpose" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Spec.hasPurpose</span> <a class="api-item-permalink" href="#Core_Commands_Spec_hasPurpose" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/system/commands.swg#L27">src</a></div>
+<p>Reports whether the command says what it is for, in words other than its title.</p>
+<div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">hasPurpose</span>()-&gt;<span class="STpe">bool</span></span></div>
+</section>
+<section class="api-symbol">
+<div class="api-item api-item-func"><span id="Core_Commands_Spec_validate" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Spec.validate</span> <a class="api-item-permalink" href="#Core_Commands_Spec_validate" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/system/commands.swg#L34">src</a></div>
+<p>Fails when the command lacks a name, a purpose, or the help of the arguments it takes.</p>
+<div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">validate</span>() <span class="SKwd">fail</span></span></div>
+</section>
+<section class="api-symbol">
 <div class="api-item api-item-func"><span id="Core_Math_Geometry_Sphere3_closestPoint" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Sphere3.closestPoint</span> <a class="api-item-permalink" href="#Core_Math_Geometry_Sphere3_closestPoint" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/math/geometry3.swg#L110">src</a></div>
 <p>Returns the nearest point in this sphere to <span class="code-inline">point</span>.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">closestPoint</span>(point: <span class="SCst"><a href="#Core_Math_Vector3">Vector3</a></span>)-&gt;<span class="SCst"><a href="#Core_Math_Vector3">Vector3</a></span></span></div>
@@ -32830,7 +33108,7 @@ graph.<span class="SFct">precede</span>(cull, record)
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">toU8</span>(str: <span class="STpe">string</span>)-&gt;<span class="STpe">u8</span> <span class="SKwd">fail</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Core_String_append" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">String.append</span> <a class="api-item-permalink" href="#Core_String_append" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/text/string.swg#L564">src</a></div>
+<div class="api-item api-item-func"><span id="Core_String_append" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">String.append</span> <a class="api-item-permalink" href="#Core_String_append" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/text/string.swg#L602">src</a></div>
 <p>Appends the byte <span class="code-inline">value</span>.</p>
 <div class="code-block"><span class="SCde"><span class="SAtr">#[<a href="swag.runtime.html#Swag_Inline">Inline</a>]</span>
 <span class="SKwd">mtd</span> <span class="SFct">append</span>(value: <span class="STpe">u8</span>)</span></div>
@@ -32840,12 +33118,12 @@ graph.<span class="SFct">precede</span>(cull, record)
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">append</span>(value: <span class="SKwd">maybe</span> <span class="STpe">string</span>)</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Core_String_appendFormat" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">String.appendFormat</span> <a class="api-item-permalink" href="#Core_String_appendFormat" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/text/string.swg#L557">src</a></div>
+<div class="api-item api-item-func"><span id="Core_String_appendFormat" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">String.appendFormat</span> <a class="api-item-permalink" href="#Core_String_appendFormat" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/text/string.swg#L595">src</a></div>
 <p>Appends <span class="code-inline">format</span> formatted with <span class="code-inline">values</span>, following the rules of <a href="#Core_Format_toString">Core.Format.toString</a>.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">appendFormat</span>(format: <span class="STpe">string</span>, values: ...)</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Core_String_back" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">String.back</span> <a class="api-item-permalink" href="#Core_String_back" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/text/string.swg#L469">src</a></div>
+<div class="api-item api-item-func"><span id="Core_String_back" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">String.back</span> <a class="api-item-permalink" href="#Core_String_back" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/text/string.swg#L507">src</a></div>
 <p>Returns the last byte, or 0 when the string is empty.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">back</span>()-&gt;<span class="STpe">u8</span></span></div>
 </section>
@@ -32865,7 +33143,7 @@ graph.<span class="SFct">precede</span>(cull, record)
 <span class="SKwd">mtd</span> <span class="SFct">clear</span>()</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Core_String_contains" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">String.contains</span> <a class="api-item-permalink" href="#Core_String_contains" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/text/string.swg#L874">src</a></div>
+<div class="api-item api-item-func"><span id="Core_String_contains" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">String.contains</span> <a class="api-item-permalink" href="#Core_String_contains" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/text/string.swg#L912">src</a></div>
 <p>Returns whether the string contains <span class="code-inline">what</span>, as <a href="#Core_Utf8_contains">Core.Utf8.contains</a> decides.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">contains</span>(what: <span class="STpe">u8</span>)-&gt;<span class="STpe">bool</span></span></div>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">contains</span>(what: <span class="STpe">rune</span>)-&gt;<span class="STpe">bool</span></span></div>
@@ -32873,7 +33151,7 @@ graph.<span class="SFct">precede</span>(cull, record)
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">contains</span>(what: [..] <span class="SKwd">const</span> <span class="STpe">u8</span>)-&gt;<span class="STpe">bool</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Core_String_endsWith" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">String.endsWith</span> <a class="api-item-permalink" href="#Core_String_endsWith" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/text/string.swg#L886">src</a></div>
+<div class="api-item api-item-func"><span id="Core_String_endsWith" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">String.endsWith</span> <a class="api-item-permalink" href="#Core_String_endsWith" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/text/string.swg#L924">src</a></div>
 <p>Returns whether the string ends with <span class="code-inline">str</span> under the case policy <span class="code-inline">comparisonType</span>.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">endsWith</span>(str: <span class="STpe">string</span>, comparisonType = <span class="SCst"><a href="#namespace_Core_Utf8">Utf8</a></span>.<span class="SCst"><a href="#Core_Utf8_ComparisonType">ComparisonType</a></span>.<span class="SCst"><a href="#Core_Utf8_ComparisonType_Latin1">Latin1</a></span>)-&gt;<span class="STpe">bool</span></span></div>
 </section>
@@ -32883,18 +33161,18 @@ graph.<span class="SFct">precede</span>(cull, record)
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">ensureNotNull</span>()</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Core_String_from" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">String.from</span> <a class="api-item-permalink" href="#Core_String_from" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/text/string.swg#L774">src</a></div>
+<div class="api-item api-item-func"><span id="Core_String_from" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">String.from</span> <a class="api-item-permalink" href="#Core_String_from" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/text/string.swg#L812">src</a></div>
 <p>Returns a new string holding a copy of <span class="code-inline">value</span>.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">from</span>(value: <span class="SKwd">maybe</span> <span class="STpe">string</span>)-&gt;<span class="SCst"><a href="#Core_String">String</a></span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Core_String_grow" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">String.grow</span> <a class="api-item-permalink" href="#Core_String_grow" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/text/string.swg#L648">src</a></div>
+<div class="api-item api-item-func"><span id="Core_String_grow" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">String.grow</span> <a class="api-item-permalink" href="#Core_String_grow" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/text/string.swg#L686">src</a></div>
 <p>Ensures room for <span class="code-inline">wantedCapacity</span> bytes, at least doubling the capacity when it grows.</p>
 <div class="code-block"><span class="SCde"><span class="SAtr">#[<a href="swag.runtime.html#Swag_Inline">Inline</a>]</span>
 <span class="SKwd">mtd</span> <span class="SFct">grow</span>(wantedCapacity: <span class="STpe">u64</span>)</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Core_String_indexOf" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">String.indexOf</span> <a class="api-item-permalink" href="#Core_String_indexOf" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/text/string.swg#L895">src</a></div>
+<div class="api-item api-item-func"><span id="Core_String_indexOf" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">String.indexOf</span> <a class="api-item-permalink" href="#Core_String_indexOf" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/text/string.swg#L933">src</a></div>
 <p>Returns the byte index of the first <span class="code-inline">what</span> at or after <span class="code-inline">startByteIndex</span>, or <span class="code-inline">Swag.U64.Max</span> when it is absent.</p>
 <p><span class="code-inline">startByteIndex</span> must be in <span class="code-inline">0..=count</span>. The bound-check safety category checks this precondition; starting at <span class="code-inline">count</span> returns not found.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">indexOf</span>(what: <span class="STpe">string</span>, startByteIndex = <span class="SNum">0_</span><span class="STpe">u64</span>, comparisonType = <span class="SCst"><a href="#namespace_Core_Utf8">Utf8</a></span>.<span class="SCst"><a href="#Core_Utf8_ComparisonType">ComparisonType</a></span>.<span class="SCst"><a href="#Core_Utf8_ComparisonType_Latin1">Latin1</a></span>)-&gt;<span class="STpe">u64</span></span></div>
@@ -32903,7 +33181,7 @@ graph.<span class="SFct">precede</span>(cull, record)
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">indexOf</span>(what: <span class="STpe">rune</span>, startByteIndex = <span class="SNum">0_</span><span class="STpe">u64</span>)-&gt;<span class="STpe">u64</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Core_String_insert" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">String.insert</span> <a class="api-item-permalink" href="#Core_String_insert" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/text/string.swg#L508">src</a></div>
+<div class="api-item api-item-func"><span id="Core_String_insert" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">String.insert</span> <a class="api-item-permalink" href="#Core_String_insert" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/text/string.swg#L546">src</a></div>
 <p>Inserts the byte <span class="code-inline">value</span> at <span class="code-inline">byteIndex</span>, which may be the length to append it.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">insert</span>(byteIndex: <span class="STpe">u64</span>, value: <span class="STpe">u8</span>)</span></div>
 <p>Inserts <span class="code-inline">value</span> at <span class="code-inline">byteIndex</span>, which may be the length to append it.</p>
@@ -32929,23 +33207,23 @@ graph.<span class="SFct">precede</span>(cull, record)
 <span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">isNullOrEmpty</span>()-&gt;<span class="STpe">bool</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Core_String_join" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">String.join</span> <a class="api-item-permalink" href="#Core_String_join" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/text/string.swg#L618">src</a></div>
+<div class="api-item api-item-func"><span id="Core_String_join" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">String.join</span> <a class="api-item-permalink" href="#Core_String_join" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/text/string.swg#L656">src</a></div>
 <p>Returns the concatenation of <span class="code-inline">values</span>.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">join</span>(values: <span class="STpe">string</span>...)-&gt;<span class="SCst"><a href="#Core_String">String</a></span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Core_String_joinWith" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">String.joinWith</span> <a class="api-item-permalink" href="#Core_String_joinWith" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/text/string.swg#L630">src</a></div>
+<div class="api-item api-item-func"><span id="Core_String_joinWith" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">String.joinWith</span> <a class="api-item-permalink" href="#Core_String_joinWith" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/text/string.swg#L668">src</a></div>
 <p>Returns the concatenation of <span class="code-inline">values</span>, with <span class="code-inline">separator</span> between each pair.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">joinWith</span>(separator: <span class="STpe">string</span>, values: <span class="STpe">string</span>...)-&gt;<span class="SCst"><a href="#Core_String">String</a></span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Core_String_makeLower" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">String.makeLower</span> <a class="api-item-permalink" href="#Core_String_makeLower" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/text/string.swg#L822">src</a></div>
+<div class="api-item api-item-func"><span id="Core_String_makeLower" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">String.makeLower</span> <a class="api-item-permalink" href="#Core_String_makeLower" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/text/string.swg#L860">src</a></div>
 <p>Converts the string to lower case in place.</p>
 <p><span class="code-inline">.Latin1</span> keeps the byte count; <span class="code-inline">.Unicode</span> re-encodes the whole text.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">makeLower</span>(set = <span class="SCst"><a href="#Core_CharacterSet">CharacterSet</a></span>.<span class="SCst"><a href="#Core_CharacterSet_Latin1">Latin1</a></span>)</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Core_String_makeUpper" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">String.makeUpper</span> <a class="api-item-permalink" href="#Core_String_makeUpper" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/text/string.swg#L805">src</a></div>
+<div class="api-item api-item-func"><span id="Core_String_makeUpper" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">String.makeUpper</span> <a class="api-item-permalink" href="#Core_String_makeUpper" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/text/string.swg#L843">src</a></div>
 <p>Converts the string to upper case in place.</p>
 <p><span class="code-inline">.Latin1</span> keeps the byte count; <span class="code-inline">.Unicode</span> re-encodes the whole text.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">makeUpper</span>(set = <span class="SCst"><a href="#Core_CharacterSet">CharacterSet</a></span>.<span class="SCst"><a href="#Core_CharacterSet_Latin1">Latin1</a></span>)</span></div>
@@ -33056,12 +33334,12 @@ graph.<span class="SFct">precede</span>(cull, record)
 <span class="SKwd">mtd</span> <span class="SKwd">const</span> opVisit!{ptr: <span class="STpe">bool</span>}(stmt: <span class="SItr">#code</span>(<span class="SKwd">var</span> item, <span class="SKwd">var</span> index: <span class="STpe">u64</span>))</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Core_String_remove" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">String.remove</span> <a class="api-item-permalink" href="#Core_String_remove" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/text/string.swg#L480">src</a></div>
+<div class="api-item api-item-func"><span id="Core_String_remove" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">String.remove</span> <a class="api-item-permalink" href="#Core_String_remove" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/text/string.swg#L518">src</a></div>
 <p>Removes <span class="code-inline">byteCount</span> bytes starting at <span class="code-inline">byteIndex</span>.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">remove</span>(byteIndex: <span class="STpe">u64</span>, byteCount: <span class="STpe">u64</span> = <span class="SNum">1</span>)</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Core_String_removeBack" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">String.removeBack</span> <a class="api-item-permalink" href="#Core_String_removeBack" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/text/string.swg#L495">src</a></div>
+<div class="api-item api-item-func"><span id="Core_String_removeBack" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">String.removeBack</span> <a class="api-item-permalink" href="#Core_String_removeBack" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/text/string.swg#L533">src</a></div>
 <p>Removes the last <span class="code-inline">byteCount</span> bytes.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">removeBack</span>(byteCount: <span class="STpe">u64</span> = <span class="SNum">1</span>)</span></div>
 </section>
@@ -33074,7 +33352,7 @@ graph.<span class="SFct">precede</span>(cull, record)
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">replace</span>(what: <span class="STpe">string</span>, by: <span class="SKwd">maybe</span> <span class="STpe">string</span>, comparisonType = <span class="SCst"><a href="#namespace_Core_Utf8">Utf8</a></span>.<span class="SCst"><a href="#Core_Utf8_ComparisonType">ComparisonType</a></span>.<span class="SCst"><a href="#Core_Utf8_ComparisonType_Latin1">Latin1</a></span>)</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Core_String_reserve" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">String.reserve</span> <a class="api-item-permalink" href="#Core_String_reserve" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/text/string.swg#L661">src</a></div>
+<div class="api-item api-item-func"><span id="Core_String_reserve" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">String.reserve</span> <a class="api-item-permalink" href="#Core_String_reserve" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/text/string.swg#L699">src</a></div>
 <p>Sets the capacity to <span class="code-inline">newCapacity</span> bytes, including the zero terminator, truncating text that no longer fits.</p>
 <p>A capacity up to <a href="#Core_StringSmallSize">Core.StringSmallSize</a> uses the inline storage and releases any allocation.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">reserve</span>(newCapacity: <span class="STpe">u64</span>)</span></div>
@@ -33093,7 +33371,7 @@ graph.<span class="SFct">precede</span>(cull, record)
 <span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">runes</span>()-&gt;<span class="SCst"><a href="#Core_StringRunes">StringRunes</a></span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Core_String_startsWith" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">String.startsWith</span> <a class="api-item-permalink" href="#Core_String_startsWith" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/text/string.swg#L880">src</a></div>
+<div class="api-item api-item-func"><span id="Core_String_startsWith" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">String.startsWith</span> <a class="api-item-permalink" href="#Core_String_startsWith" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/text/string.swg#L918">src</a></div>
 <p>Returns whether the string starts with <span class="code-inline">str</span> under the case policy <span class="code-inline">comparisonType</span>.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">startsWith</span>(str: <span class="STpe">string</span>, comparisonType = <span class="SCst"><a href="#namespace_Core_Utf8">Utf8</a></span>.<span class="SCst"><a href="#Core_Utf8_ComparisonType">ComparisonType</a></span>.<span class="SCst"><a href="#Core_Utf8_ComparisonType_Latin1">Latin1</a></span>)-&gt;<span class="STpe">bool</span></span></div>
 </section>
@@ -33105,7 +33383,7 @@ graph.<span class="SFct">precede</span>(cull, record)
 <span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">storage</span>()-&gt;[*] <span class="STpe">u8</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Core_String_toLower" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">String.toLower</span> <a class="api-item-permalink" href="#Core_String_toLower" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/text/string.swg#L855">src</a></div>
+<div class="api-item api-item-func"><span id="Core_String_toLower" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">String.toLower</span> <a class="api-item-permalink" href="#Core_String_toLower" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/text/string.swg#L893">src</a></div>
 <p>Returns a copy of the string converted to lower case, like <a href="#Core_String_makeLower">Core.String.makeLower</a>.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">toLower</span>(set = <span class="SCst"><a href="#Core_CharacterSet">CharacterSet</a></span>.<span class="SCst"><a href="#Core_CharacterSet_Latin1">Latin1</a></span>)-&gt;<span class="SCst"><a href="#Core_String">String</a></span></span></div>
 <p>Returns a new string holding <span class="code-inline">str</span> converted to lower case, like <a href="#Core_String_makeLower">Core.String.makeLower</a>.</p>
@@ -33113,12 +33391,12 @@ graph.<span class="SFct">precede</span>(cull, record)
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">toLower</span>(str: <span class="SKwd">maybe</span> <span class="STpe">string</span>, set = <span class="SCst"><a href="#Core_CharacterSet">CharacterSet</a></span>.<span class="SCst"><a href="#Core_CharacterSet_Latin1">Latin1</a></span>)-&gt;<span class="SCst"><a href="#Core_String">String</a></span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Core_String_toRuneArray" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">String.toRuneArray</span> <a class="api-item-permalink" href="#Core_String_toRuneArray" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/text/string.swg#L771">src</a></div>
+<div class="api-item api-item-func"><span id="Core_String_toRuneArray" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">String.toRuneArray</span> <a class="api-item-permalink" href="#Core_String_toRuneArray" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/text/string.swg#L809">src</a></div>
 <p>Returns the runes of the string, decoded from UTF-8.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">toRuneArray</span>()-&gt;<span class="SCst"><a href="#Core_Array">Array</a></span>!{<span class="STpe">rune</span>}</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Core_String_toSlice" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">String.toSlice</span> <a class="api-item-permalink" href="#Core_String_toSlice" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/text/string.swg#L786">src</a></div>
+<div class="api-item api-item-func"><span id="Core_String_toSlice" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">String.toSlice</span> <a class="api-item-permalink" href="#Core_String_toSlice" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/text/string.swg#L824">src</a></div>
 <p>Returns a mutable view of the bytes, borrowing the storage.</p>
 <div class="code-block"><span class="SCde"><span class="SAtr">#[<a href="swag.runtime.html#Swag_Inline">Inline</a>]</span>
 <span class="SKwd">mtd</span> <span class="SFct">toSlice</span>()-&gt;[..] <span class="STpe">u8</span></span></div>
@@ -33127,13 +33405,13 @@ graph.<span class="SFct">precede</span>(cull, record)
 <span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">toSlice</span>()-&gt;[..] <span class="SKwd">const</span> <span class="STpe">u8</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Core_String_toString" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">String.toString</span> <a class="api-item-permalink" href="#Core_String_toString" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/text/string.swg#L782">src</a></div>
+<div class="api-item api-item-func"><span id="Core_String_toString" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">String.toString</span> <a class="api-item-permalink" href="#Core_String_toString" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/text/string.swg#L820">src</a></div>
 <p>Returns a <span class="code-inline">string</span> view of the bytes, borrowing the storage.</p>
 <div class="code-block"><span class="SCde"><span class="SAtr">#[<a href="swag.runtime.html#Swag_Inline">Inline</a>]</span>
 <span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">toString</span>()-&gt;<span class="STpe">string</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Core_String_toUpper" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">String.toUpper</span> <a class="api-item-permalink" href="#Core_String_toUpper" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/text/string.swg#L837">src</a></div>
+<div class="api-item api-item-func"><span id="Core_String_toUpper" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">String.toUpper</span> <a class="api-item-permalink" href="#Core_String_toUpper" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/text/string.swg#L875">src</a></div>
 <p>Returns a copy of the string converted to upper case, like <a href="#Core_String_makeUpper">Core.String.makeUpper</a>.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">toUpper</span>(set = <span class="SCst"><a href="#Core_CharacterSet">CharacterSet</a></span>.<span class="SCst"><a href="#Core_CharacterSet_Latin1">Latin1</a></span>)-&gt;<span class="SCst"><a href="#Core_String">String</a></span></span></div>
 <p>Returns a new string holding <span class="code-inline">str</span> converted to upper case, like <a href="#Core_String_makeUpper">Core.String.makeUpper</a>.</p>
@@ -33141,17 +33419,17 @@ graph.<span class="SFct">precede</span>(cull, record)
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">toUpper</span>(str: <span class="SKwd">maybe</span> <span class="STpe">string</span>, set = <span class="SCst"><a href="#Core_CharacterSet">CharacterSet</a></span>.<span class="SCst"><a href="#Core_CharacterSet_Latin1">Latin1</a></span>)-&gt;<span class="SCst"><a href="#Core_String">String</a></span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Core_String_trim" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">String.trim</span> <a class="api-item-permalink" href="#Core_String_trim" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/text/string.swg#L764">src</a></div>
+<div class="api-item api-item-func"><span id="Core_String_trim" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">String.trim</span> <a class="api-item-permalink" href="#Core_String_trim" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/text/string.swg#L802">src</a></div>
 <p>Removes the white space at both ends of the string, as judged by <a href="#Core_Unicode_isSpace">Core.Unicode.isSpace</a>.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">trim</span>()</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Core_String_trimEnd" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">String.trimEnd</span> <a class="api-item-permalink" href="#Core_String_trimEnd" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/text/string.swg#L740">src</a></div>
+<div class="api-item api-item-func"><span id="Core_String_trimEnd" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">String.trimEnd</span> <a class="api-item-permalink" href="#Core_String_trimEnd" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/text/string.swg#L778">src</a></div>
 <p>Removes the white space at the end of the string, as judged by <a href="#Core_Unicode_isSpace">Core.Unicode.isSpace</a>.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">trimEnd</span>()</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Core_String_trimStart" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">String.trimStart</span> <a class="api-item-permalink" href="#Core_String_trimStart" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/text/string.swg#L712">src</a></div>
+<div class="api-item api-item-func"><span id="Core_String_trimStart" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">String.trimStart</span> <a class="api-item-permalink" href="#Core_String_trimStart" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/text/string.swg#L750">src</a></div>
 <p>Removes the white space at the start of the string, as judged by <a href="#Core_Unicode_isSpace">Core.Unicode.isSpace</a>.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">trimStart</span>()</span></div>
 </section>
@@ -33282,79 +33560,85 @@ graph.<span class="SFct">precede</span>(cull, record)
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">hasSignature</span>(bytes: [..] <span class="SKwd">const</span> <span class="STpe">u8</span>)-&gt;<span class="STpe">bool</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Core_Threading_TaskGraph_add" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">TaskGraph.add</span> <a class="api-item-permalink" href="#Core_Threading_TaskGraph_add" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/thread/taskgraph.swg#L161">src</a></div>
+<div class="api-item api-item-func"><span id="Core_Threading_TaskGraph_add" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">TaskGraph.add</span> <a class="api-item-permalink" href="#Core_Threading_TaskGraph_add" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/thread/taskgraph.swg#L177">src</a></div>
 <p>Adds a job to a graph that has not started.</p>
 <p>Jobs added to a running graph come from <a href="#Core_Threading_TaskJob_spawn">Core.Threading.TaskJob.spawn</a>. An error the job raises cancels the graph; <a href="#Core_Threading_TaskGraph_run">Core.Threading.TaskGraph.run</a> raises the first one.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">add</span>(body: <span class="SKwd">func</span>||(<span class="SCst"><a href="#Core_Threading_TaskJob">TaskJob</a></span>) <span class="SKwd">fail</span>)-&gt;<span class="SCst"><a href="#Core_Threading_TaskNode">TaskNode</a></span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Core_Threading_TaskGraph_addCaller" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">TaskGraph.addCaller</span> <a class="api-item-permalink" href="#Core_Threading_TaskGraph_addCaller" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/thread/taskgraph.swg#L173">src</a></div>
+<div class="api-item api-item-func"><span id="Core_Threading_TaskGraph_addCaller" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">TaskGraph.addCaller</span> <a class="api-item-permalink" href="#Core_Threading_TaskGraph_addCaller" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/thread/taskgraph.swg#L189">src</a></div>
 <p>Adds a job to run on the thread that starts the graph.</p>
 <p>The thread runs it when it waits for the graph, after its predecessors complete. Start and wait for a graph with caller jobs on the same thread. A caller job can spawn pool jobs through <a href="#Core_Threading_TaskJob_spawn">Core.Threading.TaskJob.spawn</a>.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">addCaller</span>(body: <span class="SKwd">func</span>||(<span class="SCst"><a href="#Core_Threading_TaskJob">TaskJob</a></span>) <span class="SKwd">fail</span>)-&gt;<span class="SCst"><a href="#Core_Threading_TaskNode">TaskNode</a></span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Core_Threading_TaskGraph_cancel" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">TaskGraph.cancel</span> <a class="api-item-permalink" href="#Core_Threading_TaskGraph_cancel" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/thread/taskgraph.swg#L319">src</a></div>
+<div class="api-item api-item-func"><span id="Core_Threading_TaskGraph_cancel" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">TaskGraph.cancel</span> <a class="api-item-permalink" href="#Core_Threading_TaskGraph_cancel" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/thread/taskgraph.swg#L366">src</a></div>
 <p>Asks every job that has not started to be skipped, and running jobs to stop through <a href="#Core_Threading_TaskJob_isCancelled">Core.Threading.TaskJob.isCancelled</a>.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">cancel</span>()</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Core_Threading_TaskGraph_count" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">TaskGraph.count</span> <a class="api-item-permalink" href="#Core_Threading_TaskGraph_count" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/thread/taskgraph.swg#L338">src</a></div>
+<div class="api-item api-item-func"><span id="Core_Threading_TaskGraph_count" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">TaskGraph.count</span> <a class="api-item-permalink" href="#Core_Threading_TaskGraph_count" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/thread/taskgraph.swg#L385">src</a></div>
 <p>Returns the number of jobs added or spawned since the last reset.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">count</span>()-&gt;<span class="STpe">u32</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Core_Threading_TaskGraph_isDone" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">TaskGraph.isDone</span> <a class="api-item-permalink" href="#Core_Threading_TaskGraph_isDone" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/thread/taskgraph.swg#L264">src</a></div>
+<div class="api-item api-item-func"><span id="Core_Threading_TaskGraph_isDone" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">TaskGraph.isDone</span> <a class="api-item-permalink" href="#Core_Threading_TaskGraph_isDone" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/thread/taskgraph.swg#L280">src</a></div>
 <p>Returns whether every job of a started graph has completed.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">isDone</span>()-&gt;<span class="STpe">bool</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Core_Threading_TaskGraph_join" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">TaskGraph.join</span> <a class="api-item-permalink" href="#Core_Threading_TaskGraph_join" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/thread/taskgraph.swg#L304">src</a></div>
+<div class="api-item api-item-func"><span id="Core_Threading_TaskGraph_join" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">TaskGraph.join</span> <a class="api-item-permalink" href="#Core_Threading_TaskGraph_join" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/thread/taskgraph.swg#L351">src</a></div>
 <p>Waits for the graph, then raises the first error a job raised, if any.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">join</span>() <span class="SKwd">fail</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Core_Threading_TaskGraph_opDrop" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">TaskGraph.opDrop</span> <a class="api-item-permalink" href="#Core_Threading_TaskGraph_opDrop" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/thread/taskgraph.swg#L147">src</a></div>
+<div class="api-item api-item-func"><span id="Core_Threading_TaskGraph_opDrop" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">TaskGraph.opDrop</span> <a class="api-item-permalink" href="#Core_Threading_TaskGraph_opDrop" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/thread/taskgraph.swg#L163">src</a></div>
 <p>Waits for a started graph, then releases its storage.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">opDrop</span>()</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Core_Threading_TaskGraph_pin" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">TaskGraph.pin</span> <a class="api-item-permalink" href="#Core_Threading_TaskGraph_pin" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/thread/taskgraph.swg#L215">src</a></div>
+<div class="api-item api-item-func"><span id="Core_Threading_TaskGraph_pin" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">TaskGraph.pin</span> <a class="api-item-permalink" href="#Core_Threading_TaskGraph_pin" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/thread/taskgraph.swg#L231">src</a></div>
 <p>Runs <span class="code-inline">node</span> on <span class="code-inline">executor</span> instead of the pool: for a job that must stay on one thread, such as one that submits to a graphics device.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">pin</span>(node: <span class="SCst"><a href="#Core_Threading_TaskNode">TaskNode</a></span>, executor: *<span class="SNsp">Swag</span>.<span class="SCst"><a href="swag.runtime.html#Swag_Executor">Executor</a></span>)</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Core_Threading_TaskGraph_precede" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">TaskGraph.precede</span> <a class="api-item-permalink" href="#Core_Threading_TaskGraph_precede" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/thread/taskgraph.swg#L188">src</a></div>
+<div class="api-item api-item-func"><span id="Core_Threading_TaskGraph_precede" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">TaskGraph.precede</span> <a class="api-item-permalink" href="#Core_Threading_TaskGraph_precede" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/thread/taskgraph.swg#L204">src</a></div>
 <p>Makes <span class="code-inline">after</span> start only once <span class="code-inline">before</span> has completed.</p>
 <p><span class="code-inline">after</span> must not have started: it is a job added before the graph started, or one spawned by the job that is running this call. <span class="code-inline">before</span> can be any job of the graph; when it has already completed, the edge is satisfied. A cycle among jobs that have not started is reported when they are released.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">precede</span>(before, after: <span class="SCst"><a href="#Core_Threading_TaskNode">TaskNode</a></span>)</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Core_Threading_TaskGraph_reset" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">TaskGraph.reset</span> <a class="api-item-permalink" href="#Core_Threading_TaskGraph_reset" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/thread/taskgraph.swg#L325">src</a></div>
+<div class="api-item api-item-func"><span id="Core_Threading_TaskGraph_reset" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">TaskGraph.reset</span> <a class="api-item-permalink" href="#Core_Threading_TaskGraph_reset" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/thread/taskgraph.swg#L372">src</a></div>
 <p>Waits for the graph, then forgets its jobs, keeping their storage for the next build.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">reset</span>()</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Core_Threading_TaskGraph_run" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">TaskGraph.run</span> <a class="api-item-permalink" href="#Core_Threading_TaskGraph_run" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/thread/taskgraph.swg#L311">src</a></div>
+<div class="api-item api-item-func"><span id="Core_Threading_TaskGraph_run" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">TaskGraph.run</span> <a class="api-item-permalink" href="#Core_Threading_TaskGraph_run" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/thread/taskgraph.swg#L358">src</a></div>
 <p>Starts the graph, waits for it, and raises the first error a job raised.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">run</span>() <span class="SKwd">fail</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Core_Threading_TaskGraph_setPriority" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">TaskGraph.setPriority</span> <a class="api-item-permalink" href="#Core_Threading_TaskGraph_setPriority" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/thread/taskgraph.swg#L224">src</a></div>
+<div class="api-item api-item-func"><span id="Core_Threading_TaskGraph_setPriority" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">TaskGraph.setPriority</span> <a class="api-item-permalink" href="#Core_Threading_TaskGraph_setPriority" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/thread/taskgraph.swg#L240">src</a></div>
 <p>Sets how urgently <span class="code-inline">node</span> runs; a spawned job inherits the priority of its parent.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">setPriority</span>(node: <span class="SCst"><a href="#Core_Threading_TaskNode">TaskNode</a></span>, priority: <span class="SNsp">Swag</span>.<span class="SCst"><a href="swag.runtime.html#Swag_TaskPriority">TaskPriority</a></span>)</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Core_Threading_TaskGraph_start" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">TaskGraph.start</span> <a class="api-item-permalink" href="#Core_Threading_TaskGraph_start" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/thread/taskgraph.swg#L235">src</a></div>
+<div class="api-item api-item-func"><span id="Core_Threading_TaskGraph_start" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">TaskGraph.start</span> <a class="api-item-permalink" href="#Core_Threading_TaskGraph_start" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/thread/taskgraph.swg#L251">src</a></div>
 <p>Starts the graph and returns at once. <a href="#Core_Threading_TaskGraph_wait">Core.Threading.TaskGraph.wait</a> or <a href="#Core_Threading_TaskGraph_join">Core.Threading.TaskGraph.join</a> waits for it and runs any caller jobs.</p>
 <p>Panics when the jobs form a cycle.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">start</span>()</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Core_Threading_TaskGraph_wait" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">TaskGraph.wait</span> <a class="api-item-permalink" href="#Core_Threading_TaskGraph_wait" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/thread/taskgraph.swg#L271">src</a></div>
+<div class="api-item api-item-func"><span id="Core_Threading_TaskGraph_wait" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">TaskGraph.wait</span> <a class="api-item-permalink" href="#Core_Threading_TaskGraph_wait" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/thread/taskgraph.swg#L287">src</a></div>
 <p>Waits until every job of a started graph has completed.</p>
 <p>The waiting thread runs ready work of the pool meanwhile (<a href="swag.runtime.html#Swag_helpUntil">Swag.helpUntil</a>), so it must not hold a lock a job needs. A job may wait for another graph this way. With caller jobs the waiting thread must be the one that started the graph.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">wait</span>()</span></div>
+</section>
+<section class="api-symbol">
+<div class="api-item api-item-func"><span id="Core_Threading_TaskGraph_waitFor" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">TaskGraph.waitFor</span> <a class="api-item-permalink" href="#Core_Threading_TaskGraph_waitFor" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/thread/taskgraph.swg#L327">src</a></div>
+<p>Waits until the job <span class="code-inline">node</span> names has completed, running the caller jobs that become ready meanwhile, and returns while the other jobs may still run.</p>
+<p>A thread that starts a graph whose last caller job is <span class="code-inline">node</span> can take other work once the jobs it must run are done, and wait for the rest with <a href="#Core_Threading_TaskGraph_wait">Core.Threading.TaskGraph.wait</a> or <a href="#Core_Threading_TaskGraph_join">Core.Threading.TaskGraph.join</a> later: a frame whose recording goes on while the thread prepares the next one. With caller jobs the waiting thread must be the one that started the graph.</p>
+<div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">waitFor</span>(node: <span class="SCst"><a href="#Core_Threading_TaskNode">TaskNode</a></span>)</span></div>
 </section>
 <section class="api-symbol">
 <div class="api-item api-item-func"><span id="Core_Threading_TaskJob_current" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">TaskJob.current</span> <a class="api-item-permalink" href="#Core_Threading_TaskJob_current" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/thread/taskgraph.swg#L119">src</a></div>
@@ -33376,6 +33660,12 @@ graph.<span class="SFct">precede</span>(cull, record)
 <p>Spawns a job that belongs to the running one.</p>
 <p>It starts after the running body returns and after its own predecessors, and the running job completes only once it has. It takes the priority of the running job. An error it raises cancels the graph and is raised by <a href="#Core_Threading_TaskGraph_run">Core.Threading.TaskGraph.run</a> or <a href="#Core_Threading_TaskGraph_join">Core.Threading.TaskGraph.join</a>.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">spawn</span>(body: <span class="SKwd">func</span>||(<span class="SCst"><a href="#Core_Threading_TaskJob">TaskJob</a></span>) <span class="SKwd">fail</span>)-&gt;<span class="SCst"><a href="#Core_Threading_TaskNode">TaskNode</a></span></span></div>
+</section>
+<section class="api-symbol">
+<div class="api-item api-item-func"><span id="Core_Threading_TaskJob_spawnCaller" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">TaskJob.spawnCaller</span> <a class="api-item-permalink" href="#Core_Threading_TaskJob_spawnCaller" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/thread/taskgraph.swg#L146">src</a></div>
+<p>Spawns a job that belongs to the running one and runs on the thread that started the graph, as a job added with <a href="#Core_Threading_TaskGraph_addCaller">Core.Threading.TaskGraph.addCaller</a> does.</p>
+<p>A job that borrows a resource of that thread, such as a graphics device, can hand the rest of its work to jobs ordered among themselves without waiting for a graph of its own. The graph must have a caller job, so that the thread that started it runs the ones it spawns.</p>
+<div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">spawnCaller</span>(body: <span class="SKwd">func</span>||(<span class="SCst"><a href="#Core_Threading_TaskJob">TaskJob</a></span>) <span class="SKwd">fail</span>)-&gt;<span class="SCst"><a href="#Core_Threading_TaskNode">TaskNode</a></span></span></div>
 </section>
 <section class="api-symbol">
 <div class="api-item api-item-func"><span id="Core_Threading_TaskNode_isValid" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">TaskNode.isValid</span> <a class="api-item-permalink" href="#Core_Threading_TaskNode_isValid" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/thread/taskgraph.swg#L113">src</a></div>
@@ -35673,6 +35963,12 @@ graph.<span class="SFct">precede</span>(cull, record)
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> writeNative!{<span class="SCst">NT</span>}(value: <span class="SCst">NT</span>)</span></div>
 </section>
 <section class="api-symbol">
+<div class="api-item api-item-func"><span id="Core_Compress_Xz_decompress" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Xz.decompress</span> <a class="api-item-permalink" href="#Core_Compress_Xz_decompress" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/compress/xz/decoder.swg#L148">src</a></div>
+<p>Decompresses the xz streams in <span class="code-inline">buffer</span> into an owned array.</p>
+<p>A block may chain the delta and branch filters (x86, PowerPC, ARM, ARM Thumb, SPARC, ARM64) in front of LZMA2. CRC-32, CRC-64 and SHA-256 integrity checks are verified; other check types are skipped. The LZMA2 framing is always checked. Concatenated streams, with the zero padding between them, decode as one. A malformed stream fails with <a href="#Core_Errors_InvalidFormatError">Core.Errors.InvalidFormatError</a>, another filter with <a href="#Core_Errors_UnsupportedFormatError">Core.Errors.UnsupportedFormatError</a>, and output beyond <span class="code-inline">maxOutputSize</span> with <a href="#Core_Errors_OverflowError">Core.Errors.OverflowError</a>.</p>
+<div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">decompress</span>(buffer: [..] <span class="SKwd">const</span> <span class="STpe">u8</span>, maxOutputSize: <span class="STpe">u64</span>)-&gt;<span class="SCst"><a href="#Core_Array">Array</a></span>!{<span class="STpe">u8</span>} <span class="SKwd">fail</span></span></div>
+</section>
+<section class="api-symbol">
 <div class="api-item api-item-func"><span id="Core_Compress_ZLib_compress" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">ZLib.compress</span> <a class="api-item-permalink" href="#Core_Compress_ZLib_compress" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/compress/zlib/codec.swg#L85">src</a></div>
 <p>Compresses <span class="code-inline">buffer</span> with the default Deflate strategy into a new zlib stream.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">compress</span>(buffer: [..] <span class="SKwd">const</span> <span class="STpe">u8</span>, level = <span class="SCst"><a href="#Core_Compress_Deflate">Deflate</a></span>.<span class="SCst"><a href="#Core_Compress_Deflate_CompressionLevel">CompressionLevel</a></span>.<span class="SCst"><a href="#Deflate_CompressionLevel_Default">Default</a></span>)-&gt;<span class="SCst"><a href="#Core_Array">Array</a></span>!{<span class="STpe">u8</span>} <span class="SKwd">fail</span></span></div>
@@ -35749,7 +36045,7 @@ graph.<span class="SFct">precede</span>(cull, record)
 </section>
 </article>
 <footer class="site-footer">
-<div class="swag-watermark">Generated with <a href="https://github.com/swag-lang/swc">swc</a> 0.1.1194</div>
+<div class="swag-watermark">Generated with <a href="https://github.com/swag-lang/swc">swc</a> 0.1.1195</div>
 </footer>
 </section>
 </main>
@@ -36011,10 +36307,15 @@ graph.<span class="SFct">precede</span>(cull, record)
 "n|Core.CommandLine|namespace_Core_CommandLine|",
 "n|Core.Commands|namespace_Core_Commands|",
 "n|Core.Compress|namespace_Core_Compress|",
+"n|Core.Compress.Bzip2|namespace_Core_Compress_Bzip2|",
+"n|Core.Compress.Filters|namespace_Core_Compress_Filters|",
 "n|Core.Compress.Lz4|namespace_Core_Compress_Lz4|",
 "n|Core.Compress.Lz4Frame|namespace_Core_Compress_Lz4Frame|",
+"n|Core.Compress.Lzma|namespace_Core_Compress_Lzma|",
+"n|Core.Compress.Lzx|namespace_Core_Compress_Lzx|",
 "n|Core.Compress.Snappy|namespace_Core_Compress_Snappy|",
 "n|Core.Compress.SnappyFrame|namespace_Core_Compress_SnappyFrame|",
+"n|Core.Compress.Xz|namespace_Core_Compress_Xz|",
 "n|Core.Compress.Zstd|namespace_Core_Compress_Zstd|",
 "n|Core.Console|namespace_Core_Console|",
 "n|Core.Crypto|namespace_Core_Crypto|",
@@ -36128,6 +36429,7 @@ graph.<span class="SFct">precede</span>(cull, record)
 "s|Core.Compress.Deflate|Core_Compress_Deflate|Compresses data into the raw Deflate format (RFC 1951).",
 "s|Core.Compress.Inflate|Core_Compress_Inflate|Decompresses data in the raw Deflate format (RFC 1951).",
 "s|Core.Compress.Gzip|Core_Compress_Gzip|Compresses and decompresses gzip members (RFC 1952).",
+"s|Core.Compress.Lzx.Decoder|Core_Compress_Lzx_Decoder|Decodes the frames of one LZX stream, such as the data blocks of a CAB folder.",
 "s|Core.Compress.ZLib|Core_Compress_ZLib|Compresses and decompresses zlib streams (RFC 1950).",
 "s|Core.Compress.ZLibChunks|Core_Compress_ZLibChunks|Owns consecutive byte ranges of one complete zlib stream.",
 "s|Core.Crypto.Aes|Core_Crypto_Aes|Performs AES-128, AES-192, or AES-256 block operations with a key schedule that is cleared on drop.",
@@ -36567,10 +36869,10 @@ graph.<span class="SFct">precede</span>(cull, record)
 "v|Core.Commands.Entry.spec|Core_Commands_Entry_spec|Owned command metadata.",
 "v|Core.Commands.Entry.target|Core_Commands_Entry_target|Instance identifier for command dispatch.",
 "s|Core.Commands.Spec|Core_Commands_Spec|Describes a named operation and its command-line arguments for a presenter.",
-"v|Core.Commands.Spec.argumentHelp|Core_Commands_Spec_argumentHelp|Meaning and format of the argument tokens.",
+"v|Core.Commands.Spec.argumentHelp|Core_Commands_Spec_argumentHelp|Meaning and format of the argument tokens. Required when the command takes arguments.",
 "v|Core.Commands.Spec.argumentRequired|Core_Commands_Spec_argumentRequired|Whether at least one argument token is required.",
 "v|Core.Commands.Spec.argumentType|Core_Commands_Spec_argumentType|Struct the tokens are parsed into with Core.CommandLine.parse, whose options a presenter can complete.",
-"v|Core.Commands.Spec.description|Core_Commands_Spec_description|Purpose and observable side effects.",
+"v|Core.Commands.Spec.description|Core_Commands_Spec_description|What the command is for and what it changes, in words other than its title. Required.",
 "v|Core.Commands.Spec.name|Core_Commands_Spec_name|Stable identifier accepted by Core.Commands.Catalog.run.",
 "v|Core.Commands.Spec.title|Core_Commands_Spec_title|Short, readable title.",
 "s|Core.Env.Monitor|Core_Env_Monitor|Describes a physical monitor.",
@@ -37769,6 +38071,7 @@ graph.<span class="SFct">precede</span>(cull, record)
 "f|Core.StaticArray.sort|Core_StaticArray_sort|Sorts the elements in ascending order.",
 "f|Core.StaticArray.sortReverse|Core_StaticArray_sortReverse|Sorts the elements in descending order.",
 "f|Core.StaticArray.toSlice|Core_StaticArray_toSlice|Returns a mutable slice over the elements.",
+"f|Core.Compress.Bzip2.decompress|Core_Compress_Bzip2_decompress|Decompresses the bzip2 streams in buffer into an owned array.",
 "f|Core.Compress.BitStream.advanceBytes|Core_Compress_BitStream_advanceBytes|Skips count whole source bytes; the bit buffer must be empty.",
 "f|Core.Compress.BitStream.bytePosition|Core_Compress_BitStream_bytePosition|Returns the index of the next source byte not yet loaded into the bit buffer.",
 "f|Core.Compress.BitStream.consumeBits|Core_Compress_BitStream_consumeBits|Discards the next width buffered bits.",
@@ -37790,6 +38093,14 @@ graph.<span class="SFct">precede</span>(cull, record)
 "f|Core.Compress.Deflate.init|Core_Compress_Deflate_init|Prepares the compressor for level and strategy.",
 "f|Core.Compress.Deflate.opDrop|Core_Compress_Deflate_opDrop|Releases the compressor state.",
 "f|Core.Compress.Inflate.decompress|Core_Compress_Inflate_decompress|Decompresses the Deflate data in buf and appends it to result.",
+"f|Core.Compress.Inflate.decompressWithHistory|Core_Compress_Inflate_decompressWithHistory|Like Core.Compress.Inflate.decompress, but back-references may also reach the last",
+"f|Core.Compress.Filters.arm|Core_Compress_Filters_arm|ARM BL instructions.",
+"f|Core.Compress.Filters.arm64|Core_Compress_Filters_arm64|ARM64 BL and ADRP instructions.",
+"f|Core.Compress.Filters.armThumb|Core_Compress_Filters_armThumb|ARM Thumb BL instruction pairs.",
+"f|Core.Compress.Filters.delta|Core_Compress_Filters_delta|The delta filter: each byte was stored as its difference from the byte distance earlier.",
+"f|Core.Compress.Filters.powerPc|Core_Compress_Filters_powerPc|PowerPC bl instructions (big endian).",
+"f|Core.Compress.Filters.sparc|Core_Compress_Filters_sparc|SPARC call instructions (big endian).",
+"f|Core.Compress.Filters.x86|Core_Compress_Filters_x86|x86 CALL and JMP (opcodes E8 and E9).",
 "f|Core.Compress.Gzip.compress|Core_Compress_Gzip_compress|Compresses buffer into an owned gzip member without optional header fields.",
 "f|Core.Compress.Gzip.compressParallel|Core_Compress_Gzip_compressParallel|Compresses buffer into one gzip member using the runtime worker pool.",
 "f|Core.Compress.Gzip.decompress|Core_Compress_Gzip_decompress|Decompresses all gzip members in buffer into an owned array.",
@@ -37804,6 +38115,11 @@ graph.<span class="SFct">precede</span>(cull, record)
 "f|Core.Compress.Lz4Frame.compressCompact|Core_Compress_Lz4Frame_compressCompact|Compresses buffer into an owned LZ4 frame using a deeper search in each block.",
 "f|Core.Compress.Lz4Frame.decompress|Core_Compress_Lz4Frame_decompress|Decompresses the LZ4 frames in buffer into an owned array.",
 "f|Core.Compress.Lz4Frame.decompressInto|Core_Compress_Lz4Frame_decompressInto|Decompresses all LZ4 frames in buffer and returns the number of bytes written to output.",
+"f|Core.Compress.Lzma.decodeLzma2|Core_Compress_Lzma_decodeLzma2|Decodes the chunks of one LZMA2 stream from buffer and returns the bytes it spans.",
+"f|Core.Compress.Lzma.decompress|Core_Compress_Lzma_decompress|Decompresses one raw LZMA stream, as 7-Zip stores it, into an owned array.",
+"f|Core.Compress.Lzma.decompressLzma2|Core_Compress_Lzma_decompressLzma2|Decompresses one LZMA2 stream, which frames LZMA chunks, into an owned array.",
+"f|Core.Compress.Lzx.Decoder.decodeFrame|Core_Compress_Lzx_Decoder_decodeFrame|Decodes one frame of frameSize bytes from packed, appending it to result.",
+"f|Core.Compress.Lzx.Decoder.reset|Core_Compress_Lzx_Decoder_reset|Starts a new stream with a window of 2^windowBits bytes.",
 "f|Core.Compress.Snappy.compress|Core_Compress_Snappy_compress|Compresses buffer into an owned Snappy raw block with a decoded-size preamble.",
 "f|Core.Compress.Snappy.compressCompact|Core_Compress_Snappy_compressCompact|Compresses buffer into a Snappy raw block using a wider match window.",
 "f|Core.Compress.Snappy.compressFast|Core_Compress_Snappy_compressFast|Compresses buffer into a Snappy raw block with sparser match searches for higher throughput.",
@@ -37814,6 +38130,7 @@ graph.<span class="SFct">precede</span>(cull, record)
 "f|Core.Compress.SnappyFrame.compress|Core_Compress_SnappyFrame_compress|Compresses buffer into an owned Snappy framed stream with independent 64 KiB chunks.",
 "f|Core.Compress.SnappyFrame.decompress|Core_Compress_SnappyFrame_decompress|Decompresses a Snappy framed stream into an owned byte array.",
 "f|Core.Compress.SnappyFrame.decompressInto|Core_Compress_SnappyFrame_decompressInto|Decompresses a Snappy framed stream into output and returns the bytes written.",
+"f|Core.Compress.Xz.decompress|Core_Compress_Xz_decompress|Decompresses the xz streams in buffer into an owned array.",
 "f|Core.Compress.ZLib.compress|Core_Compress_ZLib_compress|Compresses buffer with the default Deflate strategy into a new zlib stream.",
 "f|Core.Compress.ZLib.compressParallelChunks|Core_Compress_ZLib_compressParallelChunks|Compresses a buffer into ordered parts of one zlib stream using the default Deflate strategy.",
 "f|Core.Compress.ZLib.decompress|Core_Compress_ZLib_decompress|Decompresses the zlib stream in buffer and returns its content.",
@@ -39237,6 +39554,9 @@ graph.<span class="SFct">precede</span>(cull, record)
 "f|Core.Commands.Catalog.remove|Core_Commands_Catalog_remove|Removes target and its bindings, returning whether it was registered.",
 "f|Core.Commands.Catalog.run|Core_Commands_Catalog_run|Executes name on target and optionally passes its result to receive.",
 "f|Core.Commands.IAdoptSettings.adoptSettings|Core_Commands_IAdoptSettings_adoptSettings|Validates and adopts changed, a changed copy of the registered record.",
+"f|Core.Commands.Spec.hasArgumentHelp|Core_Commands_Spec_hasArgumentHelp|Reports whether the command that takes arguments says what they are. A command that takes none",
+"f|Core.Commands.Spec.hasPurpose|Core_Commands_Spec_hasPurpose|Reports whether the command says what it is for, in words other than its title.",
+"f|Core.Commands.Spec.validate|Core_Commands_Spec_validate|Fails when the command lacks a name, a purpose, or the help of the arguments it takes.",
 "f|Core.Env.argument|Core_Env_argument|Returns the command-line argument at index, or null when it is out of range.",
 "f|Core.Env.arguments|Core_Env_arguments|Returns the process command-line arguments.",
 "f|Core.Env.associateFileExtension|Core_Env_associateFileExtension|Offers appName in the shell's Open with list for extension, for the current user, and returns whether every re...",
@@ -39621,10 +39941,12 @@ graph.<span class="SFct">precede</span>(cull, record)
 "f|Core.Threading.TaskGraph.setPriority|Core_Threading_TaskGraph_setPriority|Sets how urgently node runs; a spawned job inherits the priority of its parent.",
 "f|Core.Threading.TaskGraph.start|Core_Threading_TaskGraph_start|Starts the graph and returns at once. Core.Threading.TaskGraph.wait or",
 "f|Core.Threading.TaskGraph.wait|Core_Threading_TaskGraph_wait|Waits until every job of a started graph has completed.",
+"f|Core.Threading.TaskGraph.waitFor|Core_Threading_TaskGraph_waitFor|Waits until the job node names has completed, running the caller jobs that become ready",
 "f|Core.Threading.TaskJob.current|Core_Threading_TaskJob_current|Returns the running job as a node, to link it with Core.Threading.TaskGraph.precede.",
 "f|Core.Threading.TaskJob.graph|Core_Threading_TaskJob_graph|Returns the graph the job belongs to.",
 "f|Core.Threading.TaskJob.isCancelled|Core_Threading_TaskJob_isCancelled|Returns whether the graph was cancelled, or a job failed, so the job can return early.",
 "f|Core.Threading.TaskJob.spawn|Core_Threading_TaskJob_spawn|Spawns a job that belongs to the running one.",
+"f|Core.Threading.TaskJob.spawnCaller|Core_Threading_TaskJob_spawnCaller|Spawns a job that belongs to the running one and runs on the thread that started the graph,",
 "f|Core.Threading.TaskNode.isValid|Core_Threading_TaskNode_isValid|Returns whether this names a job.",
 "f|Core.Threading.Thread.init|Core_Threading_Thread_init|Creates a suspended thread that runs lambda with the calling thread's context settings.",
 "f|Core.Threading.Thread.isDone|Core_Threading_Thread_isDone|Returns whether this thread has finished without blocking.",

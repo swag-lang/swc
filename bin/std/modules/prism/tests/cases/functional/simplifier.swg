@@ -272,8 +272,8 @@ func sphereDeviation(positions: [..] const Vector3, indices: [..] const u32)->f3
 #test
 {
     let points: [6] Vector3 = [{0, 0, 0}, {0, 0, 1}, {1, 0, 0}, {0, 1, 0}, {-1, 0, 0}, {0, -1, 0}]
-    let faces: [24] u32 = [0, 1, 2, 0, 3, 1, 1, 3, 2, 2, 3, 0,
-                            0, 1, 4, 0, 5, 1, 1, 5, 4, 4, 5, 0]
+    let faces:  [24] u32    = [0, 1, 2, 0, 3, 1, 1, 3, 2, 2, 3, 0,
+                               0, 1, 4, 0, 5, 1, 1, 5, 4, 4, 5, 0]
     let mesh = MeshSimplifier.create(points, faces)
     for locked, vertex in mesh.locked
     {
@@ -310,8 +310,8 @@ func sphereDeviation(positions: [..] const Vector3, indices: [..] const u32)->f3
 // and errors as the general position grouping path.
 #test
 {
-    let sphere = icosphere(3)
-    let points = sphere.positions.toSlice()
+    let sphere  = icosphere(3)
+    let points  = sphere.positions.toSlice()
     let indices = sphere.indices.toSlice()
     var locks: Array!{bool}
     locks.resize(points.count)
@@ -339,9 +339,9 @@ func sphereDeviation(positions: [..] const Vector3, indices: [..] const u32)->f3
 {
     const Points: [7] Vector3 = [{0, 0, 0}, {1, 0, 0}, {0, 1, 0}, {2, 2, 2},
                                  {0, 0, 0}, {0, 0, 1}, {3, 3, 3}]
-    const Input: [12] u32 = [4, 2, 1, 1, 2, 5, 0, 5, 2, 4, 0, 1]
-    const Firsts: [8] u32 = [0, 2, 4, 7, 7, 7, 9, 9]
-    const Neighbours: [9] u32 = [0, 2, 0, 1, 0, 1, 2, 1, 2]
+    const Input:      [12] u32 = [4, 2, 1, 1, 2, 5, 0, 5, 2, 4, 0, 1]
+    const Firsts:     [8] u32  = [0, 2, 4, 7, 7, 7, 9, 9]
+    const Neighbours: [9] u32  = [0, 2, 0, 1, 0, 1, 2, 1, 2]
     let mesh = MeshSimplifier.create(Points, Input)
     Swag.require(mesh.firsts.toSlice() == Firsts[0 to])
     Swag.require(mesh.adjacency.toSlice() == Neighbours[0 to])
@@ -384,11 +384,11 @@ func sphereDeviation(positions: [..] const Vector3, indices: [..] const u32)->f3
 #test
 {
     let zero: [3] u32 = [0, 0, 0]
-    let slot = Hash.hash32(zero) & 15
-    var other = 0_f32
+    let slot          = Hash.hash32(zero) & 15
+    var other         = 0_f32
     for number in 1 until 1024
     {
-        let value = cast(f32, number)
+        let value         = cast(f32, number)
         let bits: [3] u32 = [0, cast #bit (u32, value), 0]
         if (Hash.hash32(bits) & 15) == slot
         {
@@ -401,7 +401,7 @@ func sphereDeviation(positions: [..] const Vector3, indices: [..] const u32)->f3
     let negative = cast #bit (f32, 0x8000_0000_u32)
     let points: [6] Vector3 = [{}, {0, other, 0}, {negative, 0, 0},
                                {0, other, 0}, {}, {0, other, 0}]
-    const Exact: [6] u32 = [0, 1, 2, 1, 0, 1]
+    const Exact:  [6] u32 = [0, 1, 2, 1, 0, 1]
     const Merged: [6] u32 = [0, 1, 0, 1, 0, 1]
     let mesh = MeshSimplifier.withPositions(points)
     Swag.require(mesh.canonical.toSlice() == Exact[0 to])
@@ -415,9 +415,9 @@ func sphereDeviation(positions: [..] const Vector3, indices: [..] const u32)->f3
 // a seam, and each side must keep exactly its two horizontal neighbours.
 #test
 {
-    const Side = 12_u32
+    const Side   = 12_u32
     const Stride = Side + 1
-    const Plane = Stride * Stride
+    const Plane  = Stride * Stride
     var points: Array!{Vector3}
     for 2
     {
@@ -450,7 +450,7 @@ func sphereDeviation(positions: [..] const Vector3, indices: [..] const u32)->f3
             for x in 1_u32 until Side
             {
                 let vertex = copy * Plane + y * Stride + x
-                let start = mesh.seamFirsts[vertex]
+                let start  = mesh.seamFirsts[vertex]
                 Swag.require(mesh.seamFirsts[vertex + 1] == start + 2)
                 Swag.require(mesh.seamEnds[start] == vertex - 1)
                 Swag.require(mesh.seamEnds[start + 1] == vertex + 1)
@@ -487,9 +487,9 @@ func sphereDeviation(positions: [..] const Vector3, indices: [..] const u32)->f3
 {
     const Points: [6] Vector3 = [{0, 0, 0}, {1, 0, 0}, {0, 1, 0},
                                  {5, 5, 5}, {0, 0, 1}, {0, 0, 0}]
-    const Input: [17] u32 = [0, 1, 5, 5, 1, 2, 4, 7, 2, 0, 2, 4, 1, 4, 5, 2, 0]
-    const Offsets: [7] u32 = [0, 3, 5, 7, 7, 9, 9]
-    const Adjacent: [9] u32 = [0, 1, 2, 0, 2, 0, 1, 1, 2]
+    const Input:    [17] u32 = [0, 1, 5, 5, 1, 2, 4, 7, 2, 0, 2, 4, 1, 4, 5, 2, 0]
+    const Offsets:  [7] u32  = [0, 3, 5, 7, 7, 9, 9]
+    const Adjacent: [9] u32  = [0, 1, 2, 0, 2, 0, 1, 1, 2]
     let rejected = MeshSimplifier.create(Points, Input[0 until 5])
     Swag.require(rejected.triangles().count == 0 and rejected.adjacency.isEmpty())
     Swag.require(rejected.firsts.count == Points.count + 1)

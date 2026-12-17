@@ -3,25 +3,25 @@
 
 using Core, Gui, Pixel
 
-private const CalloutPaddingX = 9.5_f32 // Calc's 0.25 cm inner margin of a text frame at 96 dpi.
-private const CalloutPaddingY = 4.7_f32 // Its 0.125 cm top and bottom margin.
+private const CalloutPaddingX = 9.5_f32     // Calc's 0.25 cm inner margin of a text frame at 96 dpi.
+private const CalloutPaddingY = 4.7_f32     // Its 0.125 cm top and bottom margin.
 
 // A line or text frame Calc saves after the plot area of a chart. It floats over the chart, in the
 // chart's own pixels from its corner, and never moves the plot, the legend or the titles.
 struct ChartCallout
 {
-    line:       bool
-    box:        Math.Rectangle // The text frame.
-    start:      Math.Vector2   // The ends of a line.
-    finish:     Math.Vector2
-    texts:      Array!{String} // One entry for each paragraph of a frame.
-    color:      u32            = 0xFF000000
-    width:      f32            = 1
-    fill:       u32
-    border:     bool
-    arrow:      f32            // The size of the arrow head at the end of a line, zero without one.
-    centered:   bool
-    middle:     bool
+    line:     bool
+    box:      Math.Rectangle     // The text frame.
+    start:    Math.Vector2       // The ends of a line.
+    finish:   Math.Vector2
+    texts:    Array!{String}     // One entry for each paragraph of a frame.
+    color:    u32 = 0xFF000000
+    width:    f32 = 1
+    fill:     u32
+    border:   bool
+    arrow:    f32     // The size of the arrow head at the end of a line, zero without one.
+    centered: bool
+    middle:   bool
 }
 
 impl WorksheetChart
@@ -36,8 +36,8 @@ impl WorksheetChart
             let color = Color.fromArgb(callout.color)
             if callout.line
             {
-                let first  = Math.Vector2{outer.x + callout.start.x * z, outer.y + callout.start.y * z}
-                let last   = Math.Vector2{outer.x + callout.finish.x * z, outer.y + callout.finish.y * z}
+                let first = Math.Vector2{outer.x + callout.start.x * z, outer.y + callout.start.y * z}
+                let last  = Math.Vector2{outer.x + callout.finish.x * z, outer.y + callout.finish.y * z}
                 painter.drawLine(first.x, first.y, last.x, last.y, color, Math.max(callout.width * z, 1))
                 let length = Math.sqrt((last.x - first.x) * (last.x - first.x) + (last.y - first.y) * (last.y - first.y))
                 if callout.arrow > 0 and length > 0

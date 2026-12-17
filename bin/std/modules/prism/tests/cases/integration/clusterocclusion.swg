@@ -175,8 +175,8 @@ func readCutDraws(gpu: IDevice, renderer: *Renderer)->CutDraws
         let movedExpected = expect gpu.readTarget(target)
         let movedAll      = readCutDraws(gpu, ref plain)
         expect occluding.render(ref world, camera, target, {0, 0, 0, 1})
-        let moved      = expect gpu.readTarget(target)
-        let uncovered  = readCutDraws(gpu, ref occluding)
+        let moved     = expect gpu.readTarget(target)
+        let uncovered = readCutDraws(gpu, ref occluding)
         Swag.require(moved.pixels.toSlice() == movedExpected.pixels.toSlice(), Format.toString("%: the clusters the move uncovers are missing", label))
         Swag.require(uncovered.second > 0, Format.toString("%: the second phase draws none of the clusters the move uncovers", label))
 
@@ -204,6 +204,12 @@ func readCutDraws(gpu: IDevice, renderer: *Renderer)->CutDraws
         }
 
         Console.printf("cluster occlusion: %: % of % clusters in view drawn with the sheet hidden, % tested; after the move % of %, % of them by the second phase\n",
-                       label, kept.drawn, all.drawn, kept.tested, uncovered.drawn, movedAll.drawn, uncovered.second)
+                       label,
+                       kept.drawn,
+                       all.drawn,
+                       kept.tested,
+                       uncovered.drawn,
+                       movedAll.drawn,
+                       uncovered.second)
     }
 }

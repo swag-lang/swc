@@ -65,7 +65,11 @@ using Core, Gui, Gui.Testing, Viewers
     Swag.require((unwrap sheet.cellAt({2, 1})).text == "Before\nAfter")
     let picture = ref sheet.pictures[0]
     let chart   = ref picture.chart
-    Swag.require(chart.line and chart.legend and chart.legendOnLeft() and chart.gridLines and chart.series.count == 1)
+    Swag.require(chart.line and
+                 chart.legend and
+                 chart.legendOnLeft() and
+                 chart.gridLines and
+                 chart.series.count == 1)
     Swag.require(chart.title == "Download totals" and
                  chart.categoryTitle == "Month" and
                  chart.valueTitle == "Count")
@@ -148,7 +152,9 @@ using Core, Gui, Gui.Testing, Viewers
     let shared = ref pictures[0].chart
     Swag.require(shared.columns and not shared.line and not shared.secondaryAxis and shared.legendPosition == 'b')
     Swag.require(shared.series.count == 2 and shared.series[0].name == "Sales" and not shared.series[0].asLine)
-    Swag.require(shared.series[1].name == "Profit" and shared.series[1].asLine and shared.series[1].values[2] == -50)
+    Swag.require(shared.series[1].name == "Profit" and
+                 shared.series[1].asLine and
+                 shared.series[1].values[2] == -50)
 
     // The Margin line belongs to the secondary value axis, which has its own title and percent format.
     let stacked = ref pictures[1].chart
@@ -159,7 +165,10 @@ using Core, Gui, Gui.Testing, Viewers
     Swag.require(stacked.axisFormat.code.count and stacked.valueTitle.isEmpty())
 
     let share = ref pictures[2].chart
-    Swag.require(share.horizontal and not share.columns and share.stack == .Percent and share.legendPosition == 't')
+    Swag.require(share.horizontal and
+                 not share.columns and
+                 share.stack == .Percent and
+                 share.legendPosition == 't')
     Swag.require(share.series.count == 2 and share.series[0].labels and share.series[1].labels)
 }
 
@@ -196,11 +205,16 @@ using Core, Gui, Gui.Testing, Viewers
     Swag.require(pictures.count == 2)
 
     let smooth = ref pictures[0].chart
-    Swag.require(smooth.line and smooth.title == "Smooth sales" and smooth.subtitle == "Fictional monthly figures")
+    Swag.require(smooth.line and
+                 smooth.title == "Smooth sales" and
+                 smooth.subtitle == "Fictional monthly figures")
     Swag.require(smooth.series.count == 2 and smooth.series[0].smooth and smooth.series[1].smooth)
 
     // The legend box is the one Calc saved (8.68 cm, 0.9 cm, 2.8 x 1.5 cm at 96 dpi) and reserves no room beside the plot.
-    Swag.require(smooth.legend and smooth.legendPosition == 'm' and smooth.legendIsManual() and not smooth.legendOnRight())
+    Swag.require(smooth.legend and
+                 smooth.legendPosition == 'm' and
+                 smooth.legendIsManual() and
+                 not smooth.legendOnRight())
     Swag.require(Math.abs(smooth.legendBox.x - 328.06) < 0.1 and Math.abs(smooth.legendBox.y - 34.02) < 0.1)
     Swag.require(Math.abs(smooth.legendBox.width - 105.83) < 0.1 and Math.abs(smooth.legendBox.height - 56.69) < 0.1)
 
@@ -219,17 +233,27 @@ using Core, Gui, Gui.Testing, Viewers
 
     let lines = ref pictures[0].chart
     Swag.require(lines.scatter == .LinesAndMarkers and not lines.line and not lines.columns and lines.calcScale)
-    Swag.require(lines.title == "Dose response" and lines.xAxis.title == "Dose (mg)" and lines.yAxis.title == "Response")
+    Swag.require(lines.title == "Dose response" and
+                 lines.xAxis.title == "Dose (mg)" and
+                 lines.yAxis.title == "Response")
     Swag.require(lines.yAxis.grid and not lines.xAxis.grid and lines.legend and lines.legendOnRight())
-    Swag.require(lines.series.count == 2 and lines.series[0].name == "Response" and lines.series[1].name == "Control")
-    Swag.require(lines.series[0].xValues.count == 7 and lines.series[0].xValues[0] == 0.5 and lines.series[0].xValues[6] == 3.5)
+    Swag.require(lines.series.count == 2 and
+                 lines.series[0].name == "Response" and
+                 lines.series[1].name == "Control")
+    Swag.require(lines.series[0].xValues.count == 7 and
+                 lines.series[0].xValues[0] == 0.5 and
+                 lines.series[0].xValues[6] == 3.5)
     Swag.require(lines.series[1].xValues.count == 7 and lines.series[1].values[6] == 4.2)
-    Swag.require(lines.series[0].curveVisible and lines.series[0].curveMarker.kind == .Square and lines.series[1].curveMarker.kind == .Diamond)
+    Swag.require(lines.series[0].curveVisible and
+                 lines.series[0].curveMarker.kind == .Square and
+                 lines.series[1].curveMarker.kind == .Diamond)
     Swag.require(not lines.series[0].smooth)
 
     // Symbols only: Calc saves no stroke, so the series draw no line.
     let points = ref pictures[1].chart
-    Swag.require(points.scatter != .None and not points.series[0].curveVisible and not points.series[1].curveVisible)
+    Swag.require(points.scatter != .None and
+                 not points.series[0].curveVisible and
+                 not points.series[1].curveVisible)
     Swag.require(not points.legend)
 
     let curve = ref pictures[2].chart
@@ -252,7 +276,10 @@ using Core, Gui, Gui.Testing, Viewers
 
     // Three points at 0, 1 and 2 with a peak in the middle: the natural spline's middle moment is -1.5 times the bend.
     let moments = Xlsx.naturalSplineMoments([Math.Vector2{0, 0}, Math.Vector2{1, 1}, Math.Vector2{2, 0}])
-    Swag.require(moments.count == 3 and moments[0] == 0 and moments[2] == 0 and Math.abs(moments[1] + 3) < 0.000001)
+    Swag.require(moments.count == 3 and
+                 moments[0] == 0 and
+                 moments[2] == 0 and
+                 Math.abs(moments[1] + 3) < 0.000001)
 
     // A gap ends a run, and a run of two points stays straight.
     let broken = Xlsx.naturalSplineMoments([Math.Vector2{0, 0}, Math.Vector2{1, 1}, Math.Vector2{2, Swag.F32.NaN}, Math.Vector2{3, 0}, Math.Vector2{4, 2}])

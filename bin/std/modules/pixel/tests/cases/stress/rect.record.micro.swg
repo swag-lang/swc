@@ -1,4 +1,3 @@
-
 using Swag, Core
 
 #[Swag.TestTag("bench.rect-record")]

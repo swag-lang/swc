@@ -1,4 +1,3 @@
-
 using Core, Pixel, Pdf
 
 // A partial graphics state keeps the other stroke attributes in effect.

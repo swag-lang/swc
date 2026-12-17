@@ -1,4 +1,3 @@
-
 using Swag, Core, Core.Errors
 
 // Both extensions use the same decoder registered by Pixel.

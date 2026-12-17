@@ -13,15 +13,15 @@ const LightingSize = 64_u32
 func lightingSettings()->Prism.RenderSettings
 {
     var result = cpuRenderSettings()
-    result.exposure                = {1}
-    result.environmentIntensity    = 0
-    result.shadows.enabled         = true
-    result.shadows.atlasSize       = 1024
-    result.shadows.cascadeCount    = 2
-    result.shadows.cascadeSize     = 512
-    result.shadows.localMaxSize    = 256
-    result.shadows.localMinSize    = 64
-    result.shadows.softShadows     = false
+    result.exposure             = {1}
+    result.environmentIntensity = 0
+    result.shadows.enabled      = true
+    result.shadows.atlasSize    = 1024
+    result.shadows.cascadeCount = 2
+    result.shadows.cascadeSize  = 512
+    result.shadows.localMaxSize = 256
+    result.shadows.localMinSize = 64
+    result.shadows.softShadows  = false
     return result
 }
 
@@ -30,7 +30,7 @@ func lightingSettings()->Prism.RenderSettings
 func lightingScene(lights: [..] const Prism.Light, places: [..] const Matrix4x4)->Prism.Scene
 {
     var result: #returntype
-    var ground  = primitiveOf(0)
+    var ground = primitiveOf(0)
     addQuad(ref ground, {-3, 0, 3}, {6, 0, 0}, {0, 0, -6})
     var sphere = primitiveOf(1)
     addSphere(ref sphere, 0.6, 16)

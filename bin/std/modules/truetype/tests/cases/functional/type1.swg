@@ -1,4 +1,3 @@
-
 using Swag, Core
 
 func buildBinaryType1Fixture(firstCipher: [4] const u8,

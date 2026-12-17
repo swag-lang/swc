@@ -10,10 +10,10 @@ using Core
 // `tc` are a signed component each, as in the Vulkan specification.
 const CubeMajorAxis: [6] u32 = [0, 0, 1, 1, 2, 2]
 const CubeMajorSign: [6] s32 = [1, -1, 1, -1, 1, -1]
-const CubeSAxis: [6] u32     = [2, 2, 0, 0, 0, 0]
-const CubeSSign: [6] s32     = [-1, 1, 1, 1, 1, -1]
-const CubeTAxis: [6] u32     = [1, 1, 2, 2, 1, 1]
-const CubeTSign: [6] s32     = [-1, -1, 1, -1, -1, -1]
+const CubeSAxis:     [6] u32 = [2, 2, 0, 0, 0, 0]
+const CubeSSign:     [6] s32 = [-1, 1, 1, 1, 1, -1]
+const CubeTAxis:     [6] u32 = [1, 1, 2, 2, 1, 1]
+const CubeTSign:     [6] s32 = [-1, -1, 1, -1, -1, -1]
 
 // Returns `a * (1 - t) + b * t` per component.
 func mix4(a, b: Math.Vector4, t: f32)->Math.Vector4
@@ -93,7 +93,7 @@ internal struct Probe
 {
     texture:   *const Texture
     sampler:   *const Sampler
-    layer:     u32               // Array layer, or cube face
+    layer:     u32     // Array layer, or cube face
     cube:      bool
     volume:    bool
     reference: f32
@@ -165,9 +165,9 @@ impl Probe
     // A corner texel has no neighbour of its own: it is the average of the two texels that touch it.
     mtd const cubeTap(level: u32, i, j: s32)->Math.Vector4
     {
-        let size      = cast(s32, .texture.levelWidth(level))
-        let iOutside  = i < 0 or i >= size
-        let jOutside  = j < 0 or j >= size
+        let size     = cast(s32, .texture.levelWidth(level))
+        let iOutside = i < 0 or i >= size
+        let jOutside = j < 0 or j >= size
         if iOutside and jOutside
         {
             let first  = .cubeTap(level, clampS(i, 0, size - 1), j)
@@ -176,8 +176,7 @@ impl Probe
                 (first.x + second.x) * 0.5,
                 (first.y + second.y) * 0.5,
                 (first.z + second.z) * 0.5,
-                (first.w + second.w) * 0.5,
-            }
+                (first.w + second.w) * 0.5}
         }
 
         var face = .layer
@@ -249,11 +248,14 @@ impl Probe
             if slot
             {
                 let image = slot
-                if i0 >= 0 and j0 >= 0 and cast(u32, i0) + 1 < image.width and cast(u32, j0) + 1 < image.height
+                if i0 >= 0 and
+                   j0 >= 0 and
+                   cast(u32, i0) + 1 < image.width and
+                   cast(u32, j0) + 1 < image.height
                 {
-                    let x = cast(u32, i0)
-                    let y = cast(u32, j0)
-                    let t = .texture
+                    let x      = cast(u32, i0)
+                    let y      = cast(u32, j0)
+                    let t      = .texture
                     let top    = mix4(.compared(t.texelOf(image, x, y, 0, 0)), .compared(t.texelOf(image, x + 1, y, 0, 0)), ax)
                     let bottom = mix4(.compared(t.texelOf(image, x, y + 1, 0, 0)), .compared(t.texelOf(image, x + 1, y + 1, 0, 0)), ax)
                     return mix4(top, bottom, ay)
@@ -275,12 +277,12 @@ impl Probe
             return .cubeTap(level, clampS(floorS(s * size), 0, last), clampS(floorS(t * size), 0, last))
         }
 
-        let fx = Swag.mulAdd(s, size, -0.5)
-        let fy = Swag.mulAdd(t, size, -0.5)
-        let i0 = floorS(fx)
-        let j0 = floorS(fy)
-        let ax = fx - cast(f32, i0)
-        let ay = fy - cast(f32, j0)
+        let fx     = Swag.mulAdd(s, size, -0.5)
+        let fy     = Swag.mulAdd(t, size, -0.5)
+        let i0     = floorS(fx)
+        let j0     = floorS(fy)
+        let ax     = fx - cast(f32, i0)
+        let ay     = fy - cast(f32, j0)
         let top    = mix4(.cubeTap(level, i0, j0), .cubeTap(level, i0 + 1, j0), ax)
         let bottom = mix4(.cubeTap(level, i0, j0 + 1), .cubeTap(level, i0 + 1, j0 + 1), ax)
         return mix4(top, bottom, ay)

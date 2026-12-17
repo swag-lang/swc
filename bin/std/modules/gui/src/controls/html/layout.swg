@@ -848,7 +848,7 @@ impl HtmlLayout
         {
             switch item.kind
             {
-            case .Text, .Atomic, .Break, .Tab: return true
+            case .Text, .Atomic, .Break, .Tab:      return true
             case .Space, .OpenInline, .CloseInline: break
             }
         }
@@ -2835,9 +2835,9 @@ private impl HtmlLayout
         var width = stop - position
         switch kind
         {
-        case .Right:   width -= .tabFollowWidth(box, index, false)
-        case .Center:  width -= .tabFollowWidth(box, index, false) * 0.5
-        case .Decimal: width -= .tabFollowWidth(box, index, true)
+        case .Right:      width -= .tabFollowWidth(box, index, false)
+        case .Center:     width -= .tabFollowWidth(box, index, false) * 0.5
+        case .Decimal:    width -= .tabFollowWidth(box, index, true)
         case .Left, .Bar: break
         }
 
@@ -4192,8 +4192,11 @@ private impl HtmlLayout
                 .layoutBlockBox(cell, cellX, y, cellWidth, containing)
                 var naturalHeight = .boxes[cell].rect.height
                 let cellStyle     = ref .styles[.boxes[cell].style]
-                if not cellStyle.minHeight.isAuto() and not cellStyle.minHeight.isNone() and
-                   (cellStyle.verticalAlign == .Middle or cellStyle.verticalAlign == .Bottom or cellStyle.verticalAlign == .TextBottom)
+                if not cellStyle.minHeight.isAuto() and
+                   not cellStyle.minHeight.isNone() and
+                   (cellStyle.verticalAlign == .Middle or
+                    cellStyle.verticalAlign == .Bottom or
+                    cellStyle.verticalAlign == .TextBottom)
                 {
                     // A written minimum height is a floor and not content: align what the cell holds inside it.
                     var bottom = .boxes[cell].content.y
@@ -4205,7 +4208,7 @@ private impl HtmlLayout
                     naturalHeight = .verticalExtra(cell, contentWidth) + bottom - .boxes[cell].content.y
                 }
 
-                var cellHeight    = height
+                var cellHeight = height
                 if placement.rowSpan > 1
                 {
                     cellHeight = 0

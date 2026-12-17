@@ -1,4 +1,3 @@
-
 #global internal
 
 using Swag

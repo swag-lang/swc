@@ -158,7 +158,7 @@ impl SoftGpu.Spirv.IBindings for CpuBindings
         {
         case CpuTextureBinding:        return .device.entryTexture(index)
         case CpuStorageTextureBinding: return .device.entryStorage(index)
-        default:                       return null
+        default: return null
         }
     }
 

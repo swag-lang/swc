@@ -1,4 +1,3 @@
-
 using Swag, Core
 
 // An empty span has no characters whose placement or paint it can change.

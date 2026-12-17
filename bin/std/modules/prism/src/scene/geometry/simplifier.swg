@@ -236,6 +236,7 @@ private impl MeshSimplifier
     mtd prepareTriangles!{Shared: bool}(indices: [..] const u32, locked: [..] const bool)
     {
         let positions = .positions
+
         // Count each accepted corner while its canonical ID is available.
         .firsts.resize(positions.count + 1)
         .indices.resize(indices.count)
@@ -259,9 +260,9 @@ private impl MeshSimplifier
                 .indices[kept + 1] = b
                 .indices[kept + 2] = c
                 kept += 3
-                .firsts[ca + 1] += 1
-                .firsts[cb + 1] += 1
-                .firsts[cc + 1] += 1
+                .firsts[ca + 1]    += 1
+                .firsts[cb + 1]    += 1
+                .firsts[cc + 1]    += 1
             }
         }
 
@@ -443,7 +444,7 @@ private impl MeshSimplifier
         var start = 0_u32
         for vertex in count
         {
-            .cursors[vertex] = start
+            .cursors[vertex]    = start
             start += .firsts[vertex + 1]
             .firsts[vertex + 1] = start
         }
@@ -499,7 +500,7 @@ private impl MeshSimplifier
     // Sort only single-triangle edges to preserve the order of seam targets.
     mtd buildSeams()
     {
-        let count = .positions.count
+        let count   = .positions.count
         var hasSeam = false
         for vertex in count where .movableSeamVertex(cast(u32, vertex))
         {
@@ -533,7 +534,7 @@ private impl MeshSimplifier
         var start = 0_u32
         for vertex in count
         {
-            .cursors[vertex] = start
+            .cursors[vertex]        = start
             start += .seamFirsts[vertex + 1]
             .seamFirsts[vertex + 1] = start
         }
@@ -606,7 +607,7 @@ private impl MeshSimplifier
         {
             for corner in 3
             {
-                let index = .indices[triangle * 3 + corner]
+                let index  = .indices[triangle * 3 + corner]
                 let vertex = .representative!{Shared}(index)
                 if vertex == onto
                 {
@@ -626,11 +627,11 @@ private impl MeshSimplifier
         {
             for corner in 3
             {
-                let index = .indices[triangle * 3 + corner]
+                let index  = .indices[triangle * 3 + corner]
                 let vertex = .representative!{Shared}(index)
                 if vertex != onto and .ringB[vertex]
                 {
-                    common += 1
+                    common         += 1
                     .ringB[vertex] = 0
                 }
             }
@@ -651,9 +652,9 @@ private impl MeshSimplifier
         let target = .positions[onto]
         for triangle in .around(from)
         {
-            let a = .indices[triangle * 3]
-            let b = .indices[triangle * 3 + 1]
-            let c = .indices[triangle * 3 + 2]
+            let a  = .indices[triangle * 3]
+            let b  = .indices[triangle * 3 + 1]
+            let c  = .indices[triangle * 3 + 2]
             let ca = .representative!{Shared}(a)
             let cb = .representative!{Shared}(b)
             let cc = .representative!{Shared}(c)
@@ -663,12 +664,12 @@ private impl MeshSimplifier
             }
 
             // Preserve the original corner order for both cross products.
-            let p = .positions[a]
-            let q = .positions[b]
-            let r = .positions[c]
-            let x = ca == from ? target : p
-            let y = cb == from ? target : q
-            let z = cc == from ? target : r
+            let p      = .positions[a]
+            let q      = .positions[b]
+            let r      = .positions[c]
+            let x      = ca == from ? target : p
+            let y      = cb == from ? target : q
+            let z      = cc == from ? target : r
             let before = (q - p).cross(r - p)
             let after  = (y - x).cross(z - x)
             if before.dot(after) <= 0.01 * before.length() * after.length()
@@ -736,7 +737,7 @@ private impl MeshSimplifier
     {
         const Run = 1024_u64
         let count = .positions.count
-        let runs = (count + Run - 1) / Run
+        let runs  = (count + Run - 1) / Run
         .edges.resize(.indices.count)
         let targets = cast([*] u32, .edges.storage())
         let sizes   = .cursors.storage()
@@ -747,7 +748,7 @@ private impl MeshSimplifier
         parallel for |mesh, targets, sizes, count, starts| run in runs
         {
             var subtotal = 0_u64
-            let first = run * Run
+            let first    = run * Run
             for from in first until Math.min(first + Run, count)
             {
                 sizes[from] = 0
@@ -758,9 +759,10 @@ private impl MeshSimplifier
 
                 let row = targets + cast(u64, mesh.firsts[from]) * 2
                 var end = 0_u64
+
                 // Locked rows were skipped. An unlocked position without a
                 // wedge has only one vertex, so every other corner is eligible.
-                let single = mesh.wedges[from] == NoWedge
+                let single    = mesh.wedges[from] == NoWedge
                 let triangles = mesh.around(cast(u32, from))
                 if single
                 {
@@ -769,12 +771,12 @@ private impl MeshSimplifier
                     for triangle in triangles
                     {
                         let first = cast(u64, triangle) * 3
-                        let a = mesh.indices[first]
-                        let b = mesh.indices[first + 1]
-                        let c = mesh.indices[first + 2]
+                        let a     = mesh.indices[first]
+                        let b     = mesh.indices[first + 1]
+                        let c     = mesh.indices[first + 2]
                         row[end]     = a == from ? c : a
                         row[end + 1] = b == from ? c : b
-                        end += 2
+                        end          += 2
                     }
                 }
                 else
@@ -787,7 +789,7 @@ private impl MeshSimplifier
                             if mesh.canonical[onto] != from and mesh.canMove(cast(u32, from), onto)
                             {
                                 row[end] = onto
-                                end += 1
+                                end      += 1
                             }
                         }
                     }
@@ -803,11 +805,11 @@ private impl MeshSimplifier
                 for index in 1 until end where row[index] != row[kept - 1]
                 {
                     row[kept] = row[index]
-                    kept += 1
+                    kept      += 1
                 }
 
                 sizes[from] = kept
-                subtotal += kept
+                subtotal    += kept
             }
 
             starts[run] = subtotal
@@ -820,7 +822,7 @@ private impl MeshSimplifier
         {
             let size = starts[run]
             starts[run] = total
-            total += size
+            total       += size
         }
 
         .candidates.resize(total)
@@ -828,14 +830,14 @@ private impl MeshSimplifier
         parallel for |mesh, targets, sizes, count, starts, output| run in runs
         {
             let first = run * Run
-            var at = starts[run]
+            var at    = starts[run]
             for from in first until Math.min(first + Run, count) where sizes[from]
             {
                 let row = targets + cast(u64, mesh.firsts[from]) * 2
                 for index in sizes[from]
                 {
                     output[at] = (from << 32) | row[index]
-                    at += 1
+                    at         += 1
                 }
             }
         }
@@ -848,14 +850,14 @@ private impl MeshSimplifier
         for index in first until end
         {
             let candidate = .candidates[index]
-            let from  = cast(u32, candidate >> 32)
-            let onto  = cast(u32, candidate & 0xFFFF_FFFF)
-            let error = .quadrics[from].error(.positions[onto])
+            let from      = cast(u32, candidate >> 32)
+            let onto      = cast(u32, candidate & 0xFFFF_FFFF)
+            let error     = .quadrics[from].error(.positions[onto])
             if error <= limit
             {
                 let bits = cast #bit (u32, cast(f32, error))
                 output[kept] = (cast(u64, bits) << 32) | index
-                kept += 1
+                kept         += 1
             }
         }
 
@@ -913,8 +915,10 @@ private impl MeshSimplifier
             let from      = cast(u32, candidate >> 32)
             let vertex    = cast(u32, candidate & 0xFFFF_FFFF)
             let onto      = .representative!{Shared}(vertex)
-            if .touched[from] or .touched[onto] or
-               not .keepsTopology!{Shared}(from, onto) or .flips!{Shared}(from, onto)
+            if .touched[from] or
+               .touched[onto] or
+               not .keepsTopology!{Shared}(from, onto) or
+               .flips!{Shared}(from, onto)
             {
                 continue
             }
@@ -1082,26 +1086,26 @@ internal func sortMeshKeys(keys: [..] u64, scratch: *Array!{u64})
         counts[0, (key >> 32) & 255] += 1
         counts[1, (key >> 40) & 255] += 1
         counts[2, (key >> 48) & 255] += 1
-        counts[3, key >> 56] += 1
+        counts[3, key >> 56]         += 1
     }
 
     for digit in 4
     {
-        let shift = 32 + digit * 8
+        let shift   = 32 + digit * 8
         var offsets = counts[digit]
-        var start = 0_u64
+        var start   = 0_u64
         for ref offset in offsets
         {
             let count = deref offset
             deref offset = start
-            start += count
+            start        += count
         }
 
         for key in source
         {
             let bucket = (key >> shift) & 255
             output[offsets[bucket]] = key
-            offsets[bucket] += 1
+            offsets[bucket]         += 1
         }
 
         swap(ref source, ref output)
@@ -1113,8 +1117,8 @@ internal func sortMeshKeys(keys: [..] u64, scratch: *Array!{u64})
 private func parallelMeshSort(keys, scratch: [..] u64)
 {
     const Run = 32768_u64
-    let count = keys.count
-    let runs  = (count + Run - 1) / Run
+    let count  = keys.count
+    let runs   = (count + Run - 1) / Run
     var table: Array!{u64}
     var source = keys.buffer
     var output = scratch.buffer
@@ -1142,7 +1146,7 @@ private func parallelMeshSort(keys, scratch: [..] u64)
                 let slot = run * 256 + bucket
                 let size = rows[slot]
                 rows[slot] = start
-                start += size
+                start      += size
             }
         }
 
@@ -1155,7 +1159,7 @@ private func parallelMeshSort(keys, scratch: [..] u64)
                 let key    = source[index]
                 let bucket = (key >> shift) & 255
                 output[row[bucket]] = key
-                row[bucket] += 1
+                row[bucket]         += 1
             }
         }
 

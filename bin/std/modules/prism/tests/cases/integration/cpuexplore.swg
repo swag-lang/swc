@@ -8,12 +8,12 @@ func variant(name: string, mutate: func(*Prism.RenderSettings))
     let device = expect openCpuTestDevice()
     defer closeCpuTestDevice(device)
     let gpu: IDevice = device
-    var scene = expect Prism.Scene.load(testFixturePath("transparency-mask.glb"))
-    var settings = cpuRenderSettings()
+    var scene        = expect Prism.Scene.load(testFixturePath("transparency-mask.glb"))
+    var settings     = cpuRenderSettings()
     mutate(ref settings)
     var frames: Array!{Pixel.Image}
-    var error: Swag.Error
-    var clock: Time.Stopwatch
+    var error:  Swag.Error
+    var clock:  Time.Stopwatch
     clock.start()
     discard catch renderScene(gpu, ref scene, 64, ref frames, ref settings, 2) into error
     if error.value() != null
@@ -49,14 +49,14 @@ func lit(name: string)
     let device = expect openCpuTestDevice()
     defer closeCpuTestDevice(device)
     let gpu: IDevice = device
-    var scene = expect Prism.Scene.load(testFixturePath(Format.toString("%.glb", name)))
-    var settings = cpuRenderSettings()
-    settings.shadows.enabled = true
-    settings.screenSpace.enabled = true
+    var scene        = expect Prism.Scene.load(testFixturePath(Format.toString("%.glb", name)))
+    var settings     = cpuRenderSettings()
+    settings.shadows.enabled            = true
+    settings.screenSpace.enabled        = true
     settings.globalIllumination.enabled = true
-    settings.headlight = 1
+    settings.headlight                  = 1
     var frames: Array!{Pixel.Image}
-    var error: Swag.Error
+    var error:  Swag.Error
     discard catch renderScene(gpu, ref scene, 96, ref frames, ref settings, 3) into error
     if error.value() != null
     {

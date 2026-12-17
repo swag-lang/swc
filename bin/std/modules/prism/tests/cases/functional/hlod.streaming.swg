@@ -6,13 +6,13 @@ using Core, Core.Math
 // simplified topology and the resulting proxy can itself feed a coarser group.
 #test
 {
-    var files = documentFiles()
-    let path  = writeSpheresDocument(ref files, 3, 2)
-    var scene = expect Scene.load(path.toString(), {deferMeshBuffers: true})
-    let source = ref scene.meshes[0].primitives[0]
+    var files     = documentFiles()
+    let path      = writeSpheresDocument(ref files, 3, 2)
+    var scene     = expect Scene.load(path.toString(), {deferMeshBuffers: true})
+    let source    = ref scene.meshes[0].primitives[0]
     let triangles = source.deferred.indexCount / 3
     let placements: [2] StreamCellPlacement = [{0, Matrix4x4.createIdentity()}, {0, Matrix4x4.createTranslation({4, 0, 0})}]
-    var proxy = expect scene.buildHlod(placements, ratio: 0.5)
+    var proxy     = expect scene.buildHlod(placements, ratio: 0.5)
     Swag.require(source.positions.isEmpty() and proxy.primitives.count == 1)
     let part = ref proxy.primitives[0]
     Swag.require(part.triangleCount() > 0 and part.triangleCount() <= triangles)
@@ -37,7 +37,7 @@ using Core, Core.Math
 // A mirrored placement must preserve front faces, tangent handedness and material seams.
 #test
 {
-    var scene = texturedSquares(2, {})
+    var scene  = texturedSquares(2, {})
     let source = ref scene.meshes[0].primitives[0]
     for 4
     {
@@ -46,9 +46,9 @@ using Core, Core.Math
     }
 
     let identity = Matrix4x4.createIdentity()
-    let mirror = Matrix4x4.createScale({-2, 1, 1})
+    let mirror   = Matrix4x4.createScale({-2, 1, 1})
     let placements: [3] StreamCellPlacement = [{0, identity}, {1, identity}, {0, mirror}]
-    let proxy = expect scene.buildHlod(placements, ratio: 1)
+    let proxy    = expect scene.buildHlod(placements, ratio: 1)
     Swag.require(proxy.primitives.count == 2 and proxy.primitives[1].material == 1)
     let part = ref proxy.primitives[0]
     Swag.require(part.material == 0 and part.positions.count == 8 and part.indices.count == 12)
@@ -74,14 +74,14 @@ using Core, Core.Math
     scene.roots.clear()
     scene.materials[0].setTexture(.BaseColor, {})
     var device: RecordingDevice
-    let gpu: IDevice = ref device
-    var renderer = expect Renderer.create(gpu, {quality: .Reference, streamOnUpload: false})
+    let gpu:    IDevice = ref device
+    var renderer        = expect Renderer.create(gpu, {quality: .Reference, streamOnUpload: false})
     expect renderer.upload(ref scene)
     var world, mirror: RenderWorld
     world.extract(ref scene)
     var cells = expect WorldStreaming.create(ref renderer, ref world)
     let placements: [1] StreamCellPlacement = [{0, Matrix4x4.createIdentity()}]
-    let children: [2] u64 = [1, 2]
+    let children:   [2] u64 = [1, 2]
     expect cells.prefetch(0, placements)
     expect cells.prefetch(1, placements)
     Swag.require(cells.trySetDetail(0, children, false))
@@ -152,8 +152,8 @@ using Core, Core.Math
     Swag.require(vertices[4].z == vertices[0].z + 128 and vertices[8].x == vertices[0].x + 256)
 
     var device: RecordingDevice
-    let gpu: IDevice = ref device
-    var renderer = expect Renderer.create(gpu, {quality: .Reference, streamOnUpload: false})
+    let gpu:    IDevice = ref device
+    var renderer        = expect Renderer.create(gpu, {quality: .Reference, streamOnUpload: false})
     expect renderer.upload(ref scene)
     var world: RenderWorld
     world.extract(ref scene)
@@ -185,7 +185,7 @@ using Core, Core.Math
         leaf.placements.add(StreamCellPlacement{0, Matrix4x4.createIdentity()})
     }
 
-    leaves[1].placements[0].mesh = 1
+    leaves[1].placements[0].mesh      = 1
     leaves[2].placements[0].transform = Matrix4x4.createTranslation({0.125, 0, 0})
     let blocks = expect scene.buildHlodLevel(leaves, 128, ratio: 1)
     Swag.require(blocks.count == 4 and scene.meshes.count == 5)
@@ -229,11 +229,11 @@ using Core, Core.Math
 #test
 {
     var files = documentFiles()
-    let path = Path.combine(files.directory, "blocks.hlod")
+    let path  = Path.combine(files.directory, "blocks.hlod")
     files.names.add("blocks.hlod")
     scope
     {
-        let source = writeSpheresDocument(ref files, 2, 2)
+        let source  = writeSpheresDocument(ref files, 2, 2)
         var catalog = expect Scene.load(source.toString(), {deferMeshBuffers: true})
         var leaves: [3] HlodCell
         for ref leaf, index in leaves
@@ -250,7 +250,7 @@ using Core, Core.Math
         Swag.require(next.count == 2 and catalog.meshes[4].primitives[0].positions.count > 0)
     }
 
-    var scene: Scene
+    var scene:     Scene
     var wrongGrid: Swag.Error
     discard catch scene.loadHlodLevel(path.toString(), 64) into wrongGrid
     Swag.require(not wrongGrid.isEmpty() and scene.meshes.isEmpty())
@@ -261,8 +261,8 @@ using Core, Core.Math
     let cache = cookDirectory()
     defer catch Directory.delete(cache, true)
     var device: RecordingDevice
-    let gpu: IDevice = ref device
-    var renderer = expect Renderer.create(gpu, {quality: .Reference, streamOnUpload: false, cook: {directory: cache, racyWindow: 0}})
+    let gpu:    IDevice = ref device
+    var renderer        = expect Renderer.create(gpu, {quality: .Reference, streamOnUpload: false, cook: {directory: cache, racyWindow: 0}})
     expect renderer.upload(ref scene)
     var world: RenderWorld
     world.extract(ref scene)
@@ -293,7 +293,7 @@ using Core, Core.Math
 #test
 {
     var files = documentFiles()
-    let path = Path.combine(files.directory, "region.hlod")
+    let path  = Path.combine(files.directory, "region.hlod")
     files.names.add("region.hlod")
     var scene = texturedSquares(1, {})
     var leaves: [1] HlodCell
@@ -318,7 +318,7 @@ using Core, Core.Math
 #test
 {
     var files = documentFiles()
-    let path = Path.combine(files.directory, "attributes.hlod")
+    let path  = Path.combine(files.directory, "attributes.hlod")
     files.names.add("attributes.hlod")
     var scene = texturedSquares(2, {})
     scope
@@ -353,23 +353,23 @@ using Core, Core.Math
 #test
 {
     var files = documentFiles()
-    let path = Path.combine(files.directory, "mount.hlod")
+    let path  = Path.combine(files.directory, "mount.hlod")
     files.names.add("mount.hlod")
     var catalog = texturedSquares(1, {})
     var leaves: [1] HlodCell
     leaves[0].placements.add(StreamCellPlacement{0, Matrix4x4.createIdentity()})
     discard expect catalog.buildHlodLevel(leaves, 128, ratio: 1, storagePath: path.toString())
     var region = expect HlodRegion.open(path.toString(), 128)
-    let image = writeLevelsFile()
+    let image  = writeLevelsFile()
     defer catch File.delete(image.toString())
     var scene = texturedSquares(1, {})
     addImageFile(ref scene, image)
     var world: RenderWorld
     world.extract(ref scene)
-    let original = world.instanceOf(0)
+    let original        = world.instanceOf(0)
     var device: RecordingDevice
-    let gpu: IDevice = ref device
-    var renderer = expect Renderer.create(gpu, {quality: .Reference, streamOnUpload: false})
+    let gpu:    IDevice = ref device
+    var renderer        = expect Renderer.create(gpu, {quality: .Reference, streamOnUpload: false})
     expect renderer.upload(ref scene)
     var cells = expect WorldStreaming.create(ref renderer, ref world)
     var wrongGrid: Swag.Error
@@ -400,7 +400,7 @@ using Core, Core.Math
 {
     var scene = texturedSquares(1, {})
     let origins: [6] WorldCell = [{-1, -1}, {2, 0}, {-2, -2}, {-1, -2}, {-2, -1}, {-1, -1}]
-    var leaves: [6] HlodCell
+    var leaves:  [6] HlodCell
     for ref leaf, index in leaves
     {
         leaf.origin = origins[index]
@@ -420,12 +420,12 @@ using Core, Core.Math
 #test
 {
     var files = documentFiles()
-    let path = Path.combine(files.directory, "descriptors.hlod")
+    let path  = Path.combine(files.directory, "descriptors.hlod")
     files.names.add("descriptors.hlod")
     let cache = cookDirectory()
     defer catch Directory.delete(cache, true)
     var scene = texturedSquares(2, {})
-    var leaves: [4] HlodCell
+    var leaves:  [4] HlodCell
     let origins: [4] WorldCell = [{-1, -1}, {2, 0}, {-2, -2}, {6, 0}]
     for ref leaf, index in leaves
     {
@@ -433,8 +433,8 @@ using Core, Core.Math
         leaf.placements.add(StreamCellPlacement{cast(u32, index == 2 ? 1 : 0), Matrix4x4.createIdentity()})
     }
 
-    let built = expect scene.buildHlodLevel(leaves, 128, ratio: 1, storagePath: path.toString(), cook: {directory: cache})
-    var other = texturedSquares(2, {})
+    let built  = expect scene.buildHlodLevel(leaves, 128, ratio: 1, storagePath: path.toString(), cook: {directory: cache})
+    var other  = texturedSquares(2, {})
     let opened = expect other.loadHlodLevel(path.toString(), 128)
     Swag.require(built.count == 3 and opened.count == built.count)
     Swag.require(scene.meshes.count == 4 and other.meshes.count == scene.meshes.count)
@@ -453,9 +453,11 @@ using Core, Core.Math
             let loaded = ref other.meshes[mesh].primitives[number]
             Swag.require(part.positions.isEmpty() and part.material == loaded.material)
             Swag.require(part.deferred.hlodDigest == loaded.deferred.hlodDigest)
-            let range = ref part.deferred.ranges[0]
+            let range    = ref part.deferred.ranges[0]
             let reopened = ref loaded.deferred.ranges[0]
-            Swag.require(range.path.toString() == path.toString() and range.offset == reopened.offset and range.size == reopened.size)
+            Swag.require(range.path.toString() == path.toString() and
+                         range.offset == reopened.offset and
+                         range.size == reopened.size)
         }
     }
 }
@@ -465,10 +467,10 @@ using Core, Core.Math
 #test
 {
     var files = documentFiles()
-    let path = Path.combine(files.directory, "material-counts.hlod")
+    let path  = Path.combine(files.directory, "material-counts.hlod")
     files.names.add("material-counts.hlod")
     var scene = texturedSquares(9, {})
-    let sets = ref scene.meshes[8].primitives[0].texCoordSets
+    let sets  = ref scene.meshes[8].primitives[0].texCoordSets
     sets.resize(29)
     for 4
     {
@@ -486,12 +488,12 @@ using Core, Core.Math
         }
     }
 
-    let built = expect scene.buildHlodLevel(leaves, 128, ratio: 1, storagePath: path.toString(), cook: {enabled: false})
+    let built  = expect scene.buildHlodLevel(leaves, 128, ratio: 1, storagePath: path.toString(), cook: {enabled: false})
     let region = expect HlodRegion.open(path.toString(), 128)
     Swag.require(built.count == counts.count and region.nodes.count == counts.count)
     for count, index in counts
     {
-        let fresh = ref scene.meshes[built[index].placements[0].mesh].primitives
+        let fresh  = ref scene.meshes[built[index].placements[0].mesh].primitives
         let opened = ref region.catalog.meshes[region.nodes[index].placements[0].mesh].primitives
         Swag.require(fresh.count == count and fresh.capacity == count)
         Swag.require(opened.count == count and opened.capacity == count)
@@ -503,7 +505,7 @@ using Core, Core.Math
     }
 
     let proxy = expect region.catalog.buildHlod(region.nodes[2].placements.toSlice(), ratio: 1, cook: {enabled: false})
-    let last = ref proxy.primitives[8]
+    let last  = ref proxy.primitives[8]
     Swag.require(last.material == 8 and last.texCoordSets.count == 29)
     Swag.require(last.texCoordSets[0].count == 4 and last.texCoordSets[27].isEmpty())
     Swag.require(last.texCoordSets[28].count == 4 and last.texCoordSets[28][0].y == 0.75)
@@ -514,7 +516,7 @@ using Core, Core.Math
 #test
 {
     var files = documentFiles()
-    let path = Path.combine(files.directory, "successive.hlod")
+    let path  = Path.combine(files.directory, "successive.hlod")
     files.names.add("successive.hlod")
     var scene = texturedSquares(1, {})
     let image = writeLevelsFile()
@@ -522,10 +524,10 @@ using Core, Core.Math
     addImageFile(ref scene, image)
     var world: RenderWorld
     world.extract(ref scene)
-    let original = world.instanceOf(0)
+    let original        = world.instanceOf(0)
     var device: RecordingDevice
-    let gpu: IDevice = ref device
-    var renderer = expect Renderer.create(gpu, {quality: .Reference, streamOnUpload: false, cook: {enabled: false}})
+    let gpu:    IDevice = ref device
+    var renderer        = expect Renderer.create(gpu, {quality: .Reference, streamOnUpload: false, cook: {enabled: false}})
     expect renderer.upload(ref scene)
     var cells = expect WorldStreaming.create(ref renderer, ref world)
     expect cells.setGridOrigin({}, 128)
@@ -539,11 +541,11 @@ using Core, Core.Math
     }
 
     discard expect scene.buildHlodLevel(leaves, 128, ratio: 1, storagePath: path.toString(), cook: {enabled: false})
-    var first = expect HlodRegion.open(path.toString(), 128)
-    var second = expect HlodRegion.open(path.toString(), 128)
-    let ranges = first.catalog.meshes[0].primitives[0].deferred.ranges.storage()
-    let tail = second.catalog.meshes[36].primitives[0].deferred.ranges.storage()
-    let left = expect cells.mountHlod(ref first)
+    var first     = expect HlodRegion.open(path.toString(), 128)
+    var second    = expect HlodRegion.open(path.toString(), 128)
+    let ranges    = first.catalog.meshes[0].primitives[0].deferred.ranges.storage()
+    let tail      = second.catalog.meshes[36].primitives[0].deferred.ranges.storage()
+    let left      = expect cells.mountHlod(ref first)
     let streaming = unwrap renderer.meshStreaming
     Swag.require(renderer.primitives.capacity == 38 and streaming.meshes.capacity == 37)
     Swag.require(not renderer.meshStreamingStats().active)
@@ -575,7 +577,7 @@ using Core, Core.Math
 #test
 {
     var files = documentFiles()
-    let path = Path.combine(files.directory, "retry-material.hlod")
+    let path  = Path.combine(files.directory, "retry-material.hlod")
     files.names.add("retry-material.hlod")
     var catalog = texturedSquares(2, {})
     var leaves: [1] HlodCell
@@ -583,9 +585,9 @@ using Core, Core.Math
     leaves[0].placements.add(StreamCellPlacement{1, Matrix4x4.createIdentity()})
     discard expect catalog.buildHlodLevel(leaves, 128, ratio: 1, storagePath: path.toString(), cook: {enabled: false})
     var region = expect HlodRegion.open(path.toString(), 128)
-    let first = region.catalog.meshes[0].primitives[0].deferred.ranges.storage()
-    let last = region.catalog.meshes[0].primitives[1].deferred.ranges.storage()
-    let image = writeLevelsFile()
+    let first  = region.catalog.meshes[0].primitives[0].deferred.ranges.storage()
+    let last   = region.catalog.meshes[0].primitives[1].deferred.ranges.storage()
+    let image  = writeLevelsFile()
     defer catch File.delete(image.toString())
     for pass in 2
     {
@@ -595,8 +597,8 @@ using Core, Core.Math
         var world: RenderWorld
         world.extract(ref scene)
         var device: RecordingDevice
-        let gpu: IDevice = ref device
-        var renderer = expect Renderer.create(gpu, {quality: .Reference, streamOnUpload: false, cook: {enabled: false}})
+        let gpu:    IDevice = ref device
+        var renderer        = expect Renderer.create(gpu, {quality: .Reference, streamOnUpload: false, cook: {enabled: false}})
         expect renderer.upload(ref scene)
         var cells = expect WorldStreaming.create(ref renderer, ref world)
         expect cells.setGridOrigin({}, 128)
@@ -610,7 +612,7 @@ using Core, Core.Math
             continue
         }
 
-        let nodes = expect cells.mountHlod(ref region)
+        let nodes     = expect cells.mountHlod(ref region)
         let streaming = unwrap renderer.meshStreaming
         Swag.require(nodes.count == 1 and region.nodes.isEmpty() and streaming.meshes.count == 2)
         Swag.require((unwrap streaming.meshes[0].file).ranges.storage() == first)
@@ -624,7 +626,7 @@ using Core, Core.Math
 #test
 {
     var files = documentFiles()
-    let path = Path.combine(files.directory, "progress.hlod")
+    let path  = Path.combine(files.directory, "progress.hlod")
     files.names.add("progress.hlod")
     var catalog = texturedSquares(2, {})
     var leaves: [4] HlodCell
@@ -641,17 +643,17 @@ using Core, Core.Math
     scene.materials.resize(2)
     var world: RenderWorld
     world.extract(ref scene)
-    let original = world.instanceOf(0)
+    let original        = world.instanceOf(0)
     var device: RecordingDevice
-    let gpu: IDevice = ref device
-    var renderer = expect Renderer.create(gpu, {quality: .Reference, streamOnUpload: false, cook: {enabled: false}})
+    let gpu:    IDevice = ref device
+    var renderer        = expect Renderer.create(gpu, {quality: .Reference, streamOnUpload: false, cook: {enabled: false}})
     renderer.settings.emissiveLights = true
     expect renderer.upload(ref scene)
     var cells = expect WorldStreaming.create(ref renderer, ref world)
     expect cells.setGridOrigin({}, 128)
     expect cells.reserveHlod(6, 12)
     let capacity = renderer.primitives.capacity
-    let traced = renderer.rayScene.primitives.capacity
+    let traced   = renderer.rayScene.primitives.capacity
     Swag.require(renderer.rayScene.uploaded and traced >= 13)
     var a = expect HlodRegion.open(path.toString(), 128)
     var b = expect HlodRegion.open(path.toString(), 128)

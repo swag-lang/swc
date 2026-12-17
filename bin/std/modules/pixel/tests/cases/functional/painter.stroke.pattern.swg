@@ -1,4 +1,3 @@
-
 using Core
 
 func renderDashPattern(pattern: [..] const f32, blankScale: f32 = 1)->Image

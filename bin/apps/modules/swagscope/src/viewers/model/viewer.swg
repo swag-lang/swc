@@ -37,11 +37,11 @@ struct ViewerSettings
 {
     displayView:           Prism.ScreenSpaceDebugView = .None
     neutralLighting:       bool
-    environmentBackground: bool = true // Whether the selected sky is active.
+    environmentBackground: bool = true     // Whether the selected sky is active.
     exposureStops:         f32
     environmentRotation:   f32
-    solarSky:              bool = false // Whether the active sky is procedural instead of a texture.
-    solarMinute:           s32 = SolarTimeNoon
+    solarSky:              bool = false     // Whether the active sky is procedural instead of a texture.
+    solarMinute:           s32  = SolarTimeNoon
     gridVisible:           bool
     boundsVisible:         bool
     normalsVisible:        bool
@@ -345,7 +345,7 @@ private func lightingLabel(mode: LightingMode)->string
     switch mode
     {
     case .Normal:  return strings.ui_NaturalLighting
-    case .Neutral:  return strings.ui_NeutralLighting
+    case .Neutral: return strings.ui_NeutralLighting
     }
 }
 
@@ -553,8 +553,8 @@ struct ModelView
     }
 
     commandProvider: Prism.ViewCommands
-    summary:         Prism.SceneSummary                 // What the scene commands answer from; the view owns the scene.
-    commandPlayers:  Array!{Prism.AnimationPlayer}      // `player` as the animation commands see it.
+    summary:         Prism.SceneSummary     // What the scene commands answer from; the view owns the scene.
+    commandPlayers:  Array!{Prism.AnimationPlayer}     // `player` as the animation commands see it.
     view:            maybe *Prism.View
     settings:        ViewerSettings                     // Controls of this model, from `g_ModelMemory`.
     prism:           Prism.ViewOptions                  // Renderer settings of this view, from `g_RendererDefaults`.
@@ -596,7 +596,7 @@ struct ModelView
     collectedCamera: u64
     displayedCamera: u64
     paintedFrames:   u64
-    preparing:       bool            // The imported model has yet to produce a frame.
+    preparing:       bool     // The imported model has yet to produce a frame.
     loadingPhase:    Viewer.LoadingPhase = .PreparingGraphics
     framesShown:     u64             // Frames that came back and were shown.
     inFlight:        bool            // Whether a frame was asked for and has not come back yet.
@@ -679,7 +679,7 @@ impl ModelView
                 }
             }
 
-            let gap     = .themeMetrics().action_Gap
+            let gap = .themeMetrics().action_Gap
             .info       = host.createInfoGroup(3 * Viewer.ReadingCellSize + 2 * gap)
             .info.owner = result
             .createReadingCommand(ModelCommands.Recenter)
@@ -727,14 +727,22 @@ impl ModelView
         if cooks.pipelines.cooking
         {
             .loadingPhase = .PreparingFirstFrame
-            let wording   = appStrings()
-            let name      = cooks.pipelineName.toString()
+            let wording = appStrings()
+            let name    = cooks.pipelineName.toString()
             switch name
             {
-            case "Probe trace (hardware)": return {phase: .PreparingShaders, detail: String.from(wording.ui_PreparingHardwareProbePipeline)}
-            case "Probe trace (software)": return {phase: .PreparingShaders, detail: String.from(wording.ui_PreparingSoftwareProbePipeline)}
-            case "Ray tracing acceleration structures": return {phase: .PreparingShaders, detail: String.from(wording.ui_PreparingAccelerationStructures)}
-            case "Restore ray tracing acceleration structures": return {phase: .PreparingShaders, detail: String.from(wording.ui_RestoringAccelerationStructures)}
+            case "Probe trace (hardware)":
+                return {phase: .PreparingShaders, detail: String.from(wording.ui_PreparingHardwareProbePipeline)}
+
+            case "Probe trace (software)":
+                return {phase: .PreparingShaders, detail: String.from(wording.ui_PreparingSoftwareProbePipeline)}
+
+            case "Ray tracing acceleration structures":
+                return {phase: .PreparingShaders, detail: String.from(wording.ui_PreparingAccelerationStructures)}
+
+            case "Restore ray tracing acceleration structures":
+                return {phase: .PreparingShaders, detail: String.from(wording.ui_RestoringAccelerationStructures)}
+
             default:
                 if name.count
                 {
@@ -801,7 +809,7 @@ impl ModelView
         .triangleCount  = scene.triangleCount()
         .hasSceneLights = not scene.lights.isEmpty()
         .sunlight       = directionalIlluminance(scene)
-        .summary = Prism.SceneSummary.of(scene)
+        .summary        = Prism.SceneSummary.of(scene)
         .camera.fitScene(scene)
         .initialCamera = .camera
         .orbitPivot    = .camera.target
@@ -1727,8 +1735,8 @@ impl ModelView
         }
 
         .settings.environmentBackground = true
-        .settings.solarSky              = true
-        .settings.solarMinute           = time
+        .settings.solarSky    = true
+        .settings.solarMinute = time
         .gridChanged()
     }
 
@@ -1740,7 +1748,7 @@ impl ModelView
         }
 
         .settings.environmentBackground = true
-        .settings.solarSky              = false
+        .settings.solarSky = false
         .gridChanged()
     }
 

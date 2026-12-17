@@ -41,8 +41,7 @@ const Bc6hFields: [32, 25] u32 = [
     [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
     [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
     [6144, 1095, 1035, 1051, 1098, 6148, 1110, 1114, 1067, 1094, 6152, 1111, 1083, 1115, 1099, 6145, 4102, 6149, 4103, 6153, 4106, 6146, 6147, 0, 0],
-    [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
-]
+    [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]]
 
 // Transformed flag, partition flag, endpoint bits, then the red, green and blue delta bits.
 const Bc6hModes: [32, 6] u32 = [
@@ -77,8 +76,7 @@ const Bc6hModes: [32, 6] u32 = [
     [0, 0, 0, 0, 0, 0],
     [0, 0, 0, 0, 0, 0],
     [0, 5, 6, 6, 6, 6],
-    [0, 0, 0, 0, 0, 0],
-]
+    [0, 0, 0, 0, 0, 0]]
 
 // Extends the low `bits` bits of `value` as a two's complement number.
 func signExtend(value: s32, bits: u32)->s32
@@ -102,7 +100,7 @@ func bc6hUnquantize(value: s32, signed: bool, bits: u32)->s32
             return value
         }
 
-        let negative = value < 0
+        let negative  = value < 0
         var magnitude = negative ? -value : value
         if magnitude == 0
         {
@@ -158,10 +156,10 @@ func bc6hFinish(value: s32, signed: bool)->u32
 func decodeBc6h(block: [*] const u8, signed: bool, texels: [*] Math.Vector4)
 {
     var position = 2_u32
-    var mode = readBits(block, 0, 2)
+    var mode     = readBits(block, 0, 2)
     if mode & 2 != 0
     {
-        mode |= readBits(block, 2, 3) << 2
+        mode     |= readBits(block, 2, 3) << 2
         position = 5
     }
 
@@ -186,23 +184,23 @@ func decodeBc6h(block: [*] const u8, signed: bool, texels: [*] Math.Vector4)
             break
         }
 
-        let count = entry >> 10
-        let shift = (entry >> 4) & 63
+        let count  = entry >> 10
+        let shift  = (entry >> 4) & 63
         let target = entry & 15
         words[target] |= readBits(block, position, count) << shift
-        position += count
+        position      += count
     }
 
     let transformed = Bc6hModes[mode, 0] != 0
     let partitioned = Bc6hModes[mode, 1] != 0
-    let subsets = partitioned ? 2_u32 : 1_u32
-    let mask = (1 << endpointBits) - 1
+    let subsets     = partitioned ? 2_u32 : 1_u32
+    let mask        = (1 << endpointBits) - 1
 
     var endpoints: [3, 4] s32
     for channel in 3
     {
         let deltaBits = Bc6hModes[mode, 3 + channel]
-        var base = cast(s32, words[channel * 4])
+        var base      = cast(s32, words[channel * 4])
         if signed
         {
             base = signExtend(base, endpointBits)
@@ -240,13 +238,13 @@ func decodeBc6h(block: [*] const u8, signed: bool, texels: [*] Math.Vector4)
     if partitioned
     {
         partition = readBits(block, position, 5)
-        position += 5
+        position  += 5
         indexBits = 3
     }
 
     for index in 16
     {
-        let texel = cast(u32, index)
+        let texel  = cast(u32, index)
         var subset = 0_u32
         var anchor = 0_u32
         if partitioned
@@ -255,7 +253,7 @@ func decodeBc6h(block: [*] const u8, signed: bool, texels: [*] Math.Vector4)
             anchor = subset != 0 ? Bc7Anchor2[partition] : 0
         }
 
-        let count = texel == anchor ? indexBits - 1 : indexBits
+        let count    = texel == anchor ? indexBits - 1 : indexBits
         let selector = readBits(block, position, count)
         position += count
         let weight = cast(s32, bc7Weight(indexBits, selector))

@@ -1,4 +1,3 @@
-
 using Core
 
 // A dense line can reuse its predecessor's order, including after a local crossing.

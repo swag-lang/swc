@@ -2323,8 +2323,8 @@ namespace
             }
             invClones.push_back(clone);
             IntInfo info;
-            info.kind        = IntKind::Invariant;
-            info.root        = fresh;
+            info.kind = IntKind::Invariant;
+            info.root = fresh;
             defineInt(dst, info);
             return true;
         };
@@ -2363,15 +2363,15 @@ namespace
             if (isFloat)
             {
                 FloatInfo info;
-                info.kind          = FloatKind::Invariant;
-                info.root          = fresh;
+                info.kind = FloatKind::Invariant;
+                info.root = fresh;
                 defineLane(dst, info);
             }
             else
             {
                 IntInfo info;
-                info.kind        = IntKind::Invariant;
-                info.root        = fresh;
+                info.kind = IntKind::Invariant;
+                info.root = fresh;
                 defineInt(dst, info);
             }
             return true;
@@ -2547,8 +2547,8 @@ namespace
                         statement.lane = static_cast<uint32_t>(lanes.size() - 1);
                         statements.push_back(statement);
                         FloatInfo result;
-                        result.kind                = FloatKind::Lane;
-                        result.lane                = statement.lane;
+                        result.kind = FloatKind::Lane;
+                        result.lane = statement.lane;
                         defineLane(destination, result);
                     }
                     selectEnd = position + 1;
@@ -2560,8 +2560,8 @@ namespace
                     if (!relocs || relocs->size() != 1 || !ops[0].reg.isVirtualInt() || ints.contains(ops[0].reg.packed))
                         return false;
                     IntInfo info;
-                    info.root               = ops[0].reg;
-                    info.reloc              = static_cast<int32_t>(position);
+                    info.root  = ops[0].reg;
+                    info.reloc = static_cast<int32_t>(position);
                     defineInt(ops[0].reg, info);
                     relocRegs.push_back(ops[0].reg);
                     relocOrdinals.push_back(static_cast<int32_t>(position));
@@ -2712,8 +2712,8 @@ namespace
                         statement.lane = static_cast<uint32_t>(lanes.size() - 1);
                         statements.push_back(statement);
                         FloatInfo result;
-                        result.kind               = FloatKind::Lane;
-                        result.lane               = statement.lane;
+                        result.kind = FloatKind::Lane;
+                        result.lane = statement.lane;
                         defineLane(ops[0].reg, result);
                         break;
                     }
@@ -2774,8 +2774,8 @@ namespace
                     statement.lane = static_cast<uint32_t>(lanes.size() - 1);
                     statements.push_back(statement);
                     FloatInfo result;
-                    result.kind               = FloatKind::Lane;
-                    result.lane               = statement.lane;
+                    result.kind = FloatKind::Lane;
+                    result.lane = statement.lane;
                     defineLane(ops[0].reg, result);
                     break;
                 }
@@ -2812,8 +2812,8 @@ namespace
                     statement.lane = static_cast<uint32_t>(lanes.size() - 1);
                     statements.push_back(statement);
                     FloatInfo result;
-                    result.kind               = FloatKind::Lane;
-                    result.lane               = statement.lane;
+                    result.kind = FloatKind::Lane;
+                    result.lane = statement.lane;
                     defineLane(ops[0].reg, result);
                     break;
                 }
@@ -2879,8 +2879,8 @@ namespace
                     statement.lane = static_cast<uint32_t>(lanes.size() - 1);
                     statements.push_back(statement);
                     FloatInfo result;
-                    result.kind               = FloatKind::Lane;
-                    result.lane               = statement.lane;
+                    result.kind = FloatKind::Lane;
+                    result.lane = statement.lane;
                     defineLane(ops[0].reg, result);
                     break;
                 }
@@ -2940,8 +2940,8 @@ namespace
                         statement.lane = static_cast<uint32_t>(lanes.size() - 1);
                         statements.push_back(statement);
                         FloatInfo result;
-                        result.kind               = FloatKind::Lane;
-                        result.lane               = statement.lane;
+                        result.kind = FloatKind::Lane;
+                        result.lane = statement.lane;
                         defineLane(ops[0].reg, result);
                         break;
                     }
@@ -2980,9 +2980,9 @@ namespace
                     if (!ops[0].reg.isVirtualFloat() || !setBits(ops[1].opBits) || floats.contains(ops[0].reg.packed))
                         return false;
                     FloatInfo info;
-                    info.kind                 = FloatKind::Constant;
-                    info.root                 = ops[0].reg;
-                    info.ordinal              = static_cast<int32_t>(position);
+                    info.kind    = FloatKind::Constant;
+                    info.root    = ops[0].reg;
+                    info.ordinal = static_cast<int32_t>(position);
                     defineLane(ops[0].reg, info);
                     break;
                 }
@@ -2998,7 +2998,7 @@ namespace
                         if (ops[0].reg == counter || ops[2].reg != ops[1].reg || ops[5].valueU64 != 2 || ops[6].valueU64 != 0 || !intInfo(ops[2].reg, twice) || twice.kind != base.kind)
                             return false;
                         IntInfo triple;
-                        triple.kind             = IntKind::Triple;
+                        triple.kind = IntKind::Triple;
                         defineInt(ops[0].reg, triple);
                         break;
                     }
@@ -3016,12 +3016,12 @@ namespace
                     }
                     if (index.kind != IntKind::Counter && index.kind != IntKind::Index && index.kind != IntKind::LinIndex && index.kind != IntKind::Triple)
                         return false;
-                    IntInfo info            = base;
-                    info.kind               = IntKind::Address;
-                    info.tripled            = index.kind == IntKind::Triple;
-                    info.lin                = index.kind == IntKind::LinIndex ? index.root : MicroReg::invalid();
-                    info.scale              = ops[5].valueU64;
-                    info.disp               = static_cast<int64_t>(ops[6].valueU64);
+                    IntInfo info = base;
+                    info.kind    = IntKind::Address;
+                    info.tripled = index.kind == IntKind::Triple;
+                    info.lin     = index.kind == IntKind::LinIndex ? index.root : MicroReg::invalid();
+                    info.scale   = ops[5].valueU64;
+                    info.disp    = static_cast<int64_t>(ops[6].valueU64);
                     defineInt(ops[0].reg, info);
                     break;
                 }
@@ -3055,8 +3055,8 @@ namespace
                     statement.access = access;
                     statements.push_back(statement);
                     FloatInfo result;
-                    result.kind               = FloatKind::Lane;
-                    result.lane               = statement.lane;
+                    result.kind = FloatKind::Lane;
+                    result.lane = statement.lane;
                     defineLane(ops[0].reg, result);
                     break;
                 }
@@ -3125,8 +3125,8 @@ namespace
                     statement.access = access;
                     statements.push_back(statement);
                     FloatInfo result;
-                    result.kind               = FloatKind::Lane;
-                    result.lane               = statement.lane;
+                    result.kind = FloatKind::Lane;
+                    result.lane = statement.lane;
                     defineLane(ops[0].reg, result);
                     break;
                 }

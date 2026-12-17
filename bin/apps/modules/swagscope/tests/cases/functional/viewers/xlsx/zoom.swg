@@ -51,11 +51,11 @@ func zoomWorkbook(view: string)->String
     Swag.require((expect Xlsx.Workbook.load(layout.toString())).sheets[0].zoom == 100)
 
     var host: HeadlessHost
-    let first  = framedViewerWindow(ref host, plain.toString(), true)
+    let first     = framedViewerWindow(ref host, plain.toString(), true)
     let basePanel = assume cast(*Xlsx.Panel, first.currentView)
-    let base   = unwrap basePanel.grid
-    let baseA1 = base.cellRect({0, 0}, {0, 0})
-    let baseA2 = base.cellRect({1, 0}, {1, 0})
+    let base      = unwrap basePanel.grid
+    let baseA1    = base.cellRect({0, 0}, {0, 0})
+    let baseA2    = base.cellRect({1, 0}, {1, 0})
     Swag.require(base.zoom == 1 and baseA1.height == 40)
 
     var other: HeadlessHost
@@ -116,7 +116,9 @@ func zoomWorkbook(view: string)->String
 #test
 {
     let workbook = expect Ods.load(scopeTestFixturePath("ods/frozen-panes.ods"))
-    Swag.require(workbook.sheets[0].zoom == 130 and workbook.sheets[1].zoom == 130 and workbook.sheets[2].zoom == 130)
+    Swag.require(workbook.sheets[0].zoom == 130 and
+                 workbook.sheets[1].zoom == 130 and
+                 workbook.sheets[2].zoom == 130)
 
     var host: HeadlessHost
     let window = framedViewerWindow(ref host, scopeTestFixturePath("ods/frozen-panes.ods"), true)
@@ -140,7 +142,7 @@ func zoomWorkbook(view: string)->String
     Swag.require(a1.x == 96 and a1.y == 42 and grid.addressAt({a1.x + 2, a1.y + 2}).address == Xlsx.Address{0, 0})
     Swag.require(grid.addressAt({90, 50}).found == false)
     discard host.render(window)
-    let sheet = unwrap grid.sheet
+    let sheet   = unwrap grid.sheet
     var painted = false
     for ref picture in sheet.pictures where not picture.chart.series.isEmpty() and picture.chart.zoom == 1.5
     {

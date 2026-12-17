@@ -129,11 +129,11 @@ func giRenderer(gpu: IDevice, counts: [3] u32, spacing: f32)->Renderer fail
         scene.materials[0] = Material{baseColor: {0, 0, 0, 1}, metallic: 0, roughness: 1, ior: 1,
                                       sheen: {color: {1, 0, 0}, roughness: 0.8}}
         var renderer = expect giRenderer(gpu, [6, 6, 6], 0.5)
-        renderer.settings.emissiveLights = false
+        renderer.settings.emissiveLights       = false
         renderer.settings.environmentIntensity = glow == 0 ? 1 : 0
         var sky = uniformEnvironment(1)
         expect renderer.setEnvironment(sky, {cubeSize: 16, specularSize: 16, specularLowestSize: 4, specularSamples: 16,
-                                              irradianceSize: 8, sheenSize: 8, sheenSamples: 8})
+                                             irradianceSize: 8, sheenSize: 8, sheenSamples: 8})
         expect renderer.upload(ref scene)
         var world: RenderWorld
         world.extract(ref scene)
@@ -267,8 +267,7 @@ const ClearProbeMoments = [0x5400_u16, 0x6C00_u16]
 
 // Every tile has isotropic irradiance 1.5 and the supplied visibility moments. The defaults
 // describe clear visibility. For the orbit test the even columns stay dark.
-func fillProbes(gpu: IDevice, renderer: *Renderer, state: ProbeState, updates: u32 = 2, alternateColumns = false,
-                moments: [2] u16 = ClearProbeMoments, reflection: u16 = 0x3C00, openColumn = Swag.U32.Max)
+func fillProbes(gpu: IDevice, renderer: *Renderer, state: ProbeState, updates: u32 = 2, alternateColumns = false, moments: [2] u16 = ClearProbeMoments, reflection: u16 = 0x3C00, openColumn = Swag.U32.Max)
 {
     let gi     = ref renderer.globalIllumination
     let volume = ref gi.volume
@@ -842,6 +841,7 @@ func checkSunMove(gpu: IDevice, size: u32, mode: FinalGatherMode)
         renderer.settings.screenSpace.diffuse.finalGather = mode
         renderer.settings.screenSpace.temporal.blend      = 0.05
     }
+
     expect renderer.upload(scene)
     var world: RenderWorld
     world.extract(scene)
@@ -936,7 +936,7 @@ func probeWords(gpu: IDevice, renderer: *Renderer)->Array!{u32}
 {
     let device = openTestDevice()
     defer closeTestDevice(device)
-    let gpu: IDevice = device
+    let gpu:   IDevice = device
     let scene = redWallYard()
     var world: RenderWorld
     world.extract(ref scene)
@@ -953,11 +953,12 @@ func probeWords(gpu: IDevice, renderer: *Renderer)->Array!{u32}
 
     let volume = renderer.globalIllumination.volume
     let origin = volume.origins[0][0]
+
     // The second row still returns if the grid settles a cell off its start.
     let row    = origin + 1
     let key    = cast #bit (u32, row) ^ (volume.level << 24)
     let before = probeWords(gpu, ref renderer)
-    var slot = Swag.U32.Max
+    var slot   = Swag.U32.Max
     for index in volume.storageCount()
     {
         let word = index * 12

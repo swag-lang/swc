@@ -63,14 +63,14 @@ private func fill(texture: *Texture, random: *NoiseLcg)
     }
 }
 
-private const Addresses: [5] AddressMode = [.Repeat, .MirroredRepeat, .ClampToEdge, .ClampToBorder, .MirrorClampToEdge]
-private const MipModes: [3] MipFilterMode = [.None, .Nearest, .Linear]
-private const LodModes: [3] LodMode = [.Implicit, .Explicit, .Gradient]
+private const Addresses: [5] AddressMode   = [.Repeat, .MirroredRepeat, .ClampToEdge, .ClampToBorder, .MirrorClampToEdge]
+private const MipModes:  [3] MipFilterMode = [.None, .Nearest, .Linear]
+private const LodModes:  [3] LodMode       = [.Implicit, .Explicit, .Gradient]
 
 #test
 {
     var random: NoiseLcg = {state: 12345}
-    var hash: Fnv
+    var hash:   Fnv
 
     var flat   = expect Texture.create({format: .Rgba16Float, width: 16, height: 8, levels: 0})
     var srgb   = expect Texture.create({format: .Rgba8Srgb, width: 8, height: 8, levels: 0})
@@ -90,26 +90,26 @@ private const LodModes: [3] LodMode = [.Implicit, .Explicit, .Gradient]
     {
         let pick = cast(u32, round) % 6
         var sampler: Sampler
-        sampler.addressU     = Addresses[cast(u32, random.next() * 5)]
-        sampler.addressV     = Addresses[cast(u32, random.next() * 5)]
-        sampler.addressW     = Addresses[cast(u32, random.next() * 5)]
-        sampler.magFilter    = random.next() < 0.5 ? .Nearest : .Linear
-        sampler.minFilter    = random.next() < 0.5 ? .Nearest : .Linear
-        sampler.mipFilter    = MipModes[cast(u32, random.next() * 3)]
+        sampler.addressU      = Addresses[cast(u32, random.next() * 5)]
+        sampler.addressV      = Addresses[cast(u32, random.next() * 5)]
+        sampler.addressW      = Addresses[cast(u32, random.next() * 5)]
+        sampler.magFilter     = random.next() < 0.5 ? .Nearest : .Linear
+        sampler.minFilter     = random.next() < 0.5 ? .Nearest : .Linear
+        sampler.mipFilter     = MipModes[cast(u32, random.next() * 3)]
         sampler.maxAnisotropy = span(random, 15, 1)
-        sampler.lodBias      = span(random, 2, -1)
-        sampler.compare      = pick == 5
-        
+        sampler.lodBias       = span(random, 2, -1)
+        sampler.compare       = pick == 5
+
         var request: SampleRequest
-        request.coord   = {span(random, 4, -1.5), span(random, 4, -1.5), span(random, 4, -1.5)}
-        request.layer   = span(random, 4, -0.5)
-        request.lodMode = LodModes[cast(u32, random.next() * 3)]
-        request.lod     = span(random, 6, -1)
-        request.bias    = span(random, 1, -0.5)
-        request.dPdx    = {span(random, 0.5, -0.25), span(random, 0.5, -0.25), span(random, 0.5, -0.25)}
-        request.dPdy    = {span(random, 0.5, -0.25), span(random, 0.5, -0.25), span(random, 0.5, -0.25)}
+        request.coord     = {span(random, 4, -1.5), span(random, 4, -1.5), span(random, 4, -1.5)}
+        request.layer     = span(random, 4, -0.5)
+        request.lodMode   = LodModes[cast(u32, random.next() * 3)]
+        request.lod       = span(random, 6, -1)
+        request.bias      = span(random, 1, -0.5)
+        request.dPdx      = {span(random, 0.5, -0.25), span(random, 0.5, -0.25), span(random, 0.5, -0.25)}
+        request.dPdy      = {span(random, 0.5, -0.25), span(random, 0.5, -0.25), span(random, 0.5, -0.25)}
         request.reference = random.next()
-        request.offset  = [cast(s32, random.next() * 3) - 1, cast(s32, random.next() * 3) - 1, 0]
+        request.offset    = [cast(s32, random.next() * 3) - 1, cast(s32, random.next() * 3) - 1, 0]
         request.component = cast(u32, random.next() * 4)
         let texture = textures[pick]
         let sampled = Sampling.sample(texture, ref sampler, request)

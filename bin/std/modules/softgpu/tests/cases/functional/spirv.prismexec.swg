@@ -364,7 +364,7 @@ using Swag, Core
         0x3D491B40, 0x3FC97854, 0x3FC54B3C, 0xBF49F97F, 0xBE7171F8, 0x3FA7DCA6, 0x3F919368, 0x3F7FFB00,
         0xBD308A04, 0xBE7216F4, 0xBEBAAA3A, 0xBF92A615, 0xBFE83290, 0xC0107170, 0xBFD2E3EE, 0x402866B2,
         0x3F28E548, 0x3DDC7DAC, 0xBFD1A63D, 0x3F5083DA, 0x3EDB46DA, 0x3EF128C8, 0x3F8958B8, 0xBFB05E22]
-    var binds = TestBindings{}
+    var binds       = TestBindings{}
     let frameBuffer = binds.addBuffer(0, 2, 0, frame)
     discard binds.addBuffer(0, 2, 1, inverse)
     discard binds.addBuffer(0, 2, 2, records)
@@ -581,7 +581,7 @@ using Swag, Core
         0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000,
         0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000,
         0x00000000, 0x00000000, 0x00000000, 0x00000000]
-    var binds = TestBindings{}
+    var binds  = TestBindings{}
     let buffer = binds.addBuffer(0, 2, 0, words)
     binds.setPush([0, 16, 14, 0])
     let groups = 1

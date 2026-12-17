@@ -184,6 +184,7 @@ private func addRoutes(catalog: *Commands.Catalog, routes: [..] const CommandRou
     {
         let target = unwrap route.target
         let name   = route.info.name.toString()
+
         // A window command that says nothing of itself still runs: the catalog needs a purpose and
         // the help of the arguments, so the bridge words them plainly. The audit tests of the
         // applications read [[Gui.Lens.CommandInfo]], which keeps the gap visible.
@@ -851,7 +852,7 @@ impl View
         }
 
         // The line as the stable name spells it, whatever the handle typed.
-        let name = resolved.name
+        let name    = resolved.name
         var spelled = String.from(name)
         if resolved.rest.count
         {
@@ -868,7 +869,7 @@ impl View
         for entry in entries where entry.spec.name == name
         {
             // The words after the name are read as the options of the command, and spelled as such.
-            var line    = spelled
+            var line = spelled
             var problem: String
             var hint:    String
             if let type = entry.spec.argumentType
@@ -932,7 +933,6 @@ impl View
                         .disabled = true
                         .detail   = Format.toString(strings().lens_InvalidValue, invalid)
                     }
-
                 }
             }
 
@@ -1071,7 +1071,7 @@ impl View
     // command declines it for `reason`, or when it needs arguments and has none.
     mtd addInvocation(line, title, help: string, argumentRequired, declined: bool, reason: string, hint = "")->*Entry
     {
-        let section = .results.addSection(strings().lens_CommandLine)
+        let section      = .results.addSection(strings().lens_CommandLine)
         var note: String = help
         if hint.count
         {
@@ -1507,7 +1507,7 @@ impl View
     // Completes a search of commands: see [[Gui.Lens.View.completeCommandLine]].
     mtd completeSearch()->bool
     {
-        var ids:    Array!{String}
+        var ids: Array!{String}
         var chosen = 0_u64
         for row, index in .rows where row.entry < NoteRow
         {

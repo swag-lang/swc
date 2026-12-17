@@ -1,4 +1,3 @@
-
 using Swag, Core
 
 private func countTextPixels(image: *const Image, left, right: s32)->u32

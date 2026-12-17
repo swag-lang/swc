@@ -106,7 +106,7 @@ func fireflyScene()->Scene
     let copied = LightHandle{0, 1}
     requireVector(copies.lightPosition(copied), {1, 10, 0})
 
-    var animator: Animator
+    var animator:  Animator
     let instances: [1] *AnimationInstance = [ref copy]
     expect animator.evaluate(instances, ref copies, 1)
     requireVector(copies.lightPosition(copied), {2 + half, 10, -half})

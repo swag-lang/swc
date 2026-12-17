@@ -6,7 +6,7 @@ using Core
 // An ODF angle is a number of degrees with an optional unit, or tenths of a degree without one.
 private func angleDegrees(value: string)->f32
 {
-    var text = Latin1.trim(value)
+    var text   = Latin1.trim(value)
     var tenths = true
     if Utf8.endsWith(text, "deg")
     {
@@ -86,9 +86,9 @@ private func clippedToBox(points: [..] const Math.Vector2, width, height: f32)->
             break
         }
 
-        let useX   = edge < 2
-        let bound  = edge == 0 or edge == 2 ? 0.0_f32 : (edge == 1 ? width : height)
-        let sign   = edge == 0 or edge == 2 ? 1.0_f32 : -1.0_f32
+        let useX  = edge < 2
+        let bound = edge == 0 or edge == 2 ? 0.0_f32 : (edge == 1 ? width : height)
+        let sign  = edge == 0 or edge == 2 ? 1.0_f32 : -1.0_f32
         var kept: Array!{Math.Vector2}
         for index in current.count
         {
@@ -185,6 +185,7 @@ impl Gradient
         {
         case "linear":
             return Format.toString("linear-gradient(%{f2}deg,% 0%%,% %{f2}%%,% 100%%)", 180 - .angle, first, first, .border, second)
+
         case "axial":
             let edge = .border / 2
             return Format.toString("linear-gradient(%{f2}deg,% 0%%,% %{f2}%%,% 50%%,% %{f2}%%,% 100%%)",
@@ -196,6 +197,7 @@ impl Gradient
                                    second,
                                    100 - edge,
                                    second)
+
         case "radial", "ellipsoid":
             let shape = .kind == "radial" ? "circle" : "ellipse"
             return Format.toString("radial-gradient(% farthest-corner at %{f2}%% %{f2}%%,% 0%%,% %{f2}%%,% 100%%)",
@@ -231,8 +233,8 @@ impl Gradient
             return result
         }
 
-        let outer = scaledColor(.start.toString(), .startIntensity)
-        let inner = scaledColor(.end.toString(), .endIntensity)
+        let outer   = scaledColor(.start.toString(), .startIntensity)
+        let inner   = scaledColor(.end.toString(), .endIntensity)
         let radians = .angle * Math.ConstF32.Pi / 180
         let sine    = Math.sin(radians)
         let cosine  = Math.cos(radians)
@@ -284,8 +286,8 @@ impl Gradient
         let round = kind == "radial" or kind == "ellipsoid"
         for step in steps
         {
-            let scale = 1 - cast(f32, step) / cast(f32, steps)
-            let color = mixedColor(inner, outer, scale - 0.5 / cast(f32, steps))
+            let scale   = 1 - cast(f32, step) / cast(f32, steps)
+            let color   = mixedColor(inner, outer, scale - 0.5 / cast(f32, steps))
             var points: Array!{Math.Vector2}
             let corners = round ? 40 : 4
             for corner in corners
@@ -330,7 +332,7 @@ impl Hatch
         result.kind     = String.from(token.attribute("style") orelse "single")
         result.color    = Odf.rgb(token.attribute("color") orelse "")
         result.rotation = angleDegrees(token.attribute("rotation") orelse "")
-        let distance    = Odf.canvasPoints(token.attribute("distance") orelse "")
+        let distance = Odf.canvasPoints(token.attribute("distance") orelse "")
         result.distance = distance.valid ? cast(f32, distance.value * 4 / 3) : 0
         return result
     }
@@ -346,18 +348,22 @@ impl Hatch
         }
 
         var angles: [3] f32
-        var count   = 1
-        angles[0]   = .rotation
+        var count = 1
+        angles[0] = .rotation
         switch .kind.toString()
         {
-        case "single": break
+        case "single":
+            break
+
         case "double":
             angles[1] = .rotation + 90
             count     = 2
+
         case "triple":
             angles[1] = .rotation + 90
             angles[2] = .rotation + 45
             count     = 3
+
         default:
             return result
         }
@@ -423,18 +429,22 @@ impl Hatch
         }
 
         var angles: [3] f32
-        var count   = 1
-        angles[0]   = .rotation
+        var count = 1
+        angles[0] = .rotation
         switch .kind.toString()
         {
-        case "single": break
+        case "single":
+            break
+
         case "double":
             angles[1] = .rotation + 90
             count     = 2
+
         case "triple":
             angles[1] = .rotation + 90
             angles[2] = .rotation + 45
             count     = 3
+
         default:
             return {}
         }

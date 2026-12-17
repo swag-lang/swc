@@ -30,7 +30,7 @@ using Core, Core.Math
     Swag.require(mesh.reduce(indices.count / 4, 0))
     watch.stop()
     let triangles = mesh.triangles()
-    let hash = Hash.xxHash64(Swag.makeSlice(cast([*] const u8, triangles.buffer), triangles.count * #sizeof(u32)))
+    let hash      = Hash.xxHash64(Swag.makeSlice(cast([*] const u8, triangles.buffer), triangles.count * #sizeof(u32)))
     Swag.require(triangles.count == 240000 and hash == 6984984519810683798)
     Console.printf("flat grid in % us, % indices, hash %\n", watch.elapsedMicroseconds(), triangles.count, hash)
 }
@@ -41,7 +41,7 @@ using Core, Core.Math
 #test
 {
     let sphere = icosphere(6)
-    var mesh = MeshSimplifier.create(sphere.positions.toSlice(), sphere.indices.toSlice())
+    var mesh   = MeshSimplifier.create(sphere.positions.toSlice(), sphere.indices.toSlice())
     for ref quadric, vertex in mesh.quadrics
     {
         let rejected = vertex < 4096 or vertex % 2 == 0
@@ -49,6 +49,7 @@ using Core, Core.Math
     }
 
     Swag.require(mesh.reduce(sphere.indices.count - 6, 0))
+
     // A consistently wound closed sphere has each directed edge exactly once.
     // Enumerate them from the original triangles, independently of adjacency.
     var expected: Array!{u64}
@@ -85,7 +86,7 @@ using Core, Core.Math
 #test
 {
     let sphere = icosphere(6)
-    const Gap = 2048_u32
+    const Gap   = 2048_u32
     const Split = 8192_u32
     var points: Array!{Vector3}
     points.add(sphere.positions.toSlice()[0 until Split])
@@ -106,8 +107,8 @@ using Core, Core.Math
     {
         let from = edge >> 32
         let onto = edge & 0xFFFF_FFFF
-        let a = from < Split ? from : from + Gap
-        let b = onto < Split ? onto : onto + Gap
+        let a    = from < Split ? from : from + Gap
+        let b    = onto < Split ? onto : onto + Gap
         Swag.require(sparse.candidates[index] == ((a << 32) | b))
     }
 }
@@ -186,7 +187,7 @@ using Core, Core.Math
     }
 
     var original = MeshSimplifier.create(sphere.positions.toSlice(), sphere.indices.toSlice())
-    var changed = MeshSimplifier.create(sphere.positions.toSlice(), indices.toSlice())
+    var changed  = MeshSimplifier.create(sphere.positions.toSlice(), indices.toSlice())
     Swag.require(changed.triangles().count == sphere.indices.count and sphere.indices.count >= 65536)
     Swag.require(original.reduce(sphere.indices.count - 6, 1))
     Swag.require(changed.reduce(sphere.indices.count - 6, 1))
@@ -200,8 +201,8 @@ using Core, Core.Math
 #test
 {
     let sphere = icosphere(6)
-    var mesh = MeshSimplifier.create(sphere.positions.toSlice(), sphere.indices.toSlice())
-    let count = sphere.indices.count
+    var mesh   = MeshSimplifier.create(sphere.positions.toSlice(), sphere.indices.toSlice())
+    let count  = sphere.indices.count
     Swag.require(mesh.reduce(count - count / 8, 1))
     Swag.require(mesh.keys.count == count and count >= 131072)
     Swag.require(mesh.keys[0] >> 32 != mesh.keys.back() >> 32)

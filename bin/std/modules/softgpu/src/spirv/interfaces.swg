@@ -19,15 +19,15 @@ struct FragmentInputs
     public
     {
         varyings:      [LocationWords] u32     // Interpolated inputs, four words per location.
-        fragCoord:     [4] f32                 // Value of `FragCoord`: window position, depth and reciprocal of `w`.
-        pointCoord:    [2] f32                 // Value of `PointCoord`.
-        frontFacing:   bool                    // Value of `FrontFacing`.
-        helper:        bool                    // The lane covers no sample and only feeds derivatives.
-        primitiveId:   u32                     // Value of `PrimitiveId`.
-        sampleId:      u32                     // Value of `SampleId`.
-        sampleMask:    u32                     // Value of the input `SampleMask`.
-        layer:         u32                     // Value of `Layer`.
-        viewportIndex: u32                     // Value of `ViewportIndex`.
+        fragCoord:     [4] f32     // Value of `FragCoord`: window position, depth and reciprocal of `w`.
+        pointCoord:    [2] f32     // Value of `PointCoord`.
+        frontFacing:   bool        // Value of `FrontFacing`.
+        helper:        bool        // The lane covers no sample and only feeds derivatives.
+        primitiveId:   u32         // Value of `PrimitiveId`.
+        sampleId:      u32         // Value of `SampleId`.
+        sampleMask:    u32         // Value of the input `SampleMask`.
+        layer:         u32         // Value of `Layer`.
+        viewportIndex: u32         // Value of `ViewportIndex`.
     }
 }
 
@@ -39,12 +39,12 @@ struct FragmentOutputs
 {
     public
     {
-        colors:           [LocationWords] u32  // Outputs by location, four words per location.
-        depth:            f32                  // Value written to `FragDepth`.
-        sampleMask:       u32                  // Value written to the output `SampleMask`.
-        writesDepth:      bool                 // The shader wrote `FragDepth`.
-        writesSampleMask: bool                 // The shader wrote the output `SampleMask`.
-        discarded:        bool                 // The shader executed a discard, kill or terminate instruction.
+        colors:           [LocationWords] u32     // Outputs by location, four words per location.
+        depth:            f32      // Value written to `FragDepth`.
+        sampleMask:       u32      // Value written to the output `SampleMask`.
+        writesDepth:      bool     // The shader wrote `FragDepth`.
+        writesSampleMask: bool     // The shader wrote the output `SampleMask`.
+        discarded:        bool     // The shader executed a discard, kill or terminate instruction.
     }
 }
 
@@ -56,8 +56,8 @@ struct FragmentQuad
 {
     public
     {
-        inputs:  [4] FragmentInputs            // Inputs of each lane.
-        outputs: [4] FragmentOutputs           // Results of each lane, written by the run.
+        inputs:  [4] FragmentInputs      // Inputs of each lane.
+        outputs: [4] FragmentOutputs     // Results of each lane, written by the run.
     }
 }
 
@@ -71,12 +71,12 @@ struct VertexInputs
     public
     {
         attributes:    [LocationWords] u32     // Vertex inputs, four words per location.
-        vertexIndex:   u32                     // Value of `VertexIndex`.
-        instanceIndex: u32                     // Value of `InstanceIndex`.
-        baseVertex:    u32                     // Value of `BaseVertex`.
-        baseInstance:  u32                     // Value of `BaseInstance`.
-        drawIndex:     u32                     // Value of `DrawIndex`.
-        viewIndex:     u32                     // Value of `ViewIndex`.
+        vertexIndex:   u32     // Value of `VertexIndex`.
+        instanceIndex: u32     // Value of `InstanceIndex`.
+        baseVertex:    u32     // Value of `BaseVertex`.
+        baseInstance:  u32     // Value of `BaseInstance`.
+        drawIndex:     u32     // Value of `DrawIndex`.
+        viewIndex:     u32     // Value of `ViewIndex`.
     }
 }
 
@@ -86,10 +86,10 @@ struct VertexOutputs
     public
     {
         varyings:      [LocationWords] u32     // Outputs by location, four words per location.
-        position:      [4] f32                 // Value of `Position`, in clip space.
-        pointSize:     f32                     // Value of `PointSize`, one when unwritten.
-        clipDistance:  [8] f32                 // Values of `ClipDistance`.
-        layer:         u32                     // Value of `Layer`.
-        viewportIndex: u32                     // Value of `ViewportIndex`.
+        position:      [4] f32     // Value of `Position`, in clip space.
+        pointSize:     f32         // Value of `PointSize`, one when unwritten.
+        clipDistance:  [8] f32     // Values of `ClipDistance`.
+        layer:         u32         // Value of `Layer`.
+        viewportIndex: u32         // Value of `ViewportIndex`.
     }
 }

@@ -199,9 +199,9 @@ impl ModelView
         }
 
         .settings.environmentBackground = true
-        .settings.solarSky              = false
-        .skyLoadDiscard = .skyLoad.started
-        .skyRestoring   = false
+        .settings.solarSky = false
+        .skyLoadDiscard    = .skyLoad.started
+        .skyRestoring      = false
         if changed
         {
             .gridChanged(remember)
@@ -242,7 +242,10 @@ impl ModelView
         let strings = texts()
         let reset   = .sendComputeCommandStateEvent(ModelCommands.ResetSky)
         page.addChoice(strings.ui_BuiltInSky,
-                       .settings.environmentBackground and not .settings.solarSky and .skyPath.isEmpty() and not .skyLoad.started,
+                       .settings.environmentBackground and
+                       not .settings.solarSky and
+                       .skyPath.isEmpty() and
+                       not .skyLoad.started,
                        func|view = me|() { view.sendCommandEvent(ModelCommands.ResetSky) },
                        disabled: reset.disabled)
         let recent = ref g_ModelMemory.recentSkies

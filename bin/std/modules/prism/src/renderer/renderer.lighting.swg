@@ -168,7 +168,7 @@ internal impl Renderer
             var settings  = .settings.globalIllumination
             let automatic = settings.probeSpacing <= 0
             settings.retainScrolledProbes = settings.retainScrolledProbes or automatic
-            settings.probeSpacing = sceneProbeSpacing(settings, .probeSceneBounds)
+            settings.probeSpacing         = sceneProbeSpacing(settings, .probeSceneBounds)
             try .globalIllumination.prepare(.device, settings, automatic)
             .globalIllumination.active = true
         }
@@ -411,7 +411,7 @@ private impl Renderer
                     // A driver with its copy kernels cached can restore before the first frame.
                     // A cold compiler must not hold that frame.
                     let restore = unwrap cook.pending
-                    let ready = catch restore.ready.waitFor(Time.Duration.fromMilliseconds(20)) orelse false
+                    let ready   = catch restore.ready.waitFor(Time.Duration.fromMilliseconds(20)) orelse false
                     if ready
                     {
                         restore.work.wait()

@@ -1,4 +1,3 @@
-
 using Swag, Core
 
 // Premultiplied RGBA with a separate opacity stream, encoded losslessly by jxrlib.

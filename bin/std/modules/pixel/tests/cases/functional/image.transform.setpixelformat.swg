@@ -1,4 +1,3 @@
-
 using Swag, Core
 
 func checkRgbToRgba(width: s32, sourceFormat, destinationFormat: PixelFormat)

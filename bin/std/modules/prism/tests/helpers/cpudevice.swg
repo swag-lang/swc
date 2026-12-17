@@ -8,7 +8,7 @@ using Core.Math
 // calling thread, to compare a run with the threaded one.
 func openCpuTestDevice()->*CpuDevice fail
 {
-    let cache  = Env.variable("PRISM_CPU_TEST_CACHE")
+    let cache = Env.variable("PRISM_CPU_TEST_CACHE")
     var result: *CpuDevice
     if cache.count
     {
@@ -69,23 +69,21 @@ func renderScene(gpu: Prism.IDevice, scene: *const Prism.Scene, size: u32, frame
     }
 }
 
-
 // Returns the cheapest settings: one sample, no screen-space effect, no sky, no global illumination.
 func cpuRenderSettings()->Prism.RenderSettings
 {
     var result: Prism.RenderSettings
-    result.samples                       = 1
-    result.toneMapper                    = .Clamp
-    result.exposure                      = {0.5}
-    result.solarSky.enabled              = false
-    result.screenSpace.enabled           = false
-    result.globalIllumination.enabled    = false
-    result.contactShadows.enabled        = false
-    result.volumetricFog.enabled         = false
-    result.autoExposure.enabled          = false
-    result.bloom.intensity               = 0
-    result.gpuOcclusion                  = false
-    result.gpuShadowCulling              = false
+    result.samples                    = 1
+    result.toneMapper                 = .Clamp
+    result.exposure                   = {0.5}
+    result.solarSky.enabled           = false
+    result.screenSpace.enabled        = false
+    result.globalIllumination.enabled = false
+    result.contactShadows.enabled     = false
+    result.volumetricFog.enabled      = false
+    result.autoExposure.enabled       = false
+    result.bloom.intensity            = 0
+    result.gpuOcclusion               = false
+    result.gpuShadowCulling           = false
     return result
 }
-

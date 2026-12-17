@@ -330,8 +330,8 @@ func recordMeshClusters(renderer: *const Renderer, keys: [..] const u64, first: 
     push.forward.drawSlots     = 0
     push.forward.levelFade     = 0
     push.forward.casterOffset  = 0
-    push.clusters  = [draws.meshClusters, position, count, renderer.meshClusters.counted.index]
-    push.occlusion = [occlusion.texture, occlusion.sampler, occlusion.levels, occlusion.size]
+    push.clusters              = [draws.meshClusters, position, count, renderer.meshClusters.counted.index]
+    push.occlusion             = [occlusion.texture, occlusion.sampler, occlusion.levels, occlusion.size]
     commands.setPushConstants(push)
     commands.drawMeshTasks((count + MeshClusterTable.TaskClusters - 1) / MeshClusterTable.TaskClusters)
     return next - first

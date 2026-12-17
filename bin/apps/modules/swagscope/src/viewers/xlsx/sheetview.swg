@@ -95,7 +95,7 @@ impl Sheet
 {
     mtd readSavedWorksheetView(scan: *Package.Scanner, view: *const Package.Token) fail
     {
-        .showGridLines     = (view.attribute("showGridLines") orelse "1") != "0" and view.attribute("showGridLines") != "false"
+        .showGridLines = (view.attribute("showGridLines") orelse "1") != "0" and view.attribute("showGridLines") != "false"
 
         // Only the normal view carries `zoomScale`; the page layout and break preview have their own scales.
         if (view.attribute("view") orelse "normal") == "normal"
@@ -180,15 +180,14 @@ impl Sheet
         let view = .savedView.topLeft == UnsetWorksheetAddress ? Address{} : .savedView.topLeft
         let pane = catch Address.parse(token.attribute("topLeftCell") orelse "") orelse view
         .freeSplit = {
-            x:            x,
-            y:            y,
-            leftColumn:   x > 0 ? view.column : pane.column,
-            rightColumn:  pane.column,
-            topRow:       y > 0 ? view.row : pane.row,
-            bottomRow:    pane.row,
-            activeRight:  x <= 0 or activePane == "topRight" or activePane == "bottomRight",
-            activeBottom: y <= 0 or activePane == "bottomLeft" or activePane == "bottomRight",
-        }
+            x: x,
+            y: y,
+            leftColumn: x > 0 ? view.column : pane.column,
+            rightColumn: pane.column,
+            topRow: y > 0 ? view.row : pane.row,
+            bottomRow: pane.row,
+            activeRight: x <= 0 or activePane == "topRight" or activePane == "bottomRight",
+            activeBottom: y <= 0 or activePane == "bottomLeft" or activePane == "bottomRight"}
         .savedView.topLeft = pane
     }
 

@@ -41,7 +41,7 @@ using Core, Core.Math
         scene.triangles.add(TracedTriangle{start, start + 1, start + 2, 0})
     }
 
-    let bounds = Bounds{min: {-100, -100, -40}, max: {100, 100, 7}}
+    let bounds   = Bounds{min: {-100, -100, -40}, max: {100, 100, 7}}
     let instance = TracedInstance{toObject: [{1, 0, 0, 0}, {0, 1, 0, 0}, {0, 0, 1, 0}]}
     scene.instances.add(instance)
     scene.ordered.add(instance)
@@ -49,11 +49,11 @@ using Core, Core.Math
     scene.blasNodes.add(BvhNode{bounds.min, 0, bounds.max, 3})
 
     let projection = Matrix4x4.createPerspective(Math.ConstF32.Pi / 4, 1, 0.1, 100)
-    let turn = Matrix4x4.createLookAt({}, {0, 0, 1}, {0, 1, 0})
-    let walk = Matrix4x4.createLookAt({0, 0, -3}, {0, 0, -4}, {0, 1, 0})
-    let room = ProbeFocus.measure(ref scene, projection)
-    let hall = ProbeFocus.measure(ref scene, turn.multiplied(projection))
-    let yard = ProbeFocus.measure(ref scene, walk.multiplied(projection))
+    let turn       = Matrix4x4.createLookAt({}, {0, 0, 1}, {0, 1, 0})
+    let walk       = Matrix4x4.createLookAt({0, 0, -3}, {0, 0, -4}, {0, 1, 0})
+    let room       = ProbeFocus.measure(ref scene, projection)
+    let hall       = ProbeFocus.measure(ref scene, turn.multiplied(projection))
+    let yard       = ProbeFocus.measure(ref scene, walk.multiplied(projection))
     Swag.require(Math.abs(room.center.z + 2) < 0.001)
     Swag.require(Math.abs(hall.center.z - 7) < 0.001)
     Swag.require(Math.abs(yard.center.z + 40) < 0.001)
@@ -116,6 +116,7 @@ using Core, Core.Math
     for z, index in [-0.5_f32, -10_f32]
     {
         let start = cast(u32, scene.vertices.count)
+
         // The near wall faces away from the camera, the far wall toward it.
         let facing = Vector3{0, 0, index == 0 ? -1.0_f32 : 1.0_f32}
         scene.vertices.add(TracedVertex{position: {-100, -100, z}, normal: facing})
@@ -124,7 +125,7 @@ using Core, Core.Math
         scene.triangles.add(TracedTriangle{start, start + 1, start + 2, 0})
     }
 
-    let bounds = Bounds{min: {-100, -100, -10}, max: {100, 100, -0.5}}
+    let bounds   = Bounds{min: {-100, -100, -10}, max: {100, 100, -0.5}}
     let instance = TracedInstance{toObject: [{1, 0, 0, 0}, {0, 1, 0, 0}, {0, 0, 1, 0}]}
     scene.instances.add(instance)
     scene.ordered.add(instance)
@@ -132,7 +133,7 @@ using Core, Core.Math
     scene.blasNodes.add(BvhNode{bounds.min, 0, bounds.max, 2})
 
     let projection = Matrix4x4.createPerspective(Math.ConstF32.Pi / 4, 1, 0.1, 100)
-    let beyond = ProbeFocus.measure(ref scene, projection)
+    let beyond     = ProbeFocus.measure(ref scene, projection)
     Swag.require(Math.abs(beyond.center.z + 10) < 0.001)
 
     scene.materials[0].flags = RayScene.DoubleSidedFlag
@@ -191,7 +192,7 @@ using Core, Core.Math
     var volume: ProbeVolume
     volume.setLayout({})
     let court = Bounds{min: {-25, 0, -30}, max: {25, 5, 28}}
-    let view = ProbeFocus{{0, 2, -6}, 10, 4, 6}
+    let view  = ProbeFocus{{0, 2, -6}, 10, 4, 6}
     volume.adapt(view, false, court)
     volume.follow({}, court)
     Swag.require(volume.spacing[1] == 1.5 and volume.origins[1][2] == -12)
@@ -213,7 +214,7 @@ using Core, Core.Math
     var volume: ProbeVolume
     volume.setLayout({})
     let bounds = Bounds{min: {-5, -0.2, -5.5}, max: {5, 4.24, 5.5}}
-    let room = ProbeFocus{{0, 2, -3}, 10, 4, 7}
+    let room   = ProbeFocus{{0, 2, -3}, 10, 4, 7}
     let detail = ProbeFocus{{0, 2, -3}, 3, 2, 1}
     volume.adapt(room, false, bounds)
     volume.follow({0, 1.45, 4.2}, bounds)

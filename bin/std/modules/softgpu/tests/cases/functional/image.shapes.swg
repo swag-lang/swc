@@ -18,8 +18,8 @@ private func near(a, b: f32, tolerance: f32 = 0.0001)->bool => Math.abs(a - b) <
         }
     }
 
-    var sampler: Sampler = {mipFilter: .None}
-    let center: SampleRequest = {coord: {0.5, 0.5, 0.5}, lodMode: .Explicit}
+    var sampler: Sampler       = {mipFilter: .None}
+    let center:  SampleRequest = {coord: {0.5, 0.5, 0.5}, lodMode: .Explicit}
     Swag.require(Sampling.sample(ref volume, ref sampler, center).x == 3.5)
 
     let corner: SampleRequest = {coord: {0.75, 0.75, 0.75}, lodMode: .Explicit}
@@ -50,6 +50,7 @@ private func near(a, b: f32, tolerance: f32 = 0.0001)->bool => Math.abs(a - b) <
     }
 
     let sampler: Sampler = {mipFilter: .None}
+
     func layerValue(array: *const Texture, sampler: *const Sampler, layer: f32)->f32
     {
         let request: SampleRequest = {coord: {0.5, 0.5, 0}, layer: layer, lodMode: .Explicit}
@@ -76,6 +77,7 @@ private func near(a, b: f32, tolerance: f32 = 0.0001)->bool => Math.abs(a - b) <
     depth.storeFloat(1, 1, 0, 0, 0, 0, {0.6, 0, 0, 0})
 
     var shadow: Sampler = {compare: true, mipFilter: .None, addressU: .ClampToEdge, addressV: .ClampToEdge}
+
     func lookup(depth: *const Texture, shadow: *const Sampler, u, v, reference: f32)->f32
     {
         let request: SampleRequest = {coord: {u, v, 0}, lodMode: .Explicit, reference: reference}
@@ -107,7 +109,7 @@ private func near(a, b: f32, tolerance: f32 = 0.0001)->bool => Math.abs(a - b) <
     var texture = makeRamp(4, 4, 1)
 
     // The four texels around (0.5, 0.5) from the bottom-left, going clockwise (row below first).
-    let sampler: Sampler = {}
+    let sampler: Sampler       = {}
     let request: SampleRequest = {coord: {0.5, 0.5, 0}}
     let texels = Sampling.gather(ref texture, ref sampler, request)
     Swag.require(texels.x == 21 and texels.y == 22 and texels.z == 12 and texels.w == 11)

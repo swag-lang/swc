@@ -1,4 +1,3 @@
-
 using Swag, Core
 
 // Short opaque literals use the packed prefix table and longer ones retain both tree codes.

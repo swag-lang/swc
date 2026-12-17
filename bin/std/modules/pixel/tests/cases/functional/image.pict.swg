@@ -1,4 +1,3 @@
-
 using Swag, Core, Core.Errors
 
 private func pictWord(bytes: [..] u8, at: u64, value: u16)

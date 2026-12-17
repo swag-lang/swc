@@ -1,4 +1,3 @@
-
 using Core, Core.Math, Pixel, Pdf
 
 // Builds a page holding a single image XObject, drawn over the unit square.

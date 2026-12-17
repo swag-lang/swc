@@ -65,7 +65,7 @@ using Core, Viewers
     }
 
     // A dashed line is many polygons, a solid one a single polygon.
-    let dashed = deck.slides[0].canvasHtml(1280, 720)
+    let dashed   = deck.slides[0].canvasHtml(1280, 720)
     var polygons = 0_u32
     var at       = 0_u64
     while true

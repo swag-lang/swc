@@ -1,4 +1,3 @@
-
 using Swag, Core
 
 // Builds a square with a square hole, winding each contour as asked.

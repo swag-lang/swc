@@ -115,7 +115,7 @@ private impl Reader
             item.hidden = token.attribute("visibility") == "collapse" or
                           token.attribute("visibility") == "filter" or
                           item.width == 0
-            item.style  = cellStyle == Swag.U32.Max ? 0 : cellStyle
+            item.style        = cellStyle == Swag.U32.Max ? 0 : cellStyle
             .columnDefaults[.columnDefinition] = cellStyle
             .columnDefinition += 1
         }
@@ -275,7 +275,11 @@ private impl Reader
                 let inherited = item.style == fallback
                 let behind    = .styles.cells.look(fallback)
                 if content or
-                   (not inherited and (itemLook.fill != 0 or itemLook.hasBorder() or behind.fill != 0 or behind.hasBorder()))
+                   (not inherited and
+                    (itemLook.fill != 0 or
+                     itemLook.hasBorder() or
+                     behind.fill != 0 or
+                     behind.hasBorder()))
                 {
                     var formatted = false
                     if not .paragraphs and .cell.numeric and not .value.isEmpty()
@@ -502,7 +506,7 @@ private impl Reader
         var table       = Swag.U64.Max
         var row         = Swag.U64.Max
         var skip        = Swag.U64.Max
-        var shapes      = Swag.U64.Max // The sheet-level shapes, which Calc anchors to the sheet instead of a cell.
+        var shapes      = Swag.U64.Max     // The sheet-level shapes, which Calc anchors to the sheet instead of a cell.
         while scan.next(ref token)
         {
             if .thumbnail and Swag.isCancelled()
@@ -540,7 +544,11 @@ private impl Reader
                 }
                 else if skip == Swag.U64.Max and spreadsheet != Swag.U64.Max
                 {
-                    if token.isElement("shapes") and table != Swag.U64.Max and row == Swag.U64.Max and not .thumbnail and not token.empty
+                    if token.isElement("shapes") and
+                       table != Swag.U64.Max and
+                       row == Swag.U64.Max and
+                       not .thumbnail and
+                       not token.empty
                     {
                         shapes = depth
                     }
@@ -548,7 +556,7 @@ private impl Reader
                     {
                         var picture = readChartFrame(ref scan, ref token, .chartAttempts < 64 ? .parts : null, {}, absolute: true)
                         .chartAttempts = Math.min(.chartAttempts + 1, 64)
-                        let bytes   = picture.chart.retainedBytes() + #sizeof(Xlsx.WorksheetPicture)
+                        let bytes = picture.chart.retainedBytes() + #sizeof(Xlsx.WorksheetPicture)
                         if not picture.chart.series.isEmpty() and bytes <= 32 * 1024 * 1024 - .readingBytes - .sheet.readingBytes - .rowBytes
                         {
                             .sheet.readingBytes += bytes
@@ -560,10 +568,10 @@ private impl Reader
                         continue
                     }
                     else if token.isElement("frame") and
-                       table != Swag.U64.Max and
-                       row != Swag.U64.Max and
-                       .cellPresent and
-                       not .thumbnail
+                            table != Swag.U64.Max and
+                            row != Swag.U64.Max and
+                            .cellPresent and
+                            not .thumbnail
                     {
                         let allowed = .rowRepeat == 1 and
                                       .cellRepeat == 1 and
@@ -576,9 +584,9 @@ private impl Reader
                         if not picture.chart.series.isEmpty() and bytes <= 32 * 1024 * 1024 - .readingBytes - .sheet.readingBytes - .rowBytes
                         {
                             .sheet.readingBytes += bytes
-                            .chartColumns = Math.max(.chartColumns, .columnIndex + 1, picture.lastColumn() + 1)
+                            .chartColumns       = Math.max(.chartColumns, .columnIndex + 1, picture.lastColumn() + 1)
                             .sheet.pictures.add(#move picture)
-                            .rowHasChart  = true
+                            .rowHasChart = true
                         }
 
                         // Chart decorations beyond the reading projection and other frames are simplified.
@@ -594,13 +602,16 @@ private impl Reader
                             token.isElement("shapes")
                     {
                         skip = depth
-                        if token.isElement("annotation") and .cellPresent and not .thumbnail and not token.empty
+                        if token.isElement("annotation") and
+                           .cellPresent and
+                           not .thumbnail and
+                           not token.empty
                         {
                             // The note stays outside the cell's displayed value, beside its address.
-                            .noteDepth     = depth
-                            .noteField     = 0
-                            .note          = {}
-                            .note.address  = {.rowIndex, .columnIndex}
+                            .noteDepth    = depth
+                            .noteField    = 0
+                            .note         = {}
+                            .note.address = {.rowIndex, .columnIndex}
                         }
                         else if table != Swag.U64.Max
                         {
@@ -694,7 +705,10 @@ private impl Reader
             {
                 // A carriage return that opens a later paragraph duplicates the paragraph break.
                 var text = token.text
-                if .paragraphs > 1 and .cellText.count == .paragraphStart and text.count and text[0] == '\r'_u8
+                if .paragraphs > 1 and
+                   .cellText.count == .paragraphStart and
+                   text.count and
+                   text[0] == '\r'_u8
                 {
                     text = text[1 to]
                     if text.count and text[0] == '\n'_u8

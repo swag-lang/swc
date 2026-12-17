@@ -1,4 +1,3 @@
-
 using Core
 
 // The six-channel ADTS fixture keeps a small PCM error against the FFmpeg 9.1 reference.

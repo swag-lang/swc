@@ -1,4 +1,3 @@
-
 using Core, Pixel, Pdf
 
 private struct CorpusPdf

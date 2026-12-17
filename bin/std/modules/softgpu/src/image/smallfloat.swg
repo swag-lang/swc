@@ -47,10 +47,10 @@ func encodeSmallFloat(magnitudeBits: u32, mantissaBits: u32)->u32
         return 0
     }
 
-    let full    = mantissa | 0x800000
-    var result  = full >> cast(u32, shift)
-    let rest    = full & ((cast(u32, 1) << cast(u32, shift)) - 1)
-    let half    = cast(u32, 1) << cast(u32, shift - 1)
+    let full   = mantissa | 0x800000
+    var result = full >> cast(u32, shift)
+    let rest   = full & ((cast(u32, 1) << cast(u32, shift)) - 1)
+    let half   = cast(u32, 1) << cast(u32, shift - 1)
     if rest > half or (rest == half and (result & 1) != 0)
     {
         result += 1

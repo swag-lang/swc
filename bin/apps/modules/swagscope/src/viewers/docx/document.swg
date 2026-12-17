@@ -775,7 +775,7 @@ impl Document
         // Writer pads a cell by 108 twips (7.2 px) left and right unless a margin says otherwise.
         var bodyStyle: String
         html += reader.document.usePaperColors ? "<head><style>p,h1,h2,h3,h4,h5,h6{margin:0;font-size:inherit;font-weight:normal}td{padding:0 7.2px}</style></head>" :
-                                                 "<head><style>td{padding:0 7.2px}</style></head>"
+                "<head><style>td{padding:0 7.2px}</style></head>"
         if reader.document.usePaperColors
         {
             let background = reader.document.paperColor.isEmpty() ? String.from("FFFFFF") : reader.document.paperColor

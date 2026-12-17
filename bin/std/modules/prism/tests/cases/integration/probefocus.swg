@@ -72,7 +72,7 @@ using Core, Core.Math
     Swag.require(renderer.globalIllumination.volume.spacing[0] == pitch and renderer.globalIllumination.volume.spacing[2] == 4)
     Swag.require(renderer.globalIllumination.volume.frame == 17 and renderer.globalIllumination.irradiance == atlas)
     renderer.settings.globalIllumination.retainScrolledProbes = true
-    renderer.settings.globalIllumination.probeSpacing = 1
+    renderer.settings.globalIllumination.probeSpacing         = 1
     expect renderer.render(ref world, camera, target, {})
     let manual = renderer.globalIllumination.volume.spacing
     Swag.require(manual[0] == 1 and manual[1] == 2 and manual[2] == 4)
@@ -86,7 +86,7 @@ using Core, Core.Math
 
     // A fixed grid can reserve atlas slots just like the automatic layout.
     // Moving a full active grid away would otherwise overwrite the old probe's slot.
-    var sky = Pixel.Image.create(16, 8, .RGBF32)
+    var sky      = Pixel.Image.create(16, 8, .RGBF32)
     let channels = cast([*] f32, sky.pixels.storage())
     for channel in 16 * 8 * 3
     {

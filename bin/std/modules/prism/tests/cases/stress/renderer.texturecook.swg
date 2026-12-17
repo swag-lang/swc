@@ -26,7 +26,7 @@ using Core
 
         watch.stop()
         let cooked = expect cook.cook(image)
-        var hash = 0_u64
+        var hash   = 0_u64
         for level in cooked.levels
         {
             hash = Hash.xxHash64(level.toSlice(), hash)

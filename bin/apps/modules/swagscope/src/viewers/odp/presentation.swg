@@ -418,6 +418,7 @@ private impl Reader
         {
             alignment = textStyle.paragraph.alignment
         }
+
         result.fontSize  = base.size * 50
         result.textColor = base.color
         result.fill      = paint.fillEnabled == .Off ? String{} : paint.fill
@@ -706,7 +707,10 @@ private impl Reader
             result.html = texts().ui_ObjectOmitted
         }
 
-        if not .textPreview and not result.unsupported and result.positioned and not result.line.isEmpty()
+        if not .textPreview and
+           not result.unsupported and
+           result.positioned and
+           not result.line.isEmpty()
         {
             .decorateStroke(ref result, ref paint, lineEnds, plainText.isEmpty(), presetLine or isPath)
         }
@@ -1034,7 +1038,11 @@ private impl Reader
                          shape.octagon or
                          shape.flowChartExtract or
                          shape.clipPolygon.count)
-        if (not plain and not shape.ellipse) or shape.connector or shape.picture or bounds.width <= 0 or bounds.height <= 0
+        if (not plain and not shape.ellipse) or
+           shape.connector or
+           shape.picture or
+           bounds.width <= 0 or
+           bounds.height <= 0
         {
             // A rounded or polygonal outline keeps its CSS border, which can still be translucent.
             shape.unsupported = shape.unsupported or look.dash.count != 0
@@ -1206,7 +1214,7 @@ private impl Reader
                             let layer = .styles.layer(token.attribute("layer") orelse "")
                             if layer.visible
                             {
-                                let parent     = groups.isEmpty() ? GroupTransform{} : groups[groups.count - 1]
+                                let parent = groups.isEmpty() ? GroupTransform{} : groups[groups.count - 1]
                                 let hasLocalGeometry = token.attribute("svg:viewBox") != null or
                                                        token.attribute("svg:x") != null or
                                                        token.attribute("svg:y") != null or

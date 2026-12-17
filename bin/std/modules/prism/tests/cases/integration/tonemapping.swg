@@ -109,7 +109,7 @@ impl IRenderPass for FillPass
     let gpu: IDevice = device
 
     var renderer = expect Renderer.create(gpu, {quality: .Reference})
-    let display = expect gpu.createTarget({width: 4, height: 4})
+    let display  = expect gpu.createTarget({width: 4, height: 4})
     defer gpu.destroyTarget(display)
     var graph: RenderGraph
     defer graph.release(gpu)

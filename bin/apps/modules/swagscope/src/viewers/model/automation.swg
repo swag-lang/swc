@@ -35,10 +35,10 @@ impl ModelView
         try Commands.addSettings(catalog, .commandTarget, label, "scope.model.settings", ref .settings, me, strings.cmd_ShowSettings, strings.cmd_ChangeSettings)
         try .prism.registerCommands(catalog, .commandTarget, label)
         let reset = Commands.Binding{spec: {name: ModelCommands.Reset, title: strings.cmd_ResetModelOptions,
-                                           description: "Restore the default model and renderer options."},
+                                            description: "Restore the default model and renderer options."},
                                      invoke: func|view = me|(_, _, _) fail { view.resetOptions() }}
         try catalog.join(.commandTarget, label, [reset, skyCommand(me, ModelCommands.LoadSky),
-                                                skyCommand(me, ModelCommands.ResetSky), skyCommand(me, ModelCommands.ForgetSkies)])
+                                                 skyCommand(me, ModelCommands.ResetSky), skyCommand(me, ModelCommands.ForgetSkies)])
     }
 
     mtd submitCommandCamera()->Prism.CameraChange

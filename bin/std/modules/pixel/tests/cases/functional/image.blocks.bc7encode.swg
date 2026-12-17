@@ -258,7 +258,7 @@ func makeImage(width, height: s32, texel: func(s32, s32, *[4] u8))->Image
 // changes the low bit of the endpoint error in Release builds.
 #test
 {
-    var codes: [4] s32
+    var codes:  [4] s32
     let values: [4] f32 = [199.281494140625, 101.11, 0, 0]
     let error = TextureBlocks.quantizeBc7Channels!{0, 2}(values, 7, 1, ref codes)
     Swag.require(codes[0] == 99 and codes[1] == 50)
@@ -290,10 +290,10 @@ func checkShortPalette!{FIRST: s32, COUNT: s32, BITS: s32}()
 
         var indices: [16] s32
         let actual = block.index!{FIRST, COUNT, BITS}(Mask, endpoints, 8, ref indices)
-        var total = 0
+        var total  = 0
         for texel in 0_s32 until 16 where Mask & (1_u16 << texel)
         {
-            var best = Swag.S32.Max
+            var best     = Swag.S32.Max
             var selected = 0
             for index in 0_s32 until (1 << BITS)
             {
@@ -301,14 +301,14 @@ func checkShortPalette!{FIRST: s32, COUNT: s32, BITS: s32}()
                 for channel in FIRST until FIRST + COUNT
                 {
                     let weight = weights[index]
-                    let value = (endpoints.low[channel] * (64 - weight) + endpoints.high[channel] * weight + 32) >> 6
-                    let delta = value - block.texels[texel * 4 + channel]
+                    let value  = (endpoints.low[channel] * (64 - weight) + endpoints.high[channel] * weight + 32) >> 6
+                    let delta  = value - block.texels[texel * 4 + channel]
                     error += delta * delta
                 }
 
                 if error < best
                 {
-                    best = error
+                    best     = error
                     selected = index
                 }
             }
@@ -334,10 +334,10 @@ func checkShortPalette!{FIRST: s32, COUNT: s32, BITS: s32}()
 #test
 {
     var block: TextureBlocks.Bc7Candidate
-    block.mode = 6
+    block.mode            = 6
     block.subsets[0].low  = [127, 1, 69, 85]
     block.subsets[0].high = [4, 64, 16, 115]
-    block.indices = [7, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15]
+    block.indices         = [7, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15]
     for parity in 0_s32 until 2
     {
         block.subsets[0].lowBit  = parity

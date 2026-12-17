@@ -1,4 +1,3 @@
-
 using Core, Pixel, Pdf
 
 // CPU magnification replicates the pixels of an image grown fourfold, as a reference rasterizer does

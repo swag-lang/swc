@@ -1,4 +1,3 @@
-
 using Core, Pixel, Pdf
 
 // A soft mask applies after the source ink ranges and does not change the decoded colors.

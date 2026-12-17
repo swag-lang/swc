@@ -113,8 +113,8 @@ impl ArgumentResolution
             }
 
             // The name of a bool option sets it, `no-` or `!` before the name clears it.
-            var name    = word
-            var value   = "true"
+            var name  = word
+            var value = "true"
             if Utf8.startsWith(name, "!")
             {
                 name  = name[1 to]
@@ -203,8 +203,8 @@ private func valueHint(type: typeinfo)->String => CommandLine.valueHelp(type)
 // What kind of option a name may designate.
 private enum OptionKind
 {
-    Any     // Any option.
-    Bool    // A bool option alone.
+    Any      // Any option.
+    Bool     // A bool option alone.
 }
 
 // Stands for no option, or for several that a shortened name fits.
@@ -274,7 +274,8 @@ private func findOption(options: [..] const CommandLine.Option, name: string, pr
 
         // The name of a nested option may be shortened to its own last segment: `fog` for `render.fogQuality`.
         let full = option.name.toString()
-        if prefix and start.count and
+        if prefix and
+           start.count and
            (Utf8.startsWith(folded(full).toString(), start.toString()) or
             Utf8.startsWith(folded(lastSegment(full)).toString(), start.toString()))
         {

@@ -196,7 +196,11 @@ func skyCommand(view: *ModelView, id: WndId)->Commands.Binding
 
     return {
         spec: {name: id, title: strings.cmd_ResetSky, description: "Select the built-in HDR texture for the sky."},
-        disabled: not view.view or (view.settings.environmentBackground and not view.settings.solarSky and view.skyPath.isEmpty() and not view.skyLoad.started),
+        disabled: not view.view or
+                  (view.settings.environmentBackground and
+                   not view.settings.solarSky and
+                   view.skyPath.isEmpty() and
+                   not view.skyLoad.started),
         invoke: func|view|(_, _, _) fail { try view.resetSky() }}
 }
 

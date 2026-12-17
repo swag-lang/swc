@@ -179,9 +179,7 @@ func writeCube(files: *DocumentFiles, edits: [..] const {pattern: string, replac
 // The same budget that rejects an eager import admits the GLB metadata and keeps its binary
 // payload file-backed. Several images share the file and must retain distinct, decodable ranges.
 
-
 // Skin data is read at import; ordinary mesh buffers stay deferred.
-
 
 // A meshopt primitive reads its compressed views, each decoded once from its own range, to the
 // arrays the import decodes.

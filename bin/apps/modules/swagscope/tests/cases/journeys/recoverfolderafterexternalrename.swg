@@ -34,7 +34,8 @@ using Core, Gui
     expect File.move(renamed, original)
     journey.waitFor("renamed file listed", func|explorer, renamed = renamed.toString()|()->bool
     {
-        return not explorer.load.started and explorer.shown.count == 1 and
+        return not explorer.load.started and
+               explorer.shown.count == 1 and
                Path.equals(explorer.entries[explorer.shown[0]].path, renamed)
     })
     Swag.require(explorer.mode == .Details and explorer.filter.text() == "report" and File.exists(neighbor))

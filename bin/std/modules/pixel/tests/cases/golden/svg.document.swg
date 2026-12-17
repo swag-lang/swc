@@ -1,4 +1,3 @@
-
 using Swag, Core
 
 // Painting a document on screen goes through the stroker, not the rasterizer, and asks it to

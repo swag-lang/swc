@@ -1,4 +1,3 @@
-
 using Core, Pdf
 
 // Literal and repeated runs share one tightly packed output up to the end marker.

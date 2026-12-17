@@ -15,7 +15,7 @@ struct RayAccelerationCook
 
 impl RayAccelerationCook
 {
-    const Cooker = Cook.Cooker{name: "prism-ray-acceleration", version: 1}
+    const Cooker   = Cook.Cooker{name: "prism-ray-acceleration", version: 1}
     const Resource = "structures"
 
     // Both geometry and primitive order matter: hit indices name Prism's triangle records.
@@ -66,15 +66,18 @@ impl RayTracingScene
     // A snapshot is local to this driver. A miss can be filled after a successful hardware frame.
     mtd readAccelerationCook(cache: *Cook.Cache, device: *VulkanDevice, source: *const Scene, scene: *const RayScene, onDemand: bool)
     {
-        .cook.key = RayAccelerationCook.geometryKey(device, source, scene, .preferFastBuild)
+        .cook.key  = RayAccelerationCook.geometryKey(device, source, scene, .preferFastBuild)
         .cook.path = cache.localPath(RayAccelerationCook.Cooker, .cook.key)
         if .cook.path.isEmpty()
         {
             return
         }
 
-        .cook.save = onDemand
-        .cook.bytes = readCookedResource(.cook.path.toString(), RayAccelerationCook.Cooker, .cook.key, .Acceleration,
+        .cook.save  = onDemand
+        .cook.bytes = readCookedResource(.cook.path.toString(),
+                                         RayAccelerationCook.Cooker,
+                                         .cook.key,
+                                         .Acceleration,
                                          RayAccelerationCook.Resource)
     }
 
@@ -100,8 +103,9 @@ impl RayTracingScene
         }
 
         let handles = .accelerationCookHandles()
-        let bytes = packet.toSlice()
-        if bytes.count < 16 or accelerationWord(bytes, 0) != RayAccelerationCook.placementKey(scene) or
+        let bytes   = packet.toSlice()
+        if bytes.count < 16 or
+           accelerationWord(bytes, 0) != RayAccelerationCook.placementKey(scene) or
            accelerationWord(bytes, 8) != handles.count
         {
             return false
@@ -148,7 +152,7 @@ impl RayTracingScene
 
         let handles = .accelerationCookHandles()
         try device.finishAccelerationRestore(restore, handles.toSlice())
-        .cook.save = false
+        .cook.save     = false
         .cook.restored = true
         .submitted()
         return true
@@ -164,7 +168,7 @@ impl RayTracingScene
         }
 
         let handles = .accelerationCookHandles()
-        let blobs = try device.serializeAcceleration(handles.toSlice())
+        let blobs   = try device.serializeAcceleration(handles.toSlice())
         var packet: Array!{u8}
         Cook.appendValue(ref packet, RayAccelerationCook.placementKey(scene))
         Cook.appendValue(ref packet, blobs.count)

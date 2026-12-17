@@ -1,4 +1,3 @@
-
 using Core, Core.Errors, Pixel, Pdf
 
 // A direct arithmetic dictionary followed by a seven-instance text region from PDF.js bitmap-symbol.

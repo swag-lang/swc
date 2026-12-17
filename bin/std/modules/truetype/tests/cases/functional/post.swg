@@ -1,4 +1,3 @@
-
 using Swag, Core
 
 // TrueType post format 2 maps Macintosh standard names and font-specific Pascal strings.

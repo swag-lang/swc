@@ -1,4 +1,3 @@
-
 using Core, Pixel, Pdf
 
 // Retained image masks share their packed samples across fill, opacity, and blend changes.

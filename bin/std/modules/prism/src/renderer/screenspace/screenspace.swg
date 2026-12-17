@@ -931,15 +931,15 @@ impl ScreenSpaceLighting
     {
         let guide   = .guide(graph, size, dispatches)
         let history = graph.createHistory(name, {width: width, height: height, format: .Rgba16Float, mipmaps: false, storage: true})
-        var length = gatherState
+        var length  = gatherState
         if kind != .Gather
         {
             length = graph.createHistory(lengthName, {width: width, height: height, format: .Rg32Float, mipmaps: false, storage: true})
         }
 
-        let valid   = depthValid and
-                      graph.isHistoryValid(history.previous) and
-                      graph.isHistoryValid(length.previous)
+        let valid = depthValid and
+                    graph.isHistoryValid(history.previous) and
+                    graph.isHistoryValid(length.previous)
         Swag.assert(hitDistance.isValid() == (kind == .Reflections or kind == .Diffuse), "only screen traces carry ray hit distances")
         var temporalFlags = valid ? ScreenTemporalFlags.HistoryValid : ScreenTemporalFlags.None
         if valid and .cut.isValid()
@@ -1495,14 +1495,16 @@ private impl ScreenSpaceLighting
         let state = graph.createHistory("gather history length", {width: width, height: height, format: .Rgba16Float, mipmaps: false, storage: true})
         dispatch.groupsX = (width + 15) / 16 + 1
         dispatch.groupsY = (height + 15) / 16 + 1
+
         // Four adaptive probes per tile. See atlasCell in gatherprobe.glsl.
-        const Extra = #sizeof(TraceConstants)
+        const Extra   = #sizeof(TraceConstants)
         const History = Extra + 16
-        let atlas = graph.createHistory("screen probe history", {width: dispatch.groupsX * 4, height: dispatch.groupsY * 13, format: .Rgba32Float, mipmaps: false, storage: true})
+        let atlas     = graph.createHistory("screen probe history", {width: dispatch.groupsX * 4, height: dispatch.groupsY * 13, format: .Rgba32Float, mipmaps: false, storage: true})
         let proposals = graph.createTexture("screen probe proposals", {width: dispatch.groupsX * 4, height: dispatch.groupsY * 8, format: .Rgba32Float, mipmaps: false, storage: true})
+
         // Placement selects one previous receiver for all eight rays.
         // Trace and placement must agree on the atlas and camera cut.
-        let placement = graph.addPass("screen probe placement", .Compute)
+        let placement     = graph.addPass("screen probe placement", .Compute)
         var prepareProbes = ScreenDispatch.of(.gatherPlacementPipeline, constants, width, height)
         prepareProbes.groupsX = dispatch.groupsX
         prepareProbes.groupsY = dispatch.groupsY
@@ -1513,7 +1515,9 @@ private impl ScreenSpaceLighting
         graph.read(placement, .probes.resources.irradiance)
         graph.read(placement, .probes.resources.visibility)
         graph.read(placement, .probes.resources.data)
-        if .previousDepthValid and graph.isHistoryValid(atlas.previous) and graph.isHistoryValid(state.previous)
+        if .previousDepthValid and
+           graph.isHistoryValid(atlas.previous) and
+           graph.isHistoryValid(state.previous)
         {
             prepareProbes.constants[History / 4 + 3] = 1 | (Math.min(.probes.age, 32) << 2)
             prepareProbes.bind(History, atlas.previous, .Texture)

@@ -61,14 +61,14 @@ func occlusionAt(image: Pixel.Image, camera: Prism.OrbitCamera, point: Vector3, 
 
     // The occlusion traces the scene in frames that trace it for the reflections.
     var renderer = expect Prism.Renderer.create(gpu, {quality: .Reference})
-    renderer.settings.screenSpace.enabled             = true
-    renderer.settings.screenSpace.occlusion.traced    = true
+    renderer.settings.screenSpace.enabled              = true
+    renderer.settings.screenSpace.occlusion.traced     = true
     renderer.settings.screenSpace.occlusion.resolution = .Full
-    renderer.settings.screenSpace.occlusion.radius    = Radius
-    renderer.settings.screenSpace.occlusion.falloff   = 0.01
-    renderer.settings.screenSpace.occlusion.rays      = 4
-    renderer.settings.tracedReflections.enabled       = true
-    renderer.settings.screenSpace.debugView           = .AmbientOcclusion
+    renderer.settings.screenSpace.occlusion.radius     = Radius
+    renderer.settings.screenSpace.occlusion.falloff    = 0.01
+    renderer.settings.screenSpace.occlusion.rays       = 4
+    renderer.settings.tracedReflections.enabled        = true
+    renderer.settings.screenSpace.debugView            = .AmbientOcclusion
     expect renderer.upload(ref scene)
     var world: Prism.RenderWorld
     world.extract(ref scene)

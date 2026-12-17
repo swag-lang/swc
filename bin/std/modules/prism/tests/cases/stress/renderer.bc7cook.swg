@@ -74,7 +74,7 @@ using Core
     var state = 17_u64
     for ref byte, index in image.pixels
     {
-        state = (state * 1664525 + 1013904223) & 0xFFFF_FFFF
+        state      = (state * 1664525 + 1013904223) & 0xFFFF_FFFF
         deref byte = index % 4 == 3 and (index / 16) % 2 == 0 ? 255 : cast(u8, state >> 24)
     }
 

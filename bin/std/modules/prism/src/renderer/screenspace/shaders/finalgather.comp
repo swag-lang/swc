@@ -305,14 +305,17 @@ void main()
         estimates[lane] = sum;
     }
     barrier();
-    for (uint stepSize = 4u; stepSize > 0u; stepSize >>= 1u)
+    // The eight rays of a surface form one short reduction. Keep the
+    // original binary summation order without synchronizing each level.
+    if (index == 0u && selections[slot] != 0u)
     {
-        if (index < stepSize && selections[slot] != 0u)
-        {
-            estimates[lane] += estimates[lane + stepSize];
-        }
-        barrier();
+        vec4 a = estimates[lane]      + estimates[lane + 4u];
+        vec4 b = estimates[lane + 1u] + estimates[lane + 5u];
+        vec4 c = estimates[lane + 2u] + estimates[lane + 6u];
+        vec4 d = estimates[lane + 3u] + estimates[lane + 7u];
+        estimates[lane] = (a + c) + (b + d);
     }
+    barrier();
 
     // Where the world reconstruction loses support, switch fully to the
     // local estimate. Reliable surfaces retain most of their stable DDGI.

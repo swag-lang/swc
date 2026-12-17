@@ -75,7 +75,20 @@ uvec3 probeCoordinate(uint local, uvec3 counts)
 // a negative operand undefined.
 ivec3 probeWrap(ivec3 value, ivec3 count)
 {
-    return value - count * ivec3(floor(vec3(value) / vec3(count)));
+    // Divide at cell centers. At an exact boundary a rounded reciprocal
+    // can otherwise put the last slice outside the grid (e.g. 33 / 33).
+    // For distant cells the quotient can lose integer precision. Only pay
+    // for integer division if the remainder is outside the valid interval.
+    ivec3 quotient = ivec3(floor((vec3(value) + 0.5) / vec3(count)));
+    ivec3 wrapped = value - count * quotient;
+    if (all(lessThan(uvec3(wrapped), uvec3(count))))
+        return wrapped;
+
+    // Reflect negative coordinates about -0.5 before unsigned division.
+    // This also handles the most negative integer without negating it.
+    bvec3 negative = lessThan(value, ivec3(0));
+    ivec3 cell = ivec3(uvec3(mix(value, ~value, negative)) % uvec3(count));
+    return mix(cell, count - 1 - cell, negative);
 }
 
 // Returns the world grid coordinate of probe `index`.

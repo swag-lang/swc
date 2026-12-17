@@ -91,7 +91,10 @@ void main()
     // Integrate the zeroth and first angular moments over the sphere before
     // convolution. Power-sampled emitters already include their inverse PDF.
     mat3x4 moment = mat3x4(0.0);
-    if (local < rays.y)
+    // With no sampled mesh lights, skip both the fixed-ray payloads and
+    // the per-texel convolution of 32 zero fluxes.
+    uint emitterCount = probeVolumeTexel(16u).z == 0u ? rays.y : 0u;
+    if (local < emitterCount)
     {
         uvec4 data = prismBuffer(probeBuffers, probePushRays).texels[(probeRayBase(slot) + local) * 2u + 1u];
         emitterDirection[local] = probeOctDecode(unpackSnorm2x16(data.x));
@@ -107,7 +110,9 @@ void main()
         // A probe facing a back face sees no light that way. The odd rays also count apart, in
         // luminance, for the estimate of the noise of the update.
         vec3  radiance = result.w < 0.0 ? vec3(0.0) : result.rgb;
-        sharedSettled[index] = vec4(probeRaySurface(slot, ray).yzw, float(result.w >= ProbeMissDistance));
+        // Compute sky luminance once per ray, including black sky misses.
+        vec3 direct = probeRaySurface(slot, ray).yzw;
+        sharedSettled[index] = vec4(direct, result.w >= ProbeMissDistance ? dot(direct, ProbeLuminance) : -1.0);
         float odd      = float(index & 1u);
         sharedDirections[index] = vec4(probeRayDirection(probe, ray), odd);
         sharedResults[index]    = vec4(radiance, dot(radiance, ProbeLuminance) * odd);
@@ -160,9 +165,10 @@ void main()
         float c4 = c2 * c2;
         float c8 = c4 * c4;
         float lobe = c8 * c8 * c8;
-        float open = sharedSettled[index].a;
+        float sky = sharedSettled[index].a;
+        float open = float(sky >= 0.0);
         skyWeight += open * cosine;
-        skyEnergy += open * cosine * dot(sharedSettled[index].rgb, ProbeLuminance);
+        skyEnergy += cosine * max(sky, 0.0);
         reflectedSky += open * lobe;
         reflectedWeight += lobe;
     }
@@ -196,7 +202,7 @@ void main()
     // Power samples already include the inverse combined sample density.
     // Add them to both terms so only diffuse bounces use bootstrap history.
     vec3 direct = vec3(0.0);
-    for (uint i = 0u; i < rays.y; i++)
+    for (uint i = 0u; i < emitterCount; i++)
         direct += emitterFlux[i] * max(dot(direction, emitterDirection[i]), 0.0);
     value.rgb += direct;
 
@@ -303,24 +309,25 @@ void main()
     storeProbeTexel(origin, texel, value);
 #else
     const uint Half = TEXELS / 2u;
-    uvec2 pixels[4] = uvec2[4](texel, texel + uvec2(Half, 0u), texel + uvec2(0u, Half), texel + uvec2(Half));
+    // Opposite directions fold across the diagonals of the octahedron.
+    // Pair each left-half texel with its antipode on the right. At most
+    // one member of a pair can contribute to a ray's visibility lobe.
+    uvec2 pixels[4] = uvec2[4](texel, texel + uvec2(0u, Half),
+                               texel.yx + uvec2(Half), uvec2(TEXELS - 1u - texel.y, Half - 1u - texel.x));
     vec3 d0 = probeTexelDirection(pixels[0]);
     vec3 d1 = probeTexelDirection(pixels[1]);
-    vec3 d2 = probeTexelDirection(pixels[2]);
-    vec3 d3 = probeTexelDirection(pixels[3]);
     vec4 sum = vec4(0.0), squared = vec4(0.0), weights = vec4(0.0);
     for (uint index = 0u; index < blended; index++)
     {
         vec4 ray = sharedDirections[index];
-        vec4 cosine = vec4(dot(d0, ray.xyz), dot(d1, ray.xyz), dot(d2, ray.xyz), dot(d3, ray.xyz));
+        vec2 cosine = vec2(dot(d0, ray.xyz), dot(d1, ray.xyz));
         // A cosine to the power 24 keeps the kernel wide enough to blend several
         // rotating rays at blocker edges. Truncate weights below 2^-24.
-        cosine = mix(vec4(0.0), cosine, greaterThanEqual(cosine, vec4(0.5)));
-        vec4 c2   = cosine * cosine;
-        vec4 c4   = c2 * c2;
-        vec4 c8   = c4 * c4;
-        vec4 c16  = c8 * c8;
-        vec4 lobe = c16 * c8;
+        vec2 c2 = cosine * cosine;
+        vec2 c4 = c2 * c2;
+        vec2 c8 = c4 * c4;
+        vec2 kernel = c8 * c8 * c8;
+        vec4 lobe = mix(vec4(0.0), kernel.xyxy, greaterThanEqual(vec4(cosine, -cosine), vec4(0.5)));
         // A sky miss supplies only a lower bound. Near a roof edge, giving that
         // bound the same weight as a measured hit pushes the mean past the roof.
         // Normalize both moments with the same weights so open sky stays open.

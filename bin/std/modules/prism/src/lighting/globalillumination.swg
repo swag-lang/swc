@@ -488,7 +488,7 @@ impl GlobalIllumination
         }
 
         .constants.schedule[1] = .placementFrame
-        .constants.schedule[2] = cast(u32, directMesh)
+        .constants.schedule[2] = cast(u32, directMesh or scene.frame.counts[0] == 0)
         .constants.schedule[3] = cast(u32, scene.hasDiffuseSheets and scene.frame.counts[0] != 0)
         let hash = Hash.xxHash64(geometry, Hash.xxHash64(environment, Hash.xxHash64(worldToEnvironment, Hash.xxHash64(lights, cast(u64, directMesh)))))
         if .lightingKnown and hash != .lightingHash

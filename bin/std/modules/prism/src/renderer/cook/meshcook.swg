@@ -10,6 +10,10 @@ using Core, Core.Math, Assets
 // primitive as imported; each coarser level holds about half the triangles of the previous one,
 // simplified by [[Prism.MeshSimplifier]] with seams and borders locked.
 //
+// A paged primitive, dense, static and opaque, cooks a cluster hierarchy instead
+// ([[MeshPageCook]]): its pack holds the hierarchy alone, and its levels of detail are fixed cuts
+// of it, read from the clusters they draw ([[ClusterLevel]], std.prism.097).
+//
 // The pack is a result of the cooker `prism-mesh` in the cook cache of the renderer
 // ([[Assets.Cook.Cache]], std.assets.001): its key hashes the content of the ranges, how they are
 // decoded, and the build. A cook is plain data, captured by the decode that cooks; the cache
@@ -17,7 +21,7 @@ using Core, Core.Math, Assets
 struct MeshCook
 {
     enabled: bool         // Whether the primitive is cooked into a pack.
-    paged:   bool         // Whether the pack also has a cluster hierarchy, streamed by page.
+    paged:   bool         // Whether the pack holds a cluster hierarchy, streamed by cluster, rather than levels.
     key:     Cook.Key     // Key of the pack, once the lookup computed it.
 }
 
@@ -80,9 +84,10 @@ impl MeshCook
             result.addParameter("filter", range.encoding.filter.toSlice())
         }
 
+        // The pack of a paged primitive holds its cluster hierarchy alone (std.prism.097).
         if paged
         {
-            result.addNumber("regions", 4)
+            result.addNumber("regions", 5)
         }
 
         result.addNumber("recipe", file.decodeIdentity(0))
@@ -210,24 +215,28 @@ impl MeshCook
         return result
     }
 
-    // Publishes `cooked` as the pack of the cook in `cache`; failures are ignored, as the next run
-    // cooks the primitive again.
-    mtd const write(cooked: CookedMesh, primitive: *const Primitive, cache: *Cook.Cache)->bool fail
+    // Publishes the pack of the cook in `cache`: the cluster hierarchy `dag` alone when it has
+    // one, whose cuts are the levels of detail ([[ClusterLevel]]), else the levels of `cooked`.
+    // Returns whether a pack with a hierarchy is in the cache; failures are ignored, as the next
+    // run cooks the primitive again.
+    mtd const write(cooked: CookedMesh, dag: CookedClusterDag, cache: *Cook.Cache)->bool
     {
-        var parts: Array!{[..] const u8}
-        for index in cooked.levels.count
-        {
-            parts.add(cooked.levels[cooked.levels.count - 1 - index].toSlice())
-        }
-
-        let descriptor = descriptorOf(cooked)
-        var writer     = Streaming.Pack.Writer.create(cooker().producer(), .key.value64())
-        writer.add(cast(u32, CookedSection.MeshBuffers), Resource, parts.toSlice(), descriptor.toSlice())
-        let paged = .paged and MeshPageCook.supports(primitive)
+        var writer = Streaming.Pack.Writer.create(cooker().producer(), .key.value64())
+        let paged  = not dag.groups.isEmpty()
         if paged
         {
-            let geometry = try geometryOf(cooked.levels[0].toSlice())
-            MeshPageCook.write(ref writer, primitive, geometry.head, geometry.view)
+            MeshPageCook.writeDag(ref writer, dag)
+        }
+        else
+        {
+            var parts: Array!{[..] const u8}
+            for index in cooked.levels.count
+            {
+                parts.add(cooked.levels[cooked.levels.count - 1 - index].toSlice())
+            }
+
+            let descriptor = descriptorOf(cooked)
+            writer.add(cast(u32, CookedSection.MeshBuffers), Resource, parts.toSlice(), descriptor.toSlice())
         }
 
         let bytes = writer.finish()
@@ -415,7 +424,8 @@ func encodeLevel(output: *Array!{u8}, source: StreamedGeometry, streams: Geometr
 
 // Decodes a deferred primitive from its ranges, cooks its levels, publishes them as the pack of
 // `cook` in `cache` when it has a key, and delivers them all: a cooked descriptor, then each
-// level, coarsest first, each starting on a multiple of 16 bytes.
+// level, coarsest first, each starting on a multiple of 16 bytes. A paged primitive cooks its
+// cluster hierarchy, whose cuts are its levels, and publishes the hierarchy alone.
 func decodeCookedMesh(context: *Streaming.DecodeContext, file: *const PrimitiveFile, cook: MeshCook, cache: *Cook.Cache) fail
 {
     var ranges: Array!{[..] const u8}
@@ -425,11 +435,23 @@ func decodeCookedMesh(context: *Streaming.DecodeContext, file: *const PrimitiveF
     }
 
     let primitive = try file.decode(ranges.toSlice())
-    let cooked    = MeshCook.cook(ref primitive)
+    var dag:    CookedClusterDag
+    var cooked: CookedMesh
+    if cook.paged and MeshPageCook.supports(ref primitive)
+    {
+        let streams = GeometryStreams.build(ref primitive)
+        dag    = MeshPageCook.build(ref primitive, geometryHead(ref primitive, streams), streams.view(primitive.indices.toSlice()))
+        cooked = try ClusterLevel.cook(dag)
+    }
+    else
+    {
+        cooked = MeshCook.cook(ref primitive)
+    }
+
     var published = false
     if cook.enabled and not cook.key.isEmpty() and not context.isCancelled()
     {
-        published = try cook.write(cooked, ref primitive, cache)
+        published = cook.write(cooked, dag, cache)
     }
 
     appendCookedMesh(ref context.output, cooked, published)
@@ -455,7 +477,7 @@ func appendCookedMesh(output: *Array!{u8}, cooked: CookedMesh, published: bool)
     }
 
     // Only the in-memory delivery has this footer. A published pack with a cluster hierarchy lets the
-    // renderer upload its classic fallback first and choose which detail to stream next.
+    // renderer upload its coarsest level first and choose which detail to stream next.
     output.add(cast(u8, published))
 }
 

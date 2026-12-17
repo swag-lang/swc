@@ -153,6 +153,7 @@ internal enum StreamedMeshStage
 internal struct StreamedMeshLevel
 {
     part:       Streaming.Pack.Range     // Where its part lies in the resource of the pack.
+    threshold:  f32     // For a primitive whose levels are cuts of its hierarchy, the cut it is ([[ClusterLevel]]).
     error:      f32     // How far its surface may lie from level zero, in local units.
     indexCount: u32
     bytes:      u64      // Bytes of its geometry as delivered, at least those of its buffers.
@@ -195,6 +196,7 @@ internal struct StreamedMesh
     proxyBound:       f32 = -1                         // Largest error, in local units, of the level the traced scene takes; negative when nothing is traced.
     proxy:            u32 = NoLevel                    // Level the traced scene takes, the coarsest when nothing is traced: it and those coarser stay resident.
     clusters:         MeshClusterDag                   // Optional cluster hierarchy of a dense primitive.
+    cuts:             bool                             // Whether its levels are cuts of `clusters`, read from the clusters they draw: its pack holds no other.
     awaitingClusters: bool                             // A cold cook uploaded only its fallback before opening its cluster hierarchy.
     clustersFailed:   bool                             // A bad cluster falls back to the classic mesh.
 }
@@ -215,7 +217,9 @@ internal struct MeshDelivery
 // ([[MeshCook]]): the first run reads and decodes its ranges, simplifies the levels on a worker,
 // writes the pack and uploads every level; later runs read the index of the pack, then the
 // coarsest level, then each finer level the screen asks for, as the frames measure them. Without
-// one, a primitive is read and drawn whole.
+// one, a primitive is read and drawn whole. The pack of a dense static primitive holds its
+// cluster hierarchy alone: its levels are cuts of it, each read as the clusters it draws and
+// merged on a loader worker ([[ClusterLevel]]).
 internal struct MeshStreaming
 {
     activity:        maybe *ViewActivityLog
@@ -433,20 +437,9 @@ internal impl MeshStreaming
             return
         }
 
-        // A primitive just cooked keeps the levels it wrote when its pack cannot be found: it
-        // does not cook again for the levels it dropped.
         if streamed.reopen
         {
-            .stop(index)
-            streamed.reopen   = false
-            streamed.packless = true
-            streamed.stage    = .Resident
-            if streamed.awaitingClusters
-            {
-                streamed.awaitingClusters = false
-                .loadWhole(index, true)
-            }
-
+            .keepCookedLevels(index)
             return
         }
 
@@ -455,6 +448,23 @@ internal impl MeshStreaming
         streamed.cook.enabled = cooking
         .stop(index)
         .loadWhole(index, cooking)
+    }
+
+    // Keeps the levels a primitive just cooked when its pack cannot be found or read: it does not
+    // cook again for the levels it dropped, but for those it skipped while it waited for its
+    // cluster hierarchy, once, without reading a pack again.
+    mtd keepCookedLevels(index: u32)
+    {
+        let streamed = ref .meshes[index]
+        .stop(index)
+        streamed.reopen   = false
+        streamed.packless = true
+        streamed.stage    = .Resident
+        if streamed.awaitingClusters
+        {
+            streamed.awaitingClusters = false
+            .loadWhole(index, true)
+        }
     }
 
     // Requests the first `size` bytes of the pack of a primitive; the index of a mesh pack fits
@@ -604,36 +614,71 @@ internal impl MeshStreaming
             return
         }
 
+        // The pack of a paged primitive holds its cluster hierarchy alone, whose cuts are its
+        // levels; any other holds its levels.
         let resource = pack.find(MeshCook.Resource)
+        let cuts     = streamed.cook.paged and resource == Streaming.Pack.NoResource
         if pack.producer != MeshCook.cooker().producer() or
            pack.key != streamed.cook.key.value64() or
-           resource == Streaming.Pack.NoResource or
-           pack.resourceKind(resource) != cast(u32, CookedSection.MeshBuffers)
-        {
-            .recook(index)
-            return
-        }
-
-        // The parts are the levels, coarsest first, each of the size its descriptor gives.
-        let levels = MeshCook.levelsOf(pack.descriptor(resource))
-        if levels.count == 0 or pack.partCount(resource) != levels.count
+           (not cuts and (resource == Streaming.Pack.NoResource or pack.resourceKind(resource) != cast(u32, CookedSection.MeshBuffers)))
         {
             .recook(index)
             return
         }
 
         var parsed: Array!{StreamedMeshLevel}
-        for part in levels.count
+        var opened = false
+        if cuts
         {
-            let level = levels[levels.count - 1 - part]
-            let range = pack.part(resource, cast(u32, levels.count - 1 - part))
-            if range.size != level.bytes or level.indexCount == 0
+            if streamed.clusters.isEmpty()
+            {
+                streamed.clusters = readMeshClusters(ref pack, cast(u32, (unwrap streamed.file).indexCount))
+                opened = not streamed.clusters.isEmpty()
+            }
+
+            // A pack just cooked that cannot be read keeps what its cook delivered.
+            if streamed.clusters.isEmpty()
+            {
+                if streamed.reopen
+                {
+                    .keepCookedLevels(index)
+                }
+                else
+                {
+                    .recook(index)
+                }
+
+                return
+            }
+
+            let dag = ref streamed.clusters
+            for level in ClusterLevel.levelsOf(dag.groups.toSlice(), dag.clusters.toSlice())
+            {
+                parsed.add(StreamedMeshLevel{threshold: level.threshold, error: level.error, indexCount: level.indexCount, bytes: level.bytes})
+            }
+        }
+        else
+        {
+            // The parts are the levels, coarsest first, each of the size its descriptor gives.
+            let levels = MeshCook.levelsOf(pack.descriptor(resource))
+            if levels.count == 0 or pack.partCount(resource) != levels.count
             {
                 .recook(index)
                 return
             }
 
-            parsed.add(StreamedMeshLevel{part: range, error: level.error, indexCount: level.indexCount, bytes: range.size})
+            for part in levels.count
+            {
+                let level = levels[levels.count - 1 - part]
+                let range = pack.part(resource, cast(u32, levels.count - 1 - part))
+                if range.size != level.bytes or level.indexCount == 0
+                {
+                    .recook(index)
+                    return
+                }
+
+                parsed.add(StreamedMeshLevel{part: range, error: level.error, indexCount: level.indexCount, bytes: range.size})
+            }
         }
 
         // Resident levels of an earlier pack of another shape are replaced, not kept.
@@ -646,21 +691,18 @@ internal impl MeshStreaming
         streamed.proxy  = proxyLevelOf(parsed.toSlice(), streamed.proxyBound)
         streamed.target = Math.min(streamed.resident, streamed.proxy)
         streamed.reopen = false
+        streamed.cuts   = cuts
         streamed.levels = #move parsed
         streamed.pack   = Memory.new!{Streaming.Pack.Source}()
         streamed.pack.open(pack, streamed.cookPath, ref .source)
-        if streamed.cook.paged and streamed.clusters.isEmpty()
+        if opened
         {
-            streamed.clusters = readMeshClusters(streamed.pack.packIndex(), streamed.levels[0].indexCount)
-            if not streamed.clusters.isEmpty()
-            {
-                .hasClusters     = true
-                .clusterRevision += 1
+            .hasClusters     = true
+            .clusterRevision += 1
 
-                // Demand measured before the index arrived named the whole mesh. Wait
-                // for this frame's view before requesting any classic detail.
-                streamed.scale = 0
-            }
+            // Demand measured before the index arrived named the whole mesh. Wait
+            // for this frame's view before requesting any classic detail.
+            streamed.scale = 0
         }
 
         streamed.awaitingClusters = false
@@ -1043,11 +1085,19 @@ internal impl MeshStreaming
             if not slot.request.isValid()
             {
                 slot.priority = priority
-                slot.request  = .loader.request({source: unwrap streamed.pack,
-                                                 resource: MeshCook.Resource,
-                                                 offset: slot.part.offset,
-                                                 size: slot.part.size,
-                                                 priority: priority})
+                if streamed.cuts
+                {
+                    slot.request = .requestCut(streamed, slot.threshold, priority)
+                }
+                else
+                {
+                    slot.request = .loader.request({source: unwrap streamed.pack,
+                                                    resource: MeshCook.Resource,
+                                                    offset: slot.part.offset,
+                                                    size: slot.part.size,
+                                                    priority: priority})
+                }
+
                 .owners.add(slot.request.id(), index)
             }
             else if Math.abs(priority - slot.priority) > PriorityStep
@@ -1056,6 +1106,42 @@ internal impl MeshStreaming
                 .loader.setPriority(slot.request, priority)
             }
         }
+    }
+
+    // Requests the level of a primitive that is the cut at `threshold` of its hierarchy: the
+    // clusters the cut draws, which the views' own cuts read and share, then their merge.
+    mtd requestCut(streamed: *const StreamedMesh, threshold, priority: f32)->Streaming.Request
+    {
+        let dag  = ref streamed.clusters
+        let pack = unwrap streamed.pack
+        var drawn: Array!{u32}
+        ClusterLevel.clustersOf(dag.groups.toSlice(), dag.clusters.toSlice(), threshold, ref drawn)
+        var reads: Array!{Streaming.Request}
+        for cluster in drawn
+        {
+            reads.add(requestMeshCluster(ref .loader, pack, ref dag.clusters[cluster], priority))
+        }
+
+        let merge = func(context: *Streaming.DecodeContext) fail
+        {
+            var parts: Array!{[..] const u8}
+            for part in context.dependencyCount()
+            {
+                parts.add(context.dependency(part))
+            }
+
+            try ClusterLevel.merge(ref context.output, parts.toSlice())
+        }
+
+        let result = .loader.request({priority: priority, after: reads.toSlice(), decode: merge})
+
+        // The merge holds the clusters until it has read them.
+        for request in reads
+        {
+            .loader.release(request)
+        }
+
+        return result
     }
 
     // Follows the demand the last frame measured: requests the levels each primitive needs, and

@@ -475,6 +475,23 @@ func readMeshClusters(pack: *const Streaming.Pack.Index, indexCount: u32)->MeshC
     return result
 }
 
+// Requests the resource of `cluster` from `pack` at `priority`. Requests of one cluster, by the
+// cut of a view or by a level of detail ([[ClusterLevel]]), share their load while it lives.
+func requestMeshCluster(loader: *Streaming.Loader, pack: *Streaming.Pack.Source, cluster: *const MeshCluster, priority: f32)->Streaming.Request
+{
+    let index = pack.packIndex()
+    let start = index.chunk(index.resourceChunks(cluster.resource).first)
+
+    let identity: [2] u64 = [index.key, start.fileOffset]
+    let key = Hash.xxHash64(Swag.makeSlice(cast([*] const u8, ref identity), #sizeof(identity)), 0xA29B_0418_5EAE_9815)
+    return loader.request({source: pack,
+                           resource: index.resourceName(cluster.resource),
+                           offset: 0,
+                           size: cluster.bytes,
+                           priority: priority,
+                           key: key})
+}
+
 private impl Renderer
 {
     mtd addMeshPageDraw(item: DrawItem, level: u32 = NoLevel)
@@ -853,19 +870,8 @@ private impl Renderer
 
         if not cluster.request.isValid()
         {
-            let pack   = unwrap mesh.pack
-            let index  = pack.packIndex()
-            let chunks = index.resourceChunks(cluster.resource)
-            let start  = index.chunk(chunks.first)
-
-            let identity: [2] u64 = [index.key, start.fileOffset]
-            let key = Hash.xxHash64(Swag.makeSlice(cast([*] const u8, ref identity), #sizeof(identity)), 0xA29B_0418_5EAE_9815)
-            cluster.request = streaming.loader.request({source: pack,
-                                                        resource: index.resourceName(cluster.resource),
-                                                        offset: 0,
-                                                        size: cluster.bytes,
-                                                        priority: MeshStreaming.CoarsePriority + Math.log2(Math.max(cluster.priority, 1)),
-                                                        key: key})
+            let priority = MeshStreaming.CoarsePriority + Math.log2(Math.max(cluster.priority, 1))
+            cluster.request = requestMeshCluster(ref streaming.loader, unwrap mesh.pack, cluster, priority)
             return
         }
 

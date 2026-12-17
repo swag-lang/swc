@@ -260,8 +260,9 @@ func streamingRenderer(gpu: Prism.IDevice, scene: *const Prism.Scene, directory:
 
 // Under a memory budget that holds the levels of one sphere beside the coarsest levels of all
 // three, the geometry stays within it while the camera moves from sphere to sphere and back:
-// levels of the spheres left behind are evicted, those of the sphere in view read again, and
-// the frame back at the first sphere is the frame of a renderer without a budget.
+// the levels or clusters of the spheres left behind are evicted, those of the sphere in view
+// read again, and the frame back at the first sphere is the frame of a renderer without a
+// budget.
 #[Swag.TestTag("integration.renderer.vulkan")]
 #test
 {
@@ -337,8 +338,11 @@ func streamingRenderer(gpu: Prism.IDevice, scene: *const Prism.Scene, directory:
         }
     }
 
+    // The spheres are dense enough to draw cuts of their cluster hierarchies close by: the
+    // budget then drops clusters of the spheres left behind rather than levels (std.prism.097).
     let stats = renderer.meshStreamingStats()
-    Swag.require(stats.evicted > 0, "no level was evicted under the budget")
+    Console.printf("mesh budget: % levels evicted, % clusters released, % clusters drawn\n", stats.evicted, stats.releasedRegions, stats.drawnRegions)
+    Swag.require(stats.evicted + stats.releasedRegions > 0, "nothing was evicted under the budget")
     Swag.require(stats.failed == 0)
     requireSameFrame(drawFrames(gpu, ref renderer, ref scene, cameraAt(0), target, 1), expected)
 }

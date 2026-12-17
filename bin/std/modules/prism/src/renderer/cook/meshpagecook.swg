@@ -71,7 +71,6 @@ private struct GroupBuild
 // group reduces; its clusters become the children of the root group.
 namespace MeshPageCook
 {
-    const MinTriangles     = 32768
     const ClusterTriangles = 192_u64
     const NoGroup          = Swag.U32.Max
     const SharedPosition   = NoGroup - 1     // Owner of a position several groups of a pass hold: it is locked.
@@ -81,6 +80,10 @@ namespace MeshPageCook
     const GroupClusters    = 8_u64
     const MinGroupClusters = 3_u64
     const MaxPasses        = 32
+
+    // Triangles from which a static opaque primitive cooks a hierarchy rather than levels: one
+    // group of clusters, the least that reduces across inner boundaries (std.prism.097).
+    const MinTriangles = GroupClusters * ClusterTriangles
 
     // Name of the resource of the hierarchy, whose descriptor lists its groups and clusters.
     const Resource = "clusters"
@@ -103,16 +106,12 @@ namespace MeshPageCook
     // Returns the name of the resource holding the geometry of cluster `cluster`.
     func clusterName(cluster: u64)->String => Format.toString("clusters.%", cluster)
 
-    // Adds the hierarchy of `primitive` to `writer`: its descriptor, then one resource per
-    // cluster, the children of the root first and those of every group before those of the groups
-    // that produced them, so that ancestors read first.
+    // Adds the hierarchy `dag` to `writer`: its descriptor, then one resource per cluster, the
+    // children of the root first and those of every group before those of the groups that
+    // produced them, so that ancestors read first.
     //
     // A resource never shares a chunk of the pack with another: each cluster reads, decompresses
     // and is checked alone, without its siblings, which a view may not need (std.prism.012).
-    func write(writer: *Streaming.Pack.Writer, primitive: *const Primitive, head: StreamedGeometry, geometry: GeometryView)
-        => writeDag(writer, build(primitive, head, geometry))
-
-    // Adds the descriptor and the clusters of `dag` to `writer`.
     func writeDag(writer: *Streaming.Pack.Writer, dag: CookedClusterDag)
     {
         let descriptor = descriptorOf(dag)

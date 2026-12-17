@@ -59,9 +59,11 @@ internal impl Renderer
     // Returns what the virtual shadow maps of the frame need, after taking the newest marks the GPU
     // completed: inactive unless the settings ask for them and the device can draw them. Each view
     // of the renderer has virtual shadow maps of its own, in its state. A light whose pages serve
-    // the frame keeps its cascades for the transparent surfaces, and a single one for the
-    // volumetric fog.
-    mtd prepareVirtualShadows(world: *const RenderWorld, prepared: *const ViewPreparation)->VirtualShadowFrame fail
+    // the frame draws no cascade: the volumetric fog and the transparent surfaces read and mark
+    // the pages too, unless the device cannot write from fragment shaders, where the light keeps
+    // its cascades for the transparent surfaces. The filter pools exist while the scene holds
+    // casters that filter light.
+    mtd prepareVirtualShadows(world: *const RenderWorld)->VirtualShadowFrame fail
     {
         if not VirtualShadowMaps.supports(.settings.shadows, .settings.samples, .device.features())
         {
@@ -70,9 +72,14 @@ internal impl Renderer
 
         try .shadows.virtual.prepare(.device, .settings.shadows.virtual)
         try .shadows.virtual.prepareMarking(.device)
+        try .shadows.virtual.prepareFilters(.device, .thinShadows)
+        .shadows.virtual.filterSampler = .clampEntry.index
         .shadows.virtual.poll(.device)
         .streamedGeometryChanges(world)
-        let cascades: u32 = not .transparentKeys.isEmpty() ? Swag.U32.Max : prepared.fogShadows ? 1 : 0
+
+        // The volumetric fog reads and marks the pages, and so do the transparent surfaces where
+        // fragment shaders write; elsewhere they keep the cascades.
+        let cascades: u32 = not .transparentKeys.isEmpty() and not .device.features().fragmentStores ? Swag.U32.Max : 0
         return {active: true, world: world, cascades: cascades, streamed: .shadows.virtual.streamed.toSlice()}
     }
 
@@ -126,6 +133,18 @@ internal impl Renderer
         {
             let shadow = ref .shadows.views[index]
             try .addShadowDraws(world, shadow, index)
+
+            // A page whose light-filtering casters overlap peels them into the second filter pool.
+            if shadow.paged
+            {
+                if shadow.filterKeys.count > 1
+                {
+                    try .shadows.virtual.prepareSecondFilter(.device)
+                }
+
+                continue
+            }
+
             if shadow.filtered
             {
                 if not shadow.retained
@@ -317,10 +336,11 @@ private impl Renderer
                 continue
             }
 
-            // A page of a virtual shadow map takes the opaque depths alone.
+            // A page of a virtual shadow map draws its light-filtering casters into the filter
+            // pools, when they exist.
             let deformed = world.isDeformed(item.instance) and .deformation.deforms(item.primitive)
             let filters  = material.filtersLight
-            if filters and view.paged
+            if filters and view.paged and not .shadows.virtual.filterPool.isValid()
             {
                 continue
             }

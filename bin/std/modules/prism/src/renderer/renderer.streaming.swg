@@ -112,7 +112,7 @@ internal impl Renderer
                         defer profiler.endJob(mark)
                         try renderer.refreshShadowBias()
                         try renderer.shadows.prepare(renderer.device, renderer.settings.shadows)
-                        let virtual = try renderer.prepareVirtualShadows(world, prepared)
+                        let virtual = try renderer.prepareVirtualShadows(world)
                         renderer.shadows.plan(ref renderer.lightGrid, renderer.settings.shadows, prepared.lightingBounds, renderer.tracedCascades(prepared), virtual)
                         prepared.shadowViews = renderer.shadows.viewCount
                     }

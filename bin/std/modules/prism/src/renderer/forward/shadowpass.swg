@@ -72,6 +72,9 @@ impl IRenderPass for ShadowPass
 
 // Thin casters have their own depth test. An opaque blocker at any distance still shadows
 // the receiver through the regular depth atlas.
+//
+// A page of a virtual shadow map draws its thin casters into `region`, its tile of a filter pool
+// of [[VirtualShadowMaps]], which `target` then names; without casters, the pass clears the tile.
 struct ShadowFilterPass
 {
     renderer: *const Renderer
@@ -80,15 +83,26 @@ struct ShadowFilterPass
     slots:    u32     // Position of `keys` in the frame's draw slot table.
     frame:    FrameRecord
     target:   GraphResource
+    region:   PassRegion         // The region of `target` the pass draws into; all of it when empty.
 }
 
 impl IRenderPass for ShadowFilterPass
 {
     mtd impl record(graph: *const RenderGraph, commands: *CommandList, items: GraphItems)
     {
-        commands.beginPass(graph.target(.target), {})
+        if .region.width
+        {
+            commands.beginRegionPass(graph.target(.target), .region, {})
+        }
+        else
+        {
+            commands.beginPass(graph.target(.target), {})
+        }
+
         let record = graph.writeRecord(commands, .frame)
-        recordDraws(.renderer, .world, .keys[items.first until items.first + items.count], .ShadowFilter, commands, record, .slots + items.first)
+        let first  = Math.min(cast(u64, items.first), .keys.count)
+        let end    = Math.min(cast(u64, items.first) + items.count, .keys.count)
+        recordDraws(.renderer, .world, .keys[first until end], .ShadowFilter, commands, record, .slots + cast(u32, first))
         commands.endPass()
     }
 }

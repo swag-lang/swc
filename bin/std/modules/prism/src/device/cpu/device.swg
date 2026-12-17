@@ -461,6 +461,7 @@ internal impl CpuDevice
             .identity              = me.identity
             .compute               = true
             .fragmentInt64Atomics  = true
+            .fragmentStores        = true
             .primitiveIds          = true
             .storageBuffers        = true
             .maxStorageBufferBytes = cast(u64, Swag.U32.Max)

@@ -284,6 +284,20 @@ impl LightGrid
     // carry, and its textures through the table entries the header of the data names.
     func glslSource()->string => cast(string, LightsSource)
 
+    // Returns the page addressing of the virtual shadow maps within [[LightGrid.glslSource]]: its
+    // constants, the placement of a point on a drawn page, the bilinear visibility of a point, and
+    // with `PRISM_VIRTUAL_MARKS` the marking of the pages a point reads. It reads the light data
+    // through `lightTexel(index)` alone, which a stage that does not insert the light code declares
+    // before it, as the volumetric fog does.
+    internal func virtualPagesSource()->string
+    {
+        let source = cast(string, LightsSource)
+        let first  = Utf8.indexOf(source, "// virtual pages: begin")
+        let last   = Utf8.indexOf(source, "// virtual pages: end")
+        Swag.assert(first < last and last != Swag.U64.Max, "the light code lost the markers of its virtual pages")
+        return source[first until last]
+    }
+
     mtd opDrop()
     {
         Swag.assert(not .buffer.isValid(), "release the light grid's buffer before dropping it")

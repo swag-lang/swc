@@ -169,6 +169,16 @@ struct VirtualShadowMaps
     pixelScale:    f32                  // Size of a pixel per meter of distance, as the last update placed the levels.
     levelBias:     f32                  // Level bias of the last update.
     levelBlend:    f32 = LevelBlend     // Share of a level, toward its end, that the shading blends with the next level.
+
+    // The filter pools: the tint of the light-filtering casters of each page, and of the casters
+    // behind the nearest, in tiles of `FilterTexels` laid out as the pages of the depth pool.
+    filterPool:    TargetHandle
+    filterEntry:   Descriptor
+    secondPool:    TargetHandle
+    secondEntry:   Descriptor
+    filterSize:    u32
+    filterSampler: u32                  // Sampler table entry the shading reads the tints with.
+    tinted:        Array!{u8}           // Per physical page, `TintedFirst` and `TintedSecond` when its tiles of the pools hold a tint.
 }
 
 impl VirtualShadowMaps
@@ -185,7 +195,7 @@ impl VirtualShadowMaps
     const NoLight        = Swag.U32.Max
     const NoSlot         = Swag.U32.Max
     const Drawn          = 0x10000_u32
-    const RecordTexels   = 8_u32           // Texels of a light's record before its level windows.
+    const RecordTexels   = 9_u32           // Texels of a light's record before its level windows.
     const SoftTexels     = PageBorder - 2  // Widest soft filter within the border of a page.
     const WideLevels     = 3_u32           // Most coarser levels a wide penumbra is filtered from.
     const LevelBlend     = 0.25            // Default share of a level blended with the next one.
@@ -206,7 +216,7 @@ impl VirtualShadowMaps
 
     mtd opDrop()
     {
-        Swag.assert(not .pool.isValid(), "release the virtual shadow maps before dropping them")
+        Swag.assert(not .pool.isValid() and not .filterPool.isValid(), "release the virtual shadow maps before dropping them")
     }
 
     // Returns whether a frame of `settings` of `samples` samples on a device of `features` can
@@ -268,7 +278,7 @@ impl VirtualShadowMaps
     {
         if not .markPipeline.isValid()
         {
-            var source = String.from("#version 450\n#define PRISM_LIGHTS\n")
+            var source = String.from("#version 450\n#define PRISM_LIGHTS\n#define PRISM_VIRTUAL_MARKS\n")
             source += """
                       PRISM_PUSH_CONSTANTS
                       {
@@ -297,6 +307,7 @@ impl VirtualShadowMaps
     mtd release(device: IDevice)
     {
         .releasePool(device)
+        .releaseFilters(device)
         for ref slot in .slots
         {
             device.destroyDescriptor(slot.entry)
@@ -475,13 +486,15 @@ impl VirtualShadowMaps
     }
 
     // Makes every drawn page stale, as after a frame that may not have drawn them or a change of
-    // what the casters draw with.
+    // what the casters draw with. The tiles of the filter pools may then hold any tint.
     mtd invalidateDrawn()
     {
         for ref page in .pages where page.light != NoLight and page.drawn
         {
             .stalePage(page)
         }
+
+        .tinted.fill(TintedFirst | TintedSecond)
     }
 
     // Returns the light-space center of page `x`, `y` of level `level` of `light`, and the size of
@@ -552,6 +565,13 @@ impl VirtualShadowMaps
         record[29] = LightGrid.bits(cast(f32, wide))
         record[30] = LightGrid.bits(.levelBlend)
         record[31] = LightGrid.bits(light.radius)
+        record[32] = 0
+        record[33] = 0
+        record[34] = 0
+        record[35] = 0
+
+        // Record texel +8, the filter pools and the marks of the frame, is written once the frame
+        // knows them ([[VirtualShadowMaps.patchRecords]]).
 
         // The page tables follow the record, one for each level with a drawn page.
         var table = RecordTexels + light.levels
@@ -960,6 +980,118 @@ private impl VirtualShadowMaps
         }
 
         .stats.drawn = cast(u32, .draws.count)
+    }
+}
+
+// The filter pools, which hold the tint of the light-filtering casters of each page.
+//
+// A page whose casters filter light draws them into its tile of the first pool, the nearest, then
+// into its tile of the second pool, those behind it, as the filter maps of the cascades do
+// (renderer.drawview.swg). The pools have the layout of the depth pool at a quarter of its
+// resolution, so the coordinates of a receiver in the depth pool address its tint. A page drawn
+// without such casters clears the tiles a former page left a tint in.
+impl VirtualShadowMaps
+{
+    const FilterTexels = PageTexels / 4     // Texels across the tile of a page in the filter pools.
+    const TintedFirst  = 1_u8
+    const TintedSecond = 2_u8
+
+    // Creates the first filter pool when `wanted`, laid out as the pages of the depth pool, and
+    // releases both pools otherwise. Every drawn page is drawn again once a new pool exists, so that
+    // its tints come to the pool.
+    mtd prepareFilters(device: IDevice, wanted: bool) fail
+    {
+        let size = .poolSize / PageTexels * FilterTexels
+        if not wanted or not .pool.isValid()
+        {
+            .releaseFilters(device)
+            return
+        }
+
+        if .filterPool.isValid() and .filterSize == size
+        {
+            return
+        }
+
+        .releaseFilters(device)
+        defer #fail .releaseFilters(device)
+        .filterPool  = try .createFilter(device, size)
+        .filterEntry = try device.createTargetDescriptor(.filterPool)
+        .filterSize  = size
+        .tinted.resize(.pages.count)
+        .invalidateDrawn()
+        .tinted.fill(0)
+    }
+
+    // Creates the second filter pool, for the pages whose light-filtering casters overlap; every
+    // drawn page is drawn again.
+    mtd prepareSecondFilter(device: IDevice) fail
+    {
+        if .secondPool.isValid() or not .filterPool.isValid()
+        {
+            return
+        }
+
+        defer #fail
+        {
+            device.destroyTarget(.secondPool)
+            .secondPool = {}
+        }
+
+        .secondPool  = try .createFilter(device, .filterSize)
+        .secondEntry = try device.createTargetDescriptor(.secondPool)
+        .invalidateDrawn()
+    }
+
+    // Destroys the filter pools.
+    mtd releaseFilters(device: IDevice)
+    {
+        device.destroyDescriptor(.secondEntry)
+        device.destroyTarget(.secondPool)
+        device.destroyDescriptor(.filterEntry)
+        device.destroyTarget(.filterPool)
+        .secondEntry = {}
+        .secondPool  = {}
+        .filterEntry = {}
+        .filterPool  = {}
+        .filterSize  = 0
+        .tinted.clear()
+    }
+
+    // Returns the region of the tile of physical page `physical` in the filter pools.
+    mtd const filterRegion(physical: u32)->PassRegion
+    {
+        let columns = .poolSize / PageTexels
+        return {(physical % columns) * FilterTexels, (physical / columns) * FilterTexels, FilterTexels, FilterTexels}
+    }
+
+    // Writes record texel +8 of each light of `grid` with a virtual shadow map: the entries of the
+    // filter pools and their sampler, and the buffer entry `marks` of the frame's marks, zero when
+    // the frame does not mark.
+    mtd const patchRecords(grid: *LightGrid, marks: u32)
+    {
+        for record in grid.virtualRecords where record != LightGrid.NoRecord
+        {
+            let first = cast(u64, record + 8) * 4
+            grid.virtualWords[first]     = .filterEntry.isValid() ? .filterEntry.index : 0
+            grid.virtualWords[first + 1] = .secondEntry.isValid() ? .secondEntry.index : 0
+            grid.virtualWords[first + 2] = .filterSampler
+            grid.virtualWords[first + 3] = marks
+        }
+    }
+
+    // Creates a filter pool of `size` texels, with no tint.
+    private mtd createFilter(device: IDevice, size: u32)->TargetHandle fail
+    {
+        let target = try device.createTarget({width: size, height: size, samples: 1, format: .Rgba16Float, sampled: true})
+        defer #fail device.destroyTarget(target)
+        var commands: CommandList
+        commands.beginPass(target, {})
+        commands.endPass()
+        commands.barrier(Barrier.ofTarget(target, .Color, .ColorTarget, .ShaderRead))
+        let lists: [1] *const CommandList = [ref commands]
+        discard try device.submit(SubmitDesc{lists: lists})
+        return target
     }
 }
 

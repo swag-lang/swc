@@ -975,11 +975,25 @@ impl VulkanEncoder
             .storeOp     = .VK_ATTACHMENT_STORE_OP_STORE
         }
 
+        // A region pass clears and draws the region alone: the render area bounds the clear, the
+        // viewport and the scissor bound the draws.
+        let region = command.region
+        var area   = VkRect2D{{0, 0}, {target.desc.width, target.desc.height}}
+        if region.width
+        {
+            if multisampled or region.x + region.width > target.desc.width or region.y + region.height > target.desc.height
+            {
+                fail Errors.BadParameterError{"a region pass draws into a region of a single-sample target"}
+            }
+
+            area = {{cast(s32, region.x), cast(s32, region.y)}, {region.width, region.height}}
+        }
+
         depth.clearValue.depthStencil.depth = command.clearDepth
         with var info: VkRenderingInfo
         {
             .flags                = me.passFlags(index)
-            .renderArea           = {{0, 0}, {target.desc.width, target.desc.height}}
+            .renderArea           = area
             .layerCount           = 1
             .colorAttachmentCount = target.desc.colorCount
             .pColorAttachments    = colors.buffer
@@ -988,6 +1002,12 @@ impl VulkanEncoder
 
         .beginRendering(ref info, index)
         .enterPass(target.desc.width, target.desc.height, formats, target.desc.samples, true)
+        if region.width
+        {
+            var viewport = VkViewport{cast(f32, area.offset.x), cast(f32, area.offset.y), cast(f32, area.extent.width), cast(f32, area.extent.height), 0, 1}
+            device.vkd.vkCmdSetViewport(.commands, 0, 1, ref viewport)
+            device.vkd.vkCmdSetScissor(.commands, 0, 1, ref area)
+        }
         .resolveAtEnd = multisampled and target.desc.resolve.isValid() and index != .suspendedBegin ? command.target : TargetHandle{}
     }
 

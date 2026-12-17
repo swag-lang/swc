@@ -73,6 +73,39 @@ func differingPixels(a, b: Pixel.Image, tolerance: s32)->u32
     return result
 }
 
+// Returns the pixels of `a` and `b` whose channels differ by more than `tolerance`, among those
+// `under` leaves black: the pixels of what `a` and `b` add to an empty background.
+func differingPixelsOver(a, b: Pixel.Image, tolerance: s32, under: Pixel.Image)->u32
+{
+    var result = 0_u32
+    for y in a.height
+    {
+        for x in a.width
+        {
+            let px = cast(s32, x)
+            let py = cast(s32, y)
+            let u  = under.pixelColor(px, py)
+            if cast(s32, u.r) + cast(s32, u.g) + cast(s32, u.b) <= 8 and differsAt(a, b, px, py, tolerance)
+            {
+                result += 1
+            }
+        }
+    }
+
+    return result
+}
+
+// Returns true if a channel of the pixel (`x`, `y`) differs between `a` and `b` by more than
+// `tolerance`.
+func differsAt(a, b: Pixel.Image, x, y: s32, tolerance: s32)->bool
+{
+    let p = a.pixelColor(x, y)
+    let q = b.pixelColor(x, y)
+    return Math.abs(cast(s32, p.r) - cast(s32, q.r)) > tolerance or
+           Math.abs(cast(s32, p.g) - cast(s32, q.g)) > tolerance or
+           Math.abs(cast(s32, p.b) - cast(s32, q.b)) > tolerance
+}
+
 // Returns the pixels `image` darkens by more than `tolerance` from `open` that `expected` leaves
 // within `tolerance` of it: shadow where the reference has none, as a seam between levels or acne
 // would cast.
@@ -279,6 +312,253 @@ func settleVirtualShadows(renderer: *Prism.Renderer, world: *Prism.RenderWorld, 
     Swag.require(shadowed > 200 and cast(f32, unlike) > 0.8 * shadowed, "the virtual shadow maps shadow less than the cascades at High quality")
     Swag.require(cast(f32, differs) < 0.15 * shadowed, "the virtual shadow maps shadow other pixels than the cascades at High quality")
     Swag.require(cast(f32, spurious) < 0.05 * shadowed, "the virtual shadow maps darken lit ground at High quality: a seam between levels or acne")
+}
+
+// Returns the shadow views of the last frame of `renderer` that are not pages of a virtual shadow
+// map: its cascades and the views of its local lights.
+func cascadeViewsOf(renderer: *const Prism.Renderer)->u32
+{
+    var result = 0_u32
+    for view in renderer.shadows.views.toSlice()[0 until renderer.shadows.viewCount] where not view.paged
+    {
+        result += 1
+    }
+
+    return result
+}
+
+// Returns the pixels of `image` whose red exceeds both green and blue by more than `margin`.
+func reddish(image: Pixel.Image, margin: s32)->u32
+{
+    var result = 0_u32
+    for y in image.height
+    {
+        for x in image.width
+        {
+            let p = image.pixelColor(cast(s32, x), cast(s32, y))
+            if cast(s32, p.r) - cast(s32, p.g) > margin and cast(s32, p.r) - cast(s32, p.b) > margin
+            {
+                result += 1
+            }
+        }
+    }
+
+    return result
+}
+
+// A slab that lets half the red light through and blocks the rest casts a red shadow on the
+// ground: the pages draw it into the filter pool, and the settled frame, which draws no cascade,
+// tints the same ground red as the cascades and their filter maps do.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    let gpu: IDevice = device
+    if not gpu.features().compute or not gpu.features().sampledDepth
+    {
+        return
+    }
+
+    let target = expect gpu.createTarget({width: VirtualSize, height: VirtualSize})
+    defer gpu.destroyTarget(target)
+    var scene = virtualShadowScene()
+    scene.materials.add(Prism.Material{metallic: 0, diffuseTransmission: {factor: 0.5, color: {1, 0, 0}}})
+    addBoxNode(ref scene, {0.4, 1.2, 0.4}, {1.6, 1.22, 1.6})
+    scene.meshes[scene.meshes.count - 1].primitives[0].material = cast(u32, scene.materials.count - 1)
+    var world: Prism.RenderWorld
+    world.extract(ref scene)
+    let camera = virtualShadowCamera()
+
+    var cascades = virtualShadowRenderer(gpu, ref scene, false, .High)
+    cascades.settings.volumetricFog.enabled = false
+    for 3
+    {
+        expect cascades.render(ref world, camera, target, {0, 0, 0, 1})
+    }
+
+    let expected = expect gpu.readTarget(target)
+    cascades.settings.shadows.enabled = false
+    expect cascades.render(ref world, camera, target, {0, 0, 0, 1})
+    let open = expect gpu.readTarget(target)
+
+    var virtual = virtualShadowRenderer(gpu, ref scene, true, .High)
+    virtual.settings.volumetricFog.enabled = false
+    let frames = settleVirtualShadows(ref virtual, ref world, camera, target, 12)
+    let stats  = virtual.virtualShadowStats()
+    let image  = expect gpu.readTarget(target)
+
+    let shadowed = differingPixels(expected, open, 8)
+    let tinted   = reddish(expected, 16)
+    let paged    = reddish(image, 16)
+    let differs  = differingPixels(image, expected, 24)
+    Console.printf("virtual shadows: tinted slab settled after % frames, % pages, % cascade views, % pixels shadowed by the cascades, % tinted by them, % by the pages, % differ\n",
+                   frames, stats.requested, cascadeViewsOf(ref virtual), shadowed, tinted, paged, differs)
+    Swag.require(frames < 12 and stats.primed == 1 and stats.drawn == 0, "the pages of a scene with a light-filtering caster do not settle")
+    Swag.require(virtual.shadows.virtual.filterPool.isValid(), "a scene with a light-filtering caster has no filter pool")
+    Swag.require(cascadeViewsOf(ref virtual) == 0, "a settled frame with a light-filtering caster draws cascades")
+    Swag.require(tinted > 100, "the cascades tint too little of the ground red: the test shows nothing")
+    Swag.require(Math.abs(cast(f32, paged) - cast(f32, tinted)) < 0.2 * tinted, "the pages tint other ground than the cascades")
+    Swag.require(cast(f32, differs) < 0.15 * shadowed, "the pages of a light-filtering caster shadow other pixels than the cascades")
+}
+
+// Returns a renderer of `scene` at High quality, its directional shadows through virtual shadow
+// maps with `virtual`, through cascades otherwise, in a uniform medium of the volumetric fog that
+// keeps no history, so that one frame shows the light its cells scatter.
+func foggyShadowRenderer(gpu: IDevice, scene: *const Prism.Scene, virtual: bool)->Prism.Renderer
+{
+    var result = virtualShadowRenderer(gpu, scene, virtual, .High)
+    with ref result.settings.volumetricFog
+    {
+        .enabled       = true
+        .density       = 0.12
+        .heightFalloff = 0
+        .noiseStrength = 0
+        .ambient       = 0
+        .anisotropy    = 0.5
+        .maxDistance   = 16
+        .temporalBlend = 1
+    }
+
+    return result
+}
+
+// The volumetric fog reads and marks the pages: once they settle, the frame draws no cascade, and
+// the light the fog scatters, shadowed by the boxes, matches the fog of the cascades.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    let gpu: IDevice = device
+    if not gpu.features().compute or not gpu.features().sampledDepth or not gpu.features().volumeTextures
+    {
+        return
+    }
+
+    let target = expect gpu.createTarget({width: VirtualSize, height: VirtualSize})
+    defer gpu.destroyTarget(target)
+    var scene = virtualShadowScene()
+    var world: Prism.RenderWorld
+    world.extract(ref scene)
+    let camera = virtualShadowCamera()
+
+    var cascades = foggyShadowRenderer(gpu, ref scene, false)
+    for 3
+    {
+        expect cascades.render(ref world, camera, target, {0, 0, 0, 1})
+    }
+
+    let expected = expect gpu.readTarget(target)
+    cascades.settings.volumetricFog.enabled = false
+    expect cascades.render(ref world, camera, target, {0, 0, 0, 1})
+    let clear = expect gpu.readTarget(target)
+
+    var virtual = foggyShadowRenderer(gpu, ref scene, true)
+    let frames = settleVirtualShadows(ref virtual, ref world, camera, target, 12)
+    let stats  = virtual.virtualShadowStats()
+    let image  = expect gpu.readTarget(target)
+    let views  = cascadeViewsOf(ref virtual)
+
+    // Without its shadows, the fog scatters the sun in front of the shadowed ground as well.
+    virtual.settings.shadows.enabled = false
+    expect virtual.render(ref world, camera, target, {0, 0, 0, 1})
+    let unshadowed = expect gpu.readTarget(target)
+
+    let fogged   = differingPixels(expected, clear, 8)
+    let shafts   = differingPixels(image, unshadowed, 8)
+    let differs  = differingPixels(image, expected, 16)
+    Console.printf("virtual shadows: fog settled after % frames, % pages, % cascade views, % pixels fogged, % shadowed, % differ from the fog of the cascades, by % at most\n",
+                   frames, stats.requested, views, fogged, shafts, differs, largestDifference(image, expected))
+    Swag.require(frames < 12 and stats.primed == 1 and stats.drawn == 0, "the pages of a foggy frame do not settle")
+    Swag.require(views == 0, "a settled foggy frame draws a cascade for the fog")
+    Swag.require(fogged > 0.5 * VirtualSize * VirtualSize, "the fog shows too little: the test shows nothing")
+    Swag.require(shafts > 200, "the fog and the ground lit through the pages are not shadowed")
+    Swag.require(cast(f32, differs) < 0.1 * shafts, "the fog lit through the pages differs from the fog of the cascades")
+}
+
+// A blended slab over the boxes, with no ground under it, takes their shadows through the pages:
+// its fragments mark the pages they read where fragment shaders write, more than the boxes alone
+// ask for, the settled frame draws no cascade, and the slab is shadowed where the cascades shadow
+// it.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    let gpu: IDevice = device
+    if not gpu.features().compute or not gpu.features().sampledDepth or not gpu.features().fragmentStores
+    {
+        return
+    }
+
+    let target = expect gpu.createTarget({width: VirtualSize, height: VirtualSize})
+    defer gpu.destroyTarget(target)
+    let camera = virtualShadowCamera()
+    var scene: Prism.Scene
+    scene.materials.add(Prism.Material{baseColor: {1, 1, 1, 1}, metallic: 0, roughness: 1})
+    addBoxNode(ref scene, {-0.5, 0, -0.5}, {0, 1.5, 0})
+    addBoxNode(ref scene, {-1.2, 0, 0.6}, {-0.8, 3, 1})
+    scene.lights.add(Prism.Light{kind: .Directional, intensity: 2})
+    var sun = Prism.Node{light: 0, hasMatrix: true}
+    sun.matrix = Matrix4x4.createLookAt({0, 0, 0}, {0.5, -1, 0.3}, {0, 1, 0}).inverted()
+    scene.nodes.add(#move sun)
+    scene.roots.add(cast(u32, scene.nodes.count - 1))
+
+    var boxesWorld: Prism.RenderWorld
+    boxesWorld.extract(ref scene)
+    var alone = virtualShadowRenderer(gpu, ref scene, true, .High)
+    alone.settings.volumetricFog.enabled = false
+    discard settleVirtualShadows(ref alone, ref boxesWorld, camera, target, 12)
+    let boxPages = alone.virtualShadowStats().requested
+    alone.settings.shadows.enabled = false
+    expect alone.render(ref boxesWorld, camera, target, {0, 0, 0, 1})
+    let bare = expect gpu.readTarget(target)
+
+    scene.materials.add(Prism.Material{baseColor: {0.6, 0.8, 1, 0.7}, metallic: 0, roughness: 1, alphaMode: .Blend})
+    addBoxNode(ref scene, {-3, 0.8, -2.5}, {4, 0.82, 3})
+    scene.meshes[scene.meshes.count - 1].primitives[0].material = cast(u32, scene.materials.count - 1)
+    var world: Prism.RenderWorld
+    world.extract(ref scene)
+
+    var virtual = virtualShadowRenderer(gpu, ref scene, true, .High)
+    virtual.settings.volumetricFog.enabled = false
+    let frames = settleVirtualShadows(ref virtual, ref world, camera, target, 12)
+    let stats  = virtual.virtualShadowStats()
+    let image  = expect gpu.readTarget(target)
+    let views  = cascadeViewsOf(ref virtual)
+
+    // The blended slab changes from one frame to the next: every image is the same frame.
+    var cascades = virtualShadowRenderer(gpu, ref scene, false, .High)
+    cascades.settings.volumetricFog.enabled = false
+    for frames
+    {
+        expect cascades.render(ref world, camera, target, {0, 0, 0, 1})
+    }
+
+    let expected = expect gpu.readTarget(target)
+    var unshadowed = virtualShadowRenderer(gpu, ref scene, false, .High)
+    unshadowed.settings.volumetricFog.enabled = false
+    unshadowed.settings.shadows.enabled       = false
+    for frames
+    {
+        expect unshadowed.render(ref world, camera, target, {0, 0, 0, 1})
+    }
+
+    let open = expect gpu.readTarget(target)
+
+    // Only the pixels of the slab over the empty background count: the other tests compare the
+    // shadows the boxes take.
+    let shadowed = differingPixelsOver(expected, open, 8, bare)
+    let unlike   = differingPixelsOver(image, open, 8, bare)
+    let differs  = differingPixelsOver(image, expected, 24, bare)
+    Console.printf("virtual shadows: blended slab settled after % frames, % pages, % without the slab, % cascade views, % pixels shadowed by the cascades, % by the pages, % differ\n",
+                   frames, stats.requested, boxPages, views, shadowed, unlike, differs)
+    Swag.require(frames < 12 and stats.primed == 1 and stats.drawn == 0, "the pages of a frame with a blended slab do not settle")
+    Swag.require(stats.requested > boxPages, "the blended slab marks no page of its own")
+    Swag.require(views == 0, "a settled frame with a blended slab draws cascades")
+    Swag.require(shadowed > 100 and cast(f32, unlike) > 0.8 * shadowed, "the blended slab takes less shadow through the pages than through the cascades")
+    Swag.require(cast(f32, differs) < 0.15 * shadowed, "the blended slab is shadowed elsewhere through the pages than through the cascades")
 }
 
 // Returns the image of `scene` through `camera` once the pages of the virtual shadow maps of a

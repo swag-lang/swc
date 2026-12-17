@@ -244,7 +244,7 @@ func entryOf(maps: *const VirtualShadowMaps, level: u32, point: Vector3)->u32
     maps.update(ref world, VirtualCamera{{0, 2, 5}, {0, 0, -1}, 0.0045, 0.1, 50}, lights, {enabled: true})
 
     var words: Array!{u32}
-    let soft = (VirtualShadowMaps.RecordTexels - 1) * 4
+    let soft = 7 * 4
     discard maps.writeRecord(0, ref words, {maxPenumbra: 16})
     Swag.require(cast #bit (f32, words[soft]) == 16 and cast #bit (f32, words[soft + 1]) == 2)
     Swag.require(cast #bit (f32, words[soft + 2]) == VirtualShadowMaps.LevelBlend and cast #bit (f32, words[soft + 3]) == 0.05)
@@ -291,4 +291,41 @@ func entryOf(maps: *const VirtualShadowMaps, level: u32, point: Vector3)->u32
     // A frame without the light drops it.
     maps.disable()
     Swag.require(not maps.lights[0].active and maps.stats.lights == 0)
+}
+
+// Record texel +8 of a light names the filter pools, the sampler of their tints and the buffer of
+// the frame's marks once the frame knows them, zero before. The tile of a page in the filter
+// pools lies where its tile lies in the depth pool, at a quarter of its size, and the tints of
+// every tile are unknown once the drawn pages are invalidated.
+#test
+{
+    var world: RenderWorld
+    twoTriangles(ref world)
+    var maps: VirtualShadowMaps
+    maps.resetPool(16)
+    frame(ref maps, ref world)
+
+    var grid: LightGrid
+    grid.virtualRecords[0] = maps.writeRecord(0, ref grid.virtualWords, {})
+    let first = cast(u64, grid.virtualRecords[0] + 8) * 4
+    for word in 4
+    {
+        Swag.require(grid.virtualWords[first + word] == 0, "the record names filter pools or marks before the frame knows them")
+    }
+
+    maps.filterSampler = 7
+    maps.patchRecords(ref grid, 12)
+    Swag.require(grid.virtualWords[first] == 0 and grid.virtualWords[first + 1] == 0, "the record names filter pools that do not exist")
+    Swag.require(grid.virtualWords[first + 2] == 7 and grid.virtualWords[first + 3] == 12, "the record lost the sampler of the tints or the marks")
+
+    maps.poolSize = 4 * VirtualShadowMaps.PageTexels
+    let region = maps.filterRegion(6)
+    Swag.require(region.x == 2 * VirtualShadowMaps.FilterTexels and region.y == VirtualShadowMaps.FilterTexels, "the tile of a page in the filter pools is not where its depths are")
+    Swag.require(region.width == VirtualShadowMaps.FilterTexels and region.height == VirtualShadowMaps.FilterTexels)
+
+    maps.tinted.resize(16)
+    maps.tinted.fill(0)
+    maps.invalidateDrawn()
+    Swag.require(maps.tinted[3] == VirtualShadowMaps.TintedFirst | VirtualShadowMaps.TintedSecond, "a failed frame leaves the tints of the filter pools known")
+    maps.poolSize = 0
 }

@@ -7,6 +7,13 @@
 // indices, as the compact vertex runs of a cluster do, each is emitted once; otherwise each
 // triangle emits its three corners. The positions are computed with the expression of the
 // vertex stage, `precise`, so that the depth prepass and the shading pass agree to the bit.
+//
+// The G-buffer pass also places each vertex where the previous frame drew its instance, without
+// jitter, as the vertex stage does. The visibility pass names the draw of each vertex as the
+// visibility buffer stores it, and writes the triangle of each primitive in its cluster as its
+// primitive identifier: the triangles of the cluster from its first index, which is what
+// `gl_PrimitiveID` counts in the indexed draw of the cluster, so that the resolve fetches the same
+// triangle either way.
 
 layout(local_size_x = 64) in;
 layout(triangles, max_vertices = 192, max_primitives = 64) out;
@@ -33,6 +40,17 @@ layout(location = 6) out vec2 texCoord3[];
 #ifdef HAS_VERTEX_COLOR
 layout(location = 7) out vec4 vertexColor[];
 #endif
+#ifdef PASS_GBUFFER
+// The model transform the previous frame drew each instance with, by instance slot (forward.vert).
+PRISM_BUFFER(PreviousTransforms) { mat4 models[]; } PRISM_BUFFER_INSTANCE(prismPreviousTransforms);
+
+layout(location = 8) out vec4 currentClip[];
+layout(location = 9) out vec4 previousClip[];
+#endif
+#ifdef PASS_VISIBILITY
+// The draw of the vertex as the visibility buffer names it (forward.frag).
+layout(location = 14) flat out uint visibilityDraw[];
+#endif
 
 shared uint meshLowest;
 shared uint meshHighest;
@@ -49,7 +67,7 @@ uint meshIndex(uint entry, uint index)
 
 // Emits vertex `vertex` of the cluster's page as output `slot`, a shadow caster moved
 // `casterOffset` away from the light as forward.vert moves it.
-void emitVertex(uint slot, uint vertex, MeshClusterRecord cluster, DrawRecord draw, float casterOffset)
+void emitVertex(uint slot, uint vertex, MeshClusterRecord cluster, DrawRecord draw, float casterOffset, uint visibility)
 {
     uint entry = cluster.buffers.y;
     uint first = vertex * MeshVertexFloats;
@@ -78,6 +96,13 @@ void emitVertex(uint slot, uint vertex, MeshClusterRecord cluster, DrawRecord dr
 #endif
     texCoord0[slot] = vec2(meshFloat(entry, first + 6u), meshFloat(entry, first + 7u));
     prismDrawInstance[slot] = cluster.buffers.x;
+#ifdef PASS_GBUFFER
+    currentClip[slot]  = unjitteredViewProjection * world;
+    previousClip[slot] = previousViewProjection * (prismBuffer(prismPreviousTransforms, prismFrame.previousTransforms.x).models[cluster.buffers.x] * vec4(position, 1.0));
+#endif
+#ifdef PASS_VISIBILITY
+    visibilityDraw[slot] = visibility;
+#endif
 
     // The second stream holds the further coordinate sets, then the color.
 #if TEXCOORD_SETS > 1 || defined(HAS_VERTEX_COLOR)
@@ -137,11 +162,22 @@ void main()
     uint vertices = compact ? meshHighest - meshLowest + 1u : triangles * 3u;
     SetMeshOutputsEXT(vertices, triangles);
     if (lane < triangles)
+    {
         gl_PrimitiveTriangleIndicesEXT[lane] = compact ? corners - uvec3(meshLowest) : uvec3(lane * 3u, lane * 3u + 1u, lane * 3u + 2u);
+#ifdef PASS_VISIBILITY
+        gl_MeshPrimitivesEXT[lane].gl_PrimitiveID = int(firstTriangle + lane);
+#endif
+    }
+
+#ifdef PASS_VISIBILITY
+    uint visibility = meshVisibilityDraw(task >> 2);
+#else
+    uint visibility = 0u;
+#endif
 
     for (uint slot = lane; slot < vertices; slot += gl_WorkGroupSize.x)
     {
         uint vertex = compact ? meshLowest + slot : meshIndex(cluster.buffers.z, firstIndex + slot);
-        emitVertex(slot, vertex, cluster, draw, casterOffset);
+        emitVertex(slot, vertex, cluster, draw, casterOffset, visibility);
     }
 }

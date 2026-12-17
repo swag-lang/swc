@@ -1210,13 +1210,22 @@ impl Renderer
                 }
             }
 
-            // With mesh shaders, the depth prepass and the forward pass draw the bucket through
-            // the task and mesh stages, which read the cut's draws.
-            var meshDepth, meshShading = PipelineCache.Missing
+            // With mesh shaders, every pass of the camera draws the bucket through the task and
+            // mesh stages, which read the cut's draws.
+            var meshDepth, meshShading, meshGBuffer, meshVisibility = PipelineCache.Missing
             if .meshFrame
             {
                 meshDepth   = try .meshPipelineFor(depth)
                 meshShading = try .meshPipelineFor(shading)
+                if gbuffer != PipelineCache.Missing
+                {
+                    meshGBuffer = try .meshPipelineFor(gbuffer)
+                }
+
+                if visibility != PipelineCache.Missing
+                {
+                    meshVisibility = try .meshPipelineFor(visibility)
+                }
             }
 
             firsts[run] = cast(u32, buckets.count)
@@ -1238,7 +1247,8 @@ impl Renderer
 
                     culling.buckets.add(CullBucket{primitive: head.item.primitive, depth: depth, shading: shading, gbuffer: gbuffer, chunk: chunk,
                                                    visibility: visibility, resolve: resolved,
-                                                   meshDepth: meshDepth, meshShading: meshShading, meshBuffers: meshBuffers})
+                                                   meshDepth: meshDepth, meshShading: meshShading, meshGBuffer: meshGBuffer,
+                                                   meshVisibility: meshVisibility, meshBuffers: meshBuffers})
                 }
             }
         }

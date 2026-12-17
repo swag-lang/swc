@@ -135,6 +135,7 @@ internal struct GpuMeshLevel
     error:      f32     // How far its surface may lie from level zero, in the primitive's local units.
     bytes:      u64     // Bytes of its buffers.
     drawBounds: WorldBox
+    cone:       Vector4     // Normal cone of a cluster ([[CookedCluster.cone]]); a zero axis for none.
 }
 
 // Where a streamed primitive stands.

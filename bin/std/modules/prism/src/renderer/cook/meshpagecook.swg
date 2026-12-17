@@ -29,6 +29,7 @@ struct CookedClusterGroup
 struct CookedCluster
 {
     bounds:     Bounds
+    cone:       Vector4     // Unit axis of the normals of its triangles, then the sine of their largest angle with it; a zero axis when they spread over a half space ([[MeshPageCook.normalCone]]).
     source:     u32     // Group that produced it; `MeshPageCook.NoGroup` for the clusters of the original surface.
     indexCount: u32
     bytes:      u32     // Bytes of its resource.
@@ -75,7 +76,7 @@ namespace MeshPageCook
     const ClusterTriangles = 192_u64
     const NoGroup          = Swag.U32.Max
     const SharedPosition   = NoGroup - 1     // Owner of a position several groups of a pass hold: it is locked.
-    const LayoutVersion    = 2_u32
+    const LayoutVersion    = 3_u32
 
     // Clusters a group merges: enough to reduce across inner boundaries, few enough to stay local.
     const GroupClusters    = 8_u64
@@ -308,7 +309,8 @@ namespace MeshPageCook
             let cluster = ref built[(deref sorted)[index]]
             let part    = ref (deref output).parts[index]
             let bounds  = encodeCluster(part, deref header, deref source, cluster.indices.toSlice())
-            (deref output).clusters[index] = {bounds: bounds, source: cluster.source, indexCount: cast(u32, cluster.indices.count), bytes: cast(u32, part.count)}
+            let cone    = normalCone(deref source, cluster.indices.toSlice())
+            (deref output).clusters[index] = {bounds: bounds, cone: cone, source: cluster.source, indexCount: cast(u32, cluster.indices.count), bytes: cast(u32, part.count)}
         }
 
         return result
@@ -823,6 +825,84 @@ namespace MeshPageCook
     // a UV or normal seam is one position for grouping and locking.
     private func canonicalPositions(primitive: *const Primitive)->Array!{u32}
         => canonicalMeshPositions!{true}(primitive.positions.toSlice())
+
+    // Returns the normal cone of the triangles `indices` over `source`, which the task stage tests
+    // against the eye to skip a cluster whose triangles all face away (`shaders/forward.task`):
+    // the unit axis, the mean of the unit normals rounded to single precision, then the sine of
+    // the largest angle between it and the normal of a triangle, rounded up. The normals are those
+    // of the triangles' planes, of counterclockwise winding, in double precision; a triangle
+    // without area has none. The axis is zero when no triangle has area, or when the normals
+    // spread so far that the cone would hardly ever cull.
+    func normalCone(source: GeometryView, indices: [..] const u32)->Vector4
+    {
+        // Returns the unit normal of the triangle from `indices[first]`, zero without area.
+        func normalOf(source: GeometryView, indices: [..] const u32, first: u64)->{x: f64, y: f64, z: f64}
+        {
+            let a  = source.vertices[indices[first]].position
+            let b  = source.vertices[indices[first + 1]].position
+            let c  = source.vertices[indices[first + 2]].position
+            let ux = cast(f64, b.x) - a.x
+            let uy = cast(f64, b.y) - a.y
+            let uz = cast(f64, b.z) - a.z
+            let vx = cast(f64, c.x) - a.x
+            let vy = cast(f64, c.y) - a.y
+            let vz = cast(f64, c.z) - a.z
+            let nx = uy * vz - uz * vy
+            let ny = uz * vx - ux * vz
+            let nz = ux * vy - uy * vx
+            let length = Math.sqrt(nx * nx + ny * ny + nz * nz)
+            return length > 0 ? {nx / length, ny / length, nz / length} : {0, 0, 0}
+        }
+
+        var sumX, sumY, sumZ = 0_f64
+        for triangle in indices.count / 3
+        {
+            let normal = normalOf(source, indices, triangle * 3)
+            sumX += normal.x
+            sumY += normal.y
+            sumZ += normal.z
+        }
+
+        let sum = Math.sqrt(sumX * sumX + sumY * sumY + sumZ * sumZ)
+        if sum <= 0
+        {
+            return {}
+        }
+
+        // The angles are measured from the axis the shader reads.
+        let axis   = Vector3{cast(f32, sumX / sum), cast(f32, sumY / sum), cast(f32, sumZ / sum)}
+        let length = Math.sqrt(cast(f64, axis.x) * axis.x + cast(f64, axis.y) * axis.y + cast(f64, axis.z) * axis.z)
+        var lowest = 1_f64
+        for triangle in indices.count / 3
+        {
+            let normal = normalOf(source, indices, triangle * 3)
+            if normal.x != 0 or normal.y != 0 or normal.z != 0
+            {
+                lowest = Math.min(lowest, (normal.x * axis.x + normal.y * axis.y + normal.z * axis.z) / length)
+            }
+        }
+
+        const MinCosine = 0.1_f64
+        if lowest < MinCosine
+        {
+            return {}
+        }
+
+        let sine = Math.min(Math.sqrt(1 - lowest * lowest) + 1e-5, 1)
+        return {axis.x, axis.y, axis.z, cast(f32, sine)}
+    }
+
+    // Reports whether `cone` is a normal cone [[normalCone]] may have cooked.
+    func validCone(cone: Vector4)->bool
+    {
+        if not Math.isFinite(cone.x) or not Math.isFinite(cone.y) or not Math.isFinite(cone.z) or not Math.isFinite(cone.w)
+        {
+            return false
+        }
+
+        let length = cone.x * cone.x + cone.y * cone.y + cone.z * cone.z
+        return length == 0 or (Math.abs(length - 1) < 1e-3 and cone.w >= 0 and cone.w <= 1)
+    }
 
     // Encodes the cluster drawn by `indices` over `source`, with only the vertices it uses, and
     // returns its box.

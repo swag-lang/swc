@@ -487,11 +487,11 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   76.2 against 88.2 and 93.2 ms, the camera's clusters also taking the mesh stages in the second
   case); 13 recorded draws a frame either way. Lavapipe runs the task and mesh stages on the CPU,
   so these say nothing about GPU hardware.
-- Next: mesh shaders. The task stage reads no depth pyramid itself; the cut's two phases occlude
-  clusters before it. The cooked clusters carry no normal cone, so there is no backface cone test.
-  Frames with screen-space lighting or a visibility buffer, deformed and crossfading draws, the
-  CPU's shadow casters and the G-buffer pass keep indexed draws. Measure on hardware with more clusters in view;
-  the larger-view run on lavapipe did not settle within the test's time and was stopped.
+- Next: mesh shaders. The task stage of the GPU cut's buckets has no normal cone test: the
+  cut's arguments do not name the cluster, so `clustercut.comp` would have to test the cone
+  itself. Deformed and crossfading draws and the CPU's shadow casters keep indexed draws. Measure
+  on hardware with more clusters in view; the larger-view run on lavapipe did not settle within
+  the test's time and was stopped.
 - Next: measure the classic-level draws on the GPU cut too. In a frame that cuts on the GPU, the
   CPU still runs `measureMeshDemand` for every streamed camera draw that is not in
   `GpuCulling.demanding`: the views the gate gave the classic level (`Measure` in
@@ -5540,9 +5540,42 @@ Entries after std.prism.008 describe the modern engine that the first slice must
 - Evidence: with `meshShaders`, frames with screen-space lighting or a visibility buffer keep
   indexed draws, so mesh shaders never run in the paths of `High` and `UltraHigh`. The task
   stage reads no depth pyramid, and the cooked clusters carry no normal cone (std.prism.012).
-- Next: add task and mesh variants of the visibility pass, writing the draw and the triangle
-  from the mesh stage instead of `gl_PrimitiveID`, and of the G-buffer pass; cook a normal cone
-  per cluster and test it with the depth pyramid in the task stage.
+- Outcome: with `meshShaders`, the clusters of the CPU's cut and of the GPU's cut take the task
+  and mesh stages in every camera pass: the depth prepass, the visibility pass, the G-buffer pass
+  and the forward pass, so frames with a visibility buffer, screen-space lighting or both no
+  longer keep indexed draws (`meshClustersFor` no longer excludes them). A cluster takes the mesh
+  stages in all those passes or in none, since they place each vertex alike for their depth
+  tests. The visibility variant of `forward.mesh` writes `gl_PrimitiveID` per primitive (the
+  meshlet's first triangle plus its lane, relative to the cluster's first index) and passes the
+  draw identifier flat: the place of the record in the frame's draw keys for the CPU's cut, and,
+  for the GPU's cut, the bucket's first identifier plus the first instance of the cluster's
+  indexed arguments, so the resolve reads the identifiers the indexed draws write. The G-buffer
+  variant writes the current and previous clip positions of `forward.vert` for the motion
+  vectors. `meshpagecook.swg` (`LayoutVersion` 3) cooks a normal cone per cluster, in the
+  primitive's space, from the mean of the unit triangle normals: its axis, and the sine of the
+  widest angle to it plus 1e-5; a cluster whose widest angle reaches about 84 degrees (cosine
+  below 0.1), or without area, gets no cone. A page whose cone is not finite, unit or zero, or
+  whose sine is outside 0 to 1, is rejected. For the CPU's cut, the task stage skips a cluster
+  whose cone faces away from the eye, tested in the primitive's space (the inverse of the
+  model), which needs no transform to keep angles, as `dot(toCluster, axis) >=
+  sine * |toCluster| + radius + 1e-4 * |toCluster|`, the box's center and half-diagonal as the
+  sphere, and an orthographic view's direction for an orthographic camera; double-sided materials,
+  shadow and transmission passes skip no cluster this way. In the forward pass, when the frame has
+  no GPU occlusion of its own, a depth pyramid of the prepass depth (or of the G-buffer's or the
+  visibility buffer's) is built for the task stage (`declareMeshOcclusion`), or the first phase's
+  pyramid is used; the task stage skips a cluster whose box lies behind it, as `clustercut.comp`
+  decides. The opaque pass tests depth for equality, so a skipped cluster could not have shown.
+  Each pyramid level is read with a constant level of detail: lavapipe's task stage read a wrong
+  level for a level that varies between invocations, which culled visible clusters. The task stage
+  counts, per renderer, the clusters launched, outside the frustum, facing away and hidden
+  (`MeshClusterTable.counters`). On lavapipe with the validation layer (`meshshaders.swg`): the
+  visibility buffer, screen-space lighting and both together, with the CPU's and the GPU's cut, at
+  64x64, equal the indexed frames pixel for pixel, including the normal and motion vector debug
+  views, at a camera that moved since the previous frame. The 144-cell waves at amplitude 0.25,
+  4 samples: grazed from above, 257 clusters launched in the frame's passes, 2 facing away and 3
+  hidden; seen from below, 228 launched and 34 facing away; both frames equal the indexed frames
+  pixel for pixel.
+- Next: enable `meshShaders` in `High` and `UltraHigh`.
 - Done when: with `meshShaders`, the visibility buffer and screen-space lighting together, the
   streamed clusters are drawn through task and mesh stages, and `High` and `UltraHigh` enable
   `meshShaders` on devices that have them.

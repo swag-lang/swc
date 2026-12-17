@@ -295,7 +295,7 @@ internal impl Renderer
                                       samples: samples,
                                       format: .Rgba16Float,
                                       sampled: true,
-                                      sampledDepth: (d.depthSlot != null or .gpuCulling.occludes) and not d.screenSpace,
+                                      sampledDepth: (d.depthSlot != null or .gpuCulling.occludes or .meshOcclusionFor(d.screenSpace)) and not d.screenSpace,
                                       resolve: samples > 1 ? .resolvePipeline : PipelineHandle{}}
         overlayContext.sceneAttachments = {color: d.sceneColorDesc.format, samples: d.sceneColorDesc.samples}
 
@@ -739,6 +739,24 @@ internal impl Renderer
                 }
             }
 
+            // The depth pyramid the task stage of the opaque pass tests the clusters of the CPU cut
+            // against, from the first depth that holds every opaque draw.
+            if me.meshOcclusionFor(d.screenSpace)
+            {
+                if d.gbuffer.isValid()
+                {
+                    try me.declareMeshOcclusion(graph, recorders, d.gbuffer, d.width, d.height, 1)
+                }
+                else if d.visibility.isValid()
+                {
+                    try me.declareMeshOcclusion(graph, recorders, d.visibility, d.width, d.height, 1, d.raster.texels)
+                }
+                else
+                {
+                    try me.declareMeshOcclusion(graph, recorders, d.sceneColor, d.width, d.height, d.sceneColorDesc.samples)
+                }
+            }
+
             if d.depthSlot
             {
                 let depth          = d.gbuffer.isValid() ? d.gbuffer : d.sceneColor
@@ -899,10 +917,17 @@ internal impl Renderer
             forwardPass.visibility       = d.visibility
             forwardPass.visibilityRaster = d.raster
             forwardPass.visibilityTiles  = d.tiles
+            forwardPass.pyramid          = me.meshFrame and me.meshRuns ? me.gpuCulling.depthPyramid : {}
+            forwardPass.occlusion        = {0, me.clampEntry.index, me.gpuCulling.pyramidLevels, me.gpuCulling.pyramidSize}
             let shaded = .addPass("forward")
             readViewTextures(graph, shaded, d.inputs.toSlice())
             readCulledDraws(graph, shaded, d.culled)
             .read(shaded, d.sceneColor)
+            if forwardPass.pyramid.isValid()
+            {
+                .read(shaded, forwardPass.pyramid)
+            }
+
             if d.visibility.isValid()
             {
                 .read(shaded, d.visibility)

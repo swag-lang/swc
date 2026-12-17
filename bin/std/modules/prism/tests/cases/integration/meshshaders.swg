@@ -389,3 +389,266 @@ func meshBuckets(renderer: *const Renderer)->u64
 
     Swag.require(device.stats().validationMessages == 0)
 }
+
+// The passes a frame of the waves takes in [[pathRenderer]]: the visibility buffer, the
+// screen-space path, or both.
+struct MeshPath
+{
+    name:        string
+    visibility:  bool
+    screenSpace: bool
+}
+
+const MeshPaths: [3] MeshPath = [{"visibility buffer", true, false},
+                                 {"screen space", false, true},
+                                 {"visibility buffer and screen space", true, true}]
+
+// Returns a renderer of the deferred waves of `scene` that cooks into `directory`, single-sampled,
+// at full detail, through `path`, its clusters cut on the GPU with `gpuCut`, and drawn through the
+// mesh stages with `meshShaders`. The screen-space path keeps no history: its effects are off, so
+// that its G-buffer feeds the shading and the debug views alone.
+func pathRenderer(gpu: IDevice, scene: *const Scene, directory: string, path: MeshPath, gpuCut, meshShaders: bool)->Renderer
+{
+    var result = expect Renderer.create(gpu, {quality: .Reference, cook: {directory: directory, racyWindow: 0}})
+    with result.settings
+    {
+        .samples                             = 1
+        .toneMapper                          = .Clamp
+        .solarSky.enabled                    = false
+        .shadows.enabled                     = false
+        .gpuCulling                          = gpuCut
+        .meshShaders                         = meshShaders
+        .visibilityBuffer                    = path.visibility
+        .screenSpace.enabled                 = path.screenSpace
+        .screenSpace.occlusion.enabled       = false
+        .screenSpace.reflections.enabled     = false
+        .screenSpace.diffuse.enabled         = false
+        .screenSpace.antiAliasing.enabled    = false
+        .screenSpace.temporal.jitter         = false
+    }
+
+    expect result.upload(scene)
+    result.setMeshLevelError(0)
+    result.setMeshLevelFade(0)
+    return result
+}
+
+// Draws the frames of a comparison of `path` with `renderer`, settled at `start`, then at `moved`,
+// and returns them: the lit frame, and in the screen-space path the normals and the motion of the
+// G-buffer. The motion is that of the first frame at `moved`, whose previous frame was at `start`.
+func pathFrames(device: *VulkanDevice, renderer: *Renderer, world: *const RenderWorld, start, moved: OrbitCamera, target: TargetHandle, path: MeshPath, gpuCut: bool)->Array!{Pixel.Image}
+{
+    if gpuCut
+    {
+        settleCut(renderer, world, start, target)
+    }
+    else
+    {
+        drawMeshesUntil(renderer, world, start, target, func(renderer: *Renderer)->bool => renderer.meshStreamingStats().drawnRegions > 0)
+    }
+
+    var result: #returntype
+    let views: [3] ScreenSpaceDebugView = [.MotionVectors, .Normals, .None]
+    for view in views
+    {
+        if view != .None and not path.screenSpace
+        {
+            continue
+        }
+
+        renderer.settings.screenSpace.debugView = view
+        result.add(clusterFrame(device, renderer, world, moved, target).image)
+    }
+
+    renderer.settings.screenSpace.debugView = .None
+    return result
+}
+
+// Requires that the last frame of `renderer` drew through `path`, and that its clusters took the
+// mesh stages in each pass of the path when `meshed` is set, none otherwise: for the CPU cut, the
+// draws of the frame; for the GPU cut, its buckets, of which one at least the visibility buffer
+// resolves.
+func requireMeshPath(renderer: *const Renderer, path: MeshPath, gpuCut, meshed: bool)
+{
+    Swag.require(livePasses(renderer, "visibility") == (path.visibility ? 1 : 0), "the frame does not take the visibility buffer as asked")
+    Swag.require(livePasses(renderer, "g-buffer") == (path.screenSpace ? 1 : 0), "the frame does not take the screen-space path as asked")
+    var visibility, gbuffer, resolved = 0_u64
+    if gpuCut
+    {
+        Swag.require(renderer.viewState.gpuCulling.clusters, "the GPU cuts no cluster")
+        for bucket in renderer.viewState.gpuCulling.buckets
+        {
+            visibility += (bucket.meshVisibility != PipelineCache.Missing) ? 1 : 0
+            gbuffer    += (bucket.meshGBuffer != PipelineCache.Missing) ? 1 : 0
+            resolved   += (bucket.resolve != PipelineCache.Missing) ? 1 : 0
+        }
+
+        Swag.require(not path.visibility or resolved > 0, "the visibility buffer resolves no bucket of the cut")
+    }
+    else
+    {
+        for state in renderer.recordedDraws.pipelines
+        {
+            visibility += (state.meshVisibility != PipelineCache.Missing) ? 1 : 0
+            gbuffer    += (state.meshGBuffer != PipelineCache.Missing) ? 1 : 0
+        }
+    }
+
+    Swag.require((visibility > 0) == (meshed and path.visibility), "the visibility pass does not draw the clusters through the mesh stages")
+    Swag.require((gbuffer > 0) == (meshed and path.screenSpace), "the G-buffer pass does not draw the clusters through the mesh stages")
+}
+
+// Compares, for each path of `MeshPaths`, the frames of the waves whose clusters the mesh stages
+// draw with those of their indexed draws, cut on the GPU with `gpuCut`, pixel for pixel.
+func compareMeshPaths(gpuCut: bool)
+{
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    let gpu: IDevice = device
+    if not gpu.features().meshShaders or not gpu.features().primitiveIds or (gpuCut and not gpu.features().indirectCount)
+    {
+        return
+    }
+
+    let target = expect gpu.createTarget({width: 64, height: 64})
+    defer gpu.destroyTarget(target)
+    var files     = documentFiles()
+    let directory = cookDirectory()
+    defer catch Directory.delete(directory, true)
+    let document = writeWavesDocument(ref files, 144, 0.025)
+    let scene    = expect Scene.load(document.toString(), {deferMeshBuffers: true})
+    var world: RenderWorld
+    world.extract(ref scene)
+
+    let start = OrbitCamera{target: {0, 0, 0}, distance: 0.12, sceneRadius: 2, pitch: Angle.fromDegrees(75)}
+    var moved = start
+    moved.yaw = Angle.fromDegrees(2)
+    for path in MeshPaths
+    {
+        var indexed  = pathRenderer(gpu, ref scene, directory.toString(), path, gpuCut, false)
+        let expected = pathFrames(device, ref indexed, ref world, start, moved, target, path, gpuCut)
+        requireMeshPath(ref indexed, path, gpuCut, false)
+        Swag.require(indexed.meshPipelines.count() == 0)
+
+        var meshed = pathRenderer(gpu, ref scene, directory.toString(), path, gpuCut, true)
+        let drawn  = pathFrames(device, ref meshed, ref world, start, moved, target, path, gpuCut)
+        requireMeshPath(ref meshed, path, gpuCut, true)
+        Swag.require(meshed.meshPipelines.count() > 0, "no cluster took the mesh stages")
+
+        var covered = 0_u32
+        for y in 64
+        {
+            for x in 64
+            {
+                let p = expected.back().pixelColor(x, y)
+                covered += (p.r or p.g or p.b) ? 1 : 0
+            }
+        }
+
+        Console.printf("mesh path: %, % cut, % pixels covered, % frames\n", path.name, gpuCut ? "GPU" : "CPU", covered, expected.count)
+        Swag.require(covered > 64 * 64 / 2, "the waves do not cover the view: the test shows nothing")
+        Swag.require(drawn.count == expected.count)
+        for image, index in expected
+        {
+            Swag.require(drawn[index].pixels.toSlice() == image.pixels.toSlice(), "the mesh stages draw other pixels than the indexed draws")
+        }
+    }
+
+    Swag.require(device.stats().validationMessages == 0)
+}
+
+// The clusters of the CPU cut drawn through the task and mesh stages into the visibility buffer
+// and the G-buffer, separately and together, give the frames of their indexed draws: the lit
+// frame, the normals of the G-buffer and its motion after the camera turned.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    compareMeshPaths(false)
+}
+
+// The clusters the GPU cuts drawn through the task and mesh stages into the visibility buffer,
+// which names them as the cut's indexed draws do for its resolve, and into the G-buffer give the
+// frames of the cut's indexed draws.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    compareMeshPaths(true)
+}
+
+// Returns the counts of the task stage of `renderer` once its frames are complete
+// ([[MeshClusterTable.counters]]).
+func meshCounts(gpu: IDevice, renderer: *Renderer)->MeshClusterCounts
+{
+    renderer.finishFrames()
+    if not renderer.meshClusters.counters.isValid()
+    {
+        return {}
+    }
+
+    let words = readFloats(gpu, renderer.meshClusters.counters, 0, 4)
+    return {cast #bit (u32, words[0]), cast #bit (u32, words[1]), cast #bit (u32, words[2]), cast #bit (u32, words[3])}
+}
+
+// The task stage skips the clusters of the steep waves that face away from the camera, by their
+// normal cones, and, in the opaque pass, those that the crests before them hide, against the
+// depth pyramid of the frame: the frames are those of the indexed draws, which draw every cluster
+// of the cut. The camera grazes the waves from above, then looks up at them from below.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    let gpu: IDevice = device
+    if not gpu.features().meshShaders
+    {
+        return
+    }
+
+    let target = expect gpu.createTarget({width: 64, height: 64})
+    defer gpu.destroyTarget(target)
+    var files     = documentFiles()
+    let directory = cookDirectory()
+    defer catch Directory.delete(directory, true)
+    let path  = writeWavesDocument(ref files, 144, 0.25)
+    let scene = expect Scene.load(path.toString(), {deferMeshBuffers: true})
+    var world: RenderWorld
+    world.extract(ref scene)
+
+    var indexed = clusterRenderer(gpu, ref scene, directory.toString(), false)
+    var meshed  = clusterRenderer(gpu, ref scene, directory.toString(), true)
+    let cameras: [2] OrbitCamera = [{target: {0, 0.25, 0.3}, distance: 0.8, sceneRadius: 2, pitch: Angle.fromDegrees(3)},
+                                    {target: {0, -0.25, 0.3}, distance: 0.8, sceneRadius: 2, pitch: Angle.fromDegrees(-20)}]
+    var culled: [2] MeshClusterCounts
+    for camera, index in cameras
+    {
+        drawMeshesUntil(ref indexed, ref world, camera, target, func(renderer: *Renderer)->bool => renderer.meshStreamingStats().drawnRegions > 0)
+        let expected = clusterFrame(device, ref indexed, ref world, camera, target)
+        drawMeshesUntil(ref meshed, ref world, camera, target, func(renderer: *Renderer)->bool => renderer.meshStreamingStats().drawnRegions > 0)
+        let before = meshCounts(gpu, ref meshed)
+        let drawn  = clusterFrame(device, ref meshed, ref world, camera, target)
+        let after  = meshCounts(gpu, ref meshed)
+        Swag.require(meshed.meshRuns > 0, "no cluster took the mesh stages")
+        Swag.require(livePasses(ref meshed, "occlusion depth pyramid") > 0, "the frame builds no depth pyramid for the task stage")
+
+        var covered = 0_u32
+        for y in 64
+        {
+            for x in 64
+            {
+                let p = expected.image.pixelColor(x, y)
+                covered += (p.r or p.g or p.b) ? 1 : 0
+            }
+        }
+
+        let counts = MeshClusterCounts{after.launched - before.launched, after.outside - before.outside, after.backFaces - before.backFaces, after.occluded - before.occluded}
+        culled[index] = counts
+        Console.printf("mesh culling, camera %: % clusters launched in the frame's passes, % outside, % back faces, % occluded; % pixels covered\n",
+                       index, counts.launched, counts.outside, counts.backFaces, counts.occluded, covered)
+        Swag.require(covered > 64 * 64 / 8, "the waves are not in view: the test shows nothing")
+        Swag.require(drawn.image.pixels.toSlice() == expected.image.pixels.toSlice(), "the culled clusters change the frame")
+    }
+
+    Swag.require(culled[0].occluded > 0, "the depth pyramid culls no cluster")
+    Swag.require(culled[1].backFaces > 0, "the normal cones cull no cluster")
+    Swag.require(device.stats().validationMessages == 0)
+}

@@ -183,7 +183,9 @@ struct CullBucket
     secondCount:      u32                               // With occlusion, for clusters, the word holding the count of the draws of its second list,
     secondMeshRecord: u32                               // and the word of their mesh task arguments.
     meshDepth:        u32 = PipelineCache.Missing       // For clusters drawn through the mesh stages, in `Renderer.meshPipelines`, in the depth prepass,
-    meshShading:      u32 = PipelineCache.Missing       // and in the opaque forward pass,
+    meshShading:      u32 = PipelineCache.Missing       // in the opaque forward pass,
+    meshGBuffer:      u32 = PipelineCache.Missing       // in the G-buffer pass, when the frame has one,
+    meshVisibility:   u32 = PipelineCache.Missing       // and in the visibility pass, when the frame has one,
     meshBuffers:      [3] u32                           // with the storage entries of the chunk's vertices, indices and extras for the frame.
     entry:            u32                               // First identifier of its instances, or of its clusters, among those the visibility buffer names past the CPU draws ([[VisibilityPass]]).
     software:         bool                              // Whether the software rasterization draws its first list instead of the visibility pass ([[VisibilityRaster]]),
@@ -293,6 +295,14 @@ struct GpuCulling
     occludes:   bool                       // Whether the current frame culls in two phases.
     secondPass: InstanceCullPass           // Its second phase.
     pyramid:    Array!{ScreenDispatch}     // The dispatches that build its depth pyramid.
+
+    // The depth pyramid of the current frame, when it builds one: that of its second phase, or the
+    // one the task stage of the opaque pass tests the clusters of the CPU cut against
+    // ([[Renderer.declareMeshOcclusion]]), with its levels and the width and height of the depth
+    // it reduces, 16 bits each.
+    depthPyramid: GraphResource
+    pyramidLevels: u32
+    pyramidSize:   u32
 
     // The visibility word of each slot in the last frame that occluded, in device memory: the
     // generation bits of the slot's culling flags with the low bit set when the instance was
@@ -578,11 +588,21 @@ func recordCulledDraws(renderer: *const Renderer, buckets: [..] const CullBucket
         }
 
         // Clusters the mesh stages draw read the cut's draws themselves.
-        let meshed = pass == .Depth ? bucket.meshDepth : (pass == .Opaque ? bucket.meshShading : PipelineCache.Missing)
+        var meshed = PipelineCache.Missing
+        switch pass
+        {
+        case .Depth:      meshed = bucket.meshDepth
+        case .Opaque:     meshed = bucket.meshShading
+        case .GBuffer:    meshed = bucket.meshGBuffer
+        case .Visibility: meshed = bucket.meshVisibility
+        default:          break
+        }
+
         if bucket.chunk != ClusterPagePool.NoChunk and meshed != PipelineCache.Missing
         {
             commands.setPipeline(renderer.meshPipelines.handle(meshed))
             pipeline = Swag.U32.Max
+            constants.visibilityDraw = cast(u32, draws.keys.count) + bucket.entry
             recordCutClusters(renderer, bucket, constants, commands, second)
             continue
         }
@@ -773,9 +793,10 @@ impl Renderer
         let culling = ref .gpuCulling
         let history = culling.history
         culling.buckets.clear()
-        culling.occludes = false
-        culling.history  = false
-        culling.clusters = false
+        culling.occludes     = false
+        culling.history      = false
+        culling.clusters     = false
+        culling.depthPyramid = {}
         if frame.gpuClusters
         {
             try .prepareClusterDraws(frame, slot, screenSpace, history)
@@ -982,10 +1003,9 @@ impl Renderer
     // `occludes`, the pipeline that builds the depth pyramid.
     mtd prepareInstanceCullPipelines(occludes: bool) fail
     {
-        if occludes and not .occlusionPyramidPipeline.isValid()
+        if occludes
         {
-            let source = occlusionPyramidSource()
-            .occlusionPyramidPipeline = try .device.createComputePipeline({shaders: {glslCompute: source}, pushConstantBytes: ScreenDispatch.PushConstantBytes})
+            try .prepareOcclusionPyramid()
         }
 
         if .instanceCullPipelines[0].isValid()
@@ -1040,6 +1060,16 @@ impl Renderer
         return culling.pass.output
     }
 
+    // Creates the pipeline that builds the depth pyramid, once.
+    mtd prepareOcclusionPyramid() fail
+    {
+        if not .occlusionPyramidPipeline.isValid()
+        {
+            let source = occlusionPyramidSource()
+            .occlusionPyramidPipeline = try .device.createComputePipeline({shaders: {glslCompute: source}, pushConstantBytes: ScreenDispatch.PushConstantBytes})
+        }
+    }
+
     // Declares the second phase of the occlusion culling of the frame in `graph`, when the frame
     // occludes, after the pass that draws the first phase into the depth of `depth`, a target of
     // `width` by `height` pixels of `samples` samples: the passes that build the depth pyramid,
@@ -1052,6 +1082,69 @@ impl Renderer
         {
             return false
         }
+
+        let pyramid = .declareDepthPyramid(graph, recorders, depth, width, height, samples, texels)
+
+        // The second phase of the cut tests the clusters it listed against the pyramid, appends
+        // those newly visible to the second lists, and writes the visibility of each cluster of
+        // the views, which the next frame's cut reads.
+        if culling.clusters
+        {
+            culling.cutOcclusion.cut     = ref culling.cut
+            culling.cutOcclusion.pyramid = pyramid
+            let pass = graph.addPass("cluster occlusion", .Compute)
+            graph.read(pass, pyramid)
+            graph.read(pass, culling.cutPass.output)
+            graph.write(pass, culling.cutPass.output)
+            graph.read(pass, culling.cutPass.visibility)
+            graph.write(pass, culling.cutPass.visibility)
+            recorders.add(ref culling.cutOcclusion)
+            culling.history = true
+            return true
+        }
+
+        // The second phase reads the pyramid and writes the visibility of every slot, which the
+        // next frame's first phase reads.
+        culling.secondPass.input      = culling.pass.input
+        culling.secondPass.output     = culling.pass.output
+        culling.secondPass.visibility = culling.pass.visibility
+        culling.secondPass.pyramid    = pyramid
+        let pass = graph.addPass("instance occlusion", .Compute)
+        graph.read(pass, culling.secondPass.input)
+        graph.read(pass, pyramid)
+        graph.write(pass, culling.secondPass.output)
+        graph.write(pass, culling.secondPass.visibility)
+        recorders.add(ref culling.secondPass)
+        culling.history = true
+        return true
+    }
+
+    // Reports whether the opaque pass of the current frame, in the screen-space path when
+    // `screenSpace` is set, tests the clusters of the CPU cut it draws through the mesh stages
+    // against a depth pyramid of its own ([[declareMeshOcclusion]]): when the frame draws such
+    // clusters, does not build the pyramid of a second phase, and could build one
+    // ([[occludesFor]]).
+    mtd const meshOcclusionFor(screenSpace: bool)->bool
+        => .meshFrame and .meshRuns and not .gpuCulling.occludes and .occludesFor(screenSpace)
+
+    // Declares in `graph` the depth pyramid the task stage of the opaque pass tests the clusters
+    // of the CPU cut against, once the depth of `depth`, a target of `width` by `height` pixels of
+    // `samples` samples, holds every opaque draw of the frame, with the nearer depth of the
+    // software rasterization in `texels`. A frame that builds the pyramid of a second phase
+    // already has it.
+    mtd declareMeshOcclusion(graph: *RenderGraph, recorders: *Array!{IRenderPass}, depth: GraphResource, width, height, samples: u32, texels: GraphResource = {}) fail
+    {
+        try .prepareOcclusionPyramid()
+        discard .declareDepthPyramid(graph, recorders, depth, width, height, samples, texels)
+    }
+
+    // Declares in `graph` the passes that reduce the depth of `depth`, a target of `width` by
+    // `height` pixels of `samples` samples, to a pyramid ([[HzbLayout]]) of the farthest depth over
+    // each square of pixels, with the nearer depth of the software rasterization in `texels`, and
+    // returns the pyramid, which the frame keeps as its [[GpuCulling.depthPyramid]].
+    mtd declareDepthPyramid(graph: *RenderGraph, recorders: *Array!{IRenderPass}, depth: GraphResource, width, height, samples: u32, texels: GraphResource)->GraphResource
+    {
+        let culling = ref .gpuCulling
 
         // Up to four levels of the pyramid a dispatch, the first from every sample of the depth.
         let layout  = HzbLayout.of(width, height)
@@ -1104,38 +1197,10 @@ impl Renderer
             level += levels
         }
 
-        // The second phase of the cut tests the clusters it listed against the pyramid, appends
-        // those newly visible to the second lists, and writes the visibility of each cluster of
-        // the views, which the next frame's cut reads.
-        if culling.clusters
-        {
-            culling.cutOcclusion.cut     = ref culling.cut
-            culling.cutOcclusion.pyramid = pyramid
-            let pass = graph.addPass("cluster occlusion", .Compute)
-            graph.read(pass, pyramid)
-            graph.read(pass, culling.cutPass.output)
-            graph.write(pass, culling.cutPass.output)
-            graph.read(pass, culling.cutPass.visibility)
-            graph.write(pass, culling.cutPass.visibility)
-            recorders.add(ref culling.cutOcclusion)
-            culling.history = true
-            return true
-        }
-
-        // The second phase reads the pyramid and writes the visibility of every slot, which the
-        // next frame's first phase reads.
-        culling.secondPass.input      = culling.pass.input
-        culling.secondPass.output     = culling.pass.output
-        culling.secondPass.visibility = culling.pass.visibility
-        culling.secondPass.pyramid    = pyramid
-        let pass = graph.addPass("instance occlusion", .Compute)
-        graph.read(pass, culling.secondPass.input)
-        graph.read(pass, pyramid)
-        graph.write(pass, culling.secondPass.output)
-        graph.write(pass, culling.secondPass.visibility)
-        recorders.add(ref culling.secondPass)
-        culling.history = true
-        return true
+        culling.depthPyramid  = pyramid
+        culling.pyramidLevels = layout.levels
+        culling.pyramidSize   = width | (height << 16)
+        return pyramid
     }
 }
 

@@ -5,6 +5,8 @@ This backlog covers the structured, read-only report under
 hierarchical Field / Value / Offset / Meaning report with previews. Archive browsing lives in
 [app.scope.archive.md](app.scope.archive.md).
 
+Reference product: [010 Editor templates](https://www.sweetscape.com/010editor/templates.html). It is feature evidence for this viewer, not a code or runtime dependency.
+
 ### app.scope.binary.001 — Structured reports cannot be filtered by field semantics
 
 - Evidence: the hierarchical text and regex filter has no explicit column scope, numeric or

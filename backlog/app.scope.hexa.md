@@ -5,6 +5,8 @@ This backlog covers the read-only hexadecimal viewer under
 [app.scope.md](app.scope.md) for window and document lifecycle work and
 [app.scope.viewers.md](app.scope.viewers.md) for shared viewer contracts.
 
+Reference product: [010 Editor](https://www.sweetscape.com/010editor/manual/Compare.htm). It is feature evidence for this viewer, not a code or runtime dependency.
+
 The grid uses a 256 KiB resident window aligned to 64 KiB, 64-bit offsets,
 proportional whole-file scrolling, mouse and keyboard selection, a named 1 MiB clipboard bound,
 expression-based absolute, named, percentage, decimal, and caret-relative jumps (including Hex

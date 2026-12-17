@@ -3,6 +3,8 @@
 Application integration for PDF reading and inspection. Parser, layout, and renderer work
 lives in [std.gui.pdf.md](std.gui.pdf.md).
 
+Reference product: [Okular](https://docs.kde.org/stable_kf6/en/okular/okular/index.html) and [Acrobat Reader](https://helpx.adobe.com/uk/acrobat/using/reading-pdfs-reflow-accessibility-features.html). It is feature evidence for this viewer, not a code or runtime dependency.
+
 ### app.scope.pdf.001 — Omitted PDF content is named in the sheet but not marked on the page
 
 - Evidence: `loadPage(allowPartial: true)` keeps the readable part of a page and records each

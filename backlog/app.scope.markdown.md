@@ -3,6 +3,8 @@
 Application integration for rendered and source Markdown. Engine work lives in
 [std.gui.markdown.md](std.gui.markdown.md).
 
+Reference product: [Typora](https://support.typora.io/Markdown-Reference/). It is feature evidence for this viewer, not a code or runtime dependency.
+
 ### app.scope.markdown.001 — The full Markdown outline reads the whole source and has no breadcrumb
 
 - Evidence: `DocumentOutline` lists Markdown headings with depth and source offsets, marks the

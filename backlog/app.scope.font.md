@@ -4,6 +4,8 @@ The Font viewer opens TrueType and supported OpenType faces, selects readable me
 collection, and presents an editable specimen and a paged Unicode map. Font parsing, shaping,
 hinting and color-glyph engines are tracked in [std.truetype.md](std.truetype.md).
 
+Reference product: [FontForge metrics view](https://fontforge.org/docs/ui/mainviews/metricsview.html). It is feature evidence for this viewer, not a code or runtime dependency.
+
 ### app.scope.font.002 — Search the character map by Unicode block and script
 
 - Evidence: the lens offers a fixed list of common blocks. It has no lookup for arbitrary

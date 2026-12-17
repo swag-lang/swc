@@ -5,6 +5,27 @@ Swag Scope viewers. A capability owned by one viewer lives in its `app.scope.<vi
 window lifecycle and document management live in [app.scope.md](app.scope.md), while operating-system
 integration belongs to [platform.portability.md](platform.portability.md). Reusable engine work remains in the owning standard-module backlog.
 
+## Product boundaries and reference products
+
+Each of the 27 plugins registered by `createViewerPluginRegistry` names a reference product in its own
+backlog file. The references are feature inventories for local, read-only opening, reading,
+navigation and inspection; the referenced product may also edit, synchronize or use cloud services.
+Swag Scope is a read-only viewer: it will not create or edit publication content, notes, highlights
+or annotations. Pre-authored EPUB Media Overlay audio is a reading feature; writing bookmarks into
+the publication and text-to-speech are out of scope, not parity gaps or planned work. The proposed
+resume position belongs to Swag's app-owned state; visual navigation aids do not change the book.
+The market documentation was last checked on 2026-12-10. Current implementation details are in the
+[application README](../bin/apps/modules/swagscope/README.md).
+
+The product gate applies to every viewer: one offline executable; all shipped decoders and viewers
+implemented in Swag; no separately installed codec, renderer, helper binary or service; bounded
+opening and scrolling; visible unsupported-content diagnostics. `app.scope.viewers.009` calls for
+cold-open, first-content, adjacent-file and memory measurements on real licensed fixtures alongside
+the named reference. `app.scope.viewers.014` covers clean-machine single-executable delivery.
+
+The order for implementation is reader fidelity and common navigation on already registered
+formats, then advanced inspection. New format selectors remain after those quality gates.
+
 ## Reading-first delivery plan
 
 Complete the formats already registered before adding more. A format counts as readable only when

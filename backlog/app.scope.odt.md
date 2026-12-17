@@ -2,6 +2,8 @@
 
 Reading and inspecting OpenDocument text documents.
 
+Reference product: [LibreOffice Writer Guide](https://books.libreoffice.org/en/WG75/WG75-WriterGuide.pdf). It is feature evidence for this viewer, not a code or runtime dependency.
+
 ### app.scope.odt.001 — Render authored ODT page styles and section transitions
 
 - Evidence: the reader uses the first declared page width and margins for a continuous reading

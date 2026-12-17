@@ -2,6 +2,67 @@
 
 EPUB book navigation, layout, and reading position.
 
+Reference product: [calibre viewer](https://manual.calibre-ebook.com/viewer.html) and [Thorium Reader](https://thorium.edrlab.org/). It is feature evidence for this viewer, not a code or runtime dependency.
+
+## EPUB reader comparison
+
+This focused comparison covers book reading and navigation. It excludes library management,
+catalogues, sync services, conversion and editing features. Competitor editing, annotations and
+TTS are comparison context only; none is a Swag Scope gap or target. Swag Scope's product gate
+still requires bounded local reading in one executable with its own Swag implementation.
+
+| Capability | Swag Scope | calibre E-book viewer | Thorium Reader 3.5.0 |
+| --- | --- | --- | --- |
+| Layout | Flow or Paged layout with three column widths and zoom; fixed-layout pages use their authored viewport and a mixed spine returns to Flow for reflowable chapters | User-selectable paged and flow modes | Supports fixed-layout EPUB and mixed fixed/reflowable publications |
+| Navigation and locations | EPUB 2/3 contents, spine chapters, local links, whole-book and chapter search, and session Back/Forward. Same-file app state resumes at a chapter and source offset; pixel scroll is the fallback where no text offset exists | TOC, Back/Forward, remembered last position, EPUB-embedded bookmarks and percentage/reference location addresses | Persistent bookmarks and annotations; EPUB CFI import/export is listed in the 3.2.1 release notes |
+| Publication marks | Swag Scope does not edit or annotate publication content; this is an intentional product boundary | Text highlights with notes and colors, a per-book highlights panel and library-wide browsing (competitor feature, out of scope for Swag Scope) | Bookmarks and annotations with JSON/HTML export, EPUB CFI support and named highlight colors (competitor feature, out of scope for Swag Scope) |
+| Audio | Plays authored EPUB Media Overlay SMIL audio clips and follows their text fragments | TTS read-aloud using Piper or operating-system speech, with spoken word/sentence highlighting (comparison only; out of scope for Swag Scope) | Media Overlay playback and TTS fallback; configurable sentence/word highlights and playback-speed controls (TTS is out of scope for Swag Scope) |
+| Accessibility | Does not present EPUB accessibility metadata as a reading feature | Displays declared EPUB accessibility information | Displays EPUB accessibility metadata and reports screen-reader support for the reading view |
+
+## Proposed EPUB update order
+
+Rendition metadata is now retained in the read-only book model: package default layout, per-spine
+overrides, fixed viewport dimensions (including device dimensions) and progression direction. A
+generated mixed-publication fixture covers those values. The reader now has a Paged mode for
+reflowable chapters and renders fixed-layout pages at their authored viewport (steps 1 to 3
+below are largely delivered; two-page spreads remain open). Steps 4 and 5 are still open.
+
+1. Add real pagination to the shared HTML layout path, opt-in for EPUB. Build page boundaries from
+   the existing laid-out line boxes, compose the visible pages horizontally, and use the same
+   fragment mapping for paint, hit testing, search, links and reading-position restore. Keep the
+   current flow renderer pixel-identical by default. Start with ordinary block/inline text; route
+   tables, floats, positioned content, nested scrolling regions and oversized replacements back to
+   flow with a clear per-chapter reason until their fragmentation rules are supported. A
+   PageUp/PageDown viewport step alone does not satisfy this parity item.
+2. Expose a reader-owned Flow/Paged choice for reflowable chapters and honor fixed-layout pages as
+   authored. Preserve chapter, mode and logical source location in app-owned, identity-checked resume
+   state; keep TOC, landmarks, search, footnote return and Back/Forward usable in either mode.
+3. Validate both layouts with functional tests for page bounds, passage restoration, fixed-layout
+   aspect/viewport, mixed-spine transitions and progression direction. Add and review a focused EPUB
+   paged golden; keep existing flow goldens unchanged.
+4. Improve authored Media Overlay playback: visually track the active text cue while playing the
+   EPUB's supplied audio. This displays authored cues; it does not generate speech.
+
+5. Investigate lazy extraction after defining how EPUB-relative CSS, image, font and footnote
+   resources stay available and bounded. Do not defer package members until that resource contract
+   is clear.
+
+These are viewer changes only. They do not add content editing, note/annotation creation, or TTS.
+
+The comparison sources are the [calibre E-book viewer manual](https://github.com/kovidgoyal/calibre/blob/master/manual/viewer.rst),
+[Thorium Reader 3.5.0 release notes](https://github.com/edrlab/thorium-reader/blob/v3.5.0/changelogs/CHANGELOG-v3.5.0.md),
+and [Thorium Reader 3.2.1 release notes](https://github.com/edrlab/thorium-reader/blob/v3.2.1/changelogs/CHANGELOG-v3.2.1.md).
+The Thorium notes record configurable Media Overlay/TTS highlighting, speech speed controls,
+fixed-layout improvements, EPUB accessibility metadata and screen-reader fixes in 3.5.0; the
+3.2.1 notes describe Media Overlay playback with TTS fallback and bookmark/annotation export.
+Thorium's [current development package metadata](https://github.com/edrlab/thorium-reader/blob/develop/src/package.json)
+identifies 3.6.0-beta.1; this comparison uses the versioned 3.5.0 release notes for verifiable
+released-feature claims.
+Calibre's manual documents paged/flow layout, persistent EPUB bookmarks and locations, search,
+highlights and TTS read-aloud. Marks and speech are documented only to make the comparison clear;
+they are not recommendations for Swag Scope. Reference products are feature evidence, not code or
+runtime dependencies.
+
 ### app.scope.epub.001 — Track EPUB print-page labels at the reading position
 
 - Evidence: print-page list entries already select spine fragments through the outline. The

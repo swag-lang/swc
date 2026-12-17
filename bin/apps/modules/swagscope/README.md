@@ -544,6 +544,22 @@ to the system chooser of applications, or copy its full path or file name. The h
 remove history entries or clear the history. Nothing here writes to the file, and external
 applications run in their own processes.
 
+## Shared controls and space in the reading view
+
+| Readers | What can be shared | What earns space while reading |
+| --- | --- | --- |
+| PDF, PPTX, OpenDocument Presentation | One thumbnail gallery handles layout, scrolling, keyboard selection and focus. PDF supplies page previews and labels. Both presentation formats supply rendered slides and titles. | A mode selector appears when there are bookmarks or slide titles. A thumbnails-only outline starts with the first thumbnail. The navigation control owns the ordinal and total. PDF places export beside zoom in the footer, so a single page has no empty navigation bar. |
+| XLSX, OpenDocument Spreadsheet | The same workbook surface uses the common page controls to step through visible sheets. | The grid starts with the column headers. The footer identifies the sheet and selection. In text mode the sheet name is already the document heading. The pager only appears when another visible sheet can be reached. |
+| EPUB, Comic book | Both use the shared page steps. EPUB turns chapters and CBZ turns pages. Both accept a direct address from the counter. | The ordinal belongs in the navigation control. The book title identifies an EPUB across chapters. CBZ lets the embedded reader report on the current page. |
+| DOCX, OpenDocument Text, RTF | One formatted reading page owns loading, the HTML view, its lifetime and the footer. Adapters choose document width, authored colors, outline and link handling. | Decoded document facts and notices about simplified content help explain the result. Styles and margins come from the document or its reader. |
+| Markdown, Notebook | Both follow heading offsets through the same outline control. Markdown loads headings from a file and Notebook supplies headings from its generated text. | Markdown reports reading statistics. Notebook reports the number of cells. An authored heading identifies its Markdown cell. Output notices stay with their cells and technical metadata follows the last cell. |
+| HTML, Markdown, EPUB, Code, Plain text | The same zoom control and gesture mapping handle Ctrl+wheel, Ctrl+plus/minus and reset. The two streamed editors also share their loading budget, look-ahead and paint guard. | Zoom stays with the adjustment. Code identifies the detected language and plain text reports encoding and reading position. |
+| Image, Font | The shared page controls step through images or glyph ranges. The font reader also offers a character-block chooser in the lens. Image controls adapt separately for still images, image sets and animations. | An independent image reports its own dimensions once. A paused animation can report its frame delay. The font specimen chooses characters the selected face actually covers. |
+| Video, Sound | Both transports use the same clock formatting, time-address parsing and validated Go to Time sheet, including relative jumps. | The transport shows elapsed and total time. The footer adds picture dimensions and frame rate, or sample rate, channels and bit depth. |
+| Subtitles, MIDI | Both use the shared media-clock formatting. The transcript follows cues and the score uses musical positions. | The transcript opens on its first cue. Cue position, format and playhead time share the reading line. The score summary gives meter, tracks, notes and duration. |
+| Table | The virtual grid reports selection and structure through the host reading line. | Column headers identify the data. The margin contracts when the columns need the width. File facts, focused row and column sum share one footer. |
+| Archive, Binary, Hexadecimal | These readers use the host's search and inspection entry points. Archives reuse the registered reader for an opened entry. | Archive listing and entry preview have distinct contexts. Binary inspection identifies decoded structures and reveals history controls after navigation. Hexadecimal reports byte values and exact offsets, including selection bounds. |
+
 ## Whole-file search results
 
 In Text and Code, Search Results lists each indexed match with its source line, byte offset,
@@ -628,8 +644,7 @@ grouping in an area folder such as `functional/viewers/<viewer>`. Keep its check
 `tests/fixtures/<extension>`, and image goldens in `tests/goldens`. Viewer plans use
 `assertScopeImageGolden` to compare the application goldens. External fixtures record their source URLs, license, and hashes in
 [`tests/README.md`](tests/README.md).
-The [feature audit](FEATURE_AUDIT.md) maps every registered viewer to its category references and
-remaining backlog work.
+Each viewer's category reference product and remaining work are recorded in its `backlog/app.scope.<viewer>.md` file.
 Run a focused test with:
 
 ```text

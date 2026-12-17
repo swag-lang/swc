@@ -415,7 +415,10 @@ are also available.
   and Apple Mail `.emlx` messages, Outlook `.msg` messages, TNEF streams such as `winmail.dat`,
   XPS, Visio VSDX, Project MSPDI, and Swag Chunk Containers. A mail message shows its envelope,
   plain text and attachments, never its HTML, remote resources or attachment content; for Outlook
-  and TNEF files they come from the MAPI properties and the `.msg` mini stream. Unknown files still receive signature, size, and entropy
+  and TNEF files they come from the MAPI properties and the `.msg` mini stream. Extract Attachments… (the
+  structure menu, or `scope.binary.extractAttachments --folder <path>`) writes the decoded attachments of any
+  of these messages, up to 256 files and 64 MiB, into a folder: a file already there is kept, and two
+  attachments of one name are numbered. Unknown files still receive signature, size, and entropy
   analysis. Shared search indexes every decoded report column and reveals folded matches by
   outlining only the matching text. A compact centered lower
   group walks visited rows backward or forward and opens the structure-command menu for copying,

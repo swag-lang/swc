@@ -357,6 +357,12 @@ private impl OutlookMessage
             }
 
             .report.derived(texts.eml_DecodedSize, displaySize(size))
+            let bytes = catch .directory.readStream(data.id, MailAttachmentBytes - .report.attachmentBytes)
+            {
+                return
+            }
+
+            discard .report.keepAttachment(name.value, bytes.toSlice())
         }
     }
 

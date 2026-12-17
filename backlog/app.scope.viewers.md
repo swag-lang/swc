@@ -458,8 +458,10 @@ Text opens standalone `.eml` by default. The optional Binary report shows the de
 searchable plain-text parts, and attachment names and media types. It shows a byte count when
 the full bounded body decodes. A damaged message retains readable parts and identifies omitted
 or limited content. It reads up to 2 MiB of source, 64 parts, 8 levels of MIME nesting and
-256 KiB of decoded content. Local attachment preview remains a separate explicit action to
-qualify. Account access, remote resources and active HTML are outside this reader.
+256 KiB of decoded content. Extract Attachments writes the decoded attachments of any mail
+message into a chosen folder, or the `--folder` of the `scope.binary.extractAttachments`
+command: up to 256 files and 64 MiB, existing files kept, and equal names numbered. Local
+attachment preview remains a separate explicit action to qualify. Account access, remote resources and active HTML are outside this reader.
 Apple Mail `.emlx` files are read as the same message behind their length line. Outlook `.msg`
 and `.oft` files, and TNEF streams such as `winmail.dat`, open in Binary by default and show the
 same envelope, plain text and attachment groups from their MAPI properties: the subject, sender,
@@ -555,7 +557,7 @@ product parsing offline in Swag, and carry the byte limits and cancellation cont
 | EPUB | `.epub` | chapters, EPUB 2/3 contents, landmarks, footnote navigation, book/chapter search, flow and bounded pagination, resume and SMIL Media Overlay audio | fixed-layout spreads, active print-page labels, cue highlighting, lazy extraction, named bookmarks and declared accessibility | [app.scope.epub.001](app.scope.epub.md), [app.scope.epub.002](app.scope.epub.md), [app.scope.epub.004](app.scope.epub.md), [app.scope.epub.006](app.scope.epub.md) |
 | Comic book | `.cbz` | natural-order single image pages, page jump, ComicInfo reading-direction default and revision-checked resume | spreads, continuous scroll and bookmarks | [app.scope.comic.001](app.scope.comic.md), [app.scope.comic.002](app.scope.comic.md) |
 | RTF | `.rtf` | formatted prose, inline PNG/JPEG pictures, simple tables and named omissions | richer fidelity and encoding coverage | [app.scope.rtf.001](app.scope.rtf.md) |
-| Mail | `.eml` `.emlx` `.msg` `.oft` `.tnef` `winmail.dat` | `.eml` and `.emlx` open as text with a Binary envelope and attachment report; Outlook messages and TNEF open in Binary with the same groups | attachment extraction, HTML and RTF bodies, extended DIFAT messages | [app.scope.viewers.022](app.scope.viewers.md) |
+| Mail | `.eml` `.emlx` `.msg` `.oft` `.tnef` `winmail.dat` | `.eml` and `.emlx` open as text with a Binary envelope and attachment report; Outlook messages and TNEF open in Binary with the same groups | attachment preview, HTML and RTF bodies, extended DIFAT messages | [app.scope.viewers.022](app.scope.viewers.md) |
 | Notebook | `.ipynb` | ordered Markdown/code cells, plain text outputs/errors, bounded PNG/JPEG outputs and direct Markdown attachments, flat saved tables, heading outline | cell search, metadata, complex saved tables and reference-style attachments | [app.scope.notebook.001](app.scope.notebook.md), [app.scope.notebook.003](app.scope.notebook.md) |
 | reStructuredText, AsciiDoc | `.rst` `.adoc` | text | — | — |
 

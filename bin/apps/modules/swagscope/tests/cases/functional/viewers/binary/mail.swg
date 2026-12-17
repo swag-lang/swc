@@ -326,6 +326,7 @@ func rowValue(report: *const Binary.Report, label: string)->String
     Swag.require(Utf8.contains(report, texts.msg_Recipients) and Utf8.contains(report, "charles@example.com"))
     Swag.require(Utf8.contains(report, "notes.txt") and Utf8.contains(report, "text/plain"))
     Swag.require(rowValue(ref doc.report, texts.eml_DecodedSize) == StrConv.toDisplaySize(11))
+    Swag.require(doc.report.attachments.count == 1 and doc.report.attachments[0].data.count == 11)
     Swag.require(Utf8.contains(report, texts.cfb_Directory))
 }
 
@@ -402,6 +403,7 @@ func tnefText(text: string)->Array!{u8}
     Swag.require(rowValue(ref doc.report, texts.msg_Sent) == "2020-01-02 03:04:05")
     Swag.require(rowValue(ref doc.report, "1") == "Hello TNEF" and rowValue(ref doc.report, "2") == "Second line")
     Swag.require(rowValue(ref doc.report, texts.eml_DecodedSize) == StrConv.toDisplaySize(5))
+    Swag.require(doc.report.attachments.count == 1 and doc.report.attachments[0].data.count == 5)
     Swag.require(Utf8.contains(doc.report.toText(), "report.txt"))
 }
 

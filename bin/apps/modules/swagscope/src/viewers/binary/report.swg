@@ -73,17 +73,47 @@ const OverviewSymbolLimit  = 3_u64
 // A tree of owning nodes would carry the same information, but every consumer walks the rows in
 // order — the view builds its lines in one pass, the clipboard writes them in one pass, and a
 // jump maps a file offset by scanning them — so the depth is carried on the rows themselves.
+// Most attachments of one mail message a viewer keeps for extraction, and most decoded bytes it
+// keeps in all.
+const MailAttachmentLimit = 256_u64
+const MailAttachmentBytes = 64 * 1024 * 1024_u64
+
+// One attachment of a mail message, decoded and held until the reader extracts it.
+struct MailAttachment
+{
+    name: String
+    data: Array!{u8}
+}
+
 struct Report
 {
-    formatName: String     // Short name of the format that was recognized.
-    summary:    String     // One line for the host's information bar.
-    rows:       Array!{Row}
-    overview:   Overview
-    level:      u32     // Depth the next row is written at.
+    attachments:     Array!{MailAttachment}     // Attachments of a mail message that can be extracted.
+    attachmentBytes: u64        // Decoded bytes held in `attachments`.
+    formatName:      String     // Short name of the format that was recognized.
+    summary:         String     // One line for the host's information bar.
+    rows:            Array!{Row}
+    overview:        Overview
+    level:           u32     // Depth the next row is written at.
 }
 
 impl Report
 {
+    // Keeps a decoded mail attachment for extraction and returns whether it fit the bounds.
+    mtd keepAttachment(name: string, data: [..] const u8)->bool
+    {
+        if .attachments.count >= MailAttachmentLimit or data.count > MailAttachmentBytes - .attachmentBytes
+        {
+            return false
+        }
+
+        var kept: MailAttachment
+        kept.name = String.from(name)
+        kept.data.add(data)
+        .attachments.add(#move kept)
+        .attachmentBytes += data.count
+        return true
+    }
+
     // Opens a structure that every row added until the matching [[Report.endGroup]] sits under.
     mtd beginGroup(label: string, value: string = "", detail: string = "", offset = Swag.U64.Max, length = 0_u64, open = false)
     {

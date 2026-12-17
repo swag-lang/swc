@@ -62,7 +62,8 @@ format the same way `std/pixel` adds an image codec.
 STL imports binary and ASCII triangle meshes with one unshared vertex per corner and the facet
 normals. PLY imports ASCII and binary meshes of either byte order, with shared vertices, normals,
 vertex colors and texture coordinates, and fans polygons into triangles; a PLY without faces (a
-point cloud) is refused.
+point cloud) is drawn as a small tetrahedron on each point, sized from the spacing of the cloud,
+because a scene holds triangles only.
 
 OBJ imports polygon geometry, normals, texture coordinates, and MTL materials. Prism converts OBJ
 texture coordinates to its top-origin convention. MTL supports diffuse (`map_Kd`), specular color

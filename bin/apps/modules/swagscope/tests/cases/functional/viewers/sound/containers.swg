@@ -10,7 +10,7 @@ using Core, Gui, Audio, Viewers
     Swag.require(Sound.acquireEngine(.NoSound))
     defer Sound.releaseEngine()
 
-    for name in ["m4a/sine-aac.m4a"]
+    for name in ["m4a/sine-aac.m4a", "mka/sine-aac.mka", "mka/sine-flac.mka"]
     {
         let path    = scopeTestFixturePath(name)
         let choices = registry.choices(path)

@@ -26,8 +26,8 @@ func viewerPlugin()->Viewer.Plugin
     let extensions = SoundFile.decodableExtensions()
     result.addSelectors(extensions.toSlice())
 
-    // MPEG-4 audio carries its codec in a container the video demuxer reads.
-    result.addSelectors(".m4a;.m4b")
+    // MPEG-4 and Matroska audio carry their codec in a container the video demuxers read.
+    result.addSelectors(".m4a;.m4b;.mka")
     return result
 }
 
@@ -35,7 +35,7 @@ func viewerPlugin()->Viewer.Plugin
 // its first audio track.
 private func openSound(fileName: string)->SoundFile fail
 {
-    if not Path.hasExtension(fileName, ".m4a") and not Path.hasExtension(fileName, ".m4b")
+    if not Path.hasExtension(fileName, ".m4a") and not Path.hasExtension(fileName, ".m4b") and not Path.hasExtension(fileName, ".mka")
     {
         return try SoundFile.load(fileName, preloadData: false)
     }

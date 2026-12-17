@@ -550,6 +550,7 @@ internal struct Layout
     cues:                 Array!{CueEntry}
     releasedThrough:      u64      // File offset below which the walk has handed its pages back.
     stopAtSync:           bool     // Whether a cluster is read only up to its first clean picture, for a key picture read alone.
+    audioOnly:            bool     // The segment has playable sound and no picture track; `selectedVideo` is an empty stand-in.
 }
 
 // How far behind the walk the mapped pages are handed back, and in what steps.
@@ -1788,7 +1789,27 @@ private impl Layout
                 fail UnsupportedFormatError{Errors.mkString(Format.toString("video decoder does not support Matroska codec '%'", firstVideoCodec.toString()))}
             }
 
-            fail InvalidFormatError{"Matroska segment has no enabled video track"}
+            // A file of sound alone keeps an empty picture track in the table, so that the walk that
+            // indexes clusters has a track to count pictures on; no block names its number.
+            var hasSound = false
+            for track in .tracks where track.isPlayableAudio()
+            {
+                hasSound = true
+                break
+            }
+
+            if not hasSound
+            {
+                fail InvalidFormatError{"Matroska segment has no enabled video track"}
+            }
+
+            var standIn: Track
+            standIn.kind      = VideoTrackType
+            standIn.number    = Swag.U64.Max
+            standIn.isEnabled = true
+            .selectedVideo    = .tracks.count
+            .tracks.add(#move standIn)
+            .audioOnly = true
         }
 
         // Put the default track first so existing callers keep a useful zero index.
@@ -3269,7 +3290,7 @@ impl IVideoSignatureProbe for Decoder
 
 impl IDecoder for Decoder
 {
-    mtd impl format()->StreamFormat => {"Matroska multimedia container", ".mkv;.webm"}
+    mtd impl format()->StreamFormat => {"Matroska multimedia container", ".mkv;.webm;.mka"}
 
     mtd impl open(source: *ByteSource)->StreamInfo fail
     {
@@ -3282,6 +3303,21 @@ impl IDecoder for Decoder
             .fileIndex.progressive = Memory.new!{Layout}()
             try .fileIndex.progressive.parseMetadata(.fileIndex.region.bytes())
             .fileIndex.path = path
+            if .fileIndex.progressive.audioOnly
+            {
+                // The sound of a file without pictures is its whole content, so its packets are
+                // indexed before the reader is handed back.
+                if .pictureOnly
+                {
+                    fail UnsupportedFormatError{"Matroska file has no picture track"}
+                }
+
+                .info.codecName = "Matroska audio"
+                try buildSoundIndex(.fileIndex)
+                Atomic.exchange(ref .fileIndex.soundStatus, SoundIndexReady)
+                return .info
+            }
+
             try .configureMetadata(.fileIndex.progressive)
 
             // The opening window reads a minute of interleaved clusters and the complete scan reads
@@ -3316,6 +3352,11 @@ impl IDecoder for Decoder
         let bytes = try source.peek(source.size())
         var layout: Layout
         discard try layout.parse(bytes)
+        if layout.audioOnly
+        {
+            fail UnsupportedFormatError{"Matroska audio without pictures needs a file source"}
+        }
+
         if not .pictureOnly
         {
             try buildSubtitleTracks(bytes, ref layout, ref .memorySubtitleTracks)

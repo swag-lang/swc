@@ -174,6 +174,67 @@ private func srgbToLinear(value: f32)->f32
     return Math.pow((value + 0.055) / 1.055, 2.4)
 }
 
+// Replaces the points of a cloud, which a scene cannot draw, with one small tetrahedron each,
+// centred on the point and sized from the spacing the cloud has, so it reads as a cloud at any
+// distance. A point keeps its color; the normal of a corner points away from the centre.
+private func markPoints(cloud: Primitive, options: ImportOptions)->Primitive fail
+{
+    let count = cloud.positions.count
+    if count * 4 > options.maxVertices or count * 12 > options.maxIndices or count * 4 > Swag.U32.Max
+    {
+        fail limitError("PLY point cloud exceeds the limit of % vertices once drawn", options.maxVertices)
+    }
+
+    var low  = cloud.positions[0]
+    var high = low
+    for point in cloud.positions
+    {
+        low  = {Math.min(low.x, point.x), Math.min(low.y, point.y), Math.min(low.z, point.z)}
+        high = {Math.max(high.x, point.x), Math.max(high.y, point.y), Math.max(high.z, point.z)}
+    }
+
+    let diagonal = (high - low).length()
+    var radius   = 0.01_f32
+    if diagonal > 0
+    {
+        let spacing = diagonal / Math.pow(cast(f32, count), 1.0 / 3.0)
+        radius = Math.clamp(spacing * 0.35, diagonal * 0.0005, diagonal * 0.02)
+    }
+
+    let corners: [4] Vector3 = [{1, 1, 1}, {1, -1, -1}, {-1, 1, -1}, {-1, -1, 1}]
+    let faces:   [12] u32    = [0, 1, 2, 0, 3, 1, 0, 2, 3, 1, 3, 2]
+    var result:  Primitive
+    result.positions.reserve(count * 4)
+    result.normals.reserve(count * 4)
+    result.indices.reserve(count * 12)
+    for point, index in cloud.positions
+    {
+        let first = cast(u32, index * 4)
+        for corner in corners
+        {
+            let direction = corner.normalized()
+            result.positions.add(point + direction * radius)
+            result.normals.add(direction)
+            if not cloud.colors.isEmpty()
+            {
+                result.colors.add(cloud.colors[index])
+            }
+        }
+
+        for face in faces
+        {
+            result.indices.add(first + face)
+        }
+
+        if index % CancellationElements == CancellationElements - 1
+        {
+            try checkImportCancellation("PLY")
+        }
+    }
+
+    return #move result
+}
+
 private func parse(bytes: [..] const u8, options: ImportOptions)->Scene fail
 {
     if bytes.count > options.maxInputBytes
@@ -510,7 +571,7 @@ private func parse(bytes: [..] const u8, options: ImportOptions)->Scene fail
 
     if primitive.indices.isEmpty()
     {
-        fail unsupportedError("PLY file contains no faces; point clouds are not supported")
+        primitive = try markPoints(primitive, options)
     }
 
     if options.maxNodes == 0

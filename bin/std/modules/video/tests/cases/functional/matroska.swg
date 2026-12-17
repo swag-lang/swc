@@ -865,3 +865,18 @@ func waitForMatroskaSubtitles(reader: *Reader, count: u32)
         }
     }
 }
+
+// A Matroska file with sound and no picture track opens with its sound track and no pictures.
+#test
+{
+    var reader = expect Reader.open(videoFixturePath("audio-only-flac.mka"))
+    Swag.require(reader.streamFormat().matches("clip.mka"))
+    Swag.require(reader.audioTrackCount() == 1)
+    let sound = unwrap reader.audioTrack(0)
+    Swag.require(sound.numChannels() == 2 and sound.sampleRateHz() == 44100 and sound.sampleFrameCount() > 20000)
+
+    // Pictures alone cannot be read from it.
+    var error: Swag.Error
+    discard catch Reader.open(videoFixturePath("audio-only-flac.mka"), pictureOnly: true) into error
+    Swag.require(error.value() != null)
+}

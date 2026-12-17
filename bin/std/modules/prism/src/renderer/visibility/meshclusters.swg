@@ -285,10 +285,10 @@ impl Renderer
             let gpu   = ref .primitives[.drawItems[index].primitive]
             let box   = level.drawBounds
             records[position] = {instance: .drawItems[index].instance,
-                                 vertices: try .meshClusters.pageEntry(.device, slot, level.vertices),
-                                 indices: try .meshClusters.pageEntry(.device, slot, level.indices),
+                                 vertices: level.packed ? level.storage : try .meshClusters.pageEntry(.device, slot, level.vertices),
+                                 indices: level.packed ? 0 : try .meshClusters.pageEntry(.device, slot, level.indices),
                                  extras: try .meshClusters.pageEntry(.device, slot, level.extras),
-                                 firstIndex: level.firstIndex,
+                                 firstIndex: level.packed ? level.page : level.firstIndex,
                                  triangleCount: level.indexCount / 3,
                                  extraFloats: gpu.extraStride / cast(u32, #sizeof(f32)),
                                  center: {box.center.x, box.center.y, box.center.z, 0},

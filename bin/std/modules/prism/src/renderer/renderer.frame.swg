@@ -317,6 +317,13 @@ internal impl Renderer
             .shadows.retainedViews = 0
         }
 
+        // The pages of the virtual shadow maps follow the world's changes, but not the texture
+        // bias their masked casters were drawn with.
+        if prepared.mipBias != .shadows.mipBias
+        {
+            .shadows.virtual.invalidateDrawn()
+        }
+
         .shadows.mipBias = prepared.mipBias
     }
 
@@ -428,11 +435,11 @@ internal impl Renderer
         .graph.beginView()
     }
 
-    mtd executeViewGraph(recorders: [..] const IRenderPass, profiler: maybe *FrameProfiler, feedback: maybe *StreamingDepthSlot = null) fail
+    mtd executeViewGraph(recorders: [..] const IRenderPass, profiler: maybe *FrameProfiler, feedback: maybe *StreamingDepthSlot = null, marks = VirtualShadowMaps.NoSlot) fail
     {
         let pieces = try .beginViewExecution(recorders, profiler)
         .graph.recordPieces(pieces, recorders)
-        try .endViewExecution(recorders, feedback)
+        try .endViewExecution(recorders, feedback, marks)
     }
 
     // Compiles the declared graph of a view and returns the pieces of its passes to record
@@ -449,22 +456,31 @@ internal impl Renderer
         return try .graph.beginExecution(.device, recorders)
     }
 
-    // Submits the recorded passes of a view, and tracks the tickets of its submissions.
-    mtd endViewExecution(recorders: [..] const IRenderPass, feedback: maybe *StreamingDepthSlot = null) fail
+    // Submits the recorded passes of a view, and tracks the tickets of its submissions. `marks` is
+    // the slot of the virtual shadow marks the view copies, `VirtualShadowMaps.NoSlot` for none.
+    mtd endViewExecution(recorders: [..] const IRenderPass, feedback: maybe *StreamingDepthSlot = null, marks = VirtualShadowMaps.NoSlot) fail
     {
         var published = false
         defer
         {
             .graph.profiler = null
+            var graphics: SubmitTicket
             for ticket in .graph.submissions()
             {
                 .frames.track(ticket)
+                if ticket.queue == .Graphics
+                {
+                    graphics = ticket
+                }
+
                 if feedback and ticket.queue == .Graphics
                 {
                     feedback.ticket    = ticket
                     feedback.published = published
                 }
             }
+
+            .shadows.virtual.submitted(marks, graphics, published)
         }
 
         defer #fail .graph.release(.device)
@@ -616,7 +632,12 @@ private impl Renderer
         let uploads  = .scheduleViewUploads(jobs, world, frame, prepared, slot.early)
         let draw     = jobs.device(func|renderer, world, input, frame, slot, picking|(job) fail
         {
-            defer #fail renderer.shadows.retainedViews = 0
+            defer #fail
+            {
+                renderer.shadows.retainedViews = 0
+                renderer.shadows.virtual.invalidateDrawn()
+            }
+
             let pickingTarget = picking ? renderer.pickingTarget : TargetHandle{}
             try renderer.drawView(job, world, input, frame, pickingTarget)
             renderer.holdDraws(slot)
@@ -765,6 +786,7 @@ private impl Renderer
             // A job the draw spawned may have failed after the draw itself returned.
             .frameProfiler.abandonFrame()
             .shadows.retainedViews = 0
+            .shadows.virtual.invalidateDrawn()
         }
 
         try slot.jobs.join()

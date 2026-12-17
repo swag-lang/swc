@@ -2,6 +2,15 @@
 
 using Core, Core.Math, Assets
 
+impl Renderer
+{
+    // Returns the counters of the virtual shadow maps for the last frame.
+    //
+    // The counters are zero when the frame shadowed its directional lights through cascades
+    // ([[Prism.VirtualShadowSettings]]).
+    mtd const virtualShadowStats()->VirtualShadowStats => .shadows.virtual.stats
+}
+
 internal impl Renderer
 {
     // Depth bias is pipeline state, not a shader permutation. Preserve the
@@ -18,6 +27,7 @@ internal impl Renderer
         // changes back to the previous settings before the next frame.
         .shadowBiasValid       = false
         .shadows.retainedViews = 0
+        .shadows.virtual.invalidateDrawn()
         let cache = .activeView.isValid() ? ref .viewState.shadowPipelines : ref .pipelines
         for index in cast(u32, cache.count()) where cache.key(index).pass() == .Shadow
         {
@@ -44,6 +54,24 @@ internal impl Renderer
 
         let slot = .lightGrid.brightestDirectional()
         return prepared.fogShadows ? TracedCascades{slot, .settings.shadows.cascadeSize, 1} : TracedCascades{slot}
+    }
+
+    // Returns what the virtual shadow maps of the frame need, after taking the newest marks the GPU
+    // completed: inactive unless the settings ask for them, the device can draw them, the scene is
+    // single-sampled and the renderer draws one view. A light whose pages serve the frame keeps
+    // its cascades for the transparent surfaces, and a single one for the volumetric fog.
+    mtd prepareVirtualShadows(world: *const RenderWorld, prepared: *const ViewPreparation)->VirtualShadowFrame fail
+    {
+        if not VirtualShadowMaps.supports(.settings.shadows, .settings.samples, .device.features()) or .activeView.isValid()
+        {
+            return {}
+        }
+
+        try .shadows.virtual.prepare(.device, .settings.shadows.virtual)
+        try .shadows.virtual.prepareMarking(.device)
+        .shadows.virtual.poll(.device)
+        let cascades: u32 = not .transparentKeys.isEmpty() ? Swag.U32.Max : prepared.fogShadows ? 1 : 0
+        return {active: true, world: world, cascades: cascades}
     }
 
     mtd uploadLights(world: *const RenderWorld, views: u64) fail
@@ -243,8 +271,14 @@ private impl Renderer
                 continue
             }
 
+            // A page of a virtual shadow map takes the opaque depths alone.
             let deformed = world.isDeformed(item.instance) and .deformation.deforms(item.primitive)
             let filters  = material.filtersLight
+            if filters and view.paged
+            {
+                continue
+            }
+
             let pipeline = try .pipelineFor(gpu, filters ? .ShadowFilter : .Shadow, false, deformed)
             let cache    = not filters and .activeView.isValid() ? ref .viewState.shadowPipelines : ref .pipelines
             if not try .materialPipelineReady(pipeline, cache)
@@ -253,28 +287,28 @@ private impl Renderer
             }
 
             // A dense primitive casts the clusters of a cut of its hierarchy where that is cheaper,
-            // cut on the GPU when the frame cuts there.
-            if not filters and
-               not deformed and
-               .gpuCulling.cutsOnGpu and
-               .queueShadowClusterCut(world, view, index, deref item, pipeline)
+            // cut on the GPU when the frame cuts there, through the paged pipeline that decodes
+            // their packed pages.
+            let paged = not filters and not deformed and .clusterCasters(item.primitive) ? try .pipelineFor(gpu, .Shadow, false, false, paged: true) : PipelineCache.Missing
+            if paged != PipelineCache.Missing and try .materialPipelineReady(paged, cache)
             {
-                continue
-            }
-
-            if not filters and
-               not .gpuCulling.cutsOnGpu and
-               .shadowMeshClusters(world, view, deref item)
-            {
-                let worldScale = largestScale(world.transforms[item.instance])
-                let dag        = ref (unwrap .meshStreaming).meshes[.meshStreaming.byPrimitive[item.primitive]].clusters
-                for cluster in .meshClusterDraws
+                if .gpuCulling.cutsOnGpu and .queueShadowClusterCut(world, view, index, deref item, paged)
                 {
-                    let slot = dag.clusters[cluster].slot
-                    .addShadowCaster(view, deref item, pipeline, slot, .casterOffsets ? .meshLevels[slot].error * worldScale : 0, false)
+                    continue
                 }
 
-                continue
+                if not .gpuCulling.cutsOnGpu and .shadowMeshClusters(world, view, deref item)
+                {
+                    let worldScale = largestScale(world.transforms[item.instance])
+                    let dag        = ref (unwrap .meshStreaming).meshes[.meshStreaming.byPrimitive[item.primitive]].clusters
+                    for cluster in .meshClusterDraws
+                    {
+                        let slot = dag.clusters[cluster].slot
+                        .addShadowCaster(view, deref item, paged, slot, .casterOffsets ? .meshLevels[slot].error * worldScale : 0, false)
+                    }
+
+                    continue
+                }
             }
 
             let level = .shadowLevel(world, view, item.instance, item.primitive)

@@ -299,16 +299,32 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   0.006 to 0.26 for 8 classic levels down to 120 indices: group errors accumulate, so a cut
   reports about twice the classic error at the same size. The close shadow cascades of the waves
   now cast 25,438 triangles, 13,440 from clusters.
+- Outcome: cluster pages are packed (std.prism.099, `ClusterPage`, `shaders/clusterpage.glsl`,
+  layout version 4, recipe "regions" 6). Positions lie on a power-of-two grid per primitive, at
+  most the box radius times 2^-15 and half the finest group error, never below the radius times
+  2^-20; a page stores each axis as an offset from its cluster's minimum in the bits its range
+  needs, so a position two clusters hold decodes to the same float and cuts stay watertight.
+  Normals and tangents are octahedral, 12 bits a coordinate (at most 0.05 degrees off), with one
+  handedness bit; the first coordinate set lies on a 2^-16 grid relative to the cluster's range;
+  indices are bytes, 16 bits above 256 vertices; further coordinate sets and colors stay floats.
+  The pool keeps the page bytes as the pack holds them, in storage chunks of 2 Mi words: an
+  indexed draw binds one index buffer counting 576 corners from zero and takes the corner address
+  (word of the page shifted by 10 bits) as its vertex offset, and the vertex, mesh, software
+  raster, hardware tail and resolve stages decode the page. `ClusterLevel.merge` decodes on the
+  CPU and welds the vertices clusters share, so merged levels no longer repeat border vertices.
+  Bytes per triangle against float vertices and 32-bit indices: waves 8.8 against 46.2, turned
+  piece 13.3 against 51.2, turned piece with tangents, a second coordinate set and colors 42.8
+  against 85.9 (`renderer.clusterpages.swg`). A cold close view of the waves reads 160,736 bytes
+  against 829,304. `integration/clusterpages.swg` decodes the same pages on the CPU device and
+  Vulkan. Sharing vertices between the clusters of a page does not arise while each cluster is
+  its own resource.
 - Next: weigh retention against the budget instead of a fixed plan count, and keep the children
   out of view of a refined group only within reach of the camera's motion. Measure
   chunk compression on resources of one cluster, compact pool chunks when merged draws split,
   and time the fixpoint loop of the GPU cut on large scenes. Try a tighter grouping, such as a
   graph partition that keeps the products of one group together. Groups of 4 clusters were tried: the 41,472-triangle waves
   then gave a cut with an edge shared by three triangles, with the old cut as with the new one,
-  before the edge-hash fix of the cook; retest, and find the group that produces it if it stays. Share the vertices of
-  a page between its clusters in the pack too: level-zero clusters take 1.84 MB against 1.51 MB
-  for the classic finest level, and the levels of detail merged from them keep the vertices
-  shared between clusters apart.
+  before the edge-hash fix of the cook; retest, and find the group that produces it if it stays.
   Merge cluster draws of a page across instances and pages (one arena per primitive and
   multi-draw indirect) once the forward cluster path meets the GPU-culled draw list.
   Measure cut error and page residency under camera motion on the close chessboard view of
@@ -5531,34 +5547,82 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   draw in a GPU-cut frame, shadow views included.
 - Related: std.prism.012, std.prism.094, std.prism.100
 
-### std.prism.099 — Quantize and share the geometry of cluster pages
-
-- Evidence: cluster pages store full-precision vertices per cluster: level-zero clusters take
-  1.84 MB against 1.51 MB for the classic finest level, and the levels merged from cuts are about
-  20 % larger than the old chain because border vertices repeat (std.prism.012, std.prism.097).
-  Nanite stores positions quantized to a per-mesh grid, normals octahedral and attributes
-  bit-packed, about 14 bytes per triangle on disk.
-- Next: quantize positions to a per-mesh grid with a cook-time precision bound by the cluster
-  error, encode normals and tangents octahedrally and UVs relative to the cluster's range, pack
-  indices as bytes per cluster, decode in the vertex, mesh and software-raster stages and in the
-  CPU paths, and share vertices between the clusters of a page.
-- Done when: the cooked and resident bytes per triangle of the cluster tests drop by at least half,
-  images stay within the existing tolerances, and the CPU, indexed, mesh-shader and software
-  paths read the same packed pages.
-- Related: std.prism.012, std.prism.090
-
 ### std.prism.100 — Shadow the sun through virtual shadow maps fed by the clusters
 
-- Evidence: directional shadows use cascades in a fixed atlas (`shadows.cascadeCount`,
-  `cascadeSize`), redrawn each frame, with resolution that drops with distance and seams between
-  cascades. Nanite pairs its clusters with virtual shadow maps: a sparse 16K page table per light,
-  pages marked from the visible depth, drawn from the cluster cut at the page's texel error and
-  cached while nothing moves in them. std.prism.022 names the technique without an entry.
-- Next: allocate a physical page pool and a page table per directional light, mark the pages the
-  visible depth samples, draw the cluster cut of each dirty page at its texel error through the
-  visibility or software raster, cache static pages across frames and invalidate those moving
-  instances touch, and sample the table in the shading passes with the existing filtering.
+- Evidence: `shadows.virtual` (`VirtualShadowSettings`, on in High and UltraHigh) shadows up to two
+  directional lights through virtual shadow maps (`src/lighting/virtualshadows.swg`): clipmap
+  levels of 128 by 128 pages of 112 texels plus an 8-texel border around the camera, a pool of
+  128-texel physical pages, marks written by `virtualmark.comp` from the opaque depth and read
+  back one frame later, LRU allocation that never evicts a page the frame asks for, the coarsest
+  level drawn first within `pagesPerFrame`, and invalidation from the world change log, a depth
+  range overflow, a turned light, a bias change or a failed frame. Pages are extra shadow views
+  drawn into the pool, so the existing caster culling and the cluster cut measure them at the
+  page's texel. `lightCasterVisibility` reads the page table before the cascades, in the forward,
+  visibility-resolve and screen-space paths, with the existing PCF and soft filtering, and falls
+  back to coarser levels then to the cascades. A light keeps its cascades before its first marks,
+  after a camera cut, for transparent surfaces (all of them) and for the fog (one). Counters are
+  in `Renderer.virtualShadowStats`, `View.virtualShadowStats` and `prism.view.virtualShadows`.
+  `tests/cases/functional/virtualshadows.pages.swg` covers page logic;
+  `tests/cases/integration/virtualshadows.swg` shows on lavapipe a first frame identical to the
+  cascades, a settled static frame drawing zero pages, a moved box redrawing only the 10 of 26
+  pages it touches, and, at Reference and High quality (no cascade drawn), images within 53 and
+  2 pixels of the cascades with no darkened lit ground across levels.
+- Next: test a streamed cluster scene (std.prism.012) through the pages and check the cut each
+  page draws; shadow single-sampled frames only today, so take MSAA scenes (mark from the
+  resolved or per-sample depth) and multi-view renderers (the marks and snapshot are per
+  renderer, `activeView` disables them); allocate and draw marked pages in the same frame on the
+  GPU instead of the one-frame readback latency, which a camera cut falls back to cascades for;
+  blend across levels where a finer page ends; widen soft shadows past the 6-texel cap of the
+  border or sample neighbor pages; draw light-filtering casters (tinted shadows) into pages;
+  invalidate pages on streamed level changes of a mesh, not only on instance moves; bound the
+  culled-item arrays that each page view keeps with GPU shadow culling; let the fog sample the
+  pages instead of keeping a cascade.
 - Done when: a sun-lit cluster scene shadows through virtual pages with no cascade seam, static
   frames redraw no page, a moving instance invalidates only its pages, and the cascade path stays
   available as the fallback.
 - Related: std.prism.012, std.prism.022, std.prism.038
+
+### std.prism.101 — Stop re-cooking a damaged mesh pack forever in one renderer
+
+- Evidence: a pack at the key of a paged primitive that parses with the right producer and key
+  but holds no hierarchy, or that does not parse, sends `MeshStreaming.readHeader` to `recook`.
+  The cook publishes a good pack over it (`Cook.Cache.put` replaces the file), then the primitive
+  reopens the pack, but `Streaming.FileSource` keeps each file it read last open and reads the
+  replaced file again: the header is still the damaged one, so the primitive cooks again, about
+  every third frame, for as long as the renderer lives, and never streams its clusters. Found
+  while testing std.prism.097 (`renderer.clusterlevels.swg`, the stale-pack case writes an empty
+  pack of the right key, or eight bytes, at `cookCache.localPath`). A pack of another key is
+  rejected by the lookup before the source opens it, and is replaced and read correctly.
+- Next: have the file source reopen a path whose file was replaced (compare the identity of the
+  file it holds open, or let the cache tell the source which paths it rewrote), or have the mesh
+  stream keep the levels it just cooked (`keepCookedLevels`) when the reopened pack is the one it
+  already rejected, and remove the damaged result from the cache before cooking again
+  (`Cook.Cache.remove`). Check the image streams for the same loop.
+- Done when: `renderer.clusterlevels.swg` covers an empty pack of the right key and a pack that
+  does not parse, each cooked once and then streamed by cluster from the pack published in its
+  place, in the same renderer.
+- Related: std.prism.097
+
+### std.prism.102 — Draw mirrored instances through the mesh stages as their indexed draws do
+
+- Evidence: the waves of 144 cells (`writeWavesDocument(files, 144, 0.25)`) under the scale
+  {-1, 1, 1}, quality Reference, drawn by the CPU-recorded cluster draws (`gpuCulling` false,
+  `visibilityBuffer` false), give a frame through the mesh stages that differs from the indexed
+  draws and from the CPU path in 775 of 4096 pixels at 4 samples (517 at one sample), with 2018
+  pixels covered by the indexed draws and 1853 by the mesh draws from above, 730 against 1336
+  from below; a double-sided material under the same mirror covers the same pixels but shades
+  about 1700 of them otherwise. A translation, a uniform scale of 1.5 and the rotation of scale
+  {-1, -1, 1} match the indexed draws pixel for pixel. Ruled out: the cone test of the task stage
+  (disabling it for `MIRRORED_INSTANCE` changes nothing), multisampling, the front face of the mesh
+  pipelines (they are `Clockwise` for the mirrored key, as the indexed ones; making them
+  `CounterClockwise` raises the difference to 1197 pixels), and the device (the facing test of
+  `integration/meshshaders.swg` shows a mesh and a task-and-mesh pipeline take each front face and
+  cull mode as a vertex pipeline does on lavapipe). Found while testing std.prism.095.
+- Next: compare, for the mirrored instance, the depth prepass and the opaque pass of the mesh run
+  separately against the indexed ones (the opaque pass tests depth `Equal`), then the frustum and
+  occlusion tests of `forward.task`, and the records `writeMeshClusters` builds; then check the
+  GPU-cut buckets, which key their runs by mirroring as well.
+- Done when: the cones test of `integration/meshshaders.swg` covers the mirrored waves again, with
+  the frame of the mesh stages equal to that of the indexed draws and clusters culled by their
+  cones, on the CPU-recorded draws and on the GPU cut.
+- Related: std.prism.095

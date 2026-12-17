@@ -787,6 +787,7 @@ impl View
             with let entry = section.addEntry(title)
             {
                 .id         = id
+                .about      = me.purposeOf(id, title.toString(), ref state)
                 .disabled   = state.updatedFields.has(.Disabled) and state.disabled
                 .checked    = state.updatedFields.has(.Checked) and state.checked
                 .checkable  = state.updatedFields.has(.Checked)
@@ -1481,7 +1482,7 @@ private impl View
 
                 // The row keeps the answer it was found with, so the lens does not match it again.
                 // An alternative phrase or the family label answers without marking title bytes.
-                addCommandEntry(section, command.commandId.toString(), title, state)
+                addCommandEntry(section, command.commandId.toString(), title, state, .purposeOf(command.commandId.toString(), title, state))
                 with let entry = section.entries.backPtr()
                 {
                     .answered = true
@@ -2276,6 +2277,7 @@ private impl View
         }
 
         // The title, with the characters the query matched on the highlight ground.
+        let aboutRoom = trailing - metrics.hintLine_GroupGap
         let titleLeft = leadLeft + metrics.lens_LeadWidth
         let font      = entry.monoTitle ? theme.createDefaultFontFs(metrics.lens_RowFontSize - 1) : theme.createDefaultFont(metrics.lens_RowFontSize)
         painter.pushClippingRect(Math.Rectangle{titleLeft, rect.y, Math.max(trailing - titleLeft, 0), rect.height})
@@ -2300,6 +2302,20 @@ private impl View
         }
 
         painter.popClippingRect()
+
+        // What the command is for follows the title in the faint ink, in what the row leaves free.
+        if not entry.about.isEmpty() and not entry.paint
+        {
+            let titleWidth = Painter.measureString(entry.title, font).width
+            // The readings stand in one column when the titles are short enough, so they read down the list.
+            let column     = titleLeft + (ground.right() - metrics.lens_TextInset - titleLeft) * 0.4
+            let aboutLeft  = Math.round(Math.max(column, titleLeft + titleWidth + metrics.hintLine_GroupGap * 2))
+            if aboutRoom - aboutLeft > small.height * 6
+            {
+                let fitted = fitText(entry.about, small, aboutRoom - aboutLeft)
+                discard paintTextLine(painter, aboutLeft, centerY, fitted, small, colors.faintText)
+            }
+        }
     }
 
     mtd paintFooter(painter: *Painter, body: Math.Rectangle)
@@ -2455,15 +2471,46 @@ private func prefixWords(prefix: Prefix)->string
     }
 }
 
+// Returns `text` cut short, and ended by an ellipsis, so that it fits in `width` set in `font`.
+private func fitText(text: string, font: *Font, width: f32)->String
+{
+    var result = String.from(text)
+    if Painter.measureString(text, font).width <= width
+    {
+        return result
+    }
+
+    var count = text.count
+    while count > 0
+    {
+        count -= 1
+        // Cut between whole characters.
+        if (text[count] & 0xC0) == 0x80
+        {
+            continue
+        }
+
+        var candidate = String.from(Swag.makeString(text.buffer, count))
+        candidate.append("…")
+        if Painter.measureString(candidate.toString(), font).width <= width
+        {
+            return candidate
+        }
+    }
+
+    return String{}
+}
+
 // How many commands chosen last the lens offers at rest.
 private const RecentCount = 5
 
 // Adds the row of the command `id`, titled `title`, in the state `state` its owner computed.
-private func addCommandEntry(section: *Section, id: WndId, title: string, state: *const CommandStateEvent)
+private func addCommandEntry(section: *Section, id: WndId, title: string, state: *const CommandStateEvent, purpose: string)
 {
     with let entry = section.addEntry(title)
     {
         .id         = id
+        .about      = purpose
         .disabled   = state.updatedFields.has(.Disabled) and state.disabled
         .checked    = state.updatedFields.has(.Checked) and state.checked
         .checkable  = state.updatedFields.has(.Checked)
@@ -2490,6 +2537,26 @@ private func addCommandEntry(section: *Section, id: WndId, title: string, state:
 
 private impl View
 {
+    // Returns what the command `id` is for, as its owner or an application help resolver states it.
+    // Words that only repeat the title say nothing more, and give an empty answer.
+    mtd purposeOf(id, title: string, state: *const CommandStateEvent)->String
+    {
+        var result: String
+        result = state.help
+
+        for resolve in .helpers where result.isEmpty()
+        {
+            result = resolve(id)
+        }
+
+        if result.toString() == title
+        {
+            result.clear()
+        }
+
+        return result
+    }
+
     // Keeps `id` first among the commands chosen last.
     mtd remember(id: WndId)
     {
@@ -2547,7 +2614,7 @@ private impl View
                     section = .results.addSection(strings().lens_Recent)
                 }
 
-                addCommandEntry(section, command.commandId.toString(), title, ref state)
+                addCommandEntry(section, command.commandId.toString(), title, ref state, .purposeOf(command.commandId.toString(), title, ref state))
                 break
             }
         }

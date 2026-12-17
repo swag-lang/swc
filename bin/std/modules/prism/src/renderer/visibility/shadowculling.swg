@@ -379,17 +379,11 @@ func recordShadowClusterDraws(renderer: *const Renderer, cut: CulledDraws, bucke
             pipeline = bucket.pipeline
         }
 
-        let pages = ref renderer.clusterPages.chunks[bucket.chunk]
-        commands.setVertexBuffer(0, pages.vertices, cast(u32, #sizeof(Vertex)))
-        if pages.extras.isValid()
-        {
-            commands.setVertexBuffer(1, pages.extras, gpu.extraStride)
-        }
-
-        commands.setIndexBuffer(pages.indices, .U32)
+        // Each caster is one draw of the corners of its page, from the corner address of the page.
+        commands.setIndexBuffer(renderer.clusterPages.corners, .U32)
         constants.drawIndex     = bucket.position
         constants.materialIndex = gpu.material
-        commands.setPushConstants(constants)
+        commands.setPushConstants(PagedConstants{constants, [renderer.clusterPages.chunks[bucket.chunk].storage.index, 0, 0, 0]})
         commands.drawIndexedIndirectCount(cut.buffer, cast(u64, bucket.arguments) * #sizeof(u32), cut.buffer, cast(u64, bucket.count) * #sizeof(u32), bucket.capacity)
     }
 }

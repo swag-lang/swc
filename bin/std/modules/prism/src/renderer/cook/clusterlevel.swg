@@ -179,10 +179,12 @@ impl ClusterLevel
         return result
     }
 
-    // Appends to `output` the streamed geometry of the clusters whose resources are `parts`, as
-    // one geometry: their vertices one after the other, each index moved to its own cluster's.
-    // The vertices the clusters share stay apart at the same positions, so the merge is as
-    // watertight as the cut.
+    // Appends to `output` the streamed geometry of the clusters whose pages are `parts`
+    // ([[ClusterPage]]), as one geometry: their vertices one after the other, each index moved to
+    // its own cluster's. A vertex that an earlier cluster of the cut holds with the same position,
+    // attributes and second stream, as the vertices on the border of two clusters are, is shared
+    // rather than repeated: the clusters quantize to the grid of the primitive, so such vertices
+    // decode to the same bits, and the merge is as watertight as the cut.
     func merge(output: *Array!{u8}, parts: [..] [..] const u8) fail
     {
         var head:     StreamedGeometry
@@ -190,10 +192,12 @@ impl ClusterLevel
         var vertices: Array!{Vertex}
         var extras:   Array!{f32}
         var indices:  Array!{u32}
+        var shared:   HashTable!{u64, u32}     // First vertex of each hash of the bytes of a vertex, plus one.
+        var local:    Array!{u32}
         for part, number in parts
         {
-            let geometry = try geometryOf(part)
-            let stride   = geometry.head.extraSets * 2 + (geometry.head.hasColors ? 4 : 0)
+            let geometry = try ClusterPage.decode(part)
+            let stride   = cast(u64, geometry.head.extraSets * 2 + (geometry.head.hasColors ? 4 : 0))
             if number == 0
             {
                 head = geometry.head
@@ -201,30 +205,49 @@ impl ClusterLevel
 
             if geometry.head.extraSets != head.extraSets or
                geometry.head.hasColors != head.hasColors or
-               geometry.head.flatNormals != head.flatNormals or
-               geometry.head.extraCount != geometry.head.vertexCount * stride
+               geometry.head.flatNormals != head.flatNormals
             {
                 fail Errors.InvalidFormatError{"the clusters of a level of detail hold different vertex streams"}
             }
 
-            let first = cast(u32, vertices.count)
-            for index in geometry.view.indices
+            local.clear()
+            for vertex, at in geometry.vertices
             {
-                if index >= geometry.view.vertices.count
+                let extra = geometry.extras.toSlice()[at * stride until (at + 1) * stride]
+                var hash  = Hash.xxHash64(Swag.makeSlice(cast([*] const u8, ref vertex), #sizeof(Vertex)))
+                if stride
                 {
-                    fail Errors.InvalidFormatError{"a cluster of a level of detail indexes a vertex it does not hold"}
+                    hash = Hash.xxHash64(Swag.makeSlice(cast([*] const u8, extra.buffer), stride * #sizeof(f32)), hash)
                 }
 
-                indices.add(first + index)
-            }
+                let found = shared.findOrAdd(hash)
+                if found.value
+                {
+                    let first = found.value - 1
+                    if Memory.compare(ref vertices[first], ref vertex, #sizeof(Vertex)) == 0 and
+                       (not stride or Memory.compare(ref extras[first * stride], extra.buffer, stride * #sizeof(f32)) == 0)
+                    {
+                        local.add(first)
+                        continue
+                    }
+                }
 
-            for vertex in geometry.view.vertices
-            {
+                // A collision keeps its own copy; the table still names the first vertex.
+                if not found.value
+                {
+                    found.value = cast(u32, vertices.count) + 1
+                }
+
+                local.add(cast(u32, vertices.count))
+                vertices.add(vertex)
+                extras.add(extra)
                 box.add(vertex.position)
             }
 
-            vertices.add(geometry.view.vertices)
-            extras.add(geometry.view.extras)
+            for index in geometry.indices
+            {
+                indices.add(local[index])
+            }
         }
 
         head.center = box.center()

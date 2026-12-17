@@ -152,12 +152,14 @@ const uint NoBucket = 0xFFFFFFFFu;
 const uint NoChunk  = 0xFFFFFFFFu;
 const uint EarlyBit = 0x80000000u;
 
-// Appends a draw of `indexCount` indices from index `first` of instance `instance` to bucket
-// `bucketIndex`, with its mesh task arguments, and returns its place in the bucket, `NoDraw` when
-// the bucket is full. Its first instance is `named`, its place when `named` is `NoDraw`: a draw of
-// a second list names the place of the same cluster in the first list, whose slot and identifier
-// in the visibility buffer the indexed draws take. After the slots of the bucket, `offset` is the
-// distance the draw's caster moves away from the light, which only the shadow views read.
+// Appends a draw of the `indexCount` corners of the page at corner address `first` of instance
+// `instance` to bucket `bucketIndex`, with its mesh task arguments, and returns its place in the
+// bucket, `NoDraw` when the bucket is full. The draw indexes the corners from zero with the corner
+// address as its vertex offset (Prism.ClusterPagePool). Its first instance is `named`, its place
+// when `named` is `NoDraw`: a draw of a second list names the place of the same cluster in the
+// first list, whose slot and identifier in the visibility buffer the indexed draws take. After
+// the slots of the bucket, `offset` is the distance the draw's caster moves away from the light,
+// which only the shadow views read.
 const uint NoDraw = 0xFFFFFFFFu;
 
 uint appendDraw(uint bucketIndex, uint indexCount, uint first, uint instance, uint named, float offset)
@@ -171,8 +173,8 @@ uint appendDraw(uint bucketIndex, uint indexCount, uint first, uint instance, ui
     uint arguments = WORD(push.views, bucket + 1u) + draw * 5u;
     WORD(push.outputs, arguments)      = indexCount;
     WORD(push.outputs, arguments + 1u) = 1u;
-    WORD(push.outputs, arguments + 2u) = first;
-    WORD(push.outputs, arguments + 3u) = 0u;
+    WORD(push.outputs, arguments + 2u) = 0u;
+    WORD(push.outputs, arguments + 3u) = first;
     WORD(push.outputs, arguments + 4u) = named == NoDraw ? draw : named;
     WORD(push.outputs, WORD(push.views, bucket + 2u) + draw) = instance;
     WORD(push.outputs, WORD(push.views, bucket + 2u) + capacity + draw) = floatBitsToUint(offset);

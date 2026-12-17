@@ -49,9 +49,9 @@ uvec4 lightTexel(uint index)
 
 // The textures, through the table entries of header texel 14.
 uvec4 lightTextures() { return lightTexel(14u); }
-#define lightShadowAtlas prismTexture2DShadow(lightTextures().x, lightTextures().z)   // Shadow atlas, compared with a depth.
+#define lightShadowAtlas(atlas) prismTexture2DShadow(atlas, lightTextures().z)   // A shadow atlas, compared with a depth.
 #define lightLtcTable    prismTexture2D(none, lightTextures().y, lightTextures().w)   // Inverse LTC matrices of Prism.LtcTable.
-#define lightShadowDepth prismTexture2D(none, lightTextures().x, lightTextures().w)   // Shadow atlas depths, for the caster search.
+#define lightShadowDepth(atlas) prismTexture2D(none, atlas, lightTextures().w)   // Depths of a shadow atlas, for the caster search.
 
 const uint  LightDirectional = 0u;
 const uint  LightPoint       = 1u;
@@ -67,7 +67,7 @@ vec4  lightViewDepthRow()  { return uintBitsToFloat(lightTexel(0u)); }   // dot(
 vec4  lightClusterScale()  { return uintBitsToFloat(lightTexel(1u)); }   // Tiles per pixel in X and Y, then the scale and bias of the slice of a log depth.
 uvec4 lightClusterCounts() { return lightTexel(2u); }                    // Tiles across, tiles down, slices, directional lights.
 uvec4 lightSections()      { return lightTexel(3u); }                    // First texel of the lights, the shadow views, the clusters, the light indices.
-uvec4 lightDirectional(uint slot) { return lightTexel(4u + slot); }      // Light index, first shadow view, cascade count.
+uvec4 lightDirectional(uint slot) { return lightTexel(4u + slot); }      // Light index, first shadow view, cascade count, virtual shadow record (zero for none).
 vec4  lightShadowParams()  { return uintBitsToFloat(lightTexel(12u)); }  // One over the atlas size, the atlas size, the filter radius, the widest soft filter, in texels.
 vec4  lightMedium()        { return uintBitsToFloat(lightTexel(13u)); }  // Fog density at the base height, base height, height falloff, reach; zero density for none.
 
@@ -536,21 +536,21 @@ vec4 lightShadowTapWeights(vec2 f)
 }
 
 // Each texel in the bilinear footprint compares against the plane above that texel.
-float lightShadowCompare(vec2 uv, vec3 receiver, vec2 slope, float atlasSize)
+float lightShadowCompare(uint atlas, vec2 uv, vec3 receiver, vec2 slope, float atlasSize)
 {
     if (all(equal(slope, vec2(0.0))))
-        return texture(lightShadowAtlas, vec3(uv, receiver.z));
+        return texture(lightShadowAtlas(atlas), vec3(uv, receiver.z));
 
     vec2 f = fract(uv * atlasSize - 0.5);
-    vec4 depth = textureGather(lightShadowDepth, uv);
+    vec4 depth = textureGather(lightShadowDepth(atlas), uv);
     float first = receiver.z + dot(slope, (uv - receiver.xy) * atlasSize - f);
     return dot(step(lightReceiverDepths(first, slope), depth), lightShadowTapWeights(f));
 }
 
 // Compares a block of four gathered depths and applies their separable weights.
-float lightShadowQuad(vec2 uv, float depth, vec2 slope, vec2 weightX, vec2 weightY)
+float lightShadowQuad(uint atlas, vec2 uv, float depth, vec2 slope, vec2 weightX, vec2 weightY)
 {
-    vec4 depths = textureGather(lightShadowDepth, uv);
+    vec4 depths = textureGather(lightShadowDepth(atlas), uv);
     vec4 weights = vec4(weightX.x * weightY.y, weightX.y * weightY.y,
                        weightX.y * weightY.x, weightX.x * weightY.x);
     return dot(step(lightReceiverDepths(depth, slope), depths), weights);
@@ -558,15 +558,15 @@ float lightShadowQuad(vec2 uv, float depth, vec2 slope, vec2 weightX, vec2 weigh
 
 // With unit spacing, the nine bilinear comparisons share a four by four footprint.
 // Each interior texel has unit weight on its axis. The outer two have fractional weights.
-float lightShadowUnitPcf(vec3 receiver, vec2 slope, vec2 atlas, float magnification)
+float lightShadowUnitPcf(uint atlas, vec3 receiver, vec2 slope, vec2 size, float magnification)
 {
     if (magnification == 1.0)
-        return lightShadowCompare(receiver.xy, receiver, slope, atlas.y);
+        return lightShadowCompare(atlas, receiver.xy, receiver, slope, size.y);
 
-    vec2 position = receiver.xy * atlas.y - 0.5;
+    vec2 position = receiver.xy * size.y - 0.5;
     vec2 f = fract(position);
-    vec2 uv = floor(position) * atlas.x;
-    float stepUv = 2.0 * atlas.x;
+    vec2 uv = floor(position) * size.x;
+    float stepUv = 2.0 * size.x;
     float firstDepth = receiver.z - dot(slope, 1.0 + f);
     vec2 dxdy = 2.0 * slope;
     vec2 left = vec2(1.0 - f.x, 1.0);
@@ -579,28 +579,28 @@ float lightShadowUnitPcf(vec3 receiver, vec2 slope, vec2 atlas, float magnificat
     right = mix(right, vec2(3.0 * f.x, 0.0), magnification);
     lower = mix(lower, vec2(0.0, 3.0 * (1.0 - f.y)), magnification);
     upper = mix(upper, vec2(3.0 * f.y, 0.0), magnification);
-    float sum = lightShadowQuad(uv, firstDepth, slope, left, lower);
-    sum += lightShadowQuad(uv + vec2(stepUv, 0.0), firstDepth + dxdy.x, slope, right, lower);
-    sum += lightShadowQuad(uv + vec2(0.0, stepUv), firstDepth + dxdy.y, slope, left, upper);
-    sum += lightShadowQuad(uv + stepUv, firstDepth + dxdy.x + dxdy.y, slope, right, upper);
+    float sum = lightShadowQuad(atlas, uv, firstDepth, slope, left, lower);
+    sum += lightShadowQuad(atlas, uv + vec2(stepUv, 0.0), firstDepth + dxdy.x, slope, right, lower);
+    sum += lightShadowQuad(atlas, uv + vec2(0.0, stepUv), firstDepth + dxdy.y, slope, left, upper);
+    sum += lightShadowQuad(atlas, uv + stepUv, firstDepth + dxdy.x + dxdy.y, slope, right, upper);
     return sum / 9.0;
 }
 
 // A point or spot shadow compares a single receiver depth. The comparison sampler
 // can sum each 2x2 group of the unit PCF kernel by bilinear interpolation.
-float lightLocalUnitPcf(vec3 receiver, vec2 atlas)
+float lightLocalUnitPcf(uint atlas, vec3 receiver, vec2 size)
 {
-    vec2 position = receiver.xy * atlas.y - 0.5;
+    vec2 position = receiver.xy * size.y - 0.5;
     vec2 f = fract(position);
     vec2 lowWeight = 2.0 - f;
     vec2 highWeight = 1.0 + f;
     vec2 center = floor(position) + 0.5;
-    vec2 low = (center - 1.0 + 1.0 / lowWeight) * atlas.x;
-    vec2 high = (center + 1.0 + f / highWeight) * atlas.x;
-    float lower = lowWeight.x * texture(lightShadowAtlas, vec3(low, receiver.z))
-                + highWeight.x * texture(lightShadowAtlas, vec3(high.x, low.y, receiver.z));
-    float upper = lowWeight.x * texture(lightShadowAtlas, vec3(low.x, high.y, receiver.z))
-                + highWeight.x * texture(lightShadowAtlas, vec3(high, receiver.z));
+    vec2 low = (center - 1.0 + 1.0 / lowWeight) * size.x;
+    vec2 high = (center + 1.0 + f / highWeight) * size.x;
+    float lower = lowWeight.x * texture(lightShadowAtlas(atlas), vec3(low, receiver.z))
+                + highWeight.x * texture(lightShadowAtlas(atlas), vec3(high.x, low.y, receiver.z));
+    float upper = lowWeight.x * texture(lightShadowAtlas(atlas), vec3(low.x, high.y, receiver.z))
+                + highWeight.x * texture(lightShadowAtlas(atlas), vec3(high, receiver.z));
     return (lower * lowWeight.y + upper * highWeight.y) / 9.0;
 }
 
@@ -616,11 +616,11 @@ vec3 lightFilter(uvec2 entries, vec3 point, vec4 rect)
 }
 #endif
 
-// Filter the opaque depth atlas for a receiver inside a shadow view.
-float lightOpaqueVisibility(vec3 p, vec4 rect, vec4 params, vec4 toDepth, mat4 toView, vec3 normal,
+// Filter the opaque depth atlas `atlas` for a receiver inside a shadow view. `shadow` holds one over
+// the atlas size, the atlas size, the filter radius and the widest soft filter, in texels.
+float lightOpaqueVisibility(uint atlas, vec4 shadow, vec3 p, vec4 rect, vec4 params, vec4 toDepth, mat4 toView, vec3 normal,
                             mat2x3 footprint, float lightRadius, bool perspective)
 {
-    vec4 shadow = lightShadowParams();
     // The overlap only blends visibility. In each map, the taps depend on the receiver's
     // footprint, so sliding a cascade over it does not sweep through intermediate tap radii.
     vec2 taps = vec2(shadow.z);
@@ -687,7 +687,7 @@ float lightOpaqueVisibility(vec3 p, vec4 rect, vec4 params, vec4 toDepth, mat4 t
         for (int i = 0; i < LightShadowDisk.length(); i++)
         {
             vec2 uv = clamp(p.xy + LightShadowDisk[i] * searchStep, low, high);
-            vec4 depth = textureGather(lightShadowDepth, uv);
+            vec4 depth = textureGather(lightShadowDepth(atlas), uv);
             vec2 f = fract(uv * shadow.y - 0.5);
             // Compare each depth before weighting it. Interpolating the actual depths would
             // create an imaginary blocker between a caster edge and the clear value.
@@ -722,7 +722,7 @@ float lightOpaqueVisibility(vec3 p, vec4 rect, vec4 params, vec4 toDepth, mat4 t
                 for (int i = 0; i < LightShadowDisk.length(); i++)
                 {
                     vec2 uv = clamp(p.xy + LightShadowDisk[i] * stepUv, low, high);
-                    diskLit += lightShadowCompare(uv, p, depthSlope, shadow.y);
+                    diskLit += lightShadowCompare(atlas, uv, p, depthSlope, shadow.y);
                 }
 
                 diskLit /= float(LightShadowDisk.length());
@@ -737,7 +737,7 @@ float lightOpaqueVisibility(vec3 p, vec4 rect, vec4 params, vec4 toDepth, mat4 t
     float fixedLit;
     if (all(equal(taps, vec2(1.0))) && all(greaterThanEqual(p.xy - texel, low)) && all(lessThanEqual(p.xy + texel, high)))
     {
-        fixedLit = perspective && !soft ? lightLocalUnitPcf(p, shadow.xy) : lightShadowUnitPcf(p, depthSlope, shadow.xy, magnification);
+        fixedLit = perspective && !soft ? lightLocalUnitPcf(atlas, p, shadow.xy) : lightShadowUnitPcf(atlas, p, depthSlope, shadow.xy, magnification);
     }
     else
     {
@@ -747,7 +747,7 @@ float lightOpaqueVisibility(vec3 p, vec4 rect, vec4 params, vec4 toDepth, mat4 t
             for (int x = -1; x <= 1; x++)
             {
                 vec2 uv = clamp(p.xy + vec2(x, y) * texel * taps, low, high);
-                fixedLit += lightShadowCompare(uv, p, depthSlope, shadow.y);
+                fixedLit += lightShadowCompare(atlas, uv, p, depthSlope, shadow.y);
             }
         }
 
@@ -798,7 +798,7 @@ vec3 lightShadowView(uint view, vec3 worldPosition, vec3 normal, mat2x3 footprin
             return vec3(-1.0);
     }
 
-    float lit = lightOpaqueVisibility(p, rect, params, toDepth, toView, normal, footprint, lightRadius, perspective);
+    float lit = lightOpaqueVisibility(lightTextures().x, lightShadowParams(), p, rect, params, toDepth, toView, normal, footprint, lightRadius, perspective);
 #ifdef PRISM_FILTERED_SHADOWS
     if (lit > 0.0 && depthRecord.z != 0u)
     {
@@ -838,10 +838,131 @@ float lightMediumTransmittance(vec3 worldPosition, vec3 towardLight)
     return exp(-(medium.x * level + density * decayed));
 }
 
+// Virtual shadow maps -----------------------------------------------------------------------------
+//
+// A directional light with a virtual shadow map (Prism.VirtualShadowMaps) names its record in the
+// fourth word of its header texel. The record holds, as texels:
+//   +0, +1, +2  the world position dotted with them gives the light-space X and Y in meters, and
+//               the depth from zero to one;
+//   +3          the camera position and the footprint of a pixel per meter of distance;
+//   +4          the exponent of the texel size of level zero, the level count, the pages across
+//               the physical pool and its table entry;
+//   +5          one over the pool size, the pool size, the filter radius and the widest soft filter;
+//   +6          the scale and bias from a depth to a distance, the normal offset in texels, and the
+//               level bias;
+//   +7 + level  the first page of the level's window across and down, as integers, then the
+//               texel of its page table from the record, LightVirtualNone without a page.
+// A level of texels 2^(exponent + level) meters wide covers a window of VirtualPagesAcross pages
+// around the camera, each page VirtualPageInterior texels drawn into a tile of VirtualPageTexels
+// with a border on each side, so that filtering inside the tile reads real depths past the page.
+// A page table holds one 16-bit entry per page of the window, two per word, addressed by the page
+// coordinates modulo the window: zero, or one plus the physical page.
+
+const uint  LightVirtualNone      = 0xFFFFFFFFu;
+const int   VirtualPagesAcross    = 128;
+const float VirtualPageTexels     = 128.0;
+const float VirtualPageBorder     = 8.0;
+const float VirtualPageInterior   = 112.0;
+
+// Returns the level of the virtual shadow map of record `record` whose texel matches the footprint
+// of a pixel at `worldPosition`, before its window is tested; it may lie outside the levels.
+int lightVirtualLevel(uint record, vec3 worldPosition)
+{
+    vec4  eye   = uintBitsToFloat(lightTexel(record + 3u));
+    float bias  = uintBitsToFloat(lightTexel(record + 6u).w);
+    float pixel = max(distance(worldPosition, eye.xyz) * eye.w, 1e-30);
+    return int(floor(log2(pixel) + bias)) - int(lightTexel(record + 4u).x);
+}
+
+// Returns the width in meters of a texel of level `level` of record `record`.
+float lightVirtualTexel(uint record, int level)
+{
+    return exp2(float(int(lightTexel(record + 4u).x) + level));
+}
+
+// Returns whether the window of level `level` of record `record` holds the light-space point
+// `meters`, and its page there.
+bool lightVirtualPage(uint record, int level, vec2 meters, out ivec2 page)
+{
+    uvec4 window = lightTexel(record + 7u + uint(level));
+    page = ivec2(floor(meters / (lightVirtualTexel(record, level) * VirtualPageInterior)));
+    ivec2 local = page - ivec2(window.xy);
+    return all(greaterThanEqual(local, ivec2(0))) && all(lessThan(local, ivec2(VirtualPagesAcross)));
+}
+
+// Returns the entry of page `page` in the table of level `level` of record `record`: zero for a
+// page not drawn, one plus its physical page otherwise.
+uint lightVirtualEntry(uint record, int level, ivec2 page)
+{
+    uint table = lightTexel(record + 7u + uint(level)).z;
+    if (table == LightVirtualNone)
+        return 0u;
+
+    uint  index = uint(page.x & (VirtualPagesAcross - 1)) + uint(page.y & (VirtualPagesAcross - 1)) * uint(VirtualPagesAcross);
+    uvec4 texel = lightTexel(record + table + index / 8u);
+    uint  word  = texel[(index / 2u) & 3u];
+    return (word >> ((index & 1u) * 16u)) & 0xFFFFu;
+}
+
+// Returns the light visibility at `worldPosition` through the virtual shadow map of record
+// `record`, and whether a drawn page held the point: from the level of the pixel's footprint, a
+// level whose page was not drawn yet falls back to the coarser levels.
+vec3 lightVirtualVisibility(uint record, vec3 worldPosition, vec3 normal, mat2x3 footprint, float lightRadius, out bool found)
+{
+    found = false;
+    uvec4 info   = lightTexel(record + 4u);
+    vec4  pool   = uintBitsToFloat(lightTexel(record + 5u));
+    vec4  depths = uintBitsToFloat(lightTexel(record + 6u));
+    vec4  axisX  = uintBitsToFloat(lightTexel(record));
+    vec4  axisY  = uintBitsToFloat(lightTexel(record + 1u));
+    vec4  axisZ  = uintBitsToFloat(lightTexel(record + 2u));
+    int   levels = int(info.y);
+    for (int level = max(lightVirtualLevel(record, worldPosition), 0); level < levels; level++)
+    {
+        float texel    = lightVirtualTexel(record, level);
+        vec4  receiver = vec4(worldPosition + normal * texel * depths.z, 1.0);
+        vec2  meters   = vec2(dot(receiver, axisX), dot(receiver, axisY));
+        ivec2 page;
+        if (!lightVirtualPage(record, level, meters, page))
+            continue;
+
+        uint entry = lightVirtualEntry(record, level, page);
+        if (entry == 0u)
+            continue;
+
+        uint  physical = entry - 1u;
+        vec2  tile     = vec2(float(physical % info.z), float(physical / info.z)) * VirtualPageTexels;
+        vec2  inside   = (meters - vec2(page) * texel * VirtualPageInterior) / texel + VirtualPageBorder;
+        vec3  p        = vec3((tile + inside) * pool.x, dot(receiver, axisZ));
+        vec4  rect     = vec4(tile * pool.x, (tile + VirtualPageTexels) * pool.x);
+        float scale    = 1.0 / (texel * pool.y);
+        mat4  toView   = transpose(mat4(axisX * scale, axisY * scale, axisZ, vec4(0.0, 0.0, 0.0, 1.0)));
+        found = true;
+        return vec3(lightOpaqueVisibility(info.w, pool, p, rect, vec4(texel, 0.0, depths.z, 0.0), vec4(depths.xy, 0.0, 0.0),
+                                          toView, normal, footprint, lightRadius, false));
+    }
+
+    return vec3(1.0);
+}
+
 // Returns the fraction of `light` that reaches `worldPosition` past the shadow casters, one
 // without a shadow. Directional shadows select the finest usable window in light space.
 vec3 lightCasterVisibility(SceneLight light, vec3 worldPosition, vec3 normal, mat2x3 footprint, float viewDepth)
 {
+    // A directional light with a virtual shadow map reads its drawn pages first, and the cascades
+    // where no page holds the point.
+    if (light.kind == LightDirectional)
+    {
+        uint record = lightDirectional(light.directionalSlot).w;
+        if (record != 0u)
+        {
+            bool found;
+            vec3 lit = lightVirtualVisibility(record, worldPosition, normal, footprint, lightShadowRadius(light), found);
+            if (found)
+                return lit;
+        }
+    }
+
     if (light.shadowView == LightNoShadow)
         return vec3(1.0);
 

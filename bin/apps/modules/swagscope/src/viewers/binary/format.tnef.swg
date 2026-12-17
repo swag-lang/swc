@@ -167,6 +167,7 @@ private func tnefString(block: [..] const u8, wanted: u32)->String
 private struct TnefAttachment
 {
     offset: u64
+    dataAt: u64
     name:   String
     media:  String
     size:   u64
@@ -279,7 +280,8 @@ private func tnefRead(image: *const BinaryImage, message: *TnefMessage)->bool
                 current.name = tnefAttributeText(data)
 
             case TnefAttachData:
-                current.size = length
+                current.size   = length
+                current.dataAt = start
 
             case TnefAttachProps:
                 let long = tnefString(data, 0x3707)
@@ -394,6 +396,11 @@ func reportTnef(image: *BinaryImage, report: *Report)
     {
         report.beginGroup(texts.eml_Attachment, mailSingleLine(attachment.name), mailSingleLine(attachment.media), offset: attachment.offset, length: 9, open: true)
         report.derived(texts.eml_DecodedSize, displaySize(attachment.size))
+        if attachment.dataAt and attachment.size
+        {
+            discard report.keepAttachment(attachment.name, image.bytes[attachment.dataAt until attachment.dataAt + attachment.size])
+        }
+
         report.endGroup()
     }
 

@@ -197,6 +197,18 @@ struct DeformedConstants
 
 #assert(#sizeof(DeformedConstants) <= 128)
 
+// The push constants of a draw of a packed cluster page ([[ClusterPagePool]]): its forward
+// constants, then the storage entry of the words of the chunk that holds the page, as the paged
+// permutation of `shaders/forward.vert` reads them. The vertex offset of the draw is the corner
+// address of the page.
+struct PagedConstants
+{
+    forward: ForwardConstants
+    pages:   [4] u32     // Storage entry of the chunk, then three unused words.
+}
+
+#assert(#sizeof(PagedConstants) <= 128)
+
 // The first vertex stream: what every primitive has.
 struct Vertex
 {
@@ -298,12 +310,17 @@ func recordDraws(renderer: *const Renderer, world: *const RenderWorld, keys: [..
             pipeline = drawn
         }
 
-        // A cooked primitive draws the buffers of the level of detail the draw chose.
+        // A cooked primitive draws the buffers of the level of detail the draw chose. A packed
+        // cluster page binds no vertex buffer: its draw indexes its corners from its corner
+        // address, and the vertex stage decodes its vertices ([[ClusterPagePool]]).
         var vertices   = gpu.vertices
         var extras     = gpu.extras
         var indices    = gpu.indices
         var indexCount = gpu.indexCount
         var firstIndex = 0_u32
+        var page       = 0_u32
+        var storage    = 0_u32
+        var packed     = false
         if state.level != NoLevel
         {
             let level = ref renderer.meshLevels[state.level]
@@ -312,14 +329,20 @@ func recordDraws(renderer: *const Renderer, world: *const RenderWorld, keys: [..
             indices    = level.indices
             indexCount = level.indexCount
             firstIndex = level.firstIndex
+            page       = level.page
+            storage    = level.storage
+            packed     = level.packed
         }
 
         if item.primitive != primitive or indices.id != indexBound.id
         {
-            commands.setVertexBuffer(0, vertices, cast(u32, #sizeof(Vertex)))
-            if extras.isValid()
+            if not packed
             {
-                commands.setVertexBuffer(1, extras, gpu.extraStride)
+                commands.setVertexBuffer(0, vertices, cast(u32, #sizeof(Vertex)))
+                if extras.isValid()
+                {
+                    commands.setVertexBuffer(1, extras, gpu.extraStride)
+                }
             }
 
             commands.setIndexBuffer(indices, .U32)
@@ -344,21 +367,26 @@ func recordDraws(renderer: *const Renderer, world: *const RenderWorld, keys: [..
             let deform = renderer.deformation.bind(commands, world, item.instance, item.primitive, gpu.vertices, run > 1, draws.deformation)
             commands.setPushConstants(DeformedConstants{constants, deform})
         }
+        else if packed
+        {
+            commands.setPushConstants(PagedConstants{constants, [storage, 0, 0, 0]})
+        }
         else
         {
             commands.setPushConstants(constants)
         }
 
-        // Clusters of one page drawn one after the other draw as one range.
+        // Clusters of one range of indices drawn one after the other draw as one range; each
+        // packed page draws alone, from its own corner address.
         var merged = 1_u32
-        if run == 1 and state.level != NoLevel
+        if run == 1 and state.level != NoLevel and not packed
         {
             let range = adjacentClusters(renderer, draws, keys, position, state, indices, firstIndex + indexCount)
             indexCount += range.indexCount
             merged     = range.draws
         }
 
-        commands.drawIndexed(indexCount, firstIndex, instances: run)
+        commands.drawIndexed(indexCount, firstIndex, baseVertex: cast(s32, page), instances: run)
         skipped = run - 1 + merged - 1
     }
 }

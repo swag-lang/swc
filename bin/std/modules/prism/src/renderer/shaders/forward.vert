@@ -3,6 +3,43 @@
 // The G-buffer pass also places the vertex where the previous frame drew it, without jitter, for
 // the motion of its surface.
 
+#ifdef CLUSTER_PAGES
+// A cluster of the page pool reads its vertex from its packed page (clusterpage.glsl): the
+// vertex index of its indexed draw is the corner address of the vertex, the push constants name
+// the storage entry of its chunk (Prism.PagedConstants).
+vec3 inPosition;
+vec3 inNormal;
+vec2 inTexCoord0;
+vec4 inTangent;
+vec2 inTexCoord1;
+vec2 inTexCoord2;
+vec2 inTexCoord3;
+vec4 inColor;
+
+void loadClusterVertex()
+{
+    uint entry  = prismPush.clusterPages.x;
+    uint page   = uint(gl_VertexIndex) >> ClusterPageCornerBits;
+    uint vertex = clusterPageIndex(entry, page, uint(gl_VertexIndex) & ClusterPageCornerMask);
+    ClusterPageVertex decoded = clusterPageVertex(entry, page, vertex);
+    inPosition  = decoded.position;
+    inNormal    = decoded.normal;
+    inTexCoord0 = decoded.texCoord;
+    inTangent   = decoded.tangent;
+#if TEXCOORD_SETS > 1
+    inTexCoord1 = clusterPageExtra2(entry, page, vertex, 0u);
+#endif
+#if TEXCOORD_SETS > 2
+    inTexCoord2 = clusterPageExtra2(entry, page, vertex, 2u);
+#endif
+#if TEXCOORD_SETS > 3
+    inTexCoord3 = clusterPageExtra2(entry, page, vertex, 4u);
+#endif
+#ifdef HAS_VERTEX_COLOR
+    inColor = clusterPageExtra4(entry, page, vertex, 2u * uint(TEXCOORD_SETS - 1));
+#endif
+}
+#else
 layout(location = 0) in vec3 inPosition;
 layout(location = 1) in vec3 inNormal;
 layout(location = 2) in vec2 inTexCoord0;
@@ -18,6 +55,7 @@ layout(location = 6) in vec2 inTexCoord3;
 #endif
 #ifdef HAS_VERTEX_COLOR
 layout(location = 7) in vec4 inColor;
+#endif
 #endif
 
 invariant gl_Position;
@@ -55,6 +93,9 @@ layout(location = 14) flat out uint visibilityDraw;
 
 void main()
 {
+#ifdef CLUSTER_PAGES
+    loadClusterVertex();
+#endif
     prismDrawInstance = drawInstance();
     DrawRecord draw   = drawRecord();
 #ifdef DEFORMED

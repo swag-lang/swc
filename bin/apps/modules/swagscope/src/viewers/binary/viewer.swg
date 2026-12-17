@@ -48,13 +48,14 @@ struct Action {}
 
 impl Action
 {
-    const CopyAll     = "scope.binary.copyAll"
-    const CopyLine    = "scope.binary.copyLine"
-    const ExpandAll   = "scope.binary.expandAll"
-    const CollapseAll = "scope.binary.collapseAll"
-    const GoTo        = "scope.binary.goTo"
-    const Back        = "scope.binary.back"
-    const Forward     = "scope.binary.forward"
+    const CopyAll            = "scope.binary.copyAll"
+    const CopyLine           = "scope.binary.copyLine"
+    const ExpandAll          = "scope.binary.expandAll"
+    const CollapseAll        = "scope.binary.collapseAll"
+    const GoTo               = "scope.binary.goTo"
+    const Back               = "scope.binary.back"
+    const Forward            = "scope.binary.forward"
+    const ExtractAttachments = "scope.binary.extractAttachments"
 }
 
 // Lanes one row of the report is read across.
@@ -118,6 +119,7 @@ struct Panel
     filterQuery:             String
     filterOptions:           Viewer.SearchOptions
     filterIncluded:          Array!{bool}
+    notice:                  maybe *Toast     // Says how the last attachment extraction went.
 }
 
 impl Panel
@@ -713,6 +715,78 @@ impl Panel
         return .revealOffset(target)
     }
 
+    // Extracts the attachments of the opened mail message into the folder named by `--folder`, or
+    // into the folder a dialog asks for when there is no argument, and says how it went.
+    mtd extractAttachmentsCommand(arguments: [..] const string)
+    {
+        if .doc.report.attachments.isEmpty()
+        {
+            return
+        }
+
+        var folder: String
+        if arguments.count
+        {
+            var request: MailExtractRequest
+            let parsed = catch CommandLine.parse(ref request, arguments) as error
+            {
+                .showAttachmentNotice(texts().ui_AttachmentsFailed, Errors.message(error), .Failure)
+                return
+            }
+
+            discard parsed
+            folder = #move request.folder
+        }
+
+        if folder.isEmpty()
+        {
+            let surface = .surface
+            if not surface
+            {
+                return
+            }
+
+            with var options: FileDlgOptions
+            {
+                .mode  = .SelectFolder
+                .title = texts().ui_MenuExtractAttachments
+            }
+
+            let dialog = FileDlg.create(surface, options)
+            if dialog.doModal() != Dialog.BtnOk
+            {
+                return
+            }
+
+            folder = dialog.selectedPath()
+        }
+
+        let strings = texts()
+        let result  = catch extractMailAttachments(ref .doc.report, folder.toString()) as error
+        {
+            .showAttachmentNotice(strings.ui_AttachmentsFailed, Errors.message(error), .Failure)
+            return
+        }
+
+        var message = result.written == 1 ? String.from(strings.ui_AttachmentExtracted) : Format.toString(strings.ui_AttachmentsExtracted, result.written)
+        if result.kept
+        {
+            message = Format.toString(strings.ui_AttachmentsKept, message, result.kept)
+        }
+
+        .showAttachmentNotice(message, folder.toString(), .Done)
+    }
+
+    private mtd showAttachmentNotice(message, detail: string, tone: ToastTone)
+    {
+        if not .notice
+        {
+            .notice = Toast.create(me, "scope.binary.notice")
+        }
+
+        .notice.show(message, detail, tone)
+    }
+
     // Asks for a file offset and selects the row that covers it.
     mtd promptGoToOffset()
     {
@@ -755,6 +829,8 @@ impl Panel
             .addItem(Action.GoTo)
             .addItem(Action.Back)
             .addItem(Action.Forward)
+            .addSeparator()
+            .addItem(Action.ExtractAttachments)
         }
 
         return menu
@@ -873,8 +949,8 @@ impl IActionUI for Action
     {
         switch cxt.id
         {
-        case Action.CopyAll, Action.CopyLine, Action.ExpandAll,
-             Action.CollapseAll, Action.GoTo, Action.Back, Action.Forward:
+        case Action.CopyAll, Action.CopyLine, Action.ExpandAll, Action.CollapseAll,
+             Action.GoTo, Action.Back, Action.Forward, Action.ExtractAttachments:
             return true
         }
 
@@ -927,6 +1003,12 @@ impl IActionUI for Action
             evt.shortcut      = "Alt Left"
             evt.disabled      = view.historyIndex == Swag.U64.Max or not view.historyIndex
 
+        case Action.ExtractAttachments:
+            evt.updatedFields |= .Name | .Icon | .Disabled
+            evt.name          = texts.ui_MenuExtractAttachments
+            evt.icon          = theme.icon(.SaveAs)
+            evt.disabled      = view.doc.report.attachments.isEmpty()
+
         case Action.Forward:
             evt.updatedFields |= .Name | .Icon | .Shortcut | .Disabled
             evt.name          = texts.ui_MenuForward
@@ -943,13 +1025,14 @@ impl IActionUI for Action
         let view = assume cast(*Panel, cxt.wnd)
         switch cxt.id
         {
-        case Action.CopyAll:     view.copyReport()
-        case Action.CopyLine:    view.copySelectedLine()
-        case Action.ExpandAll:   view.setExpandedAll(true)
-        case Action.CollapseAll: view.setExpandedAll(false)
-        case Action.GoTo:        view.promptGoToOffset()
-        case Action.Back:        discard view.navigateHistory(-1)
-        case Action.Forward:     discard view.navigateHistory(1)
+        case Action.CopyAll:            view.copyReport()
+        case Action.CopyLine:           view.copySelectedLine()
+        case Action.ExpandAll:          view.setExpandedAll(true)
+        case Action.CollapseAll:        view.setExpandedAll(false)
+        case Action.GoTo:               view.promptGoToOffset()
+        case Action.Back:               discard view.navigateHistory(-1)
+        case Action.Forward:            discard view.navigateHistory(1)
+        case Action.ExtractAttachments: view.extractAttachmentsCommand([])
         }
 
         return true
@@ -1294,6 +1377,12 @@ impl Panel
         entries.add(strings.ui_MenuCopyLine, .Copy, func|view = me|() { view.copySelectedLine() }, disabled: .list.selectedLine() == null, bindId: "scope.binary.menuCopyLine")
         entries.add(strings.ui_MenuExpand, .ChevronRight, func|view = me|() { view.setExpandedAll(true) }, defaultKey: {modifiers: .Control, key: .E}, bindId: "scope.binary.menuExpand")
         entries.add(strings.ui_MenuCollapse, .ChevronDown, func|view = me|() { view.setExpandedAll(false) }, defaultKey: {modifiers: .CtrlShift, key: .E}, bindId: "scope.binary.menuCollapse")
+        entries.addArgumentCommand(Action.ExtractAttachments,
+                                   strings.ui_MenuExtractAttachments,
+                                   .SaveAs,
+                                   func|view = me|(args) { view.extractAttachmentsCommand(args) },
+                                   disabled: .doc.report.attachments.isEmpty(),
+                                   argumentHelp: "Use --folder to choose where the attachments are written.")
     }
 
     // Creates the command group `host` registers for this viewer, and the history buttons in it.

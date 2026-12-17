@@ -178,6 +178,7 @@ impl VisibilityRaster
     {
         var result = String.from("#version 450\n")
         result += extensions
+        result += cast(string, ClusterPagePool.Source)
         result += cast(string, DrawsSource)
         result += body
         return result

@@ -100,6 +100,7 @@ struct View
     memory:           RendererMemory          // Memory of the device and the streaming budgets when the last frame completed.
     budgetWarnings:   Array!{ViewWarning}     // Budgets the frames exceed, from the last frame completed.
     warningsRevision: u64                     // Revision of the warnings `budgetWarnings` holds.
+    virtualShadows:   VirtualShadowStats      // Counters of the virtual shadow maps when the last frame completed.
 
     profiling: bool = true     // Whether following frames are measured.
     pipelineStatistics: bool
@@ -561,6 +562,23 @@ impl View
             .budgetWarnings   = budgets.list()
             .warningsRevision = budgets.revision
         }
+    }
+
+    // Returns the counters of the virtual shadow maps of the last frame completed.
+    //
+    // Zero until a frame completed, and for a frame that shadowed its directional lights through
+    // cascades; see [[Prism.Renderer.virtualShadowStats]].
+    mtd virtualShadowStats()->VirtualShadowStats
+    {
+        Sync.scopedLock(ref .mutex)
+        return .virtualShadows
+    }
+
+    // Keeps the counters of the virtual shadow maps of the last frame completed.
+    internal mtd publishVirtualShadows(stats: VirtualShadowStats)
+    {
+        Sync.scopedLock(ref .mutex)
+        .virtualShadows = stats
     }
 
     // Returns the reason startup or the last requested frame failed, or an empty string.

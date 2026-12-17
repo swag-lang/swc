@@ -385,7 +385,7 @@ func readMeshClusters(pack: *const Streaming.Pack.Index, indexCount: u32)->MeshC
                pack.resourceKind(resource) != cast(u32, CookedSection.MeshClusters) or
                pack.partCount(resource) != 1 or
                pack.resourceSize(resource) != cluster.bytes or
-               cluster.bytes < #sizeof(StreamedGeometry) or
+               cluster.bytes < #sizeof(ClusterPageHead) or
                cluster.reserved != 0 or
                cluster.indexCount == 0 or
                cluster.indexCount % 3 or
@@ -645,6 +645,20 @@ private impl Renderer
         }
 
         return true
+    }
+
+    // Reports whether primitive `primitive` streams a cluster hierarchy, whose clusters a caster
+    // of it may draw.
+    mtd const clusterCasters(primitive: u32)->bool
+    {
+        let streaming = .meshStreaming
+        if not streaming or not streaming.hasClusters or primitive >= streaming.byPrimitive.count
+        {
+            return false
+        }
+
+        let meshIndex = streaming.byPrimitive[primitive]
+        return meshIndex != MeshStreaming.NotStreamed and not streaming.meshes[meshIndex].clusters.isEmpty()
     }
 
     // Plans the casters of a dense primitive drawn by `item` in shadow view `view` by a cut of its
@@ -918,12 +932,13 @@ private impl Renderer
         }
     }
 
-    // Checks the geometry of a cluster that was read, then writes it to the page pool.
+    // Checks the page of a cluster that was read, then writes it to the page pool.
     mtd writeMeshCluster(streaming: *MeshStreaming, mesh: *StreamedMesh, number: u32) fail
     {
-        let dag      = ref mesh.clusters
-        let cluster  = ref dag.clusters[number]
-        let geometry = catch geometryOf(streaming.loader.data(cluster.request))
+        let dag     = ref mesh.clusters
+        let cluster = ref dag.clusters[number]
+        let data    = streaming.loader.data(cluster.request)
+        let page    = catch ClusterPage.check(data)
         {
             mesh.clustersFailed = true
             .dropMeshCluster(streaming, dag, number)
@@ -932,20 +947,13 @@ private impl Renderer
 
         // Its streams must be those of the primitive, whose pipelines draw it.
         let primitive   = .primitives[mesh.primitive]
-        let head        = geometry.head
-        let extraStride = geometry.view.extras.count ? cast(u32, (geometry.view.extraSets * 2 + (geometry.view.hasColors ? 4 : 0)) * #sizeof(f32)) : 0
-        var valid       = head.indexCount == cluster.indexCount and
-                          head.vertexCount <= MeshPageCook.ClusterTriangles * 3 and
-                          head.extraSets <= 3 and
-                          head.extraCount == head.vertexCount * (head.extraSets * 2 + (head.hasColors ? 4 : 0)) and
+        let extraSets   = (page.layout >> ClusterPage.ExtraSetShift) & 3
+        let extraStride = ClusterPage.extraFloats(page.layout) * cast(u32, #sizeof(f32))
+        let valid       = (page.counts >> 16) * 3 == cluster.indexCount and
+                          extraSets == ShaderKey{primitive.key}.extraTexCoords() and
                           extraStride == primitive.extraStride and
-                          geometry.view.hasColors == ((primitive.key & ShaderKey.VertexColorBit) != 0) and
-                          geometry.view.flatNormals == ((primitive.key & ShaderKey.FlatNormalBit) != 0)
-        for vertex in geometry.view.indices where vertex >= geometry.view.vertices.count
-        {
-            valid = false
-        }
-
+                          ((page.layout & ClusterPage.Colors) != 0) == ((primitive.key & ShaderKey.VertexColorBit) != 0) and
+                          ((page.layout & ClusterPage.FlatNormals) != 0) == ((primitive.key & ShaderKey.FlatNormalBit) != 0)
         if not valid
         {
             mesh.clustersFailed = true
@@ -953,7 +961,7 @@ private impl Renderer
             return
         }
 
-        cluster.place = try .clusterPages.place(.device, geometry.view, extraStride)
+        cluster.place = try .clusterPages.place(.device, data)
         if cluster.slot == NoLevel
         {
             cluster.slot = cast(u32, .meshLevels.count)
@@ -962,8 +970,8 @@ private impl Renderer
 
         let chunk = ref .clusterPages.chunks[cluster.place.chunk]
         let error = cluster.source == MeshPageCook.NoGroup ? 0 : dag.groups[cluster.source].error
-        .meshLevels[cluster.slot] = {vertices: chunk.vertices, extras: chunk.extras, indices: chunk.indices,
-                                     indexCount: cluster.indexCount, firstIndex: cluster.place.indices.first, error: error,
+        .meshLevels[cluster.slot] = {vertices: chunk.words, indices: .clusterPages.corners, storage: chunk.storage.index,
+                                     indexCount: cluster.indexCount, page: cluster.place.corner(), packed: true, error: error,
                                      drawBounds: WorldBox.from(cluster.bounds), cone: cluster.cone}
 
         .meshLevelBytes           += cluster.place.bytes

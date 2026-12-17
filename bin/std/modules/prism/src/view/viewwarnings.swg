@@ -134,11 +134,12 @@ private func evicting(last: *u64, evicted: u64)->bool
     return result
 }
 
-// Returns `bytes` in mebibytes under a gibibyte, in gibibytes with two decimals from there.
+// Returns `bytes` in whole mebibytes under a gibibyte, in gibibytes with two decimals from where
+// they round to one.
 internal func formatBytes(bytes: u64)->String
 {
     const MiB = 1024 * 1024_u64
-    if bytes >= 1024 * MiB
+    if bytes + MiB / 2 >= 1024 * MiB
     {
         return Format.toString("%{f2} GiB", cast(f64, bytes) / cast(f64, 1024 * MiB))
     }

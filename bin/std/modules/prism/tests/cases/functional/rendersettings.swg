@@ -150,8 +150,81 @@
             Swag.require(settings.volumetricFog.localLights == fogLights[index])
             Swag.require(settings.volumetricFog.localShadows == (index >= 2))
             Swag.require((settings.volumetricFog.noiseStrength > 0) == (quality != .Low))
+            Swag.require(settings.visibilityBuffer == (index >= 2) and settings.softwareRaster == (index >= 2))
+            Swag.require(settings.meshShaders == (index >= 2))
         }
     }
+}
+
+// Leaving `High` for `Medium` gives back the multisampled forward path, and coming back restores
+// the single-sampled visibility path, whatever a caller changed in between.
+#test
+{
+    var settings: RenderSettings
+    settings.setQuality(.High)
+    settings.setQuality(.Medium)
+    Swag.require(settings.samples == 2)
+    Swag.require(not settings.visibilityBuffer and not settings.softwareRaster and not settings.meshShaders)
+
+    settings.samples          = 4
+    settings.visibilityBuffer = true
+    settings.setQuality(.High)
+    Swag.require(settings.samples == 1)
+    Swag.require(settings.visibilityBuffer and settings.softwareRaster and settings.meshShaders)
+
+    settings.meshShaders = false
+    settings.setQuality(.UltraHigh)
+    Swag.require(settings.samples == 1 and settings.meshShaders)
+}
+
+// Returns the number of live passes named `name` in a frame of `scene` drawn by `renderer`.
+func framePasses(renderer: *Renderer, world: *const RenderWorld, camera: OrbitCamera, target: TargetHandle, name: string)->u32
+{
+    expect renderer.render(world, camera, target, {0, 0, 0, 1})
+    return livePasses(renderer, name)
+}
+
+// `High` keeps its settings on a device without the features of the visibility path, and each
+// frame takes the path its device can draw: the visibility buffer and its software raster, the
+// visibility buffer alone without 64-bit atomics, the forward pass without the triangle index of
+// a fragment. The same renderer comes back to the visibility path once the device can draw it,
+// and a multisampled frame draws through the forward pass.
+#test
+{
+    var device: RecordingDevice
+    device.featureSet.primitiveIds         = true
+    device.featureSet.fragmentInt64Atomics = true
+    let gpu: IDevice = ref device
+    var renderer     = expect Renderer.create(gpu, {quality: .High, cook: {enabled: false}})
+    var scene        = gridScene(3, 3)
+    expect renderer.upload(ref scene)
+    var world: RenderWorld
+    world.extract(ref scene)
+    var camera: OrbitCamera
+    discard camera.fitScene(ref scene)
+    let target = expect gpu.createTarget({width: 64, height: 64})
+    defer gpu.destroyTarget(target)
+
+    Swag.require(framePasses(ref renderer, ref world, camera, target, "visibility") == 1)
+    Swag.require(livePasses(ref renderer, "visibility raster") == 1)
+
+    device.featureSet.fragmentInt64Atomics = false
+    Swag.require(framePasses(ref renderer, ref world, camera, target, "visibility") == 1)
+    Swag.require(livePasses(ref renderer, "visibility raster") == 0, "a device without 64-bit atomics rasterizes in software")
+
+    device.featureSet.primitiveIds = false
+    Swag.require(framePasses(ref renderer, ref world, camera, target, "visibility") == 0, "a device without triangle indices draws a visibility buffer")
+    Swag.require(livePasses(ref renderer, "visibility raster") == 0 and livePasses(ref renderer, "forward") == 1)
+    Swag.require(renderer.settings.visibilityBuffer and renderer.settings.softwareRaster and renderer.settings.meshShaders)
+
+    device.featureSet.primitiveIds         = true
+    device.featureSet.fragmentInt64Atomics = true
+    Swag.require(framePasses(ref renderer, ref world, camera, target, "visibility") == 1)
+    Swag.require(livePasses(ref renderer, "visibility raster") == 1)
+
+    renderer.settings.samples = 4
+    Swag.require(framePasses(ref renderer, ref world, camera, target, "visibility") == 0, "a multisampled frame draws a visibility buffer")
+    Swag.require(livePasses(ref renderer, "visibility raster") == 0 and livePasses(ref renderer, "forward") == 1)
 }
 
 // A frame at native size uses only the preset's native AA. Below native

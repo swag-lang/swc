@@ -1,8 +1,7 @@
 # Swag Scope 3D Model Viewer Backlog
 
 Swag Scope shows glTF and Wavefront OBJ scenes in a model viewer under
-`bin/apps/modules/swagscope/src/viewers/model/`; STL and PLY files still open only as text or
-binary. Import, the scene model, and rendering belong to the `std/prism` module in
+`bin/apps/modules/swagscope/src/viewers/model/`; STL and PLY meshes open too. Import, the scene model, and rendering belong to the `std/prism` module in
 [std.prism.md](std.prism.md); the viewer owns navigation, inspection, and presentation. Like every
 Scope surface it follows the Silence charter: nothing on screen but the model, every command in
 the lens.
@@ -85,17 +84,19 @@ app.scope.model.001 tracks its validation on Windows, and later entries build on
 
 ### app.scope.model.005 — Open STL and PLY models
 
-- Evidence: STL and PLY are common for scans, 3D printing, and exchange and still need importers.
-- Next: register Prism importers for ASCII and binary STL and PLY, including point clouds. The
-  model viewer derives selectors from the registered formats.
+- Evidence: STL and PLY are common for scans, 3D printing, and exchange. Prism now imports ASCII
+  and binary STL and ASCII and binary (either byte order) PLY triangle meshes, with PLY normals,
+  vertex colors and texture coordinates; the model viewer derives its selectors from them.
+- Next: render point clouds (a PLY without faces is refused today), read the STL per-facet colors
+  and the PLY quads and other elements beyond vertices and faces, and show counts in the inspector.
 - Done when: published STL and PLY fixtures open with correct geometry, materials where present,
   and counts in the inspector.
 - Related: app.scope.model.001, app.scope.model.003, std.prism.006
 
 ### app.scope.model.006 — Qualify Explorer thumbnails for STL and PLY
 
-- Evidence: model thumbnails use the Prism importers. STL and PLY still need registered importers.
-- Next: qualify the thumbnail callback with STL and PLY fixtures as their importers land.
+- Evidence: model thumbnails use the Prism importers, which now include STL and PLY.
+- Next: qualify the thumbnail callback with the STL and PLY fixtures.
 - Done when: STL and PLY fixtures get bounded thumbnails using the viewer's default framing,
   and malformed files fall back to their file icons.
 - Related: app.scope.model.005, std.prism.008

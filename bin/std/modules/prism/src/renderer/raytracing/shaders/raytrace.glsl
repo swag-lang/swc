@@ -46,10 +46,13 @@ struct TraceFrameData
     mat4  environmentRotation;     // Turns world directions into environment directions.
     vec4  cameraPosition;          // Exposure scale in W.
     vec4  environment;             // Intensity, then cube, sampler and BRDF table entries packed as bits.
-    uvec4 counts;                  // Emissive triangles, all punctual lights, directional prefix, one when an instance is a proxy.
+    uvec4 counts;                  // Emissive triangles, all punctual lights, directional prefix, then the flags below.
     uvec2 topAddress;              // Low and high words of the top-level address, zero for none.
     uvec2 padding;
 };
+
+const uint TraceFrameProxies     = 1u;     // An instance stands for a finer mesh, at an offset.
+const uint TraceFrameEmittersLit = 2u;     // The emissive pass lights the surfaces of the image.
 
 PRISM_BUFFER(TraceNodes) { vec4 data[]; } PRISM_BUFFER_INSTANCE(traceNodeBuffers);
 PRISM_BUFFER(TraceVertices) { vec4 data[]; } PRISM_BUFFER_INSTANCE(traceVertexBuffers);
@@ -809,7 +812,7 @@ TraceHit traceHardware(vec3 origin, vec3 direction, float tMax, bool anyHit)
     // against the guard.
     rayQueryEXT query;
     uint flags = anyHit ? gl_RayFlagsTerminateOnFirstHitEXT : gl_RayFlagsNoneEXT;
-    if (traceGuard.w > 0.0 && traceFrame.counts.w != 0u)
+    if (traceGuard.w > 0.0 && (traceFrame.counts.w & TraceFrameProxies) != 0u)
         flags |= gl_RayFlagsNoOpaqueEXT;
 #ifdef PROBE_TRACES
     const uint mask = 1u; // Persistent probe lighting excludes deforming instances (bit 1).
@@ -1221,6 +1224,63 @@ bool traceMeshVisible(vec3 position, vec3 geometric, vec3 target)
     vec3  ray      = target - origin;
     float distance = length(ray);
     return distance <= 1e-6 || !traceAny(origin, ray / distance, distance * (1.0 - 1e-3));
+}
+
+// Whether the emissive pass lights the surfaces of the image, and the probe atlas leaves this light
+// out. A hit has no such pass: it samples the emitters with `traceMeshIrradiance`.
+bool traceEmittersLit()
+{
+    return traceFrame.counts.x != 0u && (traceFrame.counts.w & TraceFrameEmittersLit) != 0u;
+}
+
+// Irradiance the emissive triangles send to a point of normal `normal`, through one shadow ray.
+// Draw a few points by power and keep one in proportion to its unshadowed light. Bound the light
+// of a near triangle by the disk of its area, so that a point beside a strip stays finite.
+vec3 traceMeshIrradiance(vec3 position, vec3 geometric, vec3 normal, inout TraceRandom random)
+{
+    const uint Draws = 4u;
+    vec3  chosen    = vec3(0.0);
+    vec3  point     = vec3(0.0);
+    float target    = 0.0;
+    float sum       = 0.0;
+    for (uint i = 0u; i < Draws; i++)
+    {
+        vec3 weights;
+        uint light = traceChooseEmissive(random, weights);
+        if (light == TraceNone)
+            return vec3(0.0);
+        float u = traceNext(random);
+        uint flags = floatBitsToUint(traceEmissive(light * 5u + 2u).w);
+        if ((flags & TraceMaterialUnlit) != 0u)
+            continue;
+        vec4 a = traceEmissive(light * 5u);
+        vec3 b = traceEmissiveVertex(light, 1u);
+        vec3 c = traceEmissiveVertex(light, 2u);
+        vec3 sampled = a.xyz * weights.x + b * weights.y + c * weights.z;
+        vec3 toLight = sampled - position;
+        float square = max(dot(toLight, toLight), 1e-12);
+        vec3 l = toLight * inversesqrt(square);
+        float receiver = dot(normal, l);
+        float source = -dot(normalize(cross(b - a.xyz, c - a.xyz)), l);
+        if ((flags & TraceMaterialDoubleSided) != 0u)
+            source = abs(source);
+        if (receiver <= 0.0 || source <= 0.0 || dot(geometric, l) <= 0.0)
+            continue;
+        float geometry = receiver * source * a.w / (max(square, a.w / TracePi) * traceAliasProbability(lightTables.y, light));
+        vec3 value = traceEmissiveRadiance(light, weights) * geometry;
+        float weight = dot(value, vec3(0.2126, 0.7152, 0.0722));
+        sum += weight;
+        if (weight > 0.0 && u * sum < weight)
+        {
+            chosen = value;
+            target = weight;
+            point  = sampled;
+        }
+    }
+
+    if (target <= 0.0 || !traceMeshVisible(position, geometric, point))
+        return vec3(0.0);
+    return chosen * (sum / (target * float(Draws)));
 }
 
 // Returns the primary ray through the given pixel coordinates.

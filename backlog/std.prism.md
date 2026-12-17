@@ -5657,9 +5657,6 @@ Entries after std.prism.008 describe the modern engine that the first slice must
 - Evidence: with ReSTIR on (`directMesh`), `probetrace.comp` removes the emission of probe hits
   from the atlas, because ReSTIR lights opaque receivers directly. Other readers of the atlas
   then miss the light that goes from an emitter to a surface and on to the eye:
-  - `finalgather.comp` adds neither emission nor an emitter sample at its hits;
-  - `reflectedIndirectLight` (`tracedreflectionlighting.glsl`) adds no emitter sample at
-    reflected hits;
   - blended surfaces and `volumetricfog.comp` get no direct emitter light, except the near emission
     that a fully metallic blended surface reflects (`transparentvisibility.comp`);
   - glass shows an emitter only in its traced reflections, which already return its emission: do
@@ -5668,28 +5665,25 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   Its comment says the atlas holds emitter light, which is false in `directMesh` mode. One small
   lamp therefore removes the sky light and all later bounces that reach the second hit, behind
   polished metal and diffuser sheets. The direct light of the sun and the lamps there is kept.
-- Evidence: a prototype adds the emitter sampler below at gather hits. High, 960x720, 160 frames,
-  mean RGB error against Cycles: Ribbons 10.65 to 8.01, Salon 6.77 to 5.24, HallSmall 4.38 to
-  3.00, ArcadeDark 6.10 to 5.39, RelayDark 7.58 to 7.00, Cove 7.67 to 7.21, RelaySilver 10.30 to
-  10.18. ArcadeGlow rises from 7.49 to 7.83, with a bias from +4.09 to +4.94: the added light is
-  even, and the excess along its ceiling edges and between its wall strips is there before. On
-  the Arc, in the fastest of three alternated runs, the `adaptive final gather` pass goes from
-  0.97 to 1.54 ms in Cove and from 1.09 to 1.75 ms in Ribbons. The other cases come from reading
-  the shaders.
-- Next: share one emitter sampler in `raytrace.glsl`: draw four points by power, keep one by its
-  geometry term `receiver * source * area / ((d² + area / Pi) * probability)`, and trace one
-  shadow ray. The softened distance bounds the bright patches of std.prism.079. Use it at gather
-  hits, then at reflected hits. Keep the atlas lookup in `probeSecondaryLight` under
-  `directMesh`. For fog and transparent surfaces, store the emitter part of each probe batch
-  apart and add it only for those readers. Give it back the power samples of `probeSampleEmitter`,
-  which `directMesh` turns off: in std.prism.079, adding them to the uniform probe rays lowered the
-  error from 19.14 to 6.21 with 6 cm panels.
+- Evidence: gather hits and reflected hits now sample the emitters (`traceMeshIrradiance`). High,
+  960x720, 160 frames, mean RGB error against Cycles: Ribbons 10.65 to 7.92, Salon 6.77 to 5.18,
+  HallSmall 4.38 to 3.00, ArcadeDark 6.10 to 5.37, RelayDark 7.58 to 5.32, Cove 7.67 to 7.04. On the
+  Arc, the gather pass costs about 0.6 ms more in Cove and Ribbons.
+- Evidence: ArcadeGlow and ArcadeGold are too bright, by +7.7 and +5.4 codes. With the gather off, the
+  probes alone give the same excess (+7.1 and +5.0), and with the emissive pass off it grows (+11.5
+  and +9.1). It lies along the ceiling edges, between the wall strips and on the contacts of the
+  boxes, where thin recesses get light that should not reach them.
+- Next: keep the atlas lookup in `probeSecondaryLight` under `directMesh`. For fog and transparent
+  surfaces, store the emitter part of each probe batch apart and add it only for those readers.
+  Give it back the power samples of `probeSampleEmitter`, which `directMesh` turns off: in
+  std.prism.079, adding them to the uniform probe rays lowered the error from 19.14 to 6.21 with
+  6 cm panels.
 - Next: at hits in emissive scenes, interpolate the atlas linearly as `propagateEmission` does for
   the probes. std.prism.073 limits this to hits: everywhere, it raised the sealed well from 1.72
   to 2.17.
-- Next: find the cause of the excess in ArcadeGlow, which hides the gain of the gather part there.
-- Done when: Cove, Ribbons, Salon and the halls keep the gains of the prototype, the arcades are no
-  worse than before, and a lamp lights the fog, a glass pane and the floor seen in a mirror.
+- Next: find the cause of the excess of the two arcades in the probes, not in the gather. Compare
+  the probe irradiance inside a wall recess with the reference first.
+- Done when: the two arcades score under 6, and a lamp lights the fog and a glass pane.
 - Related: std.prism.031, std.prism.036, std.prism.073, std.prism.076, std.prism.079, std.prism.106
 
 ### std.prism.106 — Count the highlight of an emitter once
@@ -5789,18 +5783,18 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   their results by confidence, so the difference shows as a change of brightness:
   - the gather is built without `TRACE_THIN_GLASS`: a window pane stops its primary, sky and
     shadow rays, and daylight through glazing is lost;
-  - the gather scales base color by `1 - metallic`, so rough metals are black, while
-    `probeDiffuseLobes` uses `mix(1 - transmission, roughness, metallic)`;
   - the gather lights back faces that the probes and the reflections leave black;
   - the gather and the reflections ignore diffuse transmission, so a backlit curtain is dark
     in a mirror;
   - reflected hits stop the sun and lamps at a pane, and take the unoccluded environment where
     no probe covers them, which lets sky light into rooms after a camera cut.
-- Next: give the gather the metal and back-face rules, which need no new field. Use the metal rule in
-  the color of the `gatherSurfaceRead` key too: it is scaled by `1 - metallic`, so the texels of a
-  textured metal would share entries. Screen hits (`gatherScreenTrace`) read the reflectance that
-  `forward.frag` writes with the same factor, so metals stay black there until that output changes.
-  `trace.comp` reads that output too.
+- Evidence: the gather now gives metals the rule of the probes, with one more ray for a polished one
+  (`gatherMirror`). UplinkSilver goes from 10.58 to 8.48, UplinkGold from 7.50 to 6.21, RelaySilver
+  from 9.05 to 8.65. ArcadeGlow and ArcadeGold rise by 1.5 and 1.2, where the probes are already
+  too bright (std.prism.105).
+- Next: give the gather the back-face rule. Screen hits (`gatherScreenTrace`) read the reflectance that
+  `forward.frag` writes scaled by `1 - metallic`, so metals stay black there until that output
+  changes. `trace.comp` reads that output too.
 - Next: define `TRACE_THIN_GLASS` for the gather and use it on its rays, as `tracedshadow.comp` does
   without `PROBE_TRACES`. Split the clear shells (`TraceProbeGlass`), the second sheet and
   `TraceSurface.diffuseTransmission` from `PROBE_TRACES` into their own macros. `PROBE_TRACES`
@@ -6128,20 +6122,24 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   error, bias, noise, response and time per pass.
 - Related: std.prism.018, std.prism.036, std.prism.061
 
-### std.prism.129 — Clear the Prism tests that fail on master
+### std.prism.129 — Clear the Prism goldens that fail on master
 
 - Evidence: on master 421e3788a4, in Release on Windows with an Intel Arc, 9 of the 59 Prism tests
-  with the `golden` tag fail, with 30 images that differ from their golden: 10 arcade, relay,
-  uplink and salon rooms, 2 light wells, 2 periscopes and `forge-mirror` in `cpu/gi`; 3 canopies,
-  3 probe images and `sky-noon` in `cpu/lights`; 3 images in `cpu/lod`; `msaa4` in `cpu/materials`;
-  4 images in `cpu/screenspace`. The largest channel difference goes from 1 to 255. These tests use
-  the CPU renderer. The cause is not known: nothing shows whether the images or the goldens are
-  wrong.
-- Evidence: on the same commit, the Vulkan test at `integration/transmission.swg:619` fails: the image
-  after a `transmission refresh` pass differs from the one after a full `transmission copy`.
-- Next: find the commit that changed each group of images, look at each pair, and correct the code or
-  accept the new golden with its reason. For the transmission test, print how many pixels differ
-  and by how much, then test the change of the commit that first fails.
-- Done when: the `golden` tests and `transmission.swg` pass on master, and each accepted golden names
-  the change that moved it.
-- Related: std.prism.036
+  with the `golden` tag failed, with 30 images that differ from their golden. The 3 images of `cpu/lod`
+  are corrected. The others remain: 10 arcade, relay, uplink and salon rooms, 2 light wells,
+  2 periscopes and `forge-mirror` in `cpu/gi`; 3 canopies, 3 probe images and `sky-noon` in
+  `cpu/lights`; `msaa4` in `cpu/materials`; 4 images in `cpu/screenspace`. These tests use the CPU
+  renderer.
+- Evidence: two causes were found, and no fix is finished. First, the sines, cosines and powers of
+  single precision differ by one bit between the C libraries of Windows and Linux, where the
+  goldens were made. Second, the probe schedule walks the new probes from the finest cascade. Until
+  the coarse ones are traced, surfaces fall back to the open sky, and light enters closed rooms.
+- Next: serve new probes from the last one back, so the coarsest cascade comes first. Let the probes
+  that no surface can read, given the bounds of the frame, wait with the known ones and trace
+  their fixed rays only. Where probes cover a reflected hit in part, bound the sky by the light of
+  the probes, as `probeDiffuseLight` does. This also shortens the recovery after a camera cut.
+- Next: compute the host math of a frame (sun, lights, shadows, camera, environment) in double
+  precision and round it, then record again the goldens that still differ, with the reason.
+- Done when: the `golden` tests pass on master on both systems, and each accepted golden names the
+  change that moved it.
+- Related: std.prism.036, std.prism.116, std.prism.118

@@ -100,8 +100,10 @@ func panelReference(panel: Panel, camera: OrbitCamera, size, block: s32)->Array!
 }
 
 // Requires that the floor `camera` sees agrees with the direct light integral of `panel`, block by
-// block, once the reservoirs have reused a few frames.
-func requirePanelLight(panel: Panel, camera: OrbitCamera)
+// block, once the reservoirs have reused a few frames. With `mirror`, the image shows the floor in
+// an upright mirror instead, at that place along X and of normal -X, in front of which `camera`
+// has its own reflection: the view then sees the floor flipped, as the panel is, around Z = 0.
+func requirePanelLight(panel: Panel, camera: OrbitCamera, mirror: f32 = 0, blockError: f64 = 0.08, meanError: f64 = 0.03)
 {
     let device = openTestDevice()
     defer closeTestDevice(device)
@@ -112,6 +114,21 @@ func requirePanelLight(panel: Panel, camera: OrbitCamera)
     let display = expect gpu.createTarget({width: Size, height: Size})
     defer gpu.destroyTarget(display)
     var scene = panelScene(panel)
+    var eye   = camera
+    if mirror
+    {
+        scene.materials.add(Material{baseColor: {1, 1, 1, 1}, metallic: 1, roughness: 0})
+        var glass = primitiveOf(2)
+        addQuad(ref glass, {mirror, 0, -3}, {0, 0, 6}, {0, 3, 0})
+        var primitives: Array!{Primitive}
+        primitives.add(#move glass)
+        placeMesh(ref scene, #move primitives)
+        eye.target.x    = 2 * mirror - camera.target.x
+        eye.yaw         = -camera.yaw
+        eye.sceneRadius = camera.distance     // Keeps the mirror behind the near plane.
+        Swag.require(camera.position().x > mirror and eye.position().x < mirror, "the mirror stands between the view and its reflection")
+    }
+
     var world: RenderWorld
     world.extract(ref scene)
 
@@ -126,13 +143,23 @@ func requirePanelLight(panel: Panel, camera: OrbitCamera)
         .emissiveLights       = true
     }
 
+    // The screen does not show the floor, so only rays can reflect it. The probes hold its further
+    // bounces, which the reference leaves out.
+    if mirror
+    {
+        renderer.settings.screenSpace.enabled         = true
+        renderer.settings.tracedReflections.enabled   = true
+        renderer.settings.globalIllumination.enabled  = true
+        renderer.settings.globalIllumination.intensity = 0
+    }
+
     expect renderer.upload(ref scene)
     var sum: Array!{f64}
     sum.resize(reference.count)
     let frames = 8
     for frame in 4 + frames
     {
-        expect renderer.render(ref world, camera, display, {0, 0, 0, 1})
+        expect renderer.render(ref world, eye, display, {0, 0, 0, 1})
         if frame >= 4
         {
             let means = blockMeans(expect gpu.readTarget(display), Block)
@@ -160,8 +187,8 @@ func requirePanelLight(panel: Panel, camera: OrbitCamera)
 
     Console.printf("emissive: brightest %, worst block difference %, means % and %\n", brightest, worst, meanReference / sum.count, meanRendered / sum.count)
     Swag.require(brightest > 0.2)
-    Swag.require(worst < 0.08 * brightest)
-    Swag.require(Math.abs(meanRendered - meanReference) < 0.03 * meanReference)
+    Swag.require(worst < blockError * brightest)
+    Swag.require(Math.abs(meanRendered - meanReference) < meanError * meanReference)
 }
 
 #[Swag.TestTag("integration.renderer.vulkan")]
@@ -186,6 +213,20 @@ func requirePanelLight(panel: Panel, camera: OrbitCamera)
     camera.pitch       = Angle.fromDegrees(60)
     camera.verticalFov = Angle.fromDegrees(60)
     requirePanelLight({center: {30, 0, 0}, height: 0.1, radiance: 60}, camera)
+}
+
+// A floor seen in a mirror shows the light of the panel too: the emissive pass lights only the
+// surfaces of the image, so the reflected hit has to sample the panel itself.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    var camera: OrbitCamera
+    camera.target      = {1, 0, 0}
+    camera.distance    = 4.5
+    camera.yaw         = Angle.fromDegrees(90)
+    camera.pitch       = Angle.fromDegrees(26)
+    camera.verticalFov = Angle.fromDegrees(12)
+    requirePanelLight({}, camera, mirror: 3)
 }
 
 // The emissive pass starts when the scene is uploaded with emissive lighting enabled.

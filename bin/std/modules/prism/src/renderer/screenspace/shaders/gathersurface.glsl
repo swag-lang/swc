@@ -20,6 +20,13 @@ void gatherSurfaceWrite(uint key, vec3 light)
     prismBuffer(gatherSurfaceCaches, passExtra.y).entries[index].w = packHalf2x16(vec2(rgb.b, 0.0));
 }
 
+// Returns the diffuse reflectance of a hit. As in the probes, the rough part of a metal scatters like
+// a diffuse surface; `gatherMirror` reflects the rest.
+vec3 gatherReflectance(TraceSurface s)
+{
+    return s.baseColor * mix(1.0, s.roughness, s.metallic);
+}
+
 bool gatherSurfaceRead(TraceSurface s, out uint key, out vec3 light)
 {
     key = 0u;
@@ -31,7 +38,7 @@ bool gatherSurfaceRead(TraceSurface s, out uint key, out vec3 light)
     ivec3 cell = ivec3(floor(s.position * (8.0 * probeCascadeSpacing(0u).y)));
     uvec3 h = uvec3(cell) * uvec3(73856093u, 19349663u, 83492791u);
     uint normal = packSnorm4x8(vec4(s.normal * 0.125, 0.0));
-    uint color = packUnorm4x8(vec4(s.baseColor * (1.0 - s.metallic), 1.0));
+    uint color = packUnorm4x8(vec4(gatherReflectance(s), 1.0));
     uint hash = h.x ^ h.y ^ h.z ^ (normal * 2654435761u) ^ (color * 2246822519u) ^ s.material;
     hash ^= (floatBitsToUint(probeParams().w) * 3266489917u) ^ (probeVolumeTexel(16u).y * 668265263u);
     hash ^= floatBitsToUint(probeParams().z);

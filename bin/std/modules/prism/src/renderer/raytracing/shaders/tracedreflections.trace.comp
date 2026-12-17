@@ -91,7 +91,15 @@ void main()
     if (s.unlit)
         radiance = s.baseColor;
     else if (s.front || (traceMaterialFlags(s.material) & TraceMaterialDoubleSided) != 0u)
+    {
         radiance = reflectedDirectLight(s, -l, traceFrame.counts.y) + reflectedIndirectLight(s, -l);
+
+        if (traceEmittersLit() && s.metallic < 1.0)
+        {
+            TraceRandom random = traceRandom(uvec2(cell), frame, 8u);
+            radiance += s.baseColor * ((1.0 - s.metallic) / TracePi) * traceMeshIrradiance(s.position, s.geometric, s.normal, random);
+        }
+    }
 
     // Let reflected hits improve the persistent cache used by the probe and reflection bounces.
     if (passParams.w != 0xffffffffu && any(greaterThan(radiance, vec3(0.0))))

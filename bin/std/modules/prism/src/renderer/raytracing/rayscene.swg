@@ -149,13 +149,17 @@ struct TraceFrameData
     environmentRotation:    Matrix4x4     // Turns world directions into environment directions.
     cameraPosition:         Vector4       // Exposure scale in W.
     environment:            Vector4       // Intensity, then cube, sampler and BRDF table entries packed as bits.
-    counts:                 [4] u32       // Emissive triangles, all punctual lights, directional prefix, one when an instance is a proxy.
+    counts:                 [4] u32       // Emissive triangles, all punctual lights, directional prefix, then the flags of the frame.
     topAddress:             [2] u32       // Low and high words of the top-level device address, zero for none.
     padding:                [2] u32
 }
 
 impl TraceFrameData
 {
+    // Flags of `counts`, with the values of `raytrace.glsl`.
+    const ProxiesFlag     = 1_u32     // An instance stands for a finer mesh, at an offset.
+    const EmittersLitFlag = 2_u32     // The emissive pass lights the surfaces of the image, and the probes leave this light out.
+
     mtd const hasTop()->bool => .topAddress[0] != 0 or .topAddress[1] != 0
 }
 
@@ -764,7 +768,8 @@ impl RayScene
             directionals = 1
         }
 
-        .frame.counts = [cast(u32, .lightWeights.count), cast(u32, .punctual.count), directionals, cast(u32, .hasProxies)]
+        let flags     = frame.counts[3] | (.hasProxies ? TraceFrameData.ProxiesFlag : 0)
+        .frame.counts = [cast(u32, .lightWeights.count), cast(u32, .punctual.count), directionals, flags]
         if .punctual.isEmpty()
         {
             .punctual.add(TracedLight{})

@@ -237,6 +237,7 @@ func renderOnce(device: *RecordingDevice, scene: *const Prism.Scene, background:
     clip.samplers.add(#move sampler)
     scene.animations.add(#move clip)
 
+    let summary = Prism.SceneSummary.of(ref scene)
     var camera:  Prism.OrbitCamera
     var players: Array!{Prism.AnimationPlayer}
     var changes: u32
@@ -244,7 +245,7 @@ func renderOnce(device: *RecordingDevice, scene: *const Prism.Scene, background:
                                       {
                                           changes += 1
                                           return {}
-                                      }, scene: ref scene, players: ref players}
+                                      }, summary: ref summary, players: ref players}
     var catalog: Commands.Catalog
     expect provider.register(ref catalog, "main", "View")
     for entry in catalog.entries("main")

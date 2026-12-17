@@ -368,6 +368,38 @@ public impl View
         return CommandOutcome{.Unavailable}
     }
 
+    // Returns the stable names of the commands of the active window and of the catalog targets,
+    // which the console of the lens reads, once each.
+    //
+    // A test of an application hands them to [[Gui.Lens.HandleReport.audit]].
+    mtd commandNames()->Array!{String}
+    {
+        var result: #returntype
+        let routes = .commandRoutes("", examples: false)
+        for route in routes
+        {
+            result.add(route.info.name)
+        }
+
+        let catalog = catch .moduleCatalog() orelse Commands.Catalog{}
+        for entry in catalog.entries()
+        {
+            var known = false
+            for name in result where name == entry.spec.name
+            {
+                known = true
+                break
+            }
+
+            if not known
+            {
+                result.add(String.from(entry.spec.name))
+            }
+        }
+
+        return result
+    }
+
     internal mtd commandRoutes(query: string, examples: bool)->Array!{CommandRoute}
     {
         var result: #returntype

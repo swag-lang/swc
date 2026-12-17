@@ -22,3 +22,19 @@ using Core, Gui, Viewers
     expect commands.run(Lens.ApplicationTarget, "scope.text.setZoom", ["--percent=100"])
     Swag.require(view.zoomPercent == 100)
 }
+
+// Every command of the window has a handle the console of the lens reads, shorter than its stable
+// name, and no other command ends with the same segment as it does.
+#test
+{
+    var host: Testing.HeadlessHost
+    let window = framedViewerWindow(ref host, scopeTestFixturePath("txt/comprehensive.txt"), true)
+    defer host.shutdown()
+
+    let names = window.lens.commandNames()
+    Swag.require(names.count > 10)
+    for report in Lens.HandleReport.audit(CommandLine.argumentViews(names.toSlice()).toSlice())
+    {
+        Swag.require(report.hasShort and report.shared.isEmpty())
+    }
+}

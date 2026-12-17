@@ -147,7 +147,8 @@ impl NameResolution
 private const NoMatch  = 3_s32
 private const MaxWords = 6_u64
 
-// How well `typed`, the segments of the words, answer `name`, the best tier being the lowest.
+// How well `typed`, the segments of the words, answer `name`, the best tier being the lowest, and
+// the whole name spelled exactly the lowest of all.
 //
 // The last segment typed answers the last segment of the name, and each segment before it one
 // that comes earlier, in order. The worst tier among them is the tier of the name.
@@ -193,7 +194,8 @@ private func rank(typed: [..] const string, name: string)->s32
         worst = Math.max(worst, tier)
     }
 
-    return worst
+    // The whole stable name, typed as it is, is the command it spells even when a longer name ends alike.
+    return worst == 0 and typed.count == segments.count ? -1 : worst
 }
 
 // Returns 0 when `typed` is `segment`, 1 when it starts it, 2 when it spells its humps, else `NoMatch`.

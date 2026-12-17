@@ -431,3 +431,24 @@ using Swag, Core
     Swag.require(found)
     main.lens.close()
 }
+
+// Every command of the window has a handle the console of the lens reads, shorter than its stable
+// name, and no other command ends with the same segment as it does.
+#test
+{
+    var host: Gui.Testing.HeadlessHost
+    let main = testSetupEditorSurface(ref host, dark: true, caption: true)
+    defer
+    {
+        main.libWnd.requestClose()
+        host.shutdown()
+        g_Main = null
+    }
+
+    let names = main.lens.commandNames()
+    Swag.require(names.count > 10)
+    for report in Lens.HandleReport.audit(CommandLine.argumentViews(names.toSlice()).toSlice())
+    {
+        Swag.require(report.hasShort and report.shared.isEmpty())
+    }
+}

@@ -1832,3 +1832,17 @@ func finishAutomaticMountRequest(host: *Testing.HeadlessHost, window: *MainWindo
     window.lens.open()
     Swag.require(window.lens.chosenEntry()!.id == VaultCommands.NewVault)
 }
+
+// Every command of the window has a handle the console of the lens reads, shorter than its stable
+// name, and no other command ends with the same segment as it does.
+#test
+{
+    var host: Testing.HeadlessHost
+    let window = testSetupMainWindow(ref host)
+    let names = window.lens.commandNames()
+    Swag.require(names.count > 10)
+    for report in Lens.HandleReport.audit(CommandLine.argumentViews(names.toSlice()).toSlice())
+    {
+        Swag.require(report.hasShort and report.shared.isEmpty())
+    }
+}

@@ -1146,3 +1146,35 @@ enum LensSortMode
     Swag.require(lens.completeCommandLine() and lens.query() == ">test.settings.set --gridVisible=true")
     Swag.require(lens.completeCommandLine() and Utf8.startsWith(lens.query(), ">test.settings.set --gridVisible=true --render."))
 }
+
+// The shortest handle of each command is the fewest last segments that name it alone; commands that
+// end alike need one more, and a name that needs every segment has no short handle.
+#test
+{
+    let names = ["capture.screen.area", "capture.screen.copy", "scope.viewer.copy", "scope.viewer.sort", "a.b", "x.a.b"]
+    let report = Lens.HandleReport.audit(names)
+    Swag.require(report.count == 6)
+    Swag.require(Lens.NameResolution.resolve("a.b", names).name == "a.b")
+    Swag.require(report[0].handle == "area" and report[0].hasShort and report[0].shared.isEmpty())
+    Swag.require(report[1].handle == "screen.copy" and report[1].shared == "scope.viewer.copy")
+    Swag.require(report[2].handle == "viewer.copy" and report[2].shared == "capture.screen.copy")
+    Swag.require(report[3].handle == "sort")
+
+    // `a.b` also ends the longer name, which keeps its whole name as its handle.
+    Swag.require(report[4].handle == "a.b" and not report[4].hasShort)
+    Swag.require(report[5].handle == "x.a.b" and not report[5].hasShort)
+}
+
+// The lens lists the names its console reads, once each, for an application test to audit.
+#test
+{
+    var zoom: s32
+    var host: Testing.HeadlessHost
+    host.setup(800, 600)
+    let lens = Lens.View.create(ref host.root)
+    lensCatalogSource(lens, ref zoom)
+    let names = lens.commandNames()
+    Swag.require(names.count == 3 and names[0] == "test.view.zoom")
+    let report = Lens.HandleReport.audit(CommandLine.argumentViews(names.toSlice()).toSlice())
+    Swag.require(report[0].handle == "zoom" and report[2].handle == "reset")
+}

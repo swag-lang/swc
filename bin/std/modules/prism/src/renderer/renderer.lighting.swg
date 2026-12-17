@@ -84,13 +84,15 @@ internal impl Renderer
         .streamedGeometryChanges(world)
 
         // The volumetric fog reads and marks the pages, and so do the transparent surfaces where
-        // fragment shaders write; elsewhere they keep the cascades. Their marks come after the
-        // allocation, for the next frame, and a cell of the fog asks for the level of its tile of
-        // pixels.
+        // fragment shaders write; elsewhere they keep the cascades. The fog marks its cells before
+        // the allocation, each asking for the level of its tile of pixels, as far as the fog
+        // reaches; the transparent surfaces mark after it, for the next frame.
         let cascades: u32 = not .transparentKeys.isEmpty() and not .device.features().fragmentStores ? Swag.U32.Max : 0
         let fog           = .settings.volumetricFog
-        let lateReach     = fog.hasMedium(world.fogVolumeCount()) ? cast(u32, Math.ceil(Math.log2(cast(f32, Math.clamp(fog.tileSize, 4_u32, 32_u32))))) : 0
-        return {active: true, world: world, cascades: cascades, lateReach: lateReach, streamed: .shadows.virtual.streamed.toSlice()}
+        let fogged        = fog.hasMedium(world.fogVolumeCount())
+        let lateReach     = fogged ? cast(u32, Math.ceil(Math.log2(cast(f32, Math.clamp(fog.tileSize, 4_u32, 32_u32))))) : 0
+        let lateFar       = fogged ? Math.max(fog.maxDistance, 0.01) : 0
+        return {active: true, world: world, cascades: cascades, lateReach: lateReach, lateFar: lateFar, streamed: .shadows.virtual.streamed.toSlice()}
     }
 
     // Lists in `shadows.virtual.streamed` the instances of `world` whose streamed geometry changed

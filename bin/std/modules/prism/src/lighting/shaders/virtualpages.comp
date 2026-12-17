@@ -451,6 +451,171 @@ void main()
 }
 #endif
 
+// Culls the casters of each page slot against the page the slot received, one workgroup a slot,
+// into the indirect draws of the slot (Prism.Renderer.planVirtualSlotDraws): an empty slot, and a caster whose
+// box does not reach the tile of the page, border included, draws no instance. The table the CPU
+// wrote holds a header (slots, buckets culled on the GPU, first word and capacity of the instance
+// pool, word of the templates, word of the counts of the cut), the list offset of each bucket,
+// then per slot its templates, those of its light-filtering casters, the arguments and lists of
+// its view's buckets in the culled buffer of the shadow views, its counts of the cut and the word
+// of its draws in the output. Each template holds the indexed arguments of one caster draw of the
+// CPU, then the world box of its instance; the slot keeps its instances when the box reaches the
+// page. Each instance a bucket of the view lists is kept the same way, into the instance pool,
+// which the slot's draw of the bucket reads from its first instance on; a pool too small for them
+// leaves the page undrawn, counted, so that a later frame draws it with a larger pool. Each count
+// of the cut, the clusters of the view the slot draws, is that of the cut for a slot with a page,
+// zero otherwise.
+#ifdef VIRTUAL_CULL
+layout(local_size_x = 64) in;
+
+PRISM_BUFFER(VirtualBoxes) { vec4 boxes[]; } PRISM_BUFFER_INSTANCE(virtualBoxes);
+
+#define vsmTable   prismBuffer(virtualWords, prismPush.buffers.y).words
+#define vsmRecords prismBuffer(virtualWords, prismPush.buffers.z).words
+#define vsmCulled  prismBuffer(virtualWords, prismPush.params.x).words
+#define vsmCut     prismBuffer(virtualWords, prismPush.params.z).words
+#define vsmBoxes   prismBuffer(virtualBoxes, prismPush.params.y).boxes
+
+shared uint vsmKept;
+shared uint vsmFill;
+shared uint vsmStart;
+shared bool vsmShort;
+
+// The rows of the transform from the world to the clip X and Y of the slot's page.
+vec4 vsmClipX;
+vec4 vsmClipY;
+
+// Reports whether the world box of `center` and half extents `extent` reaches the tile of the page.
+bool vsmReaches(vec3 center, vec3 extent)
+{
+    if (extent.x < 0.0)
+        return false;
+
+    vec2 clip  = vec2(dot(vsmClipX.xyz, center) + vsmClipX.w, dot(vsmClipY.xyz, center) + vsmClipY.w);
+    vec2 reach = vec2(dot(abs(vsmClipX.xyz), extent), dot(abs(vsmClipY.xyz), extent));
+    return all(lessThanEqual(abs(clip) - reach, vec2(1.0)));
+}
+
+// Writes the draws of the templates `count` from `first` into the output from word `target`.
+void vsmCullTemplates(uint first, uint count, uint target, bool filled)
+{
+    uint templates = vsmTable[4];
+    for (uint index = gl_LocalInvocationIndex; index < count; index += 64u)
+    {
+        uint at     = templates + (first + index) * VSM_TEMPLATE_WORDS;
+        vec3 center = vec3(uintBitsToFloat(vsmTable[at + 6u]), uintBitsToFloat(vsmTable[at + 7u]), uintBitsToFloat(vsmTable[at + 8u]));
+        vec3 extent = vec3(uintBitsToFloat(vsmTable[at + 9u]), uintBitsToFloat(vsmTable[at + 10u]), uintBitsToFloat(vsmTable[at + 11u]));
+        bool kept   = filled && vsmReaches(center, extent);
+        for (uint word = 0u; word < 5u; word++)
+            vsmOutput[target + index * 5u + word] = word == 1u && !kept ? 0u : vsmTable[at + word];
+
+        atomicAdd(vsmState[vsmCounter(VSM_COUNT_VIEW_DRAWS)], 1u);
+        if (kept)
+            atomicAdd(vsmState[vsmCounter(VSM_COUNT_CASTER_DRAWS)], 1u);
+    }
+}
+
+void main()
+{
+    uint slot     = gl_WorkGroupID.x;
+    uint thread   = gl_LocalInvocationIndex;
+    uint buckets  = vsmTable[1];
+    uint at       = VSM_CULL_HEADER + buckets + slot * VSM_CULL_SLOT_WORDS;
+    uint physical = vsmState[VSM_SLOTS + slot * 4u];
+    bool filled   = physical != 0u;
+    uint record   = slot * VSM_RECORD_WORDS;
+    vsmClipX = vec4(uintBitsToFloat(vsmRecords[record]), uintBitsToFloat(vsmRecords[record + 4u]), uintBitsToFloat(vsmRecords[record + 8u]), uintBitsToFloat(vsmRecords[record + 12u]));
+    vsmClipY = vec4(uintBitsToFloat(vsmRecords[record + 1u]), uintBitsToFloat(vsmRecords[record + 5u]), uintBitsToFloat(vsmRecords[record + 9u]), uintBitsToFloat(vsmRecords[record + 13u]));
+
+    uint target = vsmTable[at + 8u];
+    uint keys   = vsmTable[at + 1u];
+    uint thin   = vsmTable[at + 3u];
+    vsmCullTemplates(vsmTable[at], keys, target, filled);
+    vsmCullTemplates(vsmTable[at + 2u], thin, target + keys * 5u, filled);
+    if (filled && thread == 0u)
+        atomicAdd(vsmState[vsmCounter(VSM_COUNT_DRAWING_SLOTS)], 1u);
+
+    // The instances of each bucket of the view that reach the page, into the pool.
+    uint arguments = vsmTable[at + 4u];
+    uint lists     = vsmTable[at + 5u];
+    uint draws     = target + (keys + thin) * 5u;
+    bool short_    = false;
+    for (uint bucket = 0u; bucket < buckets; bucket++)
+    {
+        uint written = draws + bucket * 5u;
+        if (arguments == VSM_NO_VIEW)
+        {
+            if (thread < 5u)
+                vsmOutput[written + thread] = 0u;
+            continue;
+        }
+
+        uint source = arguments + bucket * 5u;
+        uint count  = vsmCulled[source + 1u];
+        uint list   = lists + vsmTable[VSM_CULL_HEADER + bucket];
+        if (thread == 0u)
+        {
+            vsmKept = 0u;
+            vsmFill = 0u;
+        }
+
+        barrier();
+        for (uint index = thread; index < count && filled; index += 64u)
+        {
+            uint instance = vsmCulled[list + index];
+            if (vsmReaches(vsmBoxes[instance * 2u].xyz, vsmBoxes[instance * 2u + 1u].xyz))
+                atomicAdd(vsmKept, 1u);
+        }
+
+        barrier();
+        if (thread == 0u)
+        {
+            uint first = vsmKept != 0u ? atomicAdd(vsmState[vsmCounter(VSM_COUNT_POOL_USED)], vsmKept) : 0u;
+            vsmShort = first + vsmKept > vsmTable[3];
+            vsmStart = vsmTable[2] + first;
+            atomicAdd(vsmState[vsmCounter(VSM_COUNT_VIEW_DRAWS)], count);
+            if (!vsmShort)
+                atomicAdd(vsmState[vsmCounter(VSM_COUNT_CASTER_DRAWS)], vsmKept);
+            for (uint word = 0u; word < 5u; word++)
+                vsmOutput[written + word] = word == 1u ? (vsmShort ? 0u : vsmKept) : word == 4u ? vsmStart : vsmCulled[source + word];
+        }
+
+        barrier();
+        short_ = short_ || vsmShort;
+        for (uint index = thread; index < count && filled && !vsmShort; index += 64u)
+        {
+            uint instance = vsmCulled[list + index];
+            if (vsmReaches(vsmBoxes[instance * 2u].xyz, vsmBoxes[instance * 2u + 1u].xyz))
+                vsmOutput[vsmStart + atomicAdd(vsmFill, 1u)] = instance;
+        }
+
+        barrier();
+    }
+
+    // The clusters of the view the cut chose, for a slot with a page.
+    uint counts = vsmTable[5] + vsmTable[at + 6u] * 2u;
+    uint cut    = draws + buckets * 5u;
+    for (uint index = thread; index < vsmTable[at + 7u]; index += 64u)
+    {
+        uint clusters = min(vsmCut[vsmTable[counts + index * 2u]], vsmTable[counts + index * 2u + 1u]);
+        vsmOutput[cut + index] = filled ? clusters : 0u;
+        atomicAdd(vsmState[vsmCounter(VSM_COUNT_VIEW_DRAWS)], clusters);
+        if (filled)
+            atomicAdd(vsmState[vsmCounter(VSM_COUNT_CASTER_DRAWS)], clusters);
+    }
+
+    // A slot whose instances the pool could not hold leaves its page to a later frame.
+    if (short_ && thread == 0u)
+    {
+        uint group = vsmState[VSM_SLOTS + slot * 4u + 1u];
+        ivec2 page = ivec2(int(vsmState[VSM_SLOTS + slot * 4u + 2u]), int(vsmState[VSM_SLOTS + slot * 4u + 3u]));
+        vsmState[vsmEntry(group / VSM_MAX_LEVELS, group % VSM_MAX_LEVELS, page)] &= ~VSM_DRAWN;
+        atomicAdd(vsmState[vsmCounter(VSM_COUNT_DRAWN)], 0xFFFFFFFFu);
+        atomicAdd(vsmState[vsmCounter(VSM_COUNT_SHORT)], 1u);
+    }
+}
+#endif
+
 // Writes the page tables of the frame into the light data: per light and level, one 16-bit entry
 // per page of the window, two per word, one plus the physical page of a drawn page, zero
 // otherwise; each thread writes one texel of eight entries (lights.glsl).

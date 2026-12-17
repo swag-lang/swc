@@ -402,8 +402,10 @@ impl Renderer
 // caster moves away from the light ([[ShadowClusterBucket]]), read when the renderer moves casters.
 // A bucket with a mesh pipeline draws through the task and mesh stages instead, one task
 // workgroup per 32 of its draws, as [[recordCutClusters]] draws the camera's. A bucket of a
-// classic level draws that level's indices from its buffers, one draw per caster.
-func recordShadowClusterDraws(renderer: *const Renderer, cut: CulledDraws, buckets: [..] const ShadowClusterBucket, commands: *CommandList, frameRecord: u32)
+// classic level draws that level's indices from its buffers, one draw per caster. With `counts`, a
+// page slot of the virtual shadow maps reads the count of the draws of each bucket from `counts`,
+// one word a bucket, which the GPU zeroes for a slot without a page ([[Renderer.planVirtualSlotDraws]]).
+func recordShadowClusterDraws(renderer: *const Renderer, cut: CulledDraws, buckets: [..] const ShadowClusterBucket, commands: *CommandList, frameRecord: u32, counts: DrawGate = {})
 {
     let pipelines = renderer.activeView.isValid() ? ref renderer.viewState.shadowPipelines : ref renderer.pipelines
     var pipeline  = Swag.U32.Max
@@ -412,9 +414,11 @@ func recordShadowClusterDraws(renderer: *const Renderer, cut: CulledDraws, bucke
     constants.drawSlots    = cut.entry
     constants.levelFade    = 0
     constants.casterOffset = 0
-    for bucket in buckets
+    for bucket, index in buckets
     {
-        let gpu = ref renderer.primitives[bucket.primitive]
+        let gpu         = ref renderer.primitives[bucket.primitive]
+        let countBuffer = counts.isValid() ? counts.buffer : cut.buffer
+        let countOffset = counts.isValid() ? counts.offset + index * #sizeof(u32) : cast(u64, bucket.count) * #sizeof(u32)
         if renderer.casterOffsets
         {
             constants.casterOffset = -cast(f32, bucket.capacity)
@@ -436,7 +440,7 @@ func recordShadowClusterDraws(renderer: *const Renderer, cut: CulledDraws, bucke
             let record = cast(u64, bucket.meshRecord) * #sizeof(u32)
             if renderer.device.features().indirectCount
             {
-                commands.drawMeshTasksIndirectCount(cut.buffer, record, cut.buffer, cast(u64, bucket.count) * #sizeof(u32), 1)
+                commands.drawMeshTasksIndirectCount(cut.buffer, record, countBuffer, countOffset, 1)
             }
             else
             {
@@ -465,20 +469,23 @@ func recordShadowClusterDraws(renderer: *const Renderer, cut: CulledDraws, bucke
 
             commands.setIndexBuffer(level.indices, .U32)
             commands.setPushConstants(constants)
-            commands.drawIndexedIndirectCount(cut.buffer, cast(u64, bucket.arguments) * #sizeof(u32), cut.buffer, cast(u64, bucket.count) * #sizeof(u32), bucket.capacity)
+            commands.drawIndexedIndirectCount(cut.buffer, cast(u64, bucket.arguments) * #sizeof(u32), countBuffer, countOffset, bucket.capacity)
             continue
         }
 
         // Each caster is one draw of the corners of its page, from the corner address of the page.
         commands.setIndexBuffer(renderer.clusterPages.corners, .U32)
         commands.setPushConstants(PagedConstants{constants, [renderer.clusterPages.chunks[bucket.chunk].storage.index, 0, 0, 0]})
-        commands.drawIndexedIndirectCount(cut.buffer, cast(u64, bucket.arguments) * #sizeof(u32), cut.buffer, cast(u64, bucket.count) * #sizeof(u32), bucket.capacity)
+        commands.drawIndexedIndirectCount(cut.buffer, cast(u64, bucket.arguments) * #sizeof(u32), countBuffer, countOffset, bucket.capacity)
     }
 }
 
 // Records the indirect draws of the buckets `buckets` of `draws`, the casters of one shadow view
-// culled on the GPU, with their shadow pipelines.
-func recordShadowCulledDraws(renderer: *const Renderer, draws: ShadowCulledDraws, buckets: [..] const ShadowCullBucket, commands: *CommandList, frameRecord: u32)
+// culled on the GPU, with their shadow pipelines. With `gate`, a page slot of the virtual shadow
+// maps draws each bucket through the arguments of `gate` instead, five words a bucket in the
+// order of their `index`, whose first instance places the instances the GPU kept for its page in
+// the same buffer ([[Renderer.planVirtualSlotDraws]]).
+func recordShadowCulledDraws(renderer: *const Renderer, draws: ShadowCulledDraws, buckets: [..] const ShadowCullBucket, commands: *CommandList, frameRecord: u32, gate: DrawGate = {})
 {
     let pipelines = renderer.activeView.isValid() ? ref renderer.viewState.shadowPipelines : ref renderer.pipelines
     var pipeline  = Swag.U32.Max
@@ -503,8 +510,17 @@ func recordShadowCulledDraws(renderer: *const Renderer, draws: ShadowCulledDraws
         }
 
         commands.setIndexBuffer(gpu.indices, .U32)
-        constants.drawIndex     = draws.position + bucket.offset
         constants.materialIndex = gpu.material
+        if gate.isValid()
+        {
+            constants.drawIndex = 0
+            constants.drawSlots = gate.entry
+            commands.setPushConstants(constants)
+            commands.drawIndexedIndirect(gate.buffer, gate.offset + bucket.index * DrawGate.ArgumentBytes, 1)
+            continue
+        }
+
+        constants.drawIndex = draws.position + bucket.offset
         commands.setPushConstants(constants)
         commands.drawIndexedIndirect(draws.buffer, cast(u64, draws.arguments + bucket.index * cast(u32, GpuCulling.ArgumentWords)) * #sizeof(u32), 1)
     }

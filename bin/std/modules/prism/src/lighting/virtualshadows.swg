@@ -21,6 +21,12 @@ public struct VirtualShadowStats
         evicted:     u32     // Drawn pages whose room went to a page asked for more recently.
         primed:      u32     // Lights whose pages served the frame's opaque surfaces in place of their cascades.
         slots:       u32     // Page slots the frame recorded: the most pages it could draw.
+
+        // What the page slots drew, each culled against the page it received.
+        drawingSlots: u32     // Page slots that drew a page; the others drew nothing.
+        casterDraws:  u32     // Caster instances and cluster draws the slots drew: those whose box reaches the page.
+        viewDraws:    u32     // Those every slot would draw without the culling: every caster of its view, in every slot.
+        shortSlots:   u32     // Slots whose casters the instance pool could not hold, whose pages wait for a later frame.
     }
 }
 
@@ -130,6 +136,9 @@ struct VirtualFrameSlot
     inputBytes: u64
     readback:   BufferHandle
     ticket:     SubmitTicket
+    table:      BufferHandle     // The table of the culling of the page slots ([[Renderer.planVirtualSlotDraws]]).
+    tableEntry: Descriptor
+    tableBytes: u64
     published:  bool
     pending:    bool     // Captured by a frame not submitted yet.
     clear:      bool     // Whether the frame starts the state of the GPU over.
@@ -149,6 +158,11 @@ enum VirtualCounter: u32
     Available
     Unplaced
     Outside
+    ViewDraws
+    CasterDraws
+    DrawingSlots
+    PoolUsed
+    Short
 }
 
 // The virtual shadow maps of the directional lights of a renderer ([[Prism.VirtualShadowSettings]]).
@@ -177,10 +191,11 @@ enum VirtualCounter: u32
 // the newest completed frame left waiting. It reads the counters of a frame back once the GPU
 // completed it, for [[Prism.Renderer.virtualShadowStats]] and for the sizes, never for the pages.
 //
-// The passes that read pages after the allocation, the volumetric fog and the transparent
-// surfaces, mark them into the late marks, which the allocation of the next frame takes with the
-// marks of its own depth: their pages come one frame late, and a late mark counts only where the
-// window of its level held the same page at the frame that wrote it. The light-filtering casters
+// The volumetric fog marks the pages of its cells before the allocation, with those of the depth.
+// The transparent surfaces, which read pages after the allocation, mark them into the late marks,
+// which the allocation of the next frame takes with the marks of its own depth: their pages come
+// one frame late, and a late mark counts only where the window of its level held the same page at
+// the frame that wrote it. The light-filtering casters
 // of each slot tint the filter pools the same way, through staging tiles of their own.
 #[Swag.NoCopy]
 struct VirtualShadowMaps
@@ -207,6 +222,7 @@ struct VirtualShadowMaps
     levelBlend:    f32 = LevelBlend       // Share of a level, toward its end, that the shading blends with the next level.
     reach:         u32 = 2                // Coarser levels than a pixel's the marks of the frame may ask for pages of.
     lateReach:     u32                    // Of them, those only the late marks ask for: the cells of the volumetric fog are coarser than pixels.
+    lateFar:       f32                    // Farthest camera depth whose late marks ask for the levels of `lateReach`: the far end of the fog.
     eye:           Vector3                // Camera position of the last update.
 
     // The world as the last update saw it.
@@ -231,10 +247,18 @@ struct VirtualShadowMaps
     stagingRows:   u32
     frames:        Array!{VirtualFrameSlot}
     markPipeline:  PipelineHandle
-    pagePipelines: [6] PipelineHandle     // Per mode of shaders/virtualpages.comp.
+    pagePipelines: [7] PipelineHandle     // Per mode of shaders/virtualpages.comp.
     copyPipeline:  PipelineHandle
     filterCopy:    PipelineHandle     // The copy of the tiles of the filter pools.
     marking:       bool     // Whether the current frame marks the pages it samples.
+
+    // The culling of the casters of each page slot ([[Renderer.planVirtualSlotDraws]]).
+    slotDraws:      BufferHandle     // The indirect draws of the slots, then the instance pool.
+    slotDrawsEntry: Descriptor
+    slotDrawWords:  u64
+    slotPool:       u32 = InitialPool           // Instances the pool holds.
+    slotTable:      Array!{u32}                 // The table of the current frame.
+    slotGates:      Array!{VirtualSlotGate}     // Per page slot of the current frame, where its draws sit in the output.
 
     // The filter pools: the tint of the light-filtering casters of each page, and of the casters
     // behind the nearest, in tiles of `FilterTexels` laid out as the pages of the depth pool, and
@@ -307,7 +331,7 @@ impl VirtualShadowMaps
     const MarkSource = #include("shaders/virtualmark.comp")
     const PageSource = #include("shaders/virtualpages.comp")
     const CopySource = #include("shaders/virtualcopy.glsl")
-    const PageModes: [6] string = ["VIRTUAL_CLEAR", "VIRTUAL_UPDATE", "VIRTUAL_REQUEST", "VIRTUAL_ALLOCATE", "VIRTUAL_SLOTS", "VIRTUAL_TABLES"]
+    const PageModes: [7] string = ["VIRTUAL_CLEAR", "VIRTUAL_UPDATE", "VIRTUAL_REQUEST", "VIRTUAL_ALLOCATE", "VIRTUAL_SLOTS", "VIRTUAL_TABLES", "VIRTUAL_CULL"]
 
     mtd opDrop()
     {
@@ -388,6 +412,13 @@ impl VirtualShadowMaps
                                   cast(u32, VirtualCounter.Available),
                                   cast(u32, VirtualCounter.Unplaced),
                                   cast(u32, VirtualCounter.Outside))
+        result += Format.toString("#define VSM_COUNT_VIEW_DRAWS %u\n#define VSM_COUNT_CASTER_DRAWS %u\n#define VSM_COUNT_DRAWING_SLOTS %u\n#define VSM_COUNT_POOL_USED %u\n#define VSM_COUNT_SHORT %u\n",
+                                  cast(u32, VirtualCounter.ViewDraws),
+                                  cast(u32, VirtualCounter.CasterDraws),
+                                  cast(u32, VirtualCounter.DrawingSlots),
+                                  cast(u32, VirtualCounter.PoolUsed),
+                                  cast(u32, VirtualCounter.Short))
+        result += Format.toString("#define VSM_CULL_HEADER %u\n#define VSM_CULL_SLOT_WORDS %u\n#define VSM_TEMPLATE_WORDS %u\n#define VSM_NO_VIEW %u\n", CullHeader, CullSlotWords, TemplateWords, NoView)
         result += cast(string, copy ? CopySource : PageSource)
         return result
     }
@@ -524,6 +555,8 @@ impl VirtualShadowMaps
             device.destroyDescriptor(frame.inputEntry)
             device.destroyBuffer(frame.input)
             device.destroyBuffer(frame.readback)
+            device.destroyDescriptor(frame.tableEntry)
+            device.destroyBuffer(frame.table)
         }
 
         .frames.clear()
@@ -543,17 +576,22 @@ impl VirtualShadowMaps
         device.destroyBuffer(.records)
         device.destroyDescriptor(.stagingEntry)
         device.destroyTexture(.staging)
-        .state        = {}
-        .stateEntry   = {}
-        .marks        = {}
-        .marksEntry   = {}
-        .lateMarks    = {}
-        .lateEntry    = {}
-        .records      = {}
-        .recordsEntry = {}
-        .staging      = {}
-        .stagingEntry = {}
-        .stagingRows  = 0
+        device.destroyDescriptor(.slotDrawsEntry)
+        device.destroyBuffer(.slotDraws)
+        .slotDraws      = {}
+        .slotDrawsEntry = {}
+        .slotDrawWords  = 0
+        .state          = {}
+        .stateEntry     = {}
+        .marks          = {}
+        .marksEntry     = {}
+        .lateMarks      = {}
+        .lateEntry      = {}
+        .records        = {}
+        .recordsEntry   = {}
+        .staging        = {}
+        .stagingEntry   = {}
+        .stagingRows    = 0
         device.destroyPipeline(.markPipeline)
         device.destroyPipeline(.copyPipeline)
         device.destroyPipeline(.filterCopy)
@@ -617,14 +655,20 @@ impl VirtualShadowMaps
         .stats = known
         with .stats
         {
-            .requested   = words[cast(u32, VirtualCounter.Requested)]
-            .cached      = words[cast(u32, VirtualCounter.Cached)]
-            .drawn       = words[cast(u32, VirtualCounter.Drawn)]
-            .invalidated = words[cast(u32, VirtualCounter.Invalidated)]
-            .evicted     = words[cast(u32, VirtualCounter.Evicted)]
-            .resident    = words[cast(u32, VirtualCounter.Resident)]
-            .waiting     = .requested - .cached - .drawn
+            .requested    = words[cast(u32, VirtualCounter.Requested)]
+            .cached       = words[cast(u32, VirtualCounter.Cached)]
+            .drawn        = words[cast(u32, VirtualCounter.Drawn)]
+            .invalidated  = words[cast(u32, VirtualCounter.Invalidated)]
+            .evicted      = words[cast(u32, VirtualCounter.Evicted)]
+            .resident     = words[cast(u32, VirtualCounter.Resident)]
+            .waiting      = .requested - .cached - .drawn
+            .drawingSlots = words[cast(u32, VirtualCounter.DrawingSlots)]
+            .casterDraws  = words[cast(u32, VirtualCounter.CasterDraws)]
+            .viewDraws    = words[cast(u32, VirtualCounter.ViewDraws)]
+            .shortSlots   = words[cast(u32, VirtualCounter.Short)]
         }
+
+        .growSlotPool(words[cast(u32, VirtualCounter.PoolUsed)])
 
         .outside = words[cast(u32, VirtualCounter.Outside)] != 0
         for ref light, slot in .lights
@@ -712,7 +756,7 @@ impl VirtualShadowMaps
         return {stage: stage, markPipeline: .markPipeline, pagePipelines: .pagePipelines, copyPipeline: filters ? .filterCopy : .copyPipeline, clear: frame.clear,
                 state: .stateEntry.index, input: frame.inputEntry.index, marks: .marksEntry.index, lateEntry: .lateEntry.index, records: .recordsEntry.index,
                 lightData: lightData, staging: filters ? .stagingFilter[layer].index : .stagingEntry.index, pages: .pages, columns: .poolSize / PageTexels,
-                slots: frame.stats.slots}
+                slots: frame.stats.slots, slotTable: frame.tableEntry.index, slotDraws: .slotDrawsEntry.index}
     }
 
     // Creates the staging tiles the page slots of the current frame draw into, again when they need
@@ -1006,9 +1050,10 @@ internal impl VirtualShadowMaps
     // for, as shaders/virtualmark.comp marks them: a pixel marks the level of its footprint, the
     // levels up to `reach` coarser, all within two texels. Its pixels lie between the distances
     // whose footprints are of that level and of `reach` levels finer, nearer still for the finest
-    // levels, which the pixels nearer than the finest level's footprint mark too. The rectangle
-    // holds the light-space bounds of the frustum between them; the whole window for a camera
-    // without a frustum.
+    // levels, which the pixels nearer than the finest level's footprint mark too. The `lateReach`
+    // levels of the fog's cells widen a level only where the fog reaches, nearer than `lateFar`.
+    // The rectangle holds the light-space bounds of the frustum between them; the whole window for
+    // a camera without a frustum.
     mtd const levelRegion(light: *const VirtualLight, level: u32, camera: VirtualCamera)->VirtualRect
     {
         let window = windowRect(light.windows[level])
@@ -1017,10 +1062,16 @@ internal impl VirtualShadowMaps
             return window
         }
 
-        let scale   = Math.pow(2_f32, cast(f32, light.exponent) - .levelBias) / camera.pixelScale
-        let lowest  = level > .reach ? scale * Math.pow(2_f32, cast(f32, level - .reach)) : 0
+        let scale  = Math.pow(2_f32, cast(f32, light.exponent) - .levelBias) / camera.pixelScale
+        let corner = 1 / Math.sqrt(1 + camera.tanX * camera.tanX + camera.tanY * camera.tanY)
+        let direct = .reach - .lateReach
+        var lowest = level > .reach ? scale * Math.pow(2_f32, cast(f32, level - .reach)) : 0
+        if lowest * corner >= .lateFar
+        {
+            lowest = level > direct ? scale * Math.pow(2_f32, cast(f32, level - direct)) : 0
+        }
+
         let highest = level + 1 >= light.levels ? camera.farPlane : scale * Math.pow(2_f32, cast(f32, level + 1))
-        let corner  = 1 / Math.sqrt(1 + camera.tanX * camera.tanX + camera.tanY * camera.tanY)
         let near    = Math.max(camera.nearPlane, lowest * corner)
         let far     = Math.min(camera.farPlane, highest)
         if near >= far
@@ -1331,8 +1382,8 @@ private impl VirtualShadowMaps
 // Push constants of the passes of shaders/virtualpages.comp.
 struct VirtualPageConstants
 {
-    buffers: [4] u32     // State, input, marks, and the slot records or the light data.
-    params:  [4] u32     // For a clear: first word and count; for the requests: the late marks.
+    buffers: [4] u32     // State, input, marks, and the slot records or the light data; for the culling of the slots: state, table, slot records and output.
+    params:  [4] u32     // For a clear: first word and count; for the requests: the late marks; for the culling of the slots: the culled buffer, the culling records and the cut buffer.
 }
 
 // The filter pools, which hold the tint of the light-filtering casters of each page.
@@ -1514,7 +1565,7 @@ struct VirtualPagePass
 {
     stage:                 VirtualPageStage
     markPipeline:          PipelineHandle
-    pagePipelines:         [6] PipelineHandle
+    pagePipelines:         [7] PipelineHandle
     copyPipeline:          PipelineHandle
     clear:                 bool     // Whether the state starts over: every page free.
     state:                 u32      // Buffer table entries of the state, the input, the marks, the late marks, the slot records and the light data.
@@ -1527,6 +1578,11 @@ struct VirtualPagePass
     pages:                 u32     // Physical pages of the pool.
     columns:               u32     // Pages across the pool.
     slots:                 u32     // Page slots of the frame.
+    slotTable:             u32     // Buffer table entries of the table of the culling of the slots, of its output,
+    slotDraws:             u32
+    culled:                u32     // of the culled buffer of the shadow views, of the culling record of each instance slot,
+    boxes:                 u32
+    cut:                   u32     // and of the cut buffer, zero when the slots draw nothing of them.
     sampler:               u32
     width:                 u32
     height:                u32
@@ -1535,6 +1591,7 @@ struct VirtualPagePass
     depth:                 GraphResource
     stateBuffer:           GraphResource
     marksBuffer:           GraphResource
+    recordsBuffer:         GraphResource     // The frame records of the slots.
     readback:              GraphResource
     pool:                  GraphResource     // The depth pool, or the filter pool a copy of the filters writes.
 }
@@ -1556,7 +1613,7 @@ impl IRenderPass for VirtualPagePass
             commands.dispatch((.width + 7) / 8, (.height + 7) / 8)
 
         case .Allocate:
-            .recordAllocation(commands, graph.buffer(.stateBuffer))
+            .recordAllocation(commands, graph.buffer(.stateBuffer), graph.buffer(.recordsBuffer))
 
         case .Copy:
             commands.beginDepthPass({graph.texture(.pool)}, {}, keep: true)
@@ -1605,9 +1662,9 @@ impl VirtualPagePass
     }
 
     // Takes the marks and the late marks of the frame before, which it clears, gives physical
-    // pages and page slots, writes the frame record of each slot and the page tables of the light
-    // data.
-    mtd const recordAllocation(commands: *CommandList, state: BufferHandle)
+    // pages and page slots, writes the frame record of each slot, culls the casters of each slot
+    // against its page into the slot's draws, then writes the page tables of the light data.
+    mtd const recordAllocation(commands: *CommandList, state, records: BufferHandle)
     {
         let buffers: [4] u32 = [.state, .input, .marks, .records]
         .dispatchPages(commands, 2, VirtualShadowMaps.MarkWords / 64, buffers, [.lateEntry, 0, 0, 0])
@@ -1617,6 +1674,9 @@ impl VirtualPagePass
         if .slots
         {
             .dispatchPages(commands, 4, .slots, buffers)
+            commands.barrier(Barrier.ofBuffer(records, .ShaderWrite, .ShaderWrite))
+            .dispatchPages(commands, 6, .slots, [.state, .slotTable, .records, .slotDraws], [.culled, .boxes, .cut, 0])
+            commands.barrier(Barrier.ofBuffer(state, .ShaderWrite, .ShaderWrite))
         }
 
         let texels = VirtualShadowMaps.MaxLights * VirtualShadowMaps.MaxLevels * VirtualShadowMaps.TableTexels

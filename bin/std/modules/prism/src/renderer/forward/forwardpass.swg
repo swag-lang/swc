@@ -239,6 +239,48 @@ internal struct FrameDraws
     meshClusters:     u32                      = 0      // Entry of the frame's clusters drawn through the mesh stages ([[MeshClusterTable]]), zero for none.
 }
 
+// The indirect arguments a pass draws its keys through in place of direct draws, five words a key
+// from `offset` bytes into `buffer`, which the GPU writes before the pass runs ([[Renderer.planVirtualSlotDraws]]);
+// for the buckets of a view culled on the GPU, five words a bucket, and for the buckets of the
+// cut, the count of the draws of each.
+struct DrawGate
+{
+    buffer: BufferHandle
+    offset: u64     // Bytes of the arguments of the first key.
+    entry:  u32     // Buffer table entry of `buffer`, for the draws whose instances it lists.
+}
+
+impl DrawGate
+{
+    const ArgumentBytes = 20_u64     // Bytes of the indexed arguments of one key.
+
+    mtd const isValid()->bool => .buffer.isValid()
+}
+
+// The indices a draw of a primitive draws: those of the level of detail it chose, or those of the
+// primitive.
+struct DrawRange
+{
+    indexCount: u32
+    firstIndex: u32
+    page:       u32     // Base vertex: the corner address of a packed cluster page.
+}
+
+impl DrawRange
+{
+    // Returns the indices a draw of state `state` of primitive `gpu` draws.
+    func of(renderer: *const Renderer, gpu: *const GpuPrimitive, state: DrawPipelines)->DrawRange
+    {
+        if state.level == NoLevel
+        {
+            return {gpu.indexCount, 0, 0}
+        }
+
+        let level = ref renderer.meshLevels[state.level]
+        return {level.indexCount, level.firstIndex, level.page}
+    }
+}
+
 // Records the draws listed in `keys` with the pipeline each draw has for one pass.
 //
 // The draws arrive sorted so that the pass binds a pipeline and a vertex buffer only when it
@@ -252,10 +294,13 @@ internal struct FrameDraws
 // `frameRecord`, the buffer table entry of the pass's [[FrameRecord]]. The keys index the draws
 // the renderer handed to the passes that record ([[Renderer.recordedDraws]]). The clusters drawn
 // through the mesh stages test their boxes against the depth pyramid `occlusion`, when it is set.
-func recordDraws(renderer: *const Renderer, world: *const RenderWorld, keys: [..] const u64, pass: ShadingPass, commands: *CommandList, frameRecord: u32, slots: u32 = DrawSlotTable.None, occlusion: MeshOcclusion = {})
+// With `gate`, each draw is one indirect draw of the arguments of its key in `gate`, which the GPU
+// may leave with no instance, and no draw merges with another.
+func recordDraws(renderer: *const Renderer, world: *const RenderWorld, keys: [..] const u64, pass: ShadingPass, commands: *CommandList, frameRecord: u32, slots: u32 = DrawSlotTable.None, occlusion: MeshOcclusion = {}, gate: DrawGate = {})
 {
     let draws      = ref renderer.recordedDraws
-    let merges     = slots != DrawSlotTable.None and draws.drawSlots
+    let gated      = gate.isValid()
+    let merges     = slots != DrawSlotTable.None and draws.drawSlots and not gated
     var skipped    = 0_u64
     let pipelines  = pass == .Shadow and renderer.activeView.isValid() ? ref renderer.viewState.shadowPipelines : ref renderer.pipelines
     var pipeline   = Swag.U32.Max
@@ -286,7 +331,7 @@ func recordDraws(renderer: *const Renderer, world: *const RenderWorld, keys: [..
 
         // A cluster that takes the mesh stages draws with the clusters that follow it.
         let meshed = meshPipelineOf(state, pass)
-        if meshed != PipelineCache.Missing and slots != DrawSlotTable.None
+        if meshed != PipelineCache.Missing and slots != DrawSlotTable.None and not gated
         {
             commands.setPipeline(renderer.meshPipelines.handle(meshed))
             pipeline = Swag.U32.Max
@@ -313,25 +358,20 @@ func recordDraws(renderer: *const Renderer, world: *const RenderWorld, keys: [..
         // A cooked primitive draws the buffers of the level of detail the draw chose. A packed
         // cluster page binds no vertex buffer: its draw indexes its corners from its corner
         // address, and the vertex stage decodes its vertices ([[ClusterPagePool]]).
-        var vertices   = gpu.vertices
-        var extras     = gpu.extras
-        var indices    = gpu.indices
-        var indexCount = gpu.indexCount
-        var firstIndex = 0_u32
-        var page       = 0_u32
-        var storage    = 0_u32
-        var packed     = false
+        var vertices = gpu.vertices
+        var extras   = gpu.extras
+        var indices  = gpu.indices
+        var storage  = 0_u32
+        var packed   = false
+        var range    = DrawRange.of(renderer, gpu, state)
         if state.level != NoLevel
         {
             let level = ref renderer.meshLevels[state.level]
-            vertices   = level.vertices
-            extras     = level.extras
-            indices    = level.indices
-            indexCount = level.indexCount
-            firstIndex = level.firstIndex
-            page       = level.page
-            storage    = level.storage
-            packed     = level.packed
+            vertices = level.vertices
+            extras   = level.extras
+            indices  = level.indices
+            storage  = level.storage
+            packed   = level.packed
         }
 
         if item.primitive != primitive or indices.id != indexBound.id
@@ -379,14 +419,22 @@ func recordDraws(renderer: *const Renderer, world: *const RenderWorld, keys: [..
         // Clusters of one range of indices drawn one after the other draw as one range; each
         // packed page draws alone, from its own corner address.
         var merged = 1_u32
-        if run == 1 and state.level != NoLevel and not packed
+        if run == 1 and state.level != NoLevel and not packed and not gated
         {
-            let range = adjacentClusters(renderer, draws, keys, position, state, indices, firstIndex + indexCount)
-            indexCount += range.indexCount
-            merged     = range.draws
+            let adjacent = adjacentClusters(renderer, draws, keys, position, state, indices, range.firstIndex + range.indexCount)
+            range.indexCount += adjacent.indexCount
+            merged = adjacent.draws
         }
 
-        commands.drawIndexed(indexCount, firstIndex, baseVertex: cast(s32, page), instances: run)
+        if gated
+        {
+            commands.drawIndexedIndirect(gate.buffer, gate.offset + position * DrawGate.ArgumentBytes, 1)
+        }
+        else
+        {
+            commands.drawIndexed(range.indexCount, range.firstIndex, baseVertex: cast(s32, range.page), instances: run)
+        }
+
         skipped = run - 1 + merged - 1
     }
 }

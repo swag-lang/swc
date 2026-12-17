@@ -373,8 +373,9 @@ struct ScreenSpaceLighting
     cutPipeline:             PipelineHandle
     opaqueCopyPipeline:      PipelineHandle
     guidePipeline:           PipelineHandle
-    fogPipelines:            [6] PipelineHandle     // Column depths and the two fog paths selected by the slice budget.
-    fogDispatches:           [4] ScreenDispatch
+    fogPipelines:            [8] PipelineHandle     // Column depths and the two fog paths selected by the slice budget.
+    fogDispatches:           [5] ScreenDispatch
+    fogFrame:                FogFrame           // The fog of the frame declared before its injection.
     fogComposePipeline:      PipelineHandle     // Full-screen blend of the volumetric fog over the opaque scene.
     fogCompose:              FogComposePass
     fogClock:                Time.Stopwatch         // Time since the previous fogged frame, which the wind moves the medium by.
@@ -501,8 +502,11 @@ impl ScreenSpaceLighting
     // shadow maps, which they mark, through the light data they declare after them.
     private func fogBody(variant: u64)->String
     {
-        let injection = variant == FogInjectPipeline or variant == FogCachedInjectPipeline
-        var result    = String.from(injection ? cast(string, ProbeGlueSource) : "")
+        let injection = variant == FogInjectPipeline or
+                        variant == FogCachedInjectPipeline or
+                        variant == FogMarkPipeline or
+                        variant == FogCachedMarkPipeline
+        var result = String.from(injection ? cast(string, ProbeGlueSource) : "")
         if injection
         {
             result += cast(string, ProbesSource)
@@ -668,7 +672,7 @@ impl ScreenSpaceLighting
             for define, i in FogVariants
             {
                 // The column-depth pipeline serves both paths.
-                if i != FogTilePipeline and (i >= FogReachPipeline) != sharesReach
+                if i != FogTilePipeline and fogSharesReach(i) != sharesReach
                 {
                     continue
                 }

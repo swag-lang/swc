@@ -344,6 +344,7 @@ internal struct VirtualShadowFrame
     world:     maybe *const RenderWorld     // The instances whose changes invalidate pages.
     cascades:  u32                          // Most cascades of a light whose pages serve the opaque surfaces.
     lateReach: u32                          // Coarser levels than a pixel's the late marks ask for ([[VirtualShadowMaps.lateReach]]).
+    lateFar:   f32                          // Farthest camera depth whose late marks ask for them ([[VirtualShadowMaps.lateFar]]).
     streamed:  [..] const u32 = []          // Instances whose streamed geometry changed since the last frame.
 }
 
@@ -824,6 +825,7 @@ private impl ShadowMaps
                                     tanX: grid.tanX,
                                     tanY: grid.tanY}
         .virtual.lateReach = virtual.lateReach
+        .virtual.lateFar   = virtual.lateFar
         .virtual.update(unwrap virtual.world, camera, inputs[0 until count], settings, virtual.streamed)
 
         // The records, then the page tables of their levels, which the GPU writes each frame.

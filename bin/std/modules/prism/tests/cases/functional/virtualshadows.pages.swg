@@ -15,38 +15,132 @@ func triangle()->Mesh
     return result
 }
 
-// Returns a world of two triangles, one at the origin and one 6 meters along X.
+// Returns a world of two triangles, one at the origin and one 6 meters along minus Z.
 func twoTriangles(world: *RenderWorld)
 {
     var scene: Scene
     scene.meshes.add(triangle())
     scene.nodes.add(Node{mesh: 0})
-    scene.nodes.add(Node{mesh: 0, translation: {6, 0, 0}})
+    scene.nodes.add(Node{mesh: 0, translation: {0, 0, -6}})
     scene.roots.add(0)
     scene.roots.add(1)
     world.extract(ref scene)
 }
 
+// The virtual shadow maps of a test, whose passes the CPU device runs as a frame records them,
+// with the marks the test sets in place of those of a depth, and a light data of one sun.
+struct PageBench
+{
+    device:     maybe *CpuDevice
+    maps:       VirtualShadowMaps
+    placed:     VirtualShadowMaps     // The sun of the first frame, placed on the CPU alone, where the marks find their pages.
+    world:      RenderWorld
+    marks:      Array!{u32}
+    upload:     BufferHandle     // The marks of the next frame.
+    lightData:  BufferHandle
+    lightEntry: Descriptor
+    state:      BufferHandle     // A copy of the state after the last frame.
+    records:    BufferHandle     // A copy of the frame records of the first slots.
+    words:      Array!{u32}      // The light data of the last frame, before the GPU wrote its tables.
+    tables:     u32              // Texel of the first page table in the light data.
+}
+
+const BenchRecords   = 16_u32
+const LightDataWords = 256 * 1024_u64
+
+func gpuOf(bench: *PageBench)->IDevice => unwrap bench.device
+
+func openBench(bench: *PageBench, pages: u32)
+{
+    bench.device = expect openCpuTestDevice()
+    twoTriangles(ref bench.world)
+    bench.maps.resetPool(pages)
+    expect bench.maps.prepareGpu(gpuOf(bench))
+    bench.placed.resetPool(pages)
+    placeSun(ref bench.placed, ref bench.world)
+    bench.marks.resize(VirtualShadowMaps.MarkWords)
+    bench.marks.fill(0)
+    bench.upload     = expect gpuOf(bench).createBuffer(BufferDesc{size: VirtualShadowMaps.MarkWords * 4, usage: .CopySource, memory: .Upload}, [])
+    bench.lightData  = expect gpuOf(bench).createBuffer(BufferDesc{size: LightDataWords * 4, usage: .Storage, memory: .Upload}, [])
+    bench.lightEntry = expect gpuOf(bench).createBufferDescriptor(bench.lightData, 0, LightDataWords * 4)
+    bench.state      = expect gpuOf(bench).createBuffer(BufferDesc{size: cast(u64, VirtualShadowMaps.StateWords) * 4, usage: .CopyDest, memory: .Readback}, [])
+    bench.records    = expect gpuOf(bench).createBuffer(BufferDesc{size: GraphRecords.RecordBytes * BenchRecords, usage: .CopyDest, memory: .Readback}, [])
+}
+
+func closeBench(bench: *PageBench)
+{
+    let gpu = gpuOf(bench)
+    gpu.destroyBuffer(bench.records)
+    gpu.destroyBuffer(bench.state)
+    gpu.destroyDescriptor(bench.lightEntry)
+    gpu.destroyBuffer(bench.lightData)
+    gpu.destroyBuffer(bench.upload)
+    bench.maps.release(gpu)
+    closeCpuTestDevice(unwrap bench.device)
+}
+
+// The camera of the frames: 0.45 millimeters a pixel at the near plane, 22.5 centimeters at the
+// far plane, looking down minus Z with a field of view a meter wide at a meter.
+func benchCamera(eye: Vector3)->VirtualCamera
+{
+    return {eye, {0, 0, -1}, 0.0045, 0.1, 50, Matrix4x4.createTranslation(eye), 0.5, 0.5}
+}
+
 // Brings `maps` to a frame of one sun traveling `direction` over casters `top` meters high, seen
-// from `eye` looking down minus Z, drawing at most `budget` pages, the streamed geometry of the
-// instances `streamed` changed.
-func frame(maps: *VirtualShadowMaps, world: *const RenderWorld, eye: Vector3 = {0, 2, 5}, direction: Vector3 = {0, -1, 0}, budget: u32 = 256, top: f32 = 4, streamed: [..] const u32 = [])
+// from `eye`, drawing at most `budget` pages, the streamed geometry of the instances `streamed`
+// changed.
+func placeSun(maps: *VirtualShadowMaps, world: *const RenderWorld, eye: Vector3 = {0, 2, 5}, direction: Vector3 = {0, -1, 0}, budget: u32 = 256, top: f32 = 4, streamed: [..] const u32 = [])
 {
     var casters: Bounds
     casters.add(Vector3{-20, -1, -20})
     casters.add(Vector3{20, top, 20})
     let lights: [1] VirtualLightInput = [{0, direction, casters}]
-    let camera = VirtualCamera{eye, {0, 0, -1}, 0.0045, 0.1, 50}
-    maps.update(world, camera, lights, {enabled: true, pagesPerFrame: budget}, streamed)
+    maps.update(world, benchCamera(eye), lights, ShadowSettings{softShadows: false, virtual: {enabled: true, pagesPerFrame: budget}}, streamed)
 }
 
-// Makes the windows of the newest frame of `maps` those of marks asking for no page.
-func beginMarks(maps: *VirtualShadowMaps)
+// Runs a frame of the sun of `placeSun` with the marks of the bench, then waits for it and reads
+// its counters.
+func runFrame(bench: *PageBench, eye: Vector3 = {0, 2, 5}, direction: Vector3 = {0, -1, 0}, budget: u32 = 256, top: f32 = 4, streamed: [..] const u32 = [])
 {
-    maps.marks.resize(VirtualShadowMaps.MarkWords)
-    maps.marks.fill(0)
-    maps.marksSnapshot = maps.snapshot
-    maps.hasMarks      = true
+    let maps = ref bench.maps
+    placeSun(maps, ref bench.world, eye, direction, budget, top, streamed)
+
+    // The light data: a header naming the record of one directional light, the record, then its
+    // page tables.
+    let gpu    = gpuOf(bench)
+    let levels = maps.lights[0].levels
+    bench.words.clear()
+    bench.words.resize(32)
+    bench.words.fill(0)
+    bench.words[11] = 1
+    bench.words[19] = 8
+    bench.tables    = 8 + VirtualShadowMaps.RecordTexels + levels
+    discard maps.writeRecord(0, ref bench.words, ShadowSettings{softShadows: false}, bench.tables)
+    var data = expect gpu.mapBuffer(bench.lightData)
+    Memory.clear(data.buffer, LightDataWords * 4)
+    Memory.copy(data.buffer, bench.words.toSlice().buffer, bench.words.count * 4)
+    expect gpu.flushBuffer(bench.lightData, 0, LightDataWords * 4)
+    var marks = expect gpu.mapBuffer(bench.upload)
+    Memory.copy(marks.buffer, bench.marks.toSlice().buffer, bench.marks.count * 4)
+    expect gpu.flushBuffer(bench.upload, 0, bench.marks.count * 4)
+
+    let slot = expect maps.capture(gpu, 0, FrameRecord{})
+    let pass = maps.pagePass(slot, bench.lightEntry.index, .Mark)
+    var list: CommandList
+    pass.recordStart(ref list, maps.state, maps.marks)
+    list.barrier(Barrier.ofBuffer(maps.marks, .ShaderWrite, .CopyDest))
+    list.copyBuffer(bench.upload, 0, maps.marks, 0, bench.marks.count * 4)
+    list.barrier(Barrier.ofBuffer(maps.marks, .CopyDest, .ShaderWrite))
+    pass.recordAllocation(ref list, maps.state)
+    list.barrier(Barrier.ofBuffer(maps.state, .ShaderWrite, .CopySource))
+    list.barrier(Barrier.ofBuffer(maps.records, .ShaderWrite, .CopySource))
+    pass.recordReadback(ref list, maps.state, maps.frames[slot].readback)
+    list.copyBuffer(maps.state, 0, bench.state, 0, cast(u64, VirtualShadowMaps.StateWords) * 4)
+    list.copyBuffer(maps.records, 0, bench.records, 0, GraphRecords.RecordBytes * BenchRecords)
+    let ticket = expect submitList(gpu, ref list)
+    expect gpu.wait(ticket)
+    maps.submitted(slot, ticket, true)
+    maps.poll(gpu)
 }
 
 // Returns the page of level `level` of the sun that holds the world point `point`.
@@ -58,173 +152,230 @@ func pageOf(maps: *const VirtualShadowMaps, level: u32, point: Vector3)->{x: s32
     return {Math.floorS32(lit.x / size), Math.floorS32(lit.y / size)}
 }
 
-// Asks for the page of level `level` of the sun that holds `point`, as the marking pass does.
-func mark(maps: *VirtualShadowMaps, level: u32, point: Vector3)
+// Asks for the page of level `level` of the sun that holds `point`, as the marking pass does, and
+// requires that the frame may ask for it unless `anywhere`.
+func mark(bench: *PageBench, level: u32, point: Vector3, anywhere = false)
 {
-    let page  = pageOf(maps, level, point)
+    let page = pageOf(ref bench.placed, level, point)
+    Swag.require(anywhere or bench.placed.lights[0].regions[level].holds(page.x, page.y), "the camera's frustum does not reach the page")
     let index = cast(u64, level) * VirtualShadowMaps.LevelPages + cast(u64, (page.y & 127) * 128 + (page.x & 127))
-    maps.marks[index / 32] |= 1_u32 << cast(u32, index % 32)
+    bench.marks[index / 32] |= 1_u32 << cast(u32, index % 32)
+}
+
+func clearMarks(bench: *PageBench) => bench.marks.fill(0)
+
+// Returns the words of the state after the last frame.
+func stateWords(bench: *PageBench)->[..] const u32
+{
+    let mapped = expect gpuOf(bench).mapBuffer(bench.state)
+    return Swag.makeSlice(cast([*] const u32, mapped.buffer), cast(u64, VirtualShadowMaps.StateWords))
 }
 
 // Returns the entry of the page of level `level` of the sun that holds `point`.
-func entryOf(maps: *const VirtualShadowMaps, level: u32, point: Vector3)->u32
+func entryOf(bench: *PageBench, level: u32, point: Vector3)->u32
 {
-    let page = pageOf(maps, level, point)
-    return maps.lights[0].entries[VirtualShadowMaps.entryIndex(level, page.x, page.y)]
+    let page = pageOf(ref bench.maps, level, point)
+    return stateWords(bench)[VirtualShadowMaps.entryIndex(level, page.x, page.y)]
 }
 
-// Levels span the near to the far plane: a pixel of 0.45 millimeters at the near plane, and of
-// 22.5 centimeters at the far plane. A frame without marks asks for nothing and serves nothing.
-// The pages marked are allocated and drawn, then cached while nothing changes.
+// Returns the level of the pixels of the frame at `point`, as the marking pass finds it.
+func pixelLevel(bench: *PageBench, point: Vector3, eye: Vector3 = {0, 2, 5})->u32
+{
+    let light = ref bench.placed.lights[0]
+    return cast(u32, Math.floorS32(Math.log2((point - eye).length() * 0.0045)) - light.exponent)
+}
+
+// The points the tests mark: one on the triangle at the origin, one on the one behind it.
+const Near = Vector3{0.5, 0.5, 0}
+const Far  = Vector3{0.5, 0.5, -6}
+
+// The levels span the near to the far plane. On the first frame, the pages marked take a physical
+// page and a page slot, which writes the frame record that places the page, and the page tables
+// of the light data name them: the frame draws every page it marks. A static frame keeps them
+// cached and draws none, through no slot.
 #test
 {
-    var world: RenderWorld
-    twoTriangles(ref world)
-    var maps: VirtualShadowMaps
-    maps.resetPool(16)
-    frame(ref maps, ref world)
+    var bench: PageBench
+    openBench(ref bench, 16)
+    defer closeBench(ref bench)
+    let maps = ref bench.maps
+    let near = pixelLevel(ref bench, Near)
+    let far  = pixelLevel(ref bench, Far)
+    Swag.require(near == 6 and far == 7)
+    mark(ref bench, near, Near)
+    mark(ref bench, near + 2, Near)
+    mark(ref bench, far, Far)
+    runFrame(ref bench)
     Swag.require(maps.lights[0].active and maps.lights[0].exponent == -12 and maps.lights[0].levels == 10)
-    Swag.require(maps.stats.lights == 1 and maps.stats.poolPages == 16 and maps.stats.requested == 0)
-    Swag.require(maps.stats.drawn == 0 and maps.stats.primed == 0 and maps.free.count == 16)
+    Swag.require(maps.stats.lights == 1 and maps.stats.poolPages == 16 and maps.stats.primed == 1)
+    Swag.require(maps.stats.requested == 3 and maps.stats.drawn == 3 and maps.stats.cached == 0 and maps.stats.waiting == 0)
+    Swag.require(maps.stats.resident == 3 and maps.stats.slots == maps.slots and maps.slots >= 3)
 
-    beginMarks(ref maps)
-    mark(ref maps, 5, {0.5, 0.5, 0})
-    mark(ref maps, 5, {6.5, 0.5, 0})
-    mark(ref maps, 2, {0, 0, 0})
-    frame(ref maps, ref world)
-    Swag.require(maps.stats.requested == 3 and maps.stats.drawn == 3 and maps.stats.cached == 0)
-    Swag.require(maps.stats.resident == 3 and maps.stats.primed == 1 and maps.free.count == 13)
-    Swag.require(maps.pages[maps.draws[0]].level == 5 and maps.pages[maps.draws[2]].level == 2)
-    Swag.require((entryOf(ref maps, 5, {0.5, 0.5, 0}) & VirtualShadowMaps.Drawn) != 0)
-    Swag.require(maps.lights[0].drawnPages[5] == 2 and maps.lights[0].drawnPages[2] == 1)
+    // Each slot of a level draws one of its pages, through the transform of the page.
+    let words = stateWords(ref bench)
+    var filled = 0_u32
+    for group in maps.groups
+    {
+        for slot in group.first until group.first + group.count
+        {
+            let at = VirtualShadowMaps.Slots + slot * 4
+            if words[at] == 0
+            {
+                continue
+            }
 
-    frame(ref maps, ref world)
+            filled += 1
+            Swag.require(words[at + 1] == group.light * VirtualShadowMaps.MaxLevels + group.level)
+            if slot >= BenchRecords
+            {
+                continue
+            }
+
+            let x        = cast #bit (s32, words[at + 2])
+            let y        = cast #bit (s32, words[at + 3])
+            let expected = maps.pageView(group.light, group.level, x, y)
+            let mapped   = expect gpuOf(ref bench).mapBuffer(bench.records)
+            let record   = cast([*] const f32, mapped.buffer + cast(u64, slot) * GraphRecords.RecordBytes)
+            for word in 16
+            {
+                let value = expected.m[word / 4, word % 4]
+                Swag.require(Math.abs(record[word] - value) <= 1e-4 * Math.max(1, Math.abs(value)), "a page slot draws its page through another transform")
+            }
+        }
+    }
+
+    Swag.require(filled == 3)
+
+    // The page table of a level names the physical page of each drawn page.
+    let entry = entryOf(ref bench, near, Near)
+    Swag.require((entry & VirtualShadowMaps.Drawn) != 0)
+    let page   = pageOf(ref bench.maps, near, Near)
+    let local  = VirtualShadowMaps.entryIndex(near, page.x, page.y) - cast(u64, near) * VirtualShadowMaps.LevelPages
+    let data   = expect gpuOf(ref bench).mapBuffer(bench.lightData)
+    let light  = cast([*] const u32, data.buffer)
+    let pair   = light[cast(u64, bench.tables + near * VirtualShadowMaps.TableTexels) * 4 + local / 2]
+    let value  = (local & 1) != 0 ? pair >> 16 : pair & 0xFFFF
+    Swag.require(value == (entry & 0xFFFF) and value != 0)
+    let record = cast(u64, 8 + VirtualShadowMaps.RecordTexels + near) * 4 + 2
+    Swag.require(light[record] == bench.tables + near * VirtualShadowMaps.TableTexels - 8)
+
+    runFrame(ref bench)
     Swag.require(maps.stats.requested == 3 and maps.stats.cached == 3 and maps.stats.drawn == 0)
-    Swag.require(maps.stats.invalidated == 0 and maps.stats.resident == 3)
-
-    // The record points each level with a drawn page at its table, which names the physical page.
-    var words: Array!{u32}
-    let first = maps.writeRecord(0, ref words, {})
-    let tables = VirtualShadowMaps.RecordTexels + 10
-    Swag.require(first == 0 and words.count == cast(u64, tables + 2 * VirtualShadowMaps.TableTexels) * 4)
-    let windows = VirtualShadowMaps.RecordTexels
-    Swag.require(words[(windows + 2) * 4 + 2] == tables and words[(windows + 5) * 4 + 2] == tables + VirtualShadowMaps.TableTexels)
-    Swag.require(words[(windows + 0) * 4 + 2] == Swag.U32.Max and words[(windows + 9) * 4 + 2] == Swag.U32.Max)
-    let page  = pageOf(ref maps, 5, {0.5, 0.5, 0})
-    let local = VirtualShadowMaps.entryIndex(5, page.x, page.y) - 5 * VirtualShadowMaps.LevelPages
-    let pair  = words[cast(u64, tables + VirtualShadowMaps.TableTexels) * 4 + local / 2]
-    let value = (local & 1) != 0 ? pair >> 16 : pair & 0xFFFF
-    Swag.require(value == (entryOf(ref maps, 5, {0.5, 0.5, 0}) & 0xFFFF) and value != 0)
+    Swag.require(maps.stats.invalidated == 0 and maps.stats.resident == 3 and maps.stats.slots == 0)
 
     // Every drawn page made stale draws again.
     maps.invalidateDrawn()
-    frame(ref maps, ref world)
-    Swag.require(maps.stats.drawn == 3 and maps.stats.cached == 0)
+    runFrame(ref bench)
+    Swag.require(maps.stats.drawn == 3 and maps.stats.cached == 0 and maps.stats.invalidated == 3)
 }
 
-// A frame draws at most its budget, the coarsest level first, and the rest waits for the next
-// frame.
+// A frame draws at most its page slots, the coarsest level first, and the rest waits for the next
+// frames, whose slots go to the levels the newest completed frame left waiting.
 #test
 {
-    var world: RenderWorld
-    twoTriangles(ref world)
-    var maps: VirtualShadowMaps
-    maps.resetPool(16)
-    frame(ref maps, ref world)
-    beginMarks(ref maps)
-    mark(ref maps, 2, {0, 0, 0})
-    mark(ref maps, 5, {0.5, 0.5, 0})
-    frame(ref maps, ref world, budget: 1)
-    Swag.require(maps.stats.requested == 2 and maps.stats.drawn == 1 and maps.stats.waiting == 1)
-    Swag.require(maps.pages[maps.draws[0]].level == 5 and maps.stats.resident == 1)
-    frame(ref maps, ref world, budget: 1)
-    Swag.require(maps.stats.drawn == 1 and maps.stats.cached == 1 and maps.stats.waiting == 0)
-    Swag.require(maps.pages[maps.draws[0]].level == 2 and maps.stats.resident == 2)
+    var bench: PageBench
+    openBench(ref bench, 16)
+    defer closeBench(ref bench)
+    let maps = ref bench.maps
+    let near = pixelLevel(ref bench, Near)
+    mark(ref bench, near, Near)
+    mark(ref bench, near + 2, Near)
+    runFrame(ref bench, budget: 1)
+    Swag.require(maps.slots == 1 and maps.groups[0].level == maps.lights[0].levels - 1)
+    Swag.require(maps.stats.requested == 2 and maps.stats.drawn == 0 and maps.stats.waiting == 2)
+    Swag.require(maps.lights[0].pending[near] == 1 and maps.lights[0].pending[near + 2] == 1)
+
+    runFrame(ref bench, budget: 1)
+    Swag.require(maps.groups[0].level == near + 2 and maps.stats.drawn == 1 and maps.stats.waiting == 1)
+    Swag.require((entryOf(ref bench, near + 2, Near) & VirtualShadowMaps.Drawn) != 0)
+    runFrame(ref bench, budget: 1)
+    Swag.require(maps.groups[0].level == near and maps.stats.drawn == 1 and maps.stats.cached == 1 and maps.stats.waiting == 0)
+    runFrame(ref bench, budget: 1)
+    Swag.require(maps.slots == 0 and maps.stats.cached == 2 and maps.stats.resident == 2)
 }
 
-// A full pool gives the room of the page asked for the longest ago to a new page, and never that
-// of a page the frame asks for.
+// A full pool gives the coarsest pages the frame asks for their room first, never takes the room
+// of a page the frame asks for, and gives that of the page asked for the longest ago to a new one.
+// A page marked after the frames that sized the slots of its level waits for the next frame.
 #test
 {
-    var world: RenderWorld
-    twoTriangles(ref world)
-    var maps: VirtualShadowMaps
-    maps.resetPool(2)
-    frame(ref maps, ref world)
-    beginMarks(ref maps)
-    mark(ref maps, 5, {0.5, 0.5, 0})
-    mark(ref maps, 5, {6.5, 0.5, 0})
-    frame(ref maps, ref world)
-    Swag.require(maps.stats.drawn == 2 and maps.free.isEmpty())
+    var bench: PageBench
+    openBench(ref bench, 2)
+    defer closeBench(ref bench)
+    let maps = ref bench.maps
+    let near = pixelLevel(ref bench, Near)
+    let far  = pixelLevel(ref bench, Far)
+    mark(ref bench, near, Near)
+    mark(ref bench, near + 2, Near)
+    mark(ref bench, far, Far)
+    runFrame(ref bench)
+    Swag.require(maps.stats.requested == 3 and maps.stats.drawn == 2 and maps.stats.waiting == 1 and maps.stats.resident == 2)
+    Swag.require(entryOf(ref bench, near, Near) == 0 and (entryOf(ref bench, far, Far) & VirtualShadowMaps.Drawn) != 0)
 
-    beginMarks(ref maps)
-    mark(ref maps, 5, {-5.5, 0.5, 0})
-    frame(ref maps, ref world)
-    Swag.require(maps.stats.requested == 1 and maps.stats.evicted == 1 and maps.stats.drawn == 1)
-    Swag.require(maps.stats.resident == 2 and maps.stats.waiting == 0)
+    runFrame(ref bench)
+    Swag.require(maps.stats.cached == 2 and maps.stats.evicted == 0 and maps.stats.waiting == 1 and maps.stats.drawn == 0)
 
-    beginMarks(ref maps)
-    mark(ref maps, 5, {0.5, 0.5, 0})
-    mark(ref maps, 5, {6.5, 0.5, 0})
-    mark(ref maps, 5, {-5.5, 0.5, 0})
-    frame(ref maps, ref world)
-    Swag.require(maps.stats.requested == 3 and maps.stats.cached == 2 and maps.stats.waiting == 1)
-    Swag.require(maps.stats.evicted == 0 and maps.stats.drawn == 0)
+    // The page that takes the room of another waits for a slot, which the next frame gives it.
+    clearMarks(ref bench)
+    mark(ref bench, near, Near)
+    runFrame(ref bench)
+    Swag.require(maps.stats.requested == 1 and maps.stats.evicted == 1 and maps.stats.drawn == 0)
+    Swag.require(maps.stats.resident == 1 and maps.stats.waiting == 1)
+    runFrame(ref bench)
+    Swag.require(maps.stats.drawn == 1 and maps.stats.evicted == 0 and maps.stats.resident == 2 and maps.stats.waiting == 0)
 }
 
 // Moving an instance redraws only the pages its box touches, before and after the move; adding
-// one where no page is drawn redraws nothing.
+// one where no page is drawn redraws nothing, and casters past the depth range of the pages make
+// every page stale.
 #test
 {
-    var world: RenderWorld
-    twoTriangles(ref world)
-    var maps: VirtualShadowMaps
-    maps.resetPool(16)
-    frame(ref maps, ref world)
-    beginMarks(ref maps)
-    mark(ref maps, 5, {0.5, 0.5, 0})
-    mark(ref maps, 5, {6.5, 0.5, 0})
-    frame(ref maps, ref world)
+    var bench: PageBench
+    openBench(ref bench, 16)
+    defer closeBench(ref bench)
+    let maps = ref bench.maps
+    let near = pixelLevel(ref bench, Near)
+    let far  = pixelLevel(ref bench, Far)
+    mark(ref bench, near, Near)
+    mark(ref bench, far, Far)
+    runFrame(ref bench)
     Swag.require(maps.stats.drawn == 2)
 
-    world.setTransform(world.instanceOf(0), Matrix4x4.createTranslation({0.1, 0, 0}))
-    frame(ref maps, ref world)
+    bench.world.setTransform(bench.world.instanceOf(0), Matrix4x4.createTranslation({0.1, 0, 0}))
+    runFrame(ref bench)
     Swag.require(maps.stats.invalidated == 1 and maps.stats.drawn == 1 and maps.stats.cached == 1)
-    Swag.require(maps.pages[maps.draws[0]].x == pageOf(ref maps, 5, {0.5, 0.5, 0}).x)
+    Swag.require((entryOf(ref bench, near, Near) & VirtualShadowMaps.Drawn) != 0)
 
-    frame(ref maps, ref world)
-    Swag.require(maps.stats.invalidated == 0 and maps.stats.drawn == 0 and maps.stats.cached == 2)
+    runFrame(ref bench)
+    Swag.require(maps.stats.invalidated == 0 and maps.stats.drawn == 0 and maps.stats.cached == 2 and maps.stats.slots == 0)
 
-    discard world.add(0, Matrix4x4.createTranslation({30, 0, 30}))
-    frame(ref maps, ref world)
-    Swag.require(maps.stats.invalidated == 0 and maps.stats.drawn == 0 and maps.stats.cached == 2)
+    discard bench.world.add(0, Matrix4x4.createTranslation({30, 0, 30}))
+    runFrame(ref bench)
+    Swag.require(bench.maps.stats.invalidated == 0 and bench.maps.stats.drawn == 0 and bench.maps.stats.cached == 2)
 
-    // Casters past the depth range of the pages make every page stale.
-    frame(ref maps, ref world, top: 40)
-    Swag.require(maps.stats.drawn == 2 and maps.stats.cached == 0)
+    runFrame(ref bench, top: 40)
+    Swag.require(bench.maps.stats.invalidated == 2 and bench.maps.stats.drawn == 2 and bench.maps.stats.cached == 0)
 }
 
 // An instance whose streamed levels of detail or clusters changed redraws only the pages its box
 // touches, as a moving one does, though it stays where it is.
 #test
 {
-    var world: RenderWorld
-    twoTriangles(ref world)
-    var maps: VirtualShadowMaps
-    maps.resetPool(16)
-    frame(ref maps, ref world)
-    beginMarks(ref maps)
-    mark(ref maps, 5, {0.5, 0.5, 0})
-    mark(ref maps, 5, {6.5, 0.5, 0})
-    frame(ref maps, ref world)
+    var bench: PageBench
+    openBench(ref bench, 16)
+    defer closeBench(ref bench)
+    let maps = ref bench.maps
+    mark(ref bench, pixelLevel(ref bench, Near), Near)
+    mark(ref bench, pixelLevel(ref bench, Far), Far)
+    runFrame(ref bench)
     Swag.require(maps.stats.drawn == 2)
 
-    let streamed: [1] u32 = [world.instanceOf(1).slot]
-    frame(ref maps, ref world, streamed: streamed)
+    let streamed: [1] u32 = [bench.world.instanceOf(1).slot]
+    runFrame(ref bench, streamed: streamed)
     Swag.require(maps.stats.invalidated == 1 and maps.stats.drawn == 1 and maps.stats.cached == 1)
-    Swag.require(maps.pages[maps.draws[0]].x == pageOf(ref maps, 5, {6.5, 0.5, 0}).x)
+    Swag.require((entryOf(ref bench, pixelLevel(ref bench, Far), Far) & VirtualShadowMaps.Drawn) != 0)
 
-    frame(ref maps, ref world)
+    runFrame(ref bench)
     Swag.require(maps.stats.invalidated == 0 and maps.stats.drawn == 0 and maps.stats.cached == 2)
 }
 
@@ -241,54 +392,107 @@ func entryOf(maps: *const VirtualShadowMaps, level: u32, point: Vector3)->u32
     casters.add(Vector3{-20, -1, -20})
     casters.add(Vector3{20, 4, 20})
     let lights: [1] VirtualLightInput = [{0, {0, -1, 0}, casters, 0.05}]
-    maps.update(ref world, VirtualCamera{{0, 2, 5}, {0, 0, -1}, 0.0045, 0.1, 50}, lights, {enabled: true})
+    maps.update(ref world, benchCamera({0, 2, 5}), lights, ShadowSettings{virtual: {enabled: true}})
 
     var words: Array!{u32}
     let soft = (VirtualShadowMaps.RecordTexels - 1) * 4
-    discard maps.writeRecord(0, ref words, {maxPenumbra: 16})
+    discard maps.writeRecord(0, ref words, {maxPenumbra: 16}, 0)
     Swag.require(cast #bit (f32, words[soft]) == 16 and cast #bit (f32, words[soft + 1]) == 2)
     Swag.require(cast #bit (f32, words[soft + 2]) == VirtualShadowMaps.LevelBlend and cast #bit (f32, words[soft + 3]) == 0.05)
     Swag.require(cast #bit (f32, words[23]) == cast(f32, VirtualShadowMaps.SoftTexels))
 
     words.clear()
-    discard maps.writeRecord(0, ref words, {maxPenumbra: 4})
+    discard maps.writeRecord(0, ref words, {maxPenumbra: 4}, 0)
     Swag.require(cast #bit (f32, words[soft]) == 4 and cast #bit (f32, words[soft + 1]) == 0)
 
     words.clear()
-    discard maps.writeRecord(0, ref words, {maxPenumbra: 400})
+    discard maps.writeRecord(0, ref words, {maxPenumbra: 400}, 0)
     Swag.require(cast #bit (f32, words[soft + 1]) == cast(f32, VirtualShadowMaps.WideLevels))
 
     words.clear()
-    discard maps.writeRecord(0, ref words, {softShadows: false})
+    discard maps.writeRecord(0, ref words, {softShadows: false}, 0)
     Swag.require(cast #bit (f32, words[soft]) == 0 and cast #bit (f32, words[soft + 1]) == 0)
 }
 
-// Pages scrolled out of their level's window are free again, and a camera that moved too far
-// serves no light from its pages. Turning the light frees every page, and earlier marks no
-// longer ask for any.
+// The pages the depth of a frame may ask for bound the casters each level draws: the frustum
+// between the distances whose pixels mark the level, nearer for the finest levels, which the
+// pixels nearer than the finest level's footprint mark too. A level is bounded by the window
+// around the camera, and a camera without a frustum asks for the whole window.
 #test
 {
     var world: RenderWorld
     twoTriangles(ref world)
     var maps: VirtualShadowMaps
     maps.resetPool(16)
-    frame(ref maps, ref world)
-    beginMarks(ref maps)
-    mark(ref maps, 0, {0, 2, 5})
-    mark(ref maps, 5, {0.5, 0.5, 0})
-    frame(ref maps, ref world)
+    var casters: Bounds
+    casters.add(Vector3{-20, -1, -20})
+    casters.add(Vector3{20, 4, 20})
+    let lights: [1] VirtualLightInput = [{0, {0, -1, 0}, casters}]
+    maps.update(ref world, benchCamera({0, 2, 5}), lights, ShadowSettings{softShadows: false, virtual: {enabled: true}})
+    let light = ref maps.lights[0]
+    for level in light.levels
+    {
+        let region = light.regions[level]
+        Swag.require(not region.isEmpty() and region.count() < VirtualShadowMaps.LevelPages, "a level of a narrow frustum asks for no page or the whole window")
+        let page = pageOf(ref maps, level, {0, 2, 4.9})
+        Swag.require(level > maps.reach or region.holds(page.x, page.y), "a fine level leaves out the pixels nearest the camera")
+    }
+
+    let page = pageOf(ref maps, 0, {0, 0, -40})
+    Swag.require(not light.regions[0].holds(page.x, page.y), "the finest level asks for the pages of the far pixels")
+    let coarse = pageOf(ref maps, light.levels - 1, {0, 0, -40})
+    Swag.require(light.regions[light.levels - 1].holds(coarse.x, coarse.y), "the coarsest level leaves out the far pixels")
+
+    var wide = benchCamera({0, 2, 5})
+    wide.tanX = 0
+    maps.update(ref world, wide, lights, ShadowSettings{softShadows: false, virtual: {enabled: true}})
+    Swag.require(maps.lights[0].regions[3].count() == VirtualShadowMaps.LevelPages)
+}
+
+// Pages scrolled out of their level's window are free again. Turning the light frees every page,
+// and a frame without the light drops it.
+#test
+{
+    var bench: PageBench
+    openBench(ref bench, 16)
+    defer closeBench(ref bench)
+    let maps = ref bench.maps
+    mark(ref bench, 0, {0, 2, 4.896})
+    mark(ref bench, pixelLevel(ref bench, Near), Near)
+    runFrame(ref bench)
     Swag.require(maps.stats.drawn == 2 and maps.stats.resident == 2)
 
-    frame(ref maps, ref world, eye: {4, 2, 5})
+    // The finest level's window, 14 meters wide, leaves the first page behind.
+    clearMarks(ref bench)
+    mark(ref bench, pixelLevel(ref bench, Near), Near)
+    runFrame(ref bench, eye: {10, 2, 5})
     Swag.require(maps.stats.requested == 1 and maps.stats.cached == 1 and maps.stats.resident == 1)
-    Swag.require(maps.stats.primed == 0 and maps.cut and maps.free.count == 15)
 
-    let generation = maps.lights[0].generation
-    frame(ref maps, ref world, eye: {4, 2, 5}, direction: Vector3{0.1, -1, 0}.normalized())
-    Swag.require(maps.lights[0].generation != generation and maps.lights[0].active)
-    Swag.require(maps.stats.requested == 0 and maps.stats.resident == 0 and maps.free.count == 16)
+    clearMarks(ref bench)
+    runFrame(ref bench, eye: {10, 2, 5}, direction: Vector3{0.1, -1, 0}.normalized())
+    Swag.require(maps.lights[0].active and maps.stats.resident == 0)
 
     // A frame without the light drops it.
     maps.disable()
     Swag.require(not maps.lights[0].active and maps.stats.lights == 0)
+}
+
+// A page asked for out of the pages the CPU bounded its level to waits a frame, then its level
+// draws over its whole window for a frame, which draws it.
+#test
+{
+    var bench: PageBench
+    openBench(ref bench, 16)
+    defer closeBench(ref bench)
+    let maps   = ref bench.maps
+    let behind = Vector3{0, 0, 20}
+    let page   = pageOf(ref bench.placed, 6, behind)
+    Swag.require(not bench.placed.lights[0].regions[6].holds(page.x, page.y))
+    mark(ref bench, 6, behind, anywhere: true)
+    runFrame(ref bench)
+    Swag.require(maps.stats.requested == 1 and maps.stats.drawn == 0 and maps.stats.waiting == 1 and maps.outside)
+    runFrame(ref bench)
+    Swag.require(maps.stats.drawn == 1 and maps.stats.waiting == 0 and not maps.outside)
+    runFrame(ref bench)
+    Swag.require(maps.stats.cached == 1 and maps.stats.slots == 0)
 }

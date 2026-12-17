@@ -283,14 +283,14 @@ impl CommandList
     }
 
     // Starts drawing depth only into `region` of one level of a renderable `Depth32Float`
-    // texture, after clearing that region to `clearDepth`.
+    // texture, after clearing that region to `clearDepth`, or keeping its depths with `keep`.
     //
     // The pass has no color image. Draws are clipped to the region, which a shadow atlas uses to
     // draw several views into one texture; their pipelines state an attachment layout without
     // color.
-    mtd beginDepthPass(view: TextureView, region: PassRegion = {}, clearDepth: f32 = 1)
+    mtd beginDepthPass(view: TextureView, region: PassRegion = {}, clearDepth: f32 = 1, keep = false)
     {
-        .commands.add(Command{kind: .BeginDepthPass, texture: view.texture, level: view.level, face: view.face, layer: view.layer, region: region, clearDepth: clearDepth})
+        .commands.add(Command{kind: .BeginDepthPass, texture: view.texture, level: view.level, face: view.face, layer: view.layer, region: region, clearDepth: clearDepth, keep: keep})
     }
 
     // Rebuilds every mip level of `texture` below the first by downsampling the first.

@@ -235,8 +235,10 @@ internal struct ViewPasses
     outputPass:           ToneMapPass
     depthFeedback:        StreamingDepthPass
     depthReadback:        StreamingDepthPass
-    virtualMarks:         VirtualMarkPass
-    virtualReadback:      VirtualMarkPass
+    virtualMarks:         VirtualPagePass
+    virtualAllocation:    VirtualPagePass
+    virtualCopy:          VirtualPagePass
+    virtualReadback:      VirtualPagePass
     shadowPasses:         Array!{ShadowPass}
     filterPasses:         Array!{ShadowFilterPass}
     filterTargets:        Array!{GraphResource}

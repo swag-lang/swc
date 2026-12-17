@@ -182,10 +182,12 @@ struct LightGrid
     shadowViews: Array!{GpuShadowView}
     header:      LightHeader
 
-    // Records and page tables of the virtual shadow maps ([[VirtualShadowMaps.writeRecord]]), after
-    // the shadow views, and the texel of each directional light's record in them, `NoRecord` for none.
+    // Records of the virtual shadow maps ([[VirtualShadowMaps.writeRecord]]), after the shadow
+    // views, the texel of each directional light's record in them, `NoRecord` for none, and the
+    // texels of the page tables that follow them, which the upload clears and the GPU writes.
     virtualWords:   Array!{u32}
     virtualRecords: [MaxDirectionalLights] u32 = [NoRecord, NoRecord, NoRecord, NoRecord]
+    virtualTables:  u32
     parallelAt:  u64 = ParallelLights     // Local lights from which the build runs as jobs.
 
     // Cluster lists built on the GPU.
@@ -473,6 +475,11 @@ impl LightGrid
             start += part.count
         }
 
+        // A frame that writes no page table reads no page.
+        let tables = cast(u64, .virtualTables) * 4
+        Memory.clear(target.words.buffer + start, tables * 4)
+        start += tables
+
         if .clustersOnGpu
         {
             // The passes of recordClusters write the clusters and the indices.
@@ -619,6 +626,7 @@ internal impl LightGrid
         .shadowViews.clear()
         .virtualWords.clear()
         .virtualRecords = [NoRecord, NoRecord, NoRecord, NoRecord]
+        .virtualTables  = 0
         let lights  = world.lights.records.toSlice()
         let sunSlot = solarLightSlot(lights, sun)
         .slotIndices.resize(lights.count)
@@ -1082,7 +1090,7 @@ internal impl LightGrid
     {
         let shadowFirst  = HeaderTexels + cast(u32, .gpuLights.count) * LightTexels
         let virtualFirst = shadowFirst + cast(u32, .shadowViews.count) * ShadowViewTexels
-        let clusterFirst = virtualFirst + cast(u32, .virtualWords.count) / 4
+        let clusterFirst = virtualFirst + cast(u32, .virtualWords.count) / 4 + .virtualTables
         let indexFirst   = clusterFirst + (cast(u32, .clusters.count) + 3) / 4
         .header.sections = [HeaderTexels, shadowFirst, clusterFirst, indexFirst]
         for record, slot in .virtualRecords

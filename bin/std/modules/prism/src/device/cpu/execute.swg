@@ -749,7 +749,8 @@ impl CpuEncoder
         device.counters.passes += 1
     }
 
-    // Begins a pass that draws depth only into a region of a depth texture, which it clears.
+    // Begins a pass that draws depth only into a region of a depth texture, which it clears unless
+    // the command keeps its depths.
     mtd beginDepthPass(command: Command, index: u64) fail
     {
         let device = .device
@@ -777,7 +778,7 @@ impl CpuEncoder
             .depth    = {ref texture.texture, view.level, image}
         }
 
-        if index != .resumedBegin
+        if index != .resumedBegin and not command.keep
         {
             try device.clearImage(ref texture.texture, view.level, image, width, height, [command.clearDepth, 0, 0, 1], .pass.region)
         }

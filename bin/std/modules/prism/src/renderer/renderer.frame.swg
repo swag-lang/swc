@@ -457,7 +457,7 @@ internal impl Renderer
     }
 
     // Submits the recorded passes of a view, and tracks the tickets of its submissions. `marks` is
-    // the slot of the virtual shadow marks the view copies, `VirtualShadowMaps.NoSlot` for none.
+    // the frame slot of the virtual shadow maps of the view, `VirtualShadowMaps.NoSlot` for none.
     mtd endViewExecution(recorders: [..] const IRenderPass, feedback: maybe *StreamingDepthSlot = null, marks = VirtualShadowMaps.NoSlot) fail
     {
         var published = false

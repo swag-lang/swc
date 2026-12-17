@@ -4,11 +4,17 @@ using Core, Core.Math, Assets
 
 impl Renderer
 {
-    // Returns the counters of the virtual shadow maps for the last frame.
+    // Returns the counters of the virtual shadow maps for the newest frame the GPU completed.
     //
-    // The counters are zero when the frame shadowed its directional lights through cascades
+    // The GPU allocates and draws the pages in the frame that asks for them; the counters reach
+    // the CPU once that frame completed, which waiting for its output ensures. They are zero
+    // when the frame shadowed its directional lights through cascades
     // ([[Prism.VirtualShadowSettings]]).
-    mtd const virtualShadowStats()->VirtualShadowStats => .shadows.virtual.stats
+    mtd virtualShadowStats()->VirtualShadowStats
+    {
+        .shadows.virtual.poll(.device)
+        return .shadows.virtual.stats
+    }
 }
 
 internal impl Renderer
@@ -69,7 +75,7 @@ internal impl Renderer
         }
 
         try .shadows.virtual.prepare(.device, .settings.shadows.virtual)
-        try .shadows.virtual.prepareMarking(.device)
+        try .shadows.virtual.prepareGpu(.device)
         .shadows.virtual.poll(.device)
         .streamedGeometryChanges(world)
         let cascades: u32 = not .transparentKeys.isEmpty() ? Swag.U32.Max : prepared.fogShadows ? 1 : 0

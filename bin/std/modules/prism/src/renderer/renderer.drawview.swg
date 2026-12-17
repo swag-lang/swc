@@ -51,7 +51,7 @@ internal struct ViewDraw
     declaring: ProfileJob                    // The profiler job that times the declaration of the passes.
     passes:    maybe *ViewPasses             // The passes of the view, once created.
     depthSlot: maybe *StreamingDepthSlot     // The streaming depth the frame reduces, when it needs one.
-    virtualSlot: u32 = VirtualShadowMaps.NoSlot     // The slot of the virtual shadow marks of the frame, when it marks.
+    virtualSlot: u32 = VirtualShadowMaps.NoSlot     // The frame slot of the input of the virtual shadow maps, when the frame marks their pages.
 
     sceneColorDesc:   TargetDesc                // Format and size of the scene color.
     sceneColor:       GraphResource             // The scene color in the graph.
@@ -59,6 +59,8 @@ internal struct ViewDraw
     inputs:           Array!{GraphResource}     // The textures of other views that passes read.
     atlas:            GraphResource             // The shadow atlas in the graph.
     virtualPool:      GraphResource             // The pool of the virtual shadow maps in the graph.
+    shadowCulled:     GraphResource             // The casters of the shadow views culled on the GPU, in the graph.
+    shadowCut:        GraphResource             // The cut of the clusters of the shadow views, in the graph.
     top:              GraphResource             // The traced scene in the graph.
     probes:           ProbeResources            // The probe volume in the graph.
     emissiveRadiance: GraphResource             // The emissive lighting in the graph.
@@ -289,10 +291,11 @@ internal impl Renderer
 
         d.depthSlot = try .prepareStreamingDepth(d.world, d.cameraFrame, d.camera)
 
-        // The pages of the virtual shadow maps the frame samples are marked from its depth.
+        // The pages of the virtual shadow maps the frame samples are marked from its depth, then
+        // allocated and drawn on the GPU in the same frame.
         if .shadows.virtual.marking and not d.neutral
         {
-            d.virtualSlot = try .shadows.virtual.capture(.device)
+            d.virtualSlot = try .shadows.virtual.capture(.device, d.slot, d.frame)
         }
 
         .shadows.virtual.marking = false
@@ -313,13 +316,38 @@ internal impl Renderer
         // One recorder per declared pass, in order: the shadow views first, as the shading passes
         // read the atlas they draw.
         let shadowPasses = ref passes.shadowPasses
-        for index in d.shadowViews where not .shadows.views[index].retained
+        for index in d.shadowViews where not .shadows.views[index].retained and not .shadows.views[index].paged
         {
             let view        = ref .shadows.views[index]
             var shadowFrame = d.frame
             shadowFrame.viewProjection = view.viewProjection
             shadowPasses.add(ShadowPass{renderer: me, world: d.world, keys: view.keys.toSlice(), slots: view.keySlots, tile: view.tile, paged: view.paged, frame: shadowFrame, culled: .viewState.shadowCulling.drawsOf(index),
                                         clusters: .shadowClustersOf(index), cut: .gpuCulling.captured()})
+        }
+
+        // Each page slot of the virtual shadow maps draws the casters of its group's view, through
+        // the frame record the GPU writes for it.
+        if d.virtualSlot != VirtualShadowMaps.NoSlot
+        {
+            let virtual = ref .shadows.virtual
+            for group, groupIndex in virtual.groups
+            {
+                // A group whose view the frame does not draw leaves its pages undrawn: they are
+                // drawn again on the next frame.
+                if group.view >= d.shadowViews
+                {
+                    virtual.invalidateDrawn()
+                    continue
+                }
+
+                let view = ref .shadows.views[group.view]
+                for slot in group.first until group.first + group.count
+                {
+                    shadowPasses.add(ShadowPass{renderer: me, world: d.world, keys: view.keys.toSlice(), slots: view.keySlots, tile: VirtualShadowMaps.stagingTile(slot), paged: true,
+                                                frame: d.frame, culled: .viewState.shadowCulling.drawsOf(group.view), clusters: .shadowClustersOf(group.view),
+                                                cut: .gpuCulling.captured(), pageRecord: virtual.recordEntries[slot].index, group: cast(u32, groupIndex)})
+                }
+            }
         }
 
         let filterPasses = ref passes.filterPasses
@@ -410,7 +438,7 @@ internal impl Renderer
         with let graph    = ref .graph
         {
             // The pages of the virtual shadow maps stay in their pool across frames.
-            if me.shadows.virtual.stats.lights != 0
+            if me.shadows.virtual.hasLights()
             {
                 d.virtualPool = .importTexture("virtual shadow pool", me.shadows.virtual.pool, .ShaderRead)
             }
@@ -468,11 +496,14 @@ internal impl Renderer
                 }
 
                 let shadowCulled = me.declareShadowCulling(graph, recorders)
+                d.shadowCulled = shadowCulled
+                d.shadowCut    = shadowCut
 
-                for ref pass in shadowPasses
+                // The page slots of the virtual shadow maps draw once the GPU gave them their pages.
+                for ref pass in shadowPasses where pass.group == VirtualShadowMaps.NoGroup
                 {
-                    pass.atlas = pass.paged ? d.virtualPool : d.atlas
-                    let shadow = .addPass(pass.paged ? "virtual shadow page" : "shadow")
+                    pass.atlas = d.atlas
+                    let shadow = .addPass("shadow")
                     readViewTextures(graph, shadow, d.inputs.toSlice())
                     readCulledDraws(graph, shadow, shadowCulled)
                     if pass.clusters.count
@@ -706,6 +737,93 @@ internal impl Renderer
         }
     }
 
+    // Declares the passes of the virtual shadow maps once the opaque depth is known: the marks of
+    // the pages it samples, their allocation with the page tables and the frame record of each
+    // page slot, the page slots, the copy of their tiles into the pool, then the readback of the
+    // frame's counters ([[VirtualShadowMaps]]).
+    mtd declareVirtualPages(d: *ViewDraw) fail
+    {
+        let passes    = unwrap d.passes
+        let recorders = ref passes.recorders
+        let virtual   = ref .shadows.virtual
+        let frame     = ref virtual.frames[d.virtualSlot]
+        with let graph = ref .graph
+        {
+            let state     = .importBuffer("virtual shadow state", virtual.state)
+            let marks     = .importBuffer("virtual shadow marks", virtual.marks)
+            let records   = .importBuffer("virtual shadow records", virtual.records)
+            let readback  = .importBuffer("virtual shadow readback", frame.readback, .CopyDest)
+            let lightData = passes.clusterPass.data.isValid() ? passes.clusterPass.data : .importBuffer("light data", me.lightGrid.buffer)
+            var base = virtual.pagePass(d.virtualSlot, me.lightGrid.descriptor.index, .Mark)
+            with base
+            {
+                .sampler               = me.defaultEntry.index
+                .width                 = d.width
+                .height                = d.height
+                .samples               = d.sceneColorDesc.samples
+                .inverseViewProjection = d.frame.inverseViewProjection
+                .depth                 = d.sceneColor
+                .stateBuffer           = state
+                .marksBuffer           = marks
+                .readback              = readback
+                .pool                  = d.virtualPool
+            }
+
+            let mark = .addPass("virtual shadow marks", .Compute)
+            .use(mark, d.sceneColor, .DepthRead)
+            .write(mark, state)
+            .write(mark, marks)
+            passes.virtualMarks       = base
+            passes.virtualMarks.stage = .Mark
+            recorders.add(ref passes.virtualMarks)
+
+            let allocate = .addPass("virtual shadow allocation", .Compute)
+            .read(allocate, marks)
+            .write(allocate, state)
+            .write(allocate, records)
+            .write(allocate, lightData)
+            passes.virtualAllocation       = base
+            passes.virtualAllocation.stage = .Allocate
+            recorders.add(ref passes.virtualAllocation)
+
+            if frame.stats.slots
+            {
+                let staging = .importTexture("virtual shadow staging", virtual.staging, .ShaderRead)
+                for ref pass in passes.shadowPasses where pass.group != VirtualShadowMaps.NoGroup
+                {
+                    pass.atlas = staging
+                    let shadow = .addPass("virtual shadow page")
+                    readViewTextures(graph, shadow, d.inputs.toSlice())
+                    readCulledDraws(graph, shadow, d.shadowCulled)
+                    if pass.clusters.count
+                    {
+                        readCulledDraws(graph, shadow, d.shadowCut)
+                    }
+
+                    .read(shadow, records)
+                    .use(shadow, staging, .DepthTarget)
+                    .splitPass(shadow, pass.itemCount())
+                    recorders.add(pass)
+                }
+
+                let copy = .addPass("virtual shadow copy")
+                .read(copy, state)
+                .read(copy, staging)
+                .use(copy, d.virtualPool, .DepthTarget)
+                passes.virtualCopy       = base
+                passes.virtualCopy.stage = .Copy
+                recorders.add(ref passes.virtualCopy)
+            }
+
+            let copy = .addPass("virtual shadow readback", .Copy)
+            .use(copy, state, .CopySource)
+            .use(copy, readback, .CopyDest)
+            passes.virtualReadback       = base
+            passes.virtualReadback.stage = .Readback
+            recorders.add(ref passes.virtualReadback)
+        }
+    }
+
     // Declares the opaque depth, from the G-buffer or the visibility buffer, and the streaming depth reduction.
     mtd declareViewOpaqueDepth(d: *ViewDraw) fail
     {
@@ -776,27 +894,11 @@ internal impl Renderer
                 }
             }
 
-            // The pages of the virtual shadow maps the opaque depth samples, for the next frames.
+            // The pages of the virtual shadow maps the opaque depth samples, allocated and drawn in
+            // the same frame, before the shading reads them.
             if d.virtualSlot != VirtualShadowMaps.NoSlot
             {
-                let virtual  = ref me.shadows.virtual
-                let slot     = ref virtual.slots[d.virtualSlot]
-                let marks    = .importBuffer("virtual shadow marks", slot.buffer)
-                let readback = .importBuffer("virtual shadow readback", slot.readback, .CopyDest)
-                let mark     = .addPass("virtual shadow marks", .Compute)
-                .use(mark, d.sceneColor, .DepthRead)
-                .write(mark, marks)
-                passes.virtualMarks = {markPipeline: virtual.markPipeline, clearPipeline: virtual.clearPipeline, entry: slot.entry.index,
-                                       lightData: me.lightGrid.descriptor.index, sampler: me.defaultEntry.index, width: d.width, height: d.height, samples: d.sceneColorDesc.samples,
-                                       inverseViewProjection: d.frame.inverseViewProjection, depth: d.sceneColor, marks: marks, readback: readback}
-                recorders.add(ref passes.virtualMarks)
-
-                let copy = .addPass("virtual shadow readback", .Copy)
-                .use(copy, marks, .CopySource)
-                .use(copy, readback, .CopyDest)
-                passes.virtualReadback      = passes.virtualMarks
-                passes.virtualReadback.copy = true
-                recorders.add(ref passes.virtualReadback)
+                try me.declareVirtualPages(d)
             }
 
             if d.depthSlot

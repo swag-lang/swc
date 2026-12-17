@@ -396,6 +396,7 @@ func drawPagesAgain(gpu: IDevice, renderer: *Renderer, world: *const RenderWorld
         }
 
         result.queued = Math.max(result.queued, queued)
+        discard expect gpu.readTarget(target)
         let stats = renderer.virtualShadowStats()
         if stats.primed != 0 and stats.drawn == 0
         {

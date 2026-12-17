@@ -5564,21 +5564,35 @@ Entries after std.prism.008 describe the modern engine that the first slice must
 - Evidence: `shadows.virtual` (`VirtualShadowSettings`, on in High and UltraHigh) shadows up to two
   directional lights through virtual shadow maps (`src/lighting/virtualshadows.swg`): clipmap
   levels of 128 by 128 pages of 112 texels plus an 8-texel border around the camera, a pool of
-  128-texel physical pages, marks written by `virtualmark.comp` from the opaque depth and read
-  back one frame later, LRU allocation that never evicts a page the frame asks for, the coarsest
-  level drawn first within `pagesPerFrame`, and invalidation from the world change log, a depth
-  range overflow, a turned light, a bias change or a failed frame. Pages are extra shadow views
-  drawn into the pool, so the existing caster culling and the cluster cut measure them at the
-  page's texel. `lightCasterVisibility` reads the page table before the cascades, in the forward,
-  visibility-resolve and screen-space paths, with the existing PCF and soft filtering, and falls
-  back to coarser levels then to the cascades. A light keeps its cascades before its first marks,
-  after a camera cut, for transparent surfaces (all of them) and for the fog (one). Counters are
-  in `Renderer.virtualShadowStats`, `View.virtualShadowStats` and `prism.view.virtualShadows`.
-  `tests/cases/functional/virtualshadows.pages.swg` covers page logic;
-  `tests/cases/integration/virtualshadows.swg` shows on lavapipe a first frame identical to the
-  cascades, a settled static frame drawing zero pages, a moved box redrawing only the 10 of 26
-  pages it touches, and, at Reference and High quality (no cascade drawn), images within 53 and
-  2 pixels of the cascades with no darkened lit ground across levels. The pixel level blends
+  128-texel physical pages, and marks written by `virtualmark.comp` from the opaque depth. The GPU
+  allocates and draws the marked pages in the same frame (`virtualpages.comp`, state kept across
+  frames in one buffer): it frees pages out of their window or of a dropped light, makes
+  invalidated pages stale, takes the marks (a drawn page is cached), gives each miss a free page or
+  the one asked for the longest ago, coarsest level first, never one the frame asks for, then fills
+  page slots, writes each slot's frame record (the page's transform) and the page tables of the
+  light data. The CPU sends only what it knows (windows, events of a light, invalidated rectangles
+  from the world change log, streamed geometry, a depth range overflow, a turned light, a bias
+  change or a failed frame) and sizes the slots per level: every page the frame's frustum may ask
+  for at that level after an event, otherwise the pages gained as the camera moves, those
+  invalidated and those the newest completed frame left waiting. Each level with slots is one
+  proxy shadow view covering those pages, so the existing caster culling and the cluster cut
+  measure it at the level's texel; each slot draws the proxy's casters into a staging tile through
+  its GPU-written record, an empty slot drawing nothing, and a copy pass writes the tiles into the
+  pool. The readback serves only the counters and the waiting pages. `lightCasterVisibility` reads
+  the page table before the cascades, in the forward, visibility-resolve and screen-space paths,
+  with the existing PCF and soft filtering, and falls back to coarser levels. A light keeps
+  cascades only for transparent surfaces (all of them) and the fog (one). Counters are in
+  `Renderer.virtualShadowStats` (newest completed frame), `View.virtualShadowStats` and
+  `prism.view.virtualShadows`. `tests/cases/functional/virtualshadows.pages.swg` runs the page
+  shaders on the CPU device (allocation, budget and waiting pages, full pool, invalidation,
+  streamed geometry, window scroll, frustum bounds, out-of-bounds fallback);
+  `tests/cases/integration/virtualshadows.swg` shows on lavapipe a first frame that draws all 26
+  marked pages with no cascade and equals the settled image, a static frame drawing zero pages
+  through zero slots, a moved box redrawing only the 10 of 26 pages it touches, a 16-page pool
+  asked for 26 that never evicts a sampled page, and, at Reference and High quality (no cascade
+  drawn), images matching the cascades as the earlier CPU allocator did (Reference: 766 pixels
+  shadowed, 76 differ, 19 darkened by pages alone, unchanged; High: 828 shadowed against 840 by the
+  cascades, 5 differ). The pixel level blends
   into the next coarser one over the last quarter of its range (`VirtualShadowMaps.levelBlend`),
   and `virtualmark.comp` marks the pages of both. A light whose penumbra exceeds the 6-texel
   border samples a level up to 3 coarser (record texel +7 holds the widest penumbra, the wide
@@ -5591,17 +5605,17 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   whose paged penumbra follows the soft cascades (73 pixels differ, 122 within the border), a
   4-sample scene, two render views settling to zero drawn pages each, and a streamed waves cluster
   scene whose 120 invalidations redraw 10 pages with clusters cut at levels 8 to 10.
-- Next: allocate and draw marked pages in the same frame on the GPU (mark, allocate from a GPU
-  LRU and free list, build per-page indirect draw lists, draw) and keep the readback for the
-  counters only; today a page drawn from marks of frame N appears in frame N+1 and a camera cut
-  falls back to cascades. Draw light-filtering casters (tinted shadows) into pages: the filter
-  pass renders whole color targets, so it needs a region-limited color pass or a reduced-size
+- Next: Draw light-filtering casters (tinted shadows) into pages: the filter pass renders whole
+  color targets, so it needs a region-limited color pass or a reduced-size
   filter pool beside the depth pool. Let the volumetric fog read the pages
   (`volumetricfog.comp` has its own light code and the fog positions are not marked; mark a coarse
   level along the volume or keep the coarsest level resident) and let transparent surfaces mark
   and read pages, so `prepareVirtualShadows` drops the one fog cascade and the full cascades kept
   with transparency. Bound the culled-item arrays that each page view keeps with GPU shadow
-  culling.
+  culling. Each page slot draws every caster of its level's proxy view, clipped to its tile, and
+  the CPU sizes the slots from the frustum, not the marks (136 slots for the 26 pages of the
+  integration scene's first frame): cull the casters per slot on the GPU, or skip empty slots
+  through indirect draws with a count.
 - Done when: a sun-lit cluster scene shadows through virtual pages with no cascade seam, static
   frames redraw no page, a moving instance invalidates only its pages, and the cascade path stays
   available as the fallback.

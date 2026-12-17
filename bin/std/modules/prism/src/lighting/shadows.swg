@@ -51,22 +51,24 @@ struct ShadowSettings
 // camera, each level a window of 128 by 128 pages of 112 texels (about 14K texels across), twice
 // as wide in texels of twice the size as the level before. The opaque depth of each frame marks
 // the pages its pixels sample, at the level whose texels match the size of a pixel there, so that
-// the resolution follows the distance; the next frames draw the marked pages into a pool of
-// physical pages of `poolSize` texels, at most `pagesPerFrame` a frame, from the coarsest level,
-// with a border of 8 texels around each page for filtering. A drawn page stays cached across
-// frames until it leaves its window, the pool needs its room for a page marked more recently, or
-// a moving, added or removed instance touches it, as does an instance whose streamed levels of
-// detail or clusters came or left; turning the light draws every page again.
+// the resolution follows the distance; the GPU then gives the marked pages their room in a pool
+// of physical pages of `poolSize` texels, the coarsest level first, and draws those not drawn yet
+// in the same frame, before the shading reads them, at most `pagesPerFrame` a frame, with a
+// border of 8 texels around each page for filtering. A drawn page stays cached across frames
+// until it leaves its window, the pool needs its room for a page marked more recently, which is
+// never one the frame samples, or a moving, added or removed instance touches it, as does an
+// instance whose streamed levels of detail or clusters came or left; turning the light draws
+// every page again.
 //
 // The shading reads the page of a point through the page table of its level, with the filtering
 // of [[Prism.ShadowSettings]]. A penumbra wider than the 6 texels the border of a page holds is
 // filtered from a coarser level, up to three, where it spans fewer texels, so that soft shadows
 // reach `maxPenumbra` texels of the level of the pixel. The last quarter of a level blends with
 // the next one, so that no seam shows where the pixels reach it. A point whose page is not drawn
-// yet falls back to the coarser levels, then to the cascades. The cascades are drawn only while
-// the light has no marked page, after a camera cut, and for what reads them besides the opaque
-// surfaces: one cascade over the whole depth for the volumetric fog, all of them when the frame
-// draws transparent surfaces.
+// yet, past the pages of a frame or the room of the pool, falls back to the coarser levels. The
+// first frame of a view is shadowed by its pages. The cascades are drawn only for what reads them
+// besides the opaque surfaces: one cascade over the whole depth for the volumetric fog, all of
+// them when the frame draws transparent surfaces.
 //
 // A frame takes virtual shadow maps on a device with compute and sampled depth, multisampled
 // depth for a multisampled scene, whose marks read the depth of every sample; other frames keep
@@ -78,7 +80,7 @@ struct VirtualShadowSettings
     {
         enabled:       bool             // Whether directional lights shadow through virtual shadow maps where the device can.
         poolSize:      u32  = 4096      // Side of the pool of physical pages in texels, a multiple of 128 up to 8192.
-        pagesPerFrame: u32  = 256       // Most pages drawn in one frame; the others wait for the next frames.
+        pagesPerFrame: u32  = 256       // Most pages drawn in one frame, up to 256; the others wait for the next frames.
         levelBias:     f32              // Added to the level of a pixel: one doubles the texels of every pixel, minus one halves them.
     }
 }
@@ -232,6 +234,7 @@ internal struct ShadowView
     tile:           AtlasTile
     retained:       bool                 // The last frame already drew this projection into this tile.
     paged:          bool                 // The view draws a page of a virtual shadow map, into the pool of [[VirtualShadowMaps]].
+    group:          u32 = VirtualShadowMaps.NoGroup     // For a paged view, its group of page slots ([[VirtualShadowMaps.groups]]).
     items:          Array!{DrawItem}     // Casters kept by culling, kept between frames.
     filterTarget:   TargetHandle         // RGB absorption and its depth at the nearest thin caster.
     filterEntry:    Descriptor
@@ -730,6 +733,7 @@ private impl ShadowMaps
             .planes         = CullPlanes.from(viewProjection)
             .tile           = tile
             .paged          = false
+            .group          = VirtualShadowMaps.NoGroup
         }
 
         .viewCount += 1
@@ -800,22 +804,38 @@ private impl ShadowMaps
                                     forward: toWorld.transformDirection({0, 0, -1}).normalized(),
                                     pixelScale: 2 * grid.tanY / Math.max(cast(f32, grid.view.height), 1),
                                     nearPlane: grid.view.nearPlane,
-                                    farPlane: grid.view.farPlane}
-        .virtual.update(unwrap virtual.world, camera, inputs[0 until count], settings.virtual, virtual.streamed)
-        for ref light, slot in .virtual.lights where light.active and slot < grid.directional.count
+                                    farPlane: grid.view.farPlane,
+                                    toWorld: toWorld,
+                                    tanX: grid.tanX,
+                                    tanY: grid.tanY}
+        .virtual.update(unwrap virtual.world, camera, inputs[0 until count], settings, virtual.streamed)
+
+        // The records, then the page tables of their levels, which the GPU writes each frame.
+        var tables = 0_u32
+        for light, slot in .virtual.lights where light.active and slot < grid.directional.count
         {
-            grid.virtualRecords[slot] = .virtual.writeRecord(cast(u32, slot), ref grid.virtualWords, settings)
+            tables += VirtualShadowMaps.RecordTexels + light.levels
         }
 
-        .virtual.marking = .virtual.stats.lights != 0
+        for light, slot in .virtual.lights where light.active and slot < grid.directional.count
+        {
+            grid.virtualRecords[slot] = .virtual.writeRecord(cast(u32, slot), ref grid.virtualWords, settings, tables)
+            tables += light.levels * VirtualShadowMaps.TableTexels
+        }
+
+        grid.virtualTables = tables - cast(u32, grid.virtualWords.count / 4)
+
+        .virtual.marking = .virtual.current.lights != 0
     }
 
-    // Adds a view for each page the virtual shadow maps draw this frame, after every other view.
+    // Adds a view for each group of page slots of the virtual shadow maps, after every other view:
+    // its casters are those of every page of its level the frame may ask for, culled and cut at
+    // the level's texel, and each slot of the group draws them into the page the GPU gives it.
     mtd addPageViews()
     {
-        for physical in .virtual.draws
+        for ref group, index in .virtual.groups
         {
-            let page = .virtual.pageView(physical)
+            let page = .virtual.groupView(group)
             if .views.count == .viewCount
             {
                 .views.add({})
@@ -825,11 +845,13 @@ private impl ShadowMaps
             {
                 .retained       = false
                 .paged          = true
+                .group          = cast(u32, index)
                 .viewProjection = page.viewProjection
                 .planes         = CullPlanes.from(page.viewProjection)
-                .tile           = page.tile
+                .tile           = {0, 0, page.texels}
             }
 
+            group.view  = .viewCount
             .viewCount += 1
         }
     }

@@ -16,30 +16,35 @@ using Core, Core.Math
 // pass then draws each bucket of the cut for the view with one indirect draw with a count, one
 // item a bucket.
 //
-// A page of a virtual shadow map ([[VirtualShadowMaps]]) draws the same way into its tile of the
-// pool of physical pages, which `atlas` then names.
+// A page slot of the virtual shadow maps ([[VirtualShadowMaps]]) draws the casters of its group's
+// view the same way into its tile of the staging texture, which `atlas` then names, through the
+// frame record the GPU wrote for it, `record`, which places the page the slot draws.
 //
 // The pass takes the casters of its view when it is declared, so that the preparation of the
 // next frame may plan and cull the shadow views again while it records.
 struct ShadowPass
 {
-    renderer: *const Renderer
-    world:    *const RenderWorld
-    keys:     [..] const u64        // The casters of the view, sorted.
-    slots:    u32                   // Position of `keys` in the frame's draw slot table.
-    tile:     AtlasTile             // Tile of the view in the atlas.
-    paged:    bool                  // Whether the view is a page of a virtual shadow map.
-    frame:    FrameRecord           // Constants of the frame, the view's transform in place of the camera's.
-    atlas:    GraphResource         // Shadow atlas it draws into.
-    culled:   ShadowCulledDraws     // The casters of the view culled on the GPU.
-    clusters: [..] const ShadowClusterBucket = []     // The buckets of the GPU cut that draw clusters of its casters,
-    cut:      CulledDraws           // from the cut buffer of the frame.
+    renderer:   *const Renderer
+    world:      *const RenderWorld
+    keys:       [..] const u64        // The casters of the view, sorted.
+    slots:      u32                   // Position of `keys` in the frame's draw slot table.
+    tile:       AtlasTile             // Tile of the view in the atlas.
+    paged:      bool                  // Whether the pass is a page slot of the virtual shadow maps.
+    frame:      FrameRecord           // Constants of the frame, the view's transform in place of the camera's.
+    atlas:      GraphResource         // Shadow atlas it draws into.
+    culled:     ShadowCulledDraws     // The casters of the view culled on the GPU.
+    clusters:   [..] const ShadowClusterBucket = []     // The buckets of the GPU cut that draw clusters of its casters,
+    cut:        CulledDraws           // from the cut buffer of the frame.
+    pageRecord: u32 = NoRecord        // Buffer table entry of the frame record the GPU wrote, in place of `frame`.
+    group:      u32 = VirtualShadowMaps.NoGroup     // For a page slot, its group ([[VirtualShadowMaps.groups]]).
 }
 
 impl ShadowPass
 {
     // Returns the items of the pass: its casters, the buckets of those culled on the GPU, then
     // the buckets of the clusters the GPU cuts.
+    const NoRecord = Swag.U32.Max
+
     mtd const itemCount()->u32 => cast(u32, .keys.count + .culled.buckets.count + .clusters.count)
 }
 
@@ -48,7 +53,7 @@ impl IRenderPass for ShadowPass
     mtd impl record(graph: *const RenderGraph, commands: *CommandList, items: GraphItems)
     {
         commands.beginDepthPass({graph.texture(.atlas)}, {.tile.x, .tile.y, .tile.size, .tile.size})
-        let record = graph.writeRecord(commands, .frame)
+        let record = .pageRecord != NoRecord ? .pageRecord : graph.writeRecord(commands, .frame)
         let keys   = .keys.count
         let first  = Math.min(cast(u64, items.first), keys)
         let end    = cast(u64, items.first) + items.count

@@ -155,6 +155,212 @@ func compareImageStreaming(gpu: Prism.IDevice, occlusion: bool)
     compareImageStreaming(device, true)
 }
 
+// Returns two squares that stream their images, the second hidden behind the first, which is
+// twice as large, and a camera that frames the first.
+func hiddenSquare(first, second: String)->{scene: Prism.Scene, camera: Prism.OrbitCamera}
+{
+    var result: #returntype
+    result.scene = texturedSquares(2, {magFilter: .Nearest, minFilter: .Nearest, mipmapFilter: .None})
+    result.scene.nodes[0].scale       = {2, 2, 1}
+    result.scene.nodes[1].translation = {0, 0, -1}
+    addImageFile(ref result.scene, first)
+    addImageFile(ref result.scene, second)
+    result.camera.fit(squareBounds(0))
+    return result
+}
+
+// Draws frames until the image of the front square is whole, the loader reads and decodes
+// nothing, a renderer that culls on the GPU measures what it read back and the streaming depth
+// of the view can hide draws, then a few more frames, and returns the last frame.
+func drawHiddenSquare(gpu: Prism.IDevice, renderer: *Prism.Renderer, world: *const Prism.RenderWorld, camera: Prism.OrbitCamera, target: Prism.TargetHandle)->Pixel.Image
+{
+    drawViewUntil(renderer, world, camera, target, Swag.U64.Max, func(renderer: *Prism.Renderer)->bool
+    {
+        return streamed(renderer, 0).stage == .Complete and
+               renderer.viewState.occlusion.usable and
+               (not renderer.settings.gpuCulling or renderer.viewState.gpuCulling.measured)
+    })
+
+    for 4
+    {
+        expect renderer.render(world, camera, target, {0, 0, 0, 1})
+    }
+
+    return expect gpu.readTarget(target)
+}
+
+// A square hidden behind another loses the demand of its image when the streaming depth of a
+// renderer that culls on the CPU hides its draw, and when the GPU culls in two phases, where
+// the depth pyramid hides its instance from both phases, which measure only what they keep.
+// Against the frustum alone, the GPU measures every instance in the frustum: the hidden square
+// keeps the demand of its image, which may then stream finer levels than the CPU path keeps.
+// The frames are the same.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    let gpu: Prism.IDevice = device
+    if not gpu.features().sampledDepth or not gpu.features().storageTextures
+    {
+        return
+    }
+
+    let first  = writeLevelsFile(0)
+    let second = writeLevelsFile(1)
+    defer
+    {
+        catch File.delete(first.toString())
+        catch File.delete(second.toString())
+    }
+
+    let target = expect gpu.createTarget({width: 64, height: 64})
+    defer gpu.destroyTarget(target)
+    var squares = hiddenSquare(first, second)
+    var world: Prism.RenderWorld
+    world.extract(ref squares.scene)
+
+    var cpu       = streamingRenderer(gpu, ref squares.scene, false)
+    var occluding = streamingRenderer(gpu, ref squares.scene, true, true)
+    var frustum   = streamingRenderer(gpu, ref squares.scene, true, false)
+    let renderers: [3] *Prism.Renderer = [ref cpu, ref occluding, ref frustum]
+    var frames:    [3] Pixel.Image
+    for renderer, index in renderers
+    {
+        renderer.settings.samples = 1
+        frames[index] = drawHiddenSquare(gpu, renderer, ref world, squares.camera, target)
+    }
+
+    requireCulledOnGpu(ref occluding, "two phases", true)
+    requireCulledOnGpu(ref frustum, "frustum", true)
+    let hidden = ref occluding.viewState.gpuCulling.demand
+    let shown  = ref frustum.viewState.gpuCulling.demand
+    Console.printf("hidden square: CPU demand % (% draws hidden), GPU in two phases % (scale %), GPU against the frustum % (scale %)\n",
+                   streamed(ref cpu, 1).demand,
+                   cpu.viewState.occlusion.hidden,
+                   streamed(ref occluding, 1).demand,
+                   hidden[1].scale,
+                   streamed(ref frustum, 1).demand,
+                   shown[1].scale)
+    Swag.require(cpu.viewState.occlusion.hidden > 0 and streamed(ref cpu, 1).demand == Prism.UnseenDemand, "the streaming depth of the CPU path does not hide the square")
+    Swag.require(occluding.viewState.gpuCulling.instanceSecond and not frustum.viewState.gpuCulling.instanceSecond)
+    Swag.require(hidden[0].scale > 0 and hidden[1].scale == 0, "the GPU measures a hidden instance in two phases")
+    Swag.require(streamed(ref occluding, 1).demand == Prism.UnseenDemand)
+    Swag.require(shown[0].scale > 0 and shown[1].scale > 0, "the GPU does not measure a hidden instance against the frustum alone")
+    Swag.require(streamed(ref frustum, 1).demand > Prism.UnseenDemand)
+    Swag.require(streamed(ref cpu, 0).demand == streamed(ref occluding, 0).demand and streamed(ref cpu, 0).demand == streamed(ref frustum, 0).demand, "the visible square's demand differs")
+    Swag.require(frames[0].pixels.toSlice() == frames[1].pixels.toSlice() and frames[0].pixels.toSlice() == frames[2].pixels.toSlice(), "the frames differ")
+}
+
+// The demand the GPU measured is read back by the frame that next takes its frame slot, and only
+// when the culling filter and the primitives are those it was measured with: after the filter
+// changes, the next frame streams without it, and the frames after measure again. A readback of
+// another count of primitives is dropped as well, and read only once either way.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    let gpu: Prism.IDevice = device
+    let first  = writeLevelsFile(0)
+    let second = writeLevelsFile(1)
+    defer
+    {
+        catch File.delete(first.toString())
+        catch File.delete(second.toString())
+    }
+
+    let target = expect gpu.createTarget({width: 64, height: 64})
+    defer gpu.destroyTarget(target)
+    var scene = texturedSquares(2, {magFilter: .Nearest, minFilter: .Nearest, mipmapFilter: .None})
+    addImageFile(ref scene, first)
+    addImageFile(ref scene, second)
+    var world: Prism.RenderWorld
+    world.extract(ref scene)
+    var camera: Prism.OrbitCamera
+    camera.fit(squareBounds(0))
+
+    var renderer = streamingRenderer(gpu, ref scene, true)
+    drawViewUntil(ref renderer, ref world, camera, target, Swag.U64.Max, func(renderer: *Prism.Renderer)->bool => streamed(renderer, 0).stage == .Complete and renderer.viewState.gpuCulling.measured)
+    Swag.require(renderer.viewState.gpuCulling.measured)
+
+    // A new culling filter: the demand the frames in flight measured with the old one is dropped.
+    let revision = renderer.cullRevision
+    renderer.refreshCullEligibility()
+    Swag.require(renderer.cullRevision != revision)
+    expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
+    Swag.require(renderer.viewState.gpuCulling.instanced and not renderer.viewState.gpuCulling.measured, "a frame reads back the demand measured with another culling filter")
+    var frames = 1_u32
+    while not renderer.viewState.gpuCulling.measured and frames < 16
+    {
+        expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
+        frames += 1
+    }
+
+    Console.printf("stale demand: measured again % frames after the culling filter changed\n", frames)
+    Swag.require(renderer.viewState.gpuCulling.measured and frames <= renderer.frameSlots.count + 1, "the GPU does not measure again after the culling filter changed")
+
+    // A readback of another count of primitives is dropped, and the slot holds no demand after.
+    renderer.finishFrames()
+    var slot = Swag.U32.Max
+    for buffer, index in renderer.viewState.gpuCulling.buffers where buffer.demandPrimitives
+    {
+        slot = cast(u32, index)
+        break
+    }
+
+    Swag.require(slot != Swag.U32.Max, "no frame slot holds a measured demand")
+    expect renderer.viewState.gpuCulling.readDemand(gpu, slot, renderer.cullRevision, renderer.primitives.count + 1)
+    Swag.require(not renderer.viewState.gpuCulling.measured and renderer.viewState.gpuCulling.buffers[slot].demandPrimitives == 0, "a demand measured for another count of primitives is read")
+    expect renderer.viewState.gpuCulling.readDemand(gpu, slot, renderer.cullRevision, renderer.primitives.count)
+    Swag.require(not renderer.viewState.gpuCulling.measured, "a demand is read back twice")
+}
+
+// A picking frame culls on the CPU, which draws the instances the GPU culls in the other frames:
+// it hits the square in front, and the next frame culls on the GPU again and draws the same
+// image as before it.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    let gpu: Prism.IDevice = device
+    let first  = writeLevelsFile(0)
+    let second = writeLevelsFile(1)
+    defer
+    {
+        catch File.delete(first.toString())
+        catch File.delete(second.toString())
+    }
+
+    let target = expect gpu.createTarget({width: 64, height: 64})
+    defer gpu.destroyTarget(target)
+    var squares = hiddenSquare(first, second)
+    var world: Prism.RenderWorld
+    world.extract(ref squares.scene)
+    var renderer = streamingRenderer(gpu, ref squares.scene, true)
+    renderer.settings.samples = 1
+    let before = drawHiddenSquare(gpu, ref renderer, ref world, squares.camera, target)
+    requireCulledOnGpu(ref renderer, "before picking", true)
+
+    let picked = expect renderer.renderPicking(ref world, squares.camera, target, {})
+    let hit    = picked.hit(32, 32)
+    Swag.require(hit.instance == world.instanceOf(0), "the picking frame does not hit the square in front")
+    Swag.require(not renderer.viewState.gpuCulling.instanced, "the picking frame culls on the GPU")
+    var drawn = 0
+    for item in renderer.recordedDraws.items where renderer.cullPrimitives[item.primitive]
+    {
+        drawn += 1
+    }
+
+    Swag.require(drawn > 0, "the picking frame does not draw on the CPU the instances the GPU culls")
+
+    expect renderer.render(ref world, squares.camera, target, {0, 0, 0, 1})
+    requireCulledOnGpu(ref renderer, "after picking", renderer.viewState.gpuCulling.measured)
+    let after = expect gpu.readTarget(target)
+    Swag.require(after.pixels.toSlice() == before.pixels.toSlice(), "the frame after picking differs")
+}
+
 // Draws frames of `world` through `camera` into `target` until the streamed meshes settle and a
 // settled run of frames loads and releases no cluster, then a few more frames, and returns the
 // last frame.

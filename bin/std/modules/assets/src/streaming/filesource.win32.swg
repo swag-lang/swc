@@ -21,4 +21,10 @@ impl FileRing
     {
         unreachable
     }
+
+    // Never called, as no ring is ever created.
+    mtd reopen(_: string)
+    {
+        unreachable
+    }
 }

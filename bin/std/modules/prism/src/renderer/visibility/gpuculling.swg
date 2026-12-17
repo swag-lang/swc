@@ -298,7 +298,12 @@ impl InstanceCullConstants
 // draw ([[CullDemand]]), and copies it to a readback buffer of the frame slot, which the frame
 // that next takes the slot reads ([[GpuCulling.readDemand]]). The streaming demand of the views
 // adds it to that of their CPU draws ([[Renderer.measureCulledDemand]]), a few frames late, as the
-// clusters of the cut stream from the demand the cut reads back.
+// clusters of the cut stream from the demand the cut reads back. In two phases, an instance the
+// pyramid hides is measured by neither phase: its images lose its demand, as those of a CPU draw
+// that the streaming depth hides do. Against the frustum alone, every instance in the frustum is
+// measured, hidden or not, so that its images may keep finer levels than the CPU path keeps.
+// The demand a frame reads back is dropped when the primitives or the culling filter changed
+// since the frame that measured it.
 //
 // A frame that also cuts cluster hierarchies on the GPU ([[GpuClusterCut]]) culls its instances
 // into the cut buffer, after the cut's words: the buckets of the cut come first, then those of the

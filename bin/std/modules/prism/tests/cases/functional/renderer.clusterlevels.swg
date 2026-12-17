@@ -291,12 +291,10 @@ func levelsSettled(renderer: *Renderer)->bool
     }
 }
 
-// A pack at the path of a paged primitive that the cook of another key wrote is cooked again:
-// the primitive streams its hierarchy from the pack it publishes in its place.
-//
-// A pack of the right key without a hierarchy, or one that does not parse, is cooked again
-// without end in the same renderer: its file source keeps reading the replaced file
-// (std.prism.101).
+// A pack at the path of a paged primitive that cannot serve it is cooked again, once: one the
+// cook of another key wrote, one of the right key without a hierarchy, and one that does not
+// parse. The renderer reads the pack it publishes in its place, though its file source opened
+// the damaged one, and streams the primitive by cluster from it without cooking again.
 #test
 {
     var files     = documentFiles()
@@ -319,14 +317,24 @@ func levelsSettled(renderer: *Renderer)->bool
 
     var packPath: String
     var key:      u64
-    for stale in 2
+    for damage in 4
     {
-        if stale
+        switch damage
         {
+        case 1:
             var writer = Streaming.Pack.Writer.create(MeshCook.cooker().producer(), key ^ 1)
             writer.add(cast(u32, CookedSection.MeshBuffers), MeshCook.Resource, [], [])
             let bytes = writer.finish()
             expect File.writeAllBytes(packPath.toString(), bytes.toSlice())
+        case 2:
+            var writer = Streaming.Pack.Writer.create(MeshCook.cooker().producer(), key)
+            let bytes  = writer.finish()
+            expect File.writeAllBytes(packPath.toString(), bytes.toSlice())
+        case 3:
+            let bytes: [8] u8 = [1, 2, 3, 4, 5, 6, 7, 8]
+            expect File.writeAllBytes(packPath.toString(), bytes)
+        default:
+            break
         }
 
         var renderer = expect Renderer.create(gpu, {quality: .Reference, cook: {directory: directory, racyWindow: 0}})
@@ -338,16 +346,23 @@ func levelsSettled(renderer: *Renderer)->bool
         let mesh = ref streaming.meshes[0]
         packPath = renderer.cookCache!.localPath(MeshCook.cooker(), mesh.cook.key)
         key      = mesh.cook.key.value64()
-        Swag.require(mesh.cuts and streaming.hasClusters)
+        Swag.require(mesh.cuts and streaming.hasClusters, "the primitive does not stream its clusters from the pack published")
 
         let pack  = expect File.readAllBytes(packPath.toString())
         let index = expect Streaming.Pack.Index.parse(pack.toSlice())
-        Swag.require(index.key == key and index.find(MeshPageCook.Resource) != Streaming.Pack.NoResource, "the stale pack stays")
+        Swag.require(index.key == key and index.find(MeshPageCook.Resource) != Streaming.Pack.NoResource, "the damaged pack stays")
 
         renderer.setMeshLevelError(0)
         drawMeshesUntil(ref renderer, ref world, near, target, func(renderer: *Renderer)->bool => renderer.meshStreamingStats().residentLevels == renderer.meshStreamingStats().levels)
-        expect renderer.render(ref world, near, target, {0, 0, 0, 1})
-        let finest = renderer.meshStreamingStats()
+        for 8
+        {
+            expect renderer.render(ref world, near, target, {0, 0, 0, 1})
+        }
+
+        // The cache publishes the pack and its manifest when nothing was cooked, the pack alone after.
+        let finest    = renderer.meshStreamingStats()
+        let published = renderer.cookCache!.stats().published
         Swag.require(finest.failed == 0 and finest.drawnTriangles == 28 * 28 * 2)
+        Swag.require(published == (damage ? 1 : 2), "the primitive is not cooked exactly once")
     }
 }

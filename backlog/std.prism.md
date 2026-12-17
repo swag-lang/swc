@@ -5438,16 +5438,16 @@ Entries after std.prism.008 describe the modern engine that the first slice must
 
 ### std.prism.087 — Add the Prism goldens the first set does not cover
 
-- Evidence: no image golden turns on `visibilityBuffer` or `softwareRaster`, and the graph golden
-  for `softwareRaster` records one barrier violation. Ray queries and mesh shaders are not
-  reported by the CPU device, so traced shadows and reflections draw nothing. The Draco fixture
-  exists only as a raw `.drc` without a glTF that references it. There is no golden of HLOD page
-  residency, no animation graph dump, and local-light shadows inside volumetric fog are untested.
+- Evidence: no image golden turns on `visibilityBuffer` or `softwareRaster`. Ray queries and
+  mesh shaders are not reported by the CPU device, so traced shadows and reflections draw
+  nothing. The Draco fixture exists only as a raw `.drc` without a glTF that references it.
+  There is no golden of HLOD page residency, no animation graph dump, and local-light shadows
+  inside volumetric fog are untested.
   `shade-black` renders entirely black.
 - Next: add the missing text and image goldens that the CPU device can draw, build a glTF that
   references the Draco stream, and decide per item whether it waits for std.softgpu.002.
 - Done when: every renderer feature that the CPU device reports has an image or graph golden.
-- Related: std.softgpu.002, std.prism.089
+- Related: std.softgpu.002
 
 ### std.prism.088 — Isolate renderer history between scenes
 
@@ -5459,16 +5459,6 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   add a test that renders scene A then scene B and equals B on a fresh renderer.
 - Done when: one renderer renders any sequence of scenes with the output of a fresh renderer.
 - Related: std.prism.091
-
-### std.prism.089 — Align the graph state of the visibility-raster dispatch buffer
-
-- Evidence: with `softwareRaster` and `gpuCulling`, the pass in `visibility/visibilityraster.swg`
-  records an in-pass barrier to `IndirectArgument` while the graph still holds the buffer as
-  `ShaderWrite`, so the first discard barrier of the next frame starts from a wrong state. The
-  recording device reports it and `goldens/graph/visibility.softwareraster.txt` keeps the line
-  `violations 1`.
-- Next: declare the state transition to the graph, or drop the in-pass barrier.
-- Done when: the golden reports no violation.
 
 ### std.prism.090 — Make cooked mesh pages independent of the program configuration
 

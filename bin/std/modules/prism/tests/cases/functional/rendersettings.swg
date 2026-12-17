@@ -20,7 +20,8 @@
 
 // Every level enables each technique that a scene or a device can make free, and only the budgets
 // differ: nothing is left off for the sake of the cost of a feature that has nothing to draw.
-// The four things no level sets, and the traced reflections of the two top levels, are explicit.
+// The three things no level sets, and the traced reflections and the visibility buffer of the two
+// top levels, are explicit.
 #test
 {
     for quality in [RenderQuality.Low, .Medium, .High, .UltraHigh]
@@ -36,7 +37,9 @@
         Swag.require(settings.screenSpace.antiAliasing.enabled == advanced)
         Swag.require(not settings.resolution.dynamic, "no level follows the clock")
         Swag.require(not settings.shadows.traced.enabled, "no level traces the sun shadow")
-        Swag.require(not settings.visibilityBuffer and not settings.softwareRaster and not settings.meshShaders)
+        Swag.require(settings.visibilityBuffer == advanced and settings.softwareRaster == advanced)
+        Swag.require(settings.samples == 1 or not advanced, "the visibility buffer draws a single-sampled scene")
+        Swag.require(not settings.meshShaders)
     }
 }
 
@@ -116,6 +119,7 @@
     let fogTiles  = [16_u32, 16, 16, 8]
     let fogSlices = [32_u32, 48, 64, 128]
     let fogLights = [0_u32, 4, 8, 16]
+    let msaa      = [1_u32, 2, 1, 1]
     let previousLevels = [RenderQuality.Low, .Medium, .High, .UltraHigh, .Reference]
     for previous in previousLevels
     {
@@ -129,7 +133,7 @@
             let samples = 1_u32 << cast(u32, index)
             Swag.require(settings.resolution.dynamic == (previous != .Reference), "only Reference turns dynamic resolution off")
             Swag.require(settings.resolution.maxPixels == widths[index] * widths[index] / 16 * 9)
-            Swag.require(settings.samples == samples and screen.diffuse.samples == samples)
+            Swag.require(settings.samples == msaa[index] and screen.diffuse.samples == samples)
             let gi = settings.globalIllumination
             Swag.require(gi.raysPerProbe == (index >= 2 ? 128 : 64))
             Swag.require(gi.rayBudget == gi.raysPerProbe * 256 * samples)

@@ -79,6 +79,38 @@ impl VisibilityTiles
     const VertexSource = #include("shaders/visibilitytiles.vert")
     private const ClassifySource = #include("shaders/visibilityclassify.comp")
 
+    // Returns the source of pipeline `index`: the clear, the classification, then the lists.
+    func source(index: u32)->String
+    {
+        let modes: [3] string = ["#define VISIBILITY_TILES_CLEAR\n",
+                                 "#define VISIBILITY_TILES_CLASSIFY\n",
+                                 "#define VISIBILITY_TILES_LIST\n"]
+        return VisibilityRaster.source(cast(string, ClassifySource), modes[index])
+    }
+
+    // Returns the pipeline of `text`, a source [[VisibilityTiles.source]] returned.
+    func desc(text: string)->ComputePipelineDesc
+    {
+        return {shaders: {glslCompute: text}, pushConstantBytes: cast(u32, #sizeof(VisibilityTileConstants))}
+    }
+
+    // Starts building the pipelines on the shared task pool of `device`, when it can draw through
+    // the visibility buffer, so that the first frame that does takes them built.
+    func queuePipelines(device: *VulkanDevice)
+    {
+        let features = device.caps
+        if not features.primitiveIds or not features.storageBuffers or not features.compute
+        {
+            return
+        }
+
+        for index in 3
+        {
+            let text = source(cast(u32, index))
+            device.prepareComputePipeline(desc(text))
+        }
+    }
+
     // Creates the pipelines, once.
     mtd preparePipelines(device: IDevice) fail
     {
@@ -88,14 +120,10 @@ impl VisibilityTiles
         }
 
         defer #fail .release(device)
-        let modes: [3] string = ["#define VISIBILITY_TILES_CLEAR\n",
-                                 "#define VISIBILITY_TILES_CLASSIFY\n",
-                                 "#define VISIBILITY_TILES_LIST\n"]
-        for mode, index in modes
+        for index in 3
         {
-            let text = VisibilityRaster.source(cast(string, ClassifySource), mode)
-            .pipelines[index] = try device.createComputePipeline({shaders: {glslCompute: text},
-                                                                  pushConstantBytes: cast(u32, #sizeof(VisibilityTileConstants))})
+            let text = source(cast(u32, index))
+            .pipelines[index] = try device.createComputePipeline(desc(text))
         }
     }
 

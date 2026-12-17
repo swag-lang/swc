@@ -292,6 +292,74 @@ impl VisibilityRaster
         .workWords.resize(workCount)
     }
 
+    // Returns the source of compute pipeline `index`: the clear, the rasterization, then the merge.
+    func computeSource(index: u32)->String
+    {
+        let modes: [3] string = ["#define VISIBILITY_RASTER_CLEAR\n",
+                                 "#define VISIBILITY_RASTER_DRAW\n",
+                                 "#define VISIBILITY_RASTER_MERGE\n"]
+        var extensions: String
+        if index == 1
+        {
+            extensions += "#extension GL_EXT_shader_explicit_arithmetic_types_int64 : require\n"
+            extensions += "#extension GL_EXT_shader_atomic_int64 : require\n"
+        }
+
+        extensions += modes[index]
+        return source(cast(string, RasterSource), extensions)
+    }
+
+    // Returns the compute pipeline of `text`, a source [[VisibilityRaster.computeSource]] returned.
+    func computeDesc(text: string)->ComputePipelineDesc
+    {
+        return {shaders: {glslCompute: text}, pushConstantBytes: cast(u32, #sizeof(VisibilityRasterConstants))}
+    }
+
+    // Returns the pipeline of the tail, which draws both faces, as its fragments decide, into the
+    // visibility texture, from the stages `vertex` and `fragment` of the tail.
+    func tailDesc(vertex, fragment: string)->PipelineDesc
+    {
+        return {shaders: {vertex, fragment},
+                cullMode: .None,
+                attachments: {color: VisibilityPass.Format, samples: 1},
+                pushConstantBytes: cast(u32, #sizeof(VisibilityTailConstants))}
+    }
+
+    // Returns the pipeline that writes the depth of the 64-bit buffer, from its fragment stage.
+    func depthDesc(fragment: string)->PipelineDesc
+    {
+        return {shaders: {cast(string, FullScreenSource), fragment},
+                cullMode: .None,
+                depthCompare: .Always,
+                colorWrite: false,
+                attachments: {color: .Rgba16Float, samples: 1},
+                pushConstantBytes: cast(u32, #sizeof(VisibilityDepthConstants))}
+    }
+
+    // Starts building the pipelines on the shared task pool of `device`, when it can rasterize in
+    // software, so that the first frame that does takes them built.
+    func queuePipelines(device: *VulkanDevice)
+    {
+        let features = device.caps
+        if not features.primitiveIds or not features.storageBuffers or not features.compute or
+           not features.indirect or not features.fragmentInt64Atomics
+        {
+            return
+        }
+
+        for index in 3
+        {
+            let text = computeSource(cast(u32, index))
+            device.prepareComputePipeline(computeDesc(text))
+        }
+
+        let tailVertex   = source(cast(string, TailVertexSource))
+        let tailFragment = source(cast(string, TailFragmentSource))
+        device.preparePipeline(tailDesc(tailVertex, tailFragment))
+        let depthFragment = source(cast(string, DepthSource))
+        device.preparePipeline(depthDesc(depthFragment))
+    }
+
     // Creates the pipelines, once.
     mtd preparePipelines(device: IDevice) fail
     {
@@ -301,40 +369,17 @@ impl VisibilityRaster
         }
 
         defer #fail .release(device)
-        let modes: [3] string = ["#define VISIBILITY_RASTER_CLEAR\n",
-                                 "#define VISIBILITY_RASTER_DRAW\n",
-                                 "#define VISIBILITY_RASTER_MERGE\n"]
-        for mode, index in modes
+        for index in 3
         {
-            var extensions: String
-            if index == 1
-            {
-                extensions += "#extension GL_EXT_shader_explicit_arithmetic_types_int64 : require\n"
-                extensions += "#extension GL_EXT_shader_atomic_int64 : require\n"
-            }
-
-            extensions += mode
-            let text = source(cast(string, RasterSource), extensions)
-            let desc = ComputePipelineDesc{shaders: {glslCompute: text},
-                                           pushConstantBytes: cast(u32, #sizeof(VisibilityRasterConstants))}
-            .pipelines[index] = try device.createComputePipeline(desc)
+            let text = computeSource(cast(u32, index))
+            .pipelines[index] = try device.createComputePipeline(computeDesc(text))
         }
 
-        // The tail draws both faces, as its fragments decide, into the visibility texture.
         let tailVertex   = source(cast(string, TailVertexSource))
         let tailFragment = source(cast(string, TailFragmentSource))
-        .tail = try device.createPipeline({shaders: {tailVertex, tailFragment},
-                                           cullMode: .None,
-                                           attachments: {color: VisibilityPass.Format, samples: 1},
-                                           pushConstantBytes: cast(u32, #sizeof(VisibilityTailConstants))})
-
+        .tail = try device.createPipeline(tailDesc(tailVertex, tailFragment))
         let depthFragment = source(cast(string, DepthSource))
-        .depth = try device.createPipeline({shaders: {cast(string, FullScreenSource), depthFragment},
-                                            cullMode: .None,
-                                            depthCompare: .Always,
-                                            colorWrite: false,
-                                            attachments: {color: .Rgba16Float, samples: 1},
-                                            pushConstantBytes: cast(u32, #sizeof(VisibilityDepthConstants))})
+        .depth = try device.createPipeline(depthDesc(depthFragment))
     }
 
     // Releases the pipelines and the tables.
@@ -432,6 +477,12 @@ impl IRenderPass for VisibilityRasterPass
             commands.setPushConstants(constants)
             commands.dispatchIndirect(dispatch, 0)
         }
+
+        // The graph holds the dispatch arguments as written by this pass: give them back in that
+        // state, so that the next barrier of the graph starts from it.
+        var written = Barrier.ofBuffer(dispatch, .IndirectArgument, .ShaderWrite)
+        written.afterStages = .Compute
+        commands.barrier(written)
     }
 }
 

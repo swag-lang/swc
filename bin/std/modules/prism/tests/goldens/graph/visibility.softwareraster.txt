@@ -32,7 +32,7 @@ passes
     push constants 3, bytes 240, sizes 80
     P3: 1 dispatches
     P4: 2 dispatches
-    barriers 7
+    barriers 8
       culled instances ShaderWrite->AnyRead stages Compute->All
       visibility texels ShaderRead->ShaderWrite stages Vertex | Fragment | Compute->Compute discard
       visibility tail AnyRead->ShaderWrite stages All->Compute discard aliased
@@ -40,6 +40,7 @@ passes
       visibility texels ShaderWrite->ShaderWrite stages Compute->Compute
       visibility tail ShaderWrite->ShaderWrite stages Compute->Compute
       visibility raster dispatch ShaderWrite->IndirectArgument stages Compute->All
+      visibility raster dispatch IndirectArgument->ShaderWrite stages All->Compute
   pass 2 "visibility" Graphics, queue Graphics, split 3
     uses culled instances:IndirectArgument, culled instances:StorageRead, visibility buffer:ColorTarget, visibility tail:IndirectArgument, visibility tail:StorageRead
     pass into visibility buffer, clear 0.0000,0.0000,0.0000,0.0000, depth 1.0000
@@ -126,5 +127,3 @@ pipelines
   P13: graphics, cull None, front CounterClockwise, depth off, blend Opaque, bias 0.0000/0.0000, color write, a2c off, target Rgba8x1+depth
 totals: 8 live passes, 2 draws, 2 triangles, 9 dispatches
   queries: 16 timestamps, 8 resets (a pass has two timestamps and one reset unless listed)
-violations 1
-  a barrier does not start from the state of its resource

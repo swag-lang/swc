@@ -59,5 +59,5 @@ using Core, Core.Math
     settings.visibilityBuffer   = true
     settings.softwareRaster     = true
     settings.gpuCulling         = true
-    discard expect graphGolden("graph/visibility.softwareraster", ref scene, settings, {primitiveIds: true, int64: true, lenient: true})
+    discard expect graphGolden("graph/visibility.softwareraster", ref scene, settings, {primitiveIds: true, int64: true})
 }

@@ -43,6 +43,8 @@ impl Renderer
         }
 
         prepareVisibilityPipelines(device)
+        VisibilityTiles.queuePipelines(device)
+        VisibilityRaster.queuePipelines(device)
 
         if features.compute and features.storageBuffers
         {

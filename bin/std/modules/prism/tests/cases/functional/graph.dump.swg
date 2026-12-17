@@ -79,6 +79,7 @@ func studioSettings()->RenderSettings
     var fog = studioSettings()
     fog.screenSpace.enabled     = true
     fog.volumetricFog.enabled   = true
+    fog.volumetricFog.density   = 0.02
     let fogged = studioDump(fog)
     Swag.require(fogged != screenSpace and fogged.contains("\"volumetric fog\"") and not screenSpace.contains("\"volumetric fog\""))
 

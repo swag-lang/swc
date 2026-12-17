@@ -178,7 +178,8 @@ Reference product: [VLC](https://docs.videolan.me/vlc-user/desktop/3.0/en/basic/
 - Next: read the bounded ID3v1 trailer as a fallback for missing ID3v2 fields and identify its
   source. Expose bounded RIFF `LIST/INFO` fields and BWF coding history using their original
   keys and provenance. Extend original-field inspection to ID3v2, then add AAC-in-M4A metadata
-  alongside app.scope.viewers.009 and keep stream facts separate from descriptive tags.
+  alongside app.scope.viewers.009 and keep stream facts separate from descriptive tags. The Sound
+  viewer already plays `.m4a`, `.m4b` and `.mka` (first audio track, through the video demuxers).
 - Done when: original tag keys/values and normalized common fields coexist, artwork is bounded
   and opens in Image, technical stream facts include provenance, suspicious or malformed metadata
   warns, and no tag is rewritten.

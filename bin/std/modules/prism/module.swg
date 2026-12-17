@@ -56,8 +56,14 @@ point and its device depth when a surface was hit. Use [[Prism.View.cancelPick]]
 no longer needs the answer.
 
 [[Prism.Scene.load]] picks an importer from the file content, then from its extension. glTF 2.0
-(`.gltf`, `.glb`) and Wavefront OBJ (`.obj`) are built in. [[Prism.Scene.registerImporter]] adds a
+(`.gltf`, `.glb`), Wavefront OBJ (`.obj`), STL (`.stl`) and PLY (`.ply`) are built in. [[Prism.Scene.registerImporter]] adds a
 format the same way `std/pixel` adds an image codec.
+
+STL imports binary and ASCII triangle meshes with one unshared vertex per corner and the facet
+normals. PLY imports ASCII and binary meshes of either byte order, with shared vertices, normals,
+vertex colors and texture coordinates, and fans polygons into triangles; a PLY without faces (a
+point cloud) is drawn as a small tetrahedron on each point, sized from the spacing of the cloud,
+because a scene holds triangles only.
 
 OBJ imports polygon geometry, normals, texture coordinates, and MTL materials. Prism converts OBJ
 texture coordinates to its top-origin convention. MTL supports diffuse (`map_Kd`), specular color

@@ -652,3 +652,146 @@ func meshCounts(gpu: IDevice, renderer: *Renderer)->MeshClusterCounts
     Swag.require(culled[1].backFaces > 0, "the normal cones cull no cluster")
     Swag.require(device.stats().validationMessages == 0)
 }
+
+// The normal cones of the task stage cull the clusters that face away from the camera, and skip
+// those of a double-sided material, whose back faces are drawn: seen from below the steep waves,
+// the frames are those of the indexed draws, the one-sided waves with clusters culled by their
+// cones and the double-sided waves with none. A mirrored instance is left out: the mesh stages
+// draw it otherwise than its indexed draws, cones or not (std.prism.102).
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    let gpu: IDevice = device
+    if not gpu.features().meshShaders
+    {
+        return
+    }
+
+    let target = expect gpu.createTarget({width: 64, height: 64})
+    defer gpu.destroyTarget(target)
+    var files     = documentFiles()
+    let directory = cookDirectory()
+    defer catch Directory.delete(directory, true)
+    let path   = writeWavesDocument(ref files, 144, 0.25)
+    let camera = OrbitCamera{target: {0, -0.25, 0.3}, distance: 0.8, sceneRadius: 2, pitch: Angle.fromDegrees(-20)}
+    for doubleSided in [false, true]
+    {
+        var scene = expect Scene.load(path.toString(), {deferMeshBuffers: true})
+        if doubleSided
+        {
+            scene.materials.add(Material{baseColor: {0.8, 0.6, 0.2, 1}, doubleSided: true})
+            scene.meshes[0].primitives[0].material = 0
+        }
+
+        var world: RenderWorld
+        world.extract(ref scene)
+        var indexed = clusterRenderer(gpu, ref scene, directory.toString(), false)
+        var meshed  = clusterRenderer(gpu, ref scene, directory.toString(), true)
+        drawMeshesUntil(ref indexed, ref world, camera, target, func(renderer: *Renderer)->bool => renderer.meshStreamingStats().drawnRegions > 0)
+        let expected = clusterFrame(device, ref indexed, ref world, camera, target)
+        drawMeshesUntil(ref meshed, ref world, camera, target, func(renderer: *Renderer)->bool => renderer.meshStreamingStats().drawnRegions > 0)
+        let before = meshCounts(gpu, ref meshed)
+        let drawn  = clusterFrame(device, ref meshed, ref world, camera, target)
+        let after  = meshCounts(gpu, ref meshed)
+        Swag.require(meshed.meshRuns > 0, "no cluster took the mesh stages")
+
+        var covered = 0_u32
+        for y in 64
+        {
+            for x in 64
+            {
+                let p = expected.image.pixelColor(x, y)
+                covered += (p.r or p.g or p.b) ? 1 : 0
+            }
+        }
+
+        let backFaces = after.backFaces - before.backFaces
+        Console.printf("mesh cones, %: % clusters launched, % back faces; % pixels covered\n",
+                       doubleSided ? "double-sided" : "one-sided",
+                       after.launched - before.launched,
+                       backFaces,
+                       covered)
+        Swag.require(covered > 64 * 64 / 8, "the waves are not in view: the test shows nothing")
+        Swag.require(drawn.image.pixels.toSlice() == expected.image.pixels.toSlice(), "the culled clusters change the frame")
+        Swag.require((backFaces > 0) == not doubleSided, "the normal cones cull the wrong clusters")
+    }
+
+    Swag.require(device.stats().validationMessages == 0)
+}
+
+// The triangle of `TriangleMesh`, counter-clockwise on screen, drawn by a vertex stage.
+const FacingVertex = """
+    #version 450
+    void main() { gl_Position = vec4(vec2((gl_VertexIndex << 1) & 2, gl_VertexIndex & 2) * 2.0 - 1.0, 0.0, 1.0); }
+    """
+
+// Lime where the triangle is front facing, red where it is not.
+const FacingFragment = """
+    #version 450
+    layout(location = 0) out vec4 fragment;
+    void main() { fragment = gl_FrontFacing ? vec4(0.0, 1.0, 0.0, 1.0) : vec4(1.0, 0.0, 0.0, 1.0); }
+    """
+
+// A mesh pipeline takes the front face of its description as a vertex pipeline does: the same
+// triangle drawn by each stage is culled, and faces the camera, alike for both windings.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    let gpu: IDevice = device
+    if not gpu.features().meshShaders
+    {
+        return
+    }
+
+    let target = expect gpu.createTarget({width: 16, height: 16})
+    defer gpu.destroyTarget(target)
+    let corners: [12] f32 = [-1, -1, 0, 1,
+                             3, -1, 0, 1,
+                             -1, 3, 0, 1]
+    let positions = expect gpu.createBuffer(BufferDesc{size: 48, usage: .Storage}, bytesOf(corners))
+    defer gpu.destroyBuffer(positions)
+    let entry     = expect gpu.createBufferDescriptor(positions, 0, 0)
+    defer gpu.destroyDescriptor(entry)
+    let constants = MeshTestConstants{color: {1, 1, 0, 1}, positions: entry.index}
+
+    for frontFace in [FrontFace.CounterClockwise, .Clockwise]
+    {
+        for cullMode in [CullMode.None, .Back]
+        {
+            let vertexed = expect gpu.createPipeline({shaders: {glslVertex: FacingVertex, glslFragment: FacingFragment},
+                                                      cullMode: cullMode,
+                                                      frontFace: frontFace,
+                                                      depthTest: false,
+                                                      pushConstantBytes: cast(u32, #sizeof(MeshTestConstants))})
+            defer gpu.destroyPipeline(vertexed)
+            let meshed = expect gpu.createPipeline({shaders: {glslMesh: TriangleMesh, glslFragment: FacingFragment},
+                                                    cullMode: cullMode,
+                                                    frontFace: frontFace,
+                                                    depthTest: false,
+                                                    pushConstantBytes: cast(u32, #sizeof(MeshTestConstants))})
+            defer gpu.destroyPipeline(meshed)
+            let tasked = expect gpu.createPipeline({shaders: {glslTask: BandsTask, glslMesh: BandsMesh, glslFragment: FacingFragment},
+                                                    cullMode: cullMode,
+                                                    frontFace: frontFace,
+                                                    depthTest: false,
+                                                    pushConstantBytes: cast(u32, #sizeof(MeshTestConstants))})
+            defer gpu.destroyPipeline(tasked)
+
+            var bands = constants
+            bands.halves = 2
+            let expected = drawMeshes(gpu, target, vertexed, constants, func||(commands: *CommandList) { commands.draw(3) })
+            let drawn    = drawMeshes(gpu, target, meshed, constants, func||(commands: *CommandList) { commands.drawMeshTasks(1) })
+            let launched = drawMeshes(gpu, target, tasked, bands, func||(commands: *CommandList) { commands.drawMeshTasks(1) })
+            Console.printf("mesh facing, front %, cull %: vertex stage %{X08}, mesh stage %{X08}, task stage %{X08} %{X08}\n", frontFace, cullMode, expected.left, drawn.left, launched.left, launched.right)
+            Swag.require(expected.left == (frontFace == .CounterClockwise ? Pixel.Argb.Lime : (cullMode == .Back ? Pixel.Argb.Blue : Pixel.Argb.Red)))
+            Swag.require(drawn.left == expected.left, "the mesh stage takes another front face than the vertex stage")
+            Swag.require(launched.left == expected.left and launched.right == expected.left, "a task and mesh pipeline takes another front face than the vertex stage")
+        }
+    }
+
+    Swag.require(device.stats().validationMessages == 0)
+}

@@ -27,13 +27,19 @@ func viewerPlugin()->Viewer.Plugin
         .probe        = func(content: Viewer.ProbeContent)->bool => Reader.tryDetectFormat(content.head)
     }
 
+    // The audio-only extensions of the containers belong to the sound player.
     for format in Reader.decodableFormats()
     {
-        result.addSelectors(format.extensions)
+        for extension in Core.Tokenize.split(format.extensions, ";") where not isAudioContainerExtension(extension)
+        {
+            result.addSelectors(extension)
+        }
     }
 
     return result
 }
+
+func isAudioContainerExtension(extension: string)->bool => extension == ".m4a" or extension == ".m4b" or extension == ".mka"
 
 private
 {

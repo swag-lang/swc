@@ -560,6 +560,12 @@ signed 16-bit PCM track holds samples −1,000 through −985 in the first RIFF 
 repository's licence. Its 14,812 bytes have SHA-256
 `9a993c84e1f8cd0dbd96340993ae139d6186c3ac9ba2e1400c2ce4b2df4566f9`.
 
+`audio-only-flac.mka` is a generated 0.6-second 44.1 kHz stereo 440 Hz sine, FLAC in a Matroska file with no
+picture track, written by FFmpeg with bit-exact flags and no metadata. It is covered by this
+repository's licence.
+
+- SHA-256: `e087753d7ee12a4ec41894308de9da5bfdf4a05167fa790900afc8568dc788e3`
+
 `edited-truncated-tail.mkv` is `ffmpeg-h264-two-aac.mkv` with everything from its second cluster
 onward replaced by zeros, which is what a write that stopped part way leaves behind, and what two
 files of a real library turned out to hold. The first cluster and every element before it are

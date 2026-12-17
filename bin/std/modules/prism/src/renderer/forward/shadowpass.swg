@@ -16,6 +16,9 @@ using Core, Core.Math
 // pass then draws each bucket of the cut for the view with one indirect draw with a count, one
 // item a bucket.
 //
+// A page of a virtual shadow map ([[VirtualShadowMaps]]) draws the same way into its tile of the
+// pool of physical pages, which `atlas` then names.
+//
 // The pass takes the casters of its view when it is declared, so that the preparation of the
 // next frame may plan and cull the shadow views again while it records.
 struct ShadowPass
@@ -25,6 +28,7 @@ struct ShadowPass
     keys:     [..] const u64        // The casters of the view, sorted.
     slots:    u32                   // Position of `keys` in the frame's draw slot table.
     tile:     AtlasTile             // Tile of the view in the atlas.
+    paged:    bool                  // Whether the view is a page of a virtual shadow map.
     frame:    FrameRecord           // Constants of the frame, the view's transform in place of the camera's.
     atlas:    GraphResource         // Shadow atlas it draws into.
     culled:   ShadowCulledDraws     // The casters of the view culled on the GPU.

@@ -8,7 +8,7 @@ struct VisibilityDraw
 {
     uint instance;      // Draw record of its instance; for a bucket, the word of the culled buffer where its slots start.
     uint material;      // Material record.
-    uint vertices;      // Buffer table entries of the first vertex stream, of the indices and of the second stream.
+    uint vertices;      // Buffer table entries of the first vertex stream, of the indices and of the second stream; for a bucket of clusters, of the words of its chunk of the page pool.
     uint indices;
     uint extras;
     uint extraStride;   // Floats per vertex of the second stream.
@@ -69,8 +69,9 @@ uint visibilityEntryChunks(VisibilityDraw draw)
 
 // Returns the draw record, the first index and the triangles of entry `index` of the chunks of
 // bucket `draw`, whose lists lie in the culled buffer `culled`. A cluster's entry is its place in
-// the first list, where the second phase also appends it; an instance's entries past the capacity
-// name its second list.
+// the first list, where the second phase also appends it, and its first index the corner address
+// of its page, the vertex offset of its draw; an instance's entries past the capacity name its
+// second list.
 void visibilityBucketEntry(VisibilityDraw draw, uint index, uint culled, out uint instance, out uint firstIndex, out uint triangles)
 {
     firstIndex = 0u;
@@ -80,7 +81,7 @@ void visibilityBucketEntry(VisibilityDraw draw, uint index, uint culled, out uin
         uint command = draw.commands + index * 5u;
         instance   = prismBuffer(prismVisibilityWords, culled).values[draw.instance + index];
         triangles  = prismBuffer(prismVisibilityWords, culled).values[command] / 3u;
-        firstIndex = prismBuffer(prismVisibilityWords, culled).values[command + 2u];
+        firstIndex = prismBuffer(prismVisibilityWords, culled).values[command + 3u];
     }
     else if (index >= draw.capacity)
     {
@@ -90,6 +91,20 @@ void visibilityBucketEntry(VisibilityDraw draw, uint index, uint culled, out uin
     {
         instance = prismBuffer(prismVisibilityWords, culled).values[draw.instance + index];
     }
+}
+
+// Returns the local position of corner `corner` past the first index `firstIndex` of draw `draw`:
+// of its vertex stream, or for a bucket of clusters of the packed page whose corner address
+// `firstIndex` is (clusterpage.glsl).
+vec3 visibilityCornerPosition(VisibilityDraw draw, uint firstIndex, uint corner)
+{
+    if (draw.commands != 0u)
+        return clusterPageCornerPosition(draw.vertices, firstIndex, corner);
+
+    uint base = prismBuffer(prismVisibilityWords, draw.indices).values[firstIndex + corner] * VisibilityVertexFloats;
+    return vec3(prismBuffer(prismVisibilityFloats, draw.vertices).values[base],
+                prismBuffer(prismVisibilityFloats, draw.vertices).values[base + 1u],
+                prismBuffer(prismVisibilityFloats, draw.vertices).values[base + 2u]);
 }
 
 // Returns the identifier past the CPU draws of entry `index` of the chunks of bucket `draw`,

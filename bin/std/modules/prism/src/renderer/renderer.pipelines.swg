@@ -147,10 +147,12 @@ internal impl Renderer
     }
 
     // Returns the pipeline cache index that draws `gpu` in `pass`, compiling it on first use.
-    // A `deformed` draw skins and morphs its vertices first.
-    mtd pipelineFor(gpu: *GpuPrimitive, pass: ShadingPass, mirrored: bool, deformed: bool, cellFade: bool = false)->u32 fail
+    // A `deformed` draw skins and morphs its vertices first; a `paged` draw reads a packed cluster
+    // page of the page pool ([[ClusterPagePool]]).
+    mtd pipelineFor(gpu: *GpuPrimitive, pass: ShadingPass, mirrored: bool, deformed: bool, cellFade: bool = false, paged: bool = false)->u32 fail
     {
-        let slot     = (cast(u64, pass) * 2 + (mirrored ? 1 : 0)) * 2 + (deformed ? 1 : 0)
+        // A paged primitive is never deformed: its paged pipelines take the deformed slots.
+        let slot     = (cast(u64, pass) * 2 + (mirrored ? 1 : 0)) * 2 + (deformed or paged ? 1 : 0)
         let textures = .materials[gpu.material].viewTextures
         var bits     = gpu.key | textures
         if cellFade
@@ -176,6 +178,11 @@ internal impl Renderer
         if deformed
         {
             key.bits |= ShaderKey.DeformedBit
+        }
+
+        if paged
+        {
+            key.bits |= ShaderKey.PagedBit
         }
 
         if .globalIllumination.active and shades
@@ -205,7 +212,7 @@ internal impl Renderer
         if let device = .deferredPipelines where pass != .Picking
         {
             let samples = pass == .Shadow or pass == .ShadowFilter or pass == .GBuffer or pass == .Visibility ? 1 : device.supportedSamples(.settings.samples)
-            key.bits |= cast(u64, samples) << ShaderKey.SamplesShift
+            key.bits |= ShaderKey.samplesBits(samples)
         }
 
         // Shadow bias is baked into the graphics pipeline. A view keeps its shadow variants
@@ -240,7 +247,7 @@ internal impl Renderer
     mtd compile(pipelineKey: ShaderKey, mesh = false)->PipelineHandle fail
     {
         let key             = ShaderKey{pipelineKey.bits & ~ShaderKey.SamplesMask}
-        let deferredSamples = cast(u32, (pipelineKey.bits & ShaderKey.SamplesMask) >> ShaderKey.SamplesShift)
+        let deferredSamples = ShaderKey.samplesOf(pipelineKey.bits)
         let pass            = key.pass()
         let shaders         = .forwardShaders(key, mesh)
         var neutral: ShaderTexts
@@ -349,6 +356,14 @@ internal impl Renderer
         if deferredSamples and not desc.attachments.samples
         {
             desc.attachments = {color: .Rgba16Float, samples: deferredSamples}
+        }
+
+        // A paged permutation fetches its vertices itself, from the packed page of each cluster
+        // (shaders/clusterpage.glsl).
+        if key.has(ShaderKey.PagedBit)
+        {
+            desc.attributes        = []
+            desc.pushConstantBytes = #sizeof(PagedConstants)
         }
 
         // The mesh permutation fetches its vertices itself, from the cluster records
@@ -516,6 +531,7 @@ private impl Renderer
                 result.fragment += "#define MIRRORED_INSTANCE\n"
             }
 
+            result.fragment += cast(string, ClusterPagePool.Source)
             result.fragment += cast(string, VisibilityRaster.DrawsSource)
             result.fragment += cast(string, VisibilitySource)
         }
@@ -528,6 +544,11 @@ private impl Renderer
             if key.has(ShaderKey.MirroredBit)
             {
                 stage += "#define MIRRORED_INSTANCE\n"
+            }
+
+            if key.has(ShaderKey.PagedBit)
+            {
+                stage += cast(string, ClusterPagePool.Source)
             }
 
             stage           += cast(string, MeshClustersSource)
@@ -553,6 +574,11 @@ private impl Renderer
                 result.vertex += "#define PRISM_DEFORMED_PUSH\n"
             }
 
+            if key.has(ShaderKey.PagedBit)
+            {
+                result.vertex += "#define PRISM_PAGE_PUSH\n"
+            }
+
             result.vertex += defines
             if key.has(ShaderKey.MirroredBit)
             {
@@ -562,6 +588,11 @@ private impl Renderer
             if key.has(ShaderKey.DeformedBit)
             {
                 result.vertex += cast(string, DeformationResources.VertexSource)
+            }
+
+            if key.has(ShaderKey.PagedBit)
+            {
+                result.vertex += cast(string, ClusterPagePool.Source)
             }
 
             result.vertex   += cast(string, VertexShader)
@@ -695,6 +726,11 @@ private func shaderDefines(key: ShaderKey)->String
     if key.has(ShaderKey.LevelFadeBit)
     {
         result += "#define LEVEL_FADE\n"
+    }
+
+    if key.has(ShaderKey.PagedBit)
+    {
+        result += "#define CLUSTER_PAGES\n"
     }
 
     return result

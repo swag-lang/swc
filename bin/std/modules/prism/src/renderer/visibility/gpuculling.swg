@@ -51,6 +51,7 @@ struct CullFilter
     meshes:     [..] const bool = []     // Whether it draws every primitive of each mesh.
     revision:   u64                      // Changes when the two lists do.
     clusters:   bool                     // Whether the frame cuts the camera's cluster hierarchies on the GPU ([[GpuClusterCut]]).
+    seeds:      maybe *const ClusterSeedSet     // The primitives whose cut's views the instance culling seeds ([[Renderer.refreshClusterSeeds]]), which the two lists then count as drawn; null when it seeds none.
 }
 
 // The instance slots whose draws the camera culls on the CPU while the GPU culls the others:
@@ -186,7 +187,7 @@ struct CullBucket
     meshShading:      u32 = PipelineCache.Missing       // in the opaque forward pass,
     meshGBuffer:      u32 = PipelineCache.Missing       // in the G-buffer pass, when the frame has one,
     meshVisibility:   u32 = PipelineCache.Missing       // and in the visibility pass, when the frame has one,
-    meshBuffers:      [3] u32                           // with the storage entries of the chunk's vertices, indices and extras for the frame.
+    meshBuffers:      [3] u32                           // with the storage entry of the words of the chunk, then two unused words.
     entry:            u32                               // First identifier of its instances, or of its clusters, among those the visibility buffer names past the CPU draws ([[VisibilityPass]]).
     software:         bool                              // Whether the software rasterization draws its first list instead of the visibility pass ([[VisibilityRaster]]),
     secondSoftware:   bool                              // and its second list instead of the second phase of the visibility pass.
@@ -204,30 +205,33 @@ struct CulledDraws
 // The push constants of `shaders/instancecull.comp`.
 struct InstanceCullConstants
 {
-    drawTable:   u32     // Buffer table entries of the draw records,
-    cullTable:   u32     // of the culling records,
-    boxes:       u32     // of the local box of each primitive,
-    meshes:      u32     // of the primitives of each mesh,
-    input:       u32     // of the frame's culling input,
-    output:      u32     // and of its culled buffer.
-    slotCount:   u32     // Slots the pass culls; words the reset copies.
-    bucketCount: u32
-    frustum:     u32         // Word of the input where the planes and the transform from world to clip start.
-    visibility:  u32         // Buffer table entry of the visibility word of each slot, with occlusion.
-    phase:       u32         // `FrustumOnly`, `FirstPhase`, `SecondPhase` or `ShadowViews`.
-    history:     u32         // One when the visibility words hold the frame before's.
-    pyramid:     u32         // Texture table entry of the depth pyramid, which the second phase reads,
-    sampler:     u32         // and sampler table entry it is read with.
-    levels:      u32         // Levels of the pyramid.
-    viewCount:   u32         // Shadow views the `ShadowViews` phase culls for, one dispatch row each.
-    viewSize:    [2] u32     // Pixels of the depth the pyramid reduces.
-    pyramidSize: [2] u32     // Texels of the first level of the pyramid.
-    base:        u32         // Word of the culled buffer where the arguments start.
-    demand:      u32 = GpuCulling.NoDemand     // Word of the culled buffer where the streaming demand of each primitive starts ([[CullDemand]]).
-    demandWords: u32         // Words of that demand, which the reset zeroes.
+    drawTable:    u32     // Buffer table entries of the draw records,
+    cullTable:    u32     // of the culling records,
+    boxes:        u32     // of the local box of each primitive,
+    meshes:       u32     // of the primitives of each mesh,
+    input:        u32     // of the frame's culling input,
+    output:       u32     // and of its culled buffer.
+    slotCount:    u32     // Slots the pass culls; words the reset copies.
+    bucketCount:  u32
+    frustum:      u32         // Word of the input where the planes and the transform from world to clip start.
+    visibility:   u32         // Buffer table entry of the visibility word of each slot, with occlusion.
+    phase:        u32         // `FrustumOnly`, `FirstPhase`, `SecondPhase` or `ShadowViews`.
+    history:      u32         // One when the visibility words hold the frame before's.
+    pyramid:      u32         // Texture table entry of the depth pyramid, which the second phase reads,
+    sampler:      u32         // and sampler table entry it is read with.
+    levels:       u32         // Levels of the pyramid.
+    viewCount:    u32         // Shadow views the `ShadowViews` phase culls for, one dispatch row each.
+    viewSize:     [2] u32     // Pixels of the depth the pyramid reduces.
+    pyramidSize:  [2] u32     // Texels of the first level of the pyramid.
+    base:         u32         // Word of the culled buffer where the arguments start.
+    demand:       u32 = GpuCulling.NoDemand     // Word of the culled buffer where the streaming demand of each primitive starts ([[CullDemand]]).
+    demandWords:  u32         // Words of that demand, which the reset zeroes.
+    seedBase:     u32         // Word of the culled buffer where the seed block of the cut starts ([[ClusterSeeding]]),
+    seedCapacity: u32         // the seeds it holds, zero when the frame seeds none,
+    cutViews:     u32         // and the views of the cut the CPU wrote, which the seeded views follow.
 }
 
-#assert(#sizeof(InstanceCullConstants) == 92)
+#assert(#sizeof(InstanceCullConstants) == 104)
 
 impl InstanceCullConstants
 {
@@ -294,13 +298,19 @@ impl InstanceCullConstants
 // draw ([[CullDemand]]), and copies it to a readback buffer of the frame slot, which the frame
 // that next takes the slot reads ([[GpuCulling.readDemand]]). The streaming demand of the views
 // adds it to that of their CPU draws ([[Renderer.measureCulledDemand]]), a few frames late, as the
-// clusters of the cut stream from the demand the cut reads back. Streamed primitives are never
-// culled here: their draws stay on the CPU, which measures their levels.
+// clusters of the cut stream from the demand the cut reads back.
 //
 // A frame that also cuts cluster hierarchies on the GPU ([[GpuClusterCut]]) culls its instances
 // into the cut buffer, after the cut's words: the buckets of the cut come first, then those of the
 // instances, whose entries follow those of the clusters, and whose second lists lie past the
 // entries of every first list, so that the passes and the visibility buffer read one culled buffer.
+//
+// The streamed primitives whose hierarchy the page pool holds are culled here too (std.prism.098):
+// each instance the pass keeps appends a seed to the cut, which builds the instance's view and
+// draws its clusters into the cut's buckets ([[ClusterSeeding]]), and the pass measures their
+// streaming demand, which no CPU draw measures. The cut is then declared in two parts around this
+// pass: its reset before, its traversal after ([[Renderer.declareClusterCut]]). The other streamed
+// primitives stay CPU draws, which measure their levels and queue their views of the cut.
 struct GpuCulling
 {
     buffers:    Array!{GpuCullBuffer}      // One per frame slot.
@@ -333,22 +343,28 @@ struct GpuCulling
     clusters:      bool     // Whether the buckets of the current frame are those of the cut.
     cut:           GpuClusterCut
     cutPass:       ClusterCutPass
-    cutOcclusion:  ClusterOcclusionPass            // The second phase of the cut, when the frame occludes.
-    clusterViews:  Array!{ClusterCutView}          // The views the current frame cuts,
-    clusterItems:  Array!{ClusterCutItem}          // and the draw of each.
-    cutsOnGpu:     bool                            // Whether the current frame cuts its clusters on the GPU, the casters of its shadow views included.
-    cutDeclared:   bool                            // Whether the graph of the current frame declared the cut.
-    shadowBuckets: Array!{ShadowClusterBucket}     // The buckets of the cut that draw casters, view by view.
-    gate:          HashTable!{u64, bool}           // Whether each draw cut before draws clusters rather than its classic level.
-    demanding:     HashTable!{u64, bool}           // The draws whose clusters the last cut asks for, which the CPU does not measure.
+    cutReset:      ClusterCutPass                   // The reset of the cut, before the instance culling, when it seeds views.
+    seeds:         Array!{ClusterSeedPrimitive}     // The seeding of each primitive in the current frame ([[ClusterSeeding]]).
+    cutOcclusion:  ClusterOcclusionPass             // The second phase of the cut, when the frame occludes.
+    clusterViews:  Array!{ClusterCutView}           // The views the current frame cuts,
+    clusterItems:  Array!{ClusterCutItem}           // and the draw of each.
+    cutsOnGpu:     bool                             // Whether the current frame cuts its clusters on the GPU, the casters of its shadow views included.
+    cutDeclared:   bool                             // Whether the graph of the current frame declared the cut.
+    shadowBuckets: Array!{ShadowClusterBucket}      // The buckets of the cut that draw casters, view by view.
+    gate:          HashTable!{u64, bool}            // Whether each draw cut before draws clusters rather than its classic level.
+    demanding:     HashTable!{u64, bool}            // The draws whose clusters the last cut asks for, which the CPU does not measure.
 
-    instanced:      bool     // Whether the current frame culls instances, beside a cut or alone.
-    instanceSecond: bool     // Whether it culls them in two phases.
+    instanced:        bool     // Whether the current frame culls instances, beside a cut or alone.
+    instanceSecond:   bool     // Whether it culls them in two phases.
+    instanceDeclared: bool     // Whether the graph of the current frame declared the instance culling.
+    seeded:           bool     // Whether the instance culling of the current frame seeds the cut's views.
 
     // The streaming demand of each primitive the GPU culled in an earlier frame of the view, read
-    // back by the current frame; `measured` is false when that frame measured none.
-    demand:   Array!{CullDemand}
-    measured: bool
+    // back by the current frame; `measured` is false when that frame measured none for the streamed
+    // images, `seedsMeasured` when it measured none for the meshes of the seeded instances.
+    demand:        Array!{CullDemand}
+    measured:      bool
+    seedsMeasured: bool
 }
 
 // The streaming demand of one primitive in the instances a frame culled on the GPU, as
@@ -377,9 +393,11 @@ struct GpuCullBuffer
     // The streaming demand of the last frame recorded in the slot, copied from its culled buffer.
     readback:         BufferHandle
     readbackData:     [..] const u32 = []
-    readbackCapacity: u64     // Words.
-    demandPrimitives: u64     // Primitives that frame measured, zero for none.
-    demandRevision:   u64     // Revision of the culling filter of that frame.
+    readbackCapacity: u64      // Words.
+    demandPrimitives: u64      // Primitives that frame measured, zero for none.
+    demandRevision:   u64      // Revision of the culling filter of that frame.
+    imageDemand:      bool     // Whether that frame measured for the streamed images,
+    seedDemand:       bool     // and for the meshes of the instances it seeded the cut's views of ([[ClusterSeeding]]).
 }
 
 impl GpuCulling
@@ -405,6 +423,10 @@ impl GpuCulling
     // Marks a primitive of the culling input that the pass measures but does not draw: one the GPU
     // culls whose pipelines are not ready.
     const DemandOnly = Swag.U32.Max - 1
+
+    // Marks a primitive of the culling input whose instances seed the views of the cluster cut
+    // ([[ClusterSeeding]]).
+    const Seed = Swag.U32.Max - 2
 
     // Words of the demand of one primitive in the culled buffer, and the units of its coverage.
     const DemandWords  = 2_u64
@@ -462,7 +484,8 @@ impl GpuCulling
     // culling filter of revision `revision`; `measured` tells whether it did.
     mtd readDemand(device: IDevice, slot: u32, revision, primitives: u64) fail
     {
-        .measured = false
+        .measured      = false
+        .seedsMeasured = false
         if slot >= .buffers.count
         {
             return
@@ -484,7 +507,8 @@ impl GpuCulling
             demand.coverage = cast(f32, buffer.readbackData[index * DemandWords + 1]) / CoverageUnit
         }
 
-        .measured = true
+        .measured      = buffer.imageDemand
+        .seedsMeasured = buffer.seedDemand
     }
 
     mtd release(device: IDevice)
@@ -501,6 +525,7 @@ impl GpuCulling
         .instanced      = false
         .instanceSecond = false
         .measured       = false
+        .seedsMeasured  = false
         .demand.clear()
         .releaseVisibility(device)
         .cut.release(device)
@@ -735,23 +760,16 @@ func recordCulledDraws(renderer: *const Renderer, buckets: [..] const CullBucket
         let gpu = ref renderer.primitives[bucket.primitive]
         if bucket.chunk != ClusterPagePool.NoChunk
         {
-            // Each cluster is one draw from the chunk, whose first instance is its place in the
-            // slots of the bucket.
-            let pages = ref renderer.clusterPages.chunks[bucket.chunk]
-            commands.setVertexBuffer(0, pages.vertices, cast(u32, #sizeof(Vertex)))
-            if pages.extras.isValid()
-            {
-                commands.setVertexBuffer(1, pages.extras, gpu.extraStride)
-            }
-
-            commands.setIndexBuffer(pages.indices, .U32)
+            // Each cluster is one draw of the corners of its page, from the corner address of the
+            // page, whose first instance is its place in the slots of the bucket.
+            commands.setIndexBuffer(renderer.clusterPages.corners, .U32)
 
             // A draw of a second list names the place of the cluster in the first list as its
             // first instance, whose slot and identifier it takes.
             constants.drawIndex      = bucket.position
             constants.materialIndex  = gpu.material
             constants.visibilityDraw = cast(u32, draws.keys.count) + bucket.entry
-            commands.setPushConstants(constants)
+            commands.setPushConstants(PagedConstants{constants, [renderer.clusterPages.chunks[bucket.chunk].storage.index, 0, 0, 0]})
             let arguments = cast(u64, second ? bucket.secondArguments : bucket.arguments) * #sizeof(u32)
             let count     = cast(u64, second ? bucket.secondCount : bucket.count) * #sizeof(u32)
             commands.drawIndexedIndirectCount(draws.culled.buffer, arguments, draws.culled.buffer, count, bucket.capacity)
@@ -827,8 +845,10 @@ impl Renderer
     // and the lists of the world could hold more entries than its texels name
     // ([[VisibilityPass.MaxCulledIds]]). While images stream, the GPU measures the instances it
     // keeps for their plan ([[GpuCulling]]); while meshes stream, the frame cuts the camera's
-    // cluster hierarchies beside them.
-    mtd const cullFilter(settings: *const RenderSettings, picking: bool, slots: u64)->CullFilter
+    // cluster hierarchies beside them. With `seeding`, a frame that culls and cuts on the GPU
+    // seeds the cut's views of the primitives of that set ([[refreshClusterSeeds]]) from the
+    // instances it culls: their slots leave the camera's CPU culling.
+    mtd const cullFilter(settings: *const RenderSettings, picking: bool, slots: u64, seeding: maybe *const ClusterSeedSet = null)->CullFilter
     {
         let features = .device.features()
         let named    = not .visibilityBufferFor(settings) or slots * .cullInstancePrimitives * 2 <= VisibilityPass.MaxCulledIds
@@ -842,6 +862,16 @@ impl Renderer
                        .meshStreaming and
                        .meshStreaming.hasClusters and
                        .clusterCutFeatures()
+        if seeding and
+           active and
+           clusters and
+           seeding.built and
+           seeding.count and
+           seeding.source == .cullRevision
+        {
+            return {active, seeding.primitives.toSlice(), seeding.meshes.toSlice(), seeding.revision, clusters, seeding}
+        }
+
         return {active, .cullPrimitives.toSlice(), .cullMeshes.toSlice(), .cullRevision, clusters}
     }
 
@@ -920,14 +950,15 @@ impl Renderer
         culling.occludes       = false
         culling.history        = false
         culling.clusters       = false
-        culling.instanced      = false
-        culling.instanceSecond = false
+        culling.instanced        = false
+        culling.instanceSecond   = false
+        culling.instanceDeclared = false
         culling.entries        = 0
         culling.depthPyramid   = {}
         try culling.readDemand(.device, slot, .cullRevision, .primitives.count)
         if frame.gpuClusters
         {
-            try .prepareClusterDraws(frame, slot, screenSpace, history)
+            try .prepareClusterDraws(world, frame, slot, screenSpace, history)
         }
 
         let table = .drawTable()
@@ -993,8 +1024,11 @@ impl Renderer
         }
 
         // While images stream, the pass measures what it keeps for their plan, even before the
-        // pipelines of a primitive are ready.
-        let demands = .imageStreaming and .imageStreaming.active.items.count != 0
+        // pipelines of a primitive are ready; it measures the seeded instances for the streaming
+        // of their meshes too, which no CPU draw measures.
+        let seeding = culling.seeded
+        let images  = .imageStreaming and .imageStreaming.active.items.count != 0
+        let demands = images or seeding
         if buckets.isEmpty() and not demands
         {
             return
@@ -1060,9 +1094,15 @@ impl Renderer
 
         // A primitive the GPU culls without a ready bucket is measured all the same, as the CPU
         // measures its draws.
+        // A seeded primitive seeds the cut's views of its instances ([[ClusterSeeding]]).
         for primitive in .primitives.count
         {
-            let mark = demands and .cullPrimitives[primitive] ? GpuCulling.DemandOnly : GpuCulling.NoBucket
+            var mark = demands and .cullPrimitives[primitive] ? GpuCulling.DemandOnly : GpuCulling.NoBucket
+            if seeding and culling.seeds[primitive].mesh != ClusterSeedPrimitive.NoMesh
+            {
+                mark = GpuCulling.Seed
+            }
+
             words[map + primitive * 2]     = mark
             words[map + primitive * 2 + 1] = mark
         }
@@ -1137,6 +1177,8 @@ impl Renderer
             try buffer.reserveReadback(.device, demandWords)
             buffer.demandPrimitives = .primitives.count
             buffer.demandRevision   = .cullRevision
+            buffer.imageDemand      = images
+            buffer.seedDemand       = seeding
         }
 
         // Words created anew by the reservation hold no visibility.
@@ -1170,6 +1212,13 @@ impl Renderer
                                                base: cast(u32, base),
                                                demand: demands ? cast(u32, base + lists) : GpuCulling.NoDemand,
                                                demandWords: cast(u32, demandWords)}
+            if seeding
+            {
+                .constants.seedBase     = culling.cut.constants.seedBase
+                .constants.seedCapacity = culling.cut.constants.seedCapacity
+                .constants.cutViews     = culling.cut.constants.viewCount
+            }
+
             if occludes
             {
                 .constants.visibility = culling.visibilityDescriptor.index
@@ -1240,9 +1289,24 @@ impl Renderer
             return output
         }
 
-        let buffer = ref culling.buffers[culling.current]
-        culling.pass.input  = graph.importBuffer("instance culling input", buffer.input)
-        culling.pass.output = output.isValid() ? output : graph.importBuffer("culled instances", buffer.output)
+        if not culling.instanceDeclared
+        {
+            .declareInstancePass(graph, recorders, output)
+        }
+
+        return culling.pass.output
+    }
+
+    // Declares the culling pass of the instances into `output`, the cut buffer, or their own
+    // culled buffer when it is not valid. A cut that its instances seed declares it between its
+    // reset and its traversal ([[declareClusterCut]]).
+    mtd declareInstancePass(graph: *RenderGraph, recorders: *Array!{IRenderPass}, output: GraphResource)
+    {
+        let culling = ref .gpuCulling
+        let buffer  = ref culling.buffers[culling.current]
+        culling.instanceDeclared = true
+        culling.pass.input       = graph.importBuffer("instance culling input", buffer.input)
+        culling.pass.output      = output.isValid() ? output : graph.importBuffer("culled instances", buffer.output)
         let pass = graph.addPass("instance culling", .Compute)
         graph.read(pass, culling.pass.input)
         graph.write(pass, culling.pass.output)
@@ -1253,7 +1317,6 @@ impl Renderer
         }
 
         recorders.add(ref culling.pass)
-        return culling.pass.output
     }
 
     // Creates the pipeline that builds the depth pyramid, once.

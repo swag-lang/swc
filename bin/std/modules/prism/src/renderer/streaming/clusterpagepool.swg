@@ -78,115 +78,108 @@ impl RunAllocator
     mtd const isEmpty(capacity: u32)->bool => .free.count == 1 and .free[0].first == 0 and .free[0].count == capacity
 }
 
-// One set of buffers of the page pool, shared by the pages of the primitives of one vertex layout.
+// One buffer of the page pool: the words of the pages placed in it.
 struct ClusterPageChunk
 {
-    extraStride: u32     // Bytes of the second stream of a vertex, zero for none.
-    vertices:    BufferHandle
-    extras:      BufferHandle
-    indices:     BufferHandle
-    vertexRuns:  RunAllocator
-    indexRuns:   RunAllocator
-    pages:       u32     // Pages placed in it.
+    words:   BufferHandle
+    storage: Descriptor     // Its storage entry, through which the shaders read it.
+    runs:    RunAllocator
+    pages: u32     // Pages placed in it.
 }
 
-// Where the pool placed the geometry of one page: its vertices and its indices, which address the
-// chunk's vertices from its first one, so that a draw reads them with no vertex offset.
+// Where the pool placed one page: the run of words it takes in its chunk.
 struct ClusterPagePlace
 {
-    chunk:    u32 = ClusterPagePool.NoChunk
-    vertices: PoolRun
-    indices:  PoolRun
-    bytes:    u64     // Bytes of its vertices, second stream and indices.
+    chunk: u32 = ClusterPagePool.NoChunk
+    words: PoolRun
+    bytes: u64     // Bytes of the page.
 }
 
-// The pages of the cluster hierarchies of a renderer drawn from the GPU's cut (std.prism.012),
-// in a few large sets of buffers instead of one set per page, so that the clusters of every page
-// of one primitive draw from one indirect draw per chunk ([[GpuClusterCut]]). The CPU draws them
-// as it draws any page, a cluster being a range of indices of its chunk.
+impl ClusterPagePlace
+{
+    // Returns the corner address of the first corner of the page: its first word above the
+    // `CornerBits` bits of its corner. An indexed draw of the page takes it as its vertex offset
+    // over the indices of [[ClusterPagePool.corners]], so that each vertex of the draw names its
+    // page and its corner (`shaders/clusterpage.glsl`).
+    mtd const corner()->u32 => .words.first << ClusterPagePool.CornerBits
+}
+
+// The packed pages of the cluster hierarchies of a renderer (std.prism.012, std.prism.099), as
+// the pack stores them ([[ClusterPage]]), in a few large storage buffers instead of one set per
+// page, so that the clusters of every page of one primitive draw from one indirect draw per chunk
+// ([[GpuClusterCut]]). Every path reads the pages themselves: the vertex stage of an indexed draw,
+// the mesh stage, the software rasterization and the resolve of the visibility buffer decode the
+// vertices they need. An indexed draw of a cluster binds `corners`, the indices zero up, as its
+// index buffer: its vertex offset, the corner address of its page, gives each vertex of the draw
+// its page and its corner.
 //
-// A chunk holds the pages of one vertex layout. A page goes to the first chunk of its layout with
-// room for its vertices and its indices, or to a new chunk; a chunk is released with its last
-// page. A write reaches the chunk after the work already submitted, which may still read the
-// page that occupied the run before.
+// A page goes to the first chunk with room for its words, or to a new chunk; a chunk is released
+// with its last page. A write reaches the chunk after the work already submitted, which may still
+// read the page that occupied the run before.
 struct ClusterPagePool
 {
-    chunks: Array!{ClusterPageChunk}
+    chunks:  Array!{ClusterPageChunk}
+    corners: BufferHandle     // The indices of one cluster, zero up, which every indexed draw of a page binds.
 }
 
 impl ClusterPagePool
 {
     const NoChunk = Swag.U32.Max
 
-    // Elements of the buffers of one chunk.
-    const ChunkVertices = 1_u32 << 17
-    const ChunkIndices  = 1_u32 << 19
+    // What the shaders that read the pages insert before their code.
+    const Source = #include("../shaders/clusterpage.glsl")
 
-    // Writes the vertices, second stream and indices of a page, whose second stream holds
-    // `extraStride` bytes a vertex, into a chunk, its indices moved past the vertices before its own.
-    mtd place(device: IDevice, geometry: GeometryView, extraStride: u32)->ClusterPagePlace fail
+    // Words of one chunk, and bits of the corner of a page in a corner address: the address of
+    // the last corner of the last word fits the 31 bits of a vertex offset.
+    const ChunkWords = 1_u32 << 21
+    const CornerBits = 10_u32
+
+    #assert(ClusterPage.MaxVertices <= (1_u64 << CornerBits))
+    #assert(MeshPageCook.ClusterTriangles * 3 <= (1_u64 << CornerBits))
+
+    // Writes the page `page` into a chunk.
+    mtd place(device: IDevice, page: [..] const u8)->ClusterPagePlace fail
     {
-        let vertexCount = cast(u32, geometry.vertices.count)
-        let indexCount  = cast(u32, geometry.indices.count)
-        Swag.assert(vertexCount <= ChunkVertices and indexCount <= ChunkIndices, "a page exceeds a chunk of the pool")
+        let words = cast(u32, page.count / 4)
+        Swag.assert(page.count % 4 == 0 and words <= ChunkWords, "a page exceeds a chunk of the pool")
+
+        if not .corners.isValid()
+        {
+            var corners: [MeshPageCook.ClusterTriangles * 3] u32
+            for ref corner, index in corners
+            {
+                deref corner = cast(u32, index)
+            }
+
+            .corners = try device.createBuffer(BufferDesc{size: #sizeof(corners), usage: BufferUsage.Index}, Swag.makeSlice(cast([*] const u8, ref corners), #sizeof(corners)))
+        }
 
         var result: #returntype
-        for ref chunk, number in .chunks where chunk.extraStride == extraStride and chunk.vertices.isValid()
+        for ref chunk, number in .chunks where chunk.words.isValid()
         {
-            let vertexFirst = chunk.vertexRuns.allocate(vertexCount)
-            if vertexFirst == RunAllocator.NoRun
+            let first = chunk.runs.allocate(words)
+            if first != RunAllocator.NoRun
             {
-                continue
+                result = {cast(u32, number), {first, words}}
+                break
             }
-
-            let indexFirst = chunk.indexRuns.allocate(indexCount)
-            if indexFirst == RunAllocator.NoRun
-            {
-                chunk.vertexRuns.release({vertexFirst, vertexCount})
-                continue
-            }
-
-            result = {cast(u32, number), {vertexFirst, vertexCount}, {indexFirst, indexCount}}
-            break
         }
 
         if result.chunk == NoChunk
         {
-            result = {try .addChunk(device, extraStride), {0, vertexCount}, {0, indexCount}}
-            let chunk = ref .chunks[result.chunk]
-            discard chunk.vertexRuns.allocate(vertexCount)
-            discard chunk.indexRuns.allocate(indexCount)
+            result = {try .addChunk(device), {0, words}}
+            discard .chunks[result.chunk].runs.allocate(words)
         }
 
         let chunk = ref .chunks[result.chunk]
-        defer #fail
-        {
-            chunk.vertexRuns.release(result.vertices)
-            chunk.indexRuns.release(result.indices)
-        }
-
-        var indices: Array!{u32}
-        indices.reserve(indexCount)
-        for index in geometry.indices
-        {
-            indices.add(index + result.vertices.first)
-        }
-
-        let vertexBytes = Swag.makeSlice(cast([*] const u8, geometry.vertices.buffer), geometry.vertices.count * #sizeof(Vertex))
-        try device.writeBuffer(chunk.vertices, cast(u64, result.vertices.first) * #sizeof(Vertex), vertexBytes)
-        try device.writeBuffer(chunk.indices, cast(u64, result.indices.first) * #sizeof(u32), Swag.makeSlice(cast([*] const u8, indices.toSlice().buffer), indexCount * #sizeof(u32)))
-        if extraStride and geometry.extras.count
-        {
-            let extraBytes = Swag.makeSlice(cast([*] const u8, geometry.extras.buffer), geometry.extras.count * #sizeof(f32))
-            try device.writeBuffer(chunk.extras, cast(u64, result.vertices.first) * extraStride, extraBytes)
-        }
-
+        defer #fail chunk.runs.release(result.words)
+        try device.writeBuffer(chunk.words, cast(u64, result.words.first) * 4, page)
         chunk.pages  += 1
-        result.bytes = vertexBytes.count + cast(u64, indexCount) * #sizeof(u32) + geometry.extras.count * #sizeof(f32)
+        result.bytes = page.count
         return result
     }
 
-    // Frees the runs of a page, and its chunk with its last page.
+    // Frees the run of a page, and its chunk with its last page.
     mtd release(device: IDevice, place: ClusterPagePlace)
     {
         if place.chunk == NoChunk
@@ -195,8 +188,7 @@ impl ClusterPagePool
         }
 
         let chunk = ref .chunks[place.chunk]
-        chunk.vertexRuns.release(place.vertices)
-        chunk.indexRuns.release(place.indices)
+        chunk.runs.release(place.words)
         chunk.pages -= 1
         if not chunk.pages
         {
@@ -213,33 +205,26 @@ impl ClusterPagePool
         }
 
         .chunks.clear()
+        device.destroyBuffer(.corners)
+        .corners = {}
     }
 
-    // Creates a chunk for vertices whose second stream holds `extraStride` bytes, in the place of a
-    // released one when there is one, and returns its number.
-    private mtd addChunk(device: IDevice, extraStride: u32)->u32 fail
+    // Creates a chunk, in the place of a released one when there is one, and returns its number.
+    private mtd addChunk(device: IDevice)->u32 fail
     {
         var number = cast(u32, .chunks.count)
-        for chunk, index in .chunks where not chunk.vertices.isValid()
+        for chunk, index in .chunks where not chunk.words.isValid()
         {
             number = cast(u32, index)
             break
         }
 
-        // A visibility-buffer resolve fetches the triangles it shades from storage.
-        let storage = device.features().storageBuffers ? BufferUsage.Storage : BufferUsage.None
+        // The shaders read the pages from storage; a device without storage buffers draws no cluster.
         var chunk: ClusterPageChunk
         defer #fail chunk.release(device)
-        chunk.extraStride = extraStride
-        chunk.vertices    = try device.createBuffer(BufferDesc{size: cast(u64, ChunkVertices) * #sizeof(Vertex), usage: BufferUsage.Vertex | storage}, [])
-        chunk.indices     = try device.createBuffer(BufferDesc{size: cast(u64, ChunkIndices) * #sizeof(u32), usage: BufferUsage.Index | storage}, [])
-        if extraStride
-        {
-            chunk.extras = try device.createBuffer(BufferDesc{size: cast(u64, ChunkVertices) * extraStride, usage: BufferUsage.Vertex | storage}, [])
-        }
-
-        chunk.vertexRuns = RunAllocator.create(ChunkVertices)
-        chunk.indexRuns  = RunAllocator.create(ChunkIndices)
+        chunk.words   = try device.createBuffer(BufferDesc{size: cast(u64, ChunkWords) * 4, usage: BufferUsage.Storage}, [])
+        chunk.storage = try device.createBufferDescriptor(chunk.words, 0, 0)
+        chunk.runs    = RunAllocator.create(ChunkWords)
         if number == .chunks.count
         {
             .chunks.add(#move chunk)
@@ -257,14 +242,11 @@ impl ClusterPageChunk
 {
     mtd release(device: IDevice)
     {
-        device.destroyBuffer(.vertices)
-        device.destroyBuffer(.extras)
-        device.destroyBuffer(.indices)
-        .vertices = {}
-        .extras   = {}
-        .indices  = {}
-        .vertexRuns.free.clear()
-        .indexRuns.free.clear()
+        device.destroyDescriptor(.storage)
+        device.destroyBuffer(.words)
+        .storage = {}
+        .words   = {}
+        .runs.free.clear()
         .pages = 0
     }
 }

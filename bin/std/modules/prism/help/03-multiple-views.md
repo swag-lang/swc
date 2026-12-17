@@ -114,6 +114,7 @@ when those pixels appear. The same target exposes the following operations.
 | `prism.view.cookStats` | Counts of shader, environment, mesh and texture preparation. |
 | `prism.view.frameStats` | Last frame measured by the profiler, which can trail the current image. |
 | `prism.view.pick` | Instance, world position and device depth at an output pixel. |
+| `prism.view.virtualShadows` | Pages of the directional lights' virtual shadow maps asked for, cached, drawn, invalidated and evicted in the last completed frame. |
 
 For picking, request editor frames with the `picking` option of [[Prism.View.request]].
 Use zero-based output coordinates and supply `--frame` when the caller must match a specific

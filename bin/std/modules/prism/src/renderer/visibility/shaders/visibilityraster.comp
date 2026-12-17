@@ -245,11 +245,7 @@ void main()
     vec4 clips[3];
     for (uint i = 0u; i < 3u; ++i)
     {
-        uint corner = WORDS(draw.indices)[firstIndex + triangle * 3u + i];
-        uint base   = corner * VisibilityVertexFloats;
-        vec3 vertex = vec3(prismBuffer(prismVisibilityFloats, draw.vertices).values[base],
-                           prismBuffer(prismVisibilityFloats, draw.vertices).values[base + 1u],
-                           prismBuffer(prismVisibilityFloats, draw.vertices).values[base + 2u]);
+        vec3 vertex = visibilityCornerPosition(draw, firstIndex, triangle * 3u + i);
 
         // As forward.vert, whose invariant position keeps every product apart from its sum.
         precise vec4 world = model * vec4(vertex, 1.0);

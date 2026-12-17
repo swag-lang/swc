@@ -364,6 +364,8 @@ impl RenderSettings
     // which follows the clock, and the traced sun shadow ([[Prism.TracedShadowSettings]]), whose
     // single ray per pixel is not yet steady enough. `Reference` also turns the
     // `visibilityBuffer`, the `softwareRaster` and the `meshShaders` off. A caller that wants one sets it after the preset.
+    // `High` and `UltraHigh` shadow the sun through virtual shadow maps ([[Prism.VirtualShadowSettings]]),
+    // whose pages follow the depth of the frames before; `Reference` keeps the cascades.
     // Use this before uploading the scene so the renderer can build its traced geometry.
     // Callers may override individual fields afterwards when a scene needs a different tradeoff.
     // Devices clamp multisampling to a supported count.
@@ -434,6 +436,11 @@ impl RenderSettings
         .shadows.cascadeSize         = advanced ? 1024 : 512
         .shadows.localMaxSize        = advanced ? 1024 : 512
         .shadows.localMinSize        = advanced ? 128 : 64
+
+        // The sun's shadow follows the distance through virtual shadow maps where the device
+        // can draw them; the cascades stay its fallback.
+        .shadows.virtual.enabled  = advanced
+        .shadows.virtual.poolSize = ultra ? 8192 : 4096
 
         switch quality
         {
@@ -539,6 +546,7 @@ impl RenderSettings
         .tracedReflections.enabled          = false
         .tracedReflections.resolution       = base.tracedReflections.resolution
         .shadows.traced.enabled             = false
+        .shadows.virtual.enabled            = false
 
         // The direct light: the shadow budgets and the contact shadows of the structs' defaults.
         .contactShadows.enabled             = base.contactShadows.enabled

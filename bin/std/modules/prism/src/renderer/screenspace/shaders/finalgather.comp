@@ -234,6 +234,60 @@ float reuseGatherRay(GatherPoint receiver, GatherPoint source, GatherRay ray)
     return similarity * min(2.0, target * ratio * ratio / density);
 }
 
+// Match the receiver in the previous jittered grid, not the slot number:
+// adaptive slots can exchange places or disappear. The eight lanes of a
+// probe each check two of the sixteen candidates in the surrounding tiles.
+shared vec4 priorLight[32];
+
+ivec2 atlasCell(ivec2 tile, uint slot)
+{
+    return tile * ivec2(4, 3) + ivec2(int(slot), 0);
+}
+
+vec4 matchProbes(ScreenView view, GatherPoint point, uint frame, int span, uint index)
+{
+    if ((probeHistory.w & 1u) == 0u ||
+        ((probeHistory.w & 2u) != 0u && fetchTexel(probeHistory.z, ivec2(0), 0).x > 0.5))
+        return vec4(0.0);
+
+    vec4 clip = view.previousViewProjection * vec4(point.position, 1.0);
+    if (clip.w <= 0.0)
+        return vec4(0.0);
+    vec2 uv = (clip.xy / clip.w + view.jitter.zw) * 0.5 + 0.5;
+    if (any(lessThan(uv, vec2(0.0))) || any(greaterThanEqual(uv, vec2(1.0))))
+        return vec4(0.0);
+
+    vec2 offset = floor(sampleNoise(ivec2(0), frame - 1u, 0u) * float(span));
+    vec2 grid = uv * view.viewport.xy / 16.0 + offset / float(span) - 0.5;
+    ivec2 tile = ivec2(floor(grid)) + ivec2(int(index & 1u), int((index >> 1u) & 1u));
+    if (any(lessThan(tile, ivec2(0))) || any(greaterThanEqual(tile, ivec2(gl_NumWorkGroups.xy))))
+        return vec4(0.0);
+
+    vec4 sum = vec4(0.0);
+    for (uint j = index >> 2u; j < 4u; j += 2u)
+    {
+        ivec2 cell = atlasCell(tile, j);
+        vec4 receiver = fetchTexel(probeHistory.x, cell, 0);
+        if (receiver.w <= 0.0)
+            continue;
+        vec4 surface = fetchTexel(probeHistory.x, cell + ivec2(0, 1), 0);
+        vec3 delta = (receiver.xyz - point.position) / point.footprint;
+        float plane = max(abs(dot(delta, point.normal)), abs(dot(delta, surface.xyz)));
+        float weight = smoothstep(0.95, 0.999, dot(point.normal, surface.xyz)) *
+                       (1.0 - smoothstep(0.25, 1.0, plane)) * exp2(-dot(delta, delta) / 36.0);
+        // A persistent change in the world cache should reach the screen
+        // without first working through two independent long histories.
+        float change = abs(point.light - surface.w) / max(point.light + surface.w, 1e-4);
+        weight *= 1.0 - smoothstep(0.05, 0.25, change);
+        if (weight > 0.001)
+        {
+            vec3 light = fetchTexel(probeHistory.x, cell + ivec2(0, 2), 0).rgb;
+            sum += vec4(light, 1.0) * (weight * receiver.w);
+        }
+    }
+    return sum;
+}
+
 void main()
 {
     ScreenView view = SCREEN_VIEW(passTables.x);
@@ -244,8 +298,13 @@ void main()
     ivec2 size = (ivec2(view.viewport.xy) + int(scale) - 1) / int(scale);
     int span = 16 / int(scale);
     ivec2 origin = ivec2(gl_WorkGroupID.xy) * span - ivec2(sampleNoise(ivec2(0), frame, 0u) * float(span));
+    // Clear the validity of slots outside this frame's jittered grid.
     if (any(greaterThanEqual(origin, size)))
+    {
+        if (gl_LocalInvocationIndex < 4u)
+            imageStore(IMAGE_RGBA32F(probeHistory.y), atlasCell(ivec2(gl_WorkGroupID.xy), gl_LocalInvocationIndex), vec4(0.0));
         return;
+    }
 
     uint lane = gl_LocalInvocationIndex;
     uint slot = lane / 8u;
@@ -280,6 +339,9 @@ void main()
         guides[slot] = probeGuide(source.position, source.normal, radianceMoments[slot]);
     }
     barrier();
+    if (index == 0u && selections[slot] == 0u)
+        imageStore(IMAGE_RGBA32F(probeHistory.y), atlasCell(ivec2(gl_WorkGroupID.xy), slot), vec4(0.0));
+
     GatherPoint point;
     vec3 estimateLight = vec3(0.0);
     if (selections[slot] != 0u)
@@ -326,6 +388,7 @@ void main()
             sum += vec4(ray.light, 1.0) * weight;
         }
         estimates[lane] = sum;
+        priorLight[lane] = matchProbes(view, point, frame, span, index);
     }
     barrier();
     // The eight rays of a surface form one short reduction. Keep the
@@ -336,7 +399,23 @@ void main()
         vec4 b = estimates[lane + 1u] + estimates[lane + 5u];
         vec4 c = estimates[lane + 2u] + estimates[lane + 6u];
         vec4 d = estimates[lane + 3u] + estimates[lane + 7u];
-        estimates[lane] = (a + c) + (b + d);
+        vec4 sampleSum = (a + c) + (b + d);
+        vec4 prior = vec4(0.0);
+        for (uint i = 0u; i < 8u; ++i)
+            prior += priorLight[lane + i];
+
+        // Prism has already integrated the cosine lobe. Accumulate that
+        // estimate before interpolation, leaving spatial support unchanged.
+        // The first screen estimates contain light from cold DDGI
+        // probes. Do not feed that bias through both temporal filters.
+        float warm = smoothstep(16.0, 32.0, float(probeHistory.w >> 2u));
+        float count = min(prior.w, 1.5) * warm;
+        vec3 light = mix(sampleSum.rgb / sampleSum.w, prior.rgb / max(prior.w, 1e-5), count / (1.0 + count));
+        estimates[lane] = vec4(light, 1.0);
+        ivec2 cell = atlasCell(ivec2(gl_WorkGroupID.xy), slot);
+        imageStore(IMAGE_RGBA32F(probeHistory.y), cell, vec4(point.position, 1.0 + count));
+        imageStore(IMAGE_RGBA32F(probeHistory.y), cell + ivec2(0, 1), vec4(point.normal, point.light));
+        imageStore(IMAGE_RGBA32F(probeHistory.y), cell + ivec2(0, 2), vec4(light, 0.0));
     }
     barrier();
 

@@ -18,6 +18,9 @@ using Core, Core.Math
 // distances to the casters and the receiver, as percentage-closer soft shadows do, and filters
 // that wide, up to `maxPenumbra` texels. At unit filter spacing, directional shadows narrow to a
 // bilinear comparison where a single shadow texel spans several screen pixels.
+//
+// With `virtual` on, where the device can, directional lights shadow through virtual shadow maps
+// in place of their cascades ([[Prism.VirtualShadowSettings]]); the cascades remain the fallback.
 struct ShadowSettings
 {
     public
@@ -38,6 +41,39 @@ struct ShadowSettings
         softShadows:     bool = true     // Whether sized lights cast contact-hardening soft shadows.
         maxPenumbra:     f32  = 16       // Widest radius of a soft shadow filter, in shadow texels.
         traced:          TracedShadowSettings     // Shadow of the brightest directional light traced through the scene, in place of its shadow map.
+        virtual:         VirtualShadowSettings    // Directional shadows through virtual shadow maps, in place of the cascades.
+    }
+}
+
+// Virtual shadow maps of the directional lights, in place of their cascades.
+//
+// Each directional light, up to two, gets a sparse shadow map of nested clipmap levels around the
+// camera, each level a window of 128 by 128 pages of 112 texels (about 14K texels across), twice
+// as wide in texels of twice the size as the level before. The opaque depth of each frame marks
+// the pages its pixels sample, at the level whose texels match the size of a pixel there, so that
+// the resolution follows the distance; the next frames draw the marked pages into a pool of
+// physical pages of `poolSize` texels, at most `pagesPerFrame` a frame, from the coarsest level,
+// with a border of 8 texels around each page for filtering. A drawn page stays cached across
+// frames until it leaves its window, the pool needs its room for a page marked more recently, or
+// a moving, added or removed instance touches it; turning the light draws every page again.
+//
+// The shading reads the page of a point through the page table of its level, with the filtering
+// of [[Prism.ShadowSettings]]: soft shadows reach at most 6 texels, within the border. A point
+// whose page is not drawn yet falls back to the coarser levels, then to the cascades. The
+// cascades are drawn only while the light has no marked page, after a camera cut, and for what
+// reads them besides the opaque surfaces: one cascade over the whole depth for the volumetric fog,
+// all of them when the frame draws transparent surfaces.
+//
+// A frame takes virtual shadow maps on a device with compute and sampled depth, for a
+// single-sampled scene drawn by one view; other frames keep the cascades.
+struct VirtualShadowSettings
+{
+    public
+    {
+        enabled:       bool             // Whether directional lights shadow through virtual shadow maps where the device can.
+        poolSize:      u32  = 4096      // Side of the pool of physical pages in texels, a multiple of 128 up to 8192.
+        pagesPerFrame: u32  = 256       // Most pages drawn in one frame; the others wait for the next frames.
+        levelBias:     f32              // Added to the level of a pixel: one doubles the texels of every pixel, minus one halves them.
     }
 }
 
@@ -189,6 +225,7 @@ internal struct ShadowView
     planes:         CullPlanes
     tile:           AtlasTile
     retained:       bool                 // The last frame already drew this projection into this tile.
+    paged:          bool                 // The view draws a page of a virtual shadow map, into the pool of [[VirtualShadowMaps]].
     items:          Array!{DrawItem}     // Casters kept by culling, kept between frames.
     filterTarget:   TargetHandle         // RGB absorption and its depth at the nearest thin caster.
     filterEntry:    Descriptor
@@ -269,6 +306,14 @@ internal struct TracedCascades
     count: u32                    // Most cascades it gets.
 }
 
+// What the virtual shadow maps of a frame need besides the light grid ([[ShadowMaps.plan]]).
+internal struct VirtualShadowFrame
+{
+    active:   bool                   // Whether the frame shadows its directional lights through virtual shadow maps.
+    world:    maybe *const RenderWorld     // The instances whose changes invalidate pages.
+    cascades: u32                    // Most cascades of a light whose pages serve the opaque surfaces.
+}
+
 // One point or spot light asking for shadow views.
 internal struct ShadowRequest
 {
@@ -301,6 +346,7 @@ internal struct ShadowMaps
     cullBatches:      Array!{Array!{DrawItem}}     // Casters kept by each parallel job.
     cascadeEye:       Vector3
     cascadeEyePlaced: bool
+    virtual:          VirtualShadowMaps     // The virtual shadow maps of the directional lights.
 }
 
 internal impl ShadowMaps
@@ -318,6 +364,7 @@ internal impl ShadowMaps
             view.releaseFilter(device)
         }
 
+        .virtual.release(device)
         device.destroyDescriptor(.atlasEntry)
         device.destroyTexture(.atlas)
         .atlas      = {}
@@ -350,8 +397,11 @@ internal impl ShadowMaps
 
     // Gives shadow views to the lights of `grid`, built from `world`, within the budget of
     // `settings`, and writes them into the grid. `casters` bounds every shadow caster, and `traced`
-    // gives the cascades of the directional light whose shadow the frame traces.
-    mtd plan(grid: *LightGrid, settings: ShadowSettings, casters: Bounds, traced: TracedCascades = {})
+    // gives the cascades of the directional light whose shadow the frame traces. With `virtual`
+    // active, the first directional lights shadow through their virtual shadow maps: the pages
+    // they draw come after every other view, and a light whose pages serve the frame keeps at
+    // most `virtual.cascades` cascades.
+    mtd plan(grid: *LightGrid, settings: ShadowSettings, casters: Bounds, traced: TracedCascades = {}, virtual: VirtualShadowFrame = {})
     {
         .viewCount = 0
         .allocator.reset(.atlasSize)
@@ -359,6 +409,7 @@ internal impl ShadowMaps
         grid.atlasEntry  = .atlasEntry.index
         let soft = settings.softShadows ? Math.max(settings.maxPenumbra, 1) : 0
         grid.header.shadowAtlas = {1.0 / .atlasSize, cast(f32, .atlasSize), settings.filterRadius, soft}
+        .planVirtual(grid, settings, casters, virtual)
 
         if not grid.directional.isEmpty() and settings.cascadeCount and not casters.isEmpty()
         {
@@ -382,7 +433,16 @@ internal impl ShadowMaps
 
                 // Plan the splits for the tiles actually available. The final
                 // tile must reach the far plane even in a crowded atlas.
-                let lightSettings = isTraced ? tracedSettings : settings
+                var lightSettings = isTraced ? tracedSettings : settings
+                if cast(u32, slot) < VirtualShadowMaps.MaxLights and virtual.active and .virtual.lights[slot].primed
+                {
+                    lightSettings.cascadeCount = Math.min(lightSettings.cascadeCount, virtual.cascades)
+                    if lightSettings.cascadeCount == 0
+                    {
+                        continue
+                    }
+                }
+
                 let count         = .allocator.capacity(lightSettings.cascadeSize, Math.min(lightSettings.cascadeCount, cascades))
                 if count == 0
                 {
@@ -397,6 +457,8 @@ internal impl ShadowMaps
         {
             .planLocalLights(grid, settings)
         }
+
+        .addPageViews()
     }
 
     // Culls the views whose tiles need drawing. Its parent job completes after their casters
@@ -641,6 +703,7 @@ private impl ShadowMaps
         with let view = ref .views[.viewCount]
         {
             .retained = me.viewCount < me.retainedViews and
+                        not .paged and
                         .tile.x == tile.x and
                         .tile.y == tile.y and
                         .tile.size == tile.size and
@@ -648,6 +711,7 @@ private impl ShadowMaps
             .viewProjection = viewProjection
             .planes         = CullPlanes.from(viewProjection)
             .tile           = tile
+            .paged          = false
         }
 
         .viewCount += 1
@@ -686,6 +750,68 @@ private impl ShadowMaps
         record.words[24] = LightGrid.bits(depthToDistance.x)
         record.words[25] = LightGrid.bits(depthToDistance.y)
         grid.shadowViews.add(record)
+    }
+
+    // Brings the virtual shadow maps of the first directional lights of `grid` up to the frame,
+    // and writes their records into the grid; drops their pages when `virtual` is not active.
+    mtd planVirtual(grid: *LightGrid, settings: ShadowSettings, casters: Bounds, virtual: VirtualShadowFrame)
+    {
+        .virtual.marking = false
+        if not virtual.active or not .virtual.pool.isValid()
+        {
+            .virtual.disable()
+            return
+        }
+
+        var inputs: [VirtualShadowMaps.MaxLights] VirtualLightInput
+        var count = 0_u64
+        if not casters.isEmpty()
+        {
+            for light, slot in grid.directional where slot < VirtualShadowMaps.MaxLights
+            {
+                let words = grid.gpuLights[light].words
+                inputs[count] = {cast(u32, slot), {cast #bit (f32, words[4]), cast #bit (f32, words[5]), cast #bit (f32, words[6])}, casters}
+                count += 1
+            }
+        }
+
+        let toWorld = grid.view.view.inverted()
+        let camera  = VirtualCamera{eye: toWorld.transformPoint({}),
+                                    forward: toWorld.transformDirection({0, 0, -1}).normalized(),
+                                    pixelScale: 2 * grid.tanY / Math.max(cast(f32, grid.view.height), 1),
+                                    nearPlane: grid.view.nearPlane,
+                                    farPlane: grid.view.farPlane}
+        .virtual.update(unwrap virtual.world, camera, inputs[0 until count], settings.virtual)
+        for ref light, slot in .virtual.lights where light.active and slot < grid.directional.count
+        {
+            grid.virtualRecords[slot] = .virtual.writeRecord(cast(u32, slot), ref grid.virtualWords, settings)
+        }
+
+        .virtual.marking = .virtual.stats.lights != 0
+    }
+
+    // Adds a view for each page the virtual shadow maps draw this frame, after every other view.
+    mtd addPageViews()
+    {
+        for physical in .virtual.draws
+        {
+            let page = .virtual.pageView(physical)
+            if .views.count == .viewCount
+            {
+                .views.add({})
+            }
+
+            with let view = ref .views[.viewCount]
+            {
+                .retained       = false
+                .paged          = true
+                .viewProjection = page.viewProjection
+                .planes         = CullPlanes.from(page.viewProjection)
+                .tile           = page.tile
+            }
+
+            .viewCount += 1
+        }
     }
 
     // A practical split blends logarithmic and uniform depths.

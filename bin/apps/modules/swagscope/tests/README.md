@@ -22,6 +22,8 @@ the source files' licences.
 | Images | `png/sample.png`, `jpg/progressive.jpg`, `gif/imageset-animation.gif`, `webp/sample.webp`, `qoi/sample.qoi`, `svg/watershed-map.svg` |
 | Videos | `mp4/synthetic-field.mp4`, `mp4/ffmpeg-h264-baseline.mp4` |
 | Videos/Containers | `mkv/ffmpeg-h264-two-aac.mkv`, `avi/sample.avi` |
+| Audio containers | `m4a/sine-aac.m4a`, `mka/sine-aac.mka`, `mka/sine-flac.mka` |
+| 3D meshes | `stl/tetrahedron.stl`, `ply/tetrahedron.ply` |
 | Documents | `txt/field-notes.txt`, `csv/sample.csv`, `json/document.json`, `srt/sample.srt`, `txt/comprehensive.txt` |
 | Store root | `md/sample.md` |
 
@@ -246,6 +248,16 @@ extension, so the normal WAV smoke and content tests use this generated signal a
 
 - SHA-256: `dfe8f874d71272ca136d869641fd7ec38c637d15b156ceb852a76215d703acd0`
 - Same SHA-256 for `wav/sample.wav`: `dfe8f874d71272ca136d869641fd7ec38c637d15b156ceb852a76215d703acd0`
+
+`m4a/sine-aac.m4a` is a generated 0.6-second 44.1 kHz stereo 440 Hz sine, AAC-LC at 64 kb/s in an
+audio-only MP4, produced by FFmpeg with bit-exact flags and no metadata. It is covered by this
+repository's licence. `mka/sine-aac.mka` and `mka/sine-flac.mka` are the same sine in Matroska files
+without a picture track, encoded as AAC-LC at 64 kb/s and as FLAC.
+
+`stl/tetrahedron.stl` and `ply/tetrahedron.ply` are the same generated four-triangle tetrahedron as
+binary STL and ASCII PLY with vertex colors, written by a short Python script and covered by this
+repository's licence. SHA-256: `7e5d8d5f74a722f1da434e3f7d5af75b01297e00cad2bac7f3c5b9737f4d6733`
+(STL) and `c01ee874f222b2544629aed1d56c606d19b827fd65f621d9cc68780cda856fd9` (PLY).
 
 `mp4/synthetic-field.mp4` is a generated six-second 320×180 H.264 clip at 25 fps. FFmpeg's
 `lavfi` color source and animated drawboxes create three moving field markers, with synthetic
@@ -496,6 +508,9 @@ font-viewer path as TrueType outlines.
   Original SHA-256: `6bcb2a0703aa137e874fc2dffa85f6c21ba9a67fa329e81b8c801663af7e992a`.
   Subset SHA-256: `190b8aa15ff6f2a1393a1259393b26f60ac65c705c5f2e48b12be429272d1bbb`.
   License: SIL Open Font License 1.1, reproduced in `txt/cjk-font-license.txt`.
+- `woff/arabic.woff`: `ttf/arabic.ttf` rewrapped as WOFF1 (zlib level 9 per table, no metadata or private
+  block), generated with a short Python script, so it carries the same glyphs under the same OFL 1.1
+  licence. SHA-256: `4e98c23c381f7e3bb12a2c13d56e93de98ef6310c8356333785255edf4688b46`.
 - `otf/damaged.otf`: generated from `otf/cjk.otf` by replacing the CFF table's
   32-bit offset at byte 36 with `0xFFFFFFFF`. The CFF table begins at byte 2692 in the source,
   so the changed offset is outside the 4840-byte file. SHA-256:

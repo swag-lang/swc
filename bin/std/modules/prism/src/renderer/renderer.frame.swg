@@ -188,8 +188,9 @@ internal impl Renderer
 
         let useWorkers = viewCount > 1 or world.slotCount() >= RenderWorld.CullBatch * 2
         let prepare    = useWorkers ? graph.add(body) : graph.addCaller(body)
-        frame.gpuCulling  = filter.active
-        frame.gpuClusters = filter.clusters
+        frame.gpuCulling   = filter.active
+        frame.gpuClusters  = filter.clusters
+        frame.clusterSeeds = filter.seeds
         let cull = state.culling.schedule(graph, world, ref frame.planes, items, ref state.frameProfiler, viewCount, filter)
         graph.precede(prepare, cull)
         return cull
@@ -316,6 +317,13 @@ internal impl Renderer
             .shadows.retainedViews = 0
         }
 
+        // The pages of the virtual shadow maps follow the world's changes, but not the texture
+        // bias their masked casters were drawn with.
+        if prepared.mipBias != .shadows.mipBias
+        {
+            .shadows.virtual.invalidateDrawn()
+        }
+
         .shadows.mipBias = prepared.mipBias
     }
 
@@ -427,11 +435,11 @@ internal impl Renderer
         .graph.beginView()
     }
 
-    mtd executeViewGraph(recorders: [..] const IRenderPass, profiler: maybe *FrameProfiler, feedback: maybe *StreamingDepthSlot = null) fail
+    mtd executeViewGraph(recorders: [..] const IRenderPass, profiler: maybe *FrameProfiler, feedback: maybe *StreamingDepthSlot = null, marks = VirtualShadowMaps.NoSlot) fail
     {
         let pieces = try .beginViewExecution(recorders, profiler)
         .graph.recordPieces(pieces, recorders)
-        try .endViewExecution(recorders, feedback)
+        try .endViewExecution(recorders, feedback, marks)
     }
 
     // Compiles the declared graph of a view and returns the pieces of its passes to record
@@ -448,22 +456,31 @@ internal impl Renderer
         return try .graph.beginExecution(.device, recorders)
     }
 
-    // Submits the recorded passes of a view, and tracks the tickets of its submissions.
-    mtd endViewExecution(recorders: [..] const IRenderPass, feedback: maybe *StreamingDepthSlot = null) fail
+    // Submits the recorded passes of a view, and tracks the tickets of its submissions. `marks` is
+    // the slot of the virtual shadow marks the view copies, `VirtualShadowMaps.NoSlot` for none.
+    mtd endViewExecution(recorders: [..] const IRenderPass, feedback: maybe *StreamingDepthSlot = null, marks = VirtualShadowMaps.NoSlot) fail
     {
         var published = false
         defer
         {
             .graph.profiler = null
+            var graphics: SubmitTicket
             for ticket in .graph.submissions()
             {
                 .frames.track(ticket)
+                if ticket.queue == .Graphics
+                {
+                    graphics = ticket
+                }
+
                 if feedback and ticket.queue == .Graphics
                 {
                     feedback.ticket    = ticket
                     feedback.published = published
                 }
             }
+
+            .shadows.virtual.submitted(marks, graphics, published)
         }
 
         defer #fail .graph.release(.device)
@@ -548,9 +565,23 @@ private impl Renderer
             sceneReady = jobs.device(prepareScene)
         }
 
-        let filter = .cullFilter(ref input.settings, picking, world.slotCount())
-        .poolClusterPages = .poolClusterPages or filter.clusters
-        let cull = scheduleCamera(graph, world, input, ref .viewState, frame, ref slot.culled, ref slot.features, .lighting, 1, filter)
+        // Once its pages go to the pool, the instance culling may seed the camera's cuts. The
+        // seeds come from the frame before once it is done; from the frame before it, which this
+        // slot held, while it is not; decided here when they are older than the scene.
+        .poolClusterPages = .poolClusterPages or .cullFilter(ref input.settings, picking, world.slotCount()).clusters
+        var seeding: *const ClusterSeedSet = ref slot.seeds
+        if not previous.pending or previous.jobs.isDone()
+        {
+            seeding = ref previous.seeds
+            if not previous.seeds.built or previous.seeds.source != .cullRevision
+            {
+                .refreshClusterSeeds(ref slot.seeds, ref previous.seeds, ref input.settings)
+                seeding = ref slot.seeds
+            }
+        }
+
+        let filter = .cullFilter(ref input.settings, picking, world.slotCount(), seeding)
+        let cull   = scheduleCamera(graph, world, input, ref .viewState, frame, ref slot.culled, ref slot.features, .lighting, 1, filter)
         var lightingBounds: Threading.TaskNode
         if .needsLightingBounds(ref input.settings, true)
         {
@@ -601,10 +632,21 @@ private impl Renderer
         let uploads  = .scheduleViewUploads(jobs, world, frame, prepared, slot.early)
         let draw     = jobs.device(func|renderer, world, input, frame, slot, picking|(job) fail
         {
-            defer #fail renderer.shadows.retainedViews = 0
+            defer #fail
+            {
+                renderer.shadows.retainedViews = 0
+                renderer.shadows.virtual.invalidateDrawn()
+            }
+
             let pickingTarget = picking ? renderer.pickingTarget : TargetHandle{}
             try renderer.drawView(job, world, input, frame, pickingTarget)
             renderer.holdDraws(slot)
+        })
+
+        // Once the frame has streamed and drawn, it decides the seeds of the frames after it.
+        let seeds = graph.add(func|renderer, slot, frame|(_)
+        {
+            renderer.refreshClusterSeeds(ref slot.seeds, frame.clusterSeeds, ref slot.request.settings)
         })
 
         jobs.precede(cull, begin)
@@ -615,6 +657,7 @@ private impl Renderer
         jobs.precede(table, view)
         jobs.precede(begin, view)
         jobs.precede(view, draw)
+        jobs.precede(draw, seeds)
         jobs.precede(uploads.trace, draw)
         jobs.precede(prepared.sort, draw)
         jobs.precede(table, uploads.uploads)
@@ -743,6 +786,7 @@ private impl Renderer
             // A job the draw spawned may have failed after the draw itself returned.
             .frameProfiler.abandonFrame()
             .shadows.retainedViews = 0
+            .shadows.virtual.invalidateDrawn()
         }
 
         try slot.jobs.join()

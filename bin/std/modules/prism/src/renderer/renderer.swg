@@ -131,6 +131,8 @@ struct Renderer
     cullMeshes:                          Array!{bool}                  // Whether it draws every primitive of each mesh.
     cullRevision:                        u64                           // Changes with the two lists above.
     cullInstancePrimitives:              u64                           // Most primitives the culling pass draws for one instance.
+    seedCullRevision:                    u64                           // Last revision of the culling lists of a [[ClusterSeedSet]].
+    seedsBefore:                         ClusterSeedSet                // The lists of a set [[Renderer.refreshClusterSeeds]] decides again, to compare.
     instanceCullPipelines:               [2] PipelineHandle            // `renderer/visibility/shaders/instancecull.comp`: reset and culling, created by the first frame that culls on the GPU.
     occlusionPyramidPipeline:            PipelineHandle                // `renderer/visibility/shaders/hzb.comp` for the occlusion culling of instances, and of the clusters of the mesh stages, created by the first frame that occludes.
     visibilityFrame:                     bool                          // Whether the frame draws its opaque surfaces into the visibility buffer.
@@ -140,7 +142,6 @@ struct Renderer
     visibilityBlocks:                    ElementArray                  // The bucket of each block of identifiers past the CPU draws ([[VisibilityPass.LookupBlock]]).
     visibilityBlockWords:                Array!{u32}                   // Staging of `visibilityBlocks`.
     visibilityRecords:                   Array!{VisibilityDraw}        // Staging of `visibilityDraws`.
-    clusterVisibility:                   Array!{VisibilityStorage}     // Storage entries of the buffers of each chunk of the page pool, once a resolve shaded its clusters.
     visibilityGroups:                    Array!{u32}                   // Pipelines of the resolve permutations of the frame.
     visibilityRaster:                    VisibilityRaster              // Software rasterization of the small triangles of the visibility buffer.
     visibilityTiles:                     VisibilityTiles               // Classification of the pixels of the visibility buffer by resolve permutation.
@@ -296,7 +297,7 @@ impl Renderer
             try result.lightGrid.prepare(device)
         }
 
-        result.followDeviceMemory()
+        result.followDeviceMemory(settle: false)
         result.release()
         return result
     }
@@ -435,12 +436,6 @@ impl Renderer
 
         .visibilityDraws.release(.device)
         .visibilityBlocks.release(.device)
-        for ref storage in .clusterVisibility
-        {
-            storage.release(.device)
-        }
-
-        .clusterVisibility.clear()
         .visibilityRaster.release(.device)
         .visibilityTiles.release(.device)
         .device.destroyDescriptor(.clampEntry)
@@ -533,8 +528,15 @@ impl Renderer
         {
             for alpha in alphas
             {
-                for variant in 128
+                for variant in 256
                 {
+                    // Packed cluster pages are drawn undeformed, and never blended.
+                    let paged = (variant & 128) != 0
+                    if paged and ((variant & 4) or alpha == .Blend or pass == .Transparent or pass == .TransmissionDepth or pass == .ShadowFilter)
+                    {
+                        continue
+                    }
+
                     var bits = cast(u64, alpha) << ShaderKey.AlphaShift
                     if variant & 1
                     {
@@ -556,6 +558,11 @@ impl Renderer
                     if variant & 4
                     {
                         key.bits |= ShaderKey.DeformedBit
+                    }
+
+                    if paged
+                    {
+                        key.bits |= ShaderKey.PagedBit
                     }
 
                     if .pipelines.find(key) == PipelineCache.Missing

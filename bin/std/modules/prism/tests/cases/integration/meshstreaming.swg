@@ -110,10 +110,39 @@ func requireSameFrame(a, b: Pixel.Image)
     }
 }
 
+// Moves the positions and normals of the primitives of `scene` to those the pages of their
+// cluster hierarchies decode to (std.prism.099): positions on the grid of the hierarchy, normals
+// through their octahedral encoding. A synchronous upload of the scene then draws the surface the
+// pack of a dense primitive stores.
+func quantizeAsPages(scene: *Prism.Scene)
+{
+    for ref mesh in scene.meshes
+    {
+        for ref primitive in mesh.primitives
+        {
+            let streams = GeometryStreams.build(primitive)
+            let dag     = MeshPageCook.build(primitive, geometryHead(primitive, streams), streams.view(primitive.indices.toSlice()))
+            Swag.require(not dag.clusters.isEmpty())
+            for ref position in primitive.positions
+            {
+                deref position = dag.grid.position(deref position)
+            }
+
+            for ref normal in primitive.normals
+            {
+                let encoded  = ClusterPage.octahedral(deref normal, ClusterPage.NormalBits)
+                deref normal = ClusterPage.fromOctahedral(encoded.u, encoded.v, ClusterPage.NormalBits)
+            }
+        }
+    }
+}
+
 // A primitive cooked into levels of detail draws the same frame as the synchronous upload once
 // no error is allowed, whether the renderer cooked it in this run or streams it from its pack:
 // from afar the warm renderer reads and draws a coarse level, then reads the finer ones the
-// closer view needs, level zero last. A generated sphere exercises the level transitions.
+// closer view needs, level zero last. A generated sphere exercises the level transitions. Its
+// pack holds a cluster hierarchy, whose pages quantize the surface: the synchronous upload draws
+// the same quantized surface.
 #[Swag.TestTag("integration.renderer.vulkan")]
 #test
 {
@@ -136,6 +165,7 @@ func requireSameFrame(a, b: Pixel.Image)
         var far = near
         far.distance    *= 200
         far.sceneRadius *= 200
+        quantizeAsPages(ref plain)
 
         var reference = expect Prism.Renderer.create(gpu, {quality: .Reference})
         reference.settings.toneMapper = .Clamp

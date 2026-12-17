@@ -161,7 +161,7 @@ private func builtinImporterFormat!{T}()->SceneFormat
 #[Swag.Macro]
 private func builtinImporter!{T}()->RegisteredImporter => {#run builtinImporterFormat!{T}(), #typeof(T)}
 
-private const BuiltinImporters = [builtinImporter!{Gltf.Importer}(), builtinImporter!{Obj.Importer}()]
+private const BuiltinImporters = [builtinImporter!{Gltf.Importer}(), builtinImporter!{Obj.Importer}(), builtinImporter!{Stl.Importer}(), builtinImporter!{Ply.Importer}()]
 
 // Returns the lowercase, dot-prefixed extension of `fileName`, or an empty string.
 private func lowercaseExtension(fileName: string)->String

@@ -37,6 +37,14 @@
 // `base`, the arguments, then the demand of each primitive when `demand` names it, then the
 // lists. A primitive whose bucket is `DemandOnly` has no list: it is only measured.
 //
+// A primitive whose bucket is `Seed` is cut on the GPU (Prism.GpuClusterCut, std.prism.098): each
+// instance the frustum keeps appends a seed, its slot then the primitive times two, plus one when
+// mirrored, to the seed block of the cut at word `seedBase` of the culled buffer, and raises the
+// workgroups of the cut's indirect dispatch to cover it after the `cutViews` views the CPU wrote.
+// The cut builds the instance's view from the seed and tests its clusters, against the depth
+// pyramid too, so the first phase of occlusion seeds every instance in the frustum and the second
+// none, and the seeds are measured in the first phase only.
+//
 // With `demand`, each primitive an instance keeps is measured for streaming as
 // Prism.Renderer.screenMeasure measures a camera draw: the pixels one local unit
 // covers at the nearest point of its placed box, merged with `atomicMax` over the frame's
@@ -68,6 +76,9 @@ PRISM_PUSH_CONSTANTS
     uint  base;            // Word of the culled buffer where the arguments start.
     uint  demand;          // Word of the culled buffer where the demand of each primitive starts, NoDemand for none.
     uint  demandWords;     // Words of the demand, which the reset zeroes.
+    uint  seedBase;        // Word of the culled buffer where the seed block of the cut starts.
+    uint  seedCapacity;    // Seeds it holds; zero when the frame seeds none.
+    uint  cutViews;        // Views of the cut the CPU wrote, which the seeded views follow.
 } push;
 
 PRISM_BUFFER(CullElements) { vec4 elements[]; } PRISM_BUFFER_INSTANCE(prismCullElements);
@@ -91,6 +102,10 @@ void main()
 const uint NoMesh     = 0xFFFFFFFFu;
 const uint NoBucket   = 0xFFFFFFFFu;
 const uint DemandOnly = 0xFFFFFFFEu;
+const uint Seed       = 0xFFFFFFFDu;
+
+// Words of the seed block before the seeds: their number, then the indirect dispatch of the cut.
+const uint SeedHeader = 8u;
 
 // Words of the demand of one primitive, and the units of its coverage.
 const uint  DemandWords  = 2u;
@@ -227,10 +242,25 @@ void measure(uint primitive, mat4 model, vec3 center, vec3 extent)
     atomicAdd(WORD(push.outputs, word + 1u), uint(coverage * CoverageUnit + 0.5));
 }
 
+// Appends the seed of primitive `primitive` of the instance in slot `slot`, mirrored or not, to
+// the seed block of the cut, and raises the cut's dispatch to cover it.
+void appendSeed(uint slot, uint primitive, uint mirrored)
+{
+    uint seed = atomicAdd(WORD(push.outputs, push.seedBase), 1u);
+    if (seed >= push.seedCapacity)
+        return;
+
+    uint at = push.seedBase + SeedHeader + seed * 2u;
+    WORD(push.outputs, at)      = slot;
+    WORD(push.outputs, at + 1u) = primitive * 2u + mirrored;
+    atomicMax(WORD(push.outputs, push.seedBase + 1u), push.cutViews + seed + 1u);
+}
+
 // Appends the primitives of the instance in slot `slot` that `containment` and their own boxes
 // keep to the lists of their buckets, and with `late`, to the second list of each bucket too.
-// With `demand`, measures each of them.
-void append(uint slot, uint mesh, uint flags, uint containment, bool late)
+// With `demand`, measures each of them. Without `drawn`, in the first phase, it only seeds the
+// cut; the second phase never seeds.
+void append(uint slot, uint mesh, uint flags, uint containment, bool late, bool drawn)
 {
     uint first     = WORD(push.meshes, mesh);
     uint end       = WORD(push.meshes, mesh + 1u);
@@ -253,7 +283,7 @@ void append(uint slot, uint mesh, uint flags, uint containment, bool late)
     for (uint primitive = first; primitive < end; ++primitive)
     {
         uint bucket = WORD(push.inputs, map + primitive * 2u + mirrored);
-        if (bucket == NoBucket)
+        if (bucket == NoBucket || (bucket == Seed ? push.phase == 2u : !drawn))
             continue;
 
         if (testParts || measures)
@@ -280,6 +310,12 @@ void append(uint slot, uint mesh, uint flags, uint containment, bool late)
 
         if (bucket == DemandOnly)
             continue;
+
+        if (bucket == Seed)
+        {
+            appendSeed(slot, primitive, mirrored);
+            continue;
+        }
 
         bucket += blockBase;
 
@@ -321,11 +357,11 @@ void main()
         bool visible = containment != Outside && !occluded(box.xyz, extent.xyz);
         WORD(push.visibility, slot) = visible ? key : 0u;
         if (visible && !drawnFirst)
-            append(slot, mesh, flags, containment, true);
+            append(slot, mesh, flags, containment, true, true);
     }
-    else if (containment != Outside && drawnFirst)
+    else if (containment != Outside && (drawnFirst || push.seedCapacity != 0u))
     {
-        append(slot, mesh, flags, containment, false);
+        append(slot, mesh, flags, containment, false, drawnFirst);
     }
 }
 #endif

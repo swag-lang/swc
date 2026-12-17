@@ -27,6 +27,9 @@ PRISM_PUSH_CONSTANTS
 #ifdef TRACE_PASS_EXTRA
     uvec4 passExtra;       // Further values of a pass that needs more than the two above.
 #endif
+#ifdef TRACE_PROBE_HISTORY
+    uvec4 probeHistory;    // Previous atlas, current atlas, camera cut, flags and DDGI age.
+#endif
 #ifdef TRACE_GLASS_REFLECTION
     uint glassLightIndex;
     uint glassSampleFrame;

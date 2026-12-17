@@ -1,7 +1,7 @@
 #global internal
 #global namespace Viewers.Sound
 
-using Core, Pixel, Gui, Audio, Threading
+using Core, Pixel, Gui, Audio, Video, Threading
 
 // Describes the waveform player to the host.
 //
@@ -25,7 +25,29 @@ func viewerPlugin()->Viewer.Plugin
 
     let extensions = SoundFile.decodableExtensions()
     result.addSelectors(extensions.toSlice())
+
+    // MPEG-4 and Matroska audio carry their codec in a container the video demuxers read.
+    result.addSelectors(".m4a;.m4b;.mka")
     return result
+}
+
+// Opens the recording with the audio module, or else through the container demuxer that carries
+// its first audio track.
+private func openSound(fileName: string)->SoundFile fail
+{
+    if not Path.hasExtension(fileName, ".m4a") and not Path.hasExtension(fileName, ".m4b") and not Path.hasExtension(fileName, ".mka")
+    {
+        return try SoundFile.load(fileName, preloadData: false)
+    }
+
+    var reader = try Reader.open(fileName)
+    let track  = reader.audioTrack(0)
+    if not track
+    {
+        fail BadParameterError{"The file holds no audio track."}
+    }
+
+    return deref track
 }
 
 // Returns the sleeve the recording embeds, fitted within `maxSide`, or else draws a bounded
@@ -39,7 +61,7 @@ private func loadThumbnail(fileName: string, maxSide: u32)->Image fail
         return sleeve
     }
 
-    let sound  = try SoundFile.load(fileName, preloadData: false)
+    let sound  = try openSound(fileName)
     let width  = cast(s32, Math.max(Math.min(maxSide, 256_u32), 64_u32))
     let height = width / 2
     let frames = Math.min(sound.sampleFrameCount(), cast(u64, sound.sampleRateHz()) * 10)
@@ -2643,7 +2665,7 @@ impl Panel
             }
 
             let before = catch File.version(view.openFileName) orelse {}
-            opened.sound = try SoundFile.load(view.openFileName, preloadData: false)
+            opened.sound = try openSound(view.openFileName)
             let after = catch File.version(view.openFileName) orelse {}
             if before.sameVersion(after)
             {

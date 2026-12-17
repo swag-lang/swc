@@ -264,7 +264,7 @@
 </ul>
 </details>
 <details class="toc-group">
-<summary><span class="toc-label">Functions</span><span class="toc-count">430</span></summary>
+<summary><span class="toc-label">Functions</span><span class="toc-count">431</span></summary>
 <ul class="toc-symbols">
 <li><a href="#summary-functions">All Functions</a></li>
 <li><a href="#Swag_Allocator_acquireBlock">Allocator.acquireBlock</a></li>
@@ -569,6 +569,7 @@
 <li><a href="#Swag_readCompressedDebugTable">Swag.readCompressedDebugTable</a></li>
 <li><a href="#Swag_readDebugString">Swag.readDebugString</a></li>
 <li><a href="#Swag_ReadOnly">Swag.ReadOnly</a></li>
+<li><a href="#Swag_ReflectPublic">Swag.ReflectPublic</a></li>
 <li><a href="#Swag_releaseAllocatorThreadCache">Swag.releaseAllocatorThreadCache</a></li>
 <li><a href="#Swag_releaseWorkAllocatorThreadCache">Swag.releaseWorkAllocatorThreadCache</a></li>
 <li><a href="#Swag_require">Swag.require</a></li>
@@ -1582,6 +1583,8 @@
 <tr><td class="code-type"><a href="#Swag_readDebugString">Swag.readDebugString</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Swag_ReadOnly">Swag.ReadOnly</a></td><td><p>Promises that a call does not write memory visible to its caller.</p>
 </td></tr>
+<tr><td class="code-type"><a href="#Swag_ReflectPublic">Swag.ReflectPublic</a></td><td><p>Limits the reflected fields of a struct to its public fields and all <span class="code-inline">using</span> fields.</p>
+</td></tr>
 <tr><td class="code-type"><a href="#Swag_releaseAllocatorThreadCache">Swag.releaseAllocatorThreadCache</a></td><td><p>Gives the calling thread's pages back without waiting for the thread to exit.</p>
 </td></tr>
 <tr><td class="code-type"><a href="#Swag_releaseWorkAllocatorThreadCache">Swag.releaseWorkAllocatorThreadCache</a></td><td><p>A job can borrow a short-lived allocator. Drop its thread cache before the caller can</p>
@@ -2196,6 +2199,8 @@
 </td></tr>
 <tr><td class="code-type"><a href="#Swag_readDebugString">Swag.readDebugString</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Swag_ReadOnly">Swag.ReadOnly</a></td><td><p>Promises that a call does not write memory visible to its caller.</p>
+</td></tr>
+<tr><td class="code-type"><a href="#Swag_ReflectPublic">Swag.ReflectPublic</a></td><td><p>Limits the reflected fields of a struct to its public fields and all <span class="code-inline">using</span> fields.</p>
 </td></tr>
 <tr><td class="code-type"><a href="#Swag_releaseAllocatorThreadCache">Swag.releaseAllocatorThreadCache</a></td><td><p>Gives the calling thread's pages back without waiting for the thread to exit.</p>
 </td></tr>
@@ -4521,7 +4526,7 @@ work.<span class="SFct">wait</span>()</span></div>
 </tbody>
 </table>
 <section class="api-symbol">
-<div class="api-item api-item-enum"><span id="Swag_ExportWhat" class="api-item-title"><span class="api-item-title-kind">enum</span> <span class="api-item-title-strong">Swag.ExportWhat</span> <a class="api-item-permalink" href="#Swag_ExportWhat" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/runtime/attributes.swg#L335">src</a></div>
+<div class="api-item api-item-enum"><span id="Swag_ExportWhat" class="api-item-title"><span class="api-item-title-kind">enum</span> <span class="api-item-title-strong">Swag.ExportWhat</span> <a class="api-item-permalink" href="#Swag_ExportWhat" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/runtime/attributes.swg#L342">src</a></div>
 <p>Runtime reflection data that <a href="#Swag_ExportType">ExportType</a> adds to the type information of a struct.</p>
 <div class="code-block"><span class="SCde"><span class="SAtr">#[</span><span class="SNsp">Swag</span>.<span class="SAtr"><a href="#Swag_EnumFlags">EnumFlags</a>]</span>
 <span class="SKwd">enum</span> <span class="SCst">ExportWhat</span>: <span class="STpe">u32</span></span></div>
@@ -4589,7 +4594,7 @@ work.<span class="SFct">wait</span>()</span></div>
 </tbody>
 </table>
 <section class="api-symbol">
-<div class="api-item api-item-enum"><span id="Swag_SafetyWhat" class="api-item-title"><span class="api-item-title-kind">enum</span> <span class="api-item-title-strong">Swag.SafetyWhat</span> <a class="api-item-permalink" href="#Swag_SafetyWhat" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/runtime/attributes.swg#L416">src</a></div>
+<div class="api-item api-item-enum"><span id="Swag_SafetyWhat" class="api-item-title"><span class="api-item-title-kind">enum</span> <span class="api-item-title-strong">Swag.SafetyWhat</span> <a class="api-item-permalink" href="#Swag_SafetyWhat" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/runtime/attributes.swg#L423">src</a></div>
 <p>Safety checks, selected by <a href="#Swag_Safety">Safety</a> at runtime and by <a href="#Swag_Sanity">Sanity</a> at compile time.</p>
 <div class="code-block"><span class="SCde"><span class="SAtr">#[</span><span class="SNsp">Swag</span>.<span class="SAtr"><a href="#Swag_EnumFlags">EnumFlags</a>]</span>
 <span class="SKwd">enum</span> <span class="SCst">SafetyWhat</span>: <span class="STpe">u16</span></span></div>
@@ -4851,7 +4856,7 @@ work.<span class="SFct">wait</span>()</span></div>
 </tbody>
 </table>
 <section class="api-symbol">
-<div class="api-item api-item-enum"><span id="Swag_WarningLevel" class="api-item-title"><span class="api-item-title-kind">enum</span> <span class="api-item-title-strong">Swag.WarningLevel</span> <a class="api-item-permalink" href="#Swag_WarningLevel" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/runtime/attributes.swg#L446">src</a></div>
+<div class="api-item api-item-enum"><span id="Swag_WarningLevel" class="api-item-title"><span class="api-item-title-kind">enum</span> <span class="api-item-title-strong">Swag.WarningLevel</span> <a class="api-item-permalink" href="#Swag_WarningLevel" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/runtime/attributes.swg#L453">src</a></div>
 <p>How a warning is reported. See <a href="#Swag_Warning">Warning</a>.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">enum</span> <span class="SCst">WarningLevel</span>: <span class="STpe">u8</span></span></div>
 </section>
@@ -6287,7 +6292,7 @@ work.<span class="SFct">wait</span>()</span></div>
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">acos</span>(value: <span class="STpe">f64</span>)-&gt;<span class="STpe">f64</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-attr"><span id="Swag_Align" class="api-item-title"><span class="api-item-title-kind">attr</span> <span class="api-item-title-strong">Swag.Align</span> <a class="api-item-permalink" href="#Swag_Align" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/runtime/attributes.swg#L473">src</a></div>
+<div class="api-item api-item-attr"><span id="Swag_Align" class="api-item-title"><span class="api-item-title-kind">attr</span> <span class="api-item-title-strong">Swag.Align</span> <a class="api-item-permalink" href="#Swag_Align" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/runtime/attributes.swg#L480">src</a></div>
 <p>Sets the alignment of a struct or a struct field, in bytes.</p>
 <div class="code-block"><span class="SCde"><span class="SAtr">#[<a href="#Swag_AttrUsage">AttrUsage</a>(<a href="#Swag_AttributeUsage">AttributeUsage</a>.<a href="#Swag_AttributeUsage_Struct">Struct</a> | <a href="#Swag_AttributeUsage">AttributeUsage</a>.<a href="#Swag_AttributeUsage_StructVariable">StructVariable</a>)]</span>
 <span class="SKwd">attr</span> <span class="SFct">Align</span>(value: <span class="STpe">u8</span>)</span></div>
@@ -6511,7 +6516,7 @@ work.<span class="SFct">wait</span>()</span></div>
 <div class="code-block"><span class="SCde"><span class="SKwd">attr</span> <span class="SFct">AttrUsage</span>(usage: <span class="SCst"><a href="#Swag_AttributeUsage">AttributeUsage</a></span>)</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-attr"><span id="Swag_BorrowSummary" class="api-item-title"><span class="api-item-title-kind">attr</span> <span class="api-item-title-strong">Swag.BorrowSummary</span> <a class="api-item-permalink" href="#Swag_BorrowSummary" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/runtime/attributes.swg#L412">src</a></div>
+<div class="api-item api-item-attr"><span id="Swag_BorrowSummary" class="api-item-title"><span class="api-item-title-kind">attr</span> <span class="api-item-title-strong">Swag.BorrowSummary</span> <a class="api-item-permalink" href="#Swag_BorrowSummary" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/runtime/attributes.swg#L419">src</a></div>
 <p>Computed borrow summary of a function, consumed by the static borrow analysis.</p>
 <p>Bit <span class="code-inline">i</span> of <span class="code-inline">returns</span> means the return value may borrow parameter #i; bit <span class="code-inline">i</span> of <span class="code-inline">stores</span> means parameter #i may be stored in storage that outlives the call; bit <span class="code-inline">i*8+j</span> of <span class="code-inline">into</span> means parameter #j may be stored into storage reachable from parameter #i after the call returns (packed 8x8); bit <span class="code-inline">i</span> of <span class="code-inline">frees</span> means the call invalidates what parameter #i points to (it reaches <a href="#Swag_IAllocator_free">IAllocator.free</a> or <a href="#Swag_IAllocator_realloc">IAllocator.realloc</a>); bit <span class="code-inline">i</span> of <span class="code-inline">reallocates</span> means the call may move or release the heap payload parameter #i OWNS, which is what invalidates the views taken into it; bit <span class="code-inline">i</span> of <span class="code-inline">returnsPayload</span> means the returned value is a view INTO that payload rather than merely a value that can reach parameter #i, which is what tells a container accessor apart from a factory handing back an object that keeps a back-reference. Emitted automatically in generated module APIs so summaries cross module boundaries; can also be written manually on a <a href="#Swag_Foreign">Foreign</a> function. Bit <span class="code-inline">i</span> of <span class="code-inline">returnsStorage</span> means the result aliases parameter #i's storage, rather than carrying a reference to it in a separate allocation. It only applies to bits also set in <span class="code-inline">returns</span>. Its default preserves the direct-alias assumption of annotations that omit it; generated APIs emit the computed mask explicitly. <span class="code-inline">observesExternal</span> means the call may observe application borrowed storage through globals, thread-local state, hidden aliases, or callbacks. Its default is conservative. A manual <span class="code-inline">false</span> on a <a href="#Swag_Foreign">Foreign</a> declaration promises that the native operation only observes application storage through its explicit arguments and invokes no callback that can observe other application storage. Parameter retention remains governed by the other masks. Ordinary function bodies always contribute their computed effects, even when this argument is explicitly <span class="code-inline">false</span>.</p>
 <p><span class="code-inline">returnsIndirect</span> and <span class="code-inline">storesIndirect</span> use the same parameter bits as <span class="code-inline">returns</span> and <span class="code-inline">stores</span>, but describe borrows carried by the value reached after one dereference of the parameter, rather than the address of that value. Bit <span class="code-inline">i*8+j</span> of <span class="code-inline">intoIndirect</span> means those borrows from parameter #j's pointee may be retained in storage reachable from parameter #i. The destination remains direct. For example, copying 'deref source' into 'deref destination' can retain a pointer field inside the source value without retaining the source's address. These masks add facts; their zero defaults do not erase any direct-mask bits. Bit <span class="code-inline">i</span> of <span class="code-inline">freesIndirect</span> means the call invalidates the pointer held in parameter #i's pointee, without releasing the box holding that pointer. Its zero default preserves summaries generated before this mask existed. Deeper indirection without a separate proof remains conservative.</p>
@@ -6705,7 +6710,7 @@ work.<span class="SFct">wait</span>()</span></div>
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">exp2</span>(value: <span class="STpe">f64</span>)-&gt;<span class="STpe">f64</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-attr"><span id="Swag_ExportType" class="api-item-title"><span class="api-item-title-kind">attr</span> <span class="api-item-title-strong">Swag.ExportType</span> <a class="api-item-permalink" href="#Swag_ExportType" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/runtime/attributes.swg#L347">src</a></div>
+<div class="api-item api-item-attr"><span id="Swag_ExportType" class="api-item-title"><span class="api-item-title-kind">attr</span> <span class="api-item-title-strong">Swag.ExportType</span> <a class="api-item-permalink" href="#Swag_ExportType" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/runtime/attributes.swg#L354">src</a></div>
 <p>Adds runtime reflection data to the type information of the struct.</p>
 <p>With <span class="code-inline">.Methods</span>, the type information lists the methods of the struct's <span class="code-inline">impl</span> blocks.</p>
 <div class="code-block"><span class="SCde"><span class="SAtr">#[<a href="#Swag_AttrUsage">AttrUsage</a>(<a href="#Swag_AttributeUsage">AttributeUsage</a>.<a href="#Swag_AttributeUsage_Struct">Struct</a>)]</span>
@@ -7008,7 +7013,7 @@ work.<span class="SFct">wait</span>()</span></div>
 <span class="SKwd">attr</span> <span class="SFct">NoCopy</span>()</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-attr"><span id="Swag_NoDoc" class="api-item-title"><span class="api-item-title-kind">attr</span> <span class="api-item-title-strong">Swag.NoDoc</span> <a class="api-item-permalink" href="#Swag_NoDoc" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/runtime/attributes.swg#L351">src</a></div>
+<div class="api-item api-item-attr"><span id="Swag_NoDoc" class="api-item-title"><span class="api-item-title-kind">attr</span> <span class="api-item-title-strong">Swag.NoDoc</span> <a class="api-item-permalink" href="#Swag_NoDoc" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/runtime/attributes.swg#L358">src</a></div>
 <p>Leaves the declaration, or the whole file, out of the generated documentation.</p>
 <div class="code-block"><span class="SCde"><span class="SAtr">#[<a href="#Swag_AttrUsage">AttrUsage</a>(<a href="#Swag_AttributeUsage">AttributeUsage</a>.<a href="#Swag_AttributeUsage_All">All</a> | <a href="#Swag_AttributeUsage">AttributeUsage</a>.<a href="#Swag_AttributeUsage_File">File</a>)]</span>
 <span class="SKwd">attr</span> <span class="SFct">NoDoc</span>()</span></div>
@@ -7058,7 +7063,7 @@ work.<span class="SFct">wait</span>()</span></div>
 <span class="SKwd">attr</span> <span class="SFct">Operators</span>(operators: <span class="STpe">string</span>...)</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-attr"><span id="Swag_Optimize" class="api-item-title"><span class="api-item-title-kind">attr</span> <span class="api-item-title-strong">Swag.Optimize</span> <a class="api-item-permalink" href="#Swag_Optimize" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/runtime/attributes.swg#L443">src</a></div>
+<div class="api-item api-item-attr"><span id="Swag_Optimize" class="api-item-title"><span class="api-item-title-kind">attr</span> <span class="api-item-title-strong">Swag.Optimize</span> <a class="api-item-permalink" href="#Swag_Optimize" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/runtime/attributes.swg#L450">src</a></div>
 <p>Enables or disables optimized code generation in a function, a block, or a file.</p>
 <div class="code-block"><span class="SCde"><span class="SAtr">#[<a href="#Swag_AttrUsage">AttrUsage</a>(<a href="#Swag_AttributeUsage">AttributeUsage</a>.<a href="#Swag_AttributeUsage_Function">Function</a> | <a href="#Swag_AttributeUsage">AttributeUsage</a>.<a href="#Swag_AttributeUsage_File">File</a> | <a href="#Swag_AttributeUsage">AttributeUsage</a>.<a href="#Swag_AttributeUsage_Scope">Scope</a>), <a href="#Swag_AttrMulti">AttrMulti</a>]</span>
 <span class="SKwd">attr</span> <span class="SFct">Optimize</span>(level: <span class="STpe">bool</span>)</span></div>
@@ -7163,6 +7168,13 @@ work.<span class="SFct">wait</span>()</span></div>
 <span class="SKwd">attr</span> <span class="SFct">ReadOnly</span>()</span></div>
 </section>
 <section class="api-symbol">
+<div class="api-item api-item-attr"><span id="Swag_ReflectPublic" class="api-item-title"><span class="api-item-title-kind">attr</span> <span class="api-item-title-strong">Swag.ReflectPublic</span> <a class="api-item-permalink" href="#Swag_ReflectPublic" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/runtime/attributes.swg#L338">src</a></div>
+<p>Limits the reflected fields of a struct to its public fields and all <span class="code-inline">using</span> fields.</p>
+<p>Both compile-time and runtime reflection keep these fields in declaration order. The omitted fields still participate in storage, initialization, copying and destruction.</p>
+<div class="code-block"><span class="SCde"><span class="SAtr">#[<a href="#Swag_AttrUsage">AttrUsage</a>(<a href="#Swag_AttributeUsage">AttributeUsage</a>.<a href="#Swag_AttributeUsage_Struct">Struct</a>)]</span>
+<span class="SKwd">attr</span> <span class="SFct">ReflectPublic</span>()</span></div>
+</section>
+<section class="api-symbol">
 <div class="api-item api-item-func"><span id="Swag_releaseAllocatorThreadCache" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Swag.releaseAllocatorThreadCache</span> <a class="api-item-permalink" href="#Swag_releaseAllocatorThreadCache" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/runtime/allocator.swg#L3062">src</a></div>
 <p>Gives the calling thread's pages back without waiting for the thread to exit.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">releaseAllocatorThreadCache</span>()</span></div>
@@ -7233,7 +7245,7 @@ work.<span class="SFct">wait</span>()</span></div>
 <div class="code-block"><span class="SCde"><span class="SKwd">internal</span> <span class="SKwd">func</span> <span class="SFct">runWork</span>(sched: *<span class="SCst">Scheduler</span>, node: *<span class="SCst">WorkNode</span>, accounted: <span class="STpe">bool</span>)</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-attr"><span id="Swag_Safety" class="api-item-title"><span class="api-item-title-kind">attr</span> <span class="api-item-title-strong">Swag.Safety</span> <a class="api-item-permalink" href="#Swag_Safety" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/runtime/attributes.swg#L439">src</a></div>
+<div class="api-item api-item-attr"><span id="Swag_Safety" class="api-item-title"><span class="api-item-title-kind">attr</span> <span class="api-item-title-strong">Swag.Safety</span> <a class="api-item-permalink" href="#Swag_Safety" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/runtime/attributes.swg#L446">src</a></div>
 <p>Enables or disables runtime safety checks in a declaration, a block, or a file.</p>
 <div class="code-block"><span class="SCde"><span class="SAtr">#[<a href="#Swag_AttrUsage">AttrUsage</a>(<a href="#Swag_AttributeUsage">AttributeUsage</a>.<a href="#Swag_AttributeUsage_All">All</a> | <a href="#Swag_AttributeUsage">AttributeUsage</a>.<a href="#Swag_AttributeUsage_File">File</a> | <a href="#Swag_AttributeUsage">AttributeUsage</a>.<a href="#Swag_AttributeUsage_Scope">Scope</a>), <a href="#Swag_AttrMulti">AttrMulti</a>]</span>
 <span class="SKwd">attr</span> <span class="SFct">Safety</span>(what: <span class="SCst"><a href="#Swag_SafetyWhat">SafetyWhat</a></span>, value: <span class="STpe">bool</span>)</span></div>
@@ -7244,7 +7256,7 @@ work.<span class="SFct">wait</span>()</span></div>
 <span class="SKwd">func</span> <span class="SFct">safetyPanic</span>(message: <span class="STpe">string</span>, loc: <span class="SCst"><a href="#Swag_SourceCodeLocation">SourceCodeLocation</a></span>)</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-attr"><span id="Swag_Sanity" class="api-item-title"><span class="api-item-title-kind">attr</span> <span class="api-item-title-strong">Swag.Sanity</span> <a class="api-item-permalink" href="#Swag_Sanity" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/runtime/attributes.swg#L359">src</a></div>
+<div class="api-item api-item-attr"><span id="Swag_Sanity" class="api-item-title"><span class="api-item-title-kind">attr</span> <span class="api-item-title-strong">Swag.Sanity</span> <a class="api-item-permalink" href="#Swag_Sanity" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/runtime/attributes.swg#L366">src</a></div>
 <p>Enables or disables static sanity checks in a declaration, a block, or a file.</p>
 <p>The static checks are the borrow analysis and the proven-fault sanitizer (use after move, stack escapes, proven null dereferences, ...), selected with the <a href="#Swag_SafetyWhat">SafetyWhat</a> flags. Unlike <a href="#Swag_Safety">Safety</a>, they add no runtime cost and are enabled in every build configuration.</p>
 <div class="code-block"><span class="SCde"><span class="SAtr">#[<a href="#Swag_AttrUsage">AttrUsage</a>(<a href="#Swag_AttributeUsage">AttributeUsage</a>.<a href="#Swag_AttributeUsage_All">All</a> | <a href="#Swag_AttributeUsage">AttributeUsage</a>.<a href="#Swag_AttributeUsage_File">File</a> | <a href="#Swag_AttributeUsage">AttributeUsage</a>.<a href="#Swag_AttributeUsage_Scope">Scope</a>), <a href="#Swag_AttrMulti">AttrMulti</a>]</span>
@@ -7322,7 +7334,7 @@ work.<span class="SFct">wait</span>()</span></div>
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">startWorkers</span>()</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-attr"><span id="Swag_Strict" class="api-item-title"><span class="api-item-title-kind">attr</span> <span class="api-item-title-strong">Swag.Strict</span> <a class="api-item-permalink" href="#Swag_Strict" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/runtime/attributes.swg#L469">src</a></div>
+<div class="api-item api-item-attr"><span id="Swag_Strict" class="api-item-title"><span class="api-item-title-kind">attr</span> <span class="api-item-title-strong">Swag.Strict</span> <a class="api-item-permalink" href="#Swag_Strict" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/runtime/attributes.swg#L476">src</a></div>
 <p>Keeps the alias distinct from its target: no implicit conversion goes between them.</p>
 <div class="code-block"><span class="SCde"><span class="SAtr">#[<a href="#Swag_AttrUsage">AttrUsage</a>(<a href="#Swag_AttributeUsage">AttributeUsage</a>.<a href="#Swag_AttributeUsage_Alias">Alias</a>)]</span>
 <span class="SKwd">attr</span> <span class="SFct">Strict</span>()</span></div>
@@ -8073,7 +8085,7 @@ work.<span class="SFct">wait</span>()</span></div>
 <div class="code-block"><span class="SCde"><span class="SKwd">internal</span> <span class="SKwd">func</span> <span class="SFct">wakeCancelledObservers</span>()</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-attr"><span id="Swag_Warning" class="api-item-title"><span class="api-item-title-kind">attr</span> <span class="api-item-title-strong">Swag.Warning</span> <a class="api-item-permalink" href="#Swag_Warning" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/runtime/attributes.swg#L465">src</a></div>
+<div class="api-item api-item-attr"><span id="Swag_Warning" class="api-item-title"><span class="api-item-title-kind">attr</span> <span class="api-item-title-strong">Swag.Warning</span> <a class="api-item-permalink" href="#Swag_Warning" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/runtime/attributes.swg#L472">src</a></div>
 <p>Sets how one warning, a list of warnings, or every warning is reported in a declaration, a block, or a file.</p>
 <p>A warning is named by its diagnostic identifier, the string printed in brackets after its severity; <span class="code-inline">"all"</span> names every warning at once.</p>
 <div class="code-block"><span class="SCde"><span class="SAtr">#[</span><span class="SNsp">Swag</span>.<span class="SAtr">Warning("sema_warn_unreachable_code", .Disable)]</span>
@@ -8313,7 +8325,7 @@ work.<span class="SFct">wait</span>()</span></div>
 </section>
 </article>
 <footer class="site-footer">
-<div class="swag-watermark">Generated with <a href="https://github.com/swag-lang/swc">swc</a> 0.1.1194</div>
+<div class="swag-watermark">Generated with <a href="https://github.com/swag-lang/swc">swc</a> 0.1.1195</div>
 </footer>
 </section>
 </main>
@@ -9248,6 +9260,7 @@ work.<span class="SFct">wait</span>()</span></div>
 "t|Swag.PrintMicro|Swag_PrintMicro|Prints the micro instructions generated for a function, a struct, or a file.",
 "t|Swag.Propagate|Swag_Propagate|Reads every unmarked fallible call in the function body as 'try'.",
 "t|Swag.ReadOnly|Swag_ReadOnly|Promises that a call does not write memory visible to its caller.",
+"t|Swag.ReflectPublic|Swag_ReflectPublic|Limits the reflected fields of a struct to its public fields and all 'using' fields.",
 "t|Swag.Safety|Swag_Safety|Enables or disables runtime safety checks in a declaration, a block, or a file.",
 "t|Swag.Sanity|Swag_Sanity|Enables or disables static sanity checks in a declaration, a block, or a file.",
 "t|Swag.Signal|Swag_Signal|Marks a struct that stores callbacks invoked with the object owning the field.",

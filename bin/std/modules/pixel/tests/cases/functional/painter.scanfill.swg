@@ -1,4 +1,3 @@
-
 using Core
 
 // Stroke sample rows can overflow inline storage and then reuse it for the next band.

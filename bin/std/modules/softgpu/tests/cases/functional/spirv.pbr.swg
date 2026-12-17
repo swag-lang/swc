@@ -29,8 +29,8 @@ func bindPbr(binds: *TestBindings)
     bindPbr(ref binds)
 
     let positions: [4] [3] f32 = [[0.0, 0.0, 0.0], [1.0, 0.5, 0.0], [-1.0, 0.0, 1.0], [0.5, 1.0, -0.5]]
-    let normals: [4] [3] f32   = [[0.0, 1.0, 0.0], [0.3, 0.9, 0.3], [-0.5, 0.7, 0.5], [0.0, 0.6, 0.8]]
-    let expected: [4] [3] f32  = [[0.490998209, 0.419701665, 0.353564751], [0.580730906, 0.496472089, 0.402810605],
+    let normals:   [4] [3] f32 = [[0.0, 1.0, 0.0], [0.3, 0.9, 0.3], [-0.5, 0.7, 0.5], [0.0, 0.6, 0.8]]
+    let expected:  [4] [3] f32 = [[0.490998209, 0.419701665, 0.353564751], [0.580730906, 0.496472089, 0.402810605],
                                   [0.343596993, 0.358467342, 0.410275034], [0.620150576, 0.537170557, 0.455502392]]
     var quad = SoftGpu.Spirv.FragmentQuad{}
     for l in 4
@@ -71,7 +71,7 @@ func bindPbr(binds: *TestBindings)
         quad.inputs[l].varyings[5] = bits(1.0)
     }
 
-    let itf: SoftGpu.Spirv.IBindings = ref binds
+    let itf:   SoftGpu.Spirv.IBindings = ref binds
     let runs = 2000_u32
     var watch: Time.Stopwatch
     watch.start()
@@ -83,7 +83,10 @@ func bindPbr(binds: *TestBindings)
     let micros = Math.max(watch.elapsedMicroseconds(), 1)
     let count  = module.instructionCount()
     Console.println(Format.toString("softgpu spirv benchmark: % instructions in % us, % instructions per fragment, % million instructions per second",
-                                    count, micros, count / (cast(u64, runs) * 4), count / cast(u64, micros)))
+                                    count,
+                                    micros,
+                                    count / (cast(u64, runs) * 4),
+                                    count / cast(u64, micros)))
     Swag.require(count > 0)
 }
 
@@ -94,7 +97,7 @@ func bindPbr(binds: *TestBindings)
     var words = loadWords("outp.spv")
 
     // Header words are 5; patch the first OpFMul, a four word instruction, into OpImageSparseRead.
-    var i = 5_u64
+    var i       = 5_u64
     var patched = false
     while i < words.count
     {
@@ -103,7 +106,7 @@ func bindPbr(binds: *TestBindings)
         if opcode == 133
         {
             words[i] = (length << 16) | 320
-            patched = true
+            patched  = true
             break
         }
 

@@ -1,4 +1,3 @@
-
 using Swag, Core
 
 // Builds a planar 4:2:0 or 4:4:4 picture of one flat colour in the studio range.

@@ -3,8 +3,8 @@
 
 using Core, Gui, Pixel
 
-private const HeaderWidth = 64.0_f32 // The row header width at 100 percent; `headerWidth` scales it with the sheet.
-const HeaderHeight        = 28.0_f32 // The column header height at 100 percent.
+private const HeaderWidth = 64.0_f32     // The row header width at 100 percent; `headerWidth` scales it with the sheet.
+const HeaderHeight        = 28.0_f32     // The column header height at 100 percent.
 private const ScrollSpan  = 4_194_304.0_f32
 
 // Paints only the visible portion of an authored worksheet, independently of its row address span.
@@ -32,16 +32,16 @@ struct Grid
     late styles:          *CellStyles
     late formats:         *const CellFormats
     sheet:                maybe *Sheet
-    zoom:                 f32                     = 1 // View scale: widths, heights and fonts are multiplied by it.
+    zoom:                 f32                     = 1     // View scale: widths, heights and fonts are multiplied by it.
     rowOffsets:           Array!{f64}
     columnOffsets:        Array!{f32}
     originY:              f64
     originX:              f32
-    leftOriginX:          f32                     // Origin of the panes left of a free split bar; `originX` serves the right panes.
-    topOriginY:           f64                     // Origin of the panes above a free split bar; `originY` serves the bottom panes.
+    leftOriginX:          f32     // Origin of the panes left of a free split bar; `originX` serves the right panes.
+    topOriginY:           f64     // Origin of the panes above a free split bar; `originY` serves the bottom panes.
     activeRight:          bool                    = true
     activeBottom:         bool                    = true
-    cursorShown:          bool                    = true // False while a pane that does not hold the cursor paints.
+    cursorShown:          bool                    = true     // False while a pane that does not hold the cursor paints.
     selected:             Address
     selectionAnchor:      Address
     selection:            MergedCells
@@ -151,6 +151,7 @@ impl Grid
                 .activeBottom = split.activeBottom
             }
         }
+
         .selectAddress({}, reveal: false)
         .syncScroll()
     }
@@ -247,13 +248,13 @@ impl Grid
         .invalidate()
     }
 
-    mtd totalHeight()->f64       => .rowOffsets.isEmpty() ? 0 : Math.max(.rowOffsets.back(), cast(f64, .pictures.extent.y))
-    mtd totalWidth()->f32        => .columnOffsets.isEmpty() ? 0 : Math.max(.columnOffsets.back(), .pictures.extent.x)
-    mtd const hasHeaders()->bool => not .sheet or not .sheet.chartSheet
-    mtd const headerWidth()->f32 => .hasHeaders() ? HeaderWidth * .zoom : 0
+    mtd totalHeight()->f64        => .rowOffsets.isEmpty() ? 0 : Math.max(.rowOffsets.back(), cast(f64, .pictures.extent.y))
+    mtd totalWidth()->f32         => .columnOffsets.isEmpty() ? 0 : Math.max(.columnOffsets.back(), .pictures.extent.x)
+    mtd const hasHeaders()->bool  => not .sheet or not .sheet.chartSheet
+    mtd const headerWidth()->f32  => .hasHeaders() ? HeaderWidth * .zoom : 0
     mtd const headerHeight()->f32 => .hasHeaders() ? HeaderHeight * .zoom : 0
-    mtd bodyHeight()->f64        => Math.max(cast(f64, .clientRect().height - .headerHeight() - .splitY()) - .frozenOffset(), 0)
-    mtd maxOrigin()->f64         => Math.max(.totalHeight() - .bodyHeight(), .frozenOffset())
+    mtd bodyHeight()->f64         => Math.max(cast(f64, .clientRect().height - .headerHeight() - .splitY()) - .frozenOffset(), 0)
+    mtd maxOrigin()->f64          => Math.max(.totalHeight() - .bodyHeight(), .frozenOffset())
 
     // A free split puts a bar at a fixed distance from the data area on each split axis; each
     // side of a bar scrolls on its own origin, and the bottom-right pane owns `originX` and `originY`.
@@ -426,6 +427,7 @@ impl Grid
             .leftOriginX = Math.clamp(.leftOriginX, 0, Math.max(.totalWidth() - .paneWidth(false), 0))
             .topOriginY  = Math.clamp(.topOriginY, 0, Math.max(.totalHeight() - .paneHeight(false), 0))
         }
+
         let usable = Math.max(span - .clientRect().height, 0)
         let travel = Math.max(.maxOrigin() - .frozenOffset(), 0)
         let y      = travel > 0 ? cast(f32, (.originY - .frozenOffset()) / travel) * usable : 0
@@ -1485,7 +1487,7 @@ impl Grid
             trailing += Painter.measureStringSnapped("0", font, deviceScale: scale) * spacing.reserved
         }
 
-        let gap      = Painter.measureStringSnapped(" ", font, deviceScale: scale)
+        let gap = Painter.measureStringSnapped(" ", font, deviceScale: scale)
 
         // Squeeze empty reserves before letting a tight cell lose the separation or its value.
         let reserve = leading + trailing
@@ -1995,7 +1997,10 @@ impl Grid
                 painter.popClippingRect()
             }
 
-            if .cursorShown and .hasSelection and not .hasRectangle() and .selected.row < sheet.frozenRows
+            if .cursorShown and
+               .hasSelection and
+               not .hasRectangle() and
+               .selected.row < sheet.frozenRows
             {
                 let range = .mergedRange(.selected)
                 painter.drawRect(.cellRect(range.first, range.last), colors.arc, 2)
@@ -2063,7 +2068,10 @@ impl Grid
                 row = next
             }
 
-            if .cursorShown and .hasSelection and not .hasRectangle() and .frozenColumn(.selected.column)
+            if .cursorShown and
+               .hasSelection and
+               not .hasRectangle() and
+               .frozenColumn(.selected.column)
             {
                 let range = .mergedRange(.selected)
                 painter.drawRect(.cellRect(range.first, range.last), colors.arc, 2)

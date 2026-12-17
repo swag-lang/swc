@@ -10,8 +10,8 @@ using Core, Core.Math
     let device = expect openCpuTestDevice()
     defer closeCpuTestDevice(device)
     let gpu: IDevice = device
-    var renderer = expect createGoldenRenderer(gpu)
-    let target = expect gpu.createTarget({width: 96, height: 96})
+    var renderer     = expect createGoldenRenderer(gpu)
+    let target       = expect gpu.createTarget({width: 96, height: 96})
     defer gpu.destroyTarget(target)
     let settings = cpuRenderSettings()
 
@@ -25,8 +25,8 @@ using Core, Core.Math
     }
 
     // Alpha mask, seen from the front and obliquely.
-    var mask   = expect renderFixture(gpu, ref renderer, target, "transparency-mask.glb", settings)
-    var opaque = expect renderFixture(gpu, ref renderer, target, "transparency-mask.glb", settings, edit: .Opaque)
+    var mask    = expect renderFixture(gpu, ref renderer, target, "transparency-mask.glb", settings)
+    var opaque  = expect renderFixture(gpu, ref renderer, target, "transparency-mask.glb", settings, edit: .Opaque)
     var oblique = expect renderFixture(gpu, ref renderer, target, "transparency-mask.glb", settings, yawDegrees: 35, pitchDegrees: 20)
     Swag.require(not sameBytes(mask, opaque))
     Swag.require(not sameBytes(mask, oblique))

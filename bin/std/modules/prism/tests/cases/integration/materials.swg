@@ -98,9 +98,9 @@ func whiteFurnace()->Pixel.Image
     let gpu: Prism.IDevice = device
 
     var renderer = expect Prism.Renderer.create(gpu, {quality: .Reference})
-    renderer.settings.solarSky.enabled    = false
-    renderer.settings.toneMapper          = .Clamp
-    renderer.settings.exposure            = {0.5}
+    renderer.settings.solarSky.enabled = false
+    renderer.settings.toneMapper       = .Clamp
+    renderer.settings.exposure         = {0.5}
     expect renderer.setEnvironment(whiteFurnace(), {cubeSize: 32, specularSize: 32, specularLowestSize: 4, specularSamples: 256,
                                                     irradianceSize: 16, sheenSize: 16, sheenSamples: 16})
 
@@ -133,6 +133,7 @@ func whiteFurnace()->Pixel.Image
     {
         mapped.meshes[0].primitives[0].tangents.add({1, 0, 0, 1})
     }
+
     mapped.images.add(Pixel.Image.create(1, 1, .RGBA8))
     mapped.textures.add(Prism.Texture{image: 0})
     mapped.materials[0].setTexture(.Normal, {texture: 0})
@@ -327,8 +328,8 @@ func fold(flat: bool)->Prism.Scene
     let gpu: Prism.IDevice = device
 
     var renderer = expect Prism.Renderer.create(gpu, {quality: .Reference})
-    renderer.settings.solarSky.enabled    = false
-    renderer.settings.headlight           = 0.5
+    renderer.settings.solarSky.enabled = false
+    renderer.settings.headlight        = 0.5
 
     var faces            = fold(true)
     var computed         = fold(false)
@@ -447,7 +448,7 @@ func fold(flat: bool)->Prism.Scene
     Swag.require(channelDistance(decoded, reference) <= 2)
 
     let xy: [16] u8 = [179, 179, 0, 0, 0, 0, 0, 0, 128, 128, 0, 0, 0, 0, 0, 0]
-    var normal = Prism.CompressedImage{format: .Bc5, width: 4, height: 4, levels: 1}
+    var normal      = Prism.CompressedImage{format: .Bc5, width: 4, height: 4, levels: 1}
     normal.blocks.add(xy)
     scene.compressedImages.add(#move normal)
     let compressed = (expect drawn(gpu, ref renderer, ref scene)).pixelColor(32, 32)

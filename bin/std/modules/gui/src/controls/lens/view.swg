@@ -95,17 +95,17 @@ struct View
     late input:        *EditBox
     commands:          Array!{Command}
     sources:           Array!{Source}
-    restSources:       Array!{Provider}              // What the lens offers before anything is typed.
-    menuFamilies:      Array!{MenuLabelResolver}     // Root families of the command menu placed ahead of the others.
-    recent:            Array!{String}                // Commands chosen last, the latest first.
-    helpers:           Array!{CommandHelpResolver}   // Tell what a command is for, asked when the state of the command gives none.
-    history:           Array!{String}                // Command lines run last, without their `>`, the latest first.
-    tabCycle:          Array!{String}                // Queries `Tab` goes through while it is pressed again, one per command the search listed.
-    tabAt:             u64                           // Query of `tabCycle` written last.
-    tabWritten:        String                        // What `Tab` wrote last, which tells a repeated `Tab` from a key after an edit.
-    catalogSources:    Array!{CatalogSource}         // Live command targets the lens lists and runs with its own commands.
-    resultToast:       maybe *Toast                  // Shows what a command of a catalog target answered, created when first needed.
-    sectionOrder:      Array!{u64}                   // Sections in the order they show, by index into the results.
+    restSources:       Array!{Provider}                // What the lens offers before anything is typed.
+    menuFamilies:      Array!{MenuLabelResolver}       // Root families of the command menu placed ahead of the others.
+    recent:            Array!{String}                  // Commands chosen last, the latest first.
+    helpers:           Array!{CommandHelpResolver}     // Tell what a command is for, asked when the state of the command gives none.
+    history:           Array!{String}                  // Command lines run last, without their `>`, the latest first.
+    tabCycle:          Array!{String}                  // Queries `Tab` goes through while it is pressed again, one per command the search listed.
+    tabAt:             u64                             // Query of `tabCycle` written last.
+    tabWritten:        String                          // What `Tab` wrote last, which tells a repeated `Tab` from a key after an edit.
+    catalogSources:    Array!{CatalogSource}           // Live command targets the lens lists and runs with its own commands.
+    resultToast:       maybe *Toast                    // Shows what a command of a catalog target answered, created when first needed.
+    sectionOrder:      Array!{u64}                     // Sections in the order they show, by index into the results.
     scroll:            f32
     returnFocus:       maybe *Wnd
     hotPicture:        PictureHit
@@ -2064,9 +2064,9 @@ private impl View
             }
 
             // One paragraph, from `begin` to `stop`, wrapped at its spaces.
-            var start    = begin
-            var end      = begin
-            var opening  = true
+            var start   = begin
+            var end     = begin
+            var opening = true
             for i in begin to stop where i == stop or note[i] == ' '
             {
                 let candidate = Swag.makeString(note.buffer + start, i - start)
@@ -2307,9 +2307,10 @@ private impl View
         if not entry.about.isEmpty() and not entry.paint
         {
             let titleWidth = Painter.measureString(entry.title, font).width
+
             // The readings stand in one column when the titles are short enough, so they read down the list.
-            let column     = titleLeft + (ground.right() - metrics.lens_TextInset - titleLeft) * 0.4
-            let aboutLeft  = Math.round(Math.max(column, titleLeft + titleWidth + metrics.hintLine_GroupGap * 2))
+            let column    = titleLeft + (ground.right() - metrics.lens_TextInset - titleLeft) * 0.4
+            let aboutLeft = Math.round(Math.max(column, titleLeft + titleWidth + metrics.hintLine_GroupGap * 2))
             if aboutRoom - aboutLeft > small.height * 6
             {
                 let fitted = fitText(entry.about, small, aboutRoom - aboutLeft)
@@ -2484,6 +2485,7 @@ private func fitText(text: string, font: *Font, width: f32)->String
     while count > 0
     {
         count -= 1
+
         // Cut between whole characters.
         if (text[count] & 0xC0) == 0x80
         {

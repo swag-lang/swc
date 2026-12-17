@@ -42,7 +42,7 @@ impl VulkanDevice
     {
         let count = cast(u32, handles.count)
         var structures: Array!{VkAccelerationStructureKHR}
-        var addresses: Array!{u64}
+        var addresses:  Array!{u64}
         for handle in handles
         {
             let structure = try .structure(handle)
@@ -64,11 +64,11 @@ impl VulkanDevice
         var sizes: Array!{u64}
         sizes.resize(count)
         try check(.vkd.vkGetQueryPoolResults(.device, pool, 0, count, sizes.count * 8, sizes.buffer, 8, .VK_QUERY_RESULT_64_BIT), "vkGetQueryPoolResults")
-        let total = try accelerationCopyBytes(sizes.toSlice())
+        let total   = try accelerationCopyBytes(sizes.toSlice())
         let staging = try .createRawBuffer(total + AccelerationCopyAlignment, .VK_BUFFER_USAGE_TRANSFER_DST_BIT | .VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT, .Readback)
         defer .releaseAccelerationStaging(staging)
         let address = .accelerationStagingAddress(staging)
-        let copy = try .beginCommands(ref .queues[0])
+        let copy    = try .beginCommands(ref .queues[0])
         .accelerationCookBarrier(copy)
         var offset = 0_u64
         for size, index in sizes
@@ -91,7 +91,7 @@ impl VulkanDevice
             offset += Memory.align(size, AccelerationCopyAlignment)
         }
 
-        let top = result.backPtr().toSlice()
+        let top        = result.backPtr().toSlice()
         let references = accelerationWord(top, AccelerationReferenceCount)
         if references > (top.count - AccelerationReferences) / 8
         {
@@ -100,7 +100,7 @@ impl VulkanDevice
 
         for slot in references
         {
-            let at = AccelerationReferences + slot * 8
+            let at    = AccelerationReferences + slot * 8
             let child = accelerationWord(top, at)
             var index = 0_u64
             while index + 1 < addresses.count and addresses[index] != child
@@ -123,9 +123,9 @@ impl VulkanDevice
     // Checks the entire snapshot before recording the first deserialization command.
     mtd beginAccelerationRestore(handles: [..] const AccelerationStructureHandle, blobs: [..] [..] const u8, activity: maybe *ViewActivityLog = null)->*VulkanAccelerationRestore fail
     {
-        var sizes: Array!{u64}
+        var sizes:      Array!{u64}
         var structures: Array!{VkAccelerationStructureKHR}
-        var addresses: Array!{u64}
+        var addresses:  Array!{u64}
         if handles.count < 2 or handles.count != blobs.count
         {
             fail Errors.InvalidFormatError{}
@@ -134,7 +134,7 @@ impl VulkanDevice
         for handle, index in handles
         {
             let structure = try .structure(handle)
-            let blob = blobs[index]
+            let blob      = blobs[index]
             if blob.count < AccelerationReferences or accelerationWord(blob, AccelerationSerializedBytes) != blob.count
             {
                 fail Errors.InvalidFormatError{}
@@ -159,7 +159,7 @@ impl VulkanDevice
             addresses.add(structure.address)
         }
 
-        let sourceTop = blobs[blobs.count - 1]
+        let sourceTop  = blobs[blobs.count - 1]
         let references = accelerationWord(sourceTop, AccelerationReferenceCount)
         if references > (sourceTop.count - AccelerationReferences) / 8
         {
@@ -171,14 +171,14 @@ impl VulkanDevice
             fail Errors.InvalidFormatError{}
         }
 
-        let total = try accelerationCopyBytes(sizes.toSlice())
+        let total   = try accelerationCopyBytes(sizes.toSlice())
         let restore = Memory.new!{VulkanAccelerationRestore}()
         defer #fail .releaseAccelerationRestore(restore)
         restore.staging = try .createRawBuffer(total + AccelerationCopyAlignment, .VK_BUFFER_USAGE_TRANSFER_SRC_BIT | .VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT, .Upload)
         let address = .accelerationStagingAddress(restore.staging)
-        let mapped = unwrap restore.staging.allocation.mapped
+        let mapped  = unwrap restore.staging.allocation.mapped
         let padding = address.aligned - address.base
-        var offset = padding
+        var offset  = padding
         for blob, index in blobs
         {
             Memory.copy(mapped + offset, blob.buffer, blob.count)
@@ -240,12 +240,12 @@ impl VulkanDevice
         try check(restore.result, "record acceleration structure restore")
         try .flushUploads()
 
-        var fence: VkFence
+        var fence:  VkFence
         let create: VkFenceCreateInfo = {}
         try check(.vkd.vkCreateFence(.device, ref create, null, ref fence), "vkCreateFence")
         defer .vkd.vkDestroyFence(.device, fence, null)
         let commands = VkCommandBufferSubmitInfo{commandBuffer: restore.commands}
-        let submit = VkSubmitInfo2{commandBufferInfoCount: 1, pCommandBufferInfos: ref commands}
+        let submit   = VkSubmitInfo2{commandBufferInfoCount: 1, pCommandBufferInfos: ref commands}
         try check(.vkd.vkQueueSubmit2(.queues[0].queue, 1, ref submit, fence), "vkQueueSubmit2")
         try check(.vkd.vkWaitForFences(.device, 1, ref fence, VK_TRUE, Swag.U64.Max), "vkWaitForFences")
         for handle in handles
@@ -306,8 +306,8 @@ impl VulkanDevice
     private mtd accelerationCookBarrier(commands: VkCommandBuffer)
     {
         let memory = VkMemoryBarrier2{srcStageMask: .VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT, srcAccessMask: .VK_ACCESS_2_MEMORY_WRITE_BIT,
-                                       dstStageMask: .VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT,
-                                       dstAccessMask: .VK_ACCESS_2_MEMORY_READ_BIT | .VK_ACCESS_2_MEMORY_WRITE_BIT}
+                                      dstStageMask: .VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT,
+                                      dstAccessMask: .VK_ACCESS_2_MEMORY_READ_BIT | .VK_ACCESS_2_MEMORY_WRITE_BIT}
         let dependency = VkDependencyInfo{memoryBarrierCount: 1, pMemoryBarriers: ref memory}
         .vkd.vkCmdPipelineBarrier2(commands, ref dependency)
     }

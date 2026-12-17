@@ -1,4 +1,3 @@
-
 using Swag, Core
 
 private func checkJpegScanCount(bytes: [..] const u8, progressive: bool, scanCount: u32)

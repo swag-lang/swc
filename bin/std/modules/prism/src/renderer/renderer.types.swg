@@ -48,17 +48,17 @@ internal struct GpuMaterial
 // Pipelines of one kept draw, as pipeline cache indices, and the level of detail it draws.
 internal struct DrawPipelines
 {
-    depth:        u32                             // In the depth prepass for opaque and masked draws, in a shadow view for casters.
-    shading:      u32                             // In the pass that shades it.
-    gbuffer:      u32                             // In the G-buffer pass for opaque and masked draws, when the frame has one.
-    level:        u32                             // Entry of `Renderer.meshLevels` it draws, `NoLevel` for the buffers of its primitive.
-    fade:         f32                             // Its share of a crossfade between two levels, as `ForwardConstants.levelFade` takes it.
-    casterOffset: f32                             // How far a caster moves away from the light, as `ForwardConstants.casterOffset` takes it.
-    picking:      u32 = PipelineCache.Missing     // In the optional editor pass.
-    visibility:   u32 = PipelineCache.Missing     // In the visibility buffer, for opaque and masked draws, when the frame has one.
-    resolve:      u32 = PipelineCache.Missing     // In the resolve of the visibility buffer that shades it, instead of the forward pass.
-    software:     bool                            // Rasterized in software with the small triangles of the visibility buffer, out of the visibility pass ([[VisibilityRaster]]).
-    meshDepth:    u32 = PipelineCache.Missing     // In `Renderer.meshPipelines`, in the depth prepass, for a cluster drawn through the mesh stages.
+    depth:          u32                             // In the depth prepass for opaque and masked draws, in a shadow view for casters.
+    shading:        u32                             // In the pass that shades it.
+    gbuffer:        u32                             // In the G-buffer pass for opaque and masked draws, when the frame has one.
+    level:          u32                             // Entry of `Renderer.meshLevels` it draws, `NoLevel` for the buffers of its primitive.
+    fade:           f32                             // Its share of a crossfade between two levels, as `ForwardConstants.levelFade` takes it.
+    casterOffset:   f32                             // How far a caster moves away from the light, as `ForwardConstants.casterOffset` takes it.
+    picking:        u32 = PipelineCache.Missing     // In the optional editor pass.
+    visibility:     u32 = PipelineCache.Missing     // In the visibility buffer, for opaque and masked draws, when the frame has one.
+    resolve:        u32 = PipelineCache.Missing     // In the resolve of the visibility buffer that shades it, instead of the forward pass.
+    software:       bool                            // Rasterized in software with the small triangles of the visibility buffer, out of the visibility pass ([[VisibilityRaster]]).
+    meshDepth:      u32 = PipelineCache.Missing     // In `Renderer.meshPipelines`, in the depth prepass, for a cluster drawn through the mesh stages.
     meshShading:    u32 = PipelineCache.Missing     // In `Renderer.meshPipelines`, in the opaque forward pass, with `meshDepth`,
     meshGBuffer:    u32 = PipelineCache.Missing     // in the G-buffer pass, when the frame has one,
     meshVisibility: u32 = PipelineCache.Missing     // and in the visibility pass, when the frame has one.
@@ -130,6 +130,7 @@ struct RendererOptions
         // A thumbnail renderer always starts from `Reference`. Tests that compare frames ask for
         // `Reference` too: its frames depend on the scene and the camera alone.
         quality: RenderQuality = .High
+
         // Builds material shaders and graphics pipelines off the render thread on Vulkan.
         //
         // While a material's pipelines are pending, frames omit its affected draws and continue.
@@ -239,6 +240,7 @@ internal struct ViewPasses
     virtualAllocation:    VirtualPagePass
     virtualCopy:          VirtualPagePass
     virtualReadback:      VirtualPagePass
+    virtualFilterCopies:  [2] VirtualPagePass
     shadowPasses:         Array!{ShadowPass}
     filterPasses:         Array!{ShadowFilterPass}
     filterTargets:        Array!{GraphResource}

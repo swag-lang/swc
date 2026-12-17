@@ -1,4 +1,3 @@
-
 using Swag, Core
 
 // Fixed marker angles expressed in degrees, gradians, radians or turns have the same placement.

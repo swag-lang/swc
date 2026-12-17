@@ -28,8 +28,8 @@ private func requireStore(format: Image.Format, value: Math.Vector4, expected: [
     var texture = makeTexture2D(.Rgba8Srgb, 1, 1)
     expect texture.upload(0, 0, [0, 1, 128, 255])
     let value = texture.fetchFloat(0, 0, 0, 0, 0, 0)
-    Swag.require(bitsOf(value.x) == 0 and bitsOf(value.y) == 0x399f22b4)
-    Swag.require(bitsOf(value.z) == 0x3e5d0a89 and bitsOf(value.w) == bitsOf(1))
+    Swag.require(bitsOf(value.x) == 0 and bitsOf(value.y) == 0x399F22B4)
+    Swag.require(bitsOf(value.z) == 0x3E5D0A89 and bitsOf(value.w) == bitsOf(1))
 }
 
 #test

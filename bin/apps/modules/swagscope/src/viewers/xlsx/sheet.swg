@@ -35,7 +35,7 @@ struct Row
     index:        u32
     height:       f32 = 20
     hidden:       bool
-    autoHeight:   bool        // The producer stored no height; readers fit the row to its text.
+    autoHeight:   bool     // The producer stored no height; readers fit the row to its text.
     defaultStyle: u32 = Swag.U32.Max
     cells:        Array!{Cell}
 }
@@ -211,7 +211,7 @@ struct Sheet
     simplifiedStyles:      bool
     showGridLines:         bool = true
     savedView:             SavedWorksheetView
-    zoom:                  u32  = 100 // Saved view scale in percent; the grid scales its geometry by it.
+    zoom:                  u32  = 100     // Saved view scale in percent; the grid scales its geometry by it.
     omittedFormats:        u64
     hidden:                bool
     chartSheet:            bool

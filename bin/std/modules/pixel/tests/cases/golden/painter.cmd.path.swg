@@ -1,4 +1,3 @@
-
 using Swag, Core
 
 // Command-stream goldens for paths, strokes and render targets. See [[Testing.assertGolden]].

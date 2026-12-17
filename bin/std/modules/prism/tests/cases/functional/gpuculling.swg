@@ -392,8 +392,8 @@ func shadowDraws(device: *const RecordingDevice, first: u64)->{direct: u32, indi
 // spot light, without instances.
 func prepareShadowCulling(renderer: *Renderer, world: *RenderWorld, scene: *const Scene)
 {
-    renderer.settings.gpuCulling          = true
-    renderer.settings.gpuOcclusion        = false
+    renderer.settings.gpuCulling   = true
+    renderer.settings.gpuOcclusion = false
     expect renderer.upload(scene)
 
     world.extract(scene)

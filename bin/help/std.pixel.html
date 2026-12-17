@@ -336,7 +336,7 @@
 </ul>
 </details>
 <details class="toc-group">
-<summary><span class="toc-label">Functions</span><span class="toc-count">675</span></summary>
+<summary><span class="toc-label">Functions</span><span class="toc-count">676</span></summary>
 <ul class="toc-symbols">
 <li><a href="#summary-functions">All Functions</a></li>
 <li><a href="#Pixel_Gif_AnimationWriter_addFrame">AnimationWriter.addFrame</a></li>
@@ -419,6 +419,7 @@
 <li><a href="#Pixel_CompressedTextureSource_data">CompressedTextureSource.data</a></li>
 <li><a href="#Pixel_CompressedTextureSource_decode">CompressedTextureSource.decode</a></li>
 <li><a href="#Pixel_CompressedTextureSource_encode">CompressedTextureSource.encode</a></li>
+<li><a href="#Pixel_CompressedTextureSource_encodeNormalPlanes">CompressedTextureSource.encodeNormalPlanes</a></li>
 <li><a href="#Pixel_CompressedTextureSource_isTopDown">CompressedTextureSource.isTopDown</a></li>
 <li><a href="#Pixel_CompressedTextureSource_turnTopDown">CompressedTextureSource.turnTopDown</a></li>
 <li><a href="#Pixel_CompressedTextureSource_upload">CompressedTextureSource.upload</a></li>
@@ -2558,6 +2559,8 @@ material.<span class="SFct">draw</span>(<span class="SKwd">ref</span> painter, <
 <tr><td class="code-type"><a href="#Pixel_CompressedTextureSource_decode">CompressedTextureSource.decode</a></td><td><p>Decodes the owned blocks into an RGBA8 image, or an RGBF16 image for BC6H.</p>
 </td></tr>
 <tr><td class="code-type"><a href="#Pixel_CompressedTextureSource_encode">CompressedTextureSource.encode</a></td><td><p>Encodes <span class="code-inline">image</span> as GPU blocks of <span class="code-inline">format</span>, the first row of blocks at the top of the image,</p>
+</td></tr>
+<tr><td class="code-type"><a href="#Pixel_CompressedTextureSource_encodeNormalPlanes">CompressedTextureSource.encodeNormalPlanes</a></td><td><p>Encodes the red and green channels of <span class="code-inline">image</span> as a BC5 plane followed by a BC4 plane</p>
 </td></tr>
 <tr><td class="code-type"><a href="#Pixel_CompressedTextureSource_isTopDown">CompressedTextureSource.isTopDown</a></td><td><p>Reports whether the first row of blocks holds the top of the image, as GPU APIs that place</p>
 </td></tr>
@@ -5795,6 +5798,8 @@ brush.<span class="SFct">addGradientStop</span>(<span class="SNum">0.5</span>, <
 </td></tr>
 <tr><td class="code-type"><a href="#Pixel_CompressedTextureSource_encode">encode</a></td><td><p>Encodes <span class="code-inline">image</span> as GPU blocks of <span class="code-inline">format</span>, the first row of blocks at the top of the image,</p>
 </td></tr>
+<tr><td class="code-type"><a href="#Pixel_CompressedTextureSource_encodeNormalPlanes">encodeNormalPlanes</a></td><td><p>Encodes the red and green channels of <span class="code-inline">image</span> as a BC5 plane followed by a BC4 plane</p>
+</td></tr>
 <tr><td class="code-type"><a href="#Pixel_CompressedTextureSource_isTopDown">isTopDown</a></td><td><p>Reports whether the first row of blocks holds the top of the image, as GPU APIs that place</p>
 </td></tr>
 <tr><td class="code-type"><a href="#Pixel_CompressedTextureSource_turnTopDown">turnTopDown</a></td><td><p>Puts the first row of blocks at the top of the image, as GPU APIs that place texture</p>
@@ -7733,7 +7738,7 @@ painter.<span class="SFct">end</span>()</span></div>
 <p>Executes <a href="#Pixel_Painter">Pixel.Painter</a> command streams into deterministic CPU-owned pixel buffers.</p>
 <p>A CPU renderer owns its texture descriptors and render targets. It needs no native window, graphics context, or GPU driver. Call <a href="#Pixel_RenderCpu_begin">Pixel.RenderCpu.begin</a>, record and submit a painter, then read the surface or an off-screen target back as an <a href="#Pixel_Image">Pixel.Image</a>.</p>
 <p>Every renderer-independent painter operation, including MSDF font effects, blur, and supersampling resolve, is interpreted directly. Custom OpenGL shaders remain specific to <a href="#Pixel_RenderOgl">Pixel.RenderOgl</a> and are a programmer error when submitted to this backend.</p>
-<div class="code-block"><span class="SCde"><span class="SAtr">#[</span><span class="SNsp">Swag</span>.<span class="SAtr"><a href="swag.runtime.html#Swag_NoCopy">NoCopy</a>]</span>
+<div class="code-block"><span class="SCde"><span class="SAtr">#[</span><span class="SNsp">Swag</span>.<span class="SAtr"><a href="swag.runtime.html#Swag_NoCopy">NoCopy</a>, </span><span class="SNsp">Swag</span>.<span class="SAtr"><a href="swag.runtime.html#Swag_ReflectPublic">ReflectPublic</a>]</span>
 <span class="SKwd">struct</span> <span class="SCst">RenderCpu</span></span></div>
 </section>
 <h3>Fields</h3>
@@ -7766,7 +7771,7 @@ painter.<span class="SFct">end</span>()</span></div>
 <div class="api-item api-item-struct"><span id="Pixel_RenderOgl" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Pixel.RenderOgl</span> <a class="api-item-permalink" href="#Pixel_RenderOgl" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/pixel/src/render/ogl/renderogl.swg#L122">src</a></div>
 <p>Executes <a href="#Pixel_Painter">Pixel.Painter</a> command streams through OpenGL.</p>
 <p>A renderer is non-copyable and owns its shaders, textures, buffers, and queued render targets. Borrow it as an <a href="#Pixel_IRenderer">Pixel.IRenderer</a>, create a <a href="#Pixel_RenderContext">Pixel.RenderContext</a>, call <span class="code-inline">init</span>, then bracket frames with <span class="code-inline">begin</span> and <span class="code-inline">end</span>. The artistic blend modes use advanced blend equations, with explicit barriers when the context does not provide coherent ordering; call <a href="#Pixel_RenderOgl_supportsAdvancedBlending">Pixel.RenderOgl.supportsAdvancedBlending</a> after <span class="code-inline">init</span> before selecting one on a context whose driver capabilities are not known.</p>
-<div class="code-block"><span class="SCde"><span class="SAtr">#[</span><span class="SNsp">Swag</span>.<span class="SAtr"><a href="swag.runtime.html#Swag_NoCopy">NoCopy</a>]</span>
+<div class="code-block"><span class="SCde"><span class="SAtr">#[</span><span class="SNsp">Swag</span>.<span class="SAtr"><a href="swag.runtime.html#Swag_NoCopy">NoCopy</a>, </span><span class="SNsp">Swag</span>.<span class="SAtr"><a href="swag.runtime.html#Swag_ReflectPublic">ReflectPublic</a>]</span>
 <span class="SKwd">struct</span> <span class="SCst">RenderOgl</span></span></div>
 </section>
 <h3>Fields</h3>
@@ -7958,7 +7963,7 @@ renderer.<span class="SFct">init</span>()
 renderer.<span class="SFct">begin</span>(context)
 renderer.<span class="SFct">end</span>()
 worker.<span class="SFct">wait</span>()</span></div>
-<div class="code-block"><span class="SCde"><span class="SAtr">#[</span><span class="SNsp">Swag</span>.<span class="SAtr"><a href="swag.runtime.html#Swag_Opaque">Opaque</a>, </span><span class="SNsp">Swag</span>.<span class="SAtr"><a href="swag.runtime.html#Swag_NoCopy">NoCopy</a>]</span>
+<div class="code-block"><span class="SCde"><span class="SAtr">#[</span><span class="SNsp">Swag</span>.<span class="SAtr"><a href="swag.runtime.html#Swag_Opaque">Opaque</a>, </span><span class="SNsp">Swag</span>.<span class="SAtr"><a href="swag.runtime.html#Swag_NoCopy">NoCopy</a>, </span><span class="SNsp">Swag</span>.<span class="SAtr"><a href="swag.runtime.html#Swag_ReflectPublic">ReflectPublic</a>]</span>
 <span class="SKwd">struct</span> <span class="SCst">RenderThread</span></span></div>
 </section>
 <h3 id="Pixel_RenderThread_methods">Methods</h3>
@@ -11741,7 +11746,7 @@ glass.<span class="SFct">draw</span>(&amp;painter, panelRect)
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">data</span>()-&gt;[..] <span class="SKwd">const</span> <span class="STpe">u8</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Pixel_CompressedTextureSource_decode" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">CompressedTextureSource.decode</span> <a class="api-item-permalink" href="#Pixel_CompressedTextureSource_decode" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/pixel/src/image/compressedtexture.swg#L318">src</a></div>
+<div class="api-item api-item-func"><span id="Pixel_CompressedTextureSource_decode" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">CompressedTextureSource.decode</span> <a class="api-item-permalink" href="#Pixel_CompressedTextureSource_decode" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/pixel/src/image/compressedtexture.swg#L341">src</a></div>
 <p>Decodes the owned blocks into an RGBA8 image, or an RGBF16 image for BC6H.</p>
 <p>BC4 replicates its unsigned red-channel samples to RGB and sets alpha to 255. BC5 preserves unsigned red and green samples, sets blue to 0, and sets alpha to 255. BC6H decodes its HDR color samples to RGB half floats; unsigned blocks have no negative values. BC7 decodes its mode-coded color and alpha samples to RGBA. ASTC4x4 decodes LDR blocks as the LDR profile defines for UNORM8 output, ignoring an sRGB label. Illegal blocks, HDR endpoint modes, and HDR void-extent blocks decode to opaque magenta. ETC2RGB decodes the ETC1, T, H, and planar modes with alpha 255. ETC2RGBA adds the samples of its EAC alpha block.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">decode</span>()-&gt;<span class="SCst"><a href="#Pixel_Image">Image</a></span> <span class="SKwd">fail</span></span></div>
@@ -11751,6 +11756,11 @@ glass.<span class="SFct">draw</span>(&amp;painter, panelRect)
 <p>Encodes <span class="code-inline">image</span> as GPU blocks of <span class="code-inline">format</span>, the first row of blocks at the top of the image, as GPU APIs read them.</p>
 <p>BC1 encodes RGB with opaque alpha, ignoring the source alpha. BC4 encodes red and BC5 encodes red and green as unsigned linear samples. BC7 encodes all four channels. Each BC7 block is fitted in mode 6, one line of RGBA colors along the principal axis of its texels refined by least squares, which keeps smooth color and alpha within a few codes; a block that line does not fit tries two lines of colors over a partition of its texels (modes 1 and 3) when it is opaque, a separate line of alpha (mode 5) and two lines of RGBA colors (mode 7) otherwise, and keeps the mode of least error. An opaque block decodes to alpha 255 and a transparent one to alpha 0 exactly. The image is read as RGBA8, converted first when it has another format; texels past an edge that is not a multiple of four repeat the last column or row. Runs of blocks are encoded in parallel on the runtime pool. Another format fails with <a href="std.core.html#Core_Errors_UnsupportedFormatError">Core.Errors.UnsupportedFormatError</a>, an empty image with <a href="std.core.html#Core_Errors_InvalidFormatError">Core.Errors.InvalidFormatError</a>.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">encode</span>(image: <span class="SCst"><a href="#Pixel_Image">Image</a></span>, format: <span class="SCst"><a href="#Pixel_CompressedTextureFormat">CompressedTextureFormat</a></span>)-&gt;<span class="SCst"><a href="#Pixel_CompressedTextureSource">CompressedTextureSource</a></span> <span class="SKwd">fail</span></span></div>
+</section>
+<section class="api-symbol">
+<div class="api-item api-item-func"><span id="Pixel_CompressedTextureSource_encodeNormalPlanes" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">CompressedTextureSource.encodeNormalPlanes</span> <a class="api-item-permalink" href="#Pixel_CompressedTextureSource_encodeNormalPlanes" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/pixel/src/image/compressedtexture.swg#L301">src</a></div>
+<p>Encodes the red and green channels of <span class="code-inline">image</span> as a BC5 plane followed by a BC4 plane of blue samples. Both planes start at the top row of blocks and repeat edge texels to fill partial blocks. The first two thirds of the returned bytes hold BC5. Converts to RGBA8 if needed and ignores alpha. An empty image fails with <a href="std.core.html#Core_Errors_InvalidFormatError">Core.Errors.InvalidFormatError</a>.</p>
+<div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">encodeNormalPlanes</span>(image: <span class="SCst"><a href="#Pixel_Image">Image</a></span>)-&gt;<span class="SCst"><a href="std.core.html#Core_Array">Array</a></span>!{<span class="STpe">u8</span>} <span class="SKwd">fail</span></span></div>
 </section>
 <section class="api-symbol">
 <div class="api-item api-item-func"><span id="Pixel_CompressedTextureSource_isTopDown" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">CompressedTextureSource.isTopDown</span> <a class="api-item-permalink" href="#Pixel_CompressedTextureSource_isTopDown" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/pixel/src/image/compressedtexture.swg#L114">src</a></div>
@@ -11763,7 +11773,7 @@ glass.<span class="SFct">draw</span>(&amp;painter, panelRect)
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">turnTopDown</span>()-&gt;<span class="STpe">bool</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Pixel_CompressedTextureSource_upload" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">CompressedTextureSource.upload</span> <a class="api-item-permalink" href="#Pixel_CompressedTextureSource_upload" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/pixel/src/image/compressedtexture.swg#L362">src</a></div>
+<div class="api-item api-item-func"><span id="Pixel_CompressedTextureSource_upload" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">CompressedTextureSource.upload</span> <a class="api-item-permalink" href="#Pixel_CompressedTextureSource_upload" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/pixel/src/image/compressedtexture.swg#L385">src</a></div>
 <p>Creates a renderer-owned texture, uploading the blocks directly when the backend supports their format.</p>
 <p>Backends without the optional compressed-texture capability decode the blocks to an image and use <a href="#Pixel_IRenderer_addImage">Pixel.IRenderer.addImage</a>. The OpenGL renderer uploads BC1 to BC7 blocks directly, top-down or bottom-up, where the driver supports them; a BC6H texture reads as RGB half floats. ASTC, ETC2, sRGB-labelled, premultiplied, and opaque RGB BC1 sources use the fallback to preserve the current <a href="#Pixel_Texture">Pixel.Texture</a> sampling and alpha contract. The returned texture belongs to <span class="code-inline">renderer</span>; this source remains owned by the caller.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">upload</span>(renderer: <span class="SCst"><a href="#Pixel_IRenderer">IRenderer</a></span>)-&gt;<span class="SCst"><a href="#Pixel_Texture">Texture</a></span> <span class="SKwd">fail</span></span></div>
@@ -15369,7 +15379,7 @@ title.<span class="SFct">setMarkup</span>(<span class="SCst"><a href="std.core.h
 </section>
 </article>
 <footer class="site-footer">
-<div class="swag-watermark">Generated with <a href="https://github.com/swag-lang/swc">swc</a> 0.1.1194</div>
+<div class="swag-watermark">Generated with <a href="https://github.com/swag-lang/swc">swc</a> 0.1.1195</div>
 </footer>
 </section>
 </main>
@@ -17010,6 +17020,7 @@ title.<span class="SFct">setMarkup</span>(<span class="SCst"><a href="std.core.h
 "f|Pixel.CompressedTextureSource.data|Pixel_CompressedTextureSource_data|Returns a read-only view of the owned block payload in Pixel.CompressedTextureSource.format.",
 "f|Pixel.CompressedTextureSource.decode|Pixel_CompressedTextureSource_decode|Decodes the owned blocks into an RGBA8 image, or an RGBF16 image for BC6H.",
 "f|Pixel.CompressedTextureSource.encode|Pixel_CompressedTextureSource_encode|Encodes image as GPU blocks of format, the first row of blocks at the top of the image,",
+"f|Pixel.CompressedTextureSource.encodeNormalPlanes|Pixel_CompressedTextureSource_encodeNormalPlanes|Encodes the red and green channels of image as a BC5 plane followed by a BC4 plane",
 "f|Pixel.CompressedTextureSource.isTopDown|Pixel_CompressedTextureSource_isTopDown|Reports whether the first row of blocks holds the top of the image, as GPU APIs that place",
 "f|Pixel.CompressedTextureSource.turnTopDown|Pixel_CompressedTextureSource_turnTopDown|Puts the first row of blocks at the top of the image, as GPU APIs that place texture",
 "f|Pixel.CompressedTextureSource.upload|Pixel_CompressedTextureSource_upload|Creates a renderer-owned texture, uploading the blocks directly when the backend supports",

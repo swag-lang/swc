@@ -1,4 +1,3 @@
-
 using Core, Pixel, Pdf
 
 private func dctDecodeDocument(width, height: s32, space, decode: string, jpeg: [..] const u8, mask: [..] const u8 = [], maskDecode = "")->Document

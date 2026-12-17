@@ -524,7 +524,7 @@ impl View
     mtd cookStats()->ViewCookStats
     {
         Sync.scopedLock(ref .activity.mutex)
-        let pipelines = .activity.cooks[cast(u32, ViewCook.Pipelines)]
+        let pipelines    = .activity.cooks[cast(u32, ViewCook.Pipelines)]
         let pipelineName = String.from(.activity.activePipeline())
         return {shaders: .activity.cooks[cast(u32, ViewCook.Shaders)],
                 environment: .activity.cooks[cast(u32, ViewCook.Environment)],
@@ -793,7 +793,7 @@ internal impl View
 
             // Take the work out of the shared fields, then render without the lock.
             var newScene:       maybe *Scene
-            var replacingScene = false
+            var replacingScene     = false
             var newEnvironment: Pixel.Image
             var request:        FrameRequest
             var requested          = false

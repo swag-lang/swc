@@ -1,4 +1,3 @@
-
 using Core, Core.Errors, Pixel, Pdf
 
 private func sharedSymbolPdf(local, dictionary: [..] const u8, width, height: u32, imageFilters, wrapper: string, repeat = false)->Array!{u8}

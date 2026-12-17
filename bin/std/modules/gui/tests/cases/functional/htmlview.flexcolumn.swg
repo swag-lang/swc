@@ -27,9 +27,15 @@ body { margin: 0; background: white }
 
     // The first item sits at the start, in the middle, or at the end of its column.
     Swag.require(image.pixelColor(10, 15) == red and image.pixelColor(10, 35) == yellow)
-    Swag.require(image.pixelColor(50, 45) == yellow and image.pixelColor(50, 55) == red and image.pixelColor(50, 75) == yellow)
-    Swag.require(image.pixelColor(90, 85) == yellow and image.pixelColor(90, 95) == red and image.pixelColor(90, 105) == red)
+    Swag.require(image.pixelColor(50, 45) == yellow and
+                 image.pixelColor(50, 55) == red and
+                 image.pixelColor(50, 75) == yellow)
+    Swag.require(image.pixelColor(90, 85) == yellow and
+                 image.pixelColor(90, 95) == red and
+                 image.pixelColor(90, 105) == red)
 
     // Space between pins the first item to the top and the last to the bottom.
-    Swag.require(image.pixelColor(130, 15) == red and image.pixelColor(130, 60) == yellow and image.pixelColor(130, 105) == red)
+    Swag.require(image.pixelColor(130, 15) == red and
+                 image.pixelColor(130, 60) == yellow and
+                 image.pixelColor(130, 105) == red)
 }

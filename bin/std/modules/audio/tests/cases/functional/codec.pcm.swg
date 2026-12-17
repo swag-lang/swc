@@ -1,4 +1,3 @@
-
 using Swag, Core
 
 private func audioPcmReferenceSample(encoding: SoundFileEncoding, source: [*] const u8)->s16

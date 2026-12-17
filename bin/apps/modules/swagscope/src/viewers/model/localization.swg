@@ -35,8 +35,6 @@ struct Texts
     cmd_FrameTimings:              string = "Frame Timings"
     cmd_ShowSettings:              string = "Model Settings"
     cmd_ChangeSettings:            string = "Change Model Settings"
-    cmd_ShowRendererOptions:       string = "Model Renderer Options"
-    cmd_ChangeRendererOptions:     string = "Change Model Renderer Options"
     ui_FrameTimingCpu:             string = "CPU %{f1} ms"
     ui_FrameTimingGpu:             string = "CPU %{f1} ms · GPU %{f1} ms"
     ui_FrameTimingWaiting:         string = "Waiting for a measured frame."

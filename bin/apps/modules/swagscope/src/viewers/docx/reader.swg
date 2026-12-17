@@ -47,8 +47,8 @@ private func bookmarkFragment(name: string)->String
 // stays inert: it is read for that target only.
 private func fieldLinkTarget(instruction: string)->String
 {
-    var words:  Array!{String}
-    var at      = 0_u64
+    var words: Array!{String}
+    var at = 0_u64
     while at < instruction.count and words.count < 32
     {
         while at < instruction.count and instruction[at] == ' '_u8
@@ -81,7 +81,7 @@ private func fieldLinkTarget(instruction: string)->String
         return {}
     }
 
-    var name:  String
+    var name: String
     var click = false
     for index in 1 until words.count
     {
@@ -114,13 +114,13 @@ private struct TablePaintState
     rowProperties: u32
     rowBand:       TableRowBand
     rowQualified:  bool
-    rowHeight:     u32      // Twips of the authored minimum height.
+    rowHeight:     u32     // Twips of the authored minimum height.
     look:          TableLook
-    widthCss:      String   // The `w:tblW` and `w:tblInd` of the table as style declarations.
+    widthCss:      String     // The `w:tblW` and `w:tblInd` of the table as style declarations.
     widthSet:      bool
-    widthPx:       f64      // The width the table is known to have in pixels, which percentage cells resolve against.
-    gridTwips:     u64      // The sum of the `w:gridCol` widths.
-    gridColumns:   [63] u32 // The `w:gridCol` widths in twips.
+    widthPx:       f64          // The width the table is known to have in pixels, which percentage cells resolve against.
+    gridTwips:     u64          // The sum of the `w:gridCol` widths.
+    gridColumns:   [63] u32     // The `w:gridCol` widths in twips.
     gridCount:     u64
     gridDone:      bool
     inProperties:  bool
@@ -128,7 +128,7 @@ private struct TablePaintState
     rightCarry:    TableEdgeCarry
     aboveCarry:    [63] TableEdgeCarry
     nextCarry:     [63] TableEdgeCarry
-    mergeCarry:    [63] TableEdgeCarry   // The edge a vertically merged cell hands to the cell after it, per column.
+    mergeCarry:    [63] TableEdgeCarry     // The edge a vertically merged cell hands to the cell after it, per column.
 }
 
 impl TablePaintState
@@ -159,22 +159,22 @@ private struct AnchoredShape
     isAnchor:        bool
     isShape:         bool     // A `wps:wsp` inside the drawing.
     behind:          bool
-    axis:            u8       // 1 inside `wp:positionH` and 2 inside `wp:positionV`.
-    field:           u8       // 1 for the `wp:posOffset` and 2 for the `wp:align` text that follows.
+    axis:            u8     // 1 inside `wp:positionH` and 2 inside `wp:positionV`.
+    field:           u8     // 1 for the `wp:posOffset` and 2 for the `wp:align` text that follows.
     horizontalFrom:  String
     verticalFrom:    String
     horizontalAlign: String
     verticalAlign:   String
-    horizontal:      s64      // EMU.
+    horizontal:      s64     // EMU.
     vertical:        s64
-    geometry:        String   // The preset geometry, which is a rectangle when absent.
+    geometry:        String     // The preset geometry, which is a rectangle when absent.
     fill:            String
     fillAlpha:       u32 = 100000
     fillNone:        bool
     inLine:          bool
     inFill:          bool
     lineColor:       String
-    lineWidth:       u32      // EMU.
+    lineWidth:       u32     // EMU.
     insetLeft:       s32 = 91440
     insetTop:        s32 = 45720
     insetRight:      s32 = 91440
@@ -259,7 +259,7 @@ internal struct Reader
     imageWidth:                u32
     imageHeight:               u32
     shape:                     AnchoredShape
-    sourceText:                String       // The document part being read, for the markup of a text box.
+    sourceText:                String     // The document part being read, for the markup of a text box.
     headerId:                  String
     footerId:                  String
     currentSectionRefs:        SectionReferences
@@ -317,27 +317,27 @@ internal struct Reader
     hyperlinkOpen:             bool
     fieldDepth:                u32
     fieldInstruction:          [8] String
-    fieldResult:               [8] bool    // The field has passed its separator, so the runs are its saved result.
-    fieldLink:                 [8] bool    // The saved result is a link to the field's bookmark.
+    fieldResult:               [8] bool     // The field has passed its separator, so the runs are its saved result.
+    fieldLink:                 [8] bool     // The saved result is a link to the field's bookmark.
     inInstruction:             bool
     sdtDepth:                  u32
-    sdtPlaceholder:            [8] bool    // The content control shows its placeholder text.
-    placeholderText:           u32         // Content-control placeholders that are open, whose text Word draws gray.
-    showMarkup:                bool        // Draws the tracked changes; otherwise the text reads as if every change were accepted.
+    sdtPlaceholder:            [8] bool     // The content control shows its placeholder text.
+    placeholderText:           u32          // Content-control placeholders that are open, whose text Word draws gray.
+    showMarkup:                bool         // Draws the tracked changes; otherwise the text reads as if every change were accepted.
     authors:                   Array!{String}
     changeStack:               [8] u64     // The revisions whose containers are open: 1 + the change, or 0 for a mark.
     changeDepth:               u32
-    changeSkip:                u32         // Elements left of the deleted content that an accepted reading leaves out.
-    propertySkip:              u32         // Elements left of the record of old properties, which are not the current ones.
-    runChange:                 u64         // 1 + the change that altered the properties of the run being read.
-    paragraphChange:           u64         // 1 + the change recorded on the paragraph mark.
-    rowChange:                 u64         // 1 + the change recorded on the table row being read.
-    rowStart:                  u64         // Where the markup of the row being read starts.
-    pendingMarks:              String      // Markers of the changes that the next paragraph end draws.
-    runMarks:                  String      // Markers of the changes that the next run end draws.
-    joinHold:                  String      // The text of a paragraph whose mark was deleted, joined to the next paragraph.
+    changeSkip:                u32        // Elements left of the deleted content that an accepted reading leaves out.
+    propertySkip:              u32        // Elements left of the record of old properties, which are not the current ones.
+    runChange:                 u64        // 1 + the change that altered the properties of the run being read.
+    paragraphChange:           u64        // 1 + the change recorded on the paragraph mark.
+    rowChange:                 u64        // 1 + the change recorded on the table row being read.
+    rowStart:                  u64        // Where the markup of the row being read starts.
+    pendingMarks:              String     // Markers of the changes that the next paragraph end draws.
+    runMarks:                  String     // Markers of the changes that the next run end draws.
+    joinHold:                  String     // The text of a paragraph whose mark was deleted, joined to the next paragraph.
     joinHoldText:              bool
-    plainSince:                bool        // Text outside any change came since the last change closed.
+    plainSince:                bool     // Text outside any change came since the last change closed.
     alternateDepth:            u32
     alternateSkip:             u32
     alternateTaken:            [8] bool
@@ -666,7 +666,7 @@ private impl Reader
                 {
                     if kind == .RunFormat
                     {
-                        .runChange =  change
+                        .runChange = change
                         .runMarks  += .changeMarker(change)
                     }
                     else
@@ -1036,6 +1036,7 @@ private impl Reader
 
             table.resolved.overlay(ref table.reader.paint)
             .document.stylesSimplified = .document.stylesSimplified or table.resolved.limited
+
             // A table without a width of its own is as wide as the columns Word saved for it, up to its container.
             if not table.widthSet and table.gridTwips
             {
@@ -1071,8 +1072,8 @@ private impl Reader
     mtd reopenStyledTable()
     {
         let table = ref .tablePaint[0]
-        .sectionHtml += table.widthCss.count ? Format.toString("<table style=\"%\">", table.widthCss) : String.from("<table>")
-        table.rows   = 0
+        .sectionHtml     += table.widthCss.count ? Format.toString("<table style=\"%\">", table.widthCss) : String.from("<table>")
+        table.rows       = 0
         table.mirrorFrom = 0
     }
 
@@ -1102,15 +1103,15 @@ private impl Reader
             if third != Swag.U64.Max
             {
                 var swapped = String.from(tag[0 until valuesAt])
-                swapped     += values[0 until first]
-                swapped     += " "
-                swapped     += values[third + 1 to]
-                swapped     += " "
-                swapped     += values[second + 1 until third]
-                swapped     += " "
-                swapped     += values[first + 1 until second]
-                swapped     += tag[valuesEnd to]
-                tag         = swapped
+                swapped += values[0 until first]
+                swapped += " "
+                swapped += values[third + 1 to]
+                swapped += " "
+                swapped += values[second + 1 until third]
+                swapped += " "
+                swapped += values[first + 1 until second]
+                swapped += tag[valuesEnd to]
+                tag     = swapped
             }
         }
 
@@ -1125,7 +1126,7 @@ private impl Reader
     {
         let html      = .sectionHtml.toString()
         var result    = String.from(html[0 until from])
-        var cells:    Array!{u64}
+        var cells: Array!{u64}
         var tables    = 0
         var rowBody   = 0_u64
         var cellStart = 0_u64
@@ -1164,7 +1165,10 @@ private impl Reader
                     cells.add(cellStart)
                     cells.add(at + 5)
                 }
-                else if Utf8.startsWith(rest, "</tr>") and cells.count and cells[0] == rowBody and cells[cells.count - 1] == at
+                else if Utf8.startsWith(rest, "</tr>") and
+                        cells.count and
+                        cells[0] == rowBody and
+                        cells[cells.count - 1] == at
                 {
                     result += html[copied until rowBody]
                     var index = cells.count
@@ -1181,7 +1185,7 @@ private impl Reader
             at += 1
         }
 
-        result      += html[copied to]
+        result       += html[copied to]
         .sectionHtml = result
     }
 
@@ -1287,7 +1291,7 @@ private impl Reader
 
         if .tableDepth and .tableDepth <= 8
         {
-            let table = ref .tablePaint[.tableDepth - 1]
+            let table       = ref .tablePaint[.tableDepth - 1]
             var rows        = 0_u64
             var cells       = 0_u64
             var deferRight  = false
@@ -1310,6 +1314,7 @@ private impl Reader
                     {
                         rowColumns += shape.span
                     }
+
                     if .cellIndex < cells
                     {
                         deferRight  = row.cells[.cellIndex].deferRight
@@ -1343,11 +1348,13 @@ private impl Reader
                                                      lastRow,
                                                      lastCell,
                                                      merged)
+
             // Each side of the padding is the cell's margin, else the table's, else Writer's default.
             let padding: [4] f32 = [table.resolved.cellPadding(ref .cellPaint.paint, 0),
                                     table.resolved.cellPadding(ref .cellPaint.paint, 1),
                                     table.resolved.cellPadding(ref .cellPaint.paint, 2),
                                     table.resolved.cellPadding(ref .cellPaint.paint, 3)]
+
             // Every cell of a row takes the largest top margin that one of its cells declares, as in Writer.
             let top  = Math.max(padding[0], cast(f32, rowTop) / 15)
             let padX = cast(f64, padding[1] + padding[3])
@@ -1396,6 +1403,7 @@ private impl Reader
                     table.mergeCarry[column] = edges.right
                 }
             }
+
             if deferBottom
             {
                 table.nextCarry[.cellColumn] = edges.bottom
@@ -1406,6 +1414,7 @@ private impl Reader
                 // The reading canvas adds the padding to a cell's height.
                 .cellStyle += Format.toString("min-height:%px;", numbers.format(Math.max(cast(f64, table.rowHeight) / 15 - padY, 0), 2))
             }
+
             .document.stylesSimplified = .document.stylesSimplified or .cellPaint.paint.limited
         }
         else if .cellWidthTwips or .cellWidthPct
@@ -2002,10 +2011,10 @@ private impl Reader
         }
 
         let field = .fieldDepth
-        .fieldDepth                  += 1
-        .fieldInstruction[field]     = String.from(instruction)
-        .fieldResult[field]          = result
-        .fieldLink[field]            = false
+        .fieldDepth              += 1
+        .fieldInstruction[field] = String.from(instruction)
+        .fieldResult[field]      = result
+        .fieldLink[field]        = false
         if result
         {
             .linkField(field)
@@ -2264,8 +2273,8 @@ private impl Reader
         if token.isElement("anchor")
         {
             shape.isAnchor = true
-            let behind     = token.attribute("behindDoc") orelse "0"
-            shape.behind   = behind == "1" or behind == "true"
+            let behind = token.attribute("behindDoc") orelse "0"
+            shape.behind = behind == "1" or behind == "true"
         }
         else if token.isElement("wsp")
         {
@@ -2274,7 +2283,7 @@ private impl Reader
         else if token.isElement("positionH") or token.isElement("positionV")
         {
             shape.axis = token.isElement("positionH") ? 1 : 2
-            let from   = token.attribute("relativeFrom") orelse ""
+            let from = token.attribute("relativeFrom") orelse ""
             if shape.axis == 1
             {
                 shape.horizontalFrom = from
@@ -2355,7 +2364,7 @@ private impl Reader
     // Reads the paragraphs of the text box that ended at `end`, with the tables they sit in read cell by cell.
     mtd readTextBox(end: u64)
     {
-        let start = .shape.boxStart
+        let start  = .shape.boxStart
         let source = .sourceText.toString()
         if end < start + 2 or end > source.count
         {
@@ -2385,8 +2394,8 @@ private impl Reader
     // The absolutely positioned rectangle that an anchored shape draws, with the paragraphs of its text box.
     mtd shapeHtml()->String
     {
-        var result: String
-        let shape = ref .shape
+        var result:  String
+        let shape  = ref .shape
         let numbers: Globalization.NumberFormatInfo
         let width  = cast(f64, .imageWidth)
         let height = cast(f64, .imageHeight)
@@ -2471,7 +2480,7 @@ private impl Reader
             css += Format.toString("border:%px solid #%;", emuPixels(Math.max(cast(s64, shape.lineWidth), 9525)), shape.lineColor)
         }
 
-        css += Format.toString("padding:%px %px %px %px;", emuPixels(shape.insetTop), emuPixels(shape.insetRight), emuPixels(shape.insetBottom), emuPixels(shape.insetLeft))
+        css    += Format.toString("padding:%px %px %px %px;", emuPixels(shape.insetTop), emuPixels(shape.insetRight), emuPixels(shape.insetBottom), emuPixels(shape.insetLeft))
         result += Format.toString("<div style=\"%\">%</div>", css, shape.html)
         if shape.limited or shape.anchored
         {
@@ -2495,7 +2504,10 @@ private impl Reader
         }
 
         // A rectangle anchored in the page is drawn with the text box it holds; other shapes stay an omitted object.
-        if .shape.isAnchor and .shape.isShape and (not .shape.geometry.count or .shape.geometry == "rect") and not .imageId.count
+        if .shape.isAnchor and
+           .shape.isShape and
+           (not .shape.geometry.count or .shape.geometry == "rect") and
+           not .imageId.count
         {
             .appendInline(.shapeHtml())
             .shape = {}
@@ -2536,7 +2548,10 @@ private impl Reader
     // no cell of a later row merges into.
     mtd deletesRow()->bool
     {
-        if .showMarkup or not .rowChange or .tableDepth != 1 or .document.changes[.rowChange - 1].kind != .RowDeleted
+        if .showMarkup or
+           not .rowChange or
+           .tableDepth != 1 or
+           .document.changes[.rowChange - 1].kind != .RowDeleted
         {
             return false
         }
@@ -2697,10 +2712,10 @@ private impl Reader
         }
 
         .run.clear()
-        .runChange = 0
-        .inRun  = false
+        .runChange       = 0
+        .inRun           = false
         .inRunProperties = false
-        .inText = false
+        .inText          = false
         if .paragraphFormat.heading() and not .paragraphHeadingSize and format.size
         {
             .paragraphHeadingSize = format.size
@@ -2732,7 +2747,7 @@ private impl Reader
             if not .joinHold.isEmpty() or .joinHoldText
             {
                 var joined = #move .joinHold
-                joined += .paragraph
+                joined            += .paragraph
                 .paragraph        = #move joined
                 .paragraphHasText = .paragraphHasText or .joinHoldText
                 .joinHold.clear()
@@ -2745,11 +2760,11 @@ private impl Reader
                not .paragraphEndsSection and
                not .textPreview
             {
-                .joinHold         = #move .paragraph
-                .joinHoldText     = .paragraphHasText
+                .joinHold     = #move .paragraph
+                .joinHoldText = .paragraphHasText
                 .paragraph.clear()
-                .paragraphHasText = false
-                .inParagraph      = false
+                .paragraphHasText      = false
+                .inParagraph           = false
                 .inParagraphProperties = false
                 return
             }
@@ -3057,6 +3072,7 @@ private impl Reader
     mtd appendParagraphFragment(tag: string, css: String, content: string)
     {
         let firstTab = Utf8.indexOf(content, ParagraphTabMarker)
+
         // A tab of a paragraph or heading stays a tab character: the HTML engine places it on the ruler, which
         // measures the text before it.
         var plainContent = String.from(content)
@@ -3513,9 +3529,9 @@ private impl Reader
                     }
 
                     var percent = numbers.format(cast(f64, width) / 50, 2)
-                    percent         += "%"
-                    table.widthCss  += Format.toString("width:%;", percent)
-                    table.widthSet  = true
+                    percent        += "%"
+                    table.widthCss += Format.toString("width:%;", percent)
+                    table.widthSet = true
                 }
                 else if kind != "auto" and kind != "nil"
                 {
@@ -3547,7 +3563,10 @@ private impl Reader
             // The saved previous grid is a revision, not the grid in force.
             .tablePaint[.tableDepth - 1].gridDone = true
         }
-        else if token.isElement("gridCol") and .tableDepth and .tableDepth <= 8 and not .tablePaint[.tableDepth - 1].gridDone
+        else if token.isElement("gridCol") and
+                .tableDepth and
+                .tableDepth <= 8 and
+                not .tablePaint[.tableDepth - 1].gridDone
         {
             // Word writes fractional twips for some measures.
             let measure = catch StrConv.toF64(token.attribute("w") orelse "") orelse 0.0
@@ -3611,16 +3630,16 @@ private impl Reader
                 .rowStart = .sectionHtml.count
             }
 
-            .rowChange = 0
+            .rowChange   = 0
             .sectionHtml += "<tr>"
         }
         else if token.isElement("tc")
         {
-            .sectionHtml       += "<td"
-            .cellTagOpen       = true
-            .cellTagOffset     = .sectionHtml.count - 3
-            .cellColumn        = .tableDepth and .tableDepth <= 8 ? .tableRowColumns[.tableDepth - 1] : 63
-            .cellIndex         = 0
+            .sectionHtml   += "<td"
+            .cellTagOpen   = true
+            .cellTagOffset = .sectionHtml.count - 3
+            .cellColumn    = .tableDepth and .tableDepth <= 8 ? .tableRowColumns[.tableDepth - 1] : 63
+            .cellIndex     = 0
             if .tableDepth and .tableDepth <= 8
             {
                 .cellIndex = .tablePaint[.tableDepth - 1].rowCellIndex
@@ -3799,8 +3818,8 @@ private impl Reader
         {
             .inRun = true
             .prepareParagraph()
-            .directRun  = {}
-            .runChange  = 0
+            .directRun = {}
+            .runChange = 0
             .characterId.clear()
             if token.empty
             {
@@ -3824,7 +3843,10 @@ private impl Reader
         {
             .sdtPlaceholder[.sdtDepth - 1] = true
         }
-        else if token.isElement("sdtContent") and .sdtDepth and .sdtDepth <= 8 and .sdtPlaceholder[.sdtDepth - 1]
+        else if token.isElement("sdtContent") and
+                .sdtDepth and
+                .sdtDepth <= 8 and
+                .sdtPlaceholder[.sdtDepth - 1]
         {
             .placeholderText += token.empty ? 0 : 1
         }
@@ -3989,7 +4011,10 @@ private impl Reader
         {
             .inInstruction = false
         }
-        else if token.isElement("sdtContent") and .sdtDepth and .sdtDepth <= 8 and .sdtPlaceholder[.sdtDepth - 1]
+        else if token.isElement("sdtContent") and
+                .sdtDepth and
+                .sdtDepth <= 8 and
+                .sdtPlaceholder[.sdtDepth - 1]
         {
             if .placeholderText
             {

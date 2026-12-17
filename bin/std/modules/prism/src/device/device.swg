@@ -568,21 +568,21 @@ struct PipelineDesc
 {
     public
     {
-        shaders:           ShaderSources                             // Shader stages.
-        fallback:          ShaderSources                             // Stages drawn while those of `shaders` cook; empty to compile them at once.
-        attributes:        [..] const VertexAttribute = []           // Vertex inputs.
-        cullMode:          CullMode          = .Back                 // Faces discarded by the rasterizer.
-        frontFace:         FrontFace         = .CounterClockwise     // Winding of front faces on screen.
-        depthTest:         bool              = true                  // Whether fragments are tested against the depth image.
-        depthWrite:        bool              = true                  // Whether drawn fragments store their depth, when `depthTest` is set.
-        depthCompare:      CompareOp         = .Less                 // Test that keeps a fragment, when `depthTest` is set.
-        colorWrite:        bool              = true                  // Whether drawn fragments store their color; off for a depth-only pass.
-        alphaToCoverage:   bool                                      // Whether fragment alpha selects the samples covered in a multisampled target.
-        blend:             BlendMode         = .Opaque               // How drawn colors combine with the target.
-        depthBias:         f32                                       // Constant added to drawn depths, in units of the smallest depth step.
-        slopeBias:         f32                                       // Factor of the depth slope of a triangle added to its depths.
-        attachments:       AttachmentLayout                          // Formats of the images drawn into.
-        pushConstantBytes: u32                                       // Size of the push constants, at most [[Prism.DeviceFeatures.maxPushConstantBytes]].
+        shaders:           ShaderSources                       // Shader stages.
+        fallback:          ShaderSources                       // Stages drawn while those of `shaders` cook; empty to compile them at once.
+        attributes:        [..] const VertexAttribute = []     // Vertex inputs.
+        cullMode:          CullMode  = .Back                   // Faces discarded by the rasterizer.
+        frontFace:         FrontFace = .CounterClockwise       // Winding of front faces on screen.
+        depthTest:         bool      = true                    // Whether fragments are tested against the depth image.
+        depthWrite:        bool      = true                    // Whether drawn fragments store their depth, when `depthTest` is set.
+        depthCompare:      CompareOp = .Less                   // Test that keeps a fragment, when `depthTest` is set.
+        colorWrite:        bool      = true                    // Whether drawn fragments store their color; off for a depth-only pass.
+        alphaToCoverage:   bool                                // Whether fragment alpha selects the samples covered in a multisampled target.
+        blend:             BlendMode = .Opaque                 // How drawn colors combine with the target.
+        depthBias:         f32                                 // Constant added to drawn depths, in units of the smallest depth step.
+        slopeBias:         f32                                 // Factor of the depth slope of a triangle added to its depths.
+        attachments:       AttachmentLayout                    // Formats of the images drawn into.
+        pushConstantBytes: u32                                 // Size of the push constants, at most [[Prism.DeviceFeatures.maxPushConstantBytes]].
     }
 }
 

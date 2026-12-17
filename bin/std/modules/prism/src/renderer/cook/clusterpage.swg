@@ -6,17 +6,17 @@ using Core, Core.Math
 // ([[ClusterPage]]). Every field is a 32-bit word, as the shaders read it (`shaders/clusterpage.glsl`).
 struct ClusterPageHead
 {
-    counts:      u32           // Vertices in the low 16 bits, triangles in the high 16 bits.
-    layout:      u32           // Bits of each position axis and of each texture coordinate, then the flags ([[ClusterPage.Tangents]]...).
-    vertexBits:  u32           // Bits of one vertex in the low 16 bits, then those of each normal coordinate and of each tangent coordinate, 8 bits each.
-    exponents:   u32           // Exponents of the position step, then of the coordinate step, signed 8 bits each.
-    positionMin: [3] s32       // Smallest grid position of its vertices on each axis.
-    texCoordMin: [2] s32       // Smallest grid coordinate of its vertices.
-    indexStart:  u32           // Word of the page where its indices start,
-    vertexStart: u32           // its vertices,
-    extraStart:  u32           // and its second stream.
-    words:       u32           // Words of the page.
-    texelScales: [2] f32       // Units per local unit of the first two coordinate sets ([[StreamedGeometry.texelScales]]).
+    counts:      u32         // Vertices in the low 16 bits, triangles in the high 16 bits.
+    layout:      u32         // Bits of each position axis and of each texture coordinate, then the flags ([[ClusterPage.Tangents]]...).
+    vertexBits:  u32         // Bits of one vertex in the low 16 bits, then those of each normal coordinate and of each tangent coordinate, 8 bits each.
+    exponents:   u32         // Exponents of the position step, then of the coordinate step, signed 8 bits each.
+    positionMin: [3] s32     // Smallest grid position of its vertices on each axis.
+    texCoordMin: [2] s32     // Smallest grid coordinate of its vertices.
+    indexStart:  u32         // Word of the page where its indices start,
+    vertexStart: u32         // its vertices,
+    extraStart:  u32         // and its second stream.
+    words:       u32         // Words of the page.
+    texelScales: [2] f32     // Units per local unit of the first two coordinate sets ([[StreamedGeometry.texelScales]]).
     reserved:    u32
 }
 
@@ -201,7 +201,7 @@ namespace ClusterPage
         fields.resize(count * 5)
         var low:  [5] s32 = [Swag.S32.Max, Swag.S32.Max, Swag.S32.Max, Swag.S32.Max, Swag.S32.Max]
         var high: [5] s32 = [Swag.S32.Min, Swag.S32.Min, Swag.S32.Min, Swag.S32.Min, Swag.S32.Min]
-        var tangents = false
+        var tangents      = false
         for vertex, local in vertexOf
         {
             let source = ref view.vertices[vertex]
@@ -482,8 +482,8 @@ namespace ClusterPage
         var result: #returntype
         for candidate in 4
         {
-            let u = cast(u32, (candidate & 1) ? Math.ceil(exactU) : Math.floor(exactU))
-            let v = cast(u32, (candidate & 2) ? Math.ceil(exactV) : Math.floor(exactV))
+            let u   = cast(u32, (candidate & 1) ? Math.ceil(exactU) : Math.floor(exactU))
+            let v   = cast(u32, (candidate & 2) ? Math.ceil(exactV) : Math.floor(exactV))
             let fit = fromOctahedral(u, v, bits).dot(unit)
             if fit > best
             {

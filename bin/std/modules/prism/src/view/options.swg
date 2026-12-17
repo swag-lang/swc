@@ -213,6 +213,19 @@ impl ViewOptions
         .hidden.add({offset, size})
     }
 
+    // Registers the commands that read and change these settings on `target`, as
+    // [[Core.Commands.addSettings]] does for a record: `<prefix>.get` answers with every setting
+    // and `<prefix>.set` changes the ones it names, one `--name value` each, a nested one through its
+    // struct (`--render.volumetricFog.enabled true`).
+    //
+    // A new quality preset sets every setting it governs, so it is changed on its own: a command
+    // that gives it with other settings fails and changes nothing. The options are borrowed while the
+    // catalog holds them.
+    mtd registerCommands(catalog: *Commands.Catalog, target, label: string, prefix: string = "prism.view.render") fail
+    {
+        try Commands.addSettings(catalog, target, label, prefix, ref .options, me, "Render Settings", "Change Render Settings")
+    }
+
     // Hands the current settings to the functions of `sigChanged`, or to the view when there is none.
     mtd apply()
     {
@@ -255,6 +268,46 @@ impl ViewOptions
         }
 
         return {.Info, "Applies when the scene is next loaded."}
+    }
+}
+
+impl Commands.IAdoptSettings for ViewOptions
+{
+    // Adopts the render options a command changed and hands them to the view.
+    //
+    // Fails, leaving the options as they are, when the preset changes together with another
+    // setting or a setting is out of range.
+    mtd impl adoptSettings(changed: any) fail
+    {
+        if changed is RenderOptions as next
+        {
+            if next.volumetricFog.density < 0
+            {
+                fail Errors.BadParameterError{"The fog density cannot be negative"}
+            }
+
+            if next.exposure.scale <= 0
+            {
+                fail Errors.BadParameterError{"The exposure scale must be positive"}
+            }
+
+            var adopted = deref next
+            if adopted.quality != .options.quality
+            {
+                if Memory.compare(cast([*] const u8, ref adopted.render), cast([*] const u8, ref .options.render), #sizeof(RenderSettings)) != 0
+                {
+                    fail Errors.BadParameterError{"Change the quality preset on its own: it sets every rendering setting"}
+                }
+
+                adopted.select(adopted.quality)
+            }
+
+            .options = adopted
+            .apply()
+            return
+        }
+
+        fail Errors.BadParameterError{"Render options expected"}
     }
 }
 

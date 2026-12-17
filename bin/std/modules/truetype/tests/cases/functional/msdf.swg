@@ -1,4 +1,3 @@
-
 using Swag, Core
 
 // Counts the texels whose multi-channel median falls on the other side of the glyph than

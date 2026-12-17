@@ -1,4 +1,3 @@
-
 using Swag
 
 #[Swag.NoCopy]

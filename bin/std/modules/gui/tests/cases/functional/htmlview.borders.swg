@@ -12,9 +12,9 @@ body { margin: 0; background: white }
 </style>
 <div id=box></div>
 """
-    let image = expect HtmlView.renderFixedImage(source, {120, 90}, {0, 0, 120, 90}, 1)
-    let red   = Color.fromArgb(Argb.Red)
-    let white = Color.fromArgb(Argb.White)
+    let image  = expect HtmlView.renderFixedImage(source, {120, 90}, {0, 0, 120, 90}, 1)
+    let red    = Color.fromArgb(Argb.Red)
+    let white  = Color.fromArgb(Argb.White)
     Swag.require(image.pixelColor(21, 40) == red)
     Swag.require(image.pixelColor(24, 40) == white)
     Swag.require(image.pixelColor(27, 40) == red)
@@ -34,7 +34,7 @@ body { margin: 0; background: white }
 </style>
 <div id=box></div>
 """
-    let image = expect HtmlView.renderFixedImage(source, {120, 90}, {0, 0, 120, 90}, 1)
+    let image  = expect HtmlView.renderFixedImage(source, {120, 90}, {0, 0, 120, 90}, 1)
     Swag.require(image.pixelColor(20, 40) == Color.fromArgb(Argb.Red))
     Swag.require(image.pixelColor(21, 40) == Color.fromArgb(Argb.Red))
 }
@@ -49,7 +49,7 @@ body { margin: 0; background: white }
 </style>
 <div id=box></div>
 """
-    let image = expect HtmlView.renderFixedImage(source, {120, 90}, {0, 0, 120, 90}, 1)
+    let image  = expect HtmlView.renderFixedImage(source, {120, 90}, {0, 0, 120, 90}, 1)
     Swag.require(image.pixelColor(21, 42) == Color.fromArgb(Argb.Red))
     Swag.require(image.pixelColor(24, 42) == Color.fromArgb(Argb.White))
     Swag.require(image.pixelColor(27, 42) == Color.fromArgb(Argb.Red))
@@ -65,7 +65,7 @@ body { margin: 0; background: white }
 </style>
 <div id=box></div>
 """
-    let image = expect HtmlView.renderFixedImage(source, {120, 90}, {0, 0, 120, 90}, 1)
+    let image  = expect HtmlView.renderFixedImage(source, {120, 90}, {0, 0, 120, 90}, 1)
     Swag.require(image.pixelColor(22, 21) == Color.fromArgb(Argb.Red))
     Swag.require(image.pixelColor(31, 21) == Color.fromArgb(Argb.White))
     Swag.require(image.pixelColor(36, 21) == Color.fromArgb(Argb.Red))
@@ -81,7 +81,7 @@ body { margin: 0; background: white }
 </style>
 <div id=box></div>
 """
-    let image = expect HtmlView.renderFixedImage(source, {120, 90}, {0, 0, 120, 90}, 1)
+    let image  = expect HtmlView.renderFixedImage(source, {120, 90}, {0, 0, 120, 90}, 1)
     Swag.require(image.pixelColor(40, 22) == Color.fromArgb(Argb.Red))
     Swag.require(image.pixelColor(22, 40) == Color.fromArgb(Argb.Blue))
 }
@@ -98,9 +98,9 @@ body { margin: 0; background: white }
 <div id=box></div>
 <div id=side></div>
 """
-    let image = expect HtmlView.renderFixedImage(source, {120, 90}, {0, 0, 120, 90}, 1)
-    let red   = Color.fromArgb(Argb.Red)
-    let white = Color.fromArgb(Argb.White)
+    let image  = expect HtmlView.renderFixedImage(source, {120, 90}, {0, 0, 120, 90}, 1)
+    let red    = Color.fromArgb(Argb.Red)
+    let white  = Color.fromArgb(Argb.White)
     Swag.require(image.pixelColor(20, 40) == red)
     Swag.require(image.pixelColor(25, 40) == red)
     Swag.require(image.pixelColor(26, 40) == white)

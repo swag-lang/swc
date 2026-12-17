@@ -1,4 +1,3 @@
-
 using Core
 
 private func ac3TestAppendBits(bytes: *Array!{u8}, bitCount: *u64, value: u32, count: u32)

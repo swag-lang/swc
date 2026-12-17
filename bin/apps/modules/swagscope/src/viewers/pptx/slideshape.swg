@@ -41,10 +41,10 @@ struct SlideParagraphStyles
 
 private struct SlideParagraph
 {
-    level: u32
+    level:    u32
     hasDirectBulletStyle: bool
-    color: String
-    fontSize: u32 // The largest run size, or the paragraph mark's size for an empty paragraph, in hundredths of a point.
+    color:    String
+    fontSize: u32     // The largest run size, or the paragraph mark's size for an empty paragraph, in hundredths of a point.
     before:   SlideSpacing
     after:    SlideSpacing
     line:     SlideSpacing
@@ -54,7 +54,7 @@ private struct SlideParagraphTextStyle
 {
     alignment: string = ""
     color:     String
-    fontSize:  u32 // The level's default size in hundredths of a point, or zero.
+    fontSize:  u32     // The level's default size in hundredths of a point, or zero.
     before:    SlideSpacing
     after:     SlideSpacing
     line:      SlideSpacing
@@ -192,16 +192,16 @@ struct SlideShape
     textItalic:              bool
     textItalicSet:           bool
     fill:                    String
-    fillGradient:            String // A CSS background gradient that replaces the solid `fill`.
-    fillLayers:              String // Stacked polygon boxes that paint a fill CSS cannot, below the text.
-    strokeHtml:              String // An image of a dashed or translucent stroke that CSS cannot draw, below the text.
-    fillAlpha:               f32 = 1
-    lineAlpha:               f32 = 1
+    fillGradient:            String     // A CSS background gradient that replaces the solid `fill`.
+    fillLayers:              String     // Stacked polygon boxes that paint a fill CSS cannot, below the text.
+    strokeHtml:              String     // An image of a dashed or translucent stroke that CSS cannot draw, below the text.
+    fillAlpha:               f32          = 1
+    lineAlpha:               f32          = 1
     hasFill:                 bool
     line:                    String
     lineWidth:               f32
-    lineStyle:               string = "solid" // A CSS border style; dashes and dots need a rectangular box or straight stroke.
-    dashRatios:              Array!{f32} // The preset dash's marks and gaps in line widths, for a stroke drawn from its polyline.
+    lineStyle:               string       = "solid"     // A CSS border style; dashes and dots need a rectangular box or straight stroke.
+    dashRatios:              Array!{f32}     // The preset dash's marks and gaps in line widths, for a stroke drawn from its polyline.
     round:                   bool
     roundFull:               bool
     ellipse:                 bool
@@ -211,23 +211,23 @@ struct SlideShape
     octagon:                 bool
     rightBrace:              bool
     wedgeRectCallout:        bool
-    calloutAdjust:           Math.Vector2 = {-20833, 62500} // `adj1` and `adj2` of a rectangular callout.
-    calloutImage:            String // Base64 PNG of the callout body and pointer.
-    calloutBounds:           Math.Rectangle // Where that bitmap lies, relative to the shape.
+    calloutAdjust:           Math.Vector2 = {-20833, 62500}     // `adj1` and `adj2` of a rectangular callout.
+    calloutImage:            String             // Base64 PNG of the callout body and pointer.
+    calloutBounds:           Math.Rectangle     // Where that bitmap lies, relative to the shape.
     lineShape:               bool
     lineHead:                bool
     lineTail:                bool
-    blipId:                  String // The relationship of the picture, or of a picture fill.
-    svgId:                   String // The SVG alternative that PowerPoint writes beside a bitmap.
-    blipAlpha:               f32 = 1
-    blipCrop:                Math.Vector4 // `srcRect` left, top, right and bottom as signed fractions.
+    blipId:                  String     // The relationship of the picture, or of a picture fill.
+    svgId:                   String     // The SVG alternative that PowerPoint writes beside a bitmap.
+    blipAlpha:               f32          = 1
+    blipCrop:                Math.Vector4     // `srcRect` left, top, right and bottom as signed fractions.
     blipTile:                bool
-    tileOffset:              Math.Vector2 // In pixels.
+    tileOffset:              Math.Vector2     // In pixels.
     tileScale:               Math.Vector2 = {1, 1}
     tileFlip:                String
     tileAlign:               String
-    fillRect:                Math.Vector4 // `fillRect` insets of a stretched picture as fractions.
-    fillImage:               String // Base64 PNG of a picture fill, painted below the text.
+    fillRect:                Math.Vector4     // `fillRect` insets of a stretched picture as fractions.
+    fillImage:               String           // Base64 PNG of a picture fill, painted below the text.
     cropLeft:                u32
     cropTop:                 u32
     cropRight:               u32
@@ -241,7 +241,7 @@ struct SlideShape
     bottomed:                bool
     textAlign:               String
     bodyProperties:          bool
-    fontScale:               u32 = 100_000
+    fontScale:               u32          = 100_000
     lineSpacingReduction:    u32
     fontScaleSet:            bool
     lineSpacingReductionSet: bool
@@ -251,8 +251,8 @@ struct SlideShape
     connector:               bool
     connectorLine:           bool
     connectorReverse:        bool
-    pathStroke:              bool // The connector is drawn from its polyline, which carries any rotation.
-    bentConnector:           u32 // The elbow preset's number (2 to 5), or 0 for a straight or non-connector shape.
+    pathStroke:              bool     // The connector is drawn from its polyline, which carries any rotation.
+    bentConnector:           u32      // The elbow preset's number (2 to 5), or 0 for a straight or non-connector shape.
     connectorAdjust:         Math.Vector3 = {50_000, 50_000, 50_000}
     unsupported:             bool
     omissionOnly:            bool
@@ -278,14 +278,14 @@ private func presetDashRatios(name: string)->Array!{f32}
     var result: #returntype
     switch name
     {
-    case "dash":         result = [4, 3]
-    case "sysDash":      result = [3, 1]
+    case "dash":          result = [4, 3]
+    case "sysDash":       result = [3, 1]
     case "dot", "sysDot": result = [1, 1]
-    case "dashDot":      result = [4, 3, 1, 3]
-    case "lgDash":       result = [8, 3]
-    case "lgDashDot":    result = [8, 3, 1, 3]
-    case "lgDashDotDot": result = [8, 3, 1, 3, 1, 3]
-    case "sysDashDot":   result = [3, 1, 1, 1]
+    case "dashDot":       result = [4, 3, 1, 3]
+    case "lgDash":        result = [8, 3]
+    case "lgDashDot":     result = [8, 3, 1, 3]
+    case "lgDashDotDot":  result = [8, 3, 1, 3, 1, 3]
+    case "sysDashDot":    result = [3, 1, 1, 1]
     case "sysDashDotDot": result = [3, 1, 1, 1, 1, 1]
     }
 
@@ -314,7 +314,7 @@ impl SlideShape
         var inStyleFill           = false
         var inStyleFont           = false
         var inFill                = false
-        var explicitFill          = false // The shape properties already chose a fill, which a style reference must not replace.
+        var explicitFill          = false     // The shape properties already chose a fill, which a style reference must not replace.
         var explicitLine          = false
         var inFillColor           = false
         var inText                = false
@@ -328,7 +328,7 @@ impl SlideShape
         var inParagraphDefaults   = false
         var inBulletColor         = false
         var paragraphStyleLevel   = Swag.U32.Max
-        var spacingTarget         = 0_u32 // 1 for `spcBef`, 2 for `spcAft` and 3 for `lnSpc` while one is open.
+        var spacingTarget         = 0_u32     // 1 for `spcBef`, 2 for `spcAft` and 3 for `lnSpc` while one is open.
         var customGeometry        = false
         var gradientStart         = Swag.U64.Max
         var inBlipFill            = false
@@ -499,9 +499,9 @@ impl SlideShape
                         let style = ref result.listTextStyles[paragraphStyleLevel]
                         switch spacingTarget
                         {
-                        case 1: style.before = spacing
-                        case 2: style.after  = spacing
-                        default: style.line  = spacing
+                        case 1:  style.before = spacing
+                        case 2:  style.after = spacing
+                        default: style.line = spacing
                         }
                     }
                     else if inParagraphProperties and inParagraph and result.paragraphs.count
@@ -509,9 +509,9 @@ impl SlideShape
                         let paragraph = ref result.paragraphs[result.paragraphs.count - 1]
                         switch spacingTarget
                         {
-                        case 1: paragraph.before = spacing
-                        case 2: paragraph.after  = spacing
-                        default: paragraph.line  = spacing
+                        case 1:  paragraph.before = spacing
+                        case 2:  paragraph.after = spacing
+                        default: paragraph.line = spacing
                         }
                     }
                 }
@@ -674,7 +674,7 @@ impl SlideShape
                     let size = catch StrConv.toU32(token.attribute("sz") orelse "") orelse 0
                     if size
                     {
-                        sizedRuns += 1
+                        sizedRuns  += 1
                         largestRun = Math.max(largestRun, size)
                         if inParagraph and result.paragraphs.count
                         {
@@ -686,7 +686,9 @@ impl SlideShape
                 else if inText and inParagraph and token.isElement("endParaRPr")
                 {
                     let size = catch StrConv.toU32(token.attribute("sz") orelse "") orelse 0
-                    if size and result.paragraphs.count and not result.paragraphs[result.paragraphs.count - 1].fontSize
+                    if size and
+                       result.paragraphs.count and
+                       not result.paragraphs[result.paragraphs.count - 1].fontSize
                     {
                         result.paragraphs[result.paragraphs.count - 1].fontSize = size
                     }
@@ -854,16 +856,22 @@ impl SlideShape
                 {
                     result.textColor = theme.color(token.attribute("val") orelse "")
                 }
-                else if inStyleLine and not explicitLine and (token.isElement("schemeClr") or token.isElement("srgbClr"))
+                else if inStyleLine and
+                        not explicitLine and
+                        (token.isElement("schemeClr") or token.isElement("srgbClr"))
                 {
                     let value = token.attribute("val") orelse ""
                     result.line = token.isElement("schemeClr") ? theme.color(value) : String.from(value)
                 }
-                else if inStyleLine and not explicitLine and (token.isElement("tint") or token.isElement("shade"))
+                else if inStyleLine and
+                        not explicitLine and
+                        (token.isElement("tint") or token.isElement("shade"))
                 {
                     result.line = theme.transformColorElement(result.line, ref token)
                 }
-                else if inStyleFill and not explicitFill and (token.isElement("schemeClr") or token.isElement("srgbClr"))
+                else if inStyleFill and
+                        not explicitFill and
+                        (token.isElement("schemeClr") or token.isElement("srgbClr"))
                 {
                     let value = token.attribute("val") orelse ""
                     result.fill    = token.isElement("schemeClr") ? theme.color(value) : String.from(value)
@@ -893,7 +901,7 @@ impl SlideShape
                 else if inLine and token.isElement("prstDash") and token.attribute("val") != "solid"
                 {
                     let dash = token.attribute("val") orelse ""
-                    result.lineStyle = dash == "dot" or dash == "sysDot" ? "dotted" : "dashed"
+                    result.lineStyle  = dash == "dot" or dash == "sysDot" ? "dotted" : "dashed"
                     result.dashRatios = presetDashRatios(dash)
                 }
                 else if inProperties and token.isElement("noFill")
@@ -1095,21 +1103,26 @@ impl SlideShape
             let diagonal        = result.bounds.width > 0 and result.bounds.height > 0
             let simpleTransform = not result.rotation
             result.connectorReverse = result.flipHorizontal != result.flipVertical
+
             // The clipped polygon of a diagonal would cut off its arrowheads, so those use the polyline too.
             // A dash pattern also needs the polyline, since a clipped polygon cannot carry one.
             let dashed = result.lineStyle != "solid" and not result.dashRatios.isEmpty()
-            result.pathStroke       = result.bentConnector != 0 or
-                                      (result.connectorLine and
-                                       (not simpleTransform or dashed or (diagonal and (result.lineHead or result.lineTail))))
-            result.positioned       = result.hasOffset and
-                                      (result.pathStroke ?
-                                       (result.hasExtent or (result.connectorLine and (horizontal or vertical))) :
-                                       (horizontal or vertical or diagonal))
-            result.unsupported      = result.unsupported or
-                                      not (result.connectorLine or result.bentConnector) or
-                                      not result.positioned or
-                                      result.line.isEmpty()
-            if (diagonal or result.pathStroke) and result.lineStyle != "solid" and (result.dashRatios.isEmpty() or not result.pathStroke)
+            result.pathStroke = result.bentConnector != 0 or
+                                (result.connectorLine and
+                                 (not simpleTransform or
+                                  dashed or
+                                  (diagonal and (result.lineHead or result.lineTail))))
+            result.positioned = result.hasOffset and
+                                (result.pathStroke ?
+                                 (result.hasExtent or (result.connectorLine and (horizontal or vertical))) :
+                                 (horizontal or vertical or diagonal))
+            result.unsupported = result.unsupported or
+                                 not (result.connectorLine or result.bentConnector) or
+                                 not result.positioned or
+                                 result.line.isEmpty()
+            if (diagonal or result.pathStroke) and
+               result.lineStyle != "solid" and
+               (result.dashRatios.isEmpty() or not result.pathStroke)
             {
                 // The diagonal stroke is a clipped polygon, which cannot carry a dash pattern.
                 result.unsupported = true
@@ -1165,7 +1178,7 @@ impl SlideShape
         let first  = width * .connectorAdjust.x / 100_000
         let second = height * .connectorAdjust.y / 100_000
         let third  = width * .connectorAdjust.z / 100_000
-        var local: Array!{Math.Vector2}
+        var local:  Array!{Math.Vector2}
         local.add(Math.Vector2{0, 0})
         if .bentConnector == 0
         {
@@ -1218,7 +1231,9 @@ impl SlideShape
         var points: Array!{Math.Vector2}
         for point in .connectorPath()
         {
-            if points.isEmpty() or Math.abs(point.x - points[points.count - 1].x) > 0.01 or Math.abs(point.y - points[points.count - 1].y) > 0.01
+            if points.isEmpty() or
+               Math.abs(point.x - points[points.count - 1].x) > 0.01 or
+               Math.abs(point.y - points[points.count - 1].y) > 0.01
             {
                 points.add(point)
             }
@@ -1278,6 +1293,7 @@ impl SlideShape
 
         var low  = Math.Vector2{Swag.F32.Max, Swag.F32.Max}
         var high = Math.Vector2{-Swag.F32.Max, -Swag.F32.Max}
+
         func include(point: Math.Vector2, low, high: *Math.Vector2)
         {
             low.x  = Math.min(low.x, point.x)
@@ -1482,7 +1498,7 @@ impl SlideShape
     // The CSS that spaces one paragraph: padding for the space above and below, and the line height.
     private mtd const spacingStyle(input: *const SlideParagraph, style: maybe *const SlideParagraphStyle, index: u64, pageWidth: f32)->String
     {
-        var result: #returntype
+        var result:    #returntype
         var inherited: SlideParagraphTextStyle
         if input.level < .listTextStyles.count
         {
@@ -1509,6 +1525,7 @@ impl SlideShape
         }
 
         let points = Math.clamp(cast(f32, size), 100, 40000) * cast(f32, .fontScale) / 100_000 / 100
+
         func space(value: SlideSpacing, fontPoints, width: f32)->f32
         {
             return (value.points ? value.value : value.value * fontPoints) * 96 / 72 / width * 100

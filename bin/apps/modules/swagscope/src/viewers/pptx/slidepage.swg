@@ -302,9 +302,9 @@ impl SlidePage
                         {
                             shape.html            = table.html.toString()
                             shape.readingTextHtml = table.readingHtml.toString()
-                            shape.plainText      = table.plainText.toString()
-                            result.simplified    = result.simplified or table.requiresSimplified
-                            result.omittedImages += table.omittedImages
+                            shape.plainText       = table.plainText.toString()
+                            result.simplified     = result.simplified or table.requiresSimplified
+                            result.omittedImages  += table.omittedImages
                         }
                         else
                         {
@@ -409,7 +409,7 @@ impl SlidePage
         let tableStyles = try parts.text("ppt/tableStyles.xml", required: false)
         theme.read(layoutSource)
         theme.read(source)
-        let charts      = try chartsForSlide(source, parts, path, ref theme)
+        let charts    = try chartsForSlide(source, parts, path, ref theme)
         var images    = try imageCatalog(parts, path)
         var result    = try SlidePage.parse(source, ref theme, ref images, pageWidth, charts.toSlice(), tableStyles)
         let notesPath = Package.relationshipPath(relations.toSlice(), "/notesSlide")
@@ -619,10 +619,10 @@ impl SlidePage
                 }
 
                 var next: String
-                next += source[0 until at + found]
-                next += source[at + found + end + 1 to]
+                next   += source[0 until at + found]
+                next   += source[at + found + end + 1 to]
                 result = next
-                at    += found
+                at     += found
             }
         }
 
@@ -727,6 +727,7 @@ impl SlidePage
             {
                 result += Format.toString("background-color:%;", alphaColor(shape.fill.toString(), shape.fillAlpha))
             }
+
             if not shape.fillGradient.isEmpty() and not (shape.wedgeRectCallout and not shape.calloutImage.isEmpty())
             {
                 result += Format.toString("background:%;", shape.fillGradient)
@@ -779,7 +780,9 @@ impl SlidePage
                     }
                 }
             }
-            else if not shape.line.isEmpty() and not (shape.wedgeRectCallout and not shape.calloutImage.isEmpty()) and not shape.rightBrace
+            else if not shape.line.isEmpty() and
+                    not (shape.wedgeRectCallout and not shape.calloutImage.isEmpty()) and
+                    not shape.rightBrace
             {
                 result += Format.toString("border:%{f4}vw % %;", shape.lineWidth / width * 100, shape.lineStyle, alphaColor(shape.line.toString(), shape.lineAlpha))
             }
@@ -1007,7 +1010,9 @@ impl SlidePage
                     html = Format.toString("<div style=\"position:relative;z-index:1\">%</div>", html)
                 }
 
-                if shape.flipHorizontal != shape.flipVertical and not shape.connector and not shape.plainText.isEmpty()
+                if shape.flipHorizontal != shape.flipVertical and
+                   not shape.connector and
+                   not shape.plainText.isEmpty()
                 {
                     // One flip mirrors the outline only. Impress keeps the text unmirrored after a horizontal
                     // flip and turns it upside down after a vertical one, so the text is mirrored back

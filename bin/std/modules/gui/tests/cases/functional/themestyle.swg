@@ -1,4 +1,3 @@
-
 using Swag, Core, Pixel
 
 // Local metric overrides take effect during measurement, before the first paint.

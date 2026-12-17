@@ -168,7 +168,7 @@ func checkWatertight(cooked: *const CookedClusterDag, cut: [..] const u32, verti
     let cooked = cookClusters(ref shape)
     Swag.require(cooked.parts.count == 1)
     let geometry = expect ClusterPage.decode(cooked.parts[0].toSlice())
-    let view = geometry.view()
+    let view     = geometry.view()
     Swag.require(view.indices.count == shape.indices.count and view.vertices.count == shape.positions.count)
     Swag.require(view.hasColors and view.extras.count == shape.colors.count * 4)
     for local, index in view.indices
@@ -205,7 +205,7 @@ func checkWatertight(cooked: *const CookedClusterDag, cut: [..] const u32, verti
     {
         let triangle = corner * MeshPageCook.ClusterTriangles * 3
         let original = shape.indices[triangle + corner]
-        let copy = cast(u32, shape.positions.count)
+        let copy     = cast(u32, shape.positions.count)
         shape.positions.add(sphere.positions[original])
         shape.normals.add(sphere.positions[original])
         shape.indices[triangle + (corner + 1) % 3] = copy
@@ -218,10 +218,11 @@ func checkEdgeOwners(shape: *Primitive)
 {
     let dense = cookClusters(shape)
     Swag.require(dense.clusters.count > 1)
+
     // Keep the geometry fixed and cross the direct row limit by one vertex.
     let triangles = shape.indices.count / 3
-    let leaves = (triangles + MeshPageCook.ClusterTriangles - 1) / MeshPageCook.ClusterTriangles
-    let limit = leaves * MeshPageCook.ClusterTriangles * 2
+    let leaves    = (triangles + MeshPageCook.ClusterTriangles - 1) / MeshPageCook.ClusterTriangles
+    let limit     = leaves * MeshPageCook.ClusterTriangles * 2
     Swag.require(shape.positions.count < limit)
     for extra in 2
     {
@@ -673,7 +674,9 @@ func streamClusters(dag: *MeshClusterDag, view: MeshClusterView, budget: u64, ru
 
     for cluster in dag.clusters where wanted[cluster.group] > 0
     {
-        if cluster.group == dag.root() or cluster.source == MeshPageCook.NoGroup or wanted[cluster.source] == 0
+        if cluster.group == dag.root() or
+           cluster.source == MeshPageCook.NoGroup or
+           wanted[cluster.source] == 0
         {
             keptBytes += cluster.bytes
         }
@@ -721,7 +724,7 @@ func streamClusters(dag: *MeshClusterDag, view: MeshClusterView, budget: u64, ru
     var camera = pageTestCamera()
     var moving: ClusterStreamRun
     var before, after, holding: Array!{f32}
-    var held = 0_u64
+    var held   = 0_u64
     dag.cut(ref before, clusterViewOf(camera, 64, 1))
     for 8
     {
@@ -772,7 +775,7 @@ func streamClusters(dag: *MeshClusterDag, view: MeshClusterView, budget: u64, ru
         var far = near
         far.distance = 100
         var renderer = expect Renderer.create(gpu, {quality: .Reference, cook: {directory: directory, racyWindow: 0}})
-        renderer.settings.shadows.enabled     = false
+        renderer.settings.shadows.enabled = false
         renderer.setMeshLevelFade(0)
         expect renderer.upload(ref scene)
 
@@ -999,7 +1002,7 @@ func streamClusters(dag: *MeshClusterDag, view: MeshClusterView, budget: u64, ru
     scope
     {
         var renderer = expect Renderer.create(gpu, {quality: .Reference, cook: {directory: directory, racyWindow: 0}})
-        renderer.settings.shadows.enabled     = false
+        renderer.settings.shadows.enabled = false
         renderer.setMeshLevelFade(0)
         expect renderer.upload(ref scene)
         drawMeshesUntil(ref renderer, ref world, near, target, func(renderer: *Renderer)->bool => (unwrap renderer.meshStreaming).meshes[0].clustersFailed)
@@ -1120,7 +1123,7 @@ func shadowClusterTriangles(renderer: *const Renderer, dag: *const MeshClusterDa
     {
         let slot = (index * 251 + 137) % Slots
         scattered.positions[slot] = point
-        scattered.normals[slot] = point
+        scattered.normals[slot]   = point
     }
 
     for index in sphere.indices
@@ -1129,7 +1132,7 @@ func shadowClusterTriangles(renderer: *const Renderer, dag: *const MeshClusterDa
     }
 
     let expected = cookClusters(ref compact)
-    let actual = cookClusters(ref scattered)
+    let actual   = cookClusters(ref scattered)
     Swag.require(expected.groups.count > 1 and expected.parts.count == actual.parts.count)
     Swag.require(sameBytes(MeshPageCook.descriptorOf(expected).toSlice(), MeshPageCook.descriptorOf(actual).toSlice()))
     for part, index in expected.parts
@@ -1155,12 +1158,13 @@ func shadowClusterTriangles(renderer: *const Renderer, dag: *const MeshClusterDa
     Swag.require(shape.indices.count == 3)
     shape.positions.resize(shape.indices[2] + 1)
     shape.colors.resize(shape.positions.count)
+
     // Exact centers keep both rotations in the same Morton cell.
     const Points: [3] Vector3 = [{0, 0, 0}, {3, 0, 0}, {0, 3, 0}]
     for index, corner in shape.indices
     {
         shape.positions[index] = Points[corner]
-        shape.colors[index] = Vector4{cast(f32, corner) * 0.25, 0, 0, 1}
+        shape.colors[index]    = Vector4{cast(f32, corner) * 0.25, 0, 0, 1}
     }
 
     let repeat: [3] u32 = [shape.indices[2], shape.indices[0], shape.indices[1]]
@@ -1168,7 +1172,7 @@ func shadowClusterTriangles(renderer: *const Renderer, dag: *const MeshClusterDa
     let cooked = cookClusters(ref shape)
     Swag.require(cooked.parts.count == 1)
     let geometry = expect ClusterPage.decode(cooked.parts[0].toSlice())
-    let view = geometry.view()
+    let view     = geometry.view()
     const Expected: [6] u32 = [0, 1, 2, 2, 0, 1]
     Swag.require(view.vertices.count == 3 and view.indices == Expected[0 to])
     Swag.require(view.hasColors and view.extras.count == 12)

@@ -209,8 +209,10 @@ func requireClusterLevels(shape: *const Primitive)
             {
             case 0:
                 deref position = {0, 0, 0}
+
             case 1:
                 deref position = {position.x, 0, 0}
+
             default:
                 if index % 29 < 10
                 {
@@ -326,13 +328,16 @@ func levelsSettled(renderer: *Renderer)->bool
             writer.add(cast(u32, CookedSection.MeshBuffers), MeshCook.Resource, [], [])
             let bytes = writer.finish()
             expect File.writeAllBytes(packPath.toString(), bytes.toSlice())
+
         case 2:
             var writer = Streaming.Pack.Writer.create(MeshCook.cooker().producer(), key)
             let bytes  = writer.finish()
             expect File.writeAllBytes(packPath.toString(), bytes.toSlice())
+
         case 3:
             let bytes: [8] u8 = [1, 2, 3, 4, 5, 6, 7, 8]
             expect File.writeAllBytes(packPath.toString(), bytes)
+
         default:
             break
         }

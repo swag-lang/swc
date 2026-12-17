@@ -59,13 +59,13 @@
                 // seed a new atlas before the filter can read any probes.
                 let lighting = ref renderer.viewState.screenSpace
                 const Atlas = #sizeof(TraceConstants) + 16
-                let previous = boundResource(lighting, lighting.gatherPipeline, Atlas)
-                let current  = boundResource(lighting, lighting.gatherPipeline, Atlas + 4, .Storage)
-                let sectors = boundResource(lighting, lighting.gatherFilterPipeline, 12)
-                let diffuse = boundResource(lighting, lighting.gatherFilterPipeline, 16, .Storage)
+                let previous  = boundResource(lighting, lighting.gatherPipeline, Atlas)
+                let current   = boundResource(lighting, lighting.gatherPipeline, Atlas + 4, .Storage)
+                let sectors   = boundResource(lighting, lighting.gatherFilterPipeline, 12)
+                let diffuse   = boundResource(lighting, lighting.gatherFilterPipeline, 16, .Storage)
                 let proposals = boundResource(lighting, lighting.gatherPlacementPipeline, #offsetof(TraceConstants.passParams), .Storage)
                 let receivers = boundResource(lighting, lighting.gatherPipeline, #offsetof(TraceConstants.passParams))
-                let prior = boundResource(lighting, lighting.gatherPlacementPipeline, Atlas)
+                let prior     = boundResource(lighting, lighting.gatherPlacementPipeline, Atlas)
                 Swag.check(proposals.isValid() and proposals.id == receivers.id and proposals.id != current.id)
                 Swag.check(prior.id == previous.id)
                 Swag.check(current.isValid() and previous.id != current.id)
@@ -97,6 +97,7 @@
             // The denoiser covers the entire odd-sized output for both
             // signal resolutions. Its ramp follows the world volume.
             let gather = screen.temporalPipelines[cast(u32, ScreenTemporalSignal.Gather)]
+
             // The extra rays after a pan must use the previous state
             // of this view, never the texture being written this frame.
             let rayState    = boundResource(screen, screen.gatherPipeline, #offsetof(TraceConstants.passParams) + 12)

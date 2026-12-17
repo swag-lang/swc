@@ -1,4 +1,3 @@
-
 using Core, Pixel, Pdf
 
 // A JPEG and its independently encoded soft mask survive saving with separate dictionaries.

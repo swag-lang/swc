@@ -1,4 +1,3 @@
-
 using Swag, Core
 
 func parseTestTableRecord(bytes: *Array!{u8}, tag: u32)->u64

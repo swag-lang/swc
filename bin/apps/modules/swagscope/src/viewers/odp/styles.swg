@@ -125,7 +125,7 @@ struct Paint
 {
     fill:           String
     line:           String
-    lineWidth:      f32 = 1
+    lineWidth:      f32     = 1
     inset:          [4] f32
     mask:           u32
     centered:       Docx.FormatSwitch

@@ -1,4 +1,3 @@
-
 using Swag, Core
 
 // Command-stream goldens for the renderer configuration a drawing asks for: blending, color

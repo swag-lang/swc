@@ -28,7 +28,15 @@ func safeComponentName(name, fallback: string)->String
     for index in start until name.count
     {
         let byte = name[index]
-        let bad  = byte < 0x20 or byte == 0x7F or byte == '<' or byte == '>' or byte == ':' or byte == '"' or byte == '|' or byte == '?' or byte == '*'
+        let bad  = byte < 0x20 or
+                   byte == 0x7F or
+                   byte == '<' or
+                   byte == '>' or
+                   byte == ':' or
+                   byte == '"' or
+                   byte == '|' or
+                   byte == '?' or
+                   byte == '*'
         bytes.add(bad ? '_'_u8 : byte)
     }
 
@@ -298,7 +306,7 @@ impl Panel
             for subtype, index in subtypes where subtype == annotation.subtype
             {
                 counts[index] += 1
-                found = true
+                found         = true
                 break
             }
 

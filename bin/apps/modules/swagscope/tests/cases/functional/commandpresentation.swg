@@ -19,6 +19,7 @@ using Viewers.Model
         defer expect host.app.setLanguage(ReferenceLanguage)
         Swag.require(window.currentView != null or window.isExploring(), file)
         Swag.require(window.pluginIcon(plugin).isValid(), plugin.key)
+
         // The camera commands belong to the 3D view, which a host without a Vulkan device cannot create.
         if plugin.key == "model" and window.currentView is ModelView
         {

@@ -1,4 +1,3 @@
-
 using Swag, Core, Core.Errors
 
 private func netpbmFixture(header: string, raster: maybe [..] const u8 = null)->Array!{u8}

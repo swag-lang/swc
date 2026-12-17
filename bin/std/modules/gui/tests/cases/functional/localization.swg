@@ -1,4 +1,3 @@
-
 using Swag, Core, Pixel
 
 // A private table with its own language file, as an application would register one.

@@ -1,4 +1,3 @@
-
 using Core, Pixel, Pdf
 
 private func grayKeyedImage(source: [..] const u8, bits: u8, key: string)->Document

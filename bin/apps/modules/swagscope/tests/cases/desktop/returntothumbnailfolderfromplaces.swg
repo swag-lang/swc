@@ -52,7 +52,9 @@ using Core, Gui
         Swag.require(not explorer.scroll.isLocallyVisible() and not explorer.list.isLocallyVisible())
         journey.waitFor("destination gallery ready", func|explorer, destination|()->bool
         {
-            return not explorer.load.started and explorer.isLocallyVisible() and Path.equals(explorer.listing.path, destination)
+            return not explorer.load.started and
+                   explorer.isLocallyVisible() and
+                   Path.equals(explorer.listing.path, destination)
         })
         Swag.require(explorer.shown.count == 1 and explorer.mode == .Medium)
     }

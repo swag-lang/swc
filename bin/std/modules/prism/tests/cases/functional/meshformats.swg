@@ -90,7 +90,7 @@ private func putFacet(bytes: *Array!{u8}, a, b, c: Vector3, normal: Vector3)
     Swag.require(error.value() != null)
 
     // A cloud without faces is drawn as a small tetrahedron on each point, with the point's color.
-    let cloud = "ply\nformat ascii 1.0\nelement vertex 2\nproperty float x\nproperty float y\nproperty float z\nproperty uchar red\nproperty uchar green\nproperty uchar blue\nend_header\n0 0 0 255 0 0\n10 0 0 0 255 0\n"
+    let cloud  = "ply\nformat ascii 1.0\nelement vertex 2\nproperty float x\nproperty float y\nproperty float z\nproperty uchar red\nproperty uchar green\nproperty uchar blue\nend_header\n0 0 0 255 0 0\n10 0 0 0 255 0\n"
     let marked = expect Scene.decode(cloud, "scan.ply")
     let points = marked.meshes[0].primitives[0]
     Swag.require(marked.triangleCount() == 8 and points.positions.count == 8 and points.colors.count == 8)

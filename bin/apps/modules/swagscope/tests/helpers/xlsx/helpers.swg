@@ -54,4 +54,3 @@ func completeWorksheetFind(host: *Testing.HeadlessHost, window: *ViewerWindow)
 
     Swag.require(window.searchTimer == null)
 }
-

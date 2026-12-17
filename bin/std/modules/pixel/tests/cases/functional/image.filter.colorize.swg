@@ -1,4 +1,3 @@
-
 using Swag, Core
 
 func checkFullStrengthColorize(pixelFormat: PixelFormat, hue, saturation: f32)

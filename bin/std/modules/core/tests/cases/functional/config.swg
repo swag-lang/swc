@@ -1,4 +1,3 @@
-
 using Swag
 
 #assert(BIG_ENDIAN == (#gettag("Swag.Endian", string, "little") == "big"))

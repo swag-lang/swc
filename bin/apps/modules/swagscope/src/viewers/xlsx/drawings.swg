@@ -387,7 +387,7 @@ impl WorksheetPicture
         let lastRow    = grid.rowOffsets.count - 1
         let column     = Math.min(marker.column, lastColumn)
         let row        = Math.min(marker.row, lastRow)
-        let zoom = grid.zoom
+        let zoom       = grid.zoom
         return {grid.columnOffsets[column] + cast(f32, (marker.column - column)) * 64 * zoom + marker.offset.x * zoom,
                 cast(f32, grid.rowOffsets[row]) + cast(f32, (marker.row - row)) * sheet.defaultRowHeight * zoom + marker.offset.y * zoom}
     }
@@ -396,7 +396,7 @@ impl WorksheetPicture
     mtd const bounds(grid: *Grid)->Math.Rectangle
     {
         let anchor = ref .anchor
-        let zoom = grid.zoom
+        let zoom   = grid.zoom
         if anchor.kind == .Absolute
         {
             return {anchor.position.x * zoom, anchor.position.y * zoom, anchor.size.x * zoom, anchor.size.y * zoom}

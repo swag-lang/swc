@@ -11,7 +11,7 @@ using Core, Core.Math
 func shadowClusterRenderer(gpu: IDevice, scene: *const Scene, directory: string, gpuCulling: bool, meshShaders = false, virtual = false)->Renderer
 {
     var result = expect Renderer.create(gpu, {quality: .Reference, cook: {directory: directory, racyWindow: 0}})
-    result.settings.meshShaders          = meshShaders
+    result.settings.meshShaders = meshShaders
     if virtual
     {
         result.settings.samples = 1
@@ -55,8 +55,9 @@ func drawSettledShadows(gpu: IDevice, renderer: *Renderer, world: *const RenderW
     return expect gpu.readTarget(target)
 }
 
-// Returns the draws the last cut of `renderer` appended to the buckets of its shadow views.
-func shadowClusterDraws(gpu: IDevice, renderer: *Renderer)->u64
+// Returns the draws the last cut of `renderer` appended to the buckets of its shadow views: the
+// clusters, then the casters drawn at their classic level.
+func shadowCutDraws(gpu: IDevice, renderer: *Renderer)->{clusters: u64, classic: u64}
 {
     let culling  = ref renderer.viewState.gpuCulling
     let cut      = ref culling.cut
@@ -75,14 +76,25 @@ func shadowClusterDraws(gpu: IDevice, renderer: *Renderer)->u64
     let bytes = expect gpu.mapBuffer(readback)
     let words = cast([*] const u32, bytes.buffer)
 
-    var result = 0_u64
+    var result: #returntype
     for bucket in culling.shadowBuckets
     {
-        result += Math.min(words[bucket.count], bucket.capacity)
+        let drawn = Math.min(words[bucket.count], bucket.capacity)
+        if bucket.level == NoLevel
+        {
+            result.clusters += drawn
+        }
+        else
+        {
+            result.classic += drawn
+        }
     }
 
     return result
 }
+
+// Returns the clusters the last cut of `renderer` appended to the buckets of its shadow views.
+func shadowClusterDraws(gpu: IDevice, renderer: *Renderer)->u64 => shadowCutDraws(gpu, renderer).clusters
 
 // Returns the casters the CPU listed in the shadow views of the last frame of `renderer`.
 func cpuCasters(renderer: *const Renderer)->u64
@@ -100,9 +112,9 @@ func cpuCasters(renderer: *const Renderer)->u64
 // its shadow casters, with casters moved away from the light by the error of their clusters. The
 // casters' clusters cut on the GPU for the shadow views and drawn by indirect draws from the page
 // pool, streamed from what the GPU's cut reads back, give the same pixels as those the CPU cuts
-// and draws one by one. The GPU finds a caster of the ground whose classic level is cheaper in
-// the widest cascade, so the casters of that view, first seeded from the shadow culling, are
-// queued from then on, each with its own decision, as the CPU's; the other views keep seeding.
+// and draws one by one. Every view seeds its casters from the shadow culling and the CPU queues no
+// view of the cut: a caster of the ground whose classic level is cheaper, in the widest cascade,
+// draws that level from the GPU, as the CPU's decides.
 #[Swag.TestTag("integration.renderer.vulkan")]
 #test
 {
@@ -137,12 +149,15 @@ func cpuCasters(renderer: *const Renderer)->u64
     var onGpu   = shadowClusterRenderer(gpu, ref scene, directory.toString(), true)
     let image   = drawSettledShadows(gpu, ref onGpu, ref world, camera, target, func(renderer: *Renderer)->bool => renderer.viewState.gpuCulling.shadowBuckets.count > 0)
     let culling = ref onGpu.viewState.gpuCulling
-    let casters = shadowClusterDraws(gpu, ref onGpu)
+    let draws   = shadowCutDraws(gpu, ref onGpu)
+    let casters = draws.clusters
     Swag.require(culling.clusters and culling.shadowBuckets.count > 0, "the GPU cuts no shadow caster")
     Swag.require(casters > 0, "the GPU's cut draws no cluster in the shadow views")
     Swag.require(cpuCasters(ref onGpu) < cpuCasters(ref cpu), "the CPU still lists the casters the GPU cuts")
-    Swag.require(queuedShadowViews(ref onGpu) > 0, "the GPU finds no caster whose classic level is cheaper: the test shows nothing of the gate")
-    Swag.require(seededShadowViews(ref onGpu).views > 0, "the views where the clusters are cheaper no longer seed their casters")
+    Swag.require(draws.classic > 0 and culling.classicCasters > 0, "the GPU draws no caster at its classic level: the test shows nothing of the gate")
+    Swag.require(culling.overflowCasters == 0, "a settled frame still lacks room for the casters' clusters")
+    Swag.require(culling.cut.constants.viewCount == 0, "the CPU queues views of the cut")
+    Swag.require(seededShadowViews(ref onGpu).views == onGpu.shadows.viewCount, "a shadow view does not seed its casters")
     Swag.require(image.pixels.toSlice() == expected.pixels.toSlice(), "the casters the GPU cuts shadow other pixels than those the CPU cuts")
     let buckets = culling.shadowBuckets.count
 
@@ -187,8 +202,14 @@ func cpuCasters(renderer: *const Renderer)->u64
     }
 
     Swag.require(shaded > 0, "the shadows change no pixel: the test shows nothing")
-    Console.printf("cluster shadows: % shadow buckets, % clusters drawn by the GPU's cut in the shadow views, % CPU casters against % on the CPU, % pixels shadowed, % moved by the casters' distances, the same pixels as the CPU's cut\n",
-                   buckets, casters, cpuCasters(ref onGpu), cpuCasters(ref cpu), shaded, moved)
+    Console.printf("cluster shadows: % shadow buckets, % clusters and % classic casters drawn by the GPU's cut in the shadow views, % CPU casters against % on the CPU, % pixels shadowed, % moved by the casters' distances, the same pixels as the CPU's cut\n",
+                   buckets,
+                   casters,
+                   draws.classic,
+                   cpuCasters(ref onGpu),
+                   cpuCasters(ref cpu),
+                   shaded,
+                   moved)
 }
 
 // The casters' clusters the GPU cuts for the shadow views, drawn through the task and mesh stages
@@ -229,7 +250,7 @@ func cpuCasters(renderer: *const Renderer)->u64
 
     let culling = ref meshed.viewState.gpuCulling
     Swag.require(culling.shadowBuckets.count > 0, "the GPU cuts no shadow caster")
-    for bucket in culling.shadowBuckets
+    for bucket in culling.shadowBuckets where bucket.level == NoLevel
     {
         Swag.require(bucket.meshPipeline != PipelineCache.Missing, "a bucket of the casters does not take the mesh stages")
     }
@@ -288,34 +309,13 @@ func shadowGrid(scene: *Scene)->RenderWorld
     return result
 }
 
-// Returns whether shadow view `index` of the last frame of `renderer` queues the casters of the
-// seeded primitives on the CPU.
-func queuesShadowView(renderer: *const Renderer, index: u64)->bool
-{
-    let queued = renderer.viewState.shadowCulling.queuedViews.toSlice()
-    return index < queued.count and queued[index]
-}
-
-// Returns the shadow views of the last frame of `renderer` that queue the casters of the seeded
-// primitives on the CPU.
-func queuedShadowViews(renderer: *const Renderer)->u32
-{
-    var result = 0_u32
-    for index in renderer.shadows.viewCount where queuesShadowView(renderer, index)
-    {
-        result += 1
-    }
-
-    return result
-}
-
 // Returns the shadow views of the last frame of `renderer` that seed the casters the GPU's cut
 // draws, how many of them are pages of a virtual shadow map, and the casters the CPU listed in
 // those views.
 func seededShadowViews(renderer: *const Renderer)->{views: u32, pages: u32, cpuCasters: u64}
 {
     var result: #returntype
-    for index in renderer.shadows.viewCount where renderer.shadowClustersOf(index).count and not queuesShadowView(renderer, index)
+    for index in renderer.shadows.viewCount where renderer.shadowClustersOf(index).count
     {
         result.views      += 1
         result.cpuCasters += renderer.shadows.views[index].keys.count
@@ -329,9 +329,9 @@ func seededShadowViews(renderer: *const Renderer)->{views: u32, pages: u32, cpuC
 }
 
 // The casters of a grid of rippled grounds are seeded from the shadow culling (std.prism.098): in
-// the shadow views where no classic level is cheaper than the clusters, no view of the cut is
-// queued on the CPU and the CPU lists no caster, yet the frame equals the CPU's, which cuts and
-// draws each caster one by one.
+// every shadow view, no view of the cut is queued on the CPU and the CPU lists no caster, the
+// casters whose classic level is cheaper drawing it from the GPU, yet the frame equals the CPU's,
+// which cuts and draws each caster one by one.
 #[Swag.TestTag("integration.renderer.vulkan")]
 #test
 {
@@ -362,26 +362,26 @@ func seededShadowViews(renderer: *const Renderer)->{views: u32, pages: u32, cpuC
     let image   = drawSettledShadows(gpu, ref onGpu, ref world, camera, target, func(renderer: *Renderer)->bool => renderer.viewState.gpuCulling.shadowBuckets.count > 0)
     let culling = ref onGpu.viewState.gpuCulling
     let views   = seededShadowViews(ref onGpu)
-    let casters = shadowClusterDraws(gpu, ref onGpu)
-    let queued  = queuedShadowViews(ref onGpu)
+    let draws   = shadowCutDraws(gpu, ref onGpu)
     Swag.require(culling.seeded and culling.seeds[0].shadow != ClusterSeedPrimitive.NoBucket, "the shadow culling seeds no caster of the cut")
-    Swag.require(views.views > 0 and casters > 0, "the seeded casters draw no cluster")
+    Swag.require(views.views == onGpu.shadows.viewCount and draws.clusters > 0, "the seeded casters draw no cluster")
+    Swag.require(draws.classic > 0, "no seeded caster draws its classic level: the test shows nothing of the gate")
     Swag.require(views.cpuCasters == 0, "the CPU lists casters in the views that seed them")
-    Swag.require(queued != 0 or culling.cut.constants.viewCount == 0, "the CPU queues views of the cut")
+    Swag.require(culling.cut.constants.viewCount == 0, "the CPU queues views of the cut")
+    Swag.require(culling.overflowCasters == 0, "a settled frame still lacks room for the casters' clusters")
     Swag.require(image.pixels.toSlice() == expected.pixels.toSlice(), "the seeded casters shadow other pixels than those the CPU cuts")
-    Console.printf("seeded cluster shadows: % shadow views seed their casters, % queue them, % clusters drawn, % views of the cut queued, % CPU casters against % on the CPU, the same pixels as the CPU's cut\n",
+    Console.printf("seeded cluster shadows: % shadow views seed their casters, % clusters and % classic casters drawn, % views of the cut queued, % CPU casters against % on the CPU, the same pixels as the CPU's cut\n",
                    views.views,
-                   queued,
-                   casters,
+                   draws.clusters,
+                   draws.classic,
                    culling.cut.constants.viewCount,
                    cpuCasters(ref onGpu),
                    cpuCasters(ref cpu))
 }
 
 // Draws every page of the virtual shadow maps of `renderer` again, until a frame draws none, and
-// returns that frame with the most shadow views that seeded their casters in a frame and the most
-// that queued them.
-func drawPagesAgain(gpu: IDevice, renderer: *Renderer, world: *const RenderWorld, camera: OrbitCamera, target: TargetHandle)->{image: Pixel.Image, seeded: u32, queued: u32}
+// returns that frame with the most shadow views that seeded their casters in a frame.
+func drawPagesAgain(gpu: IDevice, renderer: *Renderer, world: *const RenderWorld, camera: OrbitCamera, target: TargetHandle)->{image: Pixel.Image, seeded: u32}
 {
     var result: #returntype
     renderer.shadows.virtual.invalidateDrawn()
@@ -389,13 +389,6 @@ func drawPagesAgain(gpu: IDevice, renderer: *Renderer, world: *const RenderWorld
     {
         expect renderer.render(world, camera, target, {0, 0, 0, 1})
         result.seeded = Math.max(result.seeded, seededShadowViews(renderer).pages)
-        var queued = 0_u32
-        for index in renderer.shadows.viewCount where renderer.shadows.views[index].paged and queuesShadowView(renderer, index)
-        {
-            queued += 1
-        }
-
-        result.queued = Math.max(result.queued, queued)
         discard expect gpu.readTarget(target)
         let stats = renderer.virtualShadowStats()
         if stats.primed != 0 and stats.drawn == 0
@@ -408,11 +401,38 @@ func drawPagesAgain(gpu: IDevice, renderer: *Renderer, world: *const RenderWorld
     return result
 }
 
+// Returns a scene of the rippled ground cooked into a new directory, with a world of it lit by a
+// low sun and a camera over it.
+func pagedWaves(files: *DocumentFiles)->{scene: Scene, world: RenderWorld, camera: OrbitCamera}
+{
+    var result: #returntype
+    let path = writeWavesDocument(files, 144, 0.06)
+    result.scene = expect Scene.load(path.toString(), {deferMeshBuffers: true})
+    result.world.extract(ref result.scene)
+    discard result.world.addLight({kind: .Directional, intensity: 2}, Matrix4x4.createLookAt({0, 0, 0}, {0.4, -1, 0.2}, {0, 1, 0}).inverted())
+    result.camera.distance    = 1.5
+    result.camera.sceneRadius = 2
+    result.camera.orbit(Angle.fromDegrees(20), Angle.fromDegrees(60))
+    return result
+}
+
+// Draws the pages of the virtual shadow maps of `renderer` once its clusters settle under the
+// cascades, then every page again, and returns that last frame.
+func settlePages(gpu: IDevice, renderer: *Renderer, world: *const RenderWorld, camera: OrbitCamera, target: TargetHandle)->{image: Pixel.Image, seeded: u32}
+{
+    renderer.settings.shadows.virtual.enabled = false
+    let cuts = func(renderer: *Renderer)->bool => renderer.viewState.gpuCulling.shadowBuckets.count > 0 or renderer.meshStreamingStats().drawnRegions > 0
+    discard drawSettledShadows(gpu, renderer, world, camera, target, cuts)
+    renderer.settings.shadows.virtual.enabled = true
+    discard drawPagesAgain(gpu, renderer, world, camera, target)
+    return drawPagesAgain(gpu, renderer, world, camera, target)
+}
+
 // The pages of the virtual shadow maps are shadow views like the cascades: the casters of the
-// rippled ground are seeded in the pages the frame draws. Once its clusters settle, the renderer
-// draws every page again with seeded casters, then with every view queuing its casters on the CPU,
-// each with its own decision: the same pages are asked for and resident, and the pixels are the
-// same.
+// rippled ground are seeded in the pages the frame draws, each deciding on the GPU between its
+// clusters and its classic level. Once its clusters settle, the renderer draws every page again:
+// the same pages are asked for and resident as when the CPU cuts the casters, and the pixels are
+// the same.
 #[Swag.TestTag("integration.renderer.vulkan")]
 #test
 {
@@ -432,43 +452,159 @@ func drawPagesAgain(gpu: IDevice, renderer: *Renderer, world: *const RenderWorld
     var files     = documentFiles()
     let directory = cookDirectory()
     defer catch Directory.delete(directory, true)
-    let path  = writeWavesDocument(ref files, 144, 0.06)
-    let scene = expect Scene.load(path.toString(), {deferMeshBuffers: true})
-    var world: RenderWorld
-    world.extract(ref scene)
-    discard world.addLight({kind: .Directional, intensity: 2}, Matrix4x4.createLookAt({0, 0, 0}, {0.4, -1, 0.2}, {0, 1, 0}).inverted())
-    var camera: OrbitCamera
-    camera.distance    = 1.5
-    camera.sceneRadius = 2
-    camera.orbit(Angle.fromDegrees(20), Angle.fromDegrees(60))
+    var waves = pagedWaves(ref files)
 
-    // The clusters settle under the cascades, then the pages draw.
-    var onGpu = shadowClusterRenderer(gpu, ref scene, directory.toString(), true, virtual: true)
-    onGpu.settings.shadows.virtual.enabled = false
-    discard drawSettledShadows(gpu, ref onGpu, ref world, camera, target, func(renderer: *Renderer)->bool => renderer.viewState.gpuCulling.shadowBuckets.count > 0)
-    onGpu.settings.shadows.virtual.enabled = true
-    discard drawPagesAgain(gpu, ref onGpu, ref world, camera, target)
-
-    let seeded = drawPagesAgain(gpu, ref onGpu, ref world, camera, target)
+    var onGpu  = shadowClusterRenderer(gpu, ref waves.scene, directory.toString(), true, virtual: true)
+    let seeded = settlePages(gpu, ref onGpu, ref waves.world, waves.camera, target)
     let pages  = onGpu.virtualShadowStats()
     Swag.require(pages.primed != 0 and pages.resident > 0, "the frame shadows through no page: the test shows nothing")
     Swag.require(seeded.seeded > 0, "the shadow culling seeds no caster in the pages")
+    Swag.require(onGpu.viewState.gpuCulling.cut.constants.viewCount == 0, "the CPU queues views of the cut in the pages")
 
-    let culling = ref onGpu.viewState.gpuCulling
-    culling.shadowDemoted.resize(1024)
-    for ref demoted in culling.shadowDemoted
-    {
-        deref demoted = true
-    }
-
-    let queued = drawPagesAgain(gpu, ref onGpu, ref world, camera, target)
-    let stats  = onGpu.virtualShadowStats()
-    Swag.require(queued.queued > 0 and queued.seeded == 0, "the pages still seed their casters")
+    var cpu      = shadowClusterRenderer(gpu, ref waves.scene, directory.toString(), false, virtual: true)
+    let expected = settlePages(gpu, ref cpu, ref waves.world, waves.camera, target)
+    let stats    = cpu.virtualShadowStats()
     Swag.require(stats.requested == pages.requested and stats.resident == pages.resident, "the seeded casters change the pages asked for or resident")
-    Swag.require(seeded.image.pixels.toSlice() == queued.image.pixels.toSlice(), "the casters seeded in the pages shadow other pixels than those queued on the CPU")
-    Console.printf("seeded cluster pages: % pages asked for, % resident, up to % pages seed their casters in a frame and % queue them, the same pixels as the queued casters\n",
+    Swag.require(seeded.image.pixels.toSlice() == expected.image.pixels.toSlice(), "the casters seeded in the pages shadow other pixels than those the CPU cuts")
+    Console.printf("seeded cluster pages: % pages asked for, % resident, up to % pages seed their casters in a frame, the same pixels as the CPU's casters\n",
                    stats.requested,
                    stats.resident,
-                   seeded.seeded,
-                   seeded.queued)
+                   seeded.seeded)
+}
+
+// The view of a group of page slots of a virtual shadow map, which draws the casters of a level,
+// is known by its light and level ([[ShadowView.key]]), not by its index among the frame's views,
+// which changes as levels gain or lose slots. While the camera moves over the rippled ground, a
+// level drawn in several frames keeps its key, no two views of a frame share a key, and every
+// frame's views seed their casters, none queued on the CPU; once the camera stops, the frame
+// equals the CPU's.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    let gpu: IDevice = device
+    if not gpu.features().indirectCount or
+       not gpu.features().compute or
+       not gpu.features().sampledDepth
+    {
+        Console.printf("cluster page keys: no indirect draws with a count, compute or sampled depth, nothing to compare\n")
+        return
+    }
+
+    let target = expect gpu.createTarget({width: 96, height: 96})
+    defer gpu.destroyTarget(target)
+    var files     = documentFiles()
+    let directory = cookDirectory()
+    defer catch Directory.delete(directory, true)
+    var waves = pagedWaves(ref files)
+
+    // The camera slides along the ground, frame after frame, drawing the pages it reaches.
+    var onGpu = shadowClusterRenderer(gpu, ref waves.scene, directory.toString(), true, virtual: true)
+    discard settlePages(gpu, ref onGpu, ref waves.world, waves.camera, target)
+    var camera = waves.camera
+    var keys: HashTable!{u64, u64}
+    var moved, pages, seeded = 0_u32
+    for step in 24
+    {
+        camera.target = {cast(f32, step) * 0.05, 0, cast(f32, step) * -0.03}
+        onGpu.shadows.virtual.invalidateDrawn()
+        expect onGpu.render(ref waves.world, camera, target, {0, 0, 0, 1})
+        var frame: HashTable!{u64, bool}
+        for index in onGpu.shadows.viewCount where onGpu.shadows.views[index].paged
+        {
+            let key = onGpu.shadows.views[index].key
+            Swag.require(key & ShadowView.PageKey != 0, "a view of a level is keyed as a view of the atlas")
+            Swag.require(not frame.contains(key), "two views of levels of a frame share a key")
+            frame.add(key, true)
+            if let found = keys.tryFind(key) where found.value != index
+            {
+                moved += 1
+            }
+
+            keys.add(key, index)
+            pages += 1
+            if onGpu.shadowClustersOf(index).count
+            {
+                seeded += 1
+            }
+        }
+
+        Swag.require(onGpu.viewState.gpuCulling.cut.constants.viewCount == 0, "the CPU queues views of the cut while the camera moves")
+    }
+
+    Swag.require(pages > 0 and seeded == pages, "a view of a level of the moving camera does not seed its casters")
+    Swag.require(cast(u64, pages) > keys.count, "no view of a level kept its key across frames: the test shows nothing")
+
+    let image = drawPagesAgain(gpu, ref onGpu, ref waves.world, camera, target)
+    var cpu   = shadowClusterRenderer(gpu, ref waves.scene, directory.toString(), false, virtual: true)
+    discard settlePages(gpu, ref cpu, ref waves.world, waves.camera, target)
+    var path = waves.camera
+    for step in 24
+    {
+        path.target = {cast(f32, step) * 0.05, 0, cast(f32, step) * -0.03}
+        expect cpu.render(ref waves.world, path, target, {0, 0, 0, 1})
+    }
+
+    let expected = drawPagesAgain(gpu, ref cpu, ref waves.world, camera, target)
+    Swag.require(image.image.pixels.toSlice() == expected.image.pixels.toSlice(), "the pages of the moved camera shadow other pixels than the CPU's")
+    Console.printf("cluster page keys: % views of levels drawn over 24 frames under % keys, % kept their key under another index, all seeded, the same pixels as the CPU's once the camera stops\n", pages, keys.count, moved)
+}
+
+// The room of the seeded casters in the cut comes from what earlier frames asked for. With none
+// to start from, the first frames find no room for any caster's clusters or values: each such
+// caster draws its classic level instead, so no caster goes missing, and counts as such. The
+// frames that read it back grow the room and draw the pages again, and the renderer settles on
+// the CPU's pixels with no caster short of room.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    let gpu: IDevice = device
+    if not gpu.features().indirectCount or
+       not gpu.features().compute or
+       not gpu.features().sampledDepth
+    {
+        Console.printf("cluster caster room: no indirect draws with a count, compute or sampled depth, nothing to compare\n")
+        return
+    }
+
+    let target = expect gpu.createTarget({width: 96, height: 96})
+    defer gpu.destroyTarget(target)
+    var files     = documentFiles()
+    let directory = cookDirectory()
+    defer catch Directory.delete(directory, true)
+    var waves = pagedWaves(ref files)
+
+    var onGpu = shadowClusterRenderer(gpu, ref waves.scene, directory.toString(), true, virtual: true)
+    onGpu.viewState.gpuCulling.startCasters = 0
+
+    // The first frame read back that seeded casters found room for none of them.
+    var short, classic = 0_u32
+    for 64
+    {
+        expect onGpu.render(ref waves.world, waves.camera, target, {0, 0, 0, 1})
+        if onGpu.viewState.gpuCulling.classicCasters
+        {
+            short   = onGpu.viewState.gpuCulling.overflowCasters
+            classic = onGpu.viewState.gpuCulling.classicCasters
+            break
+        }
+    }
+
+    Swag.require(classic > 0 and short == classic, "the casters short of room do not all draw their classic level")
+    Swag.require(onGpu.viewState.gpuCulling.overflows > 0, "no frame lacked room: the test shows nothing")
+
+    let image = settlePages(gpu, ref onGpu, ref waves.world, waves.camera, target)
+    Swag.require(onGpu.viewState.gpuCulling.overflowCasters == 0, "the room of the casters does not grow to what they ask for")
+    Swag.require(onGpu.viewState.gpuCulling.casterPool != GpuCulling.NoRoom and onGpu.viewState.gpuCulling.casterRooms.count > 0, "the room of the casters was not measured")
+
+    var cpu      = shadowClusterRenderer(gpu, ref waves.scene, directory.toString(), false, virtual: true)
+    let expected = settlePages(gpu, ref cpu, ref waves.world, waves.camera, target)
+    Swag.require(image.image.pixels.toSlice() == expected.image.pixels.toSlice(), "the casters once short of room shadow other pixels than the CPU's")
+    Console.printf("cluster caster room: % casters short of room drew their classic level, % frames lacked room, then % words of values and the CPU's pixels\n",
+                   short,
+                   onGpu.viewState.gpuCulling.overflows,
+                   onGpu.viewState.gpuCulling.casterPool)
 }

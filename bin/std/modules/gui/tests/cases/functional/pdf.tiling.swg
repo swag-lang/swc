@@ -1,4 +1,3 @@
-
 using Core, Pixel, Pdf
 
 // A colored cell keeps its phase under a later CTM, and the paint and clip both limit it.

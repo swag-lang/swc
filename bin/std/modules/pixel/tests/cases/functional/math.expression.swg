@@ -1,4 +1,3 @@
-
 using Swag, Core
 
 private func makeMathTestFont(cache: *FontCache)->*Font

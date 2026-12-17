@@ -47,7 +47,9 @@ func checkPrismScene(name: string, triangles = 0_u64, clips = 0_u64, eye: maybe 
         let lighting = Viewers.Model.renderSettings(view.prism.render, ref view.settings, view.hasSceneLights, .None, sunlight: view.sunlight)
         Swag.check(view.hasSceneLights and lighting.autoExposure.enabled,
                    Format.toString("%: the authored light rig lost its automatic exposure", name))
-        Swag.check(lighting.toneMapper == .Aces and not lighting.solarSky.enabled and lighting.environmentIntensity >= 0.35,
+        Swag.check(lighting.toneMapper == .Aces and
+                   not lighting.solarSky.enabled and
+                   lighting.environmentIntensity >= 0.35,
                    Format.toString("%: the opening view needs filmic tone mapping and HDR fill over the authored lights", name))
     }
 
@@ -75,10 +77,11 @@ func checkPrismScene(name: string, triangles = 0_u64, clips = 0_u64, eye: maybe 
 
     // Interactive frames can omit meshes while their shaders compile. Sample the model after
     // the real material has produced coverage, with the background left at the theme color.
-    let rect   = view.surfaceRect()
-    let ground = view.themeColors().view_Bk
+    let rect    = view.surfaceRect()
+    let ground  = view.themeColors().view_Bk
     var covered = modelCoverage(host.renderSettled(window), rect, ground)
-    while covered < 8 and window.currentView == cast(*Wnd, view) and
+    while covered < 8 and
+          window.currentView == cast(*Wnd, view) and
           Time.monotonicMilliseconds() < deadline
     {
         Threading.Thread.sleep(10_ms)

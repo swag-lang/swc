@@ -26,8 +26,7 @@
 // row `y` of the dispatch tests every slot against the planes of view `y`, and appends each kept
 // primitive to the view's list of its bucket, which the view's shadow pass draws. The test is
 // that of the frustum alone, the one Prism.ShadowMaps.cull applies to the casters. A primitive
-// whose bucket is `Seed` seeds the cut of the caster in view `y` instead, as below, unless the
-// view's seed word is zero: its casters are queued on the CPU.
+// whose bucket is `Seed` seeds the cut of the caster in view `y` instead, as below.
 //
 // Words of the culling input: the arguments of each bucket, five words each, then, with
 // occlusion, those of its second list, or, for the shadow views, the arguments of each bucket for
@@ -35,7 +34,7 @@
 // order; then the bucket of each primitive, unmirrored then mirrored, or none; then, from word
 // `frustum`, the six inward planes, normal then distance, and the rows of the transform from
 // world to clip, then the eye, the pixels one unit covers at a distance of one and the pixels of
-// the output, or the six planes of each shadow view in turn, then the seed word of each. The
+// the output, or the six planes of each shadow view in turn. The
 // culled buffer holds, from word `base`, the arguments, then the demand of each primitive when
 // `demand` names it, then the lists. A primitive whose bucket is `DemandOnly` has no list: it is
 // only measured.
@@ -321,9 +320,7 @@ void append(uint slot, uint mesh, uint flags, uint containment, bool late, bool 
 
         if (bucket == Seed)
         {
-            bool seeds = push.phase != ShadowViews || WORD(push.inputs, push.frustum + push.viewCount * 24u + gl_GlobalInvocationID.y) != 0u;
-            if (seeds)
-                appendSeed(slot, primitive, mirrored, push.phase == ShadowViews ? gl_GlobalInvocationID.y + 1u : 0u);
+            appendSeed(slot, primitive, mirrored, push.phase == ShadowViews ? gl_GlobalInvocationID.y + 1u : 0u);
             continue;
         }
 

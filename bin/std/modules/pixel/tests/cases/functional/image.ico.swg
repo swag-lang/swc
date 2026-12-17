@@ -1,4 +1,3 @@
-
 using Swag, Core, Core.Errors
 
 // Test-only mirrors of the private ICO on-disk structures.

@@ -334,7 +334,7 @@ func renderFrames(device: *RecordingDevice, renderer: *Renderer, scene: *const S
 {
     var device: RecordingDevice
     var renderer = expect Renderer.create(ref device, {quality: .Reference})
-    let scene = triangleScene()
+    let scene    = triangleScene()
     renderFrames(ref device, ref renderer, ref scene, 2)
 
     let stats = renderer.frameStats()
@@ -376,7 +376,7 @@ func renderFrames(device: *RecordingDevice, renderer: *Renderer, scene: *const S
     var device: RecordingDevice
     device.featureSet.timestamps = false
     var renderer = expect Renderer.create(ref device, {quality: .Reference})
-    let scene = triangleScene()
+    let scene    = triangleScene()
     renderFrames(ref device, ref renderer, ref scene, 1)
 
     let stats = renderer.frameStats()

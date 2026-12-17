@@ -26,17 +26,17 @@ struct ShadowPass
 {
     renderer:   *const Renderer
     world:      *const RenderWorld
-    keys:       [..] const u64        // The casters of the view, sorted.
-    slots:      u32                   // Position of `keys` in the frame's draw slot table.
-    tile:       AtlasTile             // Tile of the view in the atlas.
-    paged:      bool                  // Whether the pass is a page slot of the virtual shadow maps.
-    frame:      FrameRecord           // Constants of the frame, the view's transform in place of the camera's.
-    atlas:      GraphResource         // Shadow atlas it draws into.
-    culled:     ShadowCulledDraws     // The casters of the view culled on the GPU.
+    keys:       [..] const u64                          // The casters of the view, sorted.
+    slots:      u32                                     // Position of `keys` in the frame's draw slot table.
+    tile:       AtlasTile                               // Tile of the view in the atlas.
+    paged:      bool                                    // Whether the pass is a page slot of the virtual shadow maps.
+    frame:      FrameRecord                             // Constants of the frame, the view's transform in place of the camera's.
+    atlas:      GraphResource                           // Shadow atlas it draws into.
+    culled:     ShadowCulledDraws                       // The casters of the view culled on the GPU.
     clusters:   [..] const ShadowClusterBucket = []     // The buckets of the GPU cut that draw clusters of its casters,
-    cut:        CulledDraws           // from the cut buffer of the frame.
-    pageRecord: u32 = NoRecord        // Buffer table entry of the frame record the GPU wrote, in place of `frame`.
-    group:      u32 = VirtualShadowMaps.NoGroup     // For a page slot, its group ([[VirtualShadowMaps.groups]]).
+    cut:        CulledDraws                             // from the cut buffer of the frame.
+    pageRecord: u32 = NoRecord                          // Buffer table entry of the frame record the GPU wrote, in place of `frame`.
+    group:      u32 = VirtualShadowMaps.NoGroup         // For a page slot, its group ([[VirtualShadowMaps.groups]]).
 }
 
 impl ShadowPass
@@ -77,23 +77,39 @@ impl IRenderPass for ShadowPass
 
 // Thin casters have their own depth test. An opaque blocker at any distance still shadows
 // the receiver through the regular depth atlas.
+//
+// A page slot of the virtual shadow maps ([[VirtualShadowMaps]]) draws the thin casters of its
+// group's view into `region`, its tile of a staging filter, which `target` then names, through the
+// frame record the GPU wrote for it, `pageRecord`; without casters, the pass clears the target.
 struct ShadowFilterPass
 {
-    renderer: *const Renderer
-    world:    *const RenderWorld
-    keys:     [..] const u64     // The thin casters of the view, sorted.
-    slots:    u32     // Position of `keys` in the frame's draw slot table.
-    frame:    FrameRecord
-    target:   GraphResource
+    renderer:   *const Renderer
+    world:      *const RenderWorld
+    keys:       [..] const u64     // The thin casters of the view, sorted.
+    slots:      u32     // Position of `keys` in the frame's draw slot table.
+    frame:      FrameRecord
+    target:     GraphResource
+    region:     PassRegion     // The region of `target` the pass draws into; all of it when empty.
+    pageRecord: u32 = ShadowPass.NoRecord     // Buffer table entry of the frame record the GPU wrote, in place of `frame`.
 }
 
 impl IRenderPass for ShadowFilterPass
 {
     mtd impl record(graph: *const RenderGraph, commands: *CommandList, items: GraphItems)
     {
-        commands.beginPass(graph.target(.target), {})
-        let record = graph.writeRecord(commands, .frame)
-        recordDraws(.renderer, .world, .keys[items.first until items.first + items.count], .ShadowFilter, commands, record, .slots + items.first)
+        if .region.width
+        {
+            commands.beginRegionPass(graph.target(.target), .region, {})
+        }
+        else
+        {
+            commands.beginPass(graph.target(.target), {})
+        }
+
+        let record = .pageRecord != ShadowPass.NoRecord ? .pageRecord : graph.writeRecord(commands, .frame)
+        let first  = Math.min(cast(u64, items.first), .keys.count)
+        let end    = Math.min(cast(u64, items.first) + items.count, .keys.count)
+        recordDraws(.renderer, .world, .keys[first until end], .ShadowFilter, commands, record, .slots + cast(u32, first))
         commands.endPass()
     }
 }

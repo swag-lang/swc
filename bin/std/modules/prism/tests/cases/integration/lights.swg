@@ -932,7 +932,7 @@ func penumbraWidth(image: Pixel.Image, viewProjection: Matrix4x4, inside, outsid
                  "the pane should leave the direct light outside its shadow unchanged")
 
     scene.materials[1].volume.thickness = 0.04
-    let shell = expect renderLinear(gpu, ref scene, camera, size: Size)
+    let shell   = expect renderLinear(gpu, ref scene, camera, size: Size)
     let through = shell.pixelColor(Size / 2, Size / 2).toLinear()
     Swag.require(through.x < 0.2 * linear.x and through.y > 0.7 * linear.y and through.y < tinted.y,
                  "a clear shell should filter both interfaces in the direct shadow")
@@ -1113,6 +1113,7 @@ func penumbraWidth(image: Pixel.Image, viewProjection: Matrix4x4, inside, outsid
     var scene = litGround(sun, place)
     scene.meshes[0].primitives.add(square(0.45, 0.18))
     scene.meshes[0].primitives.add(square(0.08, 0.016, {1, 0, 0}))
+
     // A second plate projects across the ray, but the ray passes underneath it.
     // Its actual shadow falls 10 cm to the right of the plate, beyond the sample.
     scene.meshes[0].primitives.add(square(0.024, 0.05, {1.09, 0, 0.09}))
@@ -1153,9 +1154,9 @@ func penumbraWidth(image: Pixel.Image, viewProjection: Matrix4x4, inside, outsid
     var closeView = overhead({1, 0, 0})
     closeView.distance = 0.45
     let closeProjection = closeView.viewMatrix().multiplied(closeView.projectionMatrix(1))
-    let (nearX, nearY) = pixelOf(closeProjection, {1.054, 0, 0}, Size)
-    let (farX, farY)   = pixelOf(closeProjection, {1.12, 0, 0}, Size)
-    let (gapX, gapY)   = pixelOf(closeProjection, {1.12, 0, 0.09}, Size)
+    let (nearX, nearY)  = pixelOf(closeProjection, {1.054, 0, 0}, Size)
+    let (farX, farY)    = pixelOf(closeProjection, {1.12, 0, 0}, Size)
+    let (gapX, gapY)    = pixelOf(closeProjection, {1.12, 0, 0.09}, Size)
     renderer.settings.contactShadows.enabled = false
     expect renderer.render(ref world, closeView, target, {0, 0, 0, 1})
     let reference = expect gpu.readTarget(target)
@@ -1164,9 +1165,9 @@ func penumbraWidth(image: Pixel.Image, viewProjection: Matrix4x4, inside, outsid
     {
         renderer.settings.contactShadows = {resolution: resolution}
         expect renderer.render(ref world, closeView, target, {0, 0, 0, 1})
-        let image = expect gpu.readTarget(target)
+        let image  = expect gpu.readTarget(target)
         let shaded = linearRed(image, nearX, nearY)
-        let open = linearRed(image, farX, farY)
+        let open   = linearRed(image, farX, farY)
         let gap    = linearRed(image, gapX, gapY)
         Console.printf("contact shadow: % near, % open, % under raised plate\n", shaded, open, gap)
         Swag.require(open > 0.1 and shaded < open * 0.6)

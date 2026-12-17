@@ -21,15 +21,15 @@ struct ViewCookStats
 {
     public
     {
-        shaders:     ViewCookCount     // Shader compilations absent from the cook cache.
-        environment: ViewCookCount     // Environment bakes.
-        meshes:      ViewCookCount     // Mesh level cooks.
-        textures:    ViewCookCount     // Image level cooks.
-        pipelines:   ViewCookCount     // Observed native pipeline preparations, counted separately from shader-source compilation.
-        pipelineName: String           // Name of the most recently started pipeline still being prepared, empty when none is active.
-        accelerationRestored: bool     // Whether the initial static ray structures came from the local cook cache.
-        bc1:         u32               // Successful image cooks that selected BC1, excluding cache hits.
-        bc5:         u32               // Successful image cooks that selected BC5, excluding cache hits.
+        shaders:              ViewCookCount     // Shader compilations absent from the cook cache.
+        environment:          ViewCookCount     // Environment bakes.
+        meshes:               ViewCookCount     // Mesh level cooks.
+        textures:             ViewCookCount     // Image level cooks.
+        pipelines:            ViewCookCount     // Observed native pipeline preparations, counted separately from shader-source compilation.
+        pipelineName:         String            // Name of the most recently started pipeline still being prepared, empty when none is active.
+        accelerationRestored: bool              // Whether the initial static ray structures came from the local cook cache.
+        bc1:                  u32               // Successful image cooks that selected BC1, excluding cache hits.
+        bc5:                  u32               // Successful image cooks that selected BC5, excluding cache hits.
     }
 }
 
@@ -63,17 +63,17 @@ private struct ViewPipelineWork
 
 internal struct ViewActivityLog
 {
-    mutex:   Swag.Mutex
-    pending: ViewActivity
-    hud:     maybe *DebugDraw.Hud     // Where the cooking is logged, while `logs` is set.
-    logs:    bool = true     // Follows [[Prism.ViewHud]]: the HUD shows, with its log.
-    bc1:     u32
-    bc5:     u32
+    mutex:                Swag.Mutex
+    pending:              ViewActivity
+    hud:                  maybe *DebugDraw.Hud     // Where the cooking is logged, while `logs` is set.
+    logs:                 bool = true     // Follows [[Prism.ViewHud]]: the HUD shows, with its log.
+    bc1:                  u32
+    bc5:                  u32
     accelerationRestored: bool
-    cooks:   [ViewCookKinds] ViewCookCount     // Per [[Prism.ViewCook]], since the scene was set.
-    group:   ViewPrepareGroup      // The log group of the work, while it lasts.
-    pipelineWork: Array!{ViewPipelineWork}
-    pipelineTicket: u64
+    cooks:                [ViewCookKinds] ViewCookCount     // Per [[Prism.ViewCook]], since the scene was set.
+    group:                ViewPrepareGroup     // The log group of the work, while it lasts.
+    pipelineWork:         Array!{ViewPipelineWork}
+    pipelineTicket:       u64
 }
 
 internal impl ViewActivityLog
@@ -169,7 +169,7 @@ internal func beginViewPipeline(log: maybe *ViewActivityLog, name: string)->u64
     }
 
     Sync.scopedLock(ref log.mutex)
-    log.pending |= .Shaders
+    log.pending        |= .Shaders
     log.pipelineTicket += 1
     log.pipelineWork.add({log.pipelineTicket, String.from(name)})
     log.cooks[cast(u32, ViewCook.Pipelines)].cooking += 1

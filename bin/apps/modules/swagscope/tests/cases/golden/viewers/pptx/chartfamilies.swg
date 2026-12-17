@@ -196,4 +196,3 @@ using Core, Gui, Pixel, Viewers
     var image = host.renderSettled(window)
     assertScopeImageGolden(ref image, "viewer.pptx.charts.wrapped.paper")
 }
-

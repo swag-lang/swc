@@ -59,7 +59,7 @@ func renderPoses(rig: *GoldenRig, scene: *Prism.Scene, camera: Prism.OrbitCamera
 {
     var rig = expect GoldenRig.open()
     defer rig.close()
-    var scene = expect Scene.load(testFixturePath("skin-eight-influences-animated.gltf"))
+    var scene  = expect Scene.load(testFixturePath("skin-eight-influences-animated.gltf"))
     var camera = orbit(ref scene, 25, 15)
     camera.target   = {1.5, 0.5, 0}
     camera.distance = 5

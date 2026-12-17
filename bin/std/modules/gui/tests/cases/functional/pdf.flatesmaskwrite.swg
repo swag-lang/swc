@@ -1,4 +1,3 @@
-
 using Core, Pdf
 
 // Reuse both compressed streams without combining two distinct mask dictionaries.

@@ -56,13 +56,27 @@ private func applyFilter(id: u64, properties: [..] const u8, data: [..] u8) fail
         }
 
         Filters.delta(data, cast(u64, properties[0]) + 1)
-    case 4:  Filters.x86(data)
-    case 5:  Filters.powerPc(data)
-    case 7:  Filters.arm(data)
-    case 8:  Filters.armThumb(data)
-    case 9:  Filters.sparc(data)
-    case 10: Filters.arm64(data)
-    default: fail UnsupportedFormatError{"xz filter is not supported"}
+
+    case 4:
+        Filters.x86(data)
+
+    case 5:
+        Filters.powerPc(data)
+
+    case 7:
+        Filters.arm(data)
+
+    case 8:
+        Filters.armThumb(data)
+
+    case 9:
+        Filters.sparc(data)
+
+    case 10:
+        Filters.arm64(data)
+
+    default:
+        fail UnsupportedFormatError{"xz filter is not supported"}
     }
 }
 
@@ -74,8 +88,12 @@ private func verifyCheck(kind: u32, stored: [..] const u8, plain: [..] const u8)
     {
     case 1:
         let value = Hash.Crc32.compute(plain)
-        matches = stored.count == 4 and stored[0] == cast(u8, value & 0xFF) and stored[1] == cast(u8, (value >> 8) & 0xFF) and
-                  stored[2] == cast(u8, (value >> 16) & 0xFF) and stored[3] == cast(u8, value >> 24)
+        matches = stored.count == 4 and
+                  stored[0] == cast(u8, value & 0xFF) and
+                  stored[1] == cast(u8, (value >> 8) & 0xFF) and
+                  stored[2] == cast(u8, (value >> 16) & 0xFF) and
+                  stored[3] == cast(u8, value >> 24)
+
     case 4:
         let value = Hash.Crc64.compute(plain, .IsoXz)
         for index in 8
@@ -85,6 +103,7 @@ private func verifyCheck(kind: u32, stored: [..] const u8, plain: [..] const u8)
                 matches = false
             }
         }
+
     case 10:
         var sha: Hash.Sha256
         sha.update(plain)
@@ -97,12 +116,16 @@ private func verifyCheck(kind: u32, stored: [..] const u8, plain: [..] const u8)
                 break
             }
 
-            let packed = cast(u32, stored[index * 4]) << 24 | cast(u32, stored[index * 4 + 1]) << 16 | cast(u32, stored[index * 4 + 2]) << 8 | cast(u32, stored[index * 4 + 3])
+            let packed = cast(u32, stored[index * 4]) << 24 |
+                         cast(u32, stored[index * 4 + 1]) << 16 |
+                         cast(u32, stored[index * 4 + 2]) << 8 |
+                         cast(u32, stored[index * 4 + 3])
             if packed != word
             {
                 matches = false
             }
         }
+
     default:
         break
     }

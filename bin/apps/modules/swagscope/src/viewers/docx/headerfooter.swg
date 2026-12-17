@@ -224,8 +224,8 @@ impl HeaderFooterReader
         var token: Package.Token
         var reader = HeaderFooterReader{styles}
         reader.flattenTables = flattenTables
-        var theme  = Package.OfficeTheme.defaults()
-        var roots  = 0
+        var theme = Package.OfficeTheme.defaults()
+        var roots = 0
         while scan.next(ref token)
         {
             if token.kind == .Start

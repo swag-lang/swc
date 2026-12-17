@@ -1882,8 +1882,8 @@ private impl Panel
 
         with .transformButton = Viewer.createActionMenuButton(.actions, .Redo)
         {
-            .dockStyle = .Left
-            .toolTip   = texts().ui_TipTransform
+            .dockStyle  = .Left
+            .toolTip    = texts().ui_TipTransform
             .sigPressed += func|view = me|(_) { view.sendCommandEvent("scope.image.transform") }
         }
 
@@ -1980,7 +1980,7 @@ private impl Panel
     // Creates the zoom menu button in the information group.
     mtd createZoomControl()
     {
-        .zoomLabel            = Viewer.createZoomButton(.info, "scope.image.zoom", texts().ui_ZoomMenu)
+        .zoomLabel = Viewer.createZoomButton(.info, "scope.image.zoom", texts().ui_ZoomMenu)
         .zoomLabel.sigPressed += func|view = me|(_) { view.sendCommandEvent("scope.image.zoomMenu") }
     }
 

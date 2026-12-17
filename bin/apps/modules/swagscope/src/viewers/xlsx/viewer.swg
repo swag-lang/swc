@@ -440,7 +440,7 @@ private impl Panel
                     if rowIndex >= sheet.rows.count
                     {
                         let note = ref sheet.notes[rowIndex - sheet.rows.count]
-                        rowIndex += 1
+                        rowIndex  += 1
                         remaining -= 1
                         let cell = sheet.cellAt(note.address)
                         if .addressIsShown(sheet, note.address) and
@@ -527,8 +527,8 @@ private impl Panel
             return false
         }
 
-        let address  = Address{cast(u32, match.minor >> 32), cast(u32, match.minor & 0xFFFF_FFFF)}
-        let sheet    = ref .workbook.sheets[match.major]
+        let address = Address{cast(u32, match.minor >> 32), cast(u32, match.minor & 0xFFFF_FFFF)}
+        let sheet   = ref .workbook.sheets[match.major]
         if (sheet.hidden and not .showHidden) or
            (not sheet.cellAt(address) and not sheet.noteAt(address)) or
            not .addressIsShown(sheet, address)

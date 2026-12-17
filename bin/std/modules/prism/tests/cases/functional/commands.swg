@@ -160,15 +160,148 @@ func renderOnce(device: *RecordingDevice, scene: *const Prism.Scene, background:
     }
 }
 
-// Every Prism command says what it is for and what its arguments take, as the command contract asks.
+// Every command a Prism provider registers says what it is for and what its arguments take. The
+// catalog refuses one that does not, and this test reads back what each provider registered, so a
+// command added to either of them is held to the rule without a list to maintain here.
 #test
 {
-    let specs: [13] Core.Commands.Spec = [Prism.ViewCommands.Camera, Prism.ViewCommands.ReadCamera, Prism.ViewCommands.MoveCamera,
-                                         Prism.ViewCommands.Pick, Prism.ViewCommands.Status, Prism.ViewCommands.CookStats,
-                                         Prism.ViewCommands.Timings, Prism.ViewCommands.Memory, Prism.ViewCommands.SetPipelineStatistics, Prism.ViewCommands.VirtualShadows,
-                                         Prism.WorldStreaming.MountPack, Prism.WorldStreaming.ReserveHlod, Prism.WorldStreaming.MemoryStats]
-    for spec in specs
+    var camera:  Prism.OrbitCamera
+    let provider = Prism.ViewCommands{camera: ref camera, cameraChanged: func()->Prism.CameraChange => Prism.CameraChange{}}
+    var catalog: Commands.Catalog
+    expect provider.register(ref catalog, "main", "View")
+    let entries = catalog.entries("main")
+    Swag.require(entries.count >= 10)
+    for entry in entries
     {
-        expect spec.validate()
+        Swag.require(entry.spec.description.count != 0 and entry.spec.description != entry.spec.title, entry.spec.name)
+        Swag.require(not entry.spec.argumentRequired or entry.spec.argumentHelp.count != 0, entry.spec.name)
     }
+}
+
+// The render settings of a view are read and changed by command: one setting at a time, a nested
+// one through its struct, and the quality preset on its own.
+#test
+{
+    var camera:  Prism.OrbitCamera
+    var changes: u32
+    var options: Prism.ViewOptions
+    options.sigChanged.add(func|ref changes|(_) { changes += 1 })
+    let provider = Prism.ViewCommands{camera: ref camera, cameraChanged: func()->Prism.CameraChange => Prism.CameraChange{}, options: ref options}
+    var catalog: Commands.Catalog
+    expect provider.register(ref catalog, "main", "View")
+    var names: Array!{String}
+    for entry in catalog.entries("main")
+    {
+        names.add(String.from(entry.spec.name))
+        Swag.require(entry.spec.description.count != 0 and entry.spec.description != entry.spec.title, entry.spec.name)
+        Swag.require(not entry.spec.argumentRequired or entry.spec.argumentHelp.count != 0, entry.spec.name)
+    }
+
+    var listed = false
+    for name in names where name.toString() == "prism.view.render.set"
+    {
+        listed = true
+    }
+
+    Swag.require(listed)
+
+    expect catalog.run("main", "prism.view.render.set", ["--render.toneMapper", "Aces", "--render.bloom.intensity", "0.1"])
+    Swag.require(options.options.render.toneMapper == .Aces and
+                 options.options.render.bloom.intensity == 0.1 and
+                 changes == 1)
+
+    var read: String
+    expect catalog.run("main", "prism.view.render.get", [], func|ref read|(value) fail { read = Format.toString("%", value) })
+    Swag.require(Utf8.contains(read.toString(), "Aces"))
+
+    var invalid: Swag.Error
+    catch catalog.run("main", "prism.view.render.set", ["--render.volumetricFog.density", "-1"]) into invalid
+    Swag.require(invalid.value() != null and changes == 1)
+
+    var mixed: Swag.Error
+    catch catalog.run("main", "prism.view.render.set", ["--quality", "Reference", "--render.toneMapper", "Clamp"]) into mixed
+    Swag.require(mixed.value() != null and options.options.render.toneMapper == .Aces and changes == 1)
+
+    expect catalog.run("main", "prism.view.render.set", ["--quality", "Reference"])
+    Swag.require(options.options.quality == .Reference and changes == 2)
+}
+
+// The camera, the scene and the animation of the host are read and driven by command, each as far
+// as the host gave them.
+#test
+{
+    var scene = twoCubes()
+    var clip: Prism.Animation
+    clip.name = String.from("Spin")
+    var sampler: Prism.AnimationSampler
+    sampler.times.add(0)
+    sampler.times.add(2)
+    clip.samplers.add(#move sampler)
+    scene.animations.add(#move clip)
+
+    let summary  = Prism.SceneSummary.of(ref scene)
+    var camera:  Prism.OrbitCamera
+    var players: Array!{Prism.AnimationPlayer}
+    var changes: u32
+    let provider = Prism.ViewCommands{camera: ref camera, cameraChanged: func|ref changes|()->Prism.CameraChange
+    {
+        changes += 1
+        return {}
+    }, summary: ref summary, players: ref players}
+    var catalog: Commands.Catalog
+    expect provider.register(ref catalog, "main", "View")
+    for entry in catalog.entries("main")
+    {
+        Swag.require(entry.spec.description.count != 0 and entry.spec.description != entry.spec.title, entry.spec.name)
+        Swag.require(not entry.spec.argumentRequired or entry.spec.argumentHelp.count != 0, entry.spec.name)
+    }
+
+    expect catalog.run("main", "prism.view.camera.fov.set", ["--degrees", "60"])
+    Swag.require(Math.abs(camera.verticalFov.toDegrees() - 60) < 0.001 and changes == 1)
+    var tooWide: Swag.Error
+    catch catalog.run("main", "prism.view.camera.fov.set", ["--degrees", "180"]) into tooWide
+    Swag.require(tooWide.value() != null and changes == 1)
+
+    expect catalog.run("main", "prism.view.camera.preset", ["--view", "Right"])
+    Swag.require(Math.abs(camera.yaw.toDegrees() - 90) < 0.001 and camera.pitch.toDegrees() == 0 and changes == 2)
+    expect catalog.run("main", "prism.view.camera.preset", ["--view", "Top"])
+    Swag.require(camera.pitch.toDegrees() > 88)
+
+    expect catalog.run("main", "prism.view.camera.fit")
+    Swag.require(camera.distance > 1 and camera.sceneRadius > 1 and changes == 4)
+    var noCamera: Swag.Error
+    catch catalog.run("main", "prism.view.camera.fit", ["--authored=true"]) into noCamera
+    Swag.require(noCamera.value() != null)
+
+    var stats: String
+    expect catalog.run("main", "prism.scene.stats", [], func|ref stats|(value) fail { stats = Format.toString("%", value) })
+    Swag.require(Utf8.contains(stats.toString(), "triangles") and Utf8.contains(stats.toString(), "24"))
+
+    var nodes: String
+    expect catalog.run("main", "prism.scene.node.list", ["--offset", "1", "--count", "1"], func|ref nodes|(value) fail { nodes = Format.toString("%", value) })
+    Swag.require(Utf8.contains(nodes.toString(), "total"))
+    var emptyPage: Swag.Error
+    catch catalog.run("main", "prism.scene.node.list", ["--count", "0"]) into emptyPage
+    Swag.require(emptyPage.value() != null)
+
+    var clips = 0_u64
+    var length: f32
+    expect catalog.run("main", "prism.animation.get", [], func|ref clips, ref length|(value) fail
+    {
+        if value is Prism.AnimationReport as report
+        {
+            clips  = report.clips.count
+            length = report.clips[0].duration
+        }
+    })
+    Swag.require(clips == 1 and length == 2)
+    var noClip: Swag.Error
+    catch catalog.run("main", "prism.animation.set", ["--clip", "2"]) into noClip
+    Swag.require(noClip.value() != null and players.isEmpty())
+    var beyond: Swag.Error
+    catch catalog.run("main", "prism.animation.set", ["--player", "3", "--paused", "true"]) into beyond
+    Swag.require(beyond.value() != null and players.isEmpty())
+    var heavy: Swag.Error
+    catch catalog.run("main", "prism.animation.set", ["--weight", "2"]) into heavy
+    Swag.require(heavy.value() != null and players.isEmpty())
 }

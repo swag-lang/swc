@@ -38,9 +38,9 @@ func foldTwice(n: s64)->s64 => n * 2
 func foldChain(n: s64)->s64 => foldTwice(foldTwice(n)) + 1
 
 // The caller is analyzed before its callees: its purity must not depend on that order.
-func foldOuter(n: s64)->s64 => foldMiddle(n) + 1
+func foldOuter(n: s64)->s64  => foldMiddle(n) + 1
 func foldMiddle(n: s64)->s64 => foldInner(n) * 2
-func foldInner(n: s64)->s64 => n + 3
+func foldInner(n: s64)->s64  => n + 3
 
 #test
 {

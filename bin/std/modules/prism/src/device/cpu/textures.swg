@@ -127,9 +127,9 @@ impl CpuDevice
     {
         switch dimension
         {
-        case .Cube:                  return view.face
-        case .Array2D, .Texture3D:   return view.layer
-        default:                     return 0
+        case .Cube: return view.face
+        case .Array2D, .Texture3D: return view.layer
+        default:    return 0
         }
     }
 
@@ -145,7 +145,11 @@ impl CpuDevice
         let volume = desc.dimension == .Texture3D
         let faces  = desc.imageCount()
         let slices = volume ? desc.depth : 1_u32
-        if not desc.width or not desc.height or (cube and desc.width != desc.height) or not slices or not faces
+        if not desc.width or
+           not desc.height or
+           (cube and desc.width != desc.height) or
+           not slices or
+           not faces
         {
             fail Errors.BadParameterError{"texture dimensions must be positive, and equal for a cube"}
         }
@@ -201,12 +205,12 @@ impl CpuDevice
         let shape  = try .textureShape(desc)
         let result = .textures.take()
         defer #fail .textures.release(result)
-        result.desc   = desc
-        result.levels = shape.levels
-        result.images = shape.images
+        result.desc    = desc
+        result.levels  = shape.levels
+        result.images  = shape.images
         result.texture = try SoftGpu.Image.Texture.create({format: softFormat(desc.format), dimension: softDimension(desc.dimension),
-                                                     width: desc.width, height: desc.height, depth: shape.slices,
-                                                     layers: desc.dimension == .Array2D ? shape.images : 1_u32, levels: shape.levels, samples: 1})
+                                                           width: desc.width, height: desc.height, depth: shape.slices,
+                                                           layers: desc.dimension == .Array2D ? shape.images : 1_u32, levels: shape.levels, samples: 1})
         return result
     }
 
@@ -283,8 +287,8 @@ impl CpuDevice
         {
             let (sourceWidth, sourceHeight) = levelSize(desc.width, desc.height, level - 1)
             let (destWidth, destHeight)     = levelSize(desc.width, desc.height, level)
-            let sourceBytes = format.byteCount(sourceWidth, sourceHeight)
-            let destBytes   = format.byteCount(destWidth, destHeight)
+            let sourceBytes                 = format.byteCount(sourceWidth, sourceHeight)
+            let destBytes                   = format.byteCount(destWidth, destHeight)
             if volume
             {
                 let sourceDepth = imagesAt(texture, level - 1)
@@ -344,10 +348,10 @@ impl CpuDevice
     // reaching the edge.
     mtd clearImage(texture: *SoftGpu.Image.Texture, level, image, width, height: u32, color: [4] f32, region: PassRegion) fail
     {
-        let x      = Math.min(region.x, width)
-        let y      = Math.min(region.y, height)
-        let right  = region.width ? Math.min(x + region.width, width) : width
-        let bottom = region.height ? Math.min(y + region.height, height) : height
+        let x              = Math.min(region.x, width)
+        let y              = Math.min(region.y, height)
+        let right          = region.width ? Math.min(x + region.width, width) : width
+        let bottom         = region.height ? Math.min(y + region.height, height) : height
         let value: Vector4 = {color[0], color[1], color[2], color[3]}
         if x == 0 and y == 0 and right == width and bottom == height
         {

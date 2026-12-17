@@ -33,7 +33,7 @@ struct ClusterPageSplit
     pages:     Array!{Array!{u8}}
     vertices:  Array!{Array!{u32}}     // The vertex of the view each local vertex of each page stands for.
     indices:   Array!{Array!{u32}}     // The local indices of each page.
-    floats:    u64                     // Bytes of the same clusters as float vertices and 32-bit indices, as the pack stored them before std.prism.099.
+    floats:    u64     // Bytes of the same clusters as float vertices and 32-bit indices, as the pack stored them before std.prism.099.
     triangles: u64
 }
 

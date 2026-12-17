@@ -908,10 +908,10 @@ private func snapToDevicePixels(placement: Transform2, scale: f32)->Transform2
         return placement
     }
 
-    let x0 = Math.min(placement.tx, placement.tx + placement.m11) * scale
-    let x1 = Math.max(placement.tx, placement.tx + placement.m11) * scale
-    let y0 = Math.min(placement.ty, placement.ty + placement.m22) * scale
-    let y1 = Math.max(placement.ty, placement.ty + placement.m22) * scale
+    let x0     = Math.min(placement.tx, placement.tx + placement.m11) * scale
+    let x1     = Math.max(placement.tx, placement.tx + placement.m11) * scale
+    let y0     = Math.min(placement.ty, placement.ty + placement.m22) * scale
+    let y1     = Math.max(placement.ty, placement.ty + placement.m22) * scale
     let left   = Math.floor(x0)
     let top    = Math.floor(y0)
     let width  = Math.floor(x1) + 1 - left
@@ -998,7 +998,12 @@ private func reducedImageSize(item: *const Item, image: *const Image, region: Ma
     let snapped = snapToDevicePixels(placed, scale)
     let width   = Math.round(snapped.m11 * scale)
     let height  = Math.round(snapped.m22 * scale)
-    if Math.isFinite(width) and Math.isFinite(height) and width >= 1 and height >= 1 and width < image.width and height < image.height
+    if Math.isFinite(width) and
+       Math.isFinite(height) and
+       width >= 1 and
+       height >= 1 and
+       width < image.width and
+       height < image.height
     {
         result.width  = cast(s32, width)
         result.height = cast(s32, height)
@@ -1058,12 +1063,20 @@ private func smoothedImageSize(item: *const Item, image: *const Image, placed: T
        item.blend != .Alpha or
        item.hasMask or
        item.image.isStencil() or
-       (image.pixelFormat != .RGB8 and image.pixelFormat != .BGR8 and image.pixelFormat != .Gray8 and image.pixelFormat != .RGBA8 and image.pixelFormat != .BGRA8)
+       (image.pixelFormat != .RGB8 and
+        image.pixelFormat != .BGR8 and
+        image.pixelFormat != .Gray8 and
+        image.pixelFormat != .RGBA8 and
+        image.pixelFormat != .BGRA8)
     {
         return result
     }
 
-    if placed.m12 != 0 or placed.m21 != 0 or placed.m11 <= 0 or placed.m22 <= 0 or permitsPointMagnification(item, placed, scale)
+    if placed.m12 != 0 or
+       placed.m21 != 0 or
+       placed.m11 <= 0 or
+       placed.m22 <= 0 or
+       permitsPointMagnification(item, placed, scale)
     {
         return result
     }
@@ -1132,7 +1145,7 @@ private func smoothedImage(image: *const Image, width, height: s32)->Image
             out[1] = cast(u8, cast(f32, a.g) * wa + cast(f32, b.g) * wb + cast(f32, c.g) * wc + cast(f32, d.g) * wd + 0.5)
             out[2] = cast(u8, cast(f32, a.b) * wa + cast(f32, b.b) * wb + cast(f32, c.b) * wc + cast(f32, d.b) * wd + 0.5)
             out[3] = cast(u8, cast(f32, a.a) * wa + cast(f32, b.a) * wb + cast(f32, c.a) * wc + cast(f32, d.a) * wd + 0.5)
-            out += 4
+            out    += 4
         }
     }
 
@@ -1154,7 +1167,11 @@ private func turnedImageBounds(item: *const Item, image: *const Image, placed: T
        item.blend != .Alpha or
        item.hasMask or
        item.image.isStencil() or
-       (image.pixelFormat != .RGB8 and image.pixelFormat != .BGR8 and image.pixelFormat != .Gray8 and image.pixelFormat != .RGBA8 and image.pixelFormat != .BGRA8)
+       (image.pixelFormat != .RGB8 and
+        image.pixelFormat != .BGR8 and
+        image.pixelFormat != .Gray8 and
+        image.pixelFormat != .RGBA8 and
+        image.pixelFormat != .BGRA8)
     {
         return result
     }
@@ -1166,7 +1183,10 @@ private func turnedImageBounds(item: *const Item, image: *const Image, placed: T
 
     let sideX = Math.sqrt(placed.m11 * placed.m11 + placed.m12 * placed.m12) * scale
     let sideY = Math.sqrt(placed.m21 * placed.m21 + placed.m22 * placed.m22) * scale
-    if not Math.isFinite(sideX) or not Math.isFinite(sideY) or sideX < image.width or sideY < image.height
+    if not Math.isFinite(sideX) or
+       not Math.isFinite(sideY) or
+       sideX < image.width or
+       sideY < image.height
     {
         return result
     }

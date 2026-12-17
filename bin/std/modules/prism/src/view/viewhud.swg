@@ -388,11 +388,11 @@ internal func logViewCooks(hud: *DebugDraw.Hud, group: *ViewPrepareGroup, cooks:
     group.open = busy
     for kind in ViewCook
     {
-        let index   = cast(u32, kind)
-        let count   = ref cooks[index]
-        let last    = ref group.last[index]
-        let base    = ref group.base[index]
-        let key     = cookKey(kind)
+        let index = cast(u32, kind)
+        let count = ref cooks[index]
+        let last  = ref group.last[index]
+        let base  = ref group.base[index]
+        let key   = cookKey(kind)
         if count.queued or count.cooking
         {
             if not last.queued and not last.cooking

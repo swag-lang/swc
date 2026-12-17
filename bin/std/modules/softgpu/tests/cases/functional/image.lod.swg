@@ -12,7 +12,7 @@ private func near(a, b: f32, tolerance: f32 = 0.0001)->bool => Math.abs(a - b) <
     // Level k of this 8x8 texture holds 100 * (k + 1), and the footprint picks the level.
     var texture = makeRamp(8, 8, 4)
     let sampler: Sampler = {}
-    let center = 0.4375
+    let center  = 0.4375
 
     // One texel per pixel reads level zero at a texel center.
     Swag.require(Sampling.sample(ref texture, ref sampler, implicit(center, center, 1.0 / 8, 1.0 / 8)).x == 3 + 30)
@@ -48,6 +48,7 @@ private func near(a, b: f32, tolerance: f32 = 0.0001)->bool => Math.abs(a - b) <
     var request = implicit(0.5, 0.5, 0, 0)
     request.dPdx = {0.25, 0.25, 0}
     request.dPdy = {-0.125, 0.125, 0}
+
     // |dPdx| in texels is 2 * sqrt(2): lod 1.5.
     Swag.require(near(Sampling.sample(ref texture, ref sampler, request).x, 250, 0.01))
 }
@@ -82,14 +83,14 @@ private func near(a, b: f32, tolerance: f32 = 0.0001)->bool => Math.abs(a - b) <
 
 #test
 {
-    var texture = makeRamp(8, 8, 4)
-    let sampler: Sampler = {}
+    var texture                = makeRamp(8, 8, 4)
+    let sampler: Sampler       = {}
     let request: SampleRequest = {coord: {0.5, 0.5, 0}, dPdx: {0.25, 0, 0}, dPdy: {0, 0.25, 0}}
-    let lod = Sampling.queryLod(ref texture, ref sampler, request)
+    let lod                    = Sampling.queryLod(ref texture, ref sampler, request)
     Swag.require(lod.x == 1 and lod.y == 1)
 
     var biased: Sampler = {lodBias: 0.5, mipFilter: .Nearest}
-    let nearestLod = Sampling.queryLod(ref texture, ref biased, request)
+    let nearestLod      = Sampling.queryLod(ref texture, ref biased, request)
     Swag.require(nearestLod.x == 1 and nearestLod.y == 1.5)
     biased.mipFilter = .None
     Swag.require(Sampling.queryLod(ref texture, ref biased, request).x == 0)
@@ -104,7 +105,7 @@ private func near(a, b: f32, tolerance: f32 = 0.0001)->bool => Math.abs(a - b) <
 {
     // The logarithm and exponential match numpy float32 results within a few ulp and are monotonic.
     const Inputs: [8] f32 = [1, 1.5, 3, 0.1, 100, 1e-20, 12345.678, 0.99999994]
-    const Logs: [8] f32 = [0, 0.5849625, 1.5849625, -3.3219281, 6.6438562, -66.4385619, 13.5917184, -8.6e-8]
+    const Logs:   [8] f32 = [0, 0.5849625, 1.5849625, -3.3219281, 6.6438562, -66.4385619, 13.5917184, -8.6e-8]
     for value, index in Inputs
     {
         Swag.require(near(log2F(value), Logs[index], 0.0001))

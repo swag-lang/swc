@@ -1,4 +1,3 @@
-
 using Swag, Core, Core.Errors
 
 // 9×7 lossless samples with two overlap levels and frequency packets.

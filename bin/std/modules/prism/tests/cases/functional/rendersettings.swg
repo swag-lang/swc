@@ -59,12 +59,12 @@
     for previous in [RenderQuality.Low, .Medium, .High, .UltraHigh, .Reference]
     {
         var settings: RenderSettings
-        settings.resolution.dynamic            = true
-        settings.shadows.traced.enabled        = true
-        settings.visibilityBuffer              = true
-        settings.softwareRaster                = true
-        settings.meshShaders                   = true
-        settings.screenSpace.diffuse.enabled   = true
+        settings.resolution.dynamic          = true
+        settings.shadows.traced.enabled      = true
+        settings.visibilityBuffer            = true
+        settings.softwareRaster              = true
+        settings.meshShaders                 = true
+        settings.screenSpace.diffuse.enabled = true
         settings.setQuality(previous)
         settings.setQuality(.Reference)
         requireReferenceSettings(settings)
@@ -85,11 +85,11 @@
 #test
 {
     var settings: RenderSettings
-    settings.exposure.scale     = 3
-    settings.headlight          = 2
-    settings.solarSky.hour      = 9
-    settings.toneMapper         = .Agx
-    settings.background         = .Environment
+    settings.exposure.scale = 3
+    settings.headlight      = 2
+    settings.solarSky.hour  = 9
+    settings.toneMapper     = .Agx
+    settings.background     = .Environment
     settings.setQuality(.Reference)
     Swag.require(settings.exposure.scale == 3 and settings.headlight == 2 and settings.solarSky.hour == 9)
     Swag.require(settings.toneMapper == .Agx and settings.background == .Environment)
@@ -114,12 +114,12 @@
 // the temporal upscaler and diagnostic views use when native effects are off.
 #test
 {
-    let presets   = [RenderQuality.Low, .Medium, .High, .UltraHigh]
-    let widths    = [960_u32, 1280, 1920, 2560]
-    let fogTiles  = [16_u32, 16, 16, 8]
-    let fogSlices = [32_u32, 48, 64, 128]
-    let fogLights = [0_u32, 4, 8, 16]
-    let msaa      = [1_u32, 2, 1, 1]
+    let presets        = [RenderQuality.Low, .Medium, .High, .UltraHigh]
+    let widths         = [960_u32, 1280, 1920, 2560]
+    let fogTiles       = [16_u32, 16, 16, 8]
+    let fogSlices      = [32_u32, 48, 64, 128]
+    let fogLights      = [0_u32, 4, 8, 16]
+    let msaa           = [1_u32, 2, 1, 1]
     let previousLevels = [RenderQuality.Low, .Medium, .High, .UltraHigh, .Reference]
     for previous in previousLevels
     {
@@ -166,7 +166,7 @@
     Swag.require(settings.samples == 2)
     Swag.require(not settings.visibilityBuffer and not settings.softwareRaster and not settings.meshShaders)
 
-    settings.samples          = 4
+    settings.samples = 4
     settings.visibilityBuffer = true
     settings.setQuality(.High)
     Swag.require(settings.samples == 1)
@@ -215,7 +215,9 @@ func framePasses(renderer: *Renderer, world: *const RenderWorld, camera: OrbitCa
     device.featureSet.primitiveIds = false
     Swag.require(framePasses(ref renderer, ref world, camera, target, "visibility") == 0, "a device without triangle indices draws a visibility buffer")
     Swag.require(livePasses(ref renderer, "visibility raster") == 0 and livePasses(ref renderer, "forward") == 1)
-    Swag.require(renderer.settings.visibilityBuffer and renderer.settings.softwareRaster and renderer.settings.meshShaders)
+    Swag.require(renderer.settings.visibilityBuffer and
+                 renderer.settings.softwareRaster and
+                 renderer.settings.meshShaders)
 
     device.featureSet.primitiveIds         = true
     device.featureSet.fragmentInt64Atomics = true
@@ -304,9 +306,9 @@ func framePasses(renderer: *Renderer, world: *const RenderWorld, camera: OrbitCa
 // `Reference`.
 #test
 {
-    var device: RecordingDevice
-    let gpu:    IDevice = ref device
-    var standard        = expect Renderer.create(gpu)
+    var device:   RecordingDevice
+    let gpu:      IDevice = ref device
+    var standard = expect Renderer.create(gpu)
     var expected: RenderSettings
     expected.setQuality(.High)
     Swag.require(standard.settings.globalIllumination.enabled == expected.globalIllumination.enabled)

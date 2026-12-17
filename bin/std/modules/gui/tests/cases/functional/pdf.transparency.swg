@@ -1,4 +1,3 @@
-
 using Core, Core.Math, Pixel, Pdf
 
 // Builds a one-page document over a 200 by 100 page and returns it.

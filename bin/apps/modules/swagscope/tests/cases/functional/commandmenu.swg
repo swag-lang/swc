@@ -77,6 +77,7 @@ func openCommandMenu(host: *Testing.HeadlessHost, workspace: *ViewerWorkspace, v
         let first   = menu.localToSurface(Math.Point{0, menu.items[0]!.pos})
         Swag.require(first.y >= anchor.bottom() + metrics.menuPopup_AnchorGap)
         Swag.require(first.y <= anchor.bottom() + metrics.menuPopup_AnchorGap + metrics.menuPopup_Padding + metrics.menuPopup_SpaceLines)
+
         // Near the leading edge the glyph sits too close to the window for the popup to centre on it:
         // the popup then rests against the window margin.
         let held = menu.surfaceRect().x <= host.surfaceWnd.surfaceRect().x + metrics.menuPopup_WindowMargin + metrics.menuPopup_ShadowSize + 1

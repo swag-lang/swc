@@ -1,4 +1,3 @@
-
 using Core, Pixel, Pdf
 
 // Both sides of every transfer threshold must round exactly as the scalar formula.

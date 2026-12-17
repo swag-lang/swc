@@ -1,4 +1,3 @@
-
 using Core, Pixel, Pdf
 
 // A clipped path, text run and image keep their paint, including the state restored by Q.

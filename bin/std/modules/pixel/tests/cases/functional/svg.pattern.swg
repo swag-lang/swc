@@ -1,4 +1,3 @@
-
 using Swag, Core
 
 // A user-space pattern repeats its vector tile and clips it to the painted geometry.

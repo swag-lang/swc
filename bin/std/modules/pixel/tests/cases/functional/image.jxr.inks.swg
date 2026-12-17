@@ -1,4 +1,3 @@
-
 using Swag, Core
 
 // Synthetic 7×5 pixels from jxrlib with spatial packets and one overlap level.

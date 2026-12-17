@@ -76,7 +76,7 @@ private struct CpuJobInterval
 // A job of the open frame, written by the thread that runs it.
 internal struct ProfileRecord
 {
-    serial: u64      // One more than the serial of the job, stored last and read atomically.
+    serial: u64     // One more than the serial of the job, stored last and read atomically.
     name:   string = ""
     parent: u64      // One more than the serial of the job it belongs to.
     waits:  bool     // Whether the job waits rather than works.

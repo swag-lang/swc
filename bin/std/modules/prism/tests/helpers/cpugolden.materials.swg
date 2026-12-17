@@ -28,12 +28,9 @@ func renderFixture(gpu: Prism.IDevice, renderer: *Prism.Renderer, target: Prism.
     {
         switch edit
         {
-        case .None:
-            break
-        case .Opaque:
-            material.alphaMode = .Opaque
-        case .NoAbsorption:
-            material.volume.attenuationDistance = Swag.F32.Inf
+        case .None:         break
+        case .Opaque:       material.alphaMode = .Opaque
+        case .NoAbsorption: material.volume.attenuationDistance = Swag.F32.Inf
         }
     }
 

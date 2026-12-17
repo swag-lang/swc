@@ -1,4 +1,3 @@
-
 using Swag, Core
 
 // Command-stream goldens for text decorations, layout options and MSDF effects.

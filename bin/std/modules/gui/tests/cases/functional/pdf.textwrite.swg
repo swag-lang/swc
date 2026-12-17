@@ -1,4 +1,3 @@
-
 using Core, Pixel, Pdf
 
 // A shared text object still gives each run its own matrix and keeps its visibility and face.

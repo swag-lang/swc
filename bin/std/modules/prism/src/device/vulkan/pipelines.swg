@@ -292,7 +292,7 @@ impl VulkanDevice
     {
         // A mesh pipeline runs its task stage, when it has one, and its mesh stage in place of the
         // vertex stage, and reads no vertex input.
-        let meshed = pipeline.mesh != cast(VkShaderModule, 0)
+        let meshed     = pipeline.mesh != cast(VkShaderModule, 0)
         var stages: [3] VkPipelineShaderStageCreateInfo
         var stageCount = 0_u32
         if meshed
@@ -300,7 +300,7 @@ impl VulkanDevice
             if pipeline.task != cast(VkShaderModule, 0)
             {
                 stages[stageCount] = {stage: .VK_SHADER_STAGE_TASK_BIT_EXT, module: pipeline.task, pName: "main".buffer}
-                stageCount += 1
+                stageCount         += 1
             }
 
             stages[stageCount] = {stage: .VK_SHADER_STAGE_MESH_BIT_EXT, module: pipeline.mesh, pName: "main".buffer}

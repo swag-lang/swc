@@ -24,9 +24,9 @@ private func nearest(mode: AddressMode)->Sampler
     var texture = makeRamp(4, 4, 1)
 
     // u = 1.25 selects index 5 of 4 texels, u = -0.125 selects index -1.
-    let tiled    = nearest(.Repeat)
-    let mirrored = nearest(.MirroredRepeat)
-    let clamped  = nearest(.ClampToEdge)
+    let tiled       = nearest(.Repeat)
+    let mirrored    = nearest(.MirroredRepeat)
+    let clamped     = nearest(.ClampToEdge)
     let mirrorClamp = nearest(.MirrorClampToEdge)
     Swag.require(sampleLod(ref texture, ref tiled, 1.25, 0) == 1)
     Swag.require(sampleLod(ref texture, ref mirrored, 1.25, 0) == 2)
@@ -57,7 +57,7 @@ private func nearest(mode: AddressMode)->Sampler
 
 #test
 {
-    var texture = makeRamp(4, 4, 1)
+    var texture         = makeRamp(4, 4, 1)
     var linear: Sampler = {mipFilter: .None}
 
     // Half-way between texel centers: the average of the four texels around.
@@ -72,7 +72,7 @@ private func nearest(mode: AddressMode)->Sampler
     Swag.require(sampleLod(ref texture, ref linear, 0, 0.125) == 0)
     linear.addressU = .MirroredRepeat
     Swag.require(sampleLod(ref texture, ref linear, 0, 0.125) == 0)
-    linear.addressU = .ClampToBorder
+    linear.addressU    = .ClampToBorder
     linear.borderColor = .OpaqueWhite
     Swag.require(sampleLod(ref texture, ref linear, 0, 0.125) == 0.5)
 }
@@ -80,7 +80,7 @@ private func nearest(mode: AddressMode)->Sampler
 // The reference must not move when the coordinate is exactly a texel center.
 #test
 {
-    var texture = makeRamp(8, 2, 1)
+    var texture         = makeRamp(8, 2, 1)
     let linear: Sampler = {mipFilter: .None}
     for x in 8
     {
@@ -108,7 +108,7 @@ private func nearest(mode: AddressMode)->Sampler
     trilinear.minLod = 0
     trilinear.maxLod = 1.5
     Swag.require(sampleLod(ref texture, ref trilinear, 0.375, 0.125, 2) == 250)
-    trilinear.maxLod = 1000
+    trilinear.maxLod  = 1000
     trilinear.lodBias = 1
     Swag.require(sampleLod(ref texture, ref trilinear, 0.375, 0.125, 0) == 200)
 

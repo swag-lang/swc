@@ -35,7 +35,7 @@ impl ProbeFocus
         let far     = inverse.transformVector({0, 0, 1, 1})
         let limit   = far.w > 0 ? (Vector3{far.x, far.y, far.z} / far.w - near).dot(forward) : Swag.F32.Max
 
-        var depths: [25] f32
+        var depths:  [25] f32
         var heights: [25] f32
         var hits = 0_u32
         for row in 5
@@ -50,14 +50,14 @@ impl ProbeFocus
                     var i = hits
                     while i and depths[i - 1] > hit.depth
                     {
-                        depths[i] = depths[i - 1]
+                        depths[i]  = depths[i - 1]
                         heights[i] = heights[i - 1]
-                        i -= 1
+                        i          -= 1
                     }
 
                     depths[i]  = hit.depth
                     heights[i] = hit.height
-                    hits += 1
+                    hits       += 1
                 }
             }
         }
@@ -71,8 +71,8 @@ impl ProbeFocus
         // crossing the center ray. Anchor the grid on the actual receivers.
         // Keep distant surfaces beyond the current room out of this span.
         let depth = depths[(hits - 1) / 2]
-        var low = heights[0]
-        var high = low
+        var low   = heights[0]
+        var high  = low
         for i in hits
         {
             if depths[i] > depth * 1.5
@@ -121,7 +121,7 @@ private struct FocusRay
 {
     closest:  f32
     budget:   u32 = 768
-    oneSided: bool      // The instance being traced draws no back faces.
+    oneSided: bool     // The instance being traced draws no back faces.
 }
 
 private impl FocusRay
@@ -136,14 +136,14 @@ private impl FocusRay
         }
 
         .budget -= 1
-        let node = ref nodes[index]
+        let node  = ref nodes[index]
         var first = 0_f32
         var last  = .closest
         for axis in 3
         {
             let component = axisOf(direction, axis)
-            let lo = axisOf(node.lo, axis) - axisOf(origin, axis)
-            let hi = axisOf(node.hi, axis) - axisOf(origin, axis)
+            let lo        = axisOf(node.lo, axis) - axisOf(origin, axis)
+            let hi        = axisOf(node.hi, axis) - axisOf(origin, axis)
             if component == 0
             {
                 if lo > 0 or hi < 0
@@ -183,7 +183,8 @@ private impl FocusRay
             {
                 let instance  = ref scene.ordered[item]
                 let primitive = scene.primitives[instance.primitive]
-                if instance.deforming() or not primitive.triangleCount or
+                if instance.deforming() or
+                   not primitive.triangleCount or
                    scene.materials[primitive.material].flags & (RayScene.BlendedFlag | RayScene.ClosedGlassFlag)
                 {
                     continue
@@ -191,18 +192,16 @@ private impl FocusRay
 
                 .oneSided = not (scene.materials[primitive.material].flags & RayScene.DoubleSidedFlag)
                 let rows = instance.toObject
-                let o = Vector4{origin.x, origin.y, origin.z, 1}
-                let d = Vector4{direction.x, direction.y, direction.z, 0}
-                .trace(scene, scene.blasNodes.toSlice(), primitive.root,
-                       {rows[0].dot(o), rows[1].dot(o), rows[2].dot(o)},
-                       {rows[0].dot(d), rows[1].dot(d), rows[2].dot(d)}, false)
+                let o    = Vector4{origin.x, origin.y, origin.z, 1}
+                let d    = Vector4{direction.x, direction.y, direction.z, 0}
+                .trace(scene, scene.blasNodes.toSlice(), primitive.root, {rows[0].dot(o), rows[1].dot(o), rows[2].dot(o)}, {rows[0].dot(d), rows[1].dot(d), rows[2].dot(d)}, false)
                 continue
             }
 
             let triangle = scene.triangles[item]
-            let va = ref scene.vertices[triangle.a]
-            let vb = ref scene.vertices[triangle.b]
-            let vc = ref scene.vertices[triangle.c]
+            let va       = ref scene.vertices[triangle.a]
+            let vb       = ref scene.vertices[triangle.b]
+            let vc       = ref scene.vertices[triangle.c]
 
             // The raster culls the back of a one-sided surface, so a camera that has just passed
             // through one sees beyond it. Judge the side by the shading normal as the probe traces
@@ -223,10 +222,10 @@ private impl FocusRay
             }
 
             let offset = origin - a
-            let u = offset.dot(p) / determinant
-            let q = offset.cross(b)
-            let v = direction.dot(q) / determinant
-            let t = c.dot(q) / determinant
+            let u      = offset.dot(p) / determinant
+            let q      = offset.cross(b)
+            let v      = direction.dot(q) / determinant
+            let t      = c.dot(q) / determinant
             if u >= 0 and v >= 0 and u + v <= 1 and t > 0 and t < .closest
             {
                 .closest = t

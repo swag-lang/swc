@@ -71,7 +71,7 @@ func qualityGolden(name: string, quality: RenderQuality)
     let gpu: IDevice = ref device
     var renderer     = expect Renderer.create(gpu, {quality: .High, cook: {directory: directory, racyWindow: 0}})
     renderer.settings.resolution.maxPixels = 0
-    renderer.settings.gpuCulling           = false
+    renderer.settings.gpuCulling = false
     expect renderer.upload(ref scene)
     renderer.setMeshLevelError(0)
     renderer.setMeshLevelFade(0)

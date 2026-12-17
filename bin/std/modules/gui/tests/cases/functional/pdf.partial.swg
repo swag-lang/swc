@@ -8,14 +8,18 @@ using Core, Pixel, Pdf
     Swag.require(reader.pageCount() == 2)
 
     var strictOutcome: Swag.Error
-    var strict: #decltype(expect reader.loadPage(0))
+    var strict:        #decltype(expect reader.loadPage(0))
     catch { strict = try reader.loadPage(0) } into strictOutcome
     Swag.require(strictOutcome.value() != null)
 
     var page = expect reader.loadPage(0, allowPartial: true)
     Swag.require(page.omissions.count == 3)
-    Swag.require(page.omissions[0].kind == .Image and page.omissions[0].name == "ImBad" and page.omissions[0].cause == .Unsupported)
-    Swag.require(page.omissions[1].kind == .Image and page.omissions[1].name == "ImDamaged" and page.omissions[1].cause == .Damaged)
+    Swag.require(page.omissions[0].kind == .Image and
+                 page.omissions[0].name == "ImBad" and
+                 page.omissions[0].cause == .Unsupported)
+    Swag.require(page.omissions[1].kind == .Image and
+                 page.omissions[1].name == "ImDamaged" and
+                 page.omissions[1].cause == .Damaged)
     Swag.require(page.omissions[2].kind == .Form and page.omissions[2].name == "FmDamaged")
     Swag.require(not page.omissions[0].message.isEmpty())
 

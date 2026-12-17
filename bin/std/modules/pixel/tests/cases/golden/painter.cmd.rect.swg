@@ -1,4 +1,3 @@
-
 using Swag, Core
 
 // Command-stream goldens for the rectangle primitives, including the batching guarantees the

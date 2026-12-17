@@ -34,14 +34,14 @@ using Core, Core.Math
     var renderer = expect Renderer.create(gpu, {quality: .Reference})
     with ref renderer.settings
     {
-        .globalIllumination.enabled       = true
-        .globalIllumination.probeCounts   = [6, 6, 6]
-        .globalIllumination.raysPerProbe  = 64
-        .screenSpace.enabled              = true
-        .screenSpace.occlusion.enabled    = true
-        .screenSpace.occlusion.radius     = 0.5
-        .emissiveLights                   = false
-        .tracedReflections.enabled        = false
+        .globalIllumination.enabled      = true
+        .globalIllumination.probeCounts  = [6, 6, 6]
+        .globalIllumination.raysPerProbe = 64
+        .screenSpace.enabled             = true
+        .screenSpace.occlusion.enabled   = true
+        .screenSpace.occlusion.radius    = 0.5
+        .emissiveLights                  = false
+        .tracedReflections.enabled       = false
     }
 
     expect renderer.upload(ref scene)

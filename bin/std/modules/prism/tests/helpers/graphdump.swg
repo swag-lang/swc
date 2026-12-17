@@ -25,10 +25,10 @@ using Core, Core.Math
 // What a dump leaves in or out.
 struct GraphDumpOptions
 {
-    shaders:    bool     // Whether a pipeline carries the hash of its fragment shader source.
-    resources:  bool = true     // Whether the declared resources are listed.
-    barriers:   bool = true     // Whether each barrier is listed under its pass.
-    device:     bool            // Whether the live resources of the device are summarized.
+    shaders:   bool            // Whether a pipeline carries the hash of its fragment shader source.
+    resources: bool = true     // Whether the declared resources are listed.
+    barriers:  bool = true     // Whether each barrier is listed under its pass.
+    device:    bool            // Whether the live resources of the device are summarized.
 }
 
 // What the commands of one pass did, summed over the lists it was recorded in.
@@ -67,10 +67,10 @@ struct PassPipeline
 #[Swag.NoCopy]
 struct GraphDump
 {
-    text:      String
-    pipelines: Array!{u32}     // Ids of the pipelines in the order the dump met them.
-    names:     Array!{String}  // Display name of each graph resource.
-    options:   GraphDumpOptions
+    text:       String
+    pipelines:  Array!{u32}        // Ids of the pipelines in the order the dump met them.
+    names:      Array!{String}     // Display name of each graph resource.
+    options:    GraphDumpOptions
     timestamps: u32
     resets:     u32
 }
@@ -97,7 +97,7 @@ impl GraphDump
             return result
         }
 
-        let scaled   = cast(s64, Math.round(cast(f64, value) * 10000))
+        let scaled    = cast(s64, Math.round(cast(f64, value) * 10000))
         let magnitude = scaled < 0 ? -scaled : scaled
         let fraction  = Format.toString("%", magnitude % 10000)
         result += scaled < 0 ? "-" : ""
@@ -131,7 +131,7 @@ impl GraphDump
     {
         for ref entry in deref used where entry.id == id
         {
-            entry.draws += 1
+            entry.draws     += 1
             entry.triangles += triangles
             return
         }
@@ -297,7 +297,7 @@ impl GraphDump
     // Describes the resource `index` of the frame.
     mtd describeResource(device: *const RecordingDevice, graph: *const RenderGraph, index: u32)->String
     {
-        let entry = graph.resources[index]
+        let entry  = graph.resources[index]
         var result = String.from(.names[index])
         result += " "
         switch entry.kind
@@ -403,9 +403,9 @@ impl GraphDump
         var result: String
         switch barrier.resource
         {
-        case .Buffer:                result = .nameOfBuffer(graph, barrier.buffer.id)
-        case .Texture:               result = .nameOfTexture(graph, barrier.texture.id)
-        case .Target:                result = .nameOfTarget(graph, barrier.target.id)
+        case .Buffer:  result = .nameOfBuffer(graph, barrier.buffer.id)
+        case .Texture: result = .nameOfTexture(graph, barrier.texture.id)
+        case .Target:  result = .nameOfTarget(graph, barrier.target.id)
         case .AccelerationStructure: result = .nameOfStructure(graph, barrier.structure.id)
         }
 
@@ -444,7 +444,7 @@ impl GraphDump
     mtd dumpPass(device: *const RecordingDevice, graph: *const RenderGraph, index: u32)
     {
         let entry = graph.passes[index]
-        var tally: PassTally
+        var tally:       PassTally
         var perPipeline: Array!{PassPipeline}
         var begins:      Array!{String}
         var pushSizes:   Array!{u64}
@@ -509,7 +509,7 @@ impl GraphDump
                     current = command.pipeline.id
 
                 case .SetPushConstants:
-                    tally.pushes += 1
+                    tally.pushes    += 1
                     tally.pushBytes += command.dataSize
                     var known = false
                     for size in pushSizes where size == command.dataSize
@@ -531,7 +531,8 @@ impl GraphDump
                     tally.triangles += triangles
                     bump(ref perPipeline, current, triangles)
 
-                case .DrawIndirect, .DrawIndexedIndirect, .DrawIndexedIndirectCount, .DrawMeshTasksIndirect, .DrawMeshTasksIndirectCount:
+                case .DrawIndirect, .DrawIndexedIndirect, .DrawIndexedIndirectCount,
+                     .DrawMeshTasksIndirect, .DrawMeshTasksIndirectCount:
                     tally.indirect    += 1
                     tally.indirectMax += command.count
                     bump(ref perPipeline, current, 0)
@@ -827,7 +828,7 @@ func dumpFrame(title: string, renderer: *const Renderer, device: *const Recordin
     dump.nameResources(graph)
     dump.line(0, Format.toString("# %", title).toString())
 
-    var live    = 0
+    var live      = 0
     var dropped: String
     var dropCount = 0
     for pass in graph.passes
@@ -839,8 +840,8 @@ func dumpFrame(title: string, renderer: *const Renderer, device: *const Recordin
         else
         {
             dropCount += 1
-            dropped += dropped.count ? ", " : ""
-            dropped += pass.name
+            dropped   += dropped.count ? ", " : ""
+            dropped   += pass.name
         }
     }
 
@@ -876,8 +877,10 @@ func dumpFrame(title: string, renderer: *const Renderer, device: *const Recordin
                 case .Draw, .DrawIndexed:
                     draws     += 1
                     triangles += cast(u64, command.count / 3) * (command.kind == .DrawIndexed and command.instances ? command.instances : 1)
+
                 case .Dispatch, .DispatchIndirect:
                     dispatches += 1
+
                 default:
                     break
                 }
@@ -916,10 +919,10 @@ struct GraphRun
     size:         u32 = 64     // Side of the square target, in pixels.
     frames:       u32 = 2      // Frames rendered; the dump is that of the last, once the histories are filled.
     dump:         GraphDumpOptions
-    primitiveIds: bool         // Whether the device gives fragment shaders their triangle index.
-    int64:        bool         // Whether the device has 64-bit atomics in fragment shaders.
-    meshShaders:  bool         // Whether the device draws through task and mesh stages.
-    lenient:      bool         // Whether a state violation of the device is listed in the dump instead of failing the test.
+    primitiveIds: bool     // Whether the device gives fragment shaders their triangle index.
+    int64:        bool     // Whether the device has 64-bit atomics in fragment shaders.
+    meshShaders:  bool     // Whether the device draws through task and mesh stages.
+    lenient:      bool     // Whether a state violation of the device is listed in the dump instead of failing the test.
     camera:       maybe *OrbitCamera     // Camera of every frame; the scene's fitted camera by default.
 }
 
@@ -931,7 +934,7 @@ func dumpScene(title: string, scene: *Scene, settings: RenderSettings, run: Grap
     device.featureSet.primitiveIds         = run.primitiveIds
     device.featureSet.fragmentInt64Atomics = run.int64
     device.featureSet.meshShaders          = run.meshShaders
-    device.lenient                         = run.lenient
+    device.lenient = run.lenient
     if run.meshShaders
     {
         device.featureSet.maxMeshOutputVertices       = 64
@@ -943,7 +946,7 @@ func dumpScene(title: string, scene: *Scene, settings: RenderSettings, run: Grap
     }
 
     let gpu: IDevice = ref device
-    var renderer = try Renderer.create(gpu, {cook: {enabled: false}})
+    var renderer     = try Renderer.create(gpu, {cook: {enabled: false}})
     renderer.settings = settings
     try renderer.upload(scene)
     var world: RenderWorld

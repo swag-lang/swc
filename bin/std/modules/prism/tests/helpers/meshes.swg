@@ -376,7 +376,7 @@ func lathePrimitive(segments: u32)->Primitive
         {
             let along = cast(f32, step) / cast(f32, Steps)
             var point = corners[corner] * (1 - along) + corners[corner + 1] * along
-            point.x  *= 1 + 0.02 * Math.sin(40 * point.y)
+            point.x *= 1 + 0.02 * Math.sin(40 * point.y)
             profile.add(point)
         }
     }
@@ -449,8 +449,8 @@ func writeTurnedDocument(files: *DocumentFiles, count, segments: u32)->String
 {
     let piece = lathePrimitive(segments)
     var positions, normals: Array!{f32}
-    var low  = Vector3{Swag.F32.Max, Swag.F32.Max, Swag.F32.Max}
-    var high = Vector3{-Swag.F32.Max, -Swag.F32.Max, -Swag.F32.Max}
+    var low   = Vector3{Swag.F32.Max, Swag.F32.Max, Swag.F32.Max}
+    var high  = Vector3{-Swag.F32.Max, -Swag.F32.Max, -Swag.F32.Max}
     for point, index in piece.positions
     {
         positions.add(point.x)
@@ -487,7 +487,14 @@ func writeTurnedDocument(files: *DocumentFiles, count, segments: u32)->String
         roots     += Format.toString("%", index)
         accessors += separator
         accessors += Format.toString("{\"bufferView\": %, \"componentType\": 5126, \"count\": %, \"type\": \"VEC3\", \"min\": [%, %, %], \"max\": [%, %, %]}, ",
-                                     first, piece.positions.count, low.x, low.y, low.z, high.x, high.y, high.z)
+                                     first,
+                                     piece.positions.count,
+                                     low.x,
+                                     low.y,
+                                     low.z,
+                                     high.x,
+                                     high.y,
+                                     high.z)
         accessors += Format.toString("{\"bufferView\": %, \"componentType\": 5126, \"count\": %, \"type\": \"VEC3\"}, ", first + 1, piece.positions.count)
         accessors += Format.toString("{\"bufferView\": %, \"componentType\": 5125, \"count\": %, \"type\": \"SCALAR\"}", first + 2, piece.indices.count)
         let base = index * stride

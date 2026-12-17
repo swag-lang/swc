@@ -65,7 +65,7 @@ private impl FootnoteReader
 {
     mtd applyParagraphStyle(style: *const ResolvedStyle)
     {
-        .paragraphStyle     += style.paragraph.css()
+        .paragraphStyle += style.paragraph.css()
         .paragraphTabs.overlay(ref style.paragraph)
         .paragraphRunCss    += style.run.css()
         .paragraphBold      = style.run.bold == .On
@@ -173,6 +173,7 @@ private impl FootnoteReader
         {
             css += .paragraphTabs.tabRuler(709)
         }
+
         .currentHtml += " style=\""
         Package.appendHtmlEscaped(ref .currentHtml, css.toString())
         .currentHtml += "\""

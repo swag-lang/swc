@@ -1,4 +1,3 @@
-
 using Swag
 
 struct HashTableCollisionKey

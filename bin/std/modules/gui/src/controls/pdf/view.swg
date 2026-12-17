@@ -144,15 +144,15 @@ struct PdfView
     {
         using wnd: Wnd     // Embedded window behavior and presentation.
 
-        sigPageChanged:   SigArray!{func||(*Wnd)}             // Emitted after the page the viewport shows changes.
-        sigZoomChanged:   SigArray!{func||(*Wnd)}             // Emitted after the effective zoom changes.
-        sigRenderError:   SigArray!{func||(*Wnd, string)}     // Emitted when a page cannot be decoded or painted.
-        sigScrolled:      SigArray!{func||(*Wnd)}             // Emitted after the document moved under the view.
+        sigPageChanged: SigArray!{func||(*Wnd)}             // Emitted after the page the viewport shows changes.
+        sigZoomChanged: SigArray!{func||(*Wnd)}             // Emitted after the effective zoom changes.
+        sigRenderError: SigArray!{func||(*Wnd, string)}     // Emitted when a page cannot be decoded or painted.
+        sigScrolled:    SigArray!{func||(*Wnd)}             // Emitted after the document moved under the view.
 
         // Emitted with the page index when a decoded page leaves out content it could not
         // represent, or could not be read at all. [[Gui.PdfView.pageOmissions]] describes it.
-        sigPageOmitted: SigArray!{func||(*Wnd, u64)}
-        sigTextExtracted: SigArray!{func||(*Wnd)}             // Emitted once the document's text has been extracted, when [[Gui.PdfView.textCoverage]] can answer.
+        sigPageOmitted:   SigArray!{func||(*Wnd, u64)}
+        sigTextExtracted: SigArray!{func||(*Wnd)}     // Emitted once the document's text has been extracted, when [[Gui.PdfView.textCoverage]] can answer.
 
         // Emitted on a click on a visible local link, with the destination page index and point
         // in displayed page coordinates as in [[Gui.PdfView.showPosition]]. The host chooses how

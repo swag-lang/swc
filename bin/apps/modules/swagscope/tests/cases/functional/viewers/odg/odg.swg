@@ -232,14 +232,16 @@ using Core, Gui, Viewers
 // Dashes, markers and opacity are drawn when the drawing defines them, on a line or around a box.
 #test
 {
-    let styles = """<office:document-styles xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0" xmlns:style="urn:oasis:names:tc:opendocument:xmlns:style:1.0" xmlns:draw="urn:oasis:names:tc:opendocument:xmlns:drawing:1.0" xmlns:svg="urn:oasis:names:tc:opendocument:xmlns:svg-compatible:1.0"><office:styles><draw:stroke-dash draw:name="Dash" draw:style="rect" draw:dots1="2" draw:dots1-length="0.2cm" draw:distance="0.1cm"/><draw:marker draw:name="Arrow" svg:viewBox="0 0 20 30" svg:d="m10 0-10 30h20z"/></office:styles><office:automatic-styles><style:style style:name="dashed" style:family="graphic"><style:graphic-properties draw:fill="solid" draw:fill-color="#216a56" draw:fill-transparency="20%" draw:stroke="dash" draw:stroke-dash="Dash" svg:stroke-color="#1f2937" svg:stroke-width="1pt" draw:marker-end="Arrow"/></style:style><style:style style:name="ghost" style:family="graphic"><style:graphic-properties draw:stroke="solid" svg:stroke-color="#1f2937" svg:stroke-width="2pt" svg:stroke-opacity="50%" draw:marker-end="Missing"/></style:style></office:automatic-styles></office:document-styles>"""
-    let path   = odgTestPackage("""<draw:rect draw:style-name="dashed" svg:x="1cm" svg:y="1cm" svg:width="4cm" svg:height="3cm"/><draw:line draw:style-name="dashed" svg:x1="1cm" svg:y1="6cm" svg:x2="6cm" svg:y2="7cm"/><draw:line draw:style-name="ghost" svg:x1="1cm" svg:y1="8cm" svg:x2="6cm" svg:y2="8cm"/>""", styles)
+    let styles  = """<office:document-styles xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0" xmlns:style="urn:oasis:names:tc:opendocument:xmlns:style:1.0" xmlns:draw="urn:oasis:names:tc:opendocument:xmlns:drawing:1.0" xmlns:svg="urn:oasis:names:tc:opendocument:xmlns:svg-compatible:1.0"><office:styles><draw:stroke-dash draw:name="Dash" draw:style="rect" draw:dots1="2" draw:dots1-length="0.2cm" draw:distance="0.1cm"/><draw:marker draw:name="Arrow" svg:viewBox="0 0 20 30" svg:d="m10 0-10 30h20z"/></office:styles><office:automatic-styles><style:style style:name="dashed" style:family="graphic"><style:graphic-properties draw:fill="solid" draw:fill-color="#216a56" draw:fill-transparency="20%" draw:stroke="dash" draw:stroke-dash="Dash" svg:stroke-color="#1f2937" svg:stroke-width="1pt" draw:marker-end="Arrow"/></style:style><style:style style:name="ghost" style:family="graphic"><style:graphic-properties draw:stroke="solid" svg:stroke-color="#1f2937" svg:stroke-width="2pt" svg:stroke-opacity="50%" draw:marker-end="Missing"/></style:style></office:automatic-styles></office:document-styles>"""
+    let path    = odgTestPackage("""<draw:rect draw:style-name="dashed" svg:x="1cm" svg:y="1cm" svg:width="4cm" svg:height="3cm"/><draw:line draw:style-name="dashed" svg:x1="1cm" svg:y1="6cm" svg:x2="6cm" svg:y2="7cm"/><draw:line draw:style-name="ghost" svg:x1="1cm" svg:y1="8cm" svg:x2="6cm" svg:y2="8cm"/>""", styles)
     let drawing = expect Odg.load(path)
     let page    = ref drawing.slides[0]
     Swag.require(page.shapes.count == 3)
 
     // A box keeps its fill, with the dashed outline in an overlay and a marker ignored on a closed shape.
-    Swag.require(not page.shapes[0].unsupported and page.shapes[0].line.isEmpty() and not page.shapes[0].strokeHtml.isEmpty())
+    Swag.require(not page.shapes[0].unsupported and
+                 page.shapes[0].line.isEmpty() and
+                 not page.shapes[0].strokeHtml.isEmpty())
     Swag.require(Math.abs(page.shapes[0].fillAlpha - 0.8) < 0.001)
 
     // A dashed line with an arrow is a picture, and a marker that is not defined is named as unsupported.
@@ -299,7 +301,9 @@ using Core, Gui, Viewers
 
     // The frame turns counter-clockwise about its top-left corner, which then moves to (3in, 2in).
     let turned = ref drawing.slides[2].shapes[0]
-    Swag.require(turned.positioned and Math.abs(turned.rotation + 28.6479) < 0.001 and Utf8.contains(turned.plainText, "Turned label"))
+    Swag.require(turned.positioned and
+                 Math.abs(turned.rotation + 28.6479) < 0.001 and
+                 Utf8.contains(turned.plainText, "Turned label"))
     Swag.require(Math.abs(turned.bounds.horzCenter() - 395.26) < 0.1 and Math.abs(turned.bounds.vertCenter() - 188.10) < 0.1)
 }
 

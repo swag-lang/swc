@@ -8,11 +8,11 @@ using Core, Core.Math
 {
     var device: RecordingDevice
     device.lenient = true
-    let gpu: IDevice = ref device
-    let source       = expect gpu.createTarget({width: 4, height: 4, sampled: true})
-    let target       = expect gpu.createTarget({width: 4, height: 4})
-    let entry        = expect gpu.createTargetDescriptor(source)
-    let pipeline     = expect gpu.createPipeline({shaders: {"vertex", "fragment"}, pushConstantBytes: cast(u32, #sizeof(u32))})
+    let gpu:   IDevice = ref device
+    let source         = expect gpu.createTarget({width: 4, height: 4, sampled: true})
+    let target         = expect gpu.createTarget({width: 4, height: 4})
+    let entry          = expect gpu.createTargetDescriptor(source)
+    let pipeline       = expect gpu.createPipeline({shaders: {"vertex", "fragment"}, pushConstantBytes: cast(u32, #sizeof(u32))})
     let slots: [1] RecordedSlot = [{kind: .Texture, offset: 0}]
     device.declareSlots(pipeline, slots)
 

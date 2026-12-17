@@ -422,7 +422,7 @@ impl IRenderOverlay for SlotOverlay
         {
             Swag.require(job.thread != deviceThread, job.name)
             lastEnd = Math.max(lastEnd, job.endMs)
-            pieces += 1
+            pieces  += 1
         }
 
         Swag.require(pieces > 1)

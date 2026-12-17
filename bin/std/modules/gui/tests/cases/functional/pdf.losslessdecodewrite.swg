@@ -1,4 +1,3 @@
-
 using Core, Pdf
 
 // Equal Flate payloads with different Decode dictionaries describe distinct images.

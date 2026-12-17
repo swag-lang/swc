@@ -18,7 +18,7 @@ func renderFixture(gpu: IDevice, renderer: *Renderer, name: string, settings: Re
     let device = expect openCpuTestDevice()
     defer closeCpuTestDevice(device)
     let gpu: IDevice = device
-    var renderer = expect createLightingRenderer(gpu)
+    var renderer     = expect createLightingRenderer(gpu)
     expect renderer.setEnvironment(uniformEnvironment(0.25), {cubeSize: 16, specularSize: 16, specularLowestSize: 4, specularSamples: 16, irradianceSize: 8, sheenSize: 8, sheenSamples: 8})
 
     var settings = lightingSettings()
@@ -43,7 +43,7 @@ func renderFixture(gpu: IDevice, renderer: *Renderer, name: string, settings: Re
     let device = expect openCpuTestDevice()
     defer closeCpuTestDevice(device)
     let gpu: IDevice = device
-    var renderer = expect createLightingRenderer(gpu)
+    var renderer     = expect createLightingRenderer(gpu)
 
     var settings = lightingSettings()
     settings.solarSky.enabled     = true

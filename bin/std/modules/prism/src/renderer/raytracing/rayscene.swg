@@ -477,26 +477,26 @@ struct RayScene
     frame:              TraceFrameData
 
     // GPU copies.
-    blasNodeArray:       ElementArray
-    vertexArray:         RayVertexStorage
-    triangleArray:       ElementArray
-    primitiveArray:      ElementArray
-    materialArray:       ElementArray
-    materialsDirty:      DirtyRecords     // Entries of `materials` that `materialArray` does not hold yet.
-    tlasNodeArray:       ElementArray
-    instanceArray:       ElementArray
-    lightArray:          ElementArray
-    lightTableArray:     ElementArray
-    punctualArray:       ElementArray
-    frameArray:          ElementArray
-    environmentCube:     Descriptor
-    environmentSampler:  Descriptor
-    environmentShown:    maybe *const Environment     // Environment whose radiance cube is bound.
-    brdfTexture:         TextureHandle
-    brdfDescriptor:      Descriptor
-    uploaded:            bool     // Whether `upload` ran since the last release.
-    hasBlendedMaterials: bool
-    hasDiffuseSheets:    bool
+    blasNodeArray:         ElementArray
+    vertexArray:           RayVertexStorage
+    triangleArray:         ElementArray
+    primitiveArray:        ElementArray
+    materialArray:         ElementArray
+    materialsDirty:        DirtyRecords     // Entries of `materials` that `materialArray` does not hold yet.
+    tlasNodeArray:         ElementArray
+    instanceArray:         ElementArray
+    lightArray:            ElementArray
+    lightTableArray:       ElementArray
+    punctualArray:         ElementArray
+    frameArray:            ElementArray
+    environmentCube:       Descriptor
+    environmentSampler:    Descriptor
+    environmentShown:      maybe *const Environment     // Environment whose radiance cube is bound.
+    brdfTexture:           TextureHandle
+    brdfDescriptor:        Descriptor
+    uploaded:              bool     // Whether `upload` ran since the last release.
+    hasBlendedMaterials:   bool
+    hasDiffuseSheets:      bool
     advancedProbeSurfaces: bool     // A traced primitive needs coverage, transmission or glossy probe rays.
 }
 
@@ -604,14 +604,14 @@ impl RayScene
         .leaving.clear()
         .entered.clear()
         .left.clear()
-        .stagedTriangles     = 0
-        .waited              = 0
-        .garbage             = 0
-        .counters            = {}
-        .pendingUpload       = false
-        .uploaded            = false
-        .hasBlendedMaterials = false
-        .hasDiffuseSheets    = false
+        .stagedTriangles       = 0
+        .waited                = 0
+        .garbage               = 0
+        .counters              = {}
+        .pendingUpload         = false
+        .uploaded              = false
+        .hasBlendedMaterials   = false
+        .hasDiffuseSheets      = false
         .advancedProbeSurfaces = false
     }
 
@@ -1385,7 +1385,9 @@ private impl RayScene
     {
         let material = ref .materials[primitive.material]
         .advancedProbeSurfaces = .advancedProbeSurfaces or
-                                 (material.flags & (RayCandidateFlags | DiffuseTransmissionFlag | SpecularTransmissionFlag)) != 0 or
+                                 (material.flags & (RayCandidateFlags |
+                                                    DiffuseTransmissionFlag |
+                                                    SpecularTransmissionFlag)) != 0 or
                                  material.surface.x != 0
         .primitives.add(primitive)
     }

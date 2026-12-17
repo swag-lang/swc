@@ -39,8 +39,8 @@ func deviation(samples: [..] const Vector3, surface: [..] const Vector3, surface
     let cooked    = MeshCook.cook(ref primitive)
     Swag.require(cooked.levels.count >= 4, "the cook of a turned piece made too few levels")
 
-    let reference = levelPositions(cooked, 0)
-    let zero      = expect geometryOf(cooked.levels[0].toSlice())
+    let reference  = levelPositions(cooked, 0)
+    let zero       = expect geometryOf(cooked.levels[0].toSlice())
     var worstRatio = 0_f32
     for level in 1 until cooked.levels.count
     {
@@ -51,7 +51,7 @@ func deviation(samples: [..] const Vector3, surface: [..] const Vector3, surface
         let outside   = deviation(reference.toSlice(), positions.toSlice(), geometry.view.indices, 11)
         let measured  = Math.max(inside, outside)
         let ratio     = reported > 0 ? measured / reported : 0
-        worstRatio    = Math.max(worstRatio, ratio)
+        worstRatio = Math.max(worstRatio, ratio)
         Console.printf("lod % : % triangles, reported error %, measured %, %\n", level, cooked.infos[level].indexCount / 3, reported, measured, ratio)
     }
 

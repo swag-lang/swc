@@ -66,8 +66,8 @@ func effectGolden(name: string, change: func||(*RenderSettings), run: GraphRun =
 {
     effectGolden("graph/effect.tracedreflections", func(settings: *RenderSettings)
     {
-        settings.screenSpace.enabled        = true
-        settings.tracedReflections.enabled  = true
+        settings.screenSpace.enabled       = true
+        settings.tracedReflections.enabled = true
     })
 }
 
@@ -81,12 +81,14 @@ func effectGolden(name: string, change: func||(*RenderSettings), run: GraphRun =
 #[Swag.TestTag("golden")]
 #test
 {
-    effectGolden("graph/effect.upscaling.temporal", func(settings: *RenderSettings)
-    {
-        settings.screenSpace.enabled   = true
-        settings.resolution.maxScale   = 0.5
-        settings.resolution.upscaling  = .Temporal
-    }, {frames: 3})
+    effectGolden("graph/effect.upscaling.temporal",
+                 func(settings: *RenderSettings)
+                 {
+                     settings.screenSpace.enabled  = true
+                     settings.resolution.maxScale  = 0.5
+                     settings.resolution.upscaling = .Temporal
+                 },
+                 {frames: 3})
 }
 
 // A spatial upscale needs no history.
@@ -95,9 +97,9 @@ func effectGolden(name: string, change: func||(*RenderSettings), run: GraphRun =
 {
     effectGolden("graph/effect.upscaling.spatial", func(settings: *RenderSettings)
     {
-        settings.resolution.maxScale   = 0.5
-        settings.resolution.upscaling  = .Spatial
-        settings.resolution.sharpness  = 0.5
+        settings.resolution.maxScale  = 0.5
+        settings.resolution.upscaling = .Spatial
+        settings.resolution.sharpness = 0.5
     })
 }
 
@@ -105,9 +107,11 @@ func effectGolden(name: string, change: func||(*RenderSettings), run: GraphRun =
 #[Swag.TestTag("golden")]
 #test
 {
-    effectGolden("graph/effect.taa", func(settings: *RenderSettings)
-    {
-        settings.screenSpace.enabled              = true
-        settings.screenSpace.antiAliasing.enabled = true
-    }, {frames: 3})
+    effectGolden("graph/effect.taa",
+                 func(settings: *RenderSettings)
+                 {
+                     settings.screenSpace.enabled = true
+                     settings.screenSpace.antiAliasing.enabled = true
+                 },
+                 {frames: 3})
 }

@@ -1,4 +1,3 @@
-
 using Core, Pdf
 
 private func type3WritePage()->Array!{u8}

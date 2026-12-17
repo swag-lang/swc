@@ -16,7 +16,7 @@ using Core, Core.Math
     var device: RecordingDevice
     let gpu:    IDevice = ref device
     var renderer        = expect Renderer.create(gpu, {quality: .Reference, streamOnUpload: false})
-    renderer.settings.emissiveLights      = true
+    renderer.settings.emissiveLights = true
     expect renderer.upload(ref scene)
     var cells = expect WorldStreaming.create(ref renderer, ref world)
 
@@ -101,7 +101,7 @@ using Core, Core.Math
     var world:  RenderWorld
     world.extract(ref scene)
     var renderer = expect Renderer.create(gpu, {quality: .Reference, streamOnUpload: false, cook: {directory: cache, racyWindow: 0}})
-    renderer.settings.emissiveLights      = true
+    renderer.settings.emissiveLights = true
     expect renderer.upload(ref scene)
     let images = unwrap renderer.imageStreaming
     let meshes = unwrap renderer.meshStreaming
@@ -217,7 +217,7 @@ using Core, Core.Math
 #test
 {
     var cells: Array!{WorldCell}
-    let start = WorldCell{-2, 1}
+    let start  = WorldCell{-2, 1}
     let nearby = start.plan({8, -9}, ref cells, radius: 1, ahead: 3)
     Swag.require(nearby == 9 and cells.count == 24 and cells[0].id() == start.id())
     var ids: HashSet!{u64}
@@ -261,22 +261,22 @@ using Core, Core.Math
     var scene = texturedSquares(1, {})
     scene.roots.clear()
     var device: RecordingDevice
-    let gpu: IDevice = ref device
-    var renderer = expect Renderer.create(gpu, {quality: .Reference, streamOnUpload: false})
+    let gpu:    IDevice = ref device
+    var renderer        = expect Renderer.create(gpu, {quality: .Reference, streamOnUpload: false})
     expect renderer.upload(ref scene)
     var world: RenderWorld
     world.extract(ref scene)
     var cells = expect WorldStreaming.create(ref renderer, ref world)
-    let home = WorldCell{2_000_000_000, -2_000_000_000}
-    let next = WorldCell{home.x + 1, home.z - 1}
+    let home  = WorldCell{2_000_000_000, -2_000_000_000}
+    let next  = WorldCell{home.x + 1, home.z - 1}
     let local = Matrix4x4.createTranslation({0.125, 3, 0.25})
     let placements: [1] StreamCellPlacement = [{0, local}]
     expect cells.setGridOrigin(home, 128)
     expect cells.prefetchCell(next, placements)
     expect cells.prefetch(42, placements)
     Swag.require(cells.setVisible(next.id(), true) and cells.setVisible(42, true))
-    let grid = InstanceHandle{0, world.generations[0]}
-    let fixed = InstanceHandle{1, world.generations[1]}
+    let grid    = InstanceHandle{0, world.generations[0]}
+    let fixed   = InstanceHandle{1, world.generations[1]}
     let shifted = Matrix4x4.createTranslation({128.125, 3, -127.75})
     requireMatrix(world.transform(grid), shifted, 0)
 
@@ -320,14 +320,14 @@ using Core, Core.Math
     addImageFile(ref scene, path)
     scene.materials[1].setTexture(.BaseColor, {})
     var device: RecordingDevice
-    let gpu: IDevice = ref device
-    var renderer = expect Renderer.create(gpu, {quality: .Reference, streamOnUpload: false})
+    let gpu:    IDevice = ref device
+    var renderer        = expect Renderer.create(gpu, {quality: .Reference, streamOnUpload: false})
     expect renderer.upload(ref scene)
     var world: RenderWorld
     world.extract(ref scene)
     var cells = expect WorldStreaming.create(ref renderer, ref world)
-    let plain: [1] StreamCellPlacement = [{1, Matrix4x4.createIdentity()}]
-    let mapped: [1] StreamCellPlacement = [{0, Matrix4x4.createIdentity()}]
+    let plain:    [1] StreamCellPlacement = [{1, Matrix4x4.createIdentity()}]
+    let mapped:   [1] StreamCellPlacement = [{0, Matrix4x4.createIdentity()}]
     let children: [2] u64 = [11, 12]
     expect cells.prefetch(10, plain)
     expect cells.prefetch(11, plain)

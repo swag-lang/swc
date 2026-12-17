@@ -1,4 +1,3 @@
-
 using Core, Pixel, Pdf
 
 // Recover the straight device RGB values using the mask after its Decode mapping.

@@ -72,7 +72,7 @@ func requireBlocks(format: Image.Format, blockBytes: u32, cases: [..] const u8)
             var bad     = false
             for c in 4
             {
-                let byte = cast(u32, cases[offset + cast(u64, c)])
+                let byte     = cast(u32, cases[offset + cast(u64, c)])
                 let expected = (srgb and c < 3) ? srgbToLinear(byte) : cast(f32, byte) / 255
                 if bitsOf(channel[c]) != bitsOf(expected)
                 {
@@ -82,8 +82,17 @@ func requireBlocks(format: Image.Format, blockBytes: u32, cases: [..] const u8)
 
             if bad
             {
-                Console.printf("block % texel % got % % % % expected % % % %\n", index, texel, value.x, value.y, value.z, value.w,
-                               cases[offset], cases[offset + 1], cases[offset + 2], cases[offset + 3])
+                Console.printf("block % texel % got % % % % expected % % % %\n",
+                               index,
+                               texel,
+                               value.x,
+                               value.y,
+                               value.z,
+                               value.w,
+                               cases[offset],
+                               cases[offset + 1],
+                               cases[offset + 2],
+                               cases[offset + 3])
                 wrong += 1
             }
         }
@@ -110,8 +119,8 @@ func requireHalfBlocks(format: Image.Format, cases: [..] const u8)
             let channel = [value.x, value.y, value.z, value.w]
             for c in 4
             {
-                let low  = cast(u32, cases[offset + cast(u64, c) * 2])
-                let high = cast(u32, cases[offset + cast(u64, c) * 2 + 1])
+                let low      = cast(u32, cases[offset + cast(u64, c) * 2])
+                let high     = cast(u32, cases[offset + cast(u64, c) * 2 + 1])
                 let expected = halfToFloat(low | (high << 8))
                 if bitsOf(channel[c]) != bitsOf(expected)
                 {
@@ -141,11 +150,11 @@ func requireAstcSrgb(cases: [..] const u8)
         expect linear.upload(0, 0, cases[start to start + 15])
         for texel in 16
         {
-            let value = srgb.fetchFloat(cast(s32, texel & 3), cast(s32, texel >> 2), 0, 0, 0, 0)
-            let alpha = linear.fetchFloat(cast(s32, texel & 3), cast(s32, texel >> 2), 0, 0, 0, 0).w
-            let offset = start + 16 + cast(u64, texel) * 3
+            let value   = srgb.fetchFloat(cast(s32, texel & 3), cast(s32, texel >> 2), 0, 0, 0, 0)
+            let alpha   = linear.fetchFloat(cast(s32, texel & 3), cast(s32, texel >> 2), 0, 0, 0, 0).w
+            let offset  = start + 16 + cast(u64, texel) * 3
             let channel = [value.x, value.y, value.z]
-            var bad = bitsOf(value.w) != bitsOf(alpha)
+            var bad     = bitsOf(value.w) != bitsOf(alpha)
             for c in 3
             {
                 if bitsOf(channel[c]) != bitsOf(srgbToLinear(cast(u32, cases[offset + cast(u64, c)])))
@@ -156,8 +165,16 @@ func requireAstcSrgb(cases: [..] const u8)
 
             if bad
             {
-                Console.printf("block % texel % got % % % % expected % % %\n", index, texel, value.x, value.y, value.z, value.w,
-                               cases[offset], cases[offset + 1], cases[offset + 2])
+                Console.printf("block % texel % got % % % % expected % % %\n",
+                               index,
+                               texel,
+                               value.x,
+                               value.y,
+                               value.z,
+                               value.w,
+                               cases[offset],
+                               cases[offset + 1],
+                               cases[offset + 2])
                 wrong += 1
             }
         }

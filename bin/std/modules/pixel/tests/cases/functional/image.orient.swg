@@ -1,4 +1,3 @@
-
 using Swag, Core
 
 // A 2 x 3 picture whose pixels carry their reading order, 1 to 6, in the red channel:

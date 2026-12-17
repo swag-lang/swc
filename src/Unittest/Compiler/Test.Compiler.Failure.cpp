@@ -1091,7 +1091,7 @@ SWC_FILESYSTEM_TEST_BEGIN(Compiler_DiagnosticOffersReplacementOnlyForUniqueOnDis
         std::string                 output;
         uint32_t                    exitCode = 0;
         const Os::ProcessRunOptions options{.capturedOutput = &output, .forwardOutput = false};
-        const auto                  result = Os::runProcess(exitCode, Os::getExeFullName(), args, directory.path(), &options);
+        const auto                  result  = Os::runProcess(exitCode, Os::getExeFullName(), args, directory.path(), &options);
         const bool                  offered = output.contains(": edit: replace bytes ");
         if (result != Os::ProcessRunResult::Ok || offered != test.offersEdit)
         {
@@ -1102,7 +1102,7 @@ SWC_FILESYSTEM_TEST_BEGIN(Compiler_DiagnosticOffersReplacementOnlyForUniqueOnDis
         // The edit replaces exactly the misspelled name, measured on the file it digests.
         if (test.offersEdit)
         {
-            const size_t begin = test.source.find("counterValu()");
+            const size_t begin    = test.source.find("counterValu()");
             const Utf8   expected = std::format(": edit: replace bytes {}-{} of source ", begin, begin + 11);
             if (!output.contains(expected) || !output.contains("with 'counterValue'"))
             {
@@ -1141,7 +1141,7 @@ SWC_FILESYSTEM_TEST_BEGIN(Compiler_ParserOffersExactTokenReplacements)
         std::string                 output;
         uint32_t                    exitCode = 0;
         const Os::ProcessRunOptions options{.capturedOutput = &output, .forwardOutput = false};
-        const auto                  result = Os::runProcess(exitCode, Os::getExeFullName(), args, directory.path(), &options);
+        const auto                  result   = Os::runProcess(exitCode, Os::getExeFullName(), args, directory.path(), &options);
         const size_t                begin    = test.source.rfind(test.token);
         const Utf8                  expected = std::format(": edit: replace bytes {}-{} of source ", begin, begin + test.token.size());
         if (result != Os::ProcessRunResult::Ok || !output.contains(expected) || !output.contains(std::format("with '{}'", test.replacement)))

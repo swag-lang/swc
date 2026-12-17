@@ -1,4 +1,3 @@
-
 using Core, Pixel, Pdf
 
 // A search reads a page's text without decoding its images, paths and masks, and what it reads

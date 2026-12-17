@@ -15,6 +15,7 @@ struct DeviceFeatures
         identity:                          string = ""     // Backend, adapter and driver version, the same in every run on one machine: keys what is cached from the results of the device.
         compute:                           bool            // Compute pipelines and dispatches.
         fragmentInt64Atomics:              bool            // 64-bit atomic operations on storage buffers in fragment shaders.
+        fragmentStores:                    bool            // Writes and 32-bit atomic operations on storage buffers in fragment shaders.
         primitiveIds:                      bool            // Fragment shaders read the index of their triangle in its draw, `gl_PrimitiveID`.
         maxStorageBufferBytes:             u64             // Largest byte range a storage buffer descriptor can name.
         storageBuffers:                    bool            // Buffers that shaders read and write, and their descriptors.

@@ -7,10 +7,10 @@ using Core, Core.Math
 #[Swag.TestTag("stress")]
 #test
 {
-    var files = documentFiles()
-    let path  = writeWavesDocument(ref files, 400, 0.025)
-    let scene = expect Scene.load(path.toString())
-    let shape = ref scene.meshes[0].primitives[0]
+    var files   = documentFiles()
+    let path    = writeWavesDocument(ref files, 400, 0.025)
+    let scene   = expect Scene.load(path.toString())
+    let shape   = ref scene.meshes[0].primitives[0]
     var streams = GeometryStreams.build(shape)
     streams.extraSets = 1
     streams.extras.resize(streams.vertices.count * 2)
@@ -20,7 +20,7 @@ using Core, Core.Math
     for row in 401
     {
         let vertex = row * 401 + 200
-        let copy = streams.vertices[vertex]
+        let copy   = streams.vertices[vertex]
         streams.vertices.add(copy)
         streams.extras.add([1_f32, 0])
         positions.add(copy.position)
@@ -39,7 +39,7 @@ using Core, Core.Math
     watch.stop()
     Swag.require(mesh.triangles() == indices.toSlice())
     let triangles = mesh.triangles()
-    let hash = Hash.xxHash64(Swag.makeSlice(cast([*] const u8, triangles.buffer), triangles.count * #sizeof(u32)))
+    let hash      = Hash.xxHash64(Swag.makeSlice(cast([*] const u8, triangles.buffer), triangles.count * #sizeof(u32)))
     Swag.require(hash == 14920622817892713493_u64)
     Console.printf("seam in % us, hash %\n", watch.elapsedMicroseconds(), hash)
 
@@ -49,7 +49,7 @@ using Core, Core.Math
     Swag.require(mesh.reduce(indices.count - 6, 1))
     const Center = 200_u32 * 401 + 200
     let expected: [4] u32 = [Center - 401, Center + 401, first + 199, first + 201]
-    var seen = 0_u64
+    var seen  = 0_u64
     var right = false
     for candidate in mesh.candidates
     {

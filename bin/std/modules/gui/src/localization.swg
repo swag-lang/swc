@@ -64,21 +64,21 @@ struct Strings
         print_PrinterFailed:      string = "The printer did not complete the job submission."                 // Print submission failure.
         print_SameFile:           string = "Choose a different file to keep the source document."             // Error when choosing the input file as the destination.
 
-        appearance_ToolTip:        string = "Appearance and Application Information"     // Tooltip of the application appearance caption button.
-        appearance_Theme:          string = "Theme"               // Theme submenu label.
-        appearance_Language:       string = "Language"            // Language submenu label.
-        appearance_SystemLanguage: string = "System Language"     // Language choice following the user account.
-        appearance_HelpDark:           string = "Use the dark palette, Encre, in every window."                // What choosing the dark theme does.
-        appearance_HelpLight:          string = "Use the light palette, Papier, in every window."              // What choosing the light theme does.
-        appearance_HelpSystemTheme:    string = "Follow the light or dark setting of the operating system."    // What choosing the system theme does.
-        appearance_HelpDocumentTheme:  string = "Take the palette from the document being shown."              // What choosing the document theme does.
-        appearance_HelpSystemLanguage: string = "Show the interface in the language of the user account."      // What choosing the system language does.
-        appearance_HelpLanguage:       string = "Show the interface in %."                                     // What choosing a language does; the placeholder is its own name.
-        appearance_Dark:           string = "Dark"                // Dark application theme.
-        appearance_Light:          string = "Light"               // Light application theme.
-        appearance_System:         string = "System"              // Theme following the light or dark setting of the system.
-        appearance_Document:       string = "Match Document"      // Theme following the open document.
-        appearance_About:          string = "About..."            // Action opening application information.
+        appearance_ToolTip:            string = "Appearance and Application Information"                        // Tooltip of the application appearance caption button.
+        appearance_Theme:              string = "Theme"                                                         // Theme submenu label.
+        appearance_Language:           string = "Language"                                                      // Language submenu label.
+        appearance_SystemLanguage:     string = "System Language"                                               // Language choice following the user account.
+        appearance_HelpDark:           string = "Use the dark palette, Encre, in every window."                 // What choosing the dark theme does.
+        appearance_HelpLight:          string = "Use the light palette, Papier, in every window."               // What choosing the light theme does.
+        appearance_HelpSystemTheme:    string = "Follow the light or dark setting of the operating system."     // What choosing the system theme does.
+        appearance_HelpDocumentTheme:  string = "Take the palette from the document being shown."               // What choosing the document theme does.
+        appearance_HelpSystemLanguage: string = "Show the interface in the language of the user account."       // What choosing the system language does.
+        appearance_HelpLanguage:       string = "Show the interface in %."                                      // What choosing a language does; the placeholder is its own name.
+        appearance_Dark:               string = "Dark"                                                          // Dark application theme.
+        appearance_Light:              string = "Light"                                                         // Light application theme.
+        appearance_System:             string = "System"                                                        // Theme following the light or dark setting of the system.
+        appearance_Document:           string = "Match Document"                                                // Theme following the open document.
+        appearance_About:              string = "About..."                                                      // Action opening application information.
 
         optionSheet_Title: string = "Options"     // Title of the first page of an option sheet that names none.
 

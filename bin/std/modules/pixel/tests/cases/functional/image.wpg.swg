@@ -1,4 +1,3 @@
-
 using Swag, Core, Core.Errors
 
 private func makeWpg(version: u8)->Array!{u8}

@@ -14,7 +14,7 @@ public func x86(data: [..] u8)
 
     var previousMask = 0_u32
     var previousPos  = 0xFFFF_FFFB_u32
-    var at           = 0_u64
+    var at = 0_u64
     while at + 5 <= data.count
     {
         if data[at] != 0xE8 and data[at] != 0xE9
@@ -42,8 +42,11 @@ public func x86(data: [..] u8)
         let top = data[at + 4]
         if test86(top) and AllowedStatus[(previousMask >> 1) & 7] and (previousMask >> 1) < 0x10
         {
-            var source = cast(u32, data[at + 1]) | (cast(u32, data[at + 2]) << 8) | (cast(u32, data[at + 3]) << 16) | (cast(u32, top) << 24)
-            var dest   = 0_u32
+            var source = cast(u32, data[at + 1]) |
+                         (cast(u32, data[at + 2]) << 8) |
+                         (cast(u32, data[at + 3]) << 16) |
+                         (cast(u32, top) << 24)
+            var dest = 0_u32
             while true
             {
                 dest = source - (here + 5)
@@ -66,12 +69,12 @@ public func x86(data: [..] u8)
             data[at + 3] = cast(u8, (dest >> 16) & 0xFF)
             data[at + 2] = cast(u8, (dest >> 8) & 0xFF)
             data[at + 1] = cast(u8, dest & 0xFF)
-            at           += 5
+            at += 5
             previousMask = 0
         }
         else
         {
-            at           += 1
+            at += 1
             previousMask |= 1
             if test86(top)
             {
@@ -108,8 +111,11 @@ public func armThumb(data: [..] u8)
     {
         if (data[at + 1] & 0xF8) == 0xF0 and (data[at + 3] & 0xF8) == 0xF8
         {
-            let source = ((cast(u32, data[at + 1]) & 7) << 19) | (cast(u32, data[at]) << 11) | ((cast(u32, data[at + 3]) & 7) << 8) | cast(u32, data[at + 2])
-            let dest   = ((source << 1) - (cast(u32, at) + 4)) >> 1
+            let source = ((cast(u32, data[at + 1]) & 7) << 19) |
+                         (cast(u32, data[at]) << 11) |
+                         ((cast(u32, data[at + 3]) & 7) << 8) |
+                         cast(u32, data[at + 2])
+            let dest = ((source << 1) - (cast(u32, at) + 4)) >> 1
             data[at + 1] = cast(u8, 0xF0 | ((dest >> 19) & 7))
             data[at]     = cast(u8, (dest >> 11) & 0xFF)
             data[at + 3] = cast(u8, 0xF8 | ((dest >> 8) & 7))
@@ -129,8 +135,11 @@ public func powerPc(data: [..] u8)
     {
         if (data[at] >> 2) == 0x12 and (data[at + 3] & 3) == 1
         {
-            let source = ((cast(u32, data[at]) & 3) << 24) | (cast(u32, data[at + 1]) << 16) | (cast(u32, data[at + 2]) << 8) | (cast(u32, data[at + 3]) & ~3_u32)
-            let dest   = source - cast(u32, at)
+            let source = ((cast(u32, data[at]) & 3) << 24) |
+                         (cast(u32, data[at + 1]) << 16) |
+                         (cast(u32, data[at + 2]) << 8) |
+                         (cast(u32, data[at + 3]) & ~3_u32)
+            let dest = source - cast(u32, at)
             data[at]     = cast(u8, 0x48 | ((dest >> 24) & 3))
             data[at + 1] = cast(u8, (dest >> 16) & 0xFF)
             data[at + 2] = cast(u8, (dest >> 8) & 0xFF)
@@ -149,10 +158,13 @@ public func sparc(data: [..] u8)
     {
         if (data[at] == 0x40 and (data[at + 1] & 0xC0) == 0) or (data[at] == 0x7F and (data[at + 1] & 0xC0) == 0xC0)
         {
-            var source = (cast(u32, data[at]) << 24) | (cast(u32, data[at + 1]) << 16) | (cast(u32, data[at + 2]) << 8) | cast(u32, data[at + 3])
+            var source = (cast(u32, data[at]) << 24) |
+                         (cast(u32, data[at + 1]) << 16) |
+                         (cast(u32, data[at + 2]) << 8) |
+                         cast(u32, data[at + 3])
             source <<= 2
             var dest = (source - cast(u32, at)) >> 2
-            dest = (((0_u32 - ((dest >> 22) & 1)) << 22) & 0x3FFF_FFFF) | (dest & 0x3F_FFFF) | 0x4000_0000
+            dest         = (((0_u32 - ((dest >> 22) & 1)) << 22) & 0x3FFF_FFFF) | (dest & 0x3F_FFFF) | 0x4000_0000
             data[at]     = cast(u8, dest >> 24)
             data[at + 1] = cast(u8, (dest >> 16) & 0xFF)
             data[at + 2] = cast(u8, (dest >> 8) & 0xFF)
@@ -169,9 +181,12 @@ public func arm64(data: [..] u8)
     var at = 0_u64
     while at + 4 <= data.count
     {
-        var instruction = cast(u32, data[at]) | (cast(u32, data[at + 1]) << 8) | (cast(u32, data[at + 2]) << 16) | (cast(u32, data[at + 3]) << 24)
-        let position    = cast(u32, at)
-        var changed     = false
+        var instruction = cast(u32, data[at]) |
+                          (cast(u32, data[at + 1]) << 8) |
+                          (cast(u32, data[at + 2]) << 16) |
+                          (cast(u32, data[at + 3]) << 24)
+        let position = cast(u32, at)
+        var changed  = false
         if (instruction >> 26) == 0x25
         {
             let dest = instruction - (position >> 2)
@@ -188,7 +203,7 @@ public func arm64(data: [..] u8)
                 instruction |= (dest & 3) << 29
                 instruction |= (dest & 0x3FFFC) << 3
                 instruction |= (0_u32 - (dest & 0x20000)) & 0xE0_0000
-                changed      = true
+                changed     = true
             }
         }
 
@@ -211,6 +226,6 @@ public func delta(data: [..] u8, distance: u64)
     while at < data.count
     {
         data[at] = cast(u8, (cast(u32, data[at]) + cast(u32, data[at - distance])) & 0xFF)
-        at += 1
+        at       += 1
     }
 }

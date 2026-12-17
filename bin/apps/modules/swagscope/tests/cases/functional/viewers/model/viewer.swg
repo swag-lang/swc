@@ -74,7 +74,7 @@ func showModelFrame(host: *Testing.HeadlessHost, window: *ViewerWindow, view: *V
     view.view!.setHud({style: {veil: {0.25, 0.07, 0.4, 1}}})
     let image = showModelFrame(ref host, window, view, frames: view.framesShown + 2)
     Swag.require(loadingProgress().phase == .Opening)
-    let rect  = view.surfaceRect()
+    let rect = view.surfaceRect()
     Swag.require(view.view.takePickingFrame(view.displayedFrame).size().width == 0)
     let background = view.pickPresentedFrame(0, 0)
     Swag.require(background.available and background.inBounds and not background.hit)
@@ -102,7 +102,9 @@ func showModelFrame(host: *Testing.HeadlessHost, window: *ViewerWindow, view: *V
 
     view.setSolarTime(18 * 60)
     view.useNormalLighting()
-    Swag.require(view.settings.solarSky and view.settings.environmentBackground and not view.settings.neutralLighting)
+    Swag.require(view.settings.solarSky and
+                 view.settings.environmentBackground and
+                 not view.settings.neutralLighting)
     view.stepExposure(-8)
     view.setQuality(.Low)
     host.clickWnd(grid)
@@ -222,12 +224,15 @@ func showModelFrame(host: *Testing.HeadlessHost, window: *ViewerWindow, view: *V
     Swag.require(view.flyVelocity.lengthSquared() == 0)
 
     // An open model resets independently of the defaults the next model will inherit.
-    Swag.require(view.settings.solarSky and view.settings.environmentBackground and
+    Swag.require(view.settings.solarSky and
+                 view.settings.environmentBackground and
                  view.settings.solarMinute == 18 * 60 and
                  view.settings.gridVisible)
     let fresh = openTestViewer(viewerPlugin(), ref host.root, path)
     let other = assume cast(*ModelView, fresh.view)
-    Swag.require(other.settings.solarSky and other.settings.environmentBackground and other.settings.solarMinute == 18 * 60)
+    Swag.require(other.settings.solarSky and
+                 other.settings.environmentBackground and
+                 other.settings.solarMinute == 18 * 60)
     Swag.require(other.settings.exposureStops == view.settings.exposureStops and
                  other.prism.quality == .High and
                  other.settings.gridVisible)
@@ -235,7 +240,9 @@ func showModelFrame(host: *Testing.HeadlessHost, window: *ViewerWindow, view: *V
     other.resetOptions()
     Swag.require(other.prism.globalIllumination.probeSpacing == 0)
     let initial = ViewerSettings{}
-    Swag.require(not other.settings.solarSky and other.settings.solarMinute == initial.solarMinute and not other.settings.gridVisible)
+    Swag.require(not other.settings.solarSky and
+                 other.settings.solarMinute == initial.solarMinute and
+                 not other.settings.gridVisible)
     Swag.require(g_ModelMemory.settings.solarMinute == 18 * 60 and g_ModelMemory.settings.gridVisible)
 }
 
@@ -341,33 +348,62 @@ func showModelFrame(host: *Testing.HeadlessHost, window: *ViewerWindow, view: *V
     defer host.shutdown()
     let view = assume cast(*ModelView, window.currentView)
 
-    window.lens.open(">scope.model.renderer.set --render.volumetricFog.enabled true --render.globalIllumination.enabled false")
+    window.lens.open(">prism.view.render.set --render.volumetricFog.enabled true --render.globalIllumination.enabled false")
     window.lens.runChosen()
     Swag.require(view.prism.volumetricFog.enabled and not view.prism.globalIllumination.enabled)
     let frame = renderSettings(view.prism.render, ref view.settings, view.hasSceneLights, .None)
     Swag.require(frame.volumetricFog.enabled and not frame.globalIllumination.enabled)
 
-    window.lens.open(">scope.model.renderer.set --render.screenSpace.diffuse.finalGather Adaptive")
+    window.lens.open(">prism.view.render.set --render.screenSpace.diffuse.finalGather Adaptive")
     window.lens.runChosen()
     Swag.require(view.prism.screenSpace.diffuse.finalGather == .Adaptive)
 
     // The lens offers the nested settings by their path, with the values they take.
-    window.lens.open(">scope.model.renderer.set --render.volumetricFog.")
+    window.lens.open(">prism.view.render.set --render.volumetricFog.")
     Swag.require(Utf8.startsWith(window.lens.chosenEntry()!.title, "--render.volumetricFog."))
     window.lens.close()
 
-    let reply = expect window.lens.runMcpCommand(#raw """{"name":"scope.model.renderer.get"}""")
+    let reply = expect window.lens.runMcpCommand(#raw """{"name":"prism.view.render.get"}""")
     Swag.require(Utf8.contains(reply, #raw """"volumetricFog":""") and Utf8.contains(reply, #raw """"quality":"""))
     Swag.require(Utf8.contains(reply, #raw """"finalGather":"""))
-    discard expect window.lens.runMcpCommand(#raw """{"name":"scope.model.renderer.set","arguments":["--render.screenSpace.diffuse.finalGather","VisibilityError"]}""")
+    discard expect window.lens.runMcpCommand(#raw """{"name":"prism.view.render.set","arguments":["--render.screenSpace.diffuse.finalGather","VisibilityError"]}""")
     Swag.require(view.prism.screenSpace.diffuse.finalGather == .VisibilityError)
     let density = view.prism.volumetricFog.density
     var failure: Swag.Error
-    discard catch window.lens.runMcpCommand(#raw """{"name":"scope.model.renderer.set","arguments":["--render.volumetricFog.density","-1"]}""") into failure
+    discard catch window.lens.runMcpCommand(#raw """{"name":"prism.view.render.set","arguments":["--render.volumetricFog.density","-1"]}""") into failure
     Swag.require(failure.value() != null and view.prism.volumetricFog.density == density)
 
     // A new preset sets the settings it governs.
-    window.lens.open(">scope.model.renderer.set --quality Low")
+    window.lens.open(">prism.view.render.set --quality Low")
     window.lens.runChosen()
     Swag.require(view.prism.quality == .Low and view.prism.samples == 1)
+}
+
+// The scene, camera and animation commands of Prism drive the model that is open.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    var host: Testing.HeadlessHost
+    let window = openFramedViewerWindow(ref host, scopeTestFixturePath("glb/avocado.glb"), false)
+    defer host.shutdown()
+    let view = assume cast(*ModelView, window.currentView)
+
+    let stats = expect window.lens.runMcpCommand(#raw """{"name":"prism.scene.stats"}""")
+    Swag.require(Utf8.contains(stats, #raw """"meshes":"""))
+    let nodes = expect window.lens.runMcpCommand(#raw """{"name":"prism.scene.node.list"}""")
+    Swag.require(Utf8.contains(nodes, #raw """"nodes":"""))
+    discard expect window.lens.runMcpCommand(#raw """{"name":"prism.view.camera.fov.set","arguments":["40"]}""")
+    discard expect window.lens.runMcpCommand(#raw """{"name":"prism.view.camera.fit"}""")
+
+    let animation = expect window.lens.runMcpCommand(#raw """{"name":"prism.animation.get"}""")
+    Swag.require(Utf8.contains(animation, #raw """"clips":"""))
+    if not view.clipNames.isEmpty()
+    {
+        discard expect window.lens.runMcpCommand(#raw """{"name":"prism.animation.set","arguments":["--paused","true"]}""")
+        Swag.require(view.player.paused)
+    }
+
+    var failure: Swag.Error
+    discard catch window.lens.runMcpCommand(#raw """{"name":"prism.animation.set","arguments":["--player","2","--clip","1"]}""") into failure
+    Swag.require(failure.value() != null)
 }

@@ -1,4 +1,3 @@
-
 using Core, Pdf
 
 // Distinct Decode dictionaries keep their JPEG bytes and independently encoded coverage.

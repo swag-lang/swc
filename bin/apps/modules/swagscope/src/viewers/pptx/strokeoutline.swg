@@ -22,11 +22,11 @@ func dashPaths(path: [..] const Math.Vector2, pattern: [..] const f32)->Array!{A
         return result
     }
 
-    var current:   Array!{Math.Vector2}
-    var index      = 0_u64
-    var remaining  = pattern[0]
-    var drawing    = true
-    var count      = 0_u32
+    var current: Array!{Math.Vector2}
+    var index     = 0_u64
+    var remaining = pattern[0]
+    var drawing   = true
+    var count     = 0_u32
     current.add(path[0])
     for segment in path.count - 1
     {
@@ -91,7 +91,9 @@ func strokeOutline(path: [..] const Math.Vector2, width: f32)->Array!{Math.Vecto
     var points: Array!{Math.Vector2}
     for point in path
     {
-        if points.isEmpty() or Math.abs(point.x - points[points.count - 1].x) > 0.01 or Math.abs(point.y - points[points.count - 1].y) > 0.01
+        if points.isEmpty() or
+           Math.abs(point.x - points[points.count - 1].x) > 0.01 or
+           Math.abs(point.y - points[points.count - 1].y) > 0.01
         {
             points.add(point)
         }

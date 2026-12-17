@@ -375,8 +375,8 @@ func parses(bytes: [..] const u8)->bool
 #test
 {
     var writer = Streaming.Pack.Writer.create(7, 42)
-    var data = testBytes(8192, 17, false)
-    var parts: Array!{[..] const u8}
+    var data   = testBytes(8192, 17, false)
+    var parts:    Array!{[..] const u8}
     var original: Array!{u8}
     for index in 17
     {
@@ -390,7 +390,7 @@ func parses(bytes: [..] const u8)->bool
     data.resize(8192)
     let bytes = writer.finish()
     let index = expect Streaming.Pack.Index.parse(bytes.toSlice())
-    let page = index.find("page")
+    let page  = index.find("page")
     Swag.require(index.partCount(page) == 17)
     var offset = 0_u64
     for part in 17
@@ -414,18 +414,18 @@ func parses(bytes: [..] const u8)->bool
 {
     var serial = Streaming.Pack.Writer.create(7, 42)
     var batch  = Streaming.Pack.Writer.create(7, 42)
-    var data = testBytes(131075, 29, false)
-    let parts: [3] [..] const u8 = [data.toSlice()[0 until 65536], [], data.toSlice()[50000 to]]
+    var data   = testBytes(131075, 29, false)
+    let parts:  [3] [..] const u8 = [data.toSlice()[0 until 65536], [], data.toSlice()[50000 to]]
     var inputs: Array!{Streaming.Pack.ResourceInput}
     serial.add(BufferKind, "page-0", [])
     batch.add(BufferKind, "page-0", [])
     batch.addBatch([])
     for page in 37
     {
-        let name = Format.toString("page-%", page % 29)
+        let name       = Format.toString("page-%", page % 29)
         let descriptor = data.toSlice()[page until page + 7]
-        let kind = page % 3 ? BufferKind : TextureKind
-        let slices = parts[0 until page % 4]
+        let kind       = page % 3 ? BufferKind : TextureKind
+        let slices     = parts[0 until page % 4]
         inputs.add({kind: kind, name: name, parts: slices, descriptor: descriptor})
         serial.add(kind, name.toString(), slices, descriptor)
     }
@@ -454,12 +454,12 @@ func parses(bytes: [..] const u8)->bool
             writer.add(BufferKind, Format.toString("data-%", item), parts)
         }
 
-        let file = writer.finish()
+        let file  = writer.finish()
         let index = expect Streaming.Pack.Index.parse(file.toSlice())
         expect index.verify(file.toSlice())
         Swag.require(index.chunkCount() == count)
         let header = cast(*const Streaming.Pack.Header, file.storage())
-        var end = cast(u64, header.indexSize)
+        var end    = cast(u64, header.indexSize)
         for item in count
         {
             let chunk = index.chunk(item)
@@ -490,7 +490,7 @@ func parses(bytes: [..] const u8)->bool
     batch.addBatch(inputs)
     Memory.set(data.storage(), 0, data.count)
     let expected = batch.finish()
-    let actual = direct.finish()
+    let actual   = direct.finish()
     Swag.require(actual.toSlice() == expected.toSlice())
     let index = expect Streaming.Pack.Index.parse(actual.toSlice())
     Swag.require(index.partCount(0) == 5)
@@ -502,7 +502,7 @@ func parses(bytes: [..] const u8)->bool
 #test
 {
     var writer = Streaming.Pack.Writer.create(17, 31)
-    let empty = writer.finish()
+    let empty  = writer.finish()
     Swag.require(empty.count == Streaming.Pack.HeaderSize)
     let initial = expect Streaming.Pack.Index.parse(empty.toSlice())
     Swag.require(initial.resourceCount() == 0 and initial.chunkCount() == 0)
@@ -512,14 +512,14 @@ func parses(bytes: [..] const u8)->bool
         writer.add(item % 2 == 0 ? TextureKind : BufferKind, name.toString(), [], name.toSlice())
     }
 
-    let file = writer.finish()
+    let file  = writer.finish()
     let index = expect Streaming.Pack.Index.parse(file.toSlice())
     Swag.require(index.resourceCount() == 1025 and index.sectionCount() == 2)
     let size = expect Streaming.Pack.Index.indexSize(file.toSlice())
     Swag.require(index.chunkCount() == 0 and size == file.count)
     for item in 1025
     {
-        let name = Format.toString("cluster-%", item)
+        let name     = Format.toString("cluster-%", item)
         let resource = index.find(name.toString())
         Swag.require(resource != Streaming.Pack.NoResource)
         Swag.require(index.descriptor(resource) == name.toSlice())
@@ -534,13 +534,13 @@ func parses(bytes: [..] const u8)->bool
     writer.add(TextureKind, "first", [])
     writer.add(TextureKind, "second", [])
     writer.add(BufferKind, "third", [])
-    let sorted = writer.finish()
+    let sorted  = writer.finish()
     let initial = expect Streaming.Pack.Index.parse(sorted.toSlice())
     Swag.require(initial.resourceName(0) == "first" and initial.resourceName(1) == "second")
     Swag.require(initial.resourceName(2) == "third")
 
     writer.add(BufferKind, "first", [])
-    let changed = writer.finish()
+    let changed  = writer.finish()
     let replaced = expect Streaming.Pack.Index.parse(changed.toSlice())
     Swag.require(replaced.resourceCount() == 3 and replaced.sectionCount() == 2)
     Swag.require(replaced.resourceName(0) == "second" and replaced.resourceKind(0) == TextureKind)

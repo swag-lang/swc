@@ -17,7 +17,7 @@ struct CellFont
     strike:          bool
     mono:            bool
     limited:         bool
-    digitEm:         f32             // Advance of a decimal digit in em units, or zero when unknown.
+    digitEm:         f32     // Advance of a decimal digit in em units, or zero when unknown.
 }
 
 impl CellFont
@@ -48,7 +48,9 @@ impl CellFont
         {
             .digitEm = 0.507
         }
-        else if Utf8.contains(family, "arial") or Utf8.contains(family, "liberation sans") or Utf8.contains(family, "helvetica")
+        else if Utf8.contains(family, "arial") or
+                Utf8.contains(family, "liberation sans") or
+                Utf8.contains(family, "helvetica")
         {
             .digitEm = 0.556
         }

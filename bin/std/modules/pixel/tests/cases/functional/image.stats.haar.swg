@@ -1,4 +1,3 @@
-
 using Swag, Core
 
 // Downsampling alternating columns must apply the bilinear filter instead of aliasing to black.

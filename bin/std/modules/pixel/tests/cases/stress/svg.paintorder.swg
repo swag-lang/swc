@@ -1,4 +1,3 @@
-
 using Swag, Core
 
 // Shapes in separate spatial buckets still paint in document order across raster tiles.

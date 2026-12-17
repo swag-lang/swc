@@ -353,19 +353,19 @@ private func resolveVisualRule(rule: *VisualRule, rangeSource: string, limits: [
 
 func readVisualRules(source: string, colors: *const CellColors, sheet: *Sheet, differential: [..] const DifferentialStyle)->Array!{VisualRule}
 {
-    var result:  #returntype
-    var scan                = Package.Scanner.create(source)
-    var token:   Package.Token
-    var ranges:  String
-    var rule:    VisualRule = {}
-    var limits:  [5] VisualLimit
-    var limitCount          = 0_u32
-    var colorCount          = 0_u32
-    var formula             = false
-    var operand: String
+    var result:       #returntype
+    var scan                     = Package.Scanner.create(source)
+    var token:        Package.Token
+    var ranges:       String
+    var rule:         VisualRule = {}
+    var limits:       [5] VisualLimit
+    var limitCount               = 0_u32
+    var colorCount               = 0_u32
+    var formula                  = false
+    var operand:      String
     var lowerOperand: String
-    var duplicateAddresses  = 0_u64
-    var styleId             = Swag.U64.Max
+    var duplicateAddresses       = 0_u64
+    var styleId                  = Swag.U64.Max
     while scan.next(ref token) and result.count < MaxVisualRules
     {
         if token.kind == .Start
@@ -482,7 +482,9 @@ func readVisualRules(source: string, colors: *const CellColors, sheet: *Sheet, d
                 if not operand.isEmpty()
                 {
                     // A range comparison saves its lower and upper limits as two formulas.
-                    if rule.kind == .CellComparison and (rule.op == "between" or rule.op == "notBetween") and lowerOperand.isEmpty()
+                    if rule.kind == .CellComparison and
+                       (rule.op == "between" or rule.op == "notBetween") and
+                       lowerOperand.isEmpty()
                     {
                         lowerOperand = operand
                         operand.clear()
@@ -545,7 +547,10 @@ func readVisualRules(source: string, colors: *const CellColors, sheet: *Sheet, d
                     rule.stops[0] = Swag.F64.NaN
                 }
 
-                if not Math.isFinite(rule.stops[0]) and lowerOperand.isEmpty() and rule.op != "between" and rule.op != "notBetween"
+                if not Math.isFinite(rule.stops[0]) and
+                   lowerOperand.isEmpty() and
+                   rule.op != "between" and
+                   rule.op != "notBetween"
                 {
                     var literal = conditionalTextLiteral(operand)
                     if literal.valid

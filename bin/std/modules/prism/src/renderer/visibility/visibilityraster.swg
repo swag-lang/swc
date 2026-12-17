@@ -342,8 +342,11 @@ impl VisibilityRaster
     func queuePipelines(device: *VulkanDevice)
     {
         let features = device.caps
-        if not features.primitiveIds or not features.storageBuffers or not features.compute or
-           not features.indirect or not features.fragmentInt64Atomics
+        if not features.primitiveIds or
+           not features.storageBuffers or
+           not features.compute or
+           not features.indirect or
+           not features.fragmentInt64Atomics
         {
             return
         }

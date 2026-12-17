@@ -403,9 +403,9 @@ impl HtmlPainter
             // A double border is two thin rings, one against each edge of the border area.
             if style.borderTop.style == .Double and style.borderTop.width >= 3
             {
-                let ring   = HtmlPainter.doubleStroke(style.borderTop.width)
-                let inset  = style.borderTop.width - ring
-                var inner  = rect
+                let ring  = HtmlPainter.doubleStroke(style.borderTop.width)
+                let inset = style.borderTop.width - ring
+                var inner = rect
                 inner.x      += inset
                 inner.y      += inset
                 inner.width  -= inset * 2

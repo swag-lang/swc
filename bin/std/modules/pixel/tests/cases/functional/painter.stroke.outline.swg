@@ -1,4 +1,3 @@
-
 using Swag, Core
 
 const OutlineTestWidth  = 160

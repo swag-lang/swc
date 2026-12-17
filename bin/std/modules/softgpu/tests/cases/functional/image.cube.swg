@@ -43,6 +43,7 @@ private func look(texture: *const Texture, sampler: *const Sampler, x, y, z: f32
 #test
 {
     var cube = expect Texture.create({dimension: .Cube, width: 2, height: 2, format: .Rgba32Float})
+
     // Mark texel (1, 0) of the +X face, its top right corner as seen from outside.
     cube.storeFloat(1, 0, 0, 0, 0, 0, {9, 9, 9, 1})
     let nearest: Sampler = {magFilter: .Nearest, minFilter: .Nearest, mipFilter: .None}

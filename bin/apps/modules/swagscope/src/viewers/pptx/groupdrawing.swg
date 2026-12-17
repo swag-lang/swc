@@ -77,6 +77,7 @@ impl SlideGroup
                     {
                         result.supported = false
                     }
+
                     flippedHorizontal = token.attribute("flipH") == "1" or token.attribute("flipH") == "true"
                     flippedVertical   = token.attribute("flipV") == "1" or token.attribute("flipV") == "true"
                 }
@@ -226,23 +227,23 @@ impl SlideGroup
                 break
             }
 
-            let width        = shape.bounds.width * scaleX
-            let height       = shape.bounds.height * scaleY
-            var x            = groupBounds.x + (shape.bounds.x + shape.bounds.width / 2 - childOffset.x) * scaleX
-            var y            = groupBounds.y + (shape.bounds.y + shape.bounds.height / 2 - childOffset.y) * scaleY
+            let width  = shape.bounds.width * scaleX
+            let height = shape.bounds.height * scaleY
+            var x      = groupBounds.x + (shape.bounds.x + shape.bounds.width / 2 - childOffset.x) * scaleX
+            var y      = groupBounds.y + (shape.bounds.y + shape.bounds.height / 2 - childOffset.y) * scaleY
             if flippedHorizontal
             {
                 // A mirrored group reflects each child's center and orientation about its own center.
-                x                     = 2 * centerX - x
-                shape.rotation        = -shape.rotation
-                shape.flipHorizontal  = not shape.flipHorizontal
+                x = 2 * centerX - x
+                shape.rotation       = -shape.rotation
+                shape.flipHorizontal = not shape.flipHorizontal
             }
 
             if flippedVertical
             {
-                y                     = 2 * centerY - y
-                shape.rotation        = -shape.rotation
-                shape.flipVertical    = not shape.flipVertical
+                y = 2 * centerY - y
+                shape.rotation     = -shape.rotation
+                shape.flipVertical = not shape.flipVertical
             }
 
             if rotated

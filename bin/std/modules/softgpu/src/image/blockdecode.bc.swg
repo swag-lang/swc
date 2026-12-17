@@ -119,7 +119,7 @@ func decodeBc2(block: [*] const u8, srgb: bool, texels: [*] Math.Vector4)
     decodeBc1Color(block + 8, srgb, true, texels)
     for index in 16
     {
-        let byte  = cast(u32, block[index / 2])
+        let byte   = cast(u32, block[index / 2])
         let nibble = (index & 1) == 0 ? byte & 15 : byte >> 4
         texels[index].w = cast(f32, nibble * 17) / 255
     }

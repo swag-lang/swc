@@ -1,4 +1,3 @@
-
 using Core, Core.Math, Pdf
 
 // Invisible runs stay unpainted through decode, preparation, and encoding, without hiding a

@@ -1,4 +1,3 @@
-
 using Core, Pdf
 
 // A lossless soft mask is saved at its declared precision, including packed odd-width rows.

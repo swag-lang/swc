@@ -1,4 +1,3 @@
-
 using Swag, Core
 
 private func referenceHalfSize(source: *const Image)->Image

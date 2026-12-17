@@ -49,7 +49,7 @@ const InfoOptionsWidth = ReadingCellSize
 // row size. The line of readings keeps its icons smaller than a command bar does.
 func createReadingButton(parent: *Wnd, icon: ThemeIcons, flags = IconButtonFlags.None)->*IconButton
 {
-    let metrics = parent.themeMetrics()
+    let metrics     = parent.themeMetrics()
     with let result = IconButton.create(parent,
                                         parent.theme().icon(icon, themeRowIconSize(metrics)),
                                         Math.Rectangle{0, 0, ReadingCellSize, ReadingCellSize},
@@ -67,7 +67,7 @@ func createReadingButton(parent: *Wnd, icon: ThemeIcons, flags = IconButtonFlags
 // it opens variants.
 func createReadingDropDown(parent: *Wnd, icon: ThemeIcons)->*IconButton
 {
-    let metrics = parent.themeMetrics()
+    let metrics     = parent.themeMetrics()
     with let result = IconButton.create(parent,
                                         parent.theme().icon(icon, themeRowIconSize(metrics)),
                                         Math.Rectangle{0, 0, ReadingCellSize + 2 * metrics.btnIcon_SpacingArrowH, ReadingCellSize},

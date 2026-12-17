@@ -9,12 +9,12 @@ using Core, Core.Math
 func clusterRenderer(gpu: IDevice, scene: *const Scene, directory: string, gpuCulling: bool, levelError: f32, visibility = false)->Renderer
 {
     var result = expect Renderer.create(gpu, {quality: .Reference, cook: {directory: directory, racyWindow: 0}})
-    result.settings.toneMapper          = .Clamp
-    result.settings.solarSky.enabled    = false
-    result.settings.shadows.enabled     = false
-    result.settings.gpuCulling          = gpuCulling
-    result.settings.visibilityBuffer    = visibility
-    result.settings.samples             = visibility ? 1 : result.settings.samples
+    result.settings.toneMapper       = .Clamp
+    result.settings.solarSky.enabled = false
+    result.settings.shadows.enabled  = false
+    result.settings.gpuCulling       = gpuCulling
+    result.settings.visibilityBuffer = visibility
+    result.settings.samples          = visibility ? 1 : result.settings.samples
     expect result.upload(scene)
     result.setMeshLevelError(levelError)
     result.setMeshLevelFade(0)
@@ -118,7 +118,7 @@ func pixelDifference(a, b: Pixel.Image)->{pixels: u32, largest: s32}
             let most  = Math.max(red, Math.max(green, blue))
             if most
             {
-                result.pixels += 1
+                result.pixels  += 1
                 result.largest = Math.max(result.largest, most)
             }
         }
@@ -166,7 +166,7 @@ func pixelDifference(a, b: Pixel.Image)->{pixels: u32, largest: s32}
 
         var forward = clusterRenderer(gpu, ref scene, directory.toString(), true, errors[index])
         forward.settings.samples = 1
-        let shaded  = drawClusters(gpu, ref forward, ref world, camera, target, 4, gpuCut)
+        let shaded = drawClusters(gpu, ref forward, ref world, camera, target, 4, gpuCut)
 
         var onGpu   = clusterRenderer(gpu, ref scene, directory.toString(), true, errors[index], true)
         let image   = drawClusters(gpu, ref onGpu, ref world, camera, target, 4, gpuCut)
@@ -181,7 +181,11 @@ func pixelDifference(a, b: Pixel.Image)->{pixels: u32, largest: s32}
         let againstCpu     = pixelDifference(expected, image)
         let againstForward = pixelDifference(shaded, image)
         Console.printf("cluster draws through the visibility buffer, camera %: % pixels differ from the CPU's cut by at most % codes, % from the forward frame by at most %\n",
-                       index, againstCpu.pixels, againstCpu.largest, againstForward.pixels, againstForward.largest)
+                       index,
+                       againstCpu.pixels,
+                       againstCpu.largest,
+                       againstForward.pixels,
+                       againstForward.largest)
         Swag.require(againstCpu.largest <= 4 and againstCpu.pixels * 200 <= 96 * 96)
         Swag.require(againstForward.largest <= 4 and againstForward.pixels * 200 <= 96 * 96)
 
@@ -203,7 +207,11 @@ func pixelDifference(a, b: Pixel.Image)->{pixels: u32, largest: s32}
 
         let againstHardware = pixelDifference(image, rasterized)
         Console.printf("cluster draws rasterized in compute, camera %: % of % buckets in compute, % pixels differ from the hardware buffer by at most % codes\n",
-                       index, computed, cut.buckets.count, againstHardware.pixels, againstHardware.largest)
+                       index,
+                       computed,
+                       cut.buckets.count,
+                       againstHardware.pixels,
+                       againstHardware.largest)
         Swag.require(cut.clusters and computed > 0 and computed == cut.buckets.count)
         Swag.require(livePasses(ref software, "visibility raster") == 1 and livePasses(ref software, "visibility merge") == 1)
         Swag.require(againstHardware.pixels == 0)

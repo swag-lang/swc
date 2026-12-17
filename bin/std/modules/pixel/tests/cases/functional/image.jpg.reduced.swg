@@ -1,4 +1,3 @@
-
 using Swag, Core
 
 // The reduced IDCT keeps each output edge even when a JPEG ends inside an MCU.

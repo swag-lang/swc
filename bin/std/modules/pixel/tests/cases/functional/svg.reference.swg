@@ -1,4 +1,3 @@
-
 using Swag, Core
 
 // Returns the bounds and the area of the ink a source rasterizes to, in a square of `side`.

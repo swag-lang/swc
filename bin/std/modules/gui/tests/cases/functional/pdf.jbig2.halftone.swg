@@ -1,4 +1,3 @@
-
 using Core, Core.Errors, Pixel, Pdf
 
 // PDF.js bitmap-halftone-10bpp-mmr packs 625 patterns and ten consecutive MMR index planes.

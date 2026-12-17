@@ -64,7 +64,7 @@ using Swag, Core
         input.add(cast(u32, i * 11 + 5))
     }
 
-    var whole = loadModule("reduce.spv")
+    var whole      = loadModule("reduce.spv")
     let entryWhole = unwrap whole.entry("main")
     var bindsWhole = TestBindings{}
     discard bindsWhole.addBuffer(0, 0, 0, input.toSlice())
@@ -72,7 +72,7 @@ using Swag, Core
     let itfWhole: SoftGpu.Spirv.IBindings = ref bindsWhole
     whole.runCompute(entryWhole, itfWhole, [4, 1, 1])
 
-    var parts = loadModule("reduce.spv")
+    var parts      = loadModule("reduce.spv")
     let entryParts = unwrap parts.entry("main")
     var bindsParts = TestBindings{}
     discard bindsParts.addBuffer(0, 0, 0, input.toSlice())

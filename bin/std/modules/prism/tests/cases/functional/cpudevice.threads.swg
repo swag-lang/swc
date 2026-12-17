@@ -7,11 +7,11 @@ using Core, Core.Math
 // its draws and dispatches shared between threads: every frame has the same bytes.
 #test
 {
-    var scene = expect Prism.Scene.load(testFixturePath("cube.glb"))
+    var scene    = expect Prism.Scene.load(testFixturePath("cube.glb"))
     var settings = cpuRenderSettings()
-    settings.screenSpace.enabled   = true
-    settings.autoExposure.enabled  = true
-    settings.bloom.intensity       = 0.5
+    settings.screenSpace.enabled  = true
+    settings.autoExposure.enabled = true
+    settings.bloom.intensity      = 0.5
 
     var single: Array!{Pixel.Image}
     var shared: Array!{Pixel.Image}

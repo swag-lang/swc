@@ -1,4 +1,3 @@
-
 using Swag, Core
 
 // RIFF numeric fields are little-endian independently of the host's native byte order.

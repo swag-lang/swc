@@ -66,8 +66,8 @@ impl ClusterCutView
 // Where the page of one cluster lies in the page pool ([[ClusterPagePool]]).
 struct ClusterPlacement
 {
-    corner:     u32     // Corner address of the page ([[ClusterPagePlace.corner]]).
-    chunk:      u32 = ClusterPagePool.NoChunk
+    corner: u32     // Corner address of the page ([[ClusterPagePlace.corner]]).
+    chunk:  u32 = ClusterPagePool.NoChunk
 }
 
 // Where the hierarchy of one mesh lies in the tables of [[ClusterCutTables]].
@@ -384,7 +384,7 @@ struct GpuClusterCut
     facingAway:           u32      // Clusters in view the normal cones of its views left out.
     widest:               u32      // The most workgroups a step of that frame dispatched.
     viewPasses:           u32      // Whether that frame finished its resident cuts with a workgroup per view.
-    gates:                u32      // Shadow views of the current frame whose seeded casters count against their gate ([[ClusterSeeding.gateCount]]).
+    gates:                bool     // Whether the current frame gates seeded casters ([[ClusterSeeding.feedbackWords]]).
 }
 
 // The steps of the cut's pass ([[GpuClusterCut.recordTraversal]]), the low byte of
@@ -403,7 +403,8 @@ enum ClusterCutStep: u32
     ViewArgs  = 9      // Whether the resident cuts need a workgroup per view.
     Emit      = 10     // One invocation per refined group lists the clusters it draws.
     Clear     = 11     // The visibility bits of the views that occlude give way to the second phase's.
-    Gate      = 12     // One invocation per view counts the seeded casters whose classic level is cheaper, in their shadow view.
+    Gate      = 12     // One invocation per view decides for each seeded caster between its clusters and its classic level.
+    GatedEmit = 13     // One invocation per refined group of a seeded caster that keeps its clusters lists them.
 }
 
 // The camera of a frame as the cut reads it: where the eye is and how the camera projects, for the
@@ -429,9 +430,11 @@ struct ClusterSeeding
     primitives: [..] const ClusterSeedPrimitive = []     // One per primitive of the renderer; none without seeding.
     shadows:    [..] const ClusterSeedShadow    = []     // One per shadow view whose casters it seeds, in the order of [[ShadowCulling.ordinals]].
     gates:      [..] const u32 = []                      // The gate record of each primitive whose casters it seeds ([[ClusterSeedPrimitive.gate]]).
-    gateCount:  u32                                      // The shadow views whose casters count against their gate: the first of `shadows`, each at the word of the wanted indices after those of the views.
+    feedbackWords: u64                                   // Words of the feedback of the primitives whose casters it seeds ([[ClusterSeedPrimitive.FeedbackWords]]), after the wanted indices of the views.
+    runs:       u64                                      // Words that count the room each such primitive reserved in its run of buckets of each seeded shadow view.
     seeds:      u64                                      // Seeds the instance culling may append: one per instance slot that places each seeded primitive, in the camera and in each seeded shadow view.
-    poolWords:  u64                                      // Words of the values of those views: four per group of the hierarchy of each.
+    poolWords:  u64                                      // Words of the values of the camera's seeded views: four per group of the hierarchy of each.
+    casterPoolWords: u64                                 // Words of the values of the seeded casters, from what earlier frames asked for ([[GpuCulling.casterPool]]).
     tests:      u64                                      // Clusters those views may list for the second phase of occlusion.
     slots:      u64                                      // Instance slots of the world,
     slotWords:  u32                                      // and the words of the visibility of the seeded views of one slot.
@@ -456,24 +459,37 @@ struct ClusterSeedSet
 // The seeding of one primitive ([[ClusterSeeding]]).
 struct ClusterSeedPrimitive
 {
-    mesh:       u32 = ClusterSeedPrimitive.NoMesh     // Entry of [[ClusterCutTables.meshes]]; `NoMesh` when it is not seeded.
-    buckets:    [2] u32     // Its first bucket unmirrored and mirrored, `NoBucket` when it does not draw: its views then only measure.
-    flags:      u32         // [[ClusterCutView.Cone]] when its passes cull back faces.
-    demand:     u32         // Word of its mesh's demand; set by [[GpuClusterCut.prepare]].
-    visibility: u32         // Word of its visibility in that of an instance slot.
+    mesh:       u32 = ClusterSeedPrimitive.NoMesh       // Entry of [[ClusterCutTables.meshes]]; `NoMesh` when it is not seeded.
+    buckets:    [2] u32                                 // Its first bucket unmirrored and mirrored, `NoBucket` when it does not draw: its views then only measure.
+    flags:      u32                                     // [[ClusterCutView.Cone]] when its passes cull back faces.
+    demand:     u32                                     // Word of its mesh's demand; set by [[GpuClusterCut.prepare]].
+    visibility: u32                                     // Word of its visibility in that of an instance slot.
     shadow:     u32 = ClusterSeedPrimitive.NoBucket     // Its first bucket in those of a seeded shadow view, `NoBucket` when its casters are not seeded.
     gate:       u32 = ClusterSeedPrimitive.NoBucket     // Word of its gate record in [[ClusterSeeding.gates]], `NoBucket` without one.
 }
 
-// A gate record ([[ClusterSeeding.gates]]): the number of classic levels of the primitive, the
-// center and half extents of its local box, then the error and the indices of each classic level,
-// as words. Each seeded caster of the primitive measures with it the classic level within its
-// error, as [[Renderer.queueShadowClusterCut]] does, and the cut counts, at word
-// `HeaderWords + views + ordinal` of its readback, the casters of shadow view `ordinal` whose
-// wanted cut draws more than two thirds of that level's indices.
+// A gate record ([[ClusterSeeding.gates]]): the number of classic levels of the primitive, its
+// finest resident one, the first of its classic buckets in the classic run of a seeded shadow
+// view, its feedback among the feedback words, the room of each of its cluster buckets in a view,
+// its place among the primitives whose casters are seeded, the center and half extents of its
+// local box, then for each classic level the error and the indices the gate measures, and the
+// indices and the first index its draw takes, as words.
+// Each seeded caster of the primitive measures with it the classic level within its error, as
+// [[Renderer.shadowMeshClusters]] does, and draws that level instead of its clusters, the coarser
+// of it and the finest resident one, when its wanted cut draws more than two thirds of that
+// level's indices or its run of buckets has no room for its clusters (see `shaders/clustercut.comp`).
+//
+// The feedback of each such primitive, read back after the wanted indices of the views: its
+// casters that drew their classic level, those of them that found no room for their clusters, the
+// most clusters a run of its buckets was asked for, the largest texels its classic casters
+// measured (`f32` bits), and the levels of the primitive minus the finest level they drew, zero
+// for none.
 impl ClusterSeedPrimitive
 {
-    const GateWords = 7_u64
+    const GateWords      = 12_u64
+    const GateLevelWords = 4_u64
+    const GateFeedback   = 3_u64
+    const FeedbackWords  = 5_u64
 }
 
 #assert(#sizeof(ClusterSeedPrimitive) == 8 * #sizeof(u32))
@@ -486,9 +502,14 @@ impl ClusterSeedPrimitive
 
 // A shadow view whose casters the instance culling seeds, as the cut measures them: its transform
 // from world to clip, and the texels and clip w of [[Renderer.shadowTexels]], with the error the
-// casters allow ([[Prism.Renderer.setMeshShadowLevelError]]), as [[Renderer.queueShadowClusterCut]]
-// measures a caster; and the first of its buckets, where each seeded primitive's run starts at
-// [[ClusterSeedPrimitive.shadow]].
+// casters allow ([[Prism.Renderer.setMeshShadowLevelError]]), as [[Renderer.shadowMeshClusters]]
+// measures a caster; the first of its cluster buckets, where each seeded primitive's run starts at
+// [[ClusterSeedPrimitive.shadow]]; the first of its classic buckets, one per classic level of each
+// seeded primitive; and the first of the words that count the room each seeded primitive
+// reserved in its run, among [[ClusterSeeding.runs]].
+//
+// Nothing of a seeded shadow view outlives its frame: a virtual shadow map's page, whose index
+// among the views changes from frame to frame, is described by this record alone.
 struct ClusterSeedShadow
 {
     viewProjection: Matrix4x4     // For row vectors.
@@ -496,6 +517,8 @@ struct ClusterSeedShadow
     pixels:         f32
     error:          f32
     bucket:         u32
+    classic:        u32
+    runs:           u32
 }
 
 // How the cut of a frame splits its draws in two phases against the depth pyramid of the first
@@ -524,19 +547,51 @@ struct ClusterCutFrame
     readback:         BufferHandle
     readbackData:     [..] const u32 = []
     readbackCapacity: u64     // Words.
-    feedbackViews:    u32     // Views of the last frame recorded in the slot, with its gates.
-    feedbackDemand:   u32     // Words of the demand of that frame, after the wanted indices.
+    feedbackViews:    u32     // Views of the last frame recorded in the slot.
+    feedbackCasters:  u32     // Words of the feedback of its seeded casters, after the wanted indices of the views.
+    feedbackDemand:   u32     // Words of the demand of that frame, after them.
     demandRevision:   u64     // Revision of the tables whose clusters that demand counts.
     pending:          Array!{ClusterGateEntry}     // What that frame decides from its wanted indices.
+    casters:          Array!{ClusterCasterFeedback}     // The primitives whose casters that frame seeded, in the order of their feedback.
+    casterPoolWords:  u64     // The words of the value pool of the seeded casters of that frame.
 }
 
 // A view of a frame that decides, once its wanted indices are read back, whether its instance
 // keeps its classic level: its draw and the indices of the classic level within the same error.
 struct ClusterGateEntry
 {
-    draw:       u64     // [[DrawItem.id]].
-    limit:      u64
-    shadowView: u32 = Swag.U32.Max     // For the gate of a shadow view whose casters are seeded: the view, whose casters are queued once the count exceeds the limit.
+    key:   ClusterGateKey
+    limit: u64
+}
+
+// What decides between the clusters and the classic level of a draw the CPU queues
+// ([[GpuCulling.gate]]): the draw, and for a caster the stable key of its shadow view
+// ([[ShadowView.key]]), zero for the camera. The key of a page of a virtual shadow map names its
+// light, level and page, so that a decision follows the page whatever its index among the views.
+struct ClusterGateKey
+{
+    draw: u64     // [[DrawItem.id]].
+    view: u64
+}
+
+// A primitive whose casters a frame seeded, as its feedback is read back: the primitive, and the
+// room of each of its cluster buckets in a view that frame gave it.
+struct ClusterCasterFeedback
+{
+    primitive: u32
+    room:      u32
+}
+
+// A primitive whose casters the cut of a frame seeds in its shadow views
+// ([[Renderer.prepareClusterDraws]]).
+struct ClusterSeedCaster
+{
+    primitive:    u32
+    pipeline:     u32     // Its paged shadow pipeline, which draws its clusters,
+    classic:      u32     // and its shadow pipeline, which draws its classic levels.
+    slots:        u64     // Instance slots that place it.
+    room:         u32     // Draws each of its cluster buckets holds in a view.
+    classicFirst: u32     // Its first bucket in the classic run of a view.
 }
 
 // The push constants of `shaders/clustercut.comp`.
@@ -605,6 +660,9 @@ impl GpuClusterCut
     const WidestWord  = 4_u64
     const PassesWord  = 5_u64
 
+    // Header word that counts the words of the value pool the seeded casters asked for, room or not.
+    const CasterPoolWord = 6_u64
+
     // Words of the work block before the seeds: the counters of the queue and the arguments of the
     // indirect dispatches of the steps (see `shaders/clustercut.comp`), then the words of a seed:
     // its slot, primitive and view.
@@ -629,45 +687,48 @@ impl GpuClusterCut
 
     // Words of the record of a view the setup resolves: that of [[ClusterCutView]], then the
     // length of its list of visited groups, its visibility, whether it is valid, then for a seeded
-    // caster the word that counts it against its gate, its limit and its wanted indices.
-    const ResolvedWords = 64_u64
+    // caster its gate record, its limit, its wanted indices, the clusters its resident cut draws,
+    // its shadow view, its classic level, its texels and its choice.
+    const ResolvedWords = 68_u64
 
-    // Words of the record of a seeded shadow view ([[ClusterSeedShadow]]), the last of which names
-    // the word of the readback that counts its casters over their gate.
-    const ShadowWords = 24_u64
+    // Words of the record of a seeded shadow view ([[ClusterSeedShadow]]).
+    const ShadowWords = 28_u64
 
     // Bits every stamp of a visit carries, which no value or index of the cut buffer does.
     const StampBits = 0xC000_0000_u32
 
     // Words of the camera in the views ([[ClusterCutCamera]]) and where its fields start, then
     // where the records of the seeded shadow views lie in the views, and the resolved views and
-    // the queue in the cut buffer, with the entries the queue holds.
-    const FrameWords     = 40_u64
-    const FrameRows      = 8_u64
-    const FrameLodEye    = 24_u64
-    const FramePool      = 29_u64
-    const FramePoolWords = 30_u64
-    const FrameSeedBits  = 31_u64
-    const FrameSeedSlot  = 32_u64
-    const FrameShadows   = 33_u64
-    const FrameResolved  = 34_u64
-    const FrameQueue     = 35_u64
-    const FrameQueueSize = 36_u64
+    // the queue in the cut buffer, with the entries the queue holds, then the value pool of the
+    // seeded casters.
+    const FrameWords       = 40_u64
+    const FrameRows        = 8_u64
+    const FrameLodEye      = 24_u64
+    const FramePool        = 29_u64
+    const FramePoolWords   = 30_u64
+    const FrameSeedBits    = 31_u64
+    const FrameSeedSlot    = 32_u64
+    const FrameShadows     = 33_u64
+    const FrameResolved    = 34_u64
+    const FrameQueue       = 35_u64
+    const FrameQueueSize   = 36_u64
+    const FrameCasterPool  = 37_u64
+    const FrameCasterWords = 38_u64
 
     // Returns the readback of the last frame recorded in slot `slot`, whose work is complete: the
-    // header, the wanted indices of each of its views, the count of each gate of its seeded casters,
-    // then the demand of each cluster of every mesh of the tables, when a view asked for clusters:
+    // header, the wanted indices of each of its views, the feedback of the primitives whose casters
+    // it seeded ([[ClusterSeedPrimitive.FeedbackWords]]), then the demand of each cluster of every mesh of the tables, when a view asked for clusters:
     // zero for a cluster no view needs, the largest value of its group across the views that need
     // it otherwise, as the bits of an `f32`.
     mtd feedback(device: IDevice, slot: u32)->[..] const u32 fail
     {
-        if slot >= .frames.count or not (.frames[slot].feedbackViews or .frames[slot].feedbackDemand)
+        if slot >= .frames.count or not (.frames[slot].feedbackViews or .frames[slot].feedbackCasters or .frames[slot].feedbackDemand)
         {
             return []
         }
 
         let frame = ref .frames[slot]
-        let words = cast(u64, HeaderWords) + frame.feedbackViews + frame.feedbackDemand
+        let words = cast(u64, HeaderWords) + frame.feedbackViews + frame.feedbackCasters + frame.feedbackDemand
         try device.invalidateBuffer(frame.readback, 0, words * #sizeof(u32))
         return frame.readbackData[0 until words]
     }
@@ -737,12 +798,15 @@ impl GpuClusterCut
             }
         }
 
-        // The wanted indices of each view, then the count of each gate, then the demand.
+        // The wanted indices of each view, then the feedback of the seeded casters, then the
+        // demand, the bucket counts, their mesh task arguments, and the room the seeded casters
+        // reserved in each run.
         let gated    = cast(u64, HeaderWords) + views.count
-        let wanted   = gated + seeding.gateCount
+        let wanted   = gated + seeding.feedbackWords
         let counts   = wanted + demands
         let meshes   = counts + buckets.count
-        var refine   = meshes + buckets.count * MeshTaskWords
+        let runs     = meshes + buckets.count * MeshTaskWords
+        var refine   = runs + seeding.runs
         var pairs    = 0_u64
         var groups   = 0_u64
         var resident = seeds
@@ -777,9 +841,10 @@ impl GpuClusterCut
         let resetWords = refine
         let seedBase   = refine
         let pool       = seedBase + SeedHeader + seeding.seeds * SeedWords
-        let resolved   = pool + seeding.poolWords
+        let casterPool = pool + seeding.poolWords
+        let resolved   = casterPool + seeding.casterPoolWords
         let queue      = resolved + (views.count + seeding.seeds) * ResolvedWords
-        let queueSize  = groups + seeding.poolWords / ViewGroupWords
+        let queueSize  = groups + (seeding.poolWords + seeding.casterPoolWords) / ViewGroupWords
         let listBase   = queue + queueSize * 2
         var words      = listBase + pairs * 2
 
@@ -856,14 +921,16 @@ impl GpuClusterCut
             block[FrameLodEye + index] = cast #bit (u32, value)
         }
 
-        block[FramePool]      = cast(u32, pool)
-        block[FramePoolWords] = cast(u32, seeding.poolWords)
-        block[FrameSeedBits]  = cast(u32, seedBits)
-        block[FrameSeedSlot]  = seeding.slotWords
-        block[FrameShadows]   = cast(u32, shadowTable)
-        block[FrameResolved]  = cast(u32, resolved)
-        block[FrameQueue]     = cast(u32, queue)
-        block[FrameQueueSize] = cast(u32, queueSize)
+        block[FramePool]        = cast(u32, pool)
+        block[FramePoolWords]   = cast(u32, seeding.poolWords)
+        block[FrameSeedBits]    = cast(u32, seedBits)
+        block[FrameSeedSlot]    = seeding.slotWords
+        block[FrameShadows]     = cast(u32, shadowTable)
+        block[FrameResolved]    = cast(u32, resolved)
+        block[FrameQueue]       = cast(u32, queue)
+        block[FrameQueueSize]   = cast(u32, queueSize)
+        block[FrameCasterPool]  = cast(u32, casterPool)
+        block[FrameCasterWords] = cast(u32, seeding.casterPoolWords)
 
         let seeded = Swag.makeSlice(cast([*] ClusterSeedPrimitive, frame.viewData.buffer + seedTable), seeding.primitives.count)
         let gates  = frame.viewData[gateTable until inputWords]
@@ -872,6 +939,8 @@ impl GpuClusterCut
             gates[index] = word
         }
 
+        // A gate record names its feedback among the feedback words; the cut writes it in the
+        // cut buffer.
         for primitive, index in seeding.primitives
         {
             seeded[index] = primitive
@@ -883,6 +952,7 @@ impl GpuClusterCut
             if primitive.gate != ClusterSeedPrimitive.NoBucket
             {
                 seeded[index].gate = cast(u32, gateTable + primitive.gate)
+                gates[primitive.gate + ClusterSeedPrimitive.GateFeedback] += cast(u32, gated)
             }
         }
 
@@ -905,7 +975,8 @@ impl GpuClusterCut
             }
 
             record[22] = shadow.bucket
-            record[23] = index < seeding.gateCount ? cast(u32, gated + index) : ClusterSeedPrimitive.NoBucket
+            record[23] = shadow.classic
+            record[24] = cast(u32, runs) + shadow.runs
         }
 
         // A buffer created anew holds no stamp of this frame only once its values are zeroed.
@@ -932,34 +1003,36 @@ impl GpuClusterCut
 
         try device.flushBuffer(frame.views, 0, inputWords * #sizeof(u32))
         try tables.preparePipelines(device)
-        .frameCount          += 1
-        frame.used           = words
-        .pipelines           = tables.pipelines
-        .current             = slot
-        .seeded              = seeds
-        .levels              = tables.levels
-        .resident            = resident
-        .gates               = seeding.gateCount
-        frame.feedbackViews  = cast(u32, views.count + seeding.gateCount)
-        frame.feedbackDemand = cast(u32, demands)
-        frame.demandRevision = tables.revision
-        .constants           = {tables: tables.tables.descriptor.index,
-                                residency: tables.residency.descriptor.index,
-                                views: frame.viewsDescriptor.index,
-                                output: frame.outputDescriptor.index,
-                                viewCount: cast(u32, views.count),
-                                listBase: cast(u32, listBase),
-                                listCapacity: cast(u32, pairs),
-                                bucketTable: cast(u32, viewWords),
-                                resetWords: cast(u32, fresh ? listBase : resetWords),
-                                meshRecords: cast(u32, meshes),
-                                visibilityTable: cast(u32, tableWords),
-                                cutStamp: StampBits | (.frameCount & ~StampBits),
-                                frameTable: cast(u32, frameWords),
-                                drawTable: seeding.drawTable,
-                                seedBase: cast(u32, seedBase),
-                                seedTable: cast(u32, seedTable),
-                                seedCapacity: seeds ? cast(u32, seeding.seeds) : 0}
+        .frameCount           += 1
+        frame.used            = words
+        .pipelines            = tables.pipelines
+        .current              = slot
+        .seeded               = seeds
+        .levels               = tables.levels
+        .resident             = resident
+        .gates                = seeding.feedbackWords != 0
+        frame.feedbackViews   = cast(u32, views.count)
+        frame.feedbackCasters = cast(u32, seeding.feedbackWords)
+        frame.feedbackDemand  = cast(u32, demands)
+        frame.casterPoolWords = seeding.casterPoolWords
+        frame.demandRevision  = tables.revision
+        .constants            = {tables: tables.tables.descriptor.index,
+                                 residency: tables.residency.descriptor.index,
+                                 views: frame.viewsDescriptor.index,
+                                 output: frame.outputDescriptor.index,
+                                 viewCount: cast(u32, views.count),
+                                 listBase: cast(u32, listBase),
+                                 listCapacity: cast(u32, pairs),
+                                 bucketTable: cast(u32, viewWords),
+                                 resetWords: cast(u32, fresh ? listBase : resetWords),
+                                 meshRecords: cast(u32, meshes),
+                                 visibilityTable: cast(u32, tableWords),
+                                 cutStamp: StampBits | (.frameCount & ~StampBits),
+                                 frameTable: cast(u32, frameWords),
+                                 drawTable: seeding.drawTable,
+                                 seedBase: cast(u32, seedBase),
+                                 seedTable: cast(u32, seedTable),
+                                 seedCapacity: seeds ? cast(u32, seeding.seeds) : 0}
         if occlusion.occludes
         {
             let layout = HzbLayout.of(occlusion.width, occlusion.height)
@@ -1128,10 +1201,11 @@ impl GpuClusterCut
         if .gates
         {
             .recordStep(commands, .Gate, 0, SetupArgs)
+            .recordStep(commands, .GatedEmit, 0, QueueArgs)
         }
 
         commands.barrier(Barrier.ofBuffer(frame.output, .ShaderWrite, .CopySource))
-        commands.copyBuffer(frame.output, 0, frame.readback, 0, (cast(u64, HeaderWords) + frame.feedbackViews + frame.feedbackDemand) * #sizeof(u32))
+        commands.copyBuffer(frame.output, 0, frame.readback, 0, (cast(u64, HeaderWords) + frame.feedbackViews + frame.feedbackCasters + frame.feedbackDemand) * #sizeof(u32))
         commands.barrier(Barrier.ofBuffer(frame.output, .CopySource, .ShaderWrite))
     }
 
@@ -1224,6 +1298,8 @@ impl ClusterCutFrame
         .readbackData     = []
         .readbackCapacity = 0
         .feedbackViews    = 0
+        .feedbackCasters  = 0
+        .feedbackDemand   = 0
     }
 }
 
@@ -1234,7 +1310,8 @@ struct ClusterCutItem
     mirrored: bool
     limit:    u64     // Indices of the classic level within the same error, two thirds of them.
     shadow:   u32 = NoShadow     // The shadow view whose caster it is, `NoShadow` for the camera,
-    pipeline: u32 = PipelineCache.Missing     // with the caster's shadow pipeline.
+    pipeline: u32 = PipelineCache.Missing     // with the caster's shadow pipeline,
+    viewKey:  u64     // and the stable key of that view ([[ShadowView.key]]).
 }
 
 impl ClusterCutItem
@@ -1243,14 +1320,16 @@ impl ClusterCutItem
     const NoShadow = Swag.U32.Max
 
     // Returns the key of the decision between the clusters and the classic level of the draw
-    // ([[GpuCulling.gate]]): its identifier, with the shadow view above the instance for a caster.
-    mtd const gateKey()->u64 => .shadow == NoShadow ? .item.id() : .item.id() | ((cast(u64, .shadow) + 1) << 56)
+    // ([[GpuCulling.gate]]): its identifier, with the stable key of its shadow view for a caster.
+    mtd const gateKey()->ClusterGateKey => {.item.id(), .shadow == NoShadow ? 0 : .viewKey}
 }
 
 // The casters of a shadow view drawn from a bucket of the GPU cut ([[Renderer.queueShadowClusterCut]]):
 // one indexed indirect draw with a count, from the pool chunk `chunk`, with the shadow pipeline
 // of the primitive. After the instance slot of each draw, the bucket holds the distance its
-// caster moves away from the light, the error of the cluster's level in world units.
+// caster moves away from the light, the error of the cluster's level in world units. A bucket of
+// the classic level `level` holds the seeded casters that draw that level instead of their
+// clusters ([[ClusterSeeding]]), each one draw of its indices with the primitive's shadow pipeline.
 struct ShadowClusterBucket
 {
     view:         u32     // The shadow view.
@@ -1264,6 +1343,7 @@ struct ShadowClusterBucket
     meshRecord:   u32 = 0     // Word of the arguments of its mesh task draw.
     meshPipeline: u32 = PipelineCache.Missing     // In `Renderer.meshPipelines`, when its clusters draw through the mesh stages,
     meshBuffers:  [3] u32     // with the storage entry of the words of the chunk, then two unused words.
+    level:        u32 = NoLevel     // Entry of `Renderer.meshLevels` a bucket of a classic level draws, `NoLevel` for clusters.
 }
 
 // The pass that cuts the hierarchies of the frame on the GPU ([[GpuClusterCut]]), before the
@@ -1584,7 +1664,7 @@ impl Renderer
 
         let culling = ref .gpuCulling
         var draws   = true
-        if let found = culling.gate.tryFind(item.id())
+        if let found = culling.gate.tryFind(ClusterGateKey{item.id(), 0})
         {
             draws = found.value
         }
@@ -1608,15 +1688,18 @@ impl Renderer
     // [[Prism.Renderer.setMeshShadowLevelError]], as far as the resident clusters allow. Returns
     // whether the GPU draws them; false when the primitive has no hierarchy to cut, when its root
     // is not resident, or when the GPU found the classic level within the same error cheaper in an
-    // earlier frame: the caster then draws a classic level.
+    // earlier frame of the same view and caster, the view being known by its stable key
+    // ([[ShadowView.key]]): the caster then draws a classic level.
+    //
+    // The casters of the primitives the instance culling seeds never come here in a frame that
+    // culls its shadow views on the GPU: the cut decides for them in the frame ([[ClusterSeeding]]).
     mtd queueShadowClusterCut(world: *const RenderWorld, view: *const ShadowView, index: u64, item: DrawItem, pipeline: u32)->bool
     {
         let streaming = .meshStreaming
         if not streaming or
            not streaming.hasClusters or
            not .gpuCulling.cutsOnGpu or
-           item.primitive >= streaming.byPrimitive.count or
-           index >= 255
+           item.primitive >= streaming.byPrimitive.count
         {
             return false
         }
@@ -1663,7 +1746,7 @@ impl Renderer
             return false
         }
 
-        let entry   = ClusterCutItem{item, false, cast(u64, streamed.levels[classic].indexCount) * 2 / 3, cast(u32, index), pipeline}
+        let entry   = ClusterCutItem{item, false, cast(u64, streamed.levels[classic].indexCount) * 2 / 3, cast(u32, index), pipeline, view.key}
         let culling = ref .gpuCulling
         var draws   = true
         if let found = culling.gate.tryFind(entry.gateKey())
@@ -1710,10 +1793,13 @@ impl Renderer
     // seeded primitive takes a run of buckets per mirroring that `world` places it with, with room
     // for every cluster of each such instance, and no view of it is queued.
     //
-    // The casters of the seeded primitives are seeded too in each shadow view the GPU culls where
-    // it has found no caster whose classic level within the same error is cheaper
-    // ([[GpuCulling.shadowDemoted]]); the casters of a view where it has are queued from then on,
-    // each with its own decision ([[queueShadowClusterCut]]).
+    // The casters of the seeded primitives are seeded too in each shadow view the GPU culls, and
+    // the cut decides for each in the frame between its clusters and its classic level, as
+    // [[shadowMeshClusters]] decides: each such view takes a run of cluster buckets per primitive,
+    // whose room comes from what earlier frames asked for ([[GpuCulling.casterRooms]]), and a
+    // classic bucket per classic level of each primitive, with room for each instance that places
+    // it. A caster whose clusters find no room draws its classic level; the frame that reads it
+    // back grows the room and draws the pages of the virtual shadow maps again.
     mtd prepareClusterDraws(world: *const RenderWorld, frame: *const CameraFrame, slot: u32, screenSpace: bool, history: bool) fail
     {
         let culling = ref .gpuCulling
@@ -1723,7 +1809,8 @@ impl Renderer
         {
             let last    = ref cut.frames[slot]
             let pending = ref last.pending
-            let demand  = GpuClusterCut.HeaderWords + pending.count
+            let casters = GpuClusterCut.HeaderWords + pending.count
+            let demand  = casters + last.feedbackCasters
             if words.count == demand + last.feedbackDemand
             {
                 cut.visited    = words[GpuClusterCut.VisitedWord]
@@ -1732,22 +1819,10 @@ impl Renderer
                 cut.viewPasses = words[GpuClusterCut.PassesWord]
                 for entry, index in pending
                 {
-                    let count = words[GpuClusterCut.HeaderWords + index]
-                    if entry.shadowView == Swag.U32.Max
-                    {
-                        culling.gate.add(entry.draw, count <= entry.limit)
-                    }
-                    else if count > entry.limit
-                    {
-                        if entry.shadowView >= culling.shadowDemoted.count
-                        {
-                            culling.shadowDemoted.resize(entry.shadowView + 1)
-                        }
-
-                        culling.shadowDemoted[entry.shadowView] = true
-                    }
+                    culling.gate.add(entry.key, words[GpuClusterCut.HeaderWords + index] <= entry.limit)
                 }
 
+                .readCasterFeedback(last, words[casters until demand], words[GpuClusterCut.CasterPoolWord])
                 if last.feedbackDemand and last.demandRevision == .clusterTables.revision
                 {
                     .readClusterDemand(words[demand until words.count])
@@ -1755,6 +1830,7 @@ impl Renderer
             }
 
             pending.clear()
+            last.casters.clear()
         }
 
         culling.clusters    = false
@@ -1997,16 +2073,16 @@ impl Renderer
         }
 
         // The casters of the seeded primitives in the shadow views the GPU culls are seeded too
-        // ([[prepareShadowCulledDraws]]): a run of buckets for each such view and primitive, a
-        // bucket for each chunk, each with room for every cluster of each instance that places the
-        // primitive, drawn with the primitive's paged shadow pipeline.
+        // ([[prepareShadowCulledDraws]]). Each such view takes a run of cluster buckets for each
+        // such primitive, a bucket for each chunk, drawn with the primitive's paged shadow
+        // pipeline, with the room earlier frames asked for ([[GpuCulling.casterRooms]]); then a
+        // run of classic buckets, a bucket for each classic level of each primitive, with room for
+        // each instance that places the primitive, drawn with its shadow pipeline.
         let shadowCache     = .activeView.isValid() ? ref .viewState.shadowPipelines : ref .pipelines
         let shadowSeedFirst = buckets.count
-        var shadowViews:      Array!{u64}
-        var shadowPrimitives: Array!{u32}
-        var shadowPipelines:  Array!{u32}
-        var shadowSlots:      Array!{u64}
-        var seededViews     = 0_u64
+        var shadowViews:   Array!{u64}
+        var shadowCasters: Array!{ClusterSeedCaster}
+        var classicLevels = 0_u32
         if seeding
         {
             let shadowCulling = ref .viewState.shadowCulling
@@ -2031,40 +2107,54 @@ impl Renderer
                                                                                        seedFlags[primitive] and
                                                                                        .seedsClusterCut(primitive)
                     {
-                        if primitive >= shadowCulling.seeding.count or not shadowCulling.seeding[primitive]
+                        let gpu = ref .primitives[primitive]
+                        if primitive >= shadowCulling.seeding.count or
+                           not shadowCulling.seeding[primitive] or
+                           not gpu.indexCount or
+                           gpu.levelCount != streaming.meshes[streaming.byPrimitive[primitive]].levels.count
                         {
                             continue
                         }
 
-                        let pipeline = try .pipelineFor(ref .primitives[primitive], .Shadow, false, false, paged: true)
-                        if try .materialPipelineReady(pipeline, shadowCache)
+                        let pipeline = try .pipelineFor(gpu, .Shadow, false, false, paged: true)
+                        let classic  = try .pipelineFor(gpu, .Shadow, false, false)
+                        if not try .materialPipelineReady(pipeline, shadowCache) or not try .materialPipelineReady(classic, shadowCache)
                         {
-                            shadowPrimitives.add(primitive)
-                            shadowPipelines.add(pipeline)
-                            shadowSlots.add(slots)
+                            continue
                         }
+
+                        let clusters = cast(u64, .clusterTables.meshes[streaming.byPrimitive[primitive]].clusterCount)
+                        shadowCasters.add({primitive: primitive,
+                                           pipeline: pipeline,
+                                           classic: classic,
+                                           slots: slots,
+                                           room: cast(u32, Math.min(slots * clusters, culling.casterRoomOf(primitive, clusters))),
+                                           classicFirst: classicLevels})
+                        classicLevels += gpu.levelCount
                     }
                 }
             }
 
-            // A view whose casters are queued takes no room.
-            let queuedViews = shadowCulling.queuedViews.toSlice()
-            for view in shadowViews
+            for shadowViews.count
             {
-                let queued = view < queuedViews.count and queuedViews[view]
-                for primitive, index in shadowPrimitives
+                for caster in shadowCasters
                 {
-                    let capacity = shadowSlots[index] * cast(u64, .clusterTables.meshes[streaming.byPrimitive[primitive]].clusterCount)
                     for chunk in chunks
                     {
                         let valid = .clusterPages.chunks[chunk].words.isValid()
-                        buckets.add({capacity: valid and not queued ? cast(u32, capacity) : 0})
+                        buckets.add({capacity: valid ? caster.room : 0})
                     }
                 }
 
-                if not queued
+                // A classic level drawn from the GPU must be on it.
+                for caster in shadowCasters
                 {
-                    seededViews += 1
+                    let gpu = ref .primitives[caster.primitive]
+                    for level in gpu.levelCount
+                    {
+                        let resident = level >= gpu.levelResident and .meshLevels[gpu.levelFirst + level].indices.isValid()
+                        buckets.add({capacity: resident ? cast(u32, caster.slots) : 0})
+                    }
                 }
             }
         }
@@ -2073,6 +2163,7 @@ impl Renderer
         var seeds:         ClusterSeeding
         var shadowRecords: Array!{ClusterSeedShadow}
         var gateWords:     Array!{u32}
+        var feedback:      Array!{ClusterCasterFeedback}
         if seeding
         {
             culling.seeds.resize(.primitives.count)
@@ -2118,47 +2209,68 @@ impl Renderer
                 seeds.slotWords = Math.max(seeds.slotWords, visibility[mesh])
             }
 
-            // A seed per shadow view that seeds and instance of each primitive whose casters are
-            // seeded, and the measure of each shadow view, as [[queueShadowClusterCut]] measures a
-            // caster; and the gate of each such primitive, with its box and its classic levels, which
-            // each shadow view counts against.
-            for primitive, index in shadowPrimitives where shadowViews.count
+            // A seed per seeded shadow view and instance of each primitive whose casters are
+            // seeded, the room of their values, and the measure of each shadow view, as
+            // [[shadowMeshClusters]] measures a caster; and the gate of each such primitive, with
+            // its box and its classic levels, which its casters decide with.
+            var casterPool = 0_u64
+            var startPool  = 0_u64
+            for caster, index in shadowCasters where shadowViews.count
             {
-                let meshIndex = streaming.byPrimitive[primitive]
+                let meshIndex = streaming.byPrimitive[caster.primitive]
                 let entry     = .clusterTables.meshes[meshIndex]
-                let slots     = shadowSlots[index] * seededViews
-                let record    = ref culling.seeds[primitive]
-                record.shadow   = cast(u32, index) * chunks
-                record.gate     = cast(u32, gateWords.count)
-                seeds.seeds     += slots
-                seeds.poolWords += slots * cast(u64, entry.groupCount) * GpuClusterCut.ViewGroupWords
+                let slots     = caster.slots * shadowViews.count
+                let record    = ref culling.seeds[caster.primitive]
+                record.shadow = cast(u32, index) * chunks
+                record.gate   = cast(u32, gateWords.count)
+                seeds.seeds   += slots
+                casterPool    += slots * cast(u64, entry.groupCount) * GpuClusterCut.ViewGroupWords
+                startPool     += cast(u64, culling.startCasters) * shadowViews.count * cast(u64, entry.groupCount) * GpuClusterCut.ViewGroupWords
 
+                let gpu    = ref .primitives[caster.primitive]
                 let levels = streaming.meshes[meshIndex].levels.toSlice()
-                let box    = world.primitiveBoxes[primitive]
+                let box    = world.primitiveBoxes[caster.primitive]
                 gateWords.add(cast(u32, levels.count))
+                gateWords.add(gpu.levelResident)
+                gateWords.add(caster.classicFirst)
+                gateWords.add(cast(u32, index * ClusterSeedPrimitive.FeedbackWords))
+                gateWords.add(caster.room)
+                gateWords.add(cast(u32, index))
                 for value in [box.center.x, box.center.y, box.center.z, box.extent.x, box.extent.y, box.extent.z]
                 {
                     gateWords.add(cast #bit (u32, value))
                 }
 
-                for level in levels
+                // The error and indices the gate measures, then what the classic level draws.
+                for level, number in levels
                 {
+                    let drawn = ref .meshLevels[gpu.levelFirst + number]
                     gateWords.add(cast #bit (u32, level.error))
                     gateWords.add(level.indexCount)
+                    gateWords.add(drawn.indexCount)
+                    gateWords.add(drawn.firstIndex)
                 }
+
+                feedback.add({caster.primitive, caster.room})
             }
 
-            if shadowPrimitives.count
+            if shadowCasters.count and shadowViews.count
             {
-                seeds.gateCount = cast(u32, shadowViews.count)
+                seeds.feedbackWords   = shadowCasters.count * ClusterSeedPrimitive.FeedbackWords
+                seeds.runs            = shadowViews.count * shadowCasters.count
+                seeds.casterPoolWords = Math.min(casterPool, culling.casterPool == GpuCulling.NoRoom ? startPool : culling.casterPool)
             }
 
-            for index, ordinal in shadowViews where shadowPrimitives.count
+            let viewBuckets = shadowCasters.count * cast(u64, chunks) + classicLevels
+            for index, ordinal in shadowViews where shadowCasters.count
             {
                 let view   = ref .shadows.views[index]
                 let texels = shadowTexels(view)
+                let first  = shadowSeedFirst + ordinal * viewBuckets
                 shadowRecords.add({viewProjection: view.viewProjection, depth: texels.depth, pixels: texels.pixels, error: .meshShadowError,
-                                   bucket: cast(u32, shadowSeedFirst + ordinal * shadowPrimitives.count * cast(u64, chunks))})
+                                   bucket: cast(u32, first),
+                                   classic: cast(u32, first + shadowCasters.count * cast(u64, chunks)),
+                                   runs: cast(u32, ordinal * shadowCasters.count)})
             }
 
             seeds.primitives = culling.seeds.toSlice()
@@ -2180,6 +2292,7 @@ impl Renderer
                                        pixels: .lodPixels,
                                        error: streaming.levelError}
         try cut.prepare(.device, ref .clusterTables, slot, culling.clusterViews.toSlice(), buckets.toSlice(), occlusion, seeds, camera)
+        swap(ref cut.frames[slot].casters, ref feedback)
 
         // The buckets of valid chunks, in order, take the words the preparation gave them, and
         // the identifiers of their draws in the visibility buffer, one per cluster it may hold.
@@ -2234,19 +2347,20 @@ impl Renderer
             }
         }
 
-        // Then the buckets of the seeded casters, view by view.
-        if shadowPrimitives.count
+        // Then the buckets of the seeded casters, view by view: their clusters, then their
+        // classic levels.
+        if shadowCasters.count
         {
             var meshPipelines: Array!{u32}
-            for pipeline in shadowPipelines
+            for caster in shadowCasters
             {
-                meshPipelines.add(shadowMeshes ? try .meshPipelineOfKey(shadowCache.key(pipeline)) : PipelineCache.Missing)
+                meshPipelines.add(shadowMeshes ? try .meshPipelineOfKey(shadowCache.key(caster.pipeline)) : PipelineCache.Missing)
             }
 
             var at = shadowSeedFirst
             for view in shadowViews
             {
-                for primitive, index in shadowPrimitives
+                for caster, index in shadowCasters
                 {
                     for chunk in chunks
                     {
@@ -2256,16 +2370,32 @@ impl Renderer
                         {
                             let meshBuffers: [3] u32 = [.clusterPages.chunks[chunk].storage.index, 0, 0]
 
-                            culling.shadowBuckets.add({view: cast(u32, view), primitive: primitive, pipeline: shadowPipelines[index], chunk: chunk,
+                            culling.shadowBuckets.add({view: cast(u32, view), primitive: caster.primitive, pipeline: caster.pipeline, chunk: chunk,
                                                        position: bucket.slots, arguments: bucket.commands, count: bucket.count, capacity: bucket.capacity,
                                                        meshRecord: bucket.meshRecord, meshPipeline: meshPipelines[index], meshBuffers: meshBuffers})
                         }
                     }
                 }
+
+                for caster in shadowCasters
+                {
+                    let gpu = ref .primitives[caster.primitive]
+                    for level in gpu.levelCount
+                    {
+                        let bucket = buckets[at]
+                        at += 1
+                        if bucket.capacity
+                        {
+                            culling.shadowBuckets.add({view: cast(u32, view), primitive: caster.primitive, pipeline: caster.classic, chunk: ClusterPagePool.NoChunk,
+                                                       position: bucket.slots, arguments: bucket.commands, count: bucket.count, capacity: bucket.capacity,
+                                                       meshRecord: bucket.meshRecord, level: gpu.levelFirst + level})
+                        }
+                    }
+                }
             }
 
-            // The buckets of a view lie together ([[shadowClustersOf]]), whether it queued casters
-            // or seeded them, in the order of their words.
+            // The buckets of a view lie together ([[shadowClustersOf]]), whether its casters were
+            // queued or seeded, in the order of their words.
             culling.shadowBuckets.sort(func(left, right: ShadowClusterBucket)->s32 => left.view != right.view ? left.view <=> right.view : left.position <=> right.position)
         }
 
@@ -2293,19 +2423,66 @@ impl Renderer
             }
         }
 
-        // The gates follow the views: the count of a shadow view is that of its seeded casters over
-        // their limit.
-        if shadowPrimitives.count
-        {
-            for view in shadowViews
-            {
-                pending.add({draw: 0, limit: 0, shadowView: cast(u32, view)})
-            }
-        }
-
         culling.clusters = true
         culling.occludes = occludes
         culling.seeded   = seeding
+    }
+
+    // Reads the feedback `words` of the casters the cut of frame `last` seeded, and `poolWords`, the
+    // words of the value pool they asked for ([[ClusterSeedPrimitive.FeedbackWords]]). The classic
+    // levels they drew stream as those of the CPU's casters do ([[shadowLevel]]). A run of buckets
+    // or a pool asked for more than it held grows past what was asked, and the pages of the virtual
+    // shadow maps, which that frame may have drawn with classic levels in place of clusters, are
+    // drawn again.
+    mtd readCasterFeedback(last: *const ClusterCutFrame, words: [..] const u32, poolWords: u32)
+    {
+        let culling = ref .gpuCulling
+        culling.classicCasters  = 0
+        culling.overflowCasters = 0
+        if last.casters.count * ClusterSeedPrimitive.FeedbackWords != words.count
+        {
+            return
+        }
+
+        var overflows = poolWords > last.casterPoolWords
+        if overflows
+        {
+            let grown = cast(u64, poolWords) + poolWords / 2
+            culling.casterPool = culling.casterPool == GpuCulling.NoRoom ? grown : Math.max(culling.casterPool, grown)
+        }
+
+        let streaming = .meshStreaming
+        for caster, index in last.casters
+        {
+            let feedback = words[index * ClusterSeedPrimitive.FeedbackWords until (index + 1) * ClusterSeedPrimitive.FeedbackWords]
+            culling.classicCasters  += feedback[0]
+            culling.overflowCasters += feedback[1]
+            if feedback[2] > caster.room
+            {
+                culling.growCasterRoom(caster.primitive, feedback[2])
+                overflows = true
+            }
+
+            // A primitive whose levels changed since keeps its demand from the casters to come.
+            if not feedback[0] or
+               not streaming or
+               caster.primitive >= streaming.byPrimitive.count or
+               streaming.byPrimitive[caster.primitive] == MeshStreaming.NotStreamed or
+               feedback[4] > .primitives[caster.primitive].levelCount
+            {
+                continue
+            }
+
+            .noteDrawnLevel(caster.primitive, .primitives[caster.primitive].levelCount - feedback[4])
+            let streamed = ref streaming.meshes[streaming.byPrimitive[caster.primitive]]
+            streamed.shadow = Math.max(streamed.shadow, cast #bit (f32, feedback[3]))
+        }
+
+        if overflows or culling.overflowCasters
+        {
+            culling.overflows += 1
+            .shadows.virtual.invalidateDrawn()
+        }
     }
 
     // Adds to the demand of the next plan the clusters a frame's cuts needed, `words` holding the

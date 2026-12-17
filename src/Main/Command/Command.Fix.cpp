@@ -124,7 +124,7 @@ namespace
     // and sets 'because' when the file is not the one the edits were measured on.
     bool checkAndApply(const FixFile& file, std::vector<char>& ioData, Utf8& because)
     {
-        const Utf8 current = digestPrefix(ioData);
+        const Utf8                  current = digestPrefix(ioData);
         std::vector<const FixEdit*> order;
         for (const FixEdit& edit : file.edits)
         {
@@ -162,7 +162,7 @@ namespace
         }
 
         for (const FixEdit* edit : order)
-            {
+        {
             const auto first = ioData.erase(ioData.begin() + static_cast<std::ptrdiff_t>(edit->begin), ioData.begin() + static_cast<std::ptrdiff_t>(edit->end));
             ioData.insert(first, edit->text.begin(), edit->text.end());
         }
@@ -174,10 +174,10 @@ namespace Command
 {
     Result fix(TaskContext& ctx)
     {
-        const CommandLine& cmdLine = ctx.cmdLine();
-        fs::path           editsPath = cmdLine.editsFile;
+        const CommandLine&      cmdLine   = ctx.cmdLine();
+        fs::path                editsPath = cmdLine.editsFile;
         FileSystem::IoErrorInfo error;
-        std::string        text;
+        std::string             text;
         if (FileSystem::readTextFile(editsPath, text, error) != Result::Continue)
             return FileSystem::reportPathError(ctx, DiagnosticId::cmd_err_invalid_file, editsPath, FileSystem::describeIoFailure(error));
 

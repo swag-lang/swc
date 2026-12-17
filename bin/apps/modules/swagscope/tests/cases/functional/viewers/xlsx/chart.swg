@@ -823,7 +823,10 @@ func chartInk(frame: Pixel.Image, grid: *Xlsx.Grid, color: u32, index: u64)->u64
     Swag.require(pictures.count == 3)
 
     let lines = ref pictures[0].chart
-    Swag.require(lines.legend and lines.legendOnLeft() and not lines.legendOnRight() and lines.legendPosition == 'l')
+    Swag.require(lines.legend and
+                 lines.legendOnLeft() and
+                 not lines.legendOnRight() and
+                 lines.legendPosition == 'l')
     Swag.require(lines.series.count == 2 and lines.series[0].smooth and not lines.series[1].smooth)
 
     let columns = ref pictures[1].chart
@@ -833,7 +836,10 @@ func chartInk(frame: Pixel.Image, grid: *Xlsx.Grid, color: u32, index: u64)->u64
     Swag.require(lines.seriesLabel(lines.series[0], 1200, false) == "1200")
 
     let scatter = ref pictures[2].chart
-    Swag.require(scatter.legendOnTop() and not scatter.legendOnRight() and scatter.series[0].smooth and scatter.series[0].curveVisible)
+    Swag.require(scatter.legendOnTop() and
+                 not scatter.legendOnRight() and
+                 scatter.series[0].smooth and
+                 scatter.series[0].curveVisible)
 }
 
 // Column and line groups share the category axis; a group on other axis identifiers keeps its own scale.
@@ -855,10 +861,17 @@ func chartInk(frame: Pixel.Image, grid: *Xlsx.Grid, color: u32, index: u64)->u64
 
     // Stacked columns keep the line out of their totals; the margin axis has its own title and format.
     let stacked = ref pictures[1].chart
-    Swag.require(stacked.columns and stacked.stack == .Values and stacked.secondaryAxis and not stacked.secondaryHidden)
-    Swag.require(stacked.series.count == 3 and not stacked.series[0].secondary and not stacked.series[1].secondary)
+    Swag.require(stacked.columns and
+                 stacked.stack == .Values and
+                 stacked.secondaryAxis and
+                 not stacked.secondaryHidden)
+    Swag.require(stacked.series.count == 3 and
+                 not stacked.series[0].secondary and
+                 not stacked.series[1].secondary)
     Swag.require(stacked.series[2].name == "Margin" and stacked.series[2].asLine and stacked.series[2].secondary)
-    Swag.require(stacked.axisFormat.code == "$#,##0" and stacked.secondaryFormat.code == "0%" and stacked.secondaryTitle == "Margin")
+    Swag.require(stacked.axisFormat.code == "$#,##0" and
+                 stacked.secondaryFormat.code == "0%" and
+                 stacked.secondaryTitle == "Margin")
     Swag.require(stacked.valueTitle.isEmpty())
     let layout = Xlsx.ChartStackLayout.create(stacked.series.toSlice(), 6, stacked.stack)
     Swag.require(layout.maximum == 3350 and layout.minimum == 0)
@@ -885,9 +898,16 @@ func chartInk(frame: Pixel.Image, grid: *Xlsx.Grid, color: u32, index: u64)->u64
     Swag.require(pictures.count == 2)
 
     let columns = ref pictures[0].chart
-    Swag.require(columns.columns and columns.secondaryAxis and columns.series.count == 3 and columns.omittedKinds == 0)
-    Swag.require(columns.series[0].name == "Sales" and not columns.series[0].secondary and not columns.series[0].asLine)
-    Swag.require(columns.series[2].name == "Share" and columns.series[2].secondary and not columns.series[2].asLine)
+    Swag.require(columns.columns and
+                 columns.secondaryAxis and
+                 columns.series.count == 3 and
+                 columns.omittedKinds == 0)
+    Swag.require(columns.series[0].name == "Sales" and
+                 not columns.series[0].secondary and
+                 not columns.series[0].asLine)
+    Swag.require(columns.series[2].name == "Share" and
+                 columns.series[2].secondary and
+                 not columns.series[2].asLine)
     Swag.require(columns.secondaryFormat.code == "0%" and columns.secondaryStack == .None)
 
     // The area group saves one series that no painter draws: the chart keeps its columns and names the omission.

@@ -8339,6 +8339,27 @@ swc test -w path/to/workspace -m messages</span></div>
 
     <span class="SNsp">Swag</span>.<span class="SFct">require</span>(<span class="SFct">counted</span>() == <span class="SNum">1</span>)
 }</span></div>
+<h3 id="_007_008_returntype_swg_A_Returned_Value_Is_a_Copy">A Returned Value Is a Copy</h3>
+<p>A function that returns a struct or an array gives the caller its own copy, and that copy lives only until the end of the statement that called the function. Writing a field or an element of it would change nothing anyone can read, so <span class="code-inline">makePoint().x = 1</span> is rejected, like a call to a method that changes its receiver. Return a pointer when the caller must change the original, or store the copy in a <span class="code-inline">var</span> to work on it. A pointer or a slice reached through the copy still designates other storage, so writing through it stays legal.</p>
+<div class="code-block"><span class="SCde"><span class="SKwd">struct</span> <span class="SCst">Point</span>
+{
+    x, y: <span class="STpe">s32</span>
+}
+
+<span class="SKwd">var</span> origin: <span class="SCst">Point</span>
+
+<span class="SKwd">func</span> <span class="SFct">originPtr</span>()-&gt;*<span class="SCst">Point</span> =&gt; <span class="SKwd">ref</span> origin
+<span class="SKwd">func</span> <span class="SFct">makePoint</span>()-&gt;<span class="SCst">Point</span> =&gt; {<span class="SNum">1</span>, <span class="SNum">2</span>}
+
+<span class="SFct">#test</span>
+{
+    <span class="SFct">originPtr</span>().x = <span class="SNum">3</span>     <span class="SCmt">// Writes 'origin' through the returned pointer.</span>
+    <span class="SNsp">Swag</span>.<span class="SFct">require</span>(origin.x == <span class="SNum">3</span>)
+
+    <span class="SKwd">var</span> point = <span class="SFct">makePoint</span>()     <span class="SCmt">// Keeps the copy in storage the program can read.</span>
+    point.y = <span class="SNum">4</span>
+    <span class="SNsp">Swag</span>.<span class="SFct">require</span>(point.y == <span class="SNum">4</span>)
+}</span></div>
 <h2 id="_008_000_intrinsics_swg">Intrinsics</h2>
 <h3 id="_008_000_intrinsics_swg_Intrinsics">Intrinsics</h3>
 <p>Intrinsics are operations implemented directly by the compiler or its runtime. They use qualified names in the built-in <span class="code-inline">Swag</span> namespace, while native views expose <span class="code-inline">.count</span> and <span class="code-inline">.buffer</span> as members. They cover five broad areas:</p>
@@ -9328,6 +9349,7 @@ swc test -w path/to/workspace -m messages</span></div>
 <tr><td><span class="code-inline">NoCopy()</span></td><td>Forbid copying a struct</td></tr>
 <tr><td><span class="code-inline">Signal()</span></td><td>Type the callbacks of a struct field with the struct that owns it</td></tr>
 <tr><td><span class="code-inline">Opaque()</span></td><td>Hide a struct's contents from exported module APIs</td></tr>
+<tr><td><span class="code-inline">ReflectPublic()</span></td><td>Reflect public fields and all <span class="code-inline">using</span> fields of a struct</td></tr>
 <tr><td>'ExportType(what: ExportWhat)'</td><td>Export selected runtime reflection data</td></tr>
 <tr><td><span class="code-inline">Strict()</span></td><td>Keep an alias distinct for implicit-conversion purposes</td></tr>
 </tbody>
@@ -10006,6 +10028,7 @@ swc test -w path/to/workspace -m messages</span></div>
 <h3 id="_012_001_aggregate_reflection_swg">Aggregate Reflection</h3>
 <h3 id="_012_001_aggregate_reflection_swg_Struct_and_Enum_Reflection">Struct and Enum Reflection</h3>
 <p>Every <span class="code-inline">typeinfo</span> begins with <span class="code-inline">Swag.TypeInfo</span>. Use an <span class="code-inline">is</span> pattern to borrow a specialized descriptor in a branch, or 'assume cast' when its type is known. A struct descriptor exposes layout, fields, interfaces, lifecycle hooks, generic arguments, and any methods requested with <span class="code-inline">Swag.ExportType</span>.</p>
+<p>By default, reflection includes fields of every access level. Apply <span class="code-inline">#[Swag.ReflectPublic]</span> to a struct to expose only public fields and all <span class="code-inline">using</span> fields, in declaration order. This applies to both compile-time and runtime reflection. The omitted fields still occupy storage and retain their normal initialization, copy and destruction behavior. Avoid this attribute when a serializer or other reflection consumer needs the omitted fields.</p>
 <div class="code-block"><span class="SCde"><span class="SAtr">#[</span><span class="SNsp">Swag</span>.<span class="SAtr">ExportType(.Methods)]</span>
 <span class="SKwd">struct</span> <span class="SCst">ReflectedPoint</span>
 {
@@ -12092,7 +12115,7 @@ swc build --module mymodule --build-cfg devmode --tag Swag.AllocatorSafety=false
 </ul>
 </article>
 <footer class="site-footer">
-<div class="swag-watermark">Generated with <a href="https://github.com/swag-lang/swc">swc</a> 0.1.1194</div>
+<div class="swag-watermark">Generated with <a href="https://github.com/swag-lang/swc">swc</a> 0.1.1195</div>
 </footer>
 </section>
 </main>
@@ -12855,6 +12878,7 @@ swc build --module mymodule --build-cfg devmode --tag Swag.AllocatorSafety=false
 "h|Building the Result in Place|_007_008_returntype_swg_Building_the_Result_in_Place|",
 "h|Returning Arrays Efficiently|_007_008_returntype_swg_Returning_Arrays_Efficiently|",
 "h|An Ordinary Local|_007_008_returntype_swg_An_Ordinary_Local|",
+"h|A Returned Value Is a Copy|_007_008_returntype_swg_A_Returned_Value_Is_a_Copy|",
 "h|Intrinsics|_008_000_intrinsics_swg|",
 "h|Intrinsics|_008_000_intrinsics_swg_Intrinsics|",
 "h|What Belongs in Swag|_008_000_intrinsics_swg_What_Belongs_in__Swag_|",

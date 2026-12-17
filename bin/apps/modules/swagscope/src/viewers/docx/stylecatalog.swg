@@ -60,7 +60,7 @@ impl StyleCatalog
         var inConditionalTable = false
         var inBandCells        = false
         var inConditionalRun   = false
-        var conditionalKind:   TableCondition
+        var conditionalKind: TableCondition
         var conditionalKnown   = false
         var styleCount         = 0_u64
         var isDefault          = false
@@ -163,8 +163,8 @@ impl StyleCatalog
                         else if inBandCells and token.isElement("shd")
                         {
                             let fill = readTableFill(ref token)
-                            tablePaint.paint.fills[kind]   = fill.color
-                            tablePaint.paint.limited       = tablePaint.paint.limited or fill.limited
+                            tablePaint.paint.fills[kind] = fill.color
+                            tablePaint.paint.limited     = tablePaint.paint.limited or fill.limited
                         }
                         else if inConditionalRun
                         {
@@ -195,7 +195,10 @@ impl StyleCatalog
                 {
                     inParagraph = not token.empty
                 }
-                else if (inStyle or inDefaults) and not inParagraph and not inConditionalTable and token.isElement("rPr")
+                else if (inStyle or inDefaults) and
+                        not inParagraph and
+                        not inConditionalTable and
+                        token.isElement("rPr")
                 {
                     inRun = not token.empty
                 }

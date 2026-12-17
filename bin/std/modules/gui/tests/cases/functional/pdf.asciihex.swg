@@ -1,4 +1,3 @@
-
 using Core, Pdf
 
 // Packed groups recognize both cases, with scalar handling of spaces and the final digit.

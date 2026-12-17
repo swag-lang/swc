@@ -80,15 +80,17 @@ func samplerFor(sampler: *const Image.Sampler, compare: bool)->Image.Sampler
 #[Swag.Safety(.All, false)]
 func makeRequest(m: *Machine, mem: [*] u32, laneIndex: u32, rec: [*] u32, dims: u32, arrayed: bool)->Image.SampleRequest
 {
-    let f  = asF32(mem)
-    let s  = asS32(mem)
-    let op = cast(SpvOp, rec[ImgSpvOp])
+    let f     = asF32(mem)
+    let s     = asS32(mem)
+    let op    = cast(SpvOp, rec[ImgSpvOp])
     let coord = rec[ImgCoord]
     let mask  = rec[ImgMask]
     var req: Image.SampleRequest
 
-    let projective = op == SpvOp.ImageSampleProjImplicitLod or op == SpvOp.ImageSampleProjExplicitLod or
-                     op == SpvOp.ImageSampleProjDrefImplicitLod or op == SpvOp.ImageSampleProjDrefExplicitLod
+    let projective = op == SpvOp.ImageSampleProjImplicitLod or
+                     op == SpvOp.ImageSampleProjExplicitLod or
+                     op == SpvOp.ImageSampleProjDrefImplicitLod or
+                     op == SpvOp.ImageSampleProjDrefExplicitLod
     var divisorSlot = NoValue
     var divisor     = 1.0_f32
     if projective
@@ -124,8 +126,10 @@ func makeRequest(m: *Machine, mem: [*] u32, laneIndex: u32, rec: [*] u32, dims: 
         req.bias = f[rec[ImgBias]]
     }
 
-    let implicit = op == SpvOp.ImageSampleImplicitLod or op == SpvOp.ImageSampleDrefImplicitLod or
-                   op == SpvOp.ImageSampleProjImplicitLod or op == SpvOp.ImageSampleProjDrefImplicitLod or
+    let implicit = op == SpvOp.ImageSampleImplicitLod or
+                   op == SpvOp.ImageSampleDrefImplicitLod or
+                   op == SpvOp.ImageSampleProjImplicitLod or
+                   op == SpvOp.ImageSampleProjDrefImplicitLod or
                    op == SpvOp.ImageQueryLod
     if (mask & 0x2) != 0
     {
@@ -195,35 +199,36 @@ func storeTexel(f: [*] f32, dst, dstWords: u32, texel: Math.Vector4)
 #[Swag.Safety(.All, false)]
 func execImage(mod: *const Module, bindings: IBindings, m: *Machine, lane: *Lane, laneIndex: u32, rec: [*] u32)
 {
-    let mem = lane.mem.storage()
-    let f   = asF32(mem)
-    let s   = asS32(mem)
-    let op  = cast(SpvOp, rec[ImgSpvOp])
+    let mem       = lane.mem.storage()
+    let f         = asF32(mem)
+    let s         = asS32(mem)
+    let op        = cast(SpvOp, rec[ImgSpvOp])
     let typeIndex = rec[ImgImageType]
-    var image = ref mod.types[typeIndex]
+    var image     = ref mod.types[typeIndex]
     if image.kind == .SampledImage
     {
         image = ref mod.types[image.elem]
     }
 
-    let dims    = dimensionComponents(image.imageDim)
-    let arrayed = image.imageArrayed != 0
-    let sampled = mod.types[image.sampledType]
+    let dims     = dimensionComponents(image.imageDim)
+    let arrayed  = image.imageArrayed != 0
+    let sampled  = mod.types[image.sampledType]
     let floating = sampled.kind == .Float
-    let handle  = mem + rec[ImgImage]
-    let dst     = rec[ImgDst]
+    let handle   = mem + rec[ImgImage]
+    let dst      = rec[ImgDst]
     let dstWords = rec[ImgDstWords]
 
-    let imageRes = ref mod.resources[handle[0] >> 4]
+    let imageRes     = ref mod.resources[handle[0] >> 4]
     let textureMaybe = bindings.texture(imageRes.set, imageRes.binding, handle[1])
     switch op
     {
-    case SpvOp.ImageSampleImplicitLod, SpvOp.ImageSampleExplicitLod, SpvOp.ImageSampleDrefImplicitLod,
-         SpvOp.ImageSampleDrefExplicitLod, SpvOp.ImageSampleProjImplicitLod, SpvOp.ImageSampleProjExplicitLod,
-         SpvOp.ImageSampleProjDrefImplicitLod, SpvOp.ImageSampleProjDrefExplicitLod, SpvOp.ImageGather,
-         SpvOp.ImageDrefGather:
-        let samplerRes   = ref mod.resources[handle[2] >> 4]
-        let samplerMaybe = bindings.sampler(samplerRes.set, samplerRes.binding, handle[3])
+    case SpvOp.ImageSampleImplicitLod, SpvOp.ImageSampleExplicitLod,
+         SpvOp.ImageSampleDrefImplicitLod, SpvOp.ImageSampleDrefExplicitLod,
+         SpvOp.ImageSampleProjImplicitLod, SpvOp.ImageSampleProjExplicitLod,
+         SpvOp.ImageSampleProjDrefImplicitLod, SpvOp.ImageSampleProjDrefExplicitLod,
+         SpvOp.ImageGather, SpvOp.ImageDrefGather:
+        let samplerRes          = ref mod.resources[handle[2] >> 4]
+        let samplerMaybe        = bindings.sampler(samplerRes.set, samplerRes.binding, handle[3])
         var texel: Math.Vector4 = {0, 0, 0, 0}
         if textureMaybe != null and samplerMaybe != null
         {
@@ -260,25 +265,29 @@ func execImage(mod: *const Module, bindings: IBindings, m: *Machine, lane: *Lane
                 }
             }
         }
+
     case SpvOp.ImageFetch, SpvOp.ImageRead:
         let coord = rec[ImgCoord]
         let mask  = rec[ImgMask]
-        var x = 0
-        var y = 0
-        var z = 0
+        var x     = 0
+        var y     = 0
+        var z     = 0
         var layer = 0_u32
         if dims > 0
         {
             x = s[coord]
         }
+
         if dims > 1
         {
             y = s[coord + 1]
         }
+
         if dims > 2
         {
             z = s[coord + 2]
         }
+
         if arrayed
         {
             layer = mem[coord + dims]
@@ -324,6 +333,7 @@ func execImage(mod: *const Module, bindings: IBindings, m: *Machine, lane: *Lane
                 mem[dst + i] = texel[i]
             }
         }
+
     case SpvOp.ImageWrite:
         if lane.helper or textureMaybe == null
         {
@@ -331,23 +341,26 @@ func execImage(mod: *const Module, bindings: IBindings, m: *Machine, lane: *Lane
         }
 
         let texture = textureMaybe
-        let coord = rec[ImgCoord]
-        var x = 0
-        var y = 0
-        var z = 0
-        var layer = 0_u32
+        let coord   = rec[ImgCoord]
+        var x       = 0
+        var y       = 0
+        var z       = 0
+        var layer   = 0_u32
         if dims > 0
         {
             x = s[coord]
         }
+
         if dims > 1
         {
             y = s[coord + 1]
         }
+
         if dims > 2
         {
             z = s[coord + 2]
         }
+
         if arrayed
         {
             layer = mem[coord + dims]
@@ -369,14 +382,17 @@ func execImage(mod: *const Module, bindings: IBindings, m: *Machine, lane: *Lane
             {
                 value.x = f[texel]
             }
+
             if count > 1
             {
                 value.y = f[texel + 1]
             }
+
             if count > 2
             {
                 value.z = f[texel + 2]
             }
+
             if count > 3
             {
                 value.w = f[texel + 3]
@@ -394,6 +410,7 @@ func execImage(mod: *const Module, bindings: IBindings, m: *Machine, lane: *Lane
 
             texture.storeUint(x, y, z, level, layer, sample, value)
         }
+
     case SpvOp.ImageQuerySizeLod, SpvOp.ImageQuerySize:
         var size = [0_u32, 0, 0, 0]
         if textureMaybe != null
@@ -427,14 +444,17 @@ func execImage(mod: *const Module, bindings: IBindings, m: *Machine, lane: *Lane
         {
             mem[dst + at] = size[2]
         }
+
     case SpvOp.ImageQueryLevels:
         mem[dst] = textureMaybe == null ? 0 : Image.Sampling.levels(textureMaybe)
+
     case SpvOp.ImageQuerySamples:
         mem[dst] = textureMaybe == null ? 0 : Image.Sampling.samples(textureMaybe)
+
     case SpvOp.ImageQueryLod:
         var result: Math.Vector2 = {0, 0}
-        let samplerRes   = ref mod.resources[handle[2] >> 4]
-        let samplerMaybe = bindings.sampler(samplerRes.set, samplerRes.binding, handle[3])
+        let samplerRes           = ref mod.resources[handle[2] >> 4]
+        let samplerMaybe         = bindings.sampler(samplerRes.set, samplerRes.binding, handle[3])
         if textureMaybe != null and samplerMaybe != null
         {
             let req = makeRequest(m, mem, laneIndex, rec, dims, arrayed)
@@ -443,6 +463,7 @@ func execImage(mod: *const Module, bindings: IBindings, m: *Machine, lane: *Lane
 
         f[dst]     = result.x
         f[dst + 1] = result.y
+
     default:
         break
     }

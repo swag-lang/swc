@@ -32,8 +32,8 @@ func near(value, expected: f32, tolerance: f32 = 0.05)->bool => Math.abs(value -
     let expected = ["A4C5E7", "612A16", "CEDAD1", "2D6942"]
     for index in 4
     {
-        let actual   = catch StrConv.toU32(Format.toString("0x%", page.shapes[index + 1].fill)) orelse 0
-        let wanted   = catch StrConv.toU32(Format.toString("0x%", expected[index])) orelse 0
+        let actual = catch StrConv.toU32(Format.toString("0x%", page.shapes[index + 1].fill)) orelse 0
+        let wanted = catch StrConv.toU32(Format.toString("0x%", expected[index])) orelse 0
         for shift in [0_u32, 8, 16]
         {
             let delta = cast(s32, (actual >> shift) & 255) - cast(s32, (wanted >> shift) & 255)
@@ -58,11 +58,14 @@ func near(value, expected: f32, tolerance: f32 = 0.05)->bool => Math.abs(value -
 // Groups scale each axis independently and rotate their children about the group's center.
 #test
 {
-    let deck  = expect Pptx.Presentation.load(scopeTestFixturePath("pptx/master-inheritance.pptx"))
-    let page  = ref deck.slides[3]
+    let deck = expect Pptx.Presentation.load(scopeTestFixturePath("pptx/master-inheritance.pptx"))
+    let page = ref deck.slides[3]
     Swag.require(not page.simplified and page.usesFittedCanvas())
     let first = page.shapes[1].bounds
-    Swag.require(near(first.x, 64, 0.1) and near(first.y, 64, 0.1) and near(first.width, 209.97, 0.1) and near(first.height, 52.49, 0.1))
+    Swag.require(near(first.x, 64, 0.1) and
+                 near(first.y, 64, 0.1) and
+                 near(first.width, 209.97, 0.1) and
+                 near(first.height, 52.49, 0.1))
     let second = page.shapes[2].bounds
     Swag.require(near(second.x, 273.97, 0.1) and near(second.y, 116.49, 0.1))
     Swag.require(near(page.shapes[5].rotation, 45) and near(page.shapes[6].rotation, 45))
@@ -76,23 +79,28 @@ func near(value, expected: f32, tolerance: f32 = 0.05)->bool => Math.abs(value -
     let deck = expect Pptx.Presentation.load(scopeTestFixturePath("pptx/master-inheritance.pptx"))
     let page = ref deck.slides[4]
     Swag.require(not page.simplified)
-    Swag.require(page.shapes[1].connector and page.shapes[1].positioned and not page.shapes[1].unsupported and page.shapes[1].lineTail)
+    Swag.require(page.shapes[1].connector and
+                 page.shapes[1].positioned and
+                 not page.shapes[1].unsupported and
+                 page.shapes[1].lineTail)
     Swag.require(page.shapes[2].connector and page.shapes[2].connectorReverse and not page.shapes[2].unsupported)
-    Swag.require(page.shapes[3].bentConnector == 3 and page.shapes[3].positioned and not page.shapes[3].unsupported)
+    Swag.require(page.shapes[3].bentConnector == 3 and
+                 page.shapes[3].positioned and
+                 not page.shapes[3].unsupported)
     Swag.require(page.shapes[4].connector and not page.shapes[4].unsupported)
 }
 
 // A non-uniform group scale would skew a rotated child, so that group stays simplified.
 #test
 {
-    var theme = Pptx.SlideTheme.defaults()
+    var theme   = Pptx.SlideTheme.defaults()
     var images: Package.ImageCatalog
     let upright = expect Pptx.SlidePage.parse("""
         <p:sld><p:spTree><p:grpSp><p:grpSpPr>
           <a:xfrm><a:off x="0" y="0"/><a:ext cx="1905000" cy="952500"/><a:chOff x="0" y="0"/><a:chExt cx="952500" cy="952500"/></a:xfrm>
         </p:grpSpPr><p:sp><p:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="476250" cy="476250"/></a:xfrm><a:prstGeom prst="rect"/></p:spPr><p:txBody><a:p><a:r><a:t>Stretched</a:t></a:r></a:p></p:txBody></p:sp></p:grpSp></p:spTree></p:sld>
         """, ref theme, ref images)
-    let skewed = expect Pptx.SlidePage.parse("""
+    let skewed  = expect Pptx.SlidePage.parse("""
         <p:sld><p:spTree><p:grpSp><p:grpSpPr>
           <a:xfrm><a:off x="0" y="0"/><a:ext cx="1905000" cy="952500"/><a:chOff x="0" y="0"/><a:chExt cx="952500" cy="952500"/></a:xfrm>
         </p:grpSpPr><p:sp><p:spPr><a:xfrm rot="2700000"><a:off x="0" y="0"/><a:ext cx="476250" cy="476250"/></a:xfrm><a:prstGeom prst="rect"/></p:spPr><p:txBody><a:p><a:r><a:t>Skewed</a:t></a:r></a:p></p:txBody></p:sp></p:grpSp></p:spTree></p:sld>
@@ -104,8 +112,8 @@ func near(value, expected: f32, tolerance: f32 = 0.05)->bool => Math.abs(value -
 // The title layout's italic list style reaches the subtitle placeholder.
 #test
 {
-    let deck   = expect Pptx.Presentation.load(scopeTestFixturePath("pptx/master-inheritance.pptx"))
-    let page   = ref deck.slides[0]
+    let deck = expect Pptx.Presentation.load(scopeTestFixturePath("pptx/master-inheritance.pptx"))
+    let page = ref deck.slides[0]
     Swag.require(page.shapes[2].textItalic and not page.shapes[1].textItalic)
     let canvas = page.canvasHtml(deck.width, deck.height)
     Swag.require(Utf8.contains(canvas, "font-style:italic;"))

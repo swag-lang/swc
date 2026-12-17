@@ -1,8 +1,8 @@
 // Allocates the pages of the virtual shadow maps on the GPU, in the frame whose depth marks them
 // (Prism.VirtualShadowMaps). Prism.VirtualShadowMaps.pageSource defines the layout constants
 // below and the mode of one pipeline: VIRTUAL_CLEAR, VIRTUAL_UPDATE, VIRTUAL_REQUEST,
-// VIRTUAL_ALLOCATE, VIRTUAL_SLOTS or VIRTUAL_TABLES. Prism.VirtualPageModel runs the same rules on
-// the CPU, which the functional tests check.
+// VIRTUAL_ALLOCATE, VIRTUAL_SLOTS or VIRTUAL_TABLES. The functional tests run them on the CPU
+// device.
 //
 // The state lives across frames, in words:
 //   VSM_ENTRIES  per light, level and page of the window modulo its size: zero, or one plus the
@@ -18,15 +18,16 @@
 //   VSM_SLOTS    per page slot: one plus the physical page it draws (zero for none), its light and
 //                level, then its page across and down.
 // The input of a frame, written by the CPU (Prism.VirtualShadowMaps.writeInput), holds a header
-// (serial, pool pages, pool columns, slot count, template record, rectangles), then per light its
-// levels, events, exponent, the window of each level, the slot group of each level (first slot,
-// slots, rectangle of pages its casters cover, invalidated rectangles) and the transform of a
-// page of each level centered on the light's axis.
+// (serial, pool pages, pool columns, slot count, first template record, rectangles, templates,
+// whether the late marks are valid), then per light its levels, events, exponent, the window of
+// each level, the slot group of each level (first slot, slots, rectangle of pages its casters
+// cover, invalidated rectangles), the transform of a page of each level centered on the light's
+// axis and the window of each level at the frame before, which wrote the late marks.
 
 PRISM_PUSH_CONSTANTS
 {
     uvec4 buffers;     // State, input, marks, and the slot records or the light data.
-    uvec4 params;      // VIRTUAL_CLEAR: first word and count.
+    uvec4 params;      // VIRTUAL_CLEAR: first word and count; VIRTUAL_REQUEST: the late marks.
 } prismPush;
 
 PRISM_BUFFER(VirtualWords) { uint words[]; } PRISM_BUFFER_INSTANCE(virtualWords);
@@ -41,7 +42,8 @@ const uint VsmLevelWords = 8u;
 uint vsmLight(uint light)                   { return VSM_HEADER_WORDS + light * VSM_LIGHT_WORDS; }
 uint vsmLevels(uint light)                  { return vsmInput[vsmLight(light)]; }
 ivec2 vsmWindow(uint light, uint level)     { uint at = vsmLight(light) + 4u + level * 2u; return ivec2(int(vsmInput[at]), int(vsmInput[at + 1u])); }
-uint vsmGroup(uint light, uint level)       { return vsmLight(light) + 36u + level * VsmLevelWords; }
+uint vsmGroup(uint light, uint level)       { return vsmLight(light) + VSM_GROUP_WORD + level * VsmLevelWords; }
+ivec2 vsmEarlier(uint light, uint level)    { uint at = vsmLight(light) + VSM_EARLIER_WORD + level * 2u; return ivec2(int(vsmInput[at]), int(vsmInput[at + 1u])); }
 uint vsmCounter(uint index)                 { return VSM_COUNTERS + index; }
 uint vsmGroupCounter(uint group, uint word) { return VSM_COUNTERS + VSM_GROUP_COUNTERS + group * 4u + word; }
 
@@ -120,11 +122,16 @@ void main()
 }
 #endif
 
-// Takes the marks of the frame: a drawn page is cached, a page with a physical page not drawn is
-// listed among the requests of its level, any other page among its misses. Each page asked for
-// is used by the frame, so that no miss takes its room.
+// Takes the marks of the frame, and the late marks of the frame before, which it clears for the
+// passes of this frame: a drawn page is cached, a page with a physical page not drawn is listed
+// among the requests of its level, any other page among its misses. Each page asked for is used
+// by the frame, so that no miss takes its room. A late mark asks for its page only where the
+// window of the frame before held it, the light kept its pages, and the state did not start over.
 #ifdef VIRTUAL_REQUEST
 layout(local_size_x = 64) in;
+
+#define vsmLate prismBuffer(virtualWords, prismPush.params.x).words
+
 void main()
 {
     uint word = gl_GlobalInvocationID.x;
@@ -136,6 +143,21 @@ void main()
     uint light = word / lightWords;
     uint first = (word % lightWords) * 32u;
     uint level = first / VSM_LEVEL_PAGES;
+    uint late  = vsmLate[word];
+    if (late != 0u)
+    {
+        vsmLate[word] = 0u;
+        bool valid = vsmInput[7] != 0u && (vsmInput[vsmLight(light) + 1u] & VSM_RESET) == 0u && level < vsmLevels(light);
+        while (valid && late != 0u)
+        {
+            uint  bit   = uint(findLSB(late));
+            ivec2 local = vsmPageOf(light, level, first % VSM_LEVEL_PAGES + bit) - vsmEarlier(light, level);
+            late &= late - 1u;
+            if (all(greaterThanEqual(local, ivec2(0))) && all(lessThan(local, ivec2(VSM_PAGES_ACROSS))))
+                bits |= 1u << bit;
+        }
+    }
+
     if (bits == 0u || level >= vsmLevels(light))
         return;
 
@@ -360,19 +382,26 @@ void main()
 #endif
 
 // Writes the frame record of each page slot: the template of the frame, with the transform from
-// the world to the clip space of the page the slot draws, or one that leaves every caster out.
+// the world to the clip space of the page the slot draws and its inverse, or one that leaves every
+// caster out;
+// with two templates, the record of the slot for the second filter pool too, VSM_MAX_SLOTS records
+// further.
 #ifdef VIRTUAL_SLOTS
 layout(local_size_x = 64) in;
 void main()
 {
-    uint slot   = gl_WorkGroupID.x;
-    uint thread = gl_LocalInvocationIndex;
-    uint target = slot * VSM_RECORD_WORDS;
-    uint source = vsmInput[4];
-    for (uint word = 16u + thread; word < VSM_RECORD_WORDS; word += 64u)
-        vsmOutput[target + word] = vsmInput[source + word];
+    uint slot      = gl_WorkGroupID.x;
+    uint thread    = gl_LocalInvocationIndex;
+    uint templates = max(vsmInput[6], 1u);
+    for (uint copy = 0u; copy < templates; copy++)
+    {
+        uint target = (copy * VSM_MAX_SLOTS + slot) * VSM_RECORD_WORDS;
+        uint source = vsmInput[4] + copy * VSM_RECORD_WORDS;
+        for (uint word = 32u + thread; word < VSM_RECORD_WORDS; word += 64u)
+            vsmOutput[target + word] = vsmInput[source + word];
+    }
 
-    if (thread >= 16u)
+    if (thread >= 32u)
         return;
 
     uint physical = vsmState[VSM_SLOTS + slot * 4u];
@@ -381,7 +410,8 @@ void main()
     {
         // Clip X four times W: no caster reaches the tile. Z grows along world Z, the direction a
         // caster moves away from the light by (forward.vert).
-        value = thread == 10u || thread == 15u ? 1.0 : thread == 12u ? 4.0 : 0.0;
+        uint element = thread & 15u;
+        value = element == 10u || element == 15u ? 1.0 : element == 12u && thread < 16u ? 4.0 : element == 0u || element == 5u ? 1.0 : 0.0;
     }
     else
     {
@@ -393,14 +423,31 @@ void main()
         float size  = texel * float(VSM_PAGE_INTERIOR);
         vec2  page  = vec2(float(int(vsmState[VSM_SLOTS + slot * 4u + 2u])), float(int(vsmState[VSM_SLOTS + slot * 4u + 3u])));
         vec2  center = (page + 0.5) * size;
-        value = uintBitsToFloat(vsmInput[vsmLight(light) + 164u + level * 16u + thread]);
-        if (thread == 12u)
-            value -= center.x / half_;
-        else if (thread == 13u)
-            value -= center.y / half_;
+        if (thread < 16u)
+        {
+            // The centered page moves along clip X and Y to the page.
+            value = uintBitsToFloat(vsmInput[vsmLight(light) + VSM_MATRIX_WORD + level * 16u + thread]);
+            if (thread == 12u)
+                value -= center.x / half_;
+            else if (thread == 13u)
+                value -= center.y / half_;
+        }
+        else
+        {
+            // Its inverse starts by moving clip X and Y back.
+            uint inverse = vsmLight(light) + VSM_INVERSE_WORD + level * 16u;
+            uint element = thread - 16u;
+            value = uintBitsToFloat(vsmInput[inverse + element]);
+            if (element >= 12u)
+            {
+                uint column = element - 12u;
+                value += center.x / half_ * uintBitsToFloat(vsmInput[inverse + column]) + center.y / half_ * uintBitsToFloat(vsmInput[inverse + 4u + column]);
+            }
+        }
     }
 
-    vsmOutput[target + thread] = floatBitsToUint(value);
+    for (uint copy = 0u; copy < templates; copy++)
+        vsmOutput[(copy * VSM_MAX_SLOTS + slot) * VSM_RECORD_WORDS + thread] = floatBitsToUint(value);
 }
 #endif
 

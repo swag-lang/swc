@@ -1,4 +1,3 @@
-
 using Core
 
 // Check every window against the defining cosine sum for both vector groups and scalar tails.

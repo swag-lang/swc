@@ -95,10 +95,11 @@ const FogSharedReachSlices = 128_u32
 const FogComposeDefine     = "#define FOG_COMPOSE\n"
 
 // Flags of the injection, in the low byte of its third light word.
-const FogLightData    = 1_u32     // The light data lists the scene's lights.
-const FogLightShadows = 2_u32     // The shadow atlas holds their shadow views.
-const FogLocalShadows = 4_u32     // Local lights read their shadows too.
-const FogHistory      = 8_u32     // The previous frame's cells are valid to blend with.
+const FogLightData      = 1_u32      // The light data lists the scene's lights.
+const FogLightShadows   = 2_u32      // The shadow atlas holds their shadow views.
+const FogLocalShadows   = 4_u32      // Local lights read their shadows too.
+const FogHistory        = 8_u32      // The previous frame's cells are valid to blend with.
+const FogVirtualShadows = 16_u32     // Directional lights read the pages of their virtual shadow maps.
 
 // Texels of one fog volume in the fog volume data: the three columns of its transform from world
 // space to its own, then its density, edge and shape.
@@ -115,6 +116,8 @@ struct FogLighting
     lightData:     u32               // Entry of the light data of the light grid.
     atlas:         GraphResource     // Shadow atlas of the lights, read after the shadow passes draw it; invalid for none.
     atlasEntry:    u32               // Its entry in the texture table.
+    virtualPool:   GraphResource     // Pool of the virtual shadow maps, read after the pages are drawn; invalid for none.
+    virtualMarks:  GraphResource     // Marks of the frame's virtual shadow maps, where the cells mark the pages they read; invalid when the frame does not mark.
     towardLight:   Vector3           // Unit direction toward a light the light data does not list, such as the headlight.
     lightRadiance: Vector3           // Its illuminance, zero for none.
     sky:           maybe *const Environment     // Environment whose average radiance lights the medium from every side; null for none.
@@ -170,7 +173,9 @@ impl ScreenSpaceLighting
     // no medium for it ([[Prism.VolumetricFogSettings.hasMedium]]).
     mtd declareVolumetricFog(device: IDevice, graph: *RenderGraph, camera: *const CameraFrame, sceneColor: GraphResource, gbuffer: GraphResource, settings: VolumetricFogSettings, lighting: FogLighting, world: *const RenderWorld, historyValid: bool, recorders: *Array!{IRenderPass})->IntegratedFog fail
     {
-        if not settings.hasMedium(world.fogVolumeCount()) or not gbuffer.isValid() or not .fogComposePipeline.isValid()
+        if not settings.hasMedium(world.fogVolumeCount()) or
+           not gbuffer.isValid() or
+           not .fogComposePipeline.isValid()
         {
             .fogClock.reset()
             return {}
@@ -217,6 +222,11 @@ impl ScreenSpaceLighting
                 {
                     flags |= FogLocalShadows
                 }
+            }
+
+            if lighting.virtualPool.isValid()
+            {
+                flags |= FogVirtualShadows
             }
         }
 
@@ -287,6 +297,15 @@ impl ScreenSpaceLighting
         if flags & FogLightShadows
         {
             graph.read(injecting, lighting.atlas)
+        }
+
+        if flags & FogVirtualShadows
+        {
+            graph.read(injecting, lighting.virtualPool)
+            if lighting.virtualMarks.isValid()
+            {
+                graph.write(injecting, lighting.virtualMarks)
+            }
         }
 
         if valid

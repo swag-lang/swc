@@ -1,4 +1,3 @@
-
 using Swag, Core
 
 const PackedFormats: [18] PixelFormat = [

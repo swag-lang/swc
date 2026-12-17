@@ -1,4 +1,3 @@
-
 using Swag, Core
 
 // PNG chunk lengths above the format limit fail before the writer reserves a payload.

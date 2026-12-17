@@ -1,4 +1,3 @@
-
 using Core, Core.Errors
 
 // Decodes every packet of a loaded sound through the codec alone and returns the interleaved

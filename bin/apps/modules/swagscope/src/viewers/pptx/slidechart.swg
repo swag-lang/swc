@@ -110,10 +110,10 @@ struct ChartModel
     family:     ChartFamily
     horizontal: bool
     grouping:   ChartGrouping
-    gap:        f64 = 150
-    overlap:    f64 = Swag.F64.NaN
+    gap:        f64  = 150
+    overlap:    f64  = Swag.F64.NaN
     firstAngle: f64
-    hole:       f64 = 50
+    hole:       f64  = 50
     markers:    bool = true
     lines:      bool = true
     title:      String
@@ -171,37 +171,37 @@ impl SlideChart
     {
         var result: #returntype
         result.relationshipId = relationshipId
-        var model:   ChartModel
-        var series:  Array!{ChartSeries}
-        var scan                = Package.Scanner.create(source)
-        var token:   Package.Token
-        var mixed               = false
-        var unsupported         = false
-        var inSeries            = false
-        var inMarker            = false
-        var inPoint             = false
-        var inLabels            = false
-        var inLabel             = false
-        var inSeparator         = false
-        var inTitle             = false
-        var inLegend            = false
-        var inAxis              = false
-        var inAxisTitle         = false
-        var inGrid              = false
-        var inLine              = false
-        var inPlot              = false
-        var afterChart          = false
-        var inTitleText         = false
-        var inAxisText          = false
-        var inFormatCode        = false
-        var inTextProps         = false
-        var titleDeleted        = false
-        var shape               = 0
-        var pointIndex          = Swag.U64.Max
-        var pointColorIndex     = Swag.U64.Max
-        var sequentialIndex     = 0_u64
-        var field               = ChartField.None
-        var inValue             = false
+        var model:      ChartModel
+        var series:     Array!{ChartSeries}
+        var scan            = Package.Scanner.create(source)
+        var token:      Package.Token
+        var mixed           = false
+        var unsupported     = false
+        var inSeries        = false
+        var inMarker        = false
+        var inPoint         = false
+        var inLabels        = false
+        var inLabel         = false
+        var inSeparator     = false
+        var inTitle         = false
+        var inLegend        = false
+        var inAxis          = false
+        var inAxisTitle     = false
+        var inGrid          = false
+        var inLine          = false
+        var inPlot          = false
+        var afterChart      = false
+        var inTitleText     = false
+        var inAxisText      = false
+        var inFormatCode    = false
+        var inTextProps     = false
+        var titleDeleted    = false
+        var shape           = 0
+        var pointIndex      = Swag.U64.Max
+        var pointColorIndex = Swag.U64.Max
+        var sequentialIndex = 0_u64
+        var field           = ChartField.None
+        var inValue         = false
         var value:      String
         var formatCode: String
 
@@ -284,7 +284,10 @@ impl SlideChart
                     let position = token.attribute("val") orelse "r"
                     model.legendAt = position == "b" ? 'b'_u8 : position == "t" ? 't'_u8 : position == "l" ? 'l'_u8 : 'r'_u8
                 }
-                else if token.isElement("catAx") or token.isElement("dateAx") or token.isElement("valAx") or token.isElement("serAx")
+                else if token.isElement("catAx") or
+                        token.isElement("dateAx") or
+                        token.isElement("valAx") or
+                        token.isElement("serAx")
                 {
                     model.axes.add({category: token.isElement("catAx") or token.isElement("dateAx")})
                     inAxis = not token.empty
@@ -337,7 +340,7 @@ impl SlideChart
                 else if inAxis and token.isElement("majorGridlines")
                 {
                     model.axes.backPtr().grid = true
-                    inGrid                    = not token.empty
+                    inGrid = not token.empty
                 }
                 else if inAxis and not inAxisTitle and token.isElement("numFmt")
                 {
@@ -599,7 +602,9 @@ impl SlideChart
                         model.axes.backPtr().noLine = true
                     }
                 }
-                else if shape != 0 and (token.isElement("solidFill") or token.isElement("gs")) and not token.empty
+                else if shape != 0 and
+                        (token.isElement("solidFill") or token.isElement("gs")) and
+                        not token.empty
                 {
                     let color = Xlsx.readDrawingSolidFill(ref scan, ref theme.office, token.isElement("gs") ? "gs" : "solidFill")
                     if shape == 1 and inLine
@@ -666,7 +671,7 @@ impl SlideChart
                 else if token.isElement("defRPr") or token.isElement("rPr")
                 {
                     inTextProps = not token.empty
-                    let size    = sizeValue(ref token)
+                    let size = sizeValue(ref token)
                     if inTitle
                     {
                         if size and (not model.titleSize or token.isElement("rPr"))
@@ -714,22 +719,22 @@ impl SlideChart
                 }
                 else if inSeries and not inLabels and not inMarker and not inPoint and token.isElement("tx")
                 {
-                    field           = .Title
+                    field = .Title
                     sequentialIndex = 0
                 }
                 else if inSeries and token.isElement("cat")
                 {
-                    field           = .Category
+                    field = .Category
                     sequentialIndex = 0
                 }
                 else if inSeries and (token.isElement("val") or token.isElement("yVal"))
                 {
-                    field           = .Value
+                    field = .Value
                     sequentialIndex = 0
                 }
                 else if inSeries and token.isElement("xVal")
                 {
-                    field           = .XValue
+                    field = .XValue
                     sequentialIndex = 0
                 }
                 else if field == .Value and token.isElement("formatCode")
@@ -886,7 +891,10 @@ impl SlideChart
                 {
                     inLegend = false
                 }
-                else if token.isElement("catAx") or token.isElement("dateAx") or token.isElement("valAx") or token.isElement("serAx")
+                else if token.isElement("catAx") or
+                        token.isElement("dateAx") or
+                        token.isElement("valAx") or
+                        token.isElement("serAx")
                 {
                     inAxis = false
                 }
@@ -1017,20 +1025,13 @@ impl SlideChart
         var kind: string = "Column"
         switch model.family
         {
-        case .Bar:
-            kind = model.horizontal ? "Bar" : "Column"
-        case .Line:
-            kind = "Line"
-        case .Area:
-            kind = "Area"
-        case .Pie:
-            kind = "Pie"
-        case .Doughnut:
-            kind = "Doughnut"
-        case .Scatter:
-            kind = "Scatter"
-        default:
-            break
+        case .Bar:      kind = model.horizontal ? "Bar" : "Column"
+        case .Line:     kind = "Line"
+        case .Area:     kind = "Area"
+        case .Pie:      kind = "Pie"
+        case .Doughnut: kind = "Doughnut"
+        case .Scatter:  kind = "Scatter"
+        default:        break
         }
 
         let pie = model.family == .Pie or model.family == .Doughnut
@@ -1060,7 +1061,7 @@ impl SlideChart
                 Package.appendHtmlEscaped(ref result.reading, category.toString())
                 result.reading += ": "
                 Package.appendHtmlEscaped(ref result.reading, label)
-                result.reading += Format.toString(" (%{f1}%%)</div>", percent)
+                result.reading   += Format.toString(" (%{f1}%%)</div>", percent)
                 result.plainText += model.series[0].title
                 result.plainText += " — "
                 result.plainText += category.toString()

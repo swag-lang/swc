@@ -1,4 +1,3 @@
-
 using Core, Pdf
 
 // A fill can close its terminal line with h alone. Strokes and clips retain their segments.

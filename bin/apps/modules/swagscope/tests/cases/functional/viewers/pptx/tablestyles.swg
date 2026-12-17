@@ -41,6 +41,7 @@ using Core, Viewers
     let secondBand = Utf8.indexOf(result.html, "background-color:#E8F1FB;")
     let direct     = Utf8.indexOf(result.html, "background-color:#123456;")
     Swag.require(header < firstBand and firstBand < secondBand and secondBand < direct and direct < Swag.U64.Max)
+
     // A border color never paints a cell.
     Swag.require(not Utf8.contains(result.html, "background-color:#00FF00"))
     Swag.require(Utf8.contains(result.plainText, "First"))
@@ -65,7 +66,7 @@ using Core, Viewers
           </a:tr>
         </a:tbl>
         """
-    var theme = Pptx.SlideTheme.defaults()
+    var theme  = Pptx.SlideTheme.defaults()
     let result = expect Pptx.SlideTable.parse(Table, ref theme, 640)
     Swag.require(not result.requiresSimplified)
     Swag.require(Utf8.contains(result.html, "colspan=\"2\""))
@@ -106,7 +107,7 @@ using Core, Viewers
           </a:tr>
         </a:tbl>
         """
-    var theme = Pptx.SlideTheme.defaults()
+    var theme  = Pptx.SlideTheme.defaults()
     let result = expect Pptx.SlideTable.parse(Table, ref theme, 640)
     Swag.require(Utf8.contains(result.html, "border-right:0.6250vw dashed #FF0000;"))
     Swag.require(Utf8.contains(result.html, "border-bottom:0;"))
@@ -134,7 +135,7 @@ using Core, Viewers
           </a:tblStyle>
         </a:tblStyleLst>
         """
-    const Table = """
+    const Table  = """
         <a:tbl>
           <a:tblPr lastRow="1" lastCol="1" bandCol="1"><a:tableStyleId>regions</a:tableStyleId></a:tblPr>
           <a:tblGrid><a:gridCol w="100000"/><a:gridCol w="100000"/><a:gridCol w="100000"/></a:tblGrid>
@@ -143,7 +144,7 @@ using Core, Viewers
           <a:tr h="80000"><a:tc/><a:tc/><a:tc/></a:tr>
         </a:tbl>
         """
-    var theme = Pptx.SlideTheme.defaults()
+    var theme  = Pptx.SlideTheme.defaults()
     let result = expect Pptx.SlideTable.parse(Table, ref theme, 640, Styles)
     let band   = Utf8.indexOf(result.html, "background-color:#111111;")
     let last   = Utf8.indexOf(result.html, "background-color:#222222;")
@@ -164,7 +165,7 @@ using Core, Viewers
           <a:tr h="80000"><a:tc><a:txBody><a:p><a:r><a:t>Only</a:t></a:r></a:p></a:txBody></a:tc></a:tr>
         </a:tbl>
         """
-    var theme = Pptx.SlideTheme.defaults()
+    var theme  = Pptx.SlideTheme.defaults()
     let result = expect Pptx.SlideTable.parse(Table, ref theme, 640)
     Swag.require(Utf8.contains(result.html, "border-left:1px solid #000000;"))
     Swag.require(Utf8.contains(result.html, "border-bottom:1px solid #000000;"))

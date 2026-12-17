@@ -11,7 +11,9 @@ using Core, Viewers
     Swag.require(slide.title == "Field station status" and slide.shapes.count == 5)
     Swag.require(slide.shapes[1].round and slide.shapes[1].positioned)
     Swag.require(Utf8.contains(slide.shapes[1].plainText, "North Marsh"))
-    Swag.require(not slide.shapes[2].unsupported and slide.shapes[2].positioned and slide.shapes[2].fillGradient.count > 0)
+    Swag.require(not slide.shapes[2].unsupported and
+                 slide.shapes[2].positioned and
+                 slide.shapes[2].fillGradient.count > 0)
     Swag.require(not slide.shapes[3].unsupported and slide.shapes[3].positioned and slide.shapes[3].picture)
     Swag.require(not slide.simplified and Utf8.contains(slide.notesHtml, "Recalibrate the lower marker"))
     Swag.require(presentation.omittedImages == 0)

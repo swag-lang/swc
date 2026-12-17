@@ -1,4 +1,3 @@
-
 using Core, Core.Math, Pixel, Pdf
 
 // A concentric radial mark keeps its inner radius, placement and clips when saved.
@@ -81,8 +80,8 @@ using Core, Core.Math, Pixel, Pdf
 // is a ring, so the corners and the hollow keep the ground.
 #test
 {
-    const Disc    = "<< /ShadingType 3 /ColorSpace /DeviceGray /Coords [50 50 0 50 50 40] /Extend [true false] /Function << /FunctionType 2 /Domain [0 1] /N 1 >> >>"
-    const Ring    = "<< /ShadingType 3 /ColorSpace /DeviceGray /Coords [50 50 10 50 50 40] /Extend [false false] /Function << /FunctionType 2 /Domain [0 1] /N 1 >> >>"
+    const Disc = "<< /ShadingType 3 /ColorSpace /DeviceGray /Coords [50 50 0 50 50 40] /Extend [true false] /Function << /FunctionType 2 /Domain [0 1] /N 1 >> >>"
+    const Ring = "<< /ShadingType 3 /ColorSpace /DeviceGray /Coords [50 50 10 50 50 40] /Extend [false false] /Function << /FunctionType 2 /Domain [0 1] /N 1 >> >>"
     var extra: Array!{u8}
     addObject(ref extra, 5, Disc)
     addObject(ref extra, 6, Ring)

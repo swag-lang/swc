@@ -1,4 +1,3 @@
-
 using Core, Pixel, Pdf
 
 // A shared image object has one resource name on each page, with that page's local index.

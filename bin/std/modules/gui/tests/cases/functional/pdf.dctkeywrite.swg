@@ -1,4 +1,3 @@
-
 using Core, Pixel, Pdf
 
 // Equal JPEGs with different color keys use distinct objects. Each key is independently reusable.

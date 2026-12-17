@@ -1,4 +1,3 @@
-
 using Core, Pixel, Pdf
 
 // A small arithmetic-coded gray page with a single generic region.

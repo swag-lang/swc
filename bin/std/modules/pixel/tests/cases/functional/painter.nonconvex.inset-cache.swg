@@ -1,4 +1,3 @@
-
 using Swag, Core
 
 private func buildConcavePath(path: *LinePath, count: u64)

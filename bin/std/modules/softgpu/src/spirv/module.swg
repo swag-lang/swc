@@ -17,7 +17,7 @@ public struct Module
     moves:       Array!{u32}
     template:    Array!{u32}
     sharedWords: u32
-    sideEffects: bool                          // Some instruction writes memory that other invocations can see.
+    sideEffects: bool     // Some instruction writes memory that other invocations can see.
     types:       Array!{TypeInfo}
     members:     Array!{MemberInfo}
     resources:   Array!{ResourceVar}
@@ -89,6 +89,7 @@ impl Machine
                 {
                     continue
                 }
+
                 discard .exec(mod, bindings, i, 1)
             }
 
@@ -120,6 +121,7 @@ impl Machine
                         .derivative(i, code + best)
                     }
                 }
+
             case Ins.Img:
                 length = ImgLen
                 for i in .laneCount
@@ -130,6 +132,7 @@ impl Machine
                         execImage(mod, bindings, me, lane, i, code + best)
                     }
                 }
+
             default:
                 break
             }
@@ -160,16 +163,17 @@ impl Machine
             {
                 out[d + i] = 0.0
             }
+
             return
         }
 
         for i in n
         {
-            let v0 = asF32(.lanes[0].mem.storage())[s + i]
-            let v1 = asF32(.lanes[1].mem.storage())[s + i]
-            let v2 = asF32(.lanes[2].mem.storage())[s + i]
-            var fineX = asF32(.lanes[index | 1].mem.storage())[s + i] - asF32(.lanes[index & ~1_u32].mem.storage())[s + i]
-            var fineY = asF32(.lanes[(index & 1) + 2].mem.storage())[s + i] - asF32(.lanes[index & 1].mem.storage())[s + i]
+            let v0      = asF32(.lanes[0].mem.storage())[s + i]
+            let v1      = asF32(.lanes[1].mem.storage())[s + i]
+            let v2      = asF32(.lanes[2].mem.storage())[s + i]
+            var fineX   = asF32(.lanes[index | 1].mem.storage())[s + i] - asF32(.lanes[index & ~1_u32].mem.storage())[s + i]
+            var fineY   = asF32(.lanes[(index & 1) + 2].mem.storage())[s + i] - asF32(.lanes[index & 1].mem.storage())[s + i]
             let coarseX = v1 - v0
             let coarseY = v2 - v0
             switch kind
@@ -217,7 +221,7 @@ public impl Module
     // writes: they may run at the same time.
     mtd runComputeRange(entry: *const EntryPoint, bindings: IBindings, groupCounts: [3] u32, first, groups: u64)
     {
-        let size  = entry.localSize
+        let size        = entry.localSize
         let invocations = size[0] * size[1] * size[2]
         .machine.begin(me, bindings, invocations, false)
         let rowGroups   = cast(u64, groupCounts[0])
@@ -231,6 +235,7 @@ public impl Module
             {
                 Memory.clear(.machine.shared.storage(), cast(u64, .sharedWords) * 4)
             }
+
             for li in invocations
             {
                 let lane = ref .machine.lanes[li]
@@ -243,14 +248,13 @@ public impl Module
                     var value: [4] u32
                     switch cast(SpvBuiltIn, leaf.builtIn)
                     {
-                    case SpvBuiltIn.LocalInvocationId:  value = [lx, ly, lz, 0]
-                    case SpvBuiltIn.WorkgroupId:        value = [gx, gy, gz, 0]
-                    case SpvBuiltIn.GlobalInvocationId: value = [gx * size[0] + lx, gy * size[1] + ly, gz * size[2] + lz, 0]
-                    case SpvBuiltIn.NumWorkgroups:      value = [groupCounts[0], groupCounts[1], groupCounts[2], 0]
+                    case SpvBuiltIn.LocalInvocationId:    value = [lx, ly, lz, 0]
+                    case SpvBuiltIn.WorkgroupId:          value = [gx, gy, gz, 0]
+                    case SpvBuiltIn.GlobalInvocationId:   value = [gx * size[0] + lx, gy * size[1] + ly, gz * size[2] + lz, 0]
+                    case SpvBuiltIn.NumWorkgroups:        value = [groupCounts[0], groupCounts[1], groupCounts[2], 0]
                     case SpvBuiltIn.LocalInvocationIndex: value = [li, 0, 0, 0]
-                    case SpvBuiltIn.WorkgroupSize:      value = [size[0], size[1], size[2], 0]
-                    default:
-                        break
+                    case SpvBuiltIn.WorkgroupSize:        value = [size[0], size[1], size[2], 0]
+                    default: break
                     }
 
                     .setLeaf(lane, leaf, value.buffer)
@@ -278,6 +282,7 @@ public impl Module
                 {
                     continue
                 }
+
                 .setLeaf(lane, leaf, inputs.attributes.buffer + leaf.location * 4 + leaf.component)
                 continue
             }
@@ -285,14 +290,13 @@ public impl Module
             var value: [1] u32
             switch cast(SpvBuiltIn, leaf.builtIn)
             {
-            case SpvBuiltIn.VertexIndex, SpvBuiltIn.VertexId: value[0] = inputs.vertexIndex
+            case SpvBuiltIn.VertexIndex, SpvBuiltIn.VertexId:     value[0] = inputs.vertexIndex
             case SpvBuiltIn.InstanceIndex, SpvBuiltIn.InstanceId: value[0] = inputs.instanceIndex
-            case SpvBuiltIn.BaseVertex:   value[0] = inputs.baseVertex
-            case SpvBuiltIn.BaseInstance: value[0] = inputs.baseInstance
-            case SpvBuiltIn.DrawIndex:    value[0] = inputs.drawIndex
-            case SpvBuiltIn.ViewIndex:    value[0] = inputs.viewIndex
-            default:
-                break
+            case SpvBuiltIn.BaseVertex:                           value[0] = inputs.baseVertex
+            case SpvBuiltIn.BaseInstance:                         value[0] = inputs.baseInstance
+            case SpvBuiltIn.DrawIndex:                            value[0] = inputs.drawIndex
+            case SpvBuiltIn.ViewIndex:                            value[0] = inputs.viewIndex
+            default: break
             }
 
             .setLeaf(lane, leaf, value.buffer)
@@ -300,7 +304,7 @@ public impl Module
 
         .machine.schedule(me, bindings)
 
-        deref outputs = {}
+        deref outputs     = {}
         outputs.pointSize = 1.0
         for ref leaf in entry.leaves where leaf.output
         {
@@ -310,10 +314,12 @@ public impl Module
                 {
                     continue
                 }
+
                 for i in leaf.words
                 {
                     outputs.varyings[leaf.location * 4 + leaf.component + i] = lane.mem[leaf.slot + i]
                 }
+
                 continue
             }
 
@@ -324,17 +330,22 @@ public impl Module
                 {
                     outputs.position[i] = cast #bit (f32, lane.mem[leaf.slot + i])
                 }
+
             case SpvBuiltIn.PointSize:
                 outputs.pointSize = cast #bit (f32, lane.mem[leaf.slot])
+
             case SpvBuiltIn.ClipDistance:
                 for i in Math.min(leaf.words, 8)
                 {
                     outputs.clipDistance[i] = cast #bit (f32, lane.mem[leaf.slot + i])
                 }
+
             case SpvBuiltIn.Layer:
                 outputs.layer = lane.mem[leaf.slot]
+
             case SpvBuiltIn.ViewportIndex:
                 outputs.viewportIndex = lane.mem[leaf.slot]
+
             default:
                 break
             }
@@ -363,6 +374,7 @@ public impl Module
                     {
                         continue
                     }
+
                     .setLeaf(lane, leaf, inputs.varyings.buffer + leaf.location * 4 + leaf.component)
                     continue
                 }
@@ -375,18 +387,34 @@ public impl Module
                     {
                         value[i] = cast #bit (u32, inputs.fragCoord[i])
                     }
+
                 case SpvBuiltIn.PointCoord:
                     for i in 2
                     {
                         value[i] = cast #bit (u32, inputs.pointCoord[i])
                     }
-                case SpvBuiltIn.FrontFacing:      value[0] = inputs.frontFacing ? 1 : 0
-                case SpvBuiltIn.HelperInvocation: value[0] = inputs.helper ? 1 : 0
-                case SpvBuiltIn.PrimitiveId:      value[0] = inputs.primitiveId
-                case SpvBuiltIn.SampleId:         value[0] = inputs.sampleId
-                case SpvBuiltIn.SampleMask:       value[0] = inputs.sampleMask
-                case SpvBuiltIn.Layer:            value[0] = inputs.layer
-                case SpvBuiltIn.ViewportIndex:    value[0] = inputs.viewportIndex
+
+                case SpvBuiltIn.FrontFacing:
+                    value[0] = inputs.frontFacing ? 1 : 0
+
+                case SpvBuiltIn.HelperInvocation:
+                    value[0] = inputs.helper ? 1 : 0
+
+                case SpvBuiltIn.PrimitiveId:
+                    value[0] = inputs.primitiveId
+
+                case SpvBuiltIn.SampleId:
+                    value[0] = inputs.sampleId
+
+                case SpvBuiltIn.SampleMask:
+                    value[0] = inputs.sampleMask
+
+                case SpvBuiltIn.Layer:
+                    value[0] = inputs.layer
+
+                case SpvBuiltIn.ViewportIndex:
+                    value[0] = inputs.viewportIndex
+
                 default:
                     break
                 }
@@ -401,7 +429,7 @@ public impl Module
         {
             let lane    = ref .machine.lanes[l]
             let outputs = ref quad.outputs[l]
-            deref outputs = {}
+            deref outputs     = {}
             outputs.depth     = quad.inputs[l].fragCoord[2]
             outputs.discarded = lane.discarded
             for ref leaf in entry.leaves where leaf.output
@@ -412,10 +440,12 @@ public impl Module
                     {
                         continue
                     }
+
                     for i in leaf.words
                     {
                         outputs.colors[leaf.location * 4 + leaf.component + i] = lane.mem[leaf.slot + i]
                     }
+
                     continue
                 }
 
@@ -424,9 +454,11 @@ public impl Module
                 case SpvBuiltIn.FragDepth:
                     outputs.depth       = cast #bit (f32, lane.mem[leaf.slot])
                     outputs.writesDepth = true
+
                 case SpvBuiltIn.SampleMask:
                     outputs.sampleMask       = lane.mem[leaf.slot]
                     outputs.writesSampleMask = true
+
                 default:
                     break
                 }

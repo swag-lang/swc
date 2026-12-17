@@ -31,8 +31,8 @@ private func requireSavedCopy(name: string, image: *const Image) fail
     {
         for x in image.width
         {
-            let a = image.pixelColor(cast(s32, x), cast(s32, y))
-            let b = again.pixelColor(cast(s32, x), cast(s32, y))
+            let a   = image.pixelColor(cast(s32, x), cast(s32, y))
+            let b   = again.pixelColor(cast(s32, x), cast(s32, y))
             let off = Math.max(Math.abs(cast(s32, a.r) - cast(s32, b.r)), Math.abs(cast(s32, a.g) - cast(s32, b.g)), Math.abs(cast(s32, a.b) - cast(s32, b.b)))
             if off > 8
             {

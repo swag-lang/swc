@@ -449,8 +449,8 @@ public:
         Pure,
         Impure,
     };
-    PurityClosure purityClosure() const noexcept { return purityClosure_.load(std::memory_order_acquire); }
-    void          setPurityClosure(PurityClosure value) noexcept { purityClosure_.store(value, std::memory_order_release); }
+    PurityClosure                             purityClosure() const noexcept { return purityClosure_.load(std::memory_order_acquire); }
+    void                                      setPurityClosure(PurityClosure value) noexcept { purityClosure_.store(value, std::memory_order_release); }
     const std::vector<const SymbolFunction*>& purityCallees() const noexcept { return borrowEffectsView().purityCallees; }
     void                                      setPurityCallees(std::vector<const SymbolFunction*>&& callees);
 
@@ -816,12 +816,12 @@ private:
     // masks they complete: body analysis writes them before SemaCompleted.
     std::atomic<BorrowEffects*> borrowEffects_ = nullptr;
 
-    std::atomic<WriteSummary> writeSummary_                   = WriteSummary::Unknown;
-    std::atomic<PurityClosure> purityClosure_                 = PurityClosure::Unknown;
-    bool                      unknownCallMayWriteParamFields_ = false;
-    bool                      observesExternalBorrows_        = false;
-    bool                      borrowEffectsComputed_          = false;
-    bool                      returnStorageBlind_             = false;
+    std::atomic<WriteSummary>  writeSummary_                   = WriteSummary::Unknown;
+    std::atomic<PurityClosure> purityClosure_                  = PurityClosure::Unknown;
+    bool                       unknownCallMayWriteParamFields_ = false;
+    bool                       observesExternalBorrows_        = false;
+    bool                       borrowEffectsComputed_          = false;
+    bool                       returnStorageBlind_             = false;
 
     // One-byte state packed beside the flags above instead of padding the code-generation fields.
     bool                               nativeCacheChecked_ = false;

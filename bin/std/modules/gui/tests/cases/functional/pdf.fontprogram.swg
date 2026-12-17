@@ -1,4 +1,3 @@
-
 using Core, Pixel, Pdf
 
 private struct ProgramReport
@@ -203,7 +202,7 @@ private func reportPage(name: string, pageIndex: u64)->ProgramReport
     // no face can spell leaves the clip unresolved, while the substitute for a standard font is
     // enough to clip to its letters.
     addObject(ref objects, 10, "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding << /Type /Encoding /Differences [1 /swgnosuchglyph] >> >>")
-    const Missing   = "/Font << /F0 5 0 R /F1 9 0 R /F2 10 0 R >> /XObject << /Im 8 0 R >>"
+    const Missing = "/Font << /F0 5 0 R /F1 9 0 R /F2 10 0 R >> /XObject << /Im 8 0 R >>"
     let partialText = Format.toString("% /F2 28 Tf (\\001) Tj %", Text, Paint)
     let partial     = singlePagePdf(Missing, cast([..] const u8, partialText.toString()), objects.toSlice(), "[0 0 104 100]")
     let fallback    = expect Document.decode(partial.toSlice())

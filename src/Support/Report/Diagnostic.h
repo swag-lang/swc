@@ -97,12 +97,12 @@ public:
 
     // Offers 'text' in place of the primary span, provided that span still reads exactly 'expected'
     // in an on-disk source file; anything else leaves the diagnostic without an applicable edit.
-    void                              addReplaceEdit(std::string_view expected, const Utf8& text);
-    void                              addRemoveEdit(std::string_view expected);
+    void                               addReplaceEdit(std::string_view expected, const Utf8& text);
+    void                               addRemoveEdit(std::string_view expected);
     const std::vector<DiagnosticEdit>& edits() const { return edits_; }
-    DiagnosticElement& last() const { return *(elements_.back().get()); }
-    void               addArgument(std::string_view name, std::string_view arg);
-    void               removeArgument(std::string_view name);
+    DiagnosticElement&                 last() const { return *(elements_.back().get()); }
+    void                               addArgument(std::string_view name, std::string_view arg);
+    void                               removeArgument(std::string_view name);
 
     static Diagnostic                        get(DiagnosticId id, FileRef file = FileRef::invalid());
     static std::string_view                  diagIdMessage(DiagnosticId id);

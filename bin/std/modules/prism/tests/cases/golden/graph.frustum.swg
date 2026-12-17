@@ -80,9 +80,9 @@ func cullLine(world: *const RenderWorld, camera: OrbitCamera, aspect: f32)->Stri
         camera.sceneRadius = 20
         camera.yaw         = Angle.fromDegrees(cast(f32, step) * 45)
         camera.pitch       = Angle.fromDegrees(30)
-        text += Format.toString("  yaw %: ", step * 45)
-        text += cullLine(ref world, camera, 16.0 / 9.0)
-        text += "\n"
+        text               += Format.toString("  yaw %: ", step * 45)
+        text               += cullLine(ref world, camera, 16.0 / 9.0)
+        text               += "\n"
     }
 
     text += "close orbit, distance 5, pitch 20, fov 45, the target crossing the grid along X\n"
@@ -94,9 +94,9 @@ func cullLine(world: *const RenderWorld, camera: OrbitCamera, aspect: f32)->Stri
         camera.sceneRadius = 20
         camera.yaw         = Angle.fromDegrees(90)
         camera.pitch       = Angle.fromDegrees(20)
-        text += Format.toString("  x %: ", cast(s32, step) * 2 - 8)
-        text += cullLine(ref world, camera, 16.0 / 9.0)
-        text += "\n"
+        text               += Format.toString("  x %: ", cast(s32, step) * 2 - 8)
+        text               += cullLine(ref world, camera, 16.0 / 9.0)
+        text               += "\n"
     }
 
     text += "wide lens, distance 5, fov 90, looking along the rows\n"
@@ -108,9 +108,9 @@ func cullLine(world: *const RenderWorld, camera: OrbitCamera, aspect: f32)->Stri
         camera.verticalFov = Angle.fromDegrees(90)
         camera.sceneRadius = 20
         camera.pitch       = Angle.fromDegrees(10)
-        text += Format.toString("  z %: ", cast(s32, step) * 4 - 8)
-        text += cullLine(ref world, camera, 1)
-        text += "\n"
+        text               += Format.toString("  z %: ", cast(s32, step) * 4 - 8)
+        text               += cullLine(ref world, camera, 1)
+        text               += "\n"
     }
 
     assertGraph(text.toString(), "graph/frustum.path")

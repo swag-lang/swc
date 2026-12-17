@@ -304,8 +304,8 @@ func requireOcclusionFrame(actual, reference: *const Pixel.Image)
     let target       = expect gpu.createTarget({width: 32, height: 32})
     defer gpu.destroyTarget(target)
     var renderer = expect Renderer.create(gpu, {quality: .Reference, streamOnUpload: false})
-    renderer.settings.solarSky.enabled    = false
-    renderer.settings.toneMapper          = .Clamp
+    renderer.settings.solarSky.enabled = false
+    renderer.settings.toneMapper       = .Clamp
     let scene: Scene = {}
     expect renderer.upload(ref scene)
     var world: RenderWorld
@@ -424,7 +424,7 @@ func requireOcclusionFrame(actual, reference: *const Pixel.Image)
     let target       = expect gpu.createTarget({width: 32, height: 32})
     defer gpu.destroyTarget(target)
     var renderer = expect Renderer.create(gpu, {quality: .Reference, streamOnUpload: false, cook: {enabled: false}})
-    renderer.settings.solarSky.enabled    = false
+    renderer.settings.solarSky.enabled = false
     expect renderer.upload(ref scene)
     var world: RenderWorld
     world.extract(ref scene)
@@ -466,11 +466,11 @@ func requireOcclusionFrame(actual, reference: *const Pixel.Image)
     let device = openTestDevice()
     defer closeTestDevice(device)
     let gpu: IDevice = device
-    let target = expect gpu.createTarget({width: 32, height: 32})
+    let target       = expect gpu.createTarget({width: 32, height: 32})
     defer gpu.destroyTarget(target)
     var renderer = expect Renderer.create(gpu, {quality: .Reference, streamOnUpload: false})
-    renderer.settings.solarSky.enabled    = false
-    renderer.settings.toneMapper          = .Clamp
+    renderer.settings.solarSky.enabled = false
+    renderer.settings.toneMapper       = .Clamp
     expect renderer.upload(ref scene)
     var world: RenderWorld
     world.extract(ref scene)
@@ -510,11 +510,11 @@ func requireOcclusionFrame(actual, reference: *const Pixel.Image)
     scene.materials[0].baseColor = {1, 0, 0, 1}
     scene.materials[1].baseColor = {0, 0, 1, 1}
     let half = Matrix4x4.createScale({0.5, 1, 1})
-    let coarse: [1] StreamCellPlacement = [{2, Matrix4x4.createIdentity()}]
-    let left:   [1] StreamCellPlacement = [{1, half.multiplied(Matrix4x4.createTranslation({-0.5, 0, 0}))}]
-    let right:  [1] StreamCellPlacement = [{1, half.multiplied(Matrix4x4.createTranslation({0.5, 0, 0}))}]
+    let coarse:  [1] StreamCellPlacement = [{2, Matrix4x4.createIdentity()}]
+    let left:    [1] StreamCellPlacement = [{1, half.multiplied(Matrix4x4.createTranslation({-0.5, 0, 0}))}]
+    let right:   [1] StreamCellPlacement = [{1, half.multiplied(Matrix4x4.createTranslation({0.5, 0, 0}))}]
     let sources: [2] StreamCellPlacement = [left[0], right[0]]
-    var leaves: [2] HlodCell
+    var leaves:  [2] HlodCell
     leaves[1].origin = {2, 0}
     for ref leaf in leaves
     {
@@ -527,13 +527,13 @@ func requireOcclusionFrame(actual, reference: *const Pixel.Image)
     let device = openTestDevice()
     defer closeTestDevice(device)
     let gpu: IDevice = device
-    let target = expect gpu.createTarget({width: 64, height: 64})
+    let target       = expect gpu.createTarget({width: 64, height: 64})
     defer gpu.destroyTarget(target)
     var renderer = expect Renderer.create(gpu, {quality: .Reference, streamOnUpload: false})
-    renderer.settings.gpuCulling          = true
-    renderer.settings.gpuOcclusion        = false
-    renderer.settings.solarSky.enabled    = false
-    renderer.settings.toneMapper          = .Clamp
+    renderer.settings.gpuCulling       = true
+    renderer.settings.gpuOcclusion     = false
+    renderer.settings.solarSky.enabled = false
+    renderer.settings.toneMapper       = .Clamp
     expect renderer.upload(ref scene)
     var world: RenderWorld
     world.extract(ref scene)
@@ -560,8 +560,8 @@ func requireOcclusionFrame(actual, reference: *const Pixel.Image)
         Swag.require(not cells.advanceDetail(0, children, forward, 0.0625))
         expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
         let frame = expect gpu.readTarget(target)
-        var blue = 0
-        var red  = 0
+        var blue  = 0
+        var red   = 0
         for y in 64
         {
             for x in 64
@@ -590,7 +590,7 @@ func requireOcclusionFrame(actual, reference: *const Pixel.Image)
 
     Swag.require(cells.advanceDetail(0, children, true, 0.0625))
     expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
-    let detail = expect gpu.readTarget(target)
+    let detail  = expect gpu.readTarget(target)
     var covered = 0
     for y in 64
     {
@@ -655,7 +655,7 @@ func requireOcclusionFrame(actual, reference: *const Pixel.Image)
 #test
 {
     var files = documentFiles()
-    let path = Path.combine(files.directory, "square.hlod")
+    let path  = Path.combine(files.directory, "square.hlod")
     files.names.add("square.hlod")
     var scene = texturedSquares(1, {})
     scene.roots.clear()
@@ -666,7 +666,7 @@ func requireOcclusionFrame(actual, reference: *const Pixel.Image)
     leaves[1].origin.x = 2
     leaves[1].placements.add(StreamCellPlacement{0, Matrix4x4.createTranslation({0, 1, 0})})
     var catalog = texturedSquares(1, {})
-    let cache = cookDirectory()
+    let cache   = cookDirectory()
     defer catch Directory.delete(cache, true)
     let options = CookOptions{directory: cache}
     var stats: Assets.Cook.CacheStats
@@ -677,11 +677,11 @@ func requireOcclusionFrame(actual, reference: *const Pixel.Image)
     let device = openTestDevice()
     defer closeTestDevice(device)
     let gpu: IDevice = device
-    let target = expect gpu.createTarget({width: 64, height: 64})
+    let target       = expect gpu.createTarget({width: 64, height: 64})
     defer gpu.destroyTarget(target)
     var renderer = expect Renderer.create(gpu, {quality: .Reference, streamOnUpload: false})
-    renderer.settings.solarSky.enabled    = false
-    renderer.settings.toneMapper          = .Clamp
+    renderer.settings.solarSky.enabled = false
+    renderer.settings.toneMapper       = .Clamp
     expect renderer.upload(ref scene)
     var world: RenderWorld
     world.extract(ref scene)
@@ -694,8 +694,8 @@ func requireOcclusionFrame(actual, reference: *const Pixel.Image)
     expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
     let reference = expect gpu.readTarget(target)
     Swag.require(reference.pixelColor(32, 32).r > reference.pixelColor(32, 32).b)
-    var region = expect HlodRegion.open(path.toString(), 128)
-    let budget = HlodMountBudget{1, 1, 0}
+    var region  = expect HlodRegion.open(path.toString(), 128)
+    let budget  = HlodMountBudget{1, 1, 0}
     let pending = expect cells.mountHlodStep(ref region, budget)
     Swag.require(pending.isEmpty() and region.remainingMeshes() == 1)
     expect renderer.render(ref world, camera, target, {0, 0, 0, 1})

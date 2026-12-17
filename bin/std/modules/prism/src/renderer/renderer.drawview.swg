@@ -47,10 +47,10 @@ internal struct ViewDraw
     opaqueCopy:             bool                   // Whether the reactive mask needs a copy of the opaque color.
     sharpness:              f32                    // Sharpening of the resolved scene.
 
-    slot:      u32                           // Frame slot the view draws in.
-    declaring: ProfileJob                    // The profiler job that times the declaration of the passes.
-    passes:    maybe *ViewPasses             // The passes of the view, once created.
-    depthSlot: maybe *StreamingDepthSlot     // The streaming depth the frame reduces, when it needs one.
+    slot:        u32                                // Frame slot the view draws in.
+    declaring:   ProfileJob                         // The profiler job that times the declaration of the passes.
+    passes:      maybe *ViewPasses                  // The passes of the view, once created.
+    depthSlot:   maybe *StreamingDepthSlot          // The streaming depth the frame reduces, when it needs one.
     virtualSlot: u32 = VirtualShadowMaps.NoSlot     // The frame slot of the input of the virtual shadow maps, when the frame marks their pages.
 
     sceneColorDesc:   TargetDesc                // Format and size of the scene color.
@@ -61,6 +61,9 @@ internal struct ViewDraw
     virtualPool:      GraphResource             // The pool of the virtual shadow maps in the graph.
     shadowCulled:     GraphResource             // The casters of the shadow views culled on the GPU, in the graph.
     shadowCut:        GraphResource             // The cut of the clusters of the shadow views, in the graph.
+    virtualMarks:     GraphResource             // The late marks of the frame's virtual shadow maps, which the passes that read pages after their allocation write.
+    filterPool:       GraphResource             // The filter pools of the virtual shadow maps in the graph.
+    secondPool:       GraphResource             // The second filter pool, for the casters past the nearest.
     top:              GraphResource             // The traced scene in the graph.
     probes:           ProbeResources            // The probe volume in the graph.
     emissiveRadiance: GraphResource             // The emissive lighting in the graph.
@@ -205,8 +208,21 @@ internal impl Renderer
         try .prepareCulledDraws(d.world, d.cameraFrame, d.slot, d.screenSpace)
         try .prepareShadowCulledDraws(d.world, d.slot, d.shadowViews)
         profiler.endJob(slotting)
+
+        // The pages of the virtual shadow maps the frame samples are marked from its depth, then
+        // allocated and drawn on the GPU in the same frame. The transparent surfaces and the fog
+        // mark the pages they read into the late marks, which the light data names, for the next
+        // frame.
+        if .shadows.virtual.marking and not d.neutral
+        {
+            d.virtualSlot = try .shadows.virtual.capture(.device, d.slot, d.frame)
+        }
+
+        .shadows.virtual.marking = false
         if .lighting and not d.neutral
         {
+            let marks = d.virtualSlot != VirtualShadowMaps.NoSlot ? .shadows.virtual.lateEntry.index : 0
+            .shadows.virtual.patchRecords(ref .lightGrid, marks)
             let writing = profiler.beginJob("light data")
             try .writeLightData(d.slot)
             profiler.endJob(writing)
@@ -291,15 +307,6 @@ internal impl Renderer
 
         d.depthSlot = try .prepareStreamingDepth(d.world, d.cameraFrame, d.camera)
 
-        // The pages of the virtual shadow maps the frame samples are marked from its depth, then
-        // allocated and drawn on the GPU in the same frame.
-        if .shadows.virtual.marking and not d.neutral
-        {
-            d.virtualSlot = try .shadows.virtual.capture(.device, d.slot, d.frame)
-        }
-
-        .shadows.virtual.marking = false
-
         // Every reader of the scene color reads its samples resolved with tone-mapped weights,
         // so bright edges ramp as they do once tone mapped (shaders/sceneresolve.frag).
         let samples = Math.max(.settings.samples, 1)
@@ -308,7 +315,10 @@ internal impl Renderer
                                       samples: samples,
                                       format: .Rgba16Float,
                                       sampled: true,
-                                      sampledDepth: ((d.depthSlot != null or .gpuCulling.occludes or .meshOcclusionFor(d.screenSpace)) and not d.screenSpace) or
+                                      sampledDepth: ((d.depthSlot != null or
+                                                      .gpuCulling.occludes or
+                                                      .meshOcclusionFor(d.screenSpace)) and
+                                                     not d.screenSpace) or
                                                     d.virtualSlot != VirtualShadowMaps.NoSlot,
                                       resolve: samples > 1 ? .resolvePipeline : PipelineHandle{}}
         overlayContext.sceneAttachments = {color: d.sceneColorDesc.format, samples: d.sceneColorDesc.samples}
@@ -353,7 +363,7 @@ internal impl Renderer
         let filterPasses = ref passes.filterPasses
         if .thinShadows
         {
-            filterPasses.reserve(2 * shadowPasses.count)
+            filterPasses.reserve(2 * shadowPasses.count + 2)
         }
 
         let recorders = ref passes.recorders
@@ -449,7 +459,7 @@ internal impl Renderer
                 // The atlas returns to shader read between views and frames.
                 d.atlas = .importTexture("shadow atlas", me.shadows.atlas, .ShaderRead)
 
-                for index in d.shadowViews where me.shadows.views[index].filtered
+                for index in d.shadowViews where me.shadows.views[index].filtered and not me.shadows.views[index].paged
                 {
                     let view   = ref me.shadows.views[index]
                     var previous: GraphResource
@@ -481,7 +491,7 @@ internal impl Renderer
                         .write(pass, filter)
                         previous = filter
                         .splitPass(pass, cast(u32, view.filterKeys.count))
-                        filterPasses.add(ShadowFilterPass{me, d.world, view.filterKeys.toSlice(), view.filterSlots, lightFrame, filter})
+                        filterPasses.add(ShadowFilterPass{me, d.world, view.filterKeys.toSlice(), view.filterSlots, lightFrame, filter, {}})
                         recorders.add(filterPasses.backPtr())
                     }
                 }
@@ -739,34 +749,36 @@ internal impl Renderer
 
     // Declares the passes of the virtual shadow maps once the opaque depth is known: the marks of
     // the pages it samples, their allocation with the page tables and the frame record of each
-    // page slot, the page slots, the copy of their tiles into the pool, then the readback of the
-    // frame's counters ([[VirtualShadowMaps]]).
+    // page slot, which takes the late marks of the frame before, the page slots, their tints, the
+    // copy of their tiles into the pools, then the readback of the frame's counters
+    // ([[VirtualShadowMaps]]).
     mtd declareVirtualPages(d: *ViewDraw) fail
     {
-        let passes    = unwrap d.passes
-        let recorders = ref passes.recorders
-        let virtual   = ref .shadows.virtual
-        let frame     = ref virtual.frames[d.virtualSlot]
+        let passes     = unwrap d.passes
+        let recorders  = ref passes.recorders
+        let virtual    = ref .shadows.virtual
+        let frame      = ref virtual.frames[d.virtualSlot]
         with let graph = ref .graph
         {
             let state     = .importBuffer("virtual shadow state", virtual.state)
             let marks     = .importBuffer("virtual shadow marks", virtual.marks)
+            let lateMarks = .importBuffer("virtual shadow late marks", virtual.lateMarks)
             let records   = .importBuffer("virtual shadow records", virtual.records)
             let readback  = .importBuffer("virtual shadow readback", frame.readback, .CopyDest)
             let lightData = passes.clusterPass.data.isValid() ? passes.clusterPass.data : .importBuffer("light data", me.lightGrid.buffer)
-            var base = virtual.pagePass(d.virtualSlot, me.lightGrid.descriptor.index, .Mark)
+            var base      = virtual.pagePass(d.virtualSlot, me.lightGrid.descriptor.index, .Mark)
             with base
             {
-                .sampler               = me.defaultEntry.index
-                .width                 = d.width
-                .height                = d.height
-                .samples               = d.sceneColorDesc.samples
+                .sampler     = me.defaultEntry.index
+                .width       = d.width
+                .height      = d.height
+                .samples     = d.sceneColorDesc.samples
                 .inverseViewProjection = d.frame.inverseViewProjection
-                .depth                 = d.sceneColor
-                .stateBuffer           = state
-                .marksBuffer           = marks
-                .readback              = readback
-                .pool                  = d.virtualPool
+                .depth       = d.sceneColor
+                .stateBuffer = state
+                .marksBuffer = marks
+                .readback    = readback
+                .pool        = d.virtualPool
             }
 
             let mark = .addPass("virtual shadow marks", .Compute)
@@ -779,12 +791,25 @@ internal impl Renderer
 
             let allocate = .addPass("virtual shadow allocation", .Compute)
             .read(allocate, marks)
+            .read(allocate, lateMarks)
+            .write(allocate, lateMarks)
             .write(allocate, state)
             .write(allocate, records)
             .write(allocate, lightData)
             passes.virtualAllocation       = base
             passes.virtualAllocation.stage = .Allocate
             recorders.add(ref passes.virtualAllocation)
+            d.virtualMarks = lateMarks
+
+            if virtual.filterPool.isValid()
+            {
+                d.filterPool = .importTarget("virtual shadow transmission", virtual.filterPool, .ShaderRead)
+            }
+
+            if virtual.secondPool.isValid()
+            {
+                d.secondPool = .importTarget("virtual shadow second transmission", virtual.secondPool, .ShaderRead)
+            }
 
             if frame.stats.slots
             {
@@ -813,6 +838,7 @@ internal impl Renderer
                 passes.virtualCopy       = base
                 passes.virtualCopy.stage = .Copy
                 recorders.add(ref passes.virtualCopy)
+                me.declareVirtualFilters(d, base, state, records)
             }
 
             let copy = .addPass("virtual shadow readback", .Copy)
@@ -821,6 +847,80 @@ internal impl Renderer
             passes.virtualReadback       = base
             passes.virtualReadback.stage = .Readback
             recorders.add(ref passes.virtualReadback)
+        }
+    }
+
+    // Declares the passes that tint the filter pools of the virtual shadow maps: each page slot
+    // draws the light-filtering casters of its group's view into its tile of the first staging
+    // filter, then, past the nearest, into the second, as the filter maps of the cascades peel
+    // them; the copy of each pool then takes the tiles of the slots that drew a page. Each staging
+    // filter starts clear, so that a page drawn without such casters clears the tint a former page
+    // left in its tiles. `base` is the recorder of the frame's passes.
+    mtd declareVirtualFilters(d: *ViewDraw, base: VirtualPagePass, state, records: GraphResource)
+    {
+        let virtual = ref .shadows.virtual
+        if not d.filterPool.isValid()
+        {
+            return
+        }
+
+        let passes       = unwrap d.passes
+        let filterPasses = ref passes.filterPasses
+        let recorders    = ref passes.recorders
+        with let graph   = ref .graph
+        {
+            var stagings: [2] GraphResource
+            for layer in 2
+            {
+                let pool = layer == 0 ? d.filterPool : d.secondPool
+                if not pool.isValid() or not virtual.filterStaging[layer].isValid()
+                {
+                    continue
+                }
+
+                let staging = .importTarget(layer == 0 ? "virtual shadow staging transmission" : "virtual shadow staging second transmission", virtual.filterStaging[layer], .ShaderRead)
+                stagings[layer] = staging
+                let clear = .addPass("virtual shadow transmission clear")
+                .write(clear, staging)
+                filterPasses.add(ShadowFilterPass{renderer: me, world: d.world, keys: [], slots: 0, frame: d.frame, target: staging})
+                recorders.add(filterPasses.backPtr())
+
+                for group in virtual.groups where group.view < d.shadowViews
+                {
+                    let view = ref me.shadows.views[group.view]
+                    if view.filterKeys.count <= cast(u64, layer)
+                    {
+                        continue
+                    }
+
+                    for slot in group.first until group.first + group.count
+                    {
+                        let pass = .addPass("virtual shadow transmission")
+                        readViewTextures(graph, pass, d.inputs.toSlice())
+                        .read(pass, records)
+                        if layer != 0
+                        {
+                            .read(pass, stagings[0])
+                        }
+
+                        .read(pass, staging)
+                        .write(pass, staging)
+                        .splitPass(pass, cast(u32, view.filterKeys.count))
+                        filterPasses.add(ShadowFilterPass{renderer: me, world: d.world, keys: view.filterKeys.toSlice(), slots: view.filterSlots, frame: d.frame, target: staging,
+                                                          region: VirtualShadowMaps.filterTile(slot), pageRecord: virtual.recordEntries[cast(u32, layer) * VirtualShadowMaps.MaxSlots + slot].index})
+                        recorders.add(filterPasses.backPtr())
+                    }
+                }
+
+                let copy = .addPass("virtual shadow transmission copy")
+                .read(copy, state)
+                .read(copy, staging)
+                .read(copy, pool)
+                .write(copy, pool)
+                passes.virtualFilterCopies[layer]      = virtual.pagePass(d.virtualSlot, base.lightData, .CopyFilters, cast(u32, layer))
+                passes.virtualFilterCopies[layer].pool = pool
+                recorders.add(ref passes.virtualFilterCopies[layer])
+            }
         }
     }
 
@@ -1100,6 +1200,16 @@ internal impl Renderer
                 .read(shaded, d.virtualPool)
             }
 
+            if d.filterPool.isValid()
+            {
+                .read(shaded, d.filterPool)
+            }
+
+            if d.secondPool.isValid()
+            {
+                .read(shaded, d.secondPool)
+            }
+
             for filter in filterTargets
             {
                 .read(shaded, filter)
@@ -1174,6 +1284,9 @@ internal impl Renderer
                         lighting.atlas      = d.atlas
                         lighting.atlasEntry = me.shadows.atlasEntry.index
                     }
+
+                    lighting.virtualPool  = d.virtualPool
+                    lighting.virtualMarks = d.virtualMarks
                 }
                 else
                 {
@@ -1524,6 +1637,22 @@ internal impl Renderer
                 if d.virtualPool.isValid()
                 {
                     .read(blended, d.virtualPool)
+                }
+
+                // The transparent surfaces mark the pages they read, where fragment shaders write.
+                if d.virtualMarks.isValid() and me.device.features().fragmentStores
+                {
+                    .write(blended, d.virtualMarks)
+                }
+
+                if d.filterPool.isValid()
+                {
+                    .read(blended, d.filterPool)
+                }
+
+                if d.secondPool.isValid()
+                {
+                    .read(blended, d.secondPool)
                 }
 
                 for filter in filterTargets

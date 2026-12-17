@@ -132,7 +132,7 @@ struct VulkanTarget
     colors:  [MaxColorImages] VulkanImage
     msaa:    [MaxColorImages] VulkanImage
     depth:   VulkanImage
-    samples: u32      // Texture table index of multisampled color image zero, which a custom resolve reads; zero without one.
+    samples: u32     // Texture table index of multisampled color image zero, which a custom resolve reads; zero without one.
     live:    bool
 }
 
@@ -215,10 +215,10 @@ struct VulkanPipeline
     compute:         bool
     vertex:          VkShaderModule
     fragment:        VkShaderModule
-    task:            VkShaderModule     // Task stage of a mesh pipeline, or none.
-    mesh:            VkShaderModule     // Mesh stage of a mesh pipeline, which then has no vertex stage.
-    layout:          VkPipelineLayout                // The layout every pipeline shares; none until the pipeline is built.
-    pipeline:        VkPipeline                      // The compute pipeline.
+    task:            VkShaderModule       // Task stage of a mesh pipeline, or none.
+    mesh:            VkShaderModule       // Mesh stage of a mesh pipeline, which then has no vertex stage.
+    layout:          VkPipelineLayout     // The layout every pipeline shares; none until the pipeline is built.
+    pipeline:        VkPipeline           // The compute pipeline.
     variants:        Array!{VulkanVariant}
     attributes:      Array!{VertexAttribute}
     cullMode:        CullMode
@@ -521,7 +521,9 @@ impl VulkanDevice
     // Returns the sampler of `handle`.
     mtd sampler(handle: SamplerHandle)->VkSampler fail
     {
-        if not handle.id or handle.id > .samplers.count or .samplers[handle.id - 1] == cast(VkSampler, 0)
+        if not handle.id or
+           handle.id > .samplers.count or
+           .samplers[handle.id - 1] == cast(VkSampler, 0)
         {
             fail Errors.BadParameterError{"the sampler handle names no sampler of this device"}
         }

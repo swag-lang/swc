@@ -9,19 +9,19 @@ using Core, Core.Math
 {
     let device = expect openCpuTestDevice()
     defer closeCpuTestDevice(device)
-    let gpu: IDevice = device
-    let camera   = lightingCamera()
+    let gpu:    IDevice   = device
+    let camera = lightingCamera()
     let lights: [2] Light = [Light{kind: .Directional, intensity: 3, color: {1, 0.95, 0.85}},
                              Light{kind: .Point, intensity: 20, color: {1, 0.6, 0.3}}]
     let places: [2] Matrix4x4 = [lightAt({-2, 3, 2}, {0, 0, 0}), Matrix4x4.createTranslation({1.2, 1.4, 0.6})]
     let scene = lightingScene(lights, places)
 
     var clear = lightingSettings()
-    clear.screenSpace.enabled                = true
-    clear.screenSpace.diffuse.enabled        = false
-    clear.screenSpace.occlusion.enabled      = false
-    clear.screenSpace.reflections.enabled    = false
-    clear.screenSpace.antiAliasing.enabled   = false
+    clear.screenSpace.enabled              = true
+    clear.screenSpace.diffuse.enabled      = false
+    clear.screenSpace.occlusion.enabled    = false
+    clear.screenSpace.reflections.enabled  = false
+    clear.screenSpace.antiAliasing.enabled = false
     var open = expect renderFirstFrame(gpu, ref scene, camera, clear)
 
     var fog = clear

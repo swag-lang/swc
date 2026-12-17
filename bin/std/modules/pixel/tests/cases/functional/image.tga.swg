@@ -1,4 +1,3 @@
-
 using Swag, Core
 
 const TGA_TYPE_MAP      = 1_u8

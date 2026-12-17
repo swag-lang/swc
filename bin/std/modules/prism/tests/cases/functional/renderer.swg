@@ -509,7 +509,7 @@ func render(device: *RecordingDevice, renderer: *Renderer, scene: *const Scene)
     var device: RecordingDevice
     let gpu:    IDevice = ref device
     var renderer        = studioRenderer(gpu)
-    let target = expect gpu.createTarget({width: 8, height: 8})
+    let target          = expect gpu.createTarget({width: 8, height: 8})
     defer gpu.destroyTarget(target)
     var camera: OrbitCamera
     camera.fit(scene.bounds())
@@ -863,8 +863,8 @@ func countOf(commands: Array!{Command}, kind: CommandKind)->u32
 
     var device: RecordingDevice
     var renderer = expect Renderer.create(ref device, {quality: .Reference})
-    renderer.settings.solarSky.enabled    = false
-    renderer.settings.shadows.enabled     = false
+    renderer.settings.solarSky.enabled = false
+    renderer.settings.shadows.enabled  = false
 
     const PointLightsOnly = "#define PRISM_POINT_LIGHTS_ONLY\n"
     render(ref device, ref renderer, ref scene)
@@ -982,8 +982,8 @@ func renderFrames(scene: *const Scene, deviceThread: maybe *Swag.Executor, devic
 #test
 {
     let scene = shadowedScene()
-    var direct, pinned:           RecordingDevice
-    var directJobs, pinnedJobs:   Array!{JobThread}
+    var direct, pinned:         RecordingDevice
+    var directJobs, pinnedJobs: Array!{JobThread}
     renderFrames(ref scene, null, ref direct, ref directJobs)
 
     var device:   u64
@@ -1052,8 +1052,8 @@ func renderFrames(scene: *const Scene, deviceThread: maybe *Swag.Executor, devic
 
     var prepared: Swag.AtomicFlag
     var overlapped = false
-    var previous:  Swag.Work
-    var executor:  Swag.Executor
+    var previous: Swag.Work
+    var executor: Swag.Executor
     executor.start()
     defer executor.close()
 
@@ -1078,7 +1078,8 @@ func renderFrames(scene: *const Scene, deviceThread: maybe *Swag.Executor, devic
         }
 
         overlapped = prepared.isRaised()
-    }, executor: ref executor)
+    },
+                    executor: ref executor)
 
     let prepare = func|ref prepared|(_: Threading.TaskJob) fail { discard prepared.raise() }
     expect renderer.renderPrepared(ref world, prepare, {camera: camera, target: target, settings: renderer.settings, background: {0, 0, 0, 1}})
@@ -1098,18 +1099,18 @@ func renderFrames(scene: *const Scene, deviceThread: maybe *Swag.Executor, devic
     var directJobs:     Array!{JobThread}
     renderFrames(ref scene, null, ref direct, ref directJobs)
 
-    var prepared: Swag.AtomicFlag
-    var held     = false
-    var blocking: Swag.Work
+    var prepared:    Swag.AtomicFlag
+    var held        = false
+    var blocking:    Swag.Work
     var unsubmitted = false
-    var completions:  Array!{u32}
+    var completions: Array!{u32}
     var failures    = 0
-    var executor: Swag.Executor
+    var executor:    Swag.Executor
     executor.start()
     defer executor.close()
 
     let gpu: IDevice = ref device
-    var renderer = expect Renderer.create(gpu, {quality: .Reference, cook: {enabled: false}})
+    var renderer     = expect Renderer.create(gpu, {quality: .Reference, cook: {enabled: false}})
     renderer.deviceThread = ref executor
     renderer.profiler().setEnabled(true)
     expect renderer.upload(ref scene)
@@ -1134,7 +1135,8 @@ func renderFrames(scene: *const Scene, deviceThread: maybe *Swag.Executor, devic
         }
 
         held = prepared.isRaised()
-    }, executor: ref executor)
+    },
+                    executor: ref executor)
 
     let submitted = device.submissions.count
     for frame in 3
@@ -1261,8 +1263,8 @@ func tablesOf(device: RecordingDevice, submissions: [..] const RecordedSubmissio
     defer executor.close()
 
     var device: RecordingDevice
-    let gpu: IDevice = ref device
-    var renderer = expect Renderer.create(gpu, {quality: .Reference, cook: {enabled: false}})
+    let gpu:    IDevice = ref device
+    var renderer        = expect Renderer.create(gpu, {quality: .Reference, cook: {enabled: false}})
     renderer.deviceThread = ref executor
     expect renderer.upload(ref scene)
     var world: RenderWorld
@@ -1274,20 +1276,23 @@ func tablesOf(device: RecordingDevice, submissions: [..] const RecordedSubmissio
     cameras[0].fit(scene.bounds())
     for index in 1 until 3
     {
-        cameras[index] = cameras[index - 1]
+        cameras[index]     = cameras[index - 1]
         cameras[index].yaw += Angle.fromDegrees(10)
     }
 
     // The passes of frame one wait for the preparation of frame two.
-    var overlay = HoldingOverlay{renderer: ref renderer, eye: cameras[2].position(), hold: 2}
-    let overlays: [1] IRenderOverlay = [ref overlay]
-    let first   = device.submissions.count
-    let prepare = func(_: Threading.TaskJob) fail {}
-    let completed: func||(string) = func(failure: string) { Swag.require(failure == "", failure) }
+    var overlay                       = HoldingOverlay{renderer: ref renderer, eye: cameras[2].position(), hold: 2}
+    let overlays:  [1] IRenderOverlay = [ref overlay]
+    let first                         = device.submissions.count
+    let prepare                       = func(_: Threading.TaskJob) fail {}
+    let completed: func||(string)     = func(failure: string) { Swag.require(failure == "", failure) }
     for frame in 3
     {
-        expect renderer.renderPrepared(ref world, prepare, {camera: cameras[frame], target: target, settings: renderer.settings,
-                                                            background: {0, 0, 0, 1}, overlays: overlays}, completed)
+        expect renderer.renderPrepared(ref world,
+                                       prepare,
+                                       {camera: cameras[frame], target: target, settings: renderer.settings,
+                                        background: {0, 0, 0, 1}, overlays: overlays},
+                                       completed)
     }
 
     renderer.finishFrames()
@@ -1330,8 +1335,8 @@ func tablesOf(device: RecordingDevice, submissions: [..] const RecordedSubmissio
     defer executor.close()
 
     var device: RecordingDevice
-    let gpu: IDevice = ref device
-    var renderer = expect Renderer.create(gpu, {quality: .Reference, cook: {enabled: false}})
+    let gpu:    IDevice = ref device
+    var renderer        = expect Renderer.create(gpu, {quality: .Reference, cook: {enabled: false}})
     renderer.deviceThread = ref executor
     expect renderer.upload(ref scene)
     var world: RenderWorld
@@ -1341,7 +1346,7 @@ func tablesOf(device: RecordingDevice, submissions: [..] const RecordedSubmissio
     var camera: OrbitCamera
     camera.fit(scene.bounds())
 
-    let prepare = func(_: Threading.TaskJob) fail {}
+    let prepare  = func(_: Threading.TaskJob) fail {}
     var settings = renderer.settings
     for frame in 2
     {
@@ -1391,10 +1396,10 @@ func deformationsOf(device: RecordingDevice, submissions: [..] const RecordedSub
     defer executor.close()
 
     var device: RecordingDevice
-    let gpu: IDevice = ref device
-    var renderer = expect Renderer.create(gpu, {quality: .Reference, cook: {enabled: false}})
+    let gpu:    IDevice = ref device
+    var renderer        = expect Renderer.create(gpu, {quality: .Reference, cook: {enabled: false}})
     renderer.deviceThread = ref executor
-    renderer.settings.solarSky.enabled    = false
+    renderer.settings.solarSky.enabled = false
     expect renderer.upload(ref scene)
     var world: RenderWorld
     world.extract(ref scene)
@@ -1408,20 +1413,23 @@ func deformationsOf(device: RecordingDevice, submissions: [..] const RecordedSub
     cameras[0].fit(world.bounds())
     for index in 1 until 3
     {
-        cameras[index] = cameras[index - 1]
+        cameras[index]     = cameras[index - 1]
         cameras[index].yaw += Angle.fromDegrees(10)
     }
 
     // The passes of frame one wait for the preparation of frame two.
-    var overlay = HoldingOverlay{renderer: ref renderer, eye: cameras[2].position(), hold: 2}
-    let overlays: [1] IRenderOverlay = [ref overlay]
-    let first   = device.submissions.count
-    let prepare = func(_: Threading.TaskJob) fail {}
-    let completed: func||(string) = func(failure: string) { Swag.require(failure == "", failure) }
+    var overlay                       = HoldingOverlay{renderer: ref renderer, eye: cameras[2].position(), hold: 2}
+    let overlays:  [1] IRenderOverlay = [ref overlay]
+    let first                         = device.submissions.count
+    let prepare                       = func(_: Threading.TaskJob) fail {}
+    let completed: func||(string)     = func(failure: string) { Swag.require(failure == "", failure) }
     for frame in 3
     {
-        expect renderer.renderPrepared(ref world, prepare, {camera: cameras[frame], target: target, settings: renderer.settings,
-                                                            background: {0, 0, 0, 1}, overlays: overlays}, completed)
+        expect renderer.renderPrepared(ref world,
+                                       prepare,
+                                       {camera: cameras[frame], target: target, settings: renderer.settings,
+                                        background: {0, 0, 0, 1}, overlays: overlays},
+                                       completed)
     }
 
     renderer.finishFrames()
@@ -1462,10 +1470,10 @@ func deformationsOf(device: RecordingDevice, submissions: [..] const RecordedSub
     defer executor.close()
 
     var device: RecordingDevice
-    let gpu: IDevice = ref device
-    var renderer = expect Renderer.create(gpu, {quality: .Reference, cook: {enabled: false}})
+    let gpu:    IDevice = ref device
+    var renderer        = expect Renderer.create(gpu, {quality: .Reference, cook: {enabled: false}})
     renderer.deviceThread = ref executor
-    renderer.settings.solarSky.enabled    = false
+    renderer.settings.solarSky.enabled = false
     expect renderer.upload(ref scene)
     var world: RenderWorld
     world.extract(ref scene)
@@ -1474,7 +1482,7 @@ func deformationsOf(device: RecordingDevice, submissions: [..] const RecordedSub
     var camera: OrbitCamera
     camera.fit(scene.bounds())
 
-    let prepare   = func(_: Threading.TaskJob) fail {}
+    let prepare = func(_: Threading.TaskJob) fail {}
     let completed: func||(string) = func(failure: string) { Swag.require(failure == "", failure) }
     for 2
     {
@@ -1519,7 +1527,9 @@ func deformationsOf(device: RecordingDevice, submissions: [..] const RecordedSub
 
     // The copies follow the work of their frames, the second after the passes of frame two.
     let copies = ref device.targetCopies
-    Swag.require(copies.count == 2 and copies[0].submissions == recorded and copies[1].submissions == device.submissions.count)
+    Swag.require(copies.count == 2 and
+                 copies[0].submissions == recorded and
+                 copies[1].submissions == device.submissions.count)
     Swag.require(copies[0].buffer != copies[1].buffer)
 
     let waited = device.waited
@@ -1592,7 +1602,7 @@ func deformationsOf(device: RecordingDevice, submissions: [..] const RecordedSub
     {
         Swag.require(job.thread != deviceThread, job.name)
         lastEnd = Math.max(lastEnd, job.endMs)
-        pieces += 1
+        pieces  += 1
     }
 
     Swag.require(pieces > 1)

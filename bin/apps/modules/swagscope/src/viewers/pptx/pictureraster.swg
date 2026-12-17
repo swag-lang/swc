@@ -9,7 +9,7 @@ private const PicturePngLimit    = 2 * 1024 * 1024_u64
 // A picture or picture fill drawn into one bitmap, in slide pixels.
 struct BakedPicture
 {
-    data:   String // Base64 of the PNG.
+    data:   String     // Base64 of the PNG.
     bounds: Math.Rectangle
 }
 
@@ -56,7 +56,27 @@ private func framePath(shape: *const SlideShape, w, h: f64)->String
     {
         let r = Math.min(w, h) * (shape.roundFull ? 0.5 : 0.16667)
         return Format.toString("M%{f3} 0H%{f3}A%{f3} %{f3} 0 0 1 %{f3} %{f3}V%{f3}A%{f3} %{f3} 0 0 1 %{f3} %{f3}H%{f3}A%{f3} %{f3} 0 0 1 0 %{f3}V%{f3}A%{f3} %{f3} 0 0 1 %{f3} 0Z",
-                               r, w - r, r, r, w, r, h - r, r, r, w - r, h, r, r, r, h - r, r, r, r, r, r, r)
+                               r,
+                               w - r,
+                               r,
+                               r,
+                               w,
+                               r,
+                               h - r,
+                               r,
+                               r,
+                               w - r,
+                               h,
+                               r,
+                               r,
+                               r,
+                               h - r,
+                               r,
+                               r,
+                               r,
+                               r,
+                               r,
+                               r)
     }
 
     return Format.toString("M0 0H%{f3}V%{f3}H0Z", w, h)
@@ -78,7 +98,14 @@ impl SlideShape
         let shaped   = .ellipse or .round or .roundFull or .diamond or .triangle
         let outlined = .picture and not .line.isEmpty()
         let turned   = .rotation != 0 or .flipHorizontal or .flipVertical
-        if .picture and not (negative or shaped or outlined or turned or .blipAlpha < 1 or not .svgId.isEmpty() or .blipTile)
+        if .picture and
+           not (negative or
+                shaped or
+                outlined or
+                turned or
+                .blipAlpha < 1 or
+                not .svgId.isEmpty() or
+                .blipTile)
         {
             return
         }
@@ -94,10 +121,10 @@ impl SlideShape
             .rotation       = 0
             .flipHorizontal = false
             .flipVertical   = false
-            .cropLeft   = 0
-            .cropTop    = 0
-            .cropRight  = 0
-            .cropBottom = 0
+            .cropLeft       = 0
+            .cropTop        = 0
+            .cropRight      = 0
+            .cropBottom     = 0
             .line.clear()
             .lineWidth = 0
             .ellipse   = false
@@ -114,13 +141,13 @@ impl SlideShape
 
     private mtd const renderPicture(images: *Package.ImageCatalog)->BakedPicture fail
     {
-        var result: #returntype
+        var result:    #returntype
         var mediaType: string = ""
         var main = images.encoded(.blipId.toString(), ref mediaType)
-        var natural: Math.Vector2
-        var dataUri: String
-        let w = cast(f64, .bounds.width)
-        let h = cast(f64, .bounds.height)
+        var natural:   Math.Vector2
+        var dataUri:   String
+        let w    = cast(f64, .bounds.width)
+        let h    = cast(f64, .bounds.height)
         if not .svgId.isEmpty()
         {
             var vectorType: string = ""
@@ -129,7 +156,8 @@ impl SlideShape
             {
                 let drawing = try Svg.Drawing.parse(cast(string, vector.toSlice()))
                 let raster  = drawing.rasterize(cast(s32, Math.clamp(w * 2, 1.0, PictureLongestSide)),
-                                                cast(s32, Math.clamp(h * 2, 1.0, PictureLongestSide)), 2)
+                                                cast(s32, Math.clamp(h * 2, 1.0, PictureLongestSide)),
+                                                2)
                 if raster.isValid()
                 {
                     var png = try Png.encode(raster)
@@ -250,10 +278,10 @@ impl SlideShape
         {
             // The visible part of the picture fills the frame, inset by `fillRect`, and a crop shifts the whole picture.
             // Impress paints a shape's picture fill whole over the frame: it ignores the crop and the insets.
-            let crop   = .picture ? .blipCrop : Math.Vector4{}
-            let inset  = .picture ? .fillRect : Math.Vector4{}
-            let cropW  = 1.0 - cast(f64, crop.x) - cast(f64, crop.z)
-            let cropH  = 1.0 - cast(f64, crop.y) - cast(f64, crop.w)
+            let crop  = .picture ? .blipCrop : Math.Vector4{}
+            let inset = .picture ? .fillRect : Math.Vector4{}
+            let cropW = 1.0 - cast(f64, crop.x) - cast(f64, crop.z)
+            let cropH = 1.0 - cast(f64, crop.y) - cast(f64, crop.w)
             if cropW <= 0.01 or cropH <= 0.01
             {
                 fail Errors.InvalidFormatError{texts().err_Invalid}
@@ -278,7 +306,13 @@ impl SlideShape
         if .picture
         {
             source += Format.toString("<g transform=\"translate(%{f3},%{f3}) rotate(%{f3}) scale(%,%) translate(%{f3},%{f3})\">",
-                                      boxW / 2, boxH / 2, .rotation, .flipHorizontal ? -1 : 1, .flipVertical ? -1 : 1, -w / 2, -h / 2)
+                                      boxW / 2,
+                                      boxH / 2,
+                                      .rotation,
+                                      .flipHorizontal ? -1 : 1,
+                                      .flipVertical ? -1 : 1,
+                                      -w / 2,
+                                      -h / 2)
         }
         else
         {
@@ -331,17 +365,21 @@ impl SlideShape
     // Draws a rectangular callout, the body and its pointer, into one bitmap that may extend beyond the box.
     mtd bakeCallout()
     {
-        if not .wedgeRectCallout or .fill.isEmpty() or not .positioned or .bounds.width < 1 or .bounds.height < 1
+        if not .wedgeRectCallout or
+           .fill.isEmpty() or
+           not .positioned or
+           .bounds.width < 1 or
+           .bounds.height < 1
         {
             return
         }
 
-        let w   = cast(f64, .bounds.width)
-        let h   = cast(f64, .bounds.height)
-        let dx  = w * cast(f64, .calloutAdjust.x) / 100000
-        let dy  = h * cast(f64, .calloutAdjust.y) / 100000
-        let tipX = w / 2 + dx
-        let tipY = h / 2 + dy
+        let w            = cast(f64, .bounds.width)
+        let h            = cast(f64, .bounds.height)
+        let dx           = w * cast(f64, .calloutAdjust.x) / 100000
+        let dy           = h * cast(f64, .calloutAdjust.y) / 100000
+        let tipX         = w / 2 + dx
+        let tipY         = h / 2 + dy
         let verticalTail = Math.abs(dy) > Math.abs(dx * h / w)
 
         // The pointer base spans 7/12 to 10/12 of the near edge when the tip lies past the centre, 2/12 to 5/12 otherwise.

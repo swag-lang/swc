@@ -59,7 +59,7 @@ func centreOf(rect: Math.Rectangle)->Math.Point => {rect.x + rect.width / 2, rec
     // D1's filter button lies at a different place in the two panes above the bar.
     for right in [false, true]
     {
-        let saved = grid.enterPane(right, false)
+        let saved  = grid.enterPane(right, false)
         var button = grid.filterButtonRect({0, 3})
         grid.leavePane(right, false, saved)
         button.x += right ? grid.splitX() : 0
@@ -72,7 +72,7 @@ func centreOf(rect: Math.Rectangle)->Math.Point => {rect.x + rect.width / 2, rec
     // E3's note marker is hit in both panes too, and only where the pane draws it.
     for right in [false, true]
     {
-        let saved = grid.enterPane(right, false)
+        let saved  = grid.enterPane(right, false)
         var marker = grid.noteMarkerRect({2, 4})
         grid.leavePane(right, false, saved)
         marker.x += right ? grid.splitX() : 0
@@ -109,7 +109,7 @@ func centreOf(rect: Math.Rectangle)->Math.Point => {rect.x + rect.width / 2, rec
     var first = host.render(window)
     grid.activeRight = false
     grid.invalidate()
-    var second = host.render(window)
+    var second  = host.render(window)
     let changed = func|grid, ref first, ref second|(rect: Math.Rectangle, limit: f32)->u32
     {
         var count  = 0_u32
@@ -140,14 +140,18 @@ func centreOf(rect: Math.Rectangle)->Math.Point => {rect.x + rect.width / 2, rec
     let cols = ref workbook.sheets[0]
     Swag.require(cols.name == "Cols" and cols.frozenColumns == 2 and cols.frozenRows == 0)
     Swag.require(cols.freeSplit.x == 0 and cols.freeSplit.y == 200)
-    Swag.require(cols.freeSplit.topRow == 1 and cols.freeSplit.bottomRow == 12 and cols.freeSplit.rightColumn == 4)
+    Swag.require(cols.freeSplit.topRow == 1 and
+                 cols.freeSplit.bottomRow == 12 and
+                 cols.freeSplit.rightColumn == 4)
     Swag.require(cols.savedView.topLeft == Xlsx.Address{12, 4} and cols.savedView.selection.active == Xlsx.Address{14, 6})
 
     // Frozen rows with a bar between columns: the saved left and right origins both survive.
     let rows = ref workbook.sheets[1]
     Swag.require(rows.name == "Rows" and rows.frozenColumns == 0 and rows.frozenRows == 1)
     Swag.require(rows.freeSplit.x == 300 and rows.freeSplit.y == 0)
-    Swag.require(rows.freeSplit.leftColumn == 1 and rows.freeSplit.rightColumn == 5 and rows.freeSplit.bottomRow == 6)
+    Swag.require(rows.freeSplit.leftColumn == 1 and
+                 rows.freeSplit.rightColumn == 5 and
+                 rows.freeSplit.bottomRow == 6)
     Swag.require(not rows.freeSplit.activeRight)
     Swag.require(rows.savedView.topLeft == Xlsx.Address{6, 5} and rows.savedView.selection.active == Xlsx.Address{7, 2})
 }
@@ -159,8 +163,14 @@ func centreOf(rect: Math.Rectangle)->Math.Point => {rect.x + rect.width / 2, rec
     let window = framedViewerWindow(ref host, scopeTestFixturePath("ods/mixed-splits.ods"), true, 700, 600)
     let panel  = assume cast(*Xlsx.Panel, window.currentView)
     let grid   = unwrap panel.grid
-    Swag.require(grid.hasFreeSplit() and grid.splitX() == 0 and grid.splitY() == 200 and grid.frozenWidth() == grid.columnOffsets[2] and grid.frozenWidth() > 100)
-    Swag.require(grid.originX == grid.columnOffsets[4] and grid.originY == grid.rowOffsets[12] and grid.topOriginY == grid.rowOffsets[1])
+    Swag.require(grid.hasFreeSplit() and
+                 grid.splitX() == 0 and
+                 grid.splitY() == 200 and
+                 grid.frozenWidth() == grid.columnOffsets[2] and
+                 grid.frozenWidth() > 100)
+    Swag.require(grid.originX == grid.columnOffsets[4] and
+                 grid.originY == grid.rowOffsets[12] and
+                 grid.topOriginY == grid.rowOffsets[1])
 
     let left   = grid.headerWidth() + 10
     let body   = grid.headerWidth() + grid.frozenWidth() + 10
@@ -192,7 +202,9 @@ func centreOf(rect: Math.Rectangle)->Math.Point => {rect.x + rect.width / 2, rec
     panel.showSheet(1)
     let grid = unwrap panel.grid
     Swag.require(grid.hasFreeSplit() and grid.splitX() == 300 and grid.splitY() == 0 and grid.frozenOffset() > 0)
-    Swag.require(grid.leftOriginX == grid.columnOffsets[1] and grid.originX == grid.columnOffsets[5] and grid.originY == grid.rowOffsets[6])
+    Swag.require(grid.leftOriginX == grid.columnOffsets[1] and
+                 grid.originX == grid.columnOffsets[5] and
+                 grid.originY == grid.rowOffsets[6])
 
     let left   = grid.headerWidth() + 10
     let right  = grid.headerWidth() + grid.splitX() + 10

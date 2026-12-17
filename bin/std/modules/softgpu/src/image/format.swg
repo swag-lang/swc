@@ -89,10 +89,11 @@ impl Format
     {
         switch me
         {
-        case .Rgba8Srgb, .Bc1Srgb, .Bc2Srgb, .Bc3Srgb, .Bc7Srgb, .Astc4x4Srgb, .Etc2RgbSrgb, .Etc2RgbaSrgb:
+        case .Rgba8Srgb, .Bc1Srgb, .Bc2Srgb, .Bc3Srgb, .Bc7Srgb,
+             .Astc4x4Srgb, .Etc2RgbSrgb, .Etc2RgbaSrgb:
             return true
-        default:
-            return false
+
+        default: return false
         }
     }
 
@@ -107,7 +108,7 @@ impl Format
     {
         switch me
         {
-        case .R8, .R16Float, .R32Float, .R32Uint, .Depth32Float, .Bc4: return 1
+        case .R8, .R16Float, .R32Float, .R32Uint, .Depth32Float, .Bc4:        return 1
         case .Rg16Float, .Rg32Float, .Rg32Uint, .Bc5: return 2
         case .Rg11B10Float, .Bc6hUfloat, .Bc6hSfloat, .Etc2Rgb, .Etc2RgbSrgb: return 3
         default: return 4
@@ -143,32 +144,28 @@ impl Format
                 unorm8ToFloat(cast(u32, texel[0])),
                 unorm8ToFloat(cast(u32, texel[1])),
                 unorm8ToFloat(cast(u32, texel[2])),
-                unorm8ToFloat(cast(u32, texel[3])),
-            }
+                unorm8ToFloat(cast(u32, texel[3]))}
 
         case .Rgba8Srgb:
             return {
                 srgbToLinear(cast(u32, texel[0])),
                 srgbToLinear(cast(u32, texel[1])),
                 srgbToLinear(cast(u32, texel[2])),
-                unorm8ToFloat(cast(u32, texel[3])),
-            }
+                unorm8ToFloat(cast(u32, texel[3]))}
 
         case .Rgba16Float:
             return {
                 halfToFloat(readU16(texel)),
                 halfToFloat(readU16(texel + 2)),
                 halfToFloat(readU16(texel + 4)),
-                halfToFloat(readU16(texel + 6)),
-            }
+                halfToFloat(readU16(texel + 6))}
 
         case .Rgba32Float:
             return {
                 cast #bit (f32, readU32(texel)),
                 cast #bit (f32, readU32(texel + 4)),
                 cast #bit (f32, readU32(texel + 8)),
-                cast #bit (f32, readU32(texel + 12)),
-            }
+                cast #bit (f32, readU32(texel + 12))}
 
         case .Rg16Float:
             return {halfToFloat(readU16(texel)), halfToFloat(readU16(texel + 2)), 0, 1}
@@ -197,8 +194,7 @@ impl Format
                 decodeSmallFloat(word & 0x7FF, 6),
                 decodeSmallFloat((word >> 11) & 0x7FF, 6),
                 decodeSmallFloat(word >> 22, 5),
-                1,
-            }
+                1}
 
         case .Rgb10A2:
             let word = readU32(texel)
@@ -206,8 +202,7 @@ impl Format
                 cast(f32, word & 0x3FF) / 1023,
                 cast(f32, (word >> 10) & 0x3FF) / 1023,
                 cast(f32, (word >> 20) & 0x3FF) / 1023,
-                cast(f32, word >> 30) / 3,
-            }
+                cast(f32, word >> 30) / 3}
 
         default:
             return {0, 0, 0, 0}
@@ -311,8 +306,7 @@ impl Format
                 cast #bit (u32, value.x),
                 cast #bit (u32, value.y),
                 cast #bit (u32, value.z),
-                cast #bit (u32, value.w),
-            ]
+                cast #bit (u32, value.w)]
         }
     }
 
@@ -336,8 +330,7 @@ impl Format
                 cast #bit (f32, value[0]),
                 cast #bit (f32, value[1]),
                 cast #bit (f32, value[2]),
-                cast #bit (f32, value[3]),
-            }
+                cast #bit (f32, value[3])}
 
             me.encode(texel, components)
         }

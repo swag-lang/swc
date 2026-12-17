@@ -20,16 +20,16 @@ struct SampleRequest
 {
     public
     {
-        coord:     Math.Vector3     // Normalized coordinates, or the direction for a cube.
-        layer:     f32              // Layer of an array texture, rounded to nearest even and clamped.
+        coord:     Math.Vector3            // Normalized coordinates, or the direction for a cube.
+        layer:     f32                     // Layer of an array texture, rounded to nearest even and clamped.
         lodMode:   LodMode = .Implicit     // How the level of detail is chosen.
-        lod:       f32              // Level of detail of the `Explicit` mode.
-        bias:      f32              // Level of detail bias of the `Implicit` mode.
-        dPdx:      Math.Vector3     // Derivative of `coord` along screen x, for `Implicit` and `Gradient`.
-        dPdy:      Math.Vector3     // Derivative of `coord` along screen y, for `Implicit` and `Gradient`.
-        reference: f32              // Depth reference of a comparing sampler.
-        offset:    [3] s32          // Constant texel offset added to every tap; not for a cube.
-        component: u32              // Channel `gather` returns, from zero to three.
+        lod:       f32                     // Level of detail of the `Explicit` mode.
+        bias:      f32                     // Level of detail bias of the `Implicit` mode.
+        dPdx:      Math.Vector3            // Derivative of `coord` along screen x, for `Implicit` and `Gradient`.
+        dPdy:      Math.Vector3            // Derivative of `coord` along screen y, for `Implicit` and `Gradient`.
+        reference: f32                     // Depth reference of a comparing sampler.
+        offset:    [3] s32                 // Constant texel offset added to every tap; not for a cube.
+        component: u32                     // Channel `gather` returns, from zero to three.
     }
 }
 
@@ -86,28 +86,27 @@ namespace Sampling
     // selects with the nearest mip rule.
     func gather(texture: *const Texture, sampler: *const Sampler, request: SampleRequest)->Math.Vector4
     {
-        let plan   = makePlan(texture, sampler, request)
-        let last   = cast(s32, texture.levels) - 1
-        var level  = 0
+        let plan  = makePlan(texture, sampler, request)
+        let last  = cast(s32, texture.levels) - 1
+        var level = 0
         if request.lodMode == .Explicit and last > 0 and plan.lod > 0.5
         {
             level = clampS(-floorS(-(plan.lod + 0.5)) - 1, 0, last)
         }
 
-        let ul     = cast(u32, level)
-        let fx     = Swag.mulAdd(plan.u, cast(f32, texture.levelWidth(ul)), -0.5)
-        let fy     = Swag.mulAdd(plan.v, cast(f32, texture.levelHeight(ul)), -0.5)
-        let i0     = floorS(fx) + plan.probe.offsetX
-        let j0     = floorS(fy) + plan.probe.offsetY
+        let ul = cast(u32, level)
+        let fx = Swag.mulAdd(plan.u, cast(f32, texture.levelWidth(ul)), -0.5)
+        let fy = Swag.mulAdd(plan.v, cast(f32, texture.levelHeight(ul)), -0.5)
+        let i0 = floorS(fx) + plan.probe.offsetX
+        let j0 = floorS(fy) + plan.probe.offsetY
         let taps: [4] Math.Vector4 = [
             plan.probe.gatherTap(ul, i0, j0 + 1),
             plan.probe.gatherTap(ul, i0 + 1, j0 + 1),
             plan.probe.gatherTap(ul, i0 + 1, j0),
-            plan.probe.gatherTap(ul, i0, j0),
-        ]
+            plan.probe.gatherTap(ul, i0, j0)]
 
         let channel = sampler.compare ? 0 : request.component
-        var values:  [4] f32
+        var values: [4] f32
         for index in 4
         {
             switch channel
@@ -165,8 +164,8 @@ namespace Sampling
     // clamp but before the limit to the levels of the texture.
     func queryLod(texture: *const Texture, sampler: *const Sampler, request: SampleRequest)->Math.Vector2
     {
-        let plan = makePlan(texture, sampler, request)
-        let last = cast(f32, texture.levels - 1)
+        let plan       = makePlan(texture, sampler, request)
+        let last       = cast(f32, texture.levels - 1)
         var level: f32 = 0
         if sampler.mipFilter == .Nearest and plan.lod > 0.5
         {

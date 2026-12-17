@@ -59,7 +59,7 @@ func itemOf(view: *HtmlView, id, text: string)->{ x: f32, right: f32 }
     source += "<p id='c' style='-swc-tab-stops: 300px center'>Mid\tCENTERED</p>"
     source += "<p id='d' style='-swc-tab-stops: 300px decimal'>Price\t12.5</p>"
     source += "<p id='e' style='-swc-tab-stops: 300px decimal'>Price\t1234.567</p>"
-    let view   = HtmlView.createText(ref host.root, source.toString())
+    let view = HtmlView.createText(ref host.root, source.toString())
     view.resize(600, 300)
     view.applyLayout()
     let origin = itemOf(view, "r", "Total").x
@@ -82,7 +82,7 @@ func itemOf(view: *HtmlView, id, text: string)->{ x: f32, right: f32 }
     host.setup(600, 300)
     var source = String.from("<style>p { margin: 0; font-size: 16px; tab-size: 100px }</style>")
     source += "<p id='a' style='margin-left: 40px; -swc-tab-origin: -40px'>ab\tONE\tTWO</p>"
-    let view   = HtmlView.createText(ref host.root, source.toString())
+    let view = HtmlView.createText(ref host.root, source.toString())
     view.resize(600, 300)
     view.applyLayout()
     let origin = itemOf(view, "a", "ab").x
@@ -104,7 +104,7 @@ func itemOf(view: *HtmlView, id, text: string)->{ x: f32, right: f32 }
     let view = HtmlView.createText(ref host.root, source.toString())
     view.resize(600, 300)
     view.applyLayout()
-    var found = 0
+    var found   = 0
     let ids     = ["d", "h", "u", "n"]
     let leaders = [HtmlTabLeader.Dot, HtmlTabLeader.Hyphen, HtmlTabLeader.Underscore, HtmlTabLeader.None]
     for index in 4

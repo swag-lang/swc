@@ -152,11 +152,11 @@ struct PdfParser
 
     // Reduced resolutions belong to the dimensioned raster call. The native cache remains
     // available to readers and editors of full-size pages.
-    jpxPreviewScale:      f32
+    jpxPreviewScale: f32
 
     // Set while a reader returns partial pages: an image, form, font or content stream that
     // cannot be decoded is recorded on the page as an omission instead of failing the page.
-    keepPartial: bool
+    keepPartial:          bool
     jpxPreviewCache:      HashTable!{JpxPreviewKey, ImageReference}
     jpxPreviewCacheBytes: u64
 

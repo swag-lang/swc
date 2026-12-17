@@ -116,19 +116,24 @@ enum Ins: u32
     LoadW
     LoadB
     LoadD
+
     // `[op, d, p, type, context]` explicit memory with a layout that is not contiguous.
     LoadX
+
     // `[op, p, s, words]`, `[op, p, s, words]`, `[op, p, s, type, context]`.
     StoreW
     StoreB
     StoreX
+
     // `[op, dstP, srcP, type, context, compactDst, compactSrc]`.
     CopyMem
+
     // `[op, d, p, offset]`, `[op, d, p, index, stride]`, `[op, d, var, index]`, `[op, d, var, index]`.
     PtrAdd
     PtrMad
     DescBuf
     DescIdx
+
     // `[op, d, p, offset, stride]`.
     ArrayLen
 
@@ -155,13 +160,17 @@ enum Ins: u32
     // Control flow.
     // `[op, pc, moves]`.
     Br
+
     // `[op, c, pcTrue, movesTrue, pcFalse, movesFalse]`.
     BrCond
+
     // `[op, selector, caseCount, defaultPc, defaultMoves, (value, pc, moves)*]`.
     Switch
+
     // `[op, entryPc, resultSlot, argCount, (dst, src, words)*]`.
     Call
     Ret
+
     // `[op, src, words]`.
     RetVal
     Demote
@@ -169,8 +178,10 @@ enum Ins: u32
 
     // Synchronization: every lane that reaches one waits for the others of its group.
     Barrier
+
     // `[op, d, s, n, kind]`.
     Deriv
+
     // An image instruction, see imageops.swg.
     Img
 

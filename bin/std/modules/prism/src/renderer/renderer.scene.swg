@@ -174,17 +174,17 @@ impl Renderer
         }
 
         var hardware   = false
-        var probesUsed  = false
+        var probesUsed = false
         var proxyBound = -1_f32
-        .probeSceneBounds = {}
-        .probeRayQueries  = false
+        .probeSceneBounds      = {}
+        .probeRayQueries       = false
         .prepareHardwareProbes = false
         if RayScene.isSupported(.device)
         {
             for index in viewSettings.count + 1
             {
-                let settings     = index == viewSettings.count ? .settings : viewSettings[index]
-                let usesProbes   = settings.globalIllumination.enabled and probesSupported
+                let settings   = index == viewSettings.count ? .settings : viewSettings[index]
+                let usesProbes = settings.globalIllumination.enabled and probesSupported
                 probesUsed = probesUsed or usesProbes
                 let blendShadows = blended and
                                    usesProbes and
@@ -197,6 +197,7 @@ impl Renderer
                 if tracedLighting or usesProbes
                 {
                     let probes = settings.globalIllumination
+
                     // Auto may be selected after upload. Keep the scene fit even when
                     // the uploaded view starts with a fixed spacing.
                     if usesProbes and .probeSceneBounds.isEmpty()
@@ -221,13 +222,18 @@ impl Renderer
             try .rayScene.upload(.device, scene, me)
             if hardware and RayTracingScene.isSupported(.device)
             {
-                if let vulkan = .deferredPipelines where .interactiveAccelerationWarmup and vulkan.warmAcceleration and vulkan.shaders().canCompile()
+                if let vulkan = .deferredPipelines where .interactiveAccelerationWarmup and
+                                                         vulkan.warmAcceleration and
+                                                         vulkan.shaders().canCompile()
                 {
                     // This Intel driver spends much longer compiling the fast-trace builder.
                     // For a small scene, favor construction latency over BVH traversal throughput.
                     let fastBuild = .rayScene.triangles.count <= RayTracingScene.FastBuildTriangleLimit
                     try .rayStructures.build(.device, ref .rayScene, fastBuild)
-                    if let cache = .cookCache where fastBuild and not .meshStreaming and scene.skins.isEmpty() and scene.animations.isEmpty()
+                    if let cache = .cookCache where fastBuild and
+                                                    not .meshStreaming and
+                                                    scene.skins.isEmpty() and
+                                                    scene.animations.isEmpty()
                     {
                         .rayStructures.readAccelerationCook(cache, vulkan, scene, ref .rayScene, .cooking.onDemand)
                     }

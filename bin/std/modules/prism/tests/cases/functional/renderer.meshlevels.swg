@@ -250,7 +250,7 @@ func checkCookedLevels(subdivisions: u32)
 // complete record against separately assembled streams, including padding.
 #test
 {
-    let shape = spherePrimitive(0)
+    let shape   = spherePrimitive(0)
     var streams = GeometryStreams.build(ref shape)
     streams.extraSets = 1
     streams.hasColors = true
@@ -259,7 +259,7 @@ func checkCookedLevels(subdivisions: u32)
         streams.extras.add(cast(f32, index) / 128)
     }
 
-    const Used: [5] u32 = [8, 0, 11, 5, 2]
+    const Used:  [5] u32 = [8, 0, 11, 5, 2]
     const Local: [9] u32 = [0, 1, 2, 0, 2, 3, 3, 2, 4]
     var gathered = GeometryStreams{extraSets: 1, hasColors: true}
     for vertex in Used
@@ -279,10 +279,10 @@ func checkCookedLevels(subdivisions: u32)
 // only if the extra stream also matches, keeping the first local index.
 #test
 {
-    let shape = spherePrimitive(0)
+    let shape   = spherePrimitive(0)
     var streams = GeometryStreams.build(ref shape)
     streams.vertices[9] = streams.vertices[3]
-    streams.extraSets = 1
+    streams.extraSets   = 1
     streams.extras.resize(streams.vertices.count * 2)
     var positions: Array!{Vector3}
     for vertex in streams.vertices
@@ -290,8 +290,8 @@ func checkCookedLevels(subdivisions: u32)
         positions.add(vertex.position)
     }
 
-    const Full: [6] u32 = [9, 5, 7, 3, 7, 1]
-    const Map: [5] u32 = [9, 5, 7, 3, 1]
+    const Full:  [6] u32 = [9, 5, 7, 3, 7, 1]
+    const Map:   [5] u32 = [9, 5, 7, 3, 1]
     const Local: [6] u32 = [0, 1, 2, 3, 2, 4]
     var subset: Array!{Vector3}
     for vertex in Map
@@ -314,12 +314,12 @@ func checkCookedLevels(subdivisions: u32)
 // must also preserve a weld found earlier at vertex zero.
 #test
 {
-    let shape = spherePrimitive(0)
+    let shape   = spherePrimitive(0)
     var streams = GeometryStreams.build(ref shape)
     streams.vertices[2] = streams.vertices[0]
     streams.vertices[8] = streams.vertices[4]
     streams.vertices[9] = streams.vertices[4]
-    streams.extraSets = 1
+    streams.extraSets   = 1
     streams.extras.resize(streams.vertices.count * 2)
     streams.extras[4 * 2] = 1
     var positions: Array!{Vector3}
@@ -328,7 +328,7 @@ func checkCookedLevels(subdivisions: u32)
         positions.add(vertex.position)
     }
 
-    const Input: [6] u32 = [2, 4, 1, 9, 1, 3]
+    const Input:    [6] u32 = [2, 4, 1, 9, 1, 3]
     const Expected: [6] u32 = [0, 4, 1, 8, 1, 3]
     let mesh = weldedSimplifier(positions.toSlice(), streams.view(Input), [])
     Swag.require(mesh.triangles() == Expected[0 to])
@@ -369,9 +369,9 @@ func checkCookedLevels(subdivisions: u32)
 // be deterministic and the prefix preceding a record must be preserved.
 #test
 {
-    let shape = spherePrimitive(4)
+    let shape   = spherePrimitive(4)
     var streams = GeometryStreams.build(ref shape)
-    let extra = streams.vertices[0]
+    let extra   = streams.vertices[0]
     streams.vertices.add(extra)
     streams.extraSets = 1
     streams.extras.resize(streams.vertices.count * 2)
@@ -391,7 +391,7 @@ func checkCookedLevels(subdivisions: u32)
         Swag.require(reused[index] == 255)
     }
 
-    Swag.require(reused.toSlice()[16 to] == reference.toSlice()[16 to])
+    Swag.require(reused.toSlice()[16 to ] == reference.toSlice()[16 to])
 }
 
 // The decoder delivers levels in reverse order. Check odd lengths, zero
@@ -453,6 +453,6 @@ func checkCookedLevels(subdivisions: u32)
         appendCookedBytes(ref output, bytes)
         Swag.require(output.count == size + 3)
         Swag.require(output[0] == 9 and output[1] == 8 and output[2] == 7)
-        Swag.require(output.toSlice()[3 to] == bytes)
+        Swag.require(output.toSlice()[3 to ] == bytes)
     }
 }

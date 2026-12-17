@@ -56,7 +56,7 @@ internal func saveLegacyRendererState(options: Prism.RenderOptions)->String
     var serializer: Serialization.Serializer
     expect serializer.startNamed(ref fields, true)
     expect serializer.beginSection(.Unordered)
-    var saved = options
+    var saved        = options
     var filmDefaults = true
     expect serializer.serialize("ViewerWindow.renderer", ref saved)
     expect serializer.serialize("ViewerWindow.rendererFilmDefaults", ref filmDefaults)
@@ -102,7 +102,7 @@ internal func loadViewerState(window: *ViewerWindow, bytes: [..] const u8)
     var host: Testing.HeadlessHost
     host.setup(640, 480)
     defer host.shutdown()
-    let window = ViewerWindow.create(ref host.surfaceWnd, createViewerPluginRegistry())
+    let window  = ViewerWindow.create(ref host.surfaceWnd, createViewerPluginRegistry())
     var options = previous
     options.globalIllumination.probeSpacing = 1
     options.shadows.normalOffset = 1.5

@@ -1,4 +1,3 @@
-
 using Swag, Core
 
 // Where a single line of text lands, and what it is level with.

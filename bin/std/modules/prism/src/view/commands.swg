@@ -91,6 +91,21 @@ struct ViewCommands
         late cameraChanged:   func||()->CameraChange     // Called after updating the camera to request or schedule a frame.
         cameraReady:          bool = true      // Whether the camera is usable when the target is registered.
         samplePresentedFrame: maybe func||(x: u32, y: u32, expectedFrame: u64)->ViewPick     // Picks from the host's presented frame. Defaults to [[Prism.View.pickFrame]].
+
+        // The settings of the view, when the host edits them through [[Prism.ViewOptions]]. When set,
+        // [[Prism.ViewCommands.register]] adds `prism.view.render.get` and `prism.view.render.set`, which read
+        // and change every rendering setting of the view; see [[Prism.ViewOptions.registerCommands]].
+        options: maybe *ViewOptions
+
+        // What the host shows, when it lets commands read and drive it: the summary of its scene,
+        // which the scene and camera-fit commands read, and its animation players, which the host
+        // advances and the animation commands change. See [[Prism.ViewCommands.registerScene]].
+        summary: maybe *const SceneSummary
+        players: maybe *Array!{AnimationPlayer}
+
+        // Called with the players a command would set, before it sets them, so that the host can
+        // take them over or refuse them by failing. Without it any list of players is accepted.
+        acceptPlayers: maybe func||(players: [..] const AnimationPlayer) fail
     }
 }
 
@@ -295,6 +310,11 @@ impl ViewCommands
                     }
                 }}]
         try catalog.add(target, label, bindings)
+        try .registerScene(catalog, target, label)
+        if let options = .options
+        {
+            try options.registerCommands(catalog, target, label)
+        }
     }
 }
 

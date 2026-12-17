@@ -34,8 +34,11 @@ using Core, Gui
     Swag.require(window.runWindowCommand(ViewerCommands.OpenPlace, [Format.toString("--path=%", folder)]))
     journey.waitFor("model gallery rendered", func|explorer|()->bool
     {
-        return explorer.isLocallyVisible() and not explorer.load.started and
-               explorer.shown.count == 5 and explorer.cached.count == 4 and explorer.entries[0].previewFailure == .Error
+        return explorer.isLocallyVisible() and
+               not explorer.load.started and
+               explorer.shown.count == 5 and
+               explorer.cached.count == 4 and
+               explorer.entries[0].previewFailure == .Error
     })
     for ref entry in explorer.entries where Path.hasExtension(entry.path, ".obj")
     {

@@ -1,4 +1,3 @@
-
 using Swag, Core
 
 // A bare font file is a collection holding one face.

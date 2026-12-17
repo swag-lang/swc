@@ -105,23 +105,23 @@ struct VolumetricFogSettings
 {
     public
     {
-        enabled:       bool                        // Whether the renderer integrates the medium; a frame pays for it only where a medium exists: a `density` above zero, or a fog volume in the world.
-        density:       f32                         // Extinction per world unit at `baseHeight`; zero leaves the medium to the world's fog volumes.
-        baseHeight:    f32                         // World-space height where the density is `density`.
-        heightFalloff: f32     = 0.08              // Density decay above `baseHeight`; zero keeps it uniform.
-        albedo:        f32     = 0.9               // Share of the extinction that scatters light rather than absorbing it, from 0 to 1.
-        anisotropy:    f32     = 0.65              // Henyey-Greenstein bias toward light, from -0.95 to 0.95.
-        ambient:       f32     = 1                 // Scale of the surrounding light the medium scatters, from the probes or the sky.
-        maxDistance:   f32     = 120               // Depth of the far end of the volume, in world units.
-        horizon:       f32     = 4000              // Distance to which the medium goes on past `maxDistance`, unshadowed and without noise; zero ends it there.
-        dimsSunlight:  bool                        // Whether directional light reaching surfaces is dimmed by the height profile it crosses, as the medium's own light is.
-        tileSize:      u32     = 16                // Scene pixels per cell column along each axis, from 4 to 32.
-        slices:        u32     = 64                // Cells along the depth of each column, from 16 to 128.
-        temporalBlend: f32     = 0.08              // Minimum current-frame share after reprojection, from 0 to 1.
-        noiseStrength: f32     = 0.35              // Density variation from world-space detail noise, from 0 to 1; zero skips the noise.
+        enabled:       bool               // Whether the renderer integrates the medium; a frame pays for it only where a medium exists: a `density` above zero, or a fog volume in the world.
+        density:       f32                // Extinction per world unit at `baseHeight`; zero leaves the medium to the world's fog volumes.
+        baseHeight:    f32                // World-space height where the density is `density`.
+        heightFalloff: f32     = 0.08     // Density decay above `baseHeight`; zero keeps it uniform.
+        albedo:        f32     = 0.9      // Share of the extinction that scatters light rather than absorbing it, from 0 to 1.
+        anisotropy:    f32     = 0.65     // Henyey-Greenstein bias toward light, from -0.95 to 0.95.
+        ambient:       f32     = 1        // Scale of the surrounding light the medium scatters, from the probes or the sky.
+        maxDistance:   f32     = 120      // Depth of the far end of the volume, in world units.
+        horizon:       f32     = 4000     // Distance to which the medium goes on past `maxDistance`, unshadowed and without noise; zero ends it there.
+        dimsSunlight:  bool               // Whether directional light reaching surfaces is dimmed by the height profile it crosses, as the medium's own light is.
+        tileSize:      u32     = 16       // Scene pixels per cell column along each axis, from 4 to 32.
+        slices:        u32     = 64       // Cells along the depth of each column, from 16 to 128.
+        temporalBlend: f32     = 0.08     // Minimum current-frame share after reprojection, from 0 to 1.
+        noiseStrength: f32     = 0.35     // Density variation from world-space detail noise, from 0 to 1; zero skips the noise.
         wind:          Vector3 = {0.6, 0, 0.3}     // World units per second the noise drifts by.
-        localLights:   u32     = 8                 // Most point, spot and area lights each cell scatters, up to 32; zero for none.
-        localShadows:  bool    = true              // Whether local lights read their shadow views in the medium.
+        localLights:   u32     = 8        // Most point, spot and area lights each cell scatters, up to 32; zero for none.
+        localShadows:  bool    = true     // Whether local lights read their shadow views in the medium.
     }
 }
 
@@ -506,20 +506,20 @@ impl RenderSettings
     {
         var base: RenderSettings
 
-        .samples                          = base.samples
-        .resolution.maxPixels             = base.resolution.maxPixels
-        .resolution.maxScale              = base.resolution.maxScale
-        .resolution.minScale              = base.resolution.minScale
-        .resolution.sharpness             = 0
-        .resolution.dynamic               = false
-        .bloom.intensity                  = 0
-        .autoExposure.enabled             = false
-        .emissiveLights                   = false
-        .gpuLightClusters                 = false
-        .gpuCulling                       = false
-        .visibilityBuffer                 = false
-        .softwareRaster                   = false
-        .meshShaders                      = false
+        .samples              = base.samples
+        .resolution.maxPixels = base.resolution.maxPixels
+        .resolution.maxScale  = base.resolution.maxScale
+        .resolution.minScale  = base.resolution.minScale
+        .resolution.sharpness = 0
+        .resolution.dynamic   = false
+        .bloom.intensity      = 0
+        .autoExposure.enabled = false
+        .emissiveLights       = false
+        .gpuLightClusters     = false
+        .gpuCulling           = false
+        .visibilityBuffer     = false
+        .softwareRaster       = false
+        .meshShaders          = false
 
         // No pass keeps a history: the screen-space lighting, with the upscaler, the temporal
         // anti-aliasing and the diffuse light that depend on it, goes with the probes and the rays.
@@ -549,24 +549,24 @@ impl RenderSettings
         .shadows.virtual.enabled            = false
 
         // The direct light: the shadow budgets and the contact shadows of the structs' defaults.
-        .contactShadows.enabled             = base.contactShadows.enabled
-        .contactShadows.resolution          = base.contactShadows.resolution
-        .contactShadows.samples             = base.contactShadows.samples
-        .volumetricFog.enabled              = false
-        .volumetricFog.temporalBlend        = base.volumetricFog.temporalBlend
-        .volumetricFog.noiseStrength        = base.volumetricFog.noiseStrength
-        .volumetricFog.tileSize             = base.volumetricFog.tileSize
-        .volumetricFog.slices               = base.volumetricFog.slices
-        .volumetricFog.localLights          = base.volumetricFog.localLights
-        .volumetricFog.localShadows         = base.volumetricFog.localShadows
-        .shadows.enabled                    = base.shadows.enabled
-        .shadows.softShadows                = base.shadows.softShadows
-        .shadows.atlasSize                  = base.shadows.atlasSize
-        .shadows.cascadeCount               = base.shadows.cascadeCount
-        .shadows.cascadeSize                = base.shadows.cascadeSize
-        .shadows.localMaxSize               = base.shadows.localMaxSize
-        .shadows.localMinSize               = base.shadows.localMinSize
-        .shadows.localViews                 = base.shadows.localViews
-        .shadows.maxPenumbra                = base.shadows.maxPenumbra
+        .contactShadows.enabled      = base.contactShadows.enabled
+        .contactShadows.resolution   = base.contactShadows.resolution
+        .contactShadows.samples      = base.contactShadows.samples
+        .volumetricFog.enabled       = false
+        .volumetricFog.temporalBlend = base.volumetricFog.temporalBlend
+        .volumetricFog.noiseStrength = base.volumetricFog.noiseStrength
+        .volumetricFog.tileSize      = base.volumetricFog.tileSize
+        .volumetricFog.slices        = base.volumetricFog.slices
+        .volumetricFog.localLights   = base.volumetricFog.localLights
+        .volumetricFog.localShadows  = base.volumetricFog.localShadows
+        .shadows.enabled             = base.shadows.enabled
+        .shadows.softShadows         = base.shadows.softShadows
+        .shadows.atlasSize           = base.shadows.atlasSize
+        .shadows.cascadeCount        = base.shadows.cascadeCount
+        .shadows.cascadeSize         = base.shadows.cascadeSize
+        .shadows.localMaxSize        = base.shadows.localMaxSize
+        .shadows.localMinSize        = base.shadows.localMinSize
+        .shadows.localViews          = base.shadows.localViews
+        .shadows.maxPenumbra         = base.shadows.maxPenumbra
     }
 }

@@ -1,4 +1,3 @@
-
 using Swag, Core
 
 // Styling and whitespace split draw runs without splitting a logical link's activation.

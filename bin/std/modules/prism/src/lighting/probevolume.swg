@@ -66,11 +66,11 @@ struct GlobalIlluminationSettings
         hysteresis:   f32     = 0.995           // Base fraction of history retained per frame, from zero to below one. Settled irradiance ages more slowly between updates.
         bias:         f32     = 0.3             // Normal offset for probe visibility, as a fraction of the finest spacing.
         #[AppliesOnLoad, Gui.Properties.Description("Applies when a scene is next loaded.")]
-        proxyError:       f32 = 0.5          // Proxy error as a fraction of the initial spacing, before the grid adapts to the view.
-        intensity:        f32 = 1            // Scale of the indirect light, one for physically consistent light.
-        debugView:        ProbeDebugView     // What a debug view shows.
-        useRadianceCache: bool               // Enables the experimental world-space bounce cache.
-        retainScrolledProbes: bool           // Reserves atlas slots for returning probes with fixed spacing, when layout and device limits allow.
+        proxyError:           f32 = 0.5          // Proxy error as a fraction of the initial spacing, before the grid adapts to the view.
+        intensity:            f32 = 1            // Scale of the indirect light, one for physically consistent light.
+        debugView:            ProbeDebugView     // What a debug view shows.
+        useRadianceCache:     bool               // Enables the experimental world-space bounce cache.
+        retainScrolledProbes: bool               // Reserves atlas slots for returning probes with fixed spacing, when layout and device limits allow.
     }
 }
 
@@ -89,7 +89,7 @@ internal func sceneProbeSpacing(settings: GlobalIlluminationSettings, bounds: Bo
         return 1
     }
 
-    let size = bounds.size()
+    let size    = bounds.size()
     let lengths: [3] f32 = [size.x, size.y, size.z]
     var spacing = 0_f32
     for axis in 3
@@ -121,28 +121,28 @@ internal func sceneProbeSpacing(settings: GlobalIlluminationSettings, bounds: Bo
 // one row of tiles per plane of constant Z, cascade after cascade.
 internal struct ProbeVolume
 {
-    counts:        [3] u32    // Active probes of each cascade along X, Y and Z.
-    storageCounts: [3] u32    // Atlas slots, including room for probes that leave the active grid.
-    cascadeCount: u32
-    raysPerProbe: u32
-    rayBudget:    u32             // Rays a frame traces at most.
-    spacing:      [4] f32         // Distance between neighbor probes of each cascade.
-    baseSpacing:  f32             // Initial spacing of the scene before adapting to the view.
-    focus:        ProbeFocus
-    projection:   Matrix4x4
-    geometry:     u64
-    placements:   u64
-    automatic:    bool
+    counts:               [3] u32     // Active probes of each cascade along X, Y and Z.
+    storageCounts:        [3] u32     // Atlas slots, including room for probes that leave the active grid.
+    cascadeCount:         u32
+    raysPerProbe:         u32
+    rayBudget:            u32         // Rays a frame traces at most.
+    spacing:              [4] f32     // Distance between neighbor probes of each cascade.
+    baseSpacing:          f32         // Initial spacing of the scene before adapting to the view.
+    focus:                ProbeFocus
+    projection:           Matrix4x4
+    geometry:             u64
+    placements:           u64
+    automatic:            bool
     retainScrolledProbes: bool
-    level:        u32             // Number of halvings from the initial spacing of the focused grid.
-    pendingLevel: u32
-    outerLevel:   u32             // Doublings of the last grid to cover distant visible surfaces.
-    pendingOuter: u32
-    wideGrid:     bool            // Widen the middle grid to reach the sides of an open scene.
-    stableFrames: u32
-    origins:      [4] [3] s32     // World grid coordinate of the first probe of each cascade.
-    frame:        u32             // Frames since the layout was set.
-    placed:       bool            // Whether the cascade origins are already set.
+    level:                u32     // Number of halvings from the initial spacing of the focused grid.
+    pendingLevel:         u32
+    outerLevel:           u32     // Doublings of the last grid to cover distant visible surfaces.
+    pendingOuter:         u32
+    wideGrid:             bool     // Widen the middle grid to reach the sides of an open scene.
+    stableFrames:         u32
+    origins:              [4] [3] s32     // World grid coordinate of the first probe of each cascade.
+    frame:                u32             // Frames since the layout was set.
+    placed:               bool            // Whether the cascade origins are already set.
 }
 
 internal impl ProbeVolume
@@ -189,8 +189,9 @@ internal impl ProbeVolume
     mtd setLayout(settings: GlobalIlluminationSettings, automatic: bool = false)
     {
         let wanted = sanitized(settings)
-        .counts       = wanted.probeCounts
+        .counts        = wanted.probeCounts
         .storageCounts = .counts
+
         // Bound the extra atlas allocation to the stock grid size. Keep a window of
         // horizontal travel on either side of the active cells and two vertical layers.
         .retainScrolledProbes = wanted.retainScrolledProbes
@@ -200,6 +201,7 @@ internal impl ProbeVolume
             .storageCounts[1] += 2
             .storageCounts[2] *= 2
         }
+
         .cascadeCount = wanted.cascades
         .raysPerProbe = wanted.raysPerProbe
         .rayBudget    = wanted.rayBudget
@@ -225,7 +227,9 @@ internal impl ProbeVolume
     // the requested scale settles. Streaming and instance motion invalidate it.
     mtd adaptView(scene: *const RayScene, projection: Matrix4x4, bounds: Bounds = {})
     {
-        if .focus.width > 0 and .geometry == scene.revision and .placements == scene.instanceRevision and
+        if .focus.width > 0 and
+           .geometry == scene.revision and
+           .placements == scene.instanceRevision and
            Memory.compare(ref .projection, ref projection, #sizeof(Matrix4x4)) == 0
         {
             // A copy: `adapt` stores its focus into `.focus`, which a borrow of it would alias.
@@ -254,17 +258,23 @@ internal impl ProbeVolume
             // grid over small emitters. When the focus pitch drops to a quarter
             // of the scene pitch, avoid an eightfold jump to the camera grid.
             .spacing[1] = .baseSpacing == 1 or hasEmitters or .level >= 2 ? .baseSpacing : 2 * .baseSpacing
+
             // At the one-meter cap the camera and focus grids can have identical
             // footprints. Bridge the gap to the four-meter grid in wide scenes.
             .wideGrid = false
-            if not hasEmitters and .baseSpacing == 1 and not bounds.isEmpty() and .counts[0] > 4 and .counts[2] > 4
+            if not hasEmitters and
+               .baseSpacing == 1 and
+               not bounds.isEmpty() and
+               .counts[0] > 4 and
+               .counts[2] > 4
             {
                 let size = bounds.size()
+
                 // In a compact room both meter grids can land on the same
                 // surfaces and lose the same probes. Separate them until the
                 // view tightens. Keep the finer grid over flat terrain and in corridors.
-                let wideX = size.x > cast(f32, .counts[0] - 4) * .baseSpacing
-                let wideZ = size.z > cast(f32, .counts[2] - 4) * .baseSpacing
+                let wideX     = size.x > cast(f32, .counts[0] - 4) * .baseSpacing
+                let wideZ     = size.z > cast(f32, .counts[2] - 4) * .baseSpacing
                 let duplicate = not wideX and not wideZ and .level == 0
                 .wideGrid = size.y > .baseSpacing and ((wideX and wideZ) or duplicate)
                 if .wideGrid
@@ -284,9 +294,10 @@ internal impl ProbeVolume
         }
 
         let vertical = focus.height / cast(f32, Math.max(.counts[1], 3) - 2)
-        let wanted = Math.max(Math.max(0.01, vertical), focus.width * 0.6 / cast(f32, .counts[0] - 4))
-        var level = .level
-        var pitch = .spacing[0]
+        let wanted   = Math.max(Math.max(0.01, vertical), focus.width * 0.6 / cast(f32, .counts[0] - 4))
+        var level    = .level
+        var pitch    = .spacing[0]
+
         // Refine only when the smaller grid can still cover the measured
         // receiver span. Otherwise a slight change in framing shrinks the
         // grid and throws away converged light on the same visible surface.
@@ -303,23 +314,23 @@ internal impl ProbeVolume
         }
 
         var outer = .outerLevel
-        let last = .cascadeCount - 1
+        let last  = .cascadeCount - 1
         if .cascadeCount >= 3 and .counts[2] > 4
         {
             // Reserve interpolation cells at both ends. Include depth for narrow views
             // down a hall where the center can lie well beyond the camera grid.
-            let span = Math.max(focus.width, focus.depth) / cast(f32, Math.min(.counts[0], .counts[2]) - 4)
+            let span     = Math.max(focus.width, focus.depth) / cast(f32, Math.min(.counts[0], .counts[2]) - 4)
             let required = Math.max(span, vertical)
-            var coarse = .spacing[last]
+            var coarse   = .spacing[last]
             while outer < 16 and required > coarse
             {
-                outer += 1
+                outer  += 1
                 coarse *= 2
             }
 
             while outer and required < coarse * 0.4
             {
-                outer -= 1
+                outer  -= 1
                 coarse *= 0.5
             }
         }
@@ -561,7 +572,7 @@ internal impl ProbeVolume
     {
         let irradiance = .atlasSize(IrradianceTexels)
         let visibility = .atlasSize(VisibilityTexels)
-        result.counts     = [.counts[0], .counts[1], .counts[2], .cascadeCount]
+        result.counts = [.counts[0], .counts[1], .counts[2], .cascadeCount]
         let slots = .storageCounts[0] * .storageCounts[1] * .storageCounts[2]
         result.storage    = [.storageCounts[0], .storageCounts[1], .storageCounts[2], slots]
         result.rays       = [.raysPerProbe, FixedRays, .rayBudget, frame]

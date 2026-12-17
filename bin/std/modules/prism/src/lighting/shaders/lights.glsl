@@ -850,6 +850,11 @@ float lightMediumTransmittance(vec3 worldPosition, vec3 towardLight)
 
 // Virtual shadow maps -----------------------------------------------------------------------------
 //
+// virtual pages: begin
+// The page addressing of the virtual shadow maps, which reads the light data through lightTexel
+// alone: the lights below, the marking pass (virtualmark.comp) and the volumetric fog
+// (renderer/postprocess/shaders/volumetricfog.comp) share it (Prism.LightGrid.virtualPagesSource).
+//
 // A directional light with a virtual shadow map (Prism.VirtualShadowMaps) names its record in the
 // fourth word of its header texel. The record holds, as texels:
 //   +0, +1, +2  the world position dotted with them gives the light-space X and Y in meters, and
@@ -864,13 +869,18 @@ float lightMediumTransmittance(vec3 worldPosition, vec3 towardLight)
 //   +7          the widest soft filter in texels of the level of a pixel, zero for hard shadows,
 //               the coarser levels a wide penumbra may be filtered from, the share of a level
 //               blended with the next one toward its end, and the light's shadow radius;
-//   +8 + level  the first page of the level's window across and down, as integers, then the
+//   +8          the table entries of the filter pool and of its second layer, zero for none, the
+//               sampler they are read with, and the buffer entry of the frame's marks, zero when
+//               the frame does not mark;
+//   +9 + level  the first page of the level's window across and down, as integers, then the
 //               texel of its page table from the record, LightVirtualNone without a page.
 // A level of texels 2^(exponent + level) meters wide covers a window of VirtualPagesAcross pages
 // around the camera, each page VirtualPageInterior texels drawn into a tile of VirtualPageTexels
 // with a border on each side, so that filtering inside the tile reads real depths past the page.
 // A page table holds one 16-bit entry per page of the window, two per word, addressed by the page
-// coordinates modulo the window: zero, or one plus the physical page.
+// coordinates modulo the window: zero, or one plus the physical page. The filter pool has the
+// layout of the depth pool at a lower resolution: the same coordinates, from zero to one, address
+// the tint of a page and its depths.
 
 const uint  LightVirtualNone      = 0xFFFFFFFFu;
 const int   VirtualPagesAcross    = 128;
@@ -878,17 +888,23 @@ const float VirtualPageTexels     = 128.0;
 const float VirtualPageBorder     = 8.0;
 const float VirtualPageInterior   = 112.0;
 const float VirtualSoftTexels     = VirtualPageBorder - 2.0;   // Widest soft filter within the border of a page.
-const uint  VirtualRecordTexels   = 8u;
+const uint  VirtualRecordTexels   = 9u;
+const uint  VirtualMarkBits       = 16u * uint(VirtualPagesAcross * VirtualPagesAcross);   // Marks of one light.
+
+// Returns the level of the virtual shadow map of record `record` whose texels are `footprint`
+// meters wide, as a real number whose integer part is the level; it may lie outside the levels.
+float lightVirtualLevelOf(uint record, float footprint)
+{
+    float bias = uintBitsToFloat(lightTexel(record + 6u).w);
+    return log2(max(footprint, 1e-30)) + bias - float(int(lightTexel(record + 4u).x));
+}
 
 // Returns the level of the virtual shadow map of record `record` whose texel matches the footprint
-// of a pixel at `worldPosition`, as a real number whose integer part is the level, before its
-// window is tested; it may lie outside the levels.
+// of a pixel at `worldPosition`, before its window is tested; it may lie outside the levels.
 float lightVirtualLevelAt(uint record, vec3 worldPosition)
 {
-    vec4  eye   = uintBitsToFloat(lightTexel(record + 3u));
-    float bias  = uintBitsToFloat(lightTexel(record + 6u).w);
-    float pixel = max(distance(worldPosition, eye.xyz) * eye.w, 1e-30);
-    return log2(pixel) + bias - float(int(lightTexel(record + 4u).x));
+    vec4 eye = uintBitsToFloat(lightTexel(record + 3u));
+    return lightVirtualLevelOf(record, distance(worldPosition, eye.xyz) * eye.w);
 }
 
 int lightVirtualLevel(uint record, vec3 worldPosition)
@@ -910,6 +926,12 @@ bool lightVirtualPage(uint record, int level, vec2 meters, out ivec2 page)
     page = ivec2(floor(meters / (lightVirtualTexel(record, level) * VirtualPageInterior)));
     ivec2 local = page - ivec2(window.xy);
     return all(greaterThanEqual(local, ivec2(0))) && all(lessThan(local, ivec2(VirtualPagesAcross)));
+}
+
+// Returns the light-space X and Y of the world point `position`, in meters.
+vec2 lightVirtualMeters(uint record, vec4 position)
+{
+    return vec2(dot(position, uintBitsToFloat(lightTexel(record))), dot(position, uintBitsToFloat(lightTexel(record + 1u))));
 }
 
 // Returns the entry of page `page` in the table of level `level` of record `record`: zero for a
@@ -967,6 +989,115 @@ bool lightVirtualPlace(uint record, int level, vec3 worldPosition, vec3 normal, 
     placed.texel  = texel;
     return true;
 }
+
+// Returns the share of the light of record `record` that reaches the world point `position`,
+// from a bilinear comparison of the depths of the first drawn page from level `continuous` on,
+// read with the sampler of entry `samplerEntry`, and whether a drawn page held the point: the
+// shadow of a point of a medium, which has no surface to filter over.
+float lightVirtualPointVisibility(uint record, vec3 position, float continuous, uint samplerEntry, out bool found)
+{
+    found = false;
+    int levels = int(lightTexel(record + 4u).y);
+    for (int level = max(int(floor(continuous)), 0); level < levels; level++)
+    {
+        VirtualPlacement placed;
+        if (!lightVirtualPlace(record, level, position, vec3(0.0), placed))
+            continue;
+
+        found = true;
+        vec4 pool    = uintBitsToFloat(lightTexel(record + 5u));
+        vec2 f       = fract(placed.p.xy * pool.y - 0.5);
+        vec4 depths  = textureGather(prismTexture2D(none, lightTexel(record + 4u).w, samplerEntry), placed.p.xy);
+        vec4 weights = vec4((1.0 - f.x) * f.y, f.x * f.y, f.x * (1.0 - f.y), (1.0 - f.x) * (1.0 - f.y));
+        return dot(step(vec4(placed.p.z - 1e-4), depths), weights);
+    }
+
+    return 1.0;
+}
+
+#ifdef PRISM_VIRTUAL_MARKS
+// The marks of a frame: bits, one per page of every window, in the order of the lights, the
+// levels, then the rows and columns of the window taken modulo its size, as the page tables
+// address them. The frames after read them back and draw the pages they ask for.
+PRISM_BUFFER(VirtualMarks) { uint words[]; } PRISM_BUFFER_INSTANCE(virtualMarks);
+
+// Marks page `page` of level `level` of the light whose marks start at bit `first` of the marks
+// of buffer entry `marks`.
+void virtualMark(uint marks, uint first, int level, ivec2 page)
+{
+    uint index = first + uint(level) * uint(VirtualPagesAcross * VirtualPagesAcross) +
+                 uint(page.y & (VirtualPagesAcross - 1)) * uint(VirtualPagesAcross) + uint(page.x & (VirtualPagesAcross - 1));
+    atomicOr(prismBuffer(virtualMarks, marks).words[index >> 5u], 1u << (index & 31u));
+}
+
+// Marks the pages of level `level` within two texels of the light-space point `meters`.
+void virtualMarkAround(uint marks, uint first, uint record, int level, vec2 meters)
+{
+    float guard = 2.0 * lightVirtualTexel(record, level);
+    for (int corner = 0; corner < 4; corner++)
+    {
+        vec2 offset = vec2((corner & 1) != 0 ? guard : -guard, (corner & 2) != 0 ? guard : -guard);
+        ivec2 near;
+        if (lightVirtualPage(record, level, meters + offset, near))
+            virtualMark(marks, first, level, near);
+    }
+}
+
+// Marks the pages a surface at the world point `position` samples from the light of slot `slot`
+// and record `record`. The level whose texels match the surface's footprint at level `continuous`,
+// or the first coarser one whose window holds it, marks the pages within two texels of the point:
+// the receiver's normal offset may move it that far. Toward the end of the footprint's level,
+// where the shading blends with the next level, the next level marks its pages too, and so do the
+// coarser levels a sized light filters its wide penumbrae from. The page of the same point two
+// levels coarser is marked too: a frame that reaches a page before it is drawn falls back to it.
+void virtualMarkSurface(uint marks, uint slot, uint record, vec4 position, float continuous)
+{
+    uint  first      = slot * VirtualMarkBits;
+    int   levels     = int(lightTexel(record + 4u).y);
+    vec4  soft       = uintBitsToFloat(lightTexel(record + 7u));
+    vec2  meters     = lightVirtualMeters(record, position);
+    int   pixelLevel = int(floor(continuous));
+    int   wide       = soft.w > 0.0 && soft.x > VirtualSoftTexels ? int(soft.y) : 0;
+    for (int level = max(pixelLevel, 0); level < levels; level++)
+    {
+        ivec2 page;
+        if (!lightVirtualPage(record, level, meters, page))
+            continue;
+
+        virtualMarkAround(marks, first, record, level, meters);
+        bool blends = level == pixelLevel && soft.z > 0.0 && continuous - float(level) > 1.0 - soft.z;
+        for (int coarser = level + 1; coarser <= level + wide + (blends ? 1 : 0) && coarser < levels; coarser++)
+            virtualMarkAround(marks, first, record, coarser, meters);
+
+        ivec2 coarse;
+        if (level + 2 < levels && lightVirtualPage(record, level + 2, meters, coarse))
+            virtualMark(marks, first, level + 2, coarse);
+        break;
+    }
+}
+
+// Marks the pages lightVirtualPointVisibility reads at the world point `position` from level
+// `continuous` on, for the light of slot `slot` and record `record`, and the page two levels
+// coarser.
+void virtualMarkPoint(uint marks, uint slot, uint record, vec4 position, float continuous)
+{
+    uint first  = slot * VirtualMarkBits;
+    int  levels = int(lightTexel(record + 4u).y);
+    vec2 meters = lightVirtualMeters(record, position);
+    for (int level = max(int(floor(continuous)), 0); level < levels; level++)
+    {
+        ivec2 page;
+        if (!lightVirtualPage(record, level, meters, page))
+            continue;
+
+        virtualMark(marks, first, level, page);
+        if (level + 2 < levels && lightVirtualPage(record, level + 2, meters, page))
+            virtualMark(marks, first, level + 2, page);
+        break;
+    }
+}
+#endif
+// virtual pages: end
 
 // Returns the mean distance in meters between the receiver `placed` and the casters within
 // `search` texels of it, zero without a caster there.
@@ -1032,8 +1163,21 @@ vec3 lightVirtualLevelVisibility(uint record, int level, vec3 worldPosition, vec
     vec4  pool   = uintBitsToFloat(lightTexel(record + 5u));
     vec4  depths = uintBitsToFloat(lightTexel(record + 6u));
     pool.w = min(widest, VirtualSoftTexels);
-    return vec3(lightOpaqueVisibility(atlas, pool, placed.p, placed.rect, vec4(placed.texel, 0.0, depths.z, 0.0), vec4(depths.xy, 0.0, 0.0),
-                                      placed.toView, normal, footprint, lightRadius, false));
+    float lit = lightOpaqueVisibility(atlas, pool, placed.p, placed.rect, vec4(placed.texel, 0.0, depths.z, 0.0), vec4(depths.xy, 0.0, 0.0),
+                                      placed.toView, normal, footprint, lightRadius, false);
+#ifdef PRISM_FILTERED_SHADOWS
+    // The light-filtering casters of the page tint what passes them, from the filter pool, whose
+    // coordinates are those of the depth pool.
+    uvec4 filters = lightTexel(record + 8u);
+    if (lit > 0.0 && filters.x != 0u)
+    {
+        vec3 filtered = lit * lightFilter(filters.xz, placed.p, vec4(0.0, 0.0, 1.0, 1.0));
+        if (filters.y != 0u)
+            filtered *= lightFilter(filters.yz, placed.p, vec4(0.0, 0.0, 1.0, 1.0));
+        return filtered;
+    }
+#endif
+    return vec3(lit);
 }
 
 // Returns the light visibility at `worldPosition` through the virtual shadow map of record
@@ -1080,6 +1224,12 @@ vec3 lightCasterVisibility(SceneLight light, vec3 worldPosition, vec3 normal, ma
         uint record = lightDirectional(light.directionalSlot).w;
         if (record != 0u)
         {
+#ifdef PRISM_SURFACE_MARKS
+            // A surface that no depth marks, such as a transparent one, marks the pages it reads.
+            uint marks = lightTexel(record + 8u).w;
+            if (marks != 0u)
+                virtualMarkSurface(marks, light.directionalSlot, record, vec4(worldPosition, 1.0), lightVirtualLevelAt(record, worldPosition));
+#endif
             bool found;
             vec3 lit = lightVirtualVisibility(record, worldPosition, normal, footprint, lightShadowRadius(light), found);
             if (found)

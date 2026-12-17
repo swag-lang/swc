@@ -2083,7 +2083,7 @@ public func openReader(fileName: string, pictureOnly = false)->Reader fail
 
 impl IDecoder for Decoder
 {
-    mtd impl format()->StreamFormat => {"MP4 - ISO Base Media File Format", ".mp4;.m4v;.mov;.3gp;.f4v;.heics;.heifs"}
+    mtd impl format()->StreamFormat => {"MP4 - ISO Base Media File Format", ".mp4;.m4v;.mov;.3gp;.f4v;.heics;.heifs;.m4a;.m4b"}
 
     mtd impl open(source: *ByteSource)->StreamInfo fail
     {

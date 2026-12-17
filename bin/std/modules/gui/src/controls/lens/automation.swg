@@ -1213,6 +1213,11 @@ impl View
                 .bindId        = entry.spec.name
                 .catalogTarget = entry.target
                 .disabled      = entry.disabled
+                if entry.spec.description.count != 0 and entry.spec.description != entry.spec.title
+                {
+                    .about = entry.spec.description
+                }
+
                 if entry.disabled
                 {
                     .detail = entry.reason

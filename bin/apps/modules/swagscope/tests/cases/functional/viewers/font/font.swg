@@ -520,3 +520,26 @@ private func captureFontFailureDiagnostic(wnd: *Wnd, diagnostic: *const Viewer.F
 
     Swag.require(found)
 }
+
+// A WOFF1 font, by extension or renamed, opens in the font viewer with its glyph coverage.
+#test
+{
+    var host: Testing.HeadlessHost
+    let window = framedViewerWindow(ref host, scopeTestFixturePath("woff/arabic.woff"), false)
+    let view   = assume cast(*Typeface.Panel, window.instances[window.activeChoiceIndex].view)
+    completeViewerBackgroundLoad(ref host, ref view.load)
+    Swag.require(view.document.face != null and view.document.hasCharacter('ع'))
+
+    let renamed = Testing.tempFilePath("scope-font-woff-", ".dat")
+    defer discard catch File.delete(renamed)
+    let bytes = expect File.readAllBytes(scopeTestFixturePath("woff/arabic.woff"))
+    expect File.writeAllBytes(renamed, bytes.toSlice())
+    let registry = createViewerPluginRegistry()
+    var found    = false
+    for choice in registry.choices(renamed) where choice.key == "font"
+    {
+        found = true
+    }
+
+    Swag.require(found)
+}

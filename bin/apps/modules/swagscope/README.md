@@ -380,8 +380,8 @@ are also available.
   The output-device sample cursor is the master clock: slow picture decoding drops to a clean
   video sync frame without moving or stretching sound.
 - `Sound` uses the Audio module to stream WAV (PCM, float, and ADPCM), FLAC, MP3, AAC, AC-3, E-AC-3, DTS,
-  Ogg FLAC, Ogg Vorbis, and Opus files; audio-only MP4 and Matroska (`.m4a`, `.mka`) are not
-  opened. A loop can be set, and ID3, FLAC, Vorbis and Opus tags and artwork are shown. Its transport provides the same
+  Ogg FLAC, Ogg Vorbis, and Opus files, and plays the first audio track of audio-only MPEG-4 (`.m4a`,
+  `.m4b`) through the video demuxer; audio-only Matroska (`.mka`) is not opened. A loop can be set, and ID3, FLAC, Vorbis and Opus tags and artwork are shown. Its transport provides the same
   basic time, seek, mute, volume, and keyboard controls as video, and names the recording by the title,
   artist, album, and year of its ID3 or Vorbis tags. Playback does not retain the
   complete payload, and a low-priority worker builds the waveform from bounded blocks.
@@ -389,7 +389,7 @@ are also available.
   a face chooser lists every readable face of a collection. Its paged character map walks mapped
   Unicode scalars without materializing the whole map; the current range opens shortcuts to
   common Unicode blocks, and a glyph can be found by identifier or glyph name. Variable-axis
-  controls, shaping and kerning are not offered, and WOFF is not registered.
+  controls, shaping and kerning are not offered, and WOFF1 (`.woff`) opens like any other font while WOFF2 is not supported.
 - `MIDI` parses Standard MIDI Files into a dedicated piano roll. It shows musical duration,
   tempo changes, meter, key signature, General MIDI instrument and percussion names, named tracks
   with channel and key ranges, and note ranges; notes can be selected from the keyboard. Its options choose an all-tracks or
@@ -415,7 +415,10 @@ are also available.
   and Apple Mail `.emlx` messages, Outlook `.msg` messages, TNEF streams such as `winmail.dat`,
   XPS, Visio VSDX, Project MSPDI, and Swag Chunk Containers. A mail message shows its envelope,
   plain text and attachments, never its HTML, remote resources or attachment content; for Outlook
-  and TNEF files they come from the MAPI properties and the `.msg` mini stream. Unknown files still receive signature, size, and entropy
+  and TNEF files they come from the MAPI properties and the `.msg` mini stream. Extract Attachments… (the
+  structure menu, or `scope.binary.extractAttachments --folder <path>`) writes the decoded attachments of any
+  of these messages, up to 256 files and 64 MiB, into a folder: a file already there is kept, and two
+  attachments of one name are numbered. Unknown files still receive signature, size, and entropy
   analysis. Shared search indexes every decoded report column and reveals folded matches by
   outlining only the matching text. A compact centered lower
   group walks visited rows backward or forward and opens the structure-command menu for copying,

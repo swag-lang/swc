@@ -59,6 +59,28 @@
             // The denoiser covers the entire odd-sized output for both
             // signal resolutions. Its ramp follows the world volume.
             let gather = screen.temporalPipelines[cast(u32, ScreenTemporalSignal.Gather)]
+            // The extra rays after a pan must use the previous state
+            // of this view, never the texture being written this frame.
+            func sampledState(screen: *const ScreenSpaceLighting, pipeline: PipelineHandle, offset: u64)->GraphResource
+            {
+                for ref dispatch in screen.dispatches where dispatch.pipeline == pipeline
+                {
+                    for i in dispatch.bindingCount
+                    {
+                        let binding = dispatch.bindings[i]
+                        if binding.word == offset / 4 and binding.kind == .Texture
+                        {
+                            return binding.resource
+                        }
+                    }
+                }
+
+                return {}
+            }
+
+            let rayState    = sampledState(screen, screen.gatherPipeline, #offsetof(TraceConstants.passParams) + 12)
+            let filterState = sampledState(screen, gather, #offsetof(ScreenTemporalConstants.previousLength))
+            Swag.check(rayState.isValid() and rayState.id == filterState.id)
             var found = false
             for ref dispatch in screen.dispatches where dispatch.pipeline == gather
             {

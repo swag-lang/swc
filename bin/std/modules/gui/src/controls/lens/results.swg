@@ -55,6 +55,7 @@ struct Entry
     {
         title:  String     // Words of the row; the characters the query matched are highlighted.
         detail: String     // Faint reading at the end of the row: a line, a path, a shortcut.
+        about:  String     // What the command is for, faint after the title when the row has room for it.
         lead:   String     // Mono reading leading the row, such as a line number; shown instead of the glyph.
         glyph:  Icon       // Glyph leading the row when it has no lead reading.
         // Paints alternate title content in place of the words and match marks. The title stays

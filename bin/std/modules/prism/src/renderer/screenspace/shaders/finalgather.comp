@@ -1,7 +1,7 @@
 // One jittered 16 by 16 pixel tile per group. Four sets of eight lanes gather
 // guided cosine rays from as many distinct surfaces as the tile needs, up to four.
 // passTables holds view, depth, normals and probe volume. passParams holds the
-// diffuse output, resolution divisor, probe data and a reserved word.
+// diffuse output, resolution divisor, probe data and the previous gather state.
 layout(local_size_x = 32) in;
 
 struct GatherPoint
@@ -118,6 +118,10 @@ GatherRay gatherRay(ScreenView view, GatherPoint point, uint frame, uint index)
     uint slot = gl_LocalInvocationIndex / 8u;
     vec2 u = fract(vec2(float(index) * 0.125, float(index) * 0.375) +
                    shift + vec2(float(slot) * 0.0625, float(slot) * 0.28125));
+    // Place the second packet between the first packet's strata. An
+    // extra eight indices alone would repeat the same eight directions.
+    if (index >= 8u)
+        u = fract(u + vec2(0.03125, 0.3125));
     // Split the cosine hemisphere along the strongest projected axis of
     // the cached incoming radiance. Warp only azimuth, retaining the radial
     // strata and a nonzero PDF everywhere, even with stale world lighting.
@@ -277,21 +281,40 @@ void main()
     }
     barrier();
     GatherPoint point;
+    vec3 estimateLight = vec3(0.0);
     if (selections[slot] != 0u)
     {
         point = candidates[selections[slot] & 15u];
-        rays[lane] = gatherRay(view, point, frame, index);
+        // Project the same world receiver without camera jitter. While
+        // it travels, fewer independent frames contribute to its history.
+        vec4 previous = view.previousViewProjection * vec4(point.position, 1.0);
+        vec2 current = texelCenter(point.pixel, view.viewport.xy) * 2.0 - 1.0 - view.jitter.xy;
+        vec2 travel = (previous.xy - current * previous.w) * (0.5 * view.viewport.xy);
+        // Once the receiver stops, spend a second packet until its
+        // motion history decays. This state only controls the ray budget,
+        // never the radiance or visibility of a newly exposed surface.
+        bool moving = length(travel) > max(previous.w, 0.0);
+        float recent = passParams.w != 0u ? fetchTexel(passParams.w, point.pixel, 0).w : 0.0;
+        uint packets = moving || recent > 0.25 ? 2u : 1u;
+        for (uint packet = 0u; packet < packets; ++packet)
+        {
+            GatherRay own = gatherRay(view, point, frame, index + packet * 8u);
+            // Share only the first packet. Keep the extra visibility work
+            // local and the relative weight of reconnected rays unchanged.
+            if (packet == 0u)
+                rays[lane] = own;
+            // The first-order cache integrates to 2/3 of the normal under
+            // cosine sampling. Apply it only to this receiver's own rays.
+            vec3 residual = (point.normal * (2.0 / 3.0) - own.direction * own.inverseDensity) * radianceMoments[slot];
+            estimateLight += own.light * own.inverseDensity + 0.6 * residual;
+        }
+        estimateLight /= float(packets);
     }
     barrier();
 
     if (selections[slot] != 0u)
     {
-        GatherRay own = rays[lane];
-        // The first-order cache is a control variate. Its linear term
-        // integrates exactly at 2/3 of the normal under cosine sampling.
-        // Subtract only from this receiver, never from reconnected rays.
-        vec3 residual = (point.normal * (2.0 / 3.0) - own.direction * own.inverseDensity) * radianceMoments[slot];
-        vec4 sum = vec4(own.light * own.inverseDensity + 0.6 * residual, 1.0);
+        vec4 sum = vec4(estimateLight, 1.0);
         // Pair the four slots differently each frame. One reconnection per
         // sample bounds secondary visibility work even on dense tiles.
         uint j = slot ^ (1u + frame % 3u);

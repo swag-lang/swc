@@ -153,6 +153,76 @@ func countLevelEdges(geometry: GeometryView, vertices: *HashTable!{[3] u32, u32}
     Swag.require(not error.isEmpty())
 }
 
+// Cooks the hierarchy of `shape` in memory and requires that its levels are cuts of it, finest
+// first, the first the whole primitive, each merged into one geometry of its triangles.
+func requireClusterLevels(shape: *const Primitive)
+{
+    let streams = GeometryStreams.build(shape)
+    let dag     = MeshPageCook.build(shape, geometryHead(shape, streams), streams.view(shape.indices.toSlice()))
+    let levels  = ClusterLevel.levelsOf(dag.groups.toSlice(), dag.clusters.toSlice())
+    Swag.require(levels.count >= 1 and levels.count <= MeshCook.MaxLevels)
+    Swag.require(levels[0].threshold == ClusterLevel.Original and levels[0].indexCount == shape.indices.count)
+    for level, number in levels where number
+    {
+        Swag.require(level.indexCount < levels[number - 1].indexCount, "a level is not coarser than the one before")
+        Swag.require(level.error >= levels[number - 1].error and Math.isFinite(level.error))
+    }
+
+    let cooked = expect ClusterLevel.cook(dag)
+    Swag.require(cooked.levels.count == levels.count)
+    for level, number in levels
+    {
+        let merged = expect geometryOf(cooked.levels[number].toSlice())
+        Swag.require(merged.view.indices.count == level.indexCount)
+    }
+}
+
+// A primitive of one triangle under, exactly at, and one over the triangles of one group of
+// clusters cooks a hierarchy whose levels hold every triangle, the last cluster partly filled.
+#test
+{
+    var files = documentFiles()
+    let path  = writeWavesDocument(ref files, 28, 0.025)
+    for triangles in [MeshPageCook.MinTriangles - 1, MeshPageCook.MinTriangles, MeshPageCook.MinTriangles + 1]
+    {
+        var scene = expect Scene.load(path.toString())
+        let shape = ref scene.meshes[0].primitives[0]
+        shape.indices.resize(triangles * 3)
+        requireClusterLevels(shape)
+    }
+}
+
+// A surface whose triangles have no area, every vertex at one point or on one line, cooks a
+// hierarchy of finite errors as a surface with area does, and so does one with a band of them.
+#test
+{
+    var files = documentFiles()
+    let path  = writeWavesDocument(ref files, 28, 0.025)
+    for shapeKind in 3
+    {
+        var scene = expect Scene.load(path.toString())
+        let shape = ref scene.meshes[0].primitives[0]
+        for ref position, index in shape.positions
+        {
+            switch shapeKind
+            {
+            case 0:
+                deref position = {0, 0, 0}
+            case 1:
+                deref position = {position.x, 0, 0}
+            default:
+                if index % 29 < 10
+                {
+                    deref position = {-1, 0, position.z}
+                }
+            }
+        }
+
+        Swag.require(MeshPageCook.supports(shape))
+        requireClusterLevels(shape)
+    }
+}
+
 // Reports whether the first streamed primitive of `renderer` is resident, and read its hierarchy
 // when it cooks one.
 func levelsSettled(renderer: *Renderer)->bool
@@ -163,21 +233,24 @@ func levelsSettled(renderer: *Renderer)->bool
 
 // A static opaque primitive of one group of clusters cooks a hierarchy, and its pack holds the
 // hierarchy alone: its levels of detail are cuts of it, read from the clusters they draw by a
-// second renderer. A primitive just below keeps the classic levels.
+// second renderer. A primitive just below keeps the classic levels, one triangle below included.
 #test
 {
-    for cells in [27_u32, 28]
+    let cases: [4] {cells: u32, triangles: u32} = [{27, 0}, {28, 1535}, {28, 1536}, {28, 0}]
+    for shape in cases
     {
+        let cells     = shape.cells
+        let triangles = shape.triangles ? shape.triangles : cells * cells * 2
         var files     = documentFiles()
         let directory = cookDirectory()
         defer catch Directory.delete(directory, true)
-        let path  = writeWavesDocument(ref files, cells, 0.025)
+        let path  = writeWavesDocument(ref files, cells, 0.025, shape.triangles)
         var scene = expect Scene.load(path.toString(), {deferMeshBuffers: true})
         var world: RenderWorld
         world.extract(ref scene)
 
         let paged = scene.meshes[0].primitives[0].deferred.indexCount / 3 >= MeshPageCook.MinTriangles
-        Swag.require(paged == (cells == 28))
+        Swag.require(paged == (triangles >= 1536))
 
         var device: RecordingDevice
         let gpu:    IDevice = ref device
@@ -212,7 +285,68 @@ func levelsSettled(renderer: *Renderer)->bool
             drawMeshesUntil(ref renderer, ref world, near, target, func(renderer: *Renderer)->bool => renderer.meshStreamingStats().residentLevels == renderer.meshStreamingStats().levels)
             expect renderer.render(ref world, near, target, {0, 0, 0, 1})
             let finest = renderer.meshStreamingStats()
-            Swag.require(finest.failed == 0 and finest.drawnTriangles == cells * cells * 2)
+            Swag.require(finest.failed == 0 and finest.drawnTriangles == triangles)
         }
+    }
+}
+
+// A pack at the path of a paged primitive that the cook of another key wrote is cooked again:
+// the primitive streams its hierarchy from the pack it publishes in its place.
+//
+// A pack of the right key without a hierarchy, or one that does not parse, is cooked again
+// without end in the same renderer: its file source keeps reading the replaced file
+// (std.prism.101).
+#test
+{
+    var files     = documentFiles()
+    let directory = cookDirectory()
+    defer catch Directory.delete(directory, true)
+    let path  = writeWavesDocument(ref files, 28, 0.025)
+    var scene = expect Scene.load(path.toString(), {deferMeshBuffers: true})
+    var world: RenderWorld
+    world.extract(ref scene)
+
+    var device: RecordingDevice
+    let gpu:    IDevice = ref device
+    let target = expect gpu.createTarget({width: 64, height: 64})
+    defer gpu.destroyTarget(target)
+    var near: OrbitCamera
+    near.fit(scene.bounds())
+    var far = near
+    far.distance    = 2000
+    far.sceneRadius = 2000
+
+    var packPath: String
+    var key:      u64
+    for stale in 2
+    {
+        if stale
+        {
+            var writer = Streaming.Pack.Writer.create(MeshCook.cooker().producer(), key ^ 1)
+            writer.add(cast(u32, CookedSection.MeshBuffers), MeshCook.Resource, [], [])
+            let bytes = writer.finish()
+            expect File.writeAllBytes(packPath.toString(), bytes.toSlice())
+        }
+
+        var renderer = expect Renderer.create(gpu, {quality: .Reference, cook: {directory: directory, racyWindow: 0}})
+        renderer.settings.shadows.enabled = false
+        renderer.setMeshLevelFade(0)
+        expect renderer.upload(ref scene)
+        let streaming = unwrap renderer.meshStreaming
+        drawMeshesUntil(ref renderer, ref world, far, target, ref levelsSettled)
+        let mesh = ref streaming.meshes[0]
+        packPath = renderer.cookCache!.localPath(MeshCook.cooker(), mesh.cook.key)
+        key      = mesh.cook.key.value64()
+        Swag.require(mesh.cuts and streaming.hasClusters)
+
+        let pack  = expect File.readAllBytes(packPath.toString())
+        let index = expect Streaming.Pack.Index.parse(pack.toSlice())
+        Swag.require(index.key == key and index.find(MeshPageCook.Resource) != Streaming.Pack.NoResource, "the stale pack stays")
+
+        renderer.setMeshLevelError(0)
+        drawMeshesUntil(ref renderer, ref world, near, target, func(renderer: *Renderer)->bool => renderer.meshStreamingStats().residentLevels == renderer.meshStreamingStats().levels)
+        expect renderer.render(ref world, near, target, {0, 0, 0, 1})
+        let finest = renderer.meshStreamingStats()
+        Swag.require(finest.failed == 0 and finest.drawnTriangles == 28 * 28 * 2)
     }
 }

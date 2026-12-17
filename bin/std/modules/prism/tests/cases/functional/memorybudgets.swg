@@ -185,3 +185,211 @@ func localMemory(size, budget, usage: u64)->DeviceMemory
     Swag.require(runs.geometry[0].text == "Geometry" and runs.geometry[1].text == "  100 MiB / 512 MiB")
     Swag.require(runs.images[0].text == "Images" and runs.images[1].text == "  300 MiB / 2.00 GiB")
 }
+
+// A device too small, or without device-local memory, or already over its budget, gives the
+// floors; above them, the budgets stay within the share and in granules, the images twice the
+// geometry.
+#test
+{
+    for size in [0_u64, 1 * MiB, 64 * MiB, 192 * MiB]
+    {
+        let budgets = StreamingBudgets.fromDevice(localMemory(size, size, 0), 0)
+        Swag.require(budgets.mesh == StreamingBudgets.MinMesh and budgets.image == StreamingBudgets.MinImage)
+    }
+
+    // Only a heap of the host: nothing local to share.
+    var host = DeviceMemory{heapCount: 1, measured: true}
+    host.heaps[0] = {size: 16 * GiB, budget: 12 * GiB, usage: 0}
+    let hostOnly = StreamingBudgets.fromDevice(host, 0)
+    Swag.require(hostOnly.mesh == StreamingBudgets.MinMesh and hostOnly.image == StreamingBudgets.MinImage)
+
+    // Used past its budget, by other resources or by more than what streams: no wrap-around.
+    let over = StreamingBudgets.fromDevice(localMemory(4 * GiB, 4 * GiB, 6 * GiB), 0)
+    Swag.require(over.mesh == StreamingBudgets.MinMesh and over.image == StreamingBudgets.MinImage)
+    let streamedPast = StreamingBudgets.fromDevice(localMemory(4 * GiB, 4 * GiB, 1 * GiB), 3 * GiB)
+    let empty        = StreamingBudgets.fromDevice(localMemory(4 * GiB, 4 * GiB, 0), 0)
+    Swag.require(streamedPast.mesh == empty.mesh and streamedPast.image == empty.image)
+
+    for size in [768 * MiB, 1 * GiB, 1856 * MiB, 3 * GiB, 8 * GiB, 12 * GiB, 32 * GiB]
+    {
+        let budgets = StreamingBudgets.fromDevice(localMemory(size, size, 0), 0)
+        let share   = size - size / 8
+        Swag.require(budgets.mesh % StreamingBudgets.Granule == 0 and budgets.image % StreamingBudgets.Granule == 0)
+        Swag.require(budgets.mesh >= StreamingBudgets.MinMesh and budgets.image >= StreamingBudgets.MinImage)
+        Swag.require(budgets.image >= budgets.mesh)
+        Swag.require(budgets.mesh + budgets.image <= Math.max(share, StreamingBudgets.MinMesh + StreamingBudgets.MinImage))
+    }
+
+    // Several device-local heaps add up; a device that cannot measure reports its sizes.
+    var split = DeviceMemory{heapCount: 2, measured: true}
+    split.heaps[0] = {size: 2 * GiB, budget: 2 * GiB, usage: 0, deviceLocal: true}
+    split.heaps[1] = {size: 2 * GiB, budget: 2 * GiB, usage: 0, deviceLocal: true}
+    let whole = StreamingBudgets.fromDevice(localMemory(4 * GiB, 4 * GiB, 0), 0)
+    let both  = StreamingBudgets.fromDevice(split, 0)
+    Swag.require(split.localSize() == 4 * GiB and both.mesh == whole.mesh and both.image == whole.image)
+    var unmeasured = localMemory(4 * GiB, 4 * GiB, 0)
+    unmeasured.measured = false
+    let blind = StreamingBudgets.fromDevice(unmeasured, 0)
+    Swag.require(blind.mesh == whole.mesh and blind.image == whole.image)
+}
+
+// The sixteenth is a bound: a change of exactly a sixteenth is followed, one byte less is not, in
+// both directions; a budget at zero follows anything.
+#test
+{
+    let current = StreamingBudgets{1024 * MiB, 2048 * MiB}
+    let up      = current.follow({1024 * MiB + 64 * MiB, 2048 * MiB + 128 * MiB})
+    Swag.require(up.mesh == 1088 * MiB and up.image == 2176 * MiB)
+    let under = current.follow({1024 * MiB + 64 * MiB - 1, 2048 * MiB - 128 * MiB + 1})
+    Swag.require(under.mesh == current.mesh and under.image == current.image)
+    let down = current.follow({1024 * MiB - 64 * MiB, 2048 * MiB - 128 * MiB})
+    Swag.require(down.mesh == 960 * MiB and down.image == 1920 * MiB)
+
+    let zero = StreamingBudgets{0, 0}
+    let from = zero.follow({1, StreamingBudgets.MinImage})
+    Swag.require(from.mesh == 1 and from.image == StreamingBudgets.MinImage)
+    let same = current.follow(current)
+    Swag.require(same.mesh == current.mesh and same.image == current.image)
+}
+
+// A renderer starts with the budgets its device gives, even within a sixteenth of the budgets it
+// had before it read the device; and going back to the device after a setter takes what the
+// device gives, even within a sixteenth of the budget set.
+#test
+{
+    // 1,856 MiB give 528 MiB of geometry and 1,072 MiB of images, within a sixteenth of the
+    // budgets a renderer holds before it reads its device.
+    var device: RecordingDevice
+    device.memory = localMemory(1856 * MiB, 1856 * MiB, 0)
+    let derived = StreamingBudgets.fromDevice(device.memory, 0)
+    Swag.require(derived.mesh == 528 * MiB and derived.image == 1072 * MiB)
+
+    let gpu: IDevice = ref device
+    var renderer     = expect Renderer.create(gpu, {quality: .Reference})
+    var report       = renderer.memoryReport()
+    Swag.require(report.meshBudget == derived.mesh and report.imageBudget == derived.image)
+
+    renderer.setMeshMemoryBudget(derived.mesh + 16 * MiB)
+    renderer.setImageMemoryBudget(derived.image - 16 * MiB)
+    renderer.useDeviceMemoryBudgets()
+    report = renderer.memoryReport()
+    Swag.require(report.meshBudget == derived.mesh and report.imageBudget == derived.image)
+
+    // A budget set alone holds; the other one keeps following the device.
+    renderer.setMeshMemoryBudget(100 * MiB)
+    device.memory = localMemory(8 * GiB, 8 * GiB, 0)
+    renderer.followDeviceMemory()
+    let larger = StreamingBudgets.fromDevice(device.memory, 0)
+    report = renderer.memoryReport()
+    Swag.require(report.meshBudget == 100 * MiB and report.meshBudgetSet)
+    Swag.require(report.imageBudget == larger.image and not report.imageBudgetSet)
+}
+
+// Each budget warns on its own key and severity, in the order they were first raised; a warning
+// raised again keeps its place and its revision unless its message changes.
+#test
+{
+    var warnings: ViewWarnings
+    var memory = RendererMemory{device: localMemory(8 * GiB, 4 * GiB, 1 * GiB), meshBudget: 512 * MiB, meshResident: 500 * MiB,
+                                imageBudget: GiB, imageResident: GiB}
+
+    // The first check sets the counts of evictions: what the upload evicted before warns nothing.
+    memory.meshEvicted  = 5
+    memory.imageEvicted = 5
+    warnings.check(memory, 1000)
+    Swag.require(warnings.items.isEmpty())
+
+    memory.imageEvicted = 6
+    warnings.check(memory, 1100)
+    memory.device = localMemory(8 * GiB, 4 * GiB, 5 * GiB)
+    memory.meshEvicted = 6
+    warnings.check(memory, 1200)
+    var list = warnings.list()
+    Swag.require(list.count == 3)
+    Swag.require(list[0].key == ViewWarnings.ImageKey and list[0].severity == .Warning and list[0].message == "Image budget full: 1.00 GiB")
+    Swag.require(list[1].key == ViewWarnings.DeviceMemoryKey and list[1].severity == .Error)
+    Swag.require(list[2].key == ViewWarnings.GeometryKey and list[2].message == "Geometry budget full: 512 MiB")
+
+    // The same frame again changes nothing that shows; a moved usage changes the message.
+    let revision = warnings.revision
+    memory.imageEvicted = 7
+    memory.meshEvicted  = 7
+    warnings.check(memory, 1300)
+    Swag.require(warnings.revision == revision)
+    memory.device = localMemory(8 * GiB, 4 * GiB, 6 * GiB)
+    warnings.check(memory, 1400)
+    Swag.require(warnings.revision == revision + 1 and warnings.items[1].warning.message == "VRAM over budget: 6.00 GiB of 4.00 GiB")
+
+    // A count of evictions that went down belongs to a new upload: no warning from it.
+    memory.device       = localMemory(8 * GiB, 4 * GiB, 1 * GiB)
+    memory.meshEvicted  = 0
+    memory.imageEvicted = 0
+    warnings.check(memory, 1400 + ViewWarnings.HoldMs)
+    Swag.require(warnings.items.isEmpty())
+
+    // The hold runs from the last frame that exceeded the budget.
+    memory.meshEvicted = 1
+    warnings.check(memory, 5000)
+    memory.meshEvicted = 2
+    warnings.check(memory, 6000)
+    warnings.check(memory, 6000 + ViewWarnings.HoldMs - 1)
+    Swag.require(warnings.has(ViewWarnings.GeometryKey))
+    warnings.check(memory, 6000 + ViewWarnings.HoldMs)
+    Swag.require(warnings.items.isEmpty())
+
+    // A device that reports no local budget never warns about its memory.
+    memory.device = DeviceMemory{}
+    warnings.check(memory, 9000)
+    Swag.require(not warnings.has(ViewWarnings.DeviceMemoryKey))
+}
+
+// The HUD shows the warnings in the order the view raised them, and drops them all when hidden.
+#test
+{
+    var hud:   DebugDraw.Hud
+    var state: ViewHudState
+    var memory = RendererMemory{device: localMemory(8 * GiB, 4 * GiB, 1 * GiB), meshBudget: 512 * MiB, meshResident: 500 * MiB, imageBudget: GiB}
+    state.updateWarnings(ref hud, memory, 1000)
+    memory.meshEvicted = 1
+    state.updateWarnings(ref hud, memory, 1100)
+    memory.device = localMemory(8 * GiB, 4 * GiB, 5 * GiB)
+    state.updateWarnings(ref hud, memory, 1200)
+    Swag.require(hud.warningCount() == 2)
+    Swag.require(hud.warnings[0].key == ViewWarnings.GeometryKey and hud.warnings[0].severity == .Warning)
+    Swag.require(hud.warnings[1].key == ViewWarnings.DeviceMemoryKey and hud.warnings[1].severity == .Error)
+
+    state.settings.visible = false
+    state.updateWarnings(ref hud, memory, 1300)
+    Swag.require(hud.warningCount() == 0 and state.budgets.items.count == 2)
+    state.settings.visible = true
+    state.updateWarnings(ref hud, memory, 1400)
+    Swag.require(hud.warningCount() == 2 and hud.warnings[0].key == ViewWarnings.GeometryKey)
+}
+
+// Sizes read in mebibytes until they round to a gibibyte.
+#test
+{
+    Swag.require(formatBytes(0) == "0 MiB")
+    Swag.require(formatBytes(MiB / 2) == "1 MiB")
+    Swag.require(formatBytes(1023 * MiB) == "1023 MiB")
+    Swag.require(formatBytes(GiB - 1) == "1.00 GiB")
+    Swag.require(formatBytes(GiB) == "1.00 GiB")
+    Swag.require(formatBytes(1536 * MiB) == "1.50 GiB")
+}
+
+// The memory command's result, as a tool reads it in JSON: the heaps of the device, the budgets
+// and what they hold, and each warning with its key, message and severity.
+#test
+{
+    var report = ViewMemoryReport{memory: {device: localMemory(8 * GiB, 4 * GiB, 5 * GiB), meshBudget: 512 * MiB, meshResident: 100 * MiB,
+                                           imageBudget: GiB, imageResident: 300 * MiB, meshBudgetSet: true}}
+    report.warnings.add(ViewWarning{key: ViewWarnings.DeviceMemoryKey, message: "VRAM over budget: 5.00 GiB of 4.00 GiB"})
+    let json = expect Mcp.encodeResult(report)
+    for field in ["\"memory\"", "\"device\"", "\"heaps\"", "\"heapCount\":2", "\"measured\":true", "\"deviceLocal\":true",
+                  "\"meshBudget\":536870912", "\"meshResident\":104857600", "\"meshBudgetSet\":true",
+                  "\"imageBudget\":1073741824", "\"imageResident\":314572800", "\"imageBudgetSet\":false",
+                  "\"warnings\":[{", "\"key\":\"device-memory\"", "\"message\":\"VRAM over budget: 5.00 GiB of 4.00 GiB\"", "\"severity\""]
+    {
+        Swag.require(Utf8.contains(json, field), field)
+    }
+}

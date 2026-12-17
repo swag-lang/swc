@@ -5554,3 +5554,24 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   frames redraw no page, a moving instance invalidates only its pages, and the cascade path stays
   available as the fallback.
 - Related: std.prism.012, std.prism.022, std.prism.038
+
+### std.prism.101 — Stop re-cooking a damaged mesh pack forever in one renderer
+
+- Evidence: a pack at the key of a paged primitive that parses with the right producer and key
+  but holds no hierarchy, or that does not parse, sends `MeshStreaming.readHeader` to `recook`.
+  The cook publishes a good pack over it (`Cook.Cache.put` replaces the file), then the primitive
+  reopens the pack, but `Streaming.FileSource` keeps each file it read last open and reads the
+  replaced file again: the header is still the damaged one, so the primitive cooks again, about
+  every third frame, for as long as the renderer lives, and never streams its clusters. Found
+  while testing std.prism.097 (`renderer.clusterlevels.swg`, the stale-pack case writes an empty
+  pack of the right key, or eight bytes, at `cookCache.localPath`). A pack of another key is
+  rejected by the lookup before the source opens it, and is replaced and read correctly.
+- Next: have the file source reopen a path whose file was replaced (compare the identity of the
+  file it holds open, or let the cache tell the source which paths it rewrote), or have the mesh
+  stream keep the levels it just cooked (`keepCookedLevels`) when the reopened pack is the one it
+  already rejected, and remove the damaged result from the cache before cooking again
+  (`Cook.Cache.remove`). Check the image streams for the same loop.
+- Done when: `renderer.clusterlevels.swg` covers an empty pack of the right key and a pack that
+  does not parse, each cooked once and then streamed by cluster from the pack published in its
+  place, in the same renderer.
+- Related: std.prism.097

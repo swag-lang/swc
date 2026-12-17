@@ -6,6 +6,30 @@ impl IDevice for CpuDevice
 {
     mtd impl features()->DeviceFeatures => .caps
 
+    // One heap of `heapSize` bytes, local to the device, holding the buffers, textures and targets.
+    mtd impl memoryStatus()->DeviceMemory
+    {
+        var usage: u64
+        for buffer in .buffers.items where buffer.live
+        {
+            usage += buffer.data.count
+        }
+
+        for texture in .textures.items where texture.live
+        {
+            usage += catch .textureBytes(texture.desc) orelse 0
+        }
+
+        for target in .targets.items where target.live
+        {
+            usage += targetBytes(target.desc)
+        }
+
+        var result = DeviceMemory{heapCount: 1}
+        result.heaps[0] = {size: .heapSize, budget: .heapSize, usage: usage, deviceLocal: true}
+        return result
+    }
+
     mtd impl createBuffer(desc: BufferDesc, data: [..] const u8)->BufferHandle fail
     {
         let buffer = try .makeBuffer(desc, data)

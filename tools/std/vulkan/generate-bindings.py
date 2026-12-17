@@ -63,6 +63,7 @@ EXTENSIONS = [
     'VK_KHR_external_semaphore_win32',
     'VK_EXT_debug_utils',
     'VK_EXT_depth_clip_control',
+    'VK_EXT_memory_budget',
 ]
 
 SCALARS = {

@@ -77,19 +77,28 @@ func drawHudPanels(draw: *HudDraw, content: *const HudContent, width, height: f3
     }
 
     const Anchors: [HudAnchorCount] HudAnchor = [.TopLeft, .TopCenter, .TopRight, .BottomLeft, .BottomCenter, .BottomRight]
-    let hasBadges = not content.badges.items.isEmpty()
+    let hasBadges   = not content.badges.items.isEmpty()
+    let hasWarnings = not content.warnings.isEmpty()
     for row in 2
     {
         let first     = row * 3
         let hasLeft   = not content.lines[first].isEmpty() or (row == 0 and hasBadges)
-        let hasCenter = not content.lines[first + 1].isEmpty()
+        let hasCenter = not content.lines[first + 1].isEmpty() or (row == 1 and hasWarnings)
         let hasRight  = not content.lines[first + 2].isEmpty() or (row == 1 and (logPanel.isVisible() or not content.groups.isEmpty()))
         let sharesRow = (hasLeft and hasRight) or (hasCenter and (hasLeft or hasRight))
         let columns   = sharesRow ? (hasCenter ? 3.0_f32 : 2.0_f32) : 1.0_f32
-        let room      = (freeWidth - (columns - 1) * style.gap) / columns
+        var room      = (freeWidth - (columns - 1) * style.gap) / columns
         if room <= 0
         {
             continue
+        }
+
+        // Warnings take half of a shared row, so that they read whole.
+        var centerRoom = room
+        if row == 1 and hasWarnings and sharesRow
+        {
+            centerRoom = (freeWidth - style.gap * 2) * 0.5
+            room       = (freeWidth - centerRoom - style.gap * 2) * 0.5
         }
 
         let y = row == 0 ? inset : height - inset
@@ -98,7 +107,7 @@ func drawHudPanels(draw: *HudDraw, content: *const HudContent, width, height: f3
         {
             let index     = first + column
             let anchor    = Anchors[index]
-            let placement = HudPanelPlacement{{x, y}, room, freeHeight, anchor}
+            let placement = HudPanelPlacement{{x, y}, column == 1 ? centerRoom : room, freeHeight, anchor}
             switch
             {
             case anchor == .BottomRight:
@@ -109,6 +118,9 @@ func drawHudPanels(draw: *HudDraw, content: *const HudContent, width, height: f3
 
             case anchor == .TopLeft and hasBadges:
                 drawBadgePanel(draw, ref content.badges, placement)
+
+            case anchor == .BottomCenter and hasWarnings:
+                drawWarningPanel(draw.writer, content.warnings.toSlice(), placement, style)
 
             case not content.lines[index].isEmpty():
                 drawTextPanel(draw.writer, content.lines[index].toSlice(), placement, style)
@@ -237,6 +249,45 @@ private func drawBadgePanel(draw: *HudDraw, badges: *const HudBadges, placement:
         }
 
         y += rowHeight + style.gap
+    }
+}
+
+// Draws one panel per warning, up from the bottom center, the newest on top: an icon and bold
+// text on the ground of its severity, larger than the other panels so that it is seen at once.
+private func drawWarningPanel(writer: *Writer, warnings: [..] const HudWarning, placement: HudPanelPlacement, style: HudStyle)
+{
+    let size       = style.size * 1.2
+    let padX       = style.padding.x * 1.5
+    let padY       = style.padding.y * 1.2
+    let textHeight = hudTextHeight(size)
+    let iconSize   = textHeight
+    let rowHeight  = textHeight + padY * 2
+    let textRoom   = placement.width - padX * 2 - iconSize - style.gap * 1.5
+    if textRoom < measureText("...", {size: size, padding: 0}).x
+    {
+        return
+    }
+
+    var bottom = placement.edge.y
+    let top    = placement.edge.y - placement.height
+    for warning in warnings
+    {
+        if bottom - rowHeight < top
+        {
+            break
+        }
+
+        let runs: [1] HudRun = [{warning.text, .Bold}]
+        let textWidth        = Math.min(textRoom, measureHudRuns(runs, size).x)
+        let width            = textWidth + iconSize + style.gap * 1.5 + padX * 2
+        let bounds           = placement.bounds(width, rowHeight)
+        let y                = bottom - rowHeight
+        let ground           = warning.severity == .Error ? style.errorGround : style.warningGround
+        let icon             = warning.severity == .Error ? HudIcon.Error : HudIcon.Warning
+        writer.screenRoundedRect(bounds.x, y, bounds.width, rowHeight, style.radius, ground)
+        writer.screenIcon(bounds.x + padX, y + padY, icon, iconSize, style.warningInk)
+        drawHudRuns(writer, runs, {bounds.x + padX + iconSize + style.gap * 1.5, y + padY}, textWidth, size, style.warningInk)
+        bottom = y - style.gap
     }
 }
 

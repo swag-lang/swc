@@ -68,6 +68,7 @@ struct RecordingDevice
     lenient:        bool                           // Whether a state violation is recorded instead of failing the test.
     violations:     Array!{string}                 // State violations seen while lenient.
     waited:         u32                            // Waits that had to block.
+    memory:         Prism.DeviceMemory             // What [[Prism.IDevice.memoryStatus]] reads; one heap of 8 GiB until a test sets it.
     featureSet:     Prism.DeviceFeatures = {name: "recording", compute: true,
                                             storageBuffers: true, indirect: true, timestamps: true, asyncCompute: true,
                                             transferQueue: true, maxPushConstantBytes: 128, maxBindlessTextures: 1024,
@@ -874,6 +875,18 @@ impl RecordingDevice
 impl Prism.IDevice for RecordingDevice
 {
     mtd impl features()->Prism.DeviceFeatures => .featureSet
+
+    mtd impl memoryStatus()->Prism.DeviceMemory
+    {
+        if .memory.heapCount
+        {
+            return .memory
+        }
+
+        var result = Prism.DeviceMemory{heapCount: 1}
+        result.heaps[0] = {size: 8 * 1024 * 1024 * 1024_u64, budget: 8 * 1024 * 1024 * 1024_u64, deviceLocal: true}
+        return result
+    }
 
     mtd impl createBuffer(desc: Prism.BufferDesc, data: [..] const u8)->Prism.BufferHandle fail
     {

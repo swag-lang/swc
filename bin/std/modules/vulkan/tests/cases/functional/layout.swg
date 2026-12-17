@@ -2193,3 +2193,7 @@
 #assert(#sizeof(VkPipelineViewportDepthClipControlCreateInfoEXT) == 24 and #alignof(VkPipelineViewportDepthClipControlCreateInfoEXT) == 8)
 #assert(#offsetof(VkPipelineViewportDepthClipControlCreateInfoEXT.pNext) == 8)
 #assert(#offsetof(VkPipelineViewportDepthClipControlCreateInfoEXT.negativeOneToOne) == 16)
+#assert(#sizeof(VkPhysicalDeviceMemoryBudgetPropertiesEXT) == 272 and #alignof(VkPhysicalDeviceMemoryBudgetPropertiesEXT) == 8)
+#assert(#offsetof(VkPhysicalDeviceMemoryBudgetPropertiesEXT.pNext) == 8)
+#assert(#offsetof(VkPhysicalDeviceMemoryBudgetPropertiesEXT.heapBudget) == 16)
+#assert(#offsetof(VkPhysicalDeviceMemoryBudgetPropertiesEXT.heapUsage) == 144)

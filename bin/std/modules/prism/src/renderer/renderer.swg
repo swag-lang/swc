@@ -172,7 +172,8 @@ struct Renderer
     streamVisible:                       Array!{DrawItem}     // Camera draws whose bounds the feedback did not occlude.
     streamDepth:                         PipelineHandle
     meshUploadBudget:                    u64  = 64 * 1024 * 1024       // Bytes of streamed geometry a frame writes, beyond its first primitive.
-    imageMemoryBudget:                   u64  = 1024 * 1024 * 1024     // Bytes of GPU memory the streamed images hold.
+    imageMemoryBudget:                   u64  = 1024 * 1024 * 1024     // Bytes of GPU memory the streamed images hold: set, or derived from `deviceMemory`.
+    imageBudgetSet:                      bool     // Whether [[Prism.Renderer.setImageMemoryBudget]] chose `imageMemoryBudget`.
     meshLevels:                          Array!{GpuMeshLevel}          // Levels of detail of the cooked primitives, a run per primitive.
     drawnRegions:                        u32
     meshPageDraws:                       Array!{DrawItem}
@@ -190,7 +191,9 @@ struct Renderer
     meshLevelBytes:                      u64                          // Bytes of the buffers of `meshLevels`.
     meshLevelError:                      f32  = 1                     // Screen pixels the error of a drawn level of detail may cover.
     meshShadowError:                     f32  = 1                     // Shadow texels the error of a caster's level of detail may cover.
-    meshMemoryBudget:                    u64  = 512 * 1024 * 1024     // Bytes of GPU memory the streamed geometry holds.
+    meshMemoryBudget:                    u64  = 512 * 1024 * 1024     // Bytes of GPU memory the streamed geometry holds: set, or derived from `deviceMemory`.
+    meshBudgetSet:                       bool                         // Whether [[Prism.Renderer.setMeshMemoryBudget]] chose `meshMemoryBudget`.
+    deviceMemory:                        DeviceMemory                 // The memory of the device when the last frame began.
     fadeDraws:                           Array!{FadeDraw}             // Second draws of the crossfades of the frame, kept between frames.
     casterOffsets:                       bool = true                  // Whether casters move away from the light by the error of their level; off only to measure what it prevents.
     lodEye:                              Vector3                      // Eye of the current frame, for the screen measures of its draws.
@@ -292,6 +295,7 @@ impl Renderer
             try result.lightGrid.prepare(device)
         }
 
+        result.followDeviceMemory()
         result.release()
         return result
     }

@@ -6,6 +6,38 @@ impl IDevice for VulkanDevice
 {
     mtd impl features()->DeviceFeatures => .caps
 
+    mtd impl memoryStatus()->DeviceMemory
+    {
+        var budgets    = VkPhysicalDeviceMemoryBudgetPropertiesEXT{}
+        var properties = VkPhysicalDeviceMemoryProperties2{pNext: .memoryBudgets ? ref budgets : null}
+        .vki.vkGetPhysicalDeviceMemoryProperties2(.physical, ref properties)
+
+        let heaps  = ref properties.memoryProperties
+        var result = DeviceMemory{heapCount: Math.min(heaps.memoryHeapCount, MaxDeviceMemoryHeaps), measured: .memoryBudgets}
+        var owned  = .memory.allocatedBytes
+        for index in result.heapCount
+        {
+            let heap  = heaps.memoryHeaps[index]
+            let local = (heap.flags & .VK_MEMORY_HEAP_DEVICE_LOCAL_BIT) != 0
+            with ref result.heaps[index]
+            {
+                .size        = heap.size
+                .deviceLocal = local
+                .budget      = result.measured ? budgets.heapBudget[index] : heap.size
+                .usage       = result.measured ? budgets.heapUsage[index] : 0
+            }
+
+            // Without the driver's count, what the device allocated goes to its first local heap.
+            if not result.measured and local
+            {
+                result.heaps[index].usage = owned
+                owned = 0
+            }
+        }
+
+        return result
+    }
+
     mtd impl createBuffer(desc: BufferDesc, data: [..] const u8)->BufferHandle fail
     {
         if not desc.size or data.count > desc.size

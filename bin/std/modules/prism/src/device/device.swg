@@ -625,6 +625,11 @@ interface IDevice
     // Returns what the device supports.
     mtd features()->DeviceFeatures
 
+    // Reads the memory heaps of the device, with the budget and usage of the process in each.
+    //
+    // The read asks the driver: call it about once per frame, not per resource.
+    mtd memoryStatus()->DeviceMemory
+
     // Creates a buffer of `desc.size` bytes, starting with a copy of `data`.
     //
     // `data` is empty or at most `desc.size` bytes long; bytes past it are zero. A buffer of

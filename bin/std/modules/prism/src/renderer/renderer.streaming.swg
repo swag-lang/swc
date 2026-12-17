@@ -329,6 +329,7 @@ private impl Renderer
     {
         let streaming = profiler.beginJob("streaming")
         defer profiler.endJob(streaming)
+        .followDeviceMemory()
         .deferredPipelines?.swapCooked()
         if .imageStreaming
         {

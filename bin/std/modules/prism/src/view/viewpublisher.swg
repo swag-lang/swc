@@ -231,7 +231,10 @@ internal impl ViewOutput
             }
         }
 
-        .hudState.updateReadings(ref view.hud, ref record.stats, record.failure.isEmpty())
+        let memory = renderer.memoryReport()
+        .hudState.updateWarnings(ref view.hud, memory, Time.monotonicMilliseconds())
+        .hudState.updateReadings(ref view.hud, ref record.stats, memory, record.failure.isEmpty())
+        view.publishMemory(memory, ref .hudState.budgets)
         reportViewShaders(ref view.activity, shaderCompileCount(renderer.device), .shaderBase)
         settleViewCooks(ref view.activity, streamingIdle(renderer))
 

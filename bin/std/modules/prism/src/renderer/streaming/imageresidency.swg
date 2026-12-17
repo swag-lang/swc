@@ -782,10 +782,12 @@ impl Renderer
     // images that do not stream by level (PNG, JPEG) hold their whole chain; the finer levels
     // share what remains, those the screen needs most first. A level beyond what the budget
     // gives an image stays resident until its memory is needed, then the least needed is dropped
-    // first. The default is 1 GiB.
+    // first. The budget set holds until [[Prism.Renderer.useDeviceMemoryBudgets]]; until then, it
+    // follows the memory of the device.
     mtd setImageMemoryBudget(bytes: u64)
     {
         .imageMemoryBudget = bytes
+        .imageBudgetSet    = true
     }
 }
 

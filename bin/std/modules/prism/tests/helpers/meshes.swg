@@ -200,22 +200,28 @@ func cookDirectory()->String
 }
 
 // Draws frames of `world` seen by `camera` into `target` until `done` holds, the loader of the
-// primitives reads, decodes and holds nothing, and no draw is in a crossfade between levels.
+// primitives reads, decodes and holds nothing, and no draw is in a crossfade between levels, for
+// enough frames in a row that no demand is still on its way to the loader.
 func drawMeshesUntil(renderer: *Prism.Renderer, world: *const Prism.RenderWorld, camera: Prism.OrbitCamera, target: Prism.TargetHandle, done: func(*Prism.Renderer)->bool)
 {
-    // The demand a frame measures is requested by the next one.
-    for frame in 10000
+    // An empty loader alone does not mean that nothing is missing: the next frame requests the
+    // levels this one measures, above all those of a primitive that has just read its cluster
+    // hierarchy, and the clusters a cut on the GPU asks for come back with its frame slot.
+    let settled = renderer.frames.count() + 2
+    var idle    = 0_u32
+    for 10000
     {
         expect renderer.render(world, camera, target, {0, 0, 0, 1})
         let stats = renderer.meshStreamingStats().loader
-        if frame >= 2 and
-           done(renderer) and
-           stats.queued == 0 and
-           stats.reading == 0 and
-           stats.waiting == 0 and
-           stats.decoding == 0 and
-           stats.ready == 0 and
-           renderer.meshStreamingStats().fading == 0
+        let quiet = stats.queued == 0 and
+                    stats.reading == 0 and
+                    stats.waiting == 0 and
+                    stats.decoding == 0 and
+                    stats.ready == 0 and
+                    renderer.meshStreamingStats().fading == 0 and
+                    done(renderer)
+        idle = quiet ? idle + 1 : 0
+        if idle == settled
         {
             return
         }
@@ -362,7 +368,9 @@ func addBoxNode(scene: *Prism.Scene, low, high: Vector3)
 
 // Returns a turned piece, closed and consistently oriented, with smooth normals and one texture
 // coordinate set that wraps around its axis, so that its seam holds two vertices per position:
-// a base, a stem, a collar and a head, finely grooved, `segments` around the Y axis.
+// a base, a stem, a collar and a head, finely grooved, `segments` around the Y axis. Every system
+// gets the same bits: the sines are rounded from double precision, because the C libraries round
+// some of the single precision ones apart and one such bit changes which edges a cook collapses.
 func lathePrimitive(segments: u32)->Primitive
 {
     // Radius and height of the profile, from the bottom pole to the top one.
@@ -376,7 +384,7 @@ func lathePrimitive(segments: u32)->Primitive
         {
             let along = cast(f32, step) / cast(f32, Steps)
             var point = corners[corner] * (1 - along) + corners[corner + 1] * along
-            point.x *= 1 + 0.02 * Math.sin(40 * point.y)
+            point.x *= 1 + 0.02 * cast(f32, Math.sin(cast(f64, 40 * point.y)))
             profile.add(point)
         }
     }
@@ -390,8 +398,8 @@ func lathePrimitive(segments: u32)->Primitive
         for segment in segments + 1
         {
             let along = cast(f32, segment) / cast(f32, segments)
-            let angle = along * Math.ConstF32.TwoPi
-            result.positions.add({point.x * Math.cos(angle), point.y, point.x * Math.sin(angle)})
+            let angle = cast(f64, along * Math.ConstF32.TwoPi)
+            result.positions.add({point.x * cast(f32, Math.cos(angle)), point.y, point.x * cast(f32, Math.sin(angle))})
             uvs.add({along, point.y / 2.4})
         }
     }

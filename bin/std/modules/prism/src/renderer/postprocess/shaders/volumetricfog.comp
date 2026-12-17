@@ -3,6 +3,9 @@
 // - FOG_TILES finds the farthest visible depth of each cell column, beyond which no pixel looks;
 // - FOG_REACH includes neighbouring columns when bounding each column;
 // - FOG_INJECT lights each cell at a jittered point and blends it with its reprojected history;
+//   with FOG_MARK, it only marks the pages of the virtual shadow maps that the cells of the frame
+//   will read, before their allocation, into the marks of the frame whose buffer entry
+//   `destination` holds, and the injection after it marks none;
 // - FOG_INTEGRATE accumulates each column front to back into scattered light and transmittance;
 // Its fragment shader, FOG_COMPOSE, blends the integrated volume over the opaque scene color at each
 //   pixel's depth; transparent surfaces apply it at their own depth (forward.frag).
@@ -203,6 +206,7 @@ const uint FogLightData      = 1u;    // The light data lists the scene's lights
 const uint FogLightShadows   = 2u;    // The shadow atlas holds their shadow views.
 const uint FogLocalShadows   = 4u;    // Local lights read their shadows too.
 const uint FogVirtualShadows = 16u;   // Directional lights read the pages of their virtual shadow maps.
+const uint FogPagesMarked    = 32u;   // A pass before the allocation of the pages marked those the cells read.
 
 const uint FogLightDirectional = 0u;
 const uint FogLightSpot        = 2u;
@@ -476,6 +480,28 @@ float cascadeVisibility(ScreenView view, FogLight light, vec3 position, float de
     return 1.0;
 }
 
+// Returns the continuous level of the virtual shadow map of record `record` whose texels match the
+// footprint of a cell `depth` in front of the camera: a cell spans the height of the view at its
+// depth over the rows of the grid.
+float virtualCellLevel(ScreenView view, uint record, float depth)
+{
+    float cell = depth * 2.0 / (abs(view.projection.y) * float(gridSize().y));
+    return lightVirtualLevelOf(record, cell);
+}
+
+// Marks into the marks of buffer entry `marks` the pages of the virtual shadow maps of the
+// directional lights that virtualVisibility reads at `position`, `depth` in front of the camera.
+void virtualMarkCell(ScreenView view, uint marks, vec3 position, float depth)
+{
+    uvec4 counts = lightTexel(2u);
+    for (uint slot = 0u; slot < counts.w; ++slot)
+    {
+        uint record = lightTexel(4u + slot).w;
+        if (record != 0u)
+            virtualMarkPoint(marks, slot, record, vec4(position, 1.0), virtualCellLevel(view, record, depth));
+    }
+}
+
 // Returns the share of the directional light of slot `slot` that reaches `position`, `depth` in
 // front of the camera, through the drawn pages of its virtual shadow map, from the level whose
 // texels match the footprint of a cell there (lighting/shaders/lights.glsl); -1 without a virtual
@@ -486,11 +512,9 @@ float virtualVisibility(ScreenView view, uint slot, vec3 position, float depth)
     if (record == 0u)
         return -1.0;
 
-    // A cell spans the height of the view at its depth over the rows of the grid.
-    float cell = depth * 2.0 / (abs(view.projection.y) * float(gridSize().y));
-    float continuous = lightVirtualLevelOf(record, cell);
+    float continuous = virtualCellLevel(view, record, depth);
     uint marks = lightTexel(record + 8u).w;
-    if (marks != 0u)
+    if (marks != 0u && (pc.lights.z & FogPagesMarked) == 0u)
         virtualMarkPoint(marks, slot, record, vec4(position, 1.0), continuous);
 
     bool found;
@@ -688,7 +712,11 @@ void main()
     barrier();
 #endif
 
+#ifdef FOG_MARK
+    bool probes = false;
+#else
     bool probes = pc.probeVolume != 0u && pc.wind.w > 0.0;
+#endif
     uvec2 block = gl_LocalInvocationID.xy >> 1;
     if (probes)
     {
@@ -729,7 +757,9 @@ void main()
 #endif
     if (fogSliceDepth(float(cell.z), float(fogSlices()), near, far) > reach)
     {
+#ifndef FOG_MARK
         imageStore(prismImage(prismVolumesRgba16f, pc.destination), ivec3(cell), vec4(0.0, 0.0, 0.0, -1.0));
+#endif
         return;
     }
 
@@ -742,6 +772,13 @@ void main()
     float thickness = fogSliceDepth(float(cell.z + 1u), float(fogSlices()), near, far) - fogSliceDepth(float(cell.z), float(fogSlices()), near, far);
     vec3 forward = -vec3(view.view[0][2], view.view[1][2], view.view[2][2]);
     bool visible = extinction * thickness > 1e-5 * max(dot(ray, forward), 1e-3);
+
+    // The pages the lit cell reads, which sceneLight reads in the same order.
+#ifdef FOG_MARK
+    if (visible && (pc.lights.z & (FogLightData | FogVirtualShadows)) == (FogLightData | FogVirtualShadows) && pc.ambient.z > 0.0)
+        virtualMarkCell(view, pc.destination, position, depth);
+    return;
+#endif
 
     vec3 light = vec3(0.0);
     if (visible && (pc.lights.z & FogLightData) != 0u && pc.ambient.z > 0.0)

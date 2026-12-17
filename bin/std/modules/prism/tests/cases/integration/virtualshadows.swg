@@ -142,7 +142,8 @@ func renderVirtualFrame(renderer: *Prism.Renderer, world: *Prism.RenderWorld, ca
 
 // Renders frames of `world` through `camera` until the pages of the virtual shadow maps of
 // `renderer` serve a frame that draws none and leaves none waiting, at most `limit`, and returns
-// the frames it took. The pages the fog and the transparent surfaces mark come a frame late.
+// the frames it took. The pages the transparent surfaces mark come a frame late; the fog marks its
+// pages before the allocation, so they come with the first frame.
 func settleVirtualShadows(renderer: *Prism.Renderer, world: *Prism.RenderWorld, camera: Prism.OrbitCamera, target: TargetHandle, limit: u32)->u32
 {
     for frame in limit
@@ -217,6 +218,17 @@ func settleVirtualShadows(renderer: *Prism.Renderer, world: *Prism.RenderWorld, 
                    cascadeViews)
     Swag.require(first.lights == 1 and first.primed == 1 and cascadeViews == 0, "the first frame shadows through cascades")
     Swag.require(first.requested > 0 and first.drawn == first.requested and first.waiting == 0, "the first frame does not draw every page it marks")
+
+    // Each slot draws only the casters whose boxes reach the page it received, and a slot without
+    // a page draws none: the slots that draw are the pages drawn.
+    Console.printf("virtual shadows: first frame % slots draw for % pages, % caster draws of % in their views, % per drawing slot\n",
+                   first.drawingSlots,
+                   first.drawn,
+                   first.casterDraws,
+                   first.viewDraws,
+                   cast(f32, first.casterDraws) / Math.max(first.drawingSlots, 1))
+    Swag.require(first.drawingSlots == first.drawn and first.shortSlots == 0, "a page slot without a page draws, or a page is left undrawn")
+    Swag.require(first.casterDraws < first.viewDraws, "the page slots draw every caster of their views")
 
     let frames = settleVirtualShadows(ref virtual, ref world, camera, target, 8)
     let stats  = virtual.virtualShadowStats()
@@ -368,7 +380,17 @@ func settleVirtualShadows(renderer: *Prism.Renderer, world: *Prism.RenderWorld, 
 
     var virtual = virtualShadowRenderer(gpu, ref scene, true, .High)
     virtual.settings.volumetricFog.enabled = false
-    let frames = settleVirtualShadows(ref virtual, ref world, camera, target, 8)
+
+    // The slots cull the instances and cluster draws the GPU culled for their views.
+    let first = renderVirtualFrame(ref virtual, ref world, camera, target)
+    Console.printf("virtual shadows: at High quality, the first frame % slots draw for % pages, % caster draws of % in their views\n",
+                   first.drawingSlots,
+                   first.drawn,
+                   first.casterDraws,
+                   first.viewDraws)
+    Swag.require(first.drawingSlots == first.drawn and first.shortSlots == 0, "a page slot without a page draws at High quality")
+    Swag.require(first.casterDraws < first.viewDraws, "the page slots draw every caster of their views at High quality")
+    let frames = 1 + settleVirtualShadows(ref virtual, ref world, camera, target, 7)
 
     // The temporal resolve of High quality converges over as many frames as the cascades took.
     var stats = virtual.virtualShadowStats()
@@ -529,8 +551,10 @@ func foggyShadowRenderer(gpu: IDevice, scene: *const Prism.Scene, virtual: bool)
     return result
 }
 
-// The volumetric fog reads and marks the pages: once they settle, the frame draws no cascade, and
-// the light the fog scatters, shadowed by the boxes, matches the fog of the cascades.
+// The volumetric fog reads and marks the pages: it marks the cells it lights before the GPU
+// allocates the pages, so the first frame draws every page the fog asks for and the second draws
+// none, with no cascade, and the light the fog scatters, shadowed by the boxes, matches the fog of
+// the cascades.
 #[Swag.TestTag("integration.renderer.vulkan")]
 #test
 {
@@ -563,7 +587,8 @@ func foggyShadowRenderer(gpu: IDevice, scene: *const Prism.Scene, virtual: bool)
     let clear = expect gpu.readTarget(target)
 
     var virtual = foggyShadowRenderer(gpu, ref scene, true)
-    let frames  = settleVirtualShadows(ref virtual, ref world, camera, target, 12)
+    let first   = renderVirtualFrame(ref virtual, ref world, camera, target)
+    let frames  = 1 + settleVirtualShadows(ref virtual, ref world, camera, target, 11)
     let stats   = virtual.virtualShadowStats()
     let image   = expect gpu.readTarget(target)
     let views   = cascadeViewsOf(ref virtual)
@@ -576,6 +601,7 @@ func foggyShadowRenderer(gpu: IDevice, scene: *const Prism.Scene, virtual: bool)
     let fogged  = differingPixels(expected, clear, 8)
     let shafts  = differingPixels(image, unshadowed, 8)
     let differs = differingPixels(image, expected, 16)
+    Console.printf("virtual shadows: fog drew % of its % pages on the first frame through % slots, % waiting\n", first.drawn, first.requested, first.slots, first.waiting)
     Console.printf("virtual shadows: fog settled after % frames, % pages, % cascade views, % pixels fogged, % shadowed, % differ from the fog of the cascades, by % at most\n",
                    frames,
                    stats.requested,
@@ -584,7 +610,9 @@ func foggyShadowRenderer(gpu: IDevice, scene: *const Prism.Scene, virtual: bool)
                    shafts,
                    differs,
                    largestDifference(image, expected))
-    Swag.require(frames < 12 and stats.primed == 1 and stats.drawn == 0, "the pages of a foggy frame do not settle")
+    Swag.require(first.waiting == 0 and first.drawn == first.requested, "the fog asks for pages after the first frame")
+    Swag.require(frames == 2 and stats.requested == first.requested, "the fog asks for pages the frame before did not draw")
+    Swag.require(stats.primed == 1 and stats.drawn == 0, "the pages of a foggy frame do not settle")
     Swag.require(views == 0, "a settled foggy frame draws a cascade for the fog")
     Swag.require(fogged > 0.5 * VirtualSize * VirtualSize, "the fog shows too little: the test shows nothing")
     Swag.require(shafts > 200, "the fog and the ground lit through the pages are not shadowed")

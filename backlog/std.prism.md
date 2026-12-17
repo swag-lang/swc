@@ -4363,6 +4363,13 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   software probe rays raised GPU median time by 0.42–1.01 ms. The cache update pass took about
   0.12 ms and the image changed, so quality needs a transport-reference comparison.
   [Shader experiment](../bench/render-benchmark/reports/intel-arc-shader-experiments.md#sponza-probe-radiance-cache)
+- Evidence: at 37767f77a6, High, 960x720 and 160 frames, the mean RGB error against Cycles over 44
+  rooms of the [quality archive](../bench/render-benchmark/reports/quality-replay.md) is 6.7 codes,
+  against 22.7 for the archived Lumen captures. Only SunBlind, Slit and Blackout score worse than
+  Lumen. The emissive rooms lead the list of errors and of noise.
+- Order: the light that indirect paths still miss (105, 112), then the cost and the noise of emitters
+  (107), edits and cache (115, 114), and last the changes that spend the time recovered (120, 121).
+  std.prism.128 gives the measures.
 - Next: isolate small emissive sources in ArcadeGlow and HallSmall with the cascaded DDGI
   volume and the directional screen probes. Three spatial passes with adaptive elevation
   barely changed convergence at higher cost. Test how the rays acquire light before adding
@@ -4389,7 +4396,7 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   when changing probe visibility or coverage limits.
 - Done when: Sponza's indirect light is closer to the path-traced reference than probes plus
   screen in every view, without the arcades' dark bias, at a cost a mid-range GPU affords.
-- Related: std.prism.023, std.prism.031, std.prism.038
+- Related: std.prism.023, std.prism.031, std.prism.038, std.prism.105 to std.prism.129
 
 ### std.prism.037 — Light scenes with global illumination on devices without ray queries
 
@@ -4862,6 +4869,11 @@ Entries after std.prism.008 describe the modern engine that the first slice must
 - Evidence: global illumination is judged against Mitsuba renders of pinned rigs
   (std.prism.018), which requires a conversion per scene and cannot judge an arbitrary view in
   Swag Scope.
+- Evidence: a throwaway version in place of `restir.comp` traced two paths per pixel and frame with
+  light sampling, `traceEvaluate` and a depth of 12. On Cove after 200 frames its error against
+  Cycles was 6.02 codes, mostly noise, and 1.38 after a 17-pixel blur, with a bias of +0.70. The
+  traced scene and its material functions are therefore close enough to judge the real-time
+  light. It lacked thin glass and diffuse transmission.
 - Next: add a progressive path tracer over the traced scene (`RayScene`) that uses the same
   material and light functions as the raster passes and accumulates while the camera rests,
   selectable as a view mode and from `prismbench`.
@@ -5632,9 +5644,17 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   camera moves, those invalidated and those the newest completed frame left waiting. Each level
   with slots is one proxy shadow view covering those pages, keyed by light and level
   (`ShadowView.key`, std.prism.098), so the existing caster culling and the cluster cut measure it
-  at the level's texel; each slot draws the proxy's casters into a staging tile through its
-  GPU-written record, an empty slot drawing nothing, and a copy pass writes the tiles into the
-  pool. The readback serves only the counters and the waiting pages. `lightCasterVisibility` reads
+  at the level's texel. After filling the slots, a culling mode of `virtualpages.comp`
+  (`VIRTUAL_CULL`, one workgroup per slot, `src/lighting/virtualslots.swg`) tests each caster of
+  the slot's proxy view against the tile of the page the slot received, through its GPU-written
+  record: the CPU casters and light-filtering casters as argument templates with their world
+  boxes, the instances the GPU shadow culling listed for the view (`instancecull.comp`, phase
+  `ShadowViews`) into a pool of per-slot lists, and the counts of the cut's cluster buckets. Each
+  slot then draws only what reaches its page through indirect draws (`DrawGate`,
+  `recordDraws`, `recordShadowCulledDraws`, and the count buffer of `recordShadowClusterDraws`;
+  `gpuclustercut.swg` is unchanged), an empty slot drawing zero instances; the pool grows from the
+  measured use, and a slot it cannot hold leaves its page undrawn for a later frame
+  (`shortSlots`). A copy pass writes the tiles into the pool. The readback serves only the counters and the waiting pages. `lightCasterVisibility` reads
   the page table before the cascades, in the forward, visibility-resolve and screen-space paths,
   with the existing PCF and soft filtering, and falls back to coarser levels. A light keeps its
   cascades only for transparent surfaces on a device whose fragment shaders cannot write
@@ -5642,12 +5662,16 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   transparent shaders include the page code of `lights.glsl` (between its `virtual pages`
   markers, `LightGrid.virtualPagesSource`): the fog marks the pages of its injection cells at the
   level of a cell and two levels coarser, and blended or alpha-capture fragments mark the pages they
-  read, so neither needs a cascade. They run after the allocation, so they write late marks
-  (record texel +8 names the buffer), which the next frame's allocation takes with its own depth
-  marks and clears; a late mark counts only where the level's window at the frame that wrote it
+  read, so neither needs a cascade. The fog marks before the allocation: a mark mode of the fog
+  (`FOG_MARK`, `declareFogColumns` then `declareFogMarks`, after the depth marks) runs the
+  injection's cell placement and visibility over every cell and writes the marks of the frame, so
+  its pages come with the first frame. The transparent surfaces run after the allocation, so they
+  write late marks (record texel +8 names the buffer), which the next frame's allocation takes
+  with its own depth marks and clears; a late mark counts only where the level's window at the frame that wrote it
   held the same page, the light kept its pages and the state did not start over, and the frame's
   level regions reach `lateReach` more levels (the fog's tile, `log2(tileSize)`) so the slots can
-  cover the fog's coarser cells. Light-filtering casters tint an `Rgba16Float` filter pool of
+  cover the fog's coarser cells, only for the levels whose pixels lie nearer than the fog's far end
+  (`lateFar`, `maxDistance`). Light-filtering casters tint an `Rgba16Float` filter pool of
   32-texel tiles beside the depth pool (a second pool peels overlapping casters): each slot draws
   its proxy's light-filtering casters into its tile of a staging filter through region-limited
   passes (`CommandList.beginRegionPass`) and a second set of GPU-written records (the peel reads
@@ -5680,22 +5704,588 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   scene whose 216 invalidations redraw pages of 3 levels with clusters cut at levels 6 to 8. With
   no cascade drawn, a tinted slab tints 1398 pixels through the pages where the cascades tint 1386
   (173 differ, against 97 when the pages came a frame late: the temporal resolve no longer starts
-  from cascade frames), the fog over shadowed boxes settles after 4 frames on 28 pages and matches
-  the cascade fog (0 pixels off by more than 16, 14 at most), and a blended slab with no ground
+  from cascade frames), the fog over shadowed boxes draws all 29 of its pages on the first frame
+  (none waiting), draws none on the second and matches the cascade fog (777 shadowed pixels, 6 off
+  by more than 16, 31 at most; with the late marks it took 4 frames on 28 pages, 647 shadowed, 0
+  off), and a blended slab with no ground
   under it marks 8 pages of its own and takes 314 shadowed pixels where the cascades shadow 329
   (19 differ). `clustershadows.swg` checks that the view of a level keeps its key while the camera
-  moves (264 views under 11 keys over 24 frames).
-- Next: Bound the culled-item arrays that each page view keeps with GPU shadow culling. Each page
-  slot draws every caster of its level's proxy view, clipped to its tile, and the CPU sizes the
-  slots from the frustum, not the marks (136 slots for the 26 pages of the integration scene's
-  first frame); every slot of a level with light-filtering casters also draws them once per filter
-  pool: cull the casters per slot on the GPU, or skip empty slots through indirect draws with a
-  count. The pages only late marks ask for (fog, transparent surfaces) come a frame later than
-  those of the depth, and the CPU learns of those beyond the frame's slots only as waiting pages
-  through the counters' readback, a few frames later; mark them before the allocation (a fog
-  pre-pass over the injection cells) or keep a slot reserve for them. `lateReach` widens the
-  regions, and with them the slots after an event, whenever the fog has a medium.
+  moves (264 views under 11 keys over 24 frames). With the culling of the slots, the first frame
+  of the integration scene records 136 slots for its 26 pages: exactly 26 slots draw, with 54
+  caster draws where every slot drawing its view's casters made 292 (2.1 a drawing slot), at
+  Reference and High quality alike, with no short slot and the images unchanged;
+  `virtualshadows.pages.swg` checks on the CPU device that each slot keeps exactly the casters
+  whose boxes reach its page's tile, and none in a slot without a page, and that the fog's far end
+  bounds the regions `lateReach` widens.
+- Next: The CPU still sizes the slots from the frustum, not the marks (136 slots recorded for 26
+  pages; the 110 empty ones now cost one zero-instance indirect draw per caster key and bucket
+  and a workgroup of the culling, no geometry): sizing them from the GPU's request count needs a
+  draw count the GPU writes (`drawIndexedIndirectCount` over slots), since the count of the frame
+  is known only after its allocation. The culled-item arrays of each page view are still sized
+  like any shadow view's, an entry for every live slot of each bucket's mesh in every view
+  (`ShadowCulling.entries`); bound them by what earlier frames kept, with an overflow that
+  redraws, as the slots' instance pool does. The transparent surfaces still mark late, a frame
+  after the depth.
 - Done when: a sun-lit cluster scene shadows through virtual pages with no cascade seam, static
   frames redraw no page, a moving instance invalidates only its pages, and the cascade path stays
   available as the fallback.
 - Related: std.prism.012, std.prism.022, std.prism.038, std.prism.098
+
+### std.prism.105 — Carry emitter light through every indirect path
+
+- Evidence: with ReSTIR on (`directMesh`), `probetrace.comp` removes the emission of probe hits
+  from the atlas, because ReSTIR lights opaque receivers directly. Other readers of the atlas
+  then miss the light that goes from an emitter to a surface and on to the eye:
+  - blended surfaces and `volumetricfog.comp` get no direct emitter light, except the near emission
+    that a fully metallic blended surface reflects (`transparentvisibility.comp`);
+  - glass shows an emitter only in its traced reflections, which already return its emission: do
+    not add that part twice.
+- Evidence: `probeSecondaryLight` returns before its atlas lookup when the scene has an emitter.
+  Its comment says the atlas holds emitter light, which is false in `directMesh` mode. One small
+  lamp therefore removes the sky light and all later bounces that reach the second hit, behind
+  polished metal and diffuser sheets. The direct light of the sun and the lamps there is kept.
+- Evidence: gather hits and reflected hits now sample the emitters (`traceMeshIrradiance`). High,
+  960x720, 160 frames, mean RGB error against Cycles: Ribbons 10.65 to 7.92, Salon 6.77 to 5.18,
+  HallSmall 4.38 to 3.00, ArcadeDark 6.10 to 5.37, RelayDark 7.58 to 5.32, Cove 7.67 to 7.04. On the
+  Arc, the gather pass costs about 0.6 ms more in Cove and Ribbons.
+- Evidence: ArcadeGlow and ArcadeGold are too bright, by +7.7 and +5.4 codes. With the gather off, the
+  probes alone give the same excess (+7.1 and +5.0), and with the emissive pass off it grows (+11.5
+  and +9.1). It lies along the ceiling edges, between the wall strips and on the contacts of the
+  boxes, where thin recesses get light that should not reach them.
+- Next: keep the atlas lookup in `probeSecondaryLight` under `directMesh`. For fog and transparent
+  surfaces, store the emitter part of each probe batch apart and add it only for those readers.
+  Give it back the power samples of `probeSampleEmitter`, which `directMesh` turns off: in
+  std.prism.079, adding them to the uniform probe rays lowered the error from 19.14 to 6.21 with
+  6 cm panels.
+- Next: at hits in emissive scenes, interpolate the atlas linearly as `propagateEmission` does for
+  the probes. std.prism.073 limits this to hits: everywhere, it raised the sealed well from 1.72
+  to 2.17.
+- Next: find the cause of the excess of the two arcades in the probes, not in the gather. Compare
+  the probe irradiance inside a wall recess with the reference first.
+- Done when: the two arcades score under 6, and a lamp lights the fog and a glass pane.
+- Related: std.prism.031, std.prism.036, std.prism.073, std.prism.076, std.prism.079, std.prism.106
+
+### std.prism.106 — Count the highlight of an emitter once
+
+- Evidence: by reading, `restir.comp` integrates the diffuse and specular response to an emitter,
+  and `forward.frag` adds all of it. A traced reflection that hits the same emitter returns its
+  emission again, and a screen reflection reads it from the previous lit image. The error grows
+  as roughness falls.
+- Next: write the diffuse and specular parts separately from ReSTIR, as two packed RGB values in
+  the present 16 bytes per pixel. Scale the specular part by `1 - screen.reflection.a`, taken
+  after the `probeShare` fade of `shadeEnvironment`, because the atlas holds no direct emitter
+  light.
+- Done when: a glossy floor beside a panel matches the reference at roughness 0.1, 0.3 and 0.6
+  with traced reflections on and off.
+- Related: std.prism.031, std.prism.105
+
+### std.prism.107 — Halve the cost and the noise of direct emissive lighting
+
+- Evidence: the `emissive lighting` pass is the most expensive GI pass on the Arc. At 960x720, packed
+  surfaces and reservoirs (96 bytes per pixel with their history, instead of 192) took it from 6.2
+  to 4.5 ms in Cove, 7.0 to 5.6 in Ribbons and 6.5 to 4.8 in HallSmall, with the same scores. With
+  `emissiveLights` off, frame-to-frame noise falls by 3 to 10 times. Salon, Ribbons, the halls and
+  the arcades are the noisiest of 44 scenes.
+- Evidence: `restir.comp` traces a camera ray per pixel although the G-buffer holds the camera hit,
+  then a candidate ray and a final ray for one pixel in two.
+- Evidence: a version without the candidate ray, which cleared a reservoir when its final ray was
+  blocked, saved no time and darkened the rooms: Ribbons 7.93 to 8.85, HallSmall 3.00 to 4.11.
+- Evidence: the reuse between pixels darkened the rooms. A post and the wall behind it shared their
+  samples, and the result went back into the history. Samples are now shared on the same plane
+  only, and the history keeps the reservoirs from before the sharing. Mean RGB error: Ribbons
+  7.96 to 5.07, Salon 5.23 to 4.42, ArcadeDark 5.32 to 4.64. The change between two still frames
+  falls by 14 to 38 %, and the error 80 frames after a camera stop by 8 to 16 %.
+- Evidence: dividing by the count of the neighbors that face the light adds nothing to this. Exact
+  integration of the diffuse light of each triangle (Heitz et al. 2018) costs about 1 ms in Cove
+  and Ribbons and does not lower the error. It is kept only for a triangle whose longest edge
+  exceeds the distance to its center, where it removes the grainy rim around the panels of Salon.
+- Evidence: a third dispatch averages the light, divided by the reflectance, over 32 frames and 12
+  pixels of the same plane. It pays for itself with 4 candidates instead of 8 and one pixel in two
+  sampled per frame. Change between two still frames: Salon 0.205 to 0.030, Ribbons 0.153 to 0.036,
+  HallSmall 0.084 to 0.024, ArcadeDark 0.108 to 0.027. Error right after a camera stop: Salon 3.56
+  to 1.35, Ribbons 3.36 to 1.95, HallSmall 2.12 to 1.03. Mean RGB error: Salon 4.42 to 3.18,
+  HallSmall 2.79 to 2.16. ArcadeGlow goes from 9.07 to 9.24 and Cove from 7.18 to 7.26.
+- Evidence: lowest time of six alternated runs, before and after the filter: Ribbons 4.94 and 4.55 ms,
+  HallSmall 4.42 and 4.48, Cove 4.17 and 5.32. The filter adds 32 bytes per pixel.
+- Evidence: the passes `emissive samples`, `emissive shading` and `emissive filter` now have their own
+  times: 1.75, 1.34 and 1.16 ms in Cove with 4 candidates. In the first, the camera ray and its
+  surface take about 0.8 ms, the candidates of half the pixels 0.6 and the shadow ray 0.1. In the
+  filter, the reprojection takes 0.4 ms and the 12 neighbors less than 0.1. With 2 candidates
+  the first pass takes 0.3 ms less and the scores move by 0.05 at most. Over the whole effect, Cove
+  stays 1 ms above its cost before the filter, and HallSmall 0.3 ms.
+- Evidence: tried without gain in the filter: fewer neighbors once the history is long, one pipeline per
+  dispatch, and the final light packed in 8 bytes.
+- Evidence: what the filter must keep, each found by a defect:
+  - the past is bounded by the luminance around the pixel, not by each color. A bound per color loses
+    the light that is drawn rarely, and leaves orange and blue grain on the floor of Salon;
+  - a pixel without any sample in a frame keeps its past and its count. Counting it as black darkens
+    thin shapes;
+  - a neighbor counts only if the opposite pixel is in the image too, or the borders darken;
+  - the radius follows the height of the image.
+- Next: read the receiver from the G-buffer and keep only the previous depth and normal. This also
+  gives skinned receivers their current pose. This needs:
+  - the pass declared after the G-buffer: `declareViewTracing` runs before `declareViewVisibility`;
+  - the inputs of `traceEvaluate` that the G-buffer lacks: base color of metals, specular factor and
+    geometric normal. It holds metallic on 2 bits, and the diffuse albedo only on devices with
+    three color outputs;
+  - `traceGuard` and the depth error in the offset of the shadow rays, as in
+    `tracedreflections.trace.comp`, since they now leave the drawn surface;
+  - the camera ray kept for frames without screen-space lighting, which have no G-buffer;
+  - the 2 % distance test of `forward.frag` kept at Medium, where one of the two samples can belong
+    to another surface than the one in the G-buffer.
+- Next: give the light without the reflectance to the forward pass, which would multiply it by that
+  of its own material. The textures would stay sharp and the filter would not read the surface
+  material. `shadeSurface` must then return the reflectance.
+- Done when: the pass costs under 3 ms in Cove at 960x720 on the Arc, the noise of Salon stays below
+  0.1 code, and the shadow edges of the halls are no softer.
+- Related: std.prism.031, std.prism.038, std.prism.079, std.prism.106
+
+### std.prism.109 — Resolve one reflection signal instead of two
+
+- Evidence: at High, screen-space and traced reflections each have a trace, a resolve and a history.
+  The screen trace accepts roughness up to 0.6, but the composition ignores it above 0.4 as soon
+  as a traced ray exists. `tracedreflections.trace.comp` shades a hit with shadow rays and probe
+  lookups before testing whether the screen already shows it. std.prism.023 records that
+  `screenRoughness` 0, 0.4 and 0.6 differ by at most 0.002 in indirect error, but on Sponza only,
+  whose surfaces are too rough for screen hits to cover a traced lobe. It kept 0.4 for glossier
+  scenes, so this figure does not show that the screen trace is useless.
+- Next: measure traced reflections alone on the arcades, the relays and Sponza, then on a streamed
+  scene and an animated character. Rays meet a streamed mesh through its coarse proxy, so
+  std.prism.024 keeps the screen reflection on mirrors, and they meet a character in its rest pose
+  (std.prism.113). If all the images hold, stop declaring the screen trace, its resolve and its
+  history in frames that trace reflections, then the hierarchical depth and the lit scene copy when
+  nothing else reads them. Keep them at Medium and in scenes that are not traced, where they are
+  the only reflections. Otherwise, merge both hits before one resolve and test screen coverage
+  before shading.
+- Next: in `reflectedIndirectLight`, replace the two probe walks by one `sampleProbeLobes` call. Its
+  specular result is `ProbePi` times the value of `sampleProbeRadiance`.
+- Done when: one reflection history runs per frame and the glossy scenes score no worse.
+- Related: std.prism.023, std.prism.038, std.prism.125
+
+### std.prism.110 — Let the hardware commit opaque triangles in streamed scenes
+
+- Evidence: `traceHardware` adds `gl_RayFlagsNoOpaqueEXT` to a guarded ray when an instance of the
+  scene stands for a finer mesh (`traceFrame.counts.w`). Every candidate triangle of the ray that
+  leaves the pixel then returns to the shader, even where it meets no proxy. Scenes without proxies
+  no longer pay for it.
+- Next: try `AccelerationInstanceFlags.ForceNoOpaque` on the proxy instances alone in place of the
+  ray flag. It acts on every ray: probe, shadow and sky rays, which have no guard, would then return
+  each proxy triangle to the shader too. Keep it only if the probe, gather and reflection passes gain
+  together. Then compile the software walk out of the pipelines used with a top-level structure.
+- Done when: a streamed Bistro gives an identical image with a measured gain in the gather and
+  reflection passes.
+- Related: std.prism.023, std.prism.036
+
+### std.prism.111 — Scale and vary the light of unlit and uncovered gather hits
+
+- Evidence: by reading, `finalgather.comp` does not multiply the light of an unlit hit by
+  `GlobalIlluminationSettings.intensity`, as its other branches do. The slots of a tile that repeat a
+  receiver draw the same sky directions where probes do not cover their hits.
+- Next: multiply the unlit branch. Add the slot to the pixel given to `sampleNoise` for the sky ray.
+  Do not add it to the index, which already runs from 0 to 23 over the rays of one slot: index plus
+  slot is the index of another ray.
+- Next: skip every light when the hit reflects nothing.
+- Done when: an intensity of 2 doubles the light an unlit panel gives through the gather, and the
+  noise of a scene under the open sky falls.
+- Related: std.prism.036, std.prism.126
+
+### std.prism.112 — Shade the hits of probes, gather and reflections alike
+
+- Evidence: by reading, three shaders light the same surface differently, and the composition mixes
+  their results by confidence, so the difference shows as a change of brightness:
+  - the gather is built without `TRACE_THIN_GLASS`: a window pane stops its primary, sky and
+    shadow rays, and daylight through glazing is lost;
+  - the gather lights back faces that the probes and the reflections leave black;
+  - the gather and the reflections ignore diffuse transmission, so a backlit curtain is dark
+    in a mirror;
+  - reflected hits stop the sun and lamps at a pane, and take the unoccluded environment where
+    no probe covers them, which lets sky light into rooms after a camera cut.
+- Evidence: the gather now gives metals the rule of the probes, with one more ray for a polished one
+  (`gatherMirror`). UplinkSilver goes from 10.58 to 8.48, UplinkGold from 7.50 to 6.21, RelaySilver
+  from 9.05 to 8.65. ArcadeGlow and ArcadeGold rise by 1.5 and 1.2, where the probes are already
+  too bright (std.prism.105).
+- Next: give the gather the back-face rule. Screen hits (`gatherScreenTrace`) read the reflectance that
+  `forward.frag` writes scaled by `1 - metallic`, so metals stay black there until that output
+  changes. `trace.comp` reads that output too.
+- Next: define `TRACE_THIN_GLASS` for the gather and use it on its rays, as `tracedshadow.comp` does
+  without `PROBE_TRACES`. Split the clear shells (`TraceProbeGlass`), the second sheet and
+  `TraceSurface.diffuseTransmission` from `PROBE_TRACES` into their own macros. `PROBE_TRACES`
+  itself also changes the instance mask and the interpolation. Share one hit-shading function, and
+  compile the glass and sheet variants only for scenes that hold such materials, as `diffuseTrace`
+  does for the probes.
+- Next: at a reflected hit with probe alpha below one, trace one sky ray scaled by the missing share.
+  It replaces the environment texel of `reflectedIndirectLight` that std.prism.122 would replace by
+  the nine-coefficient irradiance, which no ray occludes: do only one of the two.
+- Done when: a glazed room, a metal room and a curtained window agree with the reference in the
+  gather and in a mirror, and opaque scenes cost the same.
+- Related: std.prism.023, std.prism.036, std.prism.078, std.prism.081, std.prism.122
+
+### std.prism.113 — Keep the rest pose of animated meshes out of the light
+
+- Evidence: by reading, deforming instances sit in the traced scene in their bind pose with mask 2.
+  Probes trace with mask 1 and skip them. Every other traced pass uses mask 3: the gather, ReSTIR,
+  the reflections, and also glass, traced shadows, traced occlusion and
+  `transparentvisibility.rays.glsl`, which passes 3 itself. A walking character leaves a still,
+  invisible copy that blocks and reflects light, and its own rays hit that copy. `RayScene.place`
+  also lists the emissive triangles of a deforming mesh in their bind pose, so ReSTIR lights the
+  scene from there whatever the mask.
+- Next: give the gather the probe rule in both the hardware and the software walk. Do the same for
+  the shadow rays of ReSTIR and the reflections, after ReSTIR reads its receiver from the G-buffer
+  (std.prism.107): its camera ray would otherwise pass through the character.
+- Next: in frames with a deforming instance on screen, run `gatherScreenTrace` before the ray query,
+  so that the current pose darkens its surroundings.
+- Done when: a skinned box moved away from its bind pose leaves no shadow or bounce there, checked
+  by an integration test.
+- Related: std.prism.107
+
+### std.prism.114 — Share a lasting cache of incident light between traced hits
+
+- Evidence: the gather caches light at hits (`gathersurface.glsl`), but its key holds the
+  normal-mapped normal, the textured base color at level 0, and the placement and lighting
+  stamps. Two hits on a textured wall rarely share an entry, and any moving object empties the
+  cache. A hit copies the value of the previous frame into the bank of the present one, and one key
+  in four is shaded again each frame, so a value lives four frames at most and is lost as soon as
+  no ray meets it for a frame. The cache saves shadow rays and never averages noise. Emissive
+  surfaces are not cached, and `finalgather.comp` reads the cache only when the scene has a punctual
+  light: a room lit by emissive meshes or the sky alone never uses it. No hit rate has been measured.
+- Next: add a debug counter of cache hits and misses and read it on Sponza under the sun, an Exhibit
+  room (three spots) and a textured room with a lamp. The halls have no punctual light, so the
+  cache is never read there. Without this counter, no gain can be claimed.
+- Next: store incident irradiance without the base color. Key it by a cell whose size grows with
+  distance, a geometric normal quantized to about a quarter per component, and the side. Drop
+  both stamps and keep an age of at most eight frames. After an edit, refresh half of the
+  entries per frame for a few frames. Average with a capped count, then share the table
+  between probes, gather and reflections at 2^17 to 2^18 entries.
+- The optional `radiancecache.glsl` is not a base for this: it stores outgoing light, returns it as
+  incident light, and has no side in its key, so both faces of a thin wall share an entry. It
+  cost 0.42 to 1.01 ms (std.prism.036).
+- Done when: most gather hits in a settled view trace no shadow ray, a moving box does not empty the
+  table, and a light switched off leaves no visible light after 16 frames.
+- Related: std.prism.036, std.prism.115, std.prism.126
+
+### std.prism.115 — Limit a scene edit to the probes it touches
+
+- Evidence: by reading, `globalillumination.swg` hashes the bytes of all instances and materials,
+  including texture indices and deforming instances that probes do not trace. One moving
+  object then stamps the whole volume every frame:
+  - all probes trace their 32 fixed rays again, and `limitSettledUpdates` never halves the budget;
+  - `probeGuide` rejects all probes but those updated in the frame, so receivers near other probes
+    lose the probe part of their ray guiding and the light moments that reduce its noise; the
+    guiding by the gather's own history stays;
+  - `probeschedule.comp` clears the probes kept outside the grid, which prevent popping when
+    the camera returns;
+  - the gather cache empties and the sheet history falls from eight frames to one.
+- Evidence: any change to a light sets `lightingFrame`, which holds the history of every probe at
+  0.3. One flickering torch makes the whole scene noisy. A moving or fading emissive mesh does the
+  opposite: it counts as placement, so the old light fades slowly.
+- Next: remove deforming instances and texture indices from the hash, except the base color and
+  opacity maps of masked and blended materials: these decide which triangles the fixed rays hit.
+- Next: keep one stamp for geometry uploads and pass moved instances as a few boxes, old and new
+  bounds together. Test them in the schedule against all active and kept probes, with a margin of
+  three spacings: distance maps hold 2.5 cells and probes move by up to 0.45. Leave the guide, the
+  kept probes, the gather cache and the sheet history on the geometry stamp.
+- Next: give a local light the region of its range. Scale the restart after a change of the sun or
+  the environment by the size of the change. Stamp the emission and transforms of emissive meshes
+  as lighting, and restart only the probes whose signed `drift` (`probeupdate.comp`) confirms it.
+  Do not use the excess for this: it has no sign, and std.prism.023 measured that a history
+  shortened by it fired on 20 to 40 % of the active probes of a settled scene.
+- Done when: with a box moving in one room of Sponza, probes in the other rooms trace as many rays
+  and show as little noise as in the static scene.
+- Related: std.prism.023, std.prism.081, std.prism.114
+
+### std.prism.116 — Keep the probe grids still while the camera moves
+
+- Evidence: by reading, cascade 0 follows the median of 25 focus rays without smoothing and with
+  a dead band of a quarter cell. A change of level changes the key of its 2,048 probes. Without
+  emissive meshes, the spacing of cascade 1 also depends on that level in two cases: between levels
+  0 and 1 in a room of at most 12 by 12 m whose scene spacing is 1 m, and between levels 1 and 2
+  when the scene spacing is below 1 m. Both cascades then restart in one frame and leave the last
+  one alone for several frames. In a scene wider than 12 m on both axes, such as Sponza, only
+  cascade 0 restarts. std.prism.064 measured there a level change two frames after
+  a stop: 2.8 % of the pixels differ, against 0.017 % with the level frozen.
+- Next: smooth the focus and bound its speed. Change a level only while the view moves, and one
+  cascade at a time: keep the level that drives cascade 1 apart and update it once cascade 0 is
+  warm. Keep a dead band: `adaptFocus` now coarsens when the wanted pitch passes 1.6 times the
+  present one, and refines when it is at most half of it. A single limit on depth over spacing, such
+  as 14, leaves no band: coarsening halves the ratio to 7, and refining is allowed again below 7.
+  Two tests of `functional/probevolume.swg` expect both pitches to change in the same frame.
+- Camera-centered grids at 0.5, 1 and 2 m left a dark band in std.prism.064, and grids at 0.75, 1.5
+  and 3 m did not. In std.prism.080, two 1 m grids on the same lattice were worse than a 1 m grid
+  with a 1.5 m one. Keep the 1.5 m middle grid that `wideGrid` selects. These runs do not support a
+  factor of 1.5 between all neighbors: the good grids of std.prism.064 have a factor of 2.
+- Done when: the Sponza travel and the Porch pan of std.prism.064 show no change after the stop.
+- Related: std.prism.064, std.prism.080
+
+### std.prism.117 — Rotate each probe's rays by visit
+
+- Evidence: `rayRotation` draws one white-noise rotation per frame for all probes, up to four sign
+  patterns. At High a probe is visited every 6 frames, or 12 at rest, when all 6,144 probes are
+  active. Inactive probes cost 32 rays instead of 128, so most scenes have shorter and uneven
+  intervals. The noise of a probe follows the frame and neighbors share it.
+- Next: offset one low-discrepancy rotation per probe by its grid key and advance it by visit, with
+  an index the schedule writes once for the trace and both updates. Do not advance it by frame:
+  the second R3 constant times 6 is 4.026, so the angle would turn by 9 degrees per visit and the
+  noise would become a slow drift of about four seconds.
+- Done when: the probe irradiance of a settled room varies less between frames at the same ray
+  count, with no slow oscillation over ten seconds.
+- Related: std.prism.023, std.prism.064
+
+### std.prism.118 — Spend the probe budget where light is still changing
+
+- Evidence: by reading, the schedule serves fresh probes, then probes with a high excess, then the
+  rest. A probe that has not seen a lighting edit has no excess yet and waits in the last group.
+  It charges 128 rays per probe although 32 fixed rays are skipped when placement is current. With
+  `emissiveLights` off and emissive meshes in the scene, these 32 slots each trace a ray toward an
+  emitter instead. An inactive probe with a current placement is charged 32 rays and traces none.
+  `probeupdate.comp` averages distances with a fixed weight, so visibility keeps moving in a
+  scene where nothing moves.
+- Next: order probes as fresh, not updated since the edit, high excess, then the rest. The two-bit
+  codes of `sharedClasses` have no value left for a fourth sweep, so widen them. Charge the rays
+  really traced, and size the ray buffer by slots: `rayCapacity` now stops at the ray budget, while
+  `probeRayBase` gives 128 rays to each probe that traces every ray. At 96 rays charged, 1,365
+  probes fit the budget of 131,072 and need room for 174,720 rays. Update `ProbeVolume.scheduled`,
+  the CPU statement of the same rule.
+- Next: move all that the irradiance update writes to the probe data (the excess, and the two
+  directional texels with their drift) out of the buffer that the distance update reads, to remove
+  a false dependency. Moving the excess alone keeps the barrier.
+- Next: after std.prism.115, average distances as a plain mean, restart it on relocation or an edit,
+  and stop the distance pass once it has settled. Let the relocation pass keep the count in the word
+  the excess leaves. The only free word today is in the second directional texel, and the irradiance
+  update sets it to zero at every visit.
+- Done when: a light edit reaches every active probe once before any probe is updated twice, and a
+  settled scene runs no distance update.
+- Related: std.prism.023, std.prism.115
+
+### std.prism.119 — Let the gather follow a slow change of light
+
+- Evidence: in `temporal.comp`, the gather history settles at a weight of 0.0082 on quiet surfaces and
+  0.0049 on noisy ones, or 121 and 203 frames. A change under about 5 % is not detected: a step of
+  4 % still leaves at least a third of its error after 100 frames. The error after a camera stop
+  falls slowly in the benchmark: from 3.47 to 2.40 codes in 80 frames in Ribbons, 3.76 to 3.24 in
+  Salon.
+- Next: compare the history with an estimate averaged over a longer window than the present one, and
+  restore a true 1/N average when they drift apart. A lower instant threshold would follow ray
+  noise. Check the rounding of the Rgba16F store, which can stall small steps.
+- Next: bound the luminance of a gather ray by a multiple of the probe luminance at its receiver.
+  Nothing bounds it now, and one bright hit lasts for the whole history. This is a bias: check it
+  on rooms with a small bright opening.
+- Done when: a 4 % change of a lamp is 90 % complete after 32 frames and static noise does not rise.
+- Related: std.prism.036, std.prism.064
+
+### std.prism.120 — Give the gather a ray budget per frame
+
+- Evidence: by reading, `finalgather.comp` dispatches 32 lanes for every 16x16 tile, sky and empty
+  slots included. It goes from two to three packets in motion, so a tile can reach 96 rays when a
+  small GPU has the least time. `gatherplace.comp` duplicates a receiver when its squared
+  variation passes 1e-6, about 0.1 % contrast, which is almost always.
+  `gatherfilter.comp` gives a neighbor a weight of about 0.073, so neighbors hardly help.
+- Next: append valid receivers in `gatherplace.comp`, dispatch them indirectly with four per
+  group, and set a budget per frame. Store the tile and the slot with each receiver: the shader
+  reads them from the group index today. Clear the atlas cells of empty slots in
+  `gatherplace.comp`: `finalgather.comp` does it now, and without it old receivers stay in the
+  atlas. Give the third packet to tiles with a short history or a high error.
+- Next: raise the duplication threshold to a variation of 3 to 5 %, merge the rays of a duplicate into
+  its twin, and raise the weight of compatible neighbors in the same change. Duplicates do lower
+  noise today, by about 1.4 times on those tiles.
+- Next: record a histogram of the tile error on the benchmark rooms before choosing how many rays a
+  quiet tile loses. Test a larger control variate: the present 0.6 acts like a fifth of the best
+  coefficient. Correct the ray counts documented in `screenspacesettings.swg`.
+- Done when: the gather costs the same in motion as at rest within 20 %, and less than now on views
+  with sky, at equal noise.
+- Related: std.prism.036, std.prism.114
+
+### std.prism.121 — Keep small shapes and contacts in the gathered light
+
+- Evidence: by reading, `gatherfilter.comp` reduces the eight sectors of a receiver to one color
+  before pixels read it, so a normal map cannot turn toward the light.
+- Evidence: with the gather, the probe part is now `(1 - a) * multiBounceVisibility(ambientVisibility)`.
+  ArcadeGlow goes from 9.45 to 9.11, ArcadeGold from 7.68 to 7.47, and the mean of 12 rooms from 5.99
+  to 5.96. The same occlusion on the gathered part, whole or by half, gives no better mean.
+- Next: run `gatherNeighborhood` once per half-resolution texel in its own pass instead of inside
+  `temporal.comp`. With the time saved, keep a first-order directional result from the sectors
+  and evaluate it with the normal of the pixel.
+- Done when: a bumpy wall lit by one bounce shows its relief, contacts under 16 pixels stay dark, and
+  the passes cost no more in total.
+- Related: std.prism.023, std.prism.036
+
+### std.prism.122 — Filter textures and sky by the width of each ray
+
+- Evidence: traced hits read textures at level 0, and `traceEnvironmentRadiance` reads level 0 of a
+  cube of up to 1,024 texels, for 16 to 128 wide rays. A small sun in a panorama becomes a rare,
+  very bright hit. Reflected hits outside the probes use one such texel times Pi as irradiance.
+- Next: choose the sky level from the solid angle of the ray, for the probes and the gather together
+  so that they agree. Stop at faces of 32 to 64 texels, which is level 4 or 5 of a cube of
+  1,024 and level 0 or 1 of a cube of 64 (faces go from 16 to 1,024): a coarser texel would leak
+  the sun through an opening that does not see it. Do the same for textures from the hit distance
+  and the texel density of the triangle. Keep level 0 for alpha tests and smooth reflections.
+- Next: replace the single texel in `reflectedIndirectLight` by the nine-coefficient irradiance of the
+  raster path. The distance floor of punctual lights at hits is in std.prism.123.
+- Done when: a room lit by a panorama with a visible sun shows no bright flashes, with the same mean
+  light as the reference, and trace times do not rise.
+- Related: std.prism.036, std.prism.119
+
+### std.prism.123 — Bounce the right amount of light from area lights
+
+- Evidence: by reading, `rayscene.swg` copies a rectangle or disk light without its area or its
+  two-sided flag, and `tracePunctual` treats it as a point. The raster path multiplies by the area
+  and the cosine at the light, so the indirect light is wrong by the area and appears behind a
+  panel too. A tube is in candela and has no area factor in the raster path: its energy is right.
+  Imported glTF lights are not concerned.
+- Next: store the area, the side and the larger extent in the three free words of `TracedLight`, and
+  apply the formula and distance floor of `localIlluminance` in `volumetricfog.comp`. Apply the
+  area and the side to rectangles and disks only. For a light with no size and no range, that
+  floor is only 1 mm, against 1e-6 m in `tracePunctual` today: choose a larger one.
+- Done when: a room lit by a rectangle light bounces the same energy as the same emissive panel, and
+  nothing is lit behind it.
+- Related: std.prism.031
+
+### std.prism.124 — Keep direct light in the screen bounce at Low and Medium
+
+- Evidence: by reading, without the gather, `trace.comp` gives a diffuse screen hit only the probe
+  irradiance of that point, which holds no direct sun or lamp. The result replaces the probe light
+  of the receiver, so a wall beside a sunlit floor darkens. The opposite happens at an emitter:
+  its zero reflectance alpha makes `resolve.comp` read the previous lit image, and ReSTIR adds the
+  same light again.
+- Next: add to the probe estimate only the direct light of the hit, from a history that holds direct
+  light alone or by shading it with the reflectance of the G-buffer. Do not read the whole previous
+  lit image: std.prism.023 measured that its indirect light feeds back and darkens the arcades.
+- Next: when ReSTIR runs, leave out the emission of a hit on an emitter. Unlit surfaces write the same
+  zero alpha but are not ReSTIR lights: mark them apart, and keep the previous lit image for them.
+- Done when: at Medium, the wall foot beside a sunlit floor brightens, and the surroundings of a lit
+  screen keep their brightness when it leaves the view.
+- Related: std.prism.023, std.prism.105
+
+### std.prism.125 — Cut the fixed cost of the lighting passes around the rays
+
+- Evidence: on the Arc at 960x720, forward shading takes 2.2 to 4.1 ms in the rooms, and calls
+  `sampleProbeLobes` (eight corners per cascade) at each full-resolution pixel. The histories of
+  occlusion and gather take about 0.45 and 0.55 ms and repeat the same reprojection and weights.
+  The guide of the half-resolution signals uses Rgba32F and the history lengths Rg32F.
+- Next: time forward shading with a constant probe result to learn the share of the lookup. If it is
+  large, evaluate the probe terms at half resolution and upsample them with the gather.
+- Next: merge the occlusion and gather histories, with their constants in the view buffer. Expect 0.2
+  to 0.35 ms. std.prism.023 rejected a merge of three signals, measured on lavapipe only.
+- Evidence: a reflection whose whole share the probes give traces no ray (`TracedProbeShare`). On a quiet
+  machine this saved 1.8 ms in RelaySilver and 1.9 ms in ShadeWarm, but each pass still visits
+  every tile: 0.40 ms of trace, 0.10 of resolve and 0.2 for each of the two histories.
+- Next: build indirect lists of the tiles that trace reflections. Widen them by the reach of the
+  resolve and the history, about five ray texels, and clear the history of the others. Build the
+  lists of the screen reflections from their own roughness limit of 0.6.
+- Next: store the guide as depth plus the 10:10:10 bits of the G-buffer in Rg32Uint, lengths in
+  Rg16F, and the screen depth pyramid in R32F. Dispatch only the cells the view covers in the
+  pyramid.
+- Done when: these passes cost 1 ms less in Porch and Cove at 960x720 with equal scores.
+- Related: std.prism.023, std.prism.044, std.prism.045
+
+### std.prism.126 — Trace one shadow ray per hit among many lights
+
+- Evidence: at every hit, probes and reflections trace one shadow ray per contributing punctual
+  light, and so does the gather unless its cache holds the hit. With 16 lights without a range, one probe update goes from 96 rays to
+  1,632 at most, when every light faces every hit. The ray budget counts only the primary rays.
+- Next: above two contributing lights, keep one by weighted reservoir on its unshadowed light, and
+  trace only that one. Leave the sun out of the reservoir. In the probe version, keep the side of
+  the picked lobe for the sheet test of `probeDirectRadiance`. Keep the loop for smooth
+  reflections with few lights. Beyond about 32 lights, build a world-space list of lights per cell:
+  the clusters of `LightGrid` cover only the view frustum, and these hits are often outside it.
+- Done when: the GI passes cost within 30 % of the two-light scene with 64 lights, with the same mean
+  light and no more noise after settling.
+- Related: std.prism.114
+
+### std.prism.127 — Explain six large benchmark errors
+
+- Evidence: six scenes stay far from Cycles and do not change with the visibility buffer or the virtual
+  shadow maps: Canopy 23.02 (bias -17.98), ExhibitWide 12.65 (-12.00), UplinkSilver 10.56 (-7.93),
+  RelaySilver 10.30 (+0.51), WhiteLamp 8.83 (+6.02) and BounceLamp 8.21 (-4.82).
+- Evidence: in ExhibitWide the largest error is a dark arc along the edge of each spot on the wall,
+  where light is direct. The archived Prism capture of Canopy scores 4.86 against the calibrated
+  reference of std.prism.078 (`reports/canopy-linear/Canopy-linear.png` in the archive) and 15.44
+  against the original one (`protocols/Night/Canopy-cycles.png`). Both are below 23.02, so the tint
+  convention does not explain the whole error.
+- Next: compare the cone falloff of the spots with Blender's blend, and score the
+  present Canopy capture against the calibrated reference, then find what darkened it since the
+  archived capture. Then measure the two lamps, UplinkSilver and RelaySilver with indirect light
+  removed on both sides, to separate direct light from the bounce. Nothing excludes the bounce yet:
+  std.prism.075, std.prism.076 and std.prism.080 already describe missing indirect light in
+  BounceLamp, UplinkSilver, RelaySilver and ExhibitWide.
+- Done when: each of the six errors has a named cause with its own entry, or a corrected reference.
+- Related: std.prism.075, std.prism.076, std.prism.078, std.prism.080
+
+### std.prism.128 — Measure the stability of indirect light in the benchmark
+
+- Evidence: `run.py gi-run` scores settled images. Its `results.json` holds the median and p95 of
+  each GPU pass, the gather included, and `run.py compare --passes` compares them. It gives no
+  lowest time, noise between frames, convergence after 8 and 32 frames, or error after a camera
+  stop. The archive of `reports/quality-replay.md` has the convergence of four rooms only. The
+  campaign of std.prism.036 used a separate program for them, outside the repository.
+- Next: add to `prismbench` a run that saves chosen frames, measures the change between consecutive
+  still frames, moves the camera over N frames and compares 0, 2, 8, 16 and 80 frames after the
+  stop, and prints the lowest GPU time of each pass beside the median and p95 of `profileJson`.
+  Score it in `replay_quality.py`, which compares 59 archived views with Cycles through the driver
+  of the archive: `run.py gi-run` scores other scenes against Mitsuba. The `walk` program of the
+  archive already records 401 frames of a moving camera with two stops.
+- Next: compare two builds only with alternated runs on an idle machine, and use the fastest of three:
+  the same image varied by a factor of two or more under load.
+- Done when: the list of the 44 rooms is in the repository (only their number is written today, and
+  Canopy is not among the 59 archived views), and one command compares two builds on them for
+  error, bias, noise, response and time per pass.
+- Related: std.prism.018, std.prism.036, std.prism.061
+
+### std.prism.129 — Clear the Prism goldens that fail on master
+
+- Evidence: on master 421e3788a4, in Release on Windows with an Intel Arc, 9 of the 59 Prism tests
+  with the `golden` tag failed, with 30 images that differ from their golden. The 3 images of `cpu/lod`
+  are corrected. The others remain: 10 arcade, relay, uplink and salon rooms, 2 light wells,
+  2 periscopes and `forge-mirror` in `cpu/gi`; 3 canopies, 3 probe images and `sky-noon` in
+  `cpu/lights`; `msaa4` in `cpu/materials`; 4 images in `cpu/screenspace`. These tests use the CPU
+  renderer.
+- Evidence: two causes were found, and no fix is finished. First, the sines, cosines and powers of
+  single precision differ by one bit between the C libraries of Windows and Linux, where the
+  goldens were made. Second, the probe schedule walks the new probes from the finest cascade. Until
+  the coarse ones are traced, surfaces fall back to the open sky, and light enters closed rooms.
+- Next: serve new probes from the last one back, so the coarsest cascade comes first. Let the probes
+  that no surface can read, given the bounds of the frame, wait with the known ones and trace
+  their fixed rays only. Where probes cover a reflected hit in part, bound the sky by the light of
+  the probes, as `probeDiffuseLight` does. This also shortens the recovery after a camera cut.
+- Next: compute the host math of a frame (sun, lights, shadows, camera, environment) in double
+  precision and round it, then record again the goldens that still differ, with the reason.
+- Done when: the `golden` tests pass on master on both systems, and each accepted golden names the
+  change that moved it.
+- Related: std.prism.036, std.prism.116, std.prism.118
+
+### std.prism.130 — Bring the best of current real-time global illumination to Prism
+
+- Evidence: a study of published systems (December 2026) gives these costs for diffuse indirect light.
+  No source gives a time on an Intel Arc. The Xbox Series S is the nearest machine.
+  - id Tech 8: 2.11 ms on Series S at 900p.
+  - Frostbite surfels: 2.5 ms on Series X at 1440p.
+  - Assassin's Creed Shadows: 5.22 ms on Series S at 900p.
+  - Lumen: 4 ms at High and 8 ms at Epic on consoles at 1080p, with reflections and fog.
+- Evidence: the systems under 3 ms share three rules. They do not shade inside the gather ray, they
+  bound the length of the rays, and they trace about a quarter of a ray per pixel or less. Prism
+  follows the third rule only.
+- Order, by expected gain against cost, with the entry that holds each item:
+  1. One lasting world cache of light, shaded apart from the rays within a budget (id Tech 8, SHaRC,
+     GI-1.0, the World Cache of Lumen): std.prism.114.
+  2. Cheaper rays on Xe: opaque first, no shared memory around ray queries: std.prism.110, 125.
+  3. A fixed ray budget, spent where the history is short or the light changes: std.prism.118, 119, 120.
+  4. A directional result read with the normal of the pixel, and short contacts: std.prism.121.
+  5. Noise made for the filter that follows it (FAST): no entry yet, test it in `sampleNoise`.
+  6. A directional far field that ends the gather rays after a few meters. Lumen leaks light into sealed
+     rooms with it, so check `sky-sealed` first.
+  7. Reservoirs of light samples per cache cell, after item 1: std.prism.036.
+  8. One probe cascade per frame: std.prism.116, 118.
+- Evidence: not retained: ReSTIR GI per pixel with a full denoiser, surfels, radiance cascades and
+  distance field tracing. Each costs more than the budget of a small GPU or needs over 200 MB.
+- Evidence: the presentations of Lumen (2021 and 2022), Assassin's Creed Shadows and the next
+  Call of Duty were read through extracts only. Read them before copying a constant.
+- Sources: [id Tech 8](https://www.advances.realtimerendering.com/s2025/content/SOUSA_SIGGRAPH_2025_Final.pdf),
+  [Frostbite](https://advances.realtimerendering.com/s2024/content/EA-GIBS2/Apers_Advances-s2024_Shipping-Dynamic-GI.pdf),
+  [GI-1.0](https://ar5iv.labs.arxiv.org/html/2310.19855),
+  [SHaRC](https://github.com/NVIDIA-RTX/SHARC/blob/main/docs/Integration.md),
+  [kajiya](https://github.com/EmbarkStudios/kajiya/blob/main/docs/gi-overview.md),
+  [FAST](https://media.contentapi.ea.com/content/dam/ea/seed/presentations/seed-id3-2024-spatio-temporal-sampling-paper.pdf),
+  [Intel ray tracing guide](https://www.intel.com/content/www/us/en/developer/articles/guide/real-time-ray-tracing-in-games.html),
+  [Lumen costs](https://dev.epicgames.com/documentation/en-us/unreal-engine/lumen-performance-guide-for-unreal-engine).
+- Done when: the diffuse indirect light takes at most 4 ms at 960x720 on the Arc, and each item above is
+  in Prism or rejected with its measure.
+- Related: std.prism.036

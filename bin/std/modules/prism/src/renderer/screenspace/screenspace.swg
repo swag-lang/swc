@@ -243,7 +243,8 @@ struct ScreenLightingInputs
 {
     occlusion:        GraphResource     // World bent normal and ambient visibility.
     reflections:      GraphResource     // Reflected light and the share of the lobe its hits cover.
-    diffuse:          GraphResource     // Diffuse light and the share of the hemisphere its hits cover.
+    diffuse:          GraphResource     // Diffuse light and the share of the hemisphere its hits cover, or that the final gather replaces.
+    gathered:         bool              // Whether `diffuse` comes from the final gather.
     contactShadows:   GraphResource     // Visibility for one selected scene directional light.
     contactLightSlot: u32               // Directional-light slot represented by `contactShadows`.
     tracedShadow:     bool              // Whether `contactShadows` is the traced shadow, which replaces the light's shadow map.
@@ -284,8 +285,8 @@ impl ScreenLightingInputs
         return result
     }
 
-    // Returns the contact-shadow texture descriptor, its directional-light slot, and one when it
-    // is the traced shadow.
+    // Returns the contact-shadow texture descriptor, its directional-light slot, one when it is
+    // the traced shadow, and one when the diffuse light comes from the final gather.
     mtd const contactTexture(graph: *const RenderGraph)->[4] u32
     {
         var result: [4] u32
@@ -296,6 +297,7 @@ impl ScreenLightingInputs
             result[2] = .tracedShadow ? 1 : 0
         }
 
+        result[3] = .gathered ? 1 : 0
         return result
     }
 }
@@ -373,8 +375,9 @@ struct ScreenSpaceLighting
     cutPipeline:             PipelineHandle
     opaqueCopyPipeline:      PipelineHandle
     guidePipeline:           PipelineHandle
-    fogPipelines:            [6] PipelineHandle     // Column depths and the two fog paths selected by the slice budget.
-    fogDispatches:           [4] ScreenDispatch
+    fogPipelines:            [8] PipelineHandle     // Column depths and the two fog paths selected by the slice budget.
+    fogDispatches:           [5] ScreenDispatch
+    fogFrame:                FogFrame           // The fog of the frame declared before its injection.
     fogComposePipeline:      PipelineHandle     // Full-screen blend of the volumetric fog over the opaque scene.
     fogCompose:              FogComposePass
     fogClock:                Time.Stopwatch         // Time since the previous fogged frame, which the wind moves the medium by.
@@ -501,8 +504,11 @@ impl ScreenSpaceLighting
     // shadow maps, which they mark, through the light data they declare after them.
     private func fogBody(variant: u64)->String
     {
-        let injection = variant == FogInjectPipeline or variant == FogCachedInjectPipeline
-        var result    = String.from(injection ? cast(string, ProbeGlueSource) : "")
+        let injection = variant == FogInjectPipeline or
+                        variant == FogCachedInjectPipeline or
+                        variant == FogMarkPipeline or
+                        variant == FogCachedMarkPipeline
+        var result = String.from(injection ? cast(string, ProbeGlueSource) : "")
         if injection
         {
             result += cast(string, ProbesSource)
@@ -668,7 +674,7 @@ impl ScreenSpaceLighting
             for define, i in FogVariants
             {
                 // The column-depth pipeline serves both paths.
-                if i != FogTilePipeline and (i >= FogReachPipeline) != sharesReach
+                if i != FogTilePipeline and fogSharesReach(i) != sharesReach
                 {
                     continue
                 }
@@ -1122,7 +1128,8 @@ impl ScreenSpaceLighting
 
         if gather
         {
-            result.diffuse = .declareGather(graph, settings, width, height)
+            result.diffuse  = .declareGather(graph, settings, width, height)
+            result.gathered = true
         }
         else if previousLit.isValid() and settings.diffuse.enabled
         {

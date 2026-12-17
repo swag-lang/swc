@@ -146,10 +146,11 @@ bool resolveVisibility()
     VisibilityDraw draw = prismBuffer(prismVisibilityDraws, prismPush.visibility.y).draws[surface.x];
     resolveFrontFacing  = (surface.w & 1u) != 0u;
     resolveMaterial     = draw.material;
+    resolveInstance     = surface.y;
 
     // The first index of the triangle of a bucket of clusters is the corner address of its
     // first corner in the packed page of the cluster.
-    DrawRecord record = prismBuffer(prismDrawTables, prismPush.drawTable).records[surface.y];
+    DrawRecord record = drawRecord();
     uint       first  = surface.z;
     bool       paged  = draw.commands != 0u;
     uint       page   = first >> ClusterPageCornerBits;

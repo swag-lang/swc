@@ -80,15 +80,25 @@ const VolumetricFogSource = #include("shaders/volumetricfog.comp")
 
 // Defines of the compute pipelines of `shaders/volumetricfog.comp`, in the order of
 // [[ScreenSpaceLighting.fogPipelines]]; `FogComposeDefine` selects its fragment stage.
-const FogVariants: [6] string = ["#define FOG_TILES\n", "#define FOG_INJECT\n", "#define FOG_INTEGRATE\n",
+const FogVariants: [8] string = ["#define FOG_TILES\n", "#define FOG_INJECT\n", "#define FOG_INTEGRATE\n",
                                  "#define FOG_REACH\n", "#define FOG_INJECT\n#define FOG_CACHED_REACH\n",
-                                 "#define FOG_INTEGRATE\n#define FOG_CACHED_REACH\n"]
+                                 "#define FOG_INTEGRATE\n#define FOG_CACHED_REACH\n",
+                                 "#define FOG_INJECT\n#define FOG_MARK\n", "#define FOG_INJECT\n#define FOG_CACHED_REACH\n#define FOG_MARK\n"]
 const FogTilePipeline            = 0
 const FogInjectPipeline          = 1
 const FogIntegratePipeline       = 2
 const FogReachPipeline           = 3
 const FogCachedInjectPipeline    = 4
 const FogCachedIntegratePipeline = 5
+const FogMarkPipeline            = 6
+const FogCachedMarkPipeline      = 7
+
+// Returns whether the pipeline of variant `variant` serves the path whose columns share one
+// dilation of their depths, at the slice budget of [[FogSharedReachSlices]].
+func fogSharesReach(variant: u64)->bool => variant == FogReachPipeline or
+                                           variant == FogCachedInjectPipeline or
+                                           variant == FogCachedIntegratePipeline or
+                                           variant == FogCachedMarkPipeline
 
 // A separate 2D dilation pays off at the 128-slice budget, where every column reuses it most.
 const FogSharedReachSlices = 128_u32
@@ -100,6 +110,7 @@ const FogLightShadows   = 2_u32      // The shadow atlas holds their shadow view
 const FogLocalShadows   = 4_u32      // Local lights read their shadows too.
 const FogHistory        = 8_u32      // The previous frame's cells are valid to blend with.
 const FogVirtualShadows = 16_u32     // Directional lights read the pages of their virtual shadow maps.
+const FogPagesMarked    = 32_u32     // A pass before the allocation of the pages marked those the cells read.
 
 // Texels of one fog volume in the fog volume data: the three columns of its transform from world
 // space to its own, then its density, edge and shape.
@@ -122,6 +133,32 @@ struct FogLighting
     lightRadiance: Vector3           // Its illuminance, zero for none.
     sky:           maybe *const Environment     // Environment whose average radiance lights the medium from every side; null for none.
     exposure:      f32 = 1           // Exposure scale the scene color is stored with.
+}
+
+// What the volumetric fog of a frame declared before the injection of its cells
+// ([[ScreenSpaceLighting.declareFogColumns]]): the depths of its columns, its history and the
+// constants of its injection, which its pages of the virtual shadow maps may be marked with
+// before their allocation.
+struct FogFrame
+{
+    declared:    bool     // Whether the frame declared them, and not yet its injection.
+    marked:      bool     // Whether a pass marked the pages its cells read.
+    sharesReach: bool
+    columns:     u32
+    rows:        u32
+    slices:      u32
+    far:         f32
+    reach:       GraphResource     // The depths of the columns, dilated when the columns share them.
+    current:     GraphResource     // The cells of the frame, then those of the frame before.
+    previous:    GraphResource
+    valid:       bool     // Whether the history holds the frame before.
+    medium:      Vector4
+    extra:       Vector3
+    entry:       u32     // Entry of the sky's irradiance, zero for none.
+    ambient:     f32
+    albedo:      f32
+    flags:       u32
+    inject:      FogInjectConstants
 }
 
 // The integrated volumetric fog of a frame, as transparent surfaces read it.
@@ -173,12 +210,160 @@ impl ScreenSpaceLighting
     // no medium for it ([[Prism.VolumetricFogSettings.hasMedium]]).
     mtd declareVolumetricFog(device: IDevice, graph: *RenderGraph, camera: *const CameraFrame, sceneColor: GraphResource, gbuffer: GraphResource, settings: VolumetricFogSettings, lighting: FogLighting, world: *const RenderWorld, historyValid: bool, recorders: *Array!{IRenderPass})->IntegratedFog fail
     {
+        if not .fogFrame.declared and not try .declareFogColumns(device, graph, camera, gbuffer, settings, lighting, world, historyValid, recorders)
+        {
+            return {}
+        }
+
+        let fog = ref .fogFrame
+        fog.declared = false
+        let width       = camera.width
+        let height      = camera.height
+        let columns     = fog.columns
+        let rows        = fog.rows
+        let slices      = fog.slices
+        let far         = fog.far
+        let sharesReach = fog.sharesReach
+        let reach       = fog.reach
+        let history     = {current: fog.current, previous: fog.previous}
+        let valid       = fog.valid
+        let medium      = fog.medium
+        let extra       = fog.extra
+        let entry       = fog.entry
+        let ambient     = fog.ambient
+        let albedo      = fog.albedo
+        let flags       = fog.flags
+        var inject      = fog.inject
+        if fog.marked
+        {
+            inject.lights[2] |= FogPagesMarked
+        }
+
+        let injectPipeline = .fogPipelines[sharesReach ? FogCachedInjectPipeline : FogInjectPipeline]
+        .fogDispatches[2]         = ScreenDispatch.of(injectPipeline, inject, columns, rows)
+        .fogDispatches[2].groupsZ = slices
+        .fogDispatches[2].bind(#offsetof(FogInjectConstants.depth), gbuffer, .Depth)
+        .fogDispatches[2].bind(#offsetof(FogInjectConstants.destination), history.current, .Storage)
+        .fogDispatches[2].bind(#offsetof(FogInjectConstants.lights) + 12, reach, .Texture)
+        if valid
+        {
+            .fogDispatches[2].bind(#offsetof(FogInjectConstants.history), history.previous, .Texture)
+        }
+
+        let injecting = graph.addPass("volumetric fog", .Compute)
+        graph.read(injecting, gbuffer)
+        graph.use(injecting, gbuffer, .DepthRead)
+        graph.read(injecting, reach)
+        if flags & FogLightShadows
+        {
+            graph.read(injecting, lighting.atlas)
+        }
+
+        if flags & FogVirtualShadows
+        {
+            graph.read(injecting, lighting.virtualPool)
+            if lighting.virtualMarks.isValid() and not fog.marked
+            {
+                graph.write(injecting, lighting.virtualMarks)
+            }
+        }
+
+        if valid
+        {
+            graph.read(injecting, history.previous)
+        }
+
+        if .probes.volume
+        {
+            graph.read(injecting, .probes.resources.irradiance)
+            graph.read(injecting, .probes.resources.visibility)
+            graph.read(injecting, .probes.resources.data)
+        }
+
+        graph.write(injecting, history.current)
+        recorders.add(ref .fogDispatches[2])
+
+        let volume            = TextureDesc{width: columns, height: rows, depth: slices, dimension: .Texture3D, format: .Rgba16Float, mipmaps: false, storage: true}
+        let integrated        = graph.createTexture("volumetric fog integration", volume)
+        let integration       = FogIntegrateConstants{view: .viewDescriptor.index, slices: slices, size: [columns, rows], far: far}
+        let integratePipeline = .fogPipelines[sharesReach ? FogCachedIntegratePipeline : FogIntegratePipeline]
+        .fogDispatches[3] = ScreenDispatch.of(integratePipeline, integration, columns, rows)
+        .fogDispatches[3].bind(#offsetof(FogIntegrateConstants.source), history.current, .Texture)
+        .fogDispatches[3].bind(#offsetof(FogIntegrateConstants.destination), integrated, .Storage)
+        .fogDispatches[3].bind(#offsetof(FogIntegrateConstants.reach), reach, .Texture)
+
+        let integrating = graph.addPass("volumetric fog integration", .Compute)
+        graph.read(integrating, history.current)
+        graph.read(integrating, reach)
+        graph.write(integrating, integrated)
+        recorders.add(ref .fogDispatches[3])
+
+        .fogCompose = {pipeline: .fogComposePipeline, fog: integrated, gbuffer: gbuffer, target: sceneColor,
+                       constants: {view: .viewDescriptor.index, slices: slices, size: [width, height], far: far, exposure: lighting.exposure,
+                                   medium: medium,
+                                   extra: {lighting.towardLight.x, lighting.towardLight.y, lighting.towardLight.z, Math.max(settings.horizon, 0)},
+                                   extraRadiance: {extra.x, extra.y, extra.z, 0},
+                                   ambient: {cast #bit (f32, entry), ambient, albedo, 0},
+                                   lights: [lighting.lightData, 0, flags, 0]}}
+        let composing = graph.addPass("volumetric fog composite")
+        graph.read(composing, integrated)
+        graph.read(composing, gbuffer)
+        graph.use(composing, gbuffer, .DepthRead)
+        graph.read(composing, sceneColor)
+        graph.write(composing, sceneColor)
+        recorders.add(ref .fogCompose)
+
+        // The near depth of the volume, as the shaders find it: the camera's near plane, or a
+        // hundredth of the far depth.
+        let projection = camera.projection.m
+        let view       = camera.view.m
+        let near       = Math.max(projection[3, 2] / (projection[2, 2] - 1), far * 1e-2)
+        return {volume: integrated, words: [0, .linear.index, slices, cast #bit (u32, far)],
+                view: {-view[0, 2], -view[1, 2], -view[2, 2], near}}
+    }
+
+    // Declares the pass that marks the pages of the virtual shadow maps the cells of the fog of the
+    // frame will read into `marks`, the marks of the frame whose buffer table entry is `marksEntry`,
+    // before their allocation, once [[ScreenSpaceLighting.declareFogColumns]] declared the depths
+    // of its columns: the same cells at the same points as its injection, which then marks none.
+    // Declares nothing when the cells read no page.
+    mtd declareFogMarks(graph: *RenderGraph, gbuffer, marks: GraphResource, marksEntry: u32, recorders: *Array!{IRenderPass})
+    {
+        let fog = ref .fogFrame
+        if not fog.declared or (fog.flags & FogVirtualShadows) == 0
+        {
+            return
+        }
+
+        var constants = fog.inject
+        constants.destination     = marksEntry
+        .fogDispatches[4]         = ScreenDispatch.of(.fogPipelines[fog.sharesReach ? FogCachedMarkPipeline : FogMarkPipeline], constants, fog.columns, fog.rows)
+        .fogDispatches[4].groupsZ = fog.slices
+        .fogDispatches[4].bind(#offsetof(FogInjectConstants.depth), gbuffer, .Depth)
+        .fogDispatches[4].bind(#offsetof(FogInjectConstants.lights) + 12, fog.reach, .Texture)
+        let marking = graph.addPass("volumetric fog page marks", .Compute)
+        graph.read(marking, gbuffer)
+        graph.use(marking, gbuffer, .DepthRead)
+        graph.read(marking, fog.reach)
+        graph.read(marking, marks)
+        graph.write(marking, marks)
+        recorders.add(ref .fogDispatches[4])
+        fog.marked = true
+    }
+
+    // Declares the first passes of the volumetric fog of a frame, as [[declareVolumetricFog]]
+    // describes them: the farthest visible depth of each cell column, and their dilation, then
+    // keeps what its injection needs ([[FogFrame]]). Returns false, declaring nothing, when the
+    // fog is off or the world holds no medium for it.
+    mtd declareFogColumns(device: IDevice, graph: *RenderGraph, camera: *const CameraFrame, gbuffer: GraphResource, settings: VolumetricFogSettings, lighting: FogLighting, world: *const RenderWorld, historyValid: bool, recorders: *Array!{IRenderPass})->bool fail
+    {
+        .fogFrame = {}
         if not settings.hasMedium(world.fogVolumeCount()) or
            not gbuffer.isValid() or
            not .fogComposePipeline.isValid()
         {
             .fogClock.reset()
-            return {}
+            return false
         }
 
         let width  = camera.width
@@ -279,86 +464,9 @@ impl ScreenSpaceLighting
                                         lights: [lighting.lightData, lighting.atlasEntry, flags | (valid ? FogHistory : 0) | (localLights << 8), 0],
                                         wind: {.fogDrift.x, .fogDrift.y, .fogDrift.z, albedo * Math.max(settings.ambient, 0)}}
 
-        let injectPipeline = .fogPipelines[sharesReach ? FogCachedInjectPipeline : FogInjectPipeline]
-        .fogDispatches[2]         = ScreenDispatch.of(injectPipeline, inject, columns, rows)
-        .fogDispatches[2].groupsZ = slices
-        .fogDispatches[2].bind(#offsetof(FogInjectConstants.depth), gbuffer, .Depth)
-        .fogDispatches[2].bind(#offsetof(FogInjectConstants.destination), history.current, .Storage)
-        .fogDispatches[2].bind(#offsetof(FogInjectConstants.lights) + 12, reach, .Texture)
-        if valid
-        {
-            .fogDispatches[2].bind(#offsetof(FogInjectConstants.history), history.previous, .Texture)
-        }
-
-        let injecting = graph.addPass("volumetric fog", .Compute)
-        graph.read(injecting, gbuffer)
-        graph.use(injecting, gbuffer, .DepthRead)
-        graph.read(injecting, reach)
-        if flags & FogLightShadows
-        {
-            graph.read(injecting, lighting.atlas)
-        }
-
-        if flags & FogVirtualShadows
-        {
-            graph.read(injecting, lighting.virtualPool)
-            if lighting.virtualMarks.isValid()
-            {
-                graph.write(injecting, lighting.virtualMarks)
-            }
-        }
-
-        if valid
-        {
-            graph.read(injecting, history.previous)
-        }
-
-        if .probes.volume
-        {
-            graph.read(injecting, .probes.resources.irradiance)
-            graph.read(injecting, .probes.resources.visibility)
-            graph.read(injecting, .probes.resources.data)
-        }
-
-        graph.write(injecting, history.current)
-        recorders.add(ref .fogDispatches[2])
-
-        let integrated        = graph.createTexture("volumetric fog integration", volume)
-        let integration       = FogIntegrateConstants{view: .viewDescriptor.index, slices: slices, size: [columns, rows], far: far}
-        let integratePipeline = .fogPipelines[sharesReach ? FogCachedIntegratePipeline : FogIntegratePipeline]
-        .fogDispatches[3] = ScreenDispatch.of(integratePipeline, integration, columns, rows)
-        .fogDispatches[3].bind(#offsetof(FogIntegrateConstants.source), history.current, .Texture)
-        .fogDispatches[3].bind(#offsetof(FogIntegrateConstants.destination), integrated, .Storage)
-        .fogDispatches[3].bind(#offsetof(FogIntegrateConstants.reach), reach, .Texture)
-
-        let integrating = graph.addPass("volumetric fog integration", .Compute)
-        graph.read(integrating, history.current)
-        graph.read(integrating, reach)
-        graph.write(integrating, integrated)
-        recorders.add(ref .fogDispatches[3])
-
-        .fogCompose = {pipeline: .fogComposePipeline, fog: integrated, gbuffer: gbuffer, target: sceneColor,
-                       constants: {view: .viewDescriptor.index, slices: slices, size: [width, height], far: far, exposure: lighting.exposure,
-                                   medium: medium,
-                                   extra: {lighting.towardLight.x, lighting.towardLight.y, lighting.towardLight.z, Math.max(settings.horizon, 0)},
-                                   extraRadiance: {extra.x, extra.y, extra.z, 0},
-                                   ambient: {cast #bit (f32, entry), ambient, albedo, 0},
-                                   lights: [lighting.lightData, 0, flags, 0]}}
-        let composing = graph.addPass("volumetric fog composite")
-        graph.read(composing, integrated)
-        graph.read(composing, gbuffer)
-        graph.use(composing, gbuffer, .DepthRead)
-        graph.read(composing, sceneColor)
-        graph.write(composing, sceneColor)
-        recorders.add(ref .fogCompose)
-
-        // The near depth of the volume, as the shaders find it: the camera's near plane, or a
-        // hundredth of the far depth.
-        let projection = camera.projection.m
-        let view       = camera.view.m
-        let near       = Math.max(projection[3, 2] / (projection[2, 2] - 1), far * 1e-2)
-        return {volume: integrated, words: [0, .linear.index, slices, cast #bit (u32, far)],
-                view: {-view[0, 2], -view[1, 2], -view[2, 2], near}}
+        .fogFrame = {declared: true, sharesReach: sharesReach, columns: columns, rows: rows, slices: slices, far: far, reach: reach, current: history.current, previous: history.previous, valid: valid,
+                     medium: medium, extra: extra, entry: entry, ambient: ambient, albedo: albedo, flags: flags, inject: inject}
+        return true
     }
 
     // Uploads the fog volumes of `world` that reach the fog of `camera`, up to `far` in front of it,

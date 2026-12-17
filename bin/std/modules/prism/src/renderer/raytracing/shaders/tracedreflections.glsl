@@ -7,7 +7,8 @@
 // The trace writes two images at the ray resolution, one ray per texel:
 //
 //     rays      Rgba32Float   a hit: its world position, then 1; a miss: its direction, then 0;
-//                             no ray (the sky, a surface rougher than the traced lobes): -1 in W
+//                             no ray (the sky, a surface rougher than the traced lobes): -1 in W;
+//                             a surface whose reflection the probes give: -2 in W
 //     radiance  Rgba16Float   the light the ray brings back, then 1 when the screen-space
 //                             reflections do not cover the ray, 0 when they do
 //
@@ -38,6 +39,9 @@ PRISM_BUFFER(TracedReflectionParameterBuffer) { TracedReflectionParameters recor
 
 // Smallest GGX alpha traced, so that densities stay within half floats in the resolve.
 const float TracedMinAlpha = 0.005;
+
+// Share of a reflection that the probes must give for its ray to be left out.
+const float TracedProbeShare = 0.99;
 
 #ifdef TRACED_REFLECTION_TRACE
 // The trace reads the probe volume for the further bounces of its hits, through what probes.glsl,

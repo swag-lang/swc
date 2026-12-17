@@ -46,10 +46,13 @@ struct TraceFrameData
     mat4  environmentRotation;     // Turns world directions into environment directions.
     vec4  cameraPosition;          // Exposure scale in W.
     vec4  environment;             // Intensity, then cube, sampler and BRDF table entries packed as bits.
-    uvec4 counts;                  // Emissive triangles, all punctual lights, directional prefix.
+    uvec4 counts;                  // Emissive triangles, all punctual lights, directional prefix, then the flags below.
     uvec2 topAddress;              // Low and high words of the top-level address, zero for none.
-    uvec2 padding;
+    vec2  jitterStep;              // Change of the sub-pixel offset of the image since the previous frame, in pixels.
 };
+
+const uint TraceFrameProxies     = 1u;     // An instance stands for a finer mesh, at an offset.
+const uint TraceFrameEmittersLit = 2u;     // The emissive pass lights the surfaces of the image.
 
 PRISM_BUFFER(TraceNodes) { vec4 data[]; } PRISM_BUFFER_INSTANCE(traceNodeBuffers);
 PRISM_BUFFER(TraceVertices) { vec4 data[]; } PRISM_BUFFER_INSTANCE(traceVertexBuffers);
@@ -805,10 +808,11 @@ TraceHit traceHardware(vec3 origin, vec3 direction, float tMax, bool anyHit)
     hit.barycentrics = vec2(0.0);
 
     // The software walk takes unnormalized directions with parameters along them; so does this.
-    // A guarded ray sees every candidate, opaque or not, to test it against the guard.
+    // Where the scene has proxies, a guarded ray sees every candidate, opaque or not, to test it
+    // against the guard.
     rayQueryEXT query;
     uint flags = anyHit ? gl_RayFlagsTerminateOnFirstHitEXT : gl_RayFlagsNoneEXT;
-    if (traceGuard.w > 0.0)
+    if (traceGuard.w > 0.0 && (traceFrame.counts.w & TraceFrameProxies) != 0u)
         flags |= gl_RayFlagsNoOpaqueEXT;
 #ifdef PROBE_TRACES
     const uint mask = 1u; // Persistent probe lighting excludes deforming instances (bit 1).
@@ -1079,19 +1083,31 @@ float traceVisibility(float alpha, float nl, float nv)
 
 vec3 traceF0(TraceSurface s) { return mix(vec3(0.04 * s.specular), s.baseColor, s.metallic); }
 
-// Returns f(wo, wi) cos(wi) for the unit directions toward the viewer and the light.
-vec3 traceEvaluate(TraceSurface s, vec3 wo, vec3 wi)
+// Evaluates the two lobes of f(wo, wi) cos(wi) for the unit directions toward the viewer and the light:
+// `specular` with the cosine, and `albedo`, the diffuse part times Pi and without the cosine.
+// Returns the cosine, or zero when the surface reflects nothing between the two.
+float traceEvaluateLobes(TraceSurface s, vec3 wo, vec3 wi, out vec3 albedo, out vec3 specular)
 {
+    albedo   = vec3(0.0);
+    specular = vec3(0.0);
     float nl = dot(s.normal, wi);
     float nv = dot(s.normal, wo);
     if (nl <= 0.0 || nv <= 0.0 || dot(s.geometric, wi) <= 0.0)
-        return vec3(0.0);
+        return 0.0;
     vec3 h     = normalize(wo + wi);
     float alpha = traceAlpha(s.roughness);
     vec3 F     = traceFresnel(traceF0(s), dot(wo, h));
-    vec3 diffuse  = (1.0 - F) * s.baseColor * (1.0 - s.metallic) / TracePi;
-    vec3 specular = F * traceGgx(alpha, max(dot(s.normal, h), 0.0)) * traceVisibility(alpha, nl, nv);
-    return (diffuse + specular) * nl;
+    albedo   = (1.0 - F) * s.baseColor * (1.0 - s.metallic);
+    specular = F * traceGgx(alpha, max(dot(s.normal, h), 0.0)) * traceVisibility(alpha, nl, nv) * nl;
+    return nl;
+}
+
+// Returns f(wo, wi) cos(wi) for the unit directions toward the viewer and the light.
+vec3 traceEvaluate(TraceSurface s, vec3 wo, vec3 wi)
+{
+    vec3 albedo, specular;
+    float nl = traceEvaluateLobes(s, wo, wi, albedo, specular);
+    return albedo * (nl / TracePi) + specular;
 }
 
 // ---- Lights -------------------------------------------------------------------------------
@@ -1210,6 +1226,140 @@ TraceLightSample tracePunctual(uint index, vec3 position)
 vec3 traceOffset(vec3 position, vec3 geometric, vec3 direction)
 {
     return position + geometric * (dot(geometric, direction) >= 0.0 ? TraceEpsilon : -TraceEpsilon) * max(1.0, length(position));
+}
+
+// Reports whether a surface point sees `target`, a point on an emissive triangle. The ray aims
+// from its offset origin: shifted in parallel, it would cross a near triangle before `target`.
+bool traceMeshVisible(vec3 position, vec3 geometric, vec3 target)
+{
+    vec3  origin   = traceOffset(position, geometric, target - position);
+    vec3  ray      = target - origin;
+    float distance = length(ray);
+    return distance <= 1e-6 || !traceAny(origin, ray / distance, distance * (1.0 - 1e-3));
+}
+
+// Edge of the closed form of a polygon's irradiance, over 2 Pi, between two unit directions. The arc over
+// its sine is the fit of Heitz et al., "Real-Time Polygonal-Light Shading with Linearly Transformed
+// Cosines" (2016).
+vec3 traceArc(vec3 from, vec3 to)
+{
+    float x = dot(from, to);
+    float y = abs(x);
+    float v = (0.8543985 + (0.4965155 + 0.0145206 * y) * y) / (3.4175940 + (4.1616724 + y) * y);
+    return cross(from, to) * (x > 0.0 ? v : 0.5 * inversesqrt(max(1.0 - x * x, 1e-7)) - v);
+}
+
+// Whether a triangle is near enough to a point for `traceTriangleLight`: the point is closer to its
+// center than its longest edge. Its points then light the point very unevenly.
+bool traceTriangleNear(vec3 position, vec3 a, vec3 b, vec3 c)
+{
+    vec3 ab = b - a, bc = c - b, ca = a - c;
+    vec3 toCenter = (a + b + c) / 3.0 - position;
+    return max(dot(ab, ab), max(dot(bc, bc), dot(ca, ca))) > dot(toCenter, toCenter);
+}
+
+// Returns the irradiance over Pi that a triangle of unit radiance and area `area` sends to a point of
+// normal `normal`, per unit of its area above the horizon of the point: the mean over these points of
+// cos cos' / (Pi d^2). A shadow ray toward one of them is then the only random part left (Heitz et
+// al., "Combining Analytic Direct Illumination and Stochastic Shadows", 2018).
+float traceTriangleLight(vec3 position, vec3 normal, vec3 a, vec3 b, vec3 c, float area)
+{
+    vec3 corners[3] = vec3[3](a - position, b - position, c - position);
+    vec3 heights    = vec3(dot(corners[0], normal), dot(corners[1], normal), dot(corners[2], normal));
+    vec3 sum   = vec3(0.0);
+    vec3 enter = vec3(0.0);
+    vec3 leave = vec3(0.0);
+    for (uint i = 0u; i < 3u; i++)
+    {
+        uint  j = i == 2u ? 0u : i + 1u;
+        float from = heights[i], to = heights[j];
+        if (from <= 0.0 && to <= 0.0)
+            continue;
+        vec3 crossing = mix(corners[i], corners[j], from / (from - to));
+        vec3 first = corners[i], last = corners[j];
+        if (from <= 0.0)
+            first = enter = crossing;
+        if (to <= 0.0)
+            last = leave = crossing;
+        sum += traceArc(normalize(first), normalize(last));
+    }
+
+    // Close the outline along the horizon, and leave out the corner it cuts.
+    float above = 1.0;
+    float low   = min(heights.x, min(heights.y, heights.z));
+    if (low <= 0.0)
+    {
+        sum += traceArc(normalize(leave), normalize(enter));
+        vec3  up    = max(heights, 0.0);
+        vec3  under = max(-heights, 0.0);
+        uint  count = uint(heights.x > 0.0) + uint(heights.y > 0.0) + uint(heights.z > 0.0);
+        float apex  = count == 1u ? up.x + up.y + up.z : under.x + under.y + under.z;
+        vec3  base  = count == 1u ? under : up;
+        vec3  part  = apex / (apex + base);
+        bvec3 own   = count == 1u ? greaterThan(heights, vec3(0.0)) : lessThanEqual(heights, vec3(0.0));
+        float cut   = (own.x ? 1.0 : part.x) * (own.y ? 1.0 : part.y) * (own.z ? 1.0 : part.z);
+        above = count == 1u ? cut : 1.0 - cut;
+    }
+
+    return abs(dot(sum, normal)) / max(area * above, 1e-12);
+}
+
+// Whether the emissive pass lights the surfaces of the image, and the probe atlas leaves this light
+// out. A hit has no such pass: it samples the emitters with `traceMeshIrradiance`.
+bool traceEmittersLit()
+{
+    return traceFrame.counts.x != 0u && (traceFrame.counts.w & TraceFrameEmittersLit) != 0u;
+}
+
+// Irradiance the emissive triangles send to a point of normal `normal`, through one shadow ray.
+// Draw a few points by power and keep one in proportion to its unshadowed light.
+vec3 traceMeshIrradiance(vec3 position, vec3 geometric, vec3 normal, inout TraceRandom random)
+{
+    const uint Draws = 4u;
+    vec3  chosen    = vec3(0.0);
+    vec3  point     = vec3(0.0);
+    float target    = 0.0;
+    float sum       = 0.0;
+    for (uint i = 0u; i < Draws; i++)
+    {
+        vec3 weights;
+        uint light = traceChooseEmissive(random, weights);
+        if (light == TraceNone)
+            return vec3(0.0);
+        float u = traceNext(random);
+        uint flags = floatBitsToUint(traceEmissive(light * 5u + 2u).w);
+        if ((flags & TraceMaterialUnlit) != 0u)
+            continue;
+        vec4 a = traceEmissive(light * 5u);
+        vec3 b = traceEmissiveVertex(light, 1u);
+        vec3 c = traceEmissiveVertex(light, 2u);
+        vec3 sampled = a.xyz * weights.x + b * weights.y + c * weights.z;
+        vec3 toLight = sampled - position;
+        float square = max(dot(toLight, toLight), 1e-12);
+        vec3 l = toLight * inversesqrt(square);
+        float receiver = dot(normal, l);
+        float source = -dot(normalize(cross(b - a.xyz, c - a.xyz)), l);
+        if ((flags & TraceMaterialDoubleSided) != 0u)
+            source = abs(source);
+        if (receiver <= 0.0 || source <= 0.0 || dot(geometric, l) <= 0.0)
+            continue;
+        float geometry = traceTriangleNear(position, a.xyz, b, c) ? TracePi * traceTriangleLight(position, normal, a.xyz, b, c, a.w)
+                                                                  : receiver * source / square;
+        geometry *= a.w / traceAliasProbability(lightTables.y, light);
+        vec3 value = traceEmissiveRadiance(light, weights) * geometry;
+        float weight = dot(value, vec3(0.2126, 0.7152, 0.0722));
+        sum += weight;
+        if (weight > 0.0 && u * sum < weight)
+        {
+            chosen = value;
+            target = weight;
+            point  = sampled;
+        }
+    }
+
+    if (target <= 0.0 || !traceMeshVisible(position, geometric, point))
+        return vec3(0.0);
+    return chosen * (sum / (target * float(Draws)));
 }
 
 // Returns the primary ray through the given pixel coordinates.

@@ -617,7 +617,10 @@ func settlePages(gpu: IDevice, renderer: *Renderer, world: *const RenderWorld, c
         }
     }
 
-    Swag.require(classic > 0 and short == classic, "the casters short of room do not all draw their classic level")
+    // A caster whose clusters cost more than its classic level draws that level without lacking room:
+    // the casters short of room are among those drawn at their classic level, and how many others there
+    // are depends on what the streaming made resident by the frame read back.
+    Swag.require(short > 0 and short <= classic, "the casters short of room do not all draw their classic level")
     Swag.require(onGpu.viewState.gpuCulling.overflows > 0, "no frame lacked room: the test shows nothing")
 
     let image = settlePages(gpu, ref onGpu, ref waves.world, waves.camera, target)

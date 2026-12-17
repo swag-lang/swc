@@ -37,17 +37,19 @@ struct PageBench
     world:      RenderWorld
     marks:      Array!{u32}
     upload:     BufferHandle     // The marks of the next frame.
-    lateMarks:  Array!{u32}      // The late marks the next frame writes after its allocation, as the fog does.
+    lateMarks:  Array!{u32}      // The late marks the next frame writes after its allocation, as the transparent surfaces do.
     lateUpload: BufferHandle
     lightData:  BufferHandle
     lightEntry: Descriptor
     state:      BufferHandle     // A copy of the state after the last frame.
     records:    BufferHandle     // A copy of the frame records of the first slots.
+    draws:      BufferHandle     // A copy of the draws the culling of the slots wrote.
     words:      Array!{u32}      // The light data of the last frame, before the GPU wrote its tables.
     tables:     u32              // Texel of the first page table in the light data.
 }
 
 const BenchRecords   = 16_u32
+const BenchDraws     = 64 * 1024_u64
 const LightDataWords = 256 * 1024_u64
 
 func gpuOf(bench: *PageBench)->IDevice => unwrap bench.device
@@ -70,12 +72,14 @@ func openBench(bench: *PageBench, pages: u32)
     bench.lightEntry = expect gpuOf(bench).createBufferDescriptor(bench.lightData, 0, LightDataWords * 4)
     bench.state      = expect gpuOf(bench).createBuffer(BufferDesc{size: cast(u64, VirtualShadowMaps.StateWords) * 4, usage: .CopyDest, memory: .Readback}, [])
     bench.records    = expect gpuOf(bench).createBuffer(BufferDesc{size: GraphRecords.RecordBytes * BenchRecords, usage: .CopyDest, memory: .Readback}, [])
+    bench.draws      = expect gpuOf(bench).createBuffer(BufferDesc{size: BenchDraws * 4, usage: .CopyDest, memory: .Readback}, [])
 }
 
 func closeBench(bench: *PageBench)
 {
     let gpu = gpuOf(bench)
     gpu.destroyBuffer(bench.records)
+    gpu.destroyBuffer(bench.draws)
     gpu.destroyBuffer(bench.state)
     gpu.destroyDescriptor(bench.lightEntry)
     gpu.destroyBuffer(bench.lightData)
@@ -134,13 +138,14 @@ func runFrame(bench: *PageBench, eye: Vector3 = {0, 2, 5}, direction: Vector3 = 
     expect gpu.flushBuffer(bench.lateUpload, 0, bench.lateMarks.count * 4)
 
     let slot = expect maps.capture(gpu, 0, FrameRecord{})
+    writeSlotTable(bench, slot)
     let pass = maps.pagePass(slot, bench.lightEntry.index, .Mark)
     var list: CommandList
     pass.recordStart(ref list, maps.state, maps.marks)
     list.barrier(Barrier.ofBuffer(maps.marks, .ShaderWrite, .CopyDest))
     list.copyBuffer(bench.upload, 0, maps.marks, 0, bench.marks.count * 4)
     list.barrier(Barrier.ofBuffer(maps.marks, .CopyDest, .ShaderWrite))
-    pass.recordAllocation(ref list, maps.state)
+    pass.recordAllocation(ref list, maps.state, maps.records)
     list.barrier(Barrier.ofBuffer(maps.lateMarks, .ShaderWrite, .CopyDest))
     list.copyBuffer(bench.lateUpload, 0, maps.lateMarks, 0, bench.lateMarks.count * 4)
     list.barrier(Barrier.ofBuffer(maps.lateMarks, .CopyDest, .ShaderWrite))
@@ -149,10 +154,54 @@ func runFrame(bench: *PageBench, eye: Vector3 = {0, 2, 5}, direction: Vector3 = 
     pass.recordReadback(ref list, maps.state, maps.frames[slot].readback)
     list.copyBuffer(maps.state, 0, bench.state, 0, cast(u64, VirtualShadowMaps.StateWords) * 4)
     list.copyBuffer(maps.records, 0, bench.records, 0, GraphRecords.RecordBytes * BenchRecords)
+    list.barrier(Barrier.ofBuffer(maps.slotDraws, .ShaderWrite, .CopySource))
+    list.copyBuffer(maps.slotDraws, 0, bench.draws, 0, Math.min(maps.slotDrawWords, BenchDraws) * 4)
     let ticket = expect submitList(gpu, ref list)
     expect gpu.wait(ticket)
     maps.submitted(slot, ticket, true)
     maps.poll(gpu)
+}
+
+// Writes the table of the culling of the page slots of frame slot `slot`: every slot draws both
+// triangles of the world, one caster key each, as the view of a level would list them.
+func writeSlotTable(bench: *PageBench, slot: u32)
+{
+    let maps  = ref bench.maps
+    let slots = maps.slots
+    var words: Array!{u32}
+    words.resize(cast(u64, VirtualShadowMaps.CullHeader + slots * VirtualShadowMaps.CullSlotWords))
+    words.fill(0)
+    for index in slots
+    {
+        let at = cast(u64, VirtualShadowMaps.CullHeader + index * VirtualShadowMaps.CullSlotWords)
+        words[at + 1] = 2
+        words[at + 4] = VirtualShadowMaps.NoView
+        words[at + 8] = index * 10
+    }
+
+    words[0] = slots
+    words[2] = slots * 10
+    words[3] = maps.slotPool
+    words[4] = cast(u32, words.count)
+    for box in bench.world.boxes
+    {
+        let template: [12] u32 = [3, 1, 0, 0, 0, 0,
+                                  cast #bit (u32, box.center.x), cast #bit (u32, box.center.y), cast #bit (u32, box.center.z),
+                                  cast #bit (u32, box.extent.x), cast #bit (u32, box.extent.y), cast #bit (u32, box.extent.z)]
+        words.add(template)
+    }
+
+    words[5] = cast(u32, words.count)
+    let gpu = gpuOf(bench)
+    expect maps.prepareSlotDraws(gpu, slots * 10)
+    expect maps.writeSlotTable(gpu, slot, words.toSlice())
+}
+
+// Returns the draws the culling of the slots wrote in the last frame.
+func slotDrawWords(bench: *PageBench)->[..] const u32
+{
+    let mapped = expect gpuOf(bench).mapBuffer(bench.draws)
+    return Swag.makeSlice(cast([*] const u32, mapped.buffer), BenchDraws)
 }
 
 // Returns the page of level `level` of the sun that holds the world point `point`.
@@ -166,7 +215,7 @@ func pageOf(maps: *const VirtualShadowMaps, level: u32, point: Vector3)->{x: s32
 
 // Asks for the page of level `level` of the sun that holds `point`, as the marking pass does, and
 // requires that the frame may ask for it unless `anywhere`; into the late marks when `late`, as
-// the fog does after the allocation.
+// the transparent surfaces do after the allocation.
 func mark(bench: *PageBench, level: u32, point: Vector3, anywhere = false, toLate = false)
 {
     let page = pageOf(ref bench.placed, level, point)
@@ -463,6 +512,19 @@ const Far  = Vector3{0.5, 0.5, -6}
     Swag.require(cast #bit (f32, words[soft]) == 0 and cast #bit (f32, words[soft + 1]) == 0)
 }
 
+// Returns the pages of the regions of every level of the sun.
+func regionPages(maps: *const VirtualShadowMaps)->u64
+{
+    var result = 0_u64
+    let light  = ref maps.lights[0]
+    for level in light.levels
+    {
+        result += cast(u64, light.regions[level].count())
+    }
+
+    return result
+}
+
 // The pages the depth of a frame may ask for bound the casters each level draws: the frustum
 // between the distances whose pixels mark the level, nearer for the finest levels, which the
 // pixels nearer than the finest level's footprint mark too. A level is bounded by the window
@@ -491,6 +553,23 @@ const Far  = Vector3{0.5, 0.5, -6}
     Swag.require(not light.regions[0].holds(page.x, page.y), "the finest level asks for the pages of the far pixels")
     let coarse = pageOf(ref maps, light.levels - 1, {0, 0, -40})
     Swag.require(light.regions[light.levels - 1].holds(coarse.x, coarse.y), "the coarsest level leaves out the far pixels")
+
+    // The coarser levels the cells of the fog ask for widen the regions only as far as the fog
+    // reaches: not at all without fog, more for a farther fog.
+    let direct         = regionPages(ref maps)
+    let fars:  [3] f32 = [0, 4, 1000]
+    var pages: [3] u64
+    for far, index in fars
+    {
+        maps.lateReach = 3
+        maps.lateFar   = far
+        maps.update(ref world, benchCamera({0, 2, 5}), lights, ShadowSettings{softShadows: false, virtual: {enabled: true}})
+        pages[index] = regionPages(ref maps)
+    }
+
+    Swag.require(pages[0] == direct and pages[1] <= pages[2] and pages[1] > direct, "the fog widens the regions past its far end")
+    maps.lateReach = 0
+    maps.lateFar   = 0
 
     var wide = benchCamera({0, 2, 5})
     wide.tanX = 0
@@ -546,10 +625,10 @@ const Far  = Vector3{0.5, 0.5, -6}
     Swag.require(maps.stats.cached == 1 and maps.stats.slots == 0)
 }
 
-// The late marks a frame writes after its allocation, as the fog and the transparent surfaces
-// do, ask for their pages on the next frame, which clears them. The CPU learns of them as pages
-// left waiting, which the frame after gives a slot, while the passes still mark them; the late
-// marks of a frame that starts the state over ask for nothing.
+// The late marks a frame writes after its allocation, as the transparent surfaces do, ask for
+// their pages on the next frame, which clears them. The CPU learns of them as pages left waiting,
+// which the frame after gives a slot, while the passes still mark them; the late marks of a frame
+// that starts the state over ask for nothing.
 #test
 {
     var bench: PageBench
@@ -603,4 +682,87 @@ const Far  = Vector3{0.5, 0.5, -6}
     let depth = VirtualShadowMaps.stagingTile(VirtualShadowMaps.StagingColumns + 3)
     let tint  = VirtualShadowMaps.filterTile(VirtualShadowMaps.StagingColumns + 3)
     Swag.require(tint.x * 4 == depth.x and tint.y * 4 == depth.y and tint.width == VirtualShadowMaps.FilterTexels, "a slot draws its tints away from its depths")
+}
+
+// Returns whether the world box `box` reaches the tile of the page `view` draws, as the culling of
+// the page slots tests it.
+func reachesPage(view: Matrix4x4, box: WorldBox)->bool
+{
+    if box.extent.x < 0
+    {
+        return false
+    }
+
+    for axis in 2
+    {
+        let clip  = box.center.x * view.m[0, axis] + box.center.y * view.m[1, axis] + box.center.z * view.m[2, axis] + view.m[3, axis]
+        let reach = box.extent.x * Math.abs(view.m[0, axis]) + box.extent.y * Math.abs(view.m[1, axis]) + box.extent.z * Math.abs(view.m[2, axis])
+        if Math.abs(clip) - reach > 1
+        {
+            return false
+        }
+    }
+
+    return true
+}
+
+// Each page slot draws only the casters whose boxes reach the page it received, and a slot that
+// received no page draws none: the triangle at the origin in the slot of the finest page that
+// holds it, the one behind in the slot of the page of its level, and each in no slot left empty.
+#test
+{
+    var bench: PageBench
+    openBench(ref bench, 16)
+    defer closeBench(ref bench)
+    let maps = ref bench.maps
+    let near = pixelLevel(ref bench, Near)
+    let far  = pixelLevel(ref bench, Far)
+    mark(ref bench, near, Near)
+    mark(ref bench, near + 2, Near)
+    mark(ref bench, far, Far)
+    runFrame(ref bench)
+    Swag.require(maps.stats.drawn == 3 and maps.slots > 3)
+    Swag.require(maps.stats.drawingSlots == 3 and maps.stats.shortSlots == 0, "a page slot without a page draws")
+    Swag.require(maps.stats.viewDraws == maps.slots * 2, "the culling of the slots skips casters of their views")
+
+    let words  = stateWords(ref bench)
+    let draws  = slotDrawWords(ref bench)
+    let boxes  = bench.world.boxes.toSlice()
+    var kept   = 0_u32
+    var levels = 0_u32
+    for group in maps.groups
+    {
+        for slot in group.first until group.first + group.count
+        {
+            let at     = VirtualShadowMaps.Slots + slot * 4
+            let counts = [draws[slot * 10 + 1], draws[slot * 10 + 6]]
+            if words[at] == 0
+            {
+                Swag.require(counts[0] == 0 and counts[1] == 0, "a page slot without a page draws a caster")
+                continue
+            }
+
+            let x    = cast #bit (s32, words[at + 2])
+            let y    = cast #bit (s32, words[at + 3])
+            let view = maps.pageView(group.light, group.level, x, y)
+            for box in 2
+            {
+                Swag.require(counts[box] == (reachesPage(view, boxes[box]) ? 1 : 0), "a page slot draws a caster away from its page, or misses one that reaches it")
+                kept += counts[box]
+            }
+
+            if group.level == near
+            {
+                Swag.require(counts[0] == 1 and counts[1] == 0, "the finest page of the triangle at the origin draws the one behind it")
+                levels |= 1
+            }
+            else if group.level == far
+            {
+                Swag.require(counts[0] == 0 and counts[1] == 1, "the page of the triangle behind draws the one at the origin")
+                levels |= 2
+            }
+        }
+    }
+
+    Swag.require(levels == 3 and kept == maps.stats.casterDraws and kept < maps.stats.viewDraws)
 }

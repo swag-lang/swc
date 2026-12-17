@@ -355,7 +355,7 @@ internal impl Renderer
                 {
                     shadowPasses.add(ShadowPass{renderer: me, world: d.world, keys: view.keys.toSlice(), slots: view.keySlots, tile: VirtualShadowMaps.stagingTile(slot), paged: true,
                                                 frame: d.frame, culled: .viewState.shadowCulling.drawsOf(group.view), clusters: .shadowClustersOf(group.view),
-                                                cut: .gpuCulling.captured(), pageRecord: virtual.recordEntries[slot].index, group: cast(u32, groupIndex)})
+                                                cut: .gpuCulling.captured(), pageRecord: virtual.recordEntries[slot].index, group: cast(u32, groupIndex), pageSlot: slot})
                 }
             }
         }
@@ -636,23 +636,50 @@ internal impl Renderer
             // Emissive lighting: the light of the emissive triangles at the surface of each pixel.
             if d.emissive
             {
-                let lighting                  = ref me.emissiveLighting
-                let names:   [5] string       = ["emissive surfaces", "emissive previous surfaces", "emissive temporal reservoirs", "emissive reservoirs", "emissive radiance"]
-                let buffers: [5] BufferHandle = [lighting.surfaces[lighting.current], lighting.surfaces[1 - lighting.current], lighting.temporal, lighting.history, lighting.radiance]
-                let traced                    = .addPass("emissive lighting", .Compute)
+                let names: [EmissiveLighting.BufferCount] string = ["emissive surfaces", "emissive previous surfaces",
+                                                                    "emissive reservoirs", "emissive previous reservoirs",
+                                                                    "emissive light", "emissive past light", "emissive previous past light",
+                                                                    "emissive radiance"]
+                let lighting = ref me.emissiveLighting
+                let handles  = lighting.buffers()
+                var buffers: [EmissiveLighting.BufferCount] GraphResource
+                for i in EmissiveLighting.BufferCount
+                {
+                    buffers[i] = .importBuffer(names[i], handles[i])
+                }
+
+                let sampled = .addPass("emissive samples", .Compute)
+                .write(sampled, buffers[0])
+                .read(sampled, buffers[1])
+                .write(sampled, buffers[2])
+                .read(sampled, buffers[3])
                 if d.top.isValid()
                 {
-                    .read(traced, d.top)
+                    .read(sampled, d.top)
                 }
 
-                for i in 5
+                recorders.add(ref lighting.passes[0])
+
+                let shaded = .addPass("emissive shading", .Compute)
+                .read(shaded, buffers[0])
+                .read(shaded, buffers[2])
+                .write(shaded, buffers[4])
+                if d.top.isValid()
                 {
-                    lighting.pass.buffers[i] = .importBuffer(names[i], buffers[i])
-                    .write(traced, lighting.pass.buffers[i])
+                    .read(shaded, d.top)
                 }
 
-                d.emissiveRadiance = lighting.pass.buffers[4]
-                recorders.add(ref lighting.pass)
+                recorders.add(ref lighting.passes[1])
+
+                let filtered = .addPass("emissive filter", .Compute)
+                .read(filtered, buffers[0])
+                .read(filtered, buffers[1])
+                .read(filtered, buffers[4])
+                .write(filtered, buffers[5])
+                .read(filtered, buffers[6])
+                .write(filtered, buffers[7])
+                recorders.add(ref lighting.passes[2])
+                d.emissiveRadiance = buffers[7]
             }
         }
     }
@@ -747,17 +774,63 @@ internal impl Renderer
         }
     }
 
+    // Returns whether the frame `d` draws the volumetric fog.
+    mtd fogsView(d: *ViewDraw)->bool
+    {
+        return d.screenSpace and
+               not d.neutral and
+               .settings.volumetricFog.enabled and
+               .device.features().volumeTextures
+    }
+
+    // Returns the lights the volumetric fog of the frame `d` scatters: those of the light grid with
+    // their shadows; the headlight stands in for them in a world without any, as it does for the
+    // surfaces.
+    mtd fogLightingOf(d: *ViewDraw)->FogLighting
+    {
+        var lighting = FogLighting{sky: .frameEnvironment, exposure: d.frame.exposure.x}
+        if .lighting and .lightGrid.descriptor.isValid() and .lightGrid.lightCount()
+        {
+            lighting.lights    = true
+            lighting.lightData = .lightGrid.descriptor.index
+            if d.atlas.isValid()
+            {
+                lighting.atlas      = d.atlas
+                lighting.atlasEntry = .shadows.atlasEntry.index
+            }
+
+            lighting.virtualPool  = d.virtualPool
+            lighting.virtualMarks = d.virtualMarks
+        }
+        else
+        {
+            let headlight = Vector3{d.frame.lightDirection.x, d.frame.lightDirection.y, d.frame.lightDirection.z}
+            lighting.towardLight   = headlight
+            lighting.lightRadiance = Vector3{.settings.headlight, .settings.headlight, .settings.headlight}
+        }
+
+        return lighting
+    }
+
     // Declares the passes of the virtual shadow maps once the opaque depth is known: the marks of
-    // the pages it samples, their allocation with the page tables and the frame record of each
-    // page slot, which takes the late marks of the frame before, the page slots, their tints, the
-    // copy of their tiles into the pools, then the readback of the frame's counters
-    // ([[VirtualShadowMaps]]).
+    // the pages it samples, their allocation with the page tables, the frame record of each page
+    // slot and the culling of its casters against its page, which takes the late marks of the frame
+    // before, the page slots, their tints, the copy of their tiles into the pools, then the
+    // readback of the frame's counters ([[VirtualShadowMaps]]). The volumetric fog declares the
+    // depths of its columns first, and marks the pages its cells will read with those of the
+    // depth, so that they come in the same frame.
     mtd declareVirtualPages(d: *ViewDraw) fail
     {
-        let passes     = unwrap d.passes
-        let recorders  = ref passes.recorders
-        let virtual    = ref .shadows.virtual
-        let frame      = ref virtual.frames[d.virtualSlot]
+        let passes    = unwrap d.passes
+        let recorders = ref passes.recorders
+        let virtual   = ref .shadows.virtual
+        let frame     = ref virtual.frames[d.virtualSlot]
+        var sources: {culled: u32, boxes: u32, cut: u32}
+        if frame.stats.slots
+        {
+            sources = try .planVirtualSlotDraws(d)
+        }
+
         with let graph = ref .graph
         {
             let state     = .importBuffer("virtual shadow state", virtual.state)
@@ -769,16 +842,20 @@ internal impl Renderer
             var base      = virtual.pagePass(d.virtualSlot, me.lightGrid.descriptor.index, .Mark)
             with base
             {
-                .sampler     = me.defaultEntry.index
-                .width       = d.width
-                .height      = d.height
-                .samples     = d.sceneColorDesc.samples
+                .sampler               = me.defaultEntry.index
+                .width                 = d.width
+                .height                = d.height
+                .samples               = d.sceneColorDesc.samples
                 .inverseViewProjection = d.frame.inverseViewProjection
-                .depth       = d.sceneColor
-                .stateBuffer = state
-                .marksBuffer = marks
-                .readback    = readback
-                .pool        = d.virtualPool
+                .depth                 = d.sceneColor
+                .stateBuffer           = state
+                .marksBuffer           = marks
+                .recordsBuffer         = records
+                .readback              = readback
+                .pool                  = d.virtualPool
+                .culled                = sources.culled
+                .boxes                 = sources.boxes
+                .cut                   = sources.cut
             }
 
             let mark = .addPass("virtual shadow marks", .Compute)
@@ -788,6 +865,12 @@ internal impl Renderer
             passes.virtualMarks       = base
             passes.virtualMarks.stage = .Mark
             recorders.add(ref passes.virtualMarks)
+            d.virtualMarks = lateMarks
+            if me.fogsView(d) and
+               try me.screenSpace.declareFogColumns(me.device, graph, d.cameraFrame, d.gbuffer, me.settings.volumetricFog, me.fogLightingOf(d), d.world, me.temporal.valid, recorders)
+            {
+                me.screenSpace.declareFogMarks(graph, d.gbuffer, marks, virtual.marksEntry.index, recorders)
+            }
 
             let allocate = .addPass("virtual shadow allocation", .Compute)
             .read(allocate, marks)
@@ -796,10 +879,25 @@ internal impl Renderer
             .write(allocate, state)
             .write(allocate, records)
             .write(allocate, lightData)
+            var slotDraws: GraphResource
+            if frame.stats.slots
+            {
+                slotDraws = .importBuffer("virtual shadow slot draws", virtual.slotDraws)
+                .write(allocate, slotDraws)
+                if sources.culled
+                {
+                    .read(allocate, d.shadowCulled)
+                }
+
+                if sources.cut
+                {
+                    .read(allocate, d.shadowCut)
+                }
+            }
+
             passes.virtualAllocation       = base
             passes.virtualAllocation.stage = .Allocate
             recorders.add(ref passes.virtualAllocation)
-            d.virtualMarks = lateMarks
 
             if virtual.filterPool.isValid()
             {
@@ -816,10 +914,12 @@ internal impl Renderer
                 let staging = .importTexture("virtual shadow staging", virtual.staging, .ShaderRead)
                 for ref pass in passes.shadowPasses where pass.group != VirtualShadowMaps.NoGroup
                 {
-                    pass.atlas = staging
+                    pass.atlas    = staging
+                    pass.slotGate = virtual.slotGates[pass.pageSlot]
                     let shadow = .addPass("virtual shadow page")
                     readViewTextures(graph, shadow, d.inputs.toSlice())
                     readCulledDraws(graph, shadow, d.shadowCulled)
+                    readCulledDraws(graph, shadow, slotDraws)
                     if pass.clusters.count
                     {
                         readCulledDraws(graph, shadow, d.shadowCut)
@@ -838,7 +938,7 @@ internal impl Renderer
                 passes.virtualCopy       = base
                 passes.virtualCopy.stage = .Copy
                 recorders.add(ref passes.virtualCopy)
-                me.declareVirtualFilters(d, base, state, records)
+                me.declareVirtualFilters(d, base, state, records, slotDraws)
             }
 
             let copy = .addPass("virtual shadow readback", .Copy)
@@ -856,7 +956,7 @@ internal impl Renderer
     // them; the copy of each pool then takes the tiles of the slots that drew a page. Each staging
     // filter starts clear, so that a page drawn without such casters clears the tint a former page
     // left in its tiles. `base` is the recorder of the frame's passes.
-    mtd declareVirtualFilters(d: *ViewDraw, base: VirtualPagePass, state, records: GraphResource)
+    mtd declareVirtualFilters(d: *ViewDraw, base: VirtualPagePass, state, records, slotDraws: GraphResource)
     {
         let virtual = ref .shadows.virtual
         if not d.filterPool.isValid()
@@ -897,6 +997,7 @@ internal impl Renderer
                     {
                         let pass = .addPass("virtual shadow transmission")
                         readViewTextures(graph, pass, d.inputs.toSlice())
+                        readCulledDraws(graph, pass, slotDraws)
                         .read(pass, records)
                         if layer != 0
                         {
@@ -907,7 +1008,8 @@ internal impl Renderer
                         .write(pass, staging)
                         .splitPass(pass, cast(u32, view.filterKeys.count))
                         filterPasses.add(ShadowFilterPass{renderer: me, world: d.world, keys: view.filterKeys.toSlice(), slots: view.filterSlots, frame: d.frame, target: staging,
-                                                          region: VirtualShadowMaps.filterTile(slot), pageRecord: virtual.recordEntries[cast(u32, layer) * VirtualShadowMaps.MaxSlots + slot].index})
+                                                          region: VirtualShadowMaps.filterTile(slot), pageRecord: virtual.recordEntries[cast(u32, layer) * VirtualShadowMaps.MaxSlots + slot].index,
+                                                          slotGate: virtual.slotGates[slot]})
                         recorders.add(filterPasses.backPtr())
                     }
                 }
@@ -1267,41 +1369,15 @@ internal impl Renderer
         {
             // The medium in front of the opaque scene, blended over it before the overlays and the
             // transparent surfaces, which apply it at their own depth.
-            if d.screenSpace and
-               not d.neutral and
-               me.settings.volumetricFog.enabled and
-               me.device.features().volumeTextures
+            if me.fogsView(d)
             {
-                // The fog scatters the lights of the light grid with their shadows; the headlight
-                // stands in for them in a world without any, as it does for the surfaces.
-                var lighting = FogLighting{sky: me.frameEnvironment, exposure: d.frame.exposure.x}
-                if me.lighting and me.lightGrid.descriptor.isValid() and me.lightGrid.lightCount()
-                {
-                    lighting.lights    = true
-                    lighting.lightData = me.lightGrid.descriptor.index
-                    if d.atlas.isValid()
-                    {
-                        lighting.atlas      = d.atlas
-                        lighting.atlasEntry = me.shadows.atlasEntry.index
-                    }
-
-                    lighting.virtualPool  = d.virtualPool
-                    lighting.virtualMarks = d.virtualMarks
-                }
-                else
-                {
-                    let headlight = Vector3{d.frame.lightDirection.x, d.frame.lightDirection.y, d.frame.lightDirection.z}
-                    lighting.towardLight   = headlight
-                    lighting.lightRadiance = Vector3{me.settings.headlight, me.settings.headlight, me.settings.headlight}
-                }
-
                 let fog = try me.screenSpace.declareVolumetricFog(me.device,
                                                                   graph,
                                                                   d.cameraFrame,
                                                                   d.sceneColor,
                                                                   d.gbuffer,
                                                                   me.settings.volumetricFog,
-                                                                  lighting,
+                                                                  me.fogLightingOf(d),
                                                                   d.world,
                                                                   me.temporal.valid,
                                                                   recorders)

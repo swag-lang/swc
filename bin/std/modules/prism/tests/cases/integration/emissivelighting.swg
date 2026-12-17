@@ -2,25 +2,33 @@
 
 using Core, Core.Math
 
-const PanelRadiance = 4_f32
-const FloorAlbedo   = 0.75_f32
+const FloorAlbedo = 0.75_f32
 
-// Builds a white floor under an emissive panel facing down, in a world without other light.
-func panelScene()->Scene
+// A unit square facing down, `height` above the point `center` of a floor.
+struct Panel
+{
+    center:   Vector3
+    height:   f32 = 1
+    radiance: f32 = 4
+}
+
+// Builds a white floor under an emissive panel, in a world without other light.
+func panelScene(panel: Panel)->Scene
 {
     var result: #returntype
     result.materials.add(lambertian({FloorAlbedo, FloorAlbedo, FloorAlbedo}))
-    result.materials.add(lambertian({0, 0, 0}, {1, 1, 1}, PanelRadiance))
+    result.materials.add(lambertian({0, 0, 0}, {1, 1, 1}, panel.radiance))
 
     var floor = primitiveOf(0)
     addQuad(ref floor, {-3, 0, -3}, {0, 0, 6}, {6, 0, 0})
-    var panel = primitiveOf(1)
-    addQuad(ref panel, {-0.5, 1, -0.5}, {1, 0, 0}, {0, 0, 1})
+    var light = primitiveOf(1)
+    addQuad(ref light, {-0.5, panel.height, -0.5}, {1, 0, 0}, {0, 0, 1})
 
     var primitives: Array!{Primitive}
     primitives.add(#move floor)
-    primitives.add(#move panel)
+    primitives.add(#move light)
     placeMesh(ref result, #move primitives)
+    result.nodes[0].translation = panel.center
     return result
 }
 
@@ -49,8 +57,8 @@ func blockMeans(image: Pixel.Image, block: s32)->Array!{f64}
 }
 
 // Integrates the panel's irradiance over its unit square and applies the floor's Lambertian
-// response. With parallel surfaces a meter apart, each cosine is the inverse distance.
-func panelReference(camera: OrbitCamera, size, block: s32)->Array!{f64}
+// response. With parallel surfaces, each cosine is the height over the distance.
+func panelReference(panel: Panel, camera: OrbitCamera, size, block: s32)->Array!{f64}
 {
     const Samples = 12
     let inverse    = camera.viewMatrix().multiplied(camera.projectionMatrix(1)).inverted()
@@ -69,31 +77,33 @@ func panelReference(camera: OrbitCamera, size, block: s32)->Array!{f64}
                     let ndcX = (cast(f32, x) + 0.5) * pixelScale - 1
                     let ndcY = 1 - (cast(f32, y) + 0.5) * pixelScale
                     let ray  = inverse.transformPoint({ndcX, ndcY, -1}) - eye
-                    let hit  = eye - ray * (eye.y / ray.y)
+                    let hit  = eye - ray * (eye.y / ray.y) - panel.center
                     for row in Samples
                     {
                         let dz = (cast(f32, row) + 0.5) / Samples - 0.5 - hit.z
                         for column in Samples
                         {
                             let dx = (cast(f32, column) + 0.5) / Samples - 0.5 - hit.x
-                            let distanceSquared = 1 + dx * dx + dz * dz
+                            let distanceSquared = panel.height * panel.height + dx * dx + dz * dz
                             sum += 1.0 / cast(f64, distanceSquared * distanceSquared)
                         }
                     }
                 }
             }
 
-            result.add(sum * (FloorAlbedo * PanelRadiance / Math.ConstF64.Pi) / cast(f64, Samples * Samples * block * block))
+            let response = FloorAlbedo * panel.radiance * panel.height * panel.height / Math.ConstF64.Pi
+            result.add(sum * response / cast(f64, Samples * Samples * block * block))
         }
     }
 
     return result
 }
 
-// The lit floor agrees with the direct light integral, block by block, once the reservoirs
-// have reused a few frames.
-#[Swag.TestTag("integration.renderer.vulkan")]
-#test
+// Requires that the floor `camera` sees agrees with the direct light integral of `panel`, block by
+// block, once the reservoirs have reused a few frames. With `mirror`, the image shows the floor in
+// an upright mirror instead, at that place along X and of normal -X, in front of which `camera`
+// has its own reflection: the view then sees the floor flipped, as the panel is, around Z = 0.
+func requirePanelLight(panel: Panel, camera: OrbitCamera, mirror: f32 = 0, blockError: f64 = 0.08, meanError: f64 = 0.03)
 {
     let device = openTestDevice()
     defer closeTestDevice(device)
@@ -103,17 +113,26 @@ func panelReference(camera: OrbitCamera, size, block: s32)->Array!{f64}
     const Block = 4
     let display = expect gpu.createTarget({width: Size, height: Size})
     defer gpu.destroyTarget(display)
-    var camera: OrbitCamera
-    camera.target      = {0.5, 0, 0}
-    camera.distance    = 1
-    camera.pitch       = Angle.fromDegrees(60)
-    camera.verticalFov = Angle.fromDegrees(60)
+    var scene = panelScene(panel)
+    var eye   = camera
+    if mirror
+    {
+        scene.materials.add(Material{baseColor: {1, 1, 1, 1}, metallic: 1, roughness: 0})
+        var glass = primitiveOf(2)
+        addQuad(ref glass, {mirror, 0, -3}, {0, 0, 6}, {0, 3, 0})
+        var primitives: Array!{Primitive}
+        primitives.add(#move glass)
+        placeMesh(ref scene, #move primitives)
+        eye.target.x    = 2 * mirror - camera.target.x
+        eye.yaw         = -camera.yaw
+        eye.sceneRadius = camera.distance     // Keeps the mirror behind the near plane.
+        Swag.require(camera.position().x > mirror and eye.position().x < mirror, "the mirror stands between the view and its reflection")
+    }
 
-    var scene = panelScene()
     var world: RenderWorld
     world.extract(ref scene)
 
-    let reference = panelReference(camera, Size, Block)
+    let reference = panelReference(panel, camera, Size, Block)
     var renderer  = expect Renderer.create(gpu, {quality: .Reference})
     with ref renderer.settings
     {
@@ -124,13 +143,23 @@ func panelReference(camera: OrbitCamera, size, block: s32)->Array!{f64}
         .emissiveLights       = true
     }
 
+    // The screen does not show the floor, so only rays can reflect it. The probes hold its further
+    // bounces, which the reference leaves out.
+    if mirror
+    {
+        renderer.settings.screenSpace.enabled         = true
+        renderer.settings.tracedReflections.enabled   = true
+        renderer.settings.globalIllumination.enabled  = true
+        renderer.settings.globalIllumination.intensity = 0
+    }
+
     expect renderer.upload(ref scene)
     var sum: Array!{f64}
     sum.resize(reference.count)
     let frames = 8
     for frame in 4 + frames
     {
-        expect renderer.render(ref world, camera, display, {0, 0, 0, 1})
+        expect renderer.render(ref world, eye, display, {0, 0, 0, 1})
         if frame >= 4
         {
             let means = blockMeans(expect gpu.readTarget(display), Block)
@@ -158,8 +187,46 @@ func panelReference(camera: OrbitCamera, size, block: s32)->Array!{f64}
 
     Console.printf("emissive: brightest %, worst block difference %, means % and %\n", brightest, worst, meanReference / sum.count, meanRendered / sum.count)
     Swag.require(brightest > 0.2)
-    Swag.require(worst < 0.08 * brightest)
-    Swag.require(Math.abs(meanRendered - meanReference) < 0.03 * meanReference)
+    Swag.require(worst < blockError * brightest)
+    Swag.require(Math.abs(meanRendered - meanReference) < meanError * meanReference)
+}
+
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    var camera: OrbitCamera
+    camera.target      = {0.5, 0, 0}
+    camera.distance    = 1
+    camera.pitch       = Angle.fromDegrees(60)
+    camera.verticalFov = Angle.fromDegrees(60)
+    requirePanelLight({}, camera)
+}
+
+// Shadow rays leave a surface with an offset that grows with the distance to the world origin.
+// Far from it, the rays toward a panel close to the floor must still stop before the panel.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    var camera: OrbitCamera
+    camera.target      = {31.2, 0, 0}
+    camera.distance    = 0.5
+    camera.pitch       = Angle.fromDegrees(60)
+    camera.verticalFov = Angle.fromDegrees(60)
+    requirePanelLight({center: {30, 0, 0}, height: 0.1, radiance: 60}, camera)
+}
+
+// A floor seen in a mirror shows the light of the panel too: the emissive pass lights only the
+// surfaces of the image, so the reflected hit has to sample the panel itself.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    var camera: OrbitCamera
+    camera.target      = {1, 0, 0}
+    camera.distance    = 4.5
+    camera.yaw         = Angle.fromDegrees(90)
+    camera.pitch       = Angle.fromDegrees(26)
+    camera.verticalFov = Angle.fromDegrees(12)
+    requirePanelLight({}, camera, mirror: 3)
 }
 
 // The emissive pass starts when the scene is uploaded with emissive lighting enabled.
@@ -175,7 +242,7 @@ func panelReference(camera: OrbitCamera, size, block: s32)->Array!{f64}
     var camera: OrbitCamera
     camera.distance = 4
 
-    var scene = panelScene()
+    var scene = panelScene({})
     var world: RenderWorld
     world.extract(ref scene)
     var renderer = expect Renderer.create(gpu, {quality: .Reference})

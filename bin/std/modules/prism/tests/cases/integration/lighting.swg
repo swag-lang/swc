@@ -49,6 +49,28 @@ const FetchFragment = """
     void main() { fragment = texelFetch(prismTextures2D[textureIndex], ivec2(x, y), 0); }
     """
 
+// Fills a storage texture with one value.
+const FillCompute = """
+    #version 450
+    layout(local_size_x = 8, local_size_y = 8) in;
+    PRISM_PUSH_CONSTANTS { uint imageIndex; uint value; uint unused0; uint unused1; };
+    PRISM_IMAGE(rgba16f, image2D, images);
+    void main() { imageStore(prismImage(images, imageIndex), ivec2(gl_GlobalInvocationID.xy), vec4(float(value))); }
+    """
+
+// Copies a sampled texture into a storage texture.
+const CopyCompute = """
+    #version 450
+    layout(local_size_x = 8, local_size_y = 8) in;
+    PRISM_PUSH_CONSTANTS { uint imageIndex; uint textureIndex; uint unused0; uint unused1; };
+    PRISM_IMAGE(rgba16f, image2D, images);
+    void main()
+    {
+        ivec2 texel = ivec2(gl_GlobalInvocationID.xy);
+        imageStore(prismImage(images, imageIndex), texel, texelFetch(prismTextures2D[textureIndex], texel, 0));
+    }
+    """
+
 // Writes a color to output zero and a value to output one.
 const TwoOutputsFragment = """
     #version 450
@@ -232,6 +254,66 @@ func requireNear(actual, expected: Vector4)
     gpu.destroyDescriptor(sampled)
     gpu.destroyDescriptor(gradientEntry)
     gpu.destroyDescriptor(countEntry)
+}
+
+// A storage texture is filled, sampled, filled again and sampled again in one command list. The
+// second sample reads the second value in every texel: the barrier between the write and the read
+// drops what the texture caches kept from the first sample.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    let gpu: IDevice = device
+    if not gpu.features().storageTextures
+    {
+        return
+    }
+
+    const Size   = 256_u32
+    const Groups = Size / 8
+    let desc      = TextureDesc{width: Size, height: Size, format: .Rgba16Float, mipmaps: false, storage: true}
+    let filled    = expect gpu.createTexture(desc, [])
+    let copied    = expect gpu.createTexture(desc, [])
+    let fillEntry = expect gpu.createStorageTextureDescriptor(filled, 0)
+    let copyEntry = expect gpu.createStorageTextureDescriptor(copied, 0)
+    let sampled   = expect gpu.createTextureDescriptor(filled)
+    let pushBytes = cast(u32, #sizeof(LightingConstants))
+    let fill      = expect gpu.createComputePipeline({shaders: {glslCompute: FillCompute}, pushConstantBytes: pushBytes})
+    let copy      = expect gpu.createComputePipeline({shaders: {glslCompute: CopyCompute}, pushConstantBytes: pushBytes})
+
+    var stale = 0
+    for 8
+    {
+        var commands: CommandList
+        for value in 1_u32 to 2
+        {
+            commands.barrier(Barrier.ofTexture(filled, .ShaderRead, .ShaderWrite))
+            commands.setPipeline(fill)
+            commands.setPushConstants(LightingConstants{fillEntry.index, value})
+            commands.dispatch(Groups, Groups)
+            commands.barriers([Barrier.ofTexture(filled, .ShaderWrite, .ShaderRead), Barrier.ofTexture(copied, .ShaderRead, .ShaderWrite)])
+            commands.setPipeline(copy)
+            commands.setPushConstants(LightingConstants{copyEntry.index, sampled.index})
+            commands.dispatch(Groups, Groups)
+            commands.barrier(Barrier.ofTexture(copied, .ShaderWrite, .ShaderRead))
+        }
+
+        discard expect submitList(gpu, ref commands)
+        let image = expect gpu.readTexture({copied})
+        for row in Size
+        {
+            for x in Size where texelAt(image, cast(s32, x), cast(s32, row)).x != 2
+            {
+                stale += 1
+            }
+        }
+    }
+
+    Swag.require(stale == 0, Format.toString("% texels keep the value sampled before the last write", stale))
+    gpu.destroyDescriptor(sampled)
+    gpu.destroyDescriptor(fillEntry)
+    gpu.destroyDescriptor(copyEntry)
 }
 
 // One pass draws two outputs into two textures, and another into the two color images of a

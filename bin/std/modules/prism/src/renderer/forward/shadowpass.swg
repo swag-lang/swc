@@ -18,7 +18,10 @@ using Core, Core.Math
 //
 // A page slot of the virtual shadow maps ([[VirtualShadowMaps]]) draws the casters of its group's
 // view the same way into its tile of the staging texture, which `atlas` then names, through the
-// frame record the GPU wrote for it, `record`, which places the page the slot draws.
+// frame record the GPU wrote for it, `record`, which places the page the slot draws. With GPU
+// culling of the slots ([[Renderer.planVirtualSlotDraws]]), `slotGate` names the indirect draws the GPU culled
+// for the page: each caster key, each bucket of the view and each count of the cut draws through
+// them, so an empty slot, and a caster away from the page, draws nothing.
 //
 // The pass takes the casters of its view when it is declared, so that the preparation of the
 // next frame may plan and cull the shadow views again while it records.
@@ -36,7 +39,9 @@ struct ShadowPass
     clusters:   [..] const ShadowClusterBucket = []     // The buckets of the GPU cut that draw clusters of its casters,
     cut:        CulledDraws                             // from the cut buffer of the frame.
     pageRecord: u32 = NoRecord                          // Buffer table entry of the frame record the GPU wrote, in place of `frame`.
-    group:      u32 = VirtualShadowMaps.NoGroup         // For a page slot, its group ([[VirtualShadowMaps.groups]]).
+    group:      u32 = VirtualShadowMaps.NoGroup         // For a page slot, its group ([[VirtualShadowMaps.groups]]),
+    pageSlot:   u32                                     // its slot,
+    slotGate:   VirtualSlotGate                         // and its draws culled on the GPU, when they are.
 }
 
 impl ShadowPass
@@ -57,18 +62,28 @@ impl IRenderPass for ShadowPass
         let keys   = .keys.count
         let first  = Math.min(cast(u64, items.first), keys)
         let end    = cast(u64, items.first) + items.count
-        recordDraws(.renderer, .world, .keys[first until Math.min(end, keys)], .Shadow, commands, record, .slots + cast(u32, first))
+        let gate   = ref .slotGate
+        if gate.isValid()
+        {
+            recordDraws(.renderer, .world, .keys[first until Math.min(end, keys)], .Shadow, commands, record, gate: gate.keys(first))
+        }
+        else
+        {
+            recordDraws(.renderer, .world, .keys[first until Math.min(end, keys)], .Shadow, commands, record, .slots + cast(u32, first))
+        }
+
         let culled = keys + .culled.buckets.count
         if end > keys and cast(u64, items.first) < culled
         {
             let buckets = .culled.buckets[Math.max(cast(u64, items.first), keys) - keys until Math.min(end, culled) - keys]
-            recordShadowCulledDraws(.renderer, .culled, buckets, commands, record)
+            recordShadowCulledDraws(.renderer, .culled, buckets, commands, record, gate.buckets())
         }
 
         if end > culled
         {
-            let buckets = .clusters[Math.max(cast(u64, items.first), culled) - culled until end - culled]
-            recordShadowClusterDraws(.renderer, .cut, buckets, commands, record)
+            let start   = Math.max(cast(u64, items.first), culled) - culled
+            let buckets = .clusters[start until end - culled]
+            recordShadowClusterDraws(.renderer, .cut, buckets, commands, record, gate.counts(start))
         }
 
         commands.endPass()
@@ -80,7 +95,8 @@ impl IRenderPass for ShadowPass
 //
 // A page slot of the virtual shadow maps ([[VirtualShadowMaps]]) draws the thin casters of its
 // group's view into `region`, its tile of a staging filter, which `target` then names, through the
-// frame record the GPU wrote for it, `pageRecord`; without casters, the pass clears the target.
+// frame record the GPU wrote for it, `pageRecord`, and through the draws the GPU culled for the
+// page, `slotGate`, when it does; without casters, the pass clears the target.
 struct ShadowFilterPass
 {
     renderer:   *const Renderer
@@ -89,8 +105,9 @@ struct ShadowFilterPass
     slots:      u32     // Position of `keys` in the frame's draw slot table.
     frame:      FrameRecord
     target:     GraphResource
-    region:     PassRegion     // The region of `target` the pass draws into; all of it when empty.
+    region:     PassRegion          // The region of `target` the pass draws into; all of it when empty.
     pageRecord: u32 = ShadowPass.NoRecord     // Buffer table entry of the frame record the GPU wrote, in place of `frame`.
+    slotGate:   VirtualSlotGate     // For a page slot, its draws culled on the GPU, when they are.
 }
 
 impl IRenderPass for ShadowFilterPass
@@ -109,7 +126,15 @@ impl IRenderPass for ShadowFilterPass
         let record = .pageRecord != ShadowPass.NoRecord ? .pageRecord : graph.writeRecord(commands, .frame)
         let first  = Math.min(cast(u64, items.first), .keys.count)
         let end    = Math.min(cast(u64, items.first) + items.count, .keys.count)
-        recordDraws(.renderer, .world, .keys[first until end], .ShadowFilter, commands, record, .slots + cast(u32, first))
+        if .slotGate.isValid()
+        {
+            recordDraws(.renderer, .world, .keys[first until end], .ShadowFilter, commands, record, gate: .slotGate.filters(first))
+        }
+        else
+        {
+            recordDraws(.renderer, .world, .keys[first until end], .ShadowFilter, commands, record, .slots + cast(u32, first))
+        }
+
         commands.endPass()
     }
 }

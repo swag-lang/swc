@@ -360,6 +360,47 @@ float probeSegmentVisibility(vec3 position, vec3 normal, vec3 toCenter)
 }
 #endif
 
+// Cell of eight probes around a surface point, and the place of the point in it.
+struct ProbeCell
+{
+    ivec3 base;
+    vec3  alpha;
+    vec3  biased;
+};
+
+// Sample on the outward side of the surface at a world-space position independent of the camera.
+ProbeCell probeCell(uint cascade, vec3 position, vec3 normal)
+{
+    ProbeCell result;
+    float spacing = probeCascadeSpacing(cascade).x;
+    result.biased = position + normal * probeParams().y * min(spacing, uintBitsToFloat(probeVolumeTexel(9u).w));
+    vec3 cell     = result.biased / spacing;
+    result.base   = ivec3(floor(cell));
+    result.alpha  = cell - vec3(result.base);
+    return result;
+}
+
+ivec3 probeCorner(uint corner)
+{
+    return ivec3(corner & 1u, (corner >> 1) & 1u, (corner >> 2) & 1u);
+}
+
+// Returns the trilinear weight of a corner.
+float probeInfluence(ProbeCell cell, uint corner)
+{
+    vec3 trilinear = mix(1.0 - cell.alpha, cell.alpha, vec3(probeCorner(corner)));
+    return trilinear.x * trilinear.y * trilinear.z;
+}
+
+// Returning probes already hold their history. Blend genuinely new tiles
+// over several updates where a coarser cascade can supply the missing light.
+float probeWarmup(uint cascade, uint updates)
+{
+    uvec3 counts  = probeCounts().xyz;
+    bool  handoff = cascade + 1u < probeCounts().w && probesPerCascade() != counts.x * counts.y * counts.z;
+    return handoff ? smoothstep(0.0, 6.0, float(updates)) : min(float(updates) / 2.0, 1.0);
+}
+
 // Returns the irradiance and usable trilinear coverage of a cascade at a surface.
 vec3 probeCascadeIrradiance(uint cascade, vec3 position, vec3 normal, vec2 diffuseUv, vec2 specularUv,
                             bool sampleSpecular, bool directional, out vec3 specular, out float coverage,
@@ -372,12 +413,9 @@ vec3 probeCascadeIrradiance(uint cascade, vec3 position, vec3 normal, vec2 diffu
     vec4  scale   = probeAtlasScale();
     float spacing = probeCascadeSpacing(cascade).x;
 
-    // Sample on the outward side of the surface at a world-space position independent of the camera.
-    float baseSpacing = uintBitsToFloat(probeVolumeTexel(9u).w);
-    vec3  biased = position + normal * probeParams().y * min(spacing, baseSpacing);
-    vec3  cell   = biased / spacing;
-    ivec3 base   = ivec3(floor(cell));
-    vec3  alpha  = cell - vec3(base);
+    ProbeCell cell = probeCell(cascade, position, normal);
+    ivec3 base     = cell.base;
+    vec3  biased   = cell.biased;
     ivec3 counts = ivec3(probeCounts().xyz);
     ivec3 storageCounts = ivec3(probeStorage().xyz);
     ivec3 origin = probeCascadeOrigin(cascade);
@@ -395,18 +433,16 @@ vec3 probeCascadeIrradiance(uint cascade, vec3 position, vec3 normal, vec2 diffu
     float weightSum = 0.0;
     float visibleCoverage = 0.0;
     float eligible = 0.0;
-    bool warmHandoff = cascade + 1u < probeCounts().w && probesPerCascade() != uint(counts.x * counts.y * counts.z);
     coverage = 0.0;
     for (uint corner = 0u; corner < 8u; corner++)
     {
-        ivec3 offset = ivec3(corner & 1u, (corner >> 1) & 1u, (corner >> 2) & 1u);
+        ivec3 offset = probeCorner(corner);
         ivec3 grid   = base + offset;
         ivec3 local = grid - origin;
         if (any(lessThan(local, ivec3(0))) || any(greaterThanEqual(local, counts)))
             continue;
 
-        vec3 trilinear = mix(1.0 - alpha, alpha, vec3(offset));
-        float influence = trilinear.x * trilinear.y * trilinear.z;
+        float influence = probeInfluence(cell, corner);
         if (influence <= 0.0)
             continue;
 
@@ -462,10 +498,7 @@ vec3 probeCascadeIrradiance(uint cascade, vec3 position, vec3 normal, vec2 diffu
         float crush = min(weight * 5.0, 1.0);
         weight *= crush * crush;
 
-        // Returning probes already hold their history. Blend genuinely new tiles
-        // over several updates where a coarser cascade can supply the missing light.
-        float warmup = warmHandoff ? smoothstep(0.0, 6.0, float(update.w)) : min(float(update.w) / 2.0, 1.0);
-        float covered = influence * warmup;
+        float covered = influence * probeWarmup(cascade, update.w);
         coverage += covered;
         // A probe that sees the front of the receiver can reconstruct its light
         // even when most of this cell's other probes are behind a nearby wall.
@@ -539,6 +572,53 @@ float probeCascadeCoverage(uint cascade, vec3 position)
         return smoothstep(0.0, 2.0, nearest);
 
     return clamp(nearest, 0.0, 1.0);
+}
+
+// Returns the coverage of `gatherProbeLobes` at a surface point, from the probe data alone.
+float sampleProbeCoverage(vec3 position, vec3 normal)
+{
+    uint  cascades  = probeCounts().w;
+    ivec3 counts    = ivec3(probeCounts().xyz);
+    float remaining = 1.0;
+    for (uint cascade = 0u; cascade < cascades && remaining > 0.0; cascade++)
+    {
+        float inside = probeCascadeCoverage(cascade, position);
+        if (inside <= 0.0)
+            continue;
+
+        ProbeCell cell     = probeCell(cascade, position, normal);
+        float     eligible = 0.0;
+        float     coverage = 0.0;
+        for (uint corner = 0u; corner < 8u; corner++)
+        {
+            ivec3 grid  = cell.base + probeCorner(corner);
+            ivec3 local = grid - probeCascadeOrigin(cascade);
+            if (any(lessThan(local, ivec3(0))) || any(greaterThanEqual(local, counts)))
+                continue;
+
+            float influence = probeInfluence(cell, corner);
+            uint  index     = probeIndexAt(cascade, grid);
+            uint  state     = probeIsCurrent(index, grid) ? probeState(index) : ProbeStateFresh;
+            uint  updates   = probeUpdates(index);
+            if (state == ProbeStateInactive)
+                continue;
+            eligible += influence;
+            if (state == ProbeStateActive && updates != 0u)
+                coverage += influence * probeWarmup(cascade, updates);
+        }
+
+        remaining -= inside * clamp(coverage / max(eligible, 0.125), 0.0, 1.0) * remaining;
+    }
+
+    return 1.0 - remaining;
+}
+
+// Returns the share of a glossy reflection that the probes give instead of the traced rays. Their
+// lobe is more stable for broad reflections: fade out the per-pixel rays as roughness grows, over
+// a higher range for conductors, whose lighting depends on the reflected lobe alone.
+float probeReflectionShare(float roughness, float metallic)
+{
+    return smoothstep(0.5, 0.75, roughness - 0.15 * metallic);
 }
 
 // Visibility belongs to the receiving surface. Changing a lobe direction reads a different

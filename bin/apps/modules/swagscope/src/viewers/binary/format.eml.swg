@@ -516,6 +516,35 @@ func reportMailText(report: *Report, text: string)
     }
 }
 
+// Decodes the body of a part from its transfer encoding, failing when it holds more than `limit`
+// decoded bytes.
+private func mailDecodeTransfer(source, encoding: string, limit: u64)->Array!{u8} fail
+{
+    let kind = String.toLower(Latin1.trim(encoding))
+    var result: #returntype
+    switch kind.toString()
+    {
+    case "base64":
+        result = try mailBase64(source, limit)
+
+    case "quoted-printable":
+        result = try mailQuotedPrintable(source, limit)
+
+    case "", "7bit", "8bit", "binary":
+        if source.count > limit
+        {
+            fail Errors.OverflowError{}
+        }
+
+        result.add(cast([..] const u8, source))
+
+    default:
+        fail Errors.UnsupportedFormatError{}
+    }
+
+    return result
+}
+
 private struct MailReportReader
 {
     source:      string
@@ -530,29 +559,7 @@ private impl MailReportReader
 {
     mtd transfer(source, encoding: string, limit: u64)->Array!{u8} fail
     {
-        let available = Math.min(.decoded, limit)
-        let kind      = String.toLower(Latin1.trim(encoding))
-        var result: #returntype
-        switch kind.toString()
-        {
-        case "base64":
-            result = try mailBase64(source, available)
-
-        case "quoted-printable":
-            result = try mailQuotedPrintable(source, available)
-
-        case "", "7bit", "8bit", "binary":
-            if source.count > available
-            {
-                fail Errors.OverflowError{}
-            }
-
-            result.add(cast([..] const u8, source))
-
-        default:
-            fail Errors.UnsupportedFormatError{}
-        }
-
+        let result = try mailDecodeTransfer(source, encoding, Math.min(.decoded, limit))
         .decoded -= result.count
         return result
     }
@@ -583,6 +590,14 @@ private impl MailReportReader
         {
             .report.note(texts.eml_IncompletePart)
             return
+        }
+
+        // The reader extracts the attachment whatever the inspection budget allowed, within its own bound.
+        let kept = catch mailDecodeTransfer(.source[head.content until end], encoding, MailAttachmentBytes - .report.attachmentBytes) orelse Array!{u8}{}
+
+        if kept.count
+        {
+            discard .report.keepAttachment(name, kept.toSlice())
         }
 
         let bytes = catch .transfer(.source[head.content until end], encoding, MailDecodedLimit) as error

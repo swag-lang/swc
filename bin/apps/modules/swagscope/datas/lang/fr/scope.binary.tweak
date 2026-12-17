@@ -8,6 +8,11 @@ ui_ColValue       Valeur
 ui_ColOffset      Décalage
 ui_ColDetail      Signification
 ui_MenuCopyAll    Copier tout le rapport
+ui_MenuExtractAttachments Extraire les pièces jointes…
+ui_AttachmentsExtracted % pièces jointes extraites
+ui_AttachmentExtracted 1 pièce jointe extraite
+ui_AttachmentsKept %, % déjà présentes conservées
+ui_AttachmentsFailed Les pièces jointes n’ont pas pu être extraites
 ui_MenuCopyLine   Copier cette ligne
 ui_MenuExpand     Tout déplier
 ui_MenuCollapse   Tout replier

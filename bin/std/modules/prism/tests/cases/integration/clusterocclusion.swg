@@ -96,7 +96,7 @@ func readCutDraws(gpu: IDevice, renderer: *Renderer)->CutDraws
 
     var result: #returntype
     result.tested = words[1]
-    for bucket in culling.buckets
+    for bucket in culling.buckets where bucket.level == NoLevel
     {
         result.drawn += words[bucket.count]
         if culling.occludes

@@ -93,7 +93,7 @@ passes
   pass 1 "shadow culling" Compute, queue Graphics
     uses shadow culling input:StorageRead, culled shadow casters:StorageWrite
     dispatches 2 (groups 9), indirect dispatches 0
-    push constants 2, bytes 216, sizes 108
+    push constants 2, bytes 232, sizes 116
     P4: 1 dispatches
     P5: 1 dispatches
   pass 2 "shadow" Graphics, queue Graphics, split 2
@@ -166,7 +166,7 @@ passes
   pass 14 "instance culling" Compute, queue Graphics
     uses instance culling input:StorageRead, culled instances:StorageWrite, instance visibility:StorageRead
     dispatches 2 (groups 2), indirect dispatches 0
-    push constants 2, bytes 216, sizes 108
+    push constants 2, bytes 232, sizes 116
     P4: 1 dispatches
     P5: 1 dispatches
   pass 15 "g-buffer" Graphics, queue Graphics, split 2
@@ -189,7 +189,7 @@ passes
   pass 18 "instance occlusion" Compute, queue Graphics
     uses instance culling input:StorageRead, occlusion depth pyramid:Sampled, culled instances:StorageWrite, instance visibility:StorageWrite
     dispatches 1 (groups 1), indirect dispatches 0
-    push constants 1, bytes 108, sizes 108
+    push constants 1, bytes 116, sizes 116
     P5: 1 dispatches
   pass 19 "g-buffer, second phase" Graphics, queue Graphics, split 2
     uses culled instances:IndirectArgument, culled instances:StorageRead, g-buffer:Sampled, g-buffer:ColorTarget

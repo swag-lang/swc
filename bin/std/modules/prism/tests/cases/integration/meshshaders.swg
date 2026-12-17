@@ -367,7 +367,13 @@ func meshBuckets(renderer: *const Renderer)->u64
         let drawn = clusterFrame(device, ref meshed, ref world, camera, target)
         Swag.require(meshed.viewState.gpuCulling.clusters, "the GPU cuts no cluster")
         let buckets = meshBuckets(ref meshed)
-        Swag.require(buckets > 0 and buckets == meshed.viewState.gpuCulling.buckets.count, "a bucket of the cut does not take the mesh stages")
+        var cut     = 0_u64
+        for bucket in meshed.viewState.gpuCulling.buckets where bucket.level == NoLevel
+        {
+            cut += 1
+        }
+
+        Swag.require(buckets > 0 and buckets == cut, "a bucket of the cut's clusters does not take the mesh stages")
 
         var covered = 0_u32
         for y in 96

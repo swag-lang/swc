@@ -899,7 +899,9 @@ impl ScreenSpaceLighting
     {
         let guide   = .guide(graph, size, dispatches)
         let history = graph.createHistory(name, {width: width, height: height, format: .Rgba16Float, mipmaps: false, storage: true})
-        let length  = graph.createHistory(lengthName, {width: width, height: height, format: .Rg32Float, mipmaps: false, storage: true})
+        // The gather also tracks signed lighting changes and recent motion in the same eight bytes.
+        let stateFormat = kind == .Gather ? TextureFormat.Rgba16Float : TextureFormat.Rg32Float
+        let length  = graph.createHistory(lengthName, {width: width, height: height, format: stateFormat, mipmaps: false, storage: true})
         let valid   = depthValid and
                       graph.isHistoryValid(history.previous) and
                       graph.isHistoryValid(length.previous)

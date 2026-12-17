@@ -51,8 +51,8 @@ resources
   half-resolution signal guide texture 48x48 Rgba32Float storage, transient
   gather history texture 96x96 Rgba16Float storage, history
   gather history#2 texture 96x96 Rgba16Float storage, history previous
-  gather history length texture 96x96 Rg32Float storage, history
-  gather history length#2 texture 96x96 Rg32Float storage, history previous
+  gather history length texture 96x96 Rgba16Float storage, history
+  gather history length#2 texture 96x96 Rgba16Float storage, history previous
   contact shadows texture 96x96 Rg16Float storage, transient
   traced reflection rays texture 96x96 Rgba32Float storage, transient
   traced reflection light texture 96x96 Rgba16Float storage, transient

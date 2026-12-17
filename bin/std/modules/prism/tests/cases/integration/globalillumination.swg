@@ -819,18 +819,35 @@ func fillProbes(gpu: IDevice, renderer: *Renderer, state: ProbeState, updates: u
         return
     }
 
-    let target = expect gpu.createTarget({width: GiSize, height: GiSize})
-    defer gpu.destroyTarget(target)
+    checkSunMove(gpu, GiSize, .Off)
+    if gpu.features().rayQuery
+    {
+        // Keep the receiver still. The light on the ground
+        // changes, so reprojection speed cannot signal the transition.
+        checkSunMove(gpu, 97, .Adaptive)
+    }
+}
 
+func checkSunMove(gpu: IDevice, size: u32, mode: FinalGatherMode)
+{
+    let target = expect gpu.createTarget({width: size, height: size})
+    defer gpu.destroyTarget(target)
     let scene    = redWallYard()
     var renderer = expect giRenderer(gpu, [8, 8, 8], 1)
     renderer.settings.globalIllumination.rayBudget = 8 * 8 * 8 * 64 / 6
+    if mode == .Adaptive
+    {
+        renderer.settings.screenSpace.enabled             = true
+        renderer.settings.screenSpace.diffuse.enabled     = true
+        renderer.settings.screenSpace.diffuse.finalGather = mode
+        renderer.settings.screenSpace.temporal.blend      = 0.05
+    }
     expect renderer.upload(scene)
     var world: RenderWorld
     world.extract(scene)
     let sun    = world.addLight(Light{kind: .Directional, intensity: 2}, Matrix4x4.createLookAt({}, {0.01, -1, 0}, {0, 0, 1}).inverted())
     let camera = giCamera({0.5, 0, 0}, 3)
-    let center = cast(s32, GiSize / 2)
+    let center = cast(s32, size / 2)
 
     // Returns the red light of the ground that the probes add to the direct light.
     func bounced(gpu: IDevice, renderer: *Renderer, world: *RenderWorld, camera: OrbitCamera, target: TargetHandle, center: s32)->f32 fail

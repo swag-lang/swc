@@ -381,7 +381,7 @@ are also available.
   video sync frame without moving or stretching sound.
 - `Sound` uses the Audio module to stream WAV (PCM, float, and ADPCM), FLAC, MP3, AAC, AC-3, E-AC-3, DTS,
   Ogg FLAC, Ogg Vorbis, and Opus files, and plays the first audio track of audio-only MPEG-4 (`.m4a`,
-  `.m4b`) through the video demuxer; audio-only Matroska (`.mka`) is not opened. A loop can be set, and ID3, FLAC, Vorbis and Opus tags and artwork are shown. Its transport provides the same
+  `.m4b`) and Matroska (`.mka`) through the video demuxers. A loop can be set, and ID3, FLAC, Vorbis and Opus tags and artwork are shown. Its transport provides the same
   basic time, seek, mute, volume, and keyboard controls as video, and names the recording by the title,
   artist, album, and year of its ID3 or Vorbis tags. Playback does not retain the
   complete payload, and a low-priority worker builds the waveform from bounded blocks.

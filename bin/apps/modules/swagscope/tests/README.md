@@ -22,7 +22,7 @@ the source files' licences.
 | Images | `png/sample.png`, `jpg/progressive.jpg`, `gif/imageset-animation.gif`, `webp/sample.webp`, `qoi/sample.qoi`, `svg/watershed-map.svg` |
 | Videos | `mp4/synthetic-field.mp4`, `mp4/ffmpeg-h264-baseline.mp4` |
 | Videos/Containers | `mkv/ffmpeg-h264-two-aac.mkv`, `avi/sample.avi` |
-| Audio containers | `m4a/sine-aac.m4a` |
+| Audio containers | `m4a/sine-aac.m4a`, `mka/sine-aac.mka`, `mka/sine-flac.mka` |
 | 3D meshes | `stl/tetrahedron.stl`, `ply/tetrahedron.ply` |
 | Documents | `txt/field-notes.txt`, `csv/sample.csv`, `json/document.json`, `srt/sample.srt`, `txt/comprehensive.txt` |
 | Store root | `md/sample.md` |
@@ -251,7 +251,8 @@ extension, so the normal WAV smoke and content tests use this generated signal a
 
 `m4a/sine-aac.m4a` is a generated 0.6-second 44.1 kHz stereo 440 Hz sine, AAC-LC at 64 kb/s in an
 audio-only MP4, produced by FFmpeg with bit-exact flags and no metadata. It is covered by this
-repository's licence.
+repository's licence. `mka/sine-aac.mka` and `mka/sine-flac.mka` are the same sine in Matroska files
+without a picture track, encoded as AAC-LC at 64 kb/s and as FLAC.
 
 `stl/tetrahedron.stl` and `ply/tetrahedron.ply` are the same generated four-triangle tetrahedron as
 binary STL and ASCII PLY with vertex colors, written by a short Python script and covered by this

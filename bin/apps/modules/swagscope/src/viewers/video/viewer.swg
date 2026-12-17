@@ -39,7 +39,7 @@ func viewerPlugin()->Viewer.Plugin
     return result
 }
 
-func isAudioContainerExtension(extension: string)->bool => extension == ".m4a" or extension == ".m4b"
+func isAudioContainerExtension(extension: string)->bool => extension == ".m4a" or extension == ".m4b" or extension == ".mka"
 
 private
 {

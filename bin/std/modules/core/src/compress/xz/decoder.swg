@@ -39,10 +39,85 @@ private func checkSize(kind: u32)->u64
     return 4_u64 << ((kind - 1) / 3)
 }
 
+// Undoes one non-compressing filter of a block, in place.
+private func applyFilter(id: u64, properties: [..] const u8, data: [..] u8) fail
+{
+    if properties.count and id != 3
+    {
+        fail UnsupportedFormatError{"xz branch filter start offsets are not supported"}
+    }
+
+    switch id
+    {
+    case 3:
+        if properties.count != 1
+        {
+            fail InvalidFormatError{"xz delta filter properties are invalid"}
+        }
+
+        Filters.delta(data, cast(u64, properties[0]) + 1)
+    case 4:  Filters.x86(data)
+    case 5:  Filters.powerPc(data)
+    case 7:  Filters.arm(data)
+    case 8:  Filters.armThumb(data)
+    case 9:  Filters.sparc(data)
+    case 10: Filters.arm64(data)
+    default: fail UnsupportedFormatError{"xz filter is not supported"}
+    }
+}
+
+// Verifies the CRC-32, CRC-64 or SHA-256 integrity check that follows a block.
+private func verifyCheck(kind: u32, stored: [..] const u8, plain: [..] const u8) fail
+{
+    var matches = true
+    switch kind
+    {
+    case 1:
+        let value = Hash.Crc32.compute(plain)
+        matches = stored.count == 4 and stored[0] == cast(u8, value & 0xFF) and stored[1] == cast(u8, (value >> 8) & 0xFF) and
+                  stored[2] == cast(u8, (value >> 16) & 0xFF) and stored[3] == cast(u8, value >> 24)
+    case 4:
+        let value = Hash.Crc64.compute(plain, .IsoXz)
+        for index in 8
+        {
+            if stored.count != 8 or stored[index] != cast(u8, (value >> (index * 8)) & 0xFF)
+            {
+                matches = false
+            }
+        }
+    case 10:
+        var sha: Hash.Sha256
+        sha.update(plain)
+        let digest = sha.finalize()
+        for word, index in digest
+        {
+            if stored.count != 32
+            {
+                matches = false
+                break
+            }
+
+            let packed = cast(u32, stored[index * 4]) << 24 | cast(u32, stored[index * 4 + 1]) << 16 | cast(u32, stored[index * 4 + 2]) << 8 | cast(u32, stored[index * 4 + 3])
+            if packed != word
+            {
+                matches = false
+            }
+        }
+    default:
+        break
+    }
+
+    if not matches
+    {
+        fail InvalidFormatError{"xz integrity check does not match"}
+    }
+}
+
 // Decompresses the xz streams in `buffer` into an owned array.
 //
-// Each block must use the LZMA2 filter alone, which is what `xz` writes unless a branch filter is
-// requested. The integrity checks are skipped, not verified; the LZMA2 framing is still checked.
+// A block may chain the delta and branch filters (x86, PowerPC, ARM, ARM Thumb, SPARC, ARM64) in
+// front of LZMA2. CRC-32, CRC-64 and SHA-256 integrity checks are verified; other check types are
+// skipped. The LZMA2 framing is always checked.
 // Concatenated streams, with the zero padding between them, decode as one. A malformed stream
 // fails with [[Core.Errors.InvalidFormatError]], another filter with
 // [[Core.Errors.UnsupportedFormatError]], and output beyond `maxOutputSize` with
@@ -118,22 +193,46 @@ public func decompress(buffer: [..] const u8, maxOutputSize: u64)->Array!{u8} fa
             }
 
             let filters = (flags & 3) + 1
-            if filters != 1
+            var ids:        Array!{u64}
+            var properties: Array!{[..] const u8}
+            for filters
             {
-                fail UnsupportedFormatError{"xz branch and delta filters are not supported"}
+                ids.add(try readVarint(header, ref cursor))
+                let size = try readVarint(header, ref cursor)
+                if size > header.count - cursor
+                {
+                    fail InvalidFormatError{"xz filter properties are cut"}
+                }
+
+                properties.add(header[cursor until cursor + size])
+                cursor += size
             }
 
-            let filter = try readVarint(header, ref cursor)
-            if filter != Lzma2Filter
+            if ids[ids.count - 1] != Lzma2Filter
             {
                 fail UnsupportedFormatError{"xz filter is not supported"}
             }
 
             at += headerSize
-            let used = try Lzma.decodeLzma2(buffer[at to], maxOutputSize, ref result)
+            var block: Array!{u8}
+            let used = try Lzma.decodeLzma2(buffer[at to], maxOutputSize - Math.min(maxOutputSize, result.count), ref block)
+            for index in ids.count - 1
+            {
+                let last = ids.count - 2 - index
+                try applyFilter(ids[last], properties[last], block.toSlice())
+            }
+
             at += used
             at += (4 - (at - blockStart) % 4) % 4
-            at += checkSize(check)
+            let size = checkSize(check)
+            if at + size > buffer.count
+            {
+                fail InvalidFormatError{"xz block check is cut"}
+            }
+
+            try verifyCheck(check, buffer[at until at + size], block.toSlice())
+            result.add(block.toSlice())
+            at += size
         }
 
         // The index lists the blocks; the blocks have been read, so it is only skipped.

@@ -397,9 +397,10 @@ are also available.
   synthesizing or executing file content.
 - `Archive` opens ZIP and ZIP64 containers, including JAR, APK, EPUB, office and package formats,
   as well as TAR (ustar and PAX, with link targets), GZIP, `.tar.gz`, `.tar.zst`, `.tar.bz2` and `.tar.xz` (up to 64 MiB of
-  input), standalone `.bz2` and `.xz` files, 7z (LZMA, LZMA2, Deflate, bzip2 and stored folders, including encoded headers),
-  RAR and RAR5 (listing; stored members are read, compressed members report that the method is unsupported), CAB
-  (stored and MSZIP folders; LZX and Quantum are listed only), ISO 9660 with Joliet names, and the outer members of Debian `.deb` packages, in the common folder explorer, as quiet rows: glyph, name, a thin Arc bar of how well the member
+  input), standalone `.zst`, `.bz2` and `.xz` files, 7z (LZMA, LZMA2, Deflate, bzip2 and stored folders behind BCJ and delta
+  filters, including encoded headers), RAR and RAR5 (listing; stored members are read, compressed members report that the
+  method is unsupported), CAB (stored, MSZIP and LZX folders; Quantum is listed only), ISO 9660 with Joliet or Rock Ridge names,
+  cpio (newc and odc), and the outer members of Debian `.deb` packages, in the common folder explorer, as quiet rows: glyph, name, a thin Arc bar of how well the member
   packed, its size and date in mono. EPUB, CBZ, DOCX, ODT, XLSX, ODS, PPTX and ODP offer their reading viewers first;
   Archive remains available to inspect their package members. The count in the bottom line adds the packed and extracted
   weights; the information sheet gives a member's sizes, compression and CRC-32, and opens it.

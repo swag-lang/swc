@@ -7,6 +7,8 @@ PSD layers, texture subresources, and OpenEXR parts. This backlog owns professio
 missing codec and pixel-format work remains in [std.pixel.image.md](std.pixel.image.md), while
 render primitives remain in [std.pixel.md](std.pixel.md).
 
+Reference product: [XnView MP](https://www.xnview.com/en/image-viewer/) and [Gwenview](https://docs.kde.org/trunk_kf6/en/gwenview/gwenview/introduction.html). It is feature evidence for this viewer, not a code or runtime dependency.
+
 ### app.scope.image.001 — Step, copy and measure an image probe with decoded sample precision
 
 - Evidence: `ImageView.pixelAt` maps pointer positions to decoded picture pixels through pan,

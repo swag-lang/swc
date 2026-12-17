@@ -4,6 +4,8 @@ This backlog covers standalone subtitle files: timed transcript navigation, sour
 styled views, timing checks, and clipboard interchange. Playback and in-player subtitle
 presentation live in [app.scope.video.md](app.scope.video.md).
 
+Reference product: [Subtitle Edit](https://github.com/SubtitleEdit/subtitleedit/blob/main/docs/features/audio-visualizer.md). It is feature evidence for this viewer, not a code or runtime dependency.
+
 ### app.scope.subtitle.002 — Subtitle syntax, styling, and diagnostics disappear in transcript mode
 
 - Evidence: Inspect Cue shows the selected cue's times and plain text alongside its authored

@@ -2,6 +2,8 @@
 
 Reading and inspecting Rich Text Format documents.
 
+Reference product: [Word Read Mode](https://support.microsoft.com/en-gb/word/read-documents-in-word). It is feature evidence for this viewer, not a code or runtime dependency.
+
 ### app.scope.rtf.001 — Decode RTF code pages and font-local encodings
 
 - Evidence: Raw and escaped bytes support Windows-1250, 1251, 1252 and 1253, using the document

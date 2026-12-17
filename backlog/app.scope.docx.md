@@ -2,6 +2,8 @@
 
 Reading and inspecting Word documents in DOCX format.
 
+Reference product: [Word Read Mode](https://support.microsoft.com/en-gb/word/read-documents-in-word). It is feature evidence for this viewer, not a code or runtime dependency.
+
 DOCX-specific corpus and resource checks also live in `app.scope.viewers.009`. Shared per-file state
 lives in `app.scope.viewers.003`.
 

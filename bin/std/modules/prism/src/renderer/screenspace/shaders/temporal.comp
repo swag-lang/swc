@@ -18,7 +18,14 @@
 // samples the clipping left, so that its lowered confidence persists over the next frames. Occlusion stores a bent normal and visibility. Color history stores radiance times
 // coverage, so a missed ray lowers coverage without darkening the light of the rays that hit.
 
+// The gather reconstructs a wide neighborhood per shared texel. A
+// wider group shares the halo between adjacent blocks, including at
+// half resolution, within the Vulkan minimum of 128 invocations.
+#ifdef SURFACE_GATHER
+layout(local_size_x = 16, local_size_y = 8) in;
+#else
 layout(local_size_x = 8, local_size_y = 8) in;
+#endif
 
 PRISM_PUSH_CONSTANTS
 {
@@ -42,6 +49,7 @@ PRISM_PUSH_CONSTANTS
     float blend;             // Weight of the current signal in a steady state.
     float depthTolerance;    // Relative depth difference past which the history is dropped.
     float clipGamma;         // Deviations of the neighborhood the history may stay from its mean.
+    uint  probeAge;          // Frames since the cascades were initialized.
 } pc;
 
 // Whether the clipping of a still texel also allows the noise measured over its frames. The diffuse
@@ -70,15 +78,15 @@ vec4 fromSpace(vec4 value)
     return TEMPORAL_COLORS ? fromYCoCg(value) : value;
 }
 
-// The signal texels and guides a workgroup of eight by eight texels reads, loaded once into
-// shared memory: at most ten by ten signal texels, those of full resolution around eight by
-// eight texels, with the guide as the linear depth and the decoded normal.
-const int Tile = 10;
-shared vec4 tileValues[Tile * Tile];
-shared vec4 tileGuides[Tile * Tile];
-shared float tileHitDistances[Tile * Tile];
+// Full-resolution tile with a one-texel halo on all sides.
+const int TileCells = int((gl_WorkGroupSize.x + 2u) * (gl_WorkGroupSize.y + 2u));
+shared vec4 tileValues[TileCells];
+shared vec4 tileGuides[TileCells];
+#ifndef SURFACE_GATHER
+shared float tileHitDistances[TileCells];
+#endif
 #ifdef REFLECTIONS
-shared float tileRoughness[Tile * Tile];
+shared float tileRoughness[TileCells];
 #endif
 
 float hitDistanceSupport(float center, float other)
@@ -150,29 +158,29 @@ vec4 gatherNeighborhood(ScreenView view, ivec2 cell, SignalGuide center, vec4 va
     vec3 sum = value.rgb * value.a;
     float total = value.a;
     float supportSum = 1.0;
-    for (int y = -1; y <= 1; ++y)
+    // Alternate axes and diagonals between neighboring signal texels.
+    // The full-resolution reconstruction combines both stencils. Rotating
+    // the offset visits four taps per lane without divergent loop bounds.
+    bool axial = ((cell.x ^ cell.y) & 1) == 0;
+    ivec2 offset = axial ? ivec2(0, -12) : ivec2(-12, -12);
+    for (int i = 0; i < 4; ++i)
     {
-        for (int x = -1; x <= 1; ++x)
-        {
-            if (x == 0 && y == 0)
-                continue;
-            ivec2 offset = ivec2(x, y) * 12;
-            ivec2 q = cell + offset / int(pc.scale);
-            if (any(lessThan(q, ivec2(0))) || any(greaterThanEqual(q, ivec2(pc.signalSize))))
-                continue;
-            SignalGuide other = readGuide(pc.guide, q);
-            vec3 delta = vec3(xy, -1.0) * (other.depth - center.depth);
-            delta.xy += vec2(offset) * scale * other.depth;
-            float plane = abs(dot(n, delta)) / footprint;
-            float support = smoothstep(0.8, 0.99, dot(center.normal, other.normal)) *
-                            (1.0 - smoothstep(0.25, 1.0, plane));
-            vec4 sampleValue = fetchTexel(pc.current, q, 0);
-            float spatial = support * (x * y == 0 ? 0.75 : 0.5);
-            supportSum += spatial;
-            float weight = spatial * sampleValue.a;
-            sum += sampleValue.rgb * weight;
-            total += weight;
-        }
+        offset = ivec2(-offset.y, offset.x);
+        ivec2 q = cell + offset / int(pc.scale);
+        if (any(lessThan(q, ivec2(0))) || any(greaterThanEqual(q, ivec2(pc.signalSize))))
+            continue;
+        SignalGuide other = readGuide(pc.guide, q);
+        vec3 delta = vec3(xy, -1.0) * (other.depth - center.depth);
+        delta.xy += vec2(offset) * scale * other.depth;
+        float plane = abs(dot(n, delta)) / footprint;
+        float support = smoothstep(0.8, 0.99, dot(center.normal, other.normal)) *
+                        (1.0 - smoothstep(0.25, 1.0, plane));
+        vec4 sampleValue = fetchTexel(pc.current, q, 0);
+        float spatial = support * (axial ? 1.5 : 1.0);
+        supportSum += spatial;
+        float weight = spatial * sampleValue.a;
+        sum += sampleValue.rgb * weight;
+        total += weight;
     }
     // A tile can run out of probes at a thin edge. Reconstruct the
     // missing coverage only from samples on the same receiver plane.
@@ -191,11 +199,13 @@ void main()
     // its first full-resolution texel.
     ivec2 offset     = signalOffset(view, scale);
     ivec2 signalLast = ivec2(pc.signalSize) - 1;
-    ivec2 groupFirst = ivec2(gl_WorkGroupID.xy) * 8;
+    ivec2 groupFirst = ivec2(gl_WorkGroupID.xy * gl_WorkGroupSize.xy);
     ivec2 tileFirst  = nearestCell(vec2(groupFirst - offset) / float(scale)) - 1;
-    // At half resolution eight pixels round to at most five signal texels, plus two for the halo.
-    int tileWidth = scale == 1u ? Tile : 7;
-    for (uint i = gl_LocalInvocationIndex; i < uint(tileWidth * tileWidth); i += 64u)
+    // Half resolution may round the last pixel into the next signal cell.
+    ivec2 extent = ivec2(gl_WorkGroupSize.xy);
+    ivec2 tileSize = scale == 1u ? extent + 2 : extent / 2 + 3;
+    int tileWidth = tileSize.x;
+    for (uint i = gl_LocalInvocationIndex; i < uint(tileWidth * tileSize.y); i += gl_WorkGroupSize.x * gl_WorkGroupSize.y)
     {
         ivec2 cell = clamp(tileFirst + ivec2(int(i) % tileWidth, int(i) / tileWidth), ivec2(0), signalLast);
         SignalGuide guide = readGuide(pc.guide, cell);
@@ -210,8 +220,10 @@ void main()
 #ifdef REFLECTIONS
         tileRoughness[i] = guide.roughness;
 #endif
+#ifndef SURFACE_GATHER
         if (TEMPORAL_COLORS)
             tileHitDistances[i] = fetchTexel(pc.hitDistance, cell, 0).x;
+#endif
     }
 
     barrier();
@@ -258,6 +270,7 @@ void main()
     vec4  high = vec4(-1e30);
     float momentTotal = 0.0;
     float momentSquares = 0.0;
+#ifndef SURFACE_GATHER
     ivec2 centerLocal = nearest - tileFirst;
     int centerIndex = centerLocal.y * tileWidth + centerLocal.x;
     float centerHitDistance = colors ? tileHitDistances[centerIndex] : 0.0;
@@ -269,6 +282,7 @@ void main()
         if (geometricSimilarity(depth, normal, center.x, center.yzw, depthSigma) < 0.5)
             centerHitDistance = 0.0;
     }
+#endif
     for (int y = -1; y <= 1; ++y)
     {
         for (int x = -1; x <= 1; ++x)
@@ -277,7 +291,13 @@ void main()
             ivec2 local = cell - tileFirst;
             int   index = local.y * tileWidth + local.x;
             vec4 value = tileValues[index];
+#ifdef SURFACE_GATHER
+            // A diffuse receiver integrates every distance. The plane and
+            // normal tests below already reject a different receiver.
+            float distanceWeight = 1.0;
+#else
             float distanceWeight = colors ? hitDistanceSupport(centerHitDistance, tileHitDistances[index]) : 1.0;
+#endif
             vec2  delta   = vec2(clamp(cell, ivec2(0), signalLast)) - position;
             vec2  tent    = max(1.0 - abs(delta), vec2(0.0));
             float spatial = filtered ? exp(-0.5 * dot(delta, delta)) : tent.x * tent.y + 0.01;
@@ -428,14 +448,32 @@ void main()
             motionBlend = min(motionBlend, max(coverageChange, 0.0));
 #endif
             historyLength = min(previousLength * persistence + 1.0, MaxHistoryLength);
-            float steady = mix(1.0 / MaxHistoryLength, pc.blend, smoothstep(0.0, 1.0, speed));
+            float moving = smoothstep(0.0, 1.0, speed);
+#ifdef SURFACE_GATHER
+            float steady = mix(1.0 / MaxHistoryLength, 0.65 * pc.blend, moving);
+#else
+            float steady = mix(1.0 / MaxHistoryLength, pc.blend, moving);
+#endif
             alpha  = clamp(max(max(steady, 1.0 / (historyLength * confidence)), motionBlend), 0.0, 1.0);
 #ifdef SURFACE_GATHER
             // The first estimates use cold world probes. Discount them while
             // those probes settle, then accumulate the stable lighting.
             float warming = 1.0 - smoothstep(16.0, 32.0, historyLength);
-            float still = 1.0 - smoothstep(0.0, 1.0, speed);
+            // New receivers in an established volume already see converged
+            // indirect light. Do not restart the cold-volume ramp after a pan.
+            warming *= 1.0 - smoothstep(24.0, 48.0, float(pc.probeAge));
+            float still = 1.0 - moving;
+            // Preserve a longer history on noisy stationary surfaces. Give
+            // coherent changes outside both the spatial and temporal noise
+            // bands more weight, without weakening disocclusion rejection.
+            float scaleY = max(abs(mean.x), 1e-4);
+            float noise = smoothstep(0.01, 0.18, temporalNoise / scaleY);
+            float residual = abs(current.x * history.a - history.x * current.a);
+            float band = max(temporalNoise + deviation.x, 0.03 * scaleY);
+            float change = smoothstep(3.0, 6.0, residual / max(band * current.a * history.a, 1e-6));
             alpha = max(alpha, 0.2 * warming * still);
+            alpha = mix(alpha, alpha * 0.45, still * (0.45 + 0.55 * noise) * smoothstep(32.0, 48.0, historyLength));
+            alpha = max(alpha, 0.025 * change * still * (1.0 - noise));
 #endif
             result = mix(history, current, alpha);
         }

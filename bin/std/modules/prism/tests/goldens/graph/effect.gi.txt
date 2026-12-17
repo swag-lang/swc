@@ -6,7 +6,7 @@ resources
   display target 64x64 Rgba8 s1, imported
   probe irradiance texture 3200x1728 Rgba16Float levels 1 storage, imported
   probe distances texture 5760x1728 Rg16Float levels 1 storage, imported
-  probe data buffer 1736704 bytes Storage | CopySource, imported
+  probe data buffer 2719744 bytes Storage | CopySource, imported
   probe rays buffer 4194304 bytes Storage, imported
   probe schedule buffer 24672 bytes Storage | Indirect | CopySource, imported
 passes

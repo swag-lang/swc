@@ -29,6 +29,7 @@ struct ScreenProbes
     volume:    u32
     data:      u32
     resources: ProbeResources
+    age:       u32     // Frames since the probe layout was initialized.
 }
 
 // Returns `settings` with its reach limited to the near field of probes `spacing` meters apart.

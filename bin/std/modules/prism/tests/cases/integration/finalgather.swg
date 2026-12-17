@@ -28,17 +28,48 @@
     defer gpu.destroyTarget(target)
 
     const Modes: [5] FinalGatherMode = [.Adaptive, .Confidence, .VisibilityError, .Adaptive, .Off]
+    var cache: BufferHandle
     for mode in Modes
     {
         renderer.settings.screenSpace.diffuse.finalGather = mode
+        let stamp = renderer.viewState.screenSpace.surfaceFrame
         for 4
         {
             expect renderer.render(ref world, camera, target, {})
         }
 
+        // The two banks belong to the view. Switching to diagnostics,
+        // changing resolution and resuming gathering must not reallocate
+        // them or reuse a previous frame stamp after a gap.
+        let screen = ref renderer.viewState.screenSpace
+        Swag.check(screen.surfaceFrame == stamp + 4)
+        Swag.require(screen.surfaceCache.isValid() and screen.surfaceEntry.isValid())
+        if cache.isValid()
+        {
+            Swag.check(screen.surfaceCache == cache)
+        }
+
+        cache = screen.surfaceCache
         let diagnostic = mode == .Confidence or mode == .VisibilityError
         Swag.check((livePasses(ref renderer, "adaptive final gather") > 0) == (mode == .Adaptive))
         Swag.check((livePasses(ref renderer, "probe visibility diagnostics") > 0) == diagnostic)
+
+        if mode == .Adaptive
+        {
+            // The denoiser covers the entire odd-sized output for both
+            // signal resolutions. Its ramp follows the world volume.
+            let gather = screen.temporalPipelines[cast(u32, ScreenTemporalSignal.Gather)]
+            var found = false
+            for ref dispatch in screen.dispatches where dispatch.pipeline == gather
+            {
+                Swag.check(dispatch.groupsX == 13 and dispatch.groupsY == 19)
+                let age = dispatch.constants[#offsetof(ScreenTemporalConstants.probeAge) / 4]
+                Swag.check(age > 0 and age == screen.probes.age)
+                found = true
+            }
+
+            Swag.check(found)
+        }
 
         // The middle of the floor has a clear view of several world probes.
         // In the verification image, the traced visibility is carried by blue.

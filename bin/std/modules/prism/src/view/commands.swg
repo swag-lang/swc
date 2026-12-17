@@ -53,6 +53,16 @@ struct FrameTimings
     }
 }
 
+// The memory of a view's device and the budgets its frames exceed, from [[Prism.ViewCommands.Memory]].
+struct ViewMemoryReport
+{
+    public
+    {
+        memory:   RendererMemory          // The device memory and the streaming budgets, as [[Prism.View.memoryReport]] reads them.
+        warnings: Array!{ViewWarning}     // The budgets exceeded, as [[Prism.View.warnings]] lists them.
+    }
+}
+
 // Describes the host camera in world units and degrees.
 struct ViewCameraState
 {
@@ -134,6 +144,13 @@ impl ViewCommands
         title: "Frame Timings",
         description: "Read frame timings and any captured GPU pipeline statistics."}
 
+    // Reads a [[Prism.ViewMemoryReport]]: the device memory against its budget, the streaming
+    // budgets, and the budgets the frames exceed.
+    const Memory = Commands.Spec{
+        name: "prism.view.memory",
+        title: "Memory Budgets",
+        description: "Read the GPU memory used against its budget, the streamed geometry and images against theirs, and the budget warnings."}
+
     // Changes whether the view captures per-pass pipeline counters on future frames.
     const SetPipelineStatistics = Commands.Spec{
         name: "prism.view.pipelineStatistics.set",
@@ -150,7 +167,7 @@ impl ViewCommands
     {
         let cameraDisabled = not .cameraReady
         let cameraReason   = cameraDisabled ? "The view's camera is unavailable" : ""
-        let bindings: [8] Commands.Binding = [
+        let bindings: [9] Commands.Binding = [
             {spec: Camera, disabled: cameraDisabled, reason: cameraReason,
              invoke: func|provider = me|(_, arguments, receive) fail
              {
@@ -214,6 +231,14 @@ impl ViewCommands
                     if receive
                     {
                         try receive(provider.view.cookStats())
+                    }
+                }},
+            {spec: Memory, invoke: func|provider = me|(name, arguments, receive) fail
+                {
+                    try requireNoArguments(name, arguments)
+                    if receive
+                    {
+                        try receive(ViewMemoryReport{memory: provider.view.memoryReport(), warnings: provider.view.warnings()})
                     }
                 }},
             {spec: SetPipelineStatistics, invoke: func|provider = me|(_, arguments, receive) fail

@@ -1,0 +1,142 @@
+#global public
+
+using Core
+
+// The bytes of GPU memory the streamed geometry and images of a [[Prism.Renderer]] may hold.
+struct StreamingBudgets
+{
+    public
+    {
+        mesh:  u64     // Bytes of the streamed geometry ([[Prism.Renderer.setMeshMemoryBudget]]).
+        image: u64     // Bytes of the streamed images ([[Prism.Renderer.setImageMemoryBudget]]).
+    }
+}
+
+impl StreamingBudgets
+{
+    // Fewest bytes a derived geometry budget gives: the coarsest levels and a few finer ones.
+    const MinMesh = 64 * 1024 * 1024_u64
+
+    // Fewest bytes a derived image budget gives: the smallest levels and a few finer ones.
+    const MinImage = 128 * 1024 * 1024_u64
+
+    // Derived budgets are multiples of this many bytes.
+    const Granule = 16 * 1024 * 1024_u64
+
+    // Shares what remains of the device-local memory the process may use, `memory`, once the
+    // memory it holds outside streaming and a reserve are set aside.
+    //
+    // `streamedBytes` is the part of the usage of `memory` the streamed geometry and images hold:
+    // it goes back to the share, so that what streams in does not shrink the budgets that let it
+    // in. An eighth of the budget stays free for render targets, transient resources and the
+    // margin of the driver. The geometry takes a third of the rest, the images the other two,
+    // each rounded down to [[Prism.StreamingBudgets.Granule]] and never below its minimum. A
+    // device that cannot measure its memory reports its heap size as the budget.
+    func fromDevice(memory: DeviceMemory, streamedBytes: u64)->StreamingBudgets
+    {
+        let budget  = memory.localBudget()
+        let usage   = memory.localUsage()
+        let fixed   = usage - Math.min(usage, streamedBytes)
+        let reserve = budget / 8
+        let share   = budget > fixed + reserve ? budget - fixed - reserve : 0
+        let mesh    = share / 3
+        return {Math.max(MinMesh, mesh - mesh % Granule), Math.max(MinImage, (share - mesh) - (share - mesh) % Granule)}
+    }
+
+    // Returns `derived` where it moved enough from `me` to be worth following, `me` elsewhere.
+    //
+    // A budget changes when the new value differs by a sixteenth or more, so that the small
+    // movements of the memory of the device do not make streaming drop and read levels again.
+    mtd const follow(derived: StreamingBudgets)->StreamingBudgets
+    {
+        func settle(current, next: u64)->u64
+        {
+            let change = current > next ? current - next : next - current
+            return change * 16 >= current ? next : current
+        }
+
+        return {settle(.mesh, derived.mesh), settle(.image, derived.image)}
+    }
+}
+
+// What a [[Prism.Renderer]] holds in GPU memory against its budgets, from
+// [[Prism.Renderer.memoryReport]].
+struct RendererMemory
+{
+    public
+    {
+        device:         DeviceMemory     // The memory of the device when the last frame began.
+        meshBudget:     u64              // Bytes the streamed geometry may hold.
+        meshResident:   u64              // Bytes the streamed geometry holds.
+        meshEvicted:    u64              // Levels of geometry dropped since the upload because the budget needed their bytes.
+        meshBudgetSet:  bool             // Whether [[Prism.Renderer.setMeshMemoryBudget]] chose the geometry budget, rather than the device memory.
+        imageBudget:    u64              // Bytes the streamed images may hold.
+        imageResident:  u64              // Bytes the streamed images hold.
+        imageEvicted:   u64              // Image levels dropped since the upload because the budget needed their bytes.
+        imageBudgetSet: bool             // Whether [[Prism.Renderer.setImageMemoryBudget]] chose the image budget, rather than the device memory.
+    }
+}
+
+impl Renderer
+{
+    // Gives the streamed geometry and images budgets derived from the memory of the device again,
+    // in place of those set with [[Prism.Renderer.setMeshMemoryBudget]] and
+    // [[Prism.Renderer.setImageMemoryBudget]], from now on.
+    //
+    // This is how a renderer starts. Each frame reads the memory of the device and follows a
+    // budget that moved enough: see [[Prism.StreamingBudgets.fromDevice]].
+    mtd useDeviceMemoryBudgets()
+    {
+        .meshBudgetSet  = false
+        .imageBudgetSet = false
+        .followDeviceMemory()
+    }
+
+    // Returns the memory of the device when the last frame began, and what the streamed geometry
+    // and images hold against their budgets now.
+    mtd memoryReport()->RendererMemory
+    {
+        var result = RendererMemory{device: .deviceMemory, meshBudget: .meshMemoryBudget, meshResident: .meshResidentBytes(),
+                                    meshBudgetSet: .meshBudgetSet, imageBudget: .imageMemoryBudget, imageBudgetSet: .imageBudgetSet}
+        if let meshes = .meshStreaming
+        {
+            result.meshEvicted = meshes.evicted
+        }
+
+        if let images = .imageStreaming
+        {
+            result.imageResident = images.residentBytes
+            result.imageEvicted  = images.evicted
+        }
+
+        return result
+    }
+}
+
+internal impl Renderer
+{
+    // Reads the memory of the device and moves the budgets that no setter chose toward what it
+    // gives them.
+    mtd followDeviceMemory()
+    {
+        .deviceMemory = .device.memoryStatus()
+        if .meshBudgetSet and .imageBudgetSet
+        {
+            return
+        }
+
+        let streamed = .meshResidentBytes() + (.imageStreaming ? .imageStreaming.residentBytes : 0)
+        let derived  = StreamingBudgets.fromDevice(.deviceMemory, streamed)
+        let current  = StreamingBudgets{.meshMemoryBudget, .imageMemoryBudget}
+        let followed = current.follow(derived)
+        if not .meshBudgetSet
+        {
+            .meshMemoryBudget = followed.mesh
+        }
+
+        if not .imageBudgetSet
+        {
+            .imageMemoryBudget = followed.image
+        }
+    }
+}

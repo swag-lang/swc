@@ -5,6 +5,8 @@ supported codecs, audio-clock synchronization, track selection, sidecar and embe
 seeking, full-screen hosting, mute, and volume. This backlog owns professional playback and
 inspection around `std/video`; codec implementation work remains in [std.video.md](std.video.md).
 
+Reference product: [VLC](https://docs.videolan.me/vlc-user/desktop/3.0/en/basic/settings/adjustmentsandeffects.html) and [mpv](https://mpv.io/manual/stable/). It is feature evidence for this viewer, not a code or runtime dependency.
+
 ### app.scope.video.001 — Playback rate stops at 2x and has no pitch-preserving mode
 
 - Evidence: the transport's playback-speed menu and Shift+Left/Right offer 0.25x–2x pitch-following

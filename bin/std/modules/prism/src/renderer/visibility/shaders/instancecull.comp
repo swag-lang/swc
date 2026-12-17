@@ -32,8 +32,16 @@
 // each view in turn; then the word of the culled buffer where each list starts, in the same
 // order; then the bucket of each primitive, unmirrored then mirrored, or none; then, from word
 // `frustum`, the six inward planes, normal then distance, and the rows of the transform from
-// world to clip, or the six planes of each shadow view in turn. The culled buffer holds the
-// arguments, then the lists.
+// world to clip, then the eye, the pixels one unit covers at a distance of one and the pixels of
+// the output, or the six planes of each shadow view in turn. The culled buffer holds, from word
+// `base`, the arguments, then the demand of each primitive when `demand` names it, then the
+// lists. A primitive whose bucket is `DemandOnly` has no list: it is only measured.
+//
+// With `demand`, each primitive an instance keeps is measured for streaming as
+// Prism.Renderer.screenMeasure measures a camera draw: the pixels one local unit
+// covers at the nearest point of its placed box, merged with `atomicMax` over the frame's
+// instances as the bits of a positive float, and the share of the screen the box covers, summed
+// with `atomicAdd` in units of 1/CoverageUnit. The reset zeroes the demand.
 
 layout(local_size_x = 64) in;
 
@@ -57,6 +65,9 @@ PRISM_PUSH_CONSTANTS
     uint  viewCount;       // Shadow views of phase 3, one row of the dispatch each.
     uvec2 viewSize;        // Pixels of the depth the pyramid reduces.
     uvec2 pyramidSize;     // Texels of its first level.
+    uint  base;            // Word of the culled buffer where the arguments start.
+    uint  demand;          // Word of the culled buffer where the demand of each primitive starts, NoDemand for none.
+    uint  demandWords;     // Words of the demand, which the reset zeroes.
 } push;
 
 PRISM_BUFFER(CullElements) { vec4 elements[]; } PRISM_BUFFER_INSTANCE(prismCullElements);
@@ -65,16 +76,28 @@ PRISM_BUFFER(CullWords) { uint words[]; } PRISM_BUFFER_INSTANCE(prismCullWords);
 #define ELEMENT(table, index) prismBuffer(prismCullElements, table).elements[index]
 #define WORD(table, index) prismBuffer(prismCullWords, table).words[index]
 
+const uint NoDemand = 0xFFFFFFFFu;
+
 #if defined(INSTANCE_CULL_RESET)
 void main()
 {
     uint word = gl_GlobalInvocationID.x;
     if (word < push.slotCount)
-        WORD(push.outputs, word) = WORD(push.inputs, word);
+        WORD(push.outputs, push.base + word) = WORD(push.inputs, word);
+    else if (push.demand != NoDemand && word < push.slotCount + push.demandWords)
+        WORD(push.outputs, push.demand + word - push.slotCount) = 0u;
 }
 #else
 const uint NoMesh     = 0xFFFFFFFFu;
 const uint NoBucket   = 0xFFFFFFFFu;
+const uint DemandOnly = 0xFFFFFFFEu;
+
+// Words of the demand of one primitive, and the units of its coverage.
+const uint  DemandWords  = 2u;
+const float CoverageUnit = 65536.0;
+
+// Word of the frustum where the eye, the pixels and the output area start.
+const uint ViewWords = 40u;
 const uint Mirrored   = 1u;
 const uint Deformed   = 2u;
 const uint Generation = 0xFFFFFF00u;
@@ -181,13 +204,38 @@ bool occluded(vec3 center, vec3 extent)
     return nearest > farthest + DepthMargin;
 }
 
+// Raises the demand of `primitive` with the instance whose transform is `model` and whose placed
+// box of the primitive has center `center` and half extents `extent`, as
+// Prism.Renderer.screenMeasure measures a draw.
+void measure(uint primitive, mat4 model, vec3 center, vec3 extent)
+{
+    if (extent.x < 0.0)
+        return;
+
+    vec3  eye      = vec3(frustumFloat(ViewWords), frustumFloat(ViewWords + 1u), frustumFloat(ViewWords + 2u));
+    float pixels   = frustumFloat(ViewWords + 3u);
+    float area     = frustumFloat(ViewWords + 4u);
+    float radius   = length(extent);
+    float distance = length(center - eye);
+    float nearest  = max(distance - radius, 0.0001);
+    float span     = pixels * radius / max(distance, radius);
+    float largest  = max(length(model[0].xyz), max(length(model[1].xyz), length(model[2].xyz)));
+    float scale    = pixels * largest / nearest;
+    float coverage = min(3.14159265 * span * span / area, 1.0);
+    uint  word     = push.demand + primitive * DemandWords;
+    atomicMax(WORD(push.outputs, word), floatBitsToUint(scale));
+    atomicAdd(WORD(push.outputs, word + 1u), uint(coverage * CoverageUnit + 0.5));
+}
+
 // Appends the primitives of the instance in slot `slot` that `containment` and their own boxes
 // keep to the lists of their buckets, and with `late`, to the second list of each bucket too.
+// With `demand`, measures each of them.
 void append(uint slot, uint mesh, uint flags, uint containment, bool late)
 {
     uint first     = WORD(push.meshes, mesh);
     uint end       = WORD(push.meshes, mesh + 1u);
     bool testParts = containment == Partial && end - first > 1u;
+    bool measures  = push.demand != NoDemand;
     uint mirrored  = flags & Mirrored;
     uint blocks    = push.phase == 0u ? push.bucketCount : push.phase == ShadowViews ? push.bucketCount * push.viewCount : push.bucketCount * 2u;
     uint lists     = blocks * 5u;
@@ -195,7 +243,7 @@ void append(uint slot, uint mesh, uint flags, uint containment, bool late)
 
     // The model transform of the draw record, its first four elements, for row vectors.
     mat4 model = mat4(1.0);
-    if (testParts)
+    if (testParts || measures)
     {
         uint record = slot * 8u;
         model = mat4(ELEMENT(push.drawTable, record), ELEMENT(push.drawTable, record + 1u),
@@ -208,9 +256,7 @@ void append(uint slot, uint mesh, uint flags, uint containment, bool late)
         if (bucket == NoBucket)
             continue;
 
-        bucket += blockBase;
-
-        if (testParts)
+        if (testParts || measures)
         {
             // The box that contains the local box once the transform maps it, as WorldBox.transformed.
             vec3 center = ELEMENT(push.boxes, primitive * 2u).xyz;
@@ -225,16 +271,24 @@ void append(uint slot, uint mesh, uint flags, uint containment, bool late)
                 reach  = grown;
             }
 
-            if (classify(placed, reach) == Outside)
+            if (testParts && classify(placed, reach) == Outside)
                 continue;
+
+            if (measures)
+                measure(primitive, model, placed, reach);
         }
 
-        uint entry = atomicAdd(WORD(push.outputs, bucket * 5u + 1u), 1u);
+        if (bucket == DemandOnly)
+            continue;
+
+        bucket += blockBase;
+
+        uint entry = atomicAdd(WORD(push.outputs, push.base + bucket * 5u + 1u), 1u);
         WORD(push.outputs, WORD(push.inputs, lists + bucket) + entry) = slot;
         if (late)
         {
             uint second      = bucket + push.bucketCount;
-            uint secondEntry = atomicAdd(WORD(push.outputs, second * 5u + 1u), 1u);
+            uint secondEntry = atomicAdd(WORD(push.outputs, push.base + second * 5u + 1u), 1u);
             WORD(push.outputs, WORD(push.inputs, lists + second) + secondEntry) = slot;
         }
     }

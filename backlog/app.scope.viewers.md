@@ -5,6 +5,27 @@ Swag Scope viewers. A capability owned by one viewer lives in its `app.scope.<vi
 window lifecycle and document management live in [app.scope.md](app.scope.md), while operating-system
 integration belongs to [platform.portability.md](platform.portability.md). Reusable engine work remains in the owning standard-module backlog.
 
+## Product boundaries and reference products
+
+Each of the 27 plugins registered by `createViewerPluginRegistry` names a reference product in its own
+backlog file. The references are feature inventories for local, read-only opening, reading,
+navigation and inspection; the referenced product may also edit, synchronize or use cloud services.
+Swag Scope is a read-only viewer: it will not create or edit publication content, notes, highlights
+or annotations. Pre-authored EPUB Media Overlay audio is a reading feature; writing bookmarks into
+the publication and text-to-speech are out of scope, not parity gaps or planned work. The proposed
+resume position belongs to Swag's app-owned state; visual navigation aids do not change the book.
+The market documentation was last checked on 2026-12-10. Current implementation details are in the
+[application README](../bin/apps/modules/swagscope/README.md).
+
+The product gate applies to every viewer: one offline executable; all shipped decoders and viewers
+implemented in Swag; no separately installed codec, renderer, helper binary or service; bounded
+opening and scrolling; visible unsupported-content diagnostics. `app.scope.viewers.009` calls for
+cold-open, first-content, adjacent-file and memory measurements on real licensed fixtures alongside
+the named reference. `app.scope.viewers.014` covers clean-machine single-executable delivery.
+
+The order for implementation is reader fidelity and common navigation on already registered
+formats, then advanced inspection. New format selectors remain after those quality gates.
+
 ## Reading-first delivery plan
 
 Complete the formats already registered before adding more. A format counts as readable only when
@@ -30,9 +51,11 @@ viewer packages, helper binaries, or network service required to open supported 
    existing reader plans. [File Viewer Plus PDF controls](https://fileviewerplus.com/support/pdf_files),
    [scan and OCR workflow](https://fileviewerplus.com/whats_new)
 3. **Formats that block opening.** Finish the ZIP integrity work and extend archive browsing
-   to xz, zstd, 7z and RAR under [Archive](app.scope.archive.md). Extend HEIF and camera RAW
-   variant coverage in [Image](app.scope.image.md), WebM/VP9 in [Video](std.video.md), and audio-only
-   MP4 opening in [Sound](app.scope.audio.md). Track AVIF, JPEG XL and AV1 by supported variant.
+   to xz, 7z and RAR under [Archive](app.scope.archive.md); TAR, GZIP, tar.gz and tar.zst are
+   already listed there. HEIF, AVIF, JPEG XL and camera RAW open in [Image](app.scope.image.md):
+   track them by supported variant. Add VP9 and AV1 inside WebM and Matroska in
+   [Video](std.video.md) (VP8 opens today), and audio-only MP4 and Matroska opening in
+   [Sound](app.scope.audio.md).
    [File Viewer Plus formats](https://fileviewerplus.com/file_types)
 4. **Multi-file reading.** Extend multipage PDF and Office previews under app.scope.viewers.015.
    Compare folder search and preview navigation from the same directory and keep first-content
@@ -426,8 +449,8 @@ and open one ordinary file through the real decoder before enabling it in the ap
 
 The current registry routes printable `.eml`, `.mht`, `.vdx`, `.mpx` and typical ASCII `.dxf` to
 Text. Project MSPDI `.xml` opens in Code. ZIP signatures send `.xps`, `.oxps` and `.vsdx` to
-Archive, which lists members without interpreting document or page order. Compound `.msg`,
-`.vsd` and `.mpp` reach the Binary OLE signature summary. Binary recognizes DICOM Part 10,
+Archive, which lists members without interpreting document or page order. Compound `.vsd` and
+`.mpp` reach the Binary OLE signature summary. Binary recognizes DICOM Part 10,
 including files identified by their contents. DjVu, DWG and binary DXF have generic Binary and
 Hex fallbacks. [Reader registry](../bin/apps/modules/swagscope/src/viewerpluginregistry.swg)
 
@@ -437,8 +460,14 @@ the full bounded body decodes. A damaged message retains readable parts and iden
 or limited content. It reads up to 2 MiB of source, 64 parts, 8 levels of MIME nesting and
 256 KiB of decoded content. Local attachment preview remains a separate explicit action to
 qualify. Account access, remote resources and active HTML are outside this reader.
-Qualify `.msg` through [app.scope.binary.016](app.scope.binary.md#appscopebinary016--inspect-compound-file-binary-directories-and-streams)
-and defer archived HTML resource behavior to [app.scope.html.004](app.scope.html.md).
+Apple Mail `.emlx` files are read as the same message behind their length line. Outlook `.msg`
+and `.oft` files, and TNEF streams such as `winmail.dat`, open in Binary by default and show the
+same envelope, plain text and attachment groups from their MAPI properties: the subject, sender,
+recipients, sent and received times, the plain text body, and each attachment's name, media type
+and size, including an embedded message's subject. The HTML and compressed RTF bodies are named
+and omitted. A `.msg` is read through the compound file mini stream and regular sector chains, up
+to 64 attachments and recipients. Defer archived HTML resource behavior to
+[app.scope.html.004](app.scope.html.md).
 
 The XPS and OpenXPS fixtures have two authored pages with different dimensions and vector
 fills. Their declared reading order reverses the physical ZIP member order. Archive opens by
@@ -526,7 +555,7 @@ product parsing offline in Swag, and carry the byte limits and cancellation cont
 | EPUB | `.epub` | chapters, EPUB 2/3 contents, landmarks, footnote navigation, book/chapter search, flow and bounded pagination, resume and SMIL Media Overlay audio | fixed-layout spreads, active print-page labels, cue highlighting, lazy extraction, named bookmarks and declared accessibility | [app.scope.epub.001](app.scope.epub.md), [app.scope.epub.002](app.scope.epub.md), [app.scope.epub.004](app.scope.epub.md), [app.scope.epub.006](app.scope.epub.md) |
 | Comic book | `.cbz` | natural-order single image pages, page jump, ComicInfo reading-direction default and revision-checked resume | spreads, continuous scroll and bookmarks | [app.scope.comic.001](app.scope.comic.md), [app.scope.comic.002](app.scope.comic.md) |
 | RTF | `.rtf` | formatted prose, inline PNG/JPEG pictures, simple tables and named omissions | richer fidelity and encoding coverage | [app.scope.rtf.001](app.scope.rtf.md) |
-| Mail | `.eml` `.msg` | printable mail as text; generic binary fallback for MSG | MIME body and attachment qualification | [app.scope.viewers.022](app.scope.viewers.md) |
+| Mail | `.eml` `.emlx` `.msg` `.oft` `.tnef` `winmail.dat` | `.eml` and `.emlx` open as text with a Binary envelope and attachment report; Outlook messages and TNEF open in Binary with the same groups | attachment extraction, HTML and RTF bodies, extended DIFAT messages | [app.scope.viewers.022](app.scope.viewers.md) |
 | Notebook | `.ipynb` | ordered Markdown/code cells, plain text outputs/errors, bounded PNG/JPEG outputs and direct Markdown attachments, flat saved tables, heading outline | cell search, metadata, complex saved tables and reference-style attachments | [app.scope.notebook.001](app.scope.notebook.md), [app.scope.notebook.003](app.scope.notebook.md) |
 | reStructuredText, AsciiDoc | `.rst` `.adoc` | text | — | — |
 
@@ -586,8 +615,8 @@ product parsing offline in Swag, and carry the byte limits and cancellation cont
 | RIFF | `.wav` `.avi` | structure | — | — |
 | Swag chunk container | `.scc` | structure through `Core.Scc` | — | — |
 | ZIP family | `.zip` `.jar` `.apk` `.vsix` | tree, stored/Deflate previews, bounded nested preview routes | member provenance, shared sibling/history budget, archive-wide integrity and encrypted variants | [app.scope.viewers.020](app.scope.viewers.md), [app.scope.archive.002](app.scope.archive.md) |
-| TAR and gzip | `.tar` `.gz` `.tgz` `.tar.gz` | listed and previewable through Archive | incremental gzip members and repeated TAR.GZ member access | [app.scope.archive.003](app.scope.archive.md) |
-| Other archives | `.7z` `.rar` `.xz` `.zst` `.bz2` `.cab` `.msi` | binary identification for recognized signatures and names | archive listing and bounded member previews | [app.scope.archive.001](app.scope.archive.md), [app.scope.archive.005](app.scope.archive.md) |
+| TAR and gzip | `.tar` `.gz` `.tgz` `.tar.gz` `.tar.zst` `.tzst` `.deb` | listed and previewable through Archive; `.deb` lists its outer members only | incremental gzip members and repeated TAR.GZ member access | [app.scope.archive.003](app.scope.archive.md) |
+| Other archives | `.7z` `.rar` `.xz` standalone `.zst` `.bz2` `.cab` `.msi` | binary identification for recognized signatures and names | archive listing and bounded member previews | [app.scope.archive.001](app.scope.archive.md), [app.scope.archive.005](app.scope.archive.md) |
 | TrueType fonts | `.ttf` `.ttc` | specimen, collection-face selector, and character map | glyph/metric/coverage inspection | [app.scope.font.002](app.scope.font.md), [app.scope.font.003](app.scope.font.md) |
 | CFF and web fonts | `.otf` `.woff` `.woff2` | CFF/CFF2 OpenType specimen; WOFF1 font engine | WOFF1 viewer routing; WOFF2 support | [std.truetype.002](std.truetype.md) |
 | Program databases | `.pdb` | signature | MSF streams and CodeView match | [app.scope.binary.014](app.scope.binary.md) |

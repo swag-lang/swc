@@ -5,6 +5,8 @@ This backlog covers the structured, read-only report under
 hierarchical Field / Value / Offset / Meaning report with previews. Archive browsing lives in
 [app.scope.archive.md](app.scope.archive.md).
 
+Reference product: [010 Editor templates](https://www.sweetscape.com/010editor/templates.html). It is feature evidence for this viewer, not a code or runtime dependency.
+
 ### app.scope.binary.001 — Structured reports cannot be filtered by field semantics
 
 - Evidence: the hierarchical text and regex filter has no explicit column scope, numeric or
@@ -160,12 +162,14 @@ hierarchical Field / Value / Offset / Meaning report with previews. Archive brow
   public 7-Zip 25.01 x86 MSI, `product.cab` and the table names agree with `msiinfo`. Copied reports
   preserve the stored spelling alongside each decoded name.
   The catalog leaves stream payloads untouched. Extended DIFAT and directories outside the bounded
-  prefix report a limit. Olefile can also open streams and read property sets.
+  prefix report a limit. Olefile can also open streams and read property sets. The reader also
+  opens regular and mini streams and lists a storage's children; Outlook `.msg` messages use it
+  to read their MAPI properties.
   [7-Zip 25.01 release](https://github.com/ip7z/7zip/releases/tag/25.01) ·
   [olefile](https://github.com/decalage2/olefile#features) · [msitools](https://gitlab.gnome.org/GNOME/msitools) ·
   [Microsoft Compound File Binary specification](https://learn.microsoft.com/en-us/openspecs/windows_protocols/ms-cfb/)
-- Next: traverse extended DIFAT, FAT and mini-FAT chains with explicit budgets and add bounded
-  stream previews, property sets and read-only MSI table records.
+- Next: traverse extended DIFAT chains with explicit budgets and add bounded stream previews,
+  property sets and read-only MSI table records.
 - Done when: the catalog supports wider allocation layouts and a selected stream exposes the
   source sector ranges and an appropriate read-only viewer. Invalid or cyclic allocation remains
   bounded, and MSI inspection distinguishes installer tables from CAB payloads.

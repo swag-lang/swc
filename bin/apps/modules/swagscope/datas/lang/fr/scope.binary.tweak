@@ -146,6 +146,15 @@ eml_InspectionLimit L’inspection MIME a atteint sa limite de taille.
 eml_TextClipped Ce rapport affiche le début de la partie texte.
 eml_HtmlOmitted La partie HTML a été omise.
 eml_TypeOmitted La partie % est indiquée sans son contenu.
+msg_Name Message Outlook
+msg_Class Classe du message
+msg_Sent Envoyé
+msg_Received Reçu
+msg_Recipients Destinataires
+msg_Embedded Message incorporé
+msg_RtfOmitted Le corps RTF compressé a été omis.
+tnef_Name Message TNEF
+tnef_Key Clé des pièces jointes
 project_SavedSchedule Plan de projet enregistré
 project_Tasks Tâches
 project_Task Tâche %

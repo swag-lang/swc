@@ -2,6 +2,8 @@
 
 Reading and inspecting OpenDocument Drawings.
 
+Reference product: [LibreOffice Draw Guide](https://books.libreoffice.org/en/DG75/DG75-DrawGuide.pdf). It is feature evidence for this viewer, not a code or runtime dependency.
+
 ### app.scope.odg.001 — Preserve Draw group transforms, curved paths and connectors
 
 - Evidence: unbounded groups with absolute child bounds work. The ODG

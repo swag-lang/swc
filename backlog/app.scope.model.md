@@ -7,6 +7,8 @@ binary. Import, the scene model, and rendering belong to the `std/prism` module 
 Scope surface it follows the Silence charter: nothing on screen but the model, every command in
 the lens.
 
+Reference product: [Khronos glTF Sample Viewer](https://github.com/KhronosGroup/glTF-Sample-Viewer). It is feature evidence for this viewer, not a code or runtime dependency.
+
 The first slice, a simple glTF scene opened and shown through `prism`, works on Linux;
 app.scope.model.001 tracks its validation on Windows, and later entries build on it.
 

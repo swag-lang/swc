@@ -782,10 +782,12 @@ impl Renderer
     // images that do not stream by level (PNG, JPEG) hold their whole chain; the finer levels
     // share what remains, those the screen needs most first. A level beyond what the budget
     // gives an image stays resident until its memory is needed, then the least needed is dropped
-    // first. The default is 1 GiB.
+    // first. The budget set holds until [[Prism.Renderer.useDeviceMemoryBudgets]]; until then, it
+    // follows the memory of the device.
     mtd setImageMemoryBudget(bytes: u64)
     {
         .imageMemoryBudget = bytes
+        .imageBudgetSet    = true
     }
 }
 
@@ -807,14 +809,7 @@ internal impl Renderer
         for item in items where item.primitive < .primitives.count and item.primitive < streaming.texelScales.count
         {
             let material = .primitives[item.primitive].material
-            if material + 1 >= streaming.useFirst.count
-            {
-                continue
-            }
-
-            let first = streaming.useFirst[material]
-            let end   = streaming.useFirst[material + 1]
-            if first == end
+            if material + 1 >= streaming.useFirst.count or streaming.useFirst[material] == streaming.useFirst[material + 1]
             {
                 continue
             }
@@ -822,25 +817,37 @@ internal impl Renderer
             // The pixels one local unit covers at the nearest point of the box, and the share of
             // the screen the box covers.
             let view = .screenMeasure(world, item.instance, item.primitive, eye, pixels, screenArea)
-            if not view.seen
+            if view.seen
+            {
+                .addImageDemand(streaming, item.primitive, view.scale, view.coverage * weight)
+            }
+        }
+    }
+
+    // Raises the demand of the streamed images primitive `primitive` reads with a draw where one
+    // local unit covers `scale` screen pixels, and adds `coverage` to the share of the screen they
+    // cover, but for the textures the view binds itself.
+    mtd addImageDemand(streaming: *ImageStreaming, primitive: u32, scale, coverage: f32)
+    {
+        let material = .primitives[primitive].material
+        if material + 1 >= streaming.useFirst.count
+        {
+            return
+        }
+
+        for i in streaming.useFirst[material] until streaming.useFirst[material + 1]
+        {
+            let use   = streaming.uses[i]
+            let image = ref streaming.images[use.image]
+            if image.stage == .Dormant or .viewSlots.contains((cast(u64, material) << 32) | use.slot)
             {
                 continue
             }
 
-            for i in first until end
-            {
-                let use   = streaming.uses[i]
-                let image = ref streaming.images[use.image]
-                if image.stage == .Dormant or .viewSlots.contains((cast(u64, material) << 32) | use.slot)
-                {
-                    continue
-                }
-
-                let texels = streaming.texelScales[item.primitive][Math.min(use.texCoord, 1)] * use.scale
-                let demand = Math.clamp(Math.log2(view.scale / (texels > 0 ? texels : 1)), MinDemand, MaxDemand)
-                image.demand   = Math.max(image.demand, demand)
-                image.coverage = Math.min(image.coverage + view.coverage * weight, 1)
-            }
+            let texels = streaming.texelScales[primitive][Math.min(use.texCoord, 1)] * use.scale
+            let demand = Math.clamp(Math.log2(scale / (texels > 0 ? texels : 1)), MinDemand, MaxDemand)
+            image.demand   = Math.max(image.demand, demand)
+            image.coverage = Math.min(image.coverage + coverage, 1)
         }
     }
 

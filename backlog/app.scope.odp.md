@@ -2,6 +2,8 @@
 
 Reading and inspecting OpenDocument presentations.
 
+Reference product: [LibreOffice Impress Guide](https://books.libreoffice.org/en/IG75/IG75-ImpressGuide.pdf). It is feature evidence for this viewer, not a code or runtime dependency.
+
 ### app.scope.odp.001 — Finish Impress master and drawing inheritance
 
 - Evidence: page dimensions, basic master backgrounds and shapes, style inheritance, fitted

@@ -238,8 +238,9 @@ internal struct FrameDraws
 // draw that reads its instances and deformation ranges from the table; the G-buffer pass reads
 // the previous transform of each instance by slot, so its draws merge too. Every draw pushes
 // `frameRecord`, the buffer table entry of the pass's [[FrameRecord]]. The keys index the draws
-// the renderer handed to the passes that record ([[Renderer.recordedDraws]]).
-func recordDraws(renderer: *const Renderer, world: *const RenderWorld, keys: [..] const u64, pass: ShadingPass, commands: *CommandList, frameRecord: u32, slots: u32 = DrawSlotTable.None)
+// the renderer handed to the passes that record ([[Renderer.recordedDraws]]). The clusters drawn
+// through the mesh stages test their boxes against the depth pyramid `occlusion`, when it is set.
+func recordDraws(renderer: *const Renderer, world: *const RenderWorld, keys: [..] const u64, pass: ShadingPass, commands: *CommandList, frameRecord: u32, slots: u32 = DrawSlotTable.None, occlusion: MeshOcclusion = {})
 {
     let draws      = ref renderer.recordedDraws
     let merges     = slots != DrawSlotTable.None and draws.drawSlots
@@ -277,7 +278,7 @@ func recordDraws(renderer: *const Renderer, world: *const RenderWorld, keys: [..
         {
             commands.setPipeline(renderer.meshPipelines.handle(meshed))
             pipeline = Swag.U32.Max
-            skipped  = recordMeshClusters(renderer, keys, position, pass, constants, slots + cast(u32, position), commands) - 1
+            skipped  = recordMeshClusters(renderer, keys, position, pass, constants, slots + cast(u32, position), commands, occlusion) - 1
             continue
         }
 
@@ -511,6 +512,8 @@ struct ForwardPass
     visibility:       GraphResource             // Visibility buffer whose resolved draws it shades last, when the frame has one.
     visibilityRaster: VisibilityRasterFrame     // Its 64-bit buffer, when the frame rasterizes in software.
     visibilityTiles:  VisibilityTileFrame       // Its pixels, decoded and classified by permutation.
+    pyramid:          GraphResource             // Depth pyramid the task stage tests the clusters of the CPU cut against, when the frame has one,
+    occlusion:        MeshOcclusion             // and how it reads it, but for its texture table entry.
 }
 
 impl ForwardPass
@@ -555,7 +558,13 @@ impl IRenderPass for ForwardPass
         let keys  = renderer.recordedDraws.keys
         let end   = items.first + items.count
         let draws = cast(u32, keys.count)
-        recordDraws(renderer, .world, keys[Math.min(items.first, draws) until Math.min(end, draws)], .Opaque, commands, record, Math.min(items.first, draws))
+        var occlusion = .occlusion
+        if .pyramid.isValid()
+        {
+            occlusion.texture = graph.textureDescriptor(.pyramid).index
+        }
+
+        recordDraws(renderer, .world, keys[Math.min(items.first, draws) until Math.min(end, draws)], .Opaque, commands, record, Math.min(items.first, draws), occlusion)
         recordCulledDraws(renderer, culledItems(ref renderer.recordedDraws, items), .Opaque, commands, record)
 
         // The environment fills the samples no surface covers, at the far plane: the item after

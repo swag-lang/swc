@@ -79,6 +79,11 @@ func studioSettings()->RenderSettings
     var fog = studioSettings()
     fog.screenSpace.enabled     = true
     fog.volumetricFog.enabled   = true
+    // Without a medium, neither a density nor a fog volume, the frame pays nothing for the fog.
+    let clear = studioDump(fog)
+    Swag.require(not clear.contains("\"volumetric fog\""))
+
+    fog.volumetricFog.density = 0.02
     let fogged = studioDump(fog)
     Swag.require(fogged != screenSpace and fogged.contains("\"volumetric fog\"") and not screenSpace.contains("\"volumetric fog\""))
 

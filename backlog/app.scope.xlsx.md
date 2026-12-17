@@ -2,6 +2,8 @@
 
 Reading and inspecting Excel workbooks in XLSX format.
 
+Reference product: [Excel](https://support.microsoft.com/en-gb/excel/get-started/freeze-panes-to-lock-rows-and-columns). It is feature evidence for this viewer, not a code or runtime dependency.
+
 ### app.scope.xlsx.001 — Complete XLSX grid and chart fidelity
 
 - Evidence: Scope converts a stored width to pixels with the integer digit advance Excel measures

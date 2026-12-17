@@ -183,7 +183,9 @@ struct CullBucket
     secondCount:      u32                               // With occlusion, for clusters, the word holding the count of the draws of its second list,
     secondMeshRecord: u32                               // and the word of their mesh task arguments.
     meshDepth:        u32 = PipelineCache.Missing       // For clusters drawn through the mesh stages, in `Renderer.meshPipelines`, in the depth prepass,
-    meshShading:      u32 = PipelineCache.Missing       // and in the opaque forward pass,
+    meshShading:      u32 = PipelineCache.Missing       // in the opaque forward pass,
+    meshGBuffer:      u32 = PipelineCache.Missing       // in the G-buffer pass, when the frame has one,
+    meshVisibility:   u32 = PipelineCache.Missing       // and in the visibility pass, when the frame has one,
     meshBuffers:      [3] u32                           // with the storage entries of the chunk's vertices, indices and extras for the frame.
     entry:            u32                               // First identifier of its instances, or of its clusters, among those the visibility buffer names past the CPU draws ([[VisibilityPass]]).
     software:         bool                              // Whether the software rasterization draws its first list instead of the visibility pass ([[VisibilityRaster]]),
@@ -220,9 +222,12 @@ struct InstanceCullConstants
     viewCount:   u32         // Shadow views the `ShadowViews` phase culls for, one dispatch row each.
     viewSize:    [2] u32     // Pixels of the depth the pyramid reduces.
     pyramidSize: [2] u32     // Texels of the first level of the pyramid.
+    base:        u32         // Word of the culled buffer where the arguments start.
+    demand:      u32 = GpuCulling.NoDemand     // Word of the culled buffer where the streaming demand of each primitive starts ([[CullDemand]]).
+    demandWords: u32         // Words of that demand, which the reset zeroes.
 }
 
-#assert(#sizeof(InstanceCullConstants) == 80)
+#assert(#sizeof(InstanceCullConstants) == 92)
 
 impl InstanceCullConstants
 {
@@ -283,6 +288,19 @@ impl InstanceCullConstants
 // depth prepass: the visibility pass draws the first lists, the pyramid reduces its depth, and a
 // second visibility pass draws the second lists. Its texels name an instance of a bucket by the
 // position of its entry in the lists ([[VisibilityPass]]).
+//
+// While images stream, the instances the GPU culls are measured there for the streaming plan:
+// the pass raises, for each primitive an instance keeps, the demand the CPU measures of a camera
+// draw ([[CullDemand]]), and copies it to a readback buffer of the frame slot, which the frame
+// that next takes the slot reads ([[GpuCulling.readDemand]]). The streaming demand of the views
+// adds it to that of their CPU draws ([[Renderer.measureCulledDemand]]), a few frames late, as the
+// clusters of the cut stream from the demand the cut reads back. Streamed primitives are never
+// culled here: their draws stay on the CPU, which measures their levels.
+//
+// A frame that also cuts cluster hierarchies on the GPU ([[GpuClusterCut]]) culls its instances
+// into the cut buffer, after the cut's words: the buckets of the cut come first, then those of the
+// instances, whose entries follow those of the clusters, and whose second lists lie past the
+// entries of every first list, so that the passes and the visibility buffer read one culled buffer.
 struct GpuCulling
 {
     buffers:    Array!{GpuCullBuffer}      // One per frame slot.
@@ -293,6 +311,14 @@ struct GpuCulling
     occludes:   bool                       // Whether the current frame culls in two phases.
     secondPass: InstanceCullPass           // Its second phase.
     pyramid:    Array!{ScreenDispatch}     // The dispatches that build its depth pyramid.
+
+    // The depth pyramid of the current frame, when it builds one: that of its second phase, or the
+    // one the task stage of the opaque pass tests the clusters of the CPU cut against
+    // ([[Renderer.declareMeshOcclusion]]), with its levels and the width and height of the depth
+    // it reduces, 16 bits each.
+    depthPyramid: GraphResource
+    pyramidLevels: u32
+    pyramidSize:   u32
 
     // The visibility word of each slot in the last frame that occluded, in device memory: the
     // generation bits of the slot's culling flags with the low bit set when the instance was
@@ -315,6 +341,24 @@ struct GpuCulling
     shadowBuckets: Array!{ShadowClusterBucket}     // The buckets of the cut that draw casters, view by view.
     gate:          HashTable!{u64, bool}           // Whether each draw cut before draws clusters rather than its classic level.
     demanding:     HashTable!{u64, bool}           // The draws whose clusters the last cut asks for, which the CPU does not measure.
+
+    instanced:      bool     // Whether the current frame culls instances, beside a cut or alone.
+    instanceSecond: bool     // Whether it culls them in two phases.
+
+    // The streaming demand of each primitive the GPU culled in an earlier frame of the view, read
+    // back by the current frame; `measured` is false when that frame measured none.
+    demand:   Array!{CullDemand}
+    measured: bool
+}
+
+// The streaming demand of one primitive in the instances a frame culled on the GPU, as
+// [[Renderer.screenMeasure]] measures a camera draw: the largest number of screen pixels one of its
+// local units covers at the nearest point of the box of an instance, and the share of the screen
+// those boxes cover, summed.
+struct CullDemand
+{
+    scale:    f32
+    coverage: f32
 }
 
 // The buffers of one frame slot: the culling input, in upload memory, which the CPU writes, and
@@ -329,6 +373,13 @@ struct GpuCullBuffer
     output:           BufferHandle
     outputDescriptor: Descriptor
     outputCapacity:   u64
+
+    // The streaming demand of the last frame recorded in the slot, copied from its culled buffer.
+    readback:         BufferHandle
+    readbackData:     [..] const u32 = []
+    readbackCapacity: u64     // Words.
+    demandPrimitives: u64     // Primitives that frame measured, zero for none.
+    demandRevision:   u64     // Revision of the culling filter of that frame.
 }
 
 impl GpuCulling
@@ -343,15 +394,28 @@ impl GpuCulling
     // Marks a primitive the frame does not draw from the GPU's lists.
     const NoBucket = Swag.U32.Max
 
-    // Words of the frustum in the culling input: six planes, then the transform from world to clip.
-    const FrustumWords = 40_u64
+    // Words of the frustum in the culling input: six planes, then the transform from world to clip,
+    // then what the streaming demand is measured with: the eye, the pixels one unit covers at a
+    // distance of one, and the pixels of the output.
+    const FrustumWords = 45_u64
+
+    // Marks a pass that measures no streaming demand.
+    const NoDemand = Swag.U32.Max
+
+    // Marks a primitive of the culling input that the pass measures but does not draw: one the GPU
+    // culls whose pipelines are not ready.
+    const DemandOnly = Swag.U32.Max - 1
+
+    // Words of the demand of one primitive in the culled buffer, and the units of its coverage.
+    const DemandWords  = 2_u64
+    const CoverageUnit = 65536_f32
 
     // Returns the draws of the current frame for its passes; none when the frame has no bucket.
     mtd const captured()->CulledDraws
     {
         if .clusters
         {
-            return {.buckets.toSlice(), .cut.output(), .cut.frames[.cut.current].outputDescriptor.index}
+            return {.buckets.toSlice(), .cut.output(), .cut.frames[.cut.current].outputDescriptor.index, .entries}
         }
 
         if .buckets.isEmpty()
@@ -361,15 +425,6 @@ impl GpuCulling
 
         let buffer = ref .buffers[.current]
         return {.buckets.toSlice(), buffer.output, buffer.outputDescriptor.index, .entries}
-    }
-
-    // Returns `inputWords` writable words of the culling input of frame slot `slot`, whose work is
-    // complete, and makes its culled buffer hold at least `outputWords` words.
-    mtd begin(device: IDevice, slot: u32, inputWords, outputWords: u64)->[..] u32 fail
-    {
-        let words = try GpuCullBuffer.reserve(device, ref .buffers, slot, inputWords, outputWords)
-        .current = slot
-        return words
     }
 
     // Makes the visibility words hold at least `slots` slots. Words created anew hold nothing the
@@ -402,6 +457,36 @@ impl GpuCulling
         .history              = false
     }
 
+    // Reads the streaming demand the last frame recorded in frame slot `slot` copied back, whose
+    // work is complete, into `demand`, when that frame measured the `primitives` primitives of the
+    // culling filter of revision `revision`; `measured` tells whether it did.
+    mtd readDemand(device: IDevice, slot: u32, revision, primitives: u64) fail
+    {
+        .measured = false
+        if slot >= .buffers.count
+        {
+            return
+        }
+
+        let buffer = ref .buffers[slot]
+        let count  = buffer.demandPrimitives
+        buffer.demandPrimitives = 0
+        if not count or count != primitives or buffer.demandRevision != revision
+        {
+            return
+        }
+
+        try device.invalidateBuffer(buffer.readback, 0, count * DemandWords * #sizeof(u32))
+        .demand.resize(count)
+        for ref demand, index in .demand
+        {
+            demand.scale    = cast #bit (f32, buffer.readbackData[index * DemandWords])
+            demand.coverage = cast(f32, buffer.readbackData[index * DemandWords + 1]) / CoverageUnit
+        }
+
+        .measured = true
+    }
+
     mtd release(device: IDevice)
     {
         for ref buffer in .buffers
@@ -412,7 +497,11 @@ impl GpuCulling
         .buffers.clear()
         .buckets.clear()
         .pyramid.clear()
-        .occludes = false
+        .occludes       = false
+        .instanced      = false
+        .instanceSecond = false
+        .measured       = false
+        .demand.clear()
         .releaseVisibility(device)
         .cut.release(device)
         .clusters = false
@@ -458,10 +547,40 @@ impl GpuCullBuffer
         return buffer.data[0 until inputWords]
     }
 
+    // Makes the readback buffer of the slot hold at least `words` words.
+    mtd reserveReadback(device: IDevice, words: u64) fail
+    {
+        if .readbackCapacity >= words
+        {
+            return
+        }
+
+        .releaseReadback(device)
+        let capacity = Math.max(words + words / 2, 256)
+        .readback = try device.createBuffer(BufferDesc{size: capacity * #sizeof(u32), usage: .CopyDest, memory: .Readback}, [])
+        let bytes = try device.mapBuffer(.readback)
+        .readbackData     = Swag.makeSlice(cast([*] const u32, bytes.buffer), capacity)
+        .readbackCapacity = capacity
+    }
+
     mtd release(device: IDevice)
     {
         .releaseInput(device)
         .releaseOutput(device)
+        .releaseReadback(device)
+    }
+
+    mtd releaseReadback(device: IDevice)
+    {
+        if .readback.isValid()
+        {
+            device.destroyBuffer(.readback)
+        }
+
+        .readback         = {}
+        .readbackData     = []
+        .readbackCapacity = 0
+        .demandPrimitives = 0
     }
 
     mtd releaseInput(device: IDevice)
@@ -494,8 +613,9 @@ impl GpuCullBuffer
 
 // The compute pass that culls the instances of a frame into the lists of its buckets
 // ([[GpuCulling]]), before the passes that draw them: a dispatch copies the arguments of the
-// buckets from the input into the culled buffer, then a dispatch culls the slots. The second
-// phase of occlusion culls the slots alone, against the depth pyramid.
+// buckets from the input into the culled buffer and zeroes the streaming demand, then a dispatch
+// culls the slots. The second phase of occlusion culls the slots alone, against the depth pyramid.
+// The last phase copies the demand to the readback buffer of the frame slot.
 struct InstanceCullPass
 {
     pipelines:  [2] PipelineHandle     // The reset, then the culling.
@@ -504,6 +624,7 @@ struct InstanceCullPass
     visibility: GraphResource          // The visibility words of the view, imported, with occlusion.
     pyramid:    GraphResource          // The depth pyramid the second phase reads.
     buffer:     BufferHandle           // The culled buffer.
+    readback:   BufferHandle           // Where the demand goes, when this pass copies it.
     groups:     u32
     constants:  InstanceCullConstants
 }
@@ -522,9 +643,10 @@ impl IRenderPass for InstanceCullPass
             var reset = constants
             reset.slotCount = .constants.blocks() * cast(u32, GpuCulling.ArgumentWords)
 
+            let words = reset.slotCount + (reset.demand != GpuCulling.NoDemand ? reset.demandWords : 0)
             commands.setPipeline(.pipelines[0])
             commands.setPushConstants(reset)
-            commands.dispatch((reset.slotCount + GpuCulling.GroupSize - 1) / GpuCulling.GroupSize)
+            commands.dispatch((words + GpuCulling.GroupSize - 1) / GpuCulling.GroupSize)
 
             var barrier = Barrier.ofBuffer(.buffer, .ShaderWrite, .ShaderWrite)
             barrier.beforeStages = .Compute
@@ -536,6 +658,13 @@ impl IRenderPass for InstanceCullPass
         commands.setPipeline(.pipelines[1])
         commands.setPushConstants(constants)
         commands.dispatch(.groups, constants.phase == InstanceCullConstants.ShadowViews ? constants.viewCount : 1)
+
+        if .readback.isValid()
+        {
+            commands.barrier(Barrier.ofBuffer(.buffer, .ShaderWrite, .CopySource))
+            commands.copyBuffer(.buffer, cast(u64, constants.demand) * #sizeof(u32), .readback, 0, cast(u64, constants.demandWords) * #sizeof(u32))
+            commands.barrier(Barrier.ofBuffer(.buffer, .CopySource, .ShaderWrite))
+        }
     }
 }
 
@@ -578,11 +707,21 @@ func recordCulledDraws(renderer: *const Renderer, buckets: [..] const CullBucket
         }
 
         // Clusters the mesh stages draw read the cut's draws themselves.
-        let meshed = pass == .Depth ? bucket.meshDepth : (pass == .Opaque ? bucket.meshShading : PipelineCache.Missing)
+        var meshed = PipelineCache.Missing
+        switch pass
+        {
+        case .Depth:      meshed = bucket.meshDepth
+        case .Opaque:     meshed = bucket.meshShading
+        case .GBuffer:    meshed = bucket.meshGBuffer
+        case .Visibility: meshed = bucket.meshVisibility
+        default:          break
+        }
+
         if bucket.chunk != ClusterPagePool.NoChunk and meshed != PipelineCache.Missing
         {
             commands.setPipeline(renderer.meshPipelines.handle(meshed))
             pipeline = Swag.U32.Max
+            constants.visibilityDraw = cast(u32, draws.keys.count) + bucket.entry
             recordCutClusters(renderer, bucket, constants, commands, second)
             continue
         }
@@ -684,9 +823,11 @@ impl Renderer
 
     // Returns what the camera culling of a frame with `settings` of a world of `slots` instance
     // slots leaves to the GPU: nothing when the settings or the device do not cull on the GPU,
-    // when the frame picks, or while images or meshes stream, whose streaming reads the camera's
-    // draws, and when the frame draws through the visibility buffer (std.prism.028) and the lists
-    // of the world could hold more entries than its texels name ([[VisibilityPass.MaxCulledIds]]).
+    // when the frame picks, and when the frame draws through the visibility buffer (std.prism.028)
+    // and the lists of the world could hold more entries than its texels name
+    // ([[VisibilityPass.MaxCulledIds]]). While images stream, the GPU measures the instances it
+    // keeps for their plan ([[GpuCulling]]); while meshes stream, the frame cuts the camera's
+    // cluster hierarchies beside them.
     mtd const cullFilter(settings: *const RenderSettings, picking: bool, slots: u64)->CullFilter
     {
         let features = .device.features()
@@ -695,8 +836,6 @@ impl Renderer
                        not picking and
                        named and
                        supportsInstanceCulling(features) and
-                       not .imageStreaming and
-                       not .meshStreaming and
                        not .cullPrimitives.isEmpty()
         let clusters = settings.gpuCulling and
                        not picking and
@@ -767,19 +906,28 @@ impl Renderer
     // of the slot, with the frustum of the frame. Leaves no bucket when the frame does not cull on
     // the GPU. The draw table of the frame must be uploaded and the draws prepared, which chose
     // the pipelines' sampling.
+    //
+    // A frame that cuts cluster hierarchies on the GPU prepares the cut first; its instances are
+    // culled into the cut buffer, after the cut's words, and their buckets follow the cut's
+    // ([[GpuCulling]]). While images stream, the pass also measures the demand of the instances
+    // it keeps, which the frame that next takes the slot reads back.
     mtd prepareCulledDraws(world: *const RenderWorld, frame: *const CameraFrame, slot: u32, screenSpace: bool) fail
     {
         // The visibility words hold the frame before's only when the frame before occluded.
         let culling = ref .gpuCulling
         let history = culling.history
         culling.buckets.clear()
-        culling.occludes = false
-        culling.history  = false
-        culling.clusters = false
+        culling.occludes       = false
+        culling.history        = false
+        culling.clusters       = false
+        culling.instanced      = false
+        culling.instanceSecond = false
+        culling.entries        = 0
+        culling.depthPyramid   = {}
+        try culling.readDemand(.device, slot, .cullRevision, .primitives.count)
         if frame.gpuClusters
         {
             try .prepareClusterDraws(frame, slot, screenSpace, history)
-            return
         }
 
         let table = .drawTable()
@@ -790,6 +938,7 @@ impl Renderer
 
         // A bucket holds an entry for every undeformed slot that places its mesh with its
         // mirroring. Its position is relative to the instance lists until they are placed.
+        var buckets: Array!{CullBucket}
         var entries = 0_u64
         var mirrors: Array!{bool}
         for mesh in .meshFirst.count - 1
@@ -829,32 +978,52 @@ impl Renderer
                         }
                     }
 
-                    culling.buckets.add(CullBucket{primitive: primitive,
-                                                   depth: depth,
-                                                   shading: shading,
-                                                   gbuffer: gbuffer,
-                                                   visibility: visibility,
-                                                   resolve: resolve,
-                                                   position: cast(u32, entries),
-                                                   capacity: cast(u32, capacity)})
+                    buckets.add(CullBucket{primitive: primitive,
+                                           depth: depth,
+                                           shading: shading,
+                                           gbuffer: gbuffer,
+                                           visibility: visibility,
+                                           resolve: resolve,
+                                           position: cast(u32, entries),
+                                           capacity: cast(u32, capacity)})
                     mirrors.add(mirrored == 1)
                     entries += capacity
                 }
             }
         }
 
-        if culling.buckets.isEmpty()
+        // While images stream, the pass measures what it keeps for their plan, even before the
+        // pipelines of a primitive are ready.
+        let demands = .imageStreaming and .imageStreaming.active.items.count != 0
+        if buckets.isEmpty() and not demands
         {
             return
+        }
+
+        // The entries of the instances follow those of the clusters the cut draws.
+        var clusterEntries = 0_u64
+        if culling.clusters
+        {
+            for bucket in culling.buckets
+            {
+                clusterEntries = Math.max(clusterEntries, cast(u64, bucket.entry) + bucket.capacity)
+            }
         }
 
         // The texels of the visibility buffer name the CPU draws, then the entries of both lists.
         // The culling filter bounds the entries before the camera culls; a frame of more draws
         // than the rest of the names leaves the visibility buffer, the GPU having its instances.
-        if .visibilityFrame and .drawKeys.count + entries * 2 > VisibilityPass.MaxIds
+        let total = clusterEntries + entries
+        if .visibilityFrame and .drawKeys.count + total + entries > VisibilityPass.MaxIds
         {
             .leaveVisibilityBuffer()
             for ref bucket in culling.buckets
+            {
+                bucket.visibility = PipelineCache.Missing
+                bucket.resolve    = PipelineCache.Missing
+            }
+
+            for ref bucket in buckets
             {
                 bucket.visibility = PipelineCache.Missing
                 bucket.resolve    = PipelineCache.Missing
@@ -863,20 +1032,39 @@ impl Renderer
 
         // The input holds the arguments of each bucket with no instance, the first entry of each,
         // the bucket of each primitive, then the frustum. With occlusion, the second lists follow
-        // the first ones, in the arguments, the first entries and the culled buffer. The culled
-        // buffer holds the arguments, then the instance lists.
-        let occludes = .occludesFor(screenSpace)
-        let buckets  = cast(u64, culling.buckets.count)
-        let blocks   = occludes ? buckets * 2 : buckets
-        let lists    = blocks * GpuCulling.ArgumentWords
-        let map      = lists + blocks
-        let frustum  = map + .primitives.count * 2
-        let inputs   = frustum + GpuCulling.FrustumWords
-        let words    = try culling.begin(.device, slot, inputs, lists + (occludes ? entries * 2 : entries))
-        culling.entries = cast(u32, entries)
-        for index in map until frustum
+        // the first ones, in the arguments and the first entries. The culled buffer holds, from
+        // its base, the arguments, the demand, then the instance lists; the second lists start
+        // past the entries of every first list, those of the cut's clusters included.
+        let occludes    = not buckets.isEmpty() and .occludesFor(screenSpace)
+        let count       = cast(u64, buckets.count)
+        let blocks      = occludes ? count * 2 : count
+        let lists       = blocks * GpuCulling.ArgumentWords
+        let map         = lists + blocks
+        let frustum     = map + .primitives.count * 2
+        let inputs      = frustum + GpuCulling.FrustumWords
+        let demandWords = demands ? .primitives.count * GpuCulling.DemandWords : 0
+        let outputWords = lists + demandWords + (occludes ? total + entries : entries)
+        let words       = try GpuCullBuffer.reserve(.device, ref culling.buffers, slot, inputs, culling.clusters ? 0 : outputWords)
+        let buffer      = ref culling.buffers[slot]
+        culling.current = slot
+
+        var base       = 0_u64
+        var output     = buffer.output
+        var descriptor = buffer.outputDescriptor.index
+        if culling.clusters
         {
-            words[index] = GpuCulling.NoBucket
+            base       = try culling.cut.reserveTail(.device, outputWords)
+            output     = culling.cut.output()
+            descriptor = culling.cut.frames[culling.cut.current].outputDescriptor.index
+        }
+
+        // A primitive the GPU culls without a ready bucket is measured all the same, as the CPU
+        // measures its draws.
+        for primitive in .primitives.count
+        {
+            let mark = demands and .cullPrimitives[primitive] ? GpuCulling.DemandOnly : GpuCulling.NoBucket
+            words[map + primitive * 2]     = mark
+            words[map + primitive * 2 + 1] = mark
         }
 
         func writeArguments(words: [..] u32, block: u64, indexCount: u32)
@@ -889,35 +1077,40 @@ impl Renderer
             words[first + 4] = 0
         }
 
-        for ref bucket, index in culling.buckets
+        let first = base + lists + demandWords
+        for ref bucket, index in buckets
         {
             let indexCount = .primitives[bucket.primitive].indexCount
-            bucket.entry     = bucket.position
-            bucket.position  += cast(u32, lists)
-            bucket.arguments = cast(u32, index * GpuCulling.ArgumentWords)
+            bucket.entry     = cast(u32, clusterEntries) + bucket.position
+            bucket.position  += cast(u32, first)
+            bucket.arguments = cast(u32, base + index * GpuCulling.ArgumentWords)
             writeArguments(words, index, indexCount)
             words[lists + index] = bucket.position
             words[map + cast(u64, bucket.primitive) * 2 + (mirrors[index] ? 1 : 0)] = cast(u32, index)
             if occludes
             {
-                let second = buckets + index
-                bucket.secondPosition  = bucket.position + cast(u32, entries)
-                bucket.secondArguments = cast(u32, second * GpuCulling.ArgumentWords)
+                let second = count + index
+                bucket.secondPosition  = bucket.position + cast(u32, total)
+                bucket.secondArguments = cast(u32, base + second * GpuCulling.ArgumentWords)
                 writeArguments(words, second, indexCount)
                 words[lists + second] = bucket.secondPosition
             }
         }
 
+        culling.buckets.add(buckets.toSlice())
+        culling.entries = cast(u32, total)
+
         // The planes of the camera culling, so that both keep the same instances, then the rows
-        // of the transform the passes draw with, which the second phase projects boxes with.
+        // of the transform the passes draw with, which the second phase projects boxes with, then
+        // what the demand is measured with, as the streaming measures the camera's draws.
         let planes = Frustum3.fromMatrix(frame.viewProjection)
         for plane, index in [planes.left, planes.right, planes.bottom, planes.top, planes.near, planes.far]
         {
-            let first = frustum + index * 4
-            words[first]     = cast #bit (u32, plane.normal.x)
-            words[first + 1] = cast #bit (u32, plane.normal.y)
-            words[first + 2] = cast #bit (u32, plane.normal.z)
-            words[first + 3] = cast #bit (u32, plane.distance)
+            let at = frustum + index * 4
+            words[at]     = cast #bit (u32, plane.normal.x)
+            words[at + 1] = cast #bit (u32, plane.normal.y)
+            words[at + 2] = cast #bit (u32, plane.normal.z)
+            words[at + 3] = cast #bit (u32, plane.distance)
         }
 
         for row in 4
@@ -928,9 +1121,23 @@ impl Renderer
             }
         }
 
-        let buffer = ref culling.buffers[slot]
+        let view: [5] f32 = [.lodEye.x, .lodEye.y, .lodEye.z, .lodPixels, cast(f32, frame.outputWidth) * frame.outputHeight]
+        for value, index in view
+        {
+            words[frustum + 40 + index] = cast #bit (u32, value)
+        }
+
         try .device.flushBuffer(buffer.input, 0, inputs * #sizeof(u32))
         try .prepareInstanceCullPipelines(occludes)
+
+        // The demand goes back through the readback buffer of the slot.
+        buffer.demandPrimitives = 0
+        if demands
+        {
+            try buffer.reserveReadback(.device, demandWords)
+            buffer.demandPrimitives = .primitives.count
+            buffer.demandRevision   = .cullRevision
+        }
 
         // Words created anew by the reservation hold no visibility.
         let remembered = occludes and history and culling.visibilityCapacity >= world.slotCount()
@@ -939,11 +1146,14 @@ impl Renderer
             try culling.reserveVisibility(.device, world.slotCount())
         }
 
-        culling.occludes = occludes
+        culling.instanced      = true
+        culling.instanceSecond = occludes
+        culling.occludes       = culling.occludes or occludes
         with ref culling.pass
         {
             .pipelines = me.instanceCullPipelines
-            .buffer    = buffer.output
+            .buffer    = output
+            .readback  = demands and not occludes ? buffer.readback : BufferHandle{}
             .pyramid   = {}
             .groups    = cast(u32, (world.slotCount() + GpuCulling.GroupSize - 1) / GpuCulling.GroupSize)
             .constants = InstanceCullConstants{drawTable: table.buffer.descriptor.index,
@@ -951,12 +1161,15 @@ impl Renderer
                                                boxes: table.primitiveBoxes.descriptor.index,
                                                meshes: table.meshPrimitives.descriptor.index,
                                                input: buffer.inputDescriptor.index,
-                                               output: buffer.outputDescriptor.index,
+                                               output: descriptor,
                                                slotCount: cast(u32, world.slotCount()),
-                                               bucketCount: cast(u32, buckets),
+                                               bucketCount: cast(u32, count),
                                                frustum: cast(u32, frustum),
                                                phase: occludes ? InstanceCullConstants.FirstPhase : InstanceCullConstants.FrustumOnly,
-                                               history: remembered ? 1 : 0}
+                                               history: remembered ? 1 : 0,
+                                               base: cast(u32, base),
+                                               demand: demands ? cast(u32, base + lists) : GpuCulling.NoDemand,
+                                               demandWords: cast(u32, demandWords)}
             if occludes
             {
                 .constants.visibility = culling.visibilityDescriptor.index
@@ -967,6 +1180,7 @@ impl Renderer
         {
             let layout = HzbLayout.of(frame.width, frame.height)
             culling.secondPass = culling.pass
+            culling.secondPass.readback = demands ? buffer.readback : BufferHandle{}
             with culling.secondPass.constants
             {
                 .phase       = InstanceCullConstants.SecondPhase
@@ -982,10 +1196,9 @@ impl Renderer
     // `occludes`, the pipeline that builds the depth pyramid.
     mtd prepareInstanceCullPipelines(occludes: bool) fail
     {
-        if occludes and not .occlusionPyramidPipeline.isValid()
+        if occludes
         {
-            let source = occlusionPyramidSource()
-            .occlusionPyramidPipeline = try .device.createComputePipeline({shaders: {glslCompute: source}, pushConstantBytes: ScreenDispatch.PushConstantBytes})
+            try .prepareOcclusionPyramid()
         }
 
         if .instanceCullPipelines[0].isValid()
@@ -1010,27 +1223,30 @@ impl Renderer
     }
 
     // Declares the culling pass of the frame in `graph` before the passes that draw its buckets,
-    // and returns its culling buffer, which those passes read; nothing without a bucket.
+    // and returns its culling buffer, which those passes read; nothing without a bucket. A frame
+    // that cuts clusters on the GPU declares the cut first, and culls its instances into the cut
+    // buffer.
     mtd declareInstanceCulling(graph: *RenderGraph, recorders: *Array!{IRenderPass})->GraphResource
     {
         let culling = ref .gpuCulling
+        var output: GraphResource
         if culling.clusters
         {
-            return .declareClusterCut(graph, recorders)
+            output = .declareClusterCut(graph, recorders)
         }
 
-        if culling.buckets.isEmpty()
+        if not culling.instanced
         {
-            return {}
+            return output
         }
 
         let buffer = ref culling.buffers[culling.current]
         culling.pass.input  = graph.importBuffer("instance culling input", buffer.input)
-        culling.pass.output = graph.importBuffer("culled instances", buffer.output)
+        culling.pass.output = output.isValid() ? output : graph.importBuffer("culled instances", buffer.output)
         let pass = graph.addPass("instance culling", .Compute)
         graph.read(pass, culling.pass.input)
         graph.write(pass, culling.pass.output)
-        if culling.occludes
+        if culling.instanceSecond
         {
             culling.pass.visibility = graph.importBuffer("instance visibility", culling.visibility)
             graph.read(pass, culling.pass.visibility)
@@ -1038,6 +1254,16 @@ impl Renderer
 
         recorders.add(ref culling.pass)
         return culling.pass.output
+    }
+
+    // Creates the pipeline that builds the depth pyramid, once.
+    mtd prepareOcclusionPyramid() fail
+    {
+        if not .occlusionPyramidPipeline.isValid()
+        {
+            let source = occlusionPyramidSource()
+            .occlusionPyramidPipeline = try .device.createComputePipeline({shaders: {glslCompute: source}, pushConstantBytes: ScreenDispatch.PushConstantBytes})
+        }
     }
 
     // Declares the second phase of the occlusion culling of the frame in `graph`, when the frame
@@ -1052,6 +1278,72 @@ impl Renderer
         {
             return false
         }
+
+        let pyramid = .declareDepthPyramid(graph, recorders, depth, width, height, samples, texels)
+
+        // The second phase of the cut tests the clusters it listed against the pyramid, appends
+        // those newly visible to the second lists, and writes the visibility of each cluster of
+        // the views, which the next frame's cut reads.
+        culling.history = true
+        if culling.clusters
+        {
+            culling.cutOcclusion.cut     = ref culling.cut
+            culling.cutOcclusion.pyramid = pyramid
+            let pass = graph.addPass("cluster occlusion", .Compute)
+            graph.read(pass, pyramid)
+            graph.read(pass, culling.cutPass.output)
+            graph.write(pass, culling.cutPass.output)
+            graph.read(pass, culling.cutPass.visibility)
+            graph.write(pass, culling.cutPass.visibility)
+            recorders.add(ref culling.cutOcclusion)
+        }
+
+        if not culling.instanceSecond
+        {
+            return true
+        }
+
+        // The second phase reads the pyramid and writes the visibility of every slot, which the
+        // next frame's first phase reads.
+        culling.secondPass.input      = culling.pass.input
+        culling.secondPass.output     = culling.pass.output
+        culling.secondPass.visibility = culling.pass.visibility
+        culling.secondPass.pyramid    = pyramid
+        let pass = graph.addPass("instance occlusion", .Compute)
+        graph.read(pass, culling.secondPass.input)
+        graph.read(pass, pyramid)
+        graph.write(pass, culling.secondPass.output)
+        graph.write(pass, culling.secondPass.visibility)
+        recorders.add(ref culling.secondPass)
+        return true
+    }
+
+    // Reports whether the opaque pass of the current frame, in the screen-space path when
+    // `screenSpace` is set, tests the clusters of the CPU cut it draws through the mesh stages
+    // against a depth pyramid of its own ([[declareMeshOcclusion]]): when the frame draws such
+    // clusters, does not build the pyramid of a second phase, and could build one
+    // ([[occludesFor]]).
+    mtd const meshOcclusionFor(screenSpace: bool)->bool
+        => .meshFrame and .meshRuns and not .gpuCulling.occludes and .occludesFor(screenSpace)
+
+    // Declares in `graph` the depth pyramid the task stage of the opaque pass tests the clusters
+    // of the CPU cut against, once the depth of `depth`, a target of `width` by `height` pixels of
+    // `samples` samples, holds every opaque draw of the frame, with the nearer depth of the
+    // software rasterization in `texels`. A frame that builds the pyramid of a second phase
+    // already has it.
+    mtd declareMeshOcclusion(graph: *RenderGraph, recorders: *Array!{IRenderPass}, depth: GraphResource, width, height, samples: u32, texels: GraphResource = {}) fail
+    {
+        try .prepareOcclusionPyramid()
+        discard .declareDepthPyramid(graph, recorders, depth, width, height, samples, texels)
+    }
+
+    // Declares in `graph` the passes that reduce the depth of `depth`, a target of `width` by
+    // `height` pixels of `samples` samples, to a pyramid ([[HzbLayout]]) of the farthest depth over
+    // each square of pixels, with the nearer depth of the software rasterization in `texels`, and
+    // returns the pyramid, which the frame keeps as its [[GpuCulling.depthPyramid]].
+    mtd declareDepthPyramid(graph: *RenderGraph, recorders: *Array!{IRenderPass}, depth: GraphResource, width, height, samples: u32, texels: GraphResource)->GraphResource
+    {
+        let culling = ref .gpuCulling
 
         // Up to four levels of the pyramid a dispatch, the first from every sample of the depth.
         let layout  = HzbLayout.of(width, height)
@@ -1104,38 +1396,10 @@ impl Renderer
             level += levels
         }
 
-        // The second phase of the cut tests the clusters it listed against the pyramid, appends
-        // those newly visible to the second lists, and writes the visibility of each cluster of
-        // the views, which the next frame's cut reads.
-        if culling.clusters
-        {
-            culling.cutOcclusion.cut     = ref culling.cut
-            culling.cutOcclusion.pyramid = pyramid
-            let pass = graph.addPass("cluster occlusion", .Compute)
-            graph.read(pass, pyramid)
-            graph.read(pass, culling.cutPass.output)
-            graph.write(pass, culling.cutPass.output)
-            graph.read(pass, culling.cutPass.visibility)
-            graph.write(pass, culling.cutPass.visibility)
-            recorders.add(ref culling.cutOcclusion)
-            culling.history = true
-            return true
-        }
-
-        // The second phase reads the pyramid and writes the visibility of every slot, which the
-        // next frame's first phase reads.
-        culling.secondPass.input      = culling.pass.input
-        culling.secondPass.output     = culling.pass.output
-        culling.secondPass.visibility = culling.pass.visibility
-        culling.secondPass.pyramid    = pyramid
-        let pass = graph.addPass("instance occlusion", .Compute)
-        graph.read(pass, culling.secondPass.input)
-        graph.read(pass, pyramid)
-        graph.write(pass, culling.secondPass.output)
-        graph.write(pass, culling.secondPass.visibility)
-        recorders.add(ref culling.secondPass)
-        culling.history = true
-        return true
+        culling.depthPyramid  = pyramid
+        culling.pyramidLevels = layout.levels
+        culling.pyramidSize   = width | (height << 16)
+        return pyramid
     }
 }
 

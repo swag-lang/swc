@@ -22,7 +22,8 @@ How a [[Prism.DebugDraw.Hud]] draws over the scene, in pixels of the view.
 
 Panels share the same type size, inset, padding, and background. The bottom-right log keeps
 its width as messages come and go, within the space available at its anchor. Badges at the top
-left each take a panel of their own.
+left each take a panel of their own, and so do the warnings at the bottom center, on a ground of
+their severity.
 
 Use [[Prism.DebugDraw.HudStyle.scaled]] to go from logical pixels to pixels of a dense display.
 */
@@ -30,18 +31,21 @@ struct HudStyle
 {
     public
     {
-        size:     f32     = 11                           // Em size of panel text.
-        ink:      Vector4 = {0.96, 0.96, 0.97, 1}        // Ink of the most recently changed line.
-        softInk:  Vector4 = {0.78, 0.8, 0.83, 1}         // Ink of secondary text.
-        faintInk: Vector4 = {0.45, 0.47, 0.51, 1}        // Ink of captions, such as the time a group has run.
-        accent:   Vector4 = {0.22, 0.74, 0.97, 1}        // Ink of work in progress and of the link that resets the badges.
-        track:    Vector4 = {0.17, 0.17, 0.2, 1}         // Ground of a progress bar, and of a close mark under the pointer.
-        veil:     Vector4 = {0.08, 0.09, 0.11, 0.75}     // Translucent panel background.
-        padding:  Vector2 = {8, 5.5}                     // Horizontal and vertical padding inside a panel.
-        margin:   f32     = 12                           // Inset from the edge of the view.
-        gap:      f32     = 4                            // Space between panel rows and between adjacent panels.
-        radius:   f32     = 5                            // Radius of a panel corner.
-        logWidth: f32     = 340                          // Preferred width of the bottom-right panel.
+        size:          f32     = 11                           // Em size of panel text.
+        ink:           Vector4 = {0.96, 0.96, 0.97, 1}        // Ink of the most recently changed line.
+        softInk:       Vector4 = {0.78, 0.8, 0.83, 1}         // Ink of secondary text.
+        faintInk:      Vector4 = {0.45, 0.47, 0.51, 1}        // Ink of captions, such as the time a group has run.
+        accent:        Vector4 = {0.22, 0.74, 0.97, 1}        // Ink of work in progress and of the link that resets the badges.
+        track:         Vector4 = {0.17, 0.17, 0.2, 1}         // Ground of a progress bar, and of a close mark under the pointer.
+        veil:          Vector4 = {0.08, 0.09, 0.11, 0.75}     // Translucent panel background.
+        padding:       Vector2 = {8, 5.5}                     // Horizontal and vertical padding inside a panel.
+        margin:        f32     = 12                           // Inset from the edge of the view.
+        gap:           f32     = 4                            // Space between panel rows and between adjacent panels.
+        radius:        f32     = 5                            // Radius of a panel corner.
+        logWidth:      f32     = 340                          // Preferred width of the bottom-right panel.
+        warningInk:    Vector4 = {1, 1, 1, 1}                 // Ink of a warning.
+        warningGround: Vector4 = {0.86, 0.36, 0.06, 0.95}     // Ground of a [[Prism.DebugDraw.HudSeverity.Warning]].
+        errorGround:   Vector4 = {0.82, 0.09, 0.11, 0.95}     // Ground of a [[Prism.DebugDraw.HudSeverity.Error]].
     }
 }
 
@@ -115,6 +119,25 @@ struct HudBadge
     }
 }
 
+// How serious a warning of a [[Prism.DebugDraw.Hud]] is, by the ground of its panel.
+enum HudSeverity: u8
+{
+    Warning     // A budget is reached: the picture loses detail to stay within it.
+    Error       // A budget is exceeded: the device slows down or fails.
+}
+
+// A warning at the bottom center of a [[Prism.DebugDraw.Hud]], from
+// [[Prism.DebugDraw.Hud.setWarning]] until [[Prism.DebugDraw.Hud.removeWarning]].
+struct HudWarning
+{
+    public
+    {
+        key:      String     // Identity of the warning.
+        text:     String     // What is exceeded, on one line.
+        severity: HudSeverity = .Error
+    }
+}
+
 // The part of a [[Prism.DebugDraw.Hud]] under a point, as [[Prism.DebugDraw.Hud.hit]] finds it.
 enum HudTargetKind: u8
 {
@@ -166,6 +189,10 @@ leaves a summary message in its place.
 - [[Prism.DebugDraw.Hud.openGroup]] opens a group, [[Prism.DebugDraw.Hud.setProgress]] updates
   one of its rows, [[Prism.DebugDraw.Hud.closeGroup]] replaces it with its summary.
 
+Warnings, set with [[Prism.DebugDraw.Hud.setWarning]], stand at the bottom center, one bold line
+on a red ground each, in place of the lines of that anchor, until
+[[Prism.DebugDraw.Hud.removeWarning]]: they tell that an important budget is exceeded.
+
 Badges, set with [[Prism.DebugDraw.Hud.setBadges]], list at the top left how the picture
 differs from its default, each with a close mark. The HUD reacts to a pointer: give its position
 with [[Prism.DebugDraw.Hud.setPointer]], and [[Prism.DebugDraw.Hud.hit]] tells which close mark
@@ -182,6 +209,7 @@ let runs: [1] Prism.DebugDraw.HudRun = [{Core.String.from("Using the neutral pip
 hud.post(.BottomRight, Prism.DebugDraw.HudMessage{category: "Material", runs: runs, icon: .Warning})
 hud.openGroup("prepare", "Preparation")
 hud.setProgress("prepare", "textures", "Textures", {done: 12, active: 4, total: 40})
+hud.setWarning("device-memory", "VRAM over budget: 7.40 GiB of 7.20 GiB")
 ```
 */
 #[Swag.NoCopy]
@@ -192,6 +220,7 @@ struct Hud
     logs:       [HudAnchorCount] HudLog
     groups:     Array!{HudGroup}
     badges:     HudBadges
+    warnings:   Array!{HudWarning}
     pointer:    Vector2
     pointing:   bool
     panelMutex: Swag.Mutex
@@ -363,6 +392,40 @@ impl Hud
         .badges.items.add(badges)
     }
 
+    // Shows `text` as the warning `key` at the bottom center, from the next frame until
+    // [[Prism.DebugDraw.Hud.removeWarning]].
+    //
+    // A key already shown changes in place; a new key goes above the others.
+    mtd setWarning(key, text: string, severity = HudSeverity.Error)
+    {
+        Sync.scopedLock(ref .mutex)
+        for ref warning in .warnings where warning.key == key
+        {
+            warning.text     = text
+            warning.severity = severity
+            return
+        }
+
+        .warnings.add({key: String.from(key), text: String.from(text), severity: severity})
+    }
+
+    // Removes the warning `key`, if any.
+    mtd removeWarning(key: string)
+    {
+        Sync.scopedLock(ref .mutex)
+        for index in reversed(.warnings.count) where .warnings[index].key == key
+        {
+            .warnings.removeAtOrdered(index)
+        }
+    }
+
+    // Returns the number of warnings shown.
+    mtd warningCount()->u64
+    {
+        Sync.scopedLock(ref .mutex)
+        return .warnings.count
+    }
+
     // Places the pointer at `x`, `y`, in pixels of the frame: the part under it is highlighted.
     mtd setPointer(x, y: f32)
     {
@@ -447,8 +510,9 @@ impl IEmitter for Hud
                 log.collect(ref content.lines[index], now)
             }
 
-            content.groups = .groups
-            content.badges = .badges
+            content.groups   = .groups
+            content.badges   = .badges
+            content.warnings = .warnings
         }
 
         let width  = cast(f32, context.outputWidth)
@@ -464,9 +528,10 @@ impl IEmitter for Hud
 #[Swag.NoDoc]
 struct HudContent
 {
-    lines:  [HudAnchorCount] Array!{HudLine}
-    groups: Array!{HudGroup}
-    badges: HudBadges
+    lines:    [HudAnchorCount] Array!{HudLine}
+    groups:   Array!{HudGroup}
+    badges:   HudBadges
+    warnings: Array!{HudWarning}
 }
 
 // A row of a log group.

@@ -143,6 +143,7 @@ struct VulkanDevice
     deviceAddress:        bool
     storageImages:        bool         // Storage images in the tables: `storageTextures`.
     externalImages:       bool         // Platform memory and semaphore exports are available.
+    memoryBudgets:        bool         // `VK_EXT_memory_budget`: the driver reports the budget and usage of each heap.
     rayQuery:             bool         // Acceleration structures and ray queries: `rayQuery`.
     warmAcceleration:     bool         // The Intel Arc driver can compile its BVH builder at the first build barrier.
     accelerationWarmupStarted: bool
@@ -690,6 +691,12 @@ internal impl VulkanDevice
         if .meshShaders
         {
             enabled.add(VK_EXT_MESH_SHADER_EXTENSION_NAME.buffer)
+        }
+
+        .memoryBudgets = hasExtension(extensions, VK_EXT_MEMORY_BUDGET_EXTENSION_NAME)
+        if .memoryBudgets
+        {
+            enabled.add(VK_EXT_MEMORY_BUDGET_EXTENSION_NAME.buffer)
         }
 
         #static if #os == Swag.TargetOs.Windows or #os == Swag.TargetOs.Linux

@@ -285,6 +285,20 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   A cold close view of the waves reads the pages of its refined groups, 829,304 bytes, against
   104,408. `renderer.meshpages.swg` requires the resident cut of each new view of a sliding
   camera to keep every group both views refine before the plan reads anything.
+- Outcome: a static opaque primitive of at least one group of clusters (`MeshPageCook.MinTriangles`,
+  8 x 192 = 1,536 triangles, down from 32,768) cooks a hierarchy, and its pack holds the
+  hierarchy alone (recipe "regions" 5). Its levels of detail are fixed cuts of it
+  (`ClusterLevel`): the cut at a threshold refines every group whose error is above it, so it is
+  closed toward the root and watertight. Level zero is the original clusters, then cuts each
+  holding at most half the triangles of the previous one, down to the children of the root, at
+  most 8 levels. A level is read as the clusters it draws, sharing their loads with the views'
+  cuts, and merged on a loader worker; a cold cook merges them in memory and skips the classic
+  simplification. The camera before its clusters arrive, the "two thirds" fallback, shadow
+  casters, the traced proxy, picking and the CPU device all read these cuts. On a
+  5,120-triangle sphere the cuts hold 15,360 to 480 indices with errors 0.011 to 0.24 against
+  0.006 to 0.26 for 8 classic levels down to 120 indices: group errors accumulate, so a cut
+  reports about twice the classic error at the same size. The close shadow cascades of the waves
+  now cast 25,438 triangles, 13,440 from clusters.
 - Next: weigh retention against the budget instead of a fixed plan count, and keep the children
   out of view of a refined group only within reach of the camera's motion. Measure
   chunk compression on resources of one cluster, compact pool chunks when merged draws split,
@@ -293,7 +307,8 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   then gave a cut with an edge shared by three triangles, with the old cut as with the new one,
   before the edge-hash fix of the cook; retest, and find the group that produces it if it stays. Share the vertices of
   a page between its clusters in the pack too: level-zero clusters take 1.84 MB against 1.51 MB
-  for the classic finest level. The pack still holds both the classic chain and the hierarchy.
+  for the classic finest level, and the levels of detail merged from them keep the vertices
+  shared between clusters apart.
   Merge cluster draws of a page across instances and pages (one arena per primitive and
   multi-draw indirect) once the forward cluster path meets the GPU-culled draw list.
   Measure cut error and page residency under camera motion on the close chessboard view of
@@ -487,11 +502,11 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   76.2 against 88.2 and 93.2 ms, the camera's clusters also taking the mesh stages in the second
   case); 13 recorded draws a frame either way. Lavapipe runs the task and mesh stages on the CPU,
   so these say nothing about GPU hardware.
-- Next: mesh shaders. The task stage reads no depth pyramid itself; the cut's two phases occlude
-  clusters before it. The cooked clusters carry no normal cone, so there is no backface cone test.
-  Frames with screen-space lighting or a visibility buffer, deformed and crossfading draws, the
-  CPU's shadow casters and the G-buffer pass keep indexed draws. Measure on hardware with more clusters in view;
-  the larger-view run on lavapipe did not settle within the test's time and was stopped.
+- Next: mesh shaders. The task stage of the GPU cut's buckets has no normal cone test: the
+  cut's arguments do not name the cluster, so `clustercut.comp` would have to test the cone
+  itself. Deformed and crossfading draws and the CPU's shadow casters keep indexed draws. Measure
+  on hardware with more clusters in view; the larger-view run on lavapipe did not settle within
+  the test's time and was stopped.
 - Next: measure the classic-level draws on the GPU cut too. In a frame that cuts on the GPU, the
   CPU still runs `measureMeshDemand` for every streamed camera draw that is not in
   `GpuCulling.demanding`: the views the gate gave the classic level (`Measure` in
@@ -5370,19 +5385,18 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   free (fog only where a medium exists, emissive lighting only where a surface emits, the GPU
   culling and light clusters only on a device with compute), `High` and `UltraHigh` add temporal
   anti-aliasing and traced reflections, and `RenderQuality.Reference` turns every history, clock
-  and GPU-only path off for tests and captures. Five things still belong to no level. The traced
+  and GPU-only path off for tests and captures. Two things still belong to no level. The traced
   sun shadow (std.prism.038) restarts its single ray per pixel on uncovered surfaces, 0.0170
   against the 0.016 limit of the Sponza regression. Dynamic resolution follows the clock, so a
-  level that enabled it would make frames depend on the machine. `visibilityBuffer`,
-  `softwareRaster` and `meshShaders` have lavapipe timings only. Two costs of an enabled fog
+  level that enabled it would make frames depend on the machine. Two costs of an enabled fog
   without a medium remain: the fog pipelines are prepared when the setting is enabled
   (`ScreenSpaceLighting.prepareEffects`), and `fogShadows` plans a single shadow cascade for it
   when the traced sun shadow is on, because neither reads the world's fog volumes. The G-buffer is
   drawn for fog when the screen-space passes are off, for the same reason.
 - Next: make `prepareEffects` and the fog shadow planning wait for the first frame that holds a
-  medium, then measure the traced sun shadow and the three experimental modes on a GPU with
-  hardware ray queries and mesh shaders, and give each the level where it wins.
-- Done when: every technique is enabled by the levels where it wins on a GPU, or removed.
+  medium, then bring the traced sun shadow under the Sponza limit and give it the `High` and
+  `UltraHigh` levels.
+- Done when: every technique is enabled by a level, or removed.
 - Related: std.prism.012, std.prism.023, std.prism.028, std.prism.038
 
 ### std.prism.083 — Cook the CPU-device shaders so a golden needs no shaderc
@@ -5438,16 +5452,16 @@ Entries after std.prism.008 describe the modern engine that the first slice must
 
 ### std.prism.087 — Add the Prism goldens the first set does not cover
 
-- Evidence: no image golden turns on `visibilityBuffer` or `softwareRaster`, and the graph golden
-  for `softwareRaster` records one barrier violation. Ray queries and mesh shaders are not
-  reported by the CPU device, so traced shadows and reflections draw nothing. The Draco fixture
-  exists only as a raw `.drc` without a glTF that references it. There is no golden of HLOD page
-  residency, no animation graph dump, and local-light shadows inside volumetric fog are untested.
+- Evidence: no image golden turns on `visibilityBuffer` or `softwareRaster`. Ray queries and
+  mesh shaders are not reported by the CPU device, so traced shadows and reflections draw
+  nothing. The Draco fixture exists only as a raw `.drc` without a glTF that references it.
+  There is no golden of HLOD page residency, no animation graph dump, and local-light shadows
+  inside volumetric fog are untested.
   `shade-black` renders entirely black.
 - Next: add the missing text and image goldens that the CPU device can draw, build a glTF that
   references the Draco stream, and decide per item whether it waits for std.softgpu.002.
 - Done when: every renderer feature that the CPU device reports has an image or graph golden.
-- Related: std.softgpu.002, std.prism.089
+- Related: std.softgpu.002
 
 ### std.prism.088 — Isolate renderer history between scenes
 
@@ -5459,16 +5473,6 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   add a test that renders scene A then scene B and equals B on a fresh renderer.
 - Done when: one renderer renders any sequence of scenes with the output of a fresh renderer.
 - Related: std.prism.091
-
-### std.prism.089 — Align the graph state of the visibility-raster dispatch buffer
-
-- Evidence: with `softwareRaster` and `gpuCulling`, the pass in `visibility/visibilityraster.swg`
-  records an in-pass barrier to `IndirectArgument` while the graph still holds the buffer as
-  `ShaderWrite`, so the first discard barrier of the next frame starts from a wrong state. The
-  recording device reports it and `goldens/graph/visibility.softwareraster.txt` keeps the line
-  `violations 1`.
-- Next: declare the state transition to the graph, or drop the in-pass barrier.
-- Done when: the golden reports no violation.
 
 ### std.prism.090 — Make cooked mesh pages independent of the program configuration
 

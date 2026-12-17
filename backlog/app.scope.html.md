@@ -3,6 +3,8 @@
 Application integration for rendered and source HTML. Parser, layout, and renderer work
 lives in [std.gui.html.md](std.gui.html.md).
 
+Reference product: [Firefox Reader View](https://support.mozilla.org/en-US/kb/firefox-reader-view-clutter-free-web-pages). It is feature evidence for this viewer, not a code or runtime dependency.
+
 ### app.scope.html.001 — HTML encoding decisions have no override or conflict warnings
 
 - Evidence: the information sheet names the encoding in force and what decided it (byte-order

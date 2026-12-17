@@ -3,6 +3,8 @@
 Read-only comic book navigation over image archive members. Archive format support belongs in
 [app.scope.archive.md](app.scope.archive.md).
 
+Reference product: [OpenComic](https://github.com/ollm/OpenComic). It is feature evidence for this viewer, not a code or runtime dependency.
+
 ### app.scope.comic.001 — CBZ has page turns but no complete comic reading modes
 
 - Evidence: `Viewers.Comic` lists image members in natural filename order and opens one page through

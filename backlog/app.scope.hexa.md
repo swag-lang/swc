@@ -5,6 +5,8 @@ This backlog covers the read-only hexadecimal viewer under
 [app.scope.md](app.scope.md) for window and document lifecycle work and
 [app.scope.viewers.md](app.scope.viewers.md) for shared viewer contracts.
 
+Reference product: [010 Editor](https://www.sweetscape.com/010editor/manual/Compare.htm). It is feature evidence for this viewer, not a code or runtime dependency.
+
 The grid uses a 256 KiB resident window aligned to 64 KiB, 64-bit offsets,
 proportional whole-file scrolling, mouse and keyboard selection, a named 1 MiB clipboard bound,
 expression-based absolute, named, percentage, decimal, and caret-relative jumps (including Hex
@@ -144,9 +146,13 @@ reading.
 ### app.scope.hexa.014 — The custom-painted grid exposes no accessibility semantics
 
 - Evidence: bytes, characters, caret, selection, and column headers are painted directly by one
-  `Wnd`; no accessible grid, cell, value, or selection model is published.
-- Next: determine the smallest `std/gui` accessibility contract a virtual binary grid needs and
-  expose a bounded logical row around the caret through it.
+  `Wnd`. `src/viewers/hex/accessibility.swg` publishes a bounded Grid, Row and Cell tree of
+  at most 96 rows, with each byte's offset, value and character, the caret, and focus and
+  extend-selection actions; `tests/cases/functional/viewers/hex/accessibility.swg` exercises it.
+  The tree is not yet exposed through the platform bridge, and announcements and high-contrast
+  checks are unverified.
+- Next: expose the existing model through the platform bridge and verify announcements for the
+  current offset, selection, column and active inspector value.
 - Done when: a screen reader can announce current offset, byte, decoded character, selection,
   column, and active inspector value; keyboard-only operation reaches every command; high-contrast
   themes retain caret and selection distinction; and virtualization does not materialize the file.

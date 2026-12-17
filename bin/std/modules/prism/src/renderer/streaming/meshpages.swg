@@ -8,6 +8,7 @@ using Core, Core.Math, Assets
 struct MeshCluster
 {
     bounds:     Bounds
+    cone:       Vector4     // Normal cone of its triangles ([[CookedCluster.cone]]).
     source:     u32     // Group that produced it; `MeshPageCook.NoGroup` for the original surface.
     group:      u32     // Group it is a child of.
     indexCount: u32
@@ -387,7 +388,8 @@ func readMeshClusters(pack: *const Streaming.Pack.Index, indexCount: u32)->MeshC
                cluster.indexCount % 3 or
                cluster.indexCount > MeshPageCook.ClusterTriangles * 3 or
                cluster.bounds.isEmpty() or
-               not Math.isFinite(cluster.bounds.radius())
+               not Math.isFinite(cluster.bounds.radius()) or
+               not MeshPageCook.validCone(cluster.cone)
             {
                 return {}
             }
@@ -416,7 +418,7 @@ func readMeshClusters(pack: *const Streaming.Pack.Index, indexCount: u32)->MeshC
                 return {}
             }
 
-            result.clusters.add({bounds: cluster.bounds, source: cluster.source, group: cast(u32, number), indexCount: cluster.indexCount, resource: resource, bytes: cluster.bytes})
+            result.clusters.add({bounds: cluster.bounds, cone: cluster.cone, source: cluster.source, group: cast(u32, number), indexCount: cluster.indexCount, resource: resource, bytes: cluster.bytes})
             group.bounds.add(cluster.bounds)
             group.bytes += cluster.bytes
         }
@@ -473,6 +475,23 @@ func readMeshClusters(pack: *const Streaming.Pack.Index, indexCount: u32)->MeshC
     }
 
     return result
+}
+
+// Requests the resource of `cluster` from `pack` at `priority`. Requests of one cluster, by the
+// cut of a view or by a level of detail ([[ClusterLevel]]), share their load while it lives.
+func requestMeshCluster(loader: *Streaming.Loader, pack: *Streaming.Pack.Source, cluster: *const MeshCluster, priority: f32)->Streaming.Request
+{
+    let index = pack.packIndex()
+    let start = index.chunk(index.resourceChunks(cluster.resource).first)
+
+    let identity: [2] u64 = [index.key, start.fileOffset]
+    let key = Hash.xxHash64(Swag.makeSlice(cast([*] const u8, ref identity), #sizeof(identity)), 0xA29B_0418_5EAE_9815)
+    return loader.request({source: pack,
+                           resource: index.resourceName(cluster.resource),
+                           offset: 0,
+                           size: cluster.bytes,
+                           priority: priority,
+                           key: key})
 }
 
 private impl Renderer
@@ -853,19 +872,8 @@ private impl Renderer
 
         if not cluster.request.isValid()
         {
-            let pack   = unwrap mesh.pack
-            let index  = pack.packIndex()
-            let chunks = index.resourceChunks(cluster.resource)
-            let start  = index.chunk(chunks.first)
-
-            let identity: [2] u64 = [index.key, start.fileOffset]
-            let key = Hash.xxHash64(Swag.makeSlice(cast([*] const u8, ref identity), #sizeof(identity)), 0xA29B_0418_5EAE_9815)
-            cluster.request = streaming.loader.request({source: pack,
-                                                        resource: index.resourceName(cluster.resource),
-                                                        offset: 0,
-                                                        size: cluster.bytes,
-                                                        priority: MeshStreaming.CoarsePriority + Math.log2(Math.max(cluster.priority, 1)),
-                                                        key: key})
+            let priority = MeshStreaming.CoarsePriority + Math.log2(Math.max(cluster.priority, 1))
+            cluster.request = requestMeshCluster(ref streaming.loader, unwrap mesh.pack, cluster, priority)
             return
         }
 
@@ -935,7 +943,7 @@ private impl Renderer
         let error = cluster.source == MeshPageCook.NoGroup ? 0 : dag.groups[cluster.source].error
         .meshLevels[cluster.slot] = {vertices: chunk.vertices, extras: chunk.extras, indices: chunk.indices,
                                      indexCount: cluster.indexCount, firstIndex: cluster.place.indices.first, error: error,
-                                     drawBounds: WorldBox.from(cluster.bounds)}
+                                     drawBounds: WorldBox.from(cluster.bounds), cone: cluster.cone}
 
         .meshLevelBytes           += cluster.place.bytes
         streaming.bytes           += cluster.bytes

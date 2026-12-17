@@ -38,9 +38,9 @@ PRISM_PUSH_CONSTANTS
     uint  history;           // Previous image of the history, sampled.
     uint  previousDepth;     // Linear depth of the previous frame, sampled.
     uint  destination;       // Storage view of the current image of the history.
-    uint  previousLength;    // Accepted history samples at the reprojected pixel, and the second value of `historyLengthOutput`.
+    uint  previousLength;    // Reprojected history state.
     uint  historyLengthOutput; // Storage view of the current history length, in samples a clipping may cut, then for a
-                               // visibility whether the history left the box of the frame, for a light its noise (RG32F).
+                               // visibility whether the history left the box of the frame, for a light its noise. Gather adds signed change and recent motion.
     uint  scale;             // Full-resolution texels per signal texel along each axis: 1 or 2.
     uvec2 signalSize;        // Texels of the signal.
     uint  hitDistance;       // Mean world-space distance to the signal's accepted hits, or zero.
@@ -104,14 +104,14 @@ ivec2 nearestCell(vec2 position)
 }
 
 // Drop bilinear taps across depth boundaries before interpolating radiance or coverage.
-vec4 surfaceHistory(ScreenView view, vec2 uv, float depth, out float support, out vec2 sampleCount)
+vec4 surfaceHistory(ScreenView view, vec2 uv, float depth, out float support, out vec4 sampleCount)
 {
     vec4 depths = textureGather(prismTexture2D(historyDepth, pc.previousDepth, view.samplers.x), uv);
     vec4 accepted = step(abs(depths.wzxy - depth), vec4(pc.depthTolerance * depth));
     if (all(equal(accepted, vec4(1.0))))
     {
         support = 1.0;
-        sampleCount = sampleTexture(pc.previousLength, view.samplers.x, uv, 0.0).xy;
+        sampleCount = sampleTexture(pc.previousLength, view.samplers.x, uv, 0.0);
         return sampleTexture(pc.history, view.samplers.y, uv, 0.0);
     }
 
@@ -121,7 +121,7 @@ vec4 surfaceHistory(ScreenView view, vec2 uv, float depth, out float support, ou
     vec2 fraction = fract(position);
     vec4 result = vec4(0.0);
     support = 0.0;
-    sampleCount = vec2(0.0);
+    sampleCount = vec4(0.0);
     for (int y = 0; y < 2; ++y)
     {
         for (int x = 0; x < 2; ++x)
@@ -133,7 +133,7 @@ vec4 surfaceHistory(ScreenView view, vec2 uv, float depth, out float support, ou
                 float weight = tent.x * tent.y;
                 support += weight;
                 result += fetchTexel(pc.history, q, 0) * weight;
-                sampleCount += fetchTexel(pc.previousLength, q, 0).xy * weight;
+                sampleCount += fetchTexel(pc.previousLength, q, 0) * weight;
             }
         }
     }
@@ -188,6 +188,15 @@ vec4 gatherNeighborhood(ScreenView view, ivec2 cell, SignalGuide center, vec4 va
 }
 #endif
 
+void storeTemporalState(ivec2 pixel, vec4 state)
+{
+#ifdef SURFACE_GATHER
+    imageStore(IMAGE_RGBA16F(pc.historyLengthOutput), pixel, state);
+#else
+    imageStore(IMAGE_RG32F(pc.historyLengthOutput), pixel, state);
+#endif
+}
+
 void main()
 {
     ivec2 p = ivec2(gl_GlobalInvocationID.xy);
@@ -235,7 +244,7 @@ void main()
     if (d >= 1.0)
     {
         imageStore(IMAGE_RGBA16F(pc.destination), p, colors ? vec4(0.0) : vec4(0.0, 0.0, 0.0, 1.0));
-        imageStore(IMAGE_RG32F(pc.historyLengthOutput), p, vec4(0.0));
+        storeTemporalState(p, vec4(0.0));
         return;
     }
 
@@ -360,13 +369,14 @@ void main()
     float historyLength = sampled ? 1.0 : 0.0;
     float outsideBefore = 0.0;
     float temporalNoise = 0.0;
+    vec2 response = vec2(0.0);
     vec4  result   = current;
     bool  cut      = (pc.flags & CutTested) != 0u && fetchTexel(pc.cut, ivec2(0), 0).x > 0.5;
     if ((pc.flags & HistoryValid) != 0u && !cut && all(greaterThanEqual(previous, vec2(0.0))) && all(lessThan(previous, vec2(1.0))))
     {
         float expected = exp2(motion.z);
         float support;
-        vec2 previousState;
+        vec4 previousState;
         vec4 history = surfaceHistory(view, previous, expected, support, previousState);
         float previousCount = previousState.x;
         if (support >= 0.25 && !sampled)
@@ -474,6 +484,29 @@ void main()
             alpha = max(alpha, 0.2 * warming * still);
             alpha = mix(alpha, alpha * 0.45, still * (0.45 + 0.55 * noise) * smoothstep(32.0, 48.0, historyLength));
             alpha = max(alpha, 0.025 * change * still * (1.0 - noise));
+
+            // Compare conditional radiance, not premultiplied energy: a change
+            // in probe coverage alone is not a change of lighting. Repeated
+            // deviations on the same side of the history reinforce one another.
+            float validLight = smoothstep(0.05, 0.2, min(current.a, history.a));
+            float delta = mean.x - history.x / max(history.a, 1e-4);
+            response.y = max(moving, previousState.w * 0.94);
+            float uncertainty = max(mix(0.55, 1.0, response.y) * max(previousState.y, deviation.x), 0.06 * scaleY);
+            float evidence = clamp(delta / uncertainty, -1.0, 1.0) * validLight * smoothstep(0.1, 0.5, confidence);
+            response.x = mix(previousState.z, evidence, 0.20);
+            // Keep a short local response after motion stops. On a static
+            // surface require stronger evidence to avoid chasing ray noise.
+            float threshold = mix(0.86, 0.70, response.y);
+            // Use evidence from earlier frames only. Giving a bright outlier
+            // extra weight in its own frame biases the accumulated result.
+            float fast = smoothstep(threshold, min(threshold + 0.3, 1.0), abs(previousState.z));
+            float recent = smoothstep(0.05, 0.5, response.y);
+            float stable = 1.0 - smoothstep(0.2, 0.5, abs(previousState.z));
+            // After a pan, average the uncertain receivers while coherent
+            // changes use a shorter effective sample count.
+            alpha *= 1.0 - stable * mix(0.20, 0.45, moving) * smoothstep(20.0, 40.0, previousLength);
+            float refresh = 0.018 * recent * still;
+            alpha = max(alpha, mix(refresh, mix(0.22, 0.10, response.y), fast) * validLight * confidence);
 #endif
             result = mix(history, current, alpha);
         }
@@ -483,5 +516,5 @@ void main()
     if (colors)
         result.rgb = clamp(result.rgb, vec3(0.0), vec3(65504.0));
     imageStore(IMAGE_RGBA16F(pc.destination), p, result);
-    imageStore(IMAGE_RG32F(pc.historyLengthOutput), p, vec4(historyLength, colors ? temporalNoise : outsideBefore, 0.0, 0.0));
+    storeTemporalState(p, vec4(historyLength, colors ? temporalNoise : outsideBefore, response));
 }

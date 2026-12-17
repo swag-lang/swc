@@ -4,6 +4,8 @@ This backlog covers the read-only source code viewer: language detection, highli
 source structure, and navigation to local references. Shared source text behavior lives in
 [app.scope.text.md](app.scope.text.md).
 
+Reference product: [VS Code editor](https://code.visualstudio.com/docs/editing/codebasics). It is feature evidence for this viewer, not a code or runtime dependency.
+
 ### app.scope.code.001 — Source files have no outline or symbol navigation
 
 - Evidence: `Viewers.Code.Panel` colors tokens but exposes no functions, types, headings, regions, or

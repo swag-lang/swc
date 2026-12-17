@@ -636,23 +636,25 @@ internal impl Renderer
             // Emissive lighting: the light of the emissive triangles at the surface of each pixel.
             if d.emissive
             {
-                let lighting                  = ref me.emissiveLighting
-                let names:   [5] string       = ["emissive surfaces", "emissive previous surfaces", "emissive reservoirs", "emissive previous reservoirs", "emissive radiance"]
-                let buffers: [5] BufferHandle = [lighting.surfaces[lighting.current], lighting.surfaces[1 - lighting.current],
-                                                 lighting.reservoirs[lighting.current], lighting.reservoirs[1 - lighting.current], lighting.radiance]
-                let traced                    = .addPass("emissive lighting", .Compute)
+                let names: [EmissiveLighting.BufferCount] string = ["emissive surfaces", "emissive previous surfaces",
+                                                                    "emissive reservoirs", "emissive previous reservoirs",
+                                                                    "emissive light", "emissive past light", "emissive previous past light",
+                                                                    "emissive radiance"]
+                let lighting = ref me.emissiveLighting
+                let buffers  = lighting.buffers()
+                let traced   = .addPass("emissive lighting", .Compute)
                 if d.top.isValid()
                 {
                     .read(traced, d.top)
                 }
 
-                for i in 5
+                for i in EmissiveLighting.BufferCount
                 {
                     lighting.pass.buffers[i] = .importBuffer(names[i], buffers[i])
                     .write(traced, lighting.pass.buffers[i])
                 }
 
-                d.emissiveRadiance = lighting.pass.buffers[4]
+                d.emissiveRadiance = lighting.pass.buffers[EmissiveLighting.BufferCount - 1]
                 recorders.add(ref lighting.pass)
             }
         }

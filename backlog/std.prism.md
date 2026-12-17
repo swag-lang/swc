@@ -5760,8 +5760,8 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   to 4.5 ms in Cove, 7.0 to 5.6 in Ribbons and 6.5 to 4.8 in HallSmall, with the same scores. With
   `emissiveLights` off, frame-to-frame noise falls by 3 to 10 times. Salon, Ribbons, the halls and
   the arcades are the noisiest of 44 scenes.
-- Evidence: `restir.comp` traces a camera ray, a candidate ray and a final ray per pixel although
-  the G-buffer holds the camera hit. The result reaches `forward.frag` without a denoiser.
+- Evidence: `restir.comp` traces a camera ray per pixel although the G-buffer holds the camera hit,
+  then a candidate ray and a final ray for one pixel in two.
 - Evidence: a version without the candidate ray, which cleared a reservoir when its final ray was
   blocked, saved no time and darkened the rooms: Ribbons 7.93 to 8.85, HallSmall 3.00 to 4.11.
 - Evidence: the reuse between pixels darkened the rooms. A post and the wall behind it shared their
@@ -5771,7 +5771,24 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   falls by 14 to 38 %, and the error 80 frames after a camera stop by 8 to 16 %.
 - Evidence: dividing by the count of the neighbors that face the light adds nothing to this. Exact
   integration of the diffuse light of each triangle (Heitz et al. 2018) costs about 1 ms in Cove
-  and Ribbons and does not lower the error, so it is not kept.
+  and Ribbons and does not lower the error. It is kept only for a triangle whose longest edge
+  exceeds the distance to its center, where it removes the grainy rim around the panels of Salon.
+- Evidence: a third dispatch averages the light, divided by the reflectance, over 32 frames and 12
+  pixels of the same plane. It pays for itself with 4 candidates instead of 8 and one pixel in two
+  sampled per frame. Change between two still frames: Salon 0.205 to 0.030, Ribbons 0.153 to 0.036,
+  HallSmall 0.084 to 0.024, ArcadeDark 0.108 to 0.027. Error right after a camera stop: Salon 3.56
+  to 1.35, Ribbons 3.36 to 1.95, HallSmall 2.12 to 1.03. Mean RGB error: Salon 4.42 to 3.18,
+  HallSmall 2.79 to 2.16. ArcadeGlow goes from 9.07 to 9.24 and Cove from 7.18 to 7.26.
+- Evidence: lowest time of six alternated runs, before and after the filter: Ribbons 4.94 and 4.55 ms,
+  HallSmall 4.42 and 4.48, Cove 4.17 and 5.32. The reason for the loss in Cove is not known. The
+  filter adds 32 bytes per pixel.
+- Evidence: what the filter must keep, each found by a defect:
+  - the past is bounded by the luminance around the pixel, not by each color. A bound per color loses
+    the light that is drawn rarely, and leaves orange and blue grain on the floor of Salon;
+  - a pixel without any sample in a frame keeps its past and its count. Counting it as black darkens
+    thin shapes;
+  - a neighbor counts only if the opposite pixel is in the image too, or the borders darken;
+  - the radius follows the height of the image.
 - Next: read the receiver from the G-buffer and keep only the previous depth and normal. This also
   gives skinned receivers their current pose. This needs:
   - the pass declared after the G-buffer: `declareViewTracing` runs before `declareViewVisibility`;
@@ -5783,10 +5800,8 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   - the camera ray kept for frames without screen-space lighting, which have no G-buffer;
   - the 2 % distance test of `forward.frag` kept at Medium, where one of the two samples can belong
     to another surface than the one in the G-buffer.
-- Next: accumulate the demodulated diffuse part over time with a short spatial filter, through the
-  shared denoiser. std.prism.079 measured that reusing only reservoirs whose final ray is
-  visible barely changes the noise.
-- Done when: the pass costs under 3 ms in Cove at 960x720 on the Arc, the noise of Salon is below
+- Next: time the three dispatches of Cove separately and find what costs 1.2 ms more there.
+- Done when: the pass costs under 3 ms in Cove at 960x720 on the Arc, the noise of Salon stays below
   0.1 code, and the shadow edges of the halls are no softer.
 - Related: std.prism.031, std.prism.038, std.prism.079, std.prism.106
 

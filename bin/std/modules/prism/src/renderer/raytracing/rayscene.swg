@@ -151,7 +151,7 @@ struct TraceFrameData
     environment:            Vector4       // Intensity, then cube, sampler and BRDF table entries packed as bits.
     counts:                 [4] u32       // Emissive triangles, all punctual lights, directional prefix, then the flags of the frame.
     topAddress:             [2] u32       // Low and high words of the top-level device address, zero for none.
-    padding:                [2] u32
+    jitterStep:             Vector2     // Change of the sub-pixel offset of the image since the previous frame, in pixels.
 }
 
 impl TraceFrameData

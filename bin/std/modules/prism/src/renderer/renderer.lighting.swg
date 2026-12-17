@@ -294,10 +294,10 @@ internal impl Renderer
         return true
     }
 
-    // Prepares the emissive lighting of a frame seen through `frame`, whose headlight shines
-    // toward -`toLight`. Returns whether the frame runs it: when the settings ask for it and the
+    // Prepares the emissive lighting of a frame seen through `frame` with the sub-pixel offset `jitter`,
+    // whose headlight shines toward -`toLight`. Returns whether the frame runs it: when the settings ask for it and the
     // traced scene holds emissive triangles.
-    mtd prepareEmissiveLighting(world: *const RenderWorld, frame: FrameRecord, toLight: Vector3, width, height: u32)->bool fail
+    mtd prepareEmissiveLighting(world: *const RenderWorld, frame: FrameRecord, jitter: Vector2, toLight: Vector3, width, height: u32)->bool fail
     {
         if not .tracesEmissive()
         {
@@ -315,10 +315,11 @@ internal impl Renderer
         traced.viewProjection         = frame.viewProjection
         traced.inverseViewProjection  = frame.inverseViewProjection
         traced.previousViewProjection = .emissiveLighting.previous(frame.viewProjection)
+        traced.jitterStep             = .emissiveLighting.jitterStep(jitter)
         traced.counts[3]              = TraceFrameData.EmittersLitFlag
         traced.cameraPosition         = {frame.cameraPosition.x, frame.cameraPosition.y, frame.cameraPosition.z, .settings.exposure.scale}
         try .prepareTracedFrame(world, traced, toLight)
-        .emissiveLighting.advance(ref .rayScene, frame.viewProjection)
+        .emissiveLighting.advance(ref .rayScene, frame.viewProjection, jitter)
         return true
     }
 }

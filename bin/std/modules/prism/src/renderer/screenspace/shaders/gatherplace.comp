@@ -1,0 +1,236 @@
+// Select receivers and build a sampling distribution before tracing.
+layout(local_size_x = 32) in;
+
+shared GatherPoint candidates[16];
+shared uint selections[4];
+shared vec4 guides[4];
+shared mat3 radianceMoments[4];
+
+// Start near the center. Fill the largest hole left by previous probes first,
+// including a poorly supported DDGI estimate on an otherwise continuous plane.
+void placeGatherPoints(ScreenView view, ivec2 tile, uint lane)
+{
+    if (lane < 4u)
+        selections[lane] = 0u;
+    GatherPoint point;
+    bool valid = false;
+    if (lane < 16u)
+    {
+        ivec2 p = tile + 4 * ivec2(lane % 4u, lane / 4u) + 2;
+        p = clamp(p, ivec2(0), ivec2(view.viewport.xy) - 1);
+        candidates[lane].light = -1.0;
+        float d = fetchTexel(passTables.y, p, 0).x;
+        valid = d < 1.0;
+        if (valid)
+        {
+            point.position = worldPosition(view, texelCenter(p, view.viewport.xy), d);
+            point.normal = readGBuffer(passTables.z, p).normal;
+            point.pixel = p;
+            float depth = linearDepth(view, d);
+            point.footprint = max(2.0 * depth / (abs(view.projection.y) * view.viewport.y), 1e-6);
+            vec4 metrics;
+            float tested;
+            vec4 probes = sampleProbeDiagnostics(point.position, point.normal, false, metrics, tested);
+            // Even an unobstructed corner can dominate a cell when most
+            // of the other directions are blocked. Use mean visibility as
+            // well as interpolation weight to identify such receivers.
+            float support = smoothstep(0.025, 0.15, metrics.y) * smoothstep(0.1, 0.6, metrics.z);
+            point.error = 1.0 - probes.a * metrics.x * support;
+            point.light = traceLuminance(probes.rgb);
+            // Bound the offset by the uncertainty of the stored depth.
+            float next = linearDepth(view, uintBitsToFloat(floatBitsToUint(d) + 1u));
+            point.position += (view.camera.xyz - point.position) * (4.0 * max(next - depth, 0.0) / depth);
+            candidates[lane] = point;
+        }
+    }
+    barrier();
+
+    float priority = 1.0;
+    for (uint i = 0u; i < 4u; ++i)
+    {
+        if (valid)
+        {
+            if (i == 0u)
+                priority = 1.0 - length(vec2(point.pixel - tile - 8)) / 24.0;
+            else
+            {
+                GatherPoint other = candidates[selections[i - 1u] & 15u];
+                float contrast = abs(point.light - other.light) / max(point.light + other.light, 1e-5);
+                float detail = max(max(point.error, other.error), contrast);
+                float distance = length(vec2(point.pixel - other.pixel));
+                float need = max(1.0 - gatherSimilarity(point.position, point.normal, other),
+                                 detail * smoothstep(3.0, 10.0, distance));
+                priority = min(i == 1u ? 1.0 : priority, need);
+            }
+            if (priority > 0.25)
+                atomicMax(selections[i], (uint(priority * 65535.0) << 4u) | lane);
+        }
+        barrier();
+        if (i < 3u && selections[i] == 0u)
+            valid = false;
+    }
+}
+
+shared vec4 history[32];
+// Each lane checks two previous receivers. Their geometric weights
+// are shared across the eight directions, independent of ray noise.
+shared ivec2 previousCells[64];
+shared float previousWeights[64];
+
+void matchProbes(ScreenView view, GatherPoint point, uint frame, int span, uint lane)
+{
+    previousWeights[lane * 2u] = 0.0;
+    previousWeights[lane * 2u + 1u] = 0.0;
+    if ((probeHistory.w & 1u) == 0u ||
+        ((probeHistory.w & 2u) != 0u && fetchTexel(probeHistory.z, ivec2(0), 0).x > 0.5))
+        return;
+
+    vec4 clip = view.previousViewProjection * vec4(point.position, 1.0);
+    if (clip.w <= 0.0)
+        return;
+    vec2 uv = (clip.xy / clip.w + view.jitter.zw) * 0.5 + 0.5;
+    if (any(lessThan(uv, vec2(0.0))) || any(greaterThanEqual(uv, vec2(1.0))))
+        return;
+
+    vec2 offset = floor(sampleNoise(ivec2(0), frame - 1u, 0u) * float(span));
+    vec2 grid = uv * view.viewport.xy / 16.0 + offset / float(span) - 0.5;
+    int i = int(lane & 3u);
+    ivec2 tile = ivec2(floor(grid)) + ivec2(i & 1, i >> 1);
+    if (any(lessThan(tile, ivec2(0))) || any(greaterThanEqual(tile, ivec2(gl_NumWorkGroups.xy))))
+        return;
+
+    for (uint j = 0u; j < 2u; ++j)
+    {
+        ivec2 cell = atlasCell(tile, ((lane & 4u) >> 1u) + j);
+        vec4 receiver = fetchTexel(probeHistory.x, cell, 0);
+        if (receiver.w <= 0.0)
+            break;
+        vec4 surface = fetchTexel(probeHistory.x, cell + ivec2(0, 1), 0);
+        float weight = probeSupport(point.position, point.normal, point.footprint, point.light,
+                                    receiver.xyz, surface, 6.0);
+        previousCells[lane * 2u + j] = cell;
+        previousWeights[lane * 2u + j] = weight * receiver.w;
+    }
+}
+
+// Pick a single coherent receiver for all angular bins. Read the
+// eight sectors here to guide the next packet of rays.
+shared float priorCount[4];
+shared ivec2 priorCell[4];
+
+void selectReceiver(uint slot)
+{
+    float best = 0.001;
+    ivec2 cell = ivec2(0);
+    for (uint i = slot * 16u; i < slot * 16u + 16u; ++i)
+    {
+        if (previousWeights[i] > best)
+        {
+            best = previousWeights[i];
+            cell = previousCells[i];
+        }
+    }
+    priorCell[slot] = cell;
+    float warm = smoothstep(16.0, 32.0, float(probeHistory.w >> 2u));
+    priorCount[slot] = best > 0.001 ? min(best, 1.5) * warm : 0.0;
+}
+
+vec4 quadrantPDF(uint slot, vec3 normal)
+{
+    vec4 guide = guides[slot];
+    vec2 axis = (guide.xyz * tangentFrame(normal)).xy;
+    vec4 world = vec4(0.25) + 0.11 * guide.w *
+        (abs(axis.x) >= abs(axis.y) ? axis.x * vec4(1,-1,-1,1) : axis.y * vec4(1,1,-1,-1));
+    // Both bands store integrated energy. Leave a uniform component
+    // even for a black history sector so newly lit paths remain visible.
+    vec4 energy;
+    for (uint i = 0u; i < 4u; ++i)
+    {
+        uint j = slot * 8u + (i ^ (i >> 1u));
+        energy[i] = max(0.0, traceLuminance(history[j].rgb + history[j + 4u].rgb));
+    }
+    float total = dot(energy, vec4(1.0));
+    float trust = smoothstep(0.0, 1.5, priorCount[slot]) * smoothstep(0.0, 1e-4, total);
+    return mix(world, 0.15 + 0.40 * (energy + 1e-6) / (total + 4e-6), trust * 0.65);
+}
+
+void main()
+{
+    ScreenView view = SCREEN_VIEW(passTables.x);
+    uint frame = uint(view.camera.w);
+    screenProbeVolume = passTables.w;
+    screenProbeData = passParams.z;
+    uint scale = passParams.y;
+    ivec2 size = (ivec2(view.viewport.xy) + int(scale) - 1) / int(scale);
+    int span = 16 / int(scale);
+    ivec2 origin = ivec2(gl_WorkGroupID.xy) * span - ivec2(sampleNoise(ivec2(0), frame, 0u) * float(span));
+    // Clear the validity of slots outside this frame's jittered grid.
+    if (any(greaterThanEqual(origin, size)))
+    {
+        if (gl_LocalInvocationIndex < 4u)
+            imageStore(IMAGE_RGBA32F(passParams.x), proposalCell(ivec2(gl_WorkGroupID.xy), gl_LocalInvocationIndex), vec4(0.0));
+        return;
+    }
+
+    uint lane = gl_LocalInvocationIndex;
+    uint slot = lane / 8u;
+    uint index = lane % 8u;
+    placeGatherPoints(view, origin * int(scale), lane);
+
+    // Spend spare ray packets where local irradiance varies. Retain the
+    // geometric coverage even when all candidate luminances are identical.
+    if (lane == 0u && selections[0] != 0u && selections[1] == 0u)
+    {
+        float count = 0.0;
+        float sum = 0.0;
+        float squares = 0.0;
+        for (int i = 0; i < 16; ++i)
+        {
+            float y = candidates[i].light;
+            if (y >= 0.0)
+            {
+                count += 1.0;
+                sum += y;
+                squares += y * y;
+            }
+        }
+        float variance = max(0.0, count * squares - sum * sum) / max(sum * sum, 1e-8);
+        if (variance > 0.000001 || candidates[selections[0] & 15u].error > 0.1)
+            selections[1] = selections[0];
+    }
+    barrier();
+    if (index == 0u && selections[slot] != 0u)
+    {
+        GatherPoint source = candidates[selections[slot] & 15u];
+        guides[slot] = probeGuide(source.position, source.normal, radianceMoments[slot]);
+    }
+    barrier();
+    if (index == 0u && selections[slot] == 0u)
+        imageStore(IMAGE_RGBA32F(passParams.x), proposalCell(ivec2(gl_WorkGroupID.xy), slot), vec4(0.0));
+
+    GatherPoint point;
+    if (selections[slot] != 0u)
+    {
+        point = candidates[selections[slot] & 15u];
+        matchProbes(view, point, frame, span, lane);
+    }
+    barrier();
+    if (index == 0u && selections[slot] != 0u)
+        selectReceiver(slot);
+    barrier();
+    history[lane] = vec4(0.0);
+    if (selections[slot] != 0u && priorCount[slot] > 0.0)
+        history[lane] = fetchTexel(probeHistory.x, priorCell[slot] + ivec2(0, 5 + int(index)), 0);
+    barrier();
+    if (index == 0u && selections[slot] != 0u)
+    {
+        ivec2 cell = proposalCell(ivec2(gl_WorkGroupID.xy), slot);
+        imageStore(IMAGE_RGBA32F(passParams.x), cell, vec4(point.position, 1.0));
+        imageStore(IMAGE_RGBA32F(passParams.x), cell + ivec2(0, 1), vec4(point.normal, point.light));
+        imageStore(IMAGE_RGBA32F(passParams.x), cell + ivec2(0, 2), vec4(vec2(point.pixel), point.footprint, point.error));
+        imageStore(IMAGE_RGBA32F(passParams.x), cell + ivec2(0, 3), vec4(vec2(priorCell[slot]), priorCount[slot], 0.0));
+        imageStore(IMAGE_RGBA32F(passParams.x), cell + ivec2(0, 4), quadrantPDF(slot, point.normal));
+        for (int i = 0; i < 3; ++i)
+            imageStore(IMAGE_RGBA32F(passParams.x), cell + ivec2(0, 5 + i), vec4(radianceMoments[slot][i], 0.0));
+    }
+}

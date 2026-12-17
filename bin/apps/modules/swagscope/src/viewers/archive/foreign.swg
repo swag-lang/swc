@@ -26,6 +26,13 @@ func foreignCompression(member: *const ZipEntry, compact: bool)->String
         case 2:  return String.from("LZMA2")
         case 3:  return String.from(strings.explore_Deflated)
         case 4:  return String.from("BZIP2")
+        case 5:  return String.from("BCJ")
+        case 6:  return String.from("BCJ PPC")
+        case 7:  return String.from("BCJ ARM")
+        case 8:  return String.from("BCJ ARMT")
+        case 9:  return String.from("BCJ SPARC")
+        case 10: return String.from("BCJ ARM64")
+        case 11: return String.from("Delta")
         default: return String.from("7z")
         }
 
@@ -150,10 +157,18 @@ private impl SzReader
     }
 }
 
+private struct SzCoder
+{
+    method: u16
+    props:  Array!{u8}
+}
+
 private struct SzFolder
 {
     method:      u16
-    props:       Array!{u8}
+    coders:      Array!{SzCoder}
+    order:       Array!{u64}
+    sizes:       Array!{u64}
     unpackSize:  u64
     crcDefined:  bool
     crc:         u32
@@ -188,19 +203,26 @@ private struct SzArchive
 // One coder id as the method number kept in an entry, or `UnsupportedMethod`.
 private func szMethod(id: [..] const u8)->u16
 {
-    if id.count == 1 and id[0] == 0
+    if id.count == 1
     {
-        return 0
+        switch id[0]
+        {
+        case 0x00: return 0
+        case 0x21: return 2
+        case 0x03: return 11
+        case 0x04: return 5
+        case 0x05: return 6
+        case 0x07: return 7
+        case 0x08: return 8
+        case 0x09: return 9
+        case 0x0A: return 10
+        default:   return UnsupportedMethod
+        }
     }
 
     if id.count == 3 and id[0] == 3 and id[1] == 1 and id[2] == 1
     {
         return 1
-    }
-
-    if id.count == 1 and id[0] == 0x21
-    {
-        return 2
     }
 
     if id.count == 3 and id[0] == 4 and id[1] == 1 and id[2] == 8
@@ -211,6 +233,20 @@ private func szMethod(id: [..] const u8)->u16
     if id.count == 3 and id[0] == 4 and id[1] == 2 and id[2] == 2
     {
         return 4
+    }
+
+    // The older four-byte branch filter ids.
+    if id.count == 4 and id[0] == 3 and id[1] == 3
+    {
+        switch (cast(u32, id[2]) << 8) | cast(u32, id[3])
+        {
+        case 0x0103: return 5
+        case 0x0205: return 6
+        case 0x0501: return 7
+        case 0x0701: return 8
+        case 0x0805: return 9
+        default:     return UnsupportedMethod
+        }
     }
 
     return UnsupportedMethod
@@ -1007,74 +1043,104 @@ impl Zip
                 for count
                 {
                     var folder: SzFolder
-                    let coders  = try reader.number()
-                    var inputs  = 0_u64
-                    var outputs = 0_u64
-                    folder.method = UnsupportedMethod
-                    for coder in coders
+                    let coders = try reader.number()
+                    if coders == 0 or coders > 8
                     {
-                        let flag   = try reader.byte()
-                        let id     = try reader.bytes(cast(u64, flag & 0x0F))
-                        var numIn  = 1_u64
-                        var numOut = 1_u64
+                        fail Errors.UnsupportedFormatError{texts().err_ForeignMethod}
+                    }
+
+                    var simple  = true
+                    var totalIn = 0_u64
+                    for coders
+                    {
+                        let flag = try reader.byte()
+                        let id   = try reader.bytes(cast(u64, flag & 0x0F))
+                        totalIn += 1
                         if flag & 0x10
                         {
-                            numIn  = try reader.number()
-                            numOut = try reader.number()
-                        }
-
-                        if flag & 0x20
-                        {
-                            let size  = try reader.number()
-                            let props = try reader.bytes(size)
-                            if coder == 0
+                            let numIn  = try reader.number()
+                            let numOut = try reader.number()
+                            totalIn += numIn - 1
+                            if numIn != 1 or numOut != 1
                             {
-                                folder.props.add(props)
+                                simple = false
                             }
                         }
 
-                        if coder == 0
+                        var coder0: SzCoder
+                        coder0.method = szMethod(id)
+                        if flag & 0x20
                         {
-                            folder.method = szMethod(id)
+                            let size = try reader.number()
+                            coder0.props.add(try reader.bytes(size))
                         }
 
-                        inputs  += numIn
-                        outputs += numOut
-                        if inputs > 32 or outputs > 32
+                        if coder0.method == UnsupportedMethod
                         {
-                            fail Errors.UnsupportedFormatError{texts().err_ForeignMethod}
+                            simple = false
+                        }
+
+                        folder.coders.add(#move coder0)
+                    }
+
+                    // Bind pairs route one coder's output into another's input; a chain has one
+                    // pair fewer than it has coders and a single packed stream.
+                    var bindIn:  Array!{u64}
+                    var bindOut: Array!{u64}
+                    for coders - 1
+                    {
+                        bindIn.add(try reader.number())
+                        bindOut.add(try reader.number())
+                    }
+
+                    let packed = totalIn > coders - 1 ? totalIn - (coders - 1) : 1_u64
+                    if packed > 1
+                    {
+                        for packed
+                        {
+                            discard try reader.number()
                         }
                     }
 
-                    if coders != 1 or inputs != 1 or outputs != 1
+                    if simple
                     {
-                        folder.method = UnsupportedMethod
-                        for outputs - 1
+                        var start = 0_u64
+                        for candidate in coders
                         {
-                            discard try reader.number()
-                            discard try reader.number()
-                        }
-
-                        let packed = inputs - (outputs - 1)
-                        if packed > 1
-                        {
-                            for packed
+                            var bound = false
+                            for value in bindIn where value == candidate
                             {
-                                discard try reader.number()
+                                bound = true
+                            }
+
+                            if not bound
+                            {
+                                start = candidate
                             }
                         }
 
-                        folder.packCount = packed
+                        var current = start
+                        for coders
+                        {
+                            folder.order.add(current)
+                            for pair, pairIndex in bindOut where pair == current
+                            {
+                                current = bindIn[pairIndex]
+                            }
+                        }
+
+                        folder.method = folder.coders[folder.order[0]].method
                     }
                     else
                     {
-                        folder.packCount = 1
+                        folder.method = UnsupportedMethod
                     }
 
+                    folder.packCount   = packed
                     folder.firstPack   = packIndex
-                    packIndex          += folder.packCount
+                    packIndex          += packed
                     folder.streamCount = 1
-                    folder.unpackSize  = outputs
+                    folder.unpackSize  = coders
                     archive.folders.add(#move folder)
                 }
 
@@ -1091,13 +1157,13 @@ impl Zip
                         for ref folder in archive.folders
                         {
                             let outputs = folder.unpackSize
-                            var last    = 0_u64
                             for outputs
                             {
-                                last = try reader.number()
+                                folder.sizes.add(try reader.number())
                             }
 
-                            folder.unpackSize = last
+                            // The folder's own size is that of the last coder in decode order.
+                            folder.unpackSize = folder.order.count ? folder.sizes[folder.order[folder.order.count - 1]] : folder.sizes[folder.sizes.count - 1]
                         }
                     }
                     else if sub == 0x0A
@@ -1465,31 +1531,57 @@ impl Zip
             fail Errors.InvalidFormatError{texts().err_ForeignHeader}
         }
 
-        let packed = try readRange(file, start, archive.packSizes[folder.firstPack])
+        var plain = try readRange(file, start, archive.packSizes[folder.firstPack])
         try checkArchiveCancellation()
-        var plain: Array!{u8}
-        switch folder.method
+        for coderIndex in folder.order
         {
-        case 0:
-            plain.add(packed.toSlice())
-
-        case 1:
-            plain = #move try Compress.Lzma.decompress(folder.props.toSlice(), packed.toSlice(), folder.unpackSize, PreviewLimit)
-
-        case 2:
-            if folder.props.count < 1
+            let coder = folder.coders[coderIndex]
+            let size  = folder.sizes[coderIndex]
+            if size > PreviewLimit
             {
-                fail Errors.InvalidFormatError{texts().err_ForeignHeader}
+                fail Errors.UnsupportedFormatError{texts().err_EntryTooLarge}
             }
 
-            plain = #move try Compress.Lzma.decompressLzma2(folder.props[0], packed.toSlice(), PreviewLimit)
+            switch coder.method
+            {
+            case 0:
+                break
 
-        case 3:
-            var inflater: Compress.Inflate
-            try inflater.decompress(ref plain, packed.toSlice(), maxOutputSize: folder.unpackSize)
+            case 1:
+                plain = #move try Compress.Lzma.decompress(coder.props.toSlice(), plain.toSlice(), size, PreviewLimit)
 
-        default:
-            plain = #move try Compress.Bzip2.decompress(packed.toSlice(), PreviewLimit)
+            case 2:
+                if coder.props.count < 1
+                {
+                    fail Errors.InvalidFormatError{texts().err_ForeignHeader}
+                }
+
+                plain = #move try Compress.Lzma.decompressLzma2(coder.props[0], plain.toSlice(), PreviewLimit)
+
+            case 3:
+                var inflated: Array!{u8}
+                var inflater: Compress.Inflate
+                try inflater.decompress(ref inflated, plain.toSlice(), maxOutputSize: size)
+                plain = #move inflated
+
+            case 4:
+                plain = #move try Compress.Bzip2.decompress(plain.toSlice(), PreviewLimit)
+
+            case 11:
+                Compress.Filters.delta(plain.toSlice(), coder.props.count ? cast(u64, coder.props[0]) + 1 : 1)
+
+            case 5:  Compress.Filters.x86(plain.toSlice())
+            case 6:  Compress.Filters.powerPc(plain.toSlice())
+            case 7:  Compress.Filters.arm(plain.toSlice())
+            case 8:  Compress.Filters.armThumb(plain.toSlice())
+            case 9:  Compress.Filters.sparc(plain.toSlice())
+            default: Compress.Filters.arm64(plain.toSlice())
+            }
+
+            if plain.count != size
+            {
+                fail Errors.InvalidFormatError{texts().err_SizeMismatch}
+            }
         }
 
         if plain.count != folder.unpackSize

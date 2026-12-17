@@ -59,14 +59,63 @@ func requireFieldKit(fileName: string)
     }
 }
 
-// A BCJ filter chain is listed but its members report an unsupported method.
+// The synthetic machine code of the filter fixtures: 256 blocks with CALL and JMP operands.
+func codeBytes()->Array!{u8}
+{
+    var result: Array!{u8}
+    for k in 256
+    {
+        let block: [16] u8 = [0xE8, cast(u8, k), 0, 0, 0, 0x90, 0x90, 0x90, 0xE9, cast(u8, k ^ 0x55), 1, 0, 0, 0x55, 0x89, 0xE5]
+        result.add(cast([..] const u8, block))
+    }
+
+    return result
+}
+
+// 7z filter chains (BCJ x86, ARM, delta) in front of LZMA2 give back the original bytes.
 #test
 {
-    let path    = scopeTestFixturePath("7z/field-kit-bcj.7z")
-    let archive = expect Archive.Zip.load(path)
-    Swag.require(archive.entries.count == 3)
+    let code = codeBytes()
+    for name in ["7z/code-bcj.7z", "7z/code-arm.7z", "7z/code-delta.7z"]
+    {
+        let path    = scopeTestFixturePath(name)
+        let archive = expect Archive.Zip.load(path)
+        Swag.require(archive.entries.count == 1 and archive.entries[0].path == "code.bin")
+        let bytes = expect Archive.Zip.loadEntry(path, unwrap archive.tryFindEntry("code.bin"))
+        Swag.require(Slice.equals(bytes.toSlice(), code.toSlice()))
+    }
+}
+
+// xz blocks chain branch and delta filters and verify SHA-256, CRC-64 and CRC-32 checks.
+#test
+{
+    let code = codeBytes()
+    for name in ["xz/code-bcj-sha256.xz", "xz/code-delta-crc64.xz", "xz/code-arm.xz"]
+    {
+        let path    = scopeTestFixturePath(name)
+        let archive = expect Archive.Zip.load(path)
+        Swag.require(archive.entries.count == 1)
+        let bytes = expect Archive.Zip.loadEntry(path, ref archive.entries[0])
+        Swag.require(Slice.equals(bytes.toSlice(), code.toSlice()))
+    }
+}
+
+// A wrong integrity check is reported instead of returning damaged bytes.
+#test
+{
+    var packed = expect File.readAllBytes(scopeTestFixturePath("xz/code-delta-crc64.xz"))
+    // The last byte of the block check sits before the 8-byte index and the 12-byte footer.
+    packed[packed.count - 12 - 4 - 8 - 1] ^= 1
+    let path = Testing.tempFilePath("scope-xz-check-", ".xz")
+    defer discard catch File.delete(path)
+    expect File.writeAllBytes(path, packed.toSlice())
     var failure: Swag.Error
-    discard catch Archive.Zip.loadEntry(path, unwrap archive.tryFindEntry("notes/README.txt")) into failure
+    let archive = catch Archive.Zip.load(path) into failure orelse {}
+    if failure.value() == null
+    {
+        discard catch Archive.Zip.loadEntry(path, ref archive.entries[0]) into failure
+    }
+
     Swag.require(failure.value() != null)
 }
 

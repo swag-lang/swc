@@ -68,8 +68,10 @@ struct ShadowSettings
 // surfaces: one cascade over the whole depth for the volumetric fog, all of them when the frame
 // draws transparent surfaces.
 //
-// A frame takes virtual shadow maps on a device with compute and sampled depth, for a
-// single-sampled scene drawn by one view; other frames keep the cascades.
+// A frame takes virtual shadow maps on a device with compute and sampled depth, multisampled
+// depth for a multisampled scene, whose marks read the depth of every sample; other frames keep
+// the cascades. Each view of a renderer ([[Prism.RenderView]]) has virtual shadow maps of its own,
+// a pool included, which its frames mark and draw.
 struct VirtualShadowSettings
 {
     public

@@ -209,15 +209,16 @@ impl VirtualShadowMaps
         Swag.assert(not .pool.isValid(), "release the virtual shadow maps before dropping them")
     }
 
-    // Returns whether a frame of `settings` on a device of `features` can shadow its directional
-    // lights through virtual shadow maps.
+    // Returns whether a frame of `settings` of `samples` samples on a device of `features` can
+    // shadow its directional lights through virtual shadow maps: its marks read the depth of
+    // every sample.
     func supports(settings: ShadowSettings, samples: u32, features: DeviceFeatures)->bool
     {
         return settings.enabled and
                settings.virtual.enabled and
-               samples <= 1 and
                features.compute and
-               features.sampledDepth
+               features.sampledDepth and
+               (samples <= 1 or (features.sampledDepthSamples & samples) != 0)
     }
 
     // Returns the pages across the pool of `size` texels.
@@ -984,6 +985,7 @@ struct VirtualMarkPass
     sampler:   u32
     width:     u32
     height:    u32
+    samples:   u32              // Samples of the depth: one reads it single-sampled.
     inverseViewProjection: Matrix4x4
     depth:     GraphResource
     marks:     GraphResource
@@ -1012,7 +1014,7 @@ impl IRenderPass for VirtualMarkPass
         Swag.assert(depth.isValid(), "the virtual shadow marks need a sampled depth descriptor")
         commands.setPipeline(.markPipeline)
         commands.setPushConstants(VirtualMarkConstants{lightData: .lightData, depth: depth.index, sampler: .sampler, marks: .entry,
-                                                       size: [.width, .height, VirtualShadowMaps.MarkBits, 0],
+                                                       size: [.width, .height, VirtualShadowMaps.MarkBits, .samples],
                                                        inverseViewProjection: .inverseViewProjection})
         commands.dispatch((.width + 7) / 8, (.height + 7) / 8)
     }

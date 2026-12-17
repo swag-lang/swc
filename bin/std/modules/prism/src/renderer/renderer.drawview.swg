@@ -785,7 +785,7 @@ internal impl Renderer
                 .use(mark, d.sceneColor, .DepthRead)
                 .write(mark, marks)
                 passes.virtualMarks = {markPipeline: virtual.markPipeline, clearPipeline: virtual.clearPipeline, entry: slot.entry.index,
-                                       lightData: me.lightGrid.descriptor.index, sampler: me.defaultEntry.index, width: d.width, height: d.height,
+                                       lightData: me.lightGrid.descriptor.index, sampler: me.defaultEntry.index, width: d.width, height: d.height, samples: d.sceneColorDesc.samples,
                                        inverseViewProjection: d.frame.inverseViewProjection, depth: d.sceneColor, marks: marks, readback: readback}
                 recorders.add(ref passes.virtualMarks)
 

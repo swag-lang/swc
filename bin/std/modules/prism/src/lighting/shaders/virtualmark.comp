@@ -10,7 +10,8 @@
 // light filters its wide penumbrae from. The page of the same point two levels coarser is marked
 // too: a frame that reaches a page before it is drawn falls back to it. The marks are bits, one
 // per page of every window, in the order of the lights, the levels, then the rows and columns of
-// the window taken modulo its size, as the page tables address them.
+// the window taken modulo its size, as the page tables address them. A multisampled depth marks
+// the surface of each of its samples.
 
 layout(local_size_x = 8, local_size_y = 8) in;
 
@@ -36,19 +37,9 @@ void virtualMarkAround(uint first, uint record, int level, vec2 meters)
     }
 }
 
-void main()
+// Marks the pages the surface at the world point `position` samples, for every light.
+void virtualMarkPoint(vec4 position)
 {
-    uvec2 pixel = gl_GlobalInvocationID.xy;
-    if (pixel.x >= prismPush.size.x || pixel.y >= prismPush.size.y)
-        return;
-
-    float depth = texelFetch(prismTexture2D(none, prismPush.depthIndex, prismPush.samplerIndex), ivec2(pixel), 0).r;
-    if (depth >= 1.0)
-        return;
-
-    vec2 ndc      = (vec2(pixel) + 0.5) / vec2(prismPush.size.xy) * 2.0 - 1.0;
-    vec4 world    = prismPush.inverseViewProjection * vec4(ndc, depth * 2.0 - 1.0, 1.0);
-    vec4 position = vec4(world.xyz / world.w, 1.0);
     for (uint slot = 0u; slot < lightClusterCounts().w; slot++)
     {
         uint record = lightDirectional(slot).w;
@@ -81,4 +72,40 @@ void main()
             break;
         }
     }
+}
+
+// Places the depth `depth` of pixel `pixel` back in the world.
+vec4 virtualMarkPosition(uvec2 pixel, float depth)
+{
+    vec2 ndc   = (vec2(pixel) + 0.5) / vec2(prismPush.size.xy) * 2.0 - 1.0;
+    vec4 world = prismPush.inverseViewProjection * vec4(ndc, depth * 2.0 - 1.0, 1.0);
+    return vec4(world.xyz / world.w, 1.0);
+}
+
+void main()
+{
+    uvec2 pixel = gl_GlobalInvocationID.xy;
+    if (pixel.x >= prismPush.size.x || pixel.y >= prismPush.size.y)
+        return;
+
+    // A multisampled depth marks the surface of each sample, once for each depth it holds.
+    if (prismPush.size.w > 1u)
+    {
+        float marked = 1.0;
+        for (int i = 0; i < int(prismPush.size.w); i++)
+        {
+            float depth = texelFetch(prismTexture2DMS(prismPush.depthIndex), ivec2(pixel), i).r;
+            if (depth >= 1.0 || depth == marked)
+                continue;
+
+            marked = depth;
+            virtualMarkPoint(virtualMarkPosition(pixel, depth));
+        }
+
+        return;
+    }
+
+    float depth = texelFetch(prismTexture2D(none, prismPush.depthIndex, prismPush.samplerIndex), ivec2(pixel), 0).r;
+    if (depth < 1.0)
+        virtualMarkPoint(virtualMarkPosition(pixel, depth));
 }

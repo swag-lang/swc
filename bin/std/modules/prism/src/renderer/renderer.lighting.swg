@@ -57,12 +57,13 @@ internal impl Renderer
     }
 
     // Returns what the virtual shadow maps of the frame need, after taking the newest marks the GPU
-    // completed: inactive unless the settings ask for them, the device can draw them, the scene is
-    // single-sampled and the renderer draws one view. A light whose pages serve the frame keeps
-    // its cascades for the transparent surfaces, and a single one for the volumetric fog.
+    // completed: inactive unless the settings ask for them and the device can draw them. Each view
+    // of the renderer has virtual shadow maps of its own, in its state. A light whose pages serve
+    // the frame keeps its cascades for the transparent surfaces, and a single one for the
+    // volumetric fog.
     mtd prepareVirtualShadows(world: *const RenderWorld, prepared: *const ViewPreparation)->VirtualShadowFrame fail
     {
-        if not VirtualShadowMaps.supports(.settings.shadows, .settings.samples, .device.features()) or .activeView.isValid()
+        if not VirtualShadowMaps.supports(.settings.shadows, .settings.samples, .device.features())
         {
             return {}
         }

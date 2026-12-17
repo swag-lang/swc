@@ -5,6 +5,8 @@ builds a bounded 4,096-column waveform, seeks, stops, mutes, and controls volume
 the professional listening and inspection surface; decoder and output-engine work remains in
 [std.audio.md](std.audio.md).
 
+Reference product: [VLC](https://docs.videolan.me/vlc-user/desktop/3.0/en/basic/playback.html). It is feature evidence for this viewer, not a code or runtime dependency.
+
 ### app.scope.audio.001 — Audio playback has no rate above 2x or pitch-preserving mode
 
 - Evidence: a recording plays at the film rates, 0.25x to 2x, stepped with Shift and the arrows

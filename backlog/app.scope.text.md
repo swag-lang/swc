@@ -8,6 +8,8 @@ bounded large-file work. Shared viewer search lives in
 Engine work lives in [std.gui.markdown.md](std.gui.markdown.md), [std.gui.html.md](std.gui.html.md),
 and [std.gui.md](std.gui.md).
 
+Reference product (shared with Code): [VS Code editor](https://code.visualstudio.com/docs/editing/codebasics). It is feature evidence for this viewer, not a code or runtime dependency.
+
 ### app.scope.text.003 — Distinguish newline kinds, control characters and BOMs in text
 
 - Evidence: Show Whitespace in Text and Code marks spaces, tabs and logical line endings.

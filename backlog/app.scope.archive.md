@@ -4,6 +4,8 @@ This backlog covers read-only archive browsing, member previews, and archive int
 Shared provenance and resource budgets for nested previews live in
 [app.scope.viewers.md](app.scope.viewers.md).
 
+Reference product: [7-Zip](https://www.7-zip.org/). It is feature evidence for this viewer, not a code or runtime dependency.
+
 ### app.scope.archive.001 — Extend archive browsing to xz, 7z, RAR and large compressed TAR
 
 - Evidence: Archive and Explorer share ZIP/ZIP64, Version 7 TAR, ustar/PAX, GZIP, and bounded

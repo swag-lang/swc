@@ -2,6 +2,8 @@
 
 Reading and inspecting static PowerPoint presentations. This viewer target is based on the reading and slide-show capabilities documented by [PowerPoint for the web](https://support.microsoft.com/en-us/powerpoint/how-certain-features-behave-in-web-based-powerpoint) and the presentation content supported by [LibreOffice Impress](https://help.libreoffice.org/latest/en-US/text/simpress/main0503.html); it does not imply editing parity.
 
+Reference product: [PowerPoint Reading View](https://support.microsoft.com/en-us/powerpoint/how-certain-features-behave-in-web-based-powerpoint). It is feature evidence for this viewer, not a code or runtime dependency.
+
 ### app.scope.pptx.002 — Complete PPTX group transforms and remaining slide geometry
 
 - Evidence: groups apply flips, translation, independent axis scales and rotation about the group

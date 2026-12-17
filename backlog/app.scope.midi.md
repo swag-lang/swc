@@ -3,6 +3,8 @@
 The MIDI viewer parses Standard MIDI Files into notes, tracks, tempo, time and key signatures,
 and a zoomable piano roll. The Binary viewer owns structured chunk and event bytes.
 
+Reference product: [Synthesia](https://www.synthesiagame.com/support/guide/displaySheetMusic). It is feature evidence for this viewer, not a code or runtime dependency.
+
 ### app.scope.midi.001 — MIDI has no playback or synthesis
 
 - Evidence: the viewer is a static piano roll with no play, pause, stop, seek clock, playhead,

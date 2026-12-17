@@ -2,6 +2,8 @@
 
 Reading and inspecting OpenDocument spreadsheets.
 
+Reference product: [LibreOffice Calc Guide](https://books.libreoffice.org/en/CG75/CG75-CalcGuide.pdf). It is feature evidence for this viewer, not a code or runtime dependency.
+
 ### app.scope.ods.001 — Preserve Calc number style and geometry beyond the covered subset
 
 - Evidence: saved display strings win; when they are absent the number, percentage, currency,

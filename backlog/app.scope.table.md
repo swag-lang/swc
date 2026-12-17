@@ -4,6 +4,8 @@ This backlog covers the read-only table viewer for delimited text and planned su
 fixed-width records. Spreadsheet document viewers have separate
 [XLSX](app.scope.xlsx.md) and [ODS](app.scope.ods.md) backlogs.
 
+Reference product: [Modern CSV](https://www.moderncsv.com/documentation/basics/). It is feature evidence for this viewer, not a code or runtime dependency.
+
 ### app.scope.table.001 — The table viewer is bounded to 32 MiB
 
 - Evidence: the table viewer detects comma, semicolon, tab or pipe separators, understands quoted

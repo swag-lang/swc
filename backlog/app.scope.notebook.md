@@ -2,6 +2,8 @@
 
 The read-only reader for Jupyter notebooks and their stored outputs.
 
+Reference product: Jupyter notebook format. It is feature evidence for this viewer, not a code or runtime dependency.
+
 ### app.scope.notebook.001 — Search and navigate notebook cells and outputs independently
 
 - Evidence: the reader creates one Markdown document from the parsed notebook. Its outline

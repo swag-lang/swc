@@ -5542,18 +5542,30 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   per-view buckets with the paged shadow pipeline (`clustershadows.swg`: the CPU's pixels; pages
   drawn with seeded and with queued casters give the same pixels and pages). Each seeded caster
   measures on the GPU whether the classic level within its error is cheaper, as
-  `queueShadowClusterCut` decides, and a shadow view that counts one queues its seeded casters on
-  the CPU from then on (`GpuCulling.shadowDemoted`, sticky until the culling is released): in
-  `clustershadows.swg` the widest cascades of the waves and of a grid of 145 waves queue, the
-  others seed. The per-draw `queueClusterCut` path remains for deformed instances, primitives
-  whose root is not yet in the pool and frames that do not cull instances on the GPU (picking,
-  the visibility buffer's identifier limit).
-- Next: draw the classic level of a seeded caster from the GPU when its gate holds, with a bucket
-  per classic level and the level's residency and streaming demand read on the GPU, so that a
-  shadow view whose widest casters prefer their classic level stops queuing every seeded caster
-  on the CPU; key the queued views by something steadier than the view index for the pages of a
-  virtual shadow map, whose indices change from frame to frame. Size the seeded buckets and pool
-  from a measured bound rather than every cluster of every instance in every seeded view.
+  `queueShadowClusterCut` decides, in the frame that draws it (`clustercut.comp` steps `Gate` and
+  `GatedEmit`): a caster that keeps its clusters reserves room in its primitive's run of the
+  view's buckets and lists them, and one that keeps its classic level, or finds no room, draws the
+  coarsest resident level within its error from a bucket per classic level and raises that level's
+  residency and streaming demand through the readback (`GpuClusterCut.readCasterFeedback`). No
+  shadow view queues its seeded casters on the CPU (`clustershadows.swg`: no queued view and no
+  CPU caster in the waves and the grid of 145 waves, 172 classic casters drawn from the GPU, the
+  CPU's pixels). Pages of a virtual shadow map carry a key that outlives their view index
+  (`ShadowView.key`, `ShadowView.pageKey`: light, clipmap level and page coordinate); 267 pages
+  over 24 frames of a moving camera keep unique keys and the CPU's pixels. The room of each
+  seeded primitive's casters and the value pool of the seeded casters come from what earlier
+  frames asked for (`GpuCulling.casterRoomOf`, `casterPool`, starting at `startCasters`
+  clusters per caster): a frame short of room draws the short casters' classic level, so nothing
+  is missing, counts them, grows the room and redraws the pages (`clustershadows.swg` with no
+  initial room: 11 short casters, then the measured room and the CPU's pixels). The per-draw
+  `queueClusterCut` path remains for deformed instances, primitives whose root is not yet in the
+  pool and frames that do not cull instances on the GPU (picking, the visibility buffer's
+  identifier limit).
+- Next: the camera's seeded instances still always draw their clusters, and a camera draw the
+  gate gives the classic level still runs `measureMeshDemand` on the CPU (see std.prism.012);
+  give camera seeds the same `Gate`/`GatedEmit` choice and classic buckets as the casters. The
+  measured caster room only grows; let it decay when frames ask for less. The seeds and resolved
+  records are still sized for every instance slot in every seeded view, and a caster reserves room
+  for its whole chunk run before it lists; bound them by what earlier frames used.
 - Done when: the GPU cut gives the same clusters as today on the existing cluster tests, its work
   is bounded by the refined nodes rather than the total clusters, and no CPU code runs per streamed
   draw in a GPU-cut frame, shadow views included.

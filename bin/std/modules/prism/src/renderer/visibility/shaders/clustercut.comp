@@ -57,9 +57,13 @@
 //   the largest that holds, is the CPU's whatever the order of the removals. When the last pass
 //   still removed a group, one workgroup per view repeats its passes over the view's own list
 //   until one removes none (header word 5 counts the frames that needed it).
-// - Emit: one invocation per queued group of the cut lists its children, below.
+// - Emit: one invocation per queued group of the cut lists its children, below. A seeded caster
+//   only counts what its cuts draw here.
 // - Clear: with occlusion, the bits of the views that draw give way to the second phase's.
-// - Gate: one invocation per view compares the wanted indices of a seeded caster with its limit.
+// - Gate: one invocation per view decides, for each seeded caster, between its clusters and its
+//   classic level, below.
+// - Gated emit: one invocation per queued group of a seeded caster that draws its clusters lists
+//   them, as the emit does for the other views.
 //
 // A cluster is drawn when its parent group is refined, its producing group is not, and its box
 // meets the frustum. The cut counts the indices of the clusters the wanted cut draws, and appends
@@ -85,14 +89,24 @@
 // a second list names as its first instance the place of the same cluster in the first list. A
 // hidden cluster lies behind depth already drawn, so leaving it out changes no pixel.
 //
-// A seeded caster also measures whether its classic level would be cheaper, as the CPU decides
-// for a caster it queues (Prism.GpuCulling.gate): the seeding of its primitive names a gate
-// record, where the setup finds the primitive's local box and the error and indices of each of
-// its classic levels, and picks the classic level within the caster's error from the texels of
-// the box nearest the light, as Prism.Renderer.shadowMeasure measures them. The Gate step counts,
-// in the word the record of the shadow view names, the casters whose wanted cut draws more than
-// two thirds of that level's indices; the CPU reads the count back and stops seeding the casters
-// of a shadow view that counts one, which then take the queued path and its decision per caster.
+// A seeded caster decides in the frame between its clusters and its classic level, as the CPU
+// decides for a caster it cuts (Prism.Renderer.shadowMeshClusters, std.prism.098): the seeding of
+// its primitive names a gate record, where the setup finds the primitive's local box, its finest
+// resident classic level and the error, indices and first index of each classic level, and picks
+// the classic level within the caster's error from the texels of the box nearest the light, as
+// Prism.Renderer.shadowMeasure measures them. The emit counts the indices its wanted cut draws and
+// the clusters its resident cut draws, without listing them. The Gate step then keeps the clusters
+// when the wanted cut draws no more than two thirds of that level's indices and the run of buckets
+// of its primitive in its shadow view has room for every cluster it draws, which it reserves; the
+// gated emit lists them, with their demand. Otherwise the caster draws its classic level, the
+// coarser of the one within its error and the finest resident one, as Prism.Renderer.shadowLevel
+// picks it: one draw appended to the bucket of that level in the classic run of the view, moved
+// away from the light by the level's error. A seeded caster whose cut finds no room in the value
+// pool draws its classic level too. The runs and the pool of the seeded casters are sized from
+// what earlier frames asked for (Prism.GpuClusterCut.prepare): a caster that found no room counts
+// in the feedback of its primitive, and the CPU grows them and draws again what such a frame drew.
+// The feedback of each primitive also holds the largest texels and the finest level its classic
+// casters drew, which stream as the CPU's casters ask.
 //
 // The arithmetic is `precise` and in the order of the CPU code, so that no multiply fuses with an
 // add and the cut is the CPU's wherever the device rounds division and square roots correctly.
@@ -142,8 +156,10 @@ PRISM_BUFFER(ClusterCutWords) { uint words[]; } PRISM_BUFFER_INSTANCE(prismClust
 // Words of the output before the counts of each view: the length of the drawn list, the length of
 // the list the second phase of occlusion tests, the groups the traversal visited, the clusters
 // the normal cones left out, the most groups a dispatch of the cut took, and the frames whose
-// residency passes needed a workgroup per view.
-const uint HeaderWords = 8u;
+// residency passes needed a workgroup per view; then the words of the value pool the seeded
+// casters asked for, which may exceed its room.
+const uint HeaderWords     = 8u;
+const uint ShadowPoolTaken = 6u;
 
 // Words of the visibility of a view before its bits: instance slot, mesh and stamp.
 const uint VisibilityHeader = 3u;
@@ -184,44 +200,78 @@ const uint PrimitiveWords = 8u;
 // Words of the frame's camera: the eye and whether the projection is a perspective, the direction
 // of view of an orthographic one, the rows of the transform from world to clip, the eye and the
 // pixels the views of the hierarchies are measured with, the error they allow, the value pool of
-// the seeded views (first word and capacity), their visibility (first word and words per instance
-// slot), the records of the seeded shadow views, where the resolved views and the work queue lie
-// in the output, and the entries the queue holds.
-const uint FrameRows      = 8u;
-const uint FrameLodEye    = 24u;
-const uint FramePixels    = 27u;
-const uint FrameError     = 28u;
-const uint FramePool      = 29u;
-const uint FramePoolWords = 30u;
-const uint FrameSeedBits  = 31u;
-const uint FrameSeedSlot  = 32u;
-const uint FrameShadows   = 33u;
-const uint FrameResolved  = 34u;
-const uint FrameQueue     = 35u;
-const uint FrameQueueSize = 36u;
+// the camera's seeded views (first word and capacity), their visibility (first word and words per
+// instance slot), the records of the seeded shadow views, where the resolved views and the work
+// queue lie in the output, the entries the queue holds, and the value pool of the seeded casters
+// (first word and capacity).
+const uint FrameRows        = 8u;
+const uint FrameLodEye      = 24u;
+const uint FramePixels      = 27u;
+const uint FrameError       = 28u;
+const uint FramePool        = 29u;
+const uint FramePoolWords   = 30u;
+const uint FrameSeedBits    = 31u;
+const uint FrameSeedSlot    = 32u;
+const uint FrameShadows     = 33u;
+const uint FrameResolved    = 34u;
+const uint FrameQueue       = 35u;
+const uint FrameQueueSize   = 36u;
+const uint FrameCasterPool  = 37u;
+const uint FrameCasterWords = 38u;
 
 // Words of the record of a seeded shadow view: the rows of its transform from world to clip, the
 // clip w of a world point (Prism.MeshClusterView.depth), the texels a world unit covers where that
-// w is one, the error its casters allow, the first of its buckets, and the word of the output
-// that counts its casters over their gate (NoGate for none).
-const uint ShadowWords = 24u;
+// w is one, the error its casters allow, the first of its cluster buckets, the first of its
+// classic buckets, and the word of the output where the room each seeded primitive reserved in
+// its run of cluster buckets is counted.
+const uint ShadowWords   = 28u;
+const uint ShadowBucket  = 22u;
+const uint ShadowClassic = 23u;
+const uint ShadowRuns    = 24u;
 
 // Words of a resolved view: the record of Prism.ClusterCutView, the length of its own list of
 // visited groups, the first word of its visibility, whether it is valid, then for a seeded caster
-// the word of the output that counts its primitive's casters over their limit (NoGate otherwise),
-// the limit, and the indices its wanted cut draws.
-const uint ResolvedWords   = 64u;
+// the word of its gate record (NoGate otherwise), its limit, the indices its wanted cut draws, the
+// clusters its resident cut draws, the record of its shadow view, the classic level it draws
+// instead, the texels of its classic level's measure, and whether it draws its clusters.
+const uint ResolvedWords   = 68u;
 const uint ResolvedVisited = 56u;
 const uint ResolvedBits    = 57u;
 const uint ResolvedValid   = 58u;
 const uint ResolvedGate    = 59u;
 const uint ResolvedLimit   = 60u;
 const uint ResolvedWanted  = 61u;
+const uint ResolvedDrawn   = 62u;
+const uint ResolvedShadow  = 63u;
+const uint ResolvedLevel   = 64u;
+const uint ResolvedTexels  = 65u;
+const uint ResolvedChoice  = 66u;
 
-// Words of a gate record before the levels: the number of levels, the center and half extents
-// of the primitive's local box; then the error and the indices of each classic level.
-const uint GateWords = 7u;
-const uint NoGate    = 0xFFFFFFFFu;
+// Words of a gate record before the levels: the number of levels, the finest resident one, the
+// first of its classic buckets in the classic run of a view, the word of the output where its
+// feedback starts, the room of each of its cluster buckets in a view, its place among the seeded
+// primitives of a view, then the center and half extents of the primitive's local box; then for
+// each classic level, the error and the indices the gate measures, and the indices and the first
+// index its draw takes.
+const uint GateWords      = 12u;
+const uint GateResident   = 1u;
+const uint GateClassic    = 2u;
+const uint GateFeedback   = 3u;
+const uint GateRoom       = 4u;
+const uint GateOrdinal    = 5u;
+const uint GateBox        = 6u;
+const uint GateLevelWords = 4u;
+const uint NoGate         = 0xFFFFFFFFu;
+
+// Words of the feedback of a seeded primitive: its casters that drew their classic level, those
+// of them that found no room for their clusters, the most clusters a run of its buckets was asked
+// for, the largest texels its classic casters measured (float bits), and the levels of the
+// primitive minus the finest level they drew, zero for none.
+const uint FeedbackClassic  = 0u;
+const uint FeedbackOverflow = 1u;
+const uint FeedbackRun      = 2u;
+const uint FeedbackTexels   = 3u;
+const uint FeedbackLevel    = 4u;
 
 const uint NoMesh   = 0xFFFFFFFFu;
 const uint NoBucket = 0xFFFFFFFFu;
@@ -242,15 +292,16 @@ uint resolvedOf(uint view)
 
 // Appends a draw of the `indexCount` corners of the page at corner address `first` of instance
 // `instance` to bucket `bucketIndex`, with its mesh task arguments, and returns its place in the
-// bucket, `NoDraw` when the bucket is full. The draw indexes the corners from zero with the corner
-// address as its vertex offset (Prism.ClusterPagePool). Its first instance is `named`, its place
+// bucket, `NoDraw` when the bucket is full. The draw indexes the corners from `firstIndex`, zero
+// for a page, with the corner address as its vertex offset (Prism.ClusterPagePool); a classic
+// level draws its own indices with no offset. Its first instance is `named`, its place
 // when `named` is `NoDraw`: a draw of a second list names the place of the same cluster in the
 // first list, whose slot and identifier in the visibility buffer the indexed draws take. After
 // the slots of the bucket, `offset` is the distance the draw's caster moves away from the light,
 // which only the shadow views read.
 const uint NoDraw = 0xFFFFFFFFu;
 
-uint appendDraw(uint bucketIndex, uint indexCount, uint first, uint instance, uint named, float offset)
+uint appendDraw(uint bucketIndex, uint indexCount, uint firstIndex, uint first, uint instance, uint named, float offset)
 {
     uint bucket   = push.bucketTable + bucketIndex * 4u;
     uint capacity = WORD(push.views, bucket + 3u);
@@ -261,7 +312,7 @@ uint appendDraw(uint bucketIndex, uint indexCount, uint first, uint instance, ui
     uint arguments = WORD(push.views, bucket + 1u) + draw * 5u;
     WORD(push.outputs, arguments)      = indexCount;
     WORD(push.outputs, arguments + 1u) = 1u;
-    WORD(push.outputs, arguments + 2u) = 0u;
+    WORD(push.outputs, arguments + 2u) = firstIndex;
     WORD(push.outputs, arguments + 3u) = first;
     WORD(push.outputs, arguments + 4u) = named == NoDraw ? draw : named;
     WORD(push.outputs, WORD(push.views, bucket + 2u) + draw) = instance;
@@ -419,9 +470,9 @@ void main()
     uint first = WORD(push.residency, placements + cluster * 2u);
     uint chunk = WORD(push.residency, placements + cluster * 2u + 1u);
     uint count = WORD(push.tables, clusterRecord + 8u);
-    uint draw  = appendDraw(bucket + chunk, count, first, slot, NoDraw, 0.0);
+    uint draw  = appendDraw(bucket + chunk, count, 0u, first, slot, NoDraw, 0.0);
     if (draw != NoDraw)
-        appendDraw(bucket + chunk + push.bucketCount, count, first, slot, draw, 0.0);
+        appendDraw(bucket + chunk + push.bucketCount, count, 0u, first, slot, draw, 0.0);
 }
 #else
 const uint NoGroup = 0xFFFFFFFFu;
@@ -431,6 +482,7 @@ const uint ResidentFlag = 2u;
 const uint DrawFlag     = 4u;
 const uint MeasureFlag  = 8u;
 const uint ConeFlag     = 16u;
+const uint ClassicFlag  = 32u;     // A seeded caster that found no room in the value pool: it draws its classic level.
 const uint NoDemand     = 0xFFFFFFFFu;
 
 // The steps of the cut, in the low byte of `push.step` (Prism.ClusterCutStep).
@@ -447,6 +499,7 @@ const uint StepViewArgs   = 9u;
 const uint StepEmit       = 10u;
 const uint StepClear      = 11u;
 const uint StepGate       = 12u;
+const uint StepGatedEmit  = 13u;
 
 // Marks a queued group whose reach the view may need: the groups that produced its children are
 // visited after it.
@@ -474,8 +527,11 @@ uint  viewDemand;
 uint  viewMesh;
 uint  viewBits;      // First word of its visibility, with occlusion.
 bool  viewValid;
-uint  viewGate;      // Output word that counts the casters of its primitive over their limit, NoGate when it does not measure.
+uint  viewGate;      // Word of the gate record of a seeded caster, NoGate for any other view.
 uint  viewLimit;     // Indices of its classic level within its error, two thirds of them.
+uint  viewShadow;    // Word of the record of its shadow view.
+uint  viewLevel;     // The classic level it draws when it does not draw its clusters.
+float viewTexels;    // The texels of its measure.
 
 shared uint removedGroups;
 
@@ -550,21 +606,26 @@ void loadWrittenView(uint view)
     viewBits   = push.occlusion != 0u ? WORD(push.views, push.visibilityTable + view) : 0u;
     viewGate   = NoGate;
     viewLimit  = 0u;
+    viewShadow = 0u;
+    viewLevel  = 0u;
+    viewTexels = 0.0;
     viewValid  = true;
 }
 
 // Measures the caster of shadow view record `shadow`, placed by `model`, against the gate record
 // at word `gate` of the views (NoGate for none): the classic level within the caster's error at
-// the texels of its primitive's box nearest the light, as Prism.Renderer.queueShadowClusterCut
-// picks it, and two thirds of its indices; the view's record names the word of its count.
+// the texels of its primitive's box nearest the light, as Prism.Renderer.shadowMeshClusters picks
+// it, two thirds of its indices, and the level it draws instead of its clusters, the coarser of
+// that level and the finest resident one, as Prism.Renderer.shadowLevel picks it.
 void measureGate(uint gate, uint shadow, vec4 model[4])
 {
-    if (gate == NoGate || WORD(push.views, shadow + 23u) == NoGate)
+    if (gate == NoGate)
         return;
 
     // The world box of the local box, as Prism.WorldBox.transformed makes it.
-    vec3 center = vec3(FLOAT(push.views, gate + 1u), FLOAT(push.views, gate + 2u), FLOAT(push.views, gate + 3u));
-    vec3 extent = vec3(FLOAT(push.views, gate + 4u), FLOAT(push.views, gate + 5u), FLOAT(push.views, gate + 6u));
+    uint box    = gate + GateBox;
+    vec3 center = vec3(FLOAT(push.views, box), FLOAT(push.views, box + 1u), FLOAT(push.views, box + 2u));
+    vec3 extent = vec3(FLOAT(push.views, box + 3u), FLOAT(push.views, box + 4u), FLOAT(push.views, box + 5u));
     precise float texels = 0.0;
     if (extent.x >= 0.0)
     {
@@ -581,24 +642,31 @@ void measureGate(uint gate, uint shadow, vec4 model[4])
 
     uint levels  = WORD(push.views, gate);
     uint classic = levels - 1u;
-    while (classic != 0u && (viewError == 0.0 || FLOAT(push.views, gate + GateWords + classic * 2u) * texels > viewError))
+    while (classic != 0u && (viewError == 0.0 || FLOAT(push.views, gate + GateWords + classic * GateLevelWords) * texels > viewError))
         classic -= 1u;
 
-    uint indices = WORD(push.views, gate + GateWords + classic * 2u + 1u);
-    viewLimit = indices / 3u * 2u + (indices % 3u) * 2u / 3u;     // indices * 2 / 3 without overflow.
-    viewGate  = WORD(push.views, shadow + 23u);
+    uint indices = WORD(push.views, gate + GateWords + classic * GateLevelWords + 1u);
+    viewLimit  = indices / 3u * 2u + (indices % 3u) * 2u / 3u;     // indices * 2 / 3 without overflow.
+    viewGate   = gate;
+    viewShadow = shadow;
+    viewLevel  = max(classic, WORD(push.views, gate + GateResident));
+    viewTexels = texels;
 }
 
 // Builds the view of seed `seed`, as Prism.Renderer builds the Prism.MeshClusterView of an
 // instance or of a caster: the frustum of the instance's transform followed by the camera's or
 // the shadow view's, in the primitive's space, and the largest scale of the transform; for the
 // camera, the eye and pixels of the frame and the error of the streamed meshes; for a shadow view,
-// its clip w, its texels and the error of the casters. Its values take words of the seeds' pool.
+// its clip w, its texels and the error of the casters. Its values take words of the camera's pool
+// or of the casters' pool; a caster that finds no room there draws its classic level.
 void loadSeededView(uint seed)
 {
-    viewValid = false;
-    viewGate  = NoGate;
-    viewLimit = 0u;
+    viewValid  = false;
+    viewGate   = NoGate;
+    viewLimit  = 0u;
+    viewShadow = 0u;
+    viewLevel  = 0u;
+    viewTexels = 0.0;
     if (seed >= min(WORD(push.outputs, blockWord(0u)), push.seedCapacity))
         return;
 
@@ -617,15 +685,28 @@ void loadSeededView(uint seed)
         shadow = WORD(push.views, push.frameTable + FrameShadows) + (pair.z - 1u) * ShadowWords;
         base   = shadow;
         bucket = WORD(push.views, entry + 6u);
-        if (bucket == NoBucket)
+        if (bucket == NoBucket || WORD(push.views, entry + 7u) == NoGate)
             return;
-        bucket += WORD(push.views, shadow + 22u);
+        bucket += WORD(push.views, shadow + ShadowBucket);
     }
 
+    // The words of its values: the casters' pool counts what they ask for, room or not.
     uint groups = WORD(push.tables, viewMesh * MeshWords + 1u) * 4u;
-    uint taken  = atomicAdd(WORD(push.outputs, blockWord(PoolTaken)), groups);
-    if (taken + groups > WORD(push.views, push.frameTable + FramePoolWords))
-        return;
+    uint pool   = FramePool;
+    uint taken  = 0u;
+    bool room   = true;
+    if (pair.z != 0u)
+    {
+        pool  = FrameCasterPool;
+        taken = atomicAdd(WORD(push.outputs, ShadowPoolTaken), groups);
+        room  = taken + groups <= WORD(push.views, push.frameTable + FrameCasterWords);
+    }
+    else
+    {
+        taken = atomicAdd(WORD(push.outputs, blockWord(PoolTaken)), groups);
+        if (taken + groups > WORD(push.views, push.frameTable + FramePoolWords))
+            return;
+    }
 
     vec4 model[4];
     slotRows(pair.x, model);
@@ -658,7 +739,7 @@ void loadSeededView(uint seed)
         viewRows[i] = model[i];
 
     viewScale  = max(scaledLength(model[0].xyz), max(scaledLength(model[1].xyz), scaledLength(model[2].xyz)));
-    viewRefine = WORD(push.views, push.frameTable + FramePool) + taken;
+    viewRefine = room ? WORD(push.views, push.frameTable + pool) + taken : 0u;
     viewSlot   = pair.x;
     viewDemand = WORD(push.views, entry + 4u);
     if (pair.z != 0u)
@@ -668,7 +749,7 @@ void loadSeededView(uint seed)
         viewEye    = vec3(0.0);
         viewPixels = FLOAT(push.views, shadow + 20u);
         viewError  = FLOAT(push.views, shadow + 21u);
-        viewFlags  = ShadowFlag | ResidentFlag | DrawFlag;
+        viewFlags  = room ? ShadowFlag | ResidentFlag | DrawFlag : ShadowFlag | ClassicFlag;
         viewBucket = bucket;
         viewBits   = 0u;
         measureGate(WORD(push.views, entry + 7u), shadow, model);
@@ -718,6 +799,11 @@ void storeView(uint record)
     WORD(push.outputs, record + ResolvedGate)   = viewGate;
     WORD(push.outputs, record + ResolvedLimit)  = viewLimit;
     WORD(push.outputs, record + ResolvedWanted) = 0u;
+    WORD(push.outputs, record + ResolvedDrawn)  = 0u;
+    WORD(push.outputs, record + ResolvedShadow) = viewShadow;
+    WORD(push.outputs, record + ResolvedLevel)  = viewLevel;
+    WORD(push.outputs, record + ResolvedTexels) = floatBitsToUint(viewTexels);
+    WORD(push.outputs, record + ResolvedChoice) = 0u;
 }
 
 // Loads the fields of the mesh of the view and the areas of the view.
@@ -1020,7 +1106,7 @@ uint loadEntry(uint at, uint end)
 }
 
 // Resolves view `gl_GlobalInvocationID.x` into its record and queues its root, which every cut
-// refines.
+// refines; a caster that draws its classic level for lack of room in the pool queues nothing.
 void setupView()
 {
     uint view  = gl_GlobalInvocationID.x;
@@ -1035,7 +1121,8 @@ void setupView()
 
     uint record = resolvedOf(view);
     storeView(record);
-    if (!viewValid)
+    WORD(push.outputs, record + ResolvedVisited) = 0u;
+    if (!viewValid || (viewFlags & ClassicFlag) != 0u)
         return;
 
     loadMesh();
@@ -1161,7 +1248,10 @@ void convergeView()
 // them, each raised to the value of its group (every child of the root, those the wanted cut
 // draws, those the resident cut draws, and every child of each group the wanted cut refines and
 // the resident one does not yet, in view or not), then the clusters each cut draws.
-void emitClusters()
+//
+// A seeded caster only counts here the indices of its wanted cut and the clusters its resident cut
+// draws; once the gate keeps its clusters, the `gated` pass lists them with their demand.
+void emitClusters(bool gated)
 {
     uint at     = gl_GlobalInvocationID.x;
     uint queued = loadEntry(at, queueLength());
@@ -1177,6 +1267,12 @@ void emitClusters()
     uint view  = WORD(push.outputs, queue + at * 2u);
     uint root  = meshGroupCount - 1u;
 
+    // A caster gated in this frame waits for the gate's choice.
+    bool counts = !gated;
+    bool lists  = viewGate == NoGate || gated;
+    if (gated && (viewGate == NoGate || WORD(push.outputs, resolvedOf(view) + ResolvedChoice) == 0u))
+        return;
+
     // The visibility bits of the view hold the frame before's when their header names the same
     // instance and mesh, stamped by the frame before.
     bool viewHistory  = false;
@@ -1190,8 +1286,9 @@ void emitClusters()
     }
 
     bool resident   = (viewFlags & ResidentFlag) != 0u;
-    bool demands    = resident && viewDemand != NoDemand;
+    bool demands    = lists && resident && viewDemand != NoDemand;
     uint wanted     = 0u;
+    uint drawnCount = 0u;
     uint away       = 0u;
     uint record     = meshGroups + group * GroupWords;
     uint firstChild = WORD(push.tables, record + 10u);
@@ -1223,7 +1320,7 @@ void emitClusters()
         if (!meetsFrustum(vectorAt(entry, 0u), vectorAt(entry, 3u)))
             continue;
 
-        if (wantedDraw)
+        if (wantedDraw && counts)
             wanted += WORD(push.tables, entry + 8u);
         if (drawn && (viewFlags & DrawFlag) != 0u)
         {
@@ -1231,6 +1328,12 @@ void emitClusters()
             uint chunk = WORD(push.residency, meshPlacements + cluster * 2u + 1u);
             if (chunk == NoChunk)
                 continue;
+
+            if (!lists)
+            {
+                drawnCount += 1u;
+                continue;
+            }
 
             // A cluster facing away draws no pixel where back faces are culled.
             if ((viewFlags & ConeFlag) != 0u && facesAway(entry))
@@ -1259,7 +1362,7 @@ void emitClusters()
             if ((viewFlags & ShadowFlag) != 0u && source != NoGroup)
                 offset = FLOAT(push.tables, meshGroups + source * GroupWords + 6u) * viewScale;
             if (early)
-                appendDraw(viewBucket + chunk, WORD(push.tables, entry + 8u), first, viewSlot, NoDraw, offset);
+                appendDraw(viewBucket + chunk, WORD(push.tables, entry + 8u), 0u, first, viewSlot, NoDraw, offset);
         }
         else if (drawn && (viewFlags & MeasureFlag) == 0u)
         {
@@ -1276,6 +1379,8 @@ void emitClusters()
         atomicAdd(WORD(push.outputs, HeaderWords + view), wanted);
     if (wanted != 0u && viewGate != NoGate)
         atomicAdd(WORD(push.outputs, resolvedOf(view) + ResolvedWanted), wanted);
+    if (drawnCount != 0u)
+        atomicAdd(WORD(push.outputs, resolvedOf(view) + ResolvedDrawn), drawnCount);
     if (away != 0u)
         atomicAdd(WORD(push.outputs, 3u), away);
 }
@@ -1312,8 +1417,32 @@ void clearBits()
     }
 }
 
-// Counts seeded caster `gl_GlobalInvocationID.x` in the gate of its primitive when its wanted cut
-// draws more indices than its limit.
+// Reserves `count` draws in the run of buckets counted at output word `run`, whose buckets each
+// hold `room` draws, and reports whether they fit; the feedback word `asked` keeps the most draws
+// the run was asked for, room or not.
+bool reserveRun(uint run, uint count, uint room, uint asked)
+{
+    uint taken = atomicAdd(WORD(push.outputs, run), 0u);
+    for (;;)
+    {
+        atomicMax(WORD(push.outputs, asked), taken + count);
+        if (taken + count > room)
+            return false;
+
+        uint seen = atomicCompSwap(WORD(push.outputs, run), taken, taken + count);
+        if (seen == taken)
+            return true;
+
+        taken = seen;
+    }
+
+    return false;
+}
+
+// Decides for seeded caster `gl_GlobalInvocationID.x` between its clusters and its classic level:
+// its clusters when its wanted cut draws no more indices than its limit and the run of buckets of
+// its primitive in its shadow view has room for every cluster its resident cut draws, its classic
+// level otherwise, appended here to the bucket of that level in the view's classic run.
 void gateView()
 {
     uint view  = gl_GlobalInvocationID.x;
@@ -1323,9 +1452,38 @@ void gateView()
 
     uint record = resolvedOf(view);
     uint gate   = WORD(push.outputs, record + ResolvedGate);
-    if (WORD(push.outputs, record + ResolvedValid) != 0u && gate != NoGate &&
-        WORD(push.outputs, record + ResolvedWanted) > WORD(push.outputs, record + ResolvedLimit))
-        atomicAdd(WORD(push.outputs, gate), 1u);
+    if (WORD(push.outputs, record + ResolvedValid) == 0u || gate == NoGate)
+        return;
+
+    uint shadow   = WORD(push.outputs, record + ResolvedShadow);
+    uint feedback = WORD(push.views, gate + GateFeedback);
+    bool pooled   = (WORD(push.outputs, record + 51u) & ClassicFlag) == 0u;
+    bool cheaper  = pooled && WORD(push.outputs, record + ResolvedWanted) <= WORD(push.outputs, record + ResolvedLimit);
+    if (cheaper)
+    {
+        uint run = WORD(push.views, shadow + ShadowRuns) + WORD(push.views, gate + GateOrdinal);
+        if (reserveRun(run, WORD(push.outputs, record + ResolvedDrawn), WORD(push.views, gate + GateRoom), feedback + FeedbackRun))
+        {
+            WORD(push.outputs, record + ResolvedChoice) = 1u;
+            return;
+        }
+    }
+
+    // The classic level, moved away from the light by its error in world units, as
+    // Prism.Renderer.shadowLevel moves it.
+    uint level  = WORD(push.outputs, record + ResolvedLevel);
+    uint levels = WORD(push.views, gate);
+    uint words  = gate + GateWords + level * GateLevelWords;
+    uint bucket = WORD(push.views, shadow + ShadowClassic) + WORD(push.views, gate + GateClassic) + level;
+    precise float offset = FLOAT(push.views, words) * FLOAT(push.outputs, record + 48u);
+    appendDraw(bucket, WORD(push.views, words + 2u), WORD(push.views, words + 3u), 0u, WORD(push.outputs, record + 54u), NoDraw, offset);
+
+    // What it drew streams as the CPU's casters ask: the texels of its measure and its level.
+    atomicAdd(WORD(push.outputs, feedback + FeedbackClassic), 1u);
+    if (cheaper || !pooled)
+        atomicAdd(WORD(push.outputs, feedback + FeedbackOverflow), 1u);
+    atomicMax(WORD(push.outputs, feedback + FeedbackTexels), WORD(push.outputs, record + ResolvedTexels));
+    atomicMax(WORD(push.outputs, feedback + FeedbackLevel), levels - level);
 }
 
 void main()
@@ -1396,13 +1554,16 @@ void main()
         convergeView();
         break;
     case StepEmit:
-        emitClusters();
+        emitClusters(false);
         break;
     case StepClear:
         clearBits();
         break;
     case StepGate:
         gateView();
+        break;
+    case StepGatedEmit:
+        emitClusters(true);
         break;
     }
 }

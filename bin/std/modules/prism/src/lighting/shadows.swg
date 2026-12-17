@@ -232,6 +232,7 @@ internal struct ShadowView
     tile:           AtlasTile
     retained:       bool                 // The last frame already drew this projection into this tile.
     paged:          bool                 // The view draws a page of a virtual shadow map, into the pool of [[VirtualShadowMaps]].
+    key:            u64                  // What the view draws, steadier than its index ([[ShadowView.pageKey]]); never zero.
     items:          Array!{DrawItem}     // Casters kept by culling, kept between frames.
     filterTarget:   TargetHandle         // RGB absorption and its depth at the nearest thin caster.
     filterEntry:    Descriptor
@@ -249,6 +250,20 @@ internal struct ShadowView
 internal impl ShadowView
 {
     const FilterLimit = 512_u32
+
+    // Marks the key of a page of a virtual shadow map.
+    const PageKey = 1_u64 << 63
+
+    // Returns the key of the view that draws page `x`, `y` of level `level` of the virtual shadow
+    // map of the light of slot `light`: the same whatever the view's index among the frame's
+    // views, which changes from frame to frame as pages come and go (std.prism.098). The views of
+    // the atlas, whose order follows the lights and their cascades, are keyed by their index.
+    func pageKey(light, level: u32, x, y: s32)->u64
+    {
+        let column = cast(u64, cast #bit (u32, x)) & 0x0FFF_FFFF
+        let row    = cast(u64, cast #bit (u32, y)) & 0x0FFF_FFFF
+        return PageKey | (cast(u64, light & 3) << 60) | (cast(u64, level & 15) << 56) | (column << 28) | row
+    }
 
     mtd sortDraws()
     {
@@ -534,24 +549,16 @@ internal impl ShadowMaps
     }
 
     // Culls the slots of `casters` against each of the `dirtyViews` views whose tiles need
-    // drawing, one job a view when they are many; a view that queues the casters of the seeded
-    // primitives culls its queued slots.
+    // drawing, one job a view when they are many.
     private mtd cullSlots(world: *const RenderWorld, casters: ShadowCasterSlots, dirtyViews: u64, job: Threading.TaskJob, profiler: *FrameProfiler, mark: ProfileJob)
     {
         let views = .views.toSlice()[0 until .viewCount]
-        if Math.max(casters.slots.count, casters.queuedSlots.count) * dirtyViews < 2 * RenderWorld.CullBatch
+        if casters.slots.count * dirtyViews < 2 * RenderWorld.CullBatch
         {
-            for ref view, index in views where not view.retained
+            for ref view in views where not view.retained
             {
                 view.items.clear()
-                if index < casters.queued.count and casters.queued[index]
-                {
-                    world.cullSlots(view.planes, casters.queuedSlots, casters.queuedPrimitives, ref view.items)
-                }
-                else
-                {
-                    world.cullSlots(view.planes, casters.slots, casters.primitives, ref view.items)
-                }
+                world.cullSlots(view.planes, casters.slots, casters.primitives, ref view.items)
             }
 
             profiler.endJob(mark)
@@ -561,14 +568,11 @@ internal impl ShadowMaps
         let join = job.spawn(func|profiler, mark|(_) { profiler.endJob(mark) })
         for index in views.count where not views[index].retained
         {
-            let view       = ref views[index]
-            let queued     = index < casters.queued.count and casters.queued[index]
-            let slots      = queued ? casters.queuedSlots : casters.slots
-            let primitives = queued ? casters.queuedPrimitives : casters.primitives
-            let cull       = job.spawn(func|view, world, slots, primitives|(_)
+            let view = ref views[index]
+            let cull = job.spawn(func|view, world, casters|(_)
             {
                 view.items.clear()
-                world.cullSlots(view.planes, slots, primitives, ref view.items)
+                world.cullSlots(view.planes, casters.slots, casters.primitives, ref view.items)
             })
             job.graph().precede(cull, join)
         }
@@ -730,6 +734,7 @@ private impl ShadowMaps
             .planes         = CullPlanes.from(viewProjection)
             .tile           = tile
             .paged          = false
+            .key            = me.viewCount + 1
         }
 
         .viewCount += 1
@@ -815,7 +820,8 @@ private impl ShadowMaps
     {
         for physical in .virtual.draws
         {
-            let page = .virtual.pageView(physical)
+            let page   = .virtual.pageView(physical)
+            let placed = .virtual.pages[physical]
             if .views.count == .viewCount
             {
                 .views.add({})
@@ -828,6 +834,7 @@ private impl ShadowMaps
                 .viewProjection = page.viewProjection
                 .planes         = CullPlanes.from(page.viewProjection)
                 .tile           = page.tile
+                .key            = ShadowView.pageKey(placed.light, placed.level, placed.x, placed.y)
             }
 
             .viewCount += 1

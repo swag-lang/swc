@@ -357,9 +357,21 @@ struct GpuCulling
     cutsOnGpu:     bool                             // Whether the current frame cuts its clusters on the GPU, the casters of its shadow views included.
     cutDeclared:   bool                             // Whether the graph of the current frame declared the cut.
     shadowBuckets: Array!{ShadowClusterBucket}      // The buckets of the cut that draw casters, view by view.
-    gate:          HashTable!{u64, bool}            // Whether each draw cut before draws clusters rather than its classic level.
+    gate:          HashTable!{ClusterGateKey, bool}     // Whether each draw cut before draws clusters rather than its classic level.
     demanding:     HashTable!{u64, bool}            // The draws whose clusters the last cut asks for, which the CPU does not measure.
-    shadowDemoted: Array!{bool}                     // The shadow views, by index, whose casters of the seeded primitives are queued rather than seeded: the GPU found one cheaper at its classic level.
+
+    // The room of the seeded casters in the cut (std.prism.098), from what earlier frames asked
+    // for: the draws each cluster bucket of a primitive holds in a shadow view, `NoRoom` until a
+    // frame asks, and the words of their value pool. Before a frame asks, a primitive has room
+    // for every cluster of `startCasters` instances in each view. The last frame read back drew
+    // `classicCasters` seeded casters at their classic level, `overflowCasters` of them for lack
+    // of room; `overflows` counts the frames read back that lacked room.
+    casterRooms:     Array!{u32}
+    casterPool:      u64 = GpuCulling.NoRoom
+    startCasters:    u32 = 4
+    classicCasters:  u32
+    overflowCasters: u32
+    overflows:       u64
 
     instanced:        bool     // Whether the current frame culls instances, beside a cut or alone.
     instanceSecond:   bool     // Whether it culls them in two phases.
@@ -434,6 +446,9 @@ impl GpuCulling
     // Marks a primitive of the culling input whose instances seed the views of the cluster cut
     // ([[ClusterSeeding]]).
     const Seed = Swag.U32.Max - 2
+
+    // Marks a room of the seeded casters no frame has asked for yet.
+    const NoRoom = Swag.U32.Max
 
     // Words of the demand of one primitive in the culled buffer, and the units of its coverage.
     const DemandWords  = 2_u64
@@ -541,7 +556,37 @@ impl GpuCulling
         .clusterItems.clear()
         .gate.clear()
         .demanding.clear()
-        .shadowDemoted.clear()
+        .casterRooms.clear()
+        .casterPool = NoRoom
+    }
+
+    // Returns the draws each cluster bucket of primitive `primitive`, of `clusters` clusters, holds
+    // in a shadow view whose casters are seeded: what earlier frames asked for, or every cluster
+    // of `startCasters` instances before any did.
+    mtd const casterRoomOf(primitive: u32, clusters: u64)->u64
+    {
+        if primitive < .casterRooms.count and .casterRooms[primitive] != NoRoom
+        {
+            return .casterRooms[primitive]
+        }
+
+        return clusters * .startCasters
+    }
+
+    // Grows the room of the cluster buckets of primitive `primitive` past `asked` draws, which a
+    // frame asked for.
+    mtd growCasterRoom(primitive, asked: u32)
+    {
+        while .casterRooms.count <= primitive
+        {
+            .casterRooms.add(NoRoom)
+        }
+
+        let grown = cast(u32, Math.min(cast(u64, asked) + asked / 2, cast(u64, Swag.U32.Max - 1)))
+        if .casterRooms[primitive] == NoRoom or .casterRooms[primitive] < grown
+        {
+            .casterRooms[primitive] = grown
+        }
     }
 }
 

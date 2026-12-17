@@ -5907,12 +5907,15 @@ Entries after std.prism.008 describe the modern engine that the first slice must
 - Next: give the gather the back-face rule. Screen hits (`gatherScreenTrace`) read the reflectance that
   `forward.frag` writes scaled by `1 - metallic`, so metals stay black there until that output
   changes. `trace.comp` reads that output too.
-- Next: define `TRACE_THIN_GLASS` for the gather and use it on its rays, as `tracedshadow.comp` does
-  without `PROBE_TRACES`. Split the clear shells (`TraceProbeGlass`), the second sheet and
-  `TraceSurface.diffuseTransmission` from `PROBE_TRACES` into their own macros. `PROBE_TRACES`
-  itself also changes the instance mask and the interpolation. Share one hit-shading function, and
-  compile the glass and sheet variants only for scenes that hold such materials, as `diffuseTrace`
-  does for the probes.
+- Evidence: the gather now follows its rays and shadow rays through thin panes and clear shells
+  (`TRACE_THIN_GLASS`, `TRACE_GLASS_SHELLS`) and scatters light through diffuse sheets
+  (`TRACE_DIFFUSE_TRANSMISSION`, `gatherScatter`). The three macros no longer depend on
+  `PROBE_TRACES`. DyeHoney 4.11 to 2.68, DuoAmber 2.55 to 2.04, Canopy 23.10 to 20.61. Without
+  them, the gather that replaces the probes left these rooms black (DyeHoney 14.5).
+- Next: the shadow rays of `traceMeshIrradiance` still stop at a pane. Share one hit-shading
+  function between the three shaders, and compile the glass and sheet variants only for scenes
+  that hold such materials, as `diffuseTrace` does for the probes. Their cost in opaque scenes was
+  not measured apart.
 - Next: at a reflected hit with probe alpha below one, trace one sky ray scaled by the missing share.
   It replaces the environment texel of `reflectedIndirectLight` that std.prism.122 would replace by
   the nine-coefficient irradiance, which no ray occludes: do only one of the two.
@@ -5940,28 +5943,48 @@ Entries after std.prism.008 describe the modern engine that the first slice must
 
 ### std.prism.114 — Share a lasting cache of incident light between traced hits
 
-- Evidence: the gather caches light at hits (`gathersurface.glsl`), but its key holds the
-  normal-mapped normal, the textured base color at level 0, and the placement and lighting
-  stamps. Two hits on a textured wall rarely share an entry, and any moving object empties the
-  cache. A hit copies the value of the previous frame into the bank of the present one, and one key
-  in four is shaded again each frame, so a value lives four frames at most and is lost as soon as
-  no ray meets it for a frame. The cache saves shadow rays and never averages noise. Emissive
-  surfaces are not cached, and `finalgather.comp` reads the cache only when the scene has a punctual
-  light: a room lit by emissive meshes or the sky alone never uses it. No hit rate has been measured.
-- Next: add a debug counter of cache hits and misses and read it on Sponza under the sun, an Exhibit
-  room (three spots) and a textured room with a lamp. The halls have no punctual light, so the
-  cache is never read there. Without this counter, no gain can be claimed.
-- Next: store incident irradiance without the base color. Key it by a cell whose size grows with
-  distance, a geometric normal quantized to about a quarter per component, and the side. Drop
-  both stamps and keep an age of at most eight frames. After an edit, refresh half of the
-  entries per frame for a few frames. Average with a capped count, then share the table
-  between probes, gather and reflections at 2^17 to 2^18 entries.
+- Evidence: the gather now keeps the light at its hits in world cells that last (`gathersurface.glsl`,
+  `gatherIncident` in `finalgather.comp`). One table of 131,072 entries of 16 bytes. The key is a
+  cell whose size doubles with the distance to the eye, the geometric normal quantized to a quarter
+  per component, and the cell size. An entry holds the incident light as RGB9E5, a count of at most
+  24 frames, the frame of its last refresh, and the two stamps (placements, lighting), which only
+  shorten the count to 4 and 1 instead of emptying the table.
+- Evidence: the first ray of a frame that meets a cell refreshes it with the direct light and one
+  more ray that adds the light of the cell it meets, up to three cells in a row
+  (`GatherCellChain`). The cells so hold every bounce, and the probes light a hit only before its
+  cell exists. The other rays read the cell and trace nothing. A chain of one settles too slowly:
+  Cove reached 0.75 of the reference light after 8 frames, against 0.79 with three.
+- Evidence: the gathered light now replaces the probes wherever a screen probe lies on the plane of
+  the pixel (`gatherfilter.comp`). It kept 30 to 100 % before, and the rest came from probes that
+  miss half of the bounced light near a recessed strip. Measured in Cove by mean scene light against
+  Cycles, after undoing the tone curve: 0.79 before, 0.92 with exact paths at the hits.
+- Evidence: a hit scatters its specular lobe too, by a mean fitted over the roughness (0.085 to
+  0.017 for an index of 1.5), and a metal scatters all it does not mirror. A refresh ray that meets a
+  polished metal follows the mirror once: UplinkSilver went from -12.4 to -2.6 codes of bias.
+- Evidence: High, 960x720, 28 scenes, 120 frames, mean RGB error against Cycles: 5.59 to 4.46. Still
+  noise 0.039 to 0.034. Error 8 frames after a cut: 11.87 to 3.90. Cove 7.26 to 3.69, Ribbons 4.70
+  to 2.70, Salon 3.22 to 2.36, UplinkSilver 8.51 to 5.40, RelayDark 5.22 to 3.13, ArcadeGlow 9.23
+  to 7.51, ShadeWarm 6.60 to 3.39. Worse: Periscope 5.52 to 6.57, WallLamp 3.62 to 4.58 (its noise
+  falls from 0.082 to 0.031), Porch 2.69 to 2.80. Error right after a camera stop, mean of 8 scenes:
+  1.58 to 1.47. The gather pass costs the same on the Arc (minimum of alternated runs: Cove 1.99 and
+  2.04 ms, ArcadeGlow 3.10 and 2.98, HallSmall 2.18 and 2.16).
+- Evidence: ruled out as causes of the dark Cove before this change: the bound of the gather
+  history, `traceGuard`, the specular light of the camera ray, and a bias of `traceMeshIrradiance`
+  (a path tracer built on it matches Cycles within 7 %).
+- Next: add a debug counter of hits that read a cell, refresh one, or fall back to the probes, and a
+  view of the cells. Without it the share of rays that trace no shadow ray is unknown.
+- Next: explain Periscope (+5.9), WallLamp (+4.5) and BounceLamp (+6.0, from -5.7): too much light
+  where one lamp lights a small room. Check the cell size against the lamp distance first, and the
+  probe light a new cell starts from.
+- Next: read the cells from the probes and the traced reflections, then drop the probe lookup at
+  hits (item 1 of std.prism.130). Shade the cells in their own pass within a budget.
+- Next: a light switched off still shows for up to 24 frames in cells no stamp reaches: measure it.
 - The optional `radiancecache.glsl` is not a base for this: it stores outgoing light, returns it as
   incident light, and has no side in its key, so both faces of a thin wall share an entry. It
   cost 0.42 to 1.01 ms (std.prism.036).
 - Done when: most gather hits in a settled view trace no shadow ray, a moving box does not empty the
   table, and a light switched off leaves no visible light after 16 frames.
-- Related: std.prism.036, std.prism.115, std.prism.126
+- Related: std.prism.036, std.prism.115, std.prism.126, std.prism.130
 
 ### std.prism.115 — Limit a scene edit to the probes it touches
 
@@ -6225,6 +6248,11 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   archive already records 401 frames of a moving camera with two stops.
 - Next: compare two builds only with alternated runs on an idle machine, and use the fastest of three:
   the same image varied by a factor of two or more under load.
+- Evidence: the benchmark applies the Khronos PBR Neutral curve, which is quadratic under 0.08
+  (6.25 x squared). A sum or a difference of two captures means nothing until the curve and the
+  sRGB encoding are undone. A light balance by quarters of the image, done this way, found the
+  missing bounce of Cove (std.prism.114).
+- Next: add the mean scene light against the reference, after undoing the curve, to the report.
 - Done when: the list of the 44 rooms is in the repository (only their number is written today, and
   Canopy is not among the 59 archived views), and one command compares two builds on them for
   error, bias, noise, response and time per pass.

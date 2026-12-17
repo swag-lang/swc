@@ -420,7 +420,7 @@ struct ScreenSpaceLighting
     gatherPipeline:          PipelineHandle
     gatherPlacementPipeline: PipelineHandle
     gatherFilterPipeline:    PipelineHandle
-    surfaceCache:            BufferHandle     // Previous and current frames of world-space surface lighting.
+    surfaceCache:            BufferHandle     // Light at the surfaces the gather meets, by world cell, kept from frame to frame.
     surfaceEntry:            Descriptor
     surfaceFrame:            u32
     verifyPipeline:          PipelineHandle
@@ -545,7 +545,7 @@ impl ScreenSpaceLighting
     // Both passes compare the distance atlas with rays through the same scene as the volume.
     private func gatherSource(diagnostics: bool, placement: bool = false)->String
     {
-        var result = String.from("#version 450\n#define PRISM_PROBE_VERIFY\n#define TRACE_PASS_EXTRA\n")
+        var result = String.from("#version 450\n#define PRISM_PROBE_VERIFY\n#define TRACE_PASS_EXTRA\n#define TRACE_DIFFUSE_TRANSMISSION\n#define TRACE_THIN_GLASS\n#define TRACE_GLASS_SHELLS\n")
         if not diagnostics
         {
             result += "#define TRACE_PROBE_HISTORY\n"
@@ -708,10 +708,10 @@ impl ScreenSpaceLighting
                     .gatherFilterPipeline = try compute(device, filterText)
                 }
 
-                // Each bank holds 65536 uvec4 entries. Initially no entry has a valid stamp.
+                // The table holds 131072 uvec4 entries, as `gathersurface.glsl` counts them, all free at first.
                 if not .surfaceCache.isValid()
                 {
-                    const CacheBytes = 2 * 65536 * 16_u64
+                    const CacheBytes = 131072 * 16_u64
                     var zeros: Array!{u8}
                     zeros.resize(CacheBytes)
                     .surfaceCache = try device.createBuffer({size: CacheBytes, usage: .Storage}, zeros.toSlice())

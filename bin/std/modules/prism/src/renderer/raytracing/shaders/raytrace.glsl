@@ -106,7 +106,11 @@ const uint TraceDiffuseTransmission = 8u;
 const uint TraceShadowFilter        = 16u;
 const uint TraceMaterialBlended     = 32u;
 const uint TraceSpecularTransmission = 64u;
+// The probes and the final gather see a closed glass as one thin shell, and two panes in a row.
 #ifdef PROBE_TRACES
+#define TRACE_GLASS_SHELLS
+#endif
+#ifdef TRACE_GLASS_SHELLS
 const uint TraceProbeGlass           = 65536u;
 const uint TraceThinGlass            = 128u | TraceProbeGlass;
 #else
@@ -135,7 +139,7 @@ uint probeSourceSheet = TraceNone;
 // Keep the nearest clear pane separately from the opaque hit.
 bool traceThroughGlass = false;
 TraceHit traceGlassSheet;
-#if defined(TRACE_GLASS_REFLECTION) || defined(PROBE_TRACES)
+#if defined(TRACE_GLASS_REFLECTION) || defined(TRACE_GLASS_SHELLS)
 TraceHit traceSecondGlassSheet;
 #endif
 #ifdef TRACE_GLASS_REFLECTION
@@ -204,6 +208,32 @@ float traceNext(inout TraceRandom random)
 {
     random.state = tracePcg(random.state);
     return float(random.state >> 8u) / 16777216.0;
+}
+
+// ---- Packed light -------------------------------------------------------------------------
+
+// Packs a light value in 32 bits with a shared exponent, as the RGB9E5 format defines it. `rounding` is
+// 0.5 for the nearest value; a random one in [0, 1) keeps the mean of an average that is stored often.
+uint tracePackLight(vec3 light, float rounding)
+{
+    light = clamp(light, vec3(0.0), vec3(65408.0));
+    float peak     = max(max(light.r, light.g), max(light.b, 1e-7));
+    int   exponent = max(-16, int(floatBitsToUint(peak) >> 23u) - 127) + 16;
+    float scale    = uintBitsToFloat(uint(24 - exponent + 127) << 23u);
+    if (floor(peak * scale + rounding) >= 512.0)
+    {
+        scale *= 0.5;
+        exponent++;
+    }
+
+    uvec3 mantissa = uvec3(light * scale + rounding);
+    return mantissa.r | mantissa.g << 9u | mantissa.b << 18u | uint(exponent) << 27u;
+}
+
+vec3 traceUnpackLight(uint encoded)
+{
+    uvec3 mantissa = uvec3(encoded, encoded >> 9u, encoded >> 18u) & 511u;
+    return vec3(mantissa) * uintBitsToFloat(((encoded >> 27u) + 127u - 24u) << 23u);
 }
 
 // Cosine-weighted hemisphere about `normal`, sampled by a unit interval value and an azimuth.
@@ -295,7 +325,7 @@ vec2 traceMaterialUv(vec2 uv, uint material, uint flags, uint slot)
     return vec2(dot(u, point), dot(v, point));
 }
 
-#ifdef PROBE_TRACES
+#if defined(PROBE_TRACES) || defined(TRACE_DIFFUSE_TRANSMISSION)
 vec4 traceDiffuseTransmission(uint material, uint flags, vec2 uv)
 {
     vec4 value = traceMaterial(material * TraceMaterialStride + 6u);
@@ -406,7 +436,7 @@ bool traceEarlier(uint instance, uint triangle, TraceHit hit)
 void traceBeginThinGlass(float distance)
 {
     traceGlassSheet = TraceHit(distance, TraceNone, 0u, vec2(0.0));
-#if defined(TRACE_GLASS_REFLECTION) || defined(PROBE_TRACES)
+#if defined(TRACE_GLASS_REFLECTION) || defined(TRACE_GLASS_SHELLS)
     traceSecondGlassSheet = traceGlassSheet;
 #endif
 #ifdef TRACE_GLASS_REFLECTION
@@ -429,12 +459,12 @@ void traceKeepNearerGlass(inout TraceHit nearest, inout TraceHit candidate)
 bool traceRememberGlass(TraceHit candidate)
 {
     traceKeepNearerGlass(traceGlassSheet, candidate);
-#if defined(TRACE_GLASS_REFLECTION) || defined(PROBE_TRACES)
+#if defined(TRACE_GLASS_REFLECTION) || defined(TRACE_GLASS_SHELLS)
     if (candidate.instance == TraceNone ||
         (candidate.instance == traceGlassSheet.instance && candidate.t == traceGlassSheet.t))
         return false;
 
-#ifdef PROBE_TRACES
+#ifdef TRACE_GLASS_SHELLS
     // The shell approximation already includes its exit. A separate pane in
     // the same thin mesh, however, still contributes its own transmission.
     if (candidate.instance == traceGlassSheet.instance)
@@ -884,8 +914,10 @@ struct TraceSurface
     float specular;        // KHR_materials_specular factor.
     vec3  emission;        // Emitted radiance toward the ray, zero from the back of a one-sided surface.
     bool  unlit;
-#ifdef PROBE_TRACES
+#if defined(PROBE_TRACES) || defined(TRACE_DIFFUSE_TRANSMISSION)
     vec4 diffuseTransmission;
+#endif
+#ifdef PROBE_TRACES
     bool backface;         // Back of a one-sided surface, rejected by the probes.
 #endif
 };
@@ -942,7 +974,7 @@ TraceSurface traceSurface(TraceHit hit, vec3 rayDirection, bool placement)
         vec2 baseUv = traceMaterialUv(uv, s.material, flags, TraceMapBaseColor);
         base *= traceSampleTexture(textures.x, samplers.x, baseUv);
     }
-#ifdef PROBE_TRACES
+#if defined(PROBE_TRACES) || defined(TRACE_DIFFUSE_TRANSMISSION)
     s.diffuseTransmission = (flags & TraceDiffuseTransmission) != 0u ? traceDiffuseTransmission(s.material, flags, uv) : vec4(0.0);
 #endif
     s.baseColor = base.rgb;
@@ -1012,7 +1044,7 @@ vec3 traceThinSheetTransmission(TraceHit sheet, vec3 direction)
     float f0 = (ior - 1.0) / (ior + 1.0);
     float fresnel = ior != 1.0 ? traceFresnel(vec3(f0 * f0), abs(dot(glass.normal, direction))).r * clamp(glass.specular, 0.0, 1.0) : 0.0;
     float transmission = 1.0 - fresnel;
-#ifdef PROBE_TRACES
+#ifdef TRACE_GLASS_SHELLS
     // Account for both interfaces of the shell and the dielectric fraction at this texel.
     if ((traceMaterialFlags(glass.material) & TraceProbeGlass) != 0u)
     {
@@ -1037,7 +1069,7 @@ vec3 traceThinGlassTransmission(float distance, vec3 direction)
     if (traceGlassSheet.instance == TraceNone || traceGlassSheet.t >= distance)
         return vec3(1.0);
 
-#if defined(TRACE_GLASS_REFLECTION) || defined(PROBE_TRACES)
+#if defined(TRACE_GLASS_REFLECTION) || defined(TRACE_GLASS_SHELLS)
     vec3 transmission = vec3(1.0);
     int total = traceSecondGlassSheet.t < distance ? 2 : 1;
     for (int layer = 0; layer < total; layer++)

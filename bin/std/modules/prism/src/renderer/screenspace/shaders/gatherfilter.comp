@@ -113,10 +113,9 @@ void main()
     }
     barrier();
 
-    // Where the world reconstruction loses support, switch fully to the
-    // local estimate. Reliable surfaces retain most of their stable DDGI.
-    // Resolve only compatible planes. Leave unsupported pixels to the world
-    // volume. temporal.comp performs the cross-tile filter and premultiplication.
+    // Resolve only compatible planes. A pixel with a probe on its plane takes the whole of the
+    // gathered light, whose hits hold every bounce; the others are left to the world volume.
+    // temporal.comp performs the cross-tile filter and premultiplication.
     for (int i = int(lane); i < span * span; i += 32)
     {
         ivec2 cell = origin + ivec2(i % span, i / span);
@@ -137,7 +136,7 @@ void main()
                 float weight = support / (1.0 + dot(offset, offset) / 36.0);
                 result.rgb += sectors[j * 8u].rgb * weight;
                 total += weight;
-                result.a += weight * mix(0.3, 1.0, receivers[j].w);
+                result.a += weight;
             }
             result.rgb = clamp(result.rgb / max(total, 1e-6), vec3(0.0), vec3(65504.0));
             // Use the same interpolation weights for radiance and coverage.

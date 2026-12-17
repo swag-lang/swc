@@ -5385,12 +5385,11 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   free (fog only where a medium exists, emissive lighting only where a surface emits, the GPU
   culling and light clusters only on a device with compute), `High` and `UltraHigh` add temporal
   anti-aliasing and traced reflections, and `RenderQuality.Reference` turns every history, clock
-  and GPU-only path off for tests and captures. Two things still belong to no level. The traced
+  and GPU-only path off for tests and captures. Three things still belong to no level. The traced
   sun shadow (std.prism.038) restarts its single ray per pixel on uncovered surfaces, 0.0170
   against the 0.016 limit of the Sponza regression. Dynamic resolution follows the clock, so a
-  level that enabled it would make frames depend on the machine. `visibilityBuffer`,
-  `softwareRaster` and `meshShaders` go to the levels through std.prism.093 and std.prism.095,
-  not through a measurement. Two costs of an enabled fog
+  level that enabled it would make frames depend on the machine. `meshShaders` goes to
+  `High` and `UltraHigh` through std.prism.095, not through a measurement. Two costs of an enabled fog
   without a medium remain: the fog pipelines are prepared when the setting is enabled
   (`ScreenSpaceLighting.prepareEffects`), and `fogShadows` plans a single shadow cascade for it
   when the traced sun shadow is on, because neither reads the world's fog volumes. The G-buffer is
@@ -5399,8 +5398,7 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   medium, then bring the traced sun shadow under the Sponza limit and give it the `High` and
   `UltraHigh` levels.
 - Done when: every technique is enabled by a level, or removed.
-- Related: std.prism.012, std.prism.023, std.prism.028, std.prism.038, std.prism.093,
-  std.prism.095
+- Related: std.prism.012, std.prism.023, std.prism.028, std.prism.038, std.prism.095
 
 ### std.prism.083 — Cook the CPU-device shaders so a golden needs no shaderc
 
@@ -5509,23 +5507,6 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   corresponding Vulkan lighting behavior.
 - Related: std.prism.086
 
-### std.prism.093 — Draw the High and UltraHigh levels through the visibility buffer
-
-- Evidence: `RenderSettings.setQuality` gives `High` 4 samples and `UltraHigh` 8, both with
-  temporal anti-aliasing. `visibilityBuffer` needs a single-sampled scene and `softwareRaster`
-  needs the visibility buffer, so neither can run at these levels, and the screen-space path
-  with MSAA loses `gpuOcclusion`. Both modes match the forward path on lavapipe
-  (std.prism.028). Current engines draw single-sampled through a visibility buffer and leave
-  anti-aliasing to the temporal pass and the upscaler.
-- Next: set `samples = 1`, `visibilityBuffer = true` and `softwareRaster = true` in `High` and
-  `UltraHigh`, keep temporal anti-aliasing and the upscaler as the anti-aliasing, fall back to
-  the forward path per frame when `DeviceFeatures.primitiveIds` or `fragmentInt64Atomics` is
-  missing, and update the references of the two levels.
-- Done when: on a device with these features, `High` and `UltraHigh` shade opaque draws once per
-  pixel from the visibility buffer, rasterize small triangles in compute, and occlusion-cull in
-  both the forward and the screen-space paths.
-- Related: std.prism.012, std.prism.028, std.prism.034, std.prism.082
-
 ### std.prism.095 — Draw mesh-shader clusters into the visibility buffer and the G-buffer
 
 - Evidence: with `meshShaders`, frames with screen-space lighting or a visibility buffer keep
@@ -5537,7 +5518,7 @@ Entries after std.prism.008 describe the modern engine that the first slice must
 - Done when: with `meshShaders`, the visibility buffer and screen-space lighting together, the
   streamed clusters are drawn through task and mesh stages, and `High` and `UltraHigh` enable
   `meshShaders` on devices that have them.
-- Related: std.prism.012, std.prism.028, std.prism.082, std.prism.093
+- Related: std.prism.012, std.prism.028, std.prism.082
 
 ### std.prism.096 — Size the geometry and image budgets from the device memory
 

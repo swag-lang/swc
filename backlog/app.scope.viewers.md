@@ -449,8 +449,8 @@ and open one ordinary file through the real decoder before enabling it in the ap
 
 The current registry routes printable `.eml`, `.mht`, `.vdx`, `.mpx` and typical ASCII `.dxf` to
 Text. Project MSPDI `.xml` opens in Code. ZIP signatures send `.xps`, `.oxps` and `.vsdx` to
-Archive, which lists members without interpreting document or page order. Compound `.msg`,
-`.vsd` and `.mpp` reach the Binary OLE signature summary. Binary recognizes DICOM Part 10,
+Archive, which lists members without interpreting document or page order. Compound `.vsd` and
+`.mpp` reach the Binary OLE signature summary. Binary recognizes DICOM Part 10,
 including files identified by their contents. DjVu, DWG and binary DXF have generic Binary and
 Hex fallbacks. [Reader registry](../bin/apps/modules/swagscope/src/viewerpluginregistry.swg)
 
@@ -460,8 +460,14 @@ the full bounded body decodes. A damaged message retains readable parts and iden
 or limited content. It reads up to 2 MiB of source, 64 parts, 8 levels of MIME nesting and
 256 KiB of decoded content. Local attachment preview remains a separate explicit action to
 qualify. Account access, remote resources and active HTML are outside this reader.
-Qualify `.msg` through [app.scope.binary.016](app.scope.binary.md#appscopebinary016--inspect-compound-file-binary-directories-and-streams)
-and defer archived HTML resource behavior to [app.scope.html.004](app.scope.html.md).
+Apple Mail `.emlx` files are read as the same message behind their length line. Outlook `.msg`
+and `.oft` files, and TNEF streams such as `winmail.dat`, open in Binary by default and show the
+same envelope, plain text and attachment groups from their MAPI properties: the subject, sender,
+recipients, sent and received times, the plain text body, and each attachment's name, media type
+and size, including an embedded message's subject. The HTML and compressed RTF bodies are named
+and omitted. A `.msg` is read through the compound file mini stream and regular sector chains, up
+to 64 attachments and recipients. Defer archived HTML resource behavior to
+[app.scope.html.004](app.scope.html.md).
 
 The XPS and OpenXPS fixtures have two authored pages with different dimensions and vector
 fills. Their declared reading order reverses the physical ZIP member order. Archive opens by
@@ -549,7 +555,7 @@ product parsing offline in Swag, and carry the byte limits and cancellation cont
 | EPUB | `.epub` | chapters, EPUB 2/3 contents, landmarks, footnote navigation, book/chapter search, flow and bounded pagination, resume and SMIL Media Overlay audio | fixed-layout spreads, active print-page labels, cue highlighting, lazy extraction, named bookmarks and declared accessibility | [app.scope.epub.001](app.scope.epub.md), [app.scope.epub.002](app.scope.epub.md), [app.scope.epub.004](app.scope.epub.md), [app.scope.epub.006](app.scope.epub.md) |
 | Comic book | `.cbz` | natural-order single image pages, page jump, ComicInfo reading-direction default and revision-checked resume | spreads, continuous scroll and bookmarks | [app.scope.comic.001](app.scope.comic.md), [app.scope.comic.002](app.scope.comic.md) |
 | RTF | `.rtf` | formatted prose, inline PNG/JPEG pictures, simple tables and named omissions | richer fidelity and encoding coverage | [app.scope.rtf.001](app.scope.rtf.md) |
-| Mail | `.eml` `.msg` | `.eml` opens as text with a Binary envelope and attachment report; generic binary fallback for MSG | MIME body and attachment qualification | [app.scope.viewers.022](app.scope.viewers.md) |
+| Mail | `.eml` `.emlx` `.msg` `.oft` `.tnef` `winmail.dat` | `.eml` and `.emlx` open as text with a Binary envelope and attachment report; Outlook messages and TNEF open in Binary with the same groups | attachment extraction, HTML and RTF bodies, extended DIFAT messages | [app.scope.viewers.022](app.scope.viewers.md) |
 | Notebook | `.ipynb` | ordered Markdown/code cells, plain text outputs/errors, bounded PNG/JPEG outputs and direct Markdown attachments, flat saved tables, heading outline | cell search, metadata, complex saved tables and reference-style attachments | [app.scope.notebook.001](app.scope.notebook.md), [app.scope.notebook.003](app.scope.notebook.md) |
 | reStructuredText, AsciiDoc | `.rst` `.adoc` | text | — | — |
 

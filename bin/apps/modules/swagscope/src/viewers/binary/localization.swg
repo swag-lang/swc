@@ -160,6 +160,16 @@ struct Texts
     eml_HtmlOmitted:     string = "The HTML part was omitted."
     eml_TypeOmitted:     string = "The % part is listed without its content."
 
+    msg_Name:       string = "Outlook message"
+    msg_Class:      string = "Message class"
+    msg_Sent:       string = "Sent"
+    msg_Received:   string = "Received"
+    msg_Recipients: string = "Recipients"
+    msg_Embedded:   string = "Embedded message"
+    msg_RtfOmitted: string = "The compressed RTF body was omitted."
+    tnef_Name:      string = "TNEF message"
+    tnef_Key:       string = "Attachment key"
+
     project_SavedSchedule:   string = "Saved project plan"
     project_Tasks:           string = "Tasks"
     project_Task:            string = "Task %"

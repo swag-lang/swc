@@ -28,7 +28,7 @@ private struct MailHeaders
     content: u64
 }
 
-private func mailLine(source: string, start: u64)->{text: string, next: u64}
+func mailLine(source: string, start: u64)->{text: string, next: u64}
 {
     let tail       = source[start to]
     let end        = Utf8.indexOf(tail, '\n'_rune)
@@ -388,13 +388,27 @@ private func mailEncodedWord(source: string)->{text: String, eat: u64} fail
 }
 
 // Keep decoded envelope fields and attachment names on one report row.
-private func mailSingleLine(source: string)->String
+func mailSingleLine(source: string)->String
 {
     var result: #returntype
     result.reserve(source.count)
     for byte in source
     {
         result += byte < 32 or byte == 127 ? ' '_u8 : byte
+    }
+
+    return result
+}
+
+// Keeps a decoded body readable: line endings and tabs stay, other control bytes become blanks.
+func mailBodyText(source: string)->String
+{
+    var result: #returntype
+    result.reserve(source.count)
+    for byte in source
+    {
+        let control = (byte < 32 and byte != '\n' and byte != '\r' and byte != '\t') or byte == 127
+        result += control ? ' '_u8 : byte
     }
 
     return result
@@ -477,6 +491,31 @@ private func mailAttachmentName(disposition, media: string)->String
     return mailHeaderText(mailParameter(media, "name"))
 }
 
+// Lists the first lines of a decoded text body, one row per line, and says when the rest is left out.
+func reportMailText(report: *Report, text: string)
+{
+    var at        = 0_u64
+    var truncated = false
+    for index in MailTextLines where at < text.count
+    {
+        let line  = mailLine(text, at)
+        var shown = Math.min(line.text.count, MailLineLimit)
+        while shown and shown < line.text.count and (line.text[shown] & 0xC0) == 0x80
+        {
+            shown -= 1
+        }
+
+        report.derived(Format.toString("%", index + 1), line.text[until shown])
+        truncated = truncated or shown < line.text.count
+        at        = line.next
+    }
+
+    if truncated or at < text.count
+    {
+        report.note(texts().eml_TextClipped)
+    }
+}
+
 private struct MailReportReader
 {
     source:      string
@@ -530,27 +569,8 @@ private impl MailReportReader
             return
         }
 
-        let text      = catch mailCharacters(bytes.toSlice(), charset) { .report.note(texts.eml_UnreadablePart); return; }
-        var at        = 0_u64
-        var truncated = false
-        for index in MailTextLines where at < text.count
-        {
-            let line  = mailLine(text, at)
-            var shown = Math.min(line.text.count, MailLineLimit)
-            while shown and shown < line.text.count and (line.text[shown] & 0xC0) == 0x80
-            {
-                shown -= 1
-            }
-
-            .report.derived(Format.toString("%", index + 1), line.text[until shown])
-            truncated = truncated or shown < line.text.count
-            at        = line.next
-        }
-
-        if truncated or at < text.count
-        {
-            .report.note(texts.eml_TextClipped)
-        }
+        let text = catch mailCharacters(bytes.toSlice(), charset) { .report.note(texts.eml_UnreadablePart); return; }
+        reportMailText(.report, text)
     }
 
     mtd attachment(head: *const MailHeaders, end: u64, name, media, encoding: string, complete: bool)
@@ -702,19 +722,70 @@ private impl MailReportReader
     }
 }
 
+// Returns the message length an Apple Mail `.emlx` file declares on its first line, and where the
+// message starts. A file that does not begin with a bare decimal count is not an `.emlx`.
+private func emlxPrefix(source: string)->{length: u64, start: u64, valid: bool}
+{
+    var result: #returntype
+    let line  = mailLine(source[until Math.min(source.count, 32)], 0)
+    let count = Latin1.trim(line.text)
+    if not count.count or count.count > 10 or line.next == line.text.count
+    {
+        return result
+    }
+
+    var length = 0_u64
+    for byte in count
+    {
+        if byte < '0' or byte > '9'
+        {
+            return result
+        }
+
+        length = length * 10 + cast(u64, byte - '0')
+    }
+
+    result.length = length
+    result.start  = line.next
+    result.valid  = true
+    return result
+}
+
 // Adds bounded MIME inspection to Binary. A report is derived from inert local bytes only.
+//
+// An Apple Mail `.emlx` file is the same message behind one line giving its length; the property
+// list that follows the message is not part of it.
 func reportEml(fileName: string, image: *const BinaryImage, report: *Report)->bool
 {
-    if Path.lowercaseExtension(fileName) != ".eml" or Swag.isCancelled()
+    let extension = Path.lowercaseExtension(fileName)
+    let apple     = extension == ".emlx"
+    if (extension != ".eml" and not apple) or Swag.isCancelled()
     {
         return false
     }
 
-    let end    = Math.min(image.bytes.count, MailSourceLimit)
-    let source = cast(string, image.bytes[until end])
-    let head   = catch MailHeaders.read(source, 0, end) as error
+    let limit = Math.min(image.bytes.count, MailSourceLimit)
+    var start = 0_u64
+    var end   = limit
+    var whole = image.fileSize
+    if apple
     {
-        let first = mailLine(source[until Math.min(source.count, 64)], 0).text
+        let prefix = emlxPrefix(cast(string, image.bytes[until Math.min(image.bytes.count, 32)]))
+        if not prefix.valid or prefix.start > limit
+        {
+            return false
+        }
+
+        start = prefix.start
+        whole = prefix.start + prefix.length
+        end   = Math.min(limit, whole)
+    }
+
+    let name   = apple ? "EMLX" : "EML"
+    let source = cast(string, image.bytes[until end])
+    let head   = catch MailHeaders.read(source, start, end) as error
+    {
+        let first = mailLine(source[start until Math.min(source.count, start + 64)], 0).text
         let colon = Utf8.indexOf(first, ':'_rune)
         if colon == Swag.U64.Max
         {
@@ -734,8 +805,8 @@ func reportEml(fileName: string, image: *const BinaryImage, report: *Report)->bo
             return false
         }
 
-        report.formatName = "EML"
-        report.summary    = "EML"
+        report.formatName = name
+        report.summary    = name
         report.note(error is Errors.OverflowError ? texts().eml_InspectionLimit : texts().eml_UnreadablePart)
         return true
     }
@@ -750,9 +821,9 @@ func reportEml(fileName: string, image: *const BinaryImage, report: *Report)->bo
 
     let texts   = texts()
     let subject = mailHeaderText(head.value("subject"))
-    report.formatName = "EML"
-    report.summary    = subject.isEmpty() ? String.from("EML") : subject
-    report.beginGroup(texts.eml_Envelope, offset: 0, length: head.content, open: true)
+    report.formatName = name
+    report.summary    = subject.isEmpty() ? String.from(name) : subject
+    report.beginGroup(texts.eml_Envelope, offset: start, length: head.content - start, open: true)
     for label in ["From", "To", "Cc", "Date", "Subject", "Message-ID"]
     {
         if let field = head.find(String.toLower(label))
@@ -764,7 +835,7 @@ func reportEml(fileName: string, image: *const BinaryImage, report: *Report)->bo
 
     report.endGroup()
     var reader   = MailReportReader{source, report}
-    let complete = end == image.fileSize
+    let complete = end == whole
     reader.entity(ref head, end, 0, complete)
     if not complete
     {

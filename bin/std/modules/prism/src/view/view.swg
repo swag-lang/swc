@@ -94,9 +94,12 @@ struct View
     frameSerial:      u64
     framePending:     bool
     drawnMeshRegions: u32
-    worldHandoffs:    u64            // Hand-offs applied up to the completed frame.
-    failure:          String         // Why the device or the last frame failed.
-    stats:            FrameStats     // Last frame the renderer measured.
+    worldHandoffs:    u64                     // Hand-offs applied up to the completed frame.
+    failure:          String                  // Why the device or the last frame failed.
+    stats:            FrameStats              // Last frame the renderer measured.
+    memory:           RendererMemory          // Memory of the device and the streaming budgets when the last frame completed.
+    budgetWarnings:   Array!{ViewWarning}     // Budgets the frames exceed, from the last frame completed.
+    warningsRevision: u64                     // Revision of the warnings `budgetWarnings` holds.
 
     profiling: bool = true     // Whether following frames are measured.
     pipelineStatistics: bool
@@ -530,6 +533,36 @@ impl View
                 bc1: .activity.bc1, bc5: .activity.bc5}
     }
 
+    // Returns the memory of the device, and what the streamed geometry and images hold against
+    // their budgets, when the last frame completed. Empty until a frame completed.
+    mtd memoryReport()->RendererMemory
+    {
+        Sync.scopedLock(ref .mutex)
+        return .memory
+    }
+
+    // Returns the important budgets the frames exceed, as the last frame completed found them.
+    //
+    // A warning stays a moment after its budget clears, as the HUD shows it
+    // ([[Prism.ViewHud.warnings]]), and lists whether or not the HUD shows it.
+    mtd warnings()->Array!{ViewWarning}
+    {
+        Sync.scopedLock(ref .mutex)
+        return .budgetWarnings
+    }
+
+    // Keeps what the last frame completed found of the memory and of the budgets it exceeds.
+    internal mtd publishMemory(memory: RendererMemory, budgets: *const ViewWarnings)
+    {
+        Sync.scopedLock(ref .mutex)
+        .memory = memory
+        if .warningsRevision != budgets.revision
+        {
+            .budgetWarnings   = budgets.list()
+            .warningsRevision = budgets.revision
+        }
+    }
+
     // Returns the reason startup or the last requested frame failed, or an empty string.
     mtd frameFailure()->String
     {
@@ -915,6 +948,7 @@ internal impl View
                     resetViewCooks(activity)
                     output.shaderBase = shaderCompileCount(device)
                 }
+
                 scene = #move deref newScene
                 Memory.delete(newScene)
                 work.scene    = ref scene

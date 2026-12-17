@@ -31,6 +31,11 @@ struct CpuDeviceOptions
         bakedShaders:   string = ""       // Shaders baked with the program, a read-only cook tier; empty for the `SWAG_PRISM_SHADERS` variable, else `prism-shaders` beside the executable.
         sharedShaders:  string = ""       // Shared tier of cooked shaders, read and written; empty for none.
         compileShaders: bool   = true     // Whether a shader that no tier holds is compiled with shaderc, when the library is installed.
+
+        // Bytes of the one memory heap the device reports ([[Prism.IDevice.memoryStatus]]), which
+        // sizes the streaming budgets of a renderer. Resources take the memory of the process
+        // whatever this says.
+        heapSize: u64 = 4 * 1024 * 1024 * 1024_u64
     }
 }
 
@@ -261,6 +266,7 @@ struct CpuDevice
     {
         caps:     DeviceFeatures
         counters: CpuDeviceStats
+        heapSize: u64     // Bytes of the memory heap it reports.
 
         buffers:    CpuSlots!{CpuBuffer}
         textures:   CpuSlots!{CpuTexture}
@@ -304,6 +310,7 @@ impl CpuDevice
     {
         let result = Memory.new!{CpuDevice}()
         defer #fail CpuDevice.close(result)
+        result.heapSize = options.heapSize
         try result.createCaches(options)
         try result.createDefaults()
         result.describe()

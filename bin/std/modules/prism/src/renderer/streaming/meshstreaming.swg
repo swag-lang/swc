@@ -1483,10 +1483,12 @@ impl Renderer
     // levels the budget no longer holds go, the least needed first, and are read again when the
     // screen needs them and the budget has room. A primitive no frame draws keeps its levels
     // until their memory goes to others. Images have a budget of their own
-    // ([[Prism.Renderer.setImageMemoryBudget]]). The default is 512 MiB.
+    // ([[Prism.Renderer.setImageMemoryBudget]]). The budget set holds until
+    // [[Prism.Renderer.useDeviceMemoryBudgets]]; until then, it follows the memory of the device.
     mtd setMeshMemoryBudget(bytes: u64)
     {
         .meshMemoryBudget = bytes
+        .meshBudgetSet    = true
     }
 }
 

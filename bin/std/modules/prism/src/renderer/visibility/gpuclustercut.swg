@@ -382,6 +382,7 @@ struct ClusterCutFrame
     output:           BufferHandle
     outputDescriptor: Descriptor
     outputCapacity:   u64     // Words.
+    used:             u64     // Words of the cut buffer the cut of the current frame fills; the instances culled beside it follow ([[GpuClusterCut.reserveTail]]).
     readback:         BufferHandle
     readbackData:     [..] const u32 = []
     readbackCapacity: u64     // Words.
@@ -611,6 +612,7 @@ impl GpuClusterCut
         }
 
         try tables.preparePipelines(device)
+        frame.used           = words
         .pipelines           = tables.pipelines
         .current             = slot
         frame.feedbackViews  = cast(u32, views.count)
@@ -646,6 +648,27 @@ impl GpuClusterCut
                 .pyramidHeight   = layout.height
             }
         }
+    }
+
+    // Makes the cut buffer of the current frame, once prepared, hold `words` more words after
+    // those of the cut, where the frame culls its instances beside the cut ([[GpuCulling]]), and
+    // returns the word where they start. A buffer that grows is created anew: the frame fills it
+    // whole.
+    mtd reserveTail(device: IDevice, words: u64)->u64 fail
+    {
+        let frame = ref .frames[.current]
+        let base  = frame.used
+        if frame.outputCapacity < base + words
+        {
+            frame.releaseOutput(device)
+            let capacity = Math.max(base + words + (base + words) / 2, 1024)
+            frame.output           = try device.createBuffer(BufferDesc{size: capacity * #sizeof(u32), usage: .Storage | .Indirect | .CopySource}, [])
+            frame.outputDescriptor = try device.createBufferDescriptor(frame.output, 0, 0)
+            frame.outputCapacity   = capacity
+            .constants.output      = frame.outputDescriptor.index
+        }
+
+        return base
     }
 
     // Makes the visibility of the views hold at least `words` words. Words created anew hold

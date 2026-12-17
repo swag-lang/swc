@@ -1,0 +1,368 @@
+#global private
+
+using Core, Core.Math
+
+// Returns a renderer of the uploaded `scene`, culling its instances on the GPU when `gpuCulling`
+// is set, in two phases against the depth it draws first when `occlusion` is set, with a linear
+// output, cooking into `directory`.
+func streamingRenderer(gpu: Prism.IDevice, scene: *const Prism.Scene, gpuCulling: bool, occlusion = true, directory: string = "")->Prism.Renderer
+{
+    var result = expect Prism.Renderer.create(gpu, {quality: .Reference, cook: {directory: directory, racyWindow: 0}})
+    result.settings.toneMapper       = .Clamp
+    result.settings.solarSky.enabled = false
+    result.settings.shadows.enabled  = false
+    result.settings.gpuCulling       = gpuCulling
+    result.settings.gpuOcclusion     = occlusion
+    expect result.upload(scene)
+    return result
+}
+
+// Returns the largest channel distance between the center pixel of `image` and `color`.
+func centerDistance(image: Pixel.Image, color: [4] u8)->s32
+{
+    let pixel = image.pixelColor(32, 32)
+    let red   = Math.abs(cast(s32, pixel.r) - color[0])
+    let green = Math.abs(cast(s32, pixel.g) - color[1])
+    let blue  = Math.abs(cast(s32, pixel.b) - color[2])
+    return Math.max(red, Math.max(green, blue))
+}
+
+// Requires each level of the color texture of image `image` to hold the codes of the color of
+// the file level it comes from: `first` is the file level of its level zero.
+func requireLevels(gpu: Prism.IDevice, renderer: *Prism.Renderer, image, first, tint: u32)
+{
+    let texture = renderer.colorTextures[image]
+    for level in LevelsFileLevels - first
+    {
+        let read = expect gpu.readTexture({texture, level})
+        Swag.require(read.width == cast(s32, LevelsFileSide >> (first + level)))
+        let color = levelColor(first + level, tint)
+        requireTexel(read, 0, 0, {color[0] / 255.0, color[1] / 255.0, color[2] / 255.0, 1}, 0.002)
+    }
+}
+
+// Draws frames of `world` seen by `camera` into `target` until the image of square `square` is
+// whole and the other holds its tail alone, the loader reads and decodes nothing, and a renderer
+// that culls on the GPU measures what it read back, requiring after each frame that the streamed
+// images hold at most `budget` bytes of GPU memory.
+func drawSquareUntil(renderer: *Prism.Renderer, world: *const Prism.RenderWorld, camera: Prism.OrbitCamera, target: Prism.TargetHandle, budget: u64, square: u32)
+{
+    for 10000
+    {
+        expect renderer.render(world, camera, target, {0, 0, 0, 1})
+        let stats = renderer.imageStreamingStats()
+        Swag.require(stats.resident <= budget, "the streamed images exceed their memory budget")
+        if streamed(renderer, square).stage == .Complete and
+           streamed(renderer, 1 - square).resident == 1 and
+           stats.loader.reading == 0 and
+           stats.loader.decoding == 0 and
+           (not renderer.settings.gpuCulling or renderer.viewState.gpuCulling.measured)
+        {
+            return
+        }
+
+        Threading.Thread.sleep(Time.Duration.fromMilliseconds(1))
+    }
+
+    Swag.require(false, "the streamed images did not settle")
+}
+
+// Requires `renderer` to have culled its camera's instances on the GPU in its last frame, and to
+// have drawn none of them on the CPU; with `measured`, the streaming measures them from what the
+// GPU read back.
+func requireCulledOnGpu(renderer: *Prism.Renderer, what: string, measured: bool)
+{
+    let culling = ref renderer.viewState.gpuCulling
+    Swag.require(culling.instanced and culling.buckets.count > 0, Format.toString("%: the GPU culls no instance while streaming", what))
+    Swag.require(culling.measured == measured, Format.toString("%: the streaming measures what the GPU read back: %", what, culling.measured))
+    for item in renderer.recordedDraws.items
+    {
+        Swag.require(not renderer.cullPrimitives[item.primitive], Format.toString("%: the CPU still draws an instance the GPU culls", what))
+    }
+}
+
+// Under a memory budget that holds both tails and one level zero, a renderer that culls its
+// instances on the GPU, in two phases when `occlusion` is set, gives level zero to the image the
+// camera sees, from the demand the GPU measures of the instances it keeps and reads back, as one
+// that culls on the CPU does: as the camera turns from one square to the other and back, both
+// settle on the same resident levels of each image, and draw the same frame.
+func compareImageStreaming(gpu: Prism.IDevice, occlusion: bool)
+{
+    let first  = writeLevelsFile(0)
+    let second = writeLevelsFile(1)
+    defer
+    {
+        catch File.delete(first.toString())
+        catch File.delete(second.toString())
+    }
+
+    let target = expect gpu.createTarget({width: 64, height: 64})
+    defer gpu.destroyTarget(target)
+    var scene = texturedSquares(2, {magFilter: .Nearest, minFilter: .Nearest, mipmapFilter: .None})
+    addImageFile(ref scene, first)
+    addImageFile(ref scene, second)
+    var world: Prism.RenderWorld
+    world.extract(ref scene)
+
+    let budget = 2 * 87_380_u64 + 262_144 + 4096
+    var cpu    = streamingRenderer(gpu, ref scene, false)
+    var onGpu  = streamingRenderer(gpu, ref scene, true, occlusion)
+    let renderers: [2] *Prism.Renderer = [ref cpu, ref onGpu]
+    for renderer in renderers
+    {
+        renderer.setImageMemoryBudget(budget)
+    }
+
+    let squares: [3] u32 = [0, 1, 0]
+    for square, step in squares
+    {
+        var camera: Prism.OrbitCamera
+        camera.fit(squareBounds(square))
+        var frames: [2] Pixel.Image
+        for renderer, index in renderers
+        {
+            drawSquareUntil(renderer, ref world, camera, target, budget, square)
+            frames[index] = expect gpu.readTarget(target)
+        }
+
+        requireCulledOnGpu(ref onGpu, "images", true)
+        Swag.require(centerDistance(frames[1], levelColor(0, square)) <= 2, Format.toString("step %: the GPU-culled square does not show level zero", step))
+        Swag.require(frames[0].pixels.toSlice() == frames[1].pixels.toSlice(), Format.toString("step %: the frames differ", step))
+        for image in 2
+        {
+            let expected = streamed(ref cpu, cast(u32, image))
+            let actual   = streamed(ref onGpu, cast(u32, image))
+            Swag.require(actual.resident == expected.resident and actual.stage == expected.stage,
+                         Format.toString("step %, image %: level % resident from the GPU's demand, % from the CPU's", step, image, actual.resident, expected.resident))
+        }
+
+        requireLevels(gpu, ref onGpu, square, 0, square)
+        requireLevels(gpu, ref onGpu, 1 - square, 1, 1 - square)
+    }
+
+    Swag.require(onGpu.imageStreamingStats().evicted == cpu.imageStreamingStats().evicted)
+    Swag.require(onGpu.viewState.gpuCulling.instanceSecond == occlusion)
+}
+
+// Images stream from the demand the GPU measures of the instances it culls, against the frustum
+// alone and in two phases, to the levels the CPU's demand gives them.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    compareImageStreaming(device, false)
+    compareImageStreaming(device, true)
+}
+
+// Draws frames of `world` through `camera` into `target` until the streamed meshes settle and a
+// settled run of frames loads and releases no cluster, then a few more frames, and returns the
+// last frame.
+func drawSettled(gpu: Prism.IDevice, renderer: *Prism.Renderer, world: *const Prism.RenderWorld, camera: Prism.OrbitCamera, target: Prism.TargetHandle)->Pixel.Image
+{
+    let done = func(renderer: *Prism.Renderer)->bool => renderer.meshStreamingStats().residentRegions > 0
+    for 100
+    {
+        drawMeshesUntil(renderer, world, camera, target, done)
+        let before = renderer.meshStreamingStats()
+        drawMeshesUntil(renderer, world, camera, target, done)
+        let after = renderer.meshStreamingStats()
+        if after.loadedRegions == before.loadedRegions and after.releasedRegions == before.releasedRegions
+        {
+            break
+        }
+    }
+
+    for 4
+    {
+        expect renderer.render(world, camera, target, {0, 0, 0, 1})
+    }
+
+    return expect gpu.readTarget(target)
+}
+
+// Returns the instances the cubes' bucket of the last frame of `renderer` drew, read back from
+// its culled buffer: the count of its first list, then of its second list.
+func culledCubes(gpu: Prism.IDevice, renderer: *Prism.Renderer, bucket: Prism.CullBucket)->u32
+{
+    let culled   = renderer.viewState.gpuCulling.captured()
+    let cut      = ref renderer.viewState.gpuCulling.cut
+    let size     = cut.frames[cut.current].outputCapacity * 4
+    let readback = expect gpu.createBuffer(Prism.BufferDesc{size: size, usage: .CopyDest, memory: .Readback}, [])
+    defer gpu.destroyBuffer(readback)
+
+    var commands: Prism.CommandList
+    commands.barrier(Prism.Barrier.ofBuffer(culled.buffer, .AnyRead, .CopySource))
+    commands.copyBuffer(culled.buffer, 0, readback, 0, size)
+    commands.barrier(Prism.Barrier.ofBuffer(culled.buffer, .CopySource, .AnyRead))
+    let lists: [1] *const Prism.CommandList = [ref commands]
+    let ticket = expect gpu.submit(Prism.SubmitDesc{lists: lists})
+    expect gpu.wait(ticket)
+    expect gpu.invalidateBuffer(readback, 0, size)
+    let bytes = expect gpu.mapBuffer(readback)
+    let words = cast([*] const u32, bytes.buffer)
+    return words[bucket.arguments + 1] + words[bucket.secondArguments + 1]
+}
+
+// Returns the waves of `writeWavesDocument`, streamed from `path`, with four small cubes over
+// them, which do not stream, and the mesh of the cubes.
+func wavesAndCubes(path: string)->{scene: Prism.Scene, mesh: u32}
+{
+    var result: #returntype
+    result.scene = expect Prism.Scene.load(path, {deferMeshBuffers: true})
+    let cube = screenCube()
+    result.mesh = cast(u32, result.scene.meshes.count)
+    var primitive = cube.meshes[0].primitives[0]
+    primitive.material = cast(u32, result.scene.materials.count)
+    result.scene.materials.add(Prism.Material{baseColor: {0.9, 0.4, 0.2, 1}})
+    var cubes: Prism.Mesh
+    cubes.primitives.add(#move primitive)
+    result.scene.meshes.add(#move cubes)
+    for index in 4
+    {
+        let node = cast(u32, result.scene.nodes.count)
+        result.scene.nodes.add(Prism.Node{translation: {cast(f32, index % 2) * 0.04 - 0.02, 0.04, cast(f32, index / 2) * 0.04 - 0.02}, scale: {0.015, 0.015, 0.015}, mesh: result.mesh})
+        result.scene.roots.add(node)
+    }
+
+    return result
+}
+
+// Returns a renderer of `scene` that streams its meshes from the packs it cooks into `directory`
+// at full detail, culling and cutting on the GPU when `gpuCulling` is set, through the visibility
+// buffer when `visibility` is set, rasterizing its small triangles in compute when `software` is.
+func wavesRenderer(gpu: Prism.IDevice, scene: *const Prism.Scene, directory: string, gpuCulling: bool, visibility = false, software = false)->Prism.Renderer
+{
+    var result = streamingRenderer(gpu, scene, gpuCulling, directory: directory)
+    result.settings.visibilityBuffer = visibility
+    result.settings.softwareRaster   = software
+    result.settings.samples          = visibility ? 1 : result.settings.samples
+    result.setMeshLevelError(0)
+    result.setMeshLevelFade(0)
+    return result
+}
+
+// Requires the frame of `renderer` to have cut the waves' clusters and culled the cubes on the GPU
+// in two phases, the cubes in one bucket of their own after those of the cut, which drew some of
+// them, and to have drawn no cube on the CPU.
+func requireCutAndCulled(gpu: Prism.IDevice, renderer: *Prism.Renderer, mesh: u32, what: string)
+{
+    let culling = ref renderer.viewState.gpuCulling
+    Swag.require(culling.clusters and culling.instanceSecond, Format.toString("%: the GPU does not cut clusters and cull instances in two phases", what))
+    requireCulledOnGpu(renderer, what, false)
+    var cubes = 0
+    for bucket, index in culling.buckets where bucket.chunk == Prism.ClusterPagePool.NoChunk
+    {
+        Swag.require(bucket.primitive == renderer.meshFirst[mesh] and index == culling.buckets.count - 1, Format.toString("%: the instance bucket is not the cubes' after the cut", what))
+        Swag.require(culledCubes(gpu, renderer, bucket) > 0, Format.toString("%: the GPU kept no cube", what))
+        cubes += 1
+    }
+
+    Swag.require(cubes == 1, Format.toString("%: % buckets of instances beside the cut", what, cubes))
+}
+
+// A frame that streams a dense mesh cluster by cluster cuts its hierarchy on the GPU and culls
+// the instances of the meshes that do not stream on the GPU beside it, into the same culled
+// buffer, in two phases: the frame equals the one a renderer that culls and cuts on the CPU
+// draws. Through the visibility buffer, whose texels name the clusters of the cut and the
+// instances after them, the frame matches the CPU's and the forward frame of the GPU, and stays
+// the same with its small triangles rasterized in compute. The clusters stream from the demand
+// the cut reads back; the streamed primitives stay CPU draws, whose levels the CPU measures.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    let gpu: Prism.IDevice = device
+    if not gpu.features().indirectCount
+    {
+        Console.printf("gpu streaming: no indirect draws with a count, nothing to compare\n")
+        return
+    }
+
+    let target = expect gpu.createTarget({width: 96, height: 96})
+    defer gpu.destroyTarget(target)
+    var files     = documentFiles()
+    let directory = cookDirectory()
+    defer catch Directory.delete(directory, true)
+    let path   = writeWavesDocument(ref files, 144, 0.025)
+    var waves  = wavesAndCubes(path.toString())
+    let camera = Prism.OrbitCamera{target: {0, 0, 0}, distance: 0.12, sceneRadius: 2, pitch: Angle.fromDegrees(75)}
+    var world: Prism.RenderWorld
+    world.extract(ref waves.scene)
+
+    var cpu      = wavesRenderer(gpu, ref waves.scene, directory.toString(), false)
+    var onGpu    = wavesRenderer(gpu, ref waves.scene, directory.toString(), true)
+    let expected = drawSettled(gpu, ref cpu, ref world, camera, target)
+    let image    = drawSettled(gpu, ref onGpu, ref world, camera, target)
+    let cpuStats = cpu.meshStreamingStats()
+    let gpuStats = onGpu.meshStreamingStats()
+    Console.printf("gpu streaming: % clusters and % levels resident from the GPU's cut, % and % from the CPU's\n", gpuStats.residentRegions, gpuStats.residentLevels, cpuStats.residentRegions, cpuStats.residentLevels)
+    Swag.require(cpuStats.drawnRegions > 0, "the CPU draws no cluster: the test shows nothing")
+    Swag.require(gpuStats.residentRegions > 0, "no cluster streams from the GPU's cut")
+    requireCutAndCulled(gpu, ref onGpu, waves.mesh, "forward")
+    Swag.require(image.pixels.toSlice() == expected.pixels.toSlice(), "the frame that cuts and culls on the GPU differs from the CPU's")
+
+    if not gpu.features().primitiveIds
+    {
+        return
+    }
+
+    var cpuBuffer = wavesRenderer(gpu, ref waves.scene, directory.toString(), false, true)
+    let buffered  = drawSettled(gpu, ref cpuBuffer, ref world, camera, target)
+    var forward   = wavesRenderer(gpu, ref waves.scene, directory.toString(), true)
+    forward.settings.samples = 1
+    let shaded   = drawSettled(gpu, ref forward, ref world, camera, target)
+    var visible  = wavesRenderer(gpu, ref waves.scene, directory.toString(), true, true)
+    let resolved = drawSettled(gpu, ref visible, ref world, camera, target)
+    requireCutAndCulled(gpu, ref visible, waves.mesh, "visibility buffer")
+    Swag.require(livePasses(ref visible, "visibility") == 1 and livePasses(ref visible, "depth prepass") == 0)
+    for bucket in visible.viewState.gpuCulling.buckets
+    {
+        Swag.require(bucket.resolve != Prism.PipelineCache.Missing, "a bucket is not resolved")
+    }
+
+    let againstCpu     = pixelDifference(buffered, resolved)
+    let againstForward = pixelDifference(shaded, resolved)
+    Console.printf("gpu streaming through the visibility buffer: % pixels differ from the CPU's by at most % codes, % from the forward frame by at most %\n",
+                   againstCpu.pixels,
+                   againstCpu.largest,
+                   againstForward.pixels,
+                   againstForward.largest)
+    Swag.require(againstCpu.largest <= 4 and againstCpu.pixels * 200 <= 96 * 96)
+    Swag.require(againstForward.largest <= 4 and againstForward.pixels * 200 <= 96 * 96)
+
+    let features = gpu.features()
+    if not features.fragmentInt64Atomics or not features.compute
+    {
+        return
+    }
+
+    var software   = wavesRenderer(gpu, ref waves.scene, directory.toString(), true, true, true)
+    let rasterized = drawSettled(gpu, ref software, ref world, camera, target)
+    requireCutAndCulled(gpu, ref software, waves.mesh, "software raster")
+    Swag.require(livePasses(ref software, "visibility raster") == 1)
+    Swag.require(pixelDifference(resolved, rasterized).pixels == 0, "the frame rasterized in compute differs from the hardware buffer")
+}
+
+// Returns how many pixels of `a` and `b` differ, and the largest difference of one channel.
+func pixelDifference(a, b: Pixel.Image)->{pixels: u32, largest: s32}
+{
+    var result: #returntype
+    for y in a.height
+    {
+        for x in a.width
+        {
+            let left  = a.pixelColor(x, y)
+            let right = b.pixelColor(x, y)
+            let most  = Math.max(Math.abs(cast(s32, left.r) - right.r), Math.max(Math.abs(cast(s32, left.g) - right.g), Math.abs(cast(s32, left.b) - right.b)))
+            if most
+            {
+                result.pixels  += 1
+                result.largest = Math.max(result.largest, most)
+            }
+        }
+    }
+
+    return result
+}

@@ -5521,20 +5521,6 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   both the forward and the screen-space paths.
 - Related: std.prism.012, std.prism.028, std.prism.034, std.prism.082
 
-### std.prism.094 — Keep GPU instance culling while images and meshes stream
-
-- Evidence: `GpuCulling.cullFilter` (`src/renderer/visibility/gpuculling.swg`) turns instance
-  culling off whenever `.imageStreaming` or `.meshStreaming` is set, because streaming reads the
-  camera's draws for its demand. Only the cluster cut of hierarchy meshes stays on the GPU. A
-  real scene streams its images, so its camera instances are culled on the CPU in exactly the
-  case GPU culling exists for.
-- Next: derive the image demand (finest wanted mip per image) and the mesh level demand from the
-  GPU-culled visible lists, merged with `atomicMax` and read back like the cluster demand, then
-  remove the two conditions from `cullFilter`.
-- Done when: a scene with image and mesh streaming culls its camera instances on the GPU, and
-  its residency settles on the same images, levels and clusters as the CPU path.
-- Related: std.prism.012, std.prism.024
-
 ### std.prism.095 — Draw mesh-shader clusters into the visibility buffer and the G-buffer
 
 - Evidence: with `meshShaders`, frames with screen-space lighting or a visibility buffer keep

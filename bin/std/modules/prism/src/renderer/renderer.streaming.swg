@@ -297,6 +297,31 @@ private impl Renderer
 
             .measureImageDemand(world, items, eye, scale, size, size / area)
             .measureMeshDemand(world, items, frame.viewProjection, eye, scale, size, size / area, ref state.gpuCulling)
+            .measureCulledDemand(ref state.gpuCulling, size / area)
+        }
+    }
+
+    // Adds to the demand of the streamed images the instances the GPU culled in an earlier frame
+    // of the view, which the camera's CPU draws leave out ([[GpuCulling]]), their coverage weighted
+    // by `weight`, as [[measureImageDemand]] measures the draws.
+    //
+    // The streamed primitives themselves are never culled on the GPU: their geometry arrives
+    // after the upload decides which primitives the GPU culls ([[refreshCullEligibility]]), so
+    // their draws stay in the CPU's list, where [[measureMeshDemand]] measures their levels, and the
+    // cut of their hierarchies reads its own demand back.
+    mtd measureCulledDemand(culling: *const GpuCulling, weight: f32)
+    {
+        let images = .imageStreaming
+        if not culling.measured or not images or images.uses.isEmpty()
+        {
+            return
+        }
+
+        let count = Math.min(culling.demand.count, images.texelScales.count)
+        for index in count where culling.demand[index].scale > 0
+        {
+            let demand = culling.demand[index]
+            .addImageDemand(images, cast(u32, index), demand.scale, demand.coverage * weight)
         }
     }
 

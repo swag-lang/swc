@@ -154,6 +154,12 @@ internal impl Renderer
         }
 
         try .globalIllumination.prepareTrace(.device, ref .rayScene, .probeRayQueries, prepared, .activity)
+        let screen = .settings.screenSpace
+        if screen.enabled and screen.diffuse.enabled and screen.diffuse.finalGather == .Adaptive
+        {
+            .globalIllumination.limitSettledUpdates()
+        }
+
         try .globalIllumination.writeConstants(.device)
         return true
     }

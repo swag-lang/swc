@@ -86,6 +86,15 @@ using Core, Core.Math
 
     // A fixed grid can reserve atlas slots just like the automatic layout.
     // Moving a full active grid away would otherwise overwrite the old probe's slot.
+    var sky = Pixel.Image.create(16, 8, .RGBF32)
+    let channels = cast([*] f32, sky.pixels.storage())
+    for channel in 16 * 8 * 3
+    {
+        channels[channel] = 0.5
+    }
+
+    expect renderer.setEnvironment(sky, {cubeSize: 16, specularSize: 16, specularLowestSize: 4, specularSamples: 16,
+                                         irradianceSize: 8, sheenSize: 8, sheenSamples: 8})
     renderer.settings.globalIllumination.probeSpacing = 0.5
     camera.distance = 1
     for 6
@@ -103,11 +112,22 @@ using Core, Core.Math
     let offset  = cast(u64, storageWidth) * 48 + 28
     let updates = cast #bit (u32, readFloats(gpu, data, offset, 1)[0])
     Swag.require(updates >= 2)
+
+    // At half a metre over the floor, the sky contributes a positive
+    // radiance mean. Scrolling away must preserve the direction as well.
+    let momentOffset = cast(u64, renderer.globalIllumination.volume.storageCount()) * 48 + cast(u64, storageWidth) * 32
+    let moment       = readFloats(gpu, data, momentOffset, 8)
+    Swag.require((cast #bit (u32, moment[1]) >> 16) > 0)
     camera.target.x = 4.5
     expect renderer.render(ref world, camera, target, {})
     Swag.require(renderer.globalIllumination.volume.origins[0][0] > 0)
     Swag.require(renderer.globalIllumination.data == data)
     Swag.require(cast #bit (u32, readFloats(gpu, data, offset, 1)[0]) == updates)
+    let retained = readFloats(gpu, data, momentOffset, 8)
+    for channel in 8
+    {
+        Swag.require(cast #bit (u32, retained[channel]) == cast #bit (u32, moment[channel]))
+    }
 
     camera.target.x = 0
     expect renderer.render(ref world, camera, target, {})

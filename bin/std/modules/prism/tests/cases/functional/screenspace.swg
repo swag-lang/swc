@@ -2,6 +2,38 @@
 
 using Core, Core.Math
 
+// A stationary hybrid view spends less on routine updates. A grid shift,
+// a lighting edit or a moved blocker restores the full configured budget.
+#test
+{
+    var gi: GlobalIllumination
+    gi.volume.counts       = [16, 8, 16]
+    gi.volume.cascadeCount = 3
+    gi.volume.raysPerProbe = 128
+    gi.volume.rayBudget    = 131072
+    gi.volume.frame        = 43
+    gi.gridFrame           = 1
+    gi.constants.rays[2]   = gi.volume.rayBudget
+    gi.limitSettledUpdates()
+    Swag.check(gi.constants.rays[2] == 65536)
+    Swag.check(gi.volume.rayBudget == 131072)
+
+    gi.constants.rays[2] = gi.volume.rayBudget
+    gi.lightingFrame     = 43
+    gi.limitSettledUpdates()
+    Swag.check(gi.constants.rays[2] == 131072)
+
+    gi.volume.frame   = 85
+    gi.placementFrame = 44
+    gi.limitSettledUpdates()
+    Swag.check(gi.constants.rays[2] == 131072)
+
+    gi.volume.frame = 86
+    gi.gridFrame    = 86
+    gi.limitSettledUpdates()
+    Swag.check(gi.constants.rays[2] == 131072)
+}
+
 // Rejected reprojections restart their sample count; accepted history saturates, a clipped one
 // keeps the share of its samples the clipping left, and its blend keeps the configured
 // steady-state weight as a floor.

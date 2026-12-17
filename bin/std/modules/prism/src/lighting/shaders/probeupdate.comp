@@ -88,11 +88,18 @@ void main()
     uint  blended = rays.x - rays.y;
     float inverseSpacing = probeCascadeSpacing(probe / probesPerCascade()).y;
 #ifdef PROBE_IRRADIANCE
-    if (local < rays.y)
+    // Integrate the zeroth and first angular moments over the sphere before
+    // convolution. Power-sampled emitters already include their inverse PDF.
+    mat3x4 moment = mat3x4(0.0);
+    // With no sampled mesh lights, skip both the fixed-ray payloads and
+    // the per-texel convolution of 32 zero fluxes.
+    uint emitterCount = probeVolumeTexel(16u).z == 0u ? rays.y : 0u;
+    if (local < emitterCount)
     {
         uvec4 data = prismBuffer(probeBuffers, probePushRays).texels[(probeRayBase(slot) + local) * 2u + 1u];
         emitterDirection[local] = probeOctDecode(unpackSnorm2x16(data.x));
         emitterFlux[local] = data.x == 0u ? vec3(0.0) : uintBitsToFloat(data.yzw);
+        moment = outerProduct(vec4(emitterDirection[local], 1.0), emitterFlux[local] / (4.0 * ProbePi));
     }
 #endif
     for (uint index = local; index < blended; index += gl_WorkGroupSize.x * gl_WorkGroupSize.y)
@@ -103,10 +110,13 @@ void main()
         // A probe facing a back face sees no light that way. The odd rays also count apart, in
         // luminance, for the estimate of the noise of the update.
         vec3  radiance = result.w < 0.0 ? vec3(0.0) : result.rgb;
-        sharedSettled[index] = vec4(probeRaySurface(slot, ray).yzw, float(result.w >= ProbeMissDistance));
+        // Compute sky luminance once per ray, including black sky misses.
+        vec3 direct = probeRaySurface(slot, ray).yzw;
+        sharedSettled[index] = vec4(direct, result.w >= ProbeMissDistance ? dot(direct, ProbeLuminance) : -1.0);
         float odd      = float(index & 1u);
         sharedDirections[index] = vec4(probeRayDirection(probe, ray), odd);
         sharedResults[index]    = vec4(radiance, dot(radiance, ProbeLuminance) * odd);
+        moment += outerProduct(vec4(sharedDirections[index].xyz, 1.0), radiance / float(blended));
 #else
         // A corner probe can be a cell diagonal from the receiver even before relocation.
         // Include another 0.45 cells per axis so a distant miss cannot occlude a receiver
@@ -155,9 +165,10 @@ void main()
         float c4 = c2 * c2;
         float c8 = c4 * c4;
         float lobe = c8 * c8 * c8;
-        float open = sharedSettled[index].a;
+        float sky = sharedSettled[index].a;
+        float open = float(sky >= 0.0);
         skyWeight += open * cosine;
-        skyEnergy += open * cosine * dot(sharedSettled[index].rgb, ProbeLuminance);
+        skyEnergy += cosine * max(sky, 0.0);
         reflectedSky += open * lobe;
         reflectedWeight += lobe;
     }
@@ -191,7 +202,7 @@ void main()
     // Power samples already include the inverse combined sample density.
     // Add them to both terms so only diffuse bounces use bootstrap history.
     vec3 direct = vec3(0.0);
-    for (uint i = 0u; i < rays.y; i++)
+    for (uint i = 0u; i < emitterCount; i++)
         direct += emitterFlux[i] * max(dot(direction, emitterDirection[i]), 0.0);
     value.rgb += direct;
 
@@ -206,6 +217,10 @@ void main()
     float oddLuminance = weightOdd > 1e-6 ? sum.w * ProbePi / weightOdd : newLuminance;
     float evenLuminance = weightEven > 1e-6 ? (dot(sum.rgb, ProbeLuminance) - sum.w) * ProbePi / weightEven : newLuminance;
     sharedChange[local] = vec4(abs(newLuminance - oldLuminance), 0.5 * abs(oddLuminance - evenLuminance), oldLuminance, newLuminance);
+    // Recycle the ray directions once every lane has convolved them.
+    barrier();
+    for (uint c = 0u; c < 3u; ++c)
+        sharedDirections[local + 64u * c] = moment[c];
     // Fold two binary levels at a time, keeping the same pairwise sums. Each
     // lane owns four distinct entries. Only lane zero consumes the final value.
     for (uint stride = TEXELS * TEXELS / 4u; stride > 0u; stride >>= 2)
@@ -216,21 +231,52 @@ void main()
             vec4 even = sharedChange[local] + sharedChange[local + 2u * stride];
             vec4 odd  = sharedChange[local + stride] + sharedChange[local + 3u * stride];
             sharedChange[local] = even + odd;
+            for (uint c = 0u; c < 3u; ++c)
+            {
+                uint i = local + 64u * c;
+                sharedDirections[i] += sharedDirections[i + stride] + sharedDirections[i + 2u * stride] + sharedDirections[i + 3u * stride];
+            }
         }
     }
 
-    // The excess only orders the schedule, which updates a probe whose last update lay far beyond
-    // its noise before the others; it no longer lowers the hysteresis. Choosing the weight of the
-    // blends from it pulled the mean of a probe toward its noisy updates: 20 to 40 % of the probes
-    // of a settled scene lie beyond their noise at any frame, half rays of a few dozen rays being
-    // a coarse estimate of it.
+    // Excess orders the schedule. For blending, require a sustained signed
+    // change above the noise floor instead. Apply the response one batch late
+    // so an unusually bright sample cannot increase its own weight.
     if (local == 0u)
     {
         vec4  total  = sharedChange[0];
         float noise  = max(total.y, ProbeNoiseFloor * max(total.z, total.w));
         float excess = total.x / max(noise, 1e-9);
         prismBuffer(probeBuffers, probePushData).texels[probe * ProbeDataTexels + 2u].z = floatBitsToUint(updates <= 1u ? 0.0 : excess);
+
+        uint address = probeMomentIndex(probe);
+        float drift = relit > 1u ? uintBitsToFloat(probeDataTexel(address + 1u).w) : 0.0;
+        // Do not mistake the bootstrap of a scrolling grid for a change
+        // in illumination. Only shorten a mature probe's history.
+        float response = smoothstep(0.80, 0.98, abs(drift)) *
+                         smoothstep(12.0, 24.0, float(relit));
+        float limit = mix(1.0, 0.65, response);
+        sharedChange[0].x = limit;
+        float delta = (total.w - total.z) / max(noise, 1e-9);
+        float evidence = sign(delta) * smoothstep(2.0, 5.0, abs(delta));
+        drift = relit > 1u ? mix(drift, evidence, 0.35) : 0.0;
+
+        // Keep the unnormalized moment through temporal integration so a
+        // dark batch has little influence on the direction of a bright one.
+        mat3x4 prior = updates > 1u ? probeRadiance(address) : mat3x4(0.0);
+        uvec2 packedRGB[3];
+        for (uint c = 0u; c < 3u; ++c)
+        {
+            vec4 value = mix(sharedDirections[64u * c], prior[c], min(settledHistory, limit));
+            value = clamp(value, vec4(-65504.0), vec4(65504.0));
+            packedRGB[c] = uvec2(packHalf2x16(value.xy), packHalf2x16(value.zw));
+        }
+        prismBuffer(probeBuffers, probePushData).texels[address] = uvec4(packedRGB[0], packedRGB[1]);
+        prismBuffer(probeBuffers, probePushData).texels[address + 1u] = uvec4(packedRGB[2], 0u, floatBitsToUint(drift));
     }
+    barrier();
+    hysteresis = min(hysteresis, sharedChange[0].x);
+    settledHistory = min(settledHistory, sharedChange[0].x);
 
     // The light that does not come from the probes, the emission and direct light at a hit and
     // the environment on a miss, is whole from the first update. Average that term with a plain
@@ -263,24 +309,25 @@ void main()
     storeProbeTexel(origin, texel, value);
 #else
     const uint Half = TEXELS / 2u;
-    uvec2 pixels[4] = uvec2[4](texel, texel + uvec2(Half, 0u), texel + uvec2(0u, Half), texel + uvec2(Half));
+    // Opposite directions fold across the diagonals of the octahedron.
+    // Pair each left-half texel with its antipode on the right. At most
+    // one member of a pair can contribute to a ray's visibility lobe.
+    uvec2 pixels[4] = uvec2[4](texel, texel + uvec2(0u, Half),
+                               texel.yx + uvec2(Half), uvec2(TEXELS - 1u - texel.y, Half - 1u - texel.x));
     vec3 d0 = probeTexelDirection(pixels[0]);
     vec3 d1 = probeTexelDirection(pixels[1]);
-    vec3 d2 = probeTexelDirection(pixels[2]);
-    vec3 d3 = probeTexelDirection(pixels[3]);
     vec4 sum = vec4(0.0), squared = vec4(0.0), weights = vec4(0.0);
     for (uint index = 0u; index < blended; index++)
     {
         vec4 ray = sharedDirections[index];
-        vec4 cosine = vec4(dot(d0, ray.xyz), dot(d1, ray.xyz), dot(d2, ray.xyz), dot(d3, ray.xyz));
+        vec2 cosine = vec2(dot(d0, ray.xyz), dot(d1, ray.xyz));
         // A cosine to the power 24 keeps the kernel wide enough to blend several
         // rotating rays at blocker edges. Truncate weights below 2^-24.
-        cosine = mix(vec4(0.0), cosine, greaterThanEqual(cosine, vec4(0.5)));
-        vec4 c2   = cosine * cosine;
-        vec4 c4   = c2 * c2;
-        vec4 c8   = c4 * c4;
-        vec4 c16  = c8 * c8;
-        vec4 lobe = c16 * c8;
+        vec2 c2 = cosine * cosine;
+        vec2 c4 = c2 * c2;
+        vec2 c8 = c4 * c4;
+        vec2 kernel = c8 * c8 * c8;
+        vec4 lobe = mix(vec4(0.0), kernel.xyxy, greaterThanEqual(vec4(cosine, -cosine), vec4(0.5)));
         // A sky miss supplies only a lower bound. Near a roof edge, giving that
         // bound the same weight as a measured hit pushes the mean past the roof.
         // Normalize both moments with the same weights so open sky stays open.

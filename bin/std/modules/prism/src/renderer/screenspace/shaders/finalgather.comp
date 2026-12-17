@@ -1,7 +1,7 @@
 // One jittered 16 by 16 pixel tile per group. Four sets of eight lanes gather
-// cosine rays from as many distinct surfaces as the tile needs, up to four.
+// guided cosine rays from as many distinct surfaces as the tile needs, up to four.
 // passTables holds view, depth, normals and probe volume. passParams holds the
-// diffuse output, resolution divisor, probe data and mean hit distance output.
+// diffuse output, resolution divisor, probe data and a reserved word.
 layout(local_size_x = 32) in;
 
 struct GatherPoint
@@ -16,6 +16,8 @@ struct GatherPoint
 
 shared GatherPoint candidates[16];
 shared uint selections[4];
+shared vec4 guides[4];
+shared mat3 radianceMoments[4];
 
 float gatherSimilarity(vec3 position, vec3 normal, GatherPoint point)
 {
@@ -37,6 +39,7 @@ void placeGatherPoints(ScreenView view, ivec2 tile, uint lane)
     {
         ivec2 p = tile + 4 * ivec2(lane % 4u, lane / 4u) + 2;
         p = clamp(p, ivec2(0), ivec2(view.viewport.xy) - 1);
+        candidates[lane].light = -1.0;
         float d = fetchTexel(passTables.y, p, 0).x;
         valid = d < 1.0;
         if (valid)
@@ -84,7 +87,7 @@ void placeGatherPoints(ScreenView view, ivec2 tile, uint lane)
                 atomicMax(selections[i], (uint(priority * 65535.0) << 4u) | lane);
         }
         barrier();
-        if (selections[i] == 0u)
+        if (i < 3u && selections[i] == 0u)
             valid = false;
     }
 }
@@ -95,16 +98,16 @@ struct GatherRay
     float distance;
     vec3 normal;
     vec3 light;
+    float inverseDensity;
 };
 
 shared GatherRay rays[32];
 shared vec4 estimates[32];
-shared vec2 distances[32];
 
 // Gather direct radiance at the first surface and use the world cache for
 // subsequent bounces. A finite miss cannot distinguish distant walls from
 // sky, and sampling irradiance in empty space filters the cosine lobe twice.
-GatherRay gatherRay(GatherPoint point, uint frame, uint index)
+GatherRay gatherRay(ScreenView view, GatherPoint point, uint frame, uint index)
 {
     // Keep the sequence anchored to the tile as its representative moves.
     // Successive shifts interleave samples within each radial stratum.
@@ -115,21 +118,52 @@ GatherRay gatherRay(GatherPoint point, uint frame, uint index)
     uint slot = gl_LocalInvocationIndex / 8u;
     vec2 u = fract(vec2(float(index) * 0.125, float(index) * 0.375) +
                    shift + vec2(float(slot) * 0.0625, float(slot) * 0.28125));
-    vec3 l = tangentFrame(point.normal) * sampleCosine(u);
+    // Split the cosine hemisphere along the strongest projected axis of
+    // the cached incoming radiance. Warp only azimuth, retaining the radial
+    // strata and a nonzero PDF everywhere, even with stale world lighting.
+    mat3 basis = tangentFrame(point.normal);
+    vec4 guide = guides[slot];
+    vec2 axis = (guide.xyz * basis).xy;
+    float center = abs(axis.x) >= abs(axis.y) ? (axis.x > 0.0 ? 0.0 : 0.5)
+                                             : (axis.y > 0.0 ? 0.25 : 0.75);
+    float probability = 0.5 + 0.22 * guide.w * max(abs(axis.x), abs(axis.y));
+    float azimuth = fract(u.y - center + 0.25);
+    bool bright = azimuth < probability;
+    float inverseDensity = 0.5 / (bright ? probability : 1.0 - probability);
+    u.y = fract(center - 0.25 + (bright ? azimuth * inverseDensity
+                                         : 0.5 + (azimuth - probability) * inverseDensity));
+    vec3 l = basis * sampleCosine(u);
     vec3 origin = traceOffset(point.position, point.normal, l);
-    traceGuard = vec4(point.normal, 1.0);
-    TraceHit hit = traceClosest(origin, l, 1e27);
-    traceGuard = vec4(0.0);
-    if (hit.instance == TraceNone)
+    TraceSurface s;
+    float distance;
+    // Hardware queries already traverse the scene efficiently. A depth
+    // walk before each query mostly adds work on open surfaces. Keep it
+    // for the software traversal and frames without a top level.
+    bool hardware = false;
+#ifdef PRISM_RAY_QUERY
+    hardware = any(notEqual(traceFrame.topAddress, uvec2(0)));
+#endif
+    if (hardware || !gatherScreenTrace(view, origin, l, s, distance))
     {
-        vec3 light = traceEnvironmentRadiance(l) * probeParams().z;
-        return GatherRay(l, 0.0, vec3(0.0), light);
+        traceGuard = vec4(point.normal, 1.0);
+        TraceHit hit = traceClosest(origin, l, 1e27);
+        traceGuard = vec4(0.0);
+        if (hit.instance == TraceNone)
+        {
+            vec3 sky = traceEnvironmentRadiance(l) * probeParams().z;
+            return GatherRay(l, 0.0, vec3(0.0), sky, inverseDensity);
+        }
+        s = traceSurface(hit, l);
+        distance = hit.t;
     }
-
-    TraceSurface s = traceSurface(hit, l);
     vec3 light = s.baseColor;
     if (!s.unlit)
     {
+        // Cache shaded hits when reuse can also save shadow rays. With
+        // environment light alone the probe atlas already caches the bounce.
+        uint surfaceKey = 0u;
+        if (traceFrame.counts.y > 0u && gatherSurfaceRead(s, surfaceKey, light))
+            return GatherRay(l, distance, s.geometric, light, inverseDensity);
         vec4 probes = sampleProbeIrradiance(s.position, s.geometric, s.normal);
         vec3 incident = probes.rgb * probes.a;
         float intensity = probeParams().z;
@@ -150,16 +184,16 @@ GatherRay gatherRay(GatherPoint point, uint frame, uint index)
         light = s.baseColor * ((1.0 - s.metallic) / Pi) * incident;
         if (probeVolumeTexel(16u).z == 0u || traceFrame.counts.x == 0u)
             light += s.emission * intensity;
+        gatherSurfaceWrite(surfaceKey, light);
     }
-    return GatherRay(l, hit.t, s.geometric, light);
+    return GatherRay(l, distance, s.geometric, light, inverseDensity);
 }
 
 // Reconnect a neighbor's intersection to this receiver. Convert its source
 // cosine density to solid angle here with the ratio of projected areas.
 // Cap high ratios and reject grazing connections and occluded segments.
-float reuseGatherRay(GatherPoint receiver, GatherPoint source, GatherRay ray, out float distance)
+float reuseGatherRay(GatherPoint receiver, GatherPoint source, GatherRay ray)
 {
-    distance = 0.0;
     float similarity = gatherSimilarity(receiver.position, receiver.normal, source);
     if (similarity < 0.5)
         return 0.0;
@@ -178,7 +212,7 @@ float reuseGatherRay(GatherPoint receiver, GatherPoint source, GatherRay ray, ou
         return blocked ? 0.0 : similarity * min(2.0, target / density);
     }
     vec3 delta = source.position - receiver.position + ray.direction * ray.distance;
-    distance = length(delta);
+    float distance = length(delta);
     if (distance < 0.5 * ray.distance || distance > 2.0 * ray.distance)
         return 0.0;
     vec3 l = delta / distance;
@@ -214,24 +248,50 @@ void main()
     uint index = lane % 8u;
     placeGatherPoints(view, origin * int(scale), lane);
 
-    // Spend idle lanes on a second estimate of an isolated surface.
-    // The two estimates share the same origin and need no visibility test.
-    if (lane == 0u && selections[1] == 0u)
-        selections[1] = selections[0];
+    // Spend spare ray packets where local irradiance varies. Retain the
+    // geometric coverage even when all candidate luminances are identical.
+    if (lane == 0u && selections[0] != 0u && selections[1] == 0u)
+    {
+        float count = 0.0;
+        float sum = 0.0;
+        float squares = 0.0;
+        for (int i = 0; i < 16; ++i)
+        {
+            float y = candidates[i].light;
+            if (y >= 0.0)
+            {
+                count += 1.0;
+                sum += y;
+                squares += y * y;
+            }
+        }
+        float variance = max(0.0, count * squares - sum * sum) / max(sum * sum, 1e-8);
+        if (variance > 0.000001 || candidates[selections[0] & 15u].error > 0.1)
+            selections[1] = selections[0];
+    }
+    barrier();
+    if (index == 0u && selections[slot] != 0u)
+    {
+        GatherPoint source = candidates[selections[slot] & 15u];
+        guides[slot] = probeGuide(source.position, source.normal, radianceMoments[slot]);
+    }
     barrier();
     GatherPoint point;
     if (selections[slot] != 0u)
     {
         point = candidates[selections[slot] & 15u];
-        rays[lane] = gatherRay(point, frame, index);
+        rays[lane] = gatherRay(view, point, frame, index);
     }
     barrier();
 
     if (selections[slot] != 0u)
     {
         GatherRay own = rays[lane];
-        vec4 sum = vec4(own.light, 1.0);
-        vec2 hits = vec2(own.distance, float(own.distance > 0.0));
+        // The first-order cache is a control variate. Its linear term
+        // integrates exactly at 2/3 of the normal under cosine sampling.
+        // Subtract only from this receiver, never from reconnected rays.
+        vec3 residual = (point.normal * (2.0 / 3.0) - own.direction * own.inverseDensity) * radianceMoments[slot];
+        vec4 sum = vec4(own.light * own.inverseDensity + 0.6 * residual, 1.0);
         // Pair the four slots differently each frame. One reconnection per
         // sample bounds secondary visibility work even on dense tiles.
         uint j = slot ^ (1u + frame % 3u);
@@ -239,24 +299,23 @@ void main()
         {
             GatherPoint source = candidates[selections[j] & 15u];
             GatherRay ray = rays[j * 8u + index];
-            float distance;
-            float weight = reuseGatherRay(point, source, ray, distance);
+            float weight = reuseGatherRay(point, source, ray) * ray.inverseDensity;
             sum += vec4(ray.light, 1.0) * weight;
-            hits += vec2(distance, float(distance > 0.0)) * weight;
         }
         estimates[lane] = sum;
-        distances[lane] = hits;
     }
     barrier();
-    for (uint stepSize = 4u; stepSize > 0u; stepSize >>= 1u)
+    // The eight rays of a surface form one short reduction. Keep the
+    // original binary summation order without synchronizing each level.
+    if (index == 0u && selections[slot] != 0u)
     {
-        if (index < stepSize && selections[slot] != 0u)
-        {
-            estimates[lane] += estimates[lane + stepSize];
-            distances[lane] += distances[lane + stepSize];
-        }
-        barrier();
+        vec4 a = estimates[lane]      + estimates[lane + 4u];
+        vec4 b = estimates[lane + 1u] + estimates[lane + 5u];
+        vec4 c = estimates[lane + 2u] + estimates[lane + 6u];
+        vec4 d = estimates[lane + 3u] + estimates[lane + 7u];
+        estimates[lane] = (a + c) + (b + d);
     }
+    barrier();
 
     // Where the world reconstruction loses support, switch fully to the
     // local estimate. Reliable surfaces retain most of their stable DDGI.
@@ -270,7 +329,6 @@ void main()
         ivec2 pixel = signalPixel(view, cell, scale, signalOffset(view, scale));
         float d = fetchTexel(passTables.y, pixel, 0).x;
         vec4 result = vec4(0.0);
-        vec2 hits = vec2(0.0);
         if (d < 1.0)
         {
             vec3 position = worldPosition(view, texelCenter(pixel, view.viewport.xy), d);
@@ -284,7 +342,6 @@ void main()
                 float weight = support / (1.0 + dot(offset, offset) / 36.0);
                 vec4 estimate = estimates[j * 8u];
                 result.rgb += estimate.rgb * (weight / estimate.a);
-                hits += distances[j * 8u] * (weight / estimate.a);
                 total += weight;
                 result.a += weight * mix(0.3, 1.0, source.error);
             }
@@ -294,6 +351,5 @@ void main()
             result.a /= max(total, 0.1);
         }
         imageStore(IMAGE_RGBA16F(passParams.x), cell, result);
-        imageStore(IMAGE_R32F(passParams.w), cell, vec4(hits.x / max(hits.y, 1e-6)));
     }
 }

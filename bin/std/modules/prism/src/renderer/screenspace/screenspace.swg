@@ -84,6 +84,7 @@ struct ScreenTemporalConstants
     blend:               f32
     depthTolerance:      f32
     clipGamma:           f32
+    probeAge:            u32
 }
 
 const TemporalHistoryLimit = 32_f32
@@ -414,6 +415,9 @@ struct ScreenSpaceLighting
     occlusionTracing:        ScreenTracing         // The traced scene the ambient occlusion traces, set each frame; none by default.
     gatherTracing:           ScreenTracing
     gatherPipeline:          PipelineHandle
+    surfaceCache:            BufferHandle     // Previous and current frames of world-space surface lighting.
+    surfaceEntry:            Descriptor
+    surfaceFrame:            u32
     verifyPipeline:          PipelineHandle
     diagnostics:             GraphResource
     tracedOcclusionPipeline: PipelineHandle
@@ -433,6 +437,8 @@ impl ScreenSpaceLighting
     private const HzbSource            = #include("../visibility/shaders/hzb.comp")
     private const GtaoSource           = #include("shaders/gtao.comp")
     private const TemporalSource       = #include("shaders/temporal.comp")
+    private const GatherSurfaceSource  = #include("shaders/gathersurface.glsl")
+    private const GatherTraceSource    = #include("shaders/gathertrace.glsl")
     private const GatherSource         = #include("shaders/finalgather.comp")
     private const VerifySource         = #include("shaders/probeverify.comp")
     private const OcclusionTraceSource = #include("shaders/tracedocclusion.comp")
@@ -526,11 +532,17 @@ impl ScreenSpaceLighting
     // Both passes compare the distance atlas with rays through the same scene as the volume.
     private func gatherSource(diagnostics: bool)->String
     {
-        var result = String.from("#version 450\n#define PRISM_PROBE_VERIFY\n")
+        var result = String.from("#version 450\n#define PRISM_PROBE_VERIFY\n#define TRACE_PASS_EXTRA\n")
         result += cast(string, RayScene.ShaderSource)
         result += cast(string, CommonSource)
         result += cast(string, ProbeGlueSource)
         result += cast(string, ProbesSource)
+        if not diagnostics
+        {
+            result += cast(string, GatherSurfaceSource)
+            result += cast(string, GatherTraceSource)
+        }
+
         result += diagnostics ? cast(string, VerifySource) : cast(string, GatherSource)
         return result
     }
@@ -657,6 +669,20 @@ impl ScreenSpaceLighting
         {
             if not diagnostics
             {
+                // Each bank holds 65536 uvec4 entries. Initially no entry has a valid stamp.
+                if not .surfaceCache.isValid()
+                {
+                    const CacheBytes = 2 * 65536 * 16_u64
+                    var zeros: Array!{u8}
+                    zeros.resize(CacheBytes)
+                    .surfaceCache = try device.createBuffer({size: CacheBytes, usage: .Storage}, zeros.toSlice())
+                }
+
+                if not .surfaceEntry.isValid()
+                {
+                    .surfaceEntry = try device.createBufferDescriptor(.surfaceCache, 0, 0)
+                }
+
                 try ensure(device, ref .temporalPipelines[cast(u32, ScreenTemporalSignal.Gather)], cast(string, TemporalSource), GatherTemporal)
             }
 
@@ -805,6 +831,11 @@ impl ScreenSpaceLighting
         .fogVolumeCapacity = 0
         device.destroySampler(.nearestSampler)
         device.destroySampler(.linearSampler)
+        device.destroyDescriptor(.surfaceEntry)
+        device.destroyBuffer(.surfaceCache)
+        .surfaceEntry = {}
+        .surfaceCache = {}
+        .surfaceFrame = 0
         device.destroyBuffer(.views)
         .prepared = false
     }
@@ -872,7 +903,7 @@ impl ScreenSpaceLighting
         let valid   = depthValid and
                       graph.isHistoryValid(history.previous) and
                       graph.isHistoryValid(length.previous)
-        Swag.assert(hitDistance.isValid() == (kind != .Occlusion), "only light signals carry ray hit distances")
+        Swag.assert(hitDistance.isValid() == (kind == .Reflections or kind == .Diffuse), "only screen traces carry ray hit distances")
         var temporalFlags = valid ? ScreenTemporalFlags.HistoryValid : ScreenTemporalFlags.None
         if valid and .cut.isValid()
         {
@@ -885,8 +916,14 @@ impl ScreenSpaceLighting
                                                 flags: temporalFlags,
                                                 blend: settings.temporal.blend,
                                                 depthTolerance: settings.temporal.depthTolerance,
-                                                clipGamma: settings.temporal.clipGamma}
+                                                clipGamma: settings.temporal.clipGamma,
+                                                probeAge: .probes.age}
         var dispatch = ScreenDispatch.of(.temporalPipelines[cast(u32, kind)], constants, width, height)
+        if kind == .Gather
+        {
+            dispatch.groupsX = (width + 15) / 16
+        }
+
         dispatch.bind(#offsetof(ScreenTemporalConstants.depth), .gbuffer, .Depth)
         dispatch.bind(#offsetof(ScreenTemporalConstants.normals), .gbuffer, .Color, 0)
         dispatch.bind(#offsetof(ScreenTemporalConstants.motion), .gbuffer, .Color, 1)
@@ -934,6 +971,8 @@ impl ScreenSpaceLighting
     // frame was drawn the same way, so that the histories hold it.
     mtd declare(graph: *RenderGraph, settings: ScreenSpaceSettings, gbuffer: GraphResource, width, height: u32, historyValid: bool)->ScreenLightingInputs
     {
+        // Advance even when the gather is disabled so that re-enabling it rejects stale hits.
+        .surfaceFrame = .surfaceFrame == Swag.U32.Max ? 1 : .surfaceFrame + 1
         .dispatches.clear()
         .gbuffer = gbuffer
         .guides  = [{}, {}]
@@ -1416,12 +1455,22 @@ private impl ScreenSpaceLighting
             return {}
         }
 
-        let distance = graph.createTexture("gather hit distance", {width: size.width, height: size.height, format: .R32Float, mipmaps: false, storage: true})
-        graph.write(pass, distance)
+        // passExtra in raytrace.glsl follows TraceConstants. Importing the persistent buffer
+        // orders storage reads and writes across dispatches, including frames in flight.
+        const Extra = #sizeof(TraceConstants)
+        if graph.resources[.gbuffer.id - 1].desc.colorCount >= 3
+        {
+            dispatch.bind(Extra, .gbuffer, .Color, 2)
+        }
+
+        dispatch.constants[Extra / 4 + 1] = .surfaceEntry.index
+        dispatch.constants[Extra / 4 + 2] = .surfaceFrame
+        dispatch.constants[Extra / 4 + 3] = .previousDepthValid ? 1 : 0
+        graph.write(pass, graph.importBuffer("gather surface cache", .surfaceCache))
+
         dispatch.groupsX = (width + 15) / 16 + 1
         dispatch.groupsY = (height + 15) / 16 + 1
         dispatch.bind(#offsetof(TraceConstants.passParams), raw, .Storage)
-        dispatch.bind(#offsetof(TraceConstants.passParams) + 12, distance, .Storage)
         .dispatches.add(dispatch)
 
         // Keep the gathered radiance separate from the history of the screen-space bounce.
@@ -1430,7 +1479,7 @@ private impl ScreenSpaceLighting
                                 "gather history",
                                 "gather history length",
                                 raw,
-                                distance,
+                                {},
                                 size,
                                 width,
                                 height,

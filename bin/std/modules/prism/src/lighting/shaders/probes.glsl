@@ -14,13 +14,13 @@
 //     16      schedule buffer (descriptor), last occluder edit, direct mesh lighting, sheet cache
 //     17      atlas slots along X, Y, Z, then slots per cascade
 //
-// The probe data holds three texels per probe: the relocation offset and the state; the world
+// The placement table holds three texels per probe: the relocation offset and the state; the world
 // grid coordinate the probe was last traced at and the number of updates since it became active
 // there; the frame of its last blend, the frames between its last two blends, how far its last
 // irradiance update lay beyond its noise, and the number of updates since the last edit of the
-// lighting. A probe whose stored
-// coordinate is not its current one entered the volume since: it is fresh, and gives no light
-// until its first update.
+// lighting. A probe whose stored coordinate is not its current one gives no light until
+// its first update. The placement table is followed by two texels per slot for the RGB
+// radiance moments and the signed change used for adaptive hysteresis.
 //
 // The including stage provides three functions before this file:
 //
@@ -75,7 +75,20 @@ uvec3 probeCoordinate(uint local, uvec3 counts)
 // a negative operand undefined.
 ivec3 probeWrap(ivec3 value, ivec3 count)
 {
-    return value - count * ivec3(floor(vec3(value) / vec3(count)));
+    // Divide at cell centers. At an exact boundary a rounded reciprocal
+    // can otherwise put the last slice outside the grid (e.g. 33 / 33).
+    // For distant cells the quotient can lose integer precision. Only pay
+    // for integer division if the remainder is outside the valid interval.
+    ivec3 quotient = ivec3(floor((vec3(value) + 0.5) / vec3(count)));
+    ivec3 wrapped = value - count * quotient;
+    if (all(lessThan(uvec3(wrapped), uvec3(count))))
+        return wrapped;
+
+    // Reflect negative coordinates about -0.5 before unsigned division.
+    // This also handles the most negative integer without negating it.
+    bvec3 negative = lessThan(value, ivec3(0));
+    ivec3 cell = ivec3(uvec3(mix(value, ~value, negative)) % uvec3(count));
+    return mix(cell, count - 1 - cell, negative);
 }
 
 // Returns the world grid coordinate of probe `index`.
@@ -116,13 +129,20 @@ bool probeInCascade(uint cascade, ivec3 grid)
 // Probe data.
 const uint ProbeDataTexels = 3u;
 
+// The directional cache follows the placement records in the same scrolling
+// rings. It shares their validity keys, relocation, update budget and barriers.
+uint probeMomentIndex(uint index)
+{
+    return probesPerCascade() * probeCounts().w * ProbeDataTexels + 2u * index;
+}
+
 // Transmitted radiance for thin surfaces with too little space for probes on
-// the far side. Each frame owns a fresh hash table after the probe records.
+// the far side. Each frame owns a fresh hash table after the directional cache.
 const uint SheetCells = 1024u;
 const uint SheetFrames = 8u;
 uint sheetBase(uint frame)
 {
-    return probesPerCascade() * probeCounts().w * ProbeDataTexels + (frame % SheetFrames) * SheetCells * 2u;
+    return probeMomentIndex(probesPerCascade() * probeCounts().w) + (frame % SheetFrames) * SheetCells * 2u;
 }
 
 // Project onto the dominant plane. Distinguish opposite faces and parallel
@@ -204,6 +224,45 @@ bool probePlacementCurrent(uint index, ivec3 grid)
     uint stamp = probeDataTexel(index * ProbeDataTexels + 2u).x;
     return (state == ProbeStateActive || state == ProbeStateInactive) && all(equal(probeStoredGrid(index), probeGridKey(index / probesPerCascade(), grid)))
         && stamp != 0u && stamp >= probeVolumeTexel(16u).y;
+}
+
+// First-order spherical representation of incident radiance. Each row
+// stores the mean of L times direction followed by the mean of L.
+mat3x4 probeRadiance(uint address)
+{
+    uvec4 a = probeDataTexel(address);
+    uvec4 b = probeDataTexel(address + 1u);
+    return mat3x4(vec4(unpackHalf2x16(a.x), unpackHalf2x16(a.y)),
+                  vec4(unpackHalf2x16(a.z), unpackHalf2x16(a.w)),
+                  vec4(unpackHalf2x16(b.x), unpackHalf2x16(b.y)));
+}
+
+// First angular moment of incident radiance, normalized by its mean luminance.
+// Search outwards from the finest grid. Only use this as a proposal density:
+// a bright source visible from the probe may be hidden from the receiver.
+vec4 probeGuide(vec3 position, vec3 normal, out mat3 momentRGB)
+{
+    momentRGB = mat3(0.0);
+    for (uint level = 0u; level < probeCounts().w; ++level)
+    {
+        vec3 cell = position * probeCascadeSpacing(level).y + normal * probeParams().y;
+        ivec3 grid = ivec3(floor(cell + 0.5));
+        if (!probeInCascade(level, grid))
+            continue;
+        uint index = probeIndexAt(level, grid);
+        if (probeState(index) != ProbeStateActive || !probePlacementCurrent(index, grid))
+            continue;
+        mat3x4 radiance = probeRadiance(probeMomentIndex(index));
+        vec4 energy = radiance * vec3(0.2126, 0.7152, 0.0722);
+        vec3 moment = energy.xyz / max(energy.w, 1e-8);
+        float contrast = length(moment);
+        if (contrast > 1e-4 && dot(moment, normal) > 0.0)
+        {
+            momentRGB = mat3(radiance) * probeParams().z;
+            return vec4(moment / contrast, min(contrast, 1.0));
+        }
+    }
+    return vec4(normal, 0.0);
 }
 
 // Returns the world position of probe `index` at grid coordinate `grid`, relocated once it was

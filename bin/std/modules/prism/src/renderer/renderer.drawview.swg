@@ -51,12 +51,14 @@ internal struct ViewDraw
     declaring: ProfileJob                    // The profiler job that times the declaration of the passes.
     passes:    maybe *ViewPasses             // The passes of the view, once created.
     depthSlot: maybe *StreamingDepthSlot     // The streaming depth the frame reduces, when it needs one.
+    virtualSlot: u32 = VirtualShadowMaps.NoSlot     // The slot of the virtual shadow marks of the frame, when it marks.
 
     sceneColorDesc:   TargetDesc                // Format and size of the scene color.
     sceneColor:       GraphResource             // The scene color in the graph.
     display:          GraphResource             // The display in the graph.
     inputs:           Array!{GraphResource}     // The textures of other views that passes read.
     atlas:            GraphResource             // The shadow atlas in the graph.
+    virtualPool:      GraphResource             // The pool of the virtual shadow maps in the graph.
     top:              GraphResource             // The traced scene in the graph.
     probes:           ProbeResources            // The probe volume in the graph.
     emissiveRadiance: GraphResource             // The emissive lighting in the graph.
@@ -287,6 +289,14 @@ internal impl Renderer
 
         d.depthSlot = try .prepareStreamingDepth(d.world, d.cameraFrame, d.camera)
 
+        // The pages of the virtual shadow maps the frame samples are marked from its depth.
+        if .shadows.virtual.marking and not d.neutral
+        {
+            d.virtualSlot = try .shadows.virtual.capture(.device)
+        }
+
+        .shadows.virtual.marking = false
+
         // Every reader of the scene color reads its samples resolved with tone-mapped weights,
         // so bright edges ramp as they do once tone mapped (shaders/sceneresolve.frag).
         let samples = Math.max(.settings.samples, 1)
@@ -295,7 +305,8 @@ internal impl Renderer
                                       samples: samples,
                                       format: .Rgba16Float,
                                       sampled: true,
-                                      sampledDepth: (d.depthSlot != null or .gpuCulling.occludes or .meshOcclusionFor(d.screenSpace)) and not d.screenSpace,
+                                      sampledDepth: ((d.depthSlot != null or .gpuCulling.occludes or .meshOcclusionFor(d.screenSpace)) and not d.screenSpace) or
+                                                    d.virtualSlot != VirtualShadowMaps.NoSlot,
                                       resolve: samples > 1 ? .resolvePipeline : PipelineHandle{}}
         overlayContext.sceneAttachments = {color: d.sceneColorDesc.format, samples: d.sceneColorDesc.samples}
 
@@ -307,7 +318,7 @@ internal impl Renderer
             let view        = ref .shadows.views[index]
             var shadowFrame = d.frame
             shadowFrame.viewProjection = view.viewProjection
-            shadowPasses.add(ShadowPass{renderer: me, world: d.world, keys: view.keys.toSlice(), slots: view.keySlots, tile: view.tile, frame: shadowFrame, culled: .viewState.shadowCulling.drawsOf(index),
+            shadowPasses.add(ShadowPass{renderer: me, world: d.world, keys: view.keys.toSlice(), slots: view.keySlots, tile: view.tile, paged: view.paged, frame: shadowFrame, culled: .viewState.shadowCulling.drawsOf(index),
                                         clusters: .shadowClustersOf(index), cut: .gpuCulling.captured()})
         }
 
@@ -398,6 +409,12 @@ internal impl Renderer
         let shadowPasses  = ref passes.shadowPasses
         with let graph    = ref .graph
         {
+            // The pages of the virtual shadow maps stay in their pool across frames.
+            if me.shadows.virtual.stats.lights != 0
+            {
+                d.virtualPool = .importTexture("virtual shadow pool", me.shadows.virtual.pool, .ShaderRead)
+            }
+
             // Refresh the tiles that need drawing before the shading passes sample the atlas.
             if d.shadowViews
             {
@@ -452,8 +469,8 @@ internal impl Renderer
 
                 for ref pass in shadowPasses
                 {
-                    pass.atlas = d.atlas
-                    let shadow = .addPass("shadow")
+                    pass.atlas = pass.paged ? d.virtualPool : d.atlas
+                    let shadow = .addPass(pass.paged ? "virtual shadow page" : "shadow")
                     readViewTextures(graph, shadow, d.inputs.toSlice())
                     readCulledDraws(graph, shadow, shadowCulled)
                     if pass.clusters.count
@@ -461,7 +478,7 @@ internal impl Renderer
                         readCulledDraws(graph, shadow, shadowCut)
                     }
 
-                    .use(shadow, d.atlas, .DepthTarget)
+                    .use(shadow, pass.atlas, .DepthTarget)
                     .splitPass(shadow, pass.itemCount())
                     recorders.add(pass)
                 }
@@ -757,6 +774,29 @@ internal impl Renderer
                 }
             }
 
+            // The pages of the virtual shadow maps the opaque depth samples, for the next frames.
+            if d.virtualSlot != VirtualShadowMaps.NoSlot
+            {
+                let virtual  = ref me.shadows.virtual
+                let slot     = ref virtual.slots[d.virtualSlot]
+                let marks    = .importBuffer("virtual shadow marks", slot.buffer)
+                let readback = .importBuffer("virtual shadow readback", slot.readback, .CopyDest)
+                let mark     = .addPass("virtual shadow marks", .Compute)
+                .use(mark, d.sceneColor, .DepthRead)
+                .write(mark, marks)
+                passes.virtualMarks = {markPipeline: virtual.markPipeline, clearPipeline: virtual.clearPipeline, entry: slot.entry.index,
+                                       lightData: me.lightGrid.descriptor.index, sampler: me.defaultEntry.index, width: d.width, height: d.height,
+                                       inverseViewProjection: d.frame.inverseViewProjection, depth: d.sceneColor, marks: marks, readback: readback}
+                recorders.add(ref passes.virtualMarks)
+
+                let copy = .addPass("virtual shadow readback", .Copy)
+                .use(copy, marks, .CopySource)
+                .use(copy, readback, .CopyDest)
+                passes.virtualReadback      = passes.virtualMarks
+                passes.virtualReadback.copy = true
+                recorders.add(ref passes.virtualReadback)
+            }
+
             if d.depthSlot
             {
                 let depth          = d.gbuffer.isValid() ? d.gbuffer : d.sceneColor
@@ -949,6 +989,11 @@ internal impl Renderer
             if d.atlas.isValid()
             {
                 .read(shaded, d.atlas)
+            }
+
+            if d.virtualPool.isValid()
+            {
+                .read(shaded, d.virtualPool)
             }
 
             for filter in filterTargets
@@ -1372,6 +1417,11 @@ internal impl Renderer
                     .read(blended, d.atlas)
                 }
 
+                if d.virtualPool.isValid()
+                {
+                    .read(blended, d.virtualPool)
+                }
+
                 for filter in filterTargets
                 {
                     .read(blended, filter)
@@ -1566,11 +1616,12 @@ internal impl Renderer
         let passes      = unwrap d.passes
         let recorders   = ref passes.recorders
         let depthSlot   = d.depthSlot
+        let marks       = d.virtualSlot
         let screenSpace = d.screenSpace
         let tracing     = d.emissive or d.reflects or d.traces
         if not job.current().isValid()
         {
-            try .executeViewGraph(recorders.toSlice(), profiler, depthSlot)
+            try .executeViewGraph(recorders.toSlice(), profiler, depthSlot, marks)
             .finishView(world, tracing, screenSpace)
             return
         }
@@ -1580,9 +1631,9 @@ internal impl Renderer
         let pieces   = try .beginViewExecution(recorders.toSlice(), profiler)
         let jobs     = FrameJobs{graph: job.graph(), parent: job, executor: .deviceThread}
         let renderer = me
-        let submit   = jobs.device(func|renderer, world, passes, depthSlot, tracing, screenSpace|(_) fail
+        let submit   = jobs.device(func|renderer, world, passes, depthSlot, marks, tracing, screenSpace|(_) fail
         {
-            try renderer.endViewExecution(passes.recorders.toSlice(), depthSlot)
+            try renderer.endViewExecution(passes.recorders.toSlice(), depthSlot, marks)
             renderer.finishView(world, tracing, screenSpace)
         })
         let renderGraph = ref .graph

@@ -28,7 +28,7 @@ internal struct LightHeader
     clusterScale:  Vector4      // Tiles per pixel in X and Y, then the scale and bias of the slice of a log depth.
     clusterCounts: [4] u32      // Tiles across, tiles down, slices, directional lights.
     sections:      [4] u32      // First texel of the lights, the shadow views, the clusters and the light indices.
-    directional:   [16] u32     // Per directional light: light index, first shadow view, cascade count, unused.
+    directional:   [16] u32     // Per directional light: light index, first shadow view, cascade count, texel of its virtual shadow record or zero.
     cascadeSplits: [16] f32     // Per directional light, four by four: the far view depth of each cascade.
     shadowAtlas:   Vector4      // One over the atlas size, the atlas size, the PCF radius in texels, the widest soft shadow filter in texels.
     medium:        Vector4      // Fog that dims directional light: density at the base height, base height, height falloff, reach; zero density for none.
@@ -181,6 +181,11 @@ struct LightGrid
     indices:     Array!{u32}     // Light indices of every cluster, in cluster order.
     shadowViews: Array!{GpuShadowView}
     header:      LightHeader
+
+    // Records and page tables of the virtual shadow maps ([[VirtualShadowMaps.writeRecord]]), after
+    // the shadow views, and the texel of each directional light's record in them, `NoRecord` for none.
+    virtualWords:   Array!{u32}
+    virtualRecords: [MaxDirectionalLights] u32 = [NoRecord, NoRecord, NoRecord, NoRecord]
     parallelAt:  u64 = ParallelLights     // Local lights from which the build runs as jobs.
 
     // Cluster lists built on the GPU.
@@ -218,6 +223,9 @@ impl LightGrid
 
     // Directional lights a shader evaluates; further ones are ignored, dimmest first.
     const MaxDirectionalLights = 4_u32
+
+    // A directional light without a virtual shadow record.
+    const NoRecord = Swag.U32.Max
 
     // Illuminance, after exposure, below which a light without range counts as gone. At 1/4096
     // of display white, the cut is far below an 8-bit step of the output.
@@ -453,10 +461,11 @@ impl LightGrid
 
         .header.textures = [.shadowAtlas.isValid() ? .atlasEntry : .entries[0].index, .entries[1].index, .entries[2].index, .entries[3].index]
         let target = try .takeBuffer(device, slot, frame, words)
-        let cpu: [3] [..] const u32 = [
+        let cpu: [4] [..] const u32 = [
             Swag.makeSlice(cast([*] const u32, ref .header), cast(u64, HeaderTexels) * 4),
             Swag.makeSlice(cast([*] const u32, .gpuLights.toSlice().buffer), .gpuLights.count * LightTexels * 4),
-            Swag.makeSlice(cast([*] const u32, .shadowViews.toSlice().buffer), .shadowViews.count * ShadowViewTexels * 4)]
+            Swag.makeSlice(cast([*] const u32, .shadowViews.toSlice().buffer), .shadowViews.count * ShadowViewTexels * 4),
+            .virtualWords.toSlice()]
         var start = 0_u64
         for part in cpu
         {
@@ -608,6 +617,8 @@ internal impl LightGrid
         .locals.clear()
         .directional.clear()
         .shadowViews.clear()
+        .virtualWords.clear()
+        .virtualRecords = [NoRecord, NoRecord, NoRecord, NoRecord]
         let lights  = world.lights.records.toSlice()
         let sunSlot = solarLightSlot(lights, sun)
         .slotIndices.resize(lights.count)
@@ -1070,9 +1081,14 @@ internal impl LightGrid
     mtd fillSections()
     {
         let shadowFirst  = HeaderTexels + cast(u32, .gpuLights.count) * LightTexels
-        let clusterFirst = shadowFirst + cast(u32, .shadowViews.count) * ShadowViewTexels
+        let virtualFirst = shadowFirst + cast(u32, .shadowViews.count) * ShadowViewTexels
+        let clusterFirst = virtualFirst + cast(u32, .virtualWords.count) / 4
         let indexFirst   = clusterFirst + (cast(u32, .clusters.count) + 3) / 4
         .header.sections = [HeaderTexels, shadowFirst, clusterFirst, indexFirst]
+        for record, slot in .virtualRecords
+        {
+            .header.directional[slot * 4 + 3] = record == NoRecord ? 0 : virtualFirst + record
+        }
     }
 
     // Fills the header of the light data.

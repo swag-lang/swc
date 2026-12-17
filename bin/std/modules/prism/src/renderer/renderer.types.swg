@@ -235,6 +235,8 @@ internal struct ViewPasses
     outputPass:           ToneMapPass
     depthFeedback:        StreamingDepthPass
     depthReadback:        StreamingDepthPass
+    virtualMarks:         VirtualMarkPass
+    virtualReadback:      VirtualMarkPass
     shadowPasses:         Array!{ShadowPass}
     filterPasses:         Array!{ShadowFilterPass}
     filterTargets:        Array!{GraphResource}

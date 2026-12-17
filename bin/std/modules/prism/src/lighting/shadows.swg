@@ -55,17 +55,23 @@ struct ShadowSettings
 // physical pages of `poolSize` texels, at most `pagesPerFrame` a frame, from the coarsest level,
 // with a border of 8 texels around each page for filtering. A drawn page stays cached across
 // frames until it leaves its window, the pool needs its room for a page marked more recently, or
-// a moving, added or removed instance touches it; turning the light draws every page again.
+// a moving, added or removed instance touches it, as does an instance whose streamed levels of
+// detail or clusters came or left; turning the light draws every page again.
 //
 // The shading reads the page of a point through the page table of its level, with the filtering
-// of [[Prism.ShadowSettings]]: soft shadows reach at most 6 texels, within the border. A point
-// whose page is not drawn yet falls back to the coarser levels, then to the cascades. The
-// cascades are drawn only while the light has no marked page, after a camera cut, and for what
-// reads them besides the opaque surfaces: one cascade over the whole depth for the volumetric fog,
-// all of them when the frame draws transparent surfaces.
+// of [[Prism.ShadowSettings]]. A penumbra wider than the 6 texels the border of a page holds is
+// filtered from a coarser level, up to three, where it spans fewer texels, so that soft shadows
+// reach `maxPenumbra` texels of the level of the pixel. The last quarter of a level blends with
+// the next one, so that no seam shows where the pixels reach it. A point whose page is not drawn
+// yet falls back to the coarser levels, then to the cascades. The cascades are drawn only while
+// the light has no marked page, after a camera cut, and for what reads them besides the opaque
+// surfaces: one cascade over the whole depth for the volumetric fog, all of them when the frame
+// draws transparent surfaces.
 //
-// A frame takes virtual shadow maps on a device with compute and sampled depth, for a
-// single-sampled scene drawn by one view; other frames keep the cascades.
+// A frame takes virtual shadow maps on a device with compute and sampled depth, multisampled
+// depth for a multisampled scene, whose marks read the depth of every sample; other frames keep
+// the cascades. Each view of a renderer ([[Prism.RenderView]]) has virtual shadow maps of its own,
+// a pool included, which its frames mark and draw.
 struct VirtualShadowSettings
 {
     public
@@ -312,6 +318,7 @@ internal struct VirtualShadowFrame
     active:   bool                   // Whether the frame shadows its directional lights through virtual shadow maps.
     world:    maybe *const RenderWorld     // The instances whose changes invalidate pages.
     cascades: u32                    // Most cascades of a light whose pages serve the opaque surfaces.
+    streamed: [..] const u32 = []    // Instances whose streamed geometry changed since the last frame.
 }
 
 // One point or spot light asking for shadow views.
@@ -769,8 +776,10 @@ private impl ShadowMaps
         {
             for light, slot in grid.directional where slot < VirtualShadowMaps.MaxLights
             {
-                let words = grid.gpuLights[light].words
-                inputs[count] = {cast(u32, slot), {cast #bit (f32, words[4]), cast #bit (f32, words[5]), cast #bit (f32, words[6])}, casters}
+                let words  = grid.gpuLights[light].words
+                let cosine = cast #bit (f32, words[23])
+                let radius = cosine > 0 ? cast #bit (f32, words[19]) / cosine : 0
+                inputs[count] = {cast(u32, slot), {cast #bit (f32, words[4]), cast #bit (f32, words[5]), cast #bit (f32, words[6])}, casters, radius}
                 count += 1
             }
         }
@@ -781,7 +790,7 @@ private impl ShadowMaps
                                     pixelScale: 2 * grid.tanY / Math.max(cast(f32, grid.view.height), 1),
                                     nearPlane: grid.view.nearPlane,
                                     farPlane: grid.view.farPlane}
-        .virtual.update(unwrap virtual.world, camera, inputs[0 until count], settings.virtual)
+        .virtual.update(unwrap virtual.world, camera, inputs[0 until count], settings.virtual, virtual.streamed)
         for ref light, slot in .virtual.lights where light.active and slot < grid.directional.count
         {
             grid.virtualRecords[slot] = .virtual.writeRecord(cast(u32, slot), ref grid.virtualWords, settings)

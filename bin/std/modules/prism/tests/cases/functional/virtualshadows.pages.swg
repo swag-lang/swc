@@ -28,15 +28,16 @@ func twoTriangles(world: *RenderWorld)
 }
 
 // Brings `maps` to a frame of one sun traveling `direction` over casters `top` meters high, seen
-// from `eye` looking down minus Z, drawing at most `budget` pages.
-func frame(maps: *VirtualShadowMaps, world: *const RenderWorld, eye: Vector3 = {0, 2, 5}, direction: Vector3 = {0, -1, 0}, budget: u32 = 256, top: f32 = 4)
+// from `eye` looking down minus Z, drawing at most `budget` pages, the streamed geometry of the
+// instances `streamed` changed.
+func frame(maps: *VirtualShadowMaps, world: *const RenderWorld, eye: Vector3 = {0, 2, 5}, direction: Vector3 = {0, -1, 0}, budget: u32 = 256, top: f32 = 4, streamed: [..] const u32 = [])
 {
     var casters: Bounds
     casters.add(Vector3{-20, -1, -20})
     casters.add(Vector3{20, top, 20})
     let lights: [1] VirtualLightInput = [{0, direction, casters}]
     let camera = VirtualCamera{eye, {0, 0, -1}, 0.0045, 0.1, 50}
-    maps.update(world, camera, lights, {enabled: true, pagesPerFrame: budget})
+    maps.update(world, camera, lights, {enabled: true, pagesPerFrame: budget}, streamed)
 }
 
 // Makes the windows of the newest frame of `maps` those of marks asking for no page.
@@ -106,8 +107,9 @@ func entryOf(maps: *const VirtualShadowMaps, level: u32, point: Vector3)->u32
     let first = maps.writeRecord(0, ref words, {})
     let tables = VirtualShadowMaps.RecordTexels + 10
     Swag.require(first == 0 and words.count == cast(u64, tables + 2 * VirtualShadowMaps.TableTexels) * 4)
-    Swag.require(words[(7 + 2) * 4 + 2] == tables and words[(7 + 5) * 4 + 2] == tables + VirtualShadowMaps.TableTexels)
-    Swag.require(words[(7 + 0) * 4 + 2] == Swag.U32.Max and words[(7 + 9) * 4 + 2] == Swag.U32.Max)
+    let windows = VirtualShadowMaps.RecordTexels
+    Swag.require(words[(windows + 2) * 4 + 2] == tables and words[(windows + 5) * 4 + 2] == tables + VirtualShadowMaps.TableTexels)
+    Swag.require(words[(windows + 0) * 4 + 2] == Swag.U32.Max and words[(windows + 9) * 4 + 2] == Swag.U32.Max)
     let page  = pageOf(ref maps, 5, {0.5, 0.5, 0})
     let local = VirtualShadowMaps.entryIndex(5, page.x, page.y) - 5 * VirtualShadowMaps.LevelPages
     let pair  = words[cast(u64, tables + VirtualShadowMaps.TableTexels) * 4 + local / 2]
@@ -200,6 +202,65 @@ func entryOf(maps: *const VirtualShadowMaps, level: u32, point: Vector3)->u32
     // Casters past the depth range of the pages make every page stale.
     frame(ref maps, ref world, top: 40)
     Swag.require(maps.stats.drawn == 2 and maps.stats.cached == 0)
+}
+
+// An instance whose streamed levels of detail or clusters changed redraws only the pages its box
+// touches, as a moving one does, though it stays where it is.
+#test
+{
+    var world: RenderWorld
+    twoTriangles(ref world)
+    var maps: VirtualShadowMaps
+    maps.resetPool(16)
+    frame(ref maps, ref world)
+    beginMarks(ref maps)
+    mark(ref maps, 5, {0.5, 0.5, 0})
+    mark(ref maps, 5, {6.5, 0.5, 0})
+    frame(ref maps, ref world)
+    Swag.require(maps.stats.drawn == 2)
+
+    let streamed: [1] u32 = [world.instanceOf(1).slot]
+    frame(ref maps, ref world, streamed: streamed)
+    Swag.require(maps.stats.invalidated == 1 and maps.stats.drawn == 1 and maps.stats.cached == 1)
+    Swag.require(maps.pages[maps.draws[0]].x == pageOf(ref maps, 5, {6.5, 0.5, 0}).x)
+
+    frame(ref maps, ref world)
+    Swag.require(maps.stats.invalidated == 0 and maps.stats.drawn == 0 and maps.stats.cached == 2)
+}
+
+// The record of a light tells the shading how wide its soft shadows reach in texels of the level
+// of a pixel, from how many coarser levels it filters the penumbrae wider than the border of a
+// page, how much of a level it blends with the next one, and the size of the sun.
+#test
+{
+    var world: RenderWorld
+    twoTriangles(ref world)
+    var maps: VirtualShadowMaps
+    maps.resetPool(16)
+    var casters: Bounds
+    casters.add(Vector3{-20, -1, -20})
+    casters.add(Vector3{20, 4, 20})
+    let lights: [1] VirtualLightInput = [{0, {0, -1, 0}, casters, 0.05}]
+    maps.update(ref world, VirtualCamera{{0, 2, 5}, {0, 0, -1}, 0.0045, 0.1, 50}, lights, {enabled: true})
+
+    var words: Array!{u32}
+    let soft = (VirtualShadowMaps.RecordTexels - 1) * 4
+    discard maps.writeRecord(0, ref words, {maxPenumbra: 16})
+    Swag.require(cast #bit (f32, words[soft]) == 16 and cast #bit (f32, words[soft + 1]) == 2)
+    Swag.require(cast #bit (f32, words[soft + 2]) == VirtualShadowMaps.LevelBlend and cast #bit (f32, words[soft + 3]) == 0.05)
+    Swag.require(cast #bit (f32, words[23]) == cast(f32, VirtualShadowMaps.SoftTexels))
+
+    words.clear()
+    discard maps.writeRecord(0, ref words, {maxPenumbra: 4})
+    Swag.require(cast #bit (f32, words[soft]) == 4 and cast #bit (f32, words[soft + 1]) == 0)
+
+    words.clear()
+    discard maps.writeRecord(0, ref words, {maxPenumbra: 400})
+    Swag.require(cast #bit (f32, words[soft + 1]) == cast(f32, VirtualShadowMaps.WideLevels))
+
+    words.clear()
+    discard maps.writeRecord(0, ref words, {softShadows: false})
+    Swag.require(cast #bit (f32, words[soft]) == 0 and cast #bit (f32, words[soft + 1]) == 0)
 }
 
 // Pages scrolled out of their level's window are free again, and a camera that moved too far

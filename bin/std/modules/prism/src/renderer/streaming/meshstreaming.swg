@@ -1535,9 +1535,14 @@ impl Renderer
     // level it draws, so that a coarse caster does not shadow the finer surface it stands for.
     // A dense primitive with a cluster hierarchy casts instead the clusters of a cut of it within
     // the same texels, when that cut holds fewer triangles. Zero draws the finest resident level.
-    // The default is one texel.
+    // The default is one texel. The pages of the virtual shadow maps are drawn again.
     mtd setMeshShadowLevelError(texels: f32)
     {
+        if .meshShadowError != Math.max(texels, 0)
+        {
+            .shadows.virtual.invalidateDrawn()
+        }
+
         .meshShadowError = Math.max(texels, 0)
         if let streaming = .meshStreaming
         {

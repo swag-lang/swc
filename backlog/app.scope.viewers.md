@@ -30,9 +30,11 @@ viewer packages, helper binaries, or network service required to open supported 
    existing reader plans. [File Viewer Plus PDF controls](https://fileviewerplus.com/support/pdf_files),
    [scan and OCR workflow](https://fileviewerplus.com/whats_new)
 3. **Formats that block opening.** Finish the ZIP integrity work and extend archive browsing
-   to xz, zstd, 7z and RAR under [Archive](app.scope.archive.md). Extend HEIF and camera RAW
-   variant coverage in [Image](app.scope.image.md), WebM/VP9 in [Video](std.video.md), and audio-only
-   MP4 opening in [Sound](app.scope.audio.md). Track AVIF, JPEG XL and AV1 by supported variant.
+   to xz, 7z and RAR under [Archive](app.scope.archive.md); TAR, GZIP, tar.gz and tar.zst are
+   already listed there. HEIF, AVIF, JPEG XL and camera RAW open in [Image](app.scope.image.md):
+   track them by supported variant. Add VP9 and AV1 inside WebM and Matroska in
+   [Video](std.video.md) (VP8 opens today), and audio-only MP4 and Matroska opening in
+   [Sound](app.scope.audio.md).
    [File Viewer Plus formats](https://fileviewerplus.com/file_types)
 4. **Multi-file reading.** Extend multipage PDF and Office previews under app.scope.viewers.015.
    Compare folder search and preview navigation from the same directory and keep first-content
@@ -526,7 +528,7 @@ product parsing offline in Swag, and carry the byte limits and cancellation cont
 | EPUB | `.epub` | chapters, EPUB 2/3 contents, landmarks, footnote navigation, book/chapter search, flow and bounded pagination, resume and SMIL Media Overlay audio | fixed-layout spreads, active print-page labels, cue highlighting, lazy extraction, named bookmarks and declared accessibility | [app.scope.epub.001](app.scope.epub.md), [app.scope.epub.002](app.scope.epub.md), [app.scope.epub.004](app.scope.epub.md), [app.scope.epub.006](app.scope.epub.md) |
 | Comic book | `.cbz` | natural-order single image pages, page jump, ComicInfo reading-direction default and revision-checked resume | spreads, continuous scroll and bookmarks | [app.scope.comic.001](app.scope.comic.md), [app.scope.comic.002](app.scope.comic.md) |
 | RTF | `.rtf` | formatted prose, inline PNG/JPEG pictures, simple tables and named omissions | richer fidelity and encoding coverage | [app.scope.rtf.001](app.scope.rtf.md) |
-| Mail | `.eml` `.msg` | printable mail as text; generic binary fallback for MSG | MIME body and attachment qualification | [app.scope.viewers.022](app.scope.viewers.md) |
+| Mail | `.eml` `.msg` | `.eml` opens as text with a Binary envelope and attachment report; generic binary fallback for MSG | MIME body and attachment qualification | [app.scope.viewers.022](app.scope.viewers.md) |
 | Notebook | `.ipynb` | ordered Markdown/code cells, plain text outputs/errors, bounded PNG/JPEG outputs and direct Markdown attachments, flat saved tables, heading outline | cell search, metadata, complex saved tables and reference-style attachments | [app.scope.notebook.001](app.scope.notebook.md), [app.scope.notebook.003](app.scope.notebook.md) |
 | reStructuredText, AsciiDoc | `.rst` `.adoc` | text | — | — |
 
@@ -586,8 +588,8 @@ product parsing offline in Swag, and carry the byte limits and cancellation cont
 | RIFF | `.wav` `.avi` | structure | — | — |
 | Swag chunk container | `.scc` | structure through `Core.Scc` | — | — |
 | ZIP family | `.zip` `.jar` `.apk` `.vsix` | tree, stored/Deflate previews, bounded nested preview routes | member provenance, shared sibling/history budget, archive-wide integrity and encrypted variants | [app.scope.viewers.020](app.scope.viewers.md), [app.scope.archive.002](app.scope.archive.md) |
-| TAR and gzip | `.tar` `.gz` `.tgz` `.tar.gz` | listed and previewable through Archive | incremental gzip members and repeated TAR.GZ member access | [app.scope.archive.003](app.scope.archive.md) |
-| Other archives | `.7z` `.rar` `.xz` `.zst` `.bz2` `.cab` `.msi` | binary identification for recognized signatures and names | archive listing and bounded member previews | [app.scope.archive.001](app.scope.archive.md), [app.scope.archive.005](app.scope.archive.md) |
+| TAR and gzip | `.tar` `.gz` `.tgz` `.tar.gz` `.tar.zst` `.tzst` `.deb` | listed and previewable through Archive; `.deb` lists its outer members only | incremental gzip members and repeated TAR.GZ member access | [app.scope.archive.003](app.scope.archive.md) |
+| Other archives | `.7z` `.rar` `.xz` standalone `.zst` `.bz2` `.cab` `.msi` | binary identification for recognized signatures and names | archive listing and bounded member previews | [app.scope.archive.001](app.scope.archive.md), [app.scope.archive.005](app.scope.archive.md) |
 | TrueType fonts | `.ttf` `.ttc` | specimen, collection-face selector, and character map | glyph/metric/coverage inspection | [app.scope.font.002](app.scope.font.md), [app.scope.font.003](app.scope.font.md) |
 | CFF and web fonts | `.otf` `.woff` `.woff2` | CFF/CFF2 OpenType specimen; WOFF1 font engine | WOFF1 viewer routing; WOFF2 support | [std.truetype.002](std.truetype.md) |
 | Program databases | `.pdb` | signature | MSF streams and CodeView match | [app.scope.binary.014](app.scope.binary.md) |

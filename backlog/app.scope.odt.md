@@ -5,7 +5,9 @@ Reading and inspecting OpenDocument text documents.
 ### app.scope.odt.001 — Render authored ODT page styles and section transitions
 
 - Evidence: the reader uses the first declared page width and margins for a continuous reading
-  surface. Page heights, section layout changes and repeated headers/footers remain unsupported.
+  surface. Master-page columns, column and soft page breaks, per-paragraph master pages and text
+  sections with balanced columns are laid out. Page heights, landscape section changes and
+  repeated headers/footers remain unsupported.
   Scope shows the completed illustrated cover and the opening reader note in one flow.
   Writer places them on separate pages. [French ministry LibreOffice guide](https://github.com/codegouvfr/documentation-libreoffice/blob/95a4c84db7db6cd27822edbfbe54089b5359156a/Documentation/4.0/libo_general_presentation_generale_v4.odt).
 - Next: use a Writer document with cover, body, landscape section and distinct first/left/right

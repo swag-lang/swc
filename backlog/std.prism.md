@@ -5519,16 +5519,3 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   streamed clusters are drawn through task and mesh stages, and `High` and `UltraHigh` enable
   `meshShaders` on devices that have them.
 - Related: std.prism.012, std.prism.028, std.prism.082
-
-### std.prism.096 — Size the geometry and image budgets from the device memory
-
-- Evidence: `Renderer` defaults `meshMemoryBudget` to 512 MiB and `imageMemoryBudget` to 1 GiB
-  (`src/renderer/renderer.swg`) on every device. Prism reads neither the device-local heap size
-  nor `VK_EXT_memory_budget`, so a 4 GB card and a 24 GB card stream the same amount.
-- Next: expose the device-local heap size and, where `VK_EXT_memory_budget` exists, its current
-  budget through the device; derive both default budgets from what remains after the fixed
-  allocations, follow budget changes between frames, and keep `setMeshMemoryBudget` and the
-  image budget setter as overrides.
-- Done when: the default budgets scale with the device memory, an explicit setter wins, and a
-  device without the extension gets budgets from its heap size.
-- Related: std.prism.012, std.prism.024

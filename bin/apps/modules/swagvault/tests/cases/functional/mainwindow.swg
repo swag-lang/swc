@@ -1846,3 +1846,16 @@ func finishAutomaticMountRequest(host: *Testing.HeadlessHost, window: *MainWindo
         Swag.require(report.hasShort and report.shared.isEmpty())
     }
 }
+
+// Every command of the window says what it is for, in words of its own: the lens shows that
+// purpose under the command line, and a description that only repeats the title tells nothing.
+#test
+{
+    var host: Testing.HeadlessHost
+    let window = testSetupMainWindow(ref host)
+
+    for info in window.lens.commandInfos()
+    {
+        Swag.require(not info.description.isEmpty() and info.description != info.title, info.name.toString())
+    }
+}

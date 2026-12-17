@@ -98,6 +98,7 @@ struct View
     restSources:       Array!{Provider}              // What the lens offers before anything is typed.
     menuFamilies:      Array!{MenuLabelResolver}     // Root families of the command menu placed ahead of the others.
     recent:            Array!{String}                // Commands chosen last, the latest first.
+    helpers:           Array!{CommandHelpResolver}   // Tell what a command is for, asked when the state of the command gives none.
     history:           Array!{String}                // Command lines run last, without their `>`, the latest first.
     tabCycle:          Array!{String}                // Queries `Tab` goes through while it is pressed again, one per command the search listed.
     tabAt:             u64                           // Query of `tabCycle` written last.
@@ -154,6 +155,10 @@ struct Row
         height:  f32          // Height of the line.
     }
 }
+
+// Tells what the command `id` is for, in the language of the application, or answers an empty
+// text for a command it does not know. See [[Gui.Lens.View.addHelp]].
+public alias CommandHelpResolver = func(id: string)->string
 
 // A command registered on a [[Gui.Lens.View]].
 internal struct Command
@@ -491,6 +496,18 @@ impl View
         .commands.add(Command{commandId: id, family: family, aliases: aliases,
                               menuFamily: menuFamily, menuGroup: menuGroup, menuSection: menuSection,
                               inLens: inLens, inMenu: inMenu})
+    }
+
+    // Registers `resolver`, which tells what a command is for.
+    //
+    // The lens shows that purpose under the command line of the command, and lists it in MCP
+    // discovery. It asks the resolvers in the order they were added for each command whose state
+    // gives no help of its own, and keeps the first non-empty answer. A resolver reads its text
+    // from the strings of the application, so it follows the language, and answers an empty text
+    // for a command it does not know.
+    mtd addHelp(resolver: CommandHelpResolver)
+    {
+        .helpers.add(resolver)
     }
 
     // Registers the command `id` under a section label read from `family` each time the lens

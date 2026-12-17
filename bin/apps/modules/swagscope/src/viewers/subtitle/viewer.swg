@@ -1460,8 +1460,9 @@ impl Panel
                                    strings.ui_PreviousCue,
                                    .ChevronLeft,
                                    func|view = me|(args) { view.navigateCueCommand(false, args) },
-                                   defaultKey: {modifiers: .Control, key: .PageUp})
-        entries.addArgumentCommand("scope.subtitle.nextCue", strings.ui_NextCue, .ChevronRight, func|view = me|(args) { view.navigateCueCommand(true, args) }, defaultKey: {modifiers: .Control, key: .PageDown})
+                                   defaultKey: {modifiers: .Control, key: .PageUp},
+                                   argumentHelp: "Use --extend=true to grow the selection to the previous cue instead of moving it.")
+        entries.addArgumentCommand("scope.subtitle.nextCue", strings.ui_NextCue, .ChevronRight, func|view = me|(args) { view.navigateCueCommand(true, args) }, defaultKey: {modifiers: .Control, key: .PageDown}, argumentHelp: "Use --extend=true to grow the selection to the next cue instead of moving it.")
         entries.add(strings.ui_FirstCue, .ChevronUp, func|view = me|() { discard view.navigateCueBoundary(false) }, defaultKey: {modifiers: .Control, key: .Home}, bindId: "scope.subtitle.firstCue")
         entries.add(strings.ui_LastCue, .ChevronDown, func|view = me|() { discard view.navigateCueBoundary(true) }, defaultKey: {modifiers: .Control, key: .End}, bindId: "scope.subtitle.lastCue")
     }

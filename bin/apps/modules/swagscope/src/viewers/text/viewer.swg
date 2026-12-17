@@ -1927,7 +1927,8 @@ impl Panel
                                        }
                                    },
                                    disabled: .bookmarks.isEmpty(),
-                                   list: false)
+                                   list: false,
+                                   argumentHelp: "Use --bookmark with the one-based number of the bookmark to rename.")
         for bookmark, index in .bookmarks
         {
             let name        = bookmark.label

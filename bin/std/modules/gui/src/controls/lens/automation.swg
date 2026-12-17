@@ -69,8 +69,9 @@ private const ExampleCount = 8
 
 struct CommandRoute
 {
-    info:   CommandInfo
-    target: maybe *Wnd
+    info:      CommandInfo
+    target:    maybe *Wnd
+    rowTitles: Array!{String}     // Titles of the contextual rows that run the command, as a search lists them.
 }
 
 private struct CommandQuery
@@ -100,7 +101,7 @@ private struct CommandReply
 
 private impl CommandRoute
 {
-    func add(routes: *Array!{CommandRoute}, name: string, target: *Wnd, example: [..] const String = [], rowTitle: string = "", rowDisabled = false)
+    func add(routes: *Array!{CommandRoute}, name: string, target: *Wnd, example: [..] const String = [], rowTitle: string = "", rowDisabled = false, helpers: [..] const CommandHelpResolver = [])
     {
         if not name.count
         {
@@ -110,6 +111,7 @@ private impl CommandRoute
         for ref route in deref routes where route.info.name == name
         {
             route.info.addExample(example)
+            route.addRowTitle(rowTitle)
             return
         }
 
@@ -131,6 +133,11 @@ private impl CommandRoute
         }
 
         var description = state.help
+        for resolve in helpers where description.isEmpty()
+        {
+            description = resolve(name)
+        }
+
         if description.isEmpty()
         {
             description = state.toolTip.isEmpty() ? title : state.toolTip
@@ -146,7 +153,24 @@ private impl CommandRoute
             enabled: not rowDisabled and not state.disabled,
             reason: state.reason}
         info.addExample(example)
-        routes.add({info: #move info, target: target})
+        var route = CommandRoute{info: #move info, target: target}
+        route.addRowTitle(rowTitle)
+        routes.add(#move route)
+    }
+
+    mtd addRowTitle(rowTitle: string)
+    {
+        if not rowTitle.count or .rowTitles.count >= 64
+        {
+            return
+        }
+
+        for known in .rowTitles where known.toString() == rowTitle
+        {
+            return
+        }
+
+        .rowTitles.add(String.from(rowTitle))
     }
 }
 
@@ -154,12 +178,30 @@ private func addRoutes(catalog: *Commands.Catalog, routes: [..] const CommandRou
 {
     var bindings: Array!{Commands.Binding}
     bindings.reserve(routes.count)
+    var wording: Array!{String}     // Owns the wording of the commands that supplied none, until the catalog copies it.
+    wording.reserve(routes.count * 2)
     for ref route in routes
     {
         let target = unwrap route.target
         let name   = route.info.name.toString()
-        let spec   = Commands.Spec{name: name, title: route.info.title, description: route.info.description,
-                                   argumentHelp: route.info.argumentHelp, argumentRequired: route.info.argumentRequired}
+        // A window command that says nothing of itself still runs: the catalog needs a purpose and
+        // the help of the arguments, so the bridge words them plainly. The audit tests of the
+        // applications read [[Gui.Lens.CommandInfo]], which keeps the gap visible.
+        var description  = route.info.description.toString()
+        var argumentHelp = route.info.argumentHelp.toString()
+        if description == route.info.title.toString()
+        {
+            wording.add(Format.toString("Runs the command %.", route.info.title))
+            description = wording[wording.count - 1].toString()
+        }
+
+        if route.info.argumentRequired and argumentHelp.count == 0
+        {
+            argumentHelp = "Pass the arguments of the command as tokens."
+        }
+
+        let spec = Commands.Spec{name: name, title: route.info.title, description: description,
+                                 argumentHelp: argumentHelp, argumentRequired: route.info.argumentRequired}
         let invoke: Commands.Invoke = func|target, queued|(name, arguments, _) fail
         {
             if queued
@@ -368,6 +410,40 @@ public impl View
         return CommandOutcome{.Unavailable}
     }
 
+    // Returns what the lens knows of each command of the active window and of the catalog targets,
+    // once each: its title, its description and the help of its arguments.
+    //
+    // A test of an application checks that every command says what it is for.
+    mtd commandInfos()->Array!{CommandInfo}
+    {
+        var result: #returntype
+        let routes = .commandRoutes("", examples: false)
+        for route in routes
+        {
+            result.add(route.info)
+        }
+
+        let catalog = catch .moduleCatalog() orelse Commands.Catalog{}
+        for entry in catalog.entries()
+        {
+            var known = false
+            for info in result where info.name == entry.spec.name
+            {
+                known = true
+                break
+            }
+
+            if not known
+            {
+                result.add(CommandInfo{name: entry.spec.name, target: entry.target, targetLabel: entry.label, title: entry.spec.title,
+                                       description: entry.spec.description, argumentHelp: entry.spec.argumentHelp,
+                                       argumentRequired: entry.spec.argumentRequired, enabled: not entry.disabled, reason: entry.reason})
+            }
+        }
+
+        return result
+    }
+
     // Returns the stable names of the commands of the active window and of the catalog targets,
     // which the console of the lens reads, once each.
     //
@@ -421,27 +497,27 @@ public impl View
             source.provide(ref rows)
         }
 
-        appendCommandRows(ref result, ref rows, owner, examples)
+        appendCommandRows(ref result, ref rows, owner, examples, .helpers.toSlice())
         if query.count
         {
             for source in .sources where source.prefix == .File or source.prefix == .Line
             {
                 rows.reset(query, source.prefix, collectingCommands: true)
                 source.provide(ref rows)
-                appendCommandRows(ref result, ref rows, owner, examples)
+                appendCommandRows(ref result, ref rows, owner, examples, .helpers.toSlice())
             }
         }
 
         for ref command in .commands
         {
-            CommandRoute.add(ref result, command.commandId, owner)
+            CommandRoute.add(ref result, command.commandId, owner, helpers: .helpers.toSlice())
         }
 
         return result
     }
 }
 
-private func appendCommandRows(routes: *Array!{CommandRoute}, rows: *const Results, owner: *Wnd, examples: bool)
+private func appendCommandRows(routes: *Array!{CommandRoute}, rows: *const Results, owner: *Wnd, examples: bool, helpers: [..] const CommandHelpResolver)
 {
     for section in rows.sections
     {
@@ -449,7 +525,7 @@ private func appendCommandRows(routes: *Array!{CommandRoute}, rows: *const Resul
         {
             let name = entry.commandId() orelse entry.bindId.toString()
             let example: [..] const String = examples ? entry.arguments.toSlice() : []
-            CommandRoute.add(routes, name, entry.target orelse owner, example, entry.title, entry.disabled)
+            CommandRoute.add(routes, name, entry.target orelse owner, example, entry.title, entry.disabled, helpers)
         }
     }
 }
@@ -670,6 +746,29 @@ private func commandLineText(name: string, arguments: [..] const String)->String
     return CommandLine.join(words.toSlice())
 }
 
+// Writes the help the lens shows under a command line: what the command is for, then what its
+// arguments take. A description that only repeats the title says nothing more, and is left out.
+private func helpText(title, description, argumentHelp: string)->String
+{
+    var result: String
+    if description.count and description != title
+    {
+        result.append(description)
+    }
+
+    if argumentHelp.count
+    {
+        if not result.isEmpty()
+        {
+            result.append('\n'_u8)
+        }
+
+        result.append(argumentHelp)
+    }
+
+    return result
+}
+
 // Reports whether `word` can be the stable name of a command, which has dot-separated segments.
 private func isStableName(word: string)->bool => Utf8.contains(word, '.'_u8)
 
@@ -691,7 +790,7 @@ impl View
             return false
         }
 
-        let routes  = .commandRoutes("", examples: true)
+        let routes  = .commandRoutes(typed, examples: true)
         let catalog = catch .moduleCatalog() orelse Commands.Catalog{}
         let entries = catalog.entries()
         var names: Array!{string}
@@ -730,9 +829,17 @@ impl View
         if resolved.rest.count > 0 and resolved.name != typed
         {
             let query = Query.create(typed)
-            for route in routes where match(query, route.info.title.toString()).score >= ClearMatchScore
+            for route in routes
             {
-                return false
+                if match(query, route.info.title.toString()).score >= ClearMatchScore
+                {
+                    return false
+                }
+
+                for title in route.rowTitles where match(query, title.toString()).score >= ClearMatchScore
+                {
+                    return false
+                }
             }
 
             for entry in entries where match(query, entry.spec.title.toString()).score >= ClearMatchScore
@@ -801,7 +908,7 @@ impl View
                 shown.append(hint)
             }
 
-            let row = .addInvocation(line.toString(), entry.spec.title, entry.spec.argumentHelp, entry.spec.argumentRequired, entry.disabled, entry.reason, shown.toString())
+            let row = .addInvocation(line.toString(), entry.spec.title, helpText(entry.spec.title, entry.spec.description, entry.spec.argumentHelp).toString(), entry.spec.argumentRequired, entry.disabled, entry.reason, shown.toString())
             with row
             {
                 .bindId        = entry.spec.name
@@ -1017,7 +1124,7 @@ impl View
         let info       = ref route.info
         let target     = unwrap route.target
         let state      = target.sendComputeCommandStateEvent(info.name)
-        with let entry = .addInvocation(line, info.title, info.argumentHelp, info.argumentRequired, not info.enabled, info.reason)
+        with let entry = .addInvocation(line, info.title, helpText(info.title, info.description, info.argumentHelp).toString(), info.argumentRequired, not info.enabled, info.reason)
         {
             .bindId = info.name
             .target = target

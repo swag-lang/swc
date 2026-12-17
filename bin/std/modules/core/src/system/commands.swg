@@ -4,16 +4,49 @@
 using Core.Errors
 
 // Describes a named operation and its command-line arguments for a presenter.
+//
+// Every command says what it is for and what its arguments take, whoever presents it: a lens, a
+// console, MCP or a script. [[Core.Commands.Catalog.add]] refuses a spec whose `description` is
+// empty or only repeats its `title`, and one that takes arguments without saying what they are.
 struct Spec
 {
     public
     {
         name:             string = ""        // Stable identifier accepted by [[Core.Commands.Catalog.run]].
         title:            string = ""        // Short, readable title.
-        description:      string = ""        // Purpose and observable side effects.
-        argumentHelp:     string = ""        // Meaning and format of the argument tokens.
+        description:      string = ""        // What the command is for and what it changes, in words other than its title. Required.
+        argumentHelp:     string = ""        // Meaning and format of the argument tokens. Required when the command takes arguments.
         argumentRequired: bool               // Whether at least one argument token is required.
         argumentType:     maybe typeinfo     // Struct the tokens are parsed into with [[Core.CommandLine.parse]], whose options a presenter can complete.
+    }
+}
+
+impl Spec
+{
+    // Reports whether the command says what it is for, in words other than its title.
+    mtd const hasPurpose()->bool => .description.count != 0 and .description != .title
+
+    // Reports whether the command that takes arguments says what they are. A command that takes none
+    // has nothing to say.
+    mtd const hasArgumentHelp()->bool => (not .argumentRequired and .argumentType == null) or .argumentHelp.count != 0
+
+    // Fails when the command lacks a name, a purpose, or the help of the arguments it takes.
+    mtd const validate() fail
+    {
+        if not .name.count
+        {
+            fail BadParameterError{"A command needs a name"}
+        }
+
+        if not .hasPurpose()
+        {
+            fail BadParameterError{Errors.mkString(Format.toString("Command [[%]] needs a description of what it is for, in words other than its title", .name))}
+        }
+
+        if not .hasArgumentHelp()
+        {
+            fail BadParameterError{Errors.mkString(Format.toString("Command [[%]] takes arguments and needs the help of what they are", .name))}
+        }
     }
 }
 
@@ -119,7 +152,8 @@ impl Catalog
     // Registers a target and its operations. Copies the identifier, label, and bindings.
     //
     // Fails before registration if the identifier is empty or already registered, if the
-    // target has no operations, or if any of its command names are empty or repeated.
+    // target has no operations, or if any of its commands lacks a name, a purpose or the help of
+    // its arguments, as [[Core.Commands.Spec.validate]] checks, or repeats a name.
     mtd add(target, label: string, bindings: [..] const Binding) fail
     {
         if not target.count or not bindings.count
@@ -134,11 +168,7 @@ impl Catalog
 
         for ref binding, index in bindings
         {
-            if not binding.spec.name.count
-            {
-                fail BadParameterError{"A command needs a name"}
-            }
-
+            try binding.spec.validate()
             for ref earlier in bindings[0 until index] where earlier.spec.name == binding.spec.name
             {
                 fail BadParameterError{Errors.mkString(Format.toString("Command [[%]] is already bound to this target", binding.spec.name))}
@@ -271,7 +301,8 @@ impl Catalog
     // Registers `bindings` on `target`, after the operations it already has, or adds the target
     // with `label` when it is not registered yet. Copies the label and bindings.
     //
-    // Fails before registration if a command name is empty, repeated, or already bound to the
+    // Fails before registration if a command lacks a name, a purpose or the help of its
+    // arguments, as [[Core.Commands.Spec.validate]] checks, or repeats a name already bound to the
     // target.
     mtd join(target, label: string, bindings: [..] const Binding) fail
     {
@@ -279,11 +310,7 @@ impl Catalog
         {
             for ref binding, index in bindings
             {
-                if not binding.spec.name.count
-                {
-                    fail BadParameterError{"A command needs a name"}
-                }
-
+                try binding.spec.validate()
                 var taken = false
                 for ref other in bindings[0 until index] where other.spec.name == binding.spec.name
                 {

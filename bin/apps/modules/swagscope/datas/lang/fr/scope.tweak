@@ -501,3 +501,69 @@ scene_HintNavigate  vue voisine
 scene_ViewLimit    Une scène peut contenir jusqu’à 16 vues.
 scene_TabLimit     La fenêtre peut contenir jusqu’à 32 scènes.
 options_KeySignatureHighlight Mettre en évidence la tonalité
+
+# What each command is for.
+help_Open  Ouvrir un fichier dans Swag Scope.
+help_Explore  Parcourir le dossier du fichier courant.
+help_Print  Imprimer le document courant.
+help_Close  Fermer le fichier courant.
+help_FullScreen  Afficher la fenêtre en plein écran, ou quitter le plein écran.
+help_GeneralOptions  Ouvrir les options générales de Swag Scope.
+help_ViewerChoose  Choisir la visionneuse qui affiche le fichier courant.
+help_TextSetZoom  Définir le zoom du texte, en pourcentage.
+help_TextBookmarkGoTo  Aller à un signet du texte.
+help_TextHistoryBack  Revenir à la position précédente dans le texte.
+help_TextHistoryForward  Avancer à la position suivante dans le texte.
+help_TextBookmarkAdd  Poser un signet à la position courante du texte.
+help_TextBookmarkPrevious  Aller au signet précédent.
+help_TextBookmarkNext  Aller au signet suivant.
+help_TextBookmarkClear  Supprimer tous les signets du texte.
+help_TextBookmarkRename  Renommer un signet du texte.
+help_TextWrap  Renvoyer les longues lignes à la largeur de la fenêtre au lieu de défiler latéralement.
+help_TextNumbers  Afficher les numéros de ligne à côté du texte.
+help_TextBlanks  Afficher les espaces et les tabulations sous forme de marques visibles.
+help_TextTabWidth2  Afficher une tabulation sur 2 colonnes.
+help_TextTabWidth4  Afficher une tabulation sur 4 colonnes.
+help_TextTabWidth8  Afficher une tabulation sur 8 colonnes.
+help_TextMonospace  Afficher le texte dans une police à chasse fixe.
+help_ViewerZoomIn  Agrandir l’affichage.
+help_ViewerZoomOut  Réduire l’affichage.
+help_ViewerZoomReset  Afficher le contenu à sa taille réelle.
+help_TextZoomMenu  Ouvrir les choix de zoom du texte.
+help_TextOptions  Ouvrir les options de la visionneuse de texte.
+help_FileOpenSibling  Ouvrir un autre fichier du même dossier.
+help_ViewerRevealOffset  Aller à une ligne du texte.
+help_Reload  Relire le fichier depuis le disque.
+help_PreviousFile  Afficher le fichier précédent du dossier.
+help_NextFile  Afficher le fichier suivant du dossier.
+help_InformationComputeSha256  Calculer l’empreinte SHA-256 du fichier.
+help_FileOpenDefault  Ouvrir le fichier avec l’application que le système lui associe.
+help_FileOpenWith  Choisir une autre application pour ouvrir le fichier.
+help_FileLocate  Afficher le fichier dans son dossier.
+help_FileCopyPath  Copier le chemin complet du fichier dans le presse-papiers.
+help_FileCopyName  Copier le nom du fichier dans le presse-papiers.
+help_FileForget  Retirer le fichier de l’historique des fichiers ouverts.
+help_FileOpenLink  Ouvrir le document vers lequel ce lien pointe.
+help_SameKind  En changeant de fichier, ignorer les fichiers d’un autre type.
+help_FileCopyFacts  Copier les propriétés du fichier dans le presse-papiers.
+help_ClearHistory  Oublier tous les fichiers ouverts récemment.
+help_ExploreOpenPlace  Choisir un emplacement à parcourir.
+help_Places  Choisir un emplacement à parcourir.
+help_ExploreOnlineMovies  Récupérer sur internet les affiches et les détails des films affichés.
+help_ExploreOnlineMusic  Récupérer sur internet les pochettes et les détails des musiques affichées.
+help_GoToLine  Aller à une ligne du texte.
+help_Find  Chercher un texte dans le document.
+help_FindNext  Aller à l’occurrence suivante de la recherche.
+help_FindPrevious  Aller à l’occurrence précédente de la recherche.
+help_SearchMatch  Aller à l’une des occurrences de la recherche.
+help_SearchMatchCase  Distinguer majuscules et minuscules dans la recherche.
+help_SearchWholeWord  Ne chercher que des mots entiers.
+help_SearchRegularExpression  Lire la recherche comme une expression régulière.
+help_Information  Afficher le panneau d’informations du fichier.
+help_PlayOnce  S’arrêter à la fin du fichier.
+help_PlayRepeat  Rejouer le fichier quand il se termine.
+help_PlayFolder  À la fin du fichier, jouer le suivant du dossier.
+help_PlayShuffle  À la fin du fichier, jouer un fichier du dossier au hasard.
+help_About  Afficher la version et les crédits de Swag Scope.
+help_Quit  Quitter Swag Scope.
+help_Encoding  Lire le texte du fichier avec cet encodage de caractères.

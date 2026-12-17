@@ -140,7 +140,7 @@ impl Panel
     mtd describeSubtitleStyleCommands(entries: *Viewer.LensEntries)
     {
         let local = texts()
-        entries.addArgumentCommand(FilmCommands.SubtitleStyle, local.ui_SubtitleAppearance, .Appearance, func|view = me|(args) { view.setNamedSubtitleStyle(args) }, list: false)
+        entries.addArgumentCommand(FilmCommands.SubtitleStyle, local.ui_SubtitleAppearance, .Appearance, func|view = me|(args) { view.setNamedSubtitleStyle(args) }, list: false, argumentHelp: "Use --font, --size, --effect, --position or --color with a style name, or --delay with a number of seconds.")
         if entries.prefix == .Line or (entries.prefix == .None and entries.query.isEmpty())
         {
             return
@@ -213,7 +213,7 @@ impl Panel
                                    disabled: not ready,
                                    list: false,
                                    argumentHelp: "Use --source=Off, Embedded, or Sidecar and supply a one-based --track for Embedded or Sidecar.")
-        entries.addArgumentCommand(FilmCommands.Volume, local.ui_TipVolume, .Volume, func|view = me|(args) { view.setNamedVolume(args) }, disabled: not ready, list: false)
+        entries.addArgumentCommand(FilmCommands.Volume, local.ui_TipVolume, .Volume, func|view = me|(args) { view.setNamedVolume(args) }, disabled: not ready, list: false, argumentHelp: "Use --percent with a volume from 0 to 100, or --step=1 or --step=-1 to raise or lower it.")
         if not ready or entries.prefix == .Line or (entries.prefix == .None and entries.query.isEmpty())
         {
             return

@@ -452,3 +452,22 @@ using Swag, Core
         Swag.require(report.hasShort and report.shared.isEmpty())
     }
 }
+
+// Every command of the window says what it is for, in words of its own: the lens shows that
+// purpose under the command line, and a description that only repeats the title tells nothing.
+#test
+{
+    var host: Gui.Testing.HeadlessHost
+    let window = testSetupEditorSurface(ref host, dark: true, caption: true)
+    defer
+    {
+        window.libWnd.requestClose()
+        host.shutdown()
+        g_Main = null
+    }
+
+    for info in window.lens.commandInfos()
+    {
+        Swag.require(not info.description.isEmpty() and info.description != info.title, info.name.toString())
+    }
+}

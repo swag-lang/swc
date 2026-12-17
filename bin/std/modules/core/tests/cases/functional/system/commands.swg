@@ -13,7 +13,7 @@ struct CommandResult
 func setValue(destination: *s32)->Commands.Binding
 {
     return {
-        spec: {name: "test.set", title: "Set Value", argumentRequired: true},
+        spec: {name: "test.set", title: "Set Value", description: "Stores the given value in the target.", argumentHelp: "--value=<integer>: the value to store.", argumentRequired: true},
         invoke: func|destination|(_, arguments, receive) fail
         {
             var input: CommandArguments
@@ -81,7 +81,7 @@ func setValue(destination: *s32)->Commands.Binding
     {
         var title   = String.from("Read State")
         let invoke: Commands.Invoke = func|ref calls|(_, _, _) fail { calls += 1 }
-        let binding = Commands.Binding{spec: {name: "test.read", title: title}, disabled: true,
+        let binding = Commands.Binding{spec: {name: "test.read", title: title, description: "Reads the state of the target."}, disabled: true,
                                        reason: "The target is loading.", invoke: invoke}
         expect catalog.add("view", "Test View", [binding])
         title.clear()
@@ -92,6 +92,32 @@ func setValue(destination: *s32)->Commands.Binding
     var denied: Swag.Error
     catch catalog.run("view", "test.read") into denied
     Swag.require(denied.value() != null and calls == 0)
+}
+
+// Every command says what it is for, and what its arguments take, or the catalog refuses it.
+#test
+{
+    var catalog: Commands.Catalog
+    let invoke:  Commands.Invoke = func(_, _, _) fail {}
+    var failure: Swag.Error
+
+    let noPurpose: [1] Commands.Binding = [{spec: {name: "test.a", title: "Do It"}, invoke: invoke}]
+    catch catalog.add("t", "T", noPurpose) into failure
+    Swag.require(failure.value() != null and catalog.entries().count == 0)
+
+    let sameAsTitle: [1] Commands.Binding = [{spec: {name: "test.a", title: "Do It", description: "Do It"}, invoke: invoke}]
+    var failure2: Swag.Error
+    catch catalog.add("t", "T", sameAsTitle) into failure2
+    Swag.require(failure2.value() != null)
+
+    let noHelp: [1] Commands.Binding = [{spec: {name: "test.a", title: "Do It", description: "Changes the thing.", argumentRequired: true}, invoke: invoke}]
+    var failure3: Swag.Error
+    catch catalog.add("t", "T", noHelp) into failure3
+    Swag.require(failure3.value() != null)
+
+    let good: [1] Commands.Binding = [{spec: {name: "test.a", title: "Do It", description: "Changes the thing.", argumentHelp: "A number.", argumentRequired: true}, invoke: invoke}]
+    expect catalog.add("t", "T", good)
+    Swag.require(good[0].spec.hasPurpose() and good[0].spec.hasArgumentHelp())
 }
 
 struct ViewSettings
@@ -134,7 +160,7 @@ impl Commands.IAdoptSettings for ViewOwner
     var owner:   ViewOwner
     var catalog: Commands.Catalog
     let reset:   Commands.Invoke = func|ref owner|(_, _, _) fail { owner.settings = {} }
-    expect catalog.add("view", "View", [Commands.Binding{spec: {name: "test.reset", title: "Reset"}, invoke: reset}])
+    expect catalog.add("view", "View", [Commands.Binding{spec: {name: "test.reset", title: "Reset", description: "Restores the default settings of the view."}, invoke: reset}])
     expect Commands.addSettings(ref catalog, "view", "View", "test.settings", ref owner.settings, ref owner, "View Settings", "Change View Settings")
 
     let entries = catalog.entries("view")

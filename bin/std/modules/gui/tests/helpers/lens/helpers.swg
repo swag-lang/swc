@@ -146,6 +146,7 @@ func lensConsoleHost(host: *Testing.HeadlessHost, received: *Array!{String})
         if evt is CommandStateEvent as state where state.kind == .Compute and state.id == "test.open"
         {
             state.name             = "Open Document"
+            state.help             = "Open a document in this window."
             state.argumentHelp     = "Use the absolute document path, then --read-only to open it without changes."
             state.argumentRequired = true
             state.updatedFields.add(.Name)
@@ -229,9 +230,9 @@ func lensCatalogSource(lens: *Lens.View, zoom: *s32)
         }
 
         let bindings: [3] Commands.Binding = [
-            {spec: {name: "test.view.zoom", title: "Set View Zoom", argumentHelp: "Use --zoom with a whole percentage.", argumentRequired: true}, invoke: set},
-            {spec: {name: "test.view.status", title: "View Status"}, invoke: get},
-            {spec: {name: "test.view.reset", title: "Reset View Zoom"}, disabled: deref zoom == 0, reason: "The zoom is already reset.", invoke: reset}]
+            {spec: {name: "test.view.zoom", title: "Set View Zoom", description: "Changes the zoom of the test view.", argumentHelp: "Use --zoom with a whole percentage.", argumentRequired: true}, invoke: set},
+            {spec: {name: "test.view.status", title: "View Status", description: "Reads the zoom of the test view."}, invoke: get},
+            {spec: {name: "test.view.reset", title: "Reset View Zoom", description: "Brings the zoom of the test view back to 100 percent."}, disabled: deref zoom == 0, reason: "The zoom is already reset.", invoke: reset}]
         try catalog.add("view.1", "Model View", bindings)
     })
 }

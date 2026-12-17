@@ -171,6 +171,7 @@ impl ViewerWindow
     {
         with .lens = Lens.View.create(me)
         {
+            .addHelp(func(id)->string => commandHelp(id))
             .addCatalogSource(func|window = me|(catalog) fail { try window.registerViewCommands(catalog) })
             if me.workspace
             {

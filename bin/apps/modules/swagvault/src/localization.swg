@@ -250,6 +250,16 @@ struct AppStrings
     msg_ErrElevated:          string = "Swag Vault was started as administrator, so Windows Explorer cannot show its drive. Close it and start it normally."
     msg_ErrDriverUnavailable: string = "The virtual drive could not be started."     // The driver that shows a vault as a drive did not load or start.
     msg_ErrorCode:            string = "Error code: 0x%{X}"     // Under the sentence of a failure, the native code for whoever reports it.
+
+    // What each command is for, shown by the lens under the command line.
+    help_New:           string = "Create a new encrypted vault."
+    help_Options:       string = "Open the options of Swag Vault."
+    help_IdleTimeout:   string = "Choose how long to wait without activity before the vaults unmount."
+    help_ShowWindow:    string = "Bring the Swag Vault window to the front."
+    help_UnmountAll:    string = "Unmount every mounted vault."
+    help_Quit:          string = "Unmount every vault and quit Swag Vault."
+    help_UnmountOnIdle: string = "Unmount the protected drives that are not in use after a period without activity."
+    help_Shortcuts:     string = "Open the keyboard shortcuts editor."
 }
 
 private const FrenchStringsName = "lang/fr/vault.tweak"

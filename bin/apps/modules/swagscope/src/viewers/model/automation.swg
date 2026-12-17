@@ -28,7 +28,8 @@ impl ModelView
         let strings = texts()
         try Commands.addSettings(catalog, .commandTarget, label, "scope.model.settings", ref .settings, me, strings.cmd_ShowSettings, strings.cmd_ChangeSettings)
         try Commands.addSettings(catalog, .commandTarget, label, "scope.model.renderer", ref .prism.options, me, strings.cmd_ShowRendererOptions, strings.cmd_ChangeRendererOptions)
-        let reset = Commands.Binding{spec: {name: ModelCommands.Reset, title: strings.cmd_ResetModelOptions},
+        let reset = Commands.Binding{spec: {name: ModelCommands.Reset, title: strings.cmd_ResetModelOptions,
+                                           description: "Restore the default model and renderer options."},
                                      invoke: func|view = me|(_, _, _) fail { view.resetOptions() }}
         try catalog.join(.commandTarget, label, [reset, skyCommand(me, ModelCommands.LoadSky),
                                                 skyCommand(me, ModelCommands.ResetSky), skyCommand(me, ModelCommands.ForgetSkies)])

@@ -220,7 +220,8 @@ impl Panel
                                            }
                                        }
                                    },
-                                   disabled: .rows.isEmpty())
+                                   disabled: .rows.isEmpty(),
+                                   argumentHelp: "Use --index with the one-based number of the row to select, and --attribute=true to target an attribute.")
 
         let hasElement   = .selected < .document.elements.count
         let hasAttribute = .selectedAttribute < .document.attributes.count

@@ -3100,6 +3100,7 @@ impl MainWnd
     {
         with .lens = Lens.View.create(me)
         {
+            .addHelp(func(id)->string => commandHelp(id))
             .addRestSource(func|main = me|(results) { main.describeLensContext(results) })
             .addRestSource(func|main = me|(results) { main.describeRecentCaptures(results) })
             .addSource(.None, func|main = me|(results) { main.describeRecentCaptures(results) })

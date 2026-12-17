@@ -82,8 +82,8 @@ impl Panel
     mtd describeReadingCommands(entries: *Viewer.LensEntries)
     {
         let local = texts()
-        entries.addArgumentCommand(ConfigureReading, appStrings().cmd_Options, .Settings, func|view = me|(args) { view.setNamedReadingOptions(args) }, list: false)
-        entries.addArgumentCommand(ConfigureAnalysis, local.ui_AnalysisTip, .Settings, func|view = me|(args) { view.analysisView.setNamedAlgorithms(args) }, list: false)
+        entries.addArgumentCommand(ConfigureReading, appStrings().cmd_Options, .Settings, func|view = me|(args) { view.setNamedReadingOptions(args) }, list: false, argumentHelp: "Use --row-width and --value-width with a supported byte count, --format with a number format, or --big-endian=true or false.")
+        entries.addArgumentCommand(ConfigureAnalysis, local.ui_AnalysisTip, .Settings, func|view = me|(args) { view.analysisView.setNamedAlgorithms(args) }, list: false, argumentHelp: "Name an algorithm (crc32, crc64, md5, sha1, sha256...) with =true or =false to include it in the analysis or leave it out.")
         if entries.query.isEmpty() and entries.prefix == .None
         {
             return

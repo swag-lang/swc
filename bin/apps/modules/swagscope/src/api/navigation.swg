@@ -377,7 +377,8 @@ impl PageSteps
                                            discard steps.goToTypedPage(options.page)
                                        }
                                    },
-                                   disabled: .totalSteps <= 1)
+                                   disabled: .totalSteps <= 1,
+                                   argumentHelp: "Use --page with the number to go to. Without it the go to prompt opens.")
     }
 
     // Shows or hides the arrows and the position together. Returns whether their layout changed.

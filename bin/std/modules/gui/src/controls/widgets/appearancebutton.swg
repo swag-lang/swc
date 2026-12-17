@@ -71,12 +71,21 @@ internal impl IActionUI for ActionAppearance
             let theme = DocumentThemeValues[themeIndex]
             evt.name    = appearanceThemeName(theme)
             evt.checked = button.appearanceTheme == theme
+            switch theme
+            {
+            case .Dark:     evt.help = strings().appearance_HelpDark
+            case .Light:    evt.help = strings().appearance_HelpLight
+            case .System:   evt.help = strings().appearance_HelpSystemTheme
+            case .Document: evt.help = strings().appearance_HelpDocumentTheme
+            }
+
             return true
         }
 
         if cxt.id == AppearanceSystemLanguageCommand
         {
             evt.name    = strings().appearance_SystemLanguage
+            evt.help    = strings().appearance_HelpSystemLanguage
             evt.checked = button.language.isEmpty()
             return true
         }
@@ -84,6 +93,7 @@ internal impl IActionUI for ActionAppearance
         if let choice = appearanceLanguageForCommand(cxt.id)
         {
             evt.name    = findLanguage(choice.tag)?.nativeName.toString() orelse choice.tag.toString()
+            evt.help    = Format.toString(strings().appearance_HelpLanguage, evt.name)
             evt.checked = button.language == choice.tag
             return true
         }

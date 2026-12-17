@@ -799,7 +799,7 @@ private impl Panel
                                    list: false)
 
         let strings = texts()
-        entries.addArgumentCommand("scope.font.chooseFace", strings.ui_ChooseFace, .GoTo, func|view = me|(args) { view.chooseFace(args) }, disabled: .faceCount < 2)
+        entries.addArgumentCommand("scope.font.chooseFace", strings.ui_ChooseFace, .GoTo, func|view = me|(args) { view.chooseFace(args) }, disabled: .faceCount < 2, argumentHelp: "Use --face with the one-based number of the face. Without it the list of faces opens.")
         if entries.query.count and .faceCount > 1
         {
             for name, index in .faceNames

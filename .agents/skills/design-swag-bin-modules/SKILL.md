@@ -128,6 +128,10 @@ input, render passes, and internal helpers belong to the implementation.
   lower camel case segments. Publish one canonical name for each operation.
 - Keep discovery, ordered argv, typed `Core.CommandLine` parsing, and structured results
   in the same command definition. Describe units and required values in argument help.
+- Give every command a `description` of what it is for, in words other than its title, and an
+  `argumentHelp` when it takes arguments. This belongs to `Core.Commands.Spec`, not to a
+  presenter: `Catalog.add` refuses a spec without them, so a lens, a console and MCP all show
+  the same purpose.
 - Use the same implementation for direct API calls, GUI actions, and automation.
   Validate all input before changing the target. For asynchronous work, distinguish
   accepted changes, completed work, and presented results.

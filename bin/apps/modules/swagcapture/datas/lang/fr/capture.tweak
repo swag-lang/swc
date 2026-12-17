@@ -601,3 +601,117 @@ ui_NoColor             aucun
 search_Capture capture écran;copie écran;capturer région
 search_Export exporter image;sauvegarder capture
 search_Library historique;anciennes captures;galerie
+
+# What each command is for.
+help_ScreenArea  Sélectionner un rectangle à l’écran et le capturer.
+help_ScreenRecord  Sélectionner une zone de l’écran et l’enregistrer en GIF animé.
+help_ScreenRecordVideo  Sélectionner une zone de l’écran et l’enregistrer en vidéo MP4.
+help_ScreenRecordScreen  Enregistrer en vidéo MP4 l’écran sous le pointeur.
+help_ScreenRecordActiveWindow  Enregistrer en vidéo MP4 la fenêtre au premier plan.
+help_ScreenLastArea  Capturer de nouveau le rectangle de la dernière capture de zone.
+help_ScreenDoIt  Prendre la capture que le contrôle de capture désigne.
+help_ScreenFullScreen  Capturer tout l’écran situé sous le pointeur.
+help_ScreenActiveWnd  Capturer la fenêtre au premier plan.
+help_ScreenHideEditor  Masquer l’éditeur pendant une capture, pour qu’il n’apparaisse pas dedans.
+help_ScreenCaptureCursor  Inclure le curseur de la souris dans les captures.
+help_ScreenToInPlace  Après une capture, l’annoter à l’endroit même où elle a été prise.
+help_ScreenToEditor  Après une capture, l’ouvrir dans l’éditeur.
+help_ScreenToClipboard  Après une capture, la copier dans le presse-papiers.
+help_MenuCapture  Choisir ce qu’il faut capturer.
+help_DelayDelay0  Capturer immédiatement, sans attente.
+help_DelayDelay3  Attendre 3 secondes avant chaque capture.
+help_DelayDelay5  Attendre 5 secondes avant chaque capture.
+help_DelayDelay10  Attendre 10 secondes avant chaque capture.
+help_FileOpenImage  Ouvrir dans l’éditeur une image ou une vidéo du disque.
+help_FileNewImage  Commencer une nouvelle image vide.
+help_FileNewFromClipboard  Commencer une capture à partir de l’image du presse-papiers.
+help_FileSaveAsImage  Enregistrer la capture dans un fichier image de votre choix.
+help_FileSaveAsLinkedImage  Enregistrer la capture dans un fichier image qui reste lié à elle.
+help_FilePrint  Imprimer la capture.
+help_FileRenameCapture  Renommer la capture dans la bibliothèque.
+help_FileDupCapture  Faire une copie de toute la capture dans la bibliothèque.
+help_FileCaptureFileLocation  Afficher le fichier de la capture dans son dossier.
+help_FileFileDetails  Afficher les détails du fichier de la capture.
+help_FileDeleteCapture  Supprimer la capture de la bibliothèque.
+help_FileUpdateLinkedImage  Réécrire la capture dans le fichier image auquel elle est liée.
+help_FileLinkedFileLocation  Afficher le fichier image lié dans son dossier.
+help_FileUnlinkImage  Ne plus lier la capture à son fichier image.
+help_WindowShowLibrary  Afficher la bibliothèque de toutes les captures prises.
+help_ClipboardCopyAsImage  Copier la capture dans le presse-papiers sous forme d’image.
+help_ClipboardDuplicate  Dupliquer les objets sélectionnés.
+help_ClipboardCopy  Copier les objets sélectionnés dans le presse-papiers.
+help_ClipboardCut  Couper les objets sélectionnés vers le presse-papiers.
+help_ClipboardPaste  Coller le contenu du presse-papiers dans la capture.
+help_EditEditText  Modifier le texte de l’objet texte sélectionné.
+help_EditBold  Mettre le texte sélectionné en gras.
+help_EditItalic  Mettre le texte sélectionné en italique.
+help_EditResetRotation  Remettre à zéro la rotation des objets sélectionnés.
+help_HistoryDoUndo  Annuler la dernière modification.
+help_HistoryDoRedo  Rétablir la modification annulée.
+help_SelectionDeleteSelection  Supprimer les objets sélectionnés.
+help_SelectionSelectAll  Sélectionner tous les objets de la capture.
+help_SelectionSelectSameAll  Sélectionner tous les objets du même type que la sélection.
+help_SelectionDeSelectAll  Désélectionner tous les objets.
+help_SelectionInvertSelection  Sélectionner ce qui ne l’est pas et désélectionner le reste.
+help_SelectionFreeze  Verrouiller la sélection actuelle pour qu’elle reste telle quelle.
+help_SelectionSnap  Aimanter les objets aux bords des autres formes quand on les déplace.
+help_SelectionMoveLeft1  Déplacer la sélection de 1 pixel vers la gauche.
+help_SelectionMoveRight1  Déplacer la sélection de 1 pixel vers la droite.
+help_SelectionMoveTop1  Déplacer la sélection de 1 pixel vers le haut.
+help_SelectionMoveBottom1  Déplacer la sélection de 1 pixel vers le bas.
+help_SelectionMoveLeft  Déplacer la sélection de 10 pixels vers la gauche.
+help_SelectionMoveRight  Déplacer la sélection de 10 pixels vers la droite.
+help_SelectionMoveTop  Déplacer la sélection de 10 pixels vers le haut.
+help_SelectionMoveBottom  Déplacer la sélection de 10 pixels vers le bas.
+help_GroupGroup  Réunir les objets sélectionnés en un seul groupe.
+help_GroupUngroup  Séparer le groupe sélectionné en ses objets.
+help_AlignAlignLeft  Aligner les objets sélectionnés sur leur bord gauche.
+help_AlignAlignCenter  Centrer les objets sélectionnés sur un axe vertical.
+help_AlignAlignRight  Aligner les objets sélectionnés sur leur bord droit.
+help_AlignAlignTop  Aligner les objets sélectionnés sur leur bord haut.
+help_AlignAlignMiddle  Centrer les objets sélectionnés sur un axe horizontal.
+help_AlignAlignBottom  Aligner les objets sélectionnés sur leur bord bas.
+help_AlignSendToFront  Placer les objets sélectionnés devant tous les autres.
+help_AlignSendToBack  Placer les objets sélectionnés derrière tous les autres.
+help_AlignMoveForward  Avancer les objets sélectionnés d’un cran.
+help_AlignMoveBackward  Reculer les objets sélectionnés d’un cran.
+help_ImageRestoreOrg  Restaurer l’image telle qu’elle a été capturée, en annulant ses retouches.
+help_ImageResizeImage  Changer la taille de l’image, en pixels.
+help_ImageExpandImage  Ajouter de l’espace autour de l’image.
+help_ImageExpandCapture  Agrandir la zone de travail pour ajouter de l’espace autour de l’image.
+help_ImageTrimCapture  Réduire la zone de travail à ce que l’image montre.
+help_FlattenFlatten  Fusionner les objets sélectionnés dans l’image.
+help_FlattenFlattenAll  Fusionner tous les objets dans l’image.
+help_ImageFlipImage  Retourner l’image verticalement.
+help_ImageMirrorImage  Retourner l’image horizontalement.
+help_ImageRotateImageRight  Faire pivoter l’image d’un quart de tour vers la droite.
+help_ImageRotateImageLeft  Faire pivoter l’image d’un quart de tour vers la gauche.
+help_ToolPixSel  Sélectionner un rectangle de pixels dans l’image.
+help_QuickStyleApply  Appliquer le style rapide choisi aux objets sélectionnés.
+help_QuickStyleRename  Renommer le style rapide choisi.
+help_QuickStyleReplace  Remplacer le style rapide choisi par le style de la sélection.
+help_QuickStyleRemove  Supprimer le style rapide choisi.
+help_QuickStyleReset  Rétablir les styles rapides par défaut.
+help_QuickStyleKeep  Conserver le style de la sélection comme nouveau style rapide.
+help_PropertiesColor  Définir la couleur des objets sélectionnés.
+help_PropertiesTextAlignment  Définir l’alignement du texte des objets sélectionnés.
+help_PropertiesChoice  Définir un choix de style des objets sélectionnés, comme l’épaisseur du trait ou la pointe de flèche.
+help_PropertiesImageKind  Définir la manière dont l’objet image sélectionné est dessiné.
+help_PropertiesStepNumber  Définir le numéro affiché par le marqueur d’étape sélectionné.
+help_ViewInspector  Afficher ou masquer le panneau des propriétés.
+help_ViewRecent  Afficher ou masquer la bande des captures récentes.
+help_ViewClip  Masquer ce qui dépasse du cadre de la capture.
+help_ZoomZoomIn  Agrandir l’affichage.
+help_ZoomZoomOut  Réduire l’affichage.
+help_ZoomZoom1  Afficher l’image à sa taille réelle.
+help_ZoomZoomFit  Ajuster toute l’image à l’affichage.
+help_MenuSize  Ouvrir les choix de taille d’image.
+help_MenuZoom  Ouvrir les choix de zoom.
+help_OptionsOptions  Ouvrir les options de Swag Capture.
+help_OptionsShortcuts  Ouvrir l’éditeur des raccourcis clavier.
+help_WindowMinimize  Masquer la fenêtre dans la zone de notification.
+help_WindowShowHub  Faire revenir la fenêtre de capture.
+help_About  Afficher la version et les crédits de Swag Capture.
+help_WindowExit  Quitter Swag Capture.
+help_ScreenN  Capturer la totalité de cet écran.
+help_RecordScreenN  Enregistrer cet écran en vidéo MP4.

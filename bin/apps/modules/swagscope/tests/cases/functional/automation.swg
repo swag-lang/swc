@@ -38,3 +38,17 @@ using Core, Gui, Viewers
         Swag.require(report.hasShort and report.shared.isEmpty())
     }
 }
+
+// Every command of the window says what it is for, in words of its own: the lens shows that
+// purpose under the command line, and a description that only repeats the title tells nothing.
+#test
+{
+    var host: Testing.HeadlessHost
+    let window = framedViewerWindow(ref host, scopeTestFixturePath("txt/comprehensive.txt"), true)
+    defer host.shutdown()
+
+    for info in window.lens.commandInfos()
+    {
+        Swag.require(not info.description.isEmpty() and info.description != info.title, info.name.toString())
+    }
+}

@@ -174,7 +174,8 @@ impl Panel
                                            revealStructureRow(panel.list, panel.rows[index])
                                        }
                                    },
-                                   disabled: .rows.isEmpty())
+                                   disabled: .rows.isEmpty(),
+                                   argumentHelp: "Use --index with the one-based number of the row to select. Without it the selected row is used.")
 
         let hasSelection = .selected < .document.nodes.count
         entries.add(texts().ui_CopyValue,

@@ -125,7 +125,7 @@ impl Panel
 
     mtd addSheetCommands(entries: *Viewer.LensEntries)
     {
-        entries.addArgumentCommand(WorkbookCommands.Sheet, appStrings().ui_MoreSheetsTip, .GoTo, func|view = me|(args) { view.goToSheetCommand(args) }, list: false)
+        entries.addArgumentCommand(WorkbookCommands.Sheet, appStrings().ui_MoreSheetsTip, .GoTo, func|view = me|(args) { view.goToSheetCommand(args) }, list: false, argumentHelp: "Use --sheet with the one-based number of a visible sheet.")
         entries.add(appStrings().ui_MoreSheetsTip, .GoTo, func|view = me|() { view.sheetStrip.showMore() }, disabled: not .sheetStrip.more.isLocallyVisible(), bindId: WorkbookCommands.MoreSheets)
         if entries.query.isEmpty() and entries.prefix == .None
         {

@@ -2267,7 +2267,7 @@ private impl ModelView
     mtd describeTuningCommands(entries: *Viewer.LensEntries)
     {
         let local = texts()
-        entries.addArgumentCommand(ModelTuning, appStrings().cmd_Options, .Settings, func|view = me|(args) { view.tune(args) }, list: false)
+        entries.addArgumentCommand(ModelTuning, appStrings().cmd_Options, .Settings, func|view = me|(args) { view.tune(args) }, list: false, argumentHelp: "Use --quality, --diagnostic, --playing=true or false, --clip with a one-based clip number, or --restore with the name of a setting to bring back to its factory value.")
         if entries.query.isEmpty() and entries.prefix == .None
         {
             return

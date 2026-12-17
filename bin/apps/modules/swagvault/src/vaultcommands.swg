@@ -78,6 +78,7 @@ impl MainWindow
     {
         with .lens = Lens.View.create(me)
         {
+            .addHelp(func(id)->string => commandHelp(id))
             .addRestSource(func|window = me|(results)
             {
                 let section = results.addSection(appStrings().lens_File)

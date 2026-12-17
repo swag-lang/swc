@@ -1234,8 +1234,7 @@ bool traceEmittersLit()
 }
 
 // Irradiance the emissive triangles send to a point of normal `normal`, through one shadow ray.
-// Draw a few points by power and keep one in proportion to its unshadowed light. Bound the light
-// of a near triangle by the disk of its area, so that a point beside a strip stays finite.
+// Draw a few points by power and keep one in proportion to its unshadowed light.
 vec3 traceMeshIrradiance(vec3 position, vec3 geometric, vec3 normal, inout TraceRandom random)
 {
     const uint Draws = 4u;
@@ -1266,7 +1265,7 @@ vec3 traceMeshIrradiance(vec3 position, vec3 geometric, vec3 normal, inout Trace
             source = abs(source);
         if (receiver <= 0.0 || source <= 0.0 || dot(geometric, l) <= 0.0)
             continue;
-        float geometry = receiver * source * a.w / (max(square, a.w / TracePi) * traceAliasProbability(lightTables.y, light));
+        float geometry = receiver * source * a.w / (square * traceAliasProbability(lightTables.y, light));
         vec3 value = traceEmissiveRadiance(light, weights) * geometry;
         float weight = dot(value, vec3(0.2126, 0.7152, 0.0722));
         sum += weight;

@@ -243,7 +243,8 @@ struct ScreenLightingInputs
 {
     occlusion:        GraphResource     // World bent normal and ambient visibility.
     reflections:      GraphResource     // Reflected light and the share of the lobe its hits cover.
-    diffuse:          GraphResource     // Diffuse light and the share of the hemisphere its hits cover.
+    diffuse:          GraphResource     // Diffuse light and the share of the hemisphere its hits cover, or that the final gather replaces.
+    gathered:         bool              // Whether `diffuse` comes from the final gather.
     contactShadows:   GraphResource     // Visibility for one selected scene directional light.
     contactLightSlot: u32               // Directional-light slot represented by `contactShadows`.
     tracedShadow:     bool              // Whether `contactShadows` is the traced shadow, which replaces the light's shadow map.
@@ -284,8 +285,8 @@ impl ScreenLightingInputs
         return result
     }
 
-    // Returns the contact-shadow texture descriptor, its directional-light slot, and one when it
-    // is the traced shadow.
+    // Returns the contact-shadow texture descriptor, its directional-light slot, one when it is
+    // the traced shadow, and one when the diffuse light comes from the final gather.
     mtd const contactTexture(graph: *const RenderGraph)->[4] u32
     {
         var result: [4] u32
@@ -296,6 +297,7 @@ impl ScreenLightingInputs
             result[2] = .tracedShadow ? 1 : 0
         }
 
+        result[3] = .gathered ? 1 : 0
         return result
     }
 }
@@ -1122,7 +1124,8 @@ impl ScreenSpaceLighting
 
         if gather
         {
-            result.diffuse = .declareGather(graph, settings, width, height)
+            result.diffuse  = .declareGather(graph, settings, width, height)
+            result.gathered = true
         }
         else if previousLit.isValid() and settings.diffuse.enabled
         {

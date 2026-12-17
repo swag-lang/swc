@@ -882,6 +882,7 @@ struct ScreenLighting
     vec4 reflection;      // Light a reflection lobe gathers from the screen, and the share of the lobe it covers.
     vec4 indirect;        // Diffuse light gathered from the screen, and the share of the hemisphere it covers.
     bool diffuse;         // Whether the frame computes screen-space diffuse light.
+    bool gathered;        // Whether the final gather computes it: its share covers the whole hemisphere.
 };
 
 ScreenLighting screenLighting()
@@ -890,6 +891,7 @@ ScreenLighting screenLighting()
     result.reflection = vec4(0.0);
     result.indirect   = vec4(0.0);
     result.diffuse    = false;
+    result.gathered   = false;
 #ifdef PASS_OPAQUE
     if (screenTextures.w != 0u)
     {
@@ -900,6 +902,7 @@ ScreenLighting screenLighting()
         {
             result.indirect = textureLod(prismTexture2D(none, screenTextures.z, screenTextures.w), uv, 0.0);
             result.diffuse  = true;
+            result.gathered = contactShadows.w != 0u;
         }
     }
 #endif
@@ -1071,7 +1074,9 @@ vec3 iblAnisotropicNormal(vec3 n, vec3 v, float roughness, float anisotropy, vec
 // the share `h` of the hemisphere they cover, and the fallback lights the rest, times the smaller of
 // the ambient visibility and `1 - h`. Screen hits and occlusion both measure what the nearby
 // geometry hides, so taking the stricter one keeps the fallback from leaking without darkening
-// twice, and the bounce the multiple-bounce fit stands for is the light the hits bring. Material
+// twice, and the bounce the multiple-bounce fit stands for is the light the hits bring. The final
+// gather differs: its rays cover the whole hemisphere, and its share `h` says how far to trust them.
+// The fallback then keeps `1 - h` of the light, and its own occlusion. Material
 // occlusion attenuates the environment share, since probe and screen hits already account for
 // occluders along their rays.
 //
@@ -1144,7 +1149,10 @@ vec3 shadeEnvironment(MaterialInfo m, vec3 position, vec3 v)
 #endif
     // Screen-space occlusion and bounce sample the front hemisphere. Apply them
     // before mixing in light transmitted from the other side of a thin sheet.
-    if (screen.diffuse)
+    if (screen.gathered)
+        diffuse = screen.indirect.rgb * baseColor +
+                  diffuse * (1.0 - screen.indirect.a) * multiBounceVisibility(m.ambientVisibility, baseColor);
+    else if (screen.diffuse)
         diffuse = screen.indirect.rgb * baseColor + diffuse * min(m.ambientVisibility, 1.0 - screen.indirect.a);
     else if (m.ambientVisibility < 1.0)
         diffuse *= multiBounceVisibility(m.ambientVisibility, baseColor * (1.0 - m.metallic));

@@ -11,21 +11,20 @@ using Core, Core.Math
 // through a shadow ray. The forward pass adds the result to the surface it shades when the
 // distances agree.
 //
-// The surfaces alternate between two buffers, so that the first dispatch compares a pixel's
-// surface with the one the previous frame saw there. The buffers follow the size of the frame,
+// The surfaces and the reservoirs alternate between two buffers, so that the first dispatch compares
+// a pixel's surface with the one the previous frame saw there, and reuses its reservoir. The buffers follow the size of the frame,
 // and the history restarts when it changes.
 struct EmissiveLighting
 {
-    pipeline: PipelineHandle
-    surfaces: [2] BufferHandle     // Surface of each pixel: this frame's and the previous one's.
-    temporal: BufferHandle         // Reservoirs after the temporal reuse.
-    history:  BufferHandle         // Reservoirs after the spatial reuse, which the next frame reuses.
-    radiance: BufferHandle         // Light and distance of each pixel, which the forward pass reads.
-    entries:  [5] Descriptor       // Entries of the two surface buffers, `temporal`, `history` and `radiance`.
-    width:    u32
-    height:   u32
-    frame:    u32     // Frames since the history restarted.
-    current:  u32     // Surface buffer of this frame.
+    pipeline:   PipelineHandle
+    surfaces:   [2] BufferHandle     // Surface of each pixel: this frame's and the previous one's.
+    reservoirs: [2] BufferHandle     // Reservoirs after the temporal reuse: this frame's and the previous one's.
+    radiance:   BufferHandle         // Light and distance of each pixel, which the forward pass reads.
+    entries:    [5] Descriptor       // Entries of the surface buffers, of the reservoir buffers and of `radiance`.
+    width:      u32
+    height:     u32
+    frame:      u32     // Frames since the history restarted.
+    current:    u32     // Surface and reservoir buffers of this frame.
     previousViewProjection: Matrix4x4
 
     // Recorder of the current frame's pass.
@@ -86,8 +85,7 @@ impl EmissiveLighting
             switch i
             {
             case 0, 1: .surfaces[i] = buffer
-            case 2:    .temporal = buffer
-            case 3:    .history = buffer
+            case 2, 3: .reservoirs[i - 2] = buffer
             default:   .radiance = buffer
             }
 
@@ -100,15 +98,14 @@ impl EmissiveLighting
     }
 
     // Returns the constants of this frame's dispatches over `scene`, and moves to the next
-    // surface buffer.
+    // surface and reservoir buffers.
     mtd advance(scene: *const RayScene, viewProjection: Matrix4x4)
     {
         .current                = 1 - .current
         .pass.pipeline          = .pipeline
         .pass.constants         = scene.constants()
         .pass.surfaces          = [.entries[.current].index, .entries[1 - .current].index]
-        .pass.temporal          = .entries[2].index
-        .pass.history           = .entries[3].index
+        .pass.reservoirs        = [.entries[2 + .current].index, .entries[3 - .current].index]
         .pass.radiance          = .entries[4].index
         .pass.width             = .width
         .pass.height            = .height
@@ -138,33 +135,34 @@ impl EmissiveLighting
             device.destroyBuffer(buffer)
         }
 
-        device.destroyBuffer(.temporal)
-        device.destroyBuffer(.history)
+        for buffer in .reservoirs
+        {
+            device.destroyBuffer(buffer)
+        }
+
         device.destroyBuffer(.radiance)
-        .entries  = [{}, {}, {}, {}, {}]
-        .surfaces = [{}, {}]
-        .temporal = {}
-        .history  = {}
-        .radiance = {}
-        .width    = 0
-        .height   = 0
-        .frame    = 0
+        .entries    = [{}, {}, {}, {}, {}]
+        .surfaces   = [{}, {}]
+        .reservoirs = [{}, {}]
+        .radiance   = {}
+        .width      = 0
+        .height     = 0
+        .frame      = 0
     }
 }
 
 // Records the two dispatches of the emissive lighting.
 struct EmissiveLightingPass
 {
-    pipeline:  PipelineHandle
-    constants: TraceConstants
-    surfaces:  [2] u32     // Entries of this frame's and the previous frame's surfaces.
-    temporal:  u32
-    history:   u32
-    radiance:  u32
-    width:     u32
-    height:    u32
-    frame:     u32
-    buffers:   [5] GraphResource     // Surfaces of this frame and the previous one, temporal, history, radiance.
+    pipeline:   PipelineHandle
+    constants:  TraceConstants
+    surfaces:   [2] u32     // Entries of this frame's and the previous frame's surfaces.
+    reservoirs: [2] u32     // Entries of this frame's and the previous frame's reservoirs.
+    radiance:   u32
+    width:      u32
+    height:     u32
+    frame:      u32
+    buffers:    [5] GraphResource     // Surfaces of this frame and the previous one, reservoirs of both, radiance.
 }
 
 impl IRenderPass for EmissiveLightingPass
@@ -176,14 +174,14 @@ impl IRenderPass for EmissiveLightingPass
         let groupsX   = (.width + 7) / 8
         let groupsY   = (.height + 7) / 8
 
-        constants.passTables = [.surfaces[0], .surfaces[1], .history, 0]
-        constants.passParams = [.width, .height, .frame, .temporal]
+        constants.passTables = [.surfaces[0], .surfaces[1], .reservoirs[1], 0]
+        constants.passParams = [.width, .height, .frame, .reservoirs[0]]
         commands.setPushConstants(constants)
         commands.dispatch(groupsX, groupsY)
 
-        // The second dispatch reads the surfaces and reservoirs of the first, and replaces the
-        // history the first read; the graph orders the rest.
-        for index in [0, 2, 3]
+        // The second dispatch reads the surfaces and reservoirs of the first; the graph orders the
+        // rest.
+        for index in [0, 2]
         {
             var barrier = Barrier.ofBuffer(graph.buffer(.buffers[index]), .ShaderWrite, .ShaderWrite)
             barrier.beforeStages = .Compute
@@ -191,8 +189,8 @@ impl IRenderPass for EmissiveLightingPass
             commands.barrier(barrier)
         }
 
-        constants.passTables = [.surfaces[0], .radiance, .temporal, 1]
-        constants.passParams = [.width, .height, .frame, .history]
+        constants.passTables = [.surfaces[0], .radiance, .reservoirs[0], 1]
+        constants.passParams = [.width, .height, .frame, 0]
         commands.setPushConstants(constants)
         commands.dispatch(groupsX, groupsY)
     }

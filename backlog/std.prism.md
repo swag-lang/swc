@@ -5745,6 +5745,14 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   the G-buffer holds the camera hit. The result reaches `forward.frag` without a denoiser.
 - Evidence: a version without the candidate ray, which cleared a reservoir when its final ray was
   blocked, saved no time and darkened the rooms: Ribbons 7.93 to 8.85, HallSmall 3.00 to 4.11.
+- Evidence: the reuse between pixels darkened the rooms. A post and the wall behind it shared their
+  samples, and the result went back into the history. Samples are now shared on the same plane
+  only, and the history keeps the reservoirs from before the sharing. Mean RGB error: Ribbons
+  7.96 to 5.07, Salon 5.23 to 4.42, ArcadeDark 5.32 to 4.64. The change between two still frames
+  falls by 14 to 38 %, and the error 80 frames after a camera stop by 8 to 16 %.
+- Evidence: dividing by the count of the neighbors that face the light adds nothing to this. Exact
+  integration of the diffuse light of each triangle (Heitz et al. 2018) costs about 1 ms in Cove
+  and Ribbons and does not lower the error, so it is not kept.
 - Next: read the receiver from the G-buffer and keep only the previous depth and normal. This also
   gives skinned receivers their current pose. This needs:
   - the pass declared after the G-buffer: `declareViewTracing` runs before `declareViewVisibility`;
@@ -6020,14 +6028,10 @@ Entries after std.prism.008 describe the modern engine that the first slice must
 ### std.prism.121 — Keep small shapes and contacts in the gathered light
 
 - Evidence: by reading, `gatherfilter.comp` reduces the eight sectors of a receiver to one color
-  before pixels read it, so a normal map cannot turn toward the light. `shadeEnvironment` scales
-  the probe part by `min(ambientVisibility, 1 - a)`, which takes the confidence `a` of the gather
-  for a hit share: occlusion disappears when `a` is high and is applied in full when it is low.
-- Next: use `(1 - a) * multiBounceVisibility(ambientVisibility, baseColor)` for the probe part, only
-  in frames with the gather. At Low and Medium the same line composes the screen trace, where `a`
-  is a true hit share: keep `min` there, or hits and occlusion darken the same directions twice. At
-  `a = 0.3` and a visibility of 0.7, the present result is 11 to 23 % too bright. This darkens
-  arcades that are already dark, so land it with std.prism.105 or std.prism.112.
+  before pixels read it, so a normal map cannot turn toward the light.
+- Evidence: with the gather, the probe part is now `(1 - a) * multiBounceVisibility(ambientVisibility)`.
+  ArcadeGlow goes from 9.45 to 9.11, ArcadeGold from 7.68 to 7.47, and the mean of 12 rooms from 5.99
+  to 5.96. The same occlusion on the gathered part, whole or by half, gives no better mean.
 - Next: run `gatherNeighborhood` once per half-resolution texel in its own pass instead of inside
   `temporal.comp`. With the time saved, keep a first-order directional result from the sectors
   and evaluate it with the normal of the pixel.
@@ -6178,3 +6182,41 @@ Entries after std.prism.008 describe the modern engine that the first slice must
 - Done when: the `golden` tests pass on master on both systems, and each accepted golden names the
   change that moved it.
 - Related: std.prism.036, std.prism.116, std.prism.118
+
+### std.prism.130 — Bring the best of current real-time global illumination to Prism
+
+- Evidence: a study of published systems (December 2026) gives these costs for diffuse indirect light.
+  No source gives a time on an Intel Arc. The Xbox Series S is the nearest machine.
+  - id Tech 8: 2.11 ms on Series S at 900p.
+  - Frostbite surfels: 2.5 ms on Series X at 1440p.
+  - Assassin's Creed Shadows: 5.22 ms on Series S at 900p.
+  - Lumen: 4 ms at High and 8 ms at Epic on consoles at 1080p, with reflections and fog.
+- Evidence: the systems under 3 ms share three rules. They do not shade inside the gather ray, they
+  bound the length of the rays, and they trace about a quarter of a ray per pixel or less. Prism
+  follows the third rule only.
+- Order, by expected gain against cost, with the entry that holds each item:
+  1. One lasting world cache of light, shaded apart from the rays within a budget (id Tech 8, SHaRC,
+     GI-1.0, the World Cache of Lumen): std.prism.114.
+  2. Cheaper rays on Xe: opaque first, no shared memory around ray queries: std.prism.110, 125.
+  3. A fixed ray budget, spent where the history is short or the light changes: std.prism.118, 119, 120.
+  4. A directional result read with the normal of the pixel, and short contacts: std.prism.121.
+  5. Noise made for the filter that follows it (FAST): no entry yet, test it in `sampleNoise`.
+  6. A directional far field that ends the gather rays after a few meters. Lumen leaks light into sealed
+     rooms with it, so check `sky-sealed` first.
+  7. Reservoirs of light samples per cache cell, after item 1: std.prism.036.
+  8. One probe cascade per frame: std.prism.116, 118.
+- Evidence: not retained: ReSTIR GI per pixel with a full denoiser, surfels, radiance cascades and
+  distance field tracing. Each costs more than the budget of a small GPU or needs over 200 MB.
+- Evidence: the presentations of Lumen (2021 and 2022), Assassin's Creed Shadows and the next
+  Call of Duty were read through extracts only. Read them before copying a constant.
+- Sources: [id Tech 8](https://www.advances.realtimerendering.com/s2025/content/SOUSA_SIGGRAPH_2025_Final.pdf),
+  [Frostbite](https://advances.realtimerendering.com/s2024/content/EA-GIBS2/Apers_Advances-s2024_Shipping-Dynamic-GI.pdf),
+  [GI-1.0](https://ar5iv.labs.arxiv.org/html/2310.19855),
+  [SHaRC](https://github.com/NVIDIA-RTX/SHARC/blob/main/docs/Integration.md),
+  [kajiya](https://github.com/EmbarkStudios/kajiya/blob/main/docs/gi-overview.md),
+  [FAST](https://media.contentapi.ea.com/content/dam/ea/seed/presentations/seed-id3-2024-spatio-temporal-sampling-paper.pdf),
+  [Intel ray tracing guide](https://www.intel.com/content/www/us/en/developer/articles/guide/real-time-ray-tracing-in-games.html),
+  [Lumen costs](https://dev.epicgames.com/documentation/en-us/unreal-engine/lumen-performance-guide-for-unreal-engine).
+- Done when: the diffuse indirect light takes at most 4 ms at 960x720 on the Arc, and each item above is
+  in Prism or rejected with its measure.
+- Related: std.prism.036

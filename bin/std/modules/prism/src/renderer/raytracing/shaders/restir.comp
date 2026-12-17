@@ -6,8 +6,10 @@
 // with the unshadowed contribution as target, keeps the chosen sample only if it is visible,
 // then merges the reservoir the previous frame left at the reprojected pixel, its count clamped
 // to twenty times the candidates. The second dispatch (passTables.w == 1) merges the reservoirs
-// of a few neighbors whose surface resembles the pixel's, then shades the chosen sample with a
-// shadow ray and writes the radiance the forward pass adds.
+// of a few neighbors on the same plane, then shades the chosen sample with a shadow ray and writes
+// the radiance the forward pass adds. The next frame reuses the reservoirs of the first dispatch:
+// those of the second would carry the bias of the neighbors from frame to frame, and their noise
+// would be shared between pixels.
 //
 // Samples are points on lights and targets are in area measure, so reservoirs move between
 // pixels and frames without a Jacobian. Merges weight each reservoir by its count, which is
@@ -15,10 +17,9 @@
 // the bias to soft shadow edges, the trade-off the paper calls biased reuse.
 //
 // First dispatch: passTables holds the surfaces of this frame, those of the previous frame, and
-// the reservoirs the previous frame kept; passParams the width, the height, the frame index and
+// the reservoirs of the previous frame; passParams the width, the height, the frame index and
 // the reservoirs written. Second dispatch: passTables holds the surfaces of this frame, the
-// radiance written, and the reservoirs of the first dispatch; passParams ends with the reservoirs
-// the next frame reuses. The radiance holds, per pixel, the light reaching the eye from the
+// radiance written, and the reservoirs of the first dispatch. The radiance holds, per pixel, the light reaching the eye from the
 // surface and the distance from the eye to it, which the forward pass compares with its own.
 layout(local_size_x = 8, local_size_y = 8) in;
 
@@ -195,12 +196,14 @@ bool visible(TraceSurface s, vec3 direction, float distance)
     return traceMeshVisible(s.position, s.geometric, s.position + direction * distance);
 }
 
-// Reports whether a neighbor's surface is close enough to share its reservoir.
+// Reports whether a neighbor's surface is close enough to share its reservoir: on the same plane
+// within 1 % of the distance to the eye, and no farther than 10 % of it. A post and the wall
+// behind it do not see the same lights, and sharing between them darkens both.
 bool similar(TraceSurface s, vec3 position, vec3 normal, vec3 eye)
 {
-    float depth      = length(s.position - eye);
-    float otherDepth = length(position - eye);
-    return dot(s.normal, normal) > 0.9 && abs(depth - otherDepth) < 0.1 * depth;
+    vec3  offset = position - s.position;
+    float limit  = 0.01 * length(s.position - eye);
+    return dot(s.normal, normal) > 0.9 && abs(dot(offset, s.normal)) < limit && dot(offset, offset) < 100.0 * limit * limit;
 }
 
 void main()
@@ -309,16 +312,11 @@ void main()
         }
 
         finishReservoir(r);
-        storeReservoir(passParams.w, index, r);
 
         shaded.w = length(s.position - eye);
         evaluateSample(s, wo, r.light, r.barycentrics, contribution, toLight, distance);
         if (r.W > 0.0 && visible(s, toLight, distance))
             shaded.rgb = contribution * r.W;
-    }
-    else
-    {
-        storeReservoir(passParams.w, index, emptyReservoir());
     }
 
     if (any(isnan(shaded.rgb)) || any(isinf(shaded.rgb)))

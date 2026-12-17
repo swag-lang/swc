@@ -637,8 +637,9 @@ internal impl Renderer
             if d.emissive
             {
                 let lighting                  = ref me.emissiveLighting
-                let names:   [5] string       = ["emissive surfaces", "emissive previous surfaces", "emissive temporal reservoirs", "emissive reservoirs", "emissive radiance"]
-                let buffers: [5] BufferHandle = [lighting.surfaces[lighting.current], lighting.surfaces[1 - lighting.current], lighting.temporal, lighting.history, lighting.radiance]
+                let names:   [5] string       = ["emissive surfaces", "emissive previous surfaces", "emissive reservoirs", "emissive previous reservoirs", "emissive radiance"]
+                let buffers: [5] BufferHandle = [lighting.surfaces[lighting.current], lighting.surfaces[1 - lighting.current],
+                                                 lighting.reservoirs[lighting.current], lighting.reservoirs[1 - lighting.current], lighting.radiance]
                 let traced                    = .addPass("emissive lighting", .Compute)
                 if d.top.isValid()
                 {

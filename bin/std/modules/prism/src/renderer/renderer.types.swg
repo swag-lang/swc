@@ -59,7 +59,9 @@ internal struct DrawPipelines
     resolve:      u32 = PipelineCache.Missing     // In the resolve of the visibility buffer that shades it, instead of the forward pass.
     software:     bool                            // Rasterized in software with the small triangles of the visibility buffer, out of the visibility pass ([[VisibilityRaster]]).
     meshDepth:    u32 = PipelineCache.Missing     // In `Renderer.meshPipelines`, in the depth prepass, for a cluster drawn through the mesh stages.
-    meshShading:  u32 = PipelineCache.Missing     // In `Renderer.meshPipelines`, in the opaque forward pass, with `meshDepth`.
+    meshShading:    u32 = PipelineCache.Missing     // In `Renderer.meshPipelines`, in the opaque forward pass, with `meshDepth`,
+    meshGBuffer:    u32 = PipelineCache.Missing     // in the G-buffer pass, when the frame has one,
+    meshVisibility: u32 = PipelineCache.Missing     // and in the visibility pass, when the frame has one.
 }
 
 // The second draw of a draw in a crossfade, added once the camera's draws are compacted.

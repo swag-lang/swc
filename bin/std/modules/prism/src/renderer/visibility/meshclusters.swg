@@ -16,18 +16,35 @@ struct MeshClusterRecord
     unused:        u32
     center:        Vector4     // Center of its box in the primitive's space.
     extent:        Vector4     // Half edges of the box, negative when it has none: never culled.
+    cone:          Vector4     // Normal cone of its triangles ([[CookedCluster.cone]]); a zero axis for none.
 }
 
-#assert(#sizeof(MeshClusterRecord) == 4 * #sizeof(Vector4))
+#assert(#sizeof(MeshClusterRecord) == 5 * #sizeof(Vector4))
 
 // The push constants of a run of clusters drawn through the mesh stages: the forward constants,
 // then the table of the frame's clusters, the record of the first cluster of the run and its
 // length.
 struct MeshForwardConstants
 {
-    forward:  ForwardConstants
-    clusters: [4] u32
-    cut:      [4] u32     // For the draws of a bucket of the GPU cut: see [[recordCutClusters]]; zero otherwise.
+    forward:   ForwardConstants
+    clusters:  [4] u32
+    cut:       [4] u32     // For the draws of a bucket of the GPU cut: see [[recordCutClusters]]; zero otherwise.
+    occlusion: [4] u32     // The depth pyramid the task stage tests the clusters against ([[MeshOcclusion]]); zero for none.
+}
+
+// The depth pyramid of the frame's first phase of occlusion ([[GpuCulling]]), which the task stage
+// of the opaque forward pass tests the clusters of the CPU cut against: its texture and sampler
+// table entries, its levels, then the width and height of the depth it reduces, 16 bits each.
+//
+// The pyramid holds, over each square of pixels, the farthest depth of what the first phase drew,
+// every CPU draw included. The forward pass tests depth for equality against a depth that is at
+// least as near, so a cluster whose box lies wholly behind the pyramid would draw no pixel.
+struct MeshOcclusion
+{
+    texture: u32
+    sampler: u32
+    levels:  u32
+    size:    u32
 }
 
 #assert(#sizeof(MeshForwardConstants) <= 128)
@@ -35,19 +52,39 @@ struct MeshForwardConstants
 // Draws the clusters of the cut through task and mesh stages instead of indexed draws
 // (std.prism.012), behind [[Prism.RenderSettings.meshShaders]].
 //
-// The depth prepass and the opaque forward pass draw a run of consecutive cluster draws with the
-// same pipelines and material as one `drawMeshTasks`: one task invocation per cluster tests its
-// box against the frustum and launches a mesh workgroup per meshlet of at most
+// Every pass of the camera that draws the opaque clusters (the depth prepass, the visibility
+// pass, the G-buffer pass and the opaque forward pass) draws a run of consecutive cluster draws
+// with the same pipelines and material as one `drawMeshTasks`: one task invocation per cluster
+// tests its box against the frustum, its normal cone against the eye in the passes that cull back
+// faces, and, in the opaque forward pass of a frame that occludes, its box against the depth
+// pyramid ([[MeshOcclusion]]); it launches a mesh workgroup per meshlet of at most
 // [[MeshClusterTable.MeshletTriangles]] triangles, which fetches the cluster's vertices and
 // indices from the storage entries of its page and shades them as the forward vertex stage does.
+// The visibility pass writes from the mesh stage the draw and the triangle the indexed draws
+// would store, and the G-buffer pass the motion of each vertex.
 // The clusters come from the CPU cut, one record per position of the frame's opaque draws, in an
 // upload table per frame slot. When the GPU cuts the camera's clusters ([[GpuClusterCut]]), each
 // bucket of the cut is one indirect mesh task draw instead, whose task stage reads the cut's draws
 // ([[recordCutClusters]]).
+//
+// The task stage counts the clusters of these runs it tests in [[MeshClusterCounts]], which
+// accumulate from the creation of the table.
 struct MeshClusterTable
 {
-    buffers: Array!{MeshClusterBuffer}
-    entry:   u32     // Buffer table entry of the current frame's records, zero when the frame has none.
+    buffers:  Array!{MeshClusterBuffer}
+    entry:    u32     // Buffer table entry of the current frame's records, zero when the frame has none.
+    counters: BufferHandle     // The counts, made with the first records, in device memory.
+    counted:  Descriptor
+}
+
+// The clusters of the CPU cut the task stage tested, by outcome, in every pass that drew them
+// through the mesh stages, as the words of [[MeshClusterTable.counters]] add them up.
+struct MeshClusterCounts
+{
+    launched:  u32     // Drawn: their meshlets were launched.
+    outside:   u32     // Outside the frustum.
+    backFaces: u32     // Facing away from the camera, by their normal cone.
+    occluded:  u32     // Behind the depth pyramid.
 }
 
 // The records of one frame slot, and the storage entries of the page buffers they name, made
@@ -87,6 +124,13 @@ impl MeshClusterTable
         if not count
         {
             return []
+        }
+
+        if not .counters.isValid()
+        {
+            let zero: [4] u32 = [0, 0, 0, 0]
+            .counters = try device.createBuffer(BufferDesc{size: #sizeof(MeshClusterCounts), usage: .Storage}, Swag.makeSlice(cast([*] const u8, ref zero[0]), #sizeof(MeshClusterCounts)))
+            .counted  = try device.createBufferDescriptor(.counters, 0, 0)
         }
 
         if table.capacity < count
@@ -143,6 +187,14 @@ impl MeshClusterTable
 
         .buffers.clear()
         .entry = 0
+        if .counters.isValid()
+        {
+            device.destroyDescriptor(.counted)
+            device.destroyBuffer(.counters)
+        }
+
+        .counters = {}
+        .counted  = {}
     }
 }
 
@@ -178,16 +230,13 @@ impl MeshClusterBuffer
 impl Renderer
 {
     // Reports whether the opaque cluster draws of a frame of `settings` take the mesh stages: on a
-    // device with mesh shaders, in a frame whose depth prepass and opaque pass are the only passes
-    // that draw them, since both must place every vertex alike. The G-buffer and visibility passes
-    // draw through the vertex stage.
-    mtd const meshClustersFor(settings: *const RenderSettings, screenSpace: bool)->bool
+    // device with mesh shaders. Every pass of the camera that draws a cluster then draws it through
+    // them, since they must all place each vertex alike.
+    mtd const meshClustersFor(settings: *const RenderSettings)->bool
     {
         return settings.meshShaders and
                .device.features().meshShaders and
-               .device.features().storageBuffers and
-               not screenSpace and
-               not .visibilityBufferFor(settings)
+               .device.features().storageBuffers
     }
 
     // Returns the index in `meshPipelines` of the mesh permutation of pipeline `index` of
@@ -216,6 +265,7 @@ impl Renderer
     // slot `slot`, at the position of its draw.
     mtd writeMeshClusters(slot: u32) fail
     {
+        .meshRuns = 0
         let records = try .meshClusters.begin(.device, slot, .meshFrame ? .drawKeys.count : 0)
         if records.count == 0
         {
@@ -242,7 +292,9 @@ impl Renderer
                                  triangleCount: level.indexCount / 3,
                                  extraFloats: gpu.extraStride / cast(u32, #sizeof(f32)),
                                  center: {box.center.x, box.center.y, box.center.z, 0},
-                                 extent: {box.extent.x, box.extent.y, box.extent.z, 0}}
+                                 extent: {box.extent.x, box.extent.y, box.extent.z, 0},
+                                 cone: level.cone}
+            .meshRuns += 1
         }
 
         try .meshClusters.flush(.device, slot, records.count)
@@ -253,8 +305,9 @@ impl Renderer
 // and the same material as one `drawMeshTasks`, and returns how many draws it took.
 //
 // `position` is the position of `keys[first]` in the frame's opaque draws, where the run's first
-// record lies in the frame's cluster table.
-func recordMeshClusters(renderer: *const Renderer, keys: [..] const u64, first: u64, pass: ShadingPass, constants: ForwardConstants, position: u32, commands: *CommandList)->u64
+// record lies in the frame's cluster table. `occlusion` is the pyramid the task stage of the
+// opaque pass tests the clusters against, zero for none.
+func recordMeshClusters(renderer: *const Renderer, keys: [..] const u64, first: u64, pass: ShadingPass, constants: ForwardConstants, position: u32, commands: *CommandList, occlusion: MeshOcclusion)->u64
 {
     let draws = ref renderer.recordedDraws
     func materialOf(renderer: *const Renderer, key: u64)->u32 => renderer.primitives[renderer.recordedDraws.items[key & Renderer.DrawIndexMask].primitive].material
@@ -277,7 +330,8 @@ func recordMeshClusters(renderer: *const Renderer, keys: [..] const u64, first: 
     push.forward.drawSlots     = 0
     push.forward.levelFade     = 0
     push.forward.casterOffset  = 0
-    push.clusters = [draws.meshClusters, position, count, 0]
+    push.clusters  = [draws.meshClusters, position, count, renderer.meshClusters.counted.index]
+    push.occlusion = [occlusion.texture, occlusion.sampler, occlusion.levels, occlusion.size]
     commands.setPushConstants(push)
     commands.drawMeshTasks((count + MeshClusterTable.TaskClusters - 1) / MeshClusterTable.TaskClusters)
     return next - first
@@ -292,7 +346,9 @@ func recordMeshClusters(renderer: *const Renderer, keys: [..] const u64, first: 
 // from its indexed arguments and its instance from its slots; the mesh stage fetches its
 // triangles from the storage entries of the bucket's chunk of the page pool. The cut has already
 // tested each cluster against the frustum. With `second`, it draws the second list of the bucket,
-// which the second phase of occlusion fills.
+// which the second phase of occlusion fills. The visibility pass names each cluster by the
+// identifier of the bucket's first draw, `constants.visibilityDraw`, plus its place in the first
+// list.
 func recordCutClusters(renderer: *const Renderer, bucket: CullBucket, constants: ForwardConstants, commands: *CommandList, second = false)
 {
     let draws = ref renderer.recordedDraws
@@ -321,8 +377,10 @@ func meshPipelineOf(state: DrawPipelines, pass: ShadingPass)->u32
 {
     switch pass
     {
-    case .Depth:  return state.meshDepth
-    case .Opaque: return state.meshShading
-    default:      return PipelineCache.Missing
+    case .Depth:      return state.meshDepth
+    case .Opaque:     return state.meshShading
+    case .GBuffer:    return state.meshGBuffer
+    case .Visibility: return state.meshVisibility
+    default:          return PipelineCache.Missing
     }
 }

@@ -502,11 +502,11 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   76.2 against 88.2 and 93.2 ms, the camera's clusters also taking the mesh stages in the second
   case); 13 recorded draws a frame either way. Lavapipe runs the task and mesh stages on the CPU,
   so these say nothing about GPU hardware.
-- Next: mesh shaders. The task stage reads no depth pyramid itself; the cut's two phases occlude
-  clusters before it. The cooked clusters carry no normal cone, so there is no backface cone test.
-  Frames with screen-space lighting or a visibility buffer, deformed and crossfading draws, the
-  CPU's shadow casters and the G-buffer pass keep indexed draws. Measure on hardware with more clusters in view;
-  the larger-view run on lavapipe did not settle within the test's time and was stopped.
+- Next: mesh shaders. The task stage of the GPU cut's buckets has no normal cone test: the
+  cut's arguments do not name the cluster, so `clustercut.comp` would have to test the cone
+  itself. Deformed and crossfading draws and the CPU's shadow casters keep indexed draws. Measure
+  on hardware with more clusters in view; the larger-view run on lavapipe did not settle within
+  the test's time and was stopped.
 - Next: measure the classic-level draws on the GPU cut too. In a frame that cuts on the GPU, the
   CPU still runs `measureMeshDemand` for every streamed camera draw that is not in
   `GpuCulling.demanding`: the views the gate gave the classic level (`Measure` in
@@ -5385,11 +5385,10 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   free (fog only where a medium exists, emissive lighting only where a surface emits, the GPU
   culling and light clusters only on a device with compute), `High` and `UltraHigh` add temporal
   anti-aliasing and traced reflections, and `RenderQuality.Reference` turns every history, clock
-  and GPU-only path off for tests and captures. Three things still belong to no level. The traced
+  and GPU-only path off for tests and captures. Two things still belong to no level. The traced
   sun shadow (std.prism.038) restarts its single ray per pixel on uncovered surfaces, 0.0170
   against the 0.016 limit of the Sponza regression. Dynamic resolution follows the clock, so a
-  level that enabled it would make frames depend on the machine. `meshShaders` goes to
-  `High` and `UltraHigh` through std.prism.095, not through a measurement. Two costs of an enabled fog
+  level that enabled it would make frames depend on the machine. Two costs of an enabled fog
   without a medium remain: the fog pipelines are prepared when the setting is enabled
   (`ScreenSpaceLighting.prepareEffects`), and `fogShadows` plans a single shadow cascade for it
   when the traced sun shadow is on, because neither reads the world's fog volumes. The G-buffer is
@@ -5398,7 +5397,7 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   medium, then bring the traced sun shadow under the Sponza limit and give it the `High` and
   `UltraHigh` levels.
 - Done when: every technique is enabled by a level, or removed.
-- Related: std.prism.012, std.prism.023, std.prism.028, std.prism.038, std.prism.095
+- Related: std.prism.012, std.prism.023, std.prism.028, std.prism.038
 
 ### std.prism.083 — Cook the CPU-device shaders so a golden needs no shaderc
 
@@ -5506,16 +5505,3 @@ Entries after std.prism.008 describe the modern engine that the first slice must
 - Done when: the CPU sky-illumination goldens pass and agree with the
   corresponding Vulkan lighting behavior.
 - Related: std.prism.086
-
-### std.prism.095 — Draw mesh-shader clusters into the visibility buffer and the G-buffer
-
-- Evidence: with `meshShaders`, frames with screen-space lighting or a visibility buffer keep
-  indexed draws, so mesh shaders never run in the paths of `High` and `UltraHigh`. The task
-  stage reads no depth pyramid, and the cooked clusters carry no normal cone (std.prism.012).
-- Next: add task and mesh variants of the visibility pass, writing the draw and the triangle
-  from the mesh stage instead of `gl_PrimitiveID`, and of the G-buffer pass; cook a normal cone
-  per cluster and test it with the depth pyramid in the task stage.
-- Done when: with `meshShaders`, the visibility buffer and screen-space lighting together, the
-  streamed clusters are drawn through task and mesh stages, and `High` and `UltraHigh` enable
-  `meshShaders` on devices that have them.
-- Related: std.prism.012, std.prism.028, std.prism.082

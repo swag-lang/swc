@@ -107,7 +107,7 @@ internal impl Renderer
         .pointLightsOnly = pointLightsOnly
         .visibilityFrame = .supportsVisibilityBuffer()
         let softwareRaster = .visibilityFrame and .softwareRasterFor(ref .settings)
-        .meshFrame = .meshClustersFor(ref .settings, screenSpace)
+        .meshFrame = .meshClustersFor(ref .settings)
 
         .drawKeys.clear()
         .transparentKeys.clear()
@@ -174,7 +174,7 @@ internal impl Renderer
             .drawPipelines.add(DrawPipelines{depth, shading, gbuffer, level, fading ? -choice.fade : cellFade, 0, pick, visibility})
 
             // An opaque cluster small enough for the meshlets of one mesh draw takes the mesh stages
-            // in the depth prepass and the forward pass alike.
+            // in every pass of the camera that draws it.
             if .meshFrame and
                not transparent and
                not deformed and
@@ -185,6 +185,15 @@ internal impl Renderer
                 let state = .drawPipelines.backPtr()
                 state.meshDepth   = try .meshPipelineFor(depth)
                 state.meshShading = try .meshPipelineFor(shading)
+                if gbuffer != PipelineCache.Missing
+                {
+                    state.meshGBuffer = try .meshPipelineFor(gbuffer)
+                }
+
+                if visibility != PipelineCache.Missing
+                {
+                    state.meshVisibility = try .meshPipelineFor(visibility)
+                }
             }
 
             // The resolve shades the draws whose triangles it can fetch: the buffers of an

@@ -8,6 +8,7 @@ using Core, Core.Math, Assets
 struct MeshCluster
 {
     bounds:     Bounds
+    cone:       Vector4     // Normal cone of its triangles ([[CookedCluster.cone]]).
     source:     u32     // Group that produced it; `MeshPageCook.NoGroup` for the original surface.
     group:      u32     // Group it is a child of.
     indexCount: u32
@@ -387,7 +388,8 @@ func readMeshClusters(pack: *const Streaming.Pack.Index, indexCount: u32)->MeshC
                cluster.indexCount % 3 or
                cluster.indexCount > MeshPageCook.ClusterTriangles * 3 or
                cluster.bounds.isEmpty() or
-               not Math.isFinite(cluster.bounds.radius())
+               not Math.isFinite(cluster.bounds.radius()) or
+               not MeshPageCook.validCone(cluster.cone)
             {
                 return {}
             }
@@ -416,7 +418,7 @@ func readMeshClusters(pack: *const Streaming.Pack.Index, indexCount: u32)->MeshC
                 return {}
             }
 
-            result.clusters.add({bounds: cluster.bounds, source: cluster.source, group: cast(u32, number), indexCount: cluster.indexCount, resource: resource, bytes: cluster.bytes})
+            result.clusters.add({bounds: cluster.bounds, cone: cluster.cone, source: cluster.source, group: cast(u32, number), indexCount: cluster.indexCount, resource: resource, bytes: cluster.bytes})
             group.bounds.add(cluster.bounds)
             group.bytes += cluster.bytes
         }
@@ -941,7 +943,7 @@ private impl Renderer
         let error = cluster.source == MeshPageCook.NoGroup ? 0 : dag.groups[cluster.source].error
         .meshLevels[cluster.slot] = {vertices: chunk.vertices, extras: chunk.extras, indices: chunk.indices,
                                      indexCount: cluster.indexCount, firstIndex: cluster.place.indices.first, error: error,
-                                     drawBounds: WorldBox.from(cluster.bounds)}
+                                     drawBounds: WorldBox.from(cluster.bounds), cone: cluster.cone}
 
         .meshLevelBytes           += cluster.place.bytes
         streaming.bytes           += cluster.bytes

@@ -330,7 +330,7 @@ struct RenderSettings
         gpuShadowCulling: bool = true     // Whether `gpuCulling` also culls the casters of the shadow views: one compute pass tests the instances against every shadow view that is drawn again, and each view draws the primitives the camera culls on the GPU with one indirect draw per primitive. The shadow maps are those of the CPU culling: the casters are those the view's frustum keeps; the thin casters that filter light stay on the CPU.
         visibilityBuffer: bool            // Whether a single-sampled scene shades its opaque and masked draws that are not skinned or morphed from a buffer of their draw and triangle at each pixel, once per pixel, instead of drawing them again in the forward pass. Needs `DeviceFeatures.primitiveIds`; a frame without it, or with several samples, draws through the forward pass. With `gpuCulling`, the instances culled on the GPU are drawn into the buffer, in both phases of `gpuOcclusion`, and resolved like the others, and so are the clusters of streamed meshes the GPU cuts.
         softwareRaster:   bool            // Whether a frame through the `visibilityBuffer` rasterizes the small triangles of its opaque, unmasked, undeformed draws in a compute pass into a 64-bit buffer of depth and triangle per pixel, and draws their larger triangles through the hardware. Needs `DeviceFeatures.fragmentInt64Atomics`, `compute` and `indirect`; a frame without them draws every triangle through the hardware, and the images are those of the visibility buffer. With `gpuCulling`, the first lists of the opaque, unmasked instances and clusters the GPU culls or cuts are rasterized the same way, through an indirect dispatch.
-        meshShaders:      bool            // Experimental: whether the depth prepass and the forward pass draw the opaque clusters of streamed meshes through task and mesh stages, a task invocation culling each cluster against the view, instead of one indexed draw per cluster; with `gpuCulling`, the clusters the GPU cuts are drawn by one indirect mesh task draw per bucket of the cut. Needs `DeviceFeatures.meshShaders`; frames with screen-space lighting or a visibility buffer keep the indexed draws.
+        meshShaders:      bool            // Whether every pass of the camera that draws the opaque clusters of streamed meshes (the depth prepass, the `visibilityBuffer`, the G-buffer of the screen-space lighting and the forward pass) draws them through task and mesh stages instead of one indexed draw per cluster. A task invocation skips a cluster outside the view, one whose triangles all face away from the camera (its normal cone, where back faces are culled), and, in the forward pass of a frame that can reduce its depth to a pyramid (as `gpuOcclusion` does), one hidden behind what the frame drew first; with `gpuCulling`, the clusters the GPU cuts are drawn by one indirect mesh task draw per bucket of the cut, which tests the frustum and the pyramid itself. Needs `DeviceFeatures.meshShaders`; the images are those of the indexed draws.
         #[Gui.Properties.After("neutralLighting")]
         solarSky: SolarSkySettings     // Procedural atmosphere and primary direct sun, enabled by default.
     }
@@ -352,18 +352,18 @@ impl RenderSettings
     // on a device with compute and indirect draws). All but `Low` enable contact shadows,
     // and `High` and `UltraHigh` enable temporal anti-aliasing, traced reflections and
     // [[Prism.FinalGatherMode.Adaptive]]. `High` and `UltraHigh` draw a single-sampled scene
-    // through the `visibilityBuffer` with the `softwareRaster` of small triangles, and leave
-    // anti-aliasing to the temporal pass and the upscaler; a frame on a device without
-    // `DeviceFeatures.primitiveIds` or `DeviceFeatures.fragmentInt64Atomics` draws through the
-    // forward pass or the hardware rasterizer instead. Each selects a ray-march resolution and
+    // through the `visibilityBuffer` with the `softwareRaster` of small triangles, draw the
+    // clusters of streamed meshes through the `meshShaders`, and leave anti-aliasing to the
+    // temporal pass and the upscaler; a frame on a device without `DeviceFeatures.primitiveIds`,
+    // `DeviceFeatures.fragmentInt64Atomics` or `DeviceFeatures.meshShaders` draws through the
+    // forward pass, the hardware rasterizer or indexed draws instead. Each selects a ray-march resolution and
     // sample budget appropriate to its frame-time target.
     // `Reference` turns every effect that keeps a history, reads the clock or takes a different
     // path on the GPU off, so that a frame depends on the scene and the camera alone.
-    // Three things belong to no level yet, and `Reference` turns them off: dynamic resolution,
-    // which follows the clock; the traced sun shadow ([[Prism.TracedShadowSettings]]), whose
-    // single ray per pixel is not yet steady enough; and `meshShaders`, which frames through the
-    // visibility buffer do not use yet. `Reference` also turns the `visibilityBuffer` and the
-    // `softwareRaster` off. A caller that wants one sets it after the preset.
+    // Two things belong to no level yet, and `Reference` turns them off: dynamic resolution,
+    // which follows the clock, and the traced sun shadow ([[Prism.TracedShadowSettings]]), whose
+    // single ray per pixel is not yet steady enough. `Reference` also turns the
+    // `visibilityBuffer`, the `softwareRaster` and the `meshShaders` off. A caller that wants one sets it after the preset.
     // Use this before uploading the scene so the renderer can build its traced geometry.
     // Callers may override individual fields afterwards when a scene needs a different tradeoff.
     // Devices clamp multisampling to a supported count.
@@ -389,9 +389,11 @@ impl RenderSettings
         .gpuCulling           = true
 
         // Opaque surfaces are shaded once per pixel from a single-sampled visibility buffer, small
-        // triangles rasterized in compute; temporal anti-aliasing and the upscaler smooth the edges.
+        // triangles rasterized in compute, and the clusters of streamed meshes drawn through the
+        // task and mesh stages; temporal anti-aliasing and the upscaler smooth the edges.
         .visibilityBuffer = advanced
         .softwareRaster   = advanced
+        .meshShaders      = advanced
 
         // More rays reduce fluctuations as the receiver moves between probe neighborhoods.
         // Scale the ray budget with them to keep the same number of probe updates per frame.

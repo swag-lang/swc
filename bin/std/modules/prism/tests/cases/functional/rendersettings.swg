@@ -39,7 +39,7 @@
         Swag.require(not settings.shadows.traced.enabled, "no level traces the sun shadow")
         Swag.require(settings.visibilityBuffer == advanced and settings.softwareRaster == advanced)
         Swag.require(settings.samples == 1 or not advanced, "the visibility buffer draws a single-sampled scene")
-        Swag.require(not settings.meshShaders)
+        Swag.require(settings.meshShaders == advanced)
     }
 }
 

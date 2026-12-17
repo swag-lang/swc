@@ -16,9 +16,9 @@ using Core
 //   order the fields are declared: `2`.
 //
 // A dashed token keeps its form, but the name of its option may be shortened to the only option
-// it starts: `--desc`. A name that starts several options is reported in `problem` and left as
-// typed. The tokens a command accepts as they are come back unchanged, so a canonical line stays
-// canonical.
+// it starts, or to the start of its last segment when it is nested: `--desc`, `fog`. A name that
+// starts several options is reported in `problem` and left as typed. The tokens a command accepts
+// as they are come back unchanged, so a canonical line stays canonical.
 struct ArgumentResolution
 {
     public
@@ -107,7 +107,7 @@ impl ArgumentResolution
                 if found < AmbiguousOption
                 {
                     given |= bit(found)
-                    result.tokens.add(spellOption(options[found].name, word[split + 1 to]))
+                    result.tokens.add(spellOption(options[found].name, enumSpelling(options[found].type, word[split + 1 to])))
                     continue
                 }
             }
@@ -272,7 +272,11 @@ private func findOption(options: [..] const CommandLine.Option, name: string, pr
             return index
         }
 
-        if prefix and start.count and Utf8.startsWith(folded(option.name.toString()).toString(), start.toString())
+        // The name of a nested option may be shortened to its own last segment: `fog` for `render.fogQuality`.
+        let full = option.name.toString()
+        if prefix and start.count and
+           (Utf8.startsWith(folded(full).toString(), start.toString()) or
+            Utf8.startsWith(folded(lastSegment(full)).toString(), start.toString()))
         {
             found = index
             count += 1
@@ -337,4 +341,16 @@ private func takesValue(type: typeinfo, word: string)->bool
     }
 
     return ok and rest.count == 0
+}
+
+// Returns the part of the option name `name` after its last dot.
+private func lastSegment(name: string)->string
+{
+    var at = name.count
+    while at > 0 and name[at - 1] != '.'
+    {
+        at -= 1
+    }
+
+    return name[at to]
 }

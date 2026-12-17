@@ -725,6 +725,22 @@ impl View
             return false
         }
 
+        // Words that spell the title of a command are a search for it, not a handle and arguments:
+        // "Wrap Lines" finds the command titled so.
+        if resolved.rest.count > 0 and resolved.name != typed
+        {
+            let query = Query.create(typed)
+            for route in routes where match(query, route.info.title.toString()).score >= ClearMatchScore
+            {
+                return false
+            }
+
+            for entry in entries where match(query, entry.spec.title.toString()).score >= ClearMatchScore
+            {
+                return false
+            }
+        }
+
         // The line as the stable name spells it, whatever the handle typed.
         let name = resolved.name
         var spelled = String.from(name)
@@ -767,7 +783,25 @@ impl View
                 }
             }
 
-            let row = .addInvocation(line.toString(), entry.spec.title, entry.spec.argumentHelp, entry.spec.argumentRequired, entry.disabled, entry.reason)
+            // Under the help: the stable line a line typed in the dialect stands for, then the options
+            // it can still be given.
+            var shown = String.from(line)
+            if line.toString() == typed
+            {
+                shown.clear()
+            }
+
+            if not hint.isEmpty()
+            {
+                if not shown.isEmpty()
+                {
+                    shown.append("\n")
+                }
+
+                shown.append(hint)
+            }
+
+            let row = .addInvocation(line.toString(), entry.spec.title, entry.spec.argumentHelp, entry.spec.argumentRequired, entry.disabled, entry.reason, shown.toString())
             with row
             {
                 .bindId        = entry.spec.name
@@ -790,12 +824,6 @@ impl View
                         .detail   = Format.toString(strings().lens_InvalidValue, invalid)
                     }
 
-                    // A line that runs says what it can still be given.
-                    if not .disabled and not hint.isEmpty()
-                    {
-                        .detail     = hint
-                        .monoDetail = true
-                    }
                 }
             }
 
@@ -932,10 +960,17 @@ impl View
     //
     // The row cannot be chosen, and says why, when a quote is left open, when the owner of the
     // command declines it for `reason`, or when it needs arguments and has none.
-    mtd addInvocation(line, title, help: string, argumentRequired, declined: bool, reason: string)->*Entry
+    mtd addInvocation(line, title, help: string, argumentRequired, declined: bool, reason: string, hint = "")->*Entry
     {
         let section = .results.addSection(strings().lens_CommandLine)
-        section.note       = help
+        var note: String = help
+        if hint.count
+        {
+            note.append("\n")
+            note.append(hint)
+        }
+
+        section.note       = note
         section.invocation = true
 
         // The first token is the name; a quote left open makes the line unusable as typed.

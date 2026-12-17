@@ -2001,30 +2001,38 @@ private impl View
 
     // Returns the lines of the note of `section`, wrapped between the insets of the lens.
     //
-    // The lines borrow the note. A word wider than the lens stands alone on its line.
+    // A line feed ends a line, so a note may list one item per line. The lines borrow the note. A
+    // word wider than the lens stands alone on its line.
     mtd noteLines(section: *Section)->Array!{string}
     {
         var result: #returntype
         let note  = section.note.toString()
         let font  = .noteFont().font
         let width = .body().width - 2 * .themeMetrics().lens_TextInset
-        var start = 0_u64
-        var end   = 0_u64
-        for i in 0 to note.count where i == note.count or note[i] == ' '
+        var first = 0_u64
+        for stop in 0 to note.count where stop == note.count or note[stop] == '\n'
         {
-            let candidate = Swag.makeString(note.buffer + start, i - start)
-            if end > start and Painter.measureString(candidate, font).width > width
+            // One paragraph, from `first` to `stop`, wrapped at its spaces.
+            var start = first
+            var end   = first
+            for i in first to stop where i == stop or note[i] == ' '
             {
-                result.add(Swag.makeString(note.buffer + start, end - start))
-                start = end + 1
+                let candidate = Swag.makeString(note.buffer + start, i - start)
+                if end > start and Painter.measureString(candidate, font).width > width
+                {
+                    result.add(Swag.makeString(note.buffer + start, end - start))
+                    start = end + 1
+                }
+
+                end = i
             }
 
-            end = i
-        }
+            if end > start
+            {
+                result.add(Swag.makeString(note.buffer + start, end - start))
+            }
 
-        if end > start
-        {
-            result.add(Swag.makeString(note.buffer + start, end - start))
+            first = stop + 1
         }
 
         return result

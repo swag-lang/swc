@@ -812,6 +812,10 @@ func lensDynamicCommandState(_: *Wnd, evt: IEvent)->bool
     lens.setQuery(">open")
     Swag.require(not lens.results.sections[0]!.invocation)
 
+    // The title of a command, typed whole, is a search for it, not a handle and arguments.
+    lens.setQuery(">Open Document")
+    Swag.require(not lens.results.sections[0]!.invocation and lens.chosenEntry()!.id == "test.open")
+
     // A handle followed by arguments is read as the stable name, which the line then spells.
     lens.setQuery(">open /tmp/a.txt --read-only")
     Swag.require(lens.results.sections[0]!.invocation)
@@ -975,11 +979,11 @@ func lensDynamicCommandState(_: *Wnd, evt: IEvent)->bool
     Swag.require(options.entries[2].title == "--render.volumetricFog" and options.entries[2].detail == "true|false")
     Swag.require(options.entries[3].detail == "Low|High")
 
-    // A typed part narrows the options; the line names no option yet, so the keys stand on the
-    // first one, which Enter writes into the line.
-    lens.setQuery(">test.settings.set --fog")
+    // A typed part that starts no option narrows the options, scattered letters included; the line
+    // names no option yet, so the keys stand on the first one, which Enter writes into the line.
+    lens.setQuery(">test.settings.set --vf")
     Swag.require(lens.results.sections[0]!.entries[0].disabled)
-    Swag.require(lens.results.sections[0]!.entries[0].detail == Format.toString(strings().lens_UnknownOption, "--fog"))
+    Swag.require(lens.results.sections[0]!.entries[0].detail == Format.toString(strings().lens_UnknownOption, "--vf"))
     Swag.require(lens.chosenEntry()!.title == "--render.volumetricFog")
     lens.runChosen()
     Swag.require(lens.isOpen() and lens.query() == ">test.settings.set --render.volumetricFog ")
@@ -1068,6 +1072,17 @@ enum LensSortMode
         return Lens.ArgumentResolution.resolve(tokens.toSlice(), #typeof(LensSortArguments))
     }
 
+    func readSettings(words: [..] const string)->Lens.ArgumentResolution
+    {
+        var tokens: Array!{String}
+        for word in words
+        {
+            tokens.add(String.from(word))
+        }
+
+        return Lens.ArgumentResolution.resolve(tokens.toSlice(), #typeof(LensViewSettings))
+    }
+
     let positional = read(["2", "desc"])
     Swag.require(positional.tokens.count == 2 and positional.tokens[0] == "--column=2" and positional.tokens[1] == "--descending=true")
 
@@ -1083,6 +1098,12 @@ enum LensSortMode
     let dashed = read(["--column", "2", "--desc", "-delay=4"])
     Swag.require(dashed.tokens.count == 4 and dashed.tokens[0] == "--column" and dashed.tokens[1] == "2")
     Swag.require(dashed.tokens[2] == "--descending" and dashed.tokens[3] == "--delay=4" and dashed.problem.isEmpty())
+
+    // A nested option is named by its own last segment, with or without its group.
+    Swag.require(readSettings(["fog:high"]).tokens[0] == "--render.fogQuality=High")
+    Swag.require(readSettings(["vol"]).tokens[0] == "--render.volumetricFog=true")
+    Swag.require(readSettings(["--fog", "low"]).tokens[0] == "--render.fogQuality")
+    Swag.require(readSettings(["grid", "vol"]).tokens.count == 2)
 
     // A shortened name that starts two options is not guessed.
     let ambiguous = read(["--d"])
@@ -1142,7 +1163,8 @@ enum LensSortMode
     // The line says what it can still be given, and Tab goes on to its options.
     lens.setQuery(">settings set grid")
     let line = unwrap lens.chosenEntry()
-    Swag.require(not line.disabled and line.detail == "[render.globalIllumination] [render.volumetricFog] [render.fogQuality:Low|High]")
+    Swag.require(not line.disabled)
+    Swag.require(Utf8.contains(lens.results.sections[0]!.note, "test.settings.set --gridVisible=true\n[render.globalIllumination] [render.volumetricFog] [render.fogQuality:Low|High]"))
     Swag.require(lens.completeCommandLine() and lens.query() == ">test.settings.set --gridVisible=true")
     Swag.require(lens.completeCommandLine() and Utf8.startsWith(lens.query(), ">test.settings.set --gridVisible=true --render."))
 }

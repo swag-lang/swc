@@ -1,4 +1,3 @@
-
 using Core, Core.Errors
 
 // Decodes a sound to interleaved PCM16 through the device-independent path.

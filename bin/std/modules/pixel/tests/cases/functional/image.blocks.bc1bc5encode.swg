@@ -107,11 +107,11 @@
         blue.pixels[at]      = image.pixels[at + 2]
     }
 
-    let xy = expect CompressedTextureSource.encode(image, .BC5)
-    let z  = expect CompressedTextureSource.encode(blue, .BC4)
-    let planes = expect CompressedTextureSource.encodeNormalPlanes(image)
+    let xy        = expect CompressedTextureSource.encode(image, .BC5)
+    let z         = expect CompressedTextureSource.encode(blue, .BC4)
+    let planes    = expect CompressedTextureSource.encodeNormalPlanes(image)
     let converted = expect CompressedTextureSource.encodeNormalPlanes(image.convertedTo(.BGR8))
     Swag.require(planes.toSlice() == converted.toSlice())
     Swag.require(planes.toSlice()[0 until xy.data().count] == xy.data())
-    Swag.require(planes.toSlice()[xy.data().count to] == z.data())
+    Swag.require(planes.toSlice()[xy.data().count to ] == z.data())
 }

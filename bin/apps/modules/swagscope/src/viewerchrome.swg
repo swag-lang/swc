@@ -502,26 +502,26 @@ impl ViewerLoadingOverlay
     // Covers `rect`, expressed in the shared parent coordinates, with a centered activity card.
     mtd cover(rect: Math.Rectangle)
     {
-        let metrics     = .themeMetrics()
-        let padding     = metrics.miniBar_Padding
-        let labelX      = padding * 2 + SpinnerSize
-        let labelSpace  = Math.clamp(rect.width - labelX - padding, 1, 512)
-        let labelDim    = .label.itf.measureContent({labelSpace, 0})
-        let labelWidth  = Math.min(labelDim.x, labelSpace)
-        let rowWidth    = labelX + labelWidth + padding
-        let rowHeight   = Math.max(SpinnerSize, labelDim.y)
-        let hasDetail   = .detail.isLocallyVisible()
-        let detailGap   = hasDetail ? metrics.toast_DetailGap : 0
-        let detailInset = detailGap * 2
-        let detailSpace = Math.clamp(rect.width - detailInset * 2, 1, 512)
-        let detailDim   = hasDetail ? .detail.itf.measureContent({detailSpace, 0}) : Math.Point{}
-        let detailWidth = Math.min(detailDim.x + padding * 2, detailSpace)
-        let width       = Math.max(rowWidth, detailWidth + detailInset * 2)
+        let metrics      = .themeMetrics()
+        let padding      = metrics.miniBar_Padding
+        let labelX       = padding * 2 + SpinnerSize
+        let labelSpace   = Math.clamp(rect.width - labelX - padding, 1, 512)
+        let labelDim     = .label.itf.measureContent({labelSpace, 0})
+        let labelWidth   = Math.min(labelDim.x, labelSpace)
+        let rowWidth     = labelX + labelWidth + padding
+        let rowHeight    = Math.max(SpinnerSize, labelDim.y)
+        let hasDetail    = .detail.isLocallyVisible()
+        let detailGap    = hasDetail ? metrics.toast_DetailGap : 0
+        let detailInset  = detailGap * 2
+        let detailSpace  = Math.clamp(rect.width - detailInset * 2, 1, 512)
+        let detailDim    = hasDetail ? .detail.itf.measureContent({detailSpace, 0}) : Math.Point{}
+        let detailWidth  = Math.min(detailDim.x + padding * 2, detailSpace)
+        let width        = Math.max(rowWidth, detailWidth + detailInset * 2)
         let detailHeight = hasDetail ? .detail.itf.measureContent({width - detailInset * 2, 0}).y : 0
-        let height      = padding * 2 + rowHeight + detailGap * 2 + detailHeight
-        let rowX        = (width - rowWidth) * 0.5
-        let x           = (rect.width - width) * 0.5
-        let y           = (rect.height - height) * 0.5
+        let height       = padding * 2 + rowHeight + detailGap * 2 + detailHeight
+        let rowX         = (width - rowWidth) * 0.5
+        let x            = (rect.width - width) * 0.5
+        let y            = (rect.height - height) * 0.5
 
         .setPosition(rect, computeLayout: false)
         .card.setPosition({x, y, width, height}, computeLayout: false)
@@ -535,7 +535,9 @@ impl ViewerLoadingOverlay
 
     mtd setProgress(progress: Viewer.LoadingProgress)
     {
-        if .progress.phase == progress.phase and .progress.percent == progress.percent and .progress.detail == progress.detail
+        if .progress.phase == progress.phase and
+           .progress.percent == progress.percent and
+           .progress.detail == progress.detail
         {
             return
         }

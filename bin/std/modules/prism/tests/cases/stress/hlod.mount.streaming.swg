@@ -8,7 +8,7 @@ using Core, Core.Math
 #test
 {
     var files = documentFiles()
-    let path = Path.combine(files.directory, "mount-stress.hlod")
+    let path  = Path.combine(files.directory, "mount-stress.hlod")
     files.names.add("mount-stress.hlod")
     var catalog = texturedSquares(5, {})
     var leaves: [128] HlodCell
@@ -30,10 +30,10 @@ using Core, Core.Math
     addImageFile(ref scene, image)
     var world: RenderWorld
     world.extract(ref scene)
-    let original = world.instanceOf(0)
+    let original        = world.instanceOf(0)
     var device: RecordingDevice
-    let gpu: IDevice = ref device
-    var renderer = expect Renderer.create(gpu, {quality: .Reference, streamOnUpload: false, cook: {enabled: false}})
+    let gpu:    IDevice = ref device
+    var renderer        = expect Renderer.create(gpu, {quality: .Reference, streamOnUpload: false, cook: {enabled: false}})
     expect renderer.upload(ref scene)
     var cells = expect WorldStreaming.create(ref renderer, ref world)
     expect cells.setGridOrigin({}, 128)
@@ -41,7 +41,7 @@ using Core, Core.Math
     var growths, growingPeak, steadyPeak: u64
     for batch in 94
     {
-        var region = expect HlodRegion.open(path.toString(), 128)
+        var region   = expect HlodRegion.open(path.toString(), 128)
         let capacity = renderer.primitives.capacity
         var watch: Time.Stopwatch
         watch.start()
@@ -50,7 +50,7 @@ using Core, Core.Math
         let elapsed = cast(u64, watch.elapsedMicroseconds())
         if capacity != renderer.primitives.capacity
         {
-            growths += 1
+            growths     += 1
             growingPeak = Math.max(growingPeak, elapsed)
         }
         else
@@ -71,19 +71,19 @@ using Core, Core.Math
     // calls further, but each must make progress and respect both quotas.
     expect cells.reserveHlod(128, 640)
     let reserved = renderer.primitives.capacity
-    var next = expect HlodRegion.open(path.toString(), 128)
+    var next     = expect HlodRegion.open(path.toString(), 128)
     var steps, peak: u64
     while next.remainingNodes()
     {
-        let parts = next.remainingPrimitives()
+        let parts      = next.remainingPrimitives()
         let unresolved = next.remainingNodes()
         var watch: Time.Stopwatch
         watch.start()
         let nodes = expect cells.mountHlodStep(ref next, {130, 23, 1})
         watch.stop()
-        peak = Math.max(peak, watch.elapsedMicroseconds())
+        peak  = Math.max(peak, watch.elapsedMicroseconds())
         steps += 1
-        let added = parts - next.remainingPrimitives()
+        let added    = parts - next.remainingPrimitives()
         let resolved = unresolved - next.remainingNodes()
         Swag.require(added <= 130 and resolved <= 23 and added + resolved > 0)
         Swag.require(renderer.primitives.capacity == reserved)

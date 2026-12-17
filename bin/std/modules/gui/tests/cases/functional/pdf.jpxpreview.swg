@@ -1,4 +1,3 @@
-
 using Core, Pixel, Pdf
 
 private func previewImageData(isGray: bool)->Array!{u8} fail

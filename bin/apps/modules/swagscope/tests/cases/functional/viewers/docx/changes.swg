@@ -7,13 +7,17 @@ using Core, Gui, Viewers
 {
     let document = expect Docx.Document.load(scopeTestFixturePath("docx/tracked-changes.docx"))
     Swag.require(document.changes.count == 16)
-    Swag.require(document.changes[0].kind == .Insertion and document.changes[0].author == "Alice Author" and document.changes[0].text == "Inserted by Alice. ")
+    Swag.require(document.changes[0].kind == .Insertion and
+                 document.changes[0].author == "Alice Author" and
+                 document.changes[0].text == "Inserted by Alice. ")
     Swag.require(document.changes[1].kind == .Deletion and document.changes[1].author == "Bob Reviewer")
     Swag.require(document.changes[2].kind == .RunFormat and document.changes[3].kind == .ParagraphFormat)
     Swag.require(document.changes[4].kind == .MovedFrom and document.changes[5].kind == .MovedTo)
     Swag.require(document.changes[6].kind == .ParagraphInserted and document.changes[6].author == "Carol Checker")
     Swag.require(document.changes[12].kind == .RowInserted and document.changes[11].kind == .TableFormat)
-    Swag.require(document.changes[0].color() == "C69200" and document.changes[1].color() == "0646A2" and document.changes[6].color() == "579D1C")
+    Swag.require(document.changes[0].color() == "C69200" and
+                 document.changes[1].color() == "0646A2" and
+                 document.changes[6].color() == "579D1C")
     Swag.require(document.changes[4].color() == "008000")
     Swag.require(Utf8.contains(document.html, "color:#C69200;") and Utf8.contains(document.html, "<s>Deleted by Bob. </s>"))
     Swag.require(Utf8.contains(document.html, "<section class=\"docx-changes\"><h2>Tracked changes</h2>"))

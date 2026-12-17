@@ -14,7 +14,7 @@ using Core, Core.Math
         return
     }
 
-    var sky = Pixel.Image.create(16, 8, .RGBF32)
+    var sky    = Pixel.Image.create(16, 8, .RGBF32)
     let texels = cast([*] f32, sky.pixels.storage())
     for channel in 16 * 8 * 3
     {
@@ -23,6 +23,7 @@ using Core, Core.Math
 
     let target = expect gpu.createTarget({width: 128, height: 96})
     defer gpu.destroyTarget(target)
+
     func meanGreen(image: Pixel.Image)->f32
     {
         var sum = 0_f32
@@ -40,8 +41,8 @@ using Core, Core.Math
     var means: [4] f32
     var startup = 0_f32
     var floor: [3] Pixel.Color
-    let scenes = ["light-well-blackout.glb", "light-well-oculus.glb", "periscope-black.glb", "periscope-silver.glb",
-                  "canopy-amberfirst.glb", "canopy-cyanfirst.glb", "canopy-single.glb"]
+    let scenes  = ["light-well-blackout.glb", "light-well-oculus.glb", "periscope-black.glb", "periscope-silver.glb",
+                   "canopy-amberfirst.glb", "canopy-cyanfirst.glb", "canopy-single.glb"]
     for name, index in scenes
     {
         let scene = expect Scene.load(testFixturePath(name))
@@ -52,10 +53,10 @@ using Core, Core.Math
         var renderer = expect Renderer.create(gpu, {quality: .Reference})
         with ref renderer.settings
         {
-            .samples                    = 1
-            .toneMapper                 = .Clamp
-            .headlight                  = 0
-            .solarSky.enabled           = false
+            .samples          = 1
+            .toneMapper       = .Clamp
+            .headlight        = 0
+            .solarSky.enabled = false
             .globalIllumination.enabled = true
         }
 
@@ -100,6 +101,7 @@ using Core, Core.Math
     Swag.require(means[1] > 10 and means[0] < means[1] * 0.05)
     Console.printf("ceiling above the reflector: black %, silver %\n", means[2], means[3])
     Swag.require(means[3] > means[2] + 8, "polished metal must redirect skylight onto the ceiling")
+
     // Sample the floor, away from the panes themselves. The amber sheet cuts
     // blue and the cyan sheet cuts red, regardless of which one is nearer.
     for sample in floor

@@ -46,11 +46,11 @@ impl CullRecord
 // ([[CpuCullSlots]]), and keeps only those draws.
 struct CullFilter
 {
-    active:     bool                     // Whether the frame culls the eligible instances on the GPU.
-    primitives: [..] const bool = []     // Whether the GPU draws each primitive of an undeformed instance.
-    meshes:     [..] const bool = []     // Whether it draws every primitive of each mesh.
-    revision:   u64                      // Changes when the two lists do.
-    clusters:   bool                     // Whether the frame cuts the camera's cluster hierarchies on the GPU ([[GpuClusterCut]]).
+    active:     bool                            // Whether the frame culls the eligible instances on the GPU.
+    primitives: [..] const bool = []            // Whether the GPU draws each primitive of an undeformed instance.
+    meshes:     [..] const bool = []            // Whether it draws every primitive of each mesh.
+    revision:   u64                             // Changes when the two lists do.
+    clusters:   bool                            // Whether the frame cuts the camera's cluster hierarchies on the GPU ([[GpuClusterCut]]).
     seeds:      maybe *const ClusterSeedSet     // The primitives whose cut's views the instance culling seeds ([[Renderer.refreshClusterSeeds]]), which the two lists then count as drawn; null when it seeds none.
 }
 
@@ -332,7 +332,7 @@ struct GpuCulling
     // one the task stage of the opaque pass tests the clusters of the CPU cut against
     // ([[Renderer.declareMeshOcclusion]]), with its levels and the width and height of the depth
     // it reduces, 16 bits each.
-    depthPyramid: GraphResource
+    depthPyramid:  GraphResource
     pyramidLevels: u32
     pyramidSize:   u32
 
@@ -806,13 +806,15 @@ func recordCulledDraws(renderer: *const Renderer, buckets: [..] const CullBucket
 // The instance culling of the camera's opaque draws on the GPU ([[GpuCulling]]).
 impl Renderer
 {
-    private const InstanceCullSource     = #include("shaders/instancecull.comp")
-    private const OcclusionPyramidSource = #include("shaders/hzb.comp")
+    private const InstanceCullSource            = #include("shaders/instancecull.comp")
+    private const OcclusionPyramidSource        = #include("shaders/hzb.comp")
     private const InstanceCullModes: [2] string = ["INSTANCE_CULL_RESET", "INSTANCE_CULL_TEST"]
 
     func supportsInstanceCulling(features: DeviceFeatures)->bool
     {
-        return features.compute and features.indirect and features.storageBuffers and
+        return features.compute and
+               features.indirect and
+               features.storageBuffers and
                features.maxPushConstantBytes >= #sizeof(InstanceCullConstants)
     }
 
@@ -959,14 +961,14 @@ impl Renderer
         let culling = ref .gpuCulling
         let history = culling.history
         culling.buckets.clear()
-        culling.occludes       = false
-        culling.history        = false
-        culling.clusters       = false
+        culling.occludes         = false
+        culling.history          = false
+        culling.clusters         = false
         culling.instanced        = false
         culling.instanceSecond   = false
         culling.instanceDeclared = false
-        culling.entries        = 0
-        culling.depthPyramid   = {}
+        culling.entries          = 0
+        culling.depthPyramid     = {}
         try culling.readDemand(.device, slot, .cullRevision, .primitives.count)
         if frame.gpuClusters
         {

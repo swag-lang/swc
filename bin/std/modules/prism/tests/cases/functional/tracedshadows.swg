@@ -26,7 +26,7 @@ func sunShadowView(renderer: *const Renderer, slot: u32)->u32
 // over the floor. The frame traces the scene for its reflections.
 func renderSunlitFloor(device: *RecordingDevice, renderer: *Renderer, pane: bool, dimSun: bool)
 {
-    let gpu: IDevice = device
+    let gpu:   IDevice = device
     var scene: Scene
     scene.materials.add(Material{baseColor: {0.8, 0.8, 0.8, 1}, roughness: 0.5})
     addBoxNode(ref scene, {-4, -0.2, -4}, {4, 0, 4})
@@ -74,8 +74,8 @@ func tracedSunRenderer(gpu: IDevice)->Renderer
 #test
 {
     var device: RecordingDevice
-    let gpu: IDevice = ref device
-    var renderer     = tracedSunRenderer(gpu)
+    let gpu:    IDevice = ref device
+    var renderer        = tracedSunRenderer(gpu)
     renderSunlitFloor(ref device, ref renderer, false, false)
     Swag.require(sunPasses(ref renderer, "traced shadow") == 1)
     Swag.require(sunPasses(ref renderer, "shadow") == 0, "the traced sun draws no cascade")
@@ -96,7 +96,7 @@ func tracedSunRenderer(gpu: IDevice)->Renderer
 #test
 {
     var device: RecordingDevice
-    let gpu: IDevice = ref device
+    let gpu:    IDevice = ref device
 
     var glass = tracedSunRenderer(gpu)
     renderSunlitFloor(ref device, ref glass, true, false)

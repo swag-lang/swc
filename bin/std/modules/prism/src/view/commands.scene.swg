@@ -5,13 +5,13 @@ using Core, Core.Errors
 // The views a command can give the camera.
 enum CameraPreset
 {
-    Front        // Looks along -Z, the glTF front view.
-    Back         // Looks along +Z.
-    Left         // Looks at the left side of the model, along +X.
-    Right        // Looks at the right side of the model, along -X.
-    Top          // Looks down, as high as the camera goes.
-    Bottom       // Looks up, as low as the camera goes.
-    Isometric    // Looks from a corner, above the horizon.
+    Front         // Looks along -Z, the glTF front view.
+    Back          // Looks along +Z.
+    Left          // Looks at the left side of the model, along +X.
+    Right         // Looks at the right side of the model, along -X.
+    Top           // Looks down, as high as the camera goes.
+    Bottom        // Looks up, as low as the camera goes.
+    Isometric     // Looks from a corner, above the horizon.
 }
 
 // What a scene holds, from [[Prism.ViewCommands.SceneStats]].
@@ -19,19 +19,19 @@ struct SceneCounts
 {
     public
     {
-        nodes:      u64     // Nodes of the scene.
-        roots:      u64     // Nodes without a parent.
-        meshes:     u64     // Meshes placed by nodes.
-        primitives: u64     // Primitives of every mesh.
-        triangles:  u64     // Triangles of the geometry held in memory; geometry left in files is not counted.
-        materials:  u64     // Surfaces used by primitives.
-        textures:   u64     // Images read through samplers.
-        images:     u64     // Decoded images.
-        lights:     u64     // Punctual lights.
-        cameras:    u64     // Authored cameras.
-        skins:      u64     // Joint hierarchies.
-        animations: u64     // Clips.
-        variants:   u64     // Material variants.
+        nodes:      u64              // Nodes of the scene.
+        roots:      u64              // Nodes without a parent.
+        meshes:     u64              // Meshes placed by nodes.
+        primitives: u64              // Primitives of every mesh.
+        triangles:  u64              // Triangles of the geometry held in memory; geometry left in files is not counted.
+        materials:  u64              // Surfaces used by primitives.
+        textures:   u64              // Images read through samplers.
+        images:     u64              // Decoded images.
+        lights:     u64              // Punctual lights.
+        cameras:    u64              // Authored cameras.
+        skins:      u64              // Joint hierarchies.
+        animations: u64              // Clips.
+        variants:   u64              // Material variants.
         boundsMin:  Math.Vector3     // Smallest corner of the scene, in world units.
         boundsMax:  Math.Vector3     // Largest corner of the scene, in world units.
     }
@@ -42,13 +42,13 @@ struct SceneNodeInfo
 {
     public
     {
-        index:    u64         // Index in [[Prism.Scene.nodes]].
-        name:     String      // Name given by the source file, possibly empty.
-        mesh:     s64         // Index of its mesh, or -1.
-        light:    s64         // Index of its light, or -1.
-        camera:   s64         // Index of its camera, or -1.
-        visible:  bool        // Whether the node and its subtree are shown.
-        children: u64         // How many children it has.
+        index:    u64        // Index in [[Prism.Scene.nodes]].
+        name:     String     // Name given by the source file, possibly empty.
+        mesh:     s64        // Index of its mesh, or -1.
+        light:    s64        // Index of its light, or -1.
+        camera:   s64        // Index of its camera, or -1.
+        visible:  bool       // Whether the node and its subtree are shown.
+        children: u64        // How many children it has.
     }
 }
 
@@ -57,7 +57,7 @@ struct SceneNodeList
 {
     public
     {
-        total: u64                       // Nodes of the scene.
+        total: u64     // Nodes of the scene.
         nodes: Array!{SceneNodeInfo}     // The nodes asked for, by index.
     }
 }
@@ -67,9 +67,9 @@ struct AnimationClipInfo
 {
     public
     {
-        clip:     u64         // One-based number of the clip, as `--clip` takes it.
-        name:     String      // Name given by the source file, possibly empty.
-        duration: f32         // Length in seconds.
+        clip:     u64        // One-based number of the clip, as `--clip` takes it.
+        name:     String     // Name given by the source file, possibly empty.
+        duration: f32        // Length in seconds.
     }
 }
 
@@ -78,13 +78,13 @@ struct AnimationPlayerInfo
 {
     public
     {
-        player:  u64     // One-based number of the player, as `--player` takes it.
-        clip:    u64     // One-based number of the clip it plays, or zero for none.
-        time:    f32     // Position in the clip, in seconds.
-        speed:   f32     // Clip seconds per real second.
-        weight:  f32     // Share in the blended pose, zero to one.
-        looping: bool    // Whether the clip starts over at its end.
-        paused:  bool    // Whether the time stands still.
+        player:  u64      // One-based number of the player, as `--player` takes it.
+        clip:    u64      // One-based number of the clip it plays, or zero for none.
+        time:    f32      // Position in the clip, in seconds.
+        speed:   f32      // Clip seconds per real second.
+        weight:  f32      // Share in the blended pose, zero to one.
+        looping: bool     // Whether the clip starts over at its end.
+        paused:  bool     // Whether the time stands still.
     }
 }
 
@@ -105,12 +105,12 @@ struct SceneSummary
 {
     public
     {
-        counts:      SceneCounts                  // What the scene holds.
-        nodes:       Array!{SceneNodeInfo}        // Every node, by index.
-        clips:       Array!{AnimationClipInfo}    // Every clip.
-        bounds:      Bounds                       // The bounds of the scene.
-        authored:    OrbitCamera                  // The view of the first camera of the scene, when it has one.
-        hasAuthored: bool                         // Whether `authored` is the view of a camera of the scene.
+        counts:      SceneCounts                   // What the scene holds.
+        nodes:       Array!{SceneNodeInfo}         // Every node, by index.
+        clips:       Array!{AnimationClipInfo}     // Every clip.
+        bounds:      Bounds                        // The bounds of the scene.
+        authored:    OrbitCamera                   // The view of the first camera of the scene, when it has one.
+        hasAuthored: bool                          // Whether `authored` is the view of a camera of the scene.
     }
 }
 
@@ -143,6 +143,7 @@ private struct FovArguments { degrees: f32 }
 private struct PresetArguments { view: CameraPreset }
 private struct FitArguments { authored: bool }
 private struct NodeListArguments { offset: u64; count: u64 = 100 }
+
 private struct AnimationArguments
 {
     player:  u64 = 1
@@ -218,208 +219,220 @@ impl ViewCommands
         let cameraReason   = cameraDisabled ? "The view's camera is unavailable" : ""
         var bindings: Array!{Commands.Binding}
         bindings.add(Commands.Binding{spec: SetFov, disabled: cameraDisabled, reason: cameraReason,
-                      invoke: func|provider = me|(_, arguments, receive) fail
-                      {
-                          var input: FovArguments
-                          let parsed = try CommandLine.parse(ref input, arguments)
-                          if not parsed.isSet.degrees or not (input.degrees > 1 and input.degrees < 170)
-                          {
-                              fail BadParameterError{"The field of view needs --degrees above 1 and below 170"}
-                          }
+                                      invoke: func|provider = me|(_, arguments, receive) fail
+                                      {
+                                          var input: FovArguments
+                                          let parsed = try CommandLine.parse(ref input, arguments)
+                                          if not parsed.isSet.degrees or not (input.degrees > 1 and input.degrees < 170)
+                                          {
+                                              fail BadParameterError{"The field of view needs --degrees above 1 and below 170"}
+                                          }
 
-                          provider.camera.verticalFov = Math.Angle.fromDegrees(input.degrees)
-                          let change = provider.cameraChanged()
-                          if receive
-                          {
-                              try receive(change)
-                          }
-                      }})
+                                          provider.camera.verticalFov = Math.Angle.fromDegrees(input.degrees)
+                                          let change = provider.cameraChanged()
+                                          if receive
+                                          {
+                                              try receive(change)
+                                          }
+                                      }})
         bindings.add(Commands.Binding{spec: SetPreset, disabled: cameraDisabled, reason: cameraReason,
-                      invoke: func|provider = me|(_, arguments, receive) fail
-                      {
-                          var input: PresetArguments
-                          let parsed = try CommandLine.parse(ref input, arguments)
-                          if not parsed.isSet.view
-                          {
-                              fail BadParameterError{"The camera view needs --view"}
-                          }
+                                      invoke: func|provider = me|(_, arguments, receive) fail
+                                      {
+                                          var input: PresetArguments
+                                          let parsed = try CommandLine.parse(ref input, arguments)
+                                          if not parsed.isSet.view
+                                          {
+                                              fail BadParameterError{"The camera view needs --view"}
+                                          }
 
-                          var yaw, pitch: f32
-                          switch input.view
-                          {
-                          case .Back:      yaw = 180
-                          case .Left:      yaw = -90
-                          case .Right:     yaw = 90
-                          case .Top:       pitch = OrbitCamera.MaxPitch
-                          case .Bottom:    pitch = -OrbitCamera.MaxPitch
-                          case .Isometric:
-                              yaw   = 45
-                              pitch = 35
-                          default:         break
-                          }
+                                          var yaw, pitch: f32
+                                          switch input.view
+                                          {
+                                              case .Back:
+                                              yaw = 180
 
-                          provider.camera.yaw   = Math.Angle.fromDegrees(yaw)
-                          provider.camera.pitch = Math.Angle.fromDegrees(pitch)
-                          let change = provider.cameraChanged()
-                          if receive
-                          {
-                              try receive(change)
-                          }
-                      }})
+                                              case .Left:
+                                              yaw = -90
+
+                                              case .Right:
+                                              yaw = 90
+
+                                              case .Top:
+                                              pitch = OrbitCamera.MaxPitch
+
+                                              case .Bottom:
+                                              pitch = -OrbitCamera.MaxPitch
+
+                                              case .Isometric:
+                                              yaw   = 45
+                                              pitch = 35
+
+                                              default:
+                                              break
+                                          }
+
+                                          provider.camera.yaw   = Math.Angle.fromDegrees(yaw)
+                                          provider.camera.pitch = Math.Angle.fromDegrees(pitch)
+                                          let change = provider.cameraChanged()
+                                          if receive
+                                          {
+                                              try receive(change)
+                                          }
+                                      }})
 
         if .summary
         {
             bindings.add(Commands.Binding{spec: FitScene, disabled: cameraDisabled, reason: cameraReason,
-                          invoke: func|provider = me|(_, arguments, receive) fail
-                          {
-                              var input: FitArguments
-                              discard try CommandLine.parse(ref input, arguments)
-                              let summary = unwrap provider.summary
-                              if input.authored
-                              {
-                                  if not summary.hasAuthored
-                                  {
-                                      fail BadParameterError{"The scene has no camera of its own"}
-                                  }
+                                          invoke: func|provider = me|(_, arguments, receive) fail
+                                          {
+                                              var input: FitArguments
+                                              discard try CommandLine.parse(ref input, arguments)
+                                              let summary = unwrap provider.summary
+                                              if input.authored
+                                              {
+                                                  if not summary.hasAuthored
+                                                  {
+                                                      fail BadParameterError{"The scene has no camera of its own"}
+                                                  }
 
-                                  deref provider.camera = summary.authored
-                              }
-                              else
-                              {
-                                  provider.camera.fit(summary.bounds)
-                              }
+                                                  deref provider.camera = summary.authored
+                                              }
+                                              else
+                                              {
+                                                  provider.camera.fit(summary.bounds)
+                                              }
 
-                              let change = provider.cameraChanged()
-                              if receive
-                              {
-                                  try receive(change)
-                              }
-                          }})
+                                              let change = provider.cameraChanged()
+                                              if receive
+                                              {
+                                                  try receive(change)
+                                              }
+                                          }})
             bindings.add(Commands.Binding{spec: SceneStats,
-                          invoke: func|provider = me|(name, arguments, receive) fail
-                          {
-                              try requireNoArguments(name, arguments)
-                              if receive
-                              {
-                                  try receive((unwrap provider.summary).counts)
-                              }
-                          }})
+                                          invoke: func|provider = me|(name, arguments, receive) fail
+                                          {
+                                              try requireNoArguments(name, arguments)
+                                              if receive
+                                              {
+                                                  try receive((unwrap provider.summary).counts)
+                                              }
+                                          }})
             bindings.add(Commands.Binding{spec: SceneNodes,
-                          invoke: func|provider = me|(_, arguments, receive) fail
-                          {
-                              var input: NodeListArguments
-                              let parsed = try CommandLine.parse(ref input, arguments)
-                              if parsed.isSet.count and (input.count == 0 or input.count > 1000)
-                              {
-                                  fail BadParameterError{"The node count must be from 1 to 1000"}
-                              }
+                                          invoke: func|provider = me|(_, arguments, receive) fail
+                                          {
+                                              var input: NodeListArguments
+                                              let parsed = try CommandLine.parse(ref input, arguments)
+                                              if parsed.isSet.count and (input.count == 0 or input.count > 1000)
+                                              {
+                                                  fail BadParameterError{"The node count must be from 1 to 1000"}
+                                              }
 
-                              if receive
-                              {
-                                  try receive(sceneNodeList(unwrap provider.summary, input.offset, input.count))
-                              }
-                          }})
+                                              if receive
+                                              {
+                                                  try receive(sceneNodeList(unwrap provider.summary, input.offset, input.count))
+                                              }
+                                          }})
         }
 
         if .summary and .players
         {
             bindings.add(Commands.Binding{spec: AnimationState,
-                          invoke: func|provider = me|(name, arguments, receive) fail
-                          {
-                              try requireNoArguments(name, arguments)
-                              if receive
-                              {
-                                  try receive(animationReport(unwrap provider.summary, unwrap provider.players))
-                              }
-                          }})
+                                          invoke: func|provider = me|(name, arguments, receive) fail
+                                          {
+                                              try requireNoArguments(name, arguments)
+                                              if receive
+                                              {
+                                                  try receive(animationReport(unwrap provider.summary, unwrap provider.players))
+                                              }
+                                          }})
             bindings.add(Commands.Binding{spec: SetAnimation,
-                          invoke: func|provider = me|(_, arguments, receive) fail
-                          {
-                              let summary = unwrap provider.summary
-                              let players = unwrap provider.players
-                              var input: AnimationArguments
-                              let parsed = try CommandLine.parse(ref input, arguments)
-                              if input.player == 0 or input.player > players.count + 1
-                              {
-                                  fail BadParameterError{"The player must be from 1 to the next free number"}
-                              }
+                                          invoke: func|provider = me|(_, arguments, receive) fail
+                                          {
+                                              let summary = unwrap provider.summary
+                                              let players = unwrap provider.players
+                                              var input: AnimationArguments
+                                              let parsed  = try CommandLine.parse(ref input, arguments)
+                                              if input.player == 0 or input.player > players.count + 1
+                                              {
+                                                  fail BadParameterError{"The player must be from 1 to the next free number"}
+                                              }
 
-                              if parsed.isSet.clip and input.clip > summary.clips.count
-                              {
-                                  fail BadParameterError{"The scene has no such clip"}
-                              }
+                                              if parsed.isSet.clip and input.clip > summary.clips.count
+                                              {
+                                                  fail BadParameterError{"The scene has no such clip"}
+                                              }
 
-                              if parsed.isSet.weight and not (input.weight >= 0 and input.weight <= 1)
-                              {
-                                  fail BadParameterError{"The weight must be from 0 to 1"}
-                              }
+                                              if parsed.isSet.weight and not (input.weight >= 0 and input.weight <= 1)
+                                              {
+                                                  fail BadParameterError{"The weight must be from 0 to 1"}
+                                              }
 
-                              if parsed.isSet.time and not (input.time >= 0 and Math.isFinite(input.time))
-                              {
-                                  fail BadParameterError{"The time cannot be negative"}
-                              }
+                                              if parsed.isSet.time and not (input.time >= 0 and Math.isFinite(input.time))
+                                              {
+                                                  fail BadParameterError{"The time cannot be negative"}
+                                              }
 
-                              if parsed.isSet.speed and not Math.isFinite(input.speed)
-                              {
-                                  fail BadParameterError{"The speed must be a number"}
-                              }
+                                              if parsed.isSet.speed and not Math.isFinite(input.speed)
+                                              {
+                                                  fail BadParameterError{"The speed must be a number"}
+                                              }
 
-                              // The change is made on a copy, which the host may refuse, and kept only when it is accepted.
-                              var next: Array!{AnimationPlayer}
-                              next.add(players.toSlice())
-                              if input.player == next.count + 1
-                              {
-                                  next.add(AnimationPlayer{})
-                              }
+                                              // The change is made on a copy, which the host may refuse, and kept only when it is accepted.
+                                              var next: Array!{AnimationPlayer}
+                                              next.add(players.toSlice())
+                                              if input.player == next.count + 1
+                                              {
+                                                  next.add(AnimationPlayer{})
+                                              }
 
-                              let player = ref next[input.player - 1]
-                              if parsed.isSet.clip
-                              {
-                                  player.clip = input.clip == 0 ? NoAnimation : cast(u32, input.clip - 1)
-                                  if not parsed.isSet.time
-                                  {
-                                      player.time = 0
-                                  }
-                              }
+                                              let player = ref next[input.player - 1]
+                                              if parsed.isSet.clip
+                                              {
+                                                  player.clip = input.clip == 0 ? NoAnimation : cast(u32, input.clip - 1)
+                                                  if not parsed.isSet.time
+                                                  {
+                                                      player.time = 0
+                                                  }
+                                              }
 
-                              if parsed.isSet.time
-                              {
-                                  player.time = input.time
-                              }
+                                              if parsed.isSet.time
+                                              {
+                                                  player.time = input.time
+                                              }
 
-                              if parsed.isSet.speed
-                              {
-                                  player.speed = input.speed
-                              }
+                                              if parsed.isSet.speed
+                                              {
+                                                  player.speed = input.speed
+                                              }
 
-                              if parsed.isSet.weight
-                              {
-                                  player.weight = input.weight
-                              }
+                                              if parsed.isSet.weight
+                                              {
+                                                  player.weight = input.weight
+                                              }
 
-                              if parsed.isSet.looping
-                              {
-                                  player.looping = input.looping
-                              }
+                                              if parsed.isSet.looping
+                                              {
+                                                  player.looping = input.looping
+                                              }
 
-                              if parsed.isSet.paused
-                              {
-                                  player.paused = input.paused
-                              }
+                                              if parsed.isSet.paused
+                                              {
+                                                  player.paused = input.paused
+                                              }
 
-                              if provider.acceptPlayers
-                              {
-                                  try provider.acceptPlayers(next.toSlice())
-                              }
+                                              if provider.acceptPlayers
+                                              {
+                                                  try provider.acceptPlayers(next.toSlice())
+                                              }
 
-                              players.clear()
-                              players.add(next.toSlice())
-                              provider.view.setAnimation(players.toSlice())
-                              if receive
-                              {
-                                  try receive(animationReport(summary, players))
-                              }
-                          }})
+                                              players.clear()
+                                              players.add(next.toSlice())
+                                              provider.view.setAnimation(players.toSlice())
+                                              if receive
+                                              {
+                                                  try receive(animationReport(summary, players))
+                                              }
+                                          }})
         }
 
         try catalog.join(target, label, bindings.toSlice())

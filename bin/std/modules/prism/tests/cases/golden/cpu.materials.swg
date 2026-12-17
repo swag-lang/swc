@@ -10,8 +10,8 @@ using Core, Core.Math
     let device = expect openCpuTestDevice()
     defer closeCpuTestDevice(device)
     let gpu: IDevice = device
-    var renderer = expect createGoldenRenderer(gpu)
-    let target = expect gpu.createTarget({width: 96, height: 96})
+    var renderer     = expect createGoldenRenderer(gpu)
+    let target       = expect gpu.createTarget({width: 96, height: 96})
     defer gpu.destroyTarget(target)
 
     var images: Array!{Pixel.Image}
@@ -29,7 +29,7 @@ using Core, Core.Math
     names.add(String.from("exposure-quarter"))
 
     settings.exposure = {2}
-    let mappers = [ToneMapper.Clamp, .PbrNeutral, .Aces, .Agx, .AgxPunchy]
+    let mappers     = [ToneMapper.Clamp, .PbrNeutral, .Aces, .Agx, .AgxPunchy]
     let mapperNames = ["clamp", "pbrneutral", "aces", "agx", "agxpunchy"]
     for i in mappers.count
     {

@@ -1,4 +1,3 @@
-
 using Swag, Core
 
 private func simdTailSeed(width, height: s32, pf: PixelFormat)->Array!{u8}

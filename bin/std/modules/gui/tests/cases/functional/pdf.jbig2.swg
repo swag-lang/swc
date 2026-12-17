@@ -1,4 +1,3 @@
-
 using Core, Core.Errors, Pixel, Pdf
 
 private func mmrImagePdf(samples: [..] const u8, decode = "[0 1]")->Array!{u8}

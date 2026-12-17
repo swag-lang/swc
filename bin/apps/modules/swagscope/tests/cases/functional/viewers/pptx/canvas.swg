@@ -571,11 +571,13 @@ using Core, Gui, Gui.Testing, Viewers
 // A picture records its crop, translucency, rotation, vector alternative and tiling from the blip fill.
 #test
 {
-    var theme = Pptx.SlideTheme.defaults()
+    var theme   = Pptx.SlideTheme.defaults()
     let picture = expect Pptx.SlideShape.parse("""<p:pic><p:blipFill><a:blip r:embed="rId2" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><a:alphaModFix amt="40000"/><a:extLst><a:ext uri="{96DAC541-7B7A-43D3-8B79-37D633B846F1}"><asvg:svgBlip r:embed="rId3" xmlns:asvg="http://schemas.microsoft.com/office/drawing/2016/SVG/main"/></a:ext></a:extLst></a:blip><a:srcRect l="-10000" t="20000" r="5000"/><a:stretch><a:fillRect/></a:stretch></p:blipFill><p:spPr><a:xfrm rot="1800000"><a:off x="0" y="0"/><a:ext cx="1905000" cy="952500"/></a:xfrm></p:spPr></p:pic>""", ref theme)
     Swag.require(picture.blipId == "rId2" and picture.svgId == "rId3")
     Swag.require(Math.abs(picture.blipAlpha - 0.4) < 0.001)
-    Swag.require(Math.abs(picture.blipCrop.x + 0.1) < 0.001 and Math.abs(picture.blipCrop.y - 0.2) < 0.001 and Math.abs(picture.blipCrop.z - 0.05) < 0.001)
+    Swag.require(Math.abs(picture.blipCrop.x + 0.1) < 0.001 and
+                 Math.abs(picture.blipCrop.y - 0.2) < 0.001 and
+                 Math.abs(picture.blipCrop.z - 0.05) < 0.001)
     Swag.require(not picture.blipTile)
 
     let tiled = expect Pptx.SlideShape.parse("""<p:sp><p:spPr><a:blipFill xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><a:blip r:embed="rId4"/><a:tile tx="190500" ty="95250" sx="50000" sy="150000" flip="xy" algn="ctr"/></a:blipFill></p:spPr></p:sp>""", ref theme)

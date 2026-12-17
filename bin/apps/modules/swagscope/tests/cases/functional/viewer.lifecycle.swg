@@ -68,7 +68,9 @@ struct SnapshotRetirementGate
     let other = model.rendererLoadingProgress(.None, {pipelines: {cooking: 1}, pipelineName: String.from("material depth")})
     Swag.require(other.detail == Format.toString(appStrings().ui_PreparingNamedPipeline, "material depth"))
     let rendering = model.rendererLoadingProgress(.None, {pipelines: {cooked: 2}})
-    Swag.require(rendering.phase == .PreparingFirstFrame and rendering.percent == -1 and rendering.detail.isEmpty())
+    Swag.require(rendering.phase == .PreparingFirstFrame and
+                 rendering.percent == -1 and
+                 rendering.detail.isEmpty())
 }
 
 // A PDF publishes its real phase. Replacement retires its worker and clears the old wait.
@@ -112,7 +114,7 @@ struct SnapshotRetirementGate
     defer gate.release.signal()
     gate.entered.wait()
 
-    var reads: u32
+    var reads:  u32
     var detail: String
     active.readLoadingProgress = func|ref reads, ref detail|()->Viewer.LoadingProgress
     {

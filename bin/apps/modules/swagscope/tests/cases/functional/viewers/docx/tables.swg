@@ -170,8 +170,8 @@ private func withoutCellWidths(html: string)->String
     {
         // The semicolon stays, and the declaration after it goes.
         result += html[at until found + 1]
-        at     =  Utf8.indexOf(html, ';'_rune, found + 1) + 1
-        found  =  Utf8.indexOf(html, ";width:", at)
+        at     = Utf8.indexOf(html, ';'_rune, found + 1) + 1
+        found  = Utf8.indexOf(html, ";width:", at)
     }
 
     result += html[at until html.count]
@@ -338,15 +338,15 @@ private func requireFill(html, label, fill: string)
 
     // Pairs of the cell before the edge and the cell after it, and the edge that remains.
     const Left: [10] { before, after, edge: string } = [
-        {"T1L", "T1R", "4.0000px solid #FF0000"},
-        {"T2L", "T2R", "4.0000px solid #FF0000"},
-        {"T3L", "T3R", "2.0000px solid #0000FF"},
-        {"T4L", "T4R", "2.0000px solid #FF0000"},
-        {"T5L", "T5R", "2.0000px solid #0000FF"},
-        {"T6L", "T6R", "2.0000px solid #FF0000"},
-        {"T7L", "T7R", "1.0000px solid #0000FF"},
-        {"T8L", "T8R", "2.0000px solid #0000FF"},
-        {"T9L", "T9R", "4.0000px solid #00AA00"},
+        {"T1L",  "T1R",  "4.0000px solid #FF0000"},
+        {"T2L",  "T2R",  "4.0000px solid #FF0000"},
+        {"T3L",  "T3R",  "2.0000px solid #0000FF"},
+        {"T4L",  "T4R",  "2.0000px solid #FF0000"},
+        {"T5L",  "T5R",  "2.0000px solid #0000FF"},
+        {"T6L",  "T6R",  "2.0000px solid #FF0000"},
+        {"T7L",  "T7R",  "1.0000px solid #0000FF"},
+        {"T8L",  "T8R",  "2.0000px solid #0000FF"},
+        {"T9L",  "T9R",  "4.0000px solid #00AA00"},
         {"T10L", "T10R", "4.0000px solid #00AA00"}]
     for pair in Left
     {

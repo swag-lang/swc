@@ -25,7 +25,7 @@ private func buildBc4Fits(weights: [..] const s32, divisor: s32)->[32896] u16
             }
 
             result[slot] = cast(u16, best)
-            slot += 1
+            slot         += 1
         }
     }
 
@@ -75,10 +75,10 @@ private func fitBc4Inner!{SHIFT: u32}(pixels: [16] u32, low, high: u8)->{bits: u
 // considering the palette that reserves two entries for 0 and 255.
 func encodeBc4Block!{SHIFT: u32}(pixels: [16] u32, target: [*] u8)
 {
-    let a = cast #bit(Simd.S32x4, (Simd.load(pixels.buffer) >> SHIFT) & 255)
-    let b = cast #bit(Simd.S32x4, (Simd.load(pixels.buffer + 4) >> SHIFT) & 255)
-    let c = cast #bit(Simd.S32x4, (Simd.load(pixels.buffer + 8) >> SHIFT) & 255)
-    let d = cast #bit(Simd.S32x4, (Simd.load(pixels.buffer + 12) >> SHIFT) & 255)
+    let a      = cast #bit(Simd.S32x4, (Simd.load(pixels.buffer) >> SHIFT) & 255)
+    let b      = cast #bit(Simd.S32x4, (Simd.load(pixels.buffer + 4) >> SHIFT) & 255)
+    let c      = cast #bit(Simd.S32x4, (Simd.load(pixels.buffer + 8) >> SHIFT) & 255)
+    let d      = cast #bit(Simd.S32x4, (Simd.load(pixels.buffer + 12) >> SHIFT) & 255)
     let values = Simd.packUnsigned(Simd.packSigned(a, b), Simd.packSigned(c, d))
     let low    = Simd.minimum(values)
     let high   = Simd.maximum(values)

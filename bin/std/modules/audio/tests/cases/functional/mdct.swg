@@ -1,4 +1,3 @@
-
 using Core
 
 // The defining sum of the inverse transform, evaluated term by term.

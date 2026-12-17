@@ -1,4 +1,3 @@
-
 using Swag
 
 #assert(Hash.xxHash32("") == 0x02CC_5D05_u32)

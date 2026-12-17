@@ -1,4 +1,3 @@
-
 using Swag, Core
 
 // Each initial position reaches the first glyph once, through either the parent or its span.

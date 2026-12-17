@@ -1,4 +1,3 @@
-
 using Core, Pdf
 
 // Wide mask samples use the same normalized coverage at row tails and exact endpoints.

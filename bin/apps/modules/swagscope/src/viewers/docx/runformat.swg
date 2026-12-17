@@ -27,14 +27,14 @@ struct RunFormat
     family:         String
     color:          String
     highlight:      String
-    csFamily:       String       // The complex-script face (`w:cs`, `w:csTheme`), for runs of Arabic, Hebrew and the like.
-    csTheme:        String       // `major` or `minor` while the theme has not given the face yet.
-    csSize:         u32          // `w:szCs`, in half-points.
-    csBold:         FormatSwitch // `w:bCs`
-    csItalic:       FormatSwitch // `w:iCs`
-    rtl:            FormatSwitch // `w:rtl`: the run is right to left and takes its complex-script formatting.
-    complexScript:  FormatSwitch // `w:cs`: the run takes its complex-script formatting.
-    bidiLang:       String       // `w:lang w:bidi`, which picks the theme's face for the script.
+    csFamily:       String           // The complex-script face (`w:cs`, `w:csTheme`), for runs of Arabic, Hebrew and the like.
+    csTheme:        String           // `major` or `minor` while the theme has not given the face yet.
+    csSize:         u32              // `w:szCs`, in half-points.
+    csBold:         FormatSwitch     // `w:bCs`
+    csItalic:       FormatSwitch     // `w:iCs`
+    rtl:            FormatSwitch     // `w:rtl`: the run is right to left and takes its complex-script formatting.
+    complexScript:  FormatSwitch     // `w:cs`: the run takes its complex-script formatting.
+    bidiLang:       String           // `w:lang w:bidi`, which picks the theme's face for the script.
     limited:        bool
 }
 
@@ -58,9 +58,9 @@ func themeScriptOf(language: string)->string
     switch primary
     {
     case "ar", "fa", "ur", "ps", "sd", "ug", "ku", "ckb": return "Arab"
-    case "he", "yi":                                    return "Hebr"
-    case "syr":                                         return "Syrc"
-    case "dv":                                          return "Thaa"
+    case "he", "yi": return "Hebr"
+    case "syr":      return "Syrc"
+    case "dv":       return "Thaa"
     }
 
     return ""
@@ -651,7 +651,10 @@ impl RunFormat
         }
 
         let view = .complexView()
-        if view.size == .size and view.family == .family and view.bold == .bold and view.italic == .italic
+        if view.size == .size and
+           view.family == .family and
+           view.bold == .bold and
+           view.italic == .italic
         {
             .appendRun(output, content)
             return

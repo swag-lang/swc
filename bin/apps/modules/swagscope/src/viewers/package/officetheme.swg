@@ -35,7 +35,7 @@ struct OfficeTheme
     colors:      [12] String
     majorFont:   String
     minorFont:   String
-    majorCs:     String      // The complex-script typeface (`a:cs`), often empty.
+    majorCs:     String     // The complex-script typeface (`a:cs`), often empty.
     minorCs:     String
     scriptFonts: Array!{ThemeScriptFont}
 }
@@ -146,7 +146,11 @@ impl OfficeTheme
                 {
                     let script = token.attribute("script") orelse ""
                     let name   = token.attribute("typeface") orelse ""
-                    if script.count and script.count <= 16 and name.count and name.count <= 256 and .scriptFonts.count < 128
+                    if script.count and
+                       script.count <= 16 and
+                       name.count and
+                       name.count <= 256 and
+                       .scriptFonts.count < 128
                     {
                         .scriptFonts.add({font == "major", String.from(script), String.from(name)})
                     }

@@ -1,4 +1,3 @@
-
 using Swag, Core
 
 // Large one-to-one texture blends keep exact pixels after an integer model translation.

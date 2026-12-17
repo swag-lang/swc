@@ -42,7 +42,7 @@ using Core, Viewers
           <a:xfrm><a:off x="0" y="0"/><a:ext cx="952500" cy="952500"/><a:chOff x="0" y="0"/><a:chExt cx="952500" cy="952500"/></a:xfrm>
         </p:grpSpPr><p:sp><p:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="952500" cy="952500"/></a:xfrm><a:prstGeom prst="rect"/></p:spPr></p:sp></p:grpSp></p:grpSp></p:spTree></p:sld>
         """, ref theme, ref images)
-    let turned = expect Pptx.SlidePage.parse("""
+    let turned  = expect Pptx.SlidePage.parse("""
         <p:sld><p:spTree><p:grpSp><p:grpSpPr>
           <a:xfrm rot="5400000"><a:off x="952500" y="0"/><a:ext cx="1905000" cy="952500"/><a:chOff x="0" y="0"/><a:chExt cx="1905000" cy="952500"/></a:xfrm>
         </p:grpSpPr><p:sp><p:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="952500" cy="952500"/></a:xfrm><a:prstGeom prst="rect"/></p:spPr></p:sp></p:grpSp></p:spTree></p:sld>

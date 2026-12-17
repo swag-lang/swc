@@ -1,4 +1,3 @@
-
 using Core, Pixel, Pdf
 
 private func addInlineJpeg(content: *Array!{u8}, position: s32, jpeg: [..] const u8, decode = "")

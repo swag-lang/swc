@@ -1,4 +1,3 @@
-
 using Swag, Core
 
 // Dense compound paths retain their winding rule without triangulating every hole.

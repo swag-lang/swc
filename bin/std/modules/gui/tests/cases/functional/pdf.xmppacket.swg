@@ -1,4 +1,3 @@
-
 using Core, Pdf
 
 // The document and the lazy reader both return an owned copy of the complete packet.

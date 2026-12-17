@@ -1,4 +1,3 @@
-
 using Swag, Core
 
 // Command-stream goldens for off-screen layers.

@@ -20,7 +20,9 @@ using Core, Viewers
         Swag.require(shape.fill != "4F81BD" and shape.line.isEmpty())
     }
 
-    Swag.require(page.shapes[1].fill == "7A4FA3" and page.shapes[3].fill == "D8A21F" and page.shapes[5].fill == "2A9DA3")
+    Swag.require(page.shapes[1].fill == "7A4FA3" and
+                 page.shapes[3].fill == "D8A21F" and
+                 page.shapes[5].fill == "2A9DA3")
     Swag.require(not page.shapes[6].centered and not page.shapes[6].bottomed)
 }
 

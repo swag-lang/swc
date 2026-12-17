@@ -1,4 +1,3 @@
-
 using Core, Pixel, Pdf
 
 // A saved page shares an even-odd clip between marks and restores the surrounding stroke.

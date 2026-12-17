@@ -452,6 +452,7 @@ impl ParagraphFormat
     {
         var result:  #returntype
         let numbers: Globalization.NumberFormatInfo
+
         // A right-to-left paragraph starts at its right edge, which `left` and `right` name from the start.
         let mirrored = .bidi == .On
         var side     = .alignment

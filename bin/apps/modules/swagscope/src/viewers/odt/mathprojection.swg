@@ -79,7 +79,16 @@ private func mathNode(scan: *Package.Scanner, node: *const Package.Token, depth:
     let grid = node.isElement("mtable")
     let line = node.isElement("mtr")
     let cell = node.isElement("mtd")
-    if not leaf and not row and not sub and not sup and not frac and not sqrt and not root and not grid and not line and not cell
+    if not leaf and
+       not row and
+       not sub and
+       not sup and
+       not frac and
+       not sqrt and
+       not root and
+       not grid and
+       not line and
+       not cell
     {
         return {}
     }
@@ -93,7 +102,9 @@ private func mathNode(scan: *Package.Scanner, node: *const Package.Token, depth:
         {
             if leaf
             {
-                if node.isElement("mo") and node.attribute("fence") == "true" and node.attribute("stretchy") == "true"
+                if node.isElement("mo") and
+                   node.attribute("fence") == "true" and
+                   node.attribute("stretchy") == "true"
                 {
                     // A stretchy fence spans the rows it encloses, which a taller glyph approximates.
                     return Format.toString("<span style=\"font-size:2.6em;line-height:0.6;vertical-align:middle;font-weight:lighter\">%</span>", text)

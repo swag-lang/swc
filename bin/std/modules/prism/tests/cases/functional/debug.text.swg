@@ -254,12 +254,14 @@ using Core, Core.Math
 // Pipeline creation keeps its own activity and name even when it reads a cached shader.
 #test
 {
-    var hud: DebugDraw.Hud
+    var hud:  DebugDraw.Hud
     var view: View
     view.activity.hud = ref hud
     let started = beginViewPipeline(ref view.activity, "Probe trace")
-    let active = view.cookStats()
-    Swag.require(active.shaders.cooking == 0 and active.pipelines.cooking == 1 and active.pipelineName == "Probe trace")
+    let active  = view.cookStats()
+    Swag.require(active.shaders.cooking == 0 and
+                 active.pipelines.cooking == 1 and
+                 active.pipelineName == "Probe trace")
     Swag.require(view.takeActivity() == .Shaders)
     Swag.require(hud.groups[0].rows[0].label == "Probe trace")
 
@@ -269,27 +271,29 @@ using Core, Core.Math
     Swag.require(completed.pipelines.cooked == 1 and completed.pipelineName.isEmpty())
     Swag.require(not hud.hasGroup(PrepareGroup) and hud.lineCount(.BottomRight) == 0)
 
-    let failed = beginViewPipeline(ref view.activity, "Reflection trace")
+    let failed  = beginViewPipeline(ref view.activity, "Reflection trace")
     let pending = beginViewPipeline(ref view.activity, "Reflection resolve")
     endViewPipeline(ref view.activity, failed, false)
     let lines = ref hud.logs[cast(u32, DebugDraw.HudAnchor.BottomRight)].lines
     Swag.require(hud.hasGroup(PrepareGroup) and lines.count == 1 and lines[0].category == "Reflection trace")
     endViewPipeline(ref view.activity, pending, true)
-    Swag.require(not hud.hasGroup(PrepareGroup) and lines.count == 1 and lines[0].expires == DebugDraw.Hud.Forever)
+    Swag.require(not hud.hasGroup(PrepareGroup) and
+                 lines.count == 1 and
+                 lines[0].expires == DebugDraw.Hud.Forever)
 }
 
 // Pipeline preparations may overlap, including native work that outlives a scene upload.
 #test
 {
-    var hud: DebugDraw.Hud
+    var hud:  DebugDraw.Hud
     var view: View
     view.activity.hud = ref hud
-    let bvh = beginViewPipeline(ref view.activity, "Ray tracing acceleration structures")
+    let bvh   = beginViewPipeline(ref view.activity, "Ray tracing acceleration structures")
     let trace = beginViewPipeline(ref view.activity, "Probe trace")
     Swag.require(bvh != trace and view.cookStats().pipelineName == "Probe trace")
 
     let reflection = beginViewPipeline(ref view.activity, "Reflection trace")
-    let resolve = beginViewPipeline(ref view.activity, "Reflection resolve")
+    let resolve    = beginViewPipeline(ref view.activity, "Reflection resolve")
     endViewPipeline(ref view.activity, trace, true)
     Swag.require(view.cookStats().pipelineName == "Reflection resolve")
     endViewPipeline(ref view.activity, resolve, true)
@@ -302,7 +306,9 @@ using Core, Core.Math
 
     resetViewCooks(ref view.activity)
     let reset = view.cookStats()
-    Swag.require(reset.pipelines.cooking == 1 and reset.pipelines.cooked == 0 and reset.pipelineName == active.pipelineName)
+    Swag.require(reset.pipelines.cooking == 1 and
+                 reset.pipelines.cooked == 0 and
+                 reset.pipelineName == active.pipelineName)
 
     endViewPipeline(ref view.activity, bvh, true)
     let completed = view.cookStats()

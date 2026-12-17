@@ -1,4 +1,3 @@
-
 using Swag, Core
 
 private func checkColorValue(color: *Color, text: string) fail { discard try StrConv.parseValue(color, Color, text) }

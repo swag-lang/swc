@@ -106,7 +106,7 @@ impl ViewerWindow
 
         with .searchOptionsButton = Viewer.createActionMenuButton(.searchGroup, .MatchWholeWord)
         {
-            .toolTip = appStrings().ui_SearchOptions
+            .toolTip    = appStrings().ui_SearchOptions
             .sigPressed += func|window = me|(_) { window.showSearchOptionsMenu() }
         }
 

@@ -18,8 +18,8 @@ using Core, Assets
     for 4096
     {
         const Line = "    color.rgb += texture(material, coord).rgb;"
-        unix += Line
-        unix += "\n"
+        unix    += Line
+        unix    += "\n"
         windows += Line
         windows += "\r\n"
     }

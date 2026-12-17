@@ -88,20 +88,13 @@ impl ChartCanvas
         let half = size / 2
         switch kind
         {
-        case "square":
-            .fillRect(x - half, y - half, size, size, fill)
-        case "diamond":
-            .path(Format.toString("M %{f2} %{f2} L %{f2} %{f2} L %{f2} %{f2} L %{f2} %{f2} Z", x, y - half * 1.3, x + half * 1.3, y, x, y + half * 1.3, x - half * 1.3, y), fill, 0, 0)
-        case "triangle":
-            .path(Format.toString("M %{f2} %{f2} L %{f2} %{f2} L %{f2} %{f2} Z", x, y - half, x + half, y + half, x - half, y + half), fill, 0, 0)
-        case "x":
-            .path(Format.toString("M %{f2} %{f2} L %{f2} %{f2} M %{f2} %{f2} L %{f2} %{f2}", x - half, y - half, x + half, y + half, x + half, y - half, x - half, y + half), 0, fill, 1.5)
-        case "plus":
-            .path(Format.toString("M %{f2} %{f2} L %{f2} %{f2} M %{f2} %{f2} L %{f2} %{f2}", x - half, y, x + half, y, x, y - half, x, y + half), 0, fill, 1.5)
-        case "dash":
-            .fillRect(x - half, y - size / 6, size, size / 3, fill)
-        default:
-            .marks += Format.toString("<circle cx=\"%{f2}\" cy=\"%{f2}\" r=\"%{f2}\"%/>", x, y, half, .paint("fill", fill))
+        case "square":   .fillRect(x - half, y - half, size, size, fill)
+        case "diamond":  .path(Format.toString("M %{f2} %{f2} L %{f2} %{f2} L %{f2} %{f2} L %{f2} %{f2} Z", x, y - half * 1.3, x + half * 1.3, y, x, y + half * 1.3, x - half * 1.3, y), fill, 0, 0)
+        case "triangle": .path(Format.toString("M %{f2} %{f2} L %{f2} %{f2} L %{f2} %{f2} Z", x, y - half, x + half, y + half, x - half, y + half), fill, 0, 0)
+        case "x":        .path(Format.toString("M %{f2} %{f2} L %{f2} %{f2} M %{f2} %{f2} L %{f2} %{f2}", x - half, y - half, x + half, y + half, x + half, y - half, x - half, y + half), 0, fill, 1.5)
+        case "plus":     .path(Format.toString("M %{f2} %{f2} L %{f2} %{f2} M %{f2} %{f2} L %{f2} %{f2}", x - half, y, x + half, y, x, y - half, x, y + half), 0, fill, 1.5)
+        case "dash":     .fillRect(x - half, y - size / 6, size, size / 3, fill)
+        default:         .marks += Format.toString("<circle cx=\"%{f2}\" cy=\"%{f2}\" r=\"%{f2}\"%/>", x, y, half, .paint("fill", fill))
         }
     }
 
@@ -125,7 +118,13 @@ impl ChartCanvas
             {
                 advance = 0.23
             }
-            else if byte == '.'_u8 or byte == ','_u8 or byte == ':'_u8 or byte == ';'_u8 or byte == '\''_u8 or byte == '!'_u8 or byte == '|'_u8
+            else if byte == '.'_u8 or
+                    byte == ','_u8 or
+                    byte == ':'_u8 or
+                    byte == ';'_u8 or
+                    byte == '\''_u8 or
+                    byte == '!'_u8 or
+                    byte == '|'_u8
             {
                 advance = 0.25
             }
@@ -182,8 +181,8 @@ impl ChartCanvas
             }
         }
 
-        let unit       = 100 / .pageWidth
-        let lineHeight = lines > 1 ? size * 1.2 : boxHeight
+        let unit         = 100 / .pageWidth
+        let lineHeight   = lines > 1 ? size * 1.2 : boxHeight
         var flow: String = lines > 1 ? "normal" : "nowrap"
         if bold
         {
@@ -207,9 +206,9 @@ impl ChartCanvas
     // Rasterizes the marks and returns the PNG as base64.
     mtd const bitmap()->String fail
     {
-        let scale       = .width * .height > 500_000 ? 1.5 : 2.0
-        let pixelWidth  = cast(s32, Math.max(Math.round(.width * scale), 1))
-        let pixelHeight = cast(s32, Math.max(Math.round(.height * scale), 1))
+        let scale          = .width * .height > 500_000 ? 1.5 : 2.0
+        let pixelWidth     = cast(s32, Math.max(Math.round(.width * scale), 1))
+        let pixelHeight    = cast(s32, Math.max(Math.round(.height * scale), 1))
         var source: String = Format.toString("<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"%{f2}\" height=\"%{f2}\" viewBox=\"0 0 %{f2} %{f2}\">", .width, .height, .width, .height)
         source += .marks
         source += "</svg>"

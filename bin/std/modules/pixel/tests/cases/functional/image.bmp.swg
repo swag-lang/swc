@@ -1,4 +1,3 @@
-
 using Swag, Core
 
 private func checkBmp16Masks(masks: Bmp.Masks)

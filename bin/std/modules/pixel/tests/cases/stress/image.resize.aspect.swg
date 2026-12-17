@@ -1,4 +1,3 @@
-
 using Swag, Core
 
 // Aspect-preserving resize must retain integer dimensions beyond f32's exact range.

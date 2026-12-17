@@ -1,4 +1,3 @@
-
 using Core, Pixel, Pdf
 
 // Equal JPEG data shares an object only when its explicit dictionary values agree.

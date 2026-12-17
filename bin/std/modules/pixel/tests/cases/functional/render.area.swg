@@ -1,4 +1,3 @@
-
 using Core, Core.Math
 
 // Integrates a diagonal edge across two adjacent pixels and a clipped row.

@@ -829,7 +829,7 @@ impl IDevice for VulkanDevice
 
         let inParallel = desc.lists.count > 1 and commands >= .parallelCommands
         var timings: [..] ListTiming = desc.timings
-        let timed = timings.count != 0
+        let timed      = timings.count != 0
         Swag.assert(not timed or desc.timings.count == desc.lists.count, "give one timing per submitted list")
 
         if not inParallel
@@ -1200,8 +1200,8 @@ internal impl VulkanDevice
             fail Errors.BadParameterError{"a mesh pipeline reads no vertex attribute"}
         }
 
-        let state    = try .pipelineState(desc)
-        var task:    Array!{u32}
+        let state = try .pipelineState(desc)
+        var task: Array!{u32}
         if desc.shaders.glslTask.count
         {
             task = try .loadStage(.stageSource(try .meshStageText(desc.shaders.glslTask), .Task, "task"))
@@ -1475,7 +1475,9 @@ internal impl VulkanDevice
             fail Errors.BadParameterError{"a target has one color image, or several up to the most the device draws into at once"}
         }
 
-        if desc.sampledDepth and samples > 1 and not (cast(u32, .limits.sampledImageDepthSampleCounts) & samples)
+        if desc.sampledDepth and
+           samples > 1 and
+           not (cast(u32, .limits.sampledImageDepthSampleCounts) & samples)
         {
             fail Errors.BadParameterError{"the device does not let shaders read a depth image of this sample count"}
         }

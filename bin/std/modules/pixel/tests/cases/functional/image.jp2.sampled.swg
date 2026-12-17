@@ -1,4 +1,3 @@
-
 using Core
 
 // A lossless ramp on a 2×2 component grid with reference-grid origin (1, 1).

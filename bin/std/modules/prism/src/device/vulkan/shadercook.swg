@@ -560,7 +560,7 @@ impl VulkanDevice
         var result: #returntype
         defer #fail .destroyPipelineNow(ref result)
         try checkBindings(stages)
-        result.layout = .bindless.layout
+        result.layout   = .bindless.layout
         result.vertex   = try .createModule(vertex.toSlice())
         result.fragment = try .createModule(fragment.toSlice())
         try .finishPipeline(ref result, state)

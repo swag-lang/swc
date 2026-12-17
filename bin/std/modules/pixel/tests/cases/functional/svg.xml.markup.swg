@@ -1,4 +1,3 @@
-
 using Swag, Core
 
 // The processing instruction ends at '?>', including when its data looks like SVG markup.

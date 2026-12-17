@@ -7,15 +7,15 @@ using Core
 // the viewer does not draw. `source` runs from the first child through the closing tag.
 func drawingGradientCss(source: string, theme: *const SlideTheme)->String
 {
-    var scan = Package.Scanner.create(source)
+    var scan         = Package.Scanner.create(source)
     var token: Package.Token
-    var stops:  String
-    var count   = 0_u32
-    var stopStart = Swag.U64.Max
+    var stops: String
+    var count        = 0_u32
+    var stopStart    = Swag.U64.Max
     var stopPosition = 0_u32
-    var angle = 0.0_f64
-    var radial = false
-    var supported = true
+    var angle        = 0.0_f64
+    var radial       = false
+    var supported    = true
     while scan.next(ref token)
     {
         if token.kind == .Start and token.isElement("gs") and not token.empty
@@ -36,8 +36,8 @@ func drawingGradientCss(source: string, theme: *const SlideTheme)->String
                 stops += ","
             }
 
-            stops += Format.toString("#% %{f2}%%", color, cast(f32, stopPosition) / 1000)
-            count += 1
+            stops     += Format.toString("#% %{f2}%%", color, cast(f32, stopPosition) / 1000)
+            count     += 1
             stopStart = Swag.U64.Max
         }
         else if token.kind == .Start and token.isElement("lin")

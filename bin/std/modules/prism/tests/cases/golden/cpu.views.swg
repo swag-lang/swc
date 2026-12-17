@@ -12,7 +12,7 @@ const PanelSize = 48_u32
 {
     var rig = expect GoldenRig.open()
     defer rig.close()
-    let gpu = rig.gpu
+    let gpu   = rig.gpu
     var scene = expect Prism.Scene.load(testFixturePath("cube.glb"))
     expect rig.renderer.upload(ref scene)
     var world: Prism.RenderWorld
@@ -30,13 +30,13 @@ const PanelSize = 48_u32
         gpu.destroyTarget(feed)
     }
 
-    let front   = orbit(ref scene, 30, 20)
-    let behind  = orbit(ref scene, 210, -25)
-    let remote  = orbit(ref scene, 90, 60)
-    let texture: [1] Prism.ViewTexture = [{material: 0, slot: .BaseColor, target: feed}]
-    let settings = cpuRenderSettings()
-    let layout: [2] Prism.ViewComposition = [
-        {source: left, region: {2, 2, PanelSize, PanelSize}},
+    let front                              = orbit(ref scene, 30, 20)
+    let behind                             = orbit(ref scene, 210, -25)
+    let remote                             = orbit(ref scene, 90, 60)
+    let texture: [1] Prism.ViewTexture     = [{material: 0, slot: .BaseColor, target: feed}]
+    let settings                           = cpuRenderSettings()
+    let layout:  [2] Prism.ViewComposition = [
+        {source: left,  region: {2, 2, PanelSize, PanelSize}},
         {source: right, region: {PanelSize + 4, 2, PanelSize, PanelSize}}]
 
     var shown: Array!{Pixel.Image}

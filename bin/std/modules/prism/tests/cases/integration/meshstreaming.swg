@@ -130,7 +130,7 @@ func quantizeAsPages(scene: *Prism.Scene)
 
             for ref normal in primitive.normals
             {
-                let encoded  = ClusterPage.octahedral(deref normal, ClusterPage.NormalBits)
+                let encoded = ClusterPage.octahedral(deref normal, ClusterPage.NormalBits)
                 deref normal = ClusterPage.fromOctahedral(encoded.u, encoded.v, ClusterPage.NormalBits)
             }
         }
@@ -211,9 +211,9 @@ func samePixel(a, b: Pixel.Image, x, y: s32)->bool
 func streamingRenderer(gpu: Prism.IDevice, scene: *const Prism.Scene, directory: string)->Prism.Renderer
 {
     var result = expect Prism.Renderer.create(gpu, {quality: .Reference, cook: {directory: directory, racyWindow: 0}})
-    result.settings.toneMapper          = .Clamp
-    result.settings.solarSky.enabled    = false
-    result.settings.solarSky.enabled    = false
+    result.settings.toneMapper       = .Clamp
+    result.settings.solarSky.enabled = false
+    result.settings.solarSky.enabled = false
     expect result.upload(scene)
     return result
 }

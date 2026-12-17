@@ -1,4 +1,3 @@
-
 using Core, Pixel, Pdf
 
 // Re-encoding equal decoded pixels preserves each source interpolation declaration.

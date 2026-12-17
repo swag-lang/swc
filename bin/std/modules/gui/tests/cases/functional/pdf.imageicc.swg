@@ -1,4 +1,3 @@
-
 using Core, Pixel, Pdf
 
 private func iccImageDocument(samples: [..] const u8, iccBased: bool)->Document

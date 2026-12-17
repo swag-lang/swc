@@ -21,8 +21,8 @@ struct SlideTheme
 // One master text style (`titleStyle`, `bodyStyle` or `otherStyle`).
 struct SlideTextStyle
 {
-    colors: [9] String // DrawingML solid fill sources, one per list level, resolved on demand.
-    sizes:  [9] u32    // Hundredths of a point, or zero when the level states none.
+    colors: [9] String     // DrawingML solid fill sources, one per list level, resolved on demand.
+    sizes:  [9] u32        // Hundredths of a point, or zero when the level states none.
     before: [9] SlideSpacing
     after:  [9] SlideSpacing
     line:   [9] SlideSpacing
@@ -298,13 +298,13 @@ impl SlideTheme
     mtd read(source: string)
     {
         .office.read(source)
-        var scan = Package.Scanner.create(source)
+        var scan              = Package.Scanner.create(source)
         var token:     Package.Token
         var textStyle: string = ""
-        var level      = Swag.U32.Max
-        var inDefaults = false
-        var fillStart  = Swag.U64.Max
-        var spacing    = 0_u32
+        var level             = Swag.U32.Max
+        var inDefaults        = false
+        var fillStart         = Swag.U64.Max
+        var spacing           = 0_u32
         while scan.next(ref token)
         {
             if token.kind == .Start
@@ -332,7 +332,9 @@ impl SlideTheme
                 {
                     textStyle = "other"
                 }
-                else if textStyle.count and not token.empty and drawingParagraphLevel(ref token) != Swag.U32.Max
+                else if textStyle.count and
+                        not token.empty and
+                        drawingParagraphLevel(ref token) != Swag.U32.Max
                 {
                     level = drawingParagraphLevel(ref token)
                     if level == 0
@@ -344,15 +346,17 @@ impl SlideTheme
                 {
                     spacing = token.empty ? 0 : (token.isElement("spcBef") ? 1 : (token.isElement("spcAft") ? 2 : 3))
                 }
-                else if level != Swag.U32.Max and spacing and (token.isElement("spcPct") or token.isElement("spcPts"))
+                else if level != Swag.U32.Max and
+                        spacing and
+                        (token.isElement("spcPct") or token.isElement("spcPts"))
                 {
                     let value = drawingSpacing(ref token)
                     let style = .textStyleNamed(textStyle)
                     switch spacing
                     {
-                    case 1: style.before[level] = value
-                    case 2: style.after[level]  = value
-                    default: style.line[level]  = value
+                    case 1:  style.before[level] = value
+                    case 2:  style.after[level] = value
+                    default: style.line[level] = value
                     }
                 }
                 else if level != Swag.U32.Max and token.isElement("defRPr")
@@ -442,8 +446,8 @@ impl SlideTheme
     {
         switch kind
         {
-        case "title", "ctrTitle":      return ref .titleStyle
-        case "dt", "ftr", "sldNum":    return ref .otherStyle
+        case "title", "ctrTitle":   return ref .titleStyle
+        case "dt", "ftr", "sldNum": return ref .otherStyle
         }
 
         return ref .bodyStyle

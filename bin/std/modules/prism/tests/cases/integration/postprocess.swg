@@ -120,7 +120,7 @@ func showPainted(gpu: IDevice, renderer: *Renderer, graph: *RenderGraph, display
     let gpu: IDevice = device
 
     var renderer = expect Renderer.create(gpu, {quality: .Reference})
-    let display = expect gpu.createTarget({width: 64, height: 64})
+    let display  = expect gpu.createTarget({width: 64, height: 64})
     defer gpu.destroyTarget(display)
     var graph: RenderGraph
     defer graph.release(gpu)

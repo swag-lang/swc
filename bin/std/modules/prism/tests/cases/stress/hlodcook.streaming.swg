@@ -10,11 +10,11 @@ using Core, Core.Math, Assets
     let cache = cookDirectory()
     defer catch Directory.delete(cache, true)
     let options = CookOptions{directory: cache}
-    var scene = texturedSquares(1, {})
+    var scene   = texturedSquares(1, {})
     var leaves: Array!{HlodCell}
     for index in 256
     {
-        var leaf = HlodCell{WorldCell{cast(s32, index * 2), 0}}
+        var leaf      = HlodCell{WorldCell{cast(s32, index * 2), 0}}
         let transform = Matrix4x4.createTranslation({0, cast(f32, index) * 0.125, 0})
         leaf.placements.add(StreamCellPlacement{0, transform})
         leaves.add(#move leaf)
@@ -33,7 +33,7 @@ using Core, Core.Math, Assets
     Swag.require(stats.localHits == 255 and stats.misses == 1 and stats.published == 1)
     for ref block, index in blocks
     {
-        let mesh = block.placements[0].mesh
+        let mesh   = block.placements[0].mesh
         let height = index == 127 ? 100_f32 : cast(f32, index) * 0.125
         Swag.require(block.origin.z == Swag.S32.Min and block.children[0] == index)
         Swag.require(scene.meshes[mesh].primitives[0].positions[0].y == height - 1)

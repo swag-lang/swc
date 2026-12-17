@@ -36,17 +36,17 @@ func skyImage()->Pixel.Image
 {
     let device = expect openCpuTestDevice()
     defer closeCpuTestDevice(device)
-    let gpu: IDevice = device
-    var renderer = expect createLightingRenderer(gpu)
-    let camera   = lightingCamera()
+    let gpu:     IDevice       = device
+    var renderer               = expect createLightingRenderer(gpu)
+    let camera                 = lightingCamera()
     let none:    [1] Light     = [Light{kind: .Point, intensity: 0}]
     let noPlace: [1] Matrix4x4 = [Matrix4x4.createTranslation({0, 2, 0})]
-    let scene    = lightingScene(none, noPlace)
-    let base     = lightingSettings()
-    var black    = expect renderImage(gpu, ref renderer, ref scene, camera, base)
+    let scene                  = lightingScene(none, noPlace)
+    let base                   = lightingSettings()
+    var black                  = expect renderImage(gpu, ref renderer, ref scene, camera, base)
 
     var noon = base
-    noon.solarSky.enabled = true
+    noon.solarSky.enabled     = true
     noon.environmentIntensity = 1
     noon.exposure             = Exposure{0.3}
     var noonImage = expect renderImage(gpu, ref renderer, ref scene, camera, noon)
@@ -63,7 +63,7 @@ func skyImage()->Pixel.Image
     expect renderer.setEnvironment(skyImage(), {cubeSize: 32, specularSize: 32, specularSamples: 32, irradianceSize: 16, sheenSize: 32, sheenSamples: 16})
     var ibl = base
     ibl.environmentIntensity = 1
-    ibl.background           = .Environment
+    ibl.background = .Environment
     var iblImage = expect renderImage(gpu, ref renderer, ref scene, camera, ibl)
     Swag.require(differ(ref iblImage, ref black), "the environment is inert")
     Pixel.Testing.assertImageGolden(ref iblImage, "cpu/lights/environment")
@@ -81,13 +81,13 @@ func skyImage()->Pixel.Image
 {
     let device = expect openCpuTestDevice()
     defer closeCpuTestDevice(device)
-    let gpu: IDevice = device
-    var renderer = expect createLightingRenderer(gpu)
-    let camera   = lightingCamera()
+    let gpu:       IDevice       = device
+    var renderer                 = expect createLightingRenderer(gpu)
+    let camera                   = lightingCamera()
     let lamp:      [1] Light     = [Light{kind: .Point, intensity: 40, radius: 0.1}]
     let lampPlace: [1] Matrix4x4 = [Matrix4x4.createTranslation({-0.8, 1.4, 0.9})]
-    let scene = lightingScene(lamp, lampPlace)
-    var base = lightingSettings()
+    let scene                    = lightingScene(lamp, lampPlace)
+    var base                     = lightingSettings()
     base.toneMapper = .Aces
     var plain = expect renderImage(gpu, ref renderer, ref scene, camera, base)
 

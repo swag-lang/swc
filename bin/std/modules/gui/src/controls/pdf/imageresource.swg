@@ -118,7 +118,7 @@ impl ImageReference
         resource.image     = #move image
         resource.encoded   = #move encoded
         resource.pointMagnification = pointMagnification
-        resource.stencil            = stencil
+        resource.stencil   = stencil
         var result: #returntype
         result.resource = resource
         return result
@@ -164,7 +164,7 @@ impl ImageReference
 
         .resource.encoded = {}
         .resource.pointMagnification = false
-        .resource.stencil            = false
+        .resource.stencil = false
         return ref .resource.image
     }
 }

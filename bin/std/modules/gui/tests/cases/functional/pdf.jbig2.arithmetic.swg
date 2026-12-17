@@ -1,4 +1,3 @@
-
 using Core, Core.Errors, Pixel, Pdf
 
 private func templateImagePdf(samples: [..] const u8)->Array!{u8}

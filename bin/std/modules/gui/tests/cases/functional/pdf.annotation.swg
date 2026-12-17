@@ -1,4 +1,3 @@
-
 using Core, Pixel, Pdf
 
 // A direct normal Form appearance is fitted from its transformed BBox to Rect.

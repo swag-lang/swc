@@ -69,7 +69,7 @@ using Core, Gui, Viewers
     Swag.require(Utf8.indexOf(html, "<thead>", head + 1) == Swag.U64.Max)
 
     const Widths = "<colgroup><col style=\"width:56.693pt;\"></colgroup><colgroup><col style=\"width:113.386pt;\"></colgroup><colgroup><col style=\"width:170.079pt;\"></colgroup><tr>"
-    let first    = Utf8.indexOf(html, Widths)
+    let first = Utf8.indexOf(html, Widths)
     Swag.require(first != Swag.U64.Max and Utf8.indexOf(html, Widths, first + 1) != Swag.U64.Max)
 }
 

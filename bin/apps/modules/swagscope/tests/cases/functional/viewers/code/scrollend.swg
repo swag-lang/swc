@@ -55,7 +55,7 @@ func scrollToEndWithWheel(lines: u32, wheel: s32, wrap = false, zoom: u32 = 100)
         Swag.require(now >= last - 1, Format.toString("wheel % went from % to % (read %/%)", count, last, now, view.bytesRead, view.fileSize).toString())
         steady = now <= last + 1 ? steady + 1 : 0
         last   = now
-        count += 1
+        count  += 1
     }
 
     Swag.require(steady >= 12, Format.toString("never settled: % wheels, last %, read %/%", count, last, view.bytesRead, view.fileSize).toString())

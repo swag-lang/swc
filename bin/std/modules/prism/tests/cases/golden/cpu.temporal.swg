@@ -37,13 +37,13 @@ func sequence(rig: *GoldenRig, scene: *Prism.Scene, settings: Prism.RenderSettin
     var scene = expect Prism.Scene.load(testFixturePath("cube.glb"))
 
     var settings = cpuRenderSettings()
-    settings.screenSpace.enabled               = true
-    settings.screenSpace.occlusion.enabled     = false
-    settings.screenSpace.reflections.enabled   = false
-    settings.screenSpace.diffuse.enabled       = false
-    settings.screenSpace.antiAliasing.enabled  = true
+    settings.screenSpace.enabled              = true
+    settings.screenSpace.occlusion.enabled    = false
+    settings.screenSpace.reflections.enabled  = false
+    settings.screenSpace.diffuse.enabled      = false
+    settings.screenSpace.antiAliasing.enabled = true
     let keep: [3] u32 = [0, 5, 30]
-    var images = sequence(ref rig, ref scene, settings, 31, keep, "taa")
+    var images        = sequence(ref rig, ref scene, settings, 31, keep, "taa")
     requireDifferent(images[0], images[2], 10, "the history changes nothing")
     requireDifferent(images[1], images[2], 5, "the history settles")
 
@@ -75,7 +75,7 @@ func sequence(rig: *GoldenRig, scene: *Prism.Scene, settings: Prism.RenderSettin
     settings.resolution.maxScale             = 0.5
     settings.resolution.upscaling            = .Temporal
     let keep: [2] u32 = [5, 30]
-    var images = sequence(ref rig, ref scene, settings, 31, keep, "upscale")
+    var images        = sequence(ref rig, ref scene, settings, 31, keep, "upscale")
     requireDifferent(images[0], images[1], 5, "the upscaler history settles")
 
     settings.resolution.upscaling = .Spatial

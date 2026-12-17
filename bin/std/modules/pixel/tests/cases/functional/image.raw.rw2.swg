@@ -1,4 +1,3 @@
-
 using Swag, Core, Core.Errors
 
 private func writeRw2TestField(writer: *ByteStream, tag, kind: u16, count, value: u32)

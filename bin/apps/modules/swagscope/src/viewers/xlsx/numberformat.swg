@@ -132,6 +132,7 @@ private const FrenchShortMonths = ["janv.", "févr.", "mars", "avr.", "mai", "ju
 private const GermanShortDays   = ["So", "Mo", "Di", "Mi", "Do", "Fr", "Sa"]
 private const GermanShortMonths = ["Jan", "Feb", "Mär", "Apr", "Mai", "Jun",
                                    "Jul", "Aug", "Sep", "Okt", "Nov", "Dez"]
+
 // Day and month names as LibreOffice Calc 24.2 shows them for the es, it, pt and nl locales.
 private const SpanishShortDays      = ["dom", "lun", "mar", "mié", "jue", "vie", "sáb"]
 private const SpanishShortMonths    = ["ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic"]
@@ -415,15 +416,15 @@ impl NumberFormat
                     {
                         switch option
                         {
-                        case "$-409":                            result.dateLocale = "en-US"
-                        case "$-809":                            result.dateLocale = "en-GB"
-                        case "$-40C", "$-40c":                   result.dateLocale = "fr-FR"
-                        case "$-407":                            result.dateLocale = "de-DE"
+                        case "$-409":            result.dateLocale = "en-US"
+                        case "$-809":            result.dateLocale = "en-GB"
+                        case "$-40C", "$-40c":   result.dateLocale = "fr-FR"
+                        case "$-407":            result.dateLocale = "de-DE"
                         case "$-40A", "$-40a", "$-C0A", "$-c0a": result.dateLocale = "es-ES"
-                        case "$-410":                            result.dateLocale = "it-IT"
-                        case "$-416", "$-816":                   result.dateLocale = "pt-PT"
-                        case "$-413":                            result.dateLocale = "nl-NL"
-                        case "$-F800", "$-f800":                 result.systemLongDate = true
+                        case "$-410":            result.dateLocale = "it-IT"
+                        case "$-416", "$-816":   result.dateLocale = "pt-PT"
+                        case "$-413":            result.dateLocale = "nl-NL"
+                        case "$-F800", "$-f800": result.systemLongDate = true
                         default:                 return result
                         }
                     }
@@ -517,7 +518,7 @@ impl NumberFormat
 
             // Seconds followed by a decimal point and zeros show a rounded fraction of a second.
             var fractionDigits = 0_u64
-            var fractionText:  String
+            var fractionText: String
             for token, index in items where index and not token.literal and token.value == '.'_u8
             {
                 if items[index - 1].literal or items[index - 1].value != 's'_u8
@@ -547,10 +548,10 @@ impl NumberFormat
                 let scaled     = cast(u64, Math.round(daySeconds * power))
                 let whole      = scaled / cast(u64, power) % 86400
                 let fraction   = scaled % cast(u64, power)
-                hour           = whole / 3600
-                minute         = whole / 60 % 60
-                second         = whole % 60
-                let digits     = Format.toString("%", fraction)
+                hour   = whole / 3600
+                minute = whole / 60 % 60
+                second = whole % 60
+                let digits = Format.toString("%", fraction)
                 for fractionDigits - digits.count
                 {
                     fractionText += '0'
@@ -559,7 +560,7 @@ impl NumberFormat
                 fractionText += digits
             }
 
-            var amPm         = false
+            var amPm = false
             for token, index in items where not token.literal and token.value == 'A'_u8 and index + 4 < items.count
             {
                 amPm = items[index + 1].value == 'M'_u8 and
@@ -697,9 +698,9 @@ impl NumberFormat
                     }
                     else if count == 5
                     {
-                        let name       = localized.monthName(date.month)
-                        let first      = Utf8.decodeRune(name)
-                        result.text    += name[until first.eat]
+                        let name  = localized.monthName(date.month)
+                        let first = Utf8.decodeRune(name)
+                        result.text += name[until first.eat]
                     }
                     else
                     {
@@ -952,7 +953,7 @@ impl NumberFormat
 
             if decoded.accounting.split
             {
-                result.accounting          = decoded.accounting
+                result.accounting = decoded.accounting
                 result.accounting.reserved = reserved
             }
 
@@ -1030,6 +1031,7 @@ impl NumberFormat
                 }
 
             case '-', ' ', '(', ')', '+':
+
                 // Unquoted separators between digit slots belong to a digit mask.
                 if fractional
                 {
@@ -1043,7 +1045,10 @@ impl NumberFormat
             }
         }
 
-        if not integerSlots or integerZeros >= 32 or (grouped and (integerZeros > 1 or masked)) or (masked and not integerZeros)
+        if not integerSlots or
+           integerZeros >= 32 or
+           (grouped and (integerZeros > 1 or masked)) or
+           (masked and not integerZeros)
         {
             return result
         }
@@ -1266,9 +1271,9 @@ private func scientificFormat(items: [..] const FormatToken, marker: u64, number
     }
 
     // Excel keeps fifteen significant digits and then rounds halves away from zero in decimal.
-    let wanted  = cast(u64, decimals + shift + 1)
-    var digits  = String.from("0")
-    var power   = 0_s64
+    let wanted = cast(u64, decimals + shift + 1)
+    var digits = String.from("0")
+    var power  = 0_s64
     if magnitude > 0
     {
         let precise  = generalNumber(magnitude, 15, scientific: true)
@@ -1318,7 +1323,7 @@ private func scientificFormat(items: [..] const FormatToken, marker: u64, number
     // Rounding can carry into the next exponent group.
     let leading         = (power % step + step) % step + 1
     let normalizedPower = power - leading + 1
-    var text = String.from(number < 0 and not negativeSection ? "-" : "")
+    var text            = String.from(number < 0 and not negativeSection ? "-" : "")
     for index in 0 until cast(u64, leading + decimals)
     {
         if index == cast(u64, leading)

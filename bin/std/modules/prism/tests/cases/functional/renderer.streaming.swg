@@ -88,9 +88,9 @@ const LevelBytes = 262_144_u64
     let curve = SrgbCurve.create()
     for linear in [false, true]
     {
-        let cook = TextureCook.create(true, .Rgba8, linearLight: linear)
+        let cook   = TextureCook.create(true, .Rgba8, linearLight: linear)
         let cooked = expect cook.cook(source)
-        var level = source
+        var level  = source
         for bytes, index in cooked.levels
         {
             let expected = level.flipped()
@@ -482,7 +482,7 @@ const LevelBytes = 262_144_u64
     var device: RecordingDevice
     let gpu:    IDevice = ref device
     var renderer        = expect Renderer.create(ref device, {quality: .Reference})
-    renderer.settings.emissiveLights      = true
+    renderer.settings.emissiveLights = true
     let budget = 2 * TailBytes + LevelBytes + 4096
     renderer.setImageMemoryBudget(budget)
     expect renderer.upload(ref scene)
@@ -713,15 +713,15 @@ const LevelBytes = 262_144_u64
             let at = (y * 2 * 512 + x * 2) * 4
             for channel in 4
             {
-                image.pixels[at + channel] = cast(u8, x)
-                image.pixels[at + 4 + channel] = cast(u8, y)
+                image.pixels[at + channel]        = cast(u8, x)
+                image.pixels[at + 4 + channel]    = cast(u8, y)
                 image.pixels[at + 2048 + channel] = cast(u8, (x * channel) & 255)
                 image.pixels[at + 2052 + channel] = cast(u8, (y + 73 * channel) & 255)
             }
         }
     }
 
-    let curve = SrgbCurve.create()
+    let curve  = SrgbCurve.create()
     let result = halve(ref image, ref curve, true)
     for y in 256
     {
@@ -730,7 +730,7 @@ const LevelBytes = 262_144_u64
             let at = (y * 2 * 512 + x * 2) * 4
             for channel in 3
             {
-                let i = at + channel
+                let i   = at + channel
                 let sum = curve.toLinear[image.pixels[i]] + curve.toLinear[image.pixels[i + 4]] +
                           curve.toLinear[image.pixels[i + 2048]] + curve.toLinear[image.pixels[i + 2052]]
                 let expected = curve.toCode[cast(u64, Math.round(sum * 1024))]
@@ -772,7 +772,7 @@ const LevelBytes = 262_144_u64
 
     for format in [TextureFormat.Rgba8, TextureFormat.Bc5]
     {
-        let cook = TextureCook.create(true, format, linearLight: false)
+        let cook   = TextureCook.create(true, format, linearLight: false)
         let cooked = expect cook.cook(image)
         Swag.require(cooked.format == format)
         var fresh, packed: Array!{u8}

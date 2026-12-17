@@ -47,7 +47,7 @@
 </ul>
 </details>
 <details class="toc-group">
-<summary><span class="toc-label">Types</span><span class="toc-count">42</span></summary>
+<summary><span class="toc-label">Types</span><span class="toc-count">43</span></summary>
 <ul class="toc-symbols">
 <li><a href="#summary-types">All Types</a></li>
 <li><a href="#Assets_Cook_AssetResult">Cook.AssetResult</a></li>
@@ -77,6 +77,7 @@
 <li><a href="#Assets_Streaming_Pack_Chunk">Pack.Chunk</a></li>
 <li><a href="#Assets_Streaming_Pack_Index">Pack.Index</a></li>
 <li><a href="#Assets_Streaming_Pack_Range">Pack.Range</a></li>
+<li><a href="#Assets_Streaming_Pack_ResourceInput">Pack.ResourceInput</a></li>
 <li><a href="#Assets_Streaming_Pack_Source">Pack.Source</a></li>
 <li><a href="#Assets_Streaming_Pack_Writer">Pack.Writer</a></li>
 <li><a href="#Assets_Streaming_CompletionQueue">Streaming.CompletionQueue</a></li>
@@ -129,7 +130,7 @@
 </ul>
 </details>
 <details class="toc-group">
-<summary><span class="toc-label">Functions</span><span class="toc-count">125</span></summary>
+<summary><span class="toc-label">Functions</span><span class="toc-count">127</span></summary>
 <ul class="toc-symbols">
 <li><a href="#summary-functions">All Functions</a></li>
 <li><a href="#Assets_Cook_Cache_entries">Cache.entries</a></li>
@@ -163,6 +164,7 @@
 <li><a href="#Assets_Streaming_FileSource_backend">FileSource.backend</a></li>
 <li><a href="#Assets_Streaming_FileSource_create">FileSource.create</a></li>
 <li><a href="#Assets_Streaming_FileSource_opDrop">FileSource.opDrop</a></li>
+<li><a href="#Assets_Streaming_FileSource_reopen">FileSource.reopen</a></li>
 <li><a href="#Assets_Cook_Graph_add">Graph.add</a></li>
 <li><a href="#Assets_Cook_Graph_create">Graph.create</a></li>
 <li><a href="#Assets_Cook_Graph_opDrop">Graph.opDrop</a></li>
@@ -254,6 +256,7 @@
 <li><a href="#Assets_Cook_SourceIndex_stampOf">SourceIndex.stampOf</a></li>
 <li><a href="#Assets_Cook_SourceIndex_stats">SourceIndex.stats</a></li>
 <li><a href="#Assets_Streaming_Pack_Writer_add">Writer.add</a></li>
+<li><a href="#Assets_Streaming_Pack_Writer_addBatch">Writer.addBatch</a></li>
 <li><a href="#Assets_Streaming_Pack_Writer_create">Writer.create</a></li>
 <li><a href="#Assets_Streaming_Pack_Writer_finish">Writer.finish</a></li>
 <li><a href="#Assets_Streaming_Pack_Writer_save">Writer.save</a></li>
@@ -365,6 +368,8 @@ source.<span class="SFct">open</span>(<span class="SKwd">expect</span> <span cla
 <tr><td class="code-type"><a href="#Assets_Streaming_Pack_Index">Pack.Index</a></td><td><span class="kind-chip kind-struct">struct</span></td><td><p>The header and tables of a pack, parsed from the start of its file.</p>
 </td></tr>
 <tr><td class="code-type"><a href="#Assets_Streaming_Pack_Range">Pack.Range</a></td><td><span class="kind-chip kind-struct">struct</span></td><td><p>One byte range of a resource of a pack, counted once decompressed.</p>
+</td></tr>
+<tr><td class="code-type"><a href="#Assets_Streaming_Pack_ResourceInput">Pack.ResourceInput</a></td><td><span class="kind-chip kind-struct">struct</span></td><td><p>A named resource for <a href="#Assets_Streaming_Pack_Writer_addBatch">Assets.Streaming.Pack.Writer.addBatch</a>. The caller</p>
 </td></tr>
 <tr><td class="code-type"><a href="#Assets_Streaming_Pack_Source">Pack.Source</a></td><td><span class="kind-chip kind-struct">struct</span></td><td><p>Serves the resources of one pack as an <a href="#Assets_Streaming_ISource">Assets.Streaming.ISource</a>, reading its chunks through</p>
 </td></tr>
@@ -519,6 +524,8 @@ source.<span class="SFct">open</span>(<span class="SKwd">expect</span> <span cla
 <tr><td class="code-type"><a href="#Assets_Streaming_FileSource_create">FileSource.create</a></td><td><p>Creates a file source with <span class="code-inline">options</span>.</p>
 </td></tr>
 <tr><td class="code-type"><a href="#Assets_Streaming_FileSource_opDrop">FileSource.opDrop</a></td><td><p>Stops the ring or the I/O threads once they have completed the reads they were given.</p>
+</td></tr>
+<tr><td class="code-type"><a href="#Assets_Streaming_FileSource_reopen">FileSource.reopen</a></td><td><p>Makes the reads submitted from now on open the file <span class="code-inline">name</span> again, instead of reading the</p>
 </td></tr>
 <tr><td class="code-type"><a href="#Assets_Cook_Graph_add">Graph.add</a></td><td><p>Adds asset <span class="code-inline">name</span> and every asset it declares, so that <a href="#Assets_Cook_Graph_run">Assets.Cook.Graph.run</a> cooks them.</p>
 </td></tr>
@@ -702,6 +709,8 @@ source.<span class="SFct">open</span>(<span class="SKwd">expect</span> <span cla
 </td></tr>
 <tr><td class="code-type"><a href="#Assets_Streaming_Pack_Writer_add">Writer.add</a></td><td><p>Adds resource <span class="code-inline">name</span> of section <span class="code-inline">kind</span>, made of <span class="code-inline">parts</span> in order, described by</p>
 </td></tr>
+<tr><td class="code-type"><a href="#Assets_Streaming_Pack_Writer_addBatch">Writer.addBatch</a></td><td><p>Copies the resources of <span class="code-inline">inputs</span> in parallel and registers them in input</p>
+</td></tr>
 <tr><td class="code-type"><a href="#Assets_Streaming_Pack_Writer_create">Writer.create</a></td><td><p>Creates a writer of a pack made by <span class="code-inline">producer</span>, whose content has <span class="code-inline">key</span>.</p>
 </td></tr>
 <tr><td class="code-type"><a href="#Assets_Streaming_Pack_Writer_finish">Writer.finish</a></td><td><p>Returns the bytes of the pack file.</p>
@@ -870,6 +879,8 @@ source.<span class="SFct">open</span>(<span class="SKwd">expect</span> <span cla
 <tr><td class="code-type"><a href="#Assets_Streaming_Pack_Index">Pack.Index</a></td><td><span class="kind-chip kind-struct">struct</span></td><td><p>The header and tables of a pack, parsed from the start of its file.</p>
 </td></tr>
 <tr><td class="code-type"><a href="#Assets_Streaming_Pack_Range">Pack.Range</a></td><td><span class="kind-chip kind-struct">struct</span></td><td><p>One byte range of a resource of a pack, counted once decompressed.</p>
+</td></tr>
+<tr><td class="code-type"><a href="#Assets_Streaming_Pack_ResourceInput">Pack.ResourceInput</a></td><td><span class="kind-chip kind-struct">struct</span></td><td><p>A named resource for <a href="#Assets_Streaming_Pack_Writer_addBatch">Assets.Streaming.Pack.Writer.addBatch</a>. The caller</p>
 </td></tr>
 <tr><td class="code-type"><a href="#Assets_Streaming_Pack_Source">Pack.Source</a></td><td><span class="kind-chip kind-struct">struct</span></td><td><p>Serves the resources of one pack as an <a href="#Assets_Streaming_ISource">Assets.Streaming.ISource</a>, reading its chunks through</p>
 </td></tr>
@@ -1658,6 +1669,25 @@ builder.<span class="SFct">addContent</span>(<span class="SStr">"image"</span>, 
 </tbody>
 </table>
 <section class="api-symbol">
+<div class="api-item api-item-struct"><span id="Assets_Streaming_Pack_ResourceInput" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Pack.ResourceInput</span> <a class="api-item-permalink" href="#Assets_Streaming_Pack_ResourceInput" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/assets/src/pack/writer.swg#L22">src</a></div>
+<p>A named resource for <a href="#Assets_Streaming_Pack_Writer_addBatch">Assets.Streaming.Pack.Writer.addBatch</a>. The caller keeps the parts and descriptor alive until the call returns.</p>
+<div class="code-block"><span class="SCde"><span class="SKwd">struct</span> <span class="SCst">ResourceInput</span></span></div>
+</section>
+<h3>Fields</h3>
+<table class="table-enumeration api-summary">
+<thead><tr><th>Name</th><th>Type</th><th>Description</th></tr></thead>
+<tbody>
+<tr><td id="Assets_Streaming_Pack_ResourceInput_descriptor" class="code-type">descriptor</td><td class="code-type">[..] const u8</td><td><p>Optional bytes stored in the index.</p>
+</td></tr>
+<tr><td id="Assets_Streaming_Pack_ResourceInput_kind" class="code-type">kind</td><td class="code-type">u32</td><td><p>Section kind.</p>
+</td></tr>
+<tr><td id="Assets_Streaming_Pack_ResourceInput_name" class="code-type">name</td><td class="code-type"><a href="std.core.html#Core_String">Core.String</a></td><td><p>Unique name within the pack.</p>
+</td></tr>
+<tr><td id="Assets_Streaming_Pack_ResourceInput_parts" class="code-type">parts</td><td class="code-type">[..] [..] const u8</td><td><p>Ordered payload slices.</p>
+</td></tr>
+</tbody>
+</table>
+<section class="api-symbol">
 <div class="api-item api-item-struct"><span id="Assets_Streaming_Pack_Source" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Pack.Source</span> <a class="api-item-permalink" href="#Assets_Streaming_Pack_Source" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/assets/src/pack/source.swg#L24">src</a></div>
 <p>Serves the resources of one pack as an <a href="#Assets_Streaming_ISource">Assets.Streaming.ISource</a>, reading its chunks through another source.</p>
 <p>The resource of a read is the name of a resource of the pack, its range counts bytes of that resource once decompressed, and its codec is <span class="code-inline">None</span>. Each batch becomes one batch of reads of the inner source, one read per range of consecutive chunks, into page-aligned staging memory the source keeps from one read to the next. Chunks start on <a href="#Assets_Streaming_Pack_Alignment">Assets.Streaming.Pack.Alignment</a> boundaries, so an inner source that reads past the page cache can read them (see <a href="#Assets_Streaming_FileSourceOptions_direct">Assets.Streaming.FileSourceOptions.direct</a>). As they complete, the stored chunks are copied to the read (<span class="code-inline">Read.stored</span> and <span class="code-inline">Read.chunks</span>) and the read returns to its loader, which checks each chunk against its hash and decompresses it on a decode worker: the thread that completes the I/O only copies bytes. A read fails when its resource or range is not in the pack, a chunk is damaged, or its codec is one the CPU does not decompress (the codecs a platform storage stack decompresses in hardware).</p>
@@ -1690,6 +1720,8 @@ builder.<span class="SFct">addContent</span>(<span class="SStr">"image"</span>, 
 <thead><tr><th>Name</th><th>Description</th></tr></thead>
 <tbody>
 <tr><td class="code-type"><a href="#Assets_Streaming_Pack_Writer_add">add</a></td><td><p>Adds resource <span class="code-inline">name</span> of section <span class="code-inline">kind</span>, made of <span class="code-inline">parts</span> in order, described by</p>
+</td></tr>
+<tr><td class="code-type"><a href="#Assets_Streaming_Pack_Writer_addBatch">addBatch</a></td><td><p>Copies the resources of <span class="code-inline">inputs</span> in parallel and registers them in input</p>
 </td></tr>
 <tr><td class="code-type"><a href="#Assets_Streaming_Pack_Writer_create">create</a></td><td><p>Creates a writer of a pack made by <span class="code-inline">producer</span>, whose content has <span class="code-inline">key</span>.</p>
 </td></tr>
@@ -1747,9 +1779,9 @@ builder.<span class="SFct">addContent</span>(<span class="SStr">"image"</span>, 
 </tbody>
 </table>
 <section class="api-symbol">
-<div class="api-item api-item-struct"><span id="Assets_Streaming_FileSource" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Streaming.FileSource</span> <a class="api-item-permalink" href="#Assets_Streaming_FileSource" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/assets/src/streaming/filesource.swg#L48">src</a></div>
+<div class="api-item api-item-struct"><span id="Assets_Streaming_FileSource" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Streaming.FileSource</span> <a class="api-item-permalink" href="#Assets_Streaming_FileSource" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/assets/src/streaming/filesource.swg#L49">src</a></div>
 <p>Reads byte ranges of files, the resource name being the path.</p>
-<p>On Linux, the source submits each batch to an <span class="code-inline">io_uring</span> ring of its own and harvests the completions in batches, from one I/O thread that also opens the files; elsewhere, or where the kernel refuses the ring, it spreads each batch over a few I/O threads doing blocking reads. Either way no worker of the runtime pool blocks on the disk, completions are pushed in batches, and each thread keeps the files it read last open. It decompresses no codec. A range that passes the end of its file fails. The threads start with the first batch and stop when the source is destroyed, after the reads it was given.</p>
+<p>On Linux, the source submits each batch to an <span class="code-inline">io_uring</span> ring of its own and harvests the completions in batches, from one I/O thread that also opens the files; elsewhere, or where the kernel refuses the ring, it spreads each batch over a few I/O threads doing blocking reads. Either way no worker of the runtime pool blocks on the disk, completions are pushed in batches, and each thread keeps the files it read last open: a file replaced since is read anew only after <a href="#Assets_Streaming_FileSource_reopen">reopen</a> names it. It decompresses no codec. A range that passes the end of its file fails. The threads start with the first batch and stop when the source is destroyed, after the reads it was given.</p>
 <div class="code-block"><span class="SCde"><span class="SAtr">#[</span><span class="SNsp">Swag</span>.<span class="SAtr"><a href="swag.runtime.html#Swag_NoCopy">NoCopy</a>]</span>
 <span class="SKwd">struct</span> <span class="SCst">FileSource</span></span></div>
 </section>
@@ -1762,6 +1794,8 @@ builder.<span class="SFct">addContent</span>(<span class="SStr">"image"</span>, 
 <tr><td class="code-type"><a href="#Assets_Streaming_FileSource_create">create</a></td><td><p>Creates a file source with <span class="code-inline">options</span>.</p>
 </td></tr>
 <tr><td class="code-type"><a href="#Assets_Streaming_FileSource_opDrop">opDrop</a></td><td><p>Stops the ring or the I/O threads once they have completed the reads they were given.</p>
+</td></tr>
+<tr><td class="code-type"><a href="#Assets_Streaming_FileSource_reopen">reopen</a></td><td><p>Makes the reads submitted from now on open the file <span class="code-inline">name</span> again, instead of reading the</p>
 </td></tr>
 </tbody>
 </table>
@@ -2404,21 +2438,26 @@ loader.<span class="SFct">release</span>(request)</span></div>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">isCancelled</span>()-&gt;<span class="STpe">bool</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Assets_Streaming_FileSource_backend" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">FileSource.backend</span> <a class="api-item-permalink" href="#Assets_Streaming_FileSource_backend" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/assets/src/streaming/filesource.swg#L131">src</a></div>
+<div class="api-item api-item-func"><span id="Assets_Streaming_FileSource_backend" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">FileSource.backend</span> <a class="api-item-permalink" href="#Assets_Streaming_FileSource_backend" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/assets/src/streaming/filesource.swg#L151">src</a></div>
 <p>Returns how the reads are performed: <span class="code-inline">Ring</span> or <span class="code-inline">Threads</span>, never <span class="code-inline">Automatic</span>.</p>
 <p>A source created for <span class="code-inline">Ring</span> where the ring is unavailable answers <span class="code-inline">Ring</span>, and fails its reads.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">backend</span>()-&gt;<span class="SCst"><a href="#Assets_Streaming_FileSourceBackend">FileSourceBackend</a></span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Assets_Streaming_FileSource_create" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">FileSource.create</span> <a class="api-item-permalink" href="#Assets_Streaming_FileSource_create" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/assets/src/streaming/filesource.swg#L91">src</a></div>
+<div class="api-item api-item-func"><span id="Assets_Streaming_FileSource_create" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">FileSource.create</span> <a class="api-item-permalink" href="#Assets_Streaming_FileSource_create" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/assets/src/streaming/filesource.swg#L93">src</a></div>
 <p>Creates a file source with <span class="code-inline">options</span>.</p>
 <p>The ring, when one is used, is created here; the threads start with the first batch.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">create</span>(options: <span class="SCst"><a href="#Assets_Streaming_FileSourceOptions">FileSourceOptions</a></span> = {})-&gt;<span class="SCst"><a href="#Assets_Streaming_FileSource">FileSource</a></span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Assets_Streaming_FileSource_opDrop" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">FileSource.opDrop</span> <a class="api-item-permalink" href="#Assets_Streaming_FileSource_opDrop" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/assets/src/streaming/filesource.swg#L113">src</a></div>
+<div class="api-item api-item-func"><span id="Assets_Streaming_FileSource_opDrop" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">FileSource.opDrop</span> <a class="api-item-permalink" href="#Assets_Streaming_FileSource_opDrop" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/assets/src/streaming/filesource.swg#L115">src</a></div>
 <p>Stops the ring or the I/O threads once they have completed the reads they were given.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">opDrop</span>()</span></div>
+</section>
+<section class="api-symbol">
+<div class="api-item api-item-func"><span id="Assets_Streaming_FileSource_reopen" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">FileSource.reopen</span> <a class="api-item-permalink" href="#Assets_Streaming_FileSource_reopen" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/assets/src/streaming/filesource.swg#L134">src</a></div>
+<p>Makes the reads submitted from now on open the file <span class="code-inline">name</span> again, instead of reading the file kept open under that name: a file another writer replaced, as a cache that publishes a new file over an old one does, is then read as it is on disk. Reads already submitted may read either file.</p>
+<div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">reopen</span>(name: <span class="STpe">string</span>)</span></div>
 </section>
 <section class="api-symbol">
 <div class="api-item api-item-func"><span id="Assets_Cook_Graph_add" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Graph.add</span> <a class="api-item-permalink" href="#Assets_Cook_Graph_add" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/assets/src/cook/graph.swg#L247">src</a></div>
@@ -2901,31 +2940,36 @@ loader.<span class="SFct">release</span>(request)</span></div>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">stats</span>()-&gt;<span class="SCst"><a href="#Assets_Cook_SourceIndexStats">SourceIndexStats</a></span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Assets_Streaming_Pack_Writer_add" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Writer.add</span> <a class="api-item-permalink" href="#Assets_Streaming_Pack_Writer_add" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/assets/src/pack/writer.swg#L44">src</a></div>
+<div class="api-item api-item-func"><span id="Assets_Streaming_Pack_Writer_add" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Writer.add</span> <a class="api-item-permalink" href="#Assets_Streaming_Pack_Writer_add" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/assets/src/pack/writer.swg#L57">src</a></div>
 <p>Adds resource <span class="code-inline">name</span> of section <span class="code-inline">kind</span>, made of <span class="code-inline">parts</span> in order, described by <span class="code-inline">descriptor</span>.</p>
 <p>The descriptor is stored in the index, so that a reader plans its reads of the parts from the index alone, as the dimensions and format of a texture let it choose its levels. Names are unique in a pack; adding a name again replaces its resource.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">add</span>(kind: <span class="STpe">u32</span>, name: <span class="STpe">string</span>, parts: [..] [..] <span class="SKwd">const</span> <span class="STpe">u8</span>, descriptor: [..] <span class="SKwd">const</span> <span class="STpe">u8</span> = [])</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Assets_Streaming_Pack_Writer_create" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Writer.create</span> <a class="api-item-permalink" href="#Assets_Streaming_Pack_Writer_create" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/assets/src/pack/writer.swg#L36">src</a></div>
+<div class="api-item api-item-func"><span id="Assets_Streaming_Pack_Writer_addBatch" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Writer.addBatch</span> <a class="api-item-permalink" href="#Assets_Streaming_Pack_Writer_addBatch" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/assets/src/pack/writer.swg#L66">src</a></div>
+<p>Copies the resources of <span class="code-inline">inputs</span> in parallel and registers them in input order. As with repeated calls to <a href="#Assets_Streaming_Pack_Writer_add">Assets.Streaming.Pack.Writer.add</a>, the last occurrence of a name replaces its earlier content.</p>
+<div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">addBatch</span>(inputs: [..] <span class="SKwd">const</span> <span class="SCst"><a href="#Assets_Streaming_Pack_ResourceInput">ResourceInput</a></span>)</span></div>
+</section>
+<section class="api-symbol">
+<div class="api-item api-item-func"><span id="Assets_Streaming_Pack_Writer_create" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Writer.create</span> <a class="api-item-permalink" href="#Assets_Streaming_Pack_Writer_create" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/assets/src/pack/writer.swg#L49">src</a></div>
 <p>Creates a writer of a pack made by <span class="code-inline">producer</span>, whose content has <span class="code-inline">key</span>.</p>
 <p><span class="code-inline">producer</span> identifies what wrote the pack and the layout of its resources, <span class="code-inline">key</span> the inputs its content was computed from; a reader checks both.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">create</span>(producer, key: <span class="STpe">u64</span>)-&gt;<span class="SCst"><a href="#Assets_Streaming_Pack_Writer">Writer</a></span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Assets_Streaming_Pack_Writer_finish" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Writer.finish</span> <a class="api-item-permalink" href="#Assets_Streaming_Pack_Writer_finish" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/assets/src/pack/writer.swg#L65">src</a></div>
+<div class="api-item api-item-func"><span id="Assets_Streaming_Pack_Writer_finish" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Writer.finish</span> <a class="api-item-permalink" href="#Assets_Streaming_Pack_Writer_finish" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/assets/src/pack/writer.swg#L140">src</a></div>
 <p>Returns the bytes of the pack file.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">finish</span>()-&gt;<span class="SCst"><a href="std.core.html#Core_Array">Array</a></span>!{<span class="STpe">u8</span>}</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Assets_Streaming_Pack_Writer_save" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Writer.save</span> <a class="api-item-permalink" href="#Assets_Streaming_Pack_Writer_save" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/assets/src/pack/writer.swg#L202">src</a></div>
+<div class="api-item api-item-func"><span id="Assets_Streaming_Pack_Writer_save" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Writer.save</span> <a class="api-item-permalink" href="#Assets_Streaming_Pack_Writer_save" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/assets/src/pack/writer.swg#L318">src</a></div>
 <p>Writes the pack to the file <span class="code-inline">path</span>, replacing it.</p>
 <p>The pack is written to a temporary file of the same directory, then renamed, so that a reader never sees it partly written.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">save</span>(path: <span class="STpe">string</span>) <span class="SKwd">fail</span></span></div>
 </section>
 </article>
 <footer class="site-footer">
-<div class="swag-watermark">Generated with <a href="https://github.com/swag-lang/swc">swc</a> 0.1.1194</div>
+<div class="swag-watermark">Generated with <a href="https://github.com/swag-lang/swc">swc</a> 0.1.1195</div>
 </footer>
 </section>
 </main>
@@ -3291,6 +3335,11 @@ loader.<span class="SFct">release</span>(request)</span></div>
 "s|Assets.Streaming.Pack.Range|Assets_Streaming_Pack_Range|One byte range of a resource of a pack, counted once decompressed.",
 "v|Assets.Streaming.Pack.Range.offset|Assets_Streaming_Pack_Range_offset|First byte, from the start of the resource.",
 "v|Assets.Streaming.Pack.Range.size|Assets_Streaming_Pack_Range_size|Bytes of the range.",
+"s|Assets.Streaming.Pack.ResourceInput|Assets_Streaming_Pack_ResourceInput|A named resource for Assets.Streaming.Pack.Writer.addBatch. The caller",
+"v|Assets.Streaming.Pack.ResourceInput.descriptor|Assets_Streaming_Pack_ResourceInput_descriptor|Optional bytes stored in the index.",
+"v|Assets.Streaming.Pack.ResourceInput.kind|Assets_Streaming_Pack_ResourceInput_kind|Section kind.",
+"v|Assets.Streaming.Pack.ResourceInput.name|Assets_Streaming_Pack_ResourceInput_name|Unique name within the pack.",
+"v|Assets.Streaming.Pack.ResourceInput.parts|Assets_Streaming_Pack_ResourceInput_parts|Ordered payload slices.",
 "s|Assets.Streaming.Pack.Source|Assets_Streaming_Pack_Source|Serves the resources of one pack as an Assets.Streaming.ISource, reading its chunks through",
 "s|Assets.Streaming.Pack.Writer|Assets_Streaming_Pack_Writer|Builds a pack in memory: its resources, grouped by section, then its chunked payload.",
 "s|Assets.Streaming.CompletionQueue|Assets_Streaming_CompletionQueue|Where a source returns the reads it has completed, in batches.",
@@ -3505,6 +3554,7 @@ loader.<span class="SFct">release</span>(request)</span></div>
 "f|Assets.Streaming.Pack.Source.packIndex|Assets_Streaming_Pack_Source_packIndex|Returns the index of the pack.",
 "f|Assets.Streaming.Pack.Source.readResource|Assets_Streaming_Pack_Source_readResource|Reads resource name whole, waiting for it.",
 "f|Assets.Streaming.Pack.Writer.add|Assets_Streaming_Pack_Writer_add|Adds resource name of section kind, made of parts in order, described by",
+"f|Assets.Streaming.Pack.Writer.addBatch|Assets_Streaming_Pack_Writer_addBatch|Copies the resources of inputs in parallel and registers them in input",
 "f|Assets.Streaming.Pack.Writer.create|Assets_Streaming_Pack_Writer_create|Creates a writer of a pack made by producer, whose content has key.",
 "f|Assets.Streaming.Pack.Writer.finish|Assets_Streaming_Pack_Writer_finish|Returns the bytes of the pack file.",
 "f|Assets.Streaming.Pack.Writer.save|Assets_Streaming_Pack_Writer_save|Writes the pack to the file path, replacing it.",
@@ -3516,6 +3566,7 @@ loader.<span class="SFct">release</span>(request)</span></div>
 "f|Assets.Streaming.FileSource.backend|Assets_Streaming_FileSource_backend|Returns how the reads are performed: Ring or Threads, never Automatic.",
 "f|Assets.Streaming.FileSource.create|Assets_Streaming_FileSource_create|Creates a file source with options.",
 "f|Assets.Streaming.FileSource.opDrop|Assets_Streaming_FileSource_opDrop|Stops the ring or the I/O threads once they have completed the reads they were given.",
+"f|Assets.Streaming.FileSource.reopen|Assets_Streaming_FileSource_reopen|Makes the reads submitted from now on open the file name again, instead of reading the",
 "f|Assets.Streaming.ISource.decompresses|Assets_Streaming_ISource_decompresses|Returns whether the source decompresses codec itself, into the destination of the read.",
 "f|Assets.Streaming.ISource.submit|Assets_Streaming_ISource_submit|Starts every read of reads.",
 "f|Assets.Streaming.Loader.batch|Assets_Streaming_Loader_batch|Collects request and priority changes in action before starting new reads.",

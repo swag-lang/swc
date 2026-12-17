@@ -1,4 +1,3 @@
-
 using Core, Pixel, Pdf
 
 // A page alias to DeviceGray uses the key, the decode range, and the JPEG stream on save.

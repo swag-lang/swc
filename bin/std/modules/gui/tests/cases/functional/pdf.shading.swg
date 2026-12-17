@@ -1,4 +1,3 @@
-
 using Core, Core.Math, Pixel, Pdf
 
 private func shadingDocument(definition, content: string)->Document
@@ -173,7 +172,12 @@ private func shadingDocument(definition, content: string)->Document
 
     // The second piece runs from yellow back to blue.
     let second = image.pixelColor(150, 50)
-    Swag.require(second.r >= 123 and second.r <= 132 and second.g >= 123 and second.g <= 132 and second.b >= 123 and second.b <= 132)
+    Swag.require(second.r >= 123 and
+                 second.r <= 132 and
+                 second.g >= 123 and
+                 second.g <= 132 and
+                 second.b >= 123 and
+                 second.b <= 132)
     Swag.require(image.pixelColor(198, 50).b > 240)
 
     let saved    = expect Document.decode((expect document.encode()).toSlice())

@@ -211,8 +211,7 @@ private func mippedTexture()->Texture
 
     let directions: [8] [3] f32 = [
         [1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0],
-        [0, 0, 1], [0, 0, -1], [1, 0.5, 0], [-1, 0, 0],
-    ]
+        [0, 0, 1], [0, 0, -1], [1, 0.5, 0], [-1, 0, 0]]
     let expected: [8] f32 = [7.5, 107.5, 207.5, 307.5, 407.5, 507.5, 3.5, 107.5]
     for run in 2
     {
@@ -261,9 +260,9 @@ private func mippedTexture()->Texture
     binds.boundSampler = ref sampler
     let itf: SoftGpu.Spirv.IBindings = ref binds
 
-    let layers: [4] f32 = [0.0, 1.5, 2.5, 3.2]
+    let layers:  [4] f32 = [0.0, 1.5, 2.5, 3.2]
     let rounded: [4] f32 = [0, 2, 2, 3]
-    var words: [4] [8] u32
+    var words:   [4] [8] u32
     for l in 4
     {
         words[l][0] = bitsOf(0.5 + 0.25 * cast(f32, l & 1))
@@ -361,10 +360,10 @@ private func mippedTexture()->Texture
     binds.boundSampler = ref sampler
     let itf: SoftGpu.Spirv.IBindings = ref binds
 
-    let refs: [4] f32     = [0.0, 0.5, 0.6, 1.0]
-    let shares: [4] f32   = [1.0, 0.75, 0.5, 0.25]
+    let refs:    [4] f32     = [0.0, 0.5, 0.6, 1.0]
+    let shares:  [4] f32     = [1.0, 0.75, 0.5, 0.25]
     let gathers: [4] [4] f32 = [[1, 1, 1, 1], [1, 1, 1, 0], [1, 1, 0, 0], [0, 1, 0, 0]]
-    var words: [4] [8] u32
+    var words:   [4] [8] u32
     for l in 4
     {
         words[l][0] = bitsOf(0.5)
@@ -413,7 +412,7 @@ private func mippedTexture()->Texture
     }
 
     let quad = runShading("img_gather.spv", itf, words)
-    let base: [4] f32 = [21, 22, 12, 11]
+    let base:  [4] f32 = [21, 22, 12, 11]
     let moved: [4] f32 = [32, 33, 23, 22]
     for l in 4
     {
@@ -444,7 +443,7 @@ private func mippedTexture()->Texture
 
     var binds = TestBindings{}
     binds.boundTexture = ref texture
-    let itf: SoftGpu.Spirv.IBindings = ref binds
+    let itf:   SoftGpu.Spirv.IBindings = ref binds
     var words: [4] [8] u32
     for l in 4
     {
@@ -486,7 +485,7 @@ private func mippedTexture()->Texture
     let itf: SoftGpu.Spirv.IBindings = ref binds
 
     let texels: [4] [2] u32 = [[0, 0], [3, 1], [5, 0], [1, 7]]
-    var words: [4] [8] u32
+    var words:  [4] [8] u32
     for l in 4
     {
         words[l][0] = texels[l][0]
@@ -535,10 +534,10 @@ private func mippedTexture()->Texture
     binds.addSampler(0, 1, 0, ref sampler)
     let itf: SoftGpu.Spirv.IBindings = ref binds
 
-    let indices: [4] u32 = [2, 0, 1, 3]
-    let colors: [4] [4] f32 = [[9, 10, 11, 12], [1, 2, 3, 4], [5, 6, 7, 8], [0, 0, 0, 0]]
-    let sizes: [4] [4] u32 = [[1, 1, 1, 0], [2, 2, 1, 0], [4, 4, 3, 0], [0, 0, 0, 0]]
-    var words: [4] [8] u32
+    let indices: [4] u32     = [2, 0, 1, 3]
+    let colors:  [4] [4] f32 = [[9, 10, 11, 12], [1, 2, 3, 4], [5, 6, 7, 8], [0, 0, 0, 0]]
+    let sizes:   [4] [4] u32 = [[1, 1, 1, 0], [2, 2, 1, 0], [4, 4, 3, 0], [0, 0, 0, 0]]
+    var words:   [4] [8] u32
     for l in 4
     {
         words[l][0] = indices[l]

@@ -256,10 +256,10 @@ impl Renderer
         result.settings.setQuality(thumbnail ? RenderQuality.Reference : options.quality)
         if thumbnail
         {
-            result.settings.samples             = 1
-            result.settings.solarSky.enabled    = false
-            result.settings.shadows.enabled     = false
-            result.settings.headlight           = 1
+            result.settings.samples          = 1
+            result.settings.solarSky.enabled = false
+            result.settings.shadows.enabled  = false
+            result.settings.headlight        = 1
         }
 
         if device is VulkanDevice as vulkan where options.deferMaterialPipelines and not thumbnail
@@ -533,7 +533,12 @@ impl Renderer
                 {
                     // Packed cluster pages are drawn undeformed, and never blended.
                     let paged = (variant & 128) != 0
-                    if paged and ((variant & 4) or alpha == .Blend or pass == .Transparent or pass == .TransmissionDepth or pass == .ShadowFilter)
+                    if paged and
+                       ((variant & 4) or
+                        alpha == .Blend or
+                        pass == .Transparent or
+                        pass == .TransmissionDepth or
+                        pass == .ShadowFilter)
                     {
                         continue
                     }

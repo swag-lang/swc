@@ -1,4 +1,3 @@
-
 using Swag, Core, Core.Errors
 
 private func writeCr3TestBox(writer: *ByteStream, kind: u32, payload: [..] const u8, extended = false)

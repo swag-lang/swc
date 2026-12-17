@@ -64,8 +64,7 @@ private struct Case
         Case{"MC", "-2.5 neg"},
         Case{"MC", "2.5 pos"},
         Case{"MZ", "(1,234)"},
-        Case{"MZ", "1,234"}
-    ]
+        Case{"MZ", "1,234"}]
     var failures: String
     for item, index in cases
     {
@@ -107,8 +106,9 @@ private struct Case
         46327 | dom 1 nov 2026 | domingo 1 noviembre 2026 | dom 1 nov 2026 | domenica 1 novembre 2026 | dom 1 nov 2026 | domingo 1 novembro 2026 | zo 1 nov 2026 | zondag 1 november 2026
         46357 | mar 1 dic 2026 | martes 1 diciembre 2026 | mar 1 dic 2026 | martedì 1 dicembre 2026 | ter 1 dez 2026 | terça-feira 1 dezembro 2026 | di 1 dec 2026 | dinsdag 1 december 2026
         """
+
     // The serial value, then the abbreviated and full style of each language; the quarter columns are skipped.
-    let shown: [9] u32 = [0, 1, 2, 4, 5, 7, 8, 10, 11]
+    let shown:    [9] u32 = [0, 1, 2, 4, 5, 7, 8, 10, 11]
     var failures: String
     var row = 0_u32
     for line in Tokenize.splitLines(expected)

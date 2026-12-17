@@ -1,4 +1,3 @@
-
 using Core, Pdf
 
 // The LZW example of the PDF specification, which exercises the clear code, the

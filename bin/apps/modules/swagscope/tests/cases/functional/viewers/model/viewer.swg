@@ -74,7 +74,7 @@ func showModelFrame(host: *Testing.HeadlessHost, window: *ViewerWindow, view: *V
     view.view!.setHud({style: {veil: {0.25, 0.07, 0.4, 1}}})
     let image = showModelFrame(ref host, window, view, frames: view.framesShown + 2)
     Swag.require(loadingProgress().phase == .Opening)
-    let rect  = view.surfaceRect()
+    let rect = view.surfaceRect()
     Swag.require(view.view.takePickingFrame(view.displayedFrame).size().width == 0)
     let background = view.pickPresentedFrame(0, 0)
     Swag.require(background.available and background.inBounds and not background.hit)
@@ -102,7 +102,9 @@ func showModelFrame(host: *Testing.HeadlessHost, window: *ViewerWindow, view: *V
 
     view.setSolarTime(18 * 60)
     view.useNormalLighting()
-    Swag.require(view.settings.solarSky and view.settings.environmentBackground and not view.settings.neutralLighting)
+    Swag.require(view.settings.solarSky and
+                 view.settings.environmentBackground and
+                 not view.settings.neutralLighting)
     view.stepExposure(-8)
     view.setQuality(.Low)
     host.clickWnd(grid)
@@ -222,12 +224,15 @@ func showModelFrame(host: *Testing.HeadlessHost, window: *ViewerWindow, view: *V
     Swag.require(view.flyVelocity.lengthSquared() == 0)
 
     // An open model resets independently of the defaults the next model will inherit.
-    Swag.require(view.settings.solarSky and view.settings.environmentBackground and
+    Swag.require(view.settings.solarSky and
+                 view.settings.environmentBackground and
                  view.settings.solarMinute == 18 * 60 and
                  view.settings.gridVisible)
     let fresh = openTestViewer(viewerPlugin(), ref host.root, path)
     let other = assume cast(*ModelView, fresh.view)
-    Swag.require(other.settings.solarSky and other.settings.environmentBackground and other.settings.solarMinute == 18 * 60)
+    Swag.require(other.settings.solarSky and
+                 other.settings.environmentBackground and
+                 other.settings.solarMinute == 18 * 60)
     Swag.require(other.settings.exposureStops == view.settings.exposureStops and
                  other.prism.quality == .High and
                  other.settings.gridVisible)
@@ -235,7 +240,9 @@ func showModelFrame(host: *Testing.HeadlessHost, window: *ViewerWindow, view: *V
     other.resetOptions()
     Swag.require(other.prism.globalIllumination.probeSpacing == 0)
     let initial = ViewerSettings{}
-    Swag.require(not other.settings.solarSky and other.settings.solarMinute == initial.solarMinute and not other.settings.gridVisible)
+    Swag.require(not other.settings.solarSky and
+                 other.settings.solarMinute == initial.solarMinute and
+                 not other.settings.gridVisible)
     Swag.require(g_ModelMemory.settings.solarMinute == 18 * 60 and g_ModelMemory.settings.gridVisible)
 }
 

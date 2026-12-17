@@ -11,7 +11,7 @@ using Core, Core.Math
 func shadowClusterRenderer(gpu: IDevice, scene: *const Scene, directory: string, gpuCulling: bool, meshShaders = false, virtual = false)->Renderer
 {
     var result = expect Renderer.create(gpu, {quality: .Reference, cook: {directory: directory, racyWindow: 0}})
-    result.settings.meshShaders          = meshShaders
+    result.settings.meshShaders = meshShaders
     if virtual
     {
         result.settings.samples = 1
@@ -188,7 +188,12 @@ func cpuCasters(renderer: *const Renderer)->u64
 
     Swag.require(shaded > 0, "the shadows change no pixel: the test shows nothing")
     Console.printf("cluster shadows: % shadow buckets, % clusters drawn by the GPU's cut in the shadow views, % CPU casters against % on the CPU, % pixels shadowed, % moved by the casters' distances, the same pixels as the CPU's cut\n",
-                   buckets, casters, cpuCasters(ref onGpu), cpuCasters(ref cpu), shaded, moved)
+                   buckets,
+                   casters,
+                   cpuCasters(ref onGpu),
+                   cpuCasters(ref cpu),
+                   shaded,
+                   moved)
 }
 
 // The casters' clusters the GPU cuts for the shadow views, drawn through the task and mesh stages

@@ -186,7 +186,7 @@ struct LightGrid
     // the shadow views, and the texel of each directional light's record in them, `NoRecord` for none.
     virtualWords:   Array!{u32}
     virtualRecords: [MaxDirectionalLights] u32 = [NoRecord, NoRecord, NoRecord, NoRecord]
-    parallelAt:  u64 = ParallelLights     // Local lights from which the build runs as jobs.
+    parallelAt:     u64 = ParallelLights     // Local lights from which the build runs as jobs.
 
     // Cluster lists built on the GPU.
     clustersOnGpu:    bool                   // The last build left the cluster table and the index list to [[LightGrid.recordClusters]].

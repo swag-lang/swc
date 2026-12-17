@@ -387,7 +387,7 @@ func requireNear(actual, expected: Vector4)
     }
 
     place(gpu, instances, bottom, {0, 0, 0})
-    let top = expect gpu.createAccelerationStructure({level: .Top, instanceBuffer: instances, maxInstances: 1, allowUpdate: true})
+    let top     = expect gpu.createAccelerationStructure({level: .Top, instanceBuffer: instances, maxInstances: 1, allowUpdate: true})
     let address = gpu.accelerationStructureAddress(top)
     Swag.require(address != 0)
 
@@ -447,7 +447,7 @@ func requireNear(actual, expected: Vector4)
     Swag.require(restoredAddress != address and gpu.accelerationStructureAddress(restoredBottom) != gpu.accelerationStructureAddress(bottom))
     let data: [2] [..] const u8 = [blobs[0].toSlice(), blobs[1].toSlice()]
     let topData = blobs[1].toSlice()
-    let child = accelerationWord(topData, AccelerationReferences)
+    let child   = accelerationWord(topData, AccelerationReferences)
     setAccelerationWord(topData, AccelerationReferences, 2)
     var invalidReference: Swag.Error
     catch device.deserializeAcceleration(restored, data) into invalidReference

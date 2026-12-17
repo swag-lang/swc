@@ -1,4 +1,3 @@
-
 using Swag, Core, Core.Errors, Jp2Tier1
 
 private const Expected: [16] s32 = [-105, -107, -105, 25, -107, -103, 23, -99, -97, 77, -45, -27, -5, 69, -101, -115]

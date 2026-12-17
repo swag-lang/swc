@@ -1,4 +1,3 @@
-
 using Swag, Core
 
 // Without a view box, absolute root lengths also establish the user-space viewport.

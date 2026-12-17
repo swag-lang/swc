@@ -11,9 +11,9 @@ using Core, Core.Math
     defer closeTestDevice(device)
     let gpu: IDevice = device
     var renderer     = expect Renderer.create(gpu, {quality: .Reference})
-    renderer.settings.solarSky.enabled    = true
-    renderer.settings.background          = .Environment
-    renderer.settings.exposure            = {0.15}
+    renderer.settings.solarSky.enabled = true
+    renderer.settings.background       = .Environment
+    renderer.settings.exposure         = {0.15}
 
     var world: RenderWorld
     let target = expect gpu.createTarget({width: 65, height: 65})

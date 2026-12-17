@@ -1,4 +1,3 @@
-
 using Swag, Core
 
 private func referenceScaleRow(imgDst: *Image, imgSrc: *const Image, row: s64, contrib: *const ResizeTools.LineContrib)

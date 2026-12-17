@@ -296,8 +296,8 @@ impl WorksheetChart
             topMargin += .paintLegendStrip(painter, bounds, labelFont, true, bounds.y + (.title.isEmpty() ? 4.0_f32 : topMargin - 4))
         }
 
-        let leftMargin  = 10 * z + (.yAxis.skipLabels or .yAxis.hidden ? 0 : yLabelWidth) +
-                          (.yAxis.title.isEmpty() ? 0 : labelFont.height + 5 * z)
+        let leftMargin = 10 * z + (.yAxis.skipLabels or .yAxis.hidden ? 0 : yLabelWidth) +
+                         (.yAxis.title.isEmpty() ? 0 : labelFont.height + 5 * z)
         let bottomMargin = 8 * z + (.xAxis.skipLabels or .xAxis.hidden ? 0 : labelFont.height + 5 * z) +
                            (.xAxis.title.isEmpty() ? 0 : labelFont.height + 5 * z)
         let plot = Math.Rectangle{bounds.x + leftMargin, bounds.y + topMargin,
@@ -378,14 +378,16 @@ impl WorksheetChart
             painter.pushClippingRect(Math.Rectangle.intersect(bounds, clip))
             var previous: Math.Vector2
             var hasPrevious = false
-            var curve: Array!{Math.Vector2}
-            var moments: Array!{f64}
+            var curve:    Array!{Math.Vector2}
+            var moments:  Array!{f64}
             if series.smooth and series.curveVisible
             {
                 for y, pointIndex in series.values
                 {
                     var spot = Math.Vector2{Swag.F32.NaN, Swag.F32.NaN}
-                    if pointIndex < series.xValues.count and Math.isFinite(series.xValues[pointIndex]) and Math.isFinite(y)
+                    if pointIndex < series.xValues.count and
+                       Math.isFinite(series.xValues[pointIndex]) and
+                       Math.isFinite(y)
                     {
                         spot = {plot.x + Math.clamp(xScale.ratio(series.xValues[pointIndex]), -4, 5) * plot.width,
                                 plot.bottom() - Math.clamp(yScale.ratio(y), -4, 5) * plot.height}

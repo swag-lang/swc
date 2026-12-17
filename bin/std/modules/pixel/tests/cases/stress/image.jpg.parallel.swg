@@ -1,4 +1,3 @@
-
 using Swag, Core
 
 // Odd dimensions exercise clipped MCUs at the right and bottom of the scan.

@@ -5,10 +5,10 @@ using Core, Core.Math
 // Returns a mesh of one unit triangle in the XY plane.
 func triangle()->Mesh
 {
-    var result: #returntype
+    var result:    #returntype
     var primitive: Primitive
-    let corners: [3] Vector3 = [{0, 0, 0}, {1, 0, 0}, {0, 1, 0}]
-    let indices: [3] u32     = [0, 1, 2]
+    let corners:   [3] Vector3 = [{0, 0, 0}, {1, 0, 0}, {0, 1, 0}]
+    let indices:   [3] u32     = [0, 1, 2]
     primitive.positions.add(corners)
     primitive.indices.add(indices)
     result.primitives.add(#move primitive)
@@ -104,7 +104,7 @@ func entryOf(maps: *const VirtualShadowMaps, level: u32, point: Vector3)->u32
 
     // The record points each level with a drawn page at its table, which names the physical page.
     var words: Array!{u32}
-    let first = maps.writeRecord(0, ref words, {})
+    let first  = maps.writeRecord(0, ref words, {})
     let tables = VirtualShadowMaps.RecordTexels + 10
     Swag.require(first == 0 and words.count == cast(u64, tables + 2 * VirtualShadowMaps.TableTexels) * 4)
     let windows = VirtualShadowMaps.RecordTexels

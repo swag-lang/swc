@@ -1,4 +1,3 @@
-
 using Core, Pixel, Pdf
 
 private func type3Page(content: string, secondGlyph: [..] const u8, filter = "")->Array!{u8}

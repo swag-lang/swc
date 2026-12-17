@@ -1,4 +1,3 @@
-
 using Swag, Core
 
 // The high-level memory encoder mirrors `Image.decode` without touching the file system.

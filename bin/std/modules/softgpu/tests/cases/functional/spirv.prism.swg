@@ -35,14 +35,14 @@ func f(value: f32)->u32 => cast #bit (u32, value)
 
     var binds = TestBindings{}
     let bounds: [6 * 4] u32 = [
-        5, 0, 8, 0,      f(-0.5), f(-0.5), f(1.0), f(1.0),      f(0.5), f(0.5), f(2.0), f(0.1),
-        5, 0, 8, 0,      f(10.0), f(0.0), f(1.0), f(1.0),       f(11.0), f(1.0), f(2.0), f(0.1)]
+        5, 0, 8, 0, f(-0.5), f(-0.5), f(1.0), f(1.0), f(0.5), f(0.5), f(2.0), f(0.1),
+        5, 0, 8, 0, f(10.0), f(0.0), f(1.0), f(1.0), f(11.0), f(1.0), f(2.0), f(0.1)]
     let ranges: [2 * 4] u32 = [1, 2, 3, 4, f(2.0), 0, 0, 0]
     discard binds.addBuffer(0, 2, 0, bounds)
     discard binds.addBuffer(0, 2, 1, ranges)
     let args = binds.addZeroBuffer(0, 2, 2, 12)
     let push: [32] u32 = [
-        f(1.0), 0, 0, 0,   0, f(1.0), 0, 0,   0, 0, f(1.0), 0,   0, 0, 0, f(1.0),
+        f(1.0), 0, 0, 0, 0, f(1.0), 0, 0, 0, 0, f(1.0), 0, 0, 0, 0, f(1.0),
         f(100.0), f(100.0), f(0.1), 0,
         0, 1, 2, 2,
         1, 1, 0, 0]
@@ -67,7 +67,7 @@ func f(value: f32)->u32 => cast #bit (u32, value)
     var module = loadModule("prism/fullscreen.vert.spv")
     let entry  = unwrap module.entry("main")
     var binds  = TestBindings{}
-    let itf: SoftGpu.Spirv.IBindings = ref binds
+    let itf:      SoftGpu.Spirv.IBindings = ref binds
     let expected: [3] [2] f32 = [[-1.0, -1.0], [3.0, -1.0], [-1.0, 3.0]]
     for v in 3
     {

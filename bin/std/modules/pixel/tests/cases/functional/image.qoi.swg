@@ -1,4 +1,3 @@
-
 using Swag, Core
 
 // QOI is registered for loading and saving and is therefore offered by image consumers.

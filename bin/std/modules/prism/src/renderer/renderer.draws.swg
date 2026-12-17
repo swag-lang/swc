@@ -132,12 +132,12 @@ internal impl Renderer
             let transparent = .materials[material].transparent
 
             // A cluster of the camera's cut draws its packed page through the paged pipelines.
-            let pageLevel   = .meshPageDrawLevels.isEmpty() ? NoLevel : .meshPageDrawLevels[index]
-            let paged       = pageLevel != NoLevel and .meshLevels[pageLevel].packed
-            let shading     = try .pipelineFor(gpu, transparent ? .Transparent : .Opaque, mirrored, deformed, cellFade != 0, paged)
-            let depth       = transparent ? PipelineCache.Missing : try .pipelineFor(gpu, .Depth, mirrored, deformed, cellFade != 0, paged)
-            let gbuffer     = not transparent and screenSpace ? try .pipelineFor(gpu, .GBuffer, mirrored, deformed, cellFade != 0, paged) : PipelineCache.Missing
-            let visibility  = not transparent and .visibilityFrame ? try .pipelineFor(gpu, .Visibility, mirrored, deformed, cellFade != 0, paged) : PipelineCache.Missing
+            let pageLevel  = .meshPageDrawLevels.isEmpty() ? NoLevel : .meshPageDrawLevels[index]
+            let paged      = pageLevel != NoLevel and .meshLevels[pageLevel].packed
+            let shading    = try .pipelineFor(gpu, transparent ? .Transparent : .Opaque, mirrored, deformed, cellFade != 0, paged)
+            let depth      = transparent ? PipelineCache.Missing : try .pipelineFor(gpu, .Depth, mirrored, deformed, cellFade != 0, paged)
+            let gbuffer    = not transparent and screenSpace ? try .pipelineFor(gpu, .GBuffer, mirrored, deformed, cellFade != 0, paged) : PipelineCache.Missing
+            let visibility = not transparent and .visibilityFrame ? try .pipelineFor(gpu, .Visibility, mirrored, deformed, cellFade != 0, paged) : PipelineCache.Missing
             if not try .materialPipelineReady(shading, ref .pipelines) or
                not try .materialPipelineReady(depth, ref .pipelines) or
                not try .materialPipelineReady(gbuffer, ref .pipelines) or

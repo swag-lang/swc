@@ -1,4 +1,3 @@
-
 using Core
 
 #[Swag.TestTag("integration.renderer.opengl")]

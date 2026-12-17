@@ -1,4 +1,3 @@
-
 using Swag, Core
 
 // A scaled embedded bitmap blends neighboring samples even when the surrounding painter uses

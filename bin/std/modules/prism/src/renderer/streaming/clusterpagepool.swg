@@ -84,7 +84,7 @@ struct ClusterPageChunk
     words:   BufferHandle
     storage: Descriptor     // Its storage entry, through which the shaders read it.
     runs:    RunAllocator
-    pages: u32     // Pages placed in it.
+    pages:   u32     // Pages placed in it.
 }
 
 // Where the pool placed one page: the run of words it takes in its chunk.

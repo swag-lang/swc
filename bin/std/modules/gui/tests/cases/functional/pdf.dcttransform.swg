@@ -1,4 +1,3 @@
-
 using Core, Pixel, Pdf
 
 func dctParametersDocument(width, height: s32, space, filters: string, samples: [..] const u8)->Document

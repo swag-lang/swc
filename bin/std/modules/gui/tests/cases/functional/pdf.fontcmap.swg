@@ -1,4 +1,3 @@
-
 using Core, Pixel, Pdf
 
 private func cMapTestFontObjects(hasUnicode: bool)->Array!{u8}

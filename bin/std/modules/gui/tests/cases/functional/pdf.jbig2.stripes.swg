@@ -1,4 +1,3 @@
-
 using Core, Core.Errors, Pdf
 
 private func requireStripedSamples(samples: [..] const u8)

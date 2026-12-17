@@ -1,4 +1,3 @@
-
 using Core, Pixel, Pdf
 
 // Equal JPEG 2000 streams can describe different interpolation choices.

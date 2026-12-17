@@ -8,7 +8,7 @@ using Core, Core.Math
 // Returns a 16 by 8 equirectangular sky, bluish above and warm toward the ground.
 func giSky()->Pixel.Image
 {
-    var sky = Pixel.Image.create(16, 8, .RGBF32)
+    var sky    = Pixel.Image.create(16, 8, .RGBF32)
     let texels = cast([*] f32, sky.pixels.storage())
     for y in 8
     {
@@ -40,7 +40,7 @@ func giSettings()->Prism.RenderSettings
 // the screen-space and probe effects accumulating over them, and returns the last one.
 func renderGi(gpu: Prism.IDevice, name: string, size: u32, settings: Prism.RenderSettings, frameCount: u32)->Pixel.Image fail
 {
-    var scene = try Prism.Scene.load(testFixturePath(name))
+    var scene    = try Prism.Scene.load(testFixturePath(name))
     var renderer = try Prism.Renderer.create(gpu, {brdfTableSize: 64, brdfTableSamples: 128})
     renderer.settings = settings
     try renderer.setEnvironment(giSky(), GiSkyOptions)
@@ -81,9 +81,9 @@ struct GiCase
 {
     fixture:     string
     golden:      string
-    frames:      u32 = 6
-    exposure:    f32 = 1
-    environment: f32 = 1     // Scale of the sky: zero leaves the emissive surfaces the only lights.
+    frames:      u32  = 6
+    exposure:    f32  = 1
+    environment: f32  = 1     // Scale of the sky: zero leaves the emissive surfaces the only lights.
     reflections: bool = true
 }
 
@@ -91,14 +91,14 @@ struct GiCase
 func giCaseSettings(item: GiCase, lit: bool)->Prism.RenderSettings
 {
     var result = giSettings()
-    result.exposure.scale                     = item.exposure
-    result.environmentIntensity               = item.environment
-    result.screenSpace.enabled                = lit
-    result.screenSpace.diffuse.enabled        = lit
-    result.screenSpace.reflections.enabled    = item.reflections
-    result.globalIllumination.enabled         = lit
-    result.globalIllumination.raysPerProbe    = 64
-    result.globalIllumination.rayBudget       = 16384
+    result.exposure.scale                  = item.exposure
+    result.environmentIntensity            = item.environment
+    result.screenSpace.enabled             = lit
+    result.screenSpace.diffuse.enabled     = lit
+    result.screenSpace.reflections.enabled = item.reflections
+    result.globalIllumination.enabled      = lit
+    result.globalIllumination.raysPerProbe = 64
+    result.globalIllumination.rayBudget    = 16384
     return result
 }
 
@@ -140,8 +140,8 @@ func lowestLevel(image: *const Pixel.Image)->u8
 func screenSpaceSettings(view: Prism.ScreenSpaceDebugView = .None)->Prism.RenderSettings
 {
     var result = giSettings()
-    result.screenSpace.enabled        = true
+    result.screenSpace.enabled         = true
     result.screenSpace.diffuse.enabled = true
-    result.screenSpace.debugView      = view
+    result.screenSpace.debugView       = view
     return result
 }

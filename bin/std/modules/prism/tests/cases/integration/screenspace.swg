@@ -194,7 +194,7 @@ func checkDepthPyramid(gpu: Prism.IDevice, graph: *const RenderGraph)
     var grazing = camera
     grazing.distance = 2
     grazing.pitch    = Angle.fromDegrees(13)
-    let target       = expect gpu.createTarget({width: 96, height: 64})
+    let target = expect gpu.createTarget({width: 96, height: 64})
     defer gpu.destroyTarget(target)
     var leastVisible = 255_f32
     for frame in 12
@@ -228,8 +228,8 @@ func checkDepthPyramid(gpu: Prism.IDevice, graph: *const RenderGraph)
     camera.target = {}
     camera.pitch  = Angle.fromDegrees(0)
     let panelsImage = renderFrames(gpu, ref renderer, ref panelsWorld, camera, 256, 192, 12)
-    let edge = meanRed(panelsImage, pixelOf(camera, {-0.18, 0, 0}, 256, 192))
-    let far  = meanRed(panelsImage, pixelOf(camera, {-1.5, 0, 0}, 256, 192))
+    let edge        = meanRed(panelsImage, pixelOf(camera, {-0.18, 0, 0}, 256, 192))
+    let far         = meanRed(panelsImage, pixelOf(camera, {-1.5, 0, 0}, 256, 192))
     Console.printf("occlusion across a gap: edge %, open %\n", edge, far)
     Swag.require(far > 235 and edge > far * 0.9, "a disconnected foreground edge casts a dark halo")
 }
@@ -250,6 +250,7 @@ func checkDepthPyramid(gpu: Prism.IDevice, graph: *const RenderGraph)
     }
 
     checkCornerOcclusion(gpu, false)
+
     // A metal has no diffuse response. With reflections disabled on screen, only the sky
     // reflected through the probe field can darken at the foot of the wall.
     if Prism.GlobalIllumination.isSupported(gpu)
@@ -266,6 +267,7 @@ func checkCornerOcclusion(gpu: Prism.IDevice, probes: bool)
     {
         material.metallic = 1
     }
+
     scene.materials.add(material)
     let boxes: [2] ScreenTestBox = [{{-4, -0.2, -4}, {4, 0, 4}}, {{-4, 0, -1.2}, {4, 2, -1}}]
     addBoxes(ref scene, boxes, 0)
@@ -284,10 +286,10 @@ func checkCornerOcclusion(gpu: Prism.IDevice, probes: bool)
         renderer.settings.screenSpace.enabled = enabled == 1
         if probes
         {
-            renderer.settings.screenSpace.enabled             = true
-            renderer.settings.screenSpace.occlusion.enabled   = enabled == 1
-            renderer.settings.screenSpace.reflections.enabled = false
-            renderer.settings.screenSpace.diffuse.enabled     = false
+            renderer.settings.screenSpace.enabled              = true
+            renderer.settings.screenSpace.occlusion.enabled    = enabled == 1
+            renderer.settings.screenSpace.reflections.enabled  = false
+            renderer.settings.screenSpace.diffuse.enabled      = false
             renderer.settings.screenSpace.antiAliasing.enabled = false
             with ref renderer.settings.globalIllumination
             {
@@ -299,6 +301,7 @@ func checkCornerOcclusion(gpu: Prism.IDevice, probes: bool)
                 .rayBudget    = 8 * 8 * 8 * 64
             }
         }
+
         expect renderer.upload(ref scene)
         var world: Prism.RenderWorld
         world.extract(ref scene)
@@ -767,7 +770,7 @@ func partialPixels(image, other: Pixel.Image, full: f32)->{count: u32, differenc
     scene.materials.add(Prism.Material{baseColor: {1, 1, 1, 1}, unlit: true})
     let wall:  [1] ScreenTestBox = [{{-8, -8, -0.2}, {8, 8, -0.1}}]
     let panel: [1] ScreenTestBox = [{{-0.8, -0.8, 0.2}, {0.8, 0.8, 0.3}}]
-    var bars: Array!{ScreenTestBox}
+    var bars:  Array!{ScreenTestBox}
     for i in 9
     {
         let x = cast(f32, i) * 0.16 - 0.64
@@ -795,7 +798,7 @@ func partialPixels(image, other: Pixel.Image, full: f32)->{count: u32, differenc
     world.setTransform(world.instanceOf(2), Matrix4x4.createTranslation({4, 0, 0}))
     expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
     let image = expect gpu.readTarget(target)
-    var peak = 0_f32
+    var peak  = 0_f32
     for x in 40 until 57
     {
         peak = Math.max(peak, image.pixelColor(x, 32).toLinear().x)
@@ -1133,6 +1136,7 @@ func checkTransparentMotion(gpu: Prism.IDevice, scale: f32, leaves: bool = false
     Console.printf("transparent box at scale %: where it rested % against %, % with the mask; where it is % against %, % with the mask\n", scale, trail[1], trail[0], trail[2], box[1], box[0], box[2])
     Swag.require(trail[0] > 0.3, "the bars show where the box rested")
     Swag.require(trail[1] < trail[0] * 0.95, "without the mask, the box leaves a trail")
+
     // A trail darkens where the box rested. Where the box moves on, the mask still edges the
     // uncovered bars for a frame and keeps their locks off, so those bars may average a few
     // phases of the jitter fewer than the reference, which can only show them brighter.

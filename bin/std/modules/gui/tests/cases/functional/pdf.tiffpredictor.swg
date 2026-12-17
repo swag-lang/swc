@@ -1,4 +1,3 @@
-
 using Core, Pdf
 
 private func checkTiffPrediction(bits, colors: u8, filtered, expected: [..] const u8)

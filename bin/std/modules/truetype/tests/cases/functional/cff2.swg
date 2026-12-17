@@ -1,4 +1,3 @@
-
 using Swag, Core
 
 private struct Cff2GlyphReference

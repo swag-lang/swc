@@ -1,4 +1,3 @@
-
 using Core, Pixel, Pdf
 
 // Identical local image names in different forms select those forms' own resources.

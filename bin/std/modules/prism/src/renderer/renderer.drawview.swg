@@ -47,10 +47,10 @@ internal struct ViewDraw
     opaqueCopy:             bool                   // Whether the reactive mask needs a copy of the opaque color.
     sharpness:              f32                    // Sharpening of the resolved scene.
 
-    slot:      u32                           // Frame slot the view draws in.
-    declaring: ProfileJob                    // The profiler job that times the declaration of the passes.
-    passes:    maybe *ViewPasses             // The passes of the view, once created.
-    depthSlot: maybe *StreamingDepthSlot     // The streaming depth the frame reduces, when it needs one.
+    slot:        u32                                // Frame slot the view draws in.
+    declaring:   ProfileJob                         // The profiler job that times the declaration of the passes.
+    passes:      maybe *ViewPasses                  // The passes of the view, once created.
+    depthSlot:   maybe *StreamingDepthSlot          // The streaming depth the frame reduces, when it needs one.
     virtualSlot: u32 = VirtualShadowMaps.NoSlot     // The slot of the virtual shadow marks of the frame, when it marks.
 
     sceneColorDesc:   TargetDesc                // Format and size of the scene color.
@@ -305,7 +305,10 @@ internal impl Renderer
                                       samples: samples,
                                       format: .Rgba16Float,
                                       sampled: true,
-                                      sampledDepth: ((d.depthSlot != null or .gpuCulling.occludes or .meshOcclusionFor(d.screenSpace)) and not d.screenSpace) or
+                                      sampledDepth: ((d.depthSlot != null or
+                                                      .gpuCulling.occludes or
+                                                      .meshOcclusionFor(d.screenSpace)) and
+                                                     not d.screenSpace) or
                                                     d.virtualSlot != VirtualShadowMaps.NoSlot,
                                       resolve: samples > 1 ? .resolvePipeline : PipelineHandle{}}
         overlayContext.sceneAttachments = {color: d.sceneColorDesc.format, samples: d.sceneColorDesc.samples}

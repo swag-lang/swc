@@ -3,26 +3,26 @@
 
 using Core
 
-private const BlankTailRows: u32    = 1024
+private const BlankTailRows:    u32 = 1024
 private const BlankTailColumns: u32 = 64
-private const CalcColumnWidth: f32  = 85 // Calc's default 0.889 in column at 96 dpi.
+private const CalcColumnWidth:  f32 = 85     // Calc's default 0.889 in column at 96 dpi.
 
-private const FreeSplitMode: u32 = 1 // Calc's free split mode.
-private const FixedSplit: u32     = 2 // Calc's frozen split mode.
+private const FreeSplitMode: u32 = 1     // Calc's free split mode.
+private const FixedSplit:    u32 = 2     // Calc's frozen split mode.
 
 private struct CalcSheetView
 {
     cursorRow:       u32 = Swag.U32.Max
     cursorColumn:    u32 = Swag.U32.Max
-    firstRow:        u32 = Swag.U32.Max // Origin row of the bottom panes.
-    firstColumn:     u32 = Swag.U32.Max // Origin column of the left panes.
-    rightColumn:     u32 = Swag.U32.Max // Origin column of the right panes.
+    firstRow:        u32 = Swag.U32.Max     // Origin row of the bottom panes.
+    firstColumn:     u32 = Swag.U32.Max     // Origin column of the left panes.
+    rightColumn:     u32 = Swag.U32.Max     // Origin column of the right panes.
     topRow:          u32 = Swag.U32.Max
     horizontalMode:  u32
     verticalMode:    u32
     horizontalSplit: u32
     verticalSplit:   u32
-    activePane:      u32 // Calc's split range: 0 top left, 1 top right, 2 bottom left, 3 bottom right.
+    activePane:      u32     // Calc's split range: 0 top left, 1 top right, 2 bottom left, 3 bottom right.
     zoomType:        u32
     zoom:            u32 = 100
 }
@@ -34,12 +34,12 @@ private impl CalcSheetView
         let coordinate = catch StrConv.toU32(Latin1.trim(value)) orelse Swag.U32.Max
         switch name
         {
-        case "CursorPositionX": .cursorColumn = coordinate
-        case "CursorPositionY": .cursorRow = coordinate
-        case "PositionLeft":    .firstColumn = coordinate
-        case "PositionBottom":  .firstRow = coordinate
-        case "PositionRight":   .rightColumn = coordinate
-        case "PositionTop":     .topRow = coordinate
+        case "CursorPositionX":         .cursorColumn = coordinate
+        case "CursorPositionY":         .cursorRow = coordinate
+        case "PositionLeft":            .firstColumn = coordinate
+        case "PositionBottom":          .firstRow = coordinate
+        case "PositionRight":           .rightColumn = coordinate
+        case "PositionTop":             .topRow = coordinate
         case "HorizontalSplitMode":     .horizontalMode = coordinate == Swag.U32.Max ? 0 : coordinate
         case "VerticalSplitMode":       .verticalMode = coordinate == Swag.U32.Max ? 0 : coordinate
         case "HorizontalSplitPosition": .horizontalSplit = coordinate == Swag.U32.Max ? 0 : coordinate
@@ -59,21 +59,23 @@ private impl CalcSheetView
         let rightColumn = columns or frozenColumns ? (.rightColumn == Swag.U32.Max ? 0 : .rightColumn) : leftColumn
         let topRow      = frozenRows ? 0 : (rows ? (.topRow == Swag.U32.Max ? 0 : .topRow) : (.firstRow == Swag.U32.Max ? 0 : .firstRow))
         let bottomRow   = .firstRow == Swag.U32.Max ? 0 : .firstRow
-        if topRow >= sheet.rowCount or bottomRow >= sheet.rowCount or leftColumn >= sheet.columns.count or rightColumn >= sheet.columns.count
+        if topRow >= sheet.rowCount or
+           bottomRow >= sheet.rowCount or
+           leftColumn >= sheet.columns.count or
+           rightColumn >= sheet.columns.count
         {
             return
         }
 
         sheet.freeSplit = {
-            x:            columns ? cast(f32, .horizontalSplit) : 0,
-            y:            rows ? cast(f32, .verticalSplit) : 0,
-            leftColumn:   leftColumn,
-            rightColumn:  rightColumn,
-            topRow:       topRow,
-            bottomRow:    bottomRow,
-            activeRight:  not columns or (.activePane & 1) != 0,
-            activeBottom: not rows or .activePane >= 2,
-        }
+            x: columns ? cast(f32, .horizontalSplit) : 0,
+            y: rows ? cast(f32, .verticalSplit) : 0,
+            leftColumn: leftColumn,
+            rightColumn: rightColumn,
+            topRow: topRow,
+            bottomRow: bottomRow,
+            activeRight: not columns or (.activePane & 1) != 0,
+            activeBottom: not rows or .activePane >= 2}
         sheet.savedView.topLeft = {bottomRow, rightColumn}
         sheet.frozenColumns     = frozenColumns ? .horizontalSplit : 0
         sheet.frozenRows        = frozenRows ? .verticalSplit : 0
@@ -89,7 +91,9 @@ private impl CalcSheetView
             sheet.rowCount = .cursorRow + 1
         }
 
-        if inTail and .cursorColumn >= sheet.columns.count and .cursorColumn - sheet.columns.count < BlankTailColumns
+        if inTail and
+           .cursorColumn >= sheet.columns.count and
+           .cursorColumn - sheet.columns.count < BlankTailColumns
         {
             while sheet.columns.count <= .cursorColumn
             {
@@ -115,12 +119,21 @@ private impl CalcSheetView
         let frozenRows    = .verticalMode == FixedSplit
         let freeColumns   = .horizontalMode == FreeSplitMode and .horizontalSplit > 0
         let freeRows      = .verticalMode == FreeSplitMode and .verticalSplit > 0
+
         // A free split may sit beside a frozen one on the other axis when that one starts at the origin.
-        let keptColumns = frozenColumns and freeRows and .horizontalSplit > 0 and .horizontalSplit <= 255 and
+        let keptColumns = frozenColumns and
+                          freeRows and
+                          .horizontalSplit > 0 and
+                          .horizontalSplit <= 255 and
                           (.firstColumn == 0 or .firstColumn == Swag.U32.Max)
-        let keptRows    = frozenRows and freeColumns and .verticalSplit > 0 and .verticalSplit <= 256 and
-                          (.topRow == 0 or .topRow == Swag.U32.Max)
-        if (freeColumns or freeRows) and (not frozenColumns or keptColumns) and (not frozenRows or keptRows)
+        let keptRows = frozenRows and
+                       freeColumns and
+                       .verticalSplit > 0 and
+                       .verticalSplit <= 256 and
+                       (.topRow == 0 or .topRow == Swag.U32.Max)
+        if (freeColumns or freeRows) and
+           (not frozenColumns or keptColumns) and
+           (not frozenRows or keptRows)
         {
             .applyFreeSplit(sheet, freeColumns, freeRows, keptColumns, keptRows)
             return
@@ -130,8 +143,8 @@ private impl CalcSheetView
                    (.verticalMode != 0 and not frozenRows) or
                    (frozenColumns and not .horizontalSplit) or
                    (frozenRows and not .verticalSplit)
-        let atOrigin      = (not frozenColumns or (.firstColumn == 0 or .firstColumn == Swag.U32.Max)) and
-                            (not frozenRows or (.topRow == 0 or .topRow == Swag.U32.Max))
+        let atOrigin = (not frozenColumns or (.firstColumn == 0 or .firstColumn == Swag.U32.Max)) and
+                       (not frozenRows or (.topRow == 0 or .topRow == Swag.U32.Max))
         if free or not atOrigin
         {
             return

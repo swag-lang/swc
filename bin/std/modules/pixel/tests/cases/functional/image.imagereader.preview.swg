@@ -1,4 +1,3 @@
-
 using Swag, Core, Core.Errors
 
 // JPEG previews expose quarter/eighth reduced decoding directly and through ImageReader.

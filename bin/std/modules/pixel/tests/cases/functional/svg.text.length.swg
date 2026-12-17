@@ -1,4 +1,3 @@
-
 using Swag, Core
 
 private func rasterTextLengthFixture()->Image

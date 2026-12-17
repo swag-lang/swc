@@ -1,4 +1,3 @@
-
 using Core, Pixel, Pdf
 
 // Both independent Flate streams and mixed content streams form one program. A number at

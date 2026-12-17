@@ -91,7 +91,7 @@ const Thresholds: [3] u32 = [0, Prism.VisibilityRaster.SmallPixels, 1 << 20]
 func drawModes(gpu: Prism.IDevice, scene: *Prism.Scene, camera: Prism.OrbitCamera, name: string, width, height: u32, gpuCulling = false)->RasterFrames
 {
     var renderer = studioRenderer(gpu)
-    renderer.settings.samples = 1
+    renderer.settings.samples    = 1
     renderer.settings.gpuCulling = gpuCulling
     renderer.profiler().setPipelineStatistics(gpu.features().pipelineStatistics)
     expect renderer.upload(scene)
@@ -144,7 +144,7 @@ func drawModes(gpu: Prism.IDevice, scene: *Prism.Scene, camera: Prism.OrbitCamer
 
         // The software frame keeps the visibility pass, draws no depth prepass and, when it has
         // draws to rasterize, shades from the 64-bit buffer.
-        result.rasterPasses = livePasses(ref renderer, "visibility raster") + livePasses(ref renderer, "visibility merge")
+        result.rasterPasses    = livePasses(ref renderer, "visibility raster") + livePasses(ref renderer, "visibility merge")
         result.buckets         = cast(u32, renderer.viewState.gpuCulling.buckets.count)
         result.softwareBuckets = 0
         for bucket in renderer.viewState.gpuCulling.buckets where bucket.software

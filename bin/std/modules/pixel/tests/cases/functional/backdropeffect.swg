@@ -1,4 +1,3 @@
-
 using Core
 
 // The separable Gaussian reuses its capture for the second axis.

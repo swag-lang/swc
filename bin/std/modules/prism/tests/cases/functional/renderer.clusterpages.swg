@@ -28,7 +28,7 @@ func pageBytesOf(dag: *const CookedClusterDag, floats: *u64)->u64
         var bytes: Array!{u8}
         encodeGeometry(ref bytes, geometry.head, geometry.view())
         deref floats += bytes.count
-        result += part.count
+        result       += part.count
     }
 
     return result
@@ -63,13 +63,13 @@ func pageBytesOf(dag: *const CookedClusterDag, floats: *u64)->u64
     let fine = ClusterGrid.of(view.vertices, 1e-4)
     Swag.require(ClusterPage.powerOfTwo(fine.positionExponent) <= 0.5e-4)
 
-    var decoded:   Array!{Vertex}
-    var held:      Array!{bool}
+    var decoded: Array!{Vertex}
+    var held:    Array!{bool}
     var shared   = 0
-    var position   = 0_f32
-    var texCoord   = 0_f32
-    var normal     = 0_f32
-    var tangent    = 0_f32
+    var position = 0_f32
+    var texCoord = 0_f32
+    var normal   = 0_f32
+    var tangent  = 0_f32
     decoded.resize(view.vertices.count)
     held.resize(view.vertices.count)
     for page, number in split.pages
@@ -77,7 +77,9 @@ func pageBytesOf(dag: *const CookedClusterDag, floats: *u64)->u64
         let geometry = expect ClusterPage.decode(page.toSlice())
         let vertexOf = split.vertices[number].toSlice()
         Swag.require(geometry.indices.toSlice() == split.indices[number].toSlice())
-        Swag.require(geometry.vertices.count == vertexOf.count and geometry.head.extraSets == 1 and geometry.head.hasColors)
+        Swag.require(geometry.vertices.count == vertexOf.count and
+                     geometry.head.extraSets == 1 and
+                     geometry.head.hasColors)
         for vertex, local in geometry.vertices
         {
             let source = view.vertices[vertexOf[local]]
@@ -106,7 +108,13 @@ func pageBytesOf(dag: *const CookedClusterDag, floats: *u64)->u64
     }
 
     Console.printf("cluster page round trip: % pages, % shared vertices, step %, position % texture % normal % tangent % radians\n",
-                   split.pages.count, shared, step, position, texCoord, normal, tangent)
+                   split.pages.count,
+                   shared,
+                   step,
+                   position,
+                   texCoord,
+                   normal,
+                   tangent)
     Swag.require(shared > 0)
     Swag.require(position <= step * 0.5 and texCoord <= texStep * 0.5)
     Swag.require(normal <= DirectionBound and tangent <= DirectionBound)
@@ -124,7 +132,7 @@ func pageBytesOf(dag: *const CookedClusterDag, floats: *u64)->u64
     var lathe = lathePrimitive(96)
 
     let shapes: [2] *const Primitive = [ref scene.meshes[0].primitives[0], ref lathe]
-    let names:  [2] string           = ["waves", "turned piece"]
+    let names:  [2] string = ["waves", "turned piece"]
     for shape, number in shapes
     {
         let dag       = cookPages(shape)
@@ -137,7 +145,11 @@ func pageBytesOf(dag: *const CookedClusterDag, floats: *u64)->u64
         }
 
         Console.printf("cluster pages of the %: % clusters, % triangles, % bytes per triangle, % as floats\n",
-                       names[number], dag.clusters.count, triangles, cast(f64, bytes) / cast(f64, triangles), cast(f64, floats) / cast(f64, triangles))
+                       names[number],
+                       dag.clusters.count,
+                       triangles,
+                       cast(f64, bytes) / cast(f64, triangles),
+                       cast(f64, floats) / cast(f64, triangles))
         Swag.require(bytes * 2 <= floats)
     }
 
@@ -147,7 +159,9 @@ func pageBytesOf(dag: *const CookedClusterDag, floats: *u64)->u64
     let split   = splitClusterPages(geometryHead(ref shape, streams), view, ClusterGrid.of(view.vertices, 0))
     let bytes   = split.bytes()
     Console.printf("cluster pages with every stream: % triangles, % bytes per triangle, % as floats\n",
-                   split.triangles, cast(f64, bytes) / cast(f64, split.triangles), cast(f64, split.floats) / cast(f64, split.triangles))
+                   split.triangles,
+                   cast(f64, bytes) / cast(f64, split.triangles),
+                   cast(f64, split.floats) / cast(f64, split.triangles))
     Swag.require(bytes * 3 <= split.floats * 2)
 }
 
@@ -177,7 +191,7 @@ func pageBytesOf(dag: *const CookedClusterDag, floats: *u64)->u64
     copy.clear()
     copy.add(page)
     copy[4 * 4] ^= 1
-    error = {}
+    error       = {}
     discard catch ClusterPage.decode(copy.toSlice()) into error
     Swag.require(error.value() == null)
     copy[3 * 4 + 2] = 1

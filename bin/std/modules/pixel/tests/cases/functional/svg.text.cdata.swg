@@ -1,4 +1,3 @@
-
 using Swag, Core
 
 // CDATA contributes literal characters to a continuous text run in either element.

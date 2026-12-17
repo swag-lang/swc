@@ -23,7 +23,7 @@ struct CascadeBroken
 }
 impl CascadeBroken
 {
-    mtd get()->s32 => .value
+    mtd get()->s32   => .value
     mtd twice()->s32 => .get() * 2
 }
 func cascadeCallBroken(b: CascadeBroken)->s32 => b.twice()

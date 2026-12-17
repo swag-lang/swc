@@ -1,4 +1,3 @@
-
 using Swag, Core
 
 // Regions cross strip boundaries, preserve file order in both endian variants and clamp partial blocks.

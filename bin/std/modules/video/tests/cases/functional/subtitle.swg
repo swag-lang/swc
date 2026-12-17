@@ -1,4 +1,3 @@
-
 using Core, Video
 
 private func subtitleFixturePath()->String => Path.combine(testSourceRoot(#curlocation), "fixtures/srt/subtitle-sample.srt")

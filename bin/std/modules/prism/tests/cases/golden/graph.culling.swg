@@ -32,9 +32,9 @@ using Core, Core.Math
 {
     var scene    = gridScene(4, 4)
     var settings = graphSettings()
-    settings.shadows.enabled     = true
-    settings.gpuCulling          = true
-    settings.gpuShadowCulling    = true
+    settings.shadows.enabled  = true
+    settings.gpuCulling       = true
+    settings.gpuShadowCulling = true
     discard expect graphGolden("graph/culling.gpu.shadows", ref scene, settings)
 }
 
@@ -44,8 +44,8 @@ using Core, Core.Math
 {
     var scene    = gridScene(3, 3)
     var settings = graphSettings()
-    settings.shadows.enabled    = false
-    settings.visibilityBuffer   = true
+    settings.shadows.enabled  = false
+    settings.visibilityBuffer = true
     discard expect graphGolden("graph/visibility.buffer", ref scene, settings, {primitiveIds: true})
 }
 
@@ -55,9 +55,9 @@ using Core, Core.Math
 {
     var scene    = gridScene(3, 3)
     var settings = graphSettings()
-    settings.shadows.enabled    = false
-    settings.visibilityBuffer   = true
-    settings.softwareRaster     = true
-    settings.gpuCulling         = true
+    settings.shadows.enabled  = false
+    settings.visibilityBuffer = true
+    settings.softwareRaster   = true
+    settings.gpuCulling       = true
     discard expect graphGolden("graph/visibility.softwareraster", ref scene, settings, {primitiveIds: true, int64: true})
 }

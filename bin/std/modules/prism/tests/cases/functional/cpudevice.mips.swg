@@ -19,9 +19,9 @@ func referenceDownsample(format: TextureFormat, source: [..] const u8, sourceWid
                 var sum: [4] f32
                 for tap in 8
                 {
-                    let tx = (tap & 1) != 0
-                    let ty = (tap & 2) != 0
-                    let tz = (tap & 4) != 0
+                    let tx     = (tap & 1) != 0
+                    let ty     = (tap & 2) != 0
+                    let tz     = (tap & 4) != 0
                     let weight = (tx ? xw : 1 - xw) * (ty ? yw : 1 - yw) * (tz ? zw : 1 - zw)
                     if weight == 0
                     {
@@ -49,13 +49,13 @@ func referenceDownsample(format: TextureFormat, source: [..] const u8, sourceWid
 func fillTexels(format: TextureFormat, bytes: [..] u8, state: *u32)
 {
     let size = cast(u64, format.bytesPerTexel())
-    var at = 0_u64
+    var at   = 0_u64
     while at < bytes.count
     {
         var values: [4] f32
         for channel in 4
         {
-            deref state = deref state * 1664525 + 1013904223
+            deref state     = deref state * 1664525 + 1013904223
             values[channel] = (cast(f32, (deref state >> 8) & 0xFFFF) / 8192) - 4
         }
 
@@ -64,7 +64,7 @@ func fillTexels(format: TextureFormat, bytes: [..] u8, state: *u32)
         {
             for byte in size
             {
-                deref state = deref state * 1664525 + 1013904223
+                deref state      = deref state * 1664525 + 1013904223
                 bytes[at + byte] = cast(u8, deref state >> 16)
             }
         }
@@ -83,7 +83,7 @@ func fillTexels(format: TextureFormat, bytes: [..] u8, state: *u32)
 #test
 {
     let formats: [10] TextureFormat = [.Rgba8, .Rgba8Srgb, .R8, .Rgba16Float, .Rg16Float, .R16Float, .Rgba32Float, .Rg32Float, .R32Float, .Rgb10A2]
-    let sizes: [8] [3] u32 = [[2, 2, 1], [7, 5, 1], [8, 8, 1], [33, 17, 1], [64, 40, 1], [4, 4, 4], [5, 3, 3], [1, 9, 1]]
+    let sizes:   [8] [3] u32        = [[2, 2, 1], [7, 5, 1], [8, 8, 1], [33, 17, 1], [64, 40, 1], [4, 4, 4], [5, 3, 3], [1, 9, 1]]
     var state = 12345_u32
     for format in formats
     {

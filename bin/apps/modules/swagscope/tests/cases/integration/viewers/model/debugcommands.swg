@@ -109,17 +109,25 @@ func runModelLensRow(host: *Testing.HeadlessHost, view: *Viewers.Model.ModelView
     rows[0].buildLink(ref light)
     let lightRows = light.rows.toSlice()
     Swag.require(lightRows.count == 9 and
-                 lightRows[0].kind == .Choice and lightRows[0].checked and
+                 lightRows[0].kind == .Choice and
+                 lightRows[0].checked and
                  lightRows[0].label.text == strings.ui_NaturalLighting and
-                 lightRows[1].kind == .Choice and not lightRows[1].checked and
+                 lightRows[1].kind == .Choice and
+                 not lightRows[1].checked and
                  lightRows[1].label.text == strings.ui_NeutralLighting and
                  lightRows[2].label.text == strings.ui_Sky and
-                 lightRows[3].label.text == strings.ui_Off and not lightRows[3].checked and
-                 lightRows[4].label.text == strings.ui_ProceduralSky and not lightRows[4].checked and
-                 lightRows[5].label.text == strings.ui_TextureSky and lightRows[5].checked and
-                 lightRows[6].kind == .Link and lightRows[6].label.text == strings.ui_Panorama and
-                 lightRows[7].kind == .Stepper and lightRows[7].label.text == strings.ui_EnvironmentRotation and
-                 lightRows[8].kind == .Stepper and lightRows[8].label.text == strings.ui_Exposure)
+                 lightRows[3].label.text == strings.ui_Off and
+                 not lightRows[3].checked and
+                 lightRows[4].label.text == strings.ui_ProceduralSky and
+                 not lightRows[4].checked and
+                 lightRows[5].label.text == strings.ui_TextureSky and
+                 lightRows[5].checked and
+                 lightRows[6].kind == .Link and
+                 lightRows[6].label.text == strings.ui_Panorama and
+                 lightRows[7].kind == .Stepper and
+                 lightRows[7].label.text == strings.ui_EnvironmentRotation and
+                 lightRows[8].kind == .Stepper and
+                 lightRows[8].label.text == strings.ui_Exposure)
 
     var quality: OptionSheet.Page
     rows[4].buildLink(ref quality)
@@ -213,10 +221,10 @@ func runModelLensRow(host: *Testing.HeadlessHost, view: *Viewers.Model.ModelView
 
     view.prism.globalIllumination.probeSpacing = 2
     view.prism.toneMapper = .Clamp
-    view.prism.autoExposure.localStrength = 0.3
+    view.prism.autoExposure.localStrength      = 0.3
     view.rotateAroundPivot(Math.Angle.fromDegrees(25), Math.Angle.fromDegrees(8))
     view.player.paused = true
-    let position = view.camera.position()
+    let position   = view.camera.position()
     let resetSheet = view.createOptionsSheet()
     var resetDriven: bool
     host.app.sigFrame += func|resetSheet, resetDriven = ref resetDriven|(_)
@@ -237,12 +245,17 @@ func runModelLensRow(host: *Testing.HeadlessHost, view: *Viewers.Model.ModelView
 
     Swag.check(view.prism.quality == .High and
                view.prism.globalIllumination.probeSpacing == 0 and
-               view.prism.toneMapper == .Aces and view.prism.autoExposure.localStrength == 0)
+               view.prism.toneMapper == .Aces and
+               view.prism.autoExposure.localStrength == 0)
     Swag.check(view.camera.position() == position and view.player.paused)
     let initial = Viewers.Model.ViewerSettings{}
-    Swag.check(not view.settings.solarSky and view.settings.solarMinute == initial.solarMinute and
-               view.settings.exposureStops == 0 and view.settings.environmentBackground)
-    Swag.check(not view.settings.gridVisible and not view.settings.normalsVisible and not view.settings.wireframeVisible)
+    Swag.check(not view.settings.solarSky and
+               view.settings.solarMinute == initial.solarMinute and
+               view.settings.exposureStops == 0 and
+               view.settings.environmentBackground)
+    Swag.check(not view.settings.gridVisible and
+               not view.settings.normalsVisible and
+               not view.settings.wireframeVisible)
     Swag.check(Viewers.Model.g_RendererDefaults.globalIllumination.probeSpacing == 1 and
                Viewers.Model.g_ModelMemory.settings.exposureStops == 2 and
                Viewers.Model.g_ModelMemory.sky == "remembered-sky.hdr")

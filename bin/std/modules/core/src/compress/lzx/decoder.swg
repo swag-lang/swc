@@ -2,15 +2,15 @@
 
 using Core.Errors
 
-private const MaxCodeBits    = 16_u32
-private const PretreeSize    = 20_u32
-private const AlignedSize    = 8_u32
-private const LengthSize     = 249_u32
-private const MinMatch       = 2_u64
-private const FrameLimit     = 1_u64 << 20
-private const Verbatim       = 1_u32
-private const Aligned        = 2_u32
-private const Uncompressed   = 3_u32
+private const MaxCodeBits  = 16_u32
+private const PretreeSize  = 20_u32
+private const AlignedSize  = 8_u32
+private const LengthSize   = 249_u32
+private const MinMatch     = 2_u64
+private const FrameLimit   = 1_u64 << 20
+private const Verbatim     = 1_u32
+private const Aligned      = 2_u32
+private const Uncompressed = 3_u32
 
 // Reads bits most significant first from a stream of little-endian 16-bit words.
 private struct Bits
@@ -108,7 +108,7 @@ private impl Code
 
     mtd decode(bits: *Bits)->u32 fail
     {
-        let entry = .table[bits.peek(MaxCodeBits)]
+        let entry  = .table[bits.peek(MaxCodeBits)]
         let length = entry & 0xFF
         if length == 0
         {
@@ -164,7 +164,7 @@ public impl Decoder
         }
 
         .windowBits = windowBits
-        var slots   = 30_u32
+        var slots = 30_u32
         if windowBits == 16
         {
             slots = 32
@@ -213,7 +213,7 @@ public impl Decoder
         {
             .extraBits[slot]    = cast(u8, extra)
             .positionBase[slot] = base
-            base               += 1_u32 << extra
+            base += 1_u32 << extra
             if slot % 2 == 1
             {
                 // Pairs of slots share their extra bit count; it grows after each pair but the first.
@@ -328,8 +328,8 @@ public impl Decoder
                 }
 
                 .blockType = try bits.read(3)
-                let high   = cast(u64, try bits.read(16))
-                let low    = cast(u64, try bits.read(8))
+                let high = cast(u64, try bits.read(16))
+                let low  = cast(u64, try bits.read(8))
                 .blockSize      = (high << 8) | low
                 .blockRemaining = .blockSize
                 if .blockType == Aligned
@@ -365,9 +365,9 @@ public impl Decoder
                         fail InvalidFormatError{"LZX data ends early"}
                     }
 
-                    .r0 = Math.make32(packed[at + 3], packed[at + 2], packed[at + 1], packed[at])
-                    .r1 = Math.make32(packed[at + 7], packed[at + 6], packed[at + 5], packed[at + 4])
-                    .r2 = Math.make32(packed[at + 11], packed[at + 10], packed[at + 9], packed[at + 8])
+                    .r0     = Math.make32(packed[at + 3], packed[at + 2], packed[at + 1], packed[at])
+                    .r1     = Math.make32(packed[at + 7], packed[at + 6], packed[at + 5], packed[at + 4])
+                    .r2     = Math.make32(packed[at + 11], packed[at + 10], packed[at + 9], packed[at + 8])
                     bits.at += 96
                 }
                 else
@@ -388,7 +388,7 @@ public impl Decoder
                 }
 
                 result.add(packed[at until at + run])
-                bits.at += run * 8
+                bits.at         += run * 8
                 .blockRemaining -= run
                 continue
             }

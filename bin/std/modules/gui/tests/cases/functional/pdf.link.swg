@@ -1,4 +1,3 @@
-
 using Core, Pdf
 
 private func linkFixture()->Array!{u8}

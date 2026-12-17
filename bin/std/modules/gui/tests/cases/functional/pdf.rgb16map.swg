@@ -1,4 +1,3 @@
-
 using Core, Pixel, Pdf
 
 // Each RGB range maps all sixteen-bit values while the key sees the source words.

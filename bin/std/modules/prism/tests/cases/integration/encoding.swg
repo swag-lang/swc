@@ -46,10 +46,10 @@ impl CellResources
     // when `depthWrite` is set.
     func create(gpu: IDevice, corners: [8] f32, depthWrite = true)->CellResources
     {
-        let indices: [6] u32 = [0, 1, 2, 0, 2, 3]
-        let white:   [4] u8  = [255, 255, 255, 255]
+        let indices:    [6] u32 = [0, 1, 2, 0, 2, 3]
+        let white:      [4] u8  = [255, 255, 255, 255]
         let attributes: [1] VertexAttribute = [{location: 0, format: .Float2, slot: 0}]
-        var result: #returntype
+        var result:     #returntype
         result.gpu      = gpu
         result.vertices = expect gpu.createBuffer(BufferDesc{size: #sizeof(corners), usage: .Vertex}, Swag.makeSlice(cast([*] const u8, ref corners[0]), #sizeof(corners)))
         result.index    = expect gpu.createBuffer(BufferDesc{size: #sizeof(indices), usage: .Index}, Swag.makeSlice(cast([*] const u8, ref indices[0]), #sizeof(indices)))
@@ -181,7 +181,7 @@ func steadyFrame(device: *Prism.VulkanDevice, scene: *const Prism.Scene)->Prism.
 {
     let gpu: Prism.IDevice = device
     var renderer = expect Prism.Renderer.create(gpu, {quality: .Reference})
-    renderer.settings.balanceLists        = false
+    renderer.settings.balanceLists = false
     expect renderer.upload(scene)
     var world: Prism.RenderWorld
     world.extract(scene)

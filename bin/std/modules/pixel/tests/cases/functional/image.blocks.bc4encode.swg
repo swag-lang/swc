@@ -43,7 +43,7 @@ using Core
     for mode in 2
     {
         let inner = mode == 1
-        var slot = 0_u64
+        var slot  = 0_u64
         for span in (inner ? 254 : 256)
         {
             var endpoints: [2] u8 = [cast(u8, span), 0]
@@ -82,7 +82,7 @@ using Core
 {
     const Values: [8] u8 = [0, 55, 65, 75, 85, 95, 105, 255]
     var pixels: [16] u32
-    var bytes: [8] u8
+    var bytes:  [8] u8
     for sample in 256
     {
         for index in 16

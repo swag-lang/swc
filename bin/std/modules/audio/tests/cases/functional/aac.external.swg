@@ -1,4 +1,3 @@
-
 using Core
 
 private func aacCheckExternalReference(name: string, channels: u32, frames: u64)

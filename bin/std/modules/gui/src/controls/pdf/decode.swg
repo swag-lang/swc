@@ -1169,8 +1169,9 @@ private func appendAveragedTiling(parser: *PdfParser, page: *Page, resourcesId: 
     var owned: Array!{u8}
     let bytes = try formContent(parser, id, ref owned)
     try parseContent(parser, ref scratch, resources, bytes, .Complete, ref cell, depth + 1)
+
     // The cell over white and over black gives each pixel's coverage and its premultiplied color.
-    let scale = Side / Math.max(width, height)
+    let scale   = Side / Math.max(width, height)
     let onWhite = try renderPage(ref scratch, {scale: scale, background: Color.fromArgb(Argb.White)})
     let onBlack = try renderPage(ref scratch, {scale: scale, background: Color.fromArgb(Argb.Black)})
     var weight, red, green, blue: f64
@@ -1262,7 +1263,9 @@ private func appendTilingPattern(parser: *PdfParser, page: *Page, resourcesId: u
     }
 
     var matrix: Transform2
-    if not Math.isFinite(xStep) or not Math.isFinite(yStep) or not patternMatrix(parser, id, base, ref matrix)
+    if not Math.isFinite(xStep) or
+       not Math.isFinite(yStep) or
+       not patternMatrix(parser, id, base, ref matrix)
     {
         return
     }
@@ -1295,12 +1298,17 @@ private func appendTilingPattern(parser: *PdfParser, page: *Page, resourcesId: u
         maxY = Math.max(maxY, cast(f64, point.y))
     }
 
-    let first  = Math.floor((minX - right) / xStep) + 1
-    let last   = Math.ceil((maxX - left) / xStep)
-    let lower  = Math.floor((minY - top) / yStep) + 1
-    let upper  = Math.ceil((maxY - bottom) / yStep)
+    let first = Math.floor((minX - right) / xStep) + 1
+    let last  = Math.ceil((maxX - left) / xStep)
+    let lower = Math.floor((minY - top) / yStep) + 1
+    let upper = Math.ceil((maxY - bottom) / yStep)
     const Limit = 1_000_000_000.0
-    if not (first >= -Limit and lower >= -Limit and last <= Limit and upper <= Limit and first < last and lower < upper)
+    if not (first >= -Limit and
+            lower >= -Limit and
+            last <= Limit and
+            upper <= Limit and
+            first < last and
+            lower < upper)
     {
         return
     }
@@ -1322,11 +1330,11 @@ private func appendTilingPattern(parser: *PdfParser, page: *Page, resourcesId: u
         try decodeFonts(parser, page, resources, .Complete)
     }
 
-    var owned: Array!{u8}
-    let bytes     = try formContent(parser, id, ref owned)
-    let syntax    = cachedFormSyntax(parser, id, bytes)
-    let straight  = not matrix.m12 and not matrix.m21
-    var outcome:    Swag.Error
+    var owned:   Array!{u8}
+    let bytes    = try formContent(parser, id, ref owned)
+    let syntax   = cachedFormSyntax(parser, id, bytes)
+    let straight = not matrix.m12 and not matrix.m21
+    var outcome: Swag.Error
     for y in cast(s64, lower) until cast(s64, upper)
     {
         for x in cast(s64, first) until cast(s64, last)
@@ -2255,16 +2263,16 @@ private func appendText(parser: *PdfParser, page: *Page, resourcesId: u32, state
         item.hasFill            = renderMode == 0 or renderMode == 2 or renderMode == 4 or renderMode == 6
         item.hasStroke          = renderMode == 1 or renderMode == 2 or renderMode == 5 or renderMode == 6
         item.textStrokeFallback = item.hasStroke and (vertical or not font or not font.hasStandard)
-        item.fontSize    = state.fontSize
-        item.fillColor   = dimmed(state.fillColor, state.fillAlpha)
-        item.strokeColor = dimmed(state.strokeColor, state.strokeAlpha)
-        item.strokeWidth = state.strokeWidth
-        item.strokeStyle = state.strokeStyle
-        item.fontIndex   = index
-        item.transform   = Transform2{combined.m11, -combined.m12, m21, m22, baseline.x - state.fontSize * m21, baselineY - state.fontSize * m22}
-        item.clip        = state.clip
-        item.hasClip     = state.hasClip
-        item.clipPath    = state.clipPath
+        item.fontSize           = state.fontSize
+        item.fillColor          = dimmed(state.fillColor, state.fillAlpha)
+        item.strokeColor        = dimmed(state.strokeColor, state.strokeAlpha)
+        item.strokeWidth        = state.strokeWidth
+        item.strokeStyle        = state.strokeStyle
+        item.fontIndex          = index
+        item.transform          = Transform2{combined.m11, -combined.m12, m21, m22, baseline.x - state.fontSize * m21, baselineY - state.fontSize * m22}
+        item.clip               = state.clip
+        item.hasClip            = state.hasClip
+        item.clipPath           = state.clipPath
         if font and font.hasStandard
         {
             item.standardFont = font.standard
@@ -3876,6 +3884,7 @@ private func interpretContent!{Replay: bool}(parser: *PdfParser, page: *Page, re
             }
 
         case "BI":
+
             // A failed decode is recorded inside; what reaches here is a header the stream
             // cannot be resynchronized after, so the rest of the content is not read.
             var outcome: Swag.Error

@@ -1,4 +1,3 @@
-
 using Swag, Core
 
 // Subpaths can be almost points in the source and still have visible round caps.

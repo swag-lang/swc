@@ -83,10 +83,10 @@ using Core, Gui, Pixel
 
     workspace.openScene([left, right], .SideBySide, manual: true)
     openViews(ref host, workspace)
-    let scene = unwrap workspace.scene()
-    let first = unwrap scene.views[0].document
-    let second = unwrap scene.views[1].document
-    let departed = unwrap first.explorer
+    let scene     = unwrap workspace.scene()
+    let first     = unwrap scene.views[0].document
+    let second    = unwrap scene.views[1].document
+    let departed  = unwrap first.explorer
     let remaining = unwrap second.explorer
     for explorer in [departed, remaining]
     {

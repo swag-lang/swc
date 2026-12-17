@@ -26,7 +26,10 @@ private func sha256Text(bytes: [..] const u8)->String
     Swag.require(note.subtype == "Text" and note.contents == "Check this figure" and note.author == "Reviewer")
     Swag.require(note.name == "note-1" and note.modified == "D:20260102030405Z" and note.flags == 4)
     Swag.require(note.hasAppearance and note.pageIndex == 0)
-    Swag.require(note.bounds.x == 20 and note.bounds.y == 50 and note.bounds.width == 20 and note.bounds.height == 20)
+    Swag.require(note.bounds.x == 20 and
+                 note.bounds.y == 50 and
+                 note.bounds.width == 20 and
+                 note.bounds.height == 20)
     Swag.require(list.annotations[1].subtype == "Highlight" and not list.annotations[1].hasAppearance)
     Swag.require(list.annotations[2].subtype == "Link" and list.annotations[4].subtype == "FileAttachment")
     for index in 5 until 9
@@ -41,9 +44,14 @@ private func sha256Text(bytes: [..] const u8)->String
     Swag.require(csv.description == "Sample table" and csv.mimeType == "text/csv" and csv.relationship == "Data")
     Swag.require(csv.size == 23 and csv.modified == "D:20260101120000Z" and csv.pageIndex == Swag.U64.Max)
     let readme = list.attachments[1]
-    Swag.require(readme.source == .Associated and readme.fileName == "readme.txt" and readme.relationship == "Supplement")
+    Swag.require(readme.source == .Associated and
+                 readme.fileName == "readme.txt" and
+                 readme.relationship == "Supplement")
     let notes = list.attachments[2]
-    Swag.require(notes.source == .Annotation and notes.pageIndex == 0 and notes.key == "att-1" and notes.fileName == "notes.txt")
+    Swag.require(notes.source == .Annotation and
+                 notes.pageIndex == 0 and
+                 notes.key == "att-1" and
+                 notes.fileName == "notes.txt")
 
     let csvBytes = expect reader.readAttachment(csv)
     Swag.require(csvBytes.toSlice() == cast([..] const u8, "id,name\n1,alpha\n2,beta\n"))
@@ -54,9 +62,15 @@ private func sha256Text(bytes: [..] const u8)->String
 
     // Form fields keep their qualified names, values, choices and widget page.
     Swag.require(list.fields.count == 4)
-    Swag.require(list.fields[0].name == "form.name" and list.fields[0].kind == .Text and list.fields[0].value == "Alice")
-    Swag.require(list.fields[1].name == "form.agree" and list.fields[1].kind == .CheckBox and list.fields[1].value == "Yes")
-    Swag.require(list.fields[2].name == "form.country" and list.fields[2].kind == .ComboBox and list.fields[2].value == "France")
+    Swag.require(list.fields[0].name == "form.name" and
+                 list.fields[0].kind == .Text and
+                 list.fields[0].value == "Alice")
+    Swag.require(list.fields[1].name == "form.agree" and
+                 list.fields[1].kind == .CheckBox and
+                 list.fields[1].value == "Yes")
+    Swag.require(list.fields[2].name == "form.country" and
+                 list.fields[2].kind == .ComboBox and
+                 list.fields[2].value == "France")
     Swag.require(list.fields[2].options.count == 3 and list.fields[2].options[2] == "Brazil")
     Swag.require(list.fields[3].kind == .Signature and list.fields[3].pageIndex == 0)
 
@@ -69,9 +83,15 @@ private func sha256Text(bytes: [..] const u8)->String
     // The signature value is reported as stored, not verified.
     Swag.require(list.signatures.count == 1)
     let signature = list.signatures[0]
-    Swag.require(signature.fieldName == "form.signature" and signature.signed and signature.signer == "Test Signer")
-    Swag.require(signature.reason == "Approval" and signature.location == "Lyon" and signature.date == "D:20260103040506Z")
-    Swag.require(signature.subFilter == "adbe.pkcs7.detached" and signature.contentsBytes == 32 and not signature.coversFile)
+    Swag.require(signature.fieldName == "form.signature" and
+                 signature.signed and
+                 signature.signer == "Test Signer")
+    Swag.require(signature.reason == "Approval" and
+                 signature.location == "Lyon" and
+                 signature.date == "D:20260103040506Z")
+    Swag.require(signature.subFilter == "adbe.pkcs7.detached" and
+                 signature.contentsBytes == 32 and
+                 not signature.coversFile)
 
     // Script actions are located, never read.
     Swag.require(list.scripts.count == 5)
@@ -135,7 +155,7 @@ private func sha256Text(bytes: [..] const u8)->String
     Swag.require(sha256Text(stream.bytes.toSlice()) == "310392DBA7063FA2816169A20D47500769D9CEDD4D6C149CC08BD3AF1E2A2487")
 
     var rangeOutcome: Swag.Error
-    var beyond: #decltype(expect reader.loadPageImages(2))
+    var beyond:       #decltype(expect reader.loadPageImages(2))
     catch { beyond = try reader.loadPageImages(2) } into rangeOutcome
     Swag.require(rangeOutcome.value() != null)
 }
@@ -150,7 +170,6 @@ private func sha256Text(bytes: [..] const u8)->String
     Swag.require(rules.encrypted and rules.revision == 3)
     Swag.require(not rules.canPrint and not rules.canModify and not rules.canCopy)
     Swag.require(rules.canAnnotate and rules.canFillForms and rules.canExtract and rules.canAssemble)
-
 
     Swag.require(list.annotations.count == 1)
     Swag.require(list.annotations[0].contents == "Encrypted comment" and list.annotations[0].author == "Author One")

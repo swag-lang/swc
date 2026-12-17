@@ -183,7 +183,7 @@ func requireTexel(actual: [4] f32, expected: Vector4)
     let device = openTestDevice()
     defer closeTestDevice(device)
     let gpu: IDevice = device
-    var renderer = expect Renderer.create(gpu, {mode: .Thumbnail})
+    var renderer     = expect Renderer.create(gpu, {mode: .Thumbnail})
     renderer.settings.samples = 4
 
     var scene: Scene

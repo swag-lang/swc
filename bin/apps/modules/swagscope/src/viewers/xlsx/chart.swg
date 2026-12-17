@@ -70,7 +70,10 @@ private func chartGroupKind(token: *const Package.Token)->u32
         return ChartKindScatter
     }
 
-    if token.isElement("pieChart") or token.isElement("pie3DChart") or token.isElement("doughnutChart") or token.isElement("ofPieChart")
+    if token.isElement("pieChart") or
+       token.isElement("pie3DChart") or
+       token.isElement("doughnutChart") or
+       token.isElement("ofPieChart")
     {
         return ChartKindPie
     }
@@ -129,7 +132,7 @@ impl ChartAxisIds
         if .groupCount < 2
         {
             .group[.groupCount] = id
-            .groupCount += 1
+            .groupCount         += 1
         }
     }
 
@@ -205,7 +208,7 @@ struct WorksheetChart
     levels:            u32
     legend:            bool
     legendPosition:    u8  = 'r'
-    legendBox:         Math.Rectangle // The box of a legend placed by hand (position `m`), in unzoomed pixels from the chart's corner.
+    legendBox:         Math.Rectangle     // The box of a legend placed by hand (position `m`), in unzoomed pixels from the chart's corner.
     subtitle:          String
     gridLines:         bool
     columns:           bool
@@ -217,7 +220,7 @@ struct WorksheetChart
     reverseValues:     bool
     valueAxisTop:      bool
     transparent:       bool
-    zoom:              f32 = 1 // The sheet's view scale, which spaces the margins, ticks and legend swatches.
+    zoom:              f32 = 1     // The sheet's view scale, which spaces the margins, ticks and legend swatches.
     background:        u32
     frame:             u32 = 0xFFD9D9D9
     frameWidth:        f32 = 1
@@ -229,11 +232,11 @@ struct WorksheetChart
     secondaryAxis:     bool
     secondaryHidden:   bool
     stack:             ChartStack
-    calcScale:         bool       // Calc leaves an automatic axis a margin of 5 percent of the data span beyond the data.
-    callouts:          Array!{ChartCallout} // Lines and text frames Calc floats over the chart.
-    shiftedCategories: bool       // Calc puts the points of a line chart at the centers of their category slots, as columns sit.
-    secondaryStack:    ChartStack // Stacking of a column group on the secondary axes, which clusters on its own.
-    omittedKinds:      u32        // The ChartKind bits of the groups with series this chart cannot draw.
+    calcScale:         bool           // Calc leaves an automatic axis a margin of 5 percent of the data span beyond the data.
+    callouts:          Array!{ChartCallout}     // Lines and text frames Calc floats over the chart.
+    shiftedCategories: bool           // Calc puts the points of a line chart at the centers of their category slots, as columns sit.
+    secondaryStack:    ChartStack     // Stacking of a column group on the secondary axes, which clusters on its own.
+    omittedKinds:      u32            // The ChartKind bits of the groups with series this chart cannot draw.
     pivot:             bool
     plotFill:          u32
     pie:               PieKind
@@ -798,7 +801,7 @@ impl WorksheetChart
 
     private mtd appendSeries(references: *ChartReferences, sheets: [..] const Sheet, sheetIndex: u64, theme: *const Package.OfficeTheme, asLine: bool)
     {
-        var entry      = WorksheetChartSeries{labels: references.labels, asLine: asLine, labelPlace: references.labelPlace, smooth: references.smooth}
+        var entry = WorksheetChartSeries{labels: references.labels, asLine: asLine, labelPlace: references.labelPlace, smooth: references.smooth}
         entry.labelFormat.code = references.labelFormat
         let themeIndex = references.themeIndex == Swag.U64.Max ? .series.count : references.themeIndex
         entry.pointColors = #move references.pointColors
@@ -955,9 +958,9 @@ impl WorksheetChart
 
     func parse(source: string, sheets: [..] const Sheet, sheetIndex: u64, theme: *const Package.OfficeTheme)->WorksheetChart
     {
-        var result:    #returntype
+        var result:      #returntype
         var scan               = Package.Scanner.create(source)
-        var token:     Package.Token
+        var token:       Package.Token
         var line               = false
         var bar                = false
         var area               = false
@@ -973,20 +976,20 @@ impl WorksheetChart
         var titleDeclared      = false
         var titleHasTextSource = false
         var automaticTitle     = false
-        var titleRole: ChartTitleRole
+        var titleRole:   ChartTitleRole
         var titleText          = false
         var comboLine          = false
         var flipPending        = false
         var secondaryAxis      = false
         var groupLabels        = false
         var groupPlace         = 0_u8
-        var groupFormat:         String
+        var groupFormat: String
         var groupStart         = 0_u64
         var extraBar           = false
         var groupKind          = 0_u32
         var groupSeries        = 0_u32
         var groupBase          = 0_u64
-        var axes:      ChartAxisIds
+        var axes:        ChartAxisIds
         while scan.next(ref token)
         {
             if token.kind == .Start
@@ -1020,7 +1023,9 @@ impl WorksheetChart
                         result.line   = true
                         result.line3D = token.isElement("line3DChart")
                     }
-                    else if not token.empty and (result.columns or (result.line and not result.line3D)) and token.isElement("lineChart")
+                    else if not token.empty and
+                            (result.columns or (result.line and not result.line3D)) and
+                            token.isElement("lineChart")
                     {
                         // A line group over a column group, or beside another line group, keeps its own series and may use the secondary axis.
                         line      = true
@@ -1035,9 +1040,16 @@ impl WorksheetChart
                 else if token.isElement("barChart")
                 {
                     groupStart  = result.series.count
-                    flipPending = not token.empty and not result.series.isEmpty() and result.line and not result.line3D
-                    extraBar    = not token.empty and not flipPending and result.columns and not result.horizontal and not result.series.isEmpty()
-                    bar         = not token.empty and (result.series.isEmpty() or flipPending or extraBar)
+                    flipPending = not token.empty and
+                                  not result.series.isEmpty() and
+                                  result.line and
+                                  not result.line3D
+                    extraBar = not token.empty and
+                               not flipPending and
+                               result.columns and
+                               not result.horizontal and
+                               not result.series.isEmpty()
+                    bar = not token.empty and (result.series.isEmpty() or flipPending or extraBar)
                 }
                 else if token.isElement("areaChart")
                 {
@@ -1174,7 +1186,7 @@ impl WorksheetChart
                 }
                 else if token.isElement("axId") and valueAxis
                 {
-                    secondaryAxis = axes.isSecondary(catch StrConv.toU64(token.attribute("val") orelse "") orelse Swag.U64.Max)
+                    secondaryAxis        = axes.isSecondary(catch StrConv.toU64(token.attribute("val") orelse "") orelse Swag.U64.Max)
                     result.secondaryAxis = result.secondaryAxis or secondaryAxis
                 }
                 else if token.isElement("title")
@@ -1227,7 +1239,10 @@ impl WorksheetChart
                 {
                     groupPlace = chartLabelPlace(token.attribute("val") orelse "")
                 }
-                else if (bar or comboLine) and not valueAxis and not categoryAxis and token.isElement("numFmt")
+                else if (bar or comboLine) and
+                        not valueAxis and
+                        not categoryAxis and
+                        token.isElement("numFmt")
                 {
                     let linked = token.attribute("sourceLinked") orelse "0"
                     groupFormat = linked == "1" or linked == "true" ? "" : token.attribute("formatCode") orelse ""
@@ -1333,7 +1348,9 @@ impl WorksheetChart
                     groupKind = 0
                 }
 
-                if token.isElement("lineChart") or token.isElement("line3DChart") or token.isElement("barChart")
+                if token.isElement("lineChart") or
+                   token.isElement("line3DChart") or
+                   token.isElement("barChart")
                 {
                     let secondary = axes.finishGroup()
                     if extraBar and not secondary
@@ -1420,11 +1437,11 @@ impl WorksheetChart
             {
                 switch titleRole
                 {
-                case .Chart:    result.title += token.text
-                case .Category: result.categoryTitle += token.text
-                case .Value:    result.valueTitle += token.text
+                case .Chart:          result.title += token.text
+                case .Category:       result.categoryTitle += token.text
+                case .Value:          result.valueTitle += token.text
                 case .SecondaryValue: result.secondaryTitle += token.text
-                default:        break
+                default:              break
                 }
             }
         }
@@ -1514,7 +1531,11 @@ impl WorksheetChart
             .paintManualLegend(painter, outer, labelFont)
         }
 
-        if not .subtitle.isEmpty() and .pie == .None and not .horizontal and outer.width >= 120 and outer.height >= 90
+        if not .subtitle.isEmpty() and
+           .pie == .None and
+           not .horizontal and
+           outer.width >= 120 and
+           outer.height >= 90
         {
             // The subtitle sits under the title the cartesian painter centers a little below the top.
             painter.pushClippingRect(outer)
@@ -1597,7 +1618,7 @@ impl WorksheetChart
         var titleShift = 0.0_f32
         if .legendOnLeft() and not .series.isEmpty()
         {
-            titleShift    = .paintLeftLegend(painter, bounds, labelFont)
+            titleShift   = .paintLeftLegend(painter, bounds, labelFont)
             bounds.x     += titleShift
             bounds.width -= titleShift
         }
@@ -1649,7 +1670,7 @@ impl WorksheetChart
             }
         }
 
-        var stack          = ChartStackLayout.create(.series.toSlice(), count, .stack, false)
+        var stack = ChartStackLayout.create(.series.toSlice(), count, .stack, false)
         var secondaryStack = ChartStackLayout.create(.series.toSlice(), count, .secondaryStack, true)
         if .stack != .None
         {
@@ -1674,7 +1695,7 @@ impl WorksheetChart
         let margin = .calcScale and .stack != .Percent
 
         // Calc and Excel label a percent-stacked axis every 10 percent.
-        let step = .stack == .Percent and span <= 1 ? 0.1 : chartTickStep(span)
+        let step    = .stack == .Percent and span <= 1 ? 0.1 : chartTickStep(span)
         let primary = chartAutoBounds(minimum, maximum, step, margin)
         let low     = primary.low
         let high    = primary.high
@@ -1700,7 +1721,7 @@ impl WorksheetChart
         let categoryTitleSpace = .categoryTitle.isEmpty() ? 0 : labelFont.height + 7 * z
         let leftMargin         = Math.max(Painter.measureStringSnapped(highText, labelFont),
                                           Painter.measureStringSnapped(lowText, labelFont)) + 18 * z + valueTitleSpace
-        var topMargin     = .title.isEmpty() ? (.columns ? 32.0_f32 : 14.0_f32) * z : Math.min(bounds.height * 0.26, 73 * z)
+        var topMargin = .title.isEmpty() ? (.columns ? 32.0_f32 : 14.0_f32) * z : Math.min(bounds.height * 0.26, 73 * z)
         if not .subtitle.isEmpty()
         {
             // Calc moves the plot down under the subtitle, about 26 pixels below its text.
@@ -1715,6 +1736,7 @@ impl WorksheetChart
 
         let groupHeight   = labelFont.height + 5 * z
         let groupingSpace = Math.min(cast(f32, .levels) * groupHeight, bounds.height * 0.24)
+
         // Calc leaves about 26 pixels under the plot for the category labels.
         let bottomMargin  = (.calcScale ? 26.0_f32 * z + groupingSpace : .columns ? 32.0_f32 * z + groupingSpace : .area ? 32.0_f32 * z : 43.0_f32 * z) + categoryTitleSpace
         let showSecondary = .secondaryAxis and not .secondaryHidden and Math.isFinite(secondaryHigh - secondaryLow)
@@ -1726,9 +1748,9 @@ impl WorksheetChart
             rightMargin = labelSpace + 14 * z + (.secondaryTitle.isEmpty() ? 0 : labelFont.height + 8 * z)
         }
 
-        let plot          = Math.Rectangle{bounds.x + leftMargin, bounds.y + topMargin,
-                                           bounds.width - leftMargin - rightMargin - Math.min(legendWidth, bounds.width * 0.3) - 16 * z,
-                                           bounds.height - topMargin - bottomMargin}
+        let plot = Math.Rectangle{bounds.x + leftMargin, bounds.y + topMargin,
+                                  bounds.width - leftMargin - rightMargin - Math.min(legendWidth, bounds.width * 0.3) - 16 * z,
+                                  bounds.height - topMargin - bottomMargin}
         if plot.isEmpty()
         {
             return
@@ -1835,7 +1857,7 @@ impl WorksheetChart
         }
 
         let stackedGroups: [2] bool = [.stack != .None, .secondaryStack != .None]
-        let stacked                 = .stack != .None
+        let stacked = .stack != .None
         if .area
         {
             for position in 0 until .series.count
@@ -1870,7 +1892,7 @@ impl WorksheetChart
                 }
 
                 // A smoothed series needs the points around each segment, so every position is known beforehand.
-                var curve: Array!{Math.Vector2}
+                var curve:   Array!{Math.Vector2}
                 var moments: Array!{f64}
                 if series.smooth and series.curveVisible and not .area
                 {
@@ -2077,11 +2099,11 @@ impl WorksheetChart
             legendSpace = .paintLegendStrip(painter, bounds, labelFont, true, bounds.y + (.title.isEmpty() ? 4.0_f32 * z : titleSpace - 4 * z))
         }
 
-        let topMargin          = titleSpace + legendSpace + (.valueAxisTop ? tickSpace + valueTitleSpace : 0)
-        let bottomMargin       = .valueAxisTop ? 12.0_f32 * z : tickSpace + valueTitleSpace + 4 * z
-        let plot               = Math.Rectangle{bounds.x + leftMargin, bounds.y + topMargin,
-                                                bounds.width - leftMargin - Math.min(legendWidth, bounds.width * 0.3) - 16 * z,
-                                                bounds.height - topMargin - bottomMargin}
+        let topMargin    = titleSpace + legendSpace + (.valueAxisTop ? tickSpace + valueTitleSpace : 0)
+        let bottomMargin = .valueAxisTop ? 12.0_f32 * z : tickSpace + valueTitleSpace + 4 * z
+        let plot         = Math.Rectangle{bounds.x + leftMargin, bounds.y + topMargin,
+                                          bounds.width - leftMargin - Math.min(legendWidth, bounds.width * 0.3) - 16 * z,
+                                          bounds.height - topMargin - bottomMargin}
         if plot.isEmpty()
         {
             return

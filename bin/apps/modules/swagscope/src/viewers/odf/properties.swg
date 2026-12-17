@@ -10,25 +10,25 @@ struct Properties
     paragraph:   Docx.ParagraphFormat
     cellCss:     String
     scale:       f64 = 1
-    relWidth:    f64        // The share of the table a column owns, from `style:rel-column-width`.
-    exact:       bool       // A row height the content cannot exceed.
-    columnBreak: bool       // The paragraph starts a new column.
-    masterPage:  String     // The master page the paragraph starts a page with: `style:master-page-name`.
-    wrap:        String     // How text flows around a frame: `style:wrap`.
-    placement:   String     // Where a frame sits horizontally: `style:horizontal-pos`.
-    placeFrom:   String     // What its offset measures from: `style:horizontal-rel`.
-    placeUp:     String     // Where a frame sits vertically: `style:vertical-pos`.
-    placeUpFrom: String     // What its vertical offset measures from: `style:vertical-rel`.
-    section:     PageGeometry   // The columns a text section declares: `style:section-properties`.
-    padTop:      f64        // Cell padding in points, which a row of the column flow estimate adds.
+    relWidth:    f64              // The share of the table a column owns, from `style:rel-column-width`.
+    exact:       bool             // A row height the content cannot exceed.
+    columnBreak: bool             // The paragraph starts a new column.
+    masterPage:  String           // The master page the paragraph starts a page with: `style:master-page-name`.
+    wrap:        String           // How text flows around a frame: `style:wrap`.
+    placement:   String           // Where a frame sits horizontally: `style:horizontal-pos`.
+    placeFrom:   String           // What its offset measures from: `style:horizontal-rel`.
+    placeUp:     String           // Where a frame sits vertically: `style:vertical-pos`.
+    placeUpFrom: String           // What its vertical offset measures from: `style:vertical-rel`.
+    section:     PageGeometry     // The columns a text section declares: `style:section-properties`.
+    padTop:      f64              // Cell padding in points, which a row of the column flow estimate adds.
     padBottom:   f64
     padLeft:     f64
     padRight:    f64
     padded:      bool
-    tableWidth:  f64        // The authored table width in points, or 0.
-    tableShare:  f64        // The authored table width as a percentage, or 0.
-    columnWidth: f64        // The authored width of a table column in points, or 0.
-    rowHeight:   f64        // The authored minimum or fixed height of a row in points, or 0.
+    tableWidth:  f64     // The authored table width in points, or 0.
+    tableShare:  f64     // The authored table width as a percentage, or 0.
+    columnWidth: f64     // The authored width of a table column in points, or 0.
+    rowHeight:   f64     // The authored minimum or fixed height of a row in points, or 0.
     limited:     bool
 }
 
@@ -98,7 +98,6 @@ impl Properties
             .padRight  = other.padRight
             .padded    = true
         }
-
     }
 
     mtd readText(token: *const Package.Token, fonts: *const HashTable!{String, String}, automaticColors: bool)
@@ -339,7 +338,7 @@ impl Properties
             if width.valid and width.value > 0
             {
                 .columnWidth = width.value
-                .cellCss += Format.toString("width:%pt;", numbers.format(width.value, 3))
+                .cellCss     += Format.toString("width:%pt;", numbers.format(width.value, 3))
             }
         }
 
@@ -421,7 +420,7 @@ impl Properties
             {
                 .tableShare = percent
                 .cellCss    += Format.toString("width:%", numbers.format(percent, 3))
-                .cellCss += "%;"
+                .cellCss    += "%;"
             }
             else
             {
@@ -558,9 +557,9 @@ impl Properties
     {
         let numbers: Globalization.NumberFormatInfo
         .readCell(token)
-        .wrap      = token.attribute("wrap") orelse ""
-        .placement = token.attribute("horizontal-pos") orelse ""
-        .placeFrom = token.attribute("horizontal-rel") orelse ""
+        .wrap        = token.attribute("wrap") orelse ""
+        .placement   = token.attribute("horizontal-pos") orelse ""
+        .placeFrom   = token.attribute("horizontal-rel") orelse ""
         .placeUp     = token.attribute("vertical-pos") orelse ""
         .placeUpFrom = token.attribute("vertical-rel") orelse ""
         if token.attribute("fill") == "solid"

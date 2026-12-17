@@ -31,7 +31,7 @@ struct CookedCluster
 {
     bounds:     Bounds
     cone:       Vector4     // Unit axis of the normals of its triangles, then the sine of their largest angle with it; a zero axis when they spread over a half space ([[MeshPageCook.normalCone]]).
-    source:     u32     // Group that produced it; `MeshPageCook.NoGroup` for the clusters of the original surface.
+    source:     u32         // Group that produced it; `MeshPageCook.NoGroup` for the clusters of the original surface.
     indexCount: u32
     bytes:      u32     // Bytes of its resource.
     reserved:   u32
@@ -77,7 +77,7 @@ namespace MeshPageCook
     const ClusterTriangles = 192_u64
     const NoGroup          = Swag.U32.Max
     const SharedPosition   = NoGroup - 1     // Owner of a position several groups of a pass hold: it is locked.
-    const LayoutVersion    = 5_u32     // Clusters are packed pages ([[ClusterPage]], std.prism.099); groups have their reach (std.prism.098).
+    const LayoutVersion    = 5_u32           // Clusters are packed pages ([[ClusterPage]], std.prism.099); groups have their reach (std.prism.098).
 
     // Clusters a group merges: enough to reduce across inner boundaries, few enough to stay local.
     const GroupClusters    = 8_u64
@@ -308,7 +308,7 @@ namespace MeshPageCook
             var record = deref group
             record.firstChild = cast(u32, order.count)
             record.childCount = cast(u32, members[number].count)
-            record.radius += step * 2
+            record.radius     += step * 2
             result.groups.add(record)
             order.add(members[number].toSlice())
         }
@@ -867,18 +867,18 @@ namespace MeshPageCook
         // Returns the unit normal of the triangle from `indices[first]`, zero without area.
         func normalOf(source: GeometryView, indices: [..] const u32, first: u64)->{x: f64, y: f64, z: f64}
         {
-            let a  = source.vertices[indices[first]].position
-            let b  = source.vertices[indices[first + 1]].position
-            let c  = source.vertices[indices[first + 2]].position
-            let ux = cast(f64, b.x) - a.x
-            let uy = cast(f64, b.y) - a.y
-            let uz = cast(f64, b.z) - a.z
-            let vx = cast(f64, c.x) - a.x
-            let vy = cast(f64, c.y) - a.y
-            let vz = cast(f64, c.z) - a.z
-            let nx = uy * vz - uz * vy
-            let ny = uz * vx - ux * vz
-            let nz = ux * vy - uy * vx
+            let a      = source.vertices[indices[first]].position
+            let b      = source.vertices[indices[first + 1]].position
+            let c      = source.vertices[indices[first + 2]].position
+            let ux     = cast(f64, b.x) - a.x
+            let uy     = cast(f64, b.y) - a.y
+            let uz     = cast(f64, b.z) - a.z
+            let vx     = cast(f64, c.x) - a.x
+            let vy     = cast(f64, c.y) - a.y
+            let vz     = cast(f64, c.z) - a.z
+            let nx     = uy * vz - uz * vy
+            let ny     = uz * vx - ux * vz
+            let nz     = ux * vy - uy * vx
             let length = Math.sqrt(nx * nx + ny * ny + nz * nz)
             return length > 0 ? {nx / length, ny / length, nz / length} : {0, 0, 0}
         }
@@ -924,7 +924,10 @@ namespace MeshPageCook
     // Reports whether `cone` is a normal cone [[normalCone]] may have cooked.
     func validCone(cone: Vector4)->bool
     {
-        if not Math.isFinite(cone.x) or not Math.isFinite(cone.y) or not Math.isFinite(cone.z) or not Math.isFinite(cone.w)
+        if not Math.isFinite(cone.x) or
+           not Math.isFinite(cone.y) or
+           not Math.isFinite(cone.z) or
+           not Math.isFinite(cone.w)
         {
             return false
         }

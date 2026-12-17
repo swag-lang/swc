@@ -42,7 +42,7 @@ func studioSettings()->RenderSettings
     var settings = RenderSettings{}
     settings.setQuality(.High)
     settings.resolution.maxPixels = 0
-    let run = GraphRun{size: 96, frames: 3, dump: {device: true, shaders: true}}
+    let run    = GraphRun{size: 96, frames: 3, dump: {device: true, shaders: true}}
     let first  = studioDump(settings, run)
     let second = studioDump(settings, run)
     Swag.require(first.count > 1000)
@@ -69,7 +69,9 @@ func studioSettings()->RenderSettings
     var screen = studioSettings()
     screen.screenSpace.enabled = true
     let screenSpace = studioDump(screen)
-    Swag.require(screenSpace != base and screenSpace.contains("\"g-buffer\"") and not base.contains("\"g-buffer\""))
+    Swag.require(screenSpace != base and
+                 screenSpace.contains("\"g-buffer\"") and
+                 not base.contains("\"g-buffer\""))
 
     var lit = studioSettings()
     lit.globalIllumination.enabled = true
@@ -77,15 +79,18 @@ func studioSettings()->RenderSettings
     Swag.require(probes != base and probes.contains("\"probe trace\""))
 
     var fog = studioSettings()
-    fog.screenSpace.enabled     = true
-    fog.volumetricFog.enabled   = true
+    fog.screenSpace.enabled   = true
+    fog.volumetricFog.enabled = true
+
     // Without a medium, neither a density nor a fog volume, the frame pays nothing for the fog.
     let clear = studioDump(fog)
     Swag.require(not clear.contains("\"volumetric fog\""))
 
     fog.volumetricFog.density = 0.02
     let fogged = studioDump(fog)
-    Swag.require(fogged != screenSpace and fogged.contains("\"volumetric fog\"") and not screenSpace.contains("\"volumetric fog\""))
+    Swag.require(fogged != screenSpace and
+                 fogged.contains("\"volumetric fog\"") and
+                 not screenSpace.contains("\"volumetric fog\""))
 
     var bloom = studioSettings()
     bloom.bloom.intensity = 0.04

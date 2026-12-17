@@ -1,4 +1,3 @@
-
 using Core, Core.Math, Pixel, Pdf
 
 private func strokedPath(y: f32)->LinePathList

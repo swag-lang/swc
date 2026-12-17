@@ -106,11 +106,11 @@ func setValue(destination: *s32)->Commands.Binding
     Swag.require(failure.value() != null and catalog.entries().count == 0)
 
     let sameAsTitle: [1] Commands.Binding = [{spec: {name: "test.a", title: "Do It", description: "Do It"}, invoke: invoke}]
-    var failure2: Swag.Error
+    var failure2:    Swag.Error
     catch catalog.add("t", "T", sameAsTitle) into failure2
     Swag.require(failure2.value() != null)
 
-    let noHelp: [1] Commands.Binding = [{spec: {name: "test.a", title: "Do It", description: "Changes the thing.", argumentRequired: true}, invoke: invoke}]
+    let noHelp:   [1] Commands.Binding = [{spec: {name: "test.a", title: "Do It", description: "Changes the thing.", argumentRequired: true}, invoke: invoke}]
     var failure3: Swag.Error
     catch catalog.add("t", "T", noHelp) into failure3
     Swag.require(failure3.value() != null)

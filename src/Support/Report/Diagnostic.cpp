@@ -303,7 +303,7 @@ void Diagnostic::addEdit(const std::string_view expected, const Utf8& text, cons
     if (srcView.ownerFileRef().isValid() && srcView.ownerFileRef() != srcView.fileRef())
         return;
 
-    const DiagnosticSpan& span = primary.span(0);
+    const DiagnosticSpan&  span   = primary.span(0);
     const std::string_view source = srcView.stringView();
     if (span.len != expected.size() || static_cast<size_t>(span.offset) + span.len > source.size())
         return;

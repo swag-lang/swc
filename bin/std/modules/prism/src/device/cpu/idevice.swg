@@ -152,7 +152,9 @@ impl IDevice for CpuDevice
             let (width, height) = levelSize(from.desc.width, from.desc.height, sourceLevel + level)
             let (otherWidth, otherHeight) = levelSize(dest.desc.width, dest.desc.height, targetLevel + level)
             let slices = imagesAt(from, sourceLevel + level)
-            if width != otherWidth or height != otherHeight or slices != imagesAt(dest, targetLevel + level)
+            if width != otherWidth or
+               height != otherHeight or
+               slices != imagesAt(dest, targetLevel + level)
             {
                 fail Errors.BadParameterError{"a copied level does not have the same size in both textures"}
             }
@@ -384,7 +386,9 @@ impl IDevice for CpuDevice
     mtd impl destroyDescriptor(descriptor: Descriptor)
     {
         let table = cast(u32, descriptor.kind)
-        if not descriptor.index or descriptor.index >= .tables[table].count or .tables[table][descriptor.index].source == .Free
+        if not descriptor.index or
+           descriptor.index >= .tables[table].count or
+           .tables[table][descriptor.index].source == .Free
         {
             return
         }
@@ -398,9 +402,7 @@ impl IDevice for CpuDevice
         fail Swag.SystemError{"the CPU device has no ray queries"}
     }
 
-    mtd impl destroyAccelerationStructure(_: AccelerationStructureHandle)
-    {
-    }
+    mtd impl destroyAccelerationStructure(_: AccelerationStructureHandle) {}
 
     mtd impl accelerationStructureAddress(_: AccelerationStructureHandle)->u64 => 0
 
@@ -470,15 +472,13 @@ impl IDevice for CpuDevice
         }
 
         .counters.submissions += 1
-        .queueValues[0] += 1
+        .queueValues[0]       += 1
         return {desc.queue, .queueValues[0]}
     }
 
     mtd impl isComplete(_: SubmitTicket)->bool => true
 
-    mtd impl wait(_: SubmitTicket) fail
-    {
-    }
+    mtd impl wait(_: SubmitTicket) fail {}
 
     mtd impl readTarget(target: TargetHandle)->Pixel.Image fail
     {
@@ -521,7 +521,7 @@ impl IDevice for CpuDevice
 
         Memory.copy(into.data.storage() + offset, bytes.buffer, bytes.count)
         .counters.copies += 1
-        .queueValues[0] += 1
+        .queueValues[0]  += 1
         return {.Graphics, .queueValues[0]}
     }
 }

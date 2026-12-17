@@ -75,8 +75,8 @@ struct CalculatorValue
 struct CalculatorInstruction
 {
     op:     CalculatorOp
-    value:  CalculatorValue   // The operand of a push.
-    target: u32               // Where the code after a block continues.
+    value:  CalculatorValue     // The operand of a push.
+    target: u32     // Where the code after a block continues.
 }
 
 struct FunctionNode
@@ -125,7 +125,9 @@ internal struct ShadingFunction
 
 private func readFunctionNumbers(parser: *PdfParser, node: u32, target: [..] f64)->bool
 {
-    if node == InvalidNode or parser.nodes[node].kind != .Array or parser.nodes[node].values.count != target.count
+    if node == InvalidNode or
+       parser.nodes[node].kind != .Array or
+       parser.nodes[node].values.count != target.count
     {
         return false
     }
@@ -163,8 +165,8 @@ private func functionSample(data: [..] const u8, index: u64, bits: u32)->u32
 private func compileCalculator(bytes: [..] const u8, program: *Array!{CalculatorInstruction})->bool
 {
     var position = 0_u64
-    var open:     Array!{u32}
-    var depth:    s32
+    var open:  Array!{u32}
+    var depth: s32
     while position < bytes.count
     {
         let byte = bytes[position]
@@ -217,7 +219,11 @@ private func compileCalculator(bytes: [..] const u8, program: *Array!{Calculator
         }
 
         let start = position
-        while position < bytes.count and not isWhite(bytes[position]) and bytes[position] != '{' and bytes[position] != '}' and bytes[position] != '%'
+        while position < bytes.count and
+              not isWhite(bytes[position]) and
+              bytes[position] != '{' and
+              bytes[position] != '}' and
+              bytes[position] != '%'
         {
             position += 1
         }
@@ -225,48 +231,132 @@ private func compileCalculator(bytes: [..] const u8, program: *Array!{Calculator
         let word = Swag.makeString(bytes.buffer + start, position - start)
         switch word
         {
-        case "if":        instruction.op = .If
-        case "ifelse":    instruction.op = .IfElse
-        case "abs":       instruction.op = .Abs
-        case "add":       instruction.op = .Add
-        case "atan":      instruction.op = .Atan
-        case "ceiling":   instruction.op = .Ceiling
-        case "cos":       instruction.op = .Cos
-        case "cvi":       instruction.op = .Cvi
-        case "cvr":       instruction.op = .Cvr
-        case "div":       instruction.op = .Div
-        case "exp":       instruction.op = .Exp
-        case "floor":     instruction.op = .Floor
-        case "idiv":      instruction.op = .Idiv
-        case "ln":        instruction.op = .Ln
-        case "log":       instruction.op = .Log
-        case "mod":       instruction.op = .Mod
-        case "mul":       instruction.op = .Mul
-        case "neg":       instruction.op = .Neg
-        case "round":     instruction.op = .Round
-        case "sin":       instruction.op = .Sin
-        case "sqrt":      instruction.op = .Sqrt
-        case "sub":       instruction.op = .Sub
-        case "truncate":  instruction.op = .Truncate
-        case "and":       instruction.op = .And
-        case "bitshift":  instruction.op = .BitShift
-        case "eq":        instruction.op = .Eq
-        case "false":     instruction.op = .False
-        case "ge":        instruction.op = .Ge
-        case "gt":        instruction.op = .Gt
-        case "le":        instruction.op = .Le
-        case "lt":        instruction.op = .Lt
-        case "ne":        instruction.op = .Ne
-        case "not":       instruction.op = .Not
-        case "or":        instruction.op = .Or
-        case "true":      instruction.op = .True
-        case "xor":       instruction.op = .Xor
-        case "copy":      instruction.op = .Copy
-        case "dup":       instruction.op = .Dup
-        case "exch":      instruction.op = .Exch
-        case "index":     instruction.op = .Index
-        case "pop":       instruction.op = .Pop
-        case "roll":      instruction.op = .Roll
+        case "if":
+            instruction.op = .If
+
+        case "ifelse":
+            instruction.op = .IfElse
+
+        case "abs":
+            instruction.op = .Abs
+
+        case "add":
+            instruction.op = .Add
+
+        case "atan":
+            instruction.op = .Atan
+
+        case "ceiling":
+            instruction.op = .Ceiling
+
+        case "cos":
+            instruction.op = .Cos
+
+        case "cvi":
+            instruction.op = .Cvi
+
+        case "cvr":
+            instruction.op = .Cvr
+
+        case "div":
+            instruction.op = .Div
+
+        case "exp":
+            instruction.op = .Exp
+
+        case "floor":
+            instruction.op = .Floor
+
+        case "idiv":
+            instruction.op = .Idiv
+
+        case "ln":
+            instruction.op = .Ln
+
+        case "log":
+            instruction.op = .Log
+
+        case "mod":
+            instruction.op = .Mod
+
+        case "mul":
+            instruction.op = .Mul
+
+        case "neg":
+            instruction.op = .Neg
+
+        case "round":
+            instruction.op = .Round
+
+        case "sin":
+            instruction.op = .Sin
+
+        case "sqrt":
+            instruction.op = .Sqrt
+
+        case "sub":
+            instruction.op = .Sub
+
+        case "truncate":
+            instruction.op = .Truncate
+
+        case "and":
+            instruction.op = .And
+
+        case "bitshift":
+            instruction.op = .BitShift
+
+        case "eq":
+            instruction.op = .Eq
+
+        case "false":
+            instruction.op = .False
+
+        case "ge":
+            instruction.op = .Ge
+
+        case "gt":
+            instruction.op = .Gt
+
+        case "le":
+            instruction.op = .Le
+
+        case "lt":
+            instruction.op = .Lt
+
+        case "ne":
+            instruction.op = .Ne
+
+        case "not":
+            instruction.op = .Not
+
+        case "or":
+            instruction.op = .Or
+
+        case "true":
+            instruction.op = .True
+
+        case "xor":
+            instruction.op = .Xor
+
+        case "copy":
+            instruction.op = .Copy
+
+        case "dup":
+            instruction.op = .Dup
+
+        case "exch":
+            instruction.op = .Exch
+
+        case "index":
+            instruction.op = .Index
+
+        case "pop":
+            instruction.op = .Pop
+
+        case "roll":
+            instruction.op = .Roll
+
         default:
             let first = bytes[start]
             if not (isDigit(first) or first == '.' or first == '+' or first == '-')
@@ -343,7 +433,7 @@ private func runCalculator(program: [..] const CalculatorInstruction, first, las
     }
 
     let blocksBefore = state.held
-    var at           = first
+    var at = first
     while at < last and not state.failed
     {
         let instruction = program[at]
@@ -361,8 +451,8 @@ private func runCalculator(program: [..] const CalculatorInstruction, first, las
             }
 
             state.blocks[state.held] = {at, instruction.target}
-            state.held               += 1
-            at                       = instruction.target
+            state.held += 1
+            at         = instruction.target
 
         case .If:
             let condition = state.pop()
@@ -403,12 +493,12 @@ private func runCalculator(program: [..] const CalculatorInstruction, first, las
             var value = state.pop()
             switch instruction.op
             {
-            case .Abs:      value.number = Math.abs(value.number)
-            case .Ceiling:  value.number = Math.ceil(value.number)
-            case .Floor:    value.number = Math.floor(value.number)
-            case .Neg:      value.number = -value.number
-            case .Round:    value.number = Math.floor(value.number + 0.5)
-            default:        value.number = Math.trunc(value.number)
+            case .Abs:     value.number = Math.abs(value.number)
+            case .Ceiling: value.number = Math.ceil(value.number)
+            case .Floor:   value.number = Math.floor(value.number)
+            case .Neg:     value.number = -value.number
+            case .Round:   value.number = Math.floor(value.number + 0.5)
+            default:       value.number = Math.trunc(value.number)
             }
 
             state.push(value.number, value.kind)
@@ -436,15 +526,21 @@ private func runCalculator(program: [..] const CalculatorInstruction, first, las
             state.push(result, .Real)
 
         case .Add, .Sub, .Mul, .Div, .Idiv, .Mod, .Atan, .Exp, .BitShift:
-            let b = state.pop()
-            let a = state.pop()
-            var kind   = a.kind == .Integer and b.kind == .Integer ? CalculatorKind.Integer : CalculatorKind.Real
+            let b    = state.pop()
+            let a    = state.pop()
+            var kind = a.kind == .Integer and b.kind == .Integer ? CalculatorKind.Integer : CalculatorKind.Real
             var result: f64
             switch instruction.op
             {
-            case .Add: result = a.number + b.number
-            case .Sub: result = a.number - b.number
-            case .Mul: result = a.number * b.number
+            case .Add:
+                result = a.number + b.number
+
+            case .Sub:
+                result = a.number - b.number
+
+            case .Mul:
+                result = a.number * b.number
+
             case .Div:
                 kind   = .Real
                 result = b.number == 0 ? 0.0 : a.number / b.number
@@ -473,7 +569,7 @@ private func runCalculator(program: [..] const CalculatorInstruction, first, las
                 kind = .Integer
                 let amount = cast(s64, b.number)
                 let value  = cast(s64, a.number)
-                result     = amount >= 0 ? cast(f64, cast(s32, value << Math.min(amount, 31))) : cast(f64, value >> Math.min(-amount, 31))
+                result = amount >= 0 ? cast(f64, cast(s32, value << Math.min(amount, 31))) : cast(f64, value >> Math.min(-amount, 31))
             }
 
             if not Math.isFinite(result)
@@ -701,7 +797,7 @@ private func readFunctionNode(parser: *PdfParser, node: u32, outputs: u64, tree:
     var result: FunctionNode
     result.outputs = outputs
     result.range   = [0.0, 1.0, 0.0, 1.0, 0.0, 1.0, 0.0, 1.0]
-    let kind       = parser.integer(parser.dict(node, "FunctionType"), -1)
+    let kind = parser.integer(parser.dict(node, "FunctionType"), -1)
     if not readFunctionNumbers(parser, parser.dict(node, "Domain"), result.domain) or result.domain[0] > result.domain[1]
     {
         return -1
@@ -722,8 +818,8 @@ private func readFunctionNode(parser: *PdfParser, node: u32, outputs: u64, tree:
     {
     case 0:
         result.kind = .Sampled
-        let sizes   = parser.dict(node, "Size")
-        var size:     [1] f64
+        let sizes = parser.dict(node, "Size")
+        var size: [1] f64
         if rangeNode == InvalidNode or not readFunctionNumbers(parser, sizes, size)
         {
             return -1
@@ -732,7 +828,14 @@ private func readFunctionNode(parser: *PdfParser, node: u32, outputs: u64, tree:
         let bits = parser.integer(parser.dict(node, "BitsPerSample"), 0)
         if size[0] < 1 or
            size[0] > cast(f64, MaxSamples) or
-           (bits != 1 and bits != 2 and bits != 4 and bits != 8 and bits != 12 and bits != 16 and bits != 24 and bits != 32)
+           (bits != 1 and
+            bits != 2 and
+            bits != 4 and
+            bits != 8 and
+            bits != 12 and
+            bits != 16 and
+            bits != 24 and
+            bits != 32)
         {
             return -1
         }
@@ -761,7 +864,7 @@ private func readFunctionNode(parser: *PdfParser, node: u32, outputs: u64, tree:
         }
 
     case 2:
-        result.kind = .Exponential
+        result.kind  = .Exponential
         result.start = [0.0, 0.0, 0.0, 0.0]
         result.last  = [1.0, 1.0, 1.0, 1.0]
         let c0 = parser.dictRaw(node, "C0")
@@ -782,7 +885,9 @@ private func readFunctionNode(parser: *PdfParser, node: u32, outputs: u64, tree:
     case 3:
         result.kind = .Stitching
         let functions = parser.dict(node, "Functions")
-        if functions == InvalidNode or parser.nodes[functions].kind != .Array or result.domain[0] >= result.domain[1]
+        if functions == InvalidNode or
+           parser.nodes[functions].kind != .Array or
+           result.domain[0] >= result.domain[1]
         {
             return -1
         }
@@ -867,7 +972,7 @@ private struct ShadingApproximation
 {
     channels: u64
     bounds:   Array!{f64}
-    values:   Array!{[4] f64}    // The value at each end of each piece: piece `i` runs from `values[i]` to `values[i + 1]`.
+    values:   Array!{[4] f64}     // The value at each end of each piece: piece `i` runs from `values[i]` to `values[i + 1]`.
 }
 
 private const MaxApproximatePieces = 256_u64
@@ -944,8 +1049,8 @@ internal impl ShadingFunction
         work.channels = channels
         var begin: [4] f64
         .sample(first, channels, begin)
-        var left   = begin
-        var edge   = first
+        var left = begin
+        var edge = first
         for index in ApproximateSplits
         {
             let upper = first + (last - first) * cast(f64, index + 1) / cast(f64, ApproximateSplits)
@@ -957,7 +1062,7 @@ internal impl ShadingFunction
         }
 
         result.domain = [first, last]
-        var previous  = begin
+        var previous = begin
         for index in work.bounds.count
         {
             var piece: LinearShadingFunction

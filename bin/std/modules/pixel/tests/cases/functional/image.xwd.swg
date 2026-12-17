@@ -1,4 +1,3 @@
-
 using Swag, Core, Core.Errors
 
 private func storeXwdWord(data: [..] u8, offset: u64, value: u32)

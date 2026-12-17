@@ -1,4 +1,3 @@
-
 using Core, Ogl
 
 // Draw a scaled font run so nearest/linear filter differences remain visible in the pixels.

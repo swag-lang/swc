@@ -1,4 +1,3 @@
-
 #global private
 
 using Core, Gui, Gui.Testing, Viewers

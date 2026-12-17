@@ -12,20 +12,20 @@ private struct Section
 // The style being read: its Excel-equivalent code grows as the child elements arrive.
 private struct Pending
 {
-    name:      String
-    code:      String
-    language:  String
-    sections:  Array!{Section}
-    valid:     bool
-    percent:   bool
-    elapsed:   bool
+    name:        String
+    code:        String
+    language:    String
+    sections:    Array!{Section}
+    valid:       bool
+    percent:     bool
+    elapsed:     bool
     elapsedUsed: bool
-    textual:   bool
-    inText:    bool
-    blank:     String
-    text:      String
-    country:   String
-    currency:  String
+    textual:     bool
+    inText:      bool
+    blank:       String
+    text:        String
+    country:     String
+    currency:    String
 }
 
 // Calc number styles translated to the number-format codes the shared XLSX engine renders.
@@ -177,7 +177,7 @@ func spreadsheetSerial(kind, value: string)->String
             return {}
         }
 
-        var total:   f64
+        var total:  f64
         var number: f64
         var start  = 1_u64
         var inTime = false
@@ -240,10 +240,18 @@ private impl Pending
         {
             switch minimum
             {
-            case 0: result = "#,###"
-            case 1: result = "#,##0"
-            case 2: result = "#,#00"
-            case 3: result = "#,000"
+            case 0:
+                result = "#,###"
+
+            case 1:
+                result = "#,##0"
+
+            case 2:
+                result = "#,#00"
+
+            case 3:
+                result = "#,000"
+
             default:
                 result = zeros(minimum - 3, "0")
                 result += ",000"
@@ -346,9 +354,9 @@ private impl Pending
         if .elapsed and not .elapsedUsed
         {
             .elapsedUsed = true
-            .code += "["
-            .code += unit
-            .code += "]"
+            .code        += "["
+            .code        += unit
+            .code        += "]"
         }
         else
         {
@@ -442,10 +450,10 @@ private impl Pending
             {
                 .code += literal(cast(string, text[start until at]))
                 .code += "%"
-                start  = at + 1
+                start = at + 1
             }
 
-            .code += literal(cast(string, text[start to ]))
+            .code += literal(cast(string, text[start to]))
         }
         else
         {
@@ -461,7 +469,7 @@ impl DataStyles
 {
     mtd read(source: string)
     {
-        var scan = Package.Scanner.create(source)
+        var scan   = Package.Scanner.create(source)
         var token: Package.Token
         var style: Pending
         var inside = false
@@ -480,19 +488,19 @@ impl DataStyles
             if token.kind == .Start
             {
                 if (token.isElement("number-style") or
-                                             token.isElement("percentage-style") or
-                                             token.isElement("currency-style") or
-                                             token.isElement("date-style") or
-                                             token.isElement("time-style"))
+                    token.isElement("percentage-style") or
+                    token.isElement("currency-style") or
+                    token.isElement("date-style") or
+                    token.isElement("time-style"))
                 {
-                    style             = {}
-                    inside            = true
-                    style.valid       = true
-                    style.name        = String.from(token.attribute("name") orelse "")
-                    style.percent     = token.isElement("percentage-style")
-                    style.elapsed     = token.attribute("truncate-on-overflow") == "false"
-                    style.language    = String.from(token.attribute("language") orelse "")
-                            }
+                    style          = {}
+                    inside         = true
+                    style.valid    = true
+                    style.name     = String.from(token.attribute("name") orelse "")
+                    style.percent  = token.isElement("percentage-style")
+                    style.elapsed  = token.attribute("truncate-on-overflow") == "false"
+                    style.language = String.from(token.attribute("language") orelse "")
+                }
                 else if inside
                 {
                     if token.isElement("text")
@@ -556,11 +564,12 @@ impl DataStyles
                     style.addText(style.blank)
                     style.blank.clear()
                 }
-                else if inside and (token.isElement("number-style") or
-                                                             token.isElement("percentage-style") or
-                                                             token.isElement("currency-style") or
-                                                             token.isElement("date-style") or
-                                                             token.isElement("time-style"))
+                else if inside and
+                        (token.isElement("number-style") or
+                         token.isElement("percentage-style") or
+                         token.isElement("currency-style") or
+                         token.isElement("date-style") or
+                         token.isElement("time-style"))
                 {
                     inside = false
                     .finishStyle(ref style)
@@ -623,7 +632,10 @@ impl DataStyles
                     target = entry.value
                 }
 
-                if not Utf8.startsWith(condition, "value()") or condition.count == 7 or target.isEmpty() or Utf8.contains(target, ";")
+                if not Utf8.startsWith(condition, "value()") or
+                   condition.count == 7 or
+                   target.isEmpty() or
+                   Utf8.contains(target, ";")
                 {
                     code.clear()
                     break
@@ -639,7 +651,7 @@ impl DataStyles
             if not code.isEmpty()
             {
                 combined += code
-                code      = #move combined
+                code     = #move combined
             }
         }
 

@@ -134,20 +134,20 @@ using Core, Core.Math
     scene.roots.clear()
     scene.materials[0].setTexture(.BaseColor, {})
     var device: RecordingDevice
-    let gpu: IDevice = ref device
-    var renderer = expect Renderer.create(gpu, {quality: .Reference, streamOnUpload: false})
+    let gpu:    IDevice = ref device
+    var renderer        = expect Renderer.create(gpu, {quality: .Reference, streamOnUpload: false})
     expect renderer.upload(ref scene)
     var world: RenderWorld
     world.extract(ref scene)
     var cells = expect WorldStreaming.create(ref renderer, ref world)
     let placements: [1] StreamCellPlacement = [{0, Matrix4x4.createIdentity()}]
-    var previous: Array!{WorldCell}
-    var wanted:   Array!{WorldCell}
-    var ids:      HashSet!{u64}
+    var previous:   Array!{WorldCell}
+    var wanted:     Array!{WorldCell}
+    var ids:        HashSet!{u64}
     for step in 1024
     {
-        let base = step < 512 ? -2_000_000_000_s32 : 2_000_000_000_s32
-        let x = cast(s32, step % 512)
+        let base    = step < 512 ? -2_000_000_000_s32 : 2_000_000_000_s32
+        let x       = cast(s32, step % 512)
         let current = WorldCell{base + x, base - x}
         if step % 32 == 0
         {
@@ -200,8 +200,8 @@ using Core, Core.Math
     scene.roots.clear()
     scene.materials[0].setTexture(.BaseColor, {})
     var device: RecordingDevice
-    let gpu: IDevice = ref device
-    var renderer = expect Renderer.create(gpu, {quality: .Reference, streamOnUpload: false})
+    let gpu:    IDevice = ref device
+    var renderer        = expect Renderer.create(gpu, {quality: .Reference, streamOnUpload: false})
     expect renderer.upload(ref scene)
     var world: RenderWorld
     world.extract(ref scene)

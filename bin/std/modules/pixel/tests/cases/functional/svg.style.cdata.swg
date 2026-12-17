@@ -1,4 +1,3 @@
-
 using Swag, Core
 
 // Closing tag spellings inside a CSS selector and property stay within the stylesheet's CDATA.

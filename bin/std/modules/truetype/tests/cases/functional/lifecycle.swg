@@ -1,4 +1,3 @@
-
 using Swag, Core
 
 func assertFixtureFontLoads(fileName: string, expectedStyle: StyleFlag)

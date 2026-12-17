@@ -29,11 +29,11 @@ private struct LineStyle
     labels:       bool
     labelPlace:   u8
     smooth:       bool
-    labelStyle:   bool // The labels carry a number style of their own instead of the source's.
-    arrow:        bool // A floating line ends in an arrow head (`draw:marker-end`).
-    centered:     bool // The text of a floating frame is centered horizontally.
-    middle:       bool // The text of a floating frame is centered vertically.
-    shifted:      bool // The category axis puts its points between the tick marks (`loext:major-origin` 0.5).
+    labelStyle:   bool     // The labels carry a number style of their own instead of the source's.
+    arrow:        bool     // A floating line ends in an arrow head (`draw:marker-end`).
+    centered:     bool     // The text of a floating frame is centered horizontally.
+    middle:       bool     // The text of a floating frame is centered vertically.
+    shifted:      bool     // The category axis puts its points between the tick marks (`loext:major-origin` 0.5).
 }
 
 // Calc's automatic series palette, used when a series has no saved color.
@@ -136,9 +136,9 @@ private func readLineStyle(scan: *Package.Scanner, first: *const Package.Token)-
         {
             let color = Odf.rgb(token.attribute("stroke-color") orelse "")
             let width = chartLength(token.attribute("stroke-width") orelse "")
-            result.color  = Xlsx.drawingHexColor(color)
-            result.fill   = Xlsx.drawingHexColor(Odf.rgb(token.attribute("fill-color") orelse ""))
-            result.stroke = token.attribute("stroke") != "none"
+            result.color    = Xlsx.drawingHexColor(color)
+            result.fill     = Xlsx.drawingHexColor(Odf.rgb(token.attribute("fill-color") orelse ""))
+            result.stroke   = token.attribute("stroke") != "none"
             result.arrow    = token.attribute("marker-end") != null
             result.centered = token.attribute("textarea-horizontal-align") == "center"
             result.middle   = token.attribute("textarea-vertical-align") == "middle"
@@ -159,12 +159,12 @@ private func readLineStyle(scan: *Package.Scanner, first: *const Package.Token)-
             result.gapWidth     = Math.min(500, catch StrConv.toU32(token.attribute("gap-width") orelse "") orelse 100)
             result.overlap      = Math.clamp(catch StrConv.toS32(token.attribute("overlap") orelse "") orelse 0, -100, 100)
 
-            result.vertical     = token.attribute("vertical") == "true"
-            result.stack        = token.attribute("percentage") == "true" ? .Percent : token.attribute("stacked") == "true" ? .Values : .None
-            result.labels       = token.attribute("data-label-number") == "value"
-            result.smooth       = token.attribute("interpolation") == "cubic-spline" or token.attribute("interpolation") == "b-spline"
-            result.labelStyle   = token.attribute("link-data-style-to-source") == "false"
-            result.shifted      = token.attribute("major-origin") == "0.5"
+            result.vertical   = token.attribute("vertical") == "true"
+            result.stack      = token.attribute("percentage") == "true" ? .Percent : token.attribute("stacked") == "true" ? .Values : .None
+            result.labels     = token.attribute("data-label-number") == "value"
+            result.smooth     = token.attribute("interpolation") == "cubic-spline" or token.attribute("interpolation") == "b-spline"
+            result.labelStyle = token.attribute("link-data-style-to-source") == "false"
+            result.shifted    = token.attribute("major-origin") == "0.5"
             switch token.attribute("label-position") orelse ""
             {
             case "outside":     result.labelPlace = 'o'_u8
@@ -293,7 +293,10 @@ private func readChartCache(scan: *Package.Scanner, chart: *Xlsx.WorksheetChart)
     return finite
 }
 
-private func isClass(kind, name: string)->bool => kind == name or (kind.count > name.count and Utf8.endsWith(kind, name) and kind[kind.count - name.count - 1] == ':'_u8)
+private func isClass(kind, name: string)->bool => kind == name or
+                                                  (kind.count > name.count and
+                                                   Utf8.endsWith(kind, name) and
+                                                   kind[kind.count - name.count - 1] == ':'_u8)
 
 private func isLine(kind: string)->bool => isClass(kind, "line")
 
@@ -319,25 +322,25 @@ private func applyBarSpacing(chart: *Xlsx.WorksheetChart, style: *const LineStyl
 // for the scatter series; other chart classes stay omitted.
 private func readEmbeddedChart(source: string)->Xlsx.WorksheetChart fail
 {
-    var chart:  Xlsx.WorksheetChart
+    var chart: Xlsx.WorksheetChart
     chart.calcScale = true
     var styles: Array!{LineStyle}
     var data:   DataStyles
     data.read(source)
     var bars    = false
     var scatter = false
-    var domain: String // The cell range of the scatter series' shared horizontal values.
+    var domain: String     // The cell range of the scatter series' shared horizontal values.
     chart.gapWidth = 100
     var pointIndex = 0_u64
-    var scan   = Package.Scanner.create(source)
-    var token:  Package.Token
-    var axis:   String
-    var serial = false
-    var cached = false
-    var afterPlot = false // The lines and frames saved after the plot area float over the chart.
+    var scan       = Package.Scanner.create(source)
+    var token: Package.Token
+    var axis:  String
+    var serial     = false
+    var cached     = false
+    var afterPlot  = false     // The lines and frames saved after the plot area float over the chart.
     var frame: Xlsx.ChartCallout
-    var framed = false
-    var smooth = false // Calc's cubic-spline interpolation on the plot area smooths every line series.
+    var framed     = false
+    var smooth     = false     // Calc's cubic-spline interpolation on the plot area smooths every line series.
     while scan.next(ref token)
     {
         if token.kind == .End and token.isElement("axis")
@@ -355,7 +358,11 @@ private func readEmbeddedChart(source: string)->Xlsx.WorksheetChart fail
             continue
         }
 
-        if token.isElement("style") and (token.attribute("family") == "chart" or token.attribute("family") == "graphic") and not chart.line and not chart.columns and not scatter
+        if token.isElement("style") and
+           (token.attribute("family") == "chart" or token.attribute("family") == "graphic") and
+           not chart.line and
+           not chart.columns and
+           not scatter
         {
             if styles.count >= 128
             {
@@ -401,8 +408,8 @@ private func readEmbeddedChart(source: string)->Xlsx.WorksheetChart fail
 
                 if token.isElement("line")
                 {
-                    callout.line = true
-                    callout.start = {chartLength(token.attribute("x1") orelse "").pixels, chartLength(token.attribute("y1") orelse "").pixels}
+                    callout.line   = true
+                    callout.start  = {chartLength(token.attribute("x1") orelse "").pixels, chartLength(token.attribute("y1") orelse "").pixels}
                     callout.finish = {chartLength(token.attribute("x2") orelse "").pixels, chartLength(token.attribute("y2") orelse "").pixels}
                     if chart.callouts.count < 64
                     {
@@ -500,8 +507,8 @@ private func readEmbeddedChart(source: string)->Xlsx.WorksheetChart fail
             }
             else if token.isElement("grid") and axis == "y"
             {
-                chart.gridLines   = true
-                chart.yAxis.grid  = true
+                chart.gridLines  = true
+                chart.yAxis.grid = true
             }
             else if token.isElement("grid") and axis == "x"
             {
@@ -512,7 +519,7 @@ private func readEmbeddedChart(source: string)->Xlsx.WorksheetChart fail
                 let range = token.attribute("cell-range-address") orelse ""
                 if not domain.isEmpty() and domain != range
                 {
-                    return {} // Series with their own horizontal values are not read.
+                    return {}     // Series with their own horizontal values are not read.
                 }
 
                 domain = range
@@ -528,15 +535,15 @@ private func readEmbeddedChart(source: string)->Xlsx.WorksheetChart fail
                 {
                 case "x" where scatter: chart.xAxis.title = label
                 case "y" where scatter: chart.yAxis.title = label
-                case "x": chart.categoryTitle = label
-                case "y": chart.valueTitle = label
-                case "y2": chart.secondaryTitle = label
-                case "":  chart.title = label
+                case "x":               chart.categoryTitle = label
+                case "y":               chart.valueTitle = label
+                case "y2":              chart.secondaryTitle = label
+                case "":                chart.title = label
                 }
             }
             else if token.isElement("legend")
             {
-                chart.legend         = true
+                chart.legend = true
                 switch token.attribute("legend-position")
                 {
                 case "bottom": chart.legendPosition = 'b'
@@ -551,7 +558,12 @@ private func readEmbeddedChart(source: string)->Xlsx.WorksheetChart fail
                     let y      = chartLength(token.attribute("y") orelse "")
                     let width  = chartLength(token.attribute("width") orelse "")
                     let height = chartLength(token.attribute("height") orelse "")
-                    if x.valid and y.valid and width.valid and height.valid and width.pixels > 0 and height.pixels > 0
+                    if x.valid and
+                       y.valid and
+                       width.valid and
+                       height.valid and
+                       width.pixels > 0 and
+                       height.pixels > 0
                     {
                         chart.legendPosition = 'm'
                         chart.legendBox      = {x.pixels, y.pixels, width.pixels, height.pixels}
@@ -560,7 +572,7 @@ private func readEmbeddedChart(source: string)->Xlsx.WorksheetChart fail
             }
             else if token.isElement("series")
             {
-                let kind = token.attribute("class") orelse ""
+                let kind   = token.attribute("class") orelse ""
                 let asLine = bars and kind.count and isLine(kind)
                 if chart.series.count >= Xlsx.ChartSeriesColors.count or
                    (kind.count and chart.line and not isLine(kind)) or
@@ -572,7 +584,7 @@ private func readEmbeddedChart(source: string)->Xlsx.WorksheetChart fail
 
                 let name   = token.attribute("style-name") orelse ""
                 var series = Xlsx.WorksheetChartSeries{curveVisible: true, curveWidth: 2, asLine: asLine}
-                series.secondary = token.attribute("attached-axis") == "secondary-y"
+                series.secondary    = token.attribute("attached-axis") == "secondary-y"
                 chart.secondaryAxis = chart.secondaryAxis or series.secondary
                 for ref style in styles where style.name == name
                 {
@@ -599,7 +611,10 @@ private func readEmbeddedChart(source: string)->Xlsx.WorksheetChart fail
                 chart.series.add(#move series)
                 pointIndex = 0
             }
-            else if token.isElement("data-point") and bars and not chart.series.isEmpty() and not chart.series[chart.series.count - 1].asLine
+            else if token.isElement("data-point") and
+                    bars and
+                    not chart.series.isEmpty() and
+                    not chart.series[chart.series.count - 1].asLine
             {
                 // Individually colored bars; points without a saved fill keep the series color.
                 let repeat = Math.min(catch StrConv.toU64(token.attribute("repeated") orelse "1") orelse 1, ChartPointLimit)
@@ -673,7 +688,7 @@ func readChartFrame(scan: *Package.Scanner, frame: *const Package.Token, parts: 
     let endCell   = frame.attribute("end-cell-address") orelse ""
     let endX      = chartLength(frame.attribute("end-x") orelse "0")
     let endY      = chartLength(frame.attribute("end-y") orelse "0")
-    var last:       Xlsx.Address
+    var last: Xlsx.Address
     var anchored  = false
     let separator = Utf8.lastIndexOf(endCell, '.'_rune)
     if separator != Swag.U64.Max and endX.valid and endY.valid

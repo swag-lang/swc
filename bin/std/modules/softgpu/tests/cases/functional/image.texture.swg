@@ -38,7 +38,7 @@ private func createFails(desc: TextureDesc)->bool
     Swag.require(cube.layers == 6 and cube.levels == 3)
 
     // A new texture is zero.
-    let zero = makeTexture2D(.Rgba32Float, 2, 2)
+    let zero  = makeTexture2D(.Rgba32Float, 2, 2)
     let first = zero.fetchFloat(1, 1, 0, 0, 0, 0)
     Swag.require(bitsOf(first.x) == 0 and bitsOf(first.w) == 0)
 }
@@ -165,7 +165,7 @@ private func createFails(desc: TextureDesc)->bool
     Swag.require(target.fetchFloat(1, 0, 0, 0, 0, 0).x == 3)
     Swag.require(target.fetchFloat(1, 0, 0, 0, 0, 0).w == 1)
 
-    var wrong = makeTexture2D(.Rgba8, 2, 2)
+    var wrong   = makeTexture2D(.Rgba8, 2, 2)
     var refused = false
     catch { try source.resolve(ref wrong) } as failure
     {

@@ -185,7 +185,7 @@ internal impl CpuSlots
         }
         else
         {
-            record = Memory.new!{T}()
+            record      = Memory.new!{T}()
             record.slot = cast(u32, .items.count)
             .items.add(record)
         }
@@ -288,15 +288,15 @@ struct CpuDevice
 
         addresses:   Array!{CpuAddressRange}     // Fake device address ranges, by increasing address.
         nextAddress: u64
-        queueValues: [3] u64                     // Last ticket value given on each queue.
-        clock:       u64                         // Nanoseconds of the timestamp clock.
+        queueValues: [3] u64     // Last ticket value given on each queue.
+        clock:       u64         // Nanoseconds of the timestamp clock.
 
         shaderCache:    Vulkan.Shader.Cache
         identity:       String     // Identity the features report.
         shaderPath:     String
-        shaderFeatures: String     // Device features in every shader key.
+        shaderFeatures: String          // Device features in every shader key.
         threads:        bool = true     // Whether draws and dispatches share their work between the threads of the pool; the pixels are the same either way.
-        prelude:        String     // Version line and prelude inserted in every stage.
+        prelude:        String          // Version line and prelude inserted in every stage.
     }
 }
 
@@ -457,34 +457,34 @@ internal impl CpuDevice
         .identity = Format.toString("SoftGpu CPU contract %", SoftGpu.ContractVersion)
         with ref .caps
         {
-            .name                  = "SoftGpu CPU"
-            .identity              = me.identity
-            .compute               = true
-            .fragmentInt64Atomics  = true
-            .primitiveIds          = true
-            .storageBuffers        = true
-            .maxStorageBufferBytes = cast(u64, Swag.U32.Max)
-            .indirect              = true
-            .indirectCount         = true
-            .timestamps            = true
-            .calibratedTimestamps  = true
-            .pipelineStatistics    = true
-            .deviceAddress         = true
-            .maxPushConstantBytes  = MaxPushConstantBytes
+            .name                       = "SoftGpu CPU"
+            .identity                   = me.identity
+            .compute                    = true
+            .fragmentInt64Atomics       = true
+            .primitiveIds               = true
+            .storageBuffers             = true
+            .maxStorageBufferBytes      = cast(u64, Swag.U32.Max)
+            .indirect                   = true
+            .indirectCount              = true
+            .timestamps                 = true
+            .calibratedTimestamps       = true
+            .pipelineStatistics         = true
+            .deviceAddress              = true
+            .maxPushConstantBytes       = MaxPushConstantBytes
             .maxBindlessTextures        = CpuTableEntries
             .maxBindlessSamplers        = CpuSamplerEntries
             .maxBindlessBuffers         = CpuTableEntries
             .maxBindlessStorageTextures = CpuTableEntries
-            .storageTextures       = true
-            .volumeTextures        = true
-            .arrayTextures         = true
-            .sampledDepth          = true
-            .sampledDepthSamples   = 1 | 4
-            .r16FloatBlend         = true
-            .maxColorImages        = MaxColorImages
-            .bcTextures            = true
-            .astcTextures          = true
-            .etc2Textures          = true
+            .storageTextures            = true
+            .volumeTextures             = true
+            .arrayTextures              = true
+            .sampledDepth               = true
+            .sampledDepthSamples        = 1 | 4
+            .r16FloatBlend              = true
+            .maxColorImages             = MaxColorImages
+            .bcTextures                 = true
+            .astcTextures               = true
+            .etc2Textures               = true
         }
     }
 

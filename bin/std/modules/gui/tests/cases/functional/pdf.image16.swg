@@ -1,4 +1,3 @@
-
 using Core, Pixel, Pdf
 
 private func checkWidePdfImage(image: Image, hasMask: bool)

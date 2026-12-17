@@ -157,7 +157,7 @@ struct ProbeResources
 impl GlobalIllumination
 {
     // Three placement and scheduling texels, then two directional radiance texels per probe.
-    private const ProbeBytes = 80_u64
+    private const ProbeBytes        = 80_u64
     private const ProbeCommonSource = #include("shaders/probecommon.glsl")
     private const ProbesSource      = #include("shaders/probes.glsl")
     private const ScheduleSource    = #include("shaders/probeschedule.comp")
@@ -281,7 +281,9 @@ impl GlobalIllumination
                 let bytes      = cast(u64, irradiance.width) * irradiance.height * 8 +
                                  cast(u64, visibility.width) * visibility.height * 4 +
                                  cast(u64, .volume.storageCount()) * ProbeBytes
-                if visibility.width > limit or visibility.height > limit or bytes > vulkan.memory.available()
+                if visibility.width > limit or
+                   visibility.height > limit or
+                   bytes > vulkan.memory.available()
                 {
                     .volume.storageCounts = .volume.counts
                 }
@@ -385,7 +387,7 @@ impl GlobalIllumination
     internal func prepareTracePipeline(device: *VulkanDevice, scene: *const RayScene, rayQueries: bool)
     {
         let defines = traceDefines(rayQueries, diffuseTrace(scene))
-        let text = stageSource(defines, cast(string, TraceSource), true)
+        let text    = stageSource(defines, cast(string, TraceSource), true)
         device.prepareComputePipeline({shaders: {glslCompute: text}})
     }
 
@@ -462,12 +464,12 @@ impl GlobalIllumination
         let pipeline = ref .tracePipelines[cast(u32, .traceVariant)]
         if not pipeline.isValid()
         {
-            let started = beginViewPipeline(activity, .traceRayQuery ? "Probe trace (hardware)" : "Probe trace (software)")
+            let started  = beginViewPipeline(activity, .traceRayQuery ? "Probe trace (hardware)" : "Probe trace (software)")
             var compiled = false
             defer endViewPipeline(activity, started, compiled)
             let defines = traceDefines(.traceRayQuery, diffuse)
             deref pipeline = try compile(device, defines, cast(string, TraceSource), traces: true)
-            compiled = true
+            compiled       = true
         }
 
         // The probes restart their irradiance blend at an edit, including a batch of streamed

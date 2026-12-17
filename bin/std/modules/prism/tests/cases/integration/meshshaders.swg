@@ -161,9 +161,9 @@ func drawMeshes(gpu: IDevice, target: TargetHandle, pipeline: PipelineHandle, co
     let grid: [4] u32 = [1, 1, 1, 0]
     let zero: [1] u32 = [0]
     let one:  [1] u32 = [1]
-    let arguments = expect gpu.createBuffer(BufferDesc{size: 16, usage: .Indirect}, Swag.makeSlice(cast([*] const u8, ref grid[0]), 16))
-    let none      = expect gpu.createBuffer(BufferDesc{size: 4, usage: .Indirect}, Swag.makeSlice(cast([*] const u8, ref zero[0]), 4))
-    let single    = expect gpu.createBuffer(BufferDesc{size: 4, usage: .Indirect}, Swag.makeSlice(cast([*] const u8, ref one[0]), 4))
+    let arguments     = expect gpu.createBuffer(BufferDesc{size: 16, usage: .Indirect}, Swag.makeSlice(cast([*] const u8, ref grid[0]), 16))
+    let none          = expect gpu.createBuffer(BufferDesc{size: 4, usage: .Indirect}, Swag.makeSlice(cast([*] const u8, ref zero[0]), 4))
+    let single        = expect gpu.createBuffer(BufferDesc{size: 4, usage: .Indirect}, Swag.makeSlice(cast([*] const u8, ref one[0]), 4))
     defer
     {
         gpu.destroyBuffer(arguments)
@@ -186,10 +186,10 @@ func drawMeshes(gpu: IDevice, target: TargetHandle, pipeline: PipelineHandle, co
 func clusterRenderer(gpu: IDevice, scene: *const Scene, directory: string, meshShaders: bool)->Renderer
 {
     var result = expect Renderer.create(gpu, {quality: .Reference, cook: {directory: directory, racyWindow: 0}})
-    result.settings.toneMapper          = .Clamp
-    result.settings.solarSky.enabled    = false
-    result.settings.shadows.enabled     = false
-    result.settings.meshShaders         = meshShaders
+    result.settings.toneMapper       = .Clamp
+    result.settings.solarSky.enabled = false
+    result.settings.shadows.enabled  = false
+    result.settings.meshShaders      = meshShaders
     expect result.upload(scene)
     result.setMeshLevelError(0)
     result.setMeshLevelFade(0)
@@ -201,7 +201,7 @@ func clusterRenderer(gpu: IDevice, scene: *const Scene, directory: string, meshS
 func clusterFrame(device: *VulkanDevice, renderer: *Renderer, world: *const RenderWorld, camera: OrbitCamera, target: TargetHandle)->{image: Pixel.Image, draws: u64}
 {
     let gpu: IDevice = device
-    let before = device.stats().draws
+    let before       = device.stats().draws
     expect renderer.render(world, camera, target, {0, 0, 0, 1})
     let draws = device.stats().draws - before
     return {expect gpu.readTarget(target), draws}
@@ -243,7 +243,7 @@ func clusterFrame(device: *VulkanDevice, renderer: *Renderer, world: *const Rend
     Swag.require(meshed.meshStreamingStats().drawnRegions == indexed.meshStreamingStats().drawnRegions)
 
     var covered, differ = 0_u32
-    var largest = 0_s32
+    var largest         = 0_s32
     for y in 96
     {
         for x in 96
@@ -282,11 +282,11 @@ func clusterFrame(device: *VulkanDevice, renderer: *Renderer, world: *const Rend
 func cutRenderer(gpu: IDevice, scene: *const Scene, directory: string, meshShaders: bool, levelError: f32)->Renderer
 {
     var result = expect Renderer.create(gpu, {quality: .Reference, cook: {directory: directory, racyWindow: 0}})
-    result.settings.toneMapper          = .Clamp
-    result.settings.solarSky.enabled    = false
-    result.settings.shadows.enabled     = false
-    result.settings.gpuCulling          = true
-    result.settings.meshShaders         = meshShaders
+    result.settings.toneMapper       = .Clamp
+    result.settings.solarSky.enabled = false
+    result.settings.shadows.enabled  = false
+    result.settings.gpuCulling       = true
+    result.settings.meshShaders      = meshShaders
     expect result.upload(scene)
     result.setMeshLevelError(levelError)
     result.setMeshLevelFade(0)
@@ -412,19 +412,19 @@ func pathRenderer(gpu: IDevice, scene: *const Scene, directory: string, path: Me
     var result = expect Renderer.create(gpu, {quality: .Reference, cook: {directory: directory, racyWindow: 0}})
     with result.settings
     {
-        .samples                             = 1
-        .toneMapper                          = .Clamp
-        .solarSky.enabled                    = false
-        .shadows.enabled                     = false
-        .gpuCulling                          = gpuCut
-        .meshShaders                         = meshShaders
-        .visibilityBuffer                    = path.visibility
-        .screenSpace.enabled                 = path.screenSpace
-        .screenSpace.occlusion.enabled       = false
-        .screenSpace.reflections.enabled     = false
-        .screenSpace.diffuse.enabled         = false
-        .screenSpace.antiAliasing.enabled    = false
-        .screenSpace.temporal.jitter         = false
+        .samples                          = 1
+        .toneMapper                       = .Clamp
+        .solarSky.enabled                 = false
+        .shadows.enabled                  = false
+        .gpuCulling                       = gpuCut
+        .meshShaders                      = meshShaders
+        .visibilityBuffer                 = path.visibility
+        .screenSpace.enabled              = path.screenSpace
+        .screenSpace.occlusion.enabled    = false
+        .screenSpace.reflections.enabled  = false
+        .screenSpace.diffuse.enabled      = false
+        .screenSpace.antiAliasing.enabled = false
+        .screenSpace.temporal.jitter      = false
     }
 
     expect result.upload(scene)
@@ -448,7 +448,7 @@ func pathFrames(device: *VulkanDevice, renderer: *Renderer, world: *const Render
     }
 
     var result: #returntype
-    let views: [3] ScreenSpaceDebugView = [.MotionVectors, .Normals, .None]
+    let views:  [3] ScreenSpaceDebugView = [.MotionVectors, .Normals, .None]
     for view in views
     {
         if view != .None and not path.screenSpace
@@ -505,7 +505,9 @@ func compareMeshPaths(gpuCut: bool)
     let device = openTestDevice()
     defer closeTestDevice(device)
     let gpu: IDevice = device
-    if not gpu.features().meshShaders or not gpu.features().primitiveIds or (gpuCut and not gpu.features().indirectCount)
+    if not gpu.features().meshShaders or
+       not gpu.features().primitiveIds or
+       (gpuCut and not gpu.features().indirectCount)
     {
         return
     }
@@ -643,7 +645,12 @@ func meshCounts(gpu: IDevice, renderer: *Renderer)->MeshClusterCounts
         let counts = MeshClusterCounts{after.launched - before.launched, after.outside - before.outside, after.backFaces - before.backFaces, after.occluded - before.occluded}
         culled[index] = counts
         Console.printf("mesh culling, camera %: % clusters launched in the frame's passes, % outside, % back faces, % occluded; % pixels covered\n",
-                       index, counts.launched, counts.outside, counts.backFaces, counts.occluded, covered)
+                       index,
+                       counts.launched,
+                       counts.outside,
+                       counts.backFaces,
+                       counts.occluded,
+                       covered)
         Swag.require(covered > 64 * 64 / 8, "the waves are not in view: the test shows nothing")
         Swag.require(drawn.image.pixels.toSlice() == expected.image.pixels.toSlice(), "the culled clusters change the frame")
     }
@@ -829,7 +836,7 @@ const FacingFragment = """
                              -1, 3, 0, 1]
     let positions = expect gpu.createBuffer(BufferDesc{size: 48, usage: .Storage}, bytesOf(corners))
     defer gpu.destroyBuffer(positions)
-    let entry     = expect gpu.createBufferDescriptor(positions, 0, 0)
+    let entry = expect gpu.createBufferDescriptor(positions, 0, 0)
     defer gpu.destroyDescriptor(entry)
     let constants = MeshTestConstants{color: {1, 1, 0, 1}, positions: entry.index}
 

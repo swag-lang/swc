@@ -66,8 +66,8 @@ impl ClusterCutView
 // Where the page of one cluster lies in the page pool ([[ClusterPagePool]]).
 struct ClusterPlacement
 {
-    corner:     u32     // Corner address of the page ([[ClusterPagePlace.corner]]).
-    chunk:      u32 = ClusterPagePool.NoChunk
+    corner: u32     // Corner address of the page ([[ClusterPagePlace.corner]]).
+    chunk:  u32 = ClusterPagePool.NoChunk
 }
 
 // Where the hierarchy of one mesh lies in the tables of [[ClusterCutTables]].
@@ -456,11 +456,11 @@ struct ClusterSeedSet
 // The seeding of one primitive ([[ClusterSeeding]]).
 struct ClusterSeedPrimitive
 {
-    mesh:       u32 = ClusterSeedPrimitive.NoMesh     // Entry of [[ClusterCutTables.meshes]]; `NoMesh` when it is not seeded.
-    buckets:    [2] u32     // Its first bucket unmirrored and mirrored, `NoBucket` when it does not draw: its views then only measure.
-    flags:      u32         // [[ClusterCutView.Cone]] when its passes cull back faces.
-    demand:     u32         // Word of its mesh's demand; set by [[GpuClusterCut.prepare]].
-    visibility: u32         // Word of its visibility in that of an instance slot.
+    mesh:       u32 = ClusterSeedPrimitive.NoMesh       // Entry of [[ClusterCutTables.meshes]]; `NoMesh` when it is not seeded.
+    buckets:    [2] u32                                 // Its first bucket unmirrored and mirrored, `NoBucket` when it does not draw: its views then only measure.
+    flags:      u32                                     // [[ClusterCutView.Cone]] when its passes cull back faces.
+    demand:     u32                                     // Word of its mesh's demand; set by [[GpuClusterCut.prepare]].
+    visibility: u32                                     // Word of its visibility in that of an instance slot.
     shadow:     u32 = ClusterSeedPrimitive.NoBucket     // Its first bucket in those of a seeded shadow view, `NoBucket` when its casters are not seeded.
     gate:       u32 = ClusterSeedPrimitive.NoBucket     // Word of its gate record in [[ClusterSeeding.gates]], `NoBucket` without one.
 }

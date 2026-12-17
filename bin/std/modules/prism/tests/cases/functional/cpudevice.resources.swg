@@ -12,15 +12,15 @@ func failed(error: Swag.Error)->bool => error.value() != null
     let gpu: IDevice = device
 
     let source: [8] u8 = [1, 2, 3, 4, 5, 6, 7, 8]
-    let buffer = expect gpu.createBuffer(BufferDesc{size: 64, usage: .Storage, memory: .Upload}, source)
-    let mapped = expect gpu.mapBuffer(buffer)
+    let buffer         = expect gpu.createBuffer(BufferDesc{size: 64, usage: .Storage, memory: .Upload}, source)
+    let mapped         = expect gpu.mapBuffer(buffer)
     Swag.require(mapped.count == 64 and mapped[0] == 1 and mapped[7] == 8 and mapped[8] == 0)
     mapped[9] = 42
     expect gpu.flushBuffer(buffer, 0, 64)
     Swag.require((expect gpu.mapBuffer(buffer))[9] == 42)
 
     let patch: [2] u8 = [9, 9]
-    let device2 = expect gpu.createBuffer(BufferDesc{size: 64, usage: .Storage}, source)
+    let device2       = expect gpu.createBuffer(BufferDesc{size: 64, usage: .Storage}, source)
     expect gpu.writeBuffer(device2, 4, patch)
     gpu.destroyBuffer(device2)
 
@@ -53,8 +53,8 @@ func failed(error: Swag.Error)->bool => error.value() != null
 
     let first  = expect gpu.createBuffer(BufferDesc{size: 100, usage: .Storage, deviceAddress: true}, [])
     let second = expect gpu.createBuffer(BufferDesc{size: 200, usage: .Storage, deviceAddress: true}, [])
-    let a = gpu.bufferAddress(first)
-    let b = gpu.bufferAddress(second)
+    let a      = gpu.bufferAddress(first)
+    let b      = gpu.bufferAddress(second)
     Swag.require(a != 0 and b != 0 and a != b)
     Swag.require(b >= a + 100 or a >= b + 200)
     gpu.destroyBuffer(first)
@@ -76,7 +76,7 @@ func failed(error: Swag.Error)->bool => error.value() != null
         level0[index] = cast(u8, index)
     }
 
-    let texture = expect gpu.createTexture(desc, level0.toSlice())
+    let texture         = expect gpu.createTexture(desc, level0.toSlice())
     let level1: [16] u8 = [200, 100, 50, 255, 200, 100, 50, 255, 200, 100, 50, 255, 200, 100, 50, 255]
     expect gpu.writeTexture(TextureView{texture, 1, 0, 0}, level1)
 
@@ -105,7 +105,7 @@ func failed(error: Swag.Error)->bool => error.value() != null
     defer closeCpuTestDevice(device)
     let gpu: IDevice = device
 
-    let texture = expect gpu.createTexture(TextureDesc{width: 2, height: 2, format: .Rgba8, mipmaps: false, dimension: .Array2D, layers: 3}, [])
+    let texture       = expect gpu.createTexture(TextureDesc{width: 2, height: 2, format: .Rgba8, mipmaps: false, dimension: .Array2D, layers: 3}, [])
     let red:  [16] u8 = [255, 0, 0, 255, 255, 0, 0, 255, 255, 0, 0, 255, 255, 0, 0, 255]
     let blue: [16] u8 = [0, 0, 255, 255, 0, 0, 255, 255, 0, 0, 255, 255, 0, 0, 255, 255]
     expect gpu.writeTexture(TextureView{texture, 0, 0, 0}, red)
@@ -168,9 +168,9 @@ func failed(error: Swag.Error)->bool => error.value() != null
     let gpu: IDevice = device
 
     let data: [16] u8 = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16]
-    let source = expect gpu.createBuffer(BufferDesc{size: 16, usage: .CopySource, memory: .Upload}, data)
-    let dest   = expect gpu.createBuffer(BufferDesc{size: 16, usage: .CopyDest, memory: .Readback}, [])
-    let texture = expect gpu.createTexture(TextureDesc{width: 2, height: 2, format: .Rgba8, mipmaps: false}, [])
+    let source        = expect gpu.createBuffer(BufferDesc{size: 16, usage: .CopySource, memory: .Upload}, data)
+    let dest          = expect gpu.createBuffer(BufferDesc{size: 16, usage: .CopyDest, memory: .Readback}, [])
+    let texture       = expect gpu.createTexture(TextureDesc{width: 2, height: 2, format: .Rgba8, mipmaps: false}, [])
 
     var list: CommandList
     list.copyBuffer(source, 4, dest, 0, 8)
@@ -224,9 +224,9 @@ func failed(error: Swag.Error)->bool => error.value() != null
     defer closeCpuTestDevice(device)
     let gpu: IDevice = device
 
-    let desc = BufferDesc{size: 256, usage: .Storage}
-    let need = expect gpu.bufferMemory(desc)
-    let heap = expect gpu.createHeap(.Buffers, need.size * 2)
+    let desc   = BufferDesc{size: 256, usage: .Storage}
+    let need   = expect gpu.bufferMemory(desc)
+    let heap   = expect gpu.createHeap(.Buffers, need.size * 2)
     let placed = expect gpu.placeBuffer(desc, heap, 0)
     gpu.destroyBuffer(placed)
 
@@ -267,7 +267,10 @@ func failed(error: Swag.Error)->bool => error.value() != null
     let gpu: IDevice = device
 
     let features = gpu.features()
-    Swag.require(not features.rayQuery and not features.meshShaders and features.compute and features.storageBuffers)
+    Swag.require(not features.rayQuery and
+                 not features.meshShaders and
+                 features.compute and
+                 features.storageBuffers)
 
     var error: Swag.Error
     discard catch gpu.createAccelerationStructure({}) into error

@@ -115,45 +115,45 @@ struct GpuMemoryBudgetError
 #[Swag.ReflectPublic]
 struct VulkanDevice
 {
-    loader:               *const Loader     // The loader of the process.
-    instance:             VkInstance
-    vki:                  InstanceTable
-    messenger:            VkDebugUtilsMessengerEXT
-    physical:             VkPhysicalDevice
-    device:               VkDevice
-    vkd:                  DeviceTable
-    fragmentInt64Atomics: bool
-    indirectCount:        bool     // Indirect draws with a count, of several records, from any first instance.
-    primitiveIds:         bool     // The geometry shader feature, which lets fragment shaders read `gl_PrimitiveID`.
-    limits:               VkPhysicalDeviceLimits
-    memory:               VulkanMemory
-    lastStreamingDenials: u64
-    queues:               Array!{VulkanQueue}     // Distinct queues; the first is the graphics queue.
-    kindQueue:            [3] u32     // Queue index of each queue kind.
-    caps:                 DeviceFeatures
-    name:                 String
-    identity:             String
-    counters:             VulkanDeviceStats
-    options:              VulkanDeviceOptions
-    cacheDirectory:       String
-    sampleCounts:         u32     // Sample counts both color and depth targets support, one bit each.
-    maxAnisotropy:        f32
-    timestampPeriod:      f64
-    timestampDomain:      VkTimeDomainKHR     // CPU monotonic domain, or the device domain if unavailable.
-    deviceAddress:        bool
-    storageImages:        bool         // Storage images in the tables: `storageTextures`.
-    externalImages:       bool         // Platform memory and semaphore exports are available.
-    memoryBudgets:        bool         // `VK_EXT_memory_budget`: the driver reports the budget and usage of each heap.
-    rayQuery:             bool         // Acceleration structures and ray queries: `rayQuery`.
-    warmAcceleration:     bool         // The Intel Arc driver can compile its BVH builder at the first build barrier.
+    loader:                    *const Loader     // The loader of the process.
+    instance:                  VkInstance
+    vki:                       InstanceTable
+    messenger:                 VkDebugUtilsMessengerEXT
+    physical:                  VkPhysicalDevice
+    device:                    VkDevice
+    vkd:                       DeviceTable
+    fragmentInt64Atomics:      bool
+    indirectCount:             bool     // Indirect draws with a count, of several records, from any first instance.
+    primitiveIds:              bool     // The geometry shader feature, which lets fragment shaders read `gl_PrimitiveID`.
+    limits:                    VkPhysicalDeviceLimits
+    memory:                    VulkanMemory
+    lastStreamingDenials:      u64
+    queues:                    Array!{VulkanQueue}     // Distinct queues; the first is the graphics queue.
+    kindQueue:                 [3] u32     // Queue index of each queue kind.
+    caps:                      DeviceFeatures
+    name:                      String
+    identity:                  String
+    counters:                  VulkanDeviceStats
+    options:                   VulkanDeviceOptions
+    cacheDirectory:            String
+    sampleCounts:              u32     // Sample counts both color and depth targets support, one bit each.
+    maxAnisotropy:             f32
+    timestampPeriod:           f64
+    timestampDomain:           VkTimeDomainKHR     // CPU monotonic domain, or the device domain if unavailable.
+    deviceAddress:             bool
+    storageImages:             bool     // Storage images in the tables: `storageTextures`.
+    externalImages:            bool     // Platform memory and semaphore exports are available.
+    memoryBudgets:             bool     // `VK_EXT_memory_budget`: the driver reports the budget and usage of each heap.
+    rayQuery:                  bool     // Acceleration structures and ray queries: `rayQuery`.
+    warmAcceleration:          bool     // The Intel Arc driver can compile its BVH builder at the first build barrier.
     accelerationWarmupStarted: bool
-    accelerationWarmup:   maybe *VulkanAccelerationWarmup
-    meshShaders:          bool         // Task and mesh stages: `meshShaders`.
-    meshLimits:           VkPhysicalDeviceMeshShaderPropertiesEXT     // Limits of the task and mesh stages, with `meshShaders`.
-    blockFormats:         [3] bool     // Sampled BC, ASTC 4x4 and ETC2 textures: `bcTextures`, `astcTextures`, `etc2Textures`.
-    scratchAlignment:     u64          // Alignment of the scratch memory of acceleration structure builds.
-    prelude:              String       // Version line and prelude inserted in every stage, for the features of the device.
-    meshPrelude:          String       // The prelude of the task and mesh stages, which enables their extension.
+    accelerationWarmup:        maybe *VulkanAccelerationWarmup
+    meshShaders:               bool         // Task and mesh stages: `meshShaders`.
+    meshLimits:                VkPhysicalDeviceMeshShaderPropertiesEXT     // Limits of the task and mesh stages, with `meshShaders`.
+    blockFormats:              [3] bool     // Sampled BC, ASTC 4x4 and ETC2 textures: `bcTextures`, `astcTextures`, `etc2Textures`.
+    scratchAlignment:          u64          // Alignment of the scratch memory of acceleration structure builds.
+    prelude:                   String       // Version line and prelude inserted in every stage, for the features of the device.
+    meshPrelude:               String       // The prelude of the task and mesh stages, which enables their extension.
 
     buffers:    Array!{VulkanBuffer}
     textures:   Array!{VulkanTexture}
@@ -189,10 +189,10 @@ struct VulkanDevice
     repeatSampler:  VkSampler
 
     // Work recorded outside lists, such as initial uploads, submitted before the next submission.
-    uploads:         VkCommandBuffer
-    chunks:          Array!{VulkanChunk}
-    garbage:         Array!{VulkanGarbage}
-    readback:        VulkanChunk     // Host buffer of readTarget and readTexture.
+    uploads:  VkCommandBuffer
+    chunks:   Array!{VulkanChunk}
+    garbage:  Array!{VulkanGarbage}
+    readback: VulkanChunk     // Host buffer of readTarget and readTexture.
 
     // Parallel translation of the lists of one submission.
     encodeLock:       Swag.Mutex      // Guards what jobs share: chunks, descriptor pools, variants, pass views.
@@ -522,17 +522,19 @@ internal impl VulkanDevice
                             hasExtension(extensions, VK_KHR_RAY_QUERY_EXTENSION_NAME) and
                             hasExtension(extensions, VK_KHR_DEFERRED_HOST_OPERATIONS_EXTENSION_NAME)
         let meshExtension = hasExtension(extensions, VK_EXT_MESH_SHADER_EXTENSION_NAME)
-        var probeQuery = VkPhysicalDeviceRayQueryFeaturesKHR{}
-        var probeAccel = VkPhysicalDeviceAccelerationStructureFeaturesKHR{pNext: ref probeQuery}
-        var probeMesh  = VkPhysicalDeviceMeshShaderFeaturesEXT{pNext: rayExtensions ? ref probeAccel : null}
-        var probe13    = VkPhysicalDeviceVulkan13Features{}
-        var probe12    = VkPhysicalDeviceVulkan12Features{pNext: ref probe13}
+        var probeQuery    = VkPhysicalDeviceRayQueryFeaturesKHR{}
+        var probeAccel    = VkPhysicalDeviceAccelerationStructureFeaturesKHR{pNext: ref probeQuery}
+        var probeMesh     = VkPhysicalDeviceMeshShaderFeaturesEXT{pNext: rayExtensions ? ref probeAccel : null}
+        var probe13       = VkPhysicalDeviceVulkan13Features{}
+        var probe12       = VkPhysicalDeviceVulkan12Features{pNext: ref probe13}
         probe13.pNext = meshExtension ? ref probeMesh : probeMesh.pNext
 
         var probe = VkPhysicalDeviceFeatures2{pNext: ref probe12}
         .vki.vkGetPhysicalDeviceFeatures2(.physical, ref probe)
-        .deviceAddress        = probe12.bufferDeviceAddress != 0
-        .indirectCount        = probe12.drawIndirectCount != 0 and supported.multiDrawIndirect != 0 and supported.drawIndirectFirstInstance != 0
+        .deviceAddress = probe12.bufferDeviceAddress != 0
+        .indirectCount = probe12.drawIndirectCount != 0 and
+                         supported.multiDrawIndirect != 0 and
+                         supported.drawIndirectFirstInstance != 0
         .fragmentInt64Atomics = probe.features.shaderInt64 != 0 and
                                 probe.features.fragmentStoresAndAtomics != 0 and
                                 probe12.shaderBufferInt64Atomics != 0
@@ -549,7 +551,9 @@ internal impl VulkanDevice
             // Arc 7D55 with driver 101.8860 leaves both the hit and miss unwritten in
             // the single-triangle query test (std.prism.074). Keep the software BVH
             // on this driver. A new driver must exercise the query test again.
-            if properties.vendorID == 0x8086 and properties.deviceID == 0x7D55 and properties.driverVersion == (101 << 14 | 8860)
+            if properties.vendorID == 0x8086 and
+               properties.deviceID == 0x7D55 and
+               properties.driverVersion == (101 << 14 | 8860)
             {
                 .rayQuery = false
             }
@@ -565,7 +569,10 @@ internal impl VulkanDevice
 
         // Mesh pipelines need both stages: a task stage is optional in a pipeline, not in Prism.
         // Their SPIR-V 1.6 sizes its workgroups with `LocalSizeId`, which needs `maintenance4`.
-        .meshShaders = meshExtension and probeMesh.taskShader != 0 and probeMesh.meshShader != 0 and probe13.maintenance4 != 0
+        .meshShaders = meshExtension and
+                       probeMesh.taskShader != 0 and
+                       probeMesh.meshShader != 0 and
+                       probe13.maintenance4 != 0
         if .meshShaders
         {
             .meshLimits = {}
@@ -577,11 +584,11 @@ internal impl VulkanDevice
         var clipControl = VkPhysicalDeviceDepthClipControlFeaturesEXT{depthClipControl: VK_TRUE}
         with var features13: VkPhysicalDeviceVulkan13Features
         {
-            .pNext = ref clipControl
+            .pNext            = ref clipControl
             .dynamicRendering = VK_TRUE
             .synchronization2 = VK_TRUE
             .shaderDemoteToHelperInvocation = probe13.shaderDemoteToHelperInvocation
-            .maintenance4 = probe13.maintenance4
+            .maintenance4     = probe13.maintenance4
         }
 
         with var features12: VkPhysicalDeviceVulkan12Features
@@ -636,7 +643,7 @@ internal impl VulkanDevice
         .caps.pipelineStatistics                            = supported.pipelineStatisticsQuery != 0
         features.features.fragmentStoresAndAtomics          = supported.fragmentStoresAndAtomics
         features.features.geometryShader                    = supported.geometryShader
-        .primitiveIds                                       = supported.geometryShader != 0
+        .primitiveIds = supported.geometryShader != 0
         features.features.shaderInt64                       = .fragmentInt64Atomics ? VK_TRUE : VK_FALSE
         features.features.vertexPipelineStoresAndAtomics    = supported.vertexPipelineStoresAndAtomics
         features.features.shaderStorageImageExtendedFormats = .storageImages ? VK_TRUE : VK_FALSE

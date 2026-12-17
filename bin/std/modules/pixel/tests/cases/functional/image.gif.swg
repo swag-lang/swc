@@ -1,4 +1,3 @@
-
 using Swag, Core
 
 func assertGifPixelAt(img: Image, x, yFromBottom: s32, r, g, b, a: u8)

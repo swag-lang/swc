@@ -199,7 +199,7 @@ impl HtmlPrintLayout
                 page.headerBottom = best.bottom
                 page.headerLeft   = best.left
                 page.headerWidth  = best.width
-                room              = height - (best.bottom - best.top)
+                room = height - (best.bottom - best.top)
             }
 
             var bottom = Math.min(top + room, end)

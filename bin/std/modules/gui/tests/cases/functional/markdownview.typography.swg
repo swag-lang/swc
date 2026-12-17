@@ -1,4 +1,3 @@
-
 using Core, Pixel
 
 // Inline layout uses the same resolved, device-snapped advances as painting. Keeping nominal

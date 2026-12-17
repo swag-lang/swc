@@ -41,7 +41,7 @@ func pixelAt(image: *const Pixel.Image, x, y: u32)->[4] u8
     let pipeline = expect gpu.createPipeline(desc)
 
     // The lower left half of the target, in clip space, in one flat color.
-    let vertices: [15] f32 = [-1, -1, 1, 0.5, 0,   1, -1, 1, 0.5, 0,   -1, 1, 1, 0.5, 0]
+    let vertices: [15] f32 = [-1, -1, 1, 0.5, 0, 1, -1, 1, 0.5, 0, -1, 1, 1, 0.5, 0]
     let buffer = expect gpu.createBuffer(BufferDesc{size: 60, usage: .Vertex}, bytesOf(vertices))
     let target = expect gpu.createTarget(TargetDesc{width: 8, height: 8})
 
@@ -53,7 +53,7 @@ func pixelAt(image: *const Pixel.Image, x, y: u32)->[4] u8
     list.endPass()
     discard expect submitList(gpu, ref list)
 
-    let image = expect gpu.readTarget(target)
+    let image   = expect gpu.readTarget(target)
     var covered = 0
     for y in 8
     {
@@ -111,19 +111,19 @@ const TexturedFragment = """
     let pipeline = expect gpu.createPipeline(desc)
 
     // A two by two texture: red, green on the bottom row of the image, blue, white above.
-    let texels: [16] u8 = [255, 0, 0, 255,  0, 255, 0, 255,  0, 0, 255, 255,  255, 255, 255, 255]
-    let texture = expect gpu.createTexture(TextureDesc{width: 2, height: 2, format: .Rgba8}, texels)
-    let sampler = expect gpu.createSampler(SamplerDesc{magFilter: .Nearest, minFilter: .Nearest, mipFilter: .None, addressU: .ClampToEdge, addressV: .ClampToEdge})
-    let textureIndex = (expect gpu.createTextureDescriptor(texture)).index
-    let samplerIndex = (expect gpu.createSamplerDescriptor(sampler)).index
+    let texels: [16] u8 = [255, 0, 0, 255, 0, 255, 0, 255, 0, 0, 255, 255, 255, 255, 255, 255]
+    let texture         = expect gpu.createTexture(TextureDesc{width: 2, height: 2, format: .Rgba8}, texels)
+    let sampler         = expect gpu.createSampler(SamplerDesc{magFilter: .Nearest, minFilter: .Nearest, mipFilter: .None, addressU: .ClampToEdge, addressV: .ClampToEdge})
+    let textureIndex    = (expect gpu.createTextureDescriptor(texture)).index
+    let samplerIndex    = (expect gpu.createSamplerDescriptor(sampler)).index
 
     // The near quad covers the left half at depth -0.5, the far one the whole target at 0.5, with
     // coordinates that read the texel at the lower right.
     let vertices: [60] f32 = [
-        -1, -1, -0.5, 0, 0,   0, -1, -0.5, 1, 0,   0, 1, -0.5, 1, 1,
-        -1, -1, -0.5, 0, 0,   0, 1, -0.5, 1, 1,   -1, 1, -0.5, 0, 1,
-        -1, -1, 0.5, 1, 1,   1, -1, 0.5, 1, 1,   1, 1, 0.5, 1, 1,
-        -1, -1, 0.5, 1, 1,   1, 1, 0.5, 1, 1,   -1, 1, 0.5, 1, 1]
+        -1, -1, -0.5, 0, 0, 0, -1, -0.5, 1, 0, 0, 1, -0.5, 1, 1,
+        -1, -1, -0.5, 0, 0, 0, 1, -0.5, 1, 1, -1, 1, -0.5, 0, 1,
+        -1, -1, 0.5, 1, 1, 1, -1, 0.5, 1, 1, 1, 1, 0.5, 1, 1,
+        -1, -1, 0.5, 1, 1, 1, 1, 0.5, 1, 1, -1, 1, 0.5, 1, 1]
     let buffer = expect gpu.createBuffer(BufferDesc{size: 240, usage: .Vertex}, bytesOf(vertices))
     let target = expect gpu.createTarget(TargetDesc{width: 8, height: 8})
 
@@ -136,9 +136,9 @@ const TexturedFragment = """
     list.endPass()
     discard expect submitList(gpu, ref list)
 
-    let image = expect gpu.readTarget(target)
+    let image    = expect gpu.readTarget(target)
     var distinct = 0
-    var left: [4] u8
+    var left:  [4] u8
     var right: [4] u8
     for y in 8
     {

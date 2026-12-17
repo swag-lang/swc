@@ -1,4 +1,3 @@
-
 using Core, Pixel, Pdf
 
 // Nested forms can grow the cache while the caller still reads its compressed content.

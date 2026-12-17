@@ -15,7 +15,7 @@ using Core, Core.Math
         return
     }
 
-    const volume = """
+    const volume   = """
         #version 450
         layout(local_size_x = 1) in;
         PRISM_PUSH_CONSTANTS { uint result; };
@@ -81,7 +81,7 @@ using Core, Core.Math
     var world: RenderWorld
     world.extract(ref scene)
     var renderer = expect Renderer.create(gpu)
-    let options = RenderOptions{}
+    let options  = RenderOptions{}
     Swag.require(options.quality == .High)
     renderer.settings = options.render
     Swag.require(renderer.settings.globalIllumination.enabled)
@@ -248,7 +248,9 @@ using Core, Core.Math
     let device = openTestDevice()
     defer closeTestDevice(device)
     let gpu: IDevice = device
-    if not gpu.features().rayQuery or not GlobalIllumination.isSupported(gpu) or not TracedReflections.supports(gpu.features())
+    if not gpu.features().rayQuery or
+       not GlobalIllumination.isSupported(gpu) or
+       not TracedReflections.supports(gpu.features())
     {
         return
     }
@@ -260,7 +262,7 @@ using Core, Core.Math
     world.extract(ref scene)
     var renderer = expect Renderer.create(gpu, {quality: .High})
     renderer.settings.autoExposure.enabled = false
-    renderer.settings.solarSky.enabled = false
+    renderer.settings.solarSky.enabled     = false
     expect renderer.setEnvironment(giSky(), GiSkyOptions)
     expect renderer.upload(ref scene)
 
@@ -277,12 +279,14 @@ using Core, Core.Math
         camera.target.x = start - cast(f32, step) * 0.03
         expect renderer.render(ref world, camera, target, {})
     }
+
     let moving = expect gpu.readTarget(target)
 
     for 49
     {
         expect renderer.render(ref world, camera, target, {})
     }
+
     let settled = expect gpu.readTarget(target)
 
     renderer.settings.tracedReflections.enabled = false
@@ -290,6 +294,7 @@ using Core, Core.Math
     {
         expect renderer.render(ref world, camera, target, {})
     }
+
     let cached = expect gpu.readTarget(target)
 
     // The patch lies on the floor, away from moving silhouettes and the contact
@@ -309,6 +314,7 @@ using Core, Core.Math
             }
         }
     }
+
     Swag.check(dark < 34, Format.toString("Courtyard rough floor: % of 3360 pixels darkened by more than four levels", dark))
     let traceDifference = cast(f32, traceGap) / 3360
     Swag.check(traceDifference < 0.3, Format.toString("Courtyard rough floor: mean difference of % levels with traced reflections off", traceDifference))

@@ -26,6 +26,13 @@ func foreignCompression(member: *const ZipEntry, compact: bool)->String
         case 2:  return String.from("LZMA2")
         case 3:  return String.from(strings.explore_Deflated)
         case 4:  return String.from("BZIP2")
+        case 5:  return String.from("BCJ")
+        case 6:  return String.from("BCJ PPC")
+        case 7:  return String.from("BCJ ARM")
+        case 8:  return String.from("BCJ ARMT")
+        case 9:  return String.from("BCJ SPARC")
+        case 10: return String.from("BCJ ARM64")
+        case 11: return String.from("Delta")
         default: return String.from("7z")
         }
 
@@ -150,10 +157,18 @@ private impl SzReader
     }
 }
 
+private struct SzCoder
+{
+    method: u16
+    props:  Array!{u8}
+}
+
 private struct SzFolder
 {
     method:      u16
-    props:       Array!{u8}
+    coders:      Array!{SzCoder}
+    order:       Array!{u64}
+    sizes:       Array!{u64}
     unpackSize:  u64
     crcDefined:  bool
     crc:         u32
@@ -188,19 +203,26 @@ private struct SzArchive
 // One coder id as the method number kept in an entry, or `UnsupportedMethod`.
 private func szMethod(id: [..] const u8)->u16
 {
-    if id.count == 1 and id[0] == 0
+    if id.count == 1
     {
-        return 0
+        switch id[0]
+        {
+        case 0x00: return 0
+        case 0x21: return 2
+        case 0x03: return 11
+        case 0x04: return 5
+        case 0x05: return 6
+        case 0x07: return 7
+        case 0x08: return 8
+        case 0x09: return 9
+        case 0x0A: return 10
+        default:   return UnsupportedMethod
+        }
     }
 
     if id.count == 3 and id[0] == 3 and id[1] == 1 and id[2] == 1
     {
         return 1
-    }
-
-    if id.count == 1 and id[0] == 0x21
-    {
-        return 2
     }
 
     if id.count == 3 and id[0] == 4 and id[1] == 1 and id[2] == 8
@@ -211,6 +233,20 @@ private func szMethod(id: [..] const u8)->u16
     if id.count == 3 and id[0] == 4 and id[1] == 2 and id[2] == 2
     {
         return 4
+    }
+
+    // The older four-byte branch filter ids.
+    if id.count == 4 and id[0] == 3 and id[1] == 3
+    {
+        switch (cast(u32, id[2]) << 8) | cast(u32, id[3])
+        {
+        case 0x0103: return 5
+        case 0x0205: return 6
+        case 0x0501: return 7
+        case 0x0701: return 8
+        case 0x0805: return 9
+        default:     return UnsupportedMethod
+        }
     }
 
     return UnsupportedMethod
@@ -333,6 +369,11 @@ impl Zip
             return try loadCab(file, fileSize, version)
         }
 
+        if matches(bytes, 0, "07070")
+        {
+            return try loadCpio(file, fileSize, version)
+        }
+
         if fileSize >= 17 * IsoBlock
         {
             let marker = try file.map(16 * IsoBlock, 8)
@@ -391,6 +432,145 @@ impl Zip
         }
 
         try checkArchiveVersion(entry.sourceVersion, catch file.version() orelse {})
+        return result
+    }
+
+    // ------------------------------------------------------------------ cpio
+
+    private func cpioNumber(bytes: [..] const u8, at, count, base: u64)->u64 fail
+    {
+        if at > bytes.count or count > bytes.count - at
+        {
+            fail Errors.InvalidFormatError{texts().err_ForeignHeader}
+        }
+
+        var value = 0_u64
+        for index in count
+        {
+            let digit  = bytes[at + index]
+            var number = 0_u64
+            if digit >= '0' and digit <= '9'
+            {
+                number = cast(u64, digit - '0')
+            }
+            else if digit >= 'a' and digit <= 'f'
+            {
+                number = cast(u64, digit - 'a') + 10
+            }
+            else if digit >= 'A' and digit <= 'F'
+            {
+                number = cast(u64, digit - 'A') + 10
+            }
+            else
+            {
+                fail Errors.InvalidFormatError{texts().err_ForeignHeader}
+            }
+
+            if number >= base
+            {
+                fail Errors.InvalidFormatError{texts().err_ForeignHeader}
+            }
+
+            value = value * base + number
+        }
+
+        return value
+    }
+
+    // New ASCII ("newc" and "crc") and portable ASCII ("odc") cpio archives.
+    private func loadCpio(file: *File.MappedFile, fileSize: u64, version: File.Version)->Zip fail
+    {
+        var result: #returntype
+        var at = 0_u64
+        while at + 76 <= fileSize
+        {
+            try checkArchiveCancellation()
+            let head  = try readRange(file, at, Math.min(fileSize - at, 110_u64))
+            let bytes = head.toSlice()
+            var newc  = false
+            var mode, size, mtime, nameSize, headerSize: u64
+            if matches(bytes, 0, "070701") or matches(bytes, 0, "070702")
+            {
+                newc       = true
+                mode       = try cpioNumber(bytes, 14, 8, 16)
+                mtime      = try cpioNumber(bytes, 46, 8, 16)
+                size       = try cpioNumber(bytes, 54, 8, 16)
+                nameSize   = try cpioNumber(bytes, 94, 8, 16)
+                headerSize = 110
+            }
+            else if matches(bytes, 0, "070707")
+            {
+                mode       = try cpioNumber(bytes, 18, 6, 8)
+                mtime      = try cpioNumber(bytes, 48, 11, 8)
+                nameSize   = try cpioNumber(bytes, 59, 6, 8)
+                size       = try cpioNumber(bytes, 65, 11, 8)
+                headerSize = 76
+            }
+            else
+            {
+                fail Errors.InvalidFormatError{texts().err_ForeignHeader}
+            }
+
+            if nameSize == 0 or nameSize > 4096 or at + headerSize + nameSize > fileSize
+            {
+                fail Errors.InvalidFormatError{texts().err_ForeignHeader}
+            }
+
+            let nameBytes = try readRange(file, at + headerSize, nameSize)
+            var dataAt    = at + headerSize + nameSize
+            if newc
+            {
+                dataAt = (dataAt + 3) & ~3_u64
+            }
+
+            let name = text(nameBytes.toSlice()[until nameSize - 1], true)
+            if name.toString() == "TRAILER!!!"
+            {
+                break
+            }
+
+            if size > fileSize or dataAt > fileSize - size
+            {
+                fail Errors.InvalidFormatError{texts().err_ForeignHeader}
+            }
+
+            var entry = foreignEntry(cleanPath(name.toString()), 5, version)
+            let kind  = mode & 0xF000
+            entry.unixMode      = cast(u16, mode & 0xFFFF)
+            entry.unixModeKnown = true
+            entry.isDirectory   = kind == 0x4000
+            entry.modified      = fileTime(mtime * 10_000_000 + 116444736000000000)
+            if kind == 0xA000
+            {
+                let target = try readRange(file, dataAt, Math.min(size, 4096_u64))
+                entry.linkKind      = .Symbolic
+                entry.tarLinkTarget = text(target.toSlice(), true)
+            }
+            else if not entry.isDirectory
+            {
+                entry.dataOffset       = dataAt
+                entry.uncompressedSize = size
+                entry.compressedSize   = size
+            }
+
+            if not entry.path.isEmpty() and entry.path.toString() != "."
+            {
+                result.entries.add(#move entry)
+            }
+
+            if result.entries.count > EntryLimit
+            {
+                fail Errors.UnsupportedFormatError{texts().err_TooManyEntries}
+            }
+
+            at = dataAt + size
+            if newc
+            {
+                at = (at + 3) & ~3_u64
+            }
+        }
+
+        finishForeign(ref result, version)
         return result
     }
 
@@ -489,8 +669,86 @@ impl Zip
                     continue
                 }
 
-                var name = joliet ? Text.decode(raw, .Utf16Be) : text(raw, false)
-                var cut  = name.count
+                var name      = joliet ? Text.decode(raw, .Utf16Be) : text(raw, false)
+                var mode      = 0_u32
+                var linkParts = String.from("")
+                var hasLink   = false
+                if not joliet
+                {
+                    // System use entries (Rock Ridge): NM alternate name, PX mode, SL symbolic link.
+                    var susp     = at + 33 + nameLength + (nameLength % 2 == 0 ? 1_u64 : 0_u64)
+                    var longName = String.from("")
+                    var hasName  = false
+                    while susp + 4 <= at + length
+                    {
+                        let size = cast(u64, data[susp + 2])
+                        if size < 4 or susp + size > at + length
+                        {
+                            break
+                        }
+
+                        let body = data[susp + 4 until susp + size]
+                        if data[susp] == 'N' and
+                           data[susp + 1] == 'M' and
+                           body.count >= 1 and
+                           (body[0] & 6) == 0
+                        {
+                            longName += text(body[1 until], true).toString()
+                            hasName  = true
+                        }
+                        else if data[susp] == 'P' and data[susp + 1] == 'X' and body.count >= 4
+                        {
+                            mode = Math.make32(body[3], body[2], body[1], body[0])
+                        }
+                        else if data[susp] == 'S' and data[susp + 1] == 'L' and body.count >= 1
+                        {
+                            hasLink = true
+                            var part = 1_u64
+                            while part + 2 <= body.count
+                            {
+                                let flags = body[part]
+                                let count = cast(u64, body[part + 1])
+                                if part + 2 + count > body.count
+                                {
+                                    break
+                                }
+
+                                if linkParts.count and linkParts.toString()[linkParts.count - 1] != '/'
+                                {
+                                    linkParts += '/'_u8
+                                }
+
+                                if (flags & 2) != 0
+                                {
+                                    linkParts += "."
+                                }
+                                else if (flags & 4) != 0
+                                {
+                                    linkParts += ".."
+                                }
+                                else if (flags & 8) != 0
+                                {
+                                    linkParts += "/"
+                                }
+                                else
+                                {
+                                    linkParts += text(body[part + 2 until part + 2 + count], true).toString()
+                                }
+
+                                part += 2 + count
+                            }
+                        }
+
+                        susp += size
+                    }
+
+                    if hasName
+                    {
+                        name = longName
+                    }
+                }
+
+                var cut = name.count
                 for value, index in name.toString()
                 {
                     if value == ';'
@@ -517,7 +775,19 @@ impl Zip
                 let extent = cast(u64, try readU32(data, at + 2))
                 let size   = cast(u64, try readU32(data, at + 10))
                 entry.isDirectory = (data[at + 25] & 2) != 0
-                entry.modified    = {year: 1900 + cast(u16, data[at + 18]), month: data[at + 19], day: data[at + 20], hour: data[at + 21], minute: data[at + 22], second: data[at + 23]}
+                if mode
+                {
+                    entry.unixMode      = cast(u16, mode & 0xFFFF)
+                    entry.unixModeKnown = true
+                }
+
+                if hasLink
+                {
+                    entry.linkKind      = .Symbolic
+                    entry.tarLinkTarget = linkParts
+                }
+
+                entry.modified = {year: 1900 + cast(u16, data[at + 18]), month: data[at + 19], day: data[at + 20], hour: data[at + 21], minute: data[at + 22], second: data[at + 23]}
                 if entry.isDirectory
                 {
                     if current.depth + 1 > IsoDepthLimit
@@ -639,7 +909,7 @@ impl Zip
 
     private func readCabMember(file: *File.MappedFile, entry: *const ZipEntry)->Array!{u8} fail
     {
-        if entry.method > 1
+        if entry.method == 2 or entry.method > 3
         {
             fail Errors.UnsupportedFormatError{texts().err_ForeignMethod}
         }
@@ -661,6 +931,12 @@ impl Zip
         let record = try readRange(file, at + entry.localOffset * (8 + folderReserve), 8)
         var cursor = cast(u64, try readU32(record.toSlice(), 0))
         let blocks = cast(u64, try readU16(record.toSlice(), 4))
+        var lzx: Compress.Lzx.Decoder
+        if entry.method == 3
+        {
+            try lzx.reset(cast(u32, (try readU16(record.toSlice(), 6)) >> 8) & 0x1F)
+        }
+
         let wanted = entry.dataOffset + entry.uncompressedSize
         var folder: Array!{u8}
         for blocks
@@ -679,6 +955,10 @@ impl Zip
             if entry.method == 0
             {
                 folder.add(body.toSlice())
+            }
+            else if entry.method == 3
+            {
+                try lzx.decodeFrame(ref folder, body.toSlice(), plain)
             }
             else
             {
@@ -1007,74 +1287,104 @@ impl Zip
                 for count
                 {
                     var folder: SzFolder
-                    let coders  = try reader.number()
-                    var inputs  = 0_u64
-                    var outputs = 0_u64
-                    folder.method = UnsupportedMethod
-                    for coder in coders
+                    let coders = try reader.number()
+                    if coders == 0 or coders > 8
                     {
-                        let flag   = try reader.byte()
-                        let id     = try reader.bytes(cast(u64, flag & 0x0F))
-                        var numIn  = 1_u64
-                        var numOut = 1_u64
+                        fail Errors.UnsupportedFormatError{texts().err_ForeignMethod}
+                    }
+
+                    var simple  = true
+                    var totalIn = 0_u64
+                    for coders
+                    {
+                        let flag = try reader.byte()
+                        let id   = try reader.bytes(cast(u64, flag & 0x0F))
+                        totalIn += 1
                         if flag & 0x10
                         {
-                            numIn  = try reader.number()
-                            numOut = try reader.number()
-                        }
-
-                        if flag & 0x20
-                        {
-                            let size  = try reader.number()
-                            let props = try reader.bytes(size)
-                            if coder == 0
+                            let numIn  = try reader.number()
+                            let numOut = try reader.number()
+                            totalIn += numIn - 1
+                            if numIn != 1 or numOut != 1
                             {
-                                folder.props.add(props)
+                                simple = false
                             }
                         }
 
-                        if coder == 0
+                        var coder0: SzCoder
+                        coder0.method = szMethod(id)
+                        if flag & 0x20
                         {
-                            folder.method = szMethod(id)
+                            let size = try reader.number()
+                            coder0.props.add(try reader.bytes(size))
                         }
 
-                        inputs  += numIn
-                        outputs += numOut
-                        if inputs > 32 or outputs > 32
+                        if coder0.method == UnsupportedMethod
                         {
-                            fail Errors.UnsupportedFormatError{texts().err_ForeignMethod}
+                            simple = false
+                        }
+
+                        folder.coders.add(#move coder0)
+                    }
+
+                    // Bind pairs route one coder's output into another's input; a chain has one
+                    // pair fewer than it has coders and a single packed stream.
+                    var bindIn:  Array!{u64}
+                    var bindOut: Array!{u64}
+                    for coders - 1
+                    {
+                        bindIn.add(try reader.number())
+                        bindOut.add(try reader.number())
+                    }
+
+                    let packed = totalIn > coders - 1 ? totalIn - (coders - 1) : 1_u64
+                    if packed > 1
+                    {
+                        for packed
+                        {
+                            discard try reader.number()
                         }
                     }
 
-                    if coders != 1 or inputs != 1 or outputs != 1
+                    if simple
                     {
-                        folder.method = UnsupportedMethod
-                        for outputs - 1
+                        var start = 0_u64
+                        for candidate in coders
                         {
-                            discard try reader.number()
-                            discard try reader.number()
-                        }
-
-                        let packed = inputs - (outputs - 1)
-                        if packed > 1
-                        {
-                            for packed
+                            var bound = false
+                            for value in bindIn where value == candidate
                             {
-                                discard try reader.number()
+                                bound = true
+                            }
+
+                            if not bound
+                            {
+                                start = candidate
                             }
                         }
 
-                        folder.packCount = packed
+                        var current = start
+                        for coders
+                        {
+                            folder.order.add(current)
+                            for pair, pairIndex in bindOut where pair == current
+                            {
+                                current = bindIn[pairIndex]
+                            }
+                        }
+
+                        folder.method = folder.coders[folder.order[0]].method
                     }
                     else
                     {
-                        folder.packCount = 1
+                        folder.method = UnsupportedMethod
                     }
 
+                    folder.packCount   = packed
                     folder.firstPack   = packIndex
-                    packIndex          += folder.packCount
+                    packIndex          += packed
                     folder.streamCount = 1
-                    folder.unpackSize  = outputs
+                    folder.unpackSize  = coders
                     archive.folders.add(#move folder)
                 }
 
@@ -1091,13 +1401,13 @@ impl Zip
                         for ref folder in archive.folders
                         {
                             let outputs = folder.unpackSize
-                            var last    = 0_u64
                             for outputs
                             {
-                                last = try reader.number()
+                                folder.sizes.add(try reader.number())
                             }
 
-                            folder.unpackSize = last
+                            // The folder's own size is that of the last coder in decode order.
+                            folder.unpackSize = folder.order.count ? folder.sizes[folder.order[folder.order.count - 1]] : folder.sizes[folder.sizes.count - 1]
                         }
                     }
                     else if sub == 0x0A
@@ -1465,31 +1775,68 @@ impl Zip
             fail Errors.InvalidFormatError{texts().err_ForeignHeader}
         }
 
-        let packed = try readRange(file, start, archive.packSizes[folder.firstPack])
+        var plain = try readRange(file, start, archive.packSizes[folder.firstPack])
         try checkArchiveCancellation()
-        var plain: Array!{u8}
-        switch folder.method
+        for coderIndex in folder.order
         {
-        case 0:
-            plain.add(packed.toSlice())
-
-        case 1:
-            plain = #move try Compress.Lzma.decompress(folder.props.toSlice(), packed.toSlice(), folder.unpackSize, PreviewLimit)
-
-        case 2:
-            if folder.props.count < 1
+            let coder = folder.coders[coderIndex]
+            let size  = folder.sizes[coderIndex]
+            if size > PreviewLimit
             {
-                fail Errors.InvalidFormatError{texts().err_ForeignHeader}
+                fail Errors.UnsupportedFormatError{texts().err_EntryTooLarge}
             }
 
-            plain = #move try Compress.Lzma.decompressLzma2(folder.props[0], packed.toSlice(), PreviewLimit)
+            switch coder.method
+            {
+            case 0:
+                break
 
-        case 3:
-            var inflater: Compress.Inflate
-            try inflater.decompress(ref plain, packed.toSlice(), maxOutputSize: folder.unpackSize)
+            case 1:
+                plain = #move try Compress.Lzma.decompress(coder.props.toSlice(), plain.toSlice(), size, PreviewLimit)
 
-        default:
-            plain = #move try Compress.Bzip2.decompress(packed.toSlice(), PreviewLimit)
+            case 2:
+                if coder.props.count < 1
+                {
+                    fail Errors.InvalidFormatError{texts().err_ForeignHeader}
+                }
+
+                plain = #move try Compress.Lzma.decompressLzma2(coder.props[0], plain.toSlice(), PreviewLimit)
+
+            case 3:
+                var inflated: Array!{u8}
+                var inflater: Compress.Inflate
+                try inflater.decompress(ref inflated, plain.toSlice(), maxOutputSize: size)
+                plain = #move inflated
+
+            case 4:
+                plain = #move try Compress.Bzip2.decompress(plain.toSlice(), PreviewLimit)
+
+            case 11:
+                Compress.Filters.delta(plain.toSlice(), coder.props.count ? cast(u64, coder.props[0]) + 1 : 1)
+
+            case 5:
+                Compress.Filters.x86(plain.toSlice())
+
+            case 6:
+                Compress.Filters.powerPc(plain.toSlice())
+
+            case 7:
+                Compress.Filters.arm(plain.toSlice())
+
+            case 8:
+                Compress.Filters.armThumb(plain.toSlice())
+
+            case 9:
+                Compress.Filters.sparc(plain.toSlice())
+
+            default:
+                Compress.Filters.arm64(plain.toSlice())
+            }
+
+            if plain.count != size
+            {
+                fail Errors.InvalidFormatError{texts().err_SizeMismatch}
+            }
         }
 
         if plain.count != folder.unpackSize

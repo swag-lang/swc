@@ -6,30 +6,26 @@ Shared provenance and resource budgets for nested previews live in
 
 Reference product: [7-Zip](https://www.7-zip.org/). It is feature evidence for this viewer, not a code or runtime dependency.
 
-### app.scope.archive.001 — Extend archive browsing to xz, 7z, RAR and large compressed TAR
+### app.scope.archive.001 — Extend archive browsing to large compressed TAR and streaming decoders
 
-- Evidence: Archive and Explorer share ZIP/ZIP64, Version 7 TAR, ustar/PAX, GZIP, and bounded
-  Zstandard TAR readers. For the Libarchive 3.8.1 release TAR.GZ, Scope and GNU tar agree on
-  1,510 Version 7 member paths, modes and decoded sizes, and the 11,023-byte README payload.
-  `.tar.zst` and `.tzst` support a 64 MiB input and 128 MiB expanded TAR.
-  On the RustDesk 1.4.0 Arch package, Scope and GNU tar agree on 124 records and the 449-byte
-  `.PKGINFO` payload.
-  TAR+Zstandard members carry their own decoded size and the enclosing compression method. Standalone `.zst`
-  still uses Binary identification. Archive now also reads `.tar.bz2`, `.tar.xz`, bare `.bz2` and `.xz`
-  (bounded Core bzip2, LZMA/LZMA2 and xz decoders; xz integrity checks are not verified), 7z (copy, LZMA, LZMA2,
-  Deflate and bzip2 single-coder folders, encoded headers, CRC-32 verified) and RAR/RAR5 listings with stored members.
-  Libarchive handles compressed TAR through separate stream filters and supports 7z and RAR/RAR5.
+- Evidence: Archive and Explorer share ZIP/ZIP64, Version 7 TAR, ustar/PAX, GZIP, Zstandard, bzip2 and
+  xz readers, plus 7z, RAR, CAB, ISO 9660 and cpio listings (see app.scope.archive.005, .012 and .013).
+  For the Libarchive 3.8.1 release TAR.GZ, Scope and GNU tar agree on 1,510 Version 7 member
+  paths, modes and decoded sizes, and the 11,023-byte README payload. `.tar.zst`, `.tar.bz2` and
+  `.tar.xz` support a 64 MiB input and 128 MiB expanded TAR; a bare `.zst`, `.bz2` or `.xz`
+  shows its one decoded payload. On the RustDesk 1.4.0 Arch package, Scope and GNU tar agree on 124
+  records and the 449-byte `.PKGINFO` payload. Compressed TAR members carry their own decoded
+  size and the enclosing compression method.
   [RustDesk 1.4.0 release](https://github.com/rustdesk/rustdesk/releases/tag/1.4.0) ·
   [Libarchive 3.8.1 release TAR.GZ](https://github.com/libarchive/libarchive/releases/download/v3.8.1/libarchive-3.8.1.tar.gz) ·
   [Libarchive formats](https://github.com/libarchive/libarchive#supported-formats)
-- Next: add standalone Zstandard inspection, a RAR decompressor (RAR3/RAR5 LZ and PPMd), 7z filter
-  chains (BCJ, Delta, ARM) and PPMd, AES-encrypted and multi-volume archives, xz BCJ filters and
-  integrity checks. Use streaming filters for larger compressed TAR files. Track
-  whole-archive integrity checking in app.scope.archive.002.
+- Next: use streaming filters so compressed TAR files above the 64 MiB input and 128 MiB output
+  limits can be browsed without decoding the whole stream into memory. Track whole-archive
+  integrity checking in app.scope.archive.002.
 - Done when: the new formats share entry provenance and the resource budget for nested previews
   and extraction. Solid and multi-volume variants report whether listing and member reads are
   available before beginning extraction.
-- Related: app.scope.viewers.020, app.scope.archive.002, std.core.062
+- Related: app.scope.archive.002, app.scope.viewers.020, std.core.062
 
 ### app.scope.archive.002 — ZIP reading lacks a complete variant and integrity contract
 
@@ -76,11 +72,15 @@ Reference product: [7-Zip](https://www.7-zip.org/). It is feature evidence for t
 
 ### app.scope.archive.005 — Cover common package and alternate archive families
 
-- Evidence: Archive reads bzip2, TAR.BZ2, CAB (stored and MSZIP folders) and ISO 9660 with Joliet names.
-  `.msi` stays a Binary selector, LZX and Quantum CAB folders and multi-cabinet sets are listed but not decoded,
-  and the Archive reader has no cpio reader. [Libarchive](https://github.com/libarchive/libarchive#supported-formats) lists CAB,
-  cpio and bzip2 filtering, covering formats commonly encountered in system packages and TAR files.
-- Next: add cpio, CAB LZX and Quantum, ISO Rock Ridge and El Torito, and UDF as independently tested archive readers.
+- Evidence: Archive reads bzip2, TAR.BZ2, CAB (stored, MSZIP and LZX folders), ISO 9660 with Joliet
+  names or Rock Ridge names, modes and symbolic links, and newc and odc cpio. The CAB and cpio
+  fixtures were checked against cabextract and bsdtar. `.msi` stays a Binary selector, Quantum
+  folders and multi-cabinet sets are listed but not decoded, and RPM payloads (cpio inside
+  GZIP, xz or Zstandard) are not entered from the RPM package.
+  [Libarchive](https://github.com/libarchive/libarchive#supported-formats) lists CAB, cpio and
+  bzip2 filtering, covering formats commonly encountered in system packages and TAR files.
+- Next: add binary (old) cpio, ISO El Torito and UDF, and enter an RPM's payload through the cpio
+  reader (app.scope.archive.011).
   Evaluate MSI storage separately from CAB so an embedded cabinet is never mistaken for the
   complete installer.
 - Done when: each added family lists real paths and supports bounded member preview and integrity
@@ -191,3 +191,31 @@ Reference product: [7-Zip](https://www.7-zip.org/). It is feature evidence for t
   resolves to the original bytes. Invalid table counts, types or offsets
   produce bounded diagnostics and stored signature metadata is labelled.
 - Related: app.scope.archive.002, app.scope.archive.005
+
+### app.scope.archive.012 — Decode compressed RAR and RAR5 members
+
+- Evidence: Archive lists RAR 4 and RAR 5 headers (names, sizes, CRC-32, modes, dates) and reads
+  members stored with method 0, which libarchive's `bsdtar -tv` confirms for the test fixtures.
+  Members written with any compression method are listed and report that their method is
+  unsupported, so almost every real `.rar` still cannot be previewed or extracted.
+  [RAR 5.0 archive format](https://www.rarlab.com/technote.htm)
+- Next: add a bounded RAR5 decoder (LZ77 with Huffman blocks and the delta, E8/E8E9 and ARM
+  filters) and a RAR 3 decoder (LZ with PPMd variant H), then solid archives, split volumes and
+  AES-encrypted headers, each reporting its status before extraction begins.
+- Done when: compressed members of RAR 4 and RAR 5 archives extract to bytes whose CRC-32 matches
+  the header and agree with `unrar` output for the same file.
+- Related: app.scope.archive.001, app.scope.archive.004
+
+### app.scope.archive.013 — Cover the remaining 7z, xz, CAB and ISO variants
+
+- Evidence: 7z reads single-chain folders (copy, LZMA, LZMA2, Deflate, bzip2) behind BCJ x86, PowerPC,
+  ARM, ARM Thumb, SPARC, ARM64 and delta filters, with encoded headers and CRC-32 verification; xz
+  reads delta and branch filter chains and verifies CRC-32, CRC-64 and SHA-256 checks. Not covered:
+  7z PPMd, BCJ2, Zstandard and Brotli coders, AES encryption, multi-volume sets and multi-input
+  folders; xz block sizes other than the filter chains above and the other check types; Quantum
+  CAB folders; and CAB sets that span several files.
+- Next: add PPMd and BCJ2 decoders to Core with their own vectors, then AES-256 7z headers once a
+  password prompt exists, and the Quantum decoder.
+- Done when: each variant extracts bytes whose recorded checksum matches, or reports the exact
+  missing feature before extraction.
+- Related: app.scope.archive.001, app.scope.archive.005, std.core.062

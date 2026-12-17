@@ -5,11 +5,12 @@ using Core
 
 private const CfbMagic: [8] u8  = [0xD0, 0xCF, 0x11, 0xE0, 0xA1, 0xB1, 0x1A, 0xE1]
 private const CfbHeaderSize     = 512_u64
-private const CfbEntrySize      = 128_u64
+const CfbEntrySize              = 128_u64
 private const CfbInlineFatLimit = 109_u64
 private const CfbDirectoryLimit = 4096_u64
 private const CfbTreeDepthLimit = 64_u64
 private const CfbMiniCutoff     = 4096_u64
+private const CfbMiniSectorSize = 64_u64
 private const CfbEndOfChain     = 0xFFFF_FFFE_u32
 private const CfbNoStream       = 0xFFFF_FFFF_u32
 private const CfbFatSector      = 0xFFFF_FFFD_u32
@@ -51,7 +52,7 @@ private func msiDirectoryAlias(name: string)->{name: String, table: bool}
     return result
 }
 
-private struct CfbDirectory
+struct CfbDirectory
 {
     image:           *BinaryImage
     sectorSize:      u64
@@ -60,9 +61,12 @@ private struct CfbDirectory
     fat:             Array!{u32}
     directory:       Array!{u32}
     visited:         HashSet!{u32}
+    miniFat:         Array!{u32}
+    rootChain:       Array!{u32}
+    miniReady:       bool
 }
 
-private impl CfbDirectory
+impl CfbDirectory
 {
     mtd const sectorOffset(sector: u32)->u64 fail
     {
@@ -212,6 +216,176 @@ private impl CfbDirectory
         return result
     }
 
+    // Follows the regular sector chain that starts at `first`. A chain longer than the file is a cycle.
+    mtd const chain(first: u32)->Array!{u32} fail
+    {
+        var result: #returntype
+        var sector = first
+        while sector != CfbEndOfChain
+        {
+            if result.count >= .physicalSectors
+            {
+                fail Errors.InvalidFormatError{texts().cfb_InvalidAllocation}
+            }
+
+            discard try .sectorOffset(sector)
+            result.add(sector)
+            sector = try .successor(sector)
+        }
+
+        return result
+    }
+
+    // Loads the mini allocation table and the sector chain of the mini stream, once.
+    mtd prepareMini() fail
+    {
+        if .miniReady
+        {
+            return
+        }
+
+        .miniReady = true
+        let count = cast(u64, .image.u32At(64))
+        if count > .physicalSectors
+        {
+            fail Errors.InvalidFormatError{texts().cfb_InvalidAllocation}
+        }
+
+        var sector = .image.u32At(60)
+        var steps  = 0_u64
+        while sector != CfbEndOfChain and steps < count
+        {
+            let offset = try .sectorOffset(sector)
+            for index in .sectorSize / 4
+            {
+                .miniFat.add(.image.u32At(offset + index * 4))
+            }
+
+            sector = try .successor(sector)
+            steps  += 1
+        }
+
+        let root = try .entryOffset(0)
+        .rootChain = try .chain(.image.u32At(root + 116))
+    }
+
+    // Returns the declared length of the stream whose directory entry is `id`.
+    mtd streamSize(id: u32)->u64 fail
+    {
+        let entry = try .entryOffset(id)
+        if .image.u8At(entry + 66) != 2
+        {
+            fail Errors.InvalidFormatError{texts().cfb_InvalidDirectory}
+        }
+
+        return .version == 3 ? cast(u64, .image.u32At(entry + 120)) : .image.u64At(entry + 120)
+    }
+
+    // Reads a whole regular or mini stream. A stream longer than `limit` is an overflow, so that an
+    // inspection never holds more than the amount it asked for.
+    mtd readStream(id: u32, limit: u64)->Array!{u8} fail
+    {
+        let size = try .streamSize(id)
+        if size > limit
+        {
+            fail Errors.OverflowError{}
+        }
+
+        var result: #returntype
+        if not size
+        {
+            return result
+        }
+
+        let entry  = try .entryOffset(id)
+        var sector = .image.u32At(entry + 116)
+        var steps  = 0_u64
+        result.reserve(size)
+        if size < CfbMiniCutoff
+        {
+            try .prepareMini()
+            while result.count < size
+            {
+                if sector >= .miniFat.count or steps > .miniFat.count
+                {
+                    fail Errors.InvalidFormatError{texts().cfb_InvalidAllocation}
+                }
+
+                let position = cast(u64, sector) * CfbMiniSectorSize
+                let slot     = position / .sectorSize
+                if slot >= .rootChain.count
+                {
+                    fail Errors.InvalidFormatError{texts().cfb_InvalidAllocation}
+                }
+
+                let offset = (try .sectorOffset(.rootChain[slot])) + position % .sectorSize
+                let take   = Math.min(CfbMiniSectorSize, size - result.count)
+                if not .image.has(offset, take)
+                {
+                    fail Errors.UnsupportedFormatError{texts().cfb_OutsidePrefix}
+                }
+
+                result.add(.image.bytes[offset until offset + take])
+                sector = .miniFat[sector]
+                steps  += 1
+            }
+
+            return result
+        }
+
+        while result.count < size
+        {
+            if steps > .physicalSectors
+            {
+                fail Errors.InvalidFormatError{texts().cfb_InvalidAllocation}
+            }
+
+            let offset = try .sectorOffset(sector)
+            let take   = Math.min(.sectorSize, size - result.count)
+            result.add(.image.bytes[offset until offset + take])
+            sector = try .successor(sector)
+            steps  += 1
+        }
+
+        return result
+    }
+
+    // Collects the entries under a storage in the order of their sibling tree.
+    mtd collect(id: u32, depth: u64, result: *Array!{u32}, seen: *HashSet!{u32}) fail
+    {
+        if id == CfbNoStream
+        {
+            return
+        }
+
+        if depth == CfbTreeDepthLimit or seen.count == CfbDirectoryLimit
+        {
+            fail Errors.UnsupportedFormatError{texts().cfb_Limit}
+        }
+
+        if seen.contains(id)
+        {
+            fail Errors.InvalidFormatError{texts().cfb_InvalidDirectory}
+        }
+
+        seen.add(id)
+        let offset = try .entryOffset(id)
+        try .collect(.image.u32At(offset + 68), depth + 1, result, seen)
+        result.add(id)
+        try .collect(.image.u32At(offset + 72), depth + 1, result, seen)
+    }
+
+    // Lists the entries directly under the storage `id`.
+    mtd children(id: u32)->Array!{u32} fail
+    {
+        var result: #returntype
+        var seen:   HashSet!{u32}
+        seen.add(id)
+        let offset = try .entryOffset(id)
+        try .collect(.image.u32At(offset + 76), 0, ref result, ref seen)
+        return result
+    }
+
     // Sibling links form a tree within each storage. A directory ID can occur only once
     // across all storages, independently of the ordering or balance of their sibling trees.
     mtd visit(report: *Report, id: u32, depth: u64, msiNames: bool) fail
@@ -351,6 +525,7 @@ func reportCompoundFile(image: *BinaryImage, report: *Report)
         return
     }
 
+    discard reportOutlookMessage(ref directory, report)
     let catalog = catch directory.catalog() as err
     {
         report.note(Viewer.FailureDiagnostic.fromError(err).detail)

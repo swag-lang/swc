@@ -26,7 +26,8 @@ enum FormatKind
     Png            // A PNG image, read as its chunk chain.
     Dicom          // A DICOM Part 10 file, read as metadata and image properties.
     Sqlite         // A SQLite 3 database, read as an on-disk header.
-    Cfb            // An OLE compound file, read as a directory catalog.
+    Cfb            // An OLE compound file, read as a directory catalog, or as a message.
+    Tnef           // A Transport Neutral Encapsulation Format stream, read as a mail message.
     DjVu           // A DjVu page or bundled document.
 }
 
@@ -118,6 +119,9 @@ impl Document
 
         case .DjVu:
             reportDjvu(ref .image, ref .report)
+
+        case .Tnef:
+            reportTnef(ref .image, ref .report)
 
         case .Unknown:
             if not reportEml(fileName, ref .image, ref .report) and
@@ -380,6 +384,11 @@ func detectFormat(image: *BinaryImage)->FormatKind
     if isDjvuFile(image.bytes)
     {
         return .DjVu
+    }
+
+    if isTnef(image.bytes)
+    {
+        return .Tnef
     }
 
     if isSqliteDatabase(image.bytes)
